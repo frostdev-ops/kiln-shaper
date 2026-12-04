@@ -1,0 +1,164 @@
+using Kiln;
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Server;
+
+/// <summary>The server's Kiln Shaper settings (<c>kiln/config/kiln-shaper-server.json</c>): four sets of limits (admin,
+/// trusted, builder, limited) and which permissions.json groups get which, the persistence default, history depth and
+/// the unsafe-prop list. Who may use Shaper at all is <c>permissions.json</c>'s <c>shaper.*</c> nodes; these limits only
+/// narrow what a permitted player may do. (Kiln configs hold lists of plain values only, hence fixed tiers.)</summary>
+public sealed class ShaperServerSettings
+{
+    /// <summary>Tool sizes and building waivers, with per-tier overrides.</summary>
+    public KilnShaper.Tuning.TuningSettings Tuning { get; set; } = new();
+
+    /// <summary>The limits of players with <c>shaper.admin</c>.</summary>
+    [Comment("Limits of players with shaper.admin.")]
+    public ShaperGroupLimits Admin { get; set; } = ShaperGroupLimits.AdminDefaults();
+
+    /// <summary>The limits of players no <see cref="Groups"/> line names.</summary>
+    [Comment("Limits of everyone else who may use Kiln Shaper (shaper.use).")]
+    public ShaperGroupLimits Builder { get; set; } = ShaperGroupLimits.BuilderDefaults();
+
+    /// <summary>A larger set of limits for trusted groups.</summary>
+    [Comment("Limits for groups listed as \"<group>=trusted\" in groups.")]
+    public ShaperGroupLimits Trusted { get; set; } = ShaperGroupLimits.TrustedDefaults();
+
+    /// <summary>A smaller set of limits for limited groups.</summary>
+    [Comment("Limits for groups listed as \"<group>=limited\" in groups.")]
+    public ShaperGroupLimits Limited { get; set; } = ShaperGroupLimits.LimitedDefaults();
+
+    /// <summary>Which limits each permissions.json group gets: <c>"&lt;group&gt;=&lt;admin|trusted|builder|limited&gt;"</c>,
+    /// first match wins.</summary>
+    [Comment("Which limits a permissions.json group gets, as \"<group>=trusted\" (admin, trusted, builder or limited). First match wins; players in no listed group get builder.")]
+    public List<string> Groups { get; set; } = [];
+
+    /// <summary>New edits are temporary unless the player switches them to kept.</summary>
+    [Comment("Edits are temporary (gone at the next restart) unless the player switches them to kept. Default: kept.")]
+    public bool TemporaryByDefault { get; set; }
+
+    /// <summary>Undo steps kept per player.</summary>
+    [Comment("Undo steps kept per player (the history is gone after a restart)."), Range(0, 1024)]
+    public int HistoryEntries { get; set; } = 64;
+
+    /// <summary>Cells of history kept per player (before and after values).</summary>
+    [Comment("Cells of undo history kept per player."), Range(0, 1L << 30)]
+    public long HistoryCells { get; set; } = 24L << 20;
+
+    /// <summary>The most faces one preview sends (thinned beyond).</summary>
+    [Comment("The most faces one preview sends; larger previews are thinned."), Range(1000, 500000)]
+    public int PreviewFaces { get; set; } = 50_000;
+
+    /// <summary>Server memory for schematics players send in a session, all players together, in MiB.</summary>
+    [Comment("Memory for schematics players send this session, all players together, in MiB; the oldest go first when it is full."), Range(16, 4096)]
+    public int SchematicMemoryMiB { get; set; } = 256;
+
+    /// <summary>Prop templates the prop picker leaves out, besides Kiln Shaper's own list.</summary>
+    [Comment("Prop templates the prop picker leaves out, besides Kiln Shaper's own list.")]
+    public List<string> UnsafeProps { get; set; } = [];
+
+    /// <summary>The limits a tier name gives (admin, trusted, builder, limited), or null.</summary>
+    public ShaperGroupLimits? Find(string name)
+    {
+        var g = name.Trim().ToLowerInvariant() switch
+        {
+            "admin" => Admin,
+            "trusted" => Trusted,
+            "builder" => Builder,
+            "limited" => Limited,
+            _ => null,
+        };
+        if (g is not null) g.Name = name.Trim().ToLowerInvariant();
+        return g;
+    }
+
+    /// <summary>The tier <see cref="Groups"/> gives a permissions.json group, or null.</summary>
+    public string? TierOf(string permissionGroup)
+    {
+        foreach (var line in Groups)
+        {
+            int eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            if (string.Equals(line[..eq].Trim(), permissionGroup, StringComparison.OrdinalIgnoreCase)) return line[(eq + 1)..].Trim();
+        }
+        return null;
+    }
+}
+
+/// <summary>One limit group.</summary>
+public sealed class ShaperGroupLimits
+{
+    /// <summary>The tier's name (set by <see cref="ShaperServerSettings.Find"/>; not saved).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Name { get; set; } = "";
+
+    /// <summary>The largest selection in cells.</summary>
+    [Comment("The largest selection, in cells (0.5 m cubes)."), Range(1, 1L << 34)]
+    public long MaxSelectionCells { get; set; } = 256 * 1024;
+
+    /// <summary>Operations per minute (0: no limit).</summary>
+    [Comment("Operations per minute (0: no limit)."), Range(0, 10000)]
+    public int OperationsPerMinute { get; set; } = 60;
+
+    /// <summary>Brush strokes per second (0: no limit).</summary>
+    [Comment("Brush strokes per second (0: no limit)."), Range(0, 1000)]
+    public int BrushStrokesPerSecond { get; set; } = 10;
+
+    /// <summary>Edits must stay inside bases the player may build in.</summary>
+    [Comment("Edits must stay inside bases the player may build in (owner or member).")]
+    public bool OwnBasesOnly { get; set; }
+
+    /// <summary>No placing or changing props.</summary>
+    [Comment("No placing, moving or removing props.")]
+    public bool NoProps { get; set; }
+
+    /// <summary>The most props one edit may change.</summary>
+    [Comment("The most props one edit may change, including for admins. Default: 2000.")]
+    public int MaxPropsPerEdit { get; set; } = 2000;
+
+    /// <summary>No importing schematics from outside the server's library.</summary>
+    [Comment("No importing schematics (share codes, personal files) into the server.")]
+    public bool NoSchematicImport { get; set; }
+
+    /// <summary>The panel tabs the group may use.</summary>
+    [Comment("Panel tabs the group may use: Select, Shape, Brush, Clipboard, Schematics, Props, Chests, Zones, Tuning, History, Settings.")]
+    public List<string> Tabs { get; set; } = TabNames(ShaperTabs.Builder);
+
+    /// <summary>The admin group's defaults: 4 M cells, no rate limits, every tab.</summary>
+    public static ShaperGroupLimits AdminDefaults() => new()
+    {
+        Name = "admin", MaxSelectionCells = 4L << 20, OperationsPerMinute = 0, BrushStrokesPerSecond = 0,
+        Tabs = TabNames(ShaperTabs.All),
+    };
+
+    /// <summary>The builder group's defaults: 256 k cells, 60 operations a minute, 10 strokes a second, no chests, zones or
+    /// tuning.</summary>
+    public static ShaperGroupLimits BuilderDefaults() => new() { Name = "builder" };
+
+    /// <summary>The trusted group's defaults: 1 M cells, 120 operations a minute, 20 strokes a second.</summary>
+    public static ShaperGroupLimits TrustedDefaults() => new()
+    {
+        Name = "trusted", MaxSelectionCells = 1L << 20, OperationsPerMinute = 120, BrushStrokesPerSecond = 20,
+    };
+
+    /// <summary>The limited group's defaults: 32 k cells, 20 operations a minute, own bases only, no props or imports.</summary>
+    public static ShaperGroupLimits LimitedDefaults() => new()
+    {
+        Name = "limited", MaxSelectionCells = 32 * 1024, OperationsPerMinute = 20, BrushStrokesPerSecond = 5, OwnBasesOnly = true,
+        NoProps = true, NoSchematicImport = true,
+    };
+
+    /// <summary>The tabs as flags (unknown names are ignored).</summary>
+    public ShaperTabs TabFlags()
+    {
+        var t = ShaperTabs.None;
+        foreach (var n in Tabs)
+            if (Enum.TryParse<ShaperTabs>(n, ignoreCase: true, out var v)) t |= v;
+        return t;
+    }
+
+    /// <summary>Flags as names.</summary>
+    public static List<string> TabNames(ShaperTabs tabs) =>
+        Enum.GetValues<ShaperTabs>().Where(t => t is not ShaperTabs.None and not ShaperTabs.Builder and not ShaperTabs.All &&
+                                                (tabs & t) == t).Select(t => t.ToString()).ToList();
+}

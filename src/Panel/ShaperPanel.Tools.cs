@@ -1,0 +1,106 @@
+using System.Globalization;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
+
+namespace KilnShaper.Panel;
+
+public sealed partial class ShaperPanel
+{
+    private IShaperTool? armedTool;
+    public bool HasPreview => State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
+    public IShaperTool? ArmedTool => armedTool;
+    public void Disarm() { lock (gate) armedTool = null; }
+    public bool ArmTool(PanelDraft draft, string? name = null, double repeatsPerSecond = 0) => Arm(draft, name, repeatsPerSecond, close: true);
+    /// <summary>Arms a tool for the world. Brushes are the direct dab tool (they shape while held, no Enter); everything else
+    /// previews on the first click and applies on the second or on Enter. <paramref name="close"/> hands the world back.</summary>
+    private bool Arm(PanelDraft draft, string? name, double repeatsPerSecond, bool close)
+    {
+        lock (gate)
+        {
+            if (disposed || !session.Connected || !session.Grant.CanUse) return false;
+            Drop();
+            var snapshot = Snapshot(draft);
+            armedTool = draft.Operation == "brush"
+                ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused)
+                : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
+            if (close) Close();
+            Message = draft.Operation == "brush" ? "Hold left click on the ground to shape it. Each stroke is one undo step."
+                : "Click to see your change. Click again or press Enter to make it.";
+            return true;
+        }
+    }
+    /// <summary>A dab the server turned down for a reason the player should hear (not Busy): show it.</summary>
+    private void DabRefused(ShaperRefusal r) => incoming.Enqueue(() => Message = r.Text);
+    private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
+    { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };
+    private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats) : IShaperTool
+    {
+        private PanelDraft draft = original;
+        private CellPos? last;
+        private int offsetY;
+        public string Name => name;
+        public string ClickHint => "click to preview; click again or Enter to make the change";
+        public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
+        public void Primary(ShaperToolClick click)
+        {
+            lock (panel.gate)
+            {
+                if (panel.disposed || panel.Job.Active) return;
+                CellPos at;
+                try { at = new(click.Cell.X, checked(click.Cell.Y + offsetY), click.Cell.Z); }
+                catch (OverflowException) { return; }
+                if (last == at && panel.State.Phase == PreviewPhase.Loading) return;
+                if (last == at && panel.State.Phase == PreviewPhase.Ready) { panel.Apply(); return; }
+                var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+                parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
+                SelectionWire? footprint = null;
+                if (draft.Operation == "brush" || ShapeChoices.All.Any(s => s.Id == draft.Operation))
+                {
+                    int radius = Math.Clamp(Radius(parameters), 1, 128);
+                    int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, 256) : 8;
+                    bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch";
+                    try
+                    {
+                        footprint = new(SelectionShape.Cuboid, new CellBox(checked(at.X - radius), checked(at.Y - (column ? 0 : radius)), checked(at.Z - radius),
+                            2 * radius + 1, column ? height : 2 * radius + 1, 2 * radius + 1), 1, []);
+                    }
+                    catch (OverflowException) { return; }
+                }
+                if (panel.StageAt(draft with { Parameters = parameters }, footprint)) last = at;
+            }
+        }
+        public bool Secondary(ShaperToolClick click) { panel.Drop(); last = null; return true; }
+        // A typed brush size may be fractional (2.5); the server reaches ceil(radius) cells, so the marker and wheel do too.
+        private static int Radius(IReadOnlyDictionary<string, string> parameters) =>
+            double.TryParse(parameters.GetValueOrDefault("radius", "4"), NumberStyles.Float, CultureInfo.InvariantCulture, out double r) &&
+            double.IsFinite(r) ? (int)Math.Clamp(Math.Ceiling(r), 0, 128) : 4;
+        public bool TryWheel(int steps, KeyMods mods, bool vertical)
+        {
+            lock (panel.gate)
+            {
+                if (vertical) { offsetY = PanelNumbers.Step(offsetY, steps, -256, 256); panel.Drop(); last = null; return true; }
+                if (draft.Operation == "brush" && (mods & KeyMods.Alt) != 0)
+                {
+                    var brushParameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+                    double value = double.TryParse(brushParameters.GetValueOrDefault("strength", "1"), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed) ? parsed : 1;
+                    int nextStrength = PanelNumbers.Step((int)Math.Round(value * 100), steps * 5, 1, 100);
+                    brushParameters["strength"] = (nextStrength / 100d).ToString("R", CultureInfo.InvariantCulture);
+                    draft = draft with { Parameters = brushParameters };
+                    panel.strength = nextStrength; panel.Drop(); last = null;
+                    return true;
+                }
+                if ((mods & KeyMods.Shift) == 0) return false;
+                var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+                int current = Radius(parameters);
+                int next = PanelNumbers.Step(current, steps, 1, draft.Operation == "brush" ? 64 : 128);
+                parameters["radius"] = parameters["size"] = next.ToString(CultureInfo.InvariantCulture);
+                draft = draft with { Parameters = parameters };
+                panel.radius = next; panel.Drop(); last = null;
+                return true;
+            }
+        }
+    }
+}

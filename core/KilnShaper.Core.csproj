@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kiln Shaper's game-free core: selections, masks, patterns, operation kernels, clipboard transforms, schematic thumbnails.
+       No Kiln or game references: the mod (../KilnShaper.csproj) adapts these to Kiln.Build. Host-testable with plain dotnet test. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>KilnShaper.Core</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

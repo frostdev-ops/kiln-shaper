@@ -1,0 +1,92 @@
+{
+  "scaledShapes": {
+    "block-05m-x2": {
+      "of": "game:blueprint_voxel_block_05m",
+      "scale": 2
+    },
+    "block-05m-x3": {
+      "of": "game:blueprint_voxel_block_05m",
+      "scale": 3
+    },
+    "block-05m-x4": {
+      "of": "game:blueprint_voxel_block_05m",
+      "scale": 4
+    },
+    "block-1m-x2": {
+      "of": "game:blueprint_voxel_block_1m",
+      "scale": 2
+    },
+    "block-1m-x3": {
+      "of": "game:blueprint_voxel_block_1m",
+      "scale": 3
+    },
+    "block-1m-x4": {
+      "of": "game:blueprint_voxel_block_1m",
+      "scale": 4
+    },
+    "wall-2m-x2": {
+      "of": "game:blueprint_voxel_block_wall_straight_2m",
+      "scale": 2
+    },
+    "wall-2m-x3": {
+      "of": "game:blueprint_voxel_block_wall_straight_2m",
+      "scale": 3
+    },
+    "wall-2m-x4": {
+      "of": "game:blueprint_voxel_block_wall_straight_2m",
+      "scale": 4
+    },
+    "wall-4m-x2": {
+      "of": "game:blueprint_voxel_block_wall_straight_4m",
+      "scale": 2
+    },
+    "wall-4m-x3": {
+      "of": "game:blueprint_voxel_block_wall_straight_4m",
+      "scale": 3
+    },
+    "wall-4m-x4": {
+      "of": "game:blueprint_voxel_block_wall_straight_4m",
+      "scale": 4
+    },
+    "ceiling-2m-x2": {
+      "of": "game:blueprint_voxel_block_ceiling_2m",
+      "scale": 2
+    },
+    "ceiling-2m-x3": {
+      "of": "game:blueprint_voxel_block_ceiling_2m",
+      "scale": 3
+    },
+    "ceiling-2m-x4": {
+      "of": "game:blueprint_voxel_block_ceiling_2m",
+      "scale": 4
+    },
+    "ceiling-4m-x2": {
+      "of": "game:blueprint_voxel_block_ceiling_4m",
+      "scale": 2
+    },
+    "ceiling-4m-x3": {
+      "of": "game:blueprint_voxel_block_ceiling_4m",
+      "scale": 3
+    },
+    "ceiling-4m-x4": {
+      "of": "game:blueprint_voxel_block_ceiling_4m",
+      "scale": 4
+    },
+    "foundation-2m-x2": {
+      "of": "game:blueprint_voxel_block_foundation_2m",
+      "scale": 2
+    },
+    "foundation-2m-x3": {
+      "of": "game:blueprint_voxel_block_foundation_2m",
+      "scale": 3
+    },
+    "foundation-2m-x4": {
+      "of": "game:blueprint_voxel_block_foundation_2m",
+      "scale": 4
+    },
+    "foundation-4m-x2": {
+      "of": "game:blueprint_voxel_block_foundation_4m",
+      "scale": 2
+    }
+  }
+}

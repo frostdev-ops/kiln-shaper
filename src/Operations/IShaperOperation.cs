@@ -1,0 +1,227 @@
+using Kiln;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
+using KilnShaper.Server;
+
+namespace KilnShaper.Operations;
+
+/// <summary>What an operation is, for the pipeline's checks (which limits and protections apply).</summary>
+[Flags]
+public enum OperationTraits
+{
+    /// <summary>None: a state operation (selection, settings) that touches no world cell.</summary>
+    None = 0,
+    /// <summary>Needs a selection (the held one or the request's).</summary>
+    NeedsSelection = 1 << 0,
+    /// <summary>Changes the world (cells or props): base, protection and rate checks apply, and it is one undo entry.</summary>
+    Edits = 1 << 1,
+    /// <summary>Removes or overwrites what is there (excavate, set, cut, a Replace paste): protected objects refuse it.</summary>
+    Destructive = 1 << 2,
+    /// <summary>Places, moves or removes props: the group's "no props" refuses it.</summary>
+    Props = 1 << 3,
+    /// <summary>A brush stroke: the brush rate limit applies instead of the operations limit.</summary>
+    Brush = 1 << 4,
+    /// <summary>Brings in a schematic from outside the server's library: the group's "no schematic import" refuses it.</summary>
+    Import = 1 << 5,
+    /// <summary>Does not count against the operations-per-minute limit (selection edits, undo, redo).</summary>
+    Free = 1 << 6,
+    /// <summary>Allowed for a player without <c>shaper.use</c> (reading what one may do).</summary>
+    Public = 1 << 7,
+    /// <summary>Only reads (lists, catalogues, history, kept areas): its own per-player budget
+    /// (<see cref="Server.RequestPipeline.ReadBurst"/> at once, <see cref="Server.RequestPipeline.ReadsPerMinute"/> a minute),
+    /// apart from the edit budget, so opening a tab never makes the next edit "too fast".</summary>
+    Read = 1 << 8,
+}
+
+/// <summary>Where an operation will change the world, for the pipeline's checks before it runs.</summary>
+/// <param name="Box">The cells it may change (the bounds; may hold cells it leaves alone), or null for none.</param>
+/// <param name="Cells">How many cells it touches (for the size limit; the selection's count for a fill).</param>
+public readonly record struct OperationFootprint(CellBox? Box, long Cells)
+{
+    /// <summary>The existing entities this edit may change. Null checks every protected object in the area; an exact
+    /// set checks only those entities. Unknown protected objects always refuse the edit unless the admin opts in.</summary>
+    public IReadOnlySet<EntityId>? ProtectedTargets { get; init; }
+
+    /// <summary>No world change.</summary>
+    public static OperationFootprint None => new(null, 0);
+
+    /// <summary>A selection's footprint.</summary>
+    public static OperationFootprint Of(ISelection s) => new(s.Bounds, s.CellCount);
+}
+
+/// <summary>What an operation answers: a result for the client, or a refusal with a code and plain words.</summary>
+/// <param name="Ok">It ran.</param>
+/// <param name="Code">Why not (<see cref="RefusalCode.None"/> when <paramref name="Ok"/>).</param>
+/// <param name="Text">What happened or why not, in plain words.</param>
+/// <param name="CellsChanged">Cells changed.</param>
+/// <param name="JournalId">Kiln.Build's journal id of its undo entry, or 0.</param>
+/// <param name="Data">Values for the panel.</param>
+public sealed record OperationOutcome(bool Ok, RefusalCode Code, string Text, long CellsChanged = 0, long JournalId = 0,
+    ShaperArgs? Data = null)
+{
+    /// <summary>It ran.</summary>
+    public static OperationOutcome Done(string text, long cells = 0, long journal = 0, ShaperArgs? data = null) =>
+        new(true, RefusalCode.None, text, cells, journal, data);
+
+    /// <summary>It did not run.</summary>
+    public static OperationOutcome Refused(RefusalCode code, string text) => new(false, code, text);
+
+    /// <summary>The outcome of a job: <paramref name="done"/> when it wrote everything, else why it stopped.</summary>
+    public static OperationOutcome FromJob(JobOutcome job, string done)
+    {
+        if (job.Succeeded)
+            return Done(job.NotUndoable ? $"{done} It was too big to keep in your undo history." : done, job.CellsChanged, job.JournalId);
+        if (job.Canceled)
+            return Refused(RefusalCode.Failed, job.RollbackComplete ? "Canceled. Everything it changed is back as it was."
+                : "Canceled. Some of what it changed could not be put back.");
+        return Refused(RefusalCode.WorldRefused, string.IsNullOrWhiteSpace(job.Reason) ? "The world refused the change." : job.Reason);
+    }
+}
+
+/// <summary>One Shaper operation: <c>set</c>, <c>replace</c>, <c>copy</c>, <c>pos1</c>, <c>undo</c>... Each lane adds its
+/// operations to the <see cref="OperationRegistry"/>; the server's request pipeline checks permission, limits, bases and
+/// protected objects from <see cref="Traits"/>, <see cref="PermissionNode"/>, <see cref="Tab"/> and
+/// <see cref="Footprint"/>, then calls <see cref="RunAsync"/> on the tick thread. An operation never checks rights
+/// itself and never writes the world except through <see cref="OperationContext.World"/> (Kiln.Build with the player's
+/// owner and the request's Kept/Temporary switch).</summary>
+public interface IShaperOperation
+{
+    /// <summary>The id commands and requests use (lower case, no spaces): <c>set</c>, <c>pos1</c>.</summary>
+    string Id { get; }
+
+    /// <summary>The name players see ("Fill", "Corner 1").</summary>
+    string DisplayName { get; }
+
+    /// <summary>The panel tab it belongs to (a group's allowed tabs gate it).</summary>
+    ShaperTabs Tab { get; }
+
+    /// <summary>What it does, for the checks.</summary>
+    OperationTraits Traits { get; }
+
+    /// <summary>Request-specific rights and budget declarations; defaults to the operation's traits.</summary>
+    OperationTraits TraitsFor(ShaperRequest request) => Traits;
+
+    /// <summary>A permission node needed besides <c>shaper.use</c> (<c>shaper.props</c>, <c>shaper.zones</c>), or null.</summary>
+    string? PermissionNode { get; }
+
+    /// <summary>A one-line usage for <c>/sh help</c> ("set &lt;material&gt;").</summary>
+    string Usage { get; }
+
+    /// <summary>Whether it can answer a preview (<see cref="RequestFlags.Preview"/>). The pipeline refuses a preview of
+    /// an operation without it and never runs it. An operation that says yes must, when
+    /// <see cref="OperationContext.PreviewOnly"/> is set, change nothing: no world cell, no prop, no journal entry, no
+    /// item or chest, no kept area; it only reads and sends preview pages or data.</summary>
+    bool SupportsPreview => false;
+
+    /// <summary>Where it will change the world, decided before it runs; a refusal (bad arguments, nothing selected)
+    /// stops the request here.</summary>
+    OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal);
+
+    /// <summary>Runs it (tick thread). Long edits run as Kiln.Build jobs and report progress through the context.</summary>
+    Task<OperationOutcome> RunAsync(OperationContext context);
+}
+
+/// <summary>Everything an operation gets: who asked, what, the player's server state and the world.</summary>
+public sealed class OperationContext
+{
+    /// <summary>Builds a context (the pipeline does this).</summary>
+    public OperationContext(ShaperCaller caller, ShaperRequest request, PlayerShaperState state, IShaperWorld world,
+        ShaperGrant grant, ISelection? selection, Action<ShaperProgress>? progress, Action<ShaperPreviewPage>? preview,
+        CancellationToken cancel, ShaperServices? services = null, Func<Task>? nextTick = null)
+    {
+        Caller = caller;
+        Request = request;
+        State = state;
+        World = world;
+        Grant = grant;
+        Selection = selection;
+        this.progress = progress;
+        this.preview = preview;
+        Cancel = cancel;
+        Services = services;
+        this.nextTick = nextTick ?? (static async () => await Task.Yield());
+    }
+
+    private readonly Action<ShaperProgress>? progress;
+    private readonly Action<ShaperPreviewPage>? preview;
+    private readonly Func<Task> nextTick;
+
+    /// <summary>The server's services (settings, guard, locator, kept areas), or null in a bare test.</summary>
+    public ShaperServices? Services { get; }
+
+    /// <summary>Who asked.</summary>
+    public ShaperCaller Caller { get; }
+
+    /// <summary>The request (its id, arguments, flags, seed).</summary>
+    public ShaperRequest Request { get; }
+
+    /// <summary>The request's arguments.</summary>
+    public ShaperArgs Args => Request.Args;
+
+    /// <summary>The player's server state (corners, selection, clipboard, history owner).</summary>
+    public PlayerShaperState State { get; }
+
+    /// <summary>The world, through Kiln.Build (or a fake in tests).</summary>
+    public IShaperWorld World { get; }
+
+    /// <summary>What the player may do.</summary>
+    public ShaperGrant Grant { get; }
+
+    /// <summary>The selection this request uses (the request's own, else the held one), or null.</summary>
+    public ISelection? Selection { get; }
+
+    /// <summary>Canceled when the player cancels, leaves, or the server stops.</summary>
+    public CancellationToken Cancel { get; }
+
+    /// <summary>Whether this request only previews.</summary>
+    public bool PreviewOnly => (Request.Flags & RequestFlags.Preview) != 0;
+
+    /// <summary>The edit settings for Kiln.Build: the player's history owner, Kept or Temporary, bases and protection as
+    /// the pipeline allowed them.</summary>
+    public EditSettings Edit { get; internal set; } = EditSettings.Default;
+
+    /// <summary>Reports a job's progress to the player.</summary>
+    public void Progress(ShaperJobState state, long done, long total, string text) =>
+        progress?.Invoke(new ShaperProgress(Request.Id, state, done, total, text));
+
+    /// <summary>Sends one preview page to the player.</summary>
+    public void Preview(ShaperPreviewPage page) => preview?.Invoke(page);
+
+    /// <summary>Sends a surface (K3, <c>Build.Surface</c>) to the player as preview pages of one colour.</summary>
+    public int Preview(BuildSurface surface, PreviewKind kind)
+    {
+        int n = 0;
+        foreach (var page in PreviewPages.Split(Request.Id, surface.Pages(ShaperProtocol.PreviewPageBytes), kind, World.CellSize, World.Origin))
+        {
+            Preview(page);
+            n++;
+        }
+        return n;
+    }
+
+    /// <summary>Waits for the next server tick.</summary>
+    public Task NextTick() => nextTick();
+
+    /// <summary>Runs one sliced edit (Kiln.Build's <c>StartJob</c>) with this request's <see cref="Edit"/> settings: reports
+    /// progress to the player every few ticks, cancels it when the request is canceled (Kiln.Build puts back what it
+    /// wrote), and returns how it ended. One undo entry in the player's history.</summary>
+    public async Task<JobOutcome> RunJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, string? text = null)
+    {
+        var job = World.StartJob(box, edit, Edit);
+        using var reg = Cancel.Register(job.Cancel);
+        string label = text ?? Edit.Label;
+        int tick = 0;
+        while (!job.Completed.IsCompleted)
+        {
+            if (tick++ % ProgressEveryTicks == 0)
+                Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, label);
+            await NextTick();
+        }
+        var outcome = await job.Completed;
+        Progress(ShaperJobState.Done, job.Processed, job.Total, label);
+        return outcome;
+    }
+
+    /// <summary>Ticks between progress messages of <see cref="RunJob"/> (about 3 a second at 30 ticks a second).</summary>
+    public const int ProgressEveryTicks = 10;
+}

@@ -1,0 +1,61 @@
+using Kiln;
+
+namespace KilnShaper.Client;
+
+/// <summary>What Shaper mode takes from the game through K1's tool input. The mouse buttons only while no feature needs
+/// them (props' hammer, <see cref="IShaperClientFeature.YieldsPointer"/>): then clicks go to the game as usual.</summary>
+public static class ShaperInput
+{
+    /// <summary>Virtual-key codes Shaper mode uses.</summary>
+    public const uint Left = 0x01, Right = 0x02, Tab = 0x09, Enter = 0x0D, Escape = 0x1B, Delete = 0x2E, Q = 0x51, R = 0x52, M = 0x4D,
+        C = 0x43, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A;
+
+    /// <summary>Whether a feature needs the mouse buttons now.</summary>
+    public static bool Yielding(IEnumerable<IShaperClientFeature> features) => features.Any(f => f.YieldsPointer);
+
+    /// <summary>Offers the wheel to the features first (Q held: <c>vertical</c>), then says who handles it: a feature
+    /// that consumed it, or Shaper's own handling (vertical when Q is held). A feature that throws is reported to
+    /// <paramref name="failed"/> and skipped.</summary>
+    public static WheelRoute RouteWheel(IEnumerable<IShaperClientFeature> features, int steps, bool q, Action<Type, Exception>? failed)
+    {
+        foreach (var f in features)
+        {
+            try
+            {
+                if (f.TryWheel(steps, q)) return WheelRoute.Feature;
+            }
+            catch (Exception e)
+            {
+                failed?.Invoke(f.GetType(), e);
+            }
+        }
+        return q ? WheelRoute.OwnVertical : WheelRoute.Own;
+    }
+
+    /// <summary>The tool-input options for Shaper mode; <paramref name="yieldPointer"/> leaves the mouse buttons to the game.</summary>
+    public static ToolInputOptions Options(bool yieldPointer, bool hotbar, Action<KeyPress> onKey, Action<ToolInputWheel> onWheel,
+        Action<ToolInputEnd> onEnd) => new()
+    {
+        DisplayName = "Kiln Shaper",
+        Pointer = !yieldPointer,
+        Wheel = true,
+        Hotbar = hotbar,
+        Keys = [Tab, Enter, Escape, Delete, Q, R, M],
+        Chords = [new KeyChord(Z, KeyMods.Ctrl), new KeyChord(Y, KeyMods.Ctrl), new KeyChord(C, KeyMods.Ctrl),
+            new KeyChord(X, KeyMods.Ctrl), new KeyChord(V, KeyMods.Ctrl)],
+        OnKey = onKey,
+        OnWheel = onWheel,
+        OnEnd = onEnd,
+    };
+}
+
+/// <summary>Who handles a wheel notch in Shaper mode.</summary>
+public enum WheelRoute
+{
+    /// <summary>A feature consumed it.</summary>
+    Feature,
+    /// <summary>Shaper: air distance, or push/pull the looked-at face (Shift: all faces).</summary>
+    Own,
+    /// <summary>Shaper with Q held: move the selection up or down.</summary>
+    OwnVertical,
+}

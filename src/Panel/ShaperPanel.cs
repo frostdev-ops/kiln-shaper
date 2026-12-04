@@ -1,0 +1,343 @@
+using System.Collections.Concurrent;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Preview;
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Panel;
+
+/// <summary>The panel's client controller. All world changes are IShaperSession requests, never client Build calls.
+/// Start attaches drawing; M1 drives ticks; a host test can drive Tick without opening Kiln's overlay.</summary>
+public sealed partial class ShaperPanel : IShaperPanel
+{
+    private readonly object gate = new();
+    private readonly IShaperSession session;
+    private readonly ConcurrentQueue<Action> incoming = new();
+    private readonly PreviewRenderer renderer;
+    private readonly IDisposable stagingLease;
+    private int clientThread = Environment.CurrentManagedThreadId;
+    private int stageEpoch;
+    private IDisposable? renderSubscription;
+    private bool started, disposed, previewSucceeded, surfaceReceived, historyPreview, screenWasOpen;
+    private uint applyId, catalogId;
+    private readonly Dictionary<string, string> previewBindings = [];
+    public PreviewMarker? Marker { get; private set; }
+    private SelectionWire? frozenSelection;
+    private double cellSize;
+    private WorldPosition origin;
+    private int catalogOffset;
+    private readonly List<MaterialChoice> catalog = [];
+    private long stagedAt;
+    private UiWindow? card, flyout;
+    private KeyListener? keys;
+    /// <summary>The panel's clock in milliseconds (tests drive it).</summary>
+    internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
+    public bool IsOpen => State.Open;
+    void IShaperPanel.Apply() => Apply();
+    public PanelState State { get; } = new();
+    public JobView Job { get; } = new();
+    public string Message { get; private set; } = "Pick a tool to see it before making a change.";
+    public MaterialPicker Materials { get; private set; } = new([]);
+    public PanelHistory History { get; } = new();
+    public Color PatternColour { get; set; } = new(130, 200, 140, 180);
+    public int KeptAreas { get; private set; }
+    public ShaperPanel(IShaperSession session) : this(session, new KilnFaceBackend()) { }
+    public ShaperPanel(IShaperSession session, IPreviewFaceBackend backend)
+    {
+        this.session = session;
+        renderer = new(backend);
+        stagingLease = ShaperPanelStaging.Attach(Stage, ArmTool);
+        session.Preview += ReceivePreview; session.Result += ReceiveResult; session.Progress += ReceiveProgress;
+        session.Refusal += ReceiveRefusal; session.SelectionChanged += ReceiveSelection; session.GrantChanged += ReceiveGrant;
+    }
+    public void Start()
+    {
+        lock (gate)
+        {
+            if (started || disposed) return;
+            started = true;
+            ShaperPanelTabs.Discover();
+            temporary = session.Temporary;
+            if (Config.Find("kiln-shaper-client") is ModConfig<ShaperClientSettings> config)
+                renderer.FallbackBudget = Math.Clamp(config.Value.FallbackFaceBudget, 100, 10000);
+            renderSubscription = Events.On<RenderFrameEvent>(Frame);
+            ListenForKeys();
+            if (session.Connected) RequestCatalog();
+        }
+    }
+    public void Tick()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            clientThread = Environment.CurrentManagedThreadId;
+            while (incoming.TryDequeue(out var action)) action();
+            if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > 25_000)
+            { Drop(); Message = "The preview took too long. Please try again."; }
+            if (debounce.Due(Clock())) AutoPreview();
+            TickBlueprints();
+            if (!started) return;
+            if (!Kiln.Client.InGame || !session.Connected)
+            { ResetWorld(); return; }
+            if (State.Open && screenWasOpen && card is { Open: false }) Close();
+            if (State.Open && card is null && Ui.Available)
+            {
+                // A window, not a full screen: the world stays sharp and visible around the card (no backdrop), and the ring
+                // is drawn under it on the render frame. Shaper handles Esc, Tab and Enter itself (DrawCard).
+                card = Ui.Window("Kiln Shaper", DrawCard, new UiWindowOptions { Interactive = true, Backdrop = false, TitleBar = false,
+                    StartOpen = false, Width = CardWidth, Height = 520, PlacementId = "kiln-shaper.card" });
+                flyout = Ui.Window("Choose a material", DrawFlyout, new UiWindowOptions { Interactive = true, Backdrop = false, TitleBar = false,
+                    StartOpen = false, Width = 476, Height = 520, PlacementId = "kiln-shaper.materials" });
+            }
+            if (card is not null && card.Open != State.Open) { card.Open = State.Open; if (State.Open) placed = false; }
+            if (flyout is not null && flyout.Open != (State.Open && flyoutOpen)) { flyout.Open = State.Open && flyoutOpen; flyoutPlaced = false; }
+            screenWasOpen = card?.Open == true;
+        }
+    }
+    private void Frame(RenderFrameEvent frame)
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            renderer.Frame(frame);
+            if (frame.PlayHudShown) Marker?.Draw(frame.World);
+            if (State.Open && Palette.Open) DrawRing(frame.Draw, frame.Width, frame.Height);
+            else if (!State.Open && modeOn && frame.PlayHudShown) DrawGlance(frame.PlayHud, frame.Width, frame.Height);
+        }
+    }
+    public void Toggle() { lock (gate) { if (disposed) return; if (State.Open) Close(); else OpenPanel(); } }
+    private void OpenPanel() { if (!State.Open) { State.Toggle(); screenWasOpen = false; } }
+    public void Close()
+    {
+        lock (gate)
+        {
+            State.Close(); Palette.Escape(); flyoutOpen = false;
+            if (card is { Open: true }) card.Open = false;
+            if (flyout is { Open: true }) flyout.Open = false;
+        }
+    }
+    public void SetGrid(double size, WorldPosition gridOrigin)
+    {
+        if (!double.IsFinite(size) || size <= 0 || !double.IsFinite(gridOrigin.X) || !double.IsFinite(gridOrigin.Y) || !double.IsFinite(gridOrigin.Z)) return;
+        cellSize = size; origin = gridOrigin;
+    }
+    public bool Stage(PanelDraft draft) => StageAt(draft, null);
+    private bool StageAt(PanelDraft draft, SelectionWire? selectionOverride, bool auto = false)
+    {
+        lock (gate)
+        {
+            if (disposed || !session.Connected || !session.Grant.CanUse || Job.Active || State.Phase == PreviewPhase.Applying) return false;
+            if (started && Environment.CurrentManagedThreadId != clientThread)
+            {
+                var snapshot = Snapshot(draft);
+                var selection = selectionOverride ?? session.Selection.Selection;
+                selection = selection is null ? null : selection with { Polygon = selection.Polygon.ToArray() };
+                int epoch = stageEpoch;
+                incoming.Enqueue(() => { if (epoch == stageEpoch) StageAt(snapshot, selection, auto); });
+                return true;
+            }
+            Drop();
+            frozenSelection = (selectionOverride ?? session.Selection.Selection) is { } s ? s with { Polygon = s.Polygon.ToArray() } : null;
+            uint id = SendDraft(draft, RequestFlags.Preview, auto);
+            if (id == 0) { Message = "The server could not be reached. Please try again."; return false; }
+            if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
+            State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
+            previewSucceeded = surfaceReceived = historyPreview = false;
+            Message = "Preparing your preview";
+            return true;
+        }
+    }
+    /// <summary>The server key that marks an automatic preview refresh (s2-picks): it coalesces them per player and strips
+    /// the key before matching the apply's token, so applies and manual previews never carry it.</summary>
+    public const string AutoPreviewKey = "preview.auto";
+    private readonly HashSet<uint> autoPreviews = [];
+    private bool autoRetried;
+    private uint SendDraft(PanelDraft draft, RequestFlags flags, bool auto = false)
+    {
+        var args = new ShaperArgs();
+        if (draft.Parameters is not null) foreach (var (key, value) in draft.Parameters) args.Set(key, value);
+        if (auto && (flags & RequestFlags.Preview) != 0) args.Set(AutoPreviewKey, "1");
+        if (draft.Temporary) flags |= RequestFlags.Temporary;
+        if (draft.IncludeProtected) flags |= RequestFlags.IncludeProtected;
+        if (draft.Refund) flags |= RequestFlags.Refund;
+        if ((flags & RequestFlags.Preview) == 0) foreach (var (key, value) in previewBindings) args.Set(key, value);
+        // Send adds the session switch; freeze the per-edit choice even if the player changed it since preview.
+        bool was = session.Temporary;
+        try { session.Temporary = draft.Temporary; return session.Send(draft.Operation, args, flags, frozenSelection, unchecked((long)draft.Seed)); }
+        finally { session.Temporary = was; }
+    }
+    public bool Apply()
+    {
+        lock (gate)
+        {
+            if (disposed || !session.Connected || !session.Grant.CanUse) return false;
+            if (started && Environment.CurrentManagedThreadId != clientThread)
+            {
+                if (State.Phase != PreviewPhase.Ready) return false;
+                uint id = State.PreviewId;
+                incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
+                return true;
+            }
+            if (State.Apply() is not { } draft) return false;
+            applyId = SendDraft(draft, RequestFlags.None);
+            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); Message = "The server could not be reached. Please try again."; return false; }
+            Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = "Waiting for the server";
+            return true;
+        }
+    }
+    public void Drop()
+    {
+        lock (gate)
+        {
+            if (State.Phase == PreviewPhase.Applying) return;
+            stageEpoch++;
+            State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; previewBindings.Clear();
+            previewSucceeded = surfaceReceived = historyPreview = false;
+        }
+    }
+    public bool CancelJob()
+    {
+        lock (gate)
+        {
+            if (!Job.Cancel()) return false;
+            uint id = Job.Id;
+            if (started && Environment.CurrentManagedThreadId != clientThread) incoming.Enqueue(() => session.Cancel(id));
+            else session.Cancel(id);
+            return true;
+        }
+    }
+    private static bool Simple(PanelDraft draft) => draft.Operation is "set" or "walls" or "outline" or "floor" or "ceiling" &&
+        (draft.Parameters is null || !draft.Parameters.ContainsKey("mask"));
+    private void TryReady()
+    {
+        if (!previewSucceeded || State.Draft is not { } draft) return;
+        if (Simple(draft))
+        {
+            if (cellSize <= 0 || frozenSelection is not { } s) return;
+            var b = s.Bounds;
+            renderer.ShowBox(new(origin.X + b.X * cellSize, origin.Y + b.Y * cellSize, origin.Z + b.Z * cellSize),
+                new(origin.X + ((long)b.X + b.SizeX) * cellSize, origin.Y + ((long)b.Y + b.SizeY) * cellSize, origin.Z + ((long)b.Z + b.SizeZ) * cellSize), PatternColour);
+        }
+        else if (!surfaceReceived && Marker is null && !historyPreview) return;
+        if (State.Ready(State.PreviewId)) Message = historyPreview ? Message + " Enter makes the change; Esc drops it." : "Preview ready. Enter makes the change; Esc drops it.";
+    }
+    private void ReceivePreview(ShaperPreview p) => incoming.Enqueue(() =>
+    {
+        if (State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || p.Id != State.PreviewId) return;
+        if (renderer.Add(p)) { surfaceReceived = true; TryReady(); }
+        else { Drop(); Message = "The whole preview could not be shown. Try a smaller selection."; }
+    });
+    private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
+    {
+        if (ReadPanelResult(r) || ReadBlueprintResult(r)) return;
+        if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
+        if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
+        {
+            if (!r.Ok) { Drop(); Message = r.Text; return; }
+            historyPreview = State.Draft?.Operation is "undo" or "redo" && r.Data.GetInt("steps") > 0 && r.Data.Has("to");
+            if (historyPreview) previewBindings["to"] = r.Data.GetString("to");
+            Marker = PreviewMarker.Read(r.Data);
+            if (Marker is not null && r.Data.GetLong(ShaperPreviewKeys.Chest) > 0) previewBindings[ShaperPreviewKeys.Expected] = r.Data.GetString(ShaperPreviewKeys.Chest);
+            // The token binds Enter to the previewed plan, marker or not (clipboard/schem previews only send surfaces).
+            if (r.Data.Has(ShaperPreviewKeys.Token)) previewBindings[ShaperPreviewKeys.Token] = r.Data.GetString(ShaperPreviewKeys.Token);
+            if (historyPreview) Message = r.Text;
+            previewSucceeded = true; TryReady(); return;
+        }
+        if (r.Id != applyId || applyId == 0) return;
+        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; previewBindings.Clear(); applyId = 0; Message = r.Text;
+        if (r.Ok && r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
+    });
+    private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
+    private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
+    {
+        if (ReadPanelRefusal(r) || ReadBlueprintRefusal(r)) return;
+        if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
+        {
+            // A newer automatic preview replaced this one (s2 review): never news. If it was the one on screen, build it
+            // again after the pause, once, so a running change elsewhere can't start a loop.
+            if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
+            {
+                Drop();
+                if (!autoRetried) { autoRetried = true; debounce.Changed(Clock()); }
+            }
+            return;
+        }
+        if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
+        if (r.Id == State.PreviewId) { Drop(); Message = r.Text; }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; previewBindings.Clear(); applyId = 0; Message = r.Text; }
+    });
+    private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
+    private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
+    {
+        if (!session.Connected) { ResetWorld(); return; }
+        Drop();
+        if (!g.CanUse) Close();
+        else if (started) RequestCatalog();
+    });
+    private void ResetWorld()
+    {
+        Close(); Disarm();
+        if (Job.Active) Job.Complete(Job.Id);
+        State.Finish(State.PreviewId); Drop();
+        applyId = catalogId = historyId = keptId = 0;
+        cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
+        History.Replace([]); DisposePictures(); ResetBlueprints();
+    }
+    private void RequestCatalog()
+    {
+        catalog.Clear(); catalogOffset = 0;
+        catalogId = session.Send("panel.catalog", new ShaperArgs().Set("offset", 0));
+    }
+    private void CatalogResult(ShaperResult r)
+    {
+        catalogId = 0;
+        if (!r.Ok) { Message = r.Text; return; }
+        SetGrid(r.Data.GetDouble("cellSize"), new(r.Data.GetDouble("originX"), r.Data.GetDouble("originY"), r.Data.GetDouble("originZ")));
+        KeptAreas = r.Data.GetInt("kept");
+        foreach (var (key, value) in r.Data.Items)
+            if (key.StartsWith("m", StringComparison.Ordinal) && MaterialCatalogue.TryDecode(value) is { } choice && catalog.Count < 255) catalog.Add(choice);
+        SetMaterials(catalog);
+        int next = r.Data.GetInt("next", -1);
+        if (next > catalogOffset && next < 256) { catalogOffset = next; catalogId = session.Send("panel.catalog", new ShaperArgs().Set("offset", next)); }
+        TryReady();
+    }
+    public void SetMaterials(IEnumerable<MaterialChoice> choices)
+    {
+        Materials = new(choices);
+        if (material == 0 && Materials.Choices.FirstOrDefault() is { } first) { material = first.Material; PatternColour = first.Swatch; }
+    }
+    private void RequestFromUi(string op, ShaperArgs? args = null) => incoming.Enqueue(() => session.Send(op, args));
+    private void SavePreviewBudget(int budget)
+    {
+        renderer.FallbackBudget = Math.Clamp(budget, 100, 10000);
+        incoming.Enqueue(() =>
+        {
+            var config = Config.Find("kiln-shaper-client");
+            if (config is not null && !config.TrySet("fallbackFaceBudget", renderer.FallbackBudget, out var error))
+                Message = "The preview setting could not be saved. " + error;
+        });
+    }
+    public static string PlainOperation(string op) => op switch
+    { "set" => "Fill", "cyl" => "Round column", "excavate" => "Clear", "tapestry" => "Recolour", "paste" => "Paste", "hollow" => "Hollow out", _ => op.Length == 0 ? "Edit" : char.ToUpperInvariant(op[0]) + op[1..] };
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true; stagingLease.Dispose(); Disarm(); keys?.Dispose(); blueprintLife.Cancel();
+            session.Preview -= ReceivePreview; session.Result -= ReceiveResult; session.Progress -= ReceiveProgress;
+            session.Refusal -= ReceiveRefusal; session.SelectionChanged -= ReceiveSelection; session.GrantChanged -= ReceiveGrant;
+            renderSubscription?.Dispose(); card?.Dispose(); flyout?.Dispose(); renderer.Dispose(); DisposePictures(); DisposeArt();
+            while (incoming.TryDequeue(out _)) { }
+        }
+    }
+}
+
+public sealed record PanelHistoryEntry(long Id, string Name, long Cells, bool Undone);
+public sealed class PanelHistory
+{
+    private readonly List<PanelHistoryEntry> entries = [];
+    public IReadOnlyList<PanelHistoryEntry> Entries => entries;
+    public void Add(PanelHistoryEntry entry) { entries.RemoveAll(x => x.Id == entry.Id); entries.Insert(0, entry); if (entries.Count > 1024) entries.RemoveAt(1024); }
+    public void Replace(IEnumerable<PanelHistoryEntry> history) { entries.Clear(); entries.AddRange(history.Take(1024)); }
+}

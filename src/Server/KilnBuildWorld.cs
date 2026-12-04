@@ -1,0 +1,154 @@
+using Kiln;
+
+namespace KilnShaper.Server;
+
+/// <summary><see cref="IShaperWorld"/> on Kiln.Build (K2: transactions, sliced jobs, redo, per-owner history).
+/// Every edit names the player as its actor, so it lands in the player's own history (<c>player:&lt;id&gt;</c>).</summary>
+[ServerOnly]
+internal sealed class KilnBuildWorld : IShaperWorld
+{
+    public bool Available => Build.Available && Build.TransactionsAvailable && Build.JobsAvailable && Build.Grid is not null;
+
+    public string WhyUnavailable
+    {
+        get
+        {
+            if (!Build.Available) return "World editing isn't available on this server right now.";
+            if (Build.Grid is null) return "The world isn't running yet.";
+            if (!Build.TransactionsAvailable || !Build.JobsAvailable)
+                return "This server's Kiln is too old for Kiln Shaper (it needs Kiln 0.2.0-dev.32.16).";
+            return "";
+        }
+    }
+
+    public double CellSize => Build.Available ? Build.Grid?.CellSize ?? 0.5 : 0.5;
+
+    public WorldPosition Origin => Build.Available ? Build.Grid?.Origin ?? default : default;
+
+    public CellPos CellOf(WorldPosition p) => Build.Available ? Build.CellOf(p) : throw Off();
+
+    public WorldPosition CornerOf(CellPos c) => Build.Available ? Build.CornerOf(c) : throw Off();
+
+    public BuildOptions OptionsFor(EditSettings s) => new()
+    {
+        Actor = s.Actor,
+        Flags = Flags(s),
+        Journal = true,
+        Label = s.Label,
+    };
+
+    public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) =>
+        Build.JobsAvailable ? new Job(Build.StartJob(box, edit, OptionsFor(settings))) : throw Off();
+
+    public IShaperEditGroup BeginGroup(EditSettings settings) =>
+        Build.TransactionsAvailable ? new Group(Build.BeginTransaction(OptionsFor(settings)), settings) : throw Off();
+
+    public async Task<HistoryStep?> Undo(string owner)
+    {
+        if (!Build.Available) return null;
+        return Step(await Build.Undo(owner));
+    }
+
+    public async Task<HistoryStep?> Redo(string owner)
+    {
+        if (!Build.TransactionsAvailable) return null;
+        return Step(await Build.Redo(owner));
+    }
+
+    public IReadOnlyList<HistoryEntry> History(string owner) => Entries(Build.History(owner));
+
+    public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => Entries(Build.RedoHistory(owner));
+
+    public void ConfigureHistory(string owner, int entries, long cells) =>
+        Build.ConfigureHistory(new BuildHistoryDepth { Entries = entries, Cells = cells }, owner);
+
+    public void ForgetHistory(string owner)
+    {
+        var depth = Build.HistoryDepth(owner);
+        Build.ConfigureHistory(new BuildHistoryDepth { Entries = 0, Cells = depth.Cells }, owner);
+        Build.ConfigureHistory(depth, owner);
+    }
+
+    public long Release(CellBox box) => Build.Available ? Build.Release(box) : 0;
+
+    public Task<Voxel[]> ReadAsync(CellBox box) => Build.Available ? Build.ReadAsync(box, TimeSpan.FromSeconds(30)) : throw Off();
+
+    public bool? BlockOccupied(CellPos cell)
+    {
+        if (!Build.Available || !Capabilities.Is("build.block_info")) return null;
+        try
+        {
+            var corner = Build.CornerOf(cell);
+            double half = (Build.Grid?.CellSize ?? 0.5) / 2;
+            var r = Build.BlockAt(new WorldPosition(corner.X + half, corner.Y + half, corner.Z + half));
+            return r.Ok && r.Info is { } info ? info.Kind == BuildBlockKind.Building : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or BuildException)
+        {
+            return null;
+        }
+    }
+
+    private KilnUnavailableException Off() => new("kiln.build", WhyUnavailable);
+
+    internal static BuildFlags Flags(EditSettings s)
+    {
+        var f = BuildFlags.None;
+        if (s.Temporary) f |= BuildFlags.Transient;
+        if (s.InBases) f |= BuildFlags.InBases;
+        return f;
+    }
+
+    private static HistoryStep? Step(UndoResult? r) =>
+        r is null ? null : new(r.Id, r.Label, r.CellsRestored, r.CellsKept, r.Complete, r.Reason);
+
+    private static IReadOnlyList<HistoryEntry> Entries(IReadOnlyList<JournalInfo> list) =>
+        list.Select(j => new HistoryEntry(j.Id, j.Label, j.Cells, j.At)).ToArray();
+
+    private sealed class Job(BuildJob job) : IShaperJob
+    {
+        public BuildOptions Options => job.Options;
+
+        public long Total => job.Progress.TotalCells;
+
+        public long Processed => job.Progress.CellsProcessed;
+
+        public bool RollingBack => job.Progress.State == BuildJobState.RollingBack;
+
+        public void Cancel() => job.Cancel();
+
+        public Task<JobOutcome> Completed { get; } = Finish(job);
+
+        private static async Task<JobOutcome> Finish(BuildJob job)
+        {
+            var r = await job.Completed;
+            var p = job.Progress;
+            return new JobOutcome(r.Succeeded, r.Canceled, r.RollbackComplete, r.JournalId, p.CellsChanged, r.Reason,
+                r.NotUndoable);
+        }
+    }
+
+    private sealed class Group(BuildTransaction tx, EditSettings settings) : IShaperEditGroup
+    {
+        public BuildOptions Options => tx.Options;
+
+        public PasteOptions PasteOptions(PasteOptions? from = null) => new()
+        {
+            Rotation = from?.Rotation ?? 0,
+            Offset = from?.Offset ?? default,
+            Mode = from?.Mode ?? default,
+            Props = from?.Props ?? true,
+            ClearProps = from?.ClearProps ?? false,
+            LoadTimeout = from?.LoadTimeout ?? TimeSpan.FromSeconds(30),
+            Actor = settings.Actor,
+            Flags = (from?.Flags ?? BuildFlags.None) | Flags(settings),
+            Journal = true,
+            Label = settings.Label,
+            Transaction = tx,
+        };
+
+        public long Commit() => tx.Commit();
+
+        public void Dispose() => tx.Dispose();
+    }
+}

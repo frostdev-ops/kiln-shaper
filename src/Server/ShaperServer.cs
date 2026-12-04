@@ -1,0 +1,318 @@
+using Kiln;
+using GameClient = Kiln.Client;
+using KilnShaper.CommandLine;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Server;
+
+/// <summary>Kiln Shaper's server half: answers the channel's hello, requests and cancels, runs <c>/sh</c> and <c>//</c>
+/// commands, sends answers back (over the channel, or straight to the hosting game's own client), keeps the kept-area
+/// list per world, and builds the lanes' server features. Every world change goes through <see cref="Pipeline"/>.
+/// Tick thread.</summary>
+[ServerOnly]
+internal sealed class ShaperServer : IShaperReplies, IDisposable
+{
+    /// <summary>The WorldData key of the kept-area list.</summary>
+    public const string KeptKey = "kept-areas";
+
+    private readonly ModContext context;
+    private readonly Func<ShaperServerSettings> settings;
+    private readonly Dictionary<uint, ChunkJoiner> uploads = [];
+    private readonly HashSet<string> commandNames = new(StringComparer.Ordinal);
+    private readonly List<CommandRegistration> commands = [];
+    private Tools.ShaperCommandTree? trees;
+    private List<IShaperServerFeature> features = [];
+    private NetChannel? channel;
+    private uint nextCommandId;
+    private string? keptWorld;
+
+    public ShaperServer(ModContext context, Func<ShaperServerSettings> settings)
+    {
+        this.context = context;
+        this.settings = settings;
+        Registry = new OperationRegistry();
+        Services = new ShaperServices(new KilnBuildWorld(), new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
+            new KeptAreas(), line => context.Log.Info(line));
+        Pipeline = new RequestPipeline(Services, new ShaperPolicy(new KilnPermissionSource(), settings), this,
+            nextTick: async () => await context.Scheduler.NextTick());
+    }
+
+    public OperationRegistry Registry { get; }
+
+    public ShaperServices Services { get; }
+
+    public RequestPipeline Pipeline { get; }
+
+    /// <summary>Delivers a message to the hosting game's own client half (on the client main thread), or null.</summary>
+    public Action<object>? LocalClient { get; set; }
+
+    /// <summary>Registers nodes, operations, commands and features.</summary>
+    public void Start(NetChannel? net)
+    {
+        channel = net;
+        foreach (var (node, description) in ShaperNodes.All)
+            Permissions.Register(node, PermissionLevel.Admin, description);
+        int found = Registry.Discover(Services, failed: (t, e) => context.Log.Warn($"Kiln Shaper: operation {t.Name} failed to load: {e.Message}"));
+        int stubs = ShaperStubs.RegisterMissing(Registry);
+        RegisterCommands();
+        Registry.Added += op => RegisterDoubled(op.Id);
+        features = ShaperFeatures.StartServer(context, Services, (t, e) => context.Log.Warn($"Kiln Shaper: {t.Name} failed to start: {e.Message}"));
+        context.Log.Info($"Kiln Shaper server: {found} actions, " + (stubs > 0 ? $"{stubs} still to come, " : "") + $"{features.Count} features.");
+    }
+
+    // ---- channel ----
+
+    public void OnHello(ShaperHello hello, NetContext net)
+    {
+        var state = Pipeline.StateOf(net.Player);
+        state.Protocol = hello.Protocol;
+        Tools.WandHeldServer.Resync(net.Player);
+        net.Reply(Welcome(net.Player, hello.Protocol));
+    }
+
+    public void OnRequest(ShaperRequest request, NetContext net) => _ = Answer(Caller(net.Player, false), request);
+
+    public void OnCancel(ShaperCancel cancel, NetContext net) => Pipeline.Cancel(net.Player, cancel.Id);
+
+    public void OnChunk(ShaperChunk chunk, NetContext net)
+    {
+        if (!uploads.TryGetValue(net.Player.Value, out var joiner)) uploads[net.Player.Value] = joiner = new ChunkJoiner();
+        var payload = joiner.Add(chunk, out var error);
+        if (error is not null) context.Log.Warn($"Kiln Shaper: upload from player {net.Player.Value} dropped: {error}");
+        if (payload is not null) Pipeline.StateOf(net.Player).Extra[PayloadKey(chunk.Id)] = payload;
+    }
+
+    /// <summary>The <see cref="PlayerShaperState.Extra"/> key of a finished upload (a request's <c>Payload</c>).</summary>
+    public static string PayloadKey(uint id) => "payload." + id;
+
+    /// <summary>The hosting game's own client: hello.</summary>
+    public void LocalHello(EntityId player, ShaperHello hello)
+    {
+        Pipeline.StateOf(player).Protocol = hello.Protocol;
+        Tools.WandHeldServer.Resync(player);
+        SendTo(player, Welcome(player, hello.Protocol));
+    }
+
+    /// <summary>The hosting game's own client: a request.</summary>
+    public void LocalRequest(EntityId player, ShaperRequest request) => _ = Answer(Caller(player, false), request);
+
+    /// <summary>The hosting game's own client: a cancel.</summary>
+    public void LocalCancel(EntityId player, uint id) => Pipeline.Cancel(player, id);
+
+    private ShaperWelcome Welcome(EntityId player, int protocol)
+    {
+        if (protocol != ShaperProtocol.Version)
+            return new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with
+            {
+                Text = "Your Kiln Shaper is a different version from the server's. Update it to use Shaper here.",
+            });
+        var world = Services.World;
+        return world.Available
+            ? new ShaperWelcome(ShaperProtocol.Version, Pipeline.Grant(player), world.CellSize, world.Origin)
+            : new ShaperWelcome(ShaperProtocol.Version, Pipeline.Grant(player));
+    }
+
+    private async Task Answer(ShaperCaller caller, ShaperRequest request)
+    {
+        OperationOutcome outcome;
+        try { outcome = await Submit(caller, request); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            context.Log.Warn($"Kiln Shaper: request {request.Op} failed: {e.Message}");
+            outcome = OperationOutcome.Refused(RefusalCode.Failed, "Something went wrong. The server's log has the details.");
+        }
+        if (outcome.Ok)
+            SendTo(caller.Player, new ShaperResult(request.Id, request.Op, true, outcome.CellsChanged, outcome.JournalId, outcome.Text,
+                outcome.Data ?? ShaperArgs.Empty));
+        else SendTo(caller.Player, new ShaperRefusal(request.Id, request.Op, outcome.Code, outcome.Text));
+    }
+
+    /// <summary>Runs a request through the pipeline, keeping the kept-area list per world and saved.</summary>
+    private async Task<OperationOutcome> Submit(ShaperCaller caller, ShaperRequest request)
+    {
+        LoadKept();
+        int before = Services.Kept.Chunks;
+        var outcome = await Pipeline.Submit(caller, request);
+        if (request.Op == Tools.ShaperCommandTree.SchematicOp) trees?.SchematicsChanged();
+        if (Services.Kept.Chunks != before) SaveKept();
+        if (request.Payload != 0) Pipeline.StateOf(caller.Player).Extra.Remove(PayloadKey(request.Payload));
+        return outcome;
+    }
+
+    // ---- commands ----
+
+    private void RegisterCommands()
+    {
+        if (!Chat.Available) return;
+        // s1-tools: // commands that take materials or schematic names get typed trees with Tab completion.
+        if (Commands.DoubledPrefixAvailable)
+        {
+            // Schematic names to complete: the player's server copies and the server library (M11), cached by the library.
+            Tools.ShaperCommandTree.SchematicNames ??= Ops.SchemNames.For;
+            trees = new Tools.ShaperCommandTree(context, Services, RunCommand, m => context.Log.Warn(m));
+        }
+        commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, "<action> [words]",
+            "Kiln Shaper: select and shape the world. /sh help lists the actions.", "shaper"));
+        foreach (var op in Registry.All) RegisterDoubled(op.Id);
+        RegisterDoubled("blueprint");
+        RegisterDoubled("bp");
+    }
+
+    private void RegisterDoubled(string id)
+    {
+        if (id.Contains('.') || !commandNames.Add(id) || !Chat.Available || !Commands.DoubledPrefixAvailable) return;
+        if (trees?.TryRegister(id) == true) return;
+        try
+        {
+            commands.Add(Commands.Register("/" + id, c => RunCommand(c, id), CommandPermission.Everyone, null,
+                $"Kiln Shaper: /sh {id}"));
+        }
+        catch (ArgumentException e) { context.Log.Warn($"Kiln Shaper: //{id} is taken ({e.Message}); /sh {id} still works."); }
+    }
+
+    private void RunCommand(CommandContext c, string? op)
+    {
+        var player = c.Source.Player;
+        if (player.IsNone)
+        {
+            c.Fail("Only a player in the world can use Kiln Shaper.");
+            return;
+        }
+        var parsed = ShaperCommandLine.Parse(c.Args, op, settings().TemporaryByDefault, out var error);
+        if (parsed is null)
+        {
+            c.Fail(error);
+            return;
+        }
+        if (parsed.Op == "cancel")
+        {
+            c.Reply(Pipeline.Cancel(player, 0) ? "Canceling your change; what it did so far is being put back." : "Nothing of yours is running.");
+            return;
+        }
+        var caller = Caller(player, true, c.Source.Name);
+        var request = new ShaperRequest(0x8000_0000u | ++nextCommandId, parsed.Op, null, parsed.Args, parsed.Flags);
+        var task = Submit(caller, request);
+        if (task.IsCompleted)
+        {
+            Respond(c, request, task.Result);
+            return;
+        }
+        c.Reply("Working on it...");
+        _ = Later(task, request, player);
+    }
+
+    private void Respond(CommandContext c, ShaperRequest request, OperationOutcome outcome)
+    {
+        ForwardMode(c.Source.Player, request, outcome);
+        if (outcome.Ok) c.Reply(outcome.Text);
+        else c.Fail(outcome.Text);
+    }
+
+    private async Task Later(Task<OperationOutcome> task, ShaperRequest request, EntityId player)
+    {
+        var outcome = await task;
+        ForwardMode(player, request, outcome);
+        if (Chat.Available) Chat.Tell(player, outcome.Text);
+    }
+
+    /// <summary>A command whose result the player's client acts on (wand: Shaper mode; <see cref="ClientCommand"/>: a
+    /// client-run command) also goes to the client.</summary>
+    private void ForwardMode(EntityId player, ShaperRequest request, OperationOutcome outcome)
+    {
+        if (ToClient(outcome))
+            SendTo(player, new ShaperResult(request.Id, request.Op, true, 0, 0, outcome.Text, outcome.Data!));
+    }
+
+    /// <summary>Whether a command's result has to reach the player's client half.</summary>
+    internal static bool ToClient(OperationOutcome outcome) =>
+        outcome.Ok && (outcome.Data?.Get(WandOperation.ModeKey) is not null || outcome.Data?.Get(ClientCommand.Key) is not null);
+
+    // ---- events ----
+
+    public void PlayerLeft(EntityId player)
+    {
+        Pipeline.Forget(player);
+        uploads.Remove(player.Value);
+        Services.Schematics.Forget(player);
+    }
+
+    public void PermissionsChanged()
+    {
+        foreach (var player in Players.Available ? Players.All.Select(p => p.Entity).ToArray() : [])
+            if (Pipeline.TryGetState(player, out var s) && s.Protocol != 0)
+                SendTo(player, Welcome(player, s.Protocol));
+    }
+
+    public void Stopping()
+    {
+        SaveKept();
+        Pipeline.Clear();
+        uploads.Clear();
+        keptWorld = null;
+        Services.Kept.Clear();
+    }
+
+    // ---- kept areas ----
+
+    private void LoadKept()
+    {
+        string? world;
+        try { world = WorldData.WorldId; }
+        catch (KilnUnavailableException) { return; }
+        if (world is null || world == keptWorld) return;
+        keptWorld = world;
+        Services.Kept.UseCellSize(Services.World.CellSize);
+        try { Services.Kept.Load(WorldData.TryGet<KeptAreasData>(KeptKey, out var data) ? data : null); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            context.Log.Warn($"Kiln Shaper: the kept-area list could not be read ({e.Message}); starting a new one.");
+            Services.Kept.Clear();
+        }
+    }
+
+    private void SaveKept()
+    {
+        if (keptWorld is null) return;
+        try { WorldData.Set(KeptKey, Services.Kept.Data()); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            context.Log.Warn($"Kiln Shaper: the kept-area list could not be saved ({e.Message}).");
+        }
+    }
+
+    // ---- sending ----
+
+    private ShaperCaller Caller(EntityId player, bool fromCommand, string? name = null)
+    {
+        var p = Players.Available ? Players.Find(player) : null;
+        return new ShaperCaller(player, name ?? p?.Name ?? $"player {player.Value}", p?.SteamId ?? 0, fromCommand);
+    }
+
+    private void SendTo<T>(EntityId player, T message) where T : INetMessage<T>
+    {
+        if (LocalClient is { } local && GameClient.IsHosting && player == GameClient.LocalPlayer)
+        {
+            object boxed = message;
+            GameClient.Post(() => local(boxed));
+            return;
+        }
+        channel?.SendTo(player, message);
+    }
+
+    void IShaperReplies.Progress(EntityId player, ShaperProgress progress) => SendTo(player, progress);
+
+    void IShaperReplies.Preview(EntityId player, ShaperPreviewPage page) => SendTo(player, page);
+
+    void IShaperReplies.Selection(EntityId player, ShaperSelectionState state) => SendTo(player, state);
+
+    public void Dispose()
+    {
+        ShaperFeatures.Stop(features, (t, e) => context.Log.Warn($"Kiln Shaper: {t.Name} failed to stop: {e.Message}"));
+        foreach (var c in commands) c.Dispose();
+        commands.Clear();
+        trees?.Dispose();
+        trees = null;
+        Pipeline.Clear();
+    }
+}

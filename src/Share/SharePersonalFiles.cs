@@ -1,0 +1,40 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text.Json;
+using KilnShaper.Core.Schematics;
+
+namespace KilnShaper.Share;
+
+public static class SharePersonalFiles
+{
+    public static string Save(string directory, string name, byte[] bytes, CancellationToken cancel)
+    {
+        ShareFiles.Validate(bytes); cancel.ThrowIfCancellationRequested();
+        if (!ShareServerLibrary.SafeName(name)) throw new InvalidDataException("The saved blueprint name is invalid.");
+        Directory.CreateDirectory(directory);
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("The blueprint folder cannot be a link.");
+        string path = Path.Combine(directory, name + ".kschem");
+        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("The saved blueprint cannot be a link.");
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { File.WriteAllBytes(temp, bytes); cancel.ThrowIfCancellationRequested(); File.Move(temp, path, true); return path; }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+    public static byte[] Thumbnail(byte[] bytes)
+    {
+        var header = ShareFiles.Validate(bytes);
+        if (header.Shaper?.ThumbnailPng is { } embedded)
+        {
+            SharePng.Validate(embedded); return embedded;
+        }
+        byte[] prefix = ShareFiles.Prefix(bytes); using var packed = new MemoryStream(bytes, prefix.Length, bytes.Length - prefix.Length, false);
+        using var deflate = new DeflateStream(packed, CompressionMode.Decompress);
+        byte[] raw = new byte[checked((int)header.CellCount * 2)]; deflate.ReadExactly(raw); var cells = new ushort[checked((int)header.CellCount)];
+        for (int i = 0; i < cells.Length; i++) cells[i] = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(i * 2));
+        using var json = JsonDocument.Parse(prefix.AsMemory(16, prefix.Length - 20));
+        var props = json.RootElement.GetProperty("props").EnumerateArray().Select(p =>
+        {
+            var pos = p.GetProperty("pos"); return new ThumbnailProp(pos[0].GetDouble() / header.CellSize, pos[1].GetDouble() / header.CellSize, pos[2].GetDouble() / header.CellSize);
+        }).ToArray();
+        return SchematicThumbnails.Render(header.Size, cells, new Dictionary<byte, ThumbnailColor>(), props).Png;
+    }
+}

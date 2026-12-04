@@ -1,0 +1,141 @@
+using System.Buffers.Binary;
+using Kiln;
+using KilnShaper.Core.Ops;
+using KilnShaper.Core.Schematics;
+using KilnShaper.Protocol;
+using SCellPos = KilnShaper.Core.CellPos;
+using SCellBox = KilnShaper.Core.CellBox;
+
+namespace KilnShaper.Panel;
+
+public sealed partial class ShaperPanel
+{
+    private SchematicLibrary? library;
+    private readonly PanelPictureCache<UiImage> pictures = new(48);
+    private readonly Dictionary<int, byte[]> shapePng = [];
+    private uint historyId, keptId;
+    private int historyOffset, keptOffset;
+    private readonly List<PanelHistoryEntry> historyRows = [];
+    public IReadOnlyList<int> KeptAreaNumbers => keptRows.Select(x => x.Index).ToArray();
+    private sealed record KeptRow(int Index, int Chunks);
+    private readonly List<KeptRow> keptRows = [];
+    public void SetLibraryDirectory(string path)
+    {
+        lock (gate)
+        {
+            library = new(path);
+            incoming.Enqueue(() => { library.Rescan(); });
+        }
+    }
+    /// <summary>Uses the same core geometry as the edit and M4's isometric renderer, rather than generic icon artwork.</summary>
+    public static byte[] ShapeThumbnail(ShapeChoice choice)
+    {
+        const int n = 11;
+        var cells = new ushort[n * n * n];
+        var bounds = new SCellBox(0, 0, 0, n, n, n);
+        Generation? generation = choice.Shape is { } shape
+            ? shape == GenerateKind.Line ? Generation.Line(new(1, 1, 1), new(9, 9, 9), 2) : new(shape, bounds)
+            : null;
+        for (int z = 0; z < n; z++) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+        {
+            bool round = (x - 5) * (x - 5) + (z - 5) * (z - 5) <= 25;
+            bool roundWall = round && (x - 5) * (x - 5) + (z - 5) * (z - 5) >= 16;
+            bool filled = generation?.Contains(new SCellPos(x, y, z)) ?? choice.Masonry switch
+            {
+                MasonryKind.BoxSolid => true,
+                MasonryKind.BoxWalls => x == 0 || x == n - 1 || z == 0 || z == n - 1,
+                MasonryKind.BoxFloor => y == 0,
+                MasonryKind.RoundSolid => round,
+                MasonryKind.RoundWalls => roundWall,
+                MasonryKind.RoundFloor => round && y == 0,
+                _ => false
+            };
+            if (filled) cells[(z * n + y) * n + x] = 0xff01;
+        }
+        return SchematicThumbnails.Render(new(n, n, n), cells, new Dictionary<byte, ThumbnailColor> { [1] = new(170, 185, 165) }).Png;
+    }
+    private UiImage? Picture(string key, byte[]? png)
+    {
+        if (png is null || !SafePicture(png)) return null;
+        return pictures.Get(key, () => Ui.LoadImage(png));
+    }
+    public static bool SafePicture(ReadOnlySpan<byte> png)
+    {
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        return png.Length is >= 33 and <= 524_288 && png[..8].SequenceEqual(signature) &&
+            png.Slice(12, 4).SequenceEqual("IHDR"u8) &&
+            BinaryPrimitives.ReadUInt32BigEndian(png[16..]) is >= 1 and <= 512 &&
+            BinaryPrimitives.ReadUInt32BigEndian(png[20..]) is >= 1 and <= 512;
+    }
+    /// <summary>The integration's export chooser supplies pack rules and a destination; no implicit writes to the game folder.</summary>
+    public event Action<SchematicLibraryEntry>? SchematicExportRequested;
+    public void RefreshHistory()
+    {
+        lock (gate)
+        {
+            if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(RefreshHistory); return; }
+            historyRows.Clear(); historyOffset = 0;
+            historyId = session.Send("history", new ShaperArgs().Set("offset", 0).Set("limit", 12));
+        }
+    }
+    public void RefreshKept()
+    {
+        lock (gate)
+        {
+            if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(RefreshKept); return; }
+            keptRows.Clear(); keptOffset = 0;
+            keptId = session.Send("kept", new ShaperArgs().Set("offset", 0).Set("limit", 12));
+        }
+    }
+    private bool ReadPanelResult(ShaperResult result)
+    {
+        if (result.Id == historyId && historyId != 0)
+        {
+            historyId = 0;
+            if (result.Ok && result.Data.GetInt("offset") == historyOffset)
+            {
+                foreach (var list in new[] { "undo", "redo" })
+                    for (int i = 0; i < Math.Clamp(result.Data.GetInt(list), 0, 12); i++)
+                        historyRows.Add(new(result.Data.GetLong($"{list}.{i}.id"), result.Data.GetString($"{list}.{i}.label", "Edit"), result.Data.GetLong($"{list}.{i}.cells"), list == "redo"));
+                History.Replace(historyRows.DistinctBy(x => (x.Id, x.Undone)).Take(Math.Clamp(session.Grant.HistoryEntries, 0, 1024)));
+                int next = result.Data.GetInt("next", -1);
+                if (result.Data.GetBool("more") && next > historyOffset && next <= 2048)
+                {
+                    historyOffset = next;
+                    historyId = session.Send("history", new ShaperArgs().Set("offset", next).Set("limit", 12));
+                }
+            }
+            Message = result.Text; return true;
+        }
+        if (result.Id == keptId && keptId != 0)
+        {
+            keptId = 0;
+            if (result.Ok && result.Data.GetInt("offset") == keptOffset)
+            {
+                KeptAreas = result.Data.GetInt("total");
+                for (int i = 0; i < Math.Clamp(result.Data.GetInt("count"), 0, 12); i++)
+                {
+                    int number = result.Data.GetInt($"area.{i}.index");
+                    if (number > 0 && keptRows.All(x => x.Index != number)) keptRows.Add(new(number, result.Data.GetInt($"area.{i}.chunks")));
+                }
+                int next = result.Data.GetInt("next", -1);
+                if (result.Data.GetBool("more") && next > keptOffset && next <= 4096)
+                {
+                    keptOffset = next;
+                    keptId = session.Send("kept", new ShaperArgs().Set("offset", next).Set("limit", 12));
+                }
+            }
+            Message = result.Text; return true;
+        }
+        return false;
+    }
+    private bool ReadPanelRefusal(ShaperRefusal refusal)
+    {
+        if ((refusal.Id != historyId || historyId == 0) && (refusal.Id != keptId || keptId == 0)) return false;
+        if (refusal.Id == historyId) historyId = 0;
+        if (refusal.Id == keptId) keptId = 0;
+        Message = refusal.Text;
+        return true;
+    }
+    private void DisposePictures() => pictures.Dispose();
+}

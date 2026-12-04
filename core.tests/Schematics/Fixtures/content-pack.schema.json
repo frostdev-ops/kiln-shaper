@@ -1,0 +1,901 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "content-pack.schema.json",
+  "title": "Kiln data pack (content/*.json), format 1",
+  "description": "kiln.content's and kiln.gamedata's data packs: rules over the game's registries (items, recipes, loot, drops, templates, arsenals, sequences, buffs, perks, skills, itemdata), typed gear values (gear, gearRules), new items / recipes and gamedata clones (\"add\" lists), and sections of other services (creatures, structures). Read by native/services/content (nlohmann::json with comments allowed; trailing commas are NOT allowed). Field paths come from the game's reflection at run time, so this schema checks the document's shape; `kiln lint` checks names and paths against the game-data catalog. Docs: docs/kiln/services/content.md, gamedata.md, creatures.md.",
+  "type": "object",
+  "x-kiln-docs": "docs/kiln/services/content.md#data-packs",
+  "properties": {
+    "format": { "const": 1, "type": "integer", "description": "1 (optional). Another value refuses the whole file." },
+    "comment": { "description": "Free text, ignored." },
+    "items": { "$ref": "#/$defs/itemsSection" },
+    "recipes": { "$ref": "#/$defs/recipesSection" },
+    "loot": { "$ref": "#/$defs/lootSection" },
+    "drops": { "$ref": "#/$defs/dropsSection" },
+    "options": { "$ref": "#/$defs/options" },
+    "templates": { "$ref": "#/$defs/templatesSection" },
+    "arsenals": { "$ref": "#/$defs/arsenalsSection" },
+    "sequences": { "$ref": "#/$defs/sequencesSection" },
+    "buffs": { "$ref": "#/$defs/buffsSection" },
+    "perks": { "$ref": "#/$defs/perksSection" },
+    "skills": { "$ref": "#/$defs/skillsSection" },
+    "itemdata": { "$ref": "#/$defs/itemdataSection" },
+    "creatures": { "$ref": "#/$defs/creaturesSection" },
+    "gear": { "$ref": "#/$defs/gearSection" },
+    "registry": {
+      "$ref": "registry-section.schema.json",
+      "description": "Edits of Kiln registries (experimental, KILNX031): every mod's add, then alter, then final, by Kiln ids and Kiln fields (docs/kiln/modding/registries/README.md). Read by the registry stage at start, not applied with the pack's other sections; fields that apply now or at world load follow a pack's hot reload."
+    },
+    "gearRules": { "$ref": "#/$defs/gearRules" },
+    "abilities": { "description": "Reserved for Kiln.Abilities (a known section name; no service reads it yet).", "x-kiln-docs": "docs/kiln/services/gamedata.md#pack-sections-of-other-services" },
+    "structures": { "$ref": "#/$defs/structuresSection" }
+  },
+  "patternProperties": { "^@": { "description": "Keys starting with @ are skipped (the content sync's @fields, @definitions)." } },
+  "additionalProperties": true,
+  "x-kiln-unknownKeys": "warning",
+  "x-kiln-unknownKeysMessage": "unknown section (kiln.content ignores it unless a service registers it with Content.RegisterSection)",
+  "$defs": {
+    "gearNumber": {
+      "description": "A number in the tooltip's own units, or an op relative to the game's value of the item: {\"mul\": 1.2}, {\"add\": 5}, {\"set\": 30}, \"min\", \"max\", \"raiseOnly\", \"lowerOnly\".",
+      "anyOf": [
+        { "type": "number" },
+        {
+          "type": "object",
+          "properties": {
+            "set": { "type": "number" },
+            "mul": { "type": "number" },
+            "add": { "type": "number" },
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "raiseOnly": { "type": "boolean" },
+            "lowerOnly": { "type": "boolean" }
+          },
+          "additionalProperties": false,
+          "minProperties": 1
+        }
+      ]
+    },
+    "gearSection": {
+      "type": "object",
+      "description": "Typed values of item types in the numbers the game's tooltip shows (\"<selector>\": {gear rule}): kiln.content solves them into item fields per matched item, as layers of the pack's mod, after the items section. Docs: docs/kiln/services/content.md#gear-values.",
+      "x-kiln-docs": "docs/kiln/services/content.md#gear-values",
+      "properties": {
+        "add": { "not": {}, "x-kiln-message": "new items go in the items section's \"add\" list; gear rules change items" }
+      },
+      "propertyNames": { "$ref": "#/$defs/itemSelector" },
+      "additionalProperties": { "$ref": "#/$defs/gearRule" }
+    },
+    "gearRule": {
+      "type": "object",
+      "description": "The gear values of every item the selector matches. Other keys are item field paths, as in the items section (the typed keys win where both name one field).",
+      "x-kiln-docs": "docs/kiln/services/content.md#gear-values",
+      "properties": {
+        "@where": {
+          "$ref": "#/$defs/where",
+          "x-kiln-fields": "items",
+          "description": "Conditions on the game's original values of the item, as in the items section.",
+          "properties": {
+            "output": { "not": {}, "x-kiln-message": "output / input conditions are for recipes" },
+            "input": { "not": {}, "x-kiln-message": "output / input conditions are for recipes" }
+          }
+        },
+        "@refs": { "type": "boolean", "description": "Opt in to changing the perk slots of game items (perks), as in the items section." },
+        "power": { "$ref": "#/$defs/gearNumber", "description": "The damage the tooltip shows at the item's lowest level (levels, else the game's), solved into damageSetup.dmgMod with the item's speed. 0..100000." },
+        "speed": { "$ref": "#/$defs/gearNumber", "description": "damageSetup.speedMod: the damage factor of the weapon's speed class (it multiplies the damage; the attack speed is the animation). More than 0, at most 100. Alone it changes the tooltip's damage: give power too to keep it." },
+        "damage": {
+          "type": "object",
+          "description": "Shares of the damage per kind (0.5 = half; the game's weapons add up to 1), and for wood, stone, metal and explosion the whole numbers the game keeps for what a tool harvests and breaks. Kinds not named keep their value.",
+          "properties": {
+            "cut": { "$ref": "#/$defs/gearNumber" }, "pierce": { "$ref": "#/$defs/gearNumber" }, "blunt": { "$ref": "#/$defs/gearNumber" },
+            "fire": { "$ref": "#/$defs/gearNumber" }, "ice": { "$ref": "#/$defs/gearNumber" }, "shroud": { "$ref": "#/$defs/gearNumber" },
+            "fog": { "$ref": "#/$defs/gearNumber", "description": "The game's name of shroud." },
+            "lightning": { "$ref": "#/$defs/gearNumber" }, "poison": { "$ref": "#/$defs/gearNumber" }, "healing": { "$ref": "#/$defs/gearNumber" },
+            "wood": { "$ref": "#/$defs/gearNumber" }, "stone": { "$ref": "#/$defs/gearNumber" }, "metal": { "$ref": "#/$defs/gearNumber" },
+            "explosion": { "$ref": "#/$defs/gearNumber" }
+          },
+          "additionalProperties": false
+        },
+        "armor": {
+          "type": "object",
+          "description": "The armour the tooltip shows per kind at the item's lowest level, solved into armorSetup.distribution. 0..100000.",
+          "properties": {
+            "physical": { "$ref": "#/$defs/gearNumber" }, "magical": { "$ref": "#/$defs/gearNumber" }, "cut": { "$ref": "#/$defs/gearNumber" },
+            "pierce": { "$ref": "#/$defs/gearNumber" }, "blunt": { "$ref": "#/$defs/gearNumber" }, "fire": { "$ref": "#/$defs/gearNumber" },
+            "ice": { "$ref": "#/$defs/gearNumber" }, "shroud": { "$ref": "#/$defs/gearNumber" },
+            "fog": { "$ref": "#/$defs/gearNumber", "description": "The game's name of shroud." },
+            "lightning": { "$ref": "#/$defs/gearNumber" }
+          },
+          "additionalProperties": false
+        },
+        "block": { "$ref": "#/$defs/gearNumber", "description": "blockSetup.quality, 0..1." },
+        "staminaCost": { "$ref": "#/$defs/gearNumber", "description": "The item's StaminaCost value (impactValues.StaminaCost), as weapon blocks write it; for items that have one." },
+        "rarity": {
+          "description": "The type's rarity: what the recipe tooltip shows and a copy is made with when the game does not roll it. The game has no rarity above legendary.",
+          "anyOf": [
+            { "type": "string", "pattern": "^(common|uncommon|rare|epic|legendary|Common|Uncommon|Rare|Epic|Legendary)$" },
+            { "type": "integer", "minimum": 0, "maximum": 4 }
+          ]
+        },
+        "levels": {
+          "description": "The levels a copy is made at: a level (both ends) or [lowest, highest], 1..55.",
+          "anyOf": [
+            { "type": "integer", "minimum": 1, "maximum": 55 },
+            { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 55 }, "minItems": 1, "maxItems": 2 }
+          ]
+        },
+        "rolled": { "type": "boolean", "description": "generateRarity: the game rolls the rarity of each new copy (true, as for loot weapons), or every copy is the type's rarity (false)." },
+        "perks": { "$ref": "#/$defs/kitbash/properties/perks" },
+        "socket": { "type": "boolean", "description": "gemSlotOverride: new copies get a gem socket (gear other than weapons needs Kiln's sockets: docs/kiln/services/gems-sockets.md)." },
+        "maxStack": { "$ref": "#/$defs/gearNumber", "description": "maxStackSize, 1..65535." },
+        "recipe": {
+          "type": "object",
+          "description": "Every recipe that makes the item: its ingredients and crafting time (other recipe fields: the recipes section).",
+          "properties": {
+            "inputs": { "description": "The whole new ingredient list (1-32 {\"item\", \"count\"} or {\"category\", \"count\"}), or {\"mul\": x, \"min\": 1} to scale the original amounts." },
+            "duration": { "$ref": "#/$defs/gearNumber", "description": "craftingDuration in seconds." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "x-kiln-fields": "items",
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    },
+    "gearRarityValues": {
+      "description": "One value per rarity: a list of up to five, common to legendary (null keeps the game's), or {\"common\": ..., \"legendary\": ...}.",
+      "anyOf": [
+        { "type": "array", "maxItems": 5, "items": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/gearNumber" }] } },
+        {
+          "type": "object",
+          "propertyNames": { "pattern": "^(common|uncommon|rare|epic|legendary|Common|Uncommon|Rare|Epic|Legendary)$" },
+          "additionalProperties": { "$ref": "#/$defs/gearNumber" }
+        }
+      ]
+    },
+    "gearRules": {
+      "type": "object",
+      "description": "The game's balancing values for gear (keen::BalancingTable): boot values, read before the game starts, so the mod needs \"boot\": true; they act where the mod runs (the server's values act; a player's game shows them when it has the mod too). Applied whole or not at all. Docs: docs/kiln/services/content.md#gear-rules-boot-values.",
+      "x-kiln-docs": "docs/kiln/services/content.md#gear-rules-boot-values",
+      "properties": {
+        "comment": { "description": "Free text, ignored." },
+        "rarityDurability": { "$ref": "#/$defs/gearRarityValues", "description": "rarityDurabilityMod: the factor of each rarity on a copy's max durability (the game's: 0.9, 0.95, 1, 1.05, 1.1). 0.01..100." },
+        "socketChance": { "$ref": "#/$defs/gearRarityValues", "description": "gemSlotProbability: the chance of each rarity that a new weapon gets a gem socket (the game's: 0, 0.05, 0.25, 0.5, 1). 0..1." },
+        "durability": {
+          "type": "object",
+          "description": "Max durability: (start + growth x (level - 1)) x the rarity's factor x the item's own factor.",
+          "properties": {
+            "start": { "$ref": "#/$defs/gearNumber", "description": "durabilityStart (the game's: 145)." },
+            "growth": { "$ref": "#/$defs/gearNumber", "description": "durabilityGrowth per level (the game's: 2)." }
+          },
+          "additionalProperties": false
+        },
+        "unlockCost": {
+          "type": "object",
+          "description": "What unlocking an enhancement at the workbench costs (the game's perk unlock cost).",
+          "properties": {
+            "seed": { "$ref": "#/$defs/gearNumber", "description": "perkUpgradeCostSeed, a whole number (the game's: 8)." },
+            "creep": { "$ref": "#/$defs/gearNumber", "description": "perkCostCreep: the growth with the level (the game's: 0.15)." },
+            "weapons": { "$ref": "#/$defs/gearNumber", "description": "perkCostFactorWeaponsShield: the factor for weapons and shields." },
+            "armor": { "$ref": "#/$defs/gearNumber", "description": "perkCostFactorArmor: the factor for armour." },
+            "rings": { "$ref": "#/$defs/gearNumber", "description": "perkCostFactorRings: the factor for rings." },
+            "advanced": { "$ref": "#/$defs/gearNumber", "description": "advancedPerkCostNominator: the extra cost of a legendary item's later unlocks (the game's: 8)." },
+            "advancedFrom": { "$ref": "#/$defs/gearNumber", "description": "advancedPerkCostStartLevel: from which unlock the extra cost applies, 0..5 (the game's: 4)." }
+          },
+          "additionalProperties": false
+        },
+        "lootRarityRates": { "not": {}, "x-kiln-message": "not supported yet: Kiln has not mapped the game resource that holds the loot rarity rates" }
+      },
+      "patternProperties": { "^@": {} },
+      "additionalProperties": false
+    },
+    "guid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "A GUID in .NET text form (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)."
+    },
+    "fixedGuid": {
+      "allOf": [
+        { "$ref": "#/$defs/guid" },
+        { "not": { "type": "string", "pattern": "^0{8}-0{4}-0{4}-0{4}-0{12}$" }, "x-kiln-message": "the zero GUID cannot be a definition (the game maps it to id 0)" }
+      ],
+      "description": "A definition's fixed GUID: pick it once (uuid4) and never change it; the id is FNV-1a of its 16 bytes and saves store the id."
+    },
+    "hexId": { "type": "string", "pattern": "^0[xX][0-9a-fA-F]{1,8}$" },
+    "itemName": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,200}$", "x-kiln-message": "a debug name is 1..200 of A-Z a-z 0-9 _ - ." },
+    "cloneName": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$", "x-kiln-message": "a clone's name is 1..128 of letters, digits, _ - ." },
+    "lang": {
+      "type": "string",
+      "pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_-]{1,11})$",
+      "description": "A language key: en, de, pt-BR, zh-CN, or * (every language). Kiln normalizes _ to - and ignores case; lookups fall back to the primary language, then en, then *."
+    },
+    "op": {
+      "type": "object",
+      "description": "An operation relative to the game's original value.",
+      "properties": {
+        "mul": { "type": "number" },
+        "add": { "type": "number" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "raiseOnly": { "type": "boolean" },
+        "lowerOnly": { "type": "boolean" },
+        "set": { "description": "Sets this value (any value form)." },
+        "reset": { "type": "boolean", "description": "kiln.gamedata: takes this owner's layer off." }
+      },
+      "minProperties": 1
+    },
+    "value": {
+      "description": "A field value: a number, true / false, an enum name, \"0x...\", a GUID or name for a reference, a flag-name list ([\"Magic\"], [\"+Run\", \"-FleeHome\"]), seconds for times; an op ({\"mul\": 2}, {\"set\": v}); in gamedata sections also an object that sets a struct's fields.",
+      "type": ["number", "boolean", "string", "array", "object"],
+      "properties": {
+        "mul": { "type": "number" },
+        "add": { "type": "number" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "raiseOnly": { "type": "boolean" },
+        "lowerOnly": { "type": "boolean" },
+        "reset": { "type": "boolean" }
+      }
+    },
+    "where": {
+      "type": "object",
+      "description": "Conditions on the game's ORIGINAL values: field path -> a number / bool / enum name for equality, \">1\", \">=\", \"<\", \"<=\", \"!=\", \"!Name\"; a list = any of. \"name\": a glob over the entry name; recipes also \"output\" / \"input\" (an item name or glob in the list).",
+      "properties": {
+        "name": { "type": "string" },
+        "output": { "type": "string", "x-kiln-ref": "items", "x-kiln-ref-forms": ["name", "glob"] },
+        "input": { "type": "string", "x-kiln-ref": "items", "x-kiln-ref-forms": ["name", "glob"] }
+      },
+      "additionalProperties": {
+        "anyOf": [
+          { "type": ["number", "boolean", "string"] },
+          { "type": "array", "items": { "type": ["number", "boolean", "string"] } }
+        ]
+      }
+    },
+    "itemRef": {
+      "type": "string",
+      "description": "item:<name> (that item's value), item:<name>.<field path>, a GUID, or none.",
+      "anyOf": [
+        { "pattern": "^item:[^.]+(\\..+)?$", "x-kiln-ref": "items", "x-kiln-ref-forms": ["item:"] },
+        { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"] },
+        { "const": "none" }
+      ]
+    },
+    "kitbash": {
+      "description": "Kitbash references (docs/kiln/services/content.md#kitbash-new-items-made-of-loaded-resources-v4).",
+      "properties": {
+        "model": { "$ref": "#/$defs/itemRef", "description": "item:<name>: that item's whole visual setup; a model GUID: just the model." },
+        "visual": { "$ref": "#/$defs/itemRef", "description": "equipment.visualEntity" },
+        "impact": { "$ref": "#/$defs/itemRef", "description": "equipment.impactEntity" },
+        "program": { "$ref": "#/$defs/itemRef", "description": "equipment.program" },
+        "animation": { "$ref": "#/$defs/itemRef", "description": "equipment.equipmentEntityModelSetup.animation" },
+        "collectionModel": { "$ref": "#/$defs/itemRef", "description": "collectionInfo.overrideModel" },
+        "iconModel": { "$ref": "#/$defs/itemRef", "description": "iconModel" },
+        "weaponType": { "$ref": "#/$defs/itemRef", "description": "weaponCategoryReference" },
+        "perks": {
+          "description": "perkReferences[i] / perkIds[i]: a list of up to 5 (perk GUID, item:<name>, item:<name>.perkReferences[k], none, null = keep), or \"item:<name>\" for all five.",
+          "oneOf": [
+            { "type": "string", "pattern": "^item:", "x-kiln-ref": "items", "x-kiln-ref-forms": ["item:"] },
+            {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "anyOf": [
+                  { "type": "null" },
+                  { "const": "none" },
+                  { "type": "string", "pattern": "^item:", "x-kiln-ref": "items", "x-kiln-ref-forms": ["item:"] },
+                  { "$ref": "#/$defs/guid", "x-kiln-ref": "perks", "x-kiln-ref-forms": ["guid"] },
+                  { "type": "string", "x-kiln-ref": "perks", "x-kiln-ref-forms": ["name"] }
+                ]
+              }
+            }
+          ]
+        },
+        "refs": {
+          "type": "object",
+          "description": "Any reference field by path: item:<name>, item:<name>.<path>, a GUID (also one kiln.assets serves), or none.",
+          "x-kiln-fields": "items",
+          "additionalProperties": { "$ref": "#/$defs/itemRef" }
+        }
+      }
+    },
+    "texts": {
+      "type": "object",
+      "description": "Texts per language: { \"<language>\": { \"name\", \"caption\", \"description\", \"lore\", \"acquisitionHint\", \"primaryAction\", \"secondaryAction\", \"tertiaryAction\" } }. Texts not given stay the base item's.",
+      "propertyNames": { "$ref": "#/$defs/lang", "x-kiln-ref": "languages", "x-kiln-ref-forms": ["lang"] },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "displayName": { "type": "string", "description": "Same as name." },
+          "caption": { "type": "string" },
+          "description": { "type": "string" },
+          "lore": { "type": "string" },
+          "acquisitionHint": { "type": "string" },
+          "primaryAction": { "type": "string" },
+          "secondaryAction": { "type": "string" },
+          "tertiaryAction": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "fields": {
+      "type": "object",
+      "description": "Field values: paths of the registry's reflection (Content.Dump() lists them).",
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    },
+    "itemDefinition": {
+      "type": "object",
+      "description": "A new item: a clone of `base` with its own fixed GUID, debug name, texts and values (docs/kiln/services/content.md#new-items-and-recipes-forges-deferredregister).",
+      "x-kiln-docs": "docs/kiln/services/content.md#data-packs-add",
+      "required": ["guid", "name", "base"],
+      "allOf": [{ "$ref": "#/$defs/kitbash" }],
+      "properties": {
+        "comment": {},
+        "guid": { "$ref": "#/$defs/fixedGuid", "x-kiln-def": "items" },
+        "name": { "$ref": "#/$defs/itemName", "x-kiln-def-name": "items" },
+        "base": { "type": "string", "minLength": 1, "x-kiln-ref": "items", "x-kiln-ref-forms": ["name", "id", "guid"], "x-kiln-ref-missing": "error", "description": "The item it is cloned from (debug name, 0x id or GUID)." },
+        "displayName": { "type": "string", "description": "The name players see (every language)." },
+        "description": { "type": "string", "description": "Empty: none, rather than the base item's." },
+        "lore": { "type": "string" },
+        "source": { "type": "string", "description": "Where to get it, in the tooltip (every language). Not given: nothing, not the base item's." },
+        "texts": { "$ref": "#/$defs/texts" },
+        "fields": { "$ref": "#/$defs/fields", "x-kiln-fields": "items" },
+        "rolledLoot": { "type": "boolean", "description": "Opt-in for a rolled loot item: keeps the base's generateRarity and level range. Default false: a fixed rarity and one level, as the recipe tooltip shows." },
+        "icon": {
+          "description": "item:<name> / an item GUID (that item's icon), or a PNG file relative to the mod folder (registered with kiln.assets; Kiln clients only).",
+          "type": "string",
+          "anyOf": [
+            { "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod" },
+            { "pattern": "^item:", "x-kiln-ref": "items", "x-kiln-ref-forms": ["item:"] },
+            { "$ref": "#/$defs/guid", "x-kiln-ref": "items", "x-kiln-ref-forms": ["guid"] },
+            { "const": "none" }
+          ]
+        },
+        "loot": {
+          "description": "Random loot: true = like the base, or {like, stackSizeMin, stackSizeMax, stackSizeMaxScaled, fields}.",
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "properties": {
+                "like": { "type": "string", "x-kiln-ref": "loot", "x-kiln-ref-forms": ["name", "id", "guid"], "description": "An item with a random-loot entry." },
+                "stackSizeMin": { "type": "number", "minimum": 0 },
+                "stackSizeMax": { "type": "number", "minimum": 0 },
+                "stackSizeMaxScaled": { "type": "number", "minimum": 0 },
+                "fields": { "$ref": "#/$defs/fields" }
+              },
+              "x-kiln-unknownKeys": "warning"
+            }
+          ]
+        },
+        "drops": {
+          "type": "array",
+          "description": "Drop-table stacks: {table: <table GUID | glob over GUIDs | like:<item>>, countMin, countMax, chance, weight}.",
+          "items": {
+            "type": "object",
+            "required": ["table"],
+            "properties": {
+              "table": {
+                "type": "string",
+                "anyOf": [
+                  { "pattern": "^like:.+$", "x-kiln-ref": "items", "x-kiln-ref-forms": ["like:"] },
+                  { "$ref": "#/$defs/guid", "x-kiln-ref": "drops", "x-kiln-ref-forms": ["guid"] },
+                  { "pattern": "[*?]", "x-kiln-ref": "drops", "x-kiln-ref-forms": ["glob"] }
+                ]
+              },
+              "countMin": { "type": "integer", "minimum": 1, "maximum": 100000 },
+              "countMax": { "type": "integer", "minimum": 1, "maximum": 100000 },
+              "chance": { "type": "number", "minimum": 0, "maximum": 1 },
+              "weight": { "type": "number", "minimum": 0 }
+            },
+            "x-kiln-unknownKeys": "warning"
+          }
+        },
+        "placeholder": { "type": "object", "description": "Kiln's own (missing content): mods do not write it.", "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "\"placeholder\" is written by Kiln for missing content; a mod's definition should not carry it" }
+      },
+      "x-kiln-unknownKeys": "warning",
+      "x-kiln-unknownKeysMessage": "unknown key in an item definition (kiln.content ignores it)"
+    },
+    "definitionStack": {
+      "description": "An item name, or {item, count} / {category: \"0x...\", count} (inputs only).",
+      "oneOf": [
+        { "type": "string", "minLength": 1, "x-kiln-ref": "items", "x-kiln-ref-forms": ["name", "id", "guid"], "x-kiln-ref-missing": "error" },
+        {
+          "type": "object",
+          "properties": {
+            "item": { "type": "string", "minLength": 1, "x-kiln-ref": "items", "x-kiln-ref-forms": ["name", "id", "guid"], "x-kiln-ref-missing": "error" },
+            "category": { "type": "string", "pattern": "^(0[xX])?[0-9a-fA-F]*[1-9a-fA-F][0-9a-fA-F]*$", "x-kiln-ref": "itemCategories", "x-kiln-ref-forms": ["id"] },
+            "count": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 1 }
+          },
+          "oneOf": [{ "required": ["item"] }, { "required": ["category"], "not": { "required": ["item"] } }],
+          "x-kiln-unknownKeys": "warning"
+        }
+      ]
+    },
+    "recipeDefinition": {
+      "type": "object",
+      "description": "A new recipe: base (a recipe to copy) and/or station (hand, 0x<workshop id>, or a recipe whose station to use).",
+      "x-kiln-docs": "docs/kiln/services/content.md#data-packs-add",
+      "required": ["guid", "name", "inputs", "outputs"],
+      "anyOf": [{ "required": ["base"] }, { "required": ["station"] }],
+      "x-kiln-message": "a recipe needs \"base\" (a recipe to copy) or \"station\"",
+      "properties": {
+        "comment": {},
+        "guid": { "$ref": "#/$defs/fixedGuid", "x-kiln-def": "recipes" },
+        "name": { "$ref": "#/$defs/itemName", "x-kiln-def-name": "recipes" },
+        "base": { "type": "string", "minLength": 1, "x-kiln-ref": "recipes", "x-kiln-ref-forms": ["name", "id", "guid"], "x-kiln-ref-missing": "error" },
+        "station": {
+          "type": "string",
+          "minLength": 1,
+          "anyOf": [
+            { "const": "hand" },
+            { "$ref": "#/$defs/hexId", "x-kiln-ref": "workshops", "x-kiln-ref-forms": ["id"] },
+            { "pattern": "^workshop:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "workshop:<guid>: a workshop of the mod's own (id FNV-1a of the GUID)" },
+            { "not": { "pattern": "^workshop:" }, "x-kiln-ref": "recipes", "x-kiln-ref-forms": ["name", "guid"] }
+          ],
+          "x-kiln-message": "\"station\" is \"hand\", \"0x<workshop id>\", \"workshop:<guid>\" (a workshop of the mod's own) or a recipe whose station to use",
+          "description": "Where the recipe is crafted: \"hand\", a workshop (\"0x<workshop id>\"), a workshop of the mod's own (\"workshop:<guid>\", new if nothing has it yet) or a recipe whose station to use (its name or GUID)."
+        },
+        "displayName": { "type": "string", "description": "A recipe name (most recipes show their result's)." },
+        "inputs": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/$defs/definitionStack" } },
+        "outputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/definitionStack", "not": { "type": "object", "required": ["category"] }, "x-kiln-message": "outputs cannot be categories" }
+        },
+        "duration": { "type": "number", "minimum": 0, "maximum": 1000000, "description": "Crafting time in seconds (default: the template's)." },
+        "water": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1023,
+          "description": "Water charges a craft (RecipeInfo.waterCharges; 1 charge = 64 water units), as the recipe screen's Water row shows it. A station with a tank (Seedbed, Oven, Cooking Station, Laboratory, Coffee Brewer, Beehive) takes it from its own tank at the start of each craft; a crafting menu (hand, Workbench, Kitchen, NPCs) from the crafter and the base's wells and barrels. Default: the base recipe's water, none for a recipe with only a station. kiln lint KL408 warns at a station without a tank or above its tank."
+        },
+        "unlock": { "enum": ["always", "base"], "x-kiln-caseInsensitive": true, "description": "always (default): no knowledge requirement. The game lists such a recipe in the crafting menu only after the character has picked up one of its ingredients in that world (the game's rule for recipes without a requirement). base: the base recipe's requirement." },
+        "menu": {
+          "$ref": "#/$defs/hexId",
+          "x-kiln-ref": "workshops",
+          "x-kiln-ref-forms": ["id"],
+          "x-kiln-message": "\"menu\" is a workshop id (\"0x...\"): the workshop whose crafting menu lists the recipe",
+          "description": "The workshop (\"0x<workshop id>\") whose crafting menu lists the recipe, when that is not its own station's. At a \"workshop:<guid>\" station a player's game gives that workshop a menu of its own, listing only its recipes under this menu's tabs."
+        },
+        "menuGroup": {
+          "type": "string",
+          "pattern": "^0[xX][0-9a-fA-F]{1,8}/(?!0{8}-0{4}-0{4}-0{4}-0{12}(/|$))[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+          "x-kiln-message": "\"menuGroup\" is \"0x<workshop>/<tab GUID>\" or \"0x<workshop>/<tab GUID>/<subcategory GUID>\": a tab of a crafting menu the game has (a CraftingGroups constant)",
+          "description": "Since 0.2.0-dev.30.5: the tab of the game's crafting menu that lists the recipe, \"0x<workshop>/<tab GUID>\" (never all zeros), and optionally its subcategory (\"/<subcategory GUID>\"; all zeros: the tab's first); its workshop must be the menu the recipe shows in. A menu without that tab lists it where Kiln's own rules put it, with a warning on the definition."
+        },
+        "trackCrafted": {
+          "type": "boolean",
+          "description": "Since 0.2.0-dev.30.5: true keeps the game's \"crafted once\" completion query on the recipe's own id instead of clearing it (default false); the player knowledge of that id comes from a Kiln.Blocks KnowledgeBlock."
+        },
+        "stationItem": {
+          "type": "string",
+          "minLength": 1,
+          "x-kiln-ref": "items",
+          "x-kiln-ref-forms": ["name", "id", "guid"],
+          "description": "With a \"workshop:<guid>\" station only: the item that places its station; a player's game names the workshop after it (the title over the station's recipe list)."
+        },
+        "props": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["id", "index"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "A CraftingPropId." },
+              "index": { "type": "integer", "minimum": 0, "maximum": 63, "description": "Its place in the recipe's prop mask." }
+            },
+            "x-kiln-unknownKeys": "warning"
+          },
+          "description": "Crafting props the recipe needs near its station (at most 8): {\"id\": a CraftingPropId, \"index\": its place 0..63 in the mask}."
+        },
+        "fields": { "$ref": "#/$defs/fields", "x-kiln-fields": "recipes" },
+        "placeholder": { "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "\"placeholder\" is written by Kiln for missing content" }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["stationItem", "station"], "properties": { "stationItem": { "minLength": 1 } } },
+          "then": {
+            "properties": {
+              "station": { "pattern": "^workshop:", "x-kiln-message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["stationItem"], "properties": { "stationItem": { "minLength": 1 } }, "not": { "required": ["station"] } },
+          "then": {
+            "properties": {
+              "stationItem": { "not": {}, "x-kiln-message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        }
+      ],
+      "x-kiln-unknownKeys": "warning",
+      "x-kiln-unknownKeysMessage": "unknown key in a recipe definition (kiln.content ignores it)"
+    },
+    "itemRule": {
+      "type": "object",
+      "description": "Field changes of every item the selector matches.",
+      "allOf": [{ "$ref": "#/$defs/kitbash" }],
+      "properties": {
+        "@where": { "$ref": "#/$defs/where", "x-kiln-fields": "items", "properties": { "output": { "not": {}, "x-kiln-message": "output / input conditions are for recipes" }, "input": { "not": {}, "x-kiln-message": "output / input conditions are for recipes" } } },
+        "@refs": { "type": "boolean", "description": "Opt in to changing references of game items (kitbash keys, refs)." },
+        "icon": { "not": {}, "x-kiln-message": "icons are definition-only (an \"add\" entry or assets/assets.json)" }
+      },
+      "x-kiln-fields": "items",
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    },
+    "ruleStack": {
+      "type": "object",
+      "properties": {
+        "item": { "type": "string", "minLength": 1, "x-kiln-ref": "items", "x-kiln-ref-forms": ["name", "id", "guid"], "x-kiln-ref-missing": "error" },
+        "category": { "type": ["string", "integer"], "x-kiln-ref": "itemCategories", "x-kiln-ref-forms": ["id"] },
+        "count": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 1 }
+      },
+      "anyOf": [{ "required": ["item"] }, { "required": ["category"] }],
+      "x-kiln-message": "a stack needs \"item\" (or \"category\" for inputs)"
+    },
+    "stackList": {
+      "description": "The whole new list (1..32 stacks), or {\"mul\": x, \"min\": 1} to scale the original amounts.",
+      "oneOf": [
+        { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/$defs/ruleStack" } },
+        { "type": "object", "properties": { "mul": { "type": "number" }, "add": { "type": "number" }, "min": { "type": "number" }, "max": { "type": "number" } }, "additionalProperties": false }
+      ]
+    },
+    "recipeRule": {
+      "type": "object",
+      "properties": {
+        "@where": { "$ref": "#/$defs/where", "x-kiln-fields": "recipes" },
+        "inputs": { "$ref": "#/$defs/stackList" },
+        "outputs": {
+          "$ref": "#/$defs/stackList",
+          "not": { "type": "array", "contains": { "type": "object", "required": ["category"], "not": { "required": ["item"] } } },
+          "x-kiln-message": "outputs cannot be categories"
+        }
+      },
+      "x-kiln-fields": "recipes",
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    },
+    "itemSelector": {
+      "type": "string",
+      "minLength": 1,
+      "x-kiln-ref": "items",
+      "x-kiln-ref-forms": ["name", "id", "guid", "glob"],
+      "description": "A debug name, \"0x...\" / decimal id, a GUID, or a case-insensitive glob (Material_*, *)."
+    },
+    "itemsSection": {
+      "type": "object",
+      "description": "Rules over the item registry (\"<selector>\": {fields}) and new items (\"add\": [...]).",
+      "x-kiln-docs": "docs/kiln/services/content.md#data-packs",
+      "properties": { "add": { "type": "array", "items": { "$ref": "#/$defs/itemDefinition" } } },
+      "propertyNames": { "$ref": "#/$defs/itemSelector" },
+      "additionalProperties": { "$ref": "#/$defs/itemRule" }
+    },
+    "recipesSection": {
+      "type": "object",
+      "properties": { "add": { "type": "array", "items": { "$ref": "#/$defs/recipeDefinition" } } },
+      "propertyNames": { "type": "string", "minLength": 1, "x-kiln-ref": "recipes", "x-kiln-ref-forms": ["name", "id", "guid", "glob"] },
+      "additionalProperties": { "$ref": "#/$defs/recipeRule" }
+    },
+    "lootSection": {
+      "type": "object",
+      "description": "Random loot of containers and world pickups, per item: { \"<item selector>\": { \"stackSizeMin\": 5, ... } }.",
+      "propertyNames": { "type": "string", "minLength": 1, "x-kiln-ref": "loot", "x-kiln-ref-forms": ["name", "id", "guid", "glob"] },
+      "additionalProperties": {
+        "type": "object",
+        "properties": { "@where": { "$ref": "#/$defs/where", "x-kiln-fields": "loot" } },
+        "x-kiln-fields": "loot",
+        "additionalProperties": { "$ref": "#/$defs/value" }
+      }
+    },
+    "dropsSection": {
+      "type": "object",
+      "description": "Default-inventory tables (enemy loot, fixed chests): { \"<table GUID | glob>\": { \"count\": op, \"chance\": op, \"items\": { \"<item>\": { \"countMin\": ... } } } }.",
+      "propertyNames": {
+        "type": "string",
+        "anyOf": [
+          { "$ref": "#/$defs/guid", "x-kiln-ref": "drops", "x-kiln-ref-forms": ["guid"] },
+          { "pattern": "[*?]", "x-kiln-ref": "drops", "x-kiln-ref-forms": ["glob"] }
+        ],
+        "x-kiln-message": "a drop-table selector is a table GUID or a glob over GUIDs"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "count": { "$ref": "#/$defs/value", "description": "Scales countMin and countMax." },
+          "chance": { "$ref": "#/$defs/value", "description": "spawnProbability (kept within 0..1)." },
+          "items": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/itemSelector" },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "countMin": { "$ref": "#/$defs/value" },
+                "countMax": { "$ref": "#/$defs/value" },
+                "spawnProbability": { "$ref": "#/$defs/value" },
+                "weight": { "$ref": "#/$defs/value" }
+              },
+              "x-kiln-fields": "drops",
+              "additionalProperties": { "$ref": "#/$defs/value" }
+            }
+          }
+        },
+        "x-kiln-unknownKeys": "warning",
+        "x-kiln-unknownKeysMessage": "unknown key in a drop rule (only count, chance and items are read)"
+      }
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "stackGuard": { "type": "boolean", "description": "Keep the stack guard on (see content.md: Stack guard)." },
+        "refs": { "type": "boolean", "description": "This document may change references of game items (kitbash opt-in for every rule)." }
+      },
+      "x-kiln-unknownKeys": "warning",
+      "x-kiln-unknownKeysMessage": "unknown option (ignored)"
+    },
+    "gdRule": {
+      "type": "object",
+      "description": "Paths of the game's reflection -> values. @where: conditions on original values (any path) and name (a glob).",
+      "properties": { "@where": { "$ref": "#/$defs/where" }, "@refs": { "type": "boolean" } },
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    },
+    "cloneDefinition": {
+      "type": "object",
+      "description": "A clone with a fixed GUID (never change a released one), a name and a base of the same section; fields are layers of the \"gamedata definitions\" owner.",
+      "x-kiln-docs": "docs/kiln/services/gamedata.md#clones-add",
+      "required": ["guid", "name", "base"],
+      "properties": {
+        "comment": {},
+        "guid": { "$ref": "#/$defs/fixedGuid" },
+        "name": { "$ref": "#/$defs/cloneName" },
+        "base": { "type": "string", "minLength": 1 },
+        "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" } },
+        "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the game's types the clone has and its base hasn't, zeroed; its fields fill them in." },
+        "removeComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the base the clone does without, such as a creature's gear (SubEntities) on another body. A component the base hasn't, CurrentTransform, and an actor's own are refused." },
+        "displayName": { "type": "string" },
+        "description": { "type": "string" },
+        "texts": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/lang", "x-kiln-ref": "languages", "x-kiln-ref-forms": ["lang"] },
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "object", "properties": { "name": { "type": "string" }, "description": { "type": "string" } }, "additionalProperties": false, "x-kiln-message": "a perk or buff has a name and a description" }
+            ]
+          }
+        },
+        "placeholder": { "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "\"placeholder\" is written by Kiln for missing gamedata" }
+      },
+      "x-kiln-unknownKeys": "warning",
+      "x-kiln-unknownKeysMessage": "unknown key in a clone definition (ignored)"
+    },
+    "templatesSection": {
+      "type": "object",
+      "description": "keen::ecs::TemplateResource: paths start with a component type name (Enemy01BehaviorState.combatCommitmentSetup.view.range).",
+      "x-kiln-docs": "docs/kiln/services/gamedata.md#sections",
+      "properties": {
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cloneDefinition",
+            "properties": {
+              "guid": { "x-kiln-def": "templates" },
+              "name": { "x-kiln-def-name": "templates" },
+              "base": { "x-kiln-ref": "templates", "x-kiln-ref-forms": ["name", "id", "guid"], "x-kiln-ref-missing": "error" },
+              "texts": { "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "texts are for perks and buffs (ignored on templates)" },
+              "displayName": { "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "texts are for perks and buffs (ignored on templates)" },
+              "description": { "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "texts are for perks and buffs (ignored on templates)" }
+            }
+          }
+        }
+      },
+      "propertyNames": { "type": "string", "minLength": 1, "x-kiln-ref": "templates", "x-kiln-ref-forms": ["name", "id", "guid", "glob"] },
+      "additionalProperties": { "$ref": "#/$defs/gdRule", "x-kiln-fields": "templates" }
+    },
+    "arsenalsSection": {
+      "type": "object",
+      "description": "keen::enemy::EnemyArsenalResource (guid, attacks[], behaviors[]); selectors: an arsenal GUID or template:<template name>.",
+      "properties": { "add": { "not": {}, "x-kiln-message": "arsenals cannot be cloned (templates, sequences, perks, buffs can)" } },
+      "propertyNames": {
+        "type": "string",
+        "anyOf": [
+          { "$ref": "#/$defs/guid", "x-kiln-ref": "arsenals", "x-kiln-ref-forms": ["guid"] },
+          { "pattern": "^template:.+$", "x-kiln-ref": "templates", "x-kiln-ref-forms": ["template:"] },
+          { "pattern": "[*?]", "x-kiln-ref": "arsenals", "x-kiln-ref-forms": ["glob"] },
+          { "const": "add" }
+        ],
+        "x-kiln-message": "an arsenal selector is an arsenal GUID or template:<template name>"
+      },
+      "additionalProperties": { "$ref": "#/$defs/gdRule", "x-kiln-fields": "arsenals" }
+    },
+    "sequencesSection": {
+      "type": "object",
+      "description": "keen::actor::ActorSubSequenceResource (events, length, loop, mask); selectors: a sub-sequence name, a sequence GUID, <guid>#k, a glob.",
+      "properties": {
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cloneDefinition",
+            "properties": {
+              "guid": { "x-kiln-def": "sequences" },
+              "name": { "x-kiln-def-name": "sequences" },
+              "base": { "x-kiln-ref": "sequences", "x-kiln-ref-forms": ["name", "guid"], "x-kiln-ref-missing": "error" },
+              "texts": { "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "texts are for perks and buffs (ignored on sequences)" }
+            }
+          }
+        }
+      },
+      "propertyNames": { "type": "string", "minLength": 1, "x-kiln-ref": "sequences", "x-kiln-ref-forms": ["name", "guid", "guid#k", "glob"] },
+      "additionalProperties": { "$ref": "#/$defs/gdRule", "x-kiln-fields": "sequences" }
+    },
+    "buffsSection": {
+      "type": "object",
+      "description": "keen::BuffType (defaultLifeTime, slot, applyType, impact, impactValues, uiValues); selectors: 0x<buff type id>, buff_<id>, a clone's name or GUID.",
+      "properties": {
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cloneDefinition",
+            "properties": {
+              "guid": { "x-kiln-def": "buffs" },
+              "name": { "x-kiln-def-name": "buffs" },
+              "base": { "x-kiln-ref": "buffs", "x-kiln-ref-forms": ["id", "buff_", "guid", "name"], "x-kiln-ref-missing": "error" }
+            }
+          }
+        }
+      },
+      "propertyNames": { "type": "string", "minLength": 1, "x-kiln-ref": "buffs", "x-kiln-ref-forms": ["id", "buff_", "guid", "name", "glob"] },
+      "additionalProperties": { "$ref": "#/$defs/gdRule", "x-kiln-fields": "buffs" }
+    },
+    "perksSection": {
+      "type": "object",
+      "description": "keen::Perk (impactValues, damageModifier, perkArmorSetup, uiValues); selectors: a debug name, a GUID, 0x id, a glob.",
+      "properties": {
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cloneDefinition",
+            "properties": {
+              "guid": { "x-kiln-def": "perks" },
+              "name": { "x-kiln-def-name": "perks" },
+              "base": { "x-kiln-ref": "perks", "x-kiln-ref-forms": ["name", "id", "guid"], "x-kiln-ref-missing": "error" }
+            }
+          }
+        }
+      },
+      "propertyNames": { "type": "string", "minLength": 1, "x-kiln-ref": "perks", "x-kiln-ref-forms": ["name", "id", "guid", "glob"] },
+      "additionalProperties": { "$ref": "#/$defs/gdRule", "x-kiln-fields": "perks" }
+    },
+    "skillsSection": {
+      "type": "object",
+      "description": "keen::SkillTreeNode (costs, maxLevel, configValues, uiPosition); selectors: 0x<node id>, skill_<id>, item:<ability item> (the node that unlocks it).",
+      "properties": { "add": { "not": {}, "x-kiln-message": "skill nodes cannot be cloned here (talent trees: Kiln.Skills)" } },
+      "propertyNames": {
+        "type": "string",
+        "anyOf": [
+          { "$ref": "#/$defs/hexId", "x-kiln-ref": "skills", "x-kiln-ref-forms": ["id"] },
+          { "pattern": "^skill_", "x-kiln-ref": "skills", "x-kiln-ref-forms": ["skill_"] },
+          { "pattern": "^item:.+$", "x-kiln-ref": "items", "x-kiln-ref-forms": ["item:"] },
+          { "pattern": "[*?]" },
+          { "const": "add" }
+        ],
+        "x-kiln-message": "a skill selector is 0x<node id>, skill_<id> or item:<ability item>"
+      },
+      "additionalProperties": { "$ref": "#/$defs/gdRule", "x-kiln-fields": "skills" }
+    },
+    "itemdataSection": {
+      "type": "object",
+      "description": "Items through kiln.gamedata's paths (references, configs, lists): the paths Content.ItemData takes. Mods normally use \"items\"; a game item's references need \"@refs\": true in the rule.",
+      "properties": { "add": { "not": {}, "x-kiln-message": "new items go in items.add" } },
+      "propertyNames": { "$ref": "#/$defs/itemSelector" },
+      "additionalProperties": { "$ref": "#/$defs/gdRule", "x-kiln-fields": "items" }
+    },
+    "faction": {
+      "enum": ["Environment", "HitAll", "Fogger", "Vukah", "Scavenger", "Wildlife", "WildBeast", "Player", "AutomatedPlayer", "HitOthers", "Skeleton", "PlayerAlly", "FarmAnimal", "Cyclops", "Drak", "Ancients", "None"],
+      "x-kiln-caseInsensitive": true
+    },
+    "damageKind": {
+      "enum": ["All", "Physical", "Cut", "Pierce", "Blunt", "Wood", "Stone", "Metal", "Poison", "Explosion", "SkillShot", "Magical", "MagicalBase", "MagicalAdder", "MagicalMultiplier", "Fire", "Fog", "Ice", "Lightning"],
+      "x-kiln-caseInsensitive": true
+    },
+    "enemyFeature": {
+      "type": "string",
+      "pattern": "^[+-]?(UseTaunt|UseThreatSystem|UseBlocking|Move|Prowl|Rotate|RotateWhileStanding|Patrol|Roaming|ShowSpawnSequence|ReturnHome|FleeHome|Combat|Interact|TriggerAlarm|CallForHelp|Run|IdleTurn|BlockProjectiles|SearchForCover|MoveToMarker|Sleep|RunAround|Circling|StunnedState|Awareness|Investigate)$",
+      "x-kiln-caseInsensitive": true,
+      "x-kiln-message": "an enemy feature: [+|-]UseTaunt, Move, Patrol, Roaming, ReturnHome, FleeHome, Combat, Run, Sleep, Awareness, Investigate, ... (EnemyFeatures)"
+    },
+    "creaturesSection": {
+      "type": "object",
+      "description": "kiln.creatures' variants and natural-spawn rules (Creatures.ApplyJson). Docs: docs/kiln/services/creatures.md#data-packs-the-creatures-section.",
+      "x-kiln-docs": "docs/kiln/services/creatures.md#data-packs-the-creatures-section",
+      "properties": {
+        "format": {},
+        "comment": {},
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "base"],
+            "properties": {
+              "comment": {},
+              "id": { "type": "string", "minLength": 1, "x-kiln-def-name": "variants" },
+              "base": { "type": "string", "minLength": 1, "x-kiln-ref": "templates", "x-kiln-ref-forms": ["name", "guid", "displayName"], "x-kiln-ref-missing": "error", "description": "A vanilla template or a kiln.content clone (name, display name or GUID)." },
+              "name": { "type": "string" },
+              "level": { "type": "integer", "minimum": 1 },
+              "faction": { "anyOf": [{ "$ref": "#/$defs/faction" }, { "type": "integer", "minimum": 0, "maximum": 255 }] },
+              "scale": { "type": "number", "exclusiveMinimum": 0 },
+              "xp": { "type": "number", "minimum": 0 },
+              "speed": { "type": "number", "minimum": 0 },
+              "damage": { "type": "number", "minimum": 0 },
+              "resistances": { "type": "object", "propertyNames": { "$ref": "#/$defs/damageKind" }, "additionalProperties": { "type": "number" } },
+              "loot": {
+                "type": "object",
+                "properties": {
+                  "labels": { "$ref": "#/$defs/guid" },
+                  "slots": { "type": "array", "prefixItems": [{ "type": "integer", "minimum": 0 }, { "type": "integer", "minimum": 0 }], "minItems": 2, "maxItems": 2 },
+                  "disabled": { "type": "boolean" }
+                },
+                "x-kiln-unknownKeys": "warning"
+              },
+              "features": { "type": "array", "items": { "$ref": "#/$defs/enemyFeature" } },
+              "ai": { "type": "object", "description": "Private AI settings: Enemy01BehaviorState paths, or Component.path.", "additionalProperties": { "type": ["string", "number", "boolean"] } },
+              "persist": { "type": "boolean" }
+            },
+            "x-kiln-unknownKeys": "warning",
+            "x-kiln-unknownKeysMessage": "unknown key in a creature variant (ignored)"
+          }
+        },
+        "spawnRules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["replace", "with"],
+            "properties": {
+              "comment": {},
+              "replace": { "type": "string", "minLength": 1, "x-kiln-ref": "templates", "x-kiln-ref-forms": ["name", "guid", "displayName"] },
+              "with": { "type": "string", "minLength": 1, "x-kiln-ref": "variants", "x-kiln-ref-forms": ["name"], "x-kiln-ref-missing": "error" },
+              "chance": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+              "night": { "type": "boolean" },
+              "day": { "type": "boolean" }
+            },
+            "not": { "required": ["night", "day"], "properties": { "night": { "const": true }, "day": { "const": true } } },
+            "x-kiln-message": "a rule cannot be both night-only and day-only"
+          }
+        }
+      },
+      "x-kiln-unknownKeys": "warning",
+      "x-kiln-unknownKeysMessage": "unknown key in the creatures section (ignored)"
+    },
+    "structuresSection": {
+      "type": "object",
+      "description": "kiln.build's data-pack structures (since 0.2.0-dev.32.16): schematics in the mod's structures/ folder, placed once per world at a point, on a command or on an event (Build.PlaceStructure, Build.RaiseStructureEvent, /structure). Each key is a structure's name; its id is <mod>:<name>. Docs: docs/kiln/services/build.md#structures-in-data-packs-since-020-dev3216.",
+      "x-kiln-docs": "docs/kiln/services/build.md#structures-in-data-packs-since-020-dev3216",
+      "properties": { "comment": { "type": "string", "description": "Free text, ignored." } },
+      "patternProperties": { "^@": {} },
+      "propertyNames": { "pattern": "^(@.*|[A-Za-z0-9_.-]{1,64})$", "x-kiln-message": "a structure's name has letters, digits, '-', '_' and '.' (at most 64)" },
+      "additionalProperties": { "$ref": "#/$defs/structureRule" }
+    },
+    "structureRule": {
+      "type": "object",
+      "properties": {
+        "comment": {},
+        "schematic": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$", "description": "A file in the mod's structures/ folder, by its name (.kschem is added when missing; no path). Default: the structure's name." },
+        "place": { "enum": ["once", "command", "event"], "default": "once", "description": "once: once per world at \"at\" as soon as the world runs; command: when asked (Build.PlaceStructure, /structure place); event: when \"event\" is raised (Build.RaiseStructureEvent, /structure event)." },
+        "at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "[x, y, z] in world metres: the schematic's anchor cell lands on its cell. Needed for \"once\"." },
+        "rotation": { "enum": [0, 90, 180, 270], "default": 0, "description": "Degrees about the vertical." },
+        "mode": { "enum": ["replace", "merge"], "default": "replace", "description": "replace: every cell, air too; merge: only the schematic's solid cells." },
+        "clearProps": { "type": "boolean", "default": false, "description": "Building props in its box are removed first." },
+        "flags": { "type": "array", "uniqueItems": true, "items": { "enum": ["inBases", "respectZones", "allowAltars", "transient", "gameSave"] }, "description": "The paste's BuildFlags. Without inBases it is not placed into a player's base." },
+        "event": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The event it waits for (ignoring case), with \"place\": \"event\"." },
+        "repeat": { "type": "boolean", "default": false, "description": "command and event only: placed again at every request, with no once-per-world record." },
+        "displayName": { "type": "string", "minLength": 1, "description": "The name players read. Default: the schematic's name, else the structure's." }
+      },
+      "allOf": [
+        { "if": { "properties": { "place": { "const": "once" } } }, "then": { "required": ["at"] } },
+        { "if": { "properties": { "place": { "const": "event" } }, "required": ["place"] }, "then": { "required": ["event"] } }
+      ],
+      "x-kiln-unknownKeys": "warning",
+      "x-kiln-unknownKeysMessage": "unknown key in a structure (ignored)"
+    }
+  }
+}

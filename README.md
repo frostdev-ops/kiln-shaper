@@ -1,0 +1,400 @@
+<p align="center">
+  <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img src="docs/readme/hero.webp" alt="Kiln Shaper, a world editor for Enshrouded" width="100%"></a>
+</p>
+
+<h3 align="center">A world editor for Enshrouded, built on Kiln.</h3>
+<p align="center">Mark an area, fill it, shape it, copy it and paste it. See every change before you make it, and undo it after.</p>
+
+<p align="center">
+  <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/frostdev-ops/kiln-shaper?include_prereleases&sort=date&style=for-the-badge&label=release&labelColor=1a120e&color=ff6a1a"></a>
+  <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/frostdev-ops/kiln-shaper/total?style=for-the-badge&label=downloads&labelColor=1a120e&color=e5530a"></a>
+  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.16 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.16%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
+  <br>
+  <a href="https://discord.gg/7pjr8SMTfU"><img alt="Discord" src="https://img.shields.io/discord/1568454645683195976?style=for-the-badge&logo=discord&logoColor=white&label=discord&labelColor=1a120e&color=5865F2"></a>
+  <a href="https://ko-fi.com/frostdev_ops"><img alt="Support Kiln on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support%20Kiln-f9c74f?style=for-the-badge&logo=kofi&logoColor=white&labelColor=1a120e"></a>
+  <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/github/license/frostdev-ops/kiln-shaper?style=for-the-badge&labelColor=1a120e&color=8fd6b4"></a>
+</p>
+
+<p align="center">
+  <a href="https://frostdev.io/kiln/download"><b>Get Kiln</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/frostdev-ops/kiln-shaper/releases">Download Kiln Shaper</a> &nbsp;·&nbsp;
+  <a href="#get-started-in-5-steps">Get started</a> &nbsp;·&nbsp;
+  <a href="#commands">Commands</a> &nbsp;·&nbsp;
+  <a href="#for-server-owners">Server owners</a> &nbsp;·&nbsp;
+  <a href="https://discord.gg/7pjr8SMTfU">Discord</a>
+</p>
+
+<p align="center"><sub><b>New.</b> Kiln Shaper is a <a href="https://github.com/frostdev-ops/kiln">Kiln</a> mod for single player, co-op and dedicated servers. What changed: <a href="CHANGELOG.md">CHANGELOG</a>.</sub></p>
+
+<p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
+
+## What you can do
+
+Kiln Shaper brings the tools players know from WorldEdit in Minecraft and Advanced Terrain Edit in Enshrouded, without
+patching the game: every change goes through Kiln, so it keeps working when Enshrouded updates. Press <kbd>T</kbd> in
+game and the world is yours to shape.
+
+### Select, fill and shape
+
+<p align="center"><img src="docs/readme/select-and-fill.webp" alt="A builder marks a box over a broken castle wall with the Shaper Wand; the new wall shows in green before it is made" width="100%"></p>
+
+- **Mark an area** with two clicks: left click for one corner, right click for the opposite one. It can be a box, a
+  ball, a round column or an outline. Turn the mouse wheel while you look at a side to push or pull it.
+- **Fill and replace:** fill the area, swap one material for another, build walls, a floor, a ceiling or a hollow
+  shell, cover the top with a layer, recolour blocks, or clear it out.
+- **Shapes:** a ball, hollow ball, oval, round column, cone, pyramid, arch, thick line, or a room (solid, four walls or
+  a floor, square or round), in any material or a mix of materials.
+- **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
+- **The preview builds by itself.** Green is added, red is removed, blue is recoloured, yellow is where a paste meets
+  what is already there. Press <kbd>Enter</kbd> to make the change, <kbd>Esc</kbd> to step back.
+
+### Brushes
+
+Pick **Ground** in the tool ring, choose **Raise, Dig, Smooth, Level, Paint** or **Swap material**, press **Start
+shaping**, and hold left click on the ground. Shift and the wheel change the size, Alt and the wheel the strength, and
+the edge can be firm, fading or soft. Brushes shape while you hold the button: there's no Enter step.
+
+### Copy and paste
+
+<p align="center"><img src="docs/readme/copy-and-paste.webp" alt="A cottage is copied from one hill and its copy appears in green on the next" width="100%"></p>
+
+Copy or cut the marked area, objects included, and paste it anywhere: it follows your crosshair, a click shows it in
+place, and a second click or <kbd>Enter</kbd> makes it. <kbd>R</kbd> turns it, <kbd>M</kbd> mirrors it, and Q with the
+wheel lifts or lowers it. **Repeat** stacks copies in a row, **Move** moves the area in one step, and *Keep existing
+blocks* pastes without overwriting.
+
+### Blueprints
+
+<p align="center"><img src="docs/readme/blueprints.webp" alt="Saved builds glow on pedestals in a hall, ready to be placed" width="100%"></p>
+
+Save a build as a **Blueprint** and place it again in any world. The Blueprints card shows the ones on your PC, your
+copies on the server and the server's own library, with pictures and search. **Place it** puts one in your hands like
+a paste. Admins look after the server's library, and every builder can place its Blueprints. **Data pack** exports a
+Blueprint for a [Kiln data pack](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/data-packs.md).
+**Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible) (coming soon).**
+
+<sub>The pictures in this README are art, not in-game screenshots.</sub>
+
+### And more
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Props.</b> Place furniture, lights and decorations from a picture grid, exactly where
+you want them, even in the air. Move, turn, copy or remove the ones in your area. Place the hammer's pieces in the
+air, build them in any ground material, and see the game's invisible walls.</td>
+<td width="50%" valign="top"><b>Zones.</b> Mark a box, ball or round column, or a Flame Altar's area, with its own
+rules: no building, no ground changes, no gliding, no respawning, or visit without taking. <b>Architect altars</b> can
+stay out of the altar count, be hidden from other players, or be closed to fast travel.</td>
+</tr>
+<tr>
+<td valign="top"><b>Loot chests.</b> Turn a chest into a loot chest with its own look, loot, level, slots, highest
+rarity and refill time, and optionally a lock that asks for an item.</td>
+<td valign="top"><b>Tool tuning.</b> Bigger pickaxe holes, stronger rakes and overgrowth and decay tools, mining any
+material and building in the shroud, for the whole server or per tier of players. 22 bigger building pieces (2, 3
+and 4 times the size) join the game's hammer.</td>
+</tr>
+<tr>
+<td valign="top"><b>Undo and history.</b> Every change is one step in your own history. <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+undoes it, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes it, and the History card goes back to any earlier change. Undo leaves
+alone what someone else changed since.</td>
+<td valign="top"><b>Kept or temporary.</b> Changes stay in the world by default. Tick <b>Temporary</b> and a change
+goes away at the next restart: good for trying things out or for an event.</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
+
+## Get started in 5 steps
+
+1. **Install.** Get the [Kiln launcher](https://frostdev.io/kiln/download), then drop the Kiln Shaper zip from
+   [Releases](https://github.com/frostdev-ops/kiln-shaper/releases) on it. On a server, install it on the server too.
+2. **Turn on Shaper mode.** Press <kbd>T</kbd> in your world, or type `//wand` for a **Shaper Wand** that marks areas.
+3. **Mark an area.** Left click one corner, right click the opposite corner. Shift and the wheel grow or shrink it.
+4. **Pick a tool.** Hold <kbd>Tab</kbd>, move towards **Fill & replace**, and let go on **Fill**. Pick a material in
+   the card. The preview shows up by itself.
+5. **Make the change.** Press <kbd>Enter</kbd>. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it. <kbd>T</kbd> leaves Shaper mode.
+
+Prefer typing? `//set stone` does the same as steps 4 and 5. `/sh help` lists everything.
+
+<table>
+<tr><td width="50%"><img src="docs/readme/guide-1-wand.webp" alt="Step 1: type /sh wand for a Shaper Wand, or press T for Shaper mode"></td><td width="50%"><img src="docs/readme/guide-2-mark-an-area.webp" alt="Step 2: left click corner 1, right click the opposite corner; Shift and the wheel grow or shrink the area"></td></tr>
+<tr><td><img src="docs/readme/guide-3-pick-a-tool.webp" alt="Step 3: hold Tab for the tool ring, move towards a tool and let go"></td><td><img src="docs/readme/guide-4-preview-and-enter.webp" alt="Step 4: pick a material, the preview builds by itself, Enter makes the change and Esc steps back"></td></tr>
+<tr><td><img src="docs/readme/guide-5-undo.webp" alt="Step 5: Ctrl+Z undoes, Ctrl+Y redoes, //undo does the same from chat"></td><td><img src="docs/readme/guide-6-copy-paste-blueprint.webp" alt="Bonus: Ctrl+C copies, R and M turn or mirror, Ctrl+V pastes with a preview, Enter places it, //bp save keeps it as a Blueprint"></td></tr>
+</table>
+
+## Keys and mouse
+
+**In Shaper mode** (<kbd>T</kbd>, which you can change on the Keys page of Kiln's menu):
+
+| Input | Does |
+|---|---|
+| Left click / right click | Corner 1 / corner 2. With a tool picked: use it (place a shape or a paste; hold for brushes) |
+| Wheel | Push or pull the side of the area you look at. With no area, or aiming at the sky: move the aim point nearer or farther (2 to 64 m) |
+| <kbd>Shift</kbd> + wheel | Grow or shrink the area on every side (a brush: its size) |
+| <kbd>Q</kbd> + wheel | Move the area up or down (a paste, brush or prop: its height) |
+| <kbd>Alt</kbd> + wheel | A brush's strength |
+| <kbd>Ctrl</kbd> + wheel | The next or previous tool of the same job |
+| Hold <kbd>Tab</kbd> | The tool ring: move towards a job, let go on a tool. A quick tap keeps the ring open for clicks |
+| <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open) |
+| <kbd>Enter</kbd> | Make the change you see in the preview |
+| <kbd>Esc</kbd> | Step back: put the tool down, drop the preview, close the panel, clear the area, then leave Shaper mode |
+| <kbd>Delete</kbd> | Clear the area to air (preview first, then <kbd>Enter</kbd>) |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
+| <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo your own changes |
+
+Movement, the camera, jumping and the glider keep working. The hotbar doesn't scroll and the bow isn't drawn while
+Shaper mode is on. With a controller, LB and RB switch tools in the card and B steps back.
+
+**Holding the Shaper Wand** (no Shaper mode needed): left click sets corner 1, right click corner 2, and
+<kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual.
+
+## Commands
+
+Every command works as `//action` and as `/sh action` (or `/shaper action`). Tab completes material and Blueprint
+names. Typed changes happen at once, like WorldEdit, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> or `//undo` takes them back.
+`/sh help` lists the groups you may use; `/sh help <group>` or `/sh help <action>` tells you more.
+
+**Materials** are the game's names in lower case, with `_` for spaces: `stone`, `desert_sand`, `stone_block`, `air`.
+A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=surface`, `mask=solid`, `mask=air`,
+`mask=ground`, `mask=blocks` or materials, joined with commas. **Switches:** `-t` temporary, `-k` kept, `-p` include
+protected things (admins), `-r` props give their item back when taken apart.
+
+| Group | Commands |
+|---|---|
+| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|cylinder\|outline]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
+| **Fill and shape** | `//set <material or mix> [mask=...]` · `//replace <from material> <material or mix>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
+| | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
+| | Ground: `//excavate [ground\|blocks\|all]` · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
+| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size 0-64> [strength 0-1] [material] [from=<material>] [falloff=none\|linear\|smooth]` |
+| **Clipboard** | `//copy [props=no]` · `//cut [props=no]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction]` |
+| **Blueprints** | `//bp list` · `//bp save <name>` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
+| **Props** | `//prop-place` · `//prop-move` · `//prop-rotate` · `//prop-duplicate` · `//prop-delete` · `//props-select` · `//props-walls`. The Props card is the easy way |
+| **Zones** | `//zone action=set\|edit\|remove key=<name> source=selection\|altar noBuilding=on noTerraforming=on noGlider=on noRespawn=on visitorsOnly=on groups=<a;b>` · `//altar uncounted=on hidden=on noTeleport=on` (aim at a Flame Altar). Add `confirm` to apply |
+| **History** | `//undo [steps]` · `//redo [steps]` · `//history [offset=<n>]` · `/sh cancel` (stop a running change) |
+| **Chests** | `//chest action=place\|apply\|edit\|clear loot=<choice> [look=<choice>]`. The Loot chests card is the easy way |
+| **Tuning** | `//tuning tier=server\|admin\|trusted\|builder\|limited field=<setting> value=<value> [confirm]` · `/sh tuning.get [tier=...]` |
+| **Settings** | `//kept` (areas kept in the save) · `//release <area number\|selection>` |
+
+## For server owners
+
+**Install** Kiln 0.2.0-dev.32.16 or newer and Kiln Shaper on the server and in every player's game. A player who joins
+without it is told what's missing, and the launcher offers the server's mods. A host has every part of Shaper.
+
+**Who may use it.** The host and Kiln admins can use everything. Give other players the nodes in
+`kiln/config/permissions.json` ([Kiln's permissions](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/permissions.md)):
+
+| Node | Lets a player |
+|---|---|
+| `shaper.use` | Use Kiln Shaper at all (outside bases) |
+| `shaper.bases` | Change things inside bases they may build in |
+| `shaper.props` | Place, move and remove props |
+| `shaper.props.refund` | Have props they place give their item back when taken apart |
+| `shaper.schematics.import` | Bring Blueprints from their PC to the server |
+| `shaper.schematics.server` | Add and remove Blueprints in the server's library, and see it in the panel |
+| `shaper.share` | Share Blueprints on Crucible (coming soon) |
+| `shaper.chests` · `shaper.zones` · `shaper.tuning` | Set up loot chests, zones, tool tuning (their tier needs the tab too) |
+| `shaper.admin` | Everything: any base, protected things, the admin limits |
+
+```jsonc
+"groups": { "builders": { "admin": false, "inherits": ["default"], "nodes": ["shaper.use", "shaper.bases", "shaper.props"] } }
+```
+
+**Limits.** Each player gets one of four tiers in `kiln/config/kiln-shaper-server.json`. `shaper.admin` gets
+**admin**; the `groups` list maps permission groups to a tier (`"groups": ["builders=trusted"]`, first match wins);
+everyone else gets **builder**.
+
+| Tier | Largest area (cells) | Changes a minute | Brush dabs a second | Other defaults |
+|---|---|---|---|---|
+| admin | 4,194,304 | no limit | no limit | every tab |
+| trusted | 1,048,576 | 120 | 20 | |
+| builder | 262,144 | 60 | 10 | |
+| limited | 32,768 | 20 | 5 | own bases only, no props, no Blueprint imports |
+
+Each tier also has `maxPropsPerEdit` (2,000), `ownBasesOnly`, `noProps`, `noSchematicImport` and `tabs` (all tiers but
+admin leave out Chests, Zones and Tuning). A cell is a 0.5 m cube.
+
+**Config files** (in `kiln/config/`; the Kiln Launcher's Configs window edits them too):
+
+| File | Setting | Default |
+|---|---|---|
+| `kiln-shaper-server.json` | `temporaryByDefault`: new changes go at the next restart | `false` |
+| | `historyEntries` / `historyCells`: undo history kept per player | 64 / 25,165,824 |
+| | `previewFaces`: the most faces one preview sends | 50,000 |
+| | `schematicMemoryMiB`: memory for Blueprints players send, all together | 256 |
+| | `unsafeProps`: more props to leave out of the picker | empty |
+| | `tuning`: tool sizes and switches for the server, with overrides per tier | all 1, off |
+| `kiln-shaper-client.json` | `airDistance`: how far the aim point sits in the air (m) | 8 |
+| | `snapToFace`: clicks pick the cell in front of the face you look at | `false` |
+| | `showHud` / `keepSelectionShown`: the Shaper line, the dimmed area outline | `true` / `true` |
+| | `fallbackFaceBudget`: preview detail where see-through faces aren't available | 2,000 |
+
+The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player's own Blueprints in
+`kiln/config/kiln-shaper/schematics/` on their PC (a launcher profile with its own folders uses those instead).
+
+**Kilnwarden.** A Kiln Shaper page for the [Kilnwarden](https://www.nexusmods.com/enshrouded/mods/419) web admin panel
+(who may use Shaper, each group's tier, tier limits, tool tuning) comes in its next update. Until then, edit the files.
+
+## Safety
+
+- **A preview changes nothing.** It only reads the world. A change happens when you press <kbd>Enter</kbd>, click a
+  placed shape or paste again, hold a brush, or type a command.
+- **Undo** puts back what Shaper changed, one change at a time, and leaves alone any cell someone changed since.
+- **Protected things stay.** Flame Altars and chests with items in them stop a change that would remove them. Copies
+  and Blueprints leave altars out. An admin can tick *Include protected objects* (or type `-p`) for one change.
+- **Bases and zones.** Changing a base needs `shaper.bases` and a base you may build in (admins: any base); a tier
+  with `ownBasesOnly` works only inside such bases. Zones stop everyone but the groups you name and a world's host.
+- **The server decides.** Your game only asks; the server checks your rights and limits before anything changes, and
+  big changes run a slice at a time so the server keeps up. `/sh cancel` stops one and puts back what it did.
+
+## Known limits
+
+- **Water** (`//set water`, `//fill water`) needs Kiln 0.2.0-dev.32.18, which is coming. Until then Shaper says
+  "Water isn't supported yet."
+- **Each brush dab is its own undo step.** Kiln can't join a held stroke into one step yet.
+- **History is per session.** It is gone when the server restarts or when you leave.
+- **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them:
+  they aren't real altars. Settings lists them, and **Release** lets one go back to how the game made it.
+- **Saving a Blueprint** is a command for now: `//bp save <name>`, then **Save to this PC** in the Blueprints card.
+  Sharing Blueprints on Crucible is coming soon.
+- **Controllers** can switch tools and step back in the card; the tool ring needs a mouse.
+- **Zones** can be a box, a ball or a round column, not an oval or an outline. Props are placed at their mirrored
+  spot and turn, but a lopsided object can't be truly mirrored.
+
+## FAQ
+
+**Do my friends need it?** Yes: everyone who joins a server with Kiln Shaper needs Kiln and the mod. Only players you
+allow can use it; the rest just see the world.
+
+**Does it work with Advanced Terrain Edit?** Both can be installed. Shaper doesn't patch the game, but ATE changes the
+same building code, so if something acts up, try without one of them. ATE blueprints can't be imported.
+
+**Does it cost materials?** No. Shaper is a creative tool: changes are free and give nothing back, and props you place
+give nothing back unless you allow it.
+
+**The panel says my group can't use something.** The server's tier for you leaves that tab out, or you lack its node.
+Ask the server owner.
+
+<p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
+
+## How it works
+
+Kiln Shaper is one mod with two halves. The **client half** owns Shaper mode, the aim point, the outline, previews,
+the ring and card, the keys and your Blueprints on disk; the **server half** owns every change to the world. They talk
+over one Kiln network channel (`kiln-shaper:main`), or directly inside a game that hosts its own world.
+
+**Every change is a request**, from a click, a key, the panel or a typed command, and goes through one pipeline on the
+server (`src/Server/RequestPipeline.cs`). It answers the first "no" in plain words: does the action exist, may the
+player use Shaper (`shaper.use`), does their tier allow the action's tab, do they hold its extra node, does the action
+support a preview, are props, imports, refunds and "include protected" theirs, is there an area when one is needed,
+does the action's own footprint check pass, can the world be changed here, is it within the size limit, is nothing of
+theirs still running, is it within the rate limit, may they build in every base it touches, and is nothing protected
+in the way. Only then does the action run.
+
+**Previews and undo come from Kiln's build journal.** An action reads the cells, plans its changes with the game-free
+kernels in `core/`, and either sends the plan as preview faces (Kiln's surface mask, drawn as depth-tested faces) or
+writes the same plan as one Kiln.Build job: sliced over ticks, with progress and cancel, compare-and-write (a cell that
+changed since the read is left alone), and one entry in the player's own undo history. The same arguments and seed
+give the same plan, so the preview is what you get.
+
+**Actions live in a registry** (`src/Operations/OperationRegistry.cs`). At load the server finds every
+`IShaperOperation` class in the mod by reflection, registers it, and gives it a `/sh` action and a `//` command; help
+groups follow each action's tab. Nothing lists the actions by hand.
+
+## Build from source
+
+You need the .NET 10 SDK. Kiln's packages come from Kiln's public SDK feed, set in `nuget.config`
+(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.16/sdk/feed/index.json`); everything else from nuget.org. Run every
+command from the repo's root or the named folder: the Kiln SDK writes the zip relative to where you are.
+
+```sh
+dotnet build -c Release                                            # the mod (0 warnings: warnings are errors)
+(cd tests && dotnet test --blame-hang --blame-hang-timeout 60s)    # mod tests with Kiln.TestKit, one at a time
+(cd core.tests && dotnet test)                                     # the game-free core's tests
+dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ # dist/kiln-shaper-<version>.zip for the launcher
+```
+
+The mod tests run one at a time on purpose (`tests/AssemblyInfo.cs`): they load the mod through Kiln's real loader,
+which shares state across the process. No test needs the game.
+
+## Project layout
+
+| Path | What |
+|---|---|
+| `KilnShaper.csproj`, `src/KilnShaperMod.cs` | The mod and its entry point |
+| `src/Server/` | The request pipeline, permissions and tiers, server settings, the Kiln.Build adapter, kept areas |
+| `src/Client/` | Shaper mode, keys, aim, the HUD line, client settings |
+| `src/Protocol/`, `src/CommandLine/` | The network messages and the channel; the typed command parser |
+| `src/Operations/`, `src/Ops/` | The action interface and registry; selection, fill, terrain, shape, clipboard, Blueprint, brush and history actions |
+| `src/Panel/`, `src/Preview/` | The tool ring, the card, the Blueprints card; preview pages and faces |
+| `src/Tools/` | The Shaper Wand, typed command trees with Tab completion, material names, `//fill` |
+| `src/Props/`, `src/Chests/`, `src/Zones/`, `src/Tuning/`, `src/Share/` | Props, loot chests, zones and altars, tool tuning, Blueprint files and sharing |
+| `core/` | The game-free library: selections, masks, patterns, kernels, clipboard transforms, Blueprint thumbnails and headers |
+| `tests/`, `core.tests/` | Mod tests (Kiln.TestKit, fakes in `tests/Fakes/`) and core tests (plain xunit) |
+| `blocks/`, `icons/`, `art/` | The bigger hammer pieces, the wand's icon, the wand model's source |
+
+## Adding an operation
+
+Most actions are a kernel in `core/` plus a small class in `src/`. For example, a post every four cells:
+
+```csharp
+// core/Ops/EditOperations.cs: a pure function, tested in core.tests/Kernels/
+public static List<CellChange> Posts(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern) =>
+    Set(volume, selection, mask.And(new((_, p, _) => p.X % 4 == 0 && p.Z % 4 == 0)), pattern);
+```
+
+```csharp
+// src/Ops/PostsOperation.cs (usings as in src/Ops/FillOperations.cs)
+public sealed class PostsOperation : PatternKernelOperation
+{
+    public override string Id => "posts";
+    public override string DisplayName => "Posts";
+    public override string Usage => "posts <material or mix> [mask=...]";
+    protected override Func<SCellVolume, CoreSel, CellMask, ICellPattern, List<SCellChange>> Kernel => EditOperations.Posts;
+}
+```
+
+That's all: the registry finds the class, `//posts` and `/sh posts` exist, Tab completes the material (the usage
+starts with `<material`), the help lists it under its tab's group, and the pipeline, preview and undo come from
+`KernelOperation`. For other actions, derive from `ShaperOperation` and set `Tab`, `Traits` (`Edits`, `Destructive`,
+`NeedsSelection`, `Props`, `Read`...), `PermissionNode` and `Footprint`; write only through `OperationContext.World`,
+and change nothing when `PreviewOnly` is set. To show it in the panel, add a variant to `src/Panel/ShaperJobs.cs`.
+Write the test first: kernels against fixed cell arrays, actions against the fakes.
+
+## Kiln APIs used
+
+| Kiln | For |
+|---|---|
+| `Kiln.Build`: `BeginTransaction`, `StartJob`, `Undo`/`Redo`/`History`, `Surface`, `PlaceProp`, `Release` | Every world change, its undo entry, previews, props, kept areas |
+| `ToolInput` (Kiln.Client) | Shaper mode and the wand: the mouse, the wheel and keys held back from the game |
+| `Render.CreateFaces`, `Crosshair`, `Render.Camera`, `Hud` | Preview faces, the aim point, the HUD line and toasts |
+| `Ui` with UiKit, `KeyBindings`, `KeyInput` | The ring, the card, the <kbd>T</kbd> key, number keys |
+| `Network.Channel`, `Commands` (`//` names), `Chat`, `Permissions`, `Config` | Requests and results, commands with Tab completion, nodes, settings files |
+| `Bases.MayBuild`, `Build.Bases`, `Items`, `Blocks` | Base rights, protected objects, the Shaper Wand item |
+| `BuildCursor`, `HammerMaterials`, `ScaledShapes` | Free hammer placement, hammer material, the bigger pieces |
+| `LootChests`, `RuleZones`, `AltarClasses`, `Rules` | Loot chests, zones, Architect altars, tool tuning |
+
+All of them are in Kiln 0.2.0-dev.32.16 (mod API 0.2.44). See the [Kiln API reference](https://frostdev.io/kiln/api/).
+
+<p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
+
+## Community
+
+Get help, show what you built and follow new releases on the [Kiln Discord](https://discord.gg/7pjr8SMTfU). Bugs
+and ideas are welcome on [GitHub Issues](https://github.com/frostdev-ops/kiln-shaper/issues) too.
+
+## Support
+
+[![Support Kiln and our mods on Ko-fi](https://frostdev.io/kiln/support/ko-fi-banner.png)](https://ko-fi.com/frostdev_ops)
+
+Kiln and our mods are free. If Kiln Shaper helps you build, you can support us on [Ko-fi](https://ko-fi.com/frostdev_ops).
+
+## Licence and credits
+
+MIT, see [LICENSE](LICENSE).
+
+Inspired by **WorldEdit** for Minecraft (EngineHub) and **Advanced Terrain Edit** for Enshrouded
+([Nexus Mods, mod 206](https://www.nexusmods.com/enshrouded/mods/206)), whose tools showed what players want from a
+world editor.
+
+Enshrouded is a trademark of Keen Games GmbH. Kiln Shaper is unofficial and not affiliated with Keen Games.

@@ -1,0 +1,128 @@
+using System.Numerics;
+
+namespace KilnShaper.Core.Clipboard;
+
+/// <summary>Reflection planes: east/west negates X, north/south negates Z, up/down negates Y.</summary>
+public enum MirrorAxis
+{
+    /// <summary>Reflect X about the clipboard midpoint.</summary>
+    EastWest,
+    /// <summary>Reflect Z about the clipboard midpoint.</summary>
+    NorthSouth,
+    /// <summary>Reflect Y about the clipboard midpoint.</summary>
+    UpDown,
+}
+
+/// <summary>A prop record. Position is in CELL units (multiply by 0.5 for metres); yaw/pitch/roll are radians,
+/// positive yaw turns +Z toward +X. The angles compose exactly as <c>System.Numerics.Quaternion.CreateFromYawPitchRoll</c>
+/// (roll about Z, then pitch about X, then yaw about +Y in world space), so the adapter converts to and from Kiln's
+/// <c>PlacedProp.Rotation</c> quaternion with that call; a quarter turn adds 90 degrees of yaw, matching Kiln's
+/// <c>Schematic.Rotated</c> (<c>q90 * q</c>). Mirrors assume left-right symmetric models and keep props upright:
+/// an up/down mirror reflects position, pitch and roll but does not turn a prop upside down. Clipboard positions are local low-corner coordinates, operation results world cell coordinates.
+/// SourceId is optional removal identity; new placements reset it to zero. The adapter must exclude altars and unsafe props.</summary>
+/// <param name="Template">Template identity; safety and altar filtering belong to the adapter.</param>
+/// <param name="Position">Local cell units in a clipboard, world cell units in an edit result.</param>
+/// <param name="Yaw">Yaw in radians, positive from +Z toward +X.</param>
+/// <param name="Pitch">Pitch in radians.</param>
+/// <param name="Roll">Roll in radians.</param>
+/// <param name="IsAsymmetric">Whether this template cannot visually reproduce a reflected shape.</param>
+/// <param name="ItemId">Captured item metadata, not authorization to refund it; creative placement must default to no UsedItem.</param>
+/// <param name="SourceId">Original entity identity for removals; placement results clear it.</param>
+public sealed record PropRecord(Guid Template, Vector3 Position, double Yaw = 0, double Pitch = 0, double Roll = 0,
+    bool IsAsymmetric = false, uint ItemId = 0, ulong SourceId = 0);
+
+/// <summary>Immutable clipboard with dense local cells, selection-membership bits and continuous prop transforms.
+/// Membership bits prevent an irregular selection's unselected bounding-box corners from clearing a destination.</summary>
+public sealed class CellClipboard
+{
+    private readonly Cell[] cells;
+    private readonly bool[] included;
+    private readonly PropRecord[] props;
+    private readonly bool mirrored;
+    /// <summary>Local zero-origin bounds.</summary>
+    public CellBox Bounds { get; }
+    /// <summary>Read-only dense cell span in Kiln order.</summary>
+    public ReadOnlySpan<Cell> Cells => cells;
+    /// <summary>Which bounding-box cells were actually selected.</summary>
+    public ReadOnlySpan<bool> Included => included;
+    /// <summary>Read-only local props.</summary>
+    public ReadOnlySpan<PropRecord> Props => props;
+    /// <summary>True if an odd number of reflections was applied and at least one prop is asymmetric.</summary>
+    public bool HasMirroredAsymmetricProps => mirrored && Array.Exists(props, p => p.IsAsymmetric);
+    /// <summary>Copies a dense clipboard. Omit membership to include the entire volume.</summary>
+    public CellClipboard(int sizeX, int sizeY, int sizeZ, ReadOnlySpan<Cell> cells, ReadOnlySpan<PropRecord> props = default, ReadOnlySpan<bool> included = default)
+    {
+        Bounds = new(0, 0, 0, sizeX, sizeY, sizeZ);
+        if (Bounds.Count != cells.Length || !included.IsEmpty && included.Length != cells.Length) throw new ArgumentException("Clipboard spans must match its bounds.");
+        this.cells = cells.ToArray(); this.props = props.ToArray();
+        this.included = included.IsEmpty ? Enumerable.Repeat(true, cells.Length).ToArray() : included.ToArray();
+        foreach (var p in props) ValidateProp(p);
+    }
+    private CellClipboard(CellBox bounds, Cell[] cells, bool[] included, PropRecord[] props, bool mirrored)
+    { Bounds = bounds; this.cells = cells; this.included = included; this.props = props; this.mirrored = mirrored; }
+    internal static void ValidateProp(PropRecord p)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        if (!float.IsFinite(p.Position.X) || !float.IsFinite(p.Position.Y) || !float.IsFinite(p.Position.Z) || !double.IsFinite(p.Yaw) || !double.IsFinite(p.Pitch) || !double.IsFinite(p.Roll))
+            throw new ArgumentException("Prop transforms must be finite.", nameof(p));
+    }
+    /// <summary>Rotates around +Y in multiples of 90 degrees (including negative rotations). Cells rotate about their
+    /// centers; continuous props rotate about bounding-box corners. Four quarter turns recover the original.</summary>
+    public CellClipboard Rotate(int degrees)
+    {
+        if (degrees % 90 != 0) throw new ArgumentOutOfRangeException(nameof(degrees));
+        int turns = (degrees % 360 + 360) % 360 / 90;
+        var result = this;
+        for (int i = 0; i < turns; i++) result = result.QuarterTurn();
+        return result;
+    }
+    /// <summary>Reflects cells exactly. Props get reflected position and yaw (also pitch/roll where appropriate), not
+    /// a negative scale: asymmetric geometry cannot be reflected and is reported to the caller.</summary>
+    public CellClipboard Mirror(MirrorAxis axis)
+    {
+        if (!Enum.IsDefined(axis)) throw new ArgumentOutOfRangeException(nameof(axis));
+        var output = new Cell[cells.Length]; var membership = new bool[cells.Length];
+        for (int z = 0; z < Bounds.SizeZ; z++)
+        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int x = 0; x < Bounds.SizeX; x++)
+        {
+            int source = Bounds.Index(x, y, z);
+            int target = Bounds.Index(axis == MirrorAxis.EastWest ? Bounds.SizeX - 1 - x : x,
+                axis == MirrorAxis.UpDown ? Bounds.SizeY - 1 - y : y, axis == MirrorAxis.NorthSouth ? Bounds.SizeZ - 1 - z : z);
+            output[target] = cells[source]; membership[target] = included[source];
+        }
+        var transformed = new PropRecord[props.Length];
+        for (int i = 0; i < props.Length; i++)
+        {
+            var p = props[i]; var v = p.Position;
+            transformed[i] = axis switch
+            {
+                MirrorAxis.EastWest => p with { Position = new(Bounds.SizeX - v.X, v.Y, v.Z), Yaw = Angle(-p.Yaw), Roll = Angle(-p.Roll) },
+                MirrorAxis.NorthSouth => p with { Position = new(v.X, v.Y, Bounds.SizeZ - v.Z), Yaw = Angle(Math.PI - p.Yaw), Roll = Angle(-p.Roll) },
+                _ => p with { Position = new(v.X, Bounds.SizeY - v.Y, v.Z), Pitch = Angle(-p.Pitch), Roll = Angle(-p.Roll) }
+            };
+        }
+        return new(Bounds, output, membership, transformed, !mirrored);
+    }
+    private CellClipboard QuarterTurn()
+    {
+        var bounds = new CellBox(0, 0, 0, Bounds.SizeZ, Bounds.SizeY, Bounds.SizeX);
+        var output = new Cell[cells.Length]; var membership = new bool[cells.Length];
+        for (int z = 0; z < Bounds.SizeZ; z++)
+        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int x = 0; x < Bounds.SizeX; x++)
+        {
+            int source = Bounds.Index(x, y, z), target = bounds.Index(z, y, Bounds.SizeX - 1 - x);
+            output[target] = cells[source]; membership[target] = included[source];
+        }
+        var transformed = new PropRecord[props.Length];
+        for (int i = 0; i < props.Length; i++)
+        {
+            var p = props[i];
+            transformed[i] = p with { Position = new(p.Position.Z, p.Position.Y, Bounds.SizeX - p.Position.X), Yaw = Angle(p.Yaw + Math.PI / 2) };
+        }
+        return new(bounds, output, membership, transformed, mirrored);
+    }
+    internal static double Angle(double value)
+    { double result = value % (2 * Math.PI); return result > Math.PI ? result - 2 * Math.PI : result <= -Math.PI ? result + 2 * Math.PI : result; }
+}

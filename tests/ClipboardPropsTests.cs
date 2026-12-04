@@ -1,0 +1,270 @@
+using System.Numerics;
+using Kiln;
+using KilnShaper.Core.Clipboard;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using Xunit;
+using CoreCell = KilnShaper.Core.Cell;
+
+namespace KilnShaper.Tests;
+
+public sealed class ClipboardPropsTests
+{
+    private static ClipboardFixture WithProps(PropsBackendFake props)
+    {
+        var f = new ClipboardFixture();
+        foreach (var op in new ClipboardOperation[] { new CopyOperation(props), new CutOperation(props), new PasteOperation(props),
+            new RotateClipboardOperation(props), new FlipClipboardOperation(props), new StackOperation(props), new MoveOperation(props), new SchemOperation(props) })
+            f.Services.Registry.Register(op);
+        return f;
+    }
+
+    [Fact]
+    public async Task Cells_and_props_join_the_one_jobs_options_without_refunds()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        var q = Quaternion.CreateFromYawPitchRoll(.7f, -.4f, .2f);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25)) with { Rotation = q, ItemId = 71 };
+        Assert.True((await f.Run("copy")).Ok);
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Empty(props.Placements);
+        Assert.Empty(props.Removed);
+        Assert.Empty(f.World.Jobs);
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.True(result.Ok, result.Text);
+        Assert.Single(f.World.Jobs);
+        Assert.Single(props.Placements);
+        Assert.Same(f.World.LastJob!.Options, props.LastOptions);
+        Assert.Equal(ClipboardFixture.Player, props.LastOptions!.Actor);
+        Assert.Equal(uint.MaxValue, props.Placements[0].Item);
+        Assert.Equal(new WorldPosition(4.25, .25, .25), props.Placements[0].Position);
+        Assert.True(Math.Abs(Quaternion.Dot(q, props.Placements[0].Rotation)) > .99999f);
+    }
+
+    [Fact]
+    public async Task Rotated_boundary_prop_is_included_in_the_checked_paste()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 0, 0);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(0, 0, 0));
+        Assert.True((await f.Run("copy")).Ok);
+        Assert.True((await f.Run("rotate", "90")).Ok);
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(new WorldPosition(4, 0, 1), props.Placements.Single().Position);
+    }
+
+    [Fact]
+    public async Task No_props_right_omits_objects_but_allows_the_cells_and_says_so()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        Assert.True((await f.Run("copy")).Ok);
+        f.Permissions.Nodes[ClipboardFixture.Player.Value].Remove(ShaperNodes.Admin);
+        f.Permissions.Grant(ClipboardFixture.Player, ShaperNodes.Use);
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("left out", result.Text);
+        Assert.Empty(props.Placements);
+        Assert.Equal(Voxel.Of(5), f.World.Cells[new(8, 0, 0)]);
+        result = await f.Run("copy");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("left out", result.Text);
+        Assert.Empty(((ClipboardStore)f.Pipe.StateOf(ClipboardFixture.Player).Clipboard!).Value!.Props.ToArray());
+    }
+
+    [Fact]
+    public async Task Cut_and_move_refuse_identity_bound_objects_and_temporary_props()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        props.IdentityStates[new(31)] = 1;
+        var result = await f.Run("move", "2", "east");
+        Assert.False(result.Ok);
+        Assert.Contains("special settings", result.Text);
+        props.IdentityStates.Clear();
+        result = await f.RunFlags("cut", RequestFlags.Temporary);
+        Assert.False(result.Ok);
+        Assert.Contains("Temporary", result.Text);
+        Assert.Empty(f.World.Jobs);
+        Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public async Task Props_no_and_altar_filtering_leave_source_entities_alone()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25)) with { Flags = PropFlags.Altar };
+        Assert.True((await f.Run("cut", "props=no")).Ok);
+        Assert.Empty(props.Removed);
+        Assert.True((await f.Run("copy")).Ok);
+        Assert.Empty(((ClipboardStore)f.Pipe.StateOf(ClipboardFixture.Player).Clipboard!).Value!.Props.ToArray());
+    }
+
+    [Fact]
+    public async Task Prop_envelope_gets_base_checks_not_only_the_anchor()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 0, 0, 0);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(0, 0, 0));
+        Assert.True((await f.Run("copy")).Ok);
+        f.Permissions.Nodes[ClipboardFixture.Player.Value].Remove(ShaperNodes.Admin);
+        f.Permissions.Grant(ClipboardFixture.Player, ShaperNodes.Use, ShaperNodes.Props);
+        f.Guard.Bases.Add(new("Neighbour", new(7, -1, -1, 1, 3, 3), false, "You can't build in Neighbour."));
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.Equal(RefusalCode.Base, result.Code);
+        Assert.Empty(f.World.Jobs);
+        Assert.Empty(props.Placements);
+    }
+
+    [Fact]
+    public async Task A_changed_prop_after_preview_is_refused_before_the_job()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        var preview = await f.RunFlags("move", RequestFlags.Preview, "2", "east");
+        Assert.True(preview.Ok, preview.Text);
+        props.Live[new(31)] = props.Live[new(31)] with { Position = new(.3, .25, .25) };
+        var result = await f.Run("move", "2", "east", "preview.token=" + preview.Data!.GetString("preview.token"));
+        Assert.False(result.Ok);
+        Assert.Contains("changed", result.Text);
+        Assert.Empty(f.World.Jobs);
+        Assert.Empty(props.Placements);
+    }
+
+    [Fact]
+    public async Task Zone_denial_prevents_the_entire_cell_and_prop_edit()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        await f.Run("copy");
+        props.DenyChanges = true;
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.False(result.Ok);
+        Assert.Contains("zone", result.Text);
+        Assert.Empty(f.World.Jobs);
+        Assert.Empty(props.Placements);
+    }
+
+    [Theory]
+    [InlineData("east-west")]
+    [InlineData("north-south")]
+    [InlineData("up-down")]
+    public async Task Mirror_round_trips_props_and_rotation_composes_like_the_game(string axis)
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        var q = Quaternion.CreateFromYawPitchRoll(.7f, -.4f, .2f);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25)) with { Rotation = q };
+        await f.Run("copy");
+        for (int i = 0; i < 4; i++) Assert.True((await f.Run("rotate", "90")).Ok);
+        for (int i = 0; i < 2; i++) Assert.True((await f.Run("flip", axis)).Ok);
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.True(result.Ok, result.Text);
+        Assert.True(Math.Abs(Quaternion.Dot(q, props.Placements.Single().Rotation)) > .99999f);
+        Assert.Equal(new WorldPosition(4.25, .25, .25), props.Placements.Single().Position);
+    }
+
+    [Fact]
+    public async Task Stack_counts_objects_and_cut_uses_the_same_job_options_for_removal()
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 0, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        var stack = await f.Run("stack", "3", "east");
+        Assert.True(stack.Ok, stack.Text);
+        Assert.Equal(3, props.Placements.Count);
+        Assert.Single(f.World.Jobs);
+        var cut = await f.Run("cut");
+        Assert.True(cut.Ok, cut.Text);
+        Assert.Equal(new EntityId(31), Assert.Single(props.Removed));
+        Assert.Same(f.World.LastJob!.Options, props.LastOptions);
+    }
+
+    [Fact]
+    public void Clipboard_cap_refuses_replacement_and_preserves_old_value()
+    {
+        var small = new CellClipboard(1, 1, 1, [CoreCell.Of(5)]);
+        var store = new ClipboardStore(10);
+        Assert.True(store.TrySet(small));
+        Assert.Equal(5, store.Bytes);
+        Assert.False(store.TrySet(new(3, 1, 1, [CoreCell.Of(5), CoreCell.Of(5), CoreCell.Of(5)])));
+        Assert.Same(small, store.Value);
+        Assert.Equal(1, store.Revision);
+    }
+
+    [Fact]
+    public async Task Token_freezes_the_plan_and_keeps_intervening_edits()
+    {
+        var f = new ClipboardFixture();
+        await f.Select(0, 0, 0, 1, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(9);
+        await f.Run("copy");
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.NotNull(KilnShaper.Preview.PreviewMarker.Read(preview.Data!));
+        string token = preview.Data!.GetString("preview.token");
+        f.World.Cells[new(8, 0, 0)] = Voxel.Of(12);
+        await f.Run("rotate", "90");
+        var result = await f.Run("paste", "at=8,0,0", "preview.token=" + token);
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(Voxel.Of(12), f.World.Cells[new(8, 0, 0)]);
+        Assert.Equal(Voxel.Of(9), f.World.Cells[new(9, 0, 0)]);
+        Assert.False((await f.Run("paste", "at=8,0,0", "preview.token=" + token)).Ok);
+    }
+
+    [Fact]
+    public async Task Turning_clipboard_metadata_does_not_need_a_world_read_or_paste_target()
+    {
+        var f = new ClipboardFixture();
+        await f.Select(0, 0, 0, 0, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        await f.Run("copy");
+        f.World.Reads.Clear();
+        f.Locator.Positions.Clear();
+        f.World.Available = false;
+        var result = await f.Run("rotate", "90");
+        Assert.True(result.Ok, result.Text);
+        Assert.True((await f.Run("flip", "east-west")).Ok);
+        Assert.Empty(f.World.Reads);
+        Assert.Empty(f.World.Jobs);
+    }
+
+    [Fact]
+    public async Task Changed_preview_arguments_refuse_without_a_job()
+    {
+        var f = new ClipboardFixture();
+        await f.Select(0, 0, 0, 0, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        await f.Run("copy");
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
+        var result = await f.Run("paste", "at=9,0,0", "preview.token=" + preview.Data!.GetString("preview.token"));
+        Assert.False(result.Ok);
+        Assert.Contains("preview", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(f.World.Jobs);
+    }
+}

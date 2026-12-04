@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kiln Shaper's mod tests, with no game:  dotnet test tests/KilnShaper.Tests.csproj
+       Kiln.TestKit loads the mod through Kiln's real loader and drives its ticks by hand; the request pipeline, protocol and
+       selection code are also tested directly against fakes of the world (Kiln.Build has no offline fake). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+    <NoWarn>$(NoWarn);KILNX033</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Kiln.TestKit" Version="0.2.0-dev.32.16" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.1.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../KilnShaper.csproj" />
+    <ProjectReference Include="../core/KilnShaper.Core.csproj" />
+  </ItemGroup>
+</Project>

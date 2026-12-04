@@ -1,0 +1,307 @@
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>The kernel adapters (src/Ops): a preview sends K3 surface pages built from the same plan the apply writes,
+/// and changes nothing.</summary>
+public sealed class KernelTests
+{
+    private static readonly EntityId Root = new(5), Ada = new(3);
+    private const byte Dirt = 5, Stone = 9, Brick = 200, Plank = 210;
+    private readonly FakeWorld world = new() { ApplyEdits = true };
+    private readonly FakePermissions perms = new();
+    private readonly FakeReplies replies = new();
+    private readonly OperationRegistry registry = new();
+    private readonly ShaperServerSettings settings = new();
+    private readonly RequestPipeline pipe;
+    private uint nextId = 1;
+
+    public KernelTests()
+    {
+        var services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        registry.Discover(services);
+        ShaperStubs.RegisterMissing(registry);
+        pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), replies);
+        perms.Grant(Root, ShaperNodes.Admin);
+        perms.Grant(Ada, ShaperNodes.Use);
+        // Ground (dirt) below y=0 with a stone vein, an unpainted brick block and a painted plank on top.
+        for (int x = -3; x <= 13; x++)
+        for (int z = -3; z <= 13; z++)
+        for (int y = -4; y < 0; y++)
+            world.Cells[new CellPos(x, y, z)] = Voxel.Of(x == 5 && y == -2 ? Stone : Dirt, 255);
+        world.Cells[new CellPos(3, 0, 3)] = Voxel.Of(Brick, 0);
+        world.Blocks[new CellPos(3, 0, 3)] = true;
+        world.Cells[new CellPos(6, 0, 6)] = Voxel.Of(Plank, 7);
+        // Stale material on an air cell next to a surface (not a block).
+        world.Cells[new CellPos(7, 0, 7)] = Voxel.Of(Brick, 0);
+        world.Blocks[new CellPos(7, 0, 7)] = false;
+    }
+
+    private async Task Select(int x0, int y0, int z0, int x1, int y1, int z1)
+    {
+        Assert.True((await Run("pos1", RequestFlags.None, 0, $"{x0},{y0},{z0}")).Ok);
+        Assert.True((await Run("pos2", RequestFlags.None, 0, $"{x1},{y1},{z1}")).Ok);
+    }
+
+    private Task<OperationOutcome> Run(string op, RequestFlags flags, long seed, params string[] words)
+    {
+        var p = KilnShaper.CommandLine.ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new InvalidOperationException(error);
+        return pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(nextId++, p.Op, null, p.Args, flags | p.Flags, seed));
+    }
+
+    private sealed record Round(OperationOutcome Preview, List<BuildSurfacePage> Pages, Dictionary<PreviewKind, List<BuildSurfaceFace>> Faces,
+        OperationOutcome Apply, Dictionary<CellPos, (Voxel Before, Voxel After)> Applied);
+
+    /// <summary>Preview, check it changed nothing, then apply with the same words and seed.</summary>
+    private async Task<Round> PreviewThenApply(string op, long seed, params string[] words)
+    {
+        var before = new Dictionary<CellPos, Voxel>(world.Cells);
+        replies.Previews.Clear();
+        int jobs = world.Jobs.Count;
+        var preview = await Run(op, RequestFlags.Preview, seed, words);
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(jobs, world.Jobs.Count);
+        Assert.Equal(before, world.Cells);
+        Assert.Equal(0L, preview.CellsChanged);
+        var pages = new List<BuildSurfacePage>();
+        var faces = new Dictionary<PreviewKind, List<BuildSurfaceFace>>();
+        foreach (var (_, page) in replies.Previews)
+        {
+            Assert.True(page.Data.Length <= ShaperProtocol.PreviewPageBytes + 1024);
+            var decoded = BuildSurfacePage.Decode(page.Data);
+            pages.Add(decoded);
+            if (!faces.TryGetValue(page.Kind, out var list)) faces[page.Kind] = list = [];
+            list.AddRange(decoded.Faces);
+        }
+        Assert.NotEmpty(pages);
+        world.Written.Clear();
+        var apply = await Run(op, RequestFlags.None, seed, words);
+        Assert.True(apply.Ok, apply.Text);
+        var applied = world.Written.ToDictionary(kv => kv.Key, kv => (before.TryGetValue(kv.Key, out var b) ? b : default, kv.Value));
+        return new Round(preview, pages, faces, apply, applied);
+    }
+
+    private bool BlockAt(CellPos p, Dictionary<CellPos, Voxel> cells) =>
+        cells.TryGetValue(p, out var v) && (v.IsBuilding ? v.Fill != 0 || world.Blocks.GetValueOrDefault(p, true) : v.Fill != 0);
+
+    /// <summary>The preview's faces are exactly where the apply changed cells: every face's cell was changed in the way its
+    /// colour says, and every changed cell on the outside of its colour's volume has a face.</summary>
+    private void PreviewMatchesApply(Round r)
+    {
+        Assert.Equal(r.Preview.Data!.GetInt("cells"), r.Applied.Count);
+        Assert.Equal(r.Apply.Data!.GetInt("cells"), r.Applied.Count);
+        var after = new Dictionary<CellPos, Voxel>(world.Cells);
+        var before = new Dictionary<CellPos, Voxel>(after);
+        foreach (var (p, (b, _)) in r.Applied) before[p] = b;
+        bool Occupied(Dictionary<CellPos, Voxel> cells, CellPos p) => BlockAt(p, cells);
+        PreviewKind KindOf(CellPos p) =>
+            !Occupied(before, p) && Occupied(after, p) ? PreviewKind.Added
+            : Occupied(before, p) && !Occupied(after, p) ? PreviewKind.Removed
+            : PreviewKind.Repainted;
+        var faceCells = new Dictionary<PreviewKind, HashSet<CellPos>>();
+        foreach (var (kind, faces) in r.Faces)
+        {
+            faceCells[kind] = [];
+            foreach (var f in faces)
+            {
+                Assert.True(r.Applied.ContainsKey(f.Cell), $"{kind} face at {f.Cell} but the apply left it alone");
+                Assert.Equal(KindOf(f.Cell), kind);
+                faceCells[kind].Add(f.Cell);
+            }
+        }
+        CellPos[] sides = [new(-1, 0, 0), new(1, 0, 0), new(0, -1, 0), new(0, 1, 0), new(0, 0, -1), new(0, 0, 1)];
+        foreach (var p in r.Applied.Keys)
+        {
+            var kind = KindOf(p);
+            bool shows = sides.Any(d =>
+            {
+                var n = new CellPos(p.X + d.X, p.Y + d.Y, p.Z + d.Z);
+                return !(r.Applied.ContainsKey(n) && KindOf(n) == kind);
+            });
+            if (shows) Assert.True(faceCells.TryGetValue(kind, out var set) && set.Contains(p), $"{kind} cell {p} has no face");
+        }
+    }
+
+    [Fact]
+    public async Task Fill_family_previews_what_it_applies()
+    {
+        await Select(0, -2, 0, 9, 2, 9);
+        // A weighted mix with air: which cells fill depends on the seed, and the preview must use the same one.
+        var r = await PreviewThenApply("set", 77, $"pattern={Plank}:2,air:1");
+        PreviewMatchesApply(r);
+        Assert.True(r.Faces.ContainsKey(PreviewKind.Added));
+        Assert.True(r.Faces.ContainsKey(PreviewKind.Removed));
+        Assert.True(r.Faces.ContainsKey(PreviewKind.Repainted));
+        await Select(0, 0, 0, 9, 4, 9);
+        PreviewMatchesApply(await PreviewThenApply("walls", 1, $"{Stone}"));
+        PreviewMatchesApply(await PreviewThenApply("outline", 1, $"{Brick}"));
+        await Select(0, -4, 0, 9, 4, 9);
+        PreviewMatchesApply(await PreviewThenApply("hollow", 1, "2"));
+        PreviewMatchesApply(await PreviewThenApply("overlay", 1, $"{Stone}"));
+    }
+
+    [Fact]
+    public async Task Replace_changes_only_the_from_material()
+    {
+        await Select(0, -4, 0, 9, 0, 9);
+        var r = await PreviewThenApply("replace", 1, $"from={Stone}", $"material={Brick}");
+        PreviewMatchesApply(r);
+        Assert.All(r.Applied.Values, c => Assert.Equal(Stone, c.Before.Material));
+        Assert.Equal(10, r.Applied.Count); // the vein: x=5, y=-2, z 0..9
+        // Command form: replace <from> <to>.
+        var again = await Run("replace", RequestFlags.None, 1, $"{Brick}", $"{Dirt}");
+        Assert.True(again.Ok, again.Text);
+    }
+
+    [Fact]
+    public async Task Terrain_tools_preview_what_they_apply()
+    {
+        await Select(0, -4, 0, 9, 3, 9);
+        PreviewMatchesApply(await PreviewThenApply("raise", 1, "2"));
+        PreviewMatchesApply(await PreviewThenApply("lower", 1, "cells=3"));
+        PreviewMatchesApply(await PreviewThenApply("flatten", 1, "height=6"));
+        PreviewMatchesApply(await PreviewThenApply("smooth", 1, "strength=1"));
+        PreviewMatchesApply(await PreviewThenApply("tapestry", 1, $"{Stone}"));
+        var dig = await PreviewThenApply("excavate", 1, "ground");
+        PreviewMatchesApply(dig);
+        Assert.True(dig.Faces.ContainsKey(PreviewKind.Removed));
+        // Digging ground leaves blocks: the unpainted brick (a block per Kiln.Build) stays.
+        Assert.Equal(Voxel.Of(Brick, 0), world.Cells[new CellPos(3, 0, 3)]);
+    }
+
+    [Fact]
+    public async Task Masonry_builds_only_in_empty_cells()
+    {
+        await Select(0, 0, 0, 9, 3, 9);
+        var r = await PreviewThenApply("masonry", 1, $"{Plank}", "BoxWalls");
+        PreviewMatchesApply(r);
+        Assert.All(r.Applied.Values, c => Assert.True(c.Before.Fill == 0));
+        // The unpainted brick block at 3,0,3 counts as filled; the stale air at 7,0,7 doesn't matter (not on a wall).
+        Assert.DoesNotContain(new CellPos(3, 0, 3), r.Applied.Keys);
+        Assert.Equal(RefusalCode.BadArguments, (await Run("masonry", RequestFlags.Preview, 1, $"{Plank}", "tower")).Code);
+    }
+
+    [Fact]
+    public async Task Shapes_preview_what_they_apply()
+    {
+        await Select(0, 0, 0, 12, 12, 12);
+        PreviewMatchesApply(await PreviewThenApply("sphere", 3, $"pattern={Stone}:1,{Brick}:1", "radius=4"));
+        await Select(20, 0, 20, 32, 12, 32);
+        PreviewMatchesApply(await PreviewThenApply("cyl", 3, $"{Brick}", "3", "5"));
+        PreviewMatchesApply(await PreviewThenApply("cone", 3, $"{Brick}", "radius=4", "height=6"));
+        PreviewMatchesApply(await PreviewThenApply("hollowsphere", 3, $"{Brick}", "thickness=2"));
+        PreviewMatchesApply(await PreviewThenApply("arch", 3, $"{Brick}", "radius=5", "height=6", "thickness=2"));
+        PreviewMatchesApply(await PreviewThenApply("line", 3, $"{Plank}", "thickness=3"));
+        PreviewMatchesApply(await PreviewThenApply("pyramid", 3, $"{Stone}"));
+        PreviewMatchesApply(await PreviewThenApply("ellipsoid", 3, $"{Plank}", "radius=2", "height=9"));
+    }
+
+    [Fact]
+    public async Task A_sphere_of_radius_r_is_2r_plus_1_wide_around_the_selection_centre()
+    {
+        await Select(0, 0, 0, 20, 20, 20);
+        var r = await PreviewThenApply("sphere", 1, $"{Stone}", "radius=3");
+        Assert.Equal("7,7,7,7,7,7", r.Preview.Data!.GetString("box"));
+    }
+
+    [Fact]
+    public async Task The_same_seed_gives_the_same_mix_and_another_seed_another()
+    {
+        await Select(30, 0, 30, 39, 3, 39);
+        var a = await Run("set", RequestFlags.Preview, 5, $"pattern={Stone}:1,{Brick}:1");
+        var pagesA = replies.Previews.Select(p => Convert.ToHexString(p.Page.Data)).ToList();
+        replies.Previews.Clear();
+        var b = await Run("set", RequestFlags.Preview, 5, $"pattern={Stone}:1,{Brick}:1");
+        Assert.Equal(pagesA, replies.Previews.Select(p => Convert.ToHexString(p.Page.Data)).ToList());
+        replies.Previews.Clear();
+        await Run("set", RequestFlags.Preview, 6, $"pattern={Stone}:1,{Brick}:1");
+        Assert.NotEqual(pagesA, replies.Previews.Select(p => Convert.ToHexString(p.Page.Data)).ToList());
+        Assert.True(a.Ok && b.Ok);
+    }
+
+    [Fact]
+    public async Task The_apply_leaves_cells_someone_changed_since_the_read()
+    {
+        await Select(40, 0, 40, 41, 0, 41);
+        var spot = new CellPos(40, 0, 40);
+        world.BeforeJob = () => world.Cells[spot] = Voxel.Of(Plank, 3);
+        var r = await Run("set", RequestFlags.None, 1, $"{Stone}");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(Voxel.Of(Plank, 3), world.Cells[spot]);
+        Assert.Equal(Voxel.Of(Stone, 255), world.Cells[new CellPos(41, 0, 41)]);
+    }
+
+    [Fact]
+    public async Task Big_previews_are_thinned_evenly_and_still_decode()
+    {
+        settings.PreviewFaces = 1000;
+        await Select(0, 10, 0, 39, 19, 39);
+        replies.Previews.Clear();
+        var r = await Run("set", RequestFlags.Preview, 1, $"{Stone}");
+        Assert.True(r.Ok, r.Text);
+        var pages = replies.Previews.Select(p => BuildSurfacePage.Decode(p.Page.Data)).ToList();
+        Assert.All(pages, p => Assert.True(p.Thinned));
+        Assert.InRange(pages.Sum(p => p.Faces.Count), 1, 1000);
+        Assert.Equal(r.Data!.GetInt("faces"), pages.Sum(p => p.Faces.Count));
+        Assert.Empty(world.Jobs);
+    }
+
+    [Fact]
+    public async Task Nothing_to_change_and_bad_words_are_refused_before_any_write()
+    {
+        await Select(50, 5, 50, 52, 6, 52);
+        Assert.Equal(RefusalCode.BadArguments, (await Run("excavate", RequestFlags.None, 1)).Code); // only air there
+        Assert.Equal(RefusalCode.BadArguments, (await Run("set", RequestFlags.None, 1, "lava-ish")).Code);
+        Assert.Equal(RefusalCode.BadArguments, (await Run("set", RequestFlags.None, 1, $"{Stone}", "mask=sparkly")).Code);
+        Assert.Equal(RefusalCode.BadArguments, (await Run("hollow", RequestFlags.None, 1, "0")).Code);
+        Assert.Equal(RefusalCode.BadArguments, (await Run("smooth", RequestFlags.None, 1, "strength=3")).Code);
+        Assert.Empty(world.Jobs);
+    }
+
+    [Fact]
+    public async Task Ground_tools_refuse_a_building_material_for_new_ground()
+    {
+        await Select(0, -1, 0, 3, 3, 3);
+        var r = await Run("raise", RequestFlags.Preview, 1, "2", $"material={Brick}");
+        Assert.Equal(RefusalCode.BadArguments, r.Code);
+        Assert.Contains("ground material", r.Text);
+    }
+
+    [Fact]
+    public void Masks_combine_surface_state_and_materials()
+    {
+        var volume = KernelOperation.Volume(new CellBox(0, 0, 0, 3, 1, 1),
+            [Voxel.Of(Dirt, 255), Voxel.Of(Brick, 0), default]);
+        Assert.NotNull(KernelArgs.Mask("surface,solid,ground", out _));
+        var blocks = KernelArgs.Mask("blocks", out _)!;
+        Assert.True(blocks.Matches(volume, new(1, 0, 0), volume[new(1, 0, 0)])); // unknown unpainted brick = a block
+        Assert.False(blocks.Matches(volume, new(0, 0, 0), volume[new(0, 0, 0)]));
+        var air = KernelArgs.Mask("air", out _)!;
+        Assert.True(air.Matches(volume, new(2, 0, 0), volume[new(2, 0, 0)]));
+        var ids = KernelArgs.Mask($"{Dirt},{Brick}", out _)!;
+        Assert.True(ids.Matches(volume, new(0, 0, 0), volume[new(0, 0, 0)]));
+        Assert.Null(KernelArgs.Mask("lava", out var error));
+        Assert.Contains("lava", error);
+        // Kiln.Build said the stale-material cell is air.
+        var told = KernelOperation.Volume(new CellBox(0, 0, 0, 1, 1, 1), [Voxel.Of(Brick, 0)], _ => false);
+        Assert.True(told[new(0, 0, 0)].IsAir);
+    }
+
+    [Fact]
+    public async Task A_player_s_edits_are_checked_like_any_other()
+    {
+        settings.Find("builder")!.MaxSelectionCells = 10;
+        Assert.True((await pipe.Submit(new ShaperCaller(Ada, "ada"), new ShaperRequest(1, "pos1", null, new ShaperArgs().Set("pos", "0,0,0"), RequestFlags.None))).Ok);
+        Assert.True((await pipe.Submit(new ShaperCaller(Ada, "ada"), new ShaperRequest(2, "pos2", null, new ShaperArgs().Set("pos", "9,0,9"), RequestFlags.None))).Ok);
+        var r = await pipe.Submit(new ShaperCaller(Ada, "ada"),
+            new ShaperRequest(3, "set", null, new ShaperArgs().Set("material", Stone), RequestFlags.Preview));
+        Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Empty(world.Reads);
+    }
+}

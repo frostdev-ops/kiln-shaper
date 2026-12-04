@@ -1,0 +1,42 @@
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.16">
+  <!-- Kiln Shaper: a world editor for Enshrouded.
+       One mod with a client half (Shaper mode, selection, preview, panel, keys) and a server half ([ServerOnly]: the request
+       pipeline, permissions and limits, per-player state, every world change through Kiln.Build).
+       Builds against Kiln's public SDK feed for 0.2.0-dev.32.16 (nuget.config). Run every dotnet command from this folder:
+         dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/      (the zip the launcher imports)
+       core/ is the game-free library (selections, masks, patterns, kernels); src/ adapts it to Kiln. -->
+  <PropertyGroup>
+    <KilnModId>kiln-shaper</KilnModId>
+    <KilnModName>Kiln Shaper</KilnModName>
+    <Version>0.2.1</Version>
+    <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo.</Description>
+    <Authors>Frostdev</Authors>
+    <KilnSide>both</KilnSide>
+    <KilnClients>mod</KilnClients>
+    <!-- Every service the wave's lanes use (panel, props, chests, zones, tuning, schematics), so none hits KILN108. -->
+    <KilnServices>Build;Ui;Client;Network;Players;Rules;Gameplay;Blocks;Spawn;Content;Items;Saves;World;Assets;Chat;Permissions;Registry;Terrain;Tools;Camera</KilnServices>
+    <KilnGameIds>None</KilnGameIds>
+    <RootNamespace>KilnShaper</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefaultItemExcludes>$(DefaultItemExcludes);core/**;core.tests/**;tests/**;reports/**;research_notes/**;dist/**</DefaultItemExcludes>
+    <!-- Kiln's game-look UI and its kit (UiKit, the widget set) are experimental (KILNX033): the panel (M3) uses them. -->
+    <NoWarn>$(NoWarn);KILNX033</NoWarn>
+    <!-- The 32.16 SDK has AltarClasses.Room() (k9b): the zones tab shows the real altar room (src/Zones/IZonesWorld.cs). -->
+    <DefineConstants>$(DefineConstants);KILN_ALTAR_ROOM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- K1-K14 ship in Kiln 0.2.0-dev.32.16. -->
+    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.16" />
+    <InternalsVisibleTo Include="KilnShaper.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="core/KilnShaper.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the mod's icon in the Kiln Launcher and Kiln's in-game menu -->
+    <None Update="mod-icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

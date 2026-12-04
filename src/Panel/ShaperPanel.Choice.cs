@@ -1,0 +1,330 @@
+using System.Globalization;
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
+
+namespace KilnShaper.Panel;
+
+/// <summary>What Enter will do, in plain words, or why it can't yet.</summary>
+public readonly record struct PanelEnterLine(string Text, string Reason, bool Ready);
+
+/// <summary>Direction A's choice state: the job and variant, the tool's options, the ring gesture and the automatic
+/// preview. No drawing here: the host tests drive it, the card and ring draw it.</summary>
+public sealed partial class ShaperPanel
+{
+    public PaletteGesture Palette { get; } = new();
+    private readonly PreviewDebounce debounce = new();
+    private ShaperJob? job;
+    private readonly Dictionary<string, int> variantOf = [];
+    private readonly List<byte> recent = [];
+    private bool modeOn, moreOpen, moreVariants, flyoutOpen, fromSlot, temporaryOnce;
+    private string direction = "look";
+    private int radius = 4, thickness = 1, repeats = 2, height = 8, amount = 1, strength = 100;
+    private int? fromMaterial;
+    private bool useSelectionSize;
+    private byte material;
+    private string materialSearch = "", brushFalloff = "none";
+    private bool temporary, includeAir = true, includeProps = true, merge, includeProtected, maskSurface, maskSolid, maskAir;
+    private string maskCategory = "All";
+    private readonly Dictionary<byte, int> mix = [];
+
+    /// <summary>Which way "the side you look at" is: a face word from the camera (tests replace it).</summary>
+    internal Func<string?> LookFace { get; init; } = CameraFace;
+    public ShaperJob? CurrentJob { get { lock (gate) return job; } }
+    public JobVariant? CurrentVariant { get { lock (gate) return VariantOf(job); } }
+    private JobVariant? VariantOf(ShaperJob? j) => j is { Variants.Count: > 0 } ? j.Variants[Math.Clamp(variantOf.GetValueOrDefault(j.Id), 0, j.Variants.Count - 1)] : null;
+    private bool Allowed(ShaperJob j) => ShaperJobs.Allowed(j, session.Grant);
+    private JobKind KindOf(JobVariant v) => v.Kind == JobKind.Aimed && useSelectionSize && IsShape(v) ? JobKind.Area : v.Kind;
+    private static bool IsShape(JobVariant v) => v.Id.StartsWith("shapes.", StringComparison.Ordinal);
+
+    // ---- Tab, the ring and the keys ----
+
+    /// <summary>Tab went down (Shaper mode, or inside the card). With the panel closed it opens the ring held; a second
+    /// press while browsing, or one on the card, goes back to the world.</summary>
+    public void TabDown()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            long now = Clock();
+            if (!State.Open)
+            {
+                if (!session.Grant.CanUse) return;
+                OpenPanel(); Palette.TabDown(now); return;
+            }
+            switch (Palette.Mode)
+            {
+                case PaletteMode.Browsing: Palette.TabDown(now); Close(); break;
+                case PaletteMode.Held: Palette.Escape(); if (job is null) Close(); break; // a fresh press: its release was lost
+                default: Close(); break;
+            }
+        }
+    }
+
+    /// <summary>Tab came up: release over a sector picks, a tap leaves the ring open.</summary>
+    public void TabUp()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            var result = Palette.TabUp(Clock());
+            Handle(result);
+            if (result.Outcome == PaletteOutcome.Cancel && job is null) Close();
+        }
+    }
+
+    /// <summary>The pointer's offset from the ring's centre in UI units.</summary>
+    internal void PalettePointer(float dx, float dy)
+    {
+        lock (gate)
+        {
+            if (!Palette.Open) return;
+            var hover = PaletteGeometry.Resolve(dx, dy, Palette.Hover.Sector, s => ShaperJobs.Ring[s].FanCount);
+            pointedSector = hover.Sector;
+            Palette.Move(hover.Sector >= 0 && !Allowed(ShaperJobs.Ring[hover.Sector]) ? PaletteHover.None : hover);
+        }
+    }
+    private int pointedSector = -1;
+
+    private void Handle(PaletteResult r)
+    {
+        switch (r.Outcome)
+        {
+            case PaletteOutcome.Pick: Pick(r.Sector, r.Tile); break;
+            case PaletteOutcome.OpenCard: OpenJob(ShaperJobs.Ring[r.Sector].Id); break;
+        }
+    }
+
+    private void Pick(int sector, int tile)
+    {
+        var j = ShaperJobs.Ring[sector];
+        if (!Allowed(j)) return;
+        if (j.FanCount == 0 || tile >= j.Fan.Count)
+        {
+            OpenJob(j.Id);
+            moreVariants = tile >= j.Fan.Count && j.HasMore;
+            return;
+        }
+        Choose(j, j.Fan[tile]);
+    }
+
+    /// <summary>Opens a job's card (ring sector, pill or number key). False when the player's group can't use it.</summary>
+    public bool OpenJob(string id)
+    {
+        lock (gate)
+        {
+            if (disposed || ShaperJobs.ById(id) is not { } j || !Allowed(j)) return false;
+            Palette.Escape(); flyoutOpen = moreVariants = false;
+            if (job != j) { job = j; moreOpen = false; }
+            OpenPanel();
+            switch (j.Id)
+            {
+                case "history": RefreshHistory(); break;
+                case "settings": RefreshKept(); break;
+                case "blueprints": RefreshBlueprints(); break;
+            }
+            if (VariantOf(j) is { } v && KindOf(v) == JobKind.Area) Changed();
+            return true;
+        }
+    }
+
+    /// <summary>Number keys 1–8 in the panel.</summary>
+    public bool JumpTo(int number) => ShaperJobs.ByNumber(number) is { } j && OpenJob(j.Id);
+
+    /// <summary>Chooses a job's variant by id ("fill.walls"), as a tile click or a ring pick does.</summary>
+    public bool Choose(string jobId, string variantId)
+    {
+        lock (gate)
+        {
+            if (ShaperJobs.ById(jobId) is not { } j || j.Variants.FirstOrDefault(v => v.Id == variantId) is not { } v) return false;
+            return Choose(j, v);
+        }
+    }
+
+    /// <summary>A ring pick closes the panel for aimed tools and brushes (the ghost follows the crosshair at once); a tile
+    /// in the card arms them and keeps the card, so their options can still change.</summary>
+    private bool Choose(ShaperJob j, JobVariant v, bool close = true)
+    {
+        if (disposed || !Allowed(j)) return false;
+        if (!ShaperJobs.Allowed(v, session.Grant)) { Message = ShaperJobs.Why(j, session.Grant); return false; }
+        job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
+        Drop(); debounce.Cancel();
+        var kind = KindOf(v);
+        if (kind is not (JobKind.Aimed or JobKind.Brush) && armedTool is not null) Disarm();
+        switch (kind)
+        {
+            case JobKind.Area: Changed(); break;
+            case JobKind.Aimed: Arm(MakeDraft(v), v.Label, 0, close); break;
+            case JobKind.Brush: Arm(MakeDraft(v), "Brush: " + v.Label, 0, close); break;
+            case JobKind.Action: RunAction(v); break;
+        }
+        return true;
+    }
+
+    private void RunAction(JobVariant v)
+    {
+        switch (v.Op)
+        {
+            case "copy": RequestFromUi("copy"); Message = "Copying the marked area. Ctrl+V places a copy."; break;
+            case "sel": RequestFromUi("sel", new ShaperArgs().Set("shape", v.Value ?? "cuboid")); break;
+            case "undo" or "redo": Stage(new(v.Op, session.Temporary)); break;
+        }
+    }
+
+    /// <summary>Ctrl+wheel with the panel closed: the next or previous variant of the job (UX.md §7).</summary>
+    public bool Wheel(int steps, KeyMods mods)
+    {
+        lock (gate)
+        {
+            if (disposed || (mods & KeyMods.Ctrl) == 0 || steps == 0 || job is null || VariantOf(job) is not { } current) return false;
+            var list = job.Group(current.Group).Where(v => ShaperJobs.Allowed(v, session.Grant)).ToArray();
+            int at = Array.IndexOf(list, current);
+            if (list.Length < 2 || at < 0) return false;
+            Choose(job, list[((at + steps) % list.Length + list.Length) % list.Length]);
+            return true;
+        }
+    }
+
+    /// <summary>Esc inside the panel: one level per press.</summary>
+    public void Back()
+    {
+        lock (gate)
+        {
+            switch (PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen, armedTool is not null, HasPreview))
+            {
+                case PanelBack.CloseFlyout: flyoutOpen = false; break;
+                case PanelBack.ClosePalette: Palette.Escape(); if (job is null) Close(); break;
+                case PanelBack.CloseMore: moreOpen = false; break;
+                case PanelBack.Disarm: Disarm(); break;
+                case PanelBack.DropPreview: Drop(); debounce.Cancel(); break;
+                default: Close(); break;
+            }
+        }
+    }
+
+    /// <summary>Shaper mode turned on or off: the glance card shows only in Shaper mode. Leaving the mode (a game menu, death,
+    /// a world change: Kiln ends the tool input and a held Tab's release never arrives) puts the ring and the card away, so
+    /// no Kiln window keeps the pointer; the chosen tool is kept for next time.</summary>
+    public void ModeChanged(bool on)
+    {
+        lock (gate)
+        {
+            modeOn = on;
+            if (!on && !disposed && State.Open) Close();
+        }
+    }
+
+    // ---- materials ----
+
+    public void SetMaterial(byte value)
+    {
+        lock (gate)
+        {
+            if (value == 0) return;
+            material = value;
+            if (Materials.Choices.FirstOrDefault(c => c.Material == value) is { } c) PatternColour = c.Swatch;
+            recent.Remove(value); recent.Insert(0, value); if (recent.Count > 5) recent.RemoveAt(5);
+            OptionsChanged();
+        }
+    }
+
+    public void SetFromMaterial(byte value) { lock (gate) { fromMaterial = value == 0 ? null : value; OptionsChanged(); } }
+
+    // ---- the automatic preview ----
+
+    /// <summary>Something the preview depends on changed: rebuild it after a quiet moment (area tools only).</summary>
+    private void Changed()
+    {
+        if (VariantOf(job) is { } v && KindOf(v) == JobKind.Area) { autoRetried = false; debounce.Changed(Clock()); }
+    }
+
+    /// <summary>An option changed in the card: area tools re-preview; an armed aimed tool or brush takes the new options.</summary>
+    private void OptionsChanged()
+    {
+        if (VariantOf(job) is not { } v) return;
+        var kind = KindOf(v);
+        if (kind == JobKind.Area) { Drop(); Changed(); }
+        else if (kind is JobKind.Aimed or JobKind.Brush && armedTool is not null)
+            Arm(MakeDraft(v), kind == JobKind.Brush ? "Brush: " + v.Label : v.Label, 0, close: false);
+    }
+
+    private void AutoPreview()
+    {
+        if (State.Phase == PreviewPhase.Applying || Job.Active) return; // keep waiting until the edit is done
+        debounce.Done();
+        if (VariantOf(job) is not { } v || KindOf(v) != JobKind.Area || !EnterLineFor(v).Ready) return;
+        StageAt(MakeDraft(v), null, auto: true);
+    }
+
+    /// <summary>The card's second context row: what Enter will do, or why not yet.</summary>
+    internal PanelEnterLine EnterLine() { lock (gate) return VariantOf(job) is { } v ? EnterLineFor(v) : new("", "Pick a tool.", false); }
+
+    private PanelEnterLine EnterLineFor(JobVariant v)
+    {
+        switch (KindOf(v))
+        {
+            case JobKind.Brush: return new("Hold left click on the ground", "", true);
+            case JobKind.Aimed: return new(v.Op == "paste" ? "Left click where it goes · Enter places it" : "Left click where you aim · Enter makes it", "", true);
+            case JobKind.Action or JobKind.View: return new(v.Label, "", true);
+        }
+        var s = session.Selection;
+        if (s.Selection is null) return new("", "Mark an area first: left click one corner, right click the opposite corner.", false);
+        string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? "the material" : "";
+        if (v.NeedsMaterial && material == 0) return new("", "Pick a material.", false);
+        if (v.Op == "replace" && fromMaterial is null) return new("", "Pick what to change: the Change slot, then a material.", false);
+        string label = v.Op == "excavate" ? "Clear" : v.Label;
+        string cells = $"{label} {s.Cells:N0} cells";
+        return v.Op switch
+        {
+            "replace" => new($"{cells} · {Name(fromMaterial)} becomes {Name(material)}", "", true),
+            "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" => new(cells, "", true),
+            _ => new($"{cells} · with {Name(material)}", "", true),
+        };
+    }
+
+    // ---- drafts ----
+
+    internal PanelDraft DraftFor(JobVariant v) { lock (gate) return MakeDraft(v); }
+
+    /// <summary>The draft for a bare operation name ("replace", "brush"): its first variant in the ring.</summary>
+    private PanelDraft BuildDraft(string op) => MakeDraft(ShaperJobs.Ring.SelectMany(j => j.Variants).FirstOrDefault(v => v.Op == op)
+        ?? new JobVariant(op, PlainOperation(op), op, JobKind.Area, "more"));
+
+    private PanelDraft MakeDraft(JobVariant v)
+    {
+        static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
+        var p = new Dictionary<string, string>
+        {
+            [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),
+            [ShaperToolIds.Radius] = N(radius), [ShaperToolIds.Size] = N(radius), [ShaperToolIds.Height] = N(height),
+            [ShaperToolIds.Thickness] = N(thickness), [ShaperToolIds.Strength] = (strength / 100d).ToString("R", CultureInfo.InvariantCulture),
+            [ShaperToolIds.Count] = N(repeats), [ShaperToolIds.Cells] = N(amount), [ShaperToolIds.Direction] = Direction(false),
+            [ShaperToolIds.Merge] = merge ? "1" : "0", [ShaperToolIds.Air] = includeAir ? "1" : "0", [ShaperToolIds.Props] = includeProps ? "1" : "0",
+        };
+        if (v.Op == "brush") { p[ShaperToolIds.Kind] = v.Value ?? "add"; p["falloff"] = brushFalloff; }
+        if (v.Op == "masonry") p[ShaperToolIds.Kind] = v.Value ?? "BoxSolid";
+        if (fromMaterial is { } from && (v.Op is "replace" or "tapestry" || v.Op == "brush" && v.Value == "replace")) p[ShaperToolIds.From] = from.ToString(CultureInfo.InvariantCulture);
+        if (useSelectionSize && v.Kind == JobKind.Aimed && IsShape(v)) { p.Remove(ShaperToolIds.Radius); p.Remove(ShaperToolIds.Size); p.Remove(ShaperToolIds.Height); }
+        if (maskSurface || maskSolid || maskAir || maskCategory != "All")
+            p[ShaperToolIds.Mask] = string.Join(",", new[] { maskSurface ? "surface" : "", maskSolid ? "solid" : "", maskAir ? "air" : "", maskCategory == "All" ? "" : maskCategory.ToLowerInvariant() }.Where(x => x.Length > 0));
+        if (mix.Count > 0) p[ShaperToolIds.Pattern] = string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
+        return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
+    }
+
+    /// <summary>"The side you look at", up or down (no compass words); grow and shrink also take every side.</summary>
+    private string Direction(bool allSides) => direction switch
+    {
+        "up" => "up",
+        "down" => "down",
+        "all" when allSides => "all",
+        _ => SafeLook() ?? "up",
+    };
+    private string? SafeLook() { try { return LookFace(); } catch (Exception e) when (e is not OutOfMemoryException) { return null; } }
+    private static string? CameraFace()
+    {
+        if (!Render.CameraAvailable) return null;
+        var f = Render.Camera.Forward;
+        return ShaperText.Face(ShaperFaces.FromDirection(f.X, f.Y, f.Z));
+    }
+}

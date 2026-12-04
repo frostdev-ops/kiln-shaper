@@ -1,0 +1,47 @@
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Client;
+
+/// <summary>The client's link to the server's Shaper: what the player may do, the selection the server holds, and
+/// requests with their answers. Shaper mode, the panel (M3) and every tab use it; the client never writes the world, it
+/// only asks. Over the network on a joined client, in process on a hosting game. Client main thread (events too).</summary>
+public interface IShaperSession
+{
+    /// <summary>Whether the server answered the hello (requests work).</summary>
+    bool Connected { get; }
+
+    /// <summary>What the player may do (<see cref="ShaperGrant.None"/> until the server answers).</summary>
+    ShaperGrant Grant { get; }
+
+    /// <summary>The selection the server holds for the player.</summary>
+    ShaperSelectionState Selection { get; }
+
+    /// <summary>New edits are temporary (the player's Kept/Temporary switch; starts at the server's default).</summary>
+    bool Temporary { get; set; }
+
+    /// <summary>Sends a request; returns its id (0 when it could not be sent). <see cref="RequestFlags.Temporary"/> is added
+    /// when <see cref="Temporary"/> is on.</summary>
+    uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null,
+        long seed = 0);
+
+    /// <summary>Asks the server to cancel a running request.</summary>
+    void Cancel(uint id);
+
+    /// <summary>The grant changed (the server answered the hello, or permissions changed).</summary>
+    event Action<ShaperGrant>? GrantChanged;
+
+    /// <summary>The server's selection changed.</summary>
+    event Action<ShaperSelectionState>? SelectionChanged;
+
+    /// <summary>A job's progress.</summary>
+    event Action<ShaperProgress>? Progress;
+
+    /// <summary>A request ran.</summary>
+    event Action<ShaperResult>? Result;
+
+    /// <summary>A request was refused (plain words in <see cref="ShaperRefusal.Text"/>).</summary>
+    event Action<ShaperRefusal>? Refusal;
+
+    /// <summary>A preview finished arriving.</summary>
+    event Action<ShaperPreview>? Preview;
+}

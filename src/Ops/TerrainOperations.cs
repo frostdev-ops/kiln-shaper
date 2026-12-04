@@ -1,0 +1,296 @@
+using KilnShaper.Core.Masks;
+using KilnShaper.Core.Ops;
+using KilnShaper.Core.Patterns;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+using Ids = KilnShaper.Panel.ShaperToolIds;
+using CoreCell = KilnShaper.Core.Cell;
+using CoreClass = KilnShaper.Core.MaterialClass;
+using SCellPos = KilnShaper.Core.CellPos;
+using SCellVolume = KilnShaper.Core.CellVolume;
+
+namespace KilnShaper.Ops;
+
+/// <summary>Ground for kernels that add terrain (smooth, level, raise): the request's material, else the ground the
+/// selection already has most of.</summary>
+public static class GroundPattern
+{
+    /// <summary>The request's pattern when it names one, else null (the kernel then uses <see cref="Dominant"/>).</summary>
+    public static ICellPattern? Requested(OperationContext ctx, out string? error)
+    {
+        error = null;
+        if (!ctx.Args.Has(Ids.Pattern) && !ctx.Args.Has(Ids.Material)) return null;
+        return KernelArgs.Pattern(ctx, -1, out error);
+    }
+
+    /// <summary>The terrain material most cells of the volume have; null when there is none.</summary>
+    public static ICellPattern? Dominant(SCellVolume volume)
+    {
+        Span<int> counts = stackalloc int[128];
+        foreach (var c in volume.Cells)
+            if (c.Class == CoreClass.Terrain) counts[c.Material]++;
+        int best = 0;
+        for (int m = 1; m < 128; m++)
+            if (counts[m] > counts[best]) best = m;
+        return best == 0 || counts[best] == 0 ? null : new SinglePattern(CoreCell.Of((byte)best));
+    }
+
+    /// <summary>Runs <paramref name="kernel"/> with the requested pattern or the dominant ground.</summary>
+    public static List<KilnShaper.Core.CellChange> With(ICellPattern? requested, SCellVolume volume,
+        Func<ICellPattern, List<KilnShaper.Core.CellChange>> kernel) =>
+        kernel(requested ?? Dominant(volume) ?? throw new ArgumentException("This operation requires a terrain pattern."));
+}
+
+/// <summary><c>excavate [ground|blocks|all]</c>: empties the selection. Protected objects (altars, occupied chests) refuse
+/// it in the request pipeline unless an admin includes them.</summary>
+public sealed class ExcavateOperation : KernelOperation
+{
+    /// <inheritdoc/>
+    public override string Id => "excavate";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Dig out";
+
+    /// <inheritdoc/>
+    public override string Usage => "excavate [ground|blocks|all] [mask=...]";
+
+    /// <inheritdoc/>
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        string word = (ctx.Args.Get("filter") ?? ctx.Args.Positional(0) ?? "all").ToLowerInvariant();
+        ExcavationFilter? filter = word switch
+        {
+            "all" or "everything" => ExcavationFilter.All,
+            "ground" or "terrain" => ExcavationFilter.Terrain,
+            "blocks" or "building" => ExcavationFilter.Blocks,
+            _ => null,
+        };
+        var mask = filter is null ? null : KernelArgs.Mask(ctx, out var error);
+        if (filter is not { } f || mask is null)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? "Dig out ground, blocks or all." : Usage);
+            return null;
+        }
+        return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f));
+    }
+}
+
+/// <summary><c>smooth [strength]</c>: evens out the ground (0.01–1, default 1). New ground takes the material, else the
+/// ground that is there most. Buildings stay as they are.</summary>
+public sealed class SmoothOperation : KernelOperation
+{
+    /// <inheritdoc/>
+    public override string Id => "smooth";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Smooth";
+
+    /// <inheritdoc/>
+    public override string Usage => "smooth [strength 0.01-1] [material=...]";
+
+    /// <inheritdoc/>
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        string? error = null;
+        var mask = KernelArgs.Number(ctx, Ids.Strength, 0, 1, 0.01, 1, out double strength, out error) ? KernelArgs.Mask(ctx, out error) : null;
+        var pattern = mask is null ? null : GroundPattern.Requested(ctx, out error);
+        if (mask is null || error is not null)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            return null;
+        }
+        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.Smooth(v, s, mask, p, strength)));
+    }
+}
+
+/// <summary><c>flatten [height]</c>: levels the ground to a height: <c>y=</c> (a cell height), else <c>height=</c> cells
+/// above the selection's bottom (default: half way up).</summary>
+public sealed class FlattenOperation : KernelOperation
+{
+    /// <inheritdoc/>
+    public override string Id => "flatten";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Level ground";
+
+    /// <inheritdoc/>
+    public override string Usage => "flatten [height in cells above the bottom] [y=<cell height>] [strength=0.01-1]";
+
+    /// <inheritdoc/>
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        if (ctx.Selection is not { } sel)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area first.");
+            return null;
+        }
+        var b = sel.Bounds;
+        int target;
+        string? error = null;
+        if (ctx.Args.Has("y"))
+        {
+            if (!KernelArgs.Int(ctx, "y", -1, 0, int.MinValue / 2, int.MaxValue / 2, out target, out error)) target = 0;
+        }
+        else if (KernelArgs.Int(ctx, Ids.Height, 0, (b.SizeY + 1) / 2, 1, 4096, out int height, out error))
+            target = b.Y + Math.Min(height, b.SizeY) - 1;
+        else target = 0;
+        double strength = 1;
+        var mask = error is null && KernelArgs.Number(ctx, Ids.Strength, -1, 1, 0.01, 1, out strength, out error)
+            ? KernelArgs.Mask(ctx, out error) : null;
+        var pattern = mask is null ? null : GroundPattern.Requested(ctx, out error);
+        if (mask is null || error is not null)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            return null;
+        }
+        return new KernelCall((v, sl) => GroundPattern.With(pattern, v, p => EditOperations.Flatten(v, sl, mask, p, target, strength)));
+    }
+}
+
+/// <summary><c>raise [cells]</c> / <c>lower [cells]</c>: moves the ground's top in each column up or down.</summary>
+public abstract class RaiseLowerOperation : KernelOperation
+{
+    /// <summary>+1 raises, -1 lowers.</summary>
+    protected abstract int Sign { get; }
+
+    /// <inheritdoc/>
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        string? error = null;
+        var mask = KernelArgs.Int(ctx, Ids.Cells, 0, 1, 1, 256, out int cells, out error) ? KernelArgs.Mask(ctx, out error) : null;
+        var pattern = mask is null || Sign < 0 ? null : GroundPattern.Requested(ctx, out error);
+        if (mask is null || error is not null)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            return null;
+        }
+        int offset = Sign * cells;
+        // Lowering never adds ground, so it needs no material.
+        if (Sign < 0) return new KernelCall((v, s) => EditOperations.RaiseLower(v, s, mask, new SinglePattern(CoreCell.Air), offset));
+        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.RaiseLower(v, s, mask, p, offset)));
+    }
+}
+
+/// <summary><c>raise [cells]</c>.</summary>
+public sealed class RaiseOperation : RaiseLowerOperation
+{
+    /// <inheritdoc/>
+    public override string Id => "raise";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Raise ground";
+
+    /// <inheritdoc/>
+    public override string Usage => "raise [cells] [material=...]";
+
+    /// <inheritdoc/>
+    protected override int Sign => 1;
+}
+
+/// <summary><c>lower [cells]</c>.</summary>
+public sealed class LowerOperation : RaiseLowerOperation
+{
+    /// <inheritdoc/>
+    public override string Id => "lower";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Lower ground";
+
+    /// <inheritdoc/>
+    public override string Usage => "lower [cells]";
+
+    /// <inheritdoc/>
+    protected override int Sign => -1;
+}
+
+/// <summary><c>tapestry &lt;pattern&gt;</c>: recolours ground or blocks (the pattern's kind) without changing their shape;
+/// <c>from=</c> limits it to one material.</summary>
+public sealed class TapestryOperation : KernelOperation
+{
+    /// <inheritdoc/>
+    public override string Id => "tapestry";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Recolour";
+
+    /// <inheritdoc/>
+    public override string Usage => "tapestry <material or mix> [from=<material>]";
+
+    /// <inheritdoc/>
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        var pattern = KernelArgs.Pattern(ctx, 0, out var error);
+        var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
+        string? from = ctx.Args.Get(Ids.From);
+        if (mask is not null && from is not null && from != "0")
+        {
+            var only = KernelArgs.Materials(from, out error);
+            mask = only is null ? null : ReferenceEquals(mask, CellMask.All) ? only : mask.And(only);
+        }
+        if (pattern is null || mask is null)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            return null;
+        }
+        var sample = pattern.Sample(default);
+        if (sample.IsAir)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "Recolour needs a material, not air.");
+            return null;
+        }
+        var cls = sample.Class;
+        return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls));
+    }
+}
+
+/// <summary><c>masonry &lt;pattern&gt; [kind]</c>: builds a box or round room shape in the empty cells of the selection:
+/// <c>BoxSolid</c>, <c>BoxWalls</c>, <c>BoxFloor</c>, <c>RoundSolid</c>, <c>RoundWalls</c>, <c>RoundFloor</c>.
+/// <c>anchor=x,y,z</c> sets it on top of that filled cell.</summary>
+public sealed class MasonryOperation : KernelOperation
+{
+    /// <inheritdoc/>
+    public override string Id => "masonry";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Masonry";
+
+    /// <inheritdoc/>
+    public override string Usage => "masonry <material or mix> [solid|walls|floor|round|roundwalls|roundfloor] [anchor=x,y,z]";
+
+    /// <inheritdoc/>
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        var pattern = KernelArgs.Pattern(ctx, 0, out var error);
+        var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
+        string word = ctx.Args.Get(Ids.Kind) ?? ctx.Args.Positional(1) ?? nameof(MasonryKind.BoxSolid);
+        MasonryKind? kind = Kind(word);
+        SCellPos? anchor = null;
+        if (ctx.Args.Get("anchor") is { } a)
+        {
+            if (ShaperArgs.TryParseCell(a, out var c)) anchor = new SCellPos(c.X, c.Y, c.Z);
+            else error ??= "The anchor is a cell like 10,4,-3.";
+        }
+        if (pattern is null || mask is null || kind is not { } k || error is not null)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? (kind is null ? $"\"{word}\" isn't a masonry shape." : Usage));
+            return null;
+        }
+        return new KernelCall((v, s) => EditOperations.Masonry(v, s, mask, pattern, k, anchor));
+    }
+
+    /// <summary>A masonry shape by its name (M2's enum name, any case) or a short word.</summary>
+    public static MasonryKind? Kind(string word) => word.ToLowerInvariant() switch
+    {
+        "solid" or "box" => MasonryKind.BoxSolid,
+        "walls" => MasonryKind.BoxWalls,
+        "floor" => MasonryKind.BoxFloor,
+        "round" or "roundroom" => MasonryKind.RoundSolid,
+        _ => Enum.TryParse<MasonryKind>(word, true, out var k) && Enum.IsDefined(k) ? k : null,
+    };
+}

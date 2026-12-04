@@ -1,0 +1,56 @@
+namespace KilnShaper.Client;
+
+/// <summary>The Shaper panel as Shaper mode drives it (M3 builds it: <c>KilnShaper.Panel.ShaperPanel</c>). The client finds
+/// the one class implementing this with a public constructor taking an <see cref="IShaperSession"/>, makes it when the
+/// client half starts, calls <see cref="SetLibraryDirectory"/> and <see cref="Start"/> once and <see cref="Tick"/> every client tick, and disposes it at unload.
+/// In Shaper mode with the window closed, Tab calls <see cref="Toggle"/> and Enter <see cref="Apply"/>; Esc peels one layer
+/// per press: <see cref="Disarm"/> an armed tool, <see cref="Drop"/> a preview, close the window, clear the selection,
+/// leave the mode. Client main thread.</summary>
+public interface IShaperPanel : IDisposable
+{
+    /// <summary>Whether the window is open.</summary>
+    bool IsOpen { get; }
+
+    /// <summary>Builds what the panel needs once (after the session exists).</summary>
+    void Start();
+
+    /// <summary>The player's personal schematic library folder (<c>&lt;Kiln config&gt;/kiln-shaper/schematics</c>); called
+    /// before <see cref="Start"/>.</summary>
+    void SetLibraryDirectory(string path);
+
+    /// <summary>Every client tick.</summary>
+    void Tick();
+
+    /// <summary>Opens or closes the window.</summary>
+    void Toggle();
+
+    /// <summary>Applies the current operation (after its preview).</summary>
+    void Apply();
+
+    /// <summary>Drops the current preview.</summary>
+    void Drop();
+
+    /// <summary>Whether a preview is staged (Esc drops it before anything else, after putting an armed tool away).</summary>
+    bool HasPreview => false;
+
+    /// <summary>The tool the panel has armed (brush, shape stamp, paste), or null on the Select tool: while armed, Shaper
+    /// mode's clicks go to it instead of setting corners. Read every click and tick.</summary>
+    IShaperTool? ArmedTool => null;
+
+    /// <summary>Puts the armed tool away (Esc): back to the Select tool.</summary>
+    void Disarm() { }
+
+    /// <summary>Tab went down in Shaper mode with the window closed (since panel-a: the hold-Tab tool ring). The default
+    /// opens the window, as <see cref="Toggle"/> did.</summary>
+    void TabDown() { if (!IsOpen) Toggle(); }
+
+    /// <summary>Tab came up (the press <see cref="TabDown"/> saw): releasing over a tool picks it.</summary>
+    void TabUp() { }
+
+    /// <summary>A wheel turn with modifiers Shaper mode doesn't use itself (Ctrl: the next or previous tool of the same
+    /// kind). True when the panel used it.</summary>
+    bool Wheel(int steps, Kiln.KeyMods mods) => false;
+
+    /// <summary>Shaper mode turned on or off (the panel shows its glance card only in the mode).</summary>
+    void ModeChanged(bool on) { }
+}

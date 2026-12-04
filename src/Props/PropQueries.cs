@@ -1,0 +1,142 @@
+using System.Numerics;
+using System.Text.Json;
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+
+namespace KilnShaper.Props;
+
+/// <summary>Bounded records carried inside M1's existing argument/result protocol. No extra NetChannel or message ids.</summary>
+public static class PropChoiceWire
+{
+    public const int PageSize = 16;
+    public static string Encode(PropTemplate prop) => JsonSerializer.Serialize(prop);
+    public static PropTemplate? Decode(string text)
+    {
+        if (text.Length > 2048) return null;
+        try
+        {
+            var p = JsonSerializer.Deserialize<PropTemplate>(text);
+            return p is { Id: var id, Name.Length: > 0 and <= 256, DisplayName.Length: > 0 and <= 256, Category.Length: > 0 and <= 64 } && id != Guid.Empty ? p : null;
+        }
+        catch (JsonException) { return null; }
+    }
+}
+
+/// <summary>A rotated outline marker, not the collider's exact engine bounds (those aren't in Kiln's prop facts).</summary>
+public sealed record PropWallOutline(EntityId Entity, WorldPosition Position, Quaternion Rotation, Vector3 Size)
+{
+    private sealed record Wire(uint Entity, double[] P, float[] Q, float[] S);
+    public string Encode() => JsonSerializer.Serialize(new Wire(Entity.Value, [Position.X, Position.Y, Position.Z],
+        [Rotation.X, Rotation.Y, Rotation.Z, Rotation.W], [Size.X, Size.Y, Size.Z]));
+    public static PropWallOutline? Decode(string text)
+    {
+        if (text.Length > 1024) return null;
+        try
+        {
+            var w = JsonSerializer.Deserialize<Wire>(text);
+            if (w is not { Entity: > 0, P.Length: 3, Q.Length: 4, S.Length: 3 } || w.P.Any(p => !double.IsFinite(p)) ||
+                w.Q.Any(q => !float.IsFinite(q)) || w.S.Any(s => !float.IsFinite(s) || s <= 0 || s > 1024)) return null;
+            var q = new Quaternion(w.Q[0], w.Q[1], w.Q[2], w.Q[3]);
+            if (q.LengthSquared() < .99f || q.LengthSquared() > 1.01f) return null;
+            var p = new WorldPosition(w.P[0], w.P[1], w.P[2]);
+            PropGeometry.Validate(p);
+            return new(new(w.Entity), p, q, new(w.S[0], w.S[1], w.S[2]));
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException) { return null; }
+    }
+}
+
+public abstract class PropReadOperation(IPropWorld props) : IShaperOperation
+{
+    protected IPropWorld Props { get; } = props;
+    public abstract string Id { get; }
+    public virtual string DisplayName => "Props";
+    public ShaperTabs Tab => ShaperTabs.Props;
+    public OperationTraits Traits => OperationTraits.Props | OperationTraits.Read;
+    public string PermissionNode => ShaperNodes.Props;
+    public string Usage => Id;
+    public virtual OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
+    {
+        // The shared pipeline applies M1's read budget to every read-only Props request.
+        refusal = null;
+        return OperationFootprint.None;
+    }
+    public abstract Task<OperationOutcome> RunAsync(OperationContext context);
+}
+public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(props)
+{
+    public ListPropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public override string Id => "props-list";
+    public override Task<OperationOutcome> RunAsync(OperationContext context)
+    {
+        var choices = Props.Catalogue.Search(context.Args.GetString("search"), context.Args.Get("category"));
+        int offset = Math.Clamp(context.Args.GetInt("offset"), 0, choices.Count);
+        var rows = choices.Skip(offset).Take(PropChoiceWire.PageSize).ToArray();
+        var data = new ShaperArgs().Set("kind", Id).Set("offset", offset).Set("next", offset + rows.Length < choices.Count ? offset + rows.Length : -1)
+            .Set("total", choices.Count).Set("categories", JsonSerializer.Serialize(Props.Catalogue.Categories))
+            .Set("cellSize", context.World.CellSize).Set("originX", context.World.Origin.X).Set("originY", context.World.Origin.Y).Set("originZ", context.World.Origin.Z);
+        for (int i = 0; i < rows.Length; i++) data.Set("p" + i, PropChoiceWire.Encode(rows[i]));
+        return Task.FromResult(OperationOutcome.Done("Props ready.", data: data));
+    }
+}
+public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(props)
+{
+    public SelectPropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public override string Id => "props-select";
+    public override Task<OperationOutcome> RunAsync(OperationContext context)
+    {
+        PlacedProp[] selected;
+        if (context.Args.GetBool("aim"))
+        {
+            var hit = PropEditOperation.Position(context.Args, "x", "y", "z", true);
+            if (context.Services?.Players.TryGetAim(context.Caller.Player, out var eye, out var direction) != true)
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, "Your aim isn't available on the server yet."));
+            var along = new Vector3((float)(hit.X - eye.X), (float)(hit.Y - eye.Y), (float)(hit.Z - eye.Z));
+            if (along.LengthSquared() > 64 * 64 || direction.LengthSquared() < 1e-6f ||
+                Vector3.Dot(Vector3.Normalize(direction), Vector3.Normalize(along)) < .95f)
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, "Aim at a nearby prop first."));
+            var a = context.World.CellOf(new(hit.X - 2, hit.Y - 2, hit.Z - 2));
+            var b = context.World.CellOf(new(hit.X + 2, hit.Y + 2, hit.Z + 2));
+            selected = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
+                .Where(p => Props.Catalogue.Resolve(p.Template.ToString()) is not null && (p.Flags & PropFlags.Altar) == 0)
+                .OrderBy(p => DistanceSquared(p.Position, hit)).Take(1).ToArray();
+        }
+        else if (context.Selection is { } selection)
+        {
+            if (context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.TooLarge, "Select a smaller area first."));
+            selected = Props.Query(selection.Bounds).Where(p => selection.Contains(context.World.CellOf(p.Position)) &&
+                (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.Resolve(p.Template.ToString()) is not null).ToArray();
+        }
+        else return Task.FromResult(OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area or aim at a prop first."));
+        if (!context.PreviewOnly) context.State.Extra["props.selection"] = selected;
+        return Task.FromResult(OperationOutcome.Done($"Selected {selected.Length} prop(s).", data: new ShaperArgs().Set("kind", Id).Set("count", selected.Length)));
+    }
+    internal static double DistanceSquared(WorldPosition a, WorldPosition b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z);
+}
+
+public sealed class NearbyWallsOperation : PropReadOperation
+{
+    private readonly IPlayerLocator players;
+    public NearbyWallsOperation(ShaperServices services) : base(new KilnPropWorld(() => services.Settings.UnsafeProps)) => players = services.Players;
+    public override string Id => "props-walls";
+    public override Task<OperationOutcome> RunAsync(OperationContext context)
+    {
+        if (!players.TryGetPosition(context.Caller.Player, out var pos)) return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, "Your position isn't available yet."));
+        var a = context.World.CellOf(new(pos.X - 32, pos.Y - 32, pos.Z - 32));
+        var b = context.World.CellOf(new(pos.X + 32, pos.Y + 32, pos.Z + 32));
+        var walls = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
+            .Where(p => PropCatalogue.IsWall(p.TemplateName)).OrderBy(p => SelectPropsOperation.DistanceSquared(p.Position, pos)).Take(48).ToArray();
+        var data = new ShaperArgs().Set("kind", Id);
+        for (int i = 0; i < walls.Length; i++)
+        {
+            var p = walls[i];
+            // Marker size follows the variant and entity scale; it is intentionally not advertised as collision bounds.
+            float width = p.TemplateName.Contains("Mini", StringComparison.OrdinalIgnoreCase) ? 1 : p.TemplateName.Contains("Wide", StringComparison.OrdinalIgnoreCase) ? 8 : 4;
+            data.Set("w" + i, new PropWallOutline(p.Entity, p.Position, p.Rotation, Vector3.Abs(p.Scale) * new Vector3(width, 3, .2f)).Encode());
+        }
+        return Task.FromResult(OperationOutcome.Done("Invisible walls nearby.", data: data));
+    }
+}

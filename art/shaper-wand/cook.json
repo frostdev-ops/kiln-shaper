@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "tool": "modelcook",
+  "out": "cooked",
+  "steps": [
+    {
+      "op": "model",
+      "gltf": "models/shaper-wand.gltf",
+      "mode": "new",
+      "materials": "gltf",
+      "name": "assets/models/shaper-wand",
+      "stem": "shaper-wand"
+    }
+  ]
+}

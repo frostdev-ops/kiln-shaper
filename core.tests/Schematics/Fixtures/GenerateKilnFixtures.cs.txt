@@ -1,0 +1,43 @@
+using Kiln;
+using System.Numerics;
+using System.Text.Json.Nodes;
+var schematic = new Schematic(3, 2, 2, new Voxel[] { new(0), new(0xff01), new(0x8002), new(0xff03), new(0), new(0xff04), new(0xff05), new(0xff06), new(0), new(0xff07), new(0xff08), new(0xff09) },
+    new[] { new SchematicProp(Guid.Parse("65baa890-022a-454b-9cb7-b92cb8c06cd4"), "Oak chair", new Vector3(.5f, 1.25f, .75f), Quaternion.Identity, uint.MaxValue) }, new CellPos(1, 0, 1))
+{
+    Name = "Riverside hut", Author = "Fixture author", Description = "Kiln-generated Unicode fixture: 雪",
+    Source = new JsonObject { ["world"] = "fixture-world", ["box"] = new JsonArray(1, 2, 3, 3, 2, 2), ["captured"] = "2026-12-03T23:00:00Z" }
+};
+schematic.Save(Path.Combine(args[0], "kiln-save.kschem"));
+File.WriteAllBytes(Path.Combine(args[0], "kiln-bytes.kschem"), schematic.ToBytes());
+using (var output = File.Create(Path.Combine(args[0], "kiln-write.kschem"))) schematic.Write(output);
+Console.WriteLine($"Generated Save, ToBytes, Write fixtures. Assembly {typeof(Schematic).Assembly.Location}");
+
+foreach (var pixels in new[] { 128, 256 })
+{
+    var thumbnail = KilnShaper.Core.Schematics.SchematicThumbnails.Render(new(2, 2, 2),
+        new ushort[] { 0xff01, 0xff01, 0, 0xff02, 0, 0xff02, 0xff01, 0 },
+        new Dictionary<byte, KilnShaper.Core.Schematics.ThumbnailColor> { [1] = new(140, 100, 60), [2] = new(30, 160, 90) },
+        new KilnShaper.Core.Schematics.ThumbnailProp[] { new(.5, 2, .5) }, pixels);
+    File.WriteAllBytes(Path.Combine(args[1], $"golden-{pixels}.png"), thumbnail.Png);
+}
+
+foreach (var method in new[] { "save", "bytes", "write" })
+{
+    using var source = File.OpenRead(Path.Combine(args[0], $"kiln-{method}.kschem"));
+    using var updated = new MemoryStream();
+    KilnShaper.Core.Schematics.SchematicHeaders.Write(source, updated, new() { Tags = new[] { "house", "snow" }, Author = "Shaper fixture" });
+    var roundtrip = Schematic.FromBytes(updated.ToArray());
+    if (!schematic.CellsEqual(roundtrip) || schematic.Hash != roundtrip.Hash || schematic.Name != roundtrip.Name || roundtrip.Props.Count != 1)
+        throw new InvalidDataException("Actual Kiln reader disagrees after Shaper header update.");
+    Console.WriteLine($"Kiln.FromBytes round-trip passed for {method}: hash {roundtrip.Hash}");
+}
+foreach (var pixels in new[] { 128, 256 })
+{
+    var cells = new ushort[1 << 22]; Array.Fill(cells, (ushort)0xff01);
+    var before = GC.GetAllocatedBytesForCurrentThread();
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var thumbnail = KilnShaper.Core.Schematics.SchematicThumbnails.Render(new(256, 128, 128), cells,
+        new Dictionary<byte, KilnShaper.Core.Schematics.ThumbnailColor> { [1] = new(140, 100, 60) }, size: pixels);
+    clock.Stop();
+    Console.WriteLine($"4M dense cells -> {pixels}px: {clock.Elapsed.TotalMilliseconds:F1} ms, {GC.GetAllocatedBytesForCurrentThread() - before} allocated bytes (input excluded), step {thumbnail.DownsampleStep}, coarse cells {thumbnail.SampledCells}, PNG {thumbnail.Png.Length} bytes");
+}

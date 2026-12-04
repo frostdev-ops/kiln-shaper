@@ -1,0 +1,158 @@
+using Kiln;
+
+namespace KilnShaper.Server;
+
+/// <summary>The world as Shaper edits it: Kiln.Build's cells, transactions, sliced jobs, undo/redo and kept areas, behind
+/// one seam so the request pipeline and the operations run against a fake in host tests (Kiln.TestKit has no
+/// Kiln.Build). The server's implementation is <see cref="KilnBuildWorld"/>. Tick thread only.</summary>
+public interface IShaperWorld
+{
+    /// <summary>Whether world edits work here now (a server world, Kiln.Build's reader and writer).</summary>
+    bool Available { get; }
+
+    /// <summary>Why not, in plain words ("" when available).</summary>
+    string WhyUnavailable { get; }
+
+    /// <summary>The grid's cell size in metres.</summary>
+    double CellSize { get; }
+
+    /// <summary>The grid's origin (cell (0,0,0)'s low corner) in world metres.</summary>
+    WorldPosition Origin { get; }
+
+    /// <summary>The cell holding a world position.</summary>
+    CellPos CellOf(WorldPosition p);
+
+    /// <summary>A cell's low corner in world metres.</summary>
+    WorldPosition CornerOf(CellPos c);
+
+    /// <summary>Starts a sliced edit (Kiln.Build's <c>StartJob</c>): <paramref name="edit"/> maps each cell of
+    /// <paramref name="box"/> to its new value (returning it unchanged leaves it alone). One undo entry in the owner's
+    /// history; cancel puts back what it wrote.</summary>
+    IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings);
+
+    /// <summary>Opens a transaction (Kiln.Build's <c>BeginTransaction</c>) for an operation made of several calls (cells and
+    /// props, a paste): every call made with <see cref="IShaperEditGroup.Options"/> is one undo entry.</summary>
+    IShaperEditGroup BeginGroup(EditSettings settings);
+
+    /// <summary>Kiln.Build's options for one call with these settings (actor, kept/temporary, bases, label).</summary>
+    BuildOptions OptionsFor(EditSettings settings);
+
+    /// <summary>Undoes the owner's newest entry.</summary>
+    Task<HistoryStep?> Undo(string owner);
+
+    /// <summary>Redoes the owner's newest undone entry.</summary>
+    Task<HistoryStep?> Redo(string owner);
+
+    /// <summary>The owner's history, newest first.</summary>
+    IReadOnlyList<HistoryEntry> History(string owner);
+
+    /// <summary>The owner's redo stack, next first.</summary>
+    IReadOnlyList<HistoryEntry> RedoHistory(string owner);
+
+    /// <summary>Sets the owner's history depth (entries and cells).</summary>
+    void ConfigureHistory(string owner, int entries, long cells);
+
+    /// <summary>Drops the owner's history (a player who left: their entity id goes to the next player).</summary>
+    void ForgetHistory(string owner);
+
+    /// <summary>Stops keeping a box in the save (Kiln.Build's <c>Release</c>): the terrain there reverts at the next
+    /// restart. Returns the kept chunks released.</summary>
+    long Release(CellBox box);
+
+    /// <summary>Reads the cells of a box (x fastest, then y, then z), loading its tiles first (Kiln.Build's
+    /// <c>ReadAsync</c>). Tick thread.</summary>
+    Task<Voxel[]> ReadAsync(CellBox box) => throw new NotSupportedException("this world can't read cells");
+
+    /// <summary>Whether a building-material cell with zero paint is an (unpainted) block, which a voxel alone can't tell
+    /// from the stale material the game leaves on air next to a surface (Kiln.Build's <c>BlockAt</c>). Null: unknown.
+    /// Tick thread.</summary>
+    bool? BlockOccupied(CellPos cell) => null;
+}
+
+/// <summary>A running sliced edit.</summary>
+public interface IShaperJob
+{
+    /// <summary>Cells in all.</summary>
+    long Total { get; }
+
+    /// <summary>Cells processed so far.</summary>
+    long Processed { get; }
+
+    /// <summary>Whether it is putting back what it wrote (after a cancel or a failure).</summary>
+    bool RollingBack { get; }
+
+    /// <summary>Asks it to stop; what it wrote is put back over the next ticks.</summary>
+    void Cancel();
+
+    /// <summary>Completes when it is done, canceled or failed (never faults).</summary>
+    Task<JobOutcome> Completed { get; }
+
+    /// <summary>Options for synchronous prop calls joining this job's single undo entry, before awaiting completion.</summary>
+    BuildOptions Options => throw new NotSupportedException("This world cannot group props with a job.");
+}
+
+/// <summary>How a job ended.</summary>
+/// <param name="Succeeded">It wrote everything.</param>
+/// <param name="Canceled">It was canceled.</param>
+/// <param name="RollbackComplete">After a cancel or failure, everything it wrote is back.</param>
+/// <param name="JournalId">Its undo entry, or 0.</param>
+/// <param name="CellsChanged">Cells it changed.</param>
+/// <param name="Reason">Why it stopped (empty on success).</param>
+/// <param name="NotUndoable">It was larger than the history keeps (undoable only while it is the newest edit).</param>
+public sealed record JobOutcome(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, long CellsChanged,
+    string Reason, bool NotUndoable = false);
+
+/// <summary>An open transaction: pass <see cref="Options"/> to every Kiln.Build call of the operation.</summary>
+public interface IShaperEditGroup : IDisposable
+{
+    /// <summary>The options for each call (actor, transaction, kept/temporary, bases).</summary>
+    BuildOptions Options { get; }
+
+    /// <summary>Paste options with the same transaction.</summary>
+    PasteOptions PasteOptions(PasteOptions? from = null);
+
+    /// <summary>Closes the group: its single undo entry's id (0 if it changed nothing).</summary>
+    long Commit();
+}
+
+/// <summary>One undo/redo step's outcome.</summary>
+/// <param name="JournalId">The entry.</param>
+/// <param name="Label">Its label.</param>
+/// <param name="CellsRestored">Cells put back.</param>
+/// <param name="CellsKept">Cells left as they are because someone changed them since.</param>
+/// <param name="Complete">Everything went back.</param>
+/// <param name="Reason">Why not complete, in words.</param>
+public sealed record HistoryStep(long JournalId, string Label, long CellsRestored, long CellsKept, bool Complete, string Reason);
+
+/// <summary>One history entry.</summary>
+/// <param name="JournalId">Its id.</param>
+/// <param name="Label">Its label.</param>
+/// <param name="Cells">Cells it holds (before and after values).</param>
+/// <param name="At">When it was made.</param>
+public sealed record HistoryEntry(long JournalId, string Label, long Cells, DateTimeOffset At);
+
+/// <summary>Bases and protected objects, for the pipeline's checks. The server's implementation is
+/// <see cref="KilnWorldGuard"/>. Tick thread only.</summary>
+public interface IWorldGuard
+{
+    /// <summary>The bases whose area overlaps <paramref name="box"/>, each with whether <paramref name="player"/> may build
+    /// there (Kiln.Blocks' <c>Bases.MayBuild</c>, K12).</summary>
+    IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box);
+
+    /// <summary>Objects in <paramref name="box"/> a destructive edit must not remove: Flame Altars, chests holding
+    /// items.</summary>
+    IReadOnlyList<GuardedObject> ProtectedIn(CellBox box);
+}
+
+/// <summary>A base an edit reaches into.</summary>
+/// <param name="Name">Its name for players ("Ada's base").</param>
+/// <param name="Area">Its build area in cells.</param>
+/// <param name="MayBuild">The player may build there (owner, member, or the group's base right).</param>
+/// <param name="Reason">Why not, in plain words.</param>
+public sealed record TouchedBase(string Name, CellBox Area, bool MayBuild, string Reason);
+
+/// <summary>A protected object.</summary>
+/// <param name="Entity">Its entity.</param>
+/// <param name="Name">Its name for players ("Flame Altar").</param>
+/// <param name="Position">Where it is.</param>
+public sealed record GuardedObject(EntityId Entity, string Name, WorldPosition Position);

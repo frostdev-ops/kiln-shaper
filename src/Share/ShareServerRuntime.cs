@@ -1,0 +1,96 @@
+using System.Runtime.CompilerServices;
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+
+namespace KilnShaper.Share;
+
+/// <summary>One store per server services instance, not per operation or static player identity.</summary>
+internal static class ShareServerState
+{
+    private static readonly ConditionalWeakTable<ShaperServices, ShareTransferStore> Stores = new();
+    private static readonly ConditionalWeakTable<ShaperServices, SharePullStore> PullStores = new();
+    public static ShareTransferStore For(ShaperServices services, Func<long>? clock = null) => Stores.GetValue(services, _ => new(clock));
+    public static SharePullStore Pulls(ShaperServices services, Func<long>? clock = null) => PullStores.GetValue(services, _ => new(clock));
+}
+
+[ServerOnly]
+public sealed class ShareServerRuntime : IShaperServerFeature
+{
+    private readonly ShareTransferStore store;
+    private readonly SharePullStore pulls;
+    private readonly ModContext context;
+    private readonly IDisposable left, stopping;
+    public ShareServerRuntime(ModContext context, ShaperServices services)
+    {
+        this.context = context;
+        services.Library = new ShareServerLibrary(Path.Combine(context.DataDirectory, "schematics"));
+        Permissions.Register(ShareLibraryOperation.Permission, PermissionLevel.Admin, "Manage the server's saved blueprints");
+        store = ShareServerState.For(services); pulls = ShareServerState.Pulls(services);
+        left = Events.On<PlayerLeftEvent>(e => { store.Drop(e.Player.Entity.Value); pulls.Drop(e.Player.Entity.Value); });
+        stopping = Events.On<ServerStoppingEvent>(_ => { store.Dispose(); pulls.Dispose(); });
+        context.Tick.Pre += Tick;
+    }
+    private void Tick(in TickInfo tick) { store.Sweep(); pulls.Sweep(); }
+    public void Dispose() { context.Tick.Pre -= Tick; left.Dispose(); stopping.Dispose(); store.Dispose(); pulls.Dispose(); }
+}
+
+/// <summary>Only stages a personal schematic in M1's caller-scoped inbox. It never pastes or changes the world.</summary>
+[ServerOnly]
+public sealed class ShareTransferOperation(ShaperServices services) : ShaperOperation
+{
+    public override string Id => "share.transfer";
+    public override string DisplayName => "Send a saved blueprint";
+    public override ShaperTabs Tab => ShaperTabs.Schematics;
+    public override OperationTraits Traits => OperationTraits.Free | OperationTraits.Import;
+    public override string Usage => "share.transfer";
+    public override OperationTraits TraitsFor(ShaperRequest request) => request.Args.GetString("action") == "pull"
+        ? SharePullOperation.Phase(request.Args) == "list" ? OperationTraits.Read : OperationTraits.Free
+        : Traits;
+    public override async Task<OperationOutcome> RunAsync(OperationContext context)
+    {
+        if (context.Args.GetString("action") == "pull") return await SharePullOperation.Run(services, context, library: false);
+        var store = ShareServerState.For(services); uint player = context.Caller.Player.Value;
+        var args = context.Args; string token = args.GetString("token"), action = args.GetString("action");
+        try
+        {
+            if (action == "begin") store.Begin(player, token, args.GetInt("length"), args.GetInt("header"), args.GetString("sha256"), context.Grant.MaxCells);
+            else
+            {
+                var transfer = store.Get(player, token);
+                if (action == "drop") { store.Drop(player); return OperationOutcome.Done("Blueprint transfer canceled."); }
+                if (action is "header" or "file")
+                {
+                    var page = ShareTransferPages.Decode(args); store.Charge(player, token, page.Bytes.Length);
+                    if (action == "header") transfer.AddHeader(page.Offset, page.Bytes); else transfer.AddFile(page.Offset, page.Bytes);
+                }
+                else if (action == "finish")
+                {
+                    string name = args.GetString("name");
+                    if (!MemorySchematicInbox.ValidName(name)) throw new InvalidDataException("Choose a shorter blueprint name without control characters.");
+                    byte[] bytes = transfer.Snapshot();
+                    await Task.Run(() => ShareFiles.Validate(bytes, context.Grant.MaxCells), context.Cancel);
+                    await context.NextTick();
+                    // A disconnect, world stop, timeout or newer transfer invalidates this completion.
+                    if (!ReferenceEquals(store.Get(player, token), transfer)) throw new InvalidDataException("The blueprint transfer ended. Try again.");
+                    context.Cancel.ThrowIfCancellationRequested();
+                    bool replaced = services.Schematics.TryGet(context.Caller.Player, name, out _);
+                    if (!services.Schematics.Accept(context.Caller.Player, name, bytes)) throw new InvalidDataException("The server cannot keep this blueprint. Try a smaller one.");
+                    store.Drop(player);
+                    return OperationOutcome.Done(replaced ? "Blueprint sent to the server, replacing your copy with the same name. It has not been placed."
+                        : "Blueprint sent to the server. It has not been placed.", data: new ShaperArgs().Set("name", name).Set("replaced", replaced));
+                }
+                else throw new InvalidDataException("Choose a blueprint transfer action.");
+            }
+            var active = store.Get(player, token);
+            return OperationOutcome.Done("Sending blueprint…", data: new ShaperArgs().Set("header.offset", active.HeaderOffset).Set("file.offset", active.FileOffset).Set("header.ready", active.HeaderReady));
+        }
+        catch (Exception e) when (e is InvalidDataException or ArgumentException or ObjectDisposedException)
+        {
+            // A stale token must not cancel a newer transfer owned by the same player.
+            try { store.Get(player, token); store.Drop(player); } catch (InvalidDataException) { }
+            return OperationOutcome.Refused(RefusalCode.BadArguments, e.Message);
+        }
+    }
+}

@@ -1,0 +1,9 @@
+bin/
+obj/
+dist/
+TestResults/
+kiln-sdk
+reports/
+research_notes/
+__pycache__/
+assets/cooked/

@@ -1,0 +1,80 @@
+namespace KilnShaper.Operations;
+
+/// <summary>The server's schematic library (M10 builds it: storage, listing, permissions, moving schematics between the
+/// player's inbox, the server and the player's PC). Shaper's <c>schem load</c> and <c>paste</c> look in the player's
+/// <see cref="IServerSchematicInbox"/> first, then <see cref="TryLoad"/>. Until a lane swaps one in
+/// (<c>ShaperServices.Library</c>, from its server feature), <see cref="UnavailableSchematicLibrary"/> refuses everything
+/// in plain words. Tick thread.</summary>
+public interface IServerSchematicLibrary
+{
+    /// <summary>Whether the library works on this server.</summary>
+    bool Available { get; }
+
+    /// <summary>Why not, in plain words.</summary>
+    string WhyUnavailable { get; }
+
+    /// <summary>A page of the library, by name.</summary>
+    SchematicPage List(int offset, int limit);
+
+    /// <summary>Cached plain file names only, without opening headers. Completion may include damaged files.</summary>
+    IReadOnlyList<string> CompletionNames => [];
+
+    /// <summary>A schematic's bytes by name (case-insensitive).</summary>
+    bool TryLoad(string name, out byte[] bytes);
+
+    /// <summary>Saves validated bytes under a name, recording who made it.</summary>
+    LibraryResult Save(string name, byte[] bytes, string authorName);
+
+    /// <summary>Removes a schematic.</summary>
+    LibraryResult Delete(string name);
+}
+
+/// <summary>One library entry.</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="Author">Who saved it (a player name).</param>
+/// <param name="Bytes">Its size.</param>
+/// <param name="Saved">When it was saved.</param>
+public sealed record SchematicListing(string Name, string Author, long Bytes, DateTimeOffset Saved);
+
+/// <summary>A page of the library.</summary>
+/// <param name="Items">This page's entries.</param>
+/// <param name="Total">Entries in all.</param>
+public sealed record SchematicPage(IReadOnlyList<SchematicListing> Items, int Total)
+{
+    /// <summary>An empty page.</summary>
+    public static SchematicPage Empty { get; } = new([], 0);
+}
+
+/// <summary>What a library change did.</summary>
+/// <param name="Ok">It happened.</param>
+/// <param name="Text">A plain sentence for the player.</param>
+public sealed record LibraryResult(bool Ok, string Text);
+
+/// <summary>The library while no lane provides one: empty, and every change is refused in plain words.</summary>
+public sealed class UnavailableSchematicLibrary : IServerSchematicLibrary
+{
+    /// <summary>The one instance.</summary>
+    public static UnavailableSchematicLibrary Instance { get; } = new();
+
+    /// <inheritdoc/>
+    public bool Available => false;
+
+    /// <inheritdoc/>
+    public string WhyUnavailable => "This server has no blueprint library.";
+
+    /// <inheritdoc/>
+    public SchematicPage List(int offset, int limit) => SchematicPage.Empty;
+
+    /// <inheritdoc/>
+    public bool TryLoad(string name, out byte[] bytes)
+    {
+        bytes = [];
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public LibraryResult Save(string name, byte[] bytes, string authorName) => new(false, WhyUnavailable);
+
+    /// <inheritdoc/>
+    public LibraryResult Delete(string name) => new(false, WhyUnavailable);
+}
