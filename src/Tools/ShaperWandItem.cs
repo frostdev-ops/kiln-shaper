@@ -24,15 +24,16 @@ public static class ShaperWandItem
     /// (then <c>Model = ModelGuid</c> in <see cref="Block"/>).</summary>
     public const string ModelGuid = "4453540d-dea5-53af-97f9-ce88613d6554";
 
-    private static ItemId? id;
+    /// <summary>The item's shared machinery (id, bag check, give; <see cref="ShaperItem"/>).</summary>
+    public static ShaperItem Item { get; } = new(BlockName, "Shaper Wand");
 
     /// <summary>The item's game id once <see cref="Define"/> made it; null where blocks are not available.</summary>
-    public static ItemId? Id => id;
+    public static ItemId? Id => Item.Id;
 
     /// <summary>A test's (or a later source's) way to give the wand: returns null when it was given, else why not in plain
-    /// words. Null: <see cref="Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)"/>.</summary>
+    /// words. Null: <see cref="ShaperItem.Give"/>.</summary>
     internal static Func<EntityId, Task<string?>>? GiveOverride { get; set; }
-    internal static Func<EntityId, bool>? InBagOverride { get; set; }
+    internal static Func<EntityId, bool>? InBagOverride { get => Item.InBagOverride; set => Item.InBagOverride = value; }
 
     /// <summary>The block.</summary>
     public static WandBlock Block() => new()
@@ -41,70 +42,33 @@ public static class ShaperWandItem
         Description = "Kiln Shaper's surveying rod. Hold it: left click sets corner 1, right click sets corner 2, and Shift with the mouse wheel grows or shrinks the selection.",
         Source = "Type /sh wand",
         Visual = new VisualBlock { Like = LikeItem, Icon = IconPath, Tint = "#c9a04a" },
-        Primary = new WandAttack
-        {
-            Cast = new CastBlock { ManaCost = 0 },
-            Delivery = new ProjectileBlock
-            {
-                Speed = 20,
-                Gravity = 0,
-                Range = 2,
-                Look = ProjectileLook.IceBolt,
-                OnHit = [(EffectRef)new EffectBlock { Knockback = Knockback.None, Flinch = Flinch.None }],
-            },
-        },
+        Primary = ShaperItem.HarmlessAttack(),
     };
 
     /// <summary>Defines the item (both halves, at load). False, with the reason logged, where blocks are not available here:
     /// <c>wand</c> then turns Shaper mode on instead.</summary>
-    public static bool Define(Logger log)
-    {
-        if (id is not null) return true;
-        try
-        {
-            if (!Blocks.Available)
-            {
-                log.Info("Kiln Shaper: the Shaper Wand item needs Kiln's blocks, which are off here; /sh wand turns Shaper mode on instead.");
-                return false;
-            }
-            var handle = Blocks.Define(BlockName, Block());
-            id = new ItemId(handle.Id);
-            return true;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            log.Warn($"Kiln Shaper: the Shaper Wand item could not be made: {e.Message}");
-            return false;
-        }
-    }
+    public static bool Define(Logger log) =>
+        Item.Define(log, () => new ItemId(Blocks.Define(BlockName, Block()).Id), "/sh wand turns Shaper mode on instead.");
 
     /// <summary>Whether <paramref name="item"/> is the Shaper Wand.</summary>
-    public static bool Is(ItemId item) => id is { } w && item.Value != 0 && item == w;
+    public static bool Is(ItemId item) => Item.Is(item);
 
     /// <summary>Sets the wand's id (tests; a later load that finds it some other way).</summary>
-    internal static void Use(ItemId item) => id = item;
+    internal static void Use(ItemId item) => Item.Use(item);
 
     /// <summary>Forgets the id (tests).</summary>
-    internal static void Forget() => id = null;
+    internal static void Forget() => Item.Forget();
 
     /// <summary>Checks the bag before giving a wand. Tick thread; an unavailable inventory is not treated as a match.</summary>
     [ServerOnly]
-    public static bool InBag(EntityId player) => InBagOverride?.Invoke(player) ?? (id is { } item && Items.Available &&
-        Items.Read(player)?.Slots.Any(slot => slot.Item == item && slot.Count > 0) == true);
+    public static bool InBag(EntityId player) => Item.InBag(player);
 
     /// <summary>Gives one wand to <paramref name="player"/>. Tick thread. Null when given, else why not in plain words.</summary>
     [ServerOnly]
     public static async Task<string?> Give(EntityId player)
     {
         if (GiveOverride is { } give) return await give(player);
-        if (id is not { } item) return "The Shaper Wand isn't available on this server.";
-        if (!Items.Available) return "Items can't be given on this server right now.";
-        var r = await Items.Give(player, item);
-        return r.Status switch
-        {
-            ItemsStatus.Done => null,
-            ItemsStatus.NoRoom or ItemsStatus.Partial => "Your bag is full. Make room for the Shaper Wand and try again.",
-            _ => string.IsNullOrWhiteSpace(r.Message) ? "The Shaper Wand couldn't be given." : "The Shaper Wand couldn't be given: " + r.Message,
-        };
+        var r = await Item.Give(player);
+        return r.Given ? null : r.Text;
     }
 }

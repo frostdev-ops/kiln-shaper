@@ -32,21 +32,52 @@ public static class ShaperInput
         return q ? WheelRoute.OwnVertical : WheelRoute.Own;
     }
 
-    /// <summary>The tool-input options for Shaper mode; <paramref name="yieldPointer"/> leaves the mouse buttons to the game.</summary>
+    /// <summary>The tool-input options for Shaper mode; <paramref name="yieldPointer"/> leaves the mouse buttons to the game.
+    /// <paramref name="escape"/>: Shaper takes Esc (it has a layer to peel: a tool, a preview, the panel, a selection);
+    /// without one Esc goes on to the game (panel-fix).</summary>
     public static ToolInputOptions Options(bool yieldPointer, bool hotbar, Action<KeyPress> onKey, Action<ToolInputWheel> onWheel,
-        Action<ToolInputEnd> onEnd) => new()
+        Action<ToolInputEnd> onEnd, bool escape = true) => new()
     {
         DisplayName = "Kiln Shaper",
         Pointer = !yieldPointer,
         Wheel = true,
         Hotbar = hotbar,
-        Keys = [Tab, Enter, Escape, Delete, Q, R, M],
+        Keys = escape ? [Tab, Enter, Escape, Delete, Q, R, M] : [Tab, Enter, Delete, Q, R, M],
         Chords = [new KeyChord(Z, KeyMods.Ctrl), new KeyChord(Y, KeyMods.Ctrl), new KeyChord(C, KeyMods.Ctrl),
             new KeyChord(X, KeyMods.Ctrl), new KeyChord(V, KeyMods.Ctrl)],
         OnKey = onKey,
         OnWheel = onWheel,
         OnEnd = onEnd,
     };
+
+    /// <summary>Begins Shaper mode's input with <paramref name="options"/>; null where Kiln has no tool input.</summary>
+    internal static IModeInput? Begin(ToolInputOptions options) => ToolInput.Available ? new KilnModeInput(ToolInput.Begin(options)) : null;
+}
+
+/// <summary>Shaper mode's hold on the mouse and keys: Kiln's tool input session (<see cref="ShaperInput.Begin"/>), or the
+/// tests' fake (panel-fix review).</summary>
+internal interface IModeInput : IDisposable
+{
+    /// <summary>It began; false: <see cref="Reason"/> says why and nothing was taken.</summary>
+    bool Ok { get; }
+
+    string? Reason { get; }
+
+    /// <summary>It began and Kiln hasn't ended it.</summary>
+    bool Active { get; }
+
+    /// <summary>A key or button it took is down now (pressed, its release not yet come).</summary>
+    bool IsDown(uint code);
+}
+
+/// <summary>Kiln's tool input session as Shaper mode's <see cref="IModeInput"/>.</summary>
+internal sealed class KilnModeInput(ToolInputSession session) : IModeInput
+{
+    public bool Ok => session.Ok;
+    public string? Reason => session.Reason;
+    public bool Active => session.Active;
+    public bool IsDown(uint code) => session.IsDown(code);
+    public void Dispose() => session.Dispose();
 }
 
 /// <summary>Who handles a wheel notch in Shaper mode.</summary>

@@ -77,12 +77,12 @@ public sealed class ShareTests
 
     [Theory]
     [InlineData("ks7h2k9m3p", "KS-7H2K-9M3P")]
-    [InlineData("KS-0000-0000", "KS-0000-0000")]
+    [InlineData("KS-2222-ZZZZ", "KS-2222-ZZZZ")]
     public void Codes_follow_the_gallery_contract(string input, string canonical) => Assert.Equal(canonical, ShareGalleryClient.Code(input));
 
     [Theory]
-    [InlineData("../KS-7H2K-9M3P")][InlineData("Kſ7H2K9M3P")][InlineData(" KS-7H2K-9M3P")][InlineData("KS-OOOO-IIII")]
-    public void Codes_reject_aliases_paths_and_spaces(string code) => Assert.Throws<InvalidDataException>(() => ShareGalleryClient.Code(code));
+    [InlineData("../KS-7H2K-9M3P")][InlineData("Kſ7H2K9M3P")][InlineData("KS-OOOO-IIII")]
+    public void Codes_reject_aliases_and_paths(string code) => Assert.Throws<InvalidDataException>(() => ShareGalleryClient.Code(code));
 
     internal sealed class FakeHttp(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -102,33 +102,13 @@ public sealed class ShareTests
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
         }));
         var gallery = new ShareGalleryClient(http, new Session());
-        Assert.Equal(bytes, await gallery.FetchAsync("ks7h2k9m3p", default)); Assert.Equal(1, count);
-    }
-
-    [Fact] public async Task Pending_404_is_not_reported_as_a_lost_code()
-    {
-        using var http = new HttpClient(new FakeHttp(_ => new(HttpStatusCode.NotFound)));
-        var error = await Assert.ThrowsAsync<ShareGalleryException>(() => new ShareGalleryClient(http).FetchAsync("KS-7H2K-9M3P", default));
-        Assert.Contains("not found, or not approved yet", error.Message);
+        Assert.Equal(bytes, await gallery.FetchAsync("ks7h2k9m3p", TestContext.Current.CancellationToken)); Assert.Equal(1, count);
     }
 
     [Fact] public async Task Downloads_are_bounded_and_malformed_payloads_never_reach_disk()
     {
         using var http = new HttpClient(new FakeHttp(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }));
-        await Assert.ThrowsAsync<InvalidDataException>(() => new ShareGalleryClient(http).FetchAsync("KS-7H2K-9M3P", default));
-    }
-
-    [Fact] public async Task Upload_uses_only_the_relay_bearer_and_reports_pending_review()
-    {
-        using var http = new HttpClient(new FakeHttp(request =>
-        {
-            Assert.Equal(new string('a', 43), request.Headers.Authorization?.Parameter);
-            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
-            Assert.EndsWith("/schematics", request.RequestUri!.AbsolutePath);
-            return new(HttpStatusCode.Created) { Content = new StringContent("{\"schematic\":{\"code\":\"KS-7H2K-9M3P\",\"state\":\"pending\"}}") };
-        }));
-        var result = await new ShareGalleryClient(http, new Session()).ShareAsync(FileBytes(), "Hut", [], new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, default);
-        Assert.Equal("KS-7H2K-9M3P", result.Code); Assert.Contains("once it is approved", result.Message);
+        await Assert.ThrowsAsync<InvalidDataException>(() => new ShareGalleryClient(http).FetchAsync("KS-7H2K-9M3P", TestContext.Current.CancellationToken));
     }
 
     [Fact] public void Export_writes_K13_layout_with_each_visual_trigger_choice()

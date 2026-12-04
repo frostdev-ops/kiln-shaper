@@ -146,7 +146,7 @@ public sealed class BrushOperationTests
             Assert.Equal("add", args.Get("kind"));
             Assert.Equal(4, args.GetInt("radius"));
             Assert.Equal("9", args.Get("pattern"));
-            Assert.Contains("Hold left click", result.Text);
+            Assert.StartsWith("Brush set: add, size 4, strength 25%", result.Text); // s3-brush: the reply says what the brush now does
             Assert.Empty(world.Jobs);
             Assert.Empty(world.Reads);
         }
@@ -154,20 +154,27 @@ public sealed class BrushOperationTests
     }
 
     [Fact]
-    public async Task Forwarded_brush_settings_fit_the_reply_limit_even_with_many_extra_arguments()
+    public async Task Forwarded_brush_settings_fit_the_reply_limit_and_extra_arguments_are_refused_plainly()
     {
+        // s3-brush review: a set-up never drops a word silently.
         var args = new ShaperArgs().Set("kind", "add").Set("#0", "add");
         for (int i = 0; args.Count < ShaperProtocol.MaxArgs; i++) args.Set("extra" + i, "1");
-        var result = await pipeline.Submit(new ShaperCaller(Root, "tester"),
+        var refused = await pipeline.Submit(new ShaperCaller(Root, "tester"),
             new ShaperRequest(++nextId, "brush", null, args, RequestFlags.None, 72));
+        Assert.False(refused.Ok);
+        Assert.Contains("\"extra0=\"", refused.Text);
+        // Every setting at once still fits a reply.
+        var full = new ShaperArgs().Set("kind", "replace").Set("#0", "replace").Set("size", 6).Set("strength", "50%").Set("edge", "soft")
+            .Set("material", "9:2,12:1").Set("from", "9").Set("mask", "surface").Set("y", 40);
+        var result = await pipeline.Submit(new ShaperCaller(Root, "tester"), new ShaperRequest(++nextId, "brush", null, full, RequestFlags.None, 72));
         Assert.True(result.Ok, result.Text);
-        Assert.NotNull(result.Data);
         Assert.InRange(result.Data!.Count, 1, ShaperProtocol.MaxArgs);
         Assert.True(ClientCommand.IsForward(result.Data, out string op, out var forwarded));
         Assert.Equal("brush", op);
-        Assert.Equal("add", forwarded.Get("kind"));
-        Assert.Equal(4, forwarded.GetInt("radius"));
-        Assert.Equal("none", forwarded.Get("falloff"));
+        Assert.Equal("replace", forwarded.Get("kind"));
+        Assert.Equal(6, forwarded.GetInt("radius"));
+        Assert.Equal("smooth", forwarded.Get("falloff"));
+        Assert.Equal(40, forwarded.GetInt("y"));
     }
 
     [Fact]

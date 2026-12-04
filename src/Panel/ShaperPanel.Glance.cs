@@ -2,9 +2,9 @@ using Kiln;
 
 namespace KilnShaper.Panel;
 
-/// <summary>The glance card: with the panel closed in Shaper mode, a look-only card under the minimap (right 72, top 398,
-/// width 452 at 1920 × 1080) with the tool, its material(s), the area, what Enter will do and Esc · Drop. Drawn on the play
-/// HUD layer, so the game's menus hide it.</summary>
+/// <summary>The glance card: with the panel closed in Shaper mode, a look-only card under the minimap and Kiln's top-right HUD
+/// box (right 72, top 456, width 452 at 1920 × 1080) with the tool, its material(s), the area, what Enter will do and what
+/// the next Esc does. Drawn on the play HUD layer, so the game's menus hide it.</summary>
 public sealed partial class ShaperPanel
 {
     private bool showTips = true;
@@ -15,7 +15,8 @@ public sealed partial class ShaperPanel
         if (v is null && armedTool is null) return;
         float u = UiGameLook.Available ? UiGameLook.Scale.Scale : Math.Min(width / 1920f, height / 1080f);
         if (u <= 0) return;
-        float w = 452 * u, x1 = width - 72 * u, x0 = x1 - w, y0 = 398 * u, pad = 16 * u;
+        var (x0, y0, x1) = GlanceBounds(width, height, u);
+        float pad = 16 * u;
         var line = v is not null ? EnterLineFor(v) : new PanelEnterLine("Left click where you aim", "", true);
         var s = session.Selection;
         bool area = v is not null && KindOf(v) == JobKind.Area;
@@ -52,16 +53,28 @@ public sealed partial class ShaperPanel
         Keycap(d, x0 + pad, y, "ENTER", u);
         bool ready = State.Phase == PreviewPhase.Ready;
         string enter = line.Ready ? line.Text : line.Reason;
-        d.Text(x0 + pad + 64 * u, y + 2 * u, Fit(enter, 30) + (ready ? "  ◆" : ""), line.Ready ? (ready ? Good : Ink) : Warm, 16 * u, TextAlign.Left);
-        if (HasPreview || armedTool is not null)
+        string? esc = GlanceEscape();
+        d.Text(x0 + pad + 64 * u, y + 2 * u, Fit(enter, esc is null ? 30 : 20) + (ready ? "  ◆" : ""), line.Ready ? (ready ? Good : Ink) : Warm, 16 * u, TextAlign.Left);
+        if (esc is not null)
         {
-            Keycap(d, x1 - pad - 92 * u, y, "ESC", u);
-            d.Text(x1 - pad - 50 * u, y + 2 * u, armedTool is not null && !HasPreview ? "Put away" : "Drop", Sub, 15 * u, TextAlign.Left);
+            float escWidth = d.MeasureText(esc, 15 * u).Width;
+            Keycap(d, x1 - pad - escWidth - 49 * u, y, "ESC", u);
+            d.Text(x1 - pad - escWidth, y + 2 * u, esc, Sub, 15 * u, TextAlign.Left);
         }
         if (tip is null) return;
         y += 36 * u;
         d.Rule(x0 + pad, x1 - pad, y - 6 * u, u);
         d.Text(x0 + pad, y, Fit(tip, 58), Sub, 14 * u, TextAlign.Left);
+    }
+
+    /// <summary>The glance card's left, top and right edges on a <paramref name="width"/> × <paramref name="height"/> screen at
+    /// <paramref name="scale"/> (default: the screen against 1920 × 1080): 452 wide, 72 in from the right, its top under
+    /// Kiln's top-right HUD box. Its height follows what it shows.</summary>
+    internal static (float X0, float Y0, float X1) GlanceBounds(float width, float height, float? scale = null)
+    {
+        float u = scale ?? Math.Min(width / 1920f, height / 1080f);
+        float x1 = width - 72 * u;
+        return (x1 - 452 * u, TopRightHudBottom * u, x1);
     }
 
     private void DrawGlanceMaterials(RenderDraw d, float u, float right, float y)

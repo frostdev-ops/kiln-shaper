@@ -67,6 +67,24 @@ public interface IShaperWorld
     /// from the stale material the game leaves on air next to a surface (Kiln.Build's <c>BlockAt</c>). Null: unknown.
     /// Tick thread.</summary>
     bool? BlockOccupied(CellPos cell) => null;
+
+    /// <summary>The first terrain or building voxel on the segment (Kiln.Queries' voxel ray; s3-brush, additive): where a
+    /// brush dab lands. Props, creatures and players are not seen. Tick thread.</summary>
+    ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to) => ShaperRayAnswer.Unknown("this world can't cast rays");
+}
+
+/// <summary>A voxel ray's answer: <see cref="Known"/> with <see cref="Hit"/> (where the segment met the first voxel) or with
+/// no hit (the segment is clear), or not known (<see cref="Reason"/>).</summary>
+public readonly record struct ShaperRayAnswer(bool Known, WorldPosition? Hit, string Reason)
+{
+    /// <summary>The segment is clear.</summary>
+    public static ShaperRayAnswer Clear => new(true, null, "");
+
+    /// <summary>The segment met a voxel at <paramref name="hit"/>.</summary>
+    public static ShaperRayAnswer At(WorldPosition hit) => new(true, hit, "");
+
+    /// <summary>Nothing is known.</summary>
+    public static ShaperRayAnswer Unknown(string reason) => new(false, null, reason);
 }
 
 /// <summary>A running sliced edit.</summary>

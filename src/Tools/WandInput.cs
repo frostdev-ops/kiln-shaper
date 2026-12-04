@@ -51,47 +51,61 @@ public static class WandInput
         if (s.Pos2 is not null && s.Pos1 is null) return "Shaper Wand · one corner set · Left click: corner 1";
         return "Shaper Wand · nothing selected · Left click: corner 1 · Right click: corner 2";
     }
+
+    /// <summary>The wand's hint row (panel-fix, <see cref="KilnShaper.Client.ShaperHints"/>): Corner 1 and Corner 2 on the
+    /// mouse, Shift + wheel to grow once there is an area, the mode key for Shaper mode; the status apart ("Nothing
+    /// selected", "6 × 4 × 10 cells").</summary>
+    public static KilnShaper.Client.ShaperHintRow Hints(ShaperSelectionState s, string modeKey)
+    {
+        var hints = new List<KilnShaper.Client.ShaperHint> { KilnShaper.Client.ShaperHint.Left("Corner 1"), KilnShaper.Client.ShaperHint.Right("Corner 2") };
+        if (s.Selection is not null) hints.Add(KilnShaper.Client.ShaperHint.Wheel("Grow", "Shift"));
+        hints.Add(KilnShaper.Client.ShaperHint.Press(string.IsNullOrWhiteSpace(modeKey) ? "T" : modeKey, "Shaper mode"));
+        string status = s.Selection is { } w ? SelectionDisplay.Label(w.Bounds)
+            : s.Pos1 is not null || s.Pos2 is not null ? "One corner set" : "Nothing selected";
+        return new(hints, status, KilnShaper.Client.ShaperHints.WandPriority);
+    }
 }
 
 /// <summary>Runs the wand while it is held and Shaper mode is off: takes the mouse buttons (K1 tool input), listens for
-/// Shift+wheel, shows the wand's line. Started again after a game menu closes; stopped when the wand leaves the hand or
+/// Shift+wheel, shows the wand's hint row (<see cref="KilnShaper.Client.ShaperHints"/>, owner "wand"). Started again after a game menu closes; stopped when the wand leaves the hand or
 /// Shaper mode turns on. Client main thread.</summary>
 internal sealed class WandController : IDisposable
 {
-    private const long RetryMs = 500;
-
     private readonly IWandHeldSource source;
     private readonly Func<bool> allowed;
     private readonly Action<string> corner;
     private readonly Action<int> grow;
-    private readonly Func<string> hudText;
+    private readonly Func<KilnShaper.Client.ShaperHintRow> hints;
     private readonly Func<bool> showHud;
-    private readonly Action<string> log;
-    private ToolInputSession? session;
-    private KeyListener? wheel;
-    private HudLine? hud;
-    private long retryAt;
-    private string? lastReason;
-    private bool holdActions = true;
+    private readonly KilnShaper.Client.ShaperHintBoard board;
+    private readonly HeldInput input;
+    private bool shown;
 
     /// <param name="source">Whether the wand is in the hand.</param>
     /// <param name="allowed">Connected, allowed to use Shaper, and Shaper mode off.</param>
     /// <param name="corner">Sets a corner at the aim point (<c>pos1</c>, <c>pos2</c>).</param>
     /// <param name="grow">Grows (positive) or shrinks the selection on every face.</param>
-    /// <param name="hudText">The wand's line.</param>
+    /// <param name="hints">The wand's hint row (<see cref="WandInput.Hints"/>).</param>
     /// <param name="showHud">The player shows Shaper's line.</param>
     /// <param name="log">A debug line.</param>
-    public WandController(IWandHeldSource source, Func<bool> allowed, Action<string> corner, Action<int> grow, Func<string> hudText,
-        Func<bool> showHud, Action<string> log)
+    /// <param name="board">Where the row shows (null: <see cref="KilnShaper.Client.ShaperHints.Board"/>).</param>
+    /// <param name="inputs">Kiln's tool input (tests: a fake).</param>
+    public WandController(IWandHeldSource source, Func<bool> allowed, Action<string> corner, Action<int> grow,
+        Func<KilnShaper.Client.ShaperHintRow> hints, Func<bool> showHud, Action<string> log, KilnShaper.Client.ShaperHintBoard? board = null,
+        IToolInputSource? inputs = null)
     {
         this.source = source;
         this.allowed = allowed;
         this.corner = corner;
         this.grow = grow;
-        this.hudText = hudText;
+        this.hints = hints;
         this.showHud = showHud;
-        this.log = log;
+        this.board = board ?? KilnShaper.Client.ShaperHints.Board;
+        input = new HeldInput("Shaper Wand", inputs ?? KilnToolInput.Instance, hold => WandInput.Options(hold, OnKey, OnEnd), OnListen, log);
     }
+
+    /// <summary>The wand's row is on the hint board.</summary>
+    public bool HintsShown => shown;
 
     /// <summary>The wand is in the hand and may be used: the selection draws bright and the aim point follows the crosshair.</summary>
     public bool Held { get; private set; }
@@ -105,43 +119,18 @@ internal sealed class WandController : IDisposable
             Stop();
             return;
         }
-        bool visible = showHud();
-        if (!visible) { hud?.Dispose(); hud = null; }
-        if (hud is null && visible)
-        {
-            hud = Hud.Show("kiln-shaper.wand", hudText, HudAnchor.BottomCenter);
-            hud.PlayHudOnly = true;
-        }
-        if (session is { Active: true } || Environment.TickCount64 < retryAt) return;
-        Begin();
+        if (showHud()) { board.Show(HintOwner, hints()); shown = true; }
+        else HideHints();
+        input.Ensure();
     }
 
-    private void Begin()
+    /// <summary>The wand's owner name on the hint board.</summary>
+    public const string HintOwner = "wand";
+
+    private void HideHints()
     {
-        session?.Dispose();
-        session = null;
-        if (!ToolInput.Available)
-        {
-            retryAt = long.MaxValue; // never on this build: the outline and the commands still work
-            log("Kiln Shaper: the Shaper Wand needs Kiln's tool input for clicks; it isn't available here.");
-            return;
-        }
-        var s = ToolInput.Begin(WandInput.Options(holdActions, OnKey, OnEnd));
-        if (!s.Ok && holdActions)
-        {
-            holdActions = false; // Kiln can't hold the game's actions here: the mouse buttons alone
-            s = ToolInput.Begin(WandInput.Options(false, OnKey, OnEnd));
-        }
-        if (!s.Ok)
-        {
-            retryAt = Environment.TickCount64 + RetryMs; // a game screen, another tool: try again soon
-            if (s.Reason != lastReason) log($"Kiln Shaper: the Shaper Wand is waiting for the mouse: {s.Reason}");
-            lastReason = s.Reason;
-            return;
-        }
-        session = s;
-        lastReason = null;
-        wheel ??= KeyInput.Listen(OnListen, KeyListenFlags.Mouse);
+        if (shown) board.Hide(HintOwner);
+        shown = false;
     }
 
     private void OnKey(KeyPress k)
@@ -152,28 +141,20 @@ internal sealed class WandController : IDisposable
 
     private bool OnListen(KeyPress k)
     {
-        if (!k.Down || session is not { Active: true }) return false;
+        if (!k.Down || !input.Active) return false;
         int steps = WandInput.WheelSteps(k.VirtualKey, k.Mods, k.Captured || k.TextInput);
         if (steps == 0) return false;
         GameClient.Post(() => { if (Held) grow(steps); });
         return true;
     }
 
-    private void OnEnd(ToolInputEnd why) => GameClient.Post(() =>
-    {
-        if (session is { Active: false }) session = null;
-    });
+    private void OnEnd(ToolInputEnd why) => GameClient.Post(input.Ended);
 
     /// <summary>Puts the wand's input and line away (Shaper mode takes over, or the wand left the hand).</summary>
     public void Stop()
     {
-        session?.Dispose();
-        session = null;
-        wheel?.Dispose();
-        wheel = null;
-        hud?.Dispose();
-        hud = null;
-        retryAt = 0;
+        input.Stop();
+        HideHints();
     }
 
     public void Dispose()

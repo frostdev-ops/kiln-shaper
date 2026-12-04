@@ -15,6 +15,8 @@ public sealed class BrushDabTool : IShaperTool
     private readonly Dictionary<string, string> parameters;
     private int offsetY;
     private long seed = Random.Shared.NextInt64();
+    // Each press is a new stroke (Flatten keeps its first landing's height); a random start keeps two tools apart.
+    private long stroke = Random.Shared.NextInt64(1, long.MaxValue / 2);
 
     /// <summary>Copies the draft's settings; never retains a per-frame panel container.</summary>
     public BrushDabTool(IShaperSession session, PanelDraft draft, string? name = null)
@@ -38,15 +40,56 @@ public sealed class BrushDabTool : IShaperTool
     public void Primary(ShaperToolClick click)
     {
         if (!session.Connected || !session.Grant.CanUse) return;
-        CellPos at;
-        try { at = new(click.Cell.X, checked(click.Cell.Y + offsetY), click.Cell.Z); }
-        catch (OverflowException) { return; }
-        var args = new ShaperArgs();
-        foreach (var (key, value) in parameters) args.Set(key, value);
-        args.Set("center", at).Set("at", at);
+        long next = click.Repeat ? stroke : stroke + 1;
+        if (DabArgs(parameters, click, offsetY, next) is not { } args) return;
+        stroke = next;
         var flags = draft.Temporary ? RequestFlags.Temporary : RequestFlags.None;
         if (draft.IncludeProtected) flags |= RequestFlags.IncludeProtected;
         session.Send("brush", args, flags, seed: Interlocked.Increment(ref seed));
+    }
+
+    /// <summary>The settings this tool dabs with, wheel changes included.</summary>
+    internal IReadOnlyDictionary<string, string> Settings => parameters;
+
+    /// <summary>Dabs with <paramref name="settings"/> from now on (the Shaper Brush after a <c>//brush</c>); the height and
+    /// the stroke stay.</summary>
+    internal void Use(IEnumerable<KeyValuePair<string, string>> settings)
+    {
+        parameters.Clear();
+        foreach (var (key, value) in settings)
+            if (key is not ("preview.token" or "preview.auto")) parameters[key] = value;
+    }
+
+    /// <summary>Q+wheel: cells above (or below) the landing.</summary>
+    internal int Lift => offsetY;
+
+    /// <summary>The stroke of the last dab sent; the next press sends the one after.</summary>
+    internal long Stroke => stroke;
+
+    /// <summary>What one dab at <paramref name="click"/> sends (<see cref="Primary"/> and <see cref="Tools.HeldBrush.DabArgs"/>
+    /// both use this): the settings, the view ray, the crosshair's ground cell that fits the tool as <c>at</c>/<c>center</c>
+    /// when there is one, the lift and the stroke. Null when it would not dab: in the air with no ray, or a spot past the
+    /// world's cell range.</summary>
+    internal static ShaperArgs? DabArgs(IReadOnlyDictionary<string, string> parameters, ShaperToolClick click, int lift, long stroke)
+    {
+        // Owner bug 12-04: a brush never dabs at the air point. The server follows the view ray to the ground (BrushAim); the
+        // crosshair's own ground cell (the one that fits this brush) rides along for a server that can't cast the ray.
+        bool add = parameters.GetValueOrDefault("kind", "add") == "add";
+        CellPos? landing = click.Ray is { } aim ? (add ? aim.Outside : aim.Solid) : click.InAir ? null : click.Cell;
+        if (landing is null && click.Ray is null) return null;
+        var args = new ShaperArgs();
+        foreach (var (key, value) in parameters) args.Set(key, value);
+        if (landing is { } cell)
+        {
+            long y = (long)cell.Y + lift;
+            if (y < int.MinValue || y > int.MaxValue) return null;
+            var at = new CellPos(cell.X, (int)y, cell.Z);
+            args.Set("center", at).Set("at", at);
+        }
+        if (click.Ray is { } ray) args.Set(BrushAim.RayKey, BrushAim.FormatRay(ray.Origin, ray.Direction));
+        if (lift != 0) args.Set(BrushAim.LiftKey, lift);
+        args.Set(BrushAim.StrokeKey, stroke);
+        return args;
     }
 
     /// <inheritdoc/>
@@ -55,7 +98,7 @@ public sealed class BrushDabTool : IShaperTool
     /// <inheritdoc/>
     public bool TryWheel(int steps, KeyMods mods, bool vertical)
     {
-        if (vertical) { offsetY = (int)Math.Clamp((long)offsetY + steps, -256, 256); return true; }
+        if (vertical) { offsetY = (int)Math.Clamp((long)offsetY + steps, -BrushAim.MaxLift, BrushAim.MaxLift); return true; }
         if ((mods & KeyMods.Alt) != 0)
         {
             double strength = Number("strength", 1);

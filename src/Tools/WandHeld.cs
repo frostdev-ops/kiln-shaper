@@ -4,13 +4,27 @@ using GameClient = Kiln.Client;
 
 namespace KilnShaper.Tools;
 
-/// <summary>Whether the local player holds the Shaper Wand. One small interface so the source can change in one line
+/// <summary>Which of Shaper's items a player holds.</summary>
+public enum ShaperHeld : byte
+{
+    /// <summary>Neither.</summary>
+    None,
+    /// <summary>The Shaper Wand.</summary>
+    Wand,
+    /// <summary>The Shaper Brush (s3-brush).</summary>
+    Brush,
+}
+
+/// <summary>Whether the local player holds the Shaper Wand (or, s3-brush, the Shaper Brush). One small interface so the source can change in one line
 /// (<see cref="WandHeld.Create"/>): today the server polls the hand (<see cref="ServerPollWandSource"/>); a client-side
 /// held-item read in Kiln (KILN-ASK, accepted for 0.2.0-dev.32.17) replaces it. Client main thread.</summary>
 public interface IWandHeldSource : IDisposable
 {
     /// <summary>The local player holds the wand now.</summary>
     bool Held { get; }
+
+    /// <summary>The local player holds the Shaper Brush now (s3-brush; additive).</summary>
+    bool BrushHeld => false;
 }
 
 /// <summary>Makes the wand's held source.</summary>
@@ -20,15 +34,31 @@ public static class WandHeld
     public static IWandHeldSource Create() => new ServerPollWandSource();
 }
 
-/// <summary>The server's word to one client: the player started or stopped holding the Shaper Wand.</summary>
-/// <param name="Held">It is in the player's hand now.</param>
-public sealed record WandHeldNotice(bool Held) : INetMessage<WandHeldNotice>
+/// <summary>The server's word to one client: what the player holds now (the Shaper Wand, the Shaper Brush, or neither).</summary>
+/// <param name="Held">The wand is in the player's hand now.</param>
+/// <param name="Brush">The brush is (s3-brush). It is a second byte, after the wand's: an older client reads only the first
+/// (Kiln's decoder leaves trailing bytes), and a notice from an older server has none (no brush).</param>
+public sealed record WandHeldNotice(bool Held, bool Brush = false) : INetMessage<WandHeldNotice>
 {
-    /// <inheritdoc/>
-    public void Encode(NetWriter writer) => writer.Bool(Held);
+    /// <summary>The notice for <paramref name="held"/>.</summary>
+    public static WandHeldNotice For(ShaperHeld held) => new(held == ShaperHeld.Wand, held == ShaperHeld.Brush);
+
+    /// <summary>What it says is held.</summary>
+    public ShaperHeld Item => Held ? ShaperHeld.Wand : Brush ? ShaperHeld.Brush : ShaperHeld.None;
 
     /// <inheritdoc/>
-    public static WandHeldNotice Decode(ref NetReader reader) => new(reader.Bool());
+    public void Encode(NetWriter writer)
+    {
+        writer.Bool(Held);
+        writer.Bool(Brush);
+    }
+
+    /// <inheritdoc/>
+    public static WandHeldNotice Decode(ref NetReader reader)
+    {
+        bool wand = reader.Bool();
+        return new(wand, reader.Remaining > 0 && reader.Bool());
+    }
 }
 
 /// <summary>Who was last told what. Sends only changes, and records a change only once it reached the client, so a
@@ -36,18 +66,23 @@ public sealed record WandHeldNotice(bool Held) : INetMessage<WandHeldNotice>
 /// when they are back). Tick thread.</summary>
 public sealed class WandHeldTracker
 {
-    private readonly Dictionary<EntityId, bool> told = [];
+    private readonly Dictionary<EntityId, ShaperHeld> told = [];
     private readonly HashSet<EntityId> seen = [];
+
+    /// <summary>The wand alone: <see cref="Update(IEnumerable{ValueTuple{EntityId, ShaperHeld}}, Func{EntityId, ShaperHeld, bool})"/>
+    /// with held as <see cref="ShaperHeld.Wand"/>.</summary>
+    public void Update(IEnumerable<(EntityId Player, bool Held)> now, Func<EntityId, bool, bool> send) =>
+        Update(now.Select(p => (p.Player, p.Held ? ShaperHeld.Wand : ShaperHeld.None)), (p, h) => send(p, h == ShaperHeld.Wand));
 
     /// <summary>Compares <paramref name="now"/> with what each player was told and calls <paramref name="send"/> for each
     /// change; <paramref name="send"/> returns whether the message went out.</summary>
-    public void Update(IEnumerable<(EntityId Player, bool Held)> now, Func<EntityId, bool, bool> send)
+    public void Update(IEnumerable<(EntityId Player, ShaperHeld Held)> now, Func<EntityId, ShaperHeld, bool> send)
     {
         seen.Clear();
         foreach (var (player, held) in now)
         {
             seen.Add(player);
-            told.TryGetValue(player, out bool was);
+            told.TryGetValue(player, out var was);
             if (was != held && send(player, held)) told[player] = held;
         }
         if (told.Count > seen.Count)
@@ -64,18 +99,24 @@ public sealed class WandHeldTracker
 /// <summary>A held notice, for the world it came in: a notice from an older world counts for nothing.</summary>
 public sealed class WandHeldState
 {
-    private volatile bool held;
+    private volatile int held;
     private uint session;
 
     /// <summary>Records a notice that came in world <paramref name="worldSession"/>.</summary>
-    public void Set(bool isHeld, uint worldSession)
+    public void Set(bool isHeld, uint worldSession) => Set(isHeld ? ShaperHeld.Wand : ShaperHeld.None, worldSession);
+
+    /// <summary>Records a notice that came in world <paramref name="worldSession"/>.</summary>
+    public void Set(ShaperHeld item, uint worldSession)
     {
         session = worldSession;
-        held = isHeld;
+        held = (int)item;
     }
 
     /// <summary>Whether the wand is held, in world <paramref name="worldSession"/>.</summary>
-    public bool HeldIn(uint worldSession) => held && session == worldSession;
+    public bool HeldIn(uint worldSession) => held == (int)ShaperHeld.Wand && session == worldSession;
+
+    /// <summary>Whether the brush is held, in world <paramref name="worldSession"/>.</summary>
+    public bool BrushIn(uint worldSession) => held == (int)ShaperHeld.Brush && session == worldSession;
 }
 
 /// <summary>The optional channel <c>kiln-shaper:wand</c>, shared by both halves on a host (an in-process hand-off for the
@@ -111,9 +152,9 @@ internal static class WandHeldChannel
     }
 
     /// <summary>Tells <paramref name="player"/>'s game; false when it could not be reached.</summary>
-    internal static bool Send(EntityId player, bool held)
+    internal static bool Send(EntityId player, ShaperHeld held)
     {
-        var notice = new WandHeldNotice(held);
+        var notice = WandHeldNotice.For(held);
         if (GameClient.IsHosting && GameClient.LocalPlayer == player)
         {
             GameClient.Post(() => Received?.Invoke(notice));
@@ -124,7 +165,7 @@ internal static class WandHeldChannel
 }
 
 /// <summary>The server half of the held check: every few ticks reads each player's hand (<see cref="Items.Held"/>) and tells
-/// a player's game when the Shaper Wand comes into or leaves it. Does nothing where the wand item is not defined or the
+/// a player's game when the Shaper Wand or the Shaper Brush comes into or leaves it. Does nothing where the wand item is not defined or the
 /// hand can't be read (then logged once).</summary>
 [ServerOnly]
 public sealed class WandHeldServer : IShaperServerFeature
@@ -137,7 +178,7 @@ public sealed class WandHeldServer : IShaperServerFeature
     internal static void Resync(EntityId player) => ResyncRequested?.Invoke(player);
     private readonly ModContext context;
     private readonly WandHeldTracker tracker = new();
-    private readonly List<(EntityId, bool)> now = [];
+    private readonly List<(EntityId, ShaperHeld)> now = [];
     private int countdown;
     private bool off;
     private readonly IDisposable left, stopping;
@@ -157,23 +198,27 @@ public sealed class WandHeldServer : IShaperServerFeature
 
     private void OnTick(in TickInfo _)
     {
-        if (off || ShaperWandItem.Id is null || --countdown > 0) return;
+        if (off || ShaperWandItem.Id is null && ShaperBrushItem.Id is null || --countdown > 0) return;
         countdown = PollTicks;
         if (GameClient.IsRemote || !Players.Available) return;
         now.Clear();
         try
         {
             foreach (var p in Players.All)
-                now.Add((p.Entity, ShaperWandItem.Is(Items.Held(p.Entity).Item)));
+                now.Add((p.Entity, HeldOf(Items.Held(p.Entity).Item)));
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
             off = true;
-            context.Log.Info($"Kiln Shaper: the Shaper Wand can't tell when it is held here ({e.Message}); /sh wand mode and the T key still work.");
+            context.Log.Info($"Kiln Shaper: the Shaper Wand and Brush can't tell when they are held here ({e.Message}); /sh wand mode and the T key still work.");
             return;
         }
         tracker.Update(now, WandHeldChannel.Send);
     }
+
+    /// <summary>Which of Shaper's items <paramref name="item"/> is.</summary>
+    public static ShaperHeld HeldOf(ItemId item) =>
+        ShaperWandItem.Is(item) ? ShaperHeld.Wand : ShaperBrushItem.Is(item) ? ShaperHeld.Brush : ShaperHeld.None;
 
     /// <inheritdoc/>
     public void Dispose()
@@ -199,7 +244,9 @@ internal sealed class ServerPollWandSource : IWandHeldSource
 
     public bool Held => GameClient.InGame && state.HeldIn(GameClient.ClientWorldSession);
 
-    private void OnNotice(WandHeldNotice n) => state.Set(n.Held, GameClient.ClientWorldSession);
+    public bool BrushHeld => GameClient.InGame && state.BrushIn(GameClient.ClientWorldSession);
+
+    private void OnNotice(WandHeldNotice n) => state.Set(n.Item, GameClient.ClientWorldSession);
 
     public void Dispose()
     {

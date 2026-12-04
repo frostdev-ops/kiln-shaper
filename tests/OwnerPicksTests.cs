@@ -165,14 +165,16 @@ public sealed class OwnerPicksTests
     {
         using var kiln = new KilnHarness();
         bool show = true;
+        var board = new KilnShaper.Client.ShaperHintBoard();
         using var controller = new KilnShaper.Tools.WandController(new HeldSource(), () => true, _ => { }, _ => { },
-            () => "Wand", () => show, _ => { });
+            () => KilnShaper.Tools.WandInput.Hints(new(1, null, null, null, 0), "T"), () => show, _ => { }, board);
         kiln.Run(controller.Tick);
-        var field = controller.GetType().GetField("hud", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        Assert.NotNull(field.GetValue(controller));
+        Assert.True(controller.HintsShown);
+        Assert.Equal("Nothing selected", board.Top?.Status);
         show = false;
         kiln.Run(controller.Tick);
-        Assert.Null(field.GetValue(controller));
+        Assert.False(controller.HintsShown);
+        Assert.Null(board.Top);
         Assert.True(controller.Held);
     }
 

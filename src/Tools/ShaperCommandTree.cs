@@ -9,6 +9,7 @@ namespace KilnShaper.Tools;
 /// <item>Material names complete in every action whose usage starts with materials: <c>//set gr&lt;Tab&gt;</c>, both words of
 /// <c>//replace &lt;from&gt; &lt;to&gt;</c>, <c>//fill &lt;material&gt;</c>, the shapes.</item>
 /// <item>Schematic names complete in <c>//schem load|paste|pull &lt;name&gt;</c>, from <see cref="SchematicNames"/>.</item>
+/// <item><c>//brush</c> completes its tools, then (after the size and strength) materials and the edge words (s3-brush).</item>
 /// </list>
 /// Kiln's choice arguments are fixed when a command is registered, so a tree is registered again when the names change: the
 /// materials after the catalogue loads, the schematics at most once every few seconds (<see cref="RefreshGate"/>). Every tree
@@ -26,6 +27,12 @@ public sealed class ShaperCommandTree : IDisposable
     public const int MaxChoices = 512;
 
     private static bool IsSchematicName(string id) => id is "schem" or "blueprint" or "bp";
+
+    /// <summary>The brush action.</summary>
+    public const string BrushOp = "brush";
+
+    /// <summary>The edge words <c>//brush</c> completes (<c>falloff=</c> stays a hidden alias).</summary>
+    public static IReadOnlyList<string> BrushEdges { get; } = [.. Ops.BrushPreset.Edges.Select(e => "edge=" + e)];
 
     private static readonly string[] SchematicVerbs = ["load", "paste", "pull"];
 
@@ -86,7 +93,7 @@ public sealed class ShaperCommandTree : IDisposable
     public bool TryRegister(string id)
     {
         if (!services.Registry.TryGet(IsSchematicName(id) ? SchematicOp : id, out var op)) return false;
-        if (!IsSchematicName(id) && MaterialWords(op.Usage) == 0) return false;
+        if (!IsSchematicName(id) && op.Id != BrushOp && MaterialWords(op.Usage) == 0) return false;
         return Register(op, id);
     }
 
@@ -130,6 +137,18 @@ public sealed class ShaperCommandTree : IDisposable
                     v.Then(Commands.Argument("name", Arg.Choice(names)).Executes(handler).Then(Rest("more", handler)));
                 root.Then(v.Then(Rest("words", handler)));
             }
+        }
+        else if (op.Id.Equals(BrushOp, StringComparison.OrdinalIgnoreCase))
+        {
+            // //brush [tool] [size] [strength] [material] [edge=…]: words go by what they are, so this only guides Tab.
+            var edge = Commands.Argument("edge", Arg.Choice([.. BrushEdges])).Executes(handler).Then(Rest("more", handler));
+            var strength = Commands.Argument("strength", Arg.Word()).Executes(handler);
+            if (Choices(materials) is { } names)
+                strength.Then(Commands.Argument("material", Arg.Choice([.. names, .. BrushEdges])).Executes(handler)
+                    .Then(edge).Then(Rest("more", handler)));
+            else strength.Then(edge);
+            var size = Commands.Argument("size", Arg.Word()).Executes(handler).Then(strength.Then(Rest("rest", handler))).Then(Rest("rest", handler));
+            root.Then(Commands.Argument("tool", Arg.Choice([.. Ops.BrushPreset.Kinds])).Executes(handler).Then(size).Then(Rest("rest", handler)));
         }
         else if (Choices(materials) is { } choices && MaterialWords(op.Usage) is var words and > 0)
         {

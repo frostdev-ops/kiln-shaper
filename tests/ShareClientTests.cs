@@ -12,7 +12,36 @@ public sealed class ShareClientTests
         public Task OpenUrlAsync(string url) { Opened.Add(url); return Task.CompletedTask; }
         public void Copy(string text) { }
     }
-    [Fact] public async Task Signed_out_share_opens_upload_page_and_shows_local_file_without_any_HTTP_call()
+    [Fact] public async Task Share_asks_first_then_shares_link_only_on_Crucible_without_a_sign_in()
+    {
+        string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "share-client-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root); string path = Path.Combine(root, "hut.kschem"); File.WriteAllBytes(path, ShareTests.FileBytes());
+            var desktop = new Desktop(); var calls = new List<string>();
+            using var http = new HttpClient(new ShareTests.FakeHttp(r =>
+            {
+                calls.Add(r.Method + " " + r.RequestUri + " " + r.Headers.Authorization?.Scheme);
+                return r.Method == HttpMethod.Delete ? new(HttpStatusCode.OK) { Content = new StringContent("{\"deleted\":true}") }
+                    : new(HttpStatusCode.Created) { Content = new StringContent("{\"blueprint\":{\"code\":\"KS-7H2K-9M3P\",\"visibility\":\"link\"}}") };
+            }));
+            var keys = new MemoryShareOwnerKeys();
+            using var actions = new SharePanelActions(new PanelSessionTests.Session(), new(http, null, keys), root, Path.Combine(root, "exports"), desktop);
+            var entry = new SchematicLibraryEntry(path, "Hut", new(2, 1, 1), 2, 0, "", [], null, null, 1, DateTime.UtcNow);
+            actions.Share(entry); await actions.Completion;
+            Assert.Empty(calls); Assert.Empty(desktop.Opened);              // nothing leaves the PC before the player agrees
+            Assert.Contains("Share on Crucible", actions.Status);
+            actions.ConfirmShare(); await actions.Completion;
+            Assert.Equal(["POST https://frostdev.io/kiln/crucible/api/v1/anonymous/blueprints CrucibleOwner"], calls);
+            Assert.Contains("KS-7H2K-9M3P", actions.Status); Assert.Contains("isn't listed", actions.Status);
+            Assert.Equal("KS-7H2K-9M3P", actions.SharedCode);
+            actions.RemoveShared(); await actions.Completion;
+            Assert.Equal("DELETE https://frostdev.io/kiln/crucible/api/v1/anonymous/blueprints/KS-7H2K-9M3P CrucibleOwner", calls[^1]);
+            Assert.Contains("Removed from Crucible", actions.Status); Assert.Null(actions.SharedCode);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+    [Fact] public async Task Listing_for_everyone_opens_the_Crucible_page_with_the_file_and_a_picture_ready()
     {
         string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "share-client-" + Guid.NewGuid().ToString("N"));
         try
@@ -21,10 +50,29 @@ public sealed class ShareClientTests
             var desktop = new Desktop(); int calls = 0;
             using var http = new HttpClient(new ShareTests.FakeHttp(_ => { calls++; return new(HttpStatusCode.OK); }));
             using var actions = new SharePanelActions(new PanelSessionTests.Session(), new(http), root, Path.Combine(root, "exports"), desktop);
-            var entry = new SchematicLibraryEntry(path, "Hut", new(2, 1, 1), 2, 0, "", [], null, null, 1, DateTime.UtcNow);
-            actions.Share(entry); await actions.Completion;
-            Assert.Equal(0, calls); Assert.Single(desktop.Opened); Assert.EndsWith("#share", desktop.Opened[0]);
-            Assert.Contains("Upload it on frostdev.io", actions.Status); Assert.Contains(path, actions.Status);
+            actions.Share(new SchematicLibraryEntry(path, "Hut", new(2, 1, 1), 2, 0, "", [], null, null, 1, DateTime.UtcNow)); await actions.Completion;
+            actions.ListOnCrucible(); await actions.Completion;
+            Assert.Equal(0, calls); Assert.Equal([ShareGalleryClient.SharePage], desktop.Opened);
+            Assert.Contains(path, actions.Status);
+            Assert.True(File.Exists(actions.PicturePath)); Assert.Equal("preview.png", Path.GetFileName(actions.PicturePath));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+    [Fact] public async Task Shared_by_you_keeps_this_games_shares_with_remove_and_a_gone_one_clears_the_receipt()
+    {
+        string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "share-client-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root); string path = Path.Combine(root, "hut.kschem"); File.WriteAllBytes(path, ShareTests.FileBytes());
+            using var http = new HttpClient(new ShareTests.FakeHttp(r => r.Method == HttpMethod.Delete ? new(HttpStatusCode.Gone)
+                : new(HttpStatusCode.Created) { Content = new StringContent("{\"blueprint\":{\"code\":\"KS-7H2K-9M3P\",\"visibility\":\"link\"}}") }));
+            using var actions = new SharePanelActions(new PanelSessionTests.Session(), new(http, null, new MemoryShareOwnerKeys()), root, Path.Combine(root, "exports"), new Desktop());
+            actions.Share(new SchematicLibraryEntry(path, "Hut", new(2, 1, 1), 2, 0, "", [], null, null, 1, DateTime.UtcNow));
+            actions.ConfirmShare(); await actions.Completion;
+            var saved = Assert.Single(actions.SavedShares); Assert.Equal(("KS-7H2K-9M3P", "Hut"), (saved.Code, saved.Name));
+            actions.RemoveCode("KS-7H2K-9M3P"); await actions.Completion;
+            Assert.Empty(actions.SavedShares); Assert.Null(actions.SharedCode);
+            Assert.Contains("already gone", actions.Status);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

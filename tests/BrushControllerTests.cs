@@ -1,0 +1,293 @@
+using System.Numerics;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+using KilnShaper.Tools;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>s3-brush: the Shaper Brush in the hand (<see cref="BrushController"/>), driven through a fake tool input.</summary>
+[Collection(HeldBrushCollection.Name)]
+public sealed class BrushControllerTests : IDisposable
+{
+    private const uint Left = ShaperInput.Left, Q = ShaperInput.Q;
+
+    internal sealed class FakeSession : IHeldInputSession
+    {
+        public bool Ok { get; init; } = true;
+        public string? Reason { get; init; }
+        public bool Active { get; set; } = true;
+        public bool Disposed { get; private set; }
+        public HashSet<uint> Down { get; } = [];
+        public bool IsDown(uint key) => Down.Contains(key);
+        public void Dispose() { Disposed = true; Active = false; }
+    }
+
+    internal sealed class FakeInputs : IToolInputSource
+    {
+        public bool Available { get; set; } = true;
+        public bool Refuse { get; set; }
+        public bool Exclusive { get; set; }
+        public List<FakeSession> Sessions { get; } = [];
+        public List<ToolInputOptions> Begun { get; } = [];
+        public FakeSession? Session { get; private set; }
+        public Func<KeyPress, bool>? Listener { get; private set; }
+        public int Listening { get; private set; }
+
+        public IHeldInputSession Begin(ToolInputOptions options)
+        {
+            Begun.Add(options);
+            if (Refuse) return new FakeSession { Ok = false, Reason = "a game screen is open", Active = false };
+            // Like Kiln: one tool holds the input at a time.
+            if (Exclusive && Sessions.Any(x => x.Active)) return new FakeSession { Ok = false, Reason = "another tool has the mouse", Active = false };
+            Sessions.Add(Session = new FakeSession());
+            return Session;
+        }
+
+        public IDisposable Listen(Func<KeyPress, bool> listener)
+        {
+            Listener = listener;
+            Listening++;
+            return new Lease(this);
+        }
+
+        private sealed class Lease(FakeInputs owner) : IDisposable
+        {
+            public void Dispose() { owner.Listening--; owner.Listener = null; }
+        }
+
+        public void Key(uint vk, bool down, KeyMods mods = KeyMods.None) => Begun[^1].OnKey!(new KeyPress(vk, 0, mods, down, false, false, false));
+        public bool Wheel(uint notch, KeyMods mods = KeyMods.None) => Listener!(new KeyPress(notch, 0, mods, true, false, false, false));
+    }
+
+    private readonly FakeInputs inputs = new();
+    private readonly PanelSessionTests.Session session = new();
+    private readonly ShaperHintBoard board = new();
+    private readonly List<string> said = [];
+    private readonly List<BrushPreset> saved = [];
+    private long now = 1_000;
+    private bool held = true, allowed = true;
+    private ShaperToolClick? aim = new ShaperToolClick(new CellPos(4, 0, 6), false, KeyMods.None, false)
+    { Ray = new AimRay(new WorldPosition(1, 2, 3), Vector3.UnitZ, Solid: new CellPos(4, -1, 6), Outside: new CellPos(4, 0, 6)) };
+    private readonly BrushController brush;
+
+    public BrushControllerTests()
+    {
+        HeldBrush.Reset();
+        brush = new BrushController(() => held, () => allowed, session, () => aim, new BrushPreset("dig", 6, 0.5, "smooth"), said.Add,
+            saved.Add, _ => { }, inputs, board, a => a(), () => now);
+    }
+
+    public void Dispose()
+    {
+        brush.Dispose();
+        HeldBrush.Reset();
+    }
+
+    [Fact]
+    public void In_the_hand_it_takes_the_buttons_and_Q_and_a_left_click_dabs_where_the_ray_lands()
+    {
+        brush.Tick();
+        var options = Assert.Single(inputs.Begun);
+        Assert.True(options.Pointer);
+        Assert.False(options.Hotbar);
+        Assert.Equal(Q, Assert.Single(options.Keys));
+        Assert.True(brush.Active);
+        Assert.True(HeldBrush.Active);
+        inputs.Key(Left, down: true);
+        var dab = Assert.Single(session.Sent);
+        Assert.Equal("brush", dab.Op);
+        Assert.Equal("dig", dab.Args.Get("kind"));
+        Assert.Equal("6", dab.Args.Get("radius"));
+        Assert.Equal("smooth", dab.Args.Get("falloff"));
+        Assert.Equal("4,-1,6", dab.Args.Get("at")); // dig lands on the solid cell
+        Assert.True(dab.Args.Has(BrushAim.RayKey));
+        Assert.True(HeldBrush.Dabbing);
+    }
+
+    [Fact]
+    public void Holding_repeats_one_dab_at_a_time_in_the_same_stroke_and_letting_go_stops()
+    {
+        brush.Tick();
+        inputs.Key(Left, down: true);
+        inputs.Session!.Down.Add(Left);
+        now += 1_000;
+        brush.Tick();
+        Assert.Single(session.Sent); // the first dab has no answer yet: no second
+        session.Answer(session.Sent[0].Id);
+        now += 1_000;
+        brush.Tick();
+        Assert.Equal(2, session.Sent.Count);
+        Assert.Equal(session.Sent[0].Args.Get(BrushAim.StrokeKey), session.Sent[1].Args.Get(BrushAim.StrokeKey));
+        session.Answer(session.Sent[1].Id);
+        inputs.Session.Down.Remove(Left);
+        inputs.Key(Left, down: false);
+        now += 1_000;
+        brush.Tick();
+        Assert.Equal(2, session.Sent.Count);
+        Assert.False(HeldBrush.Dabbing);
+        inputs.Key(Left, down: true); // a new press is a new stroke
+        Assert.NotEqual(session.Sent[0].Args.Get(BrushAim.StrokeKey), session.Sent[2].Args.Get(BrushAim.StrokeKey));
+    }
+
+    [Fact]
+    public void Putting_it_away_hands_everything_straight_back_to_the_game()
+    {
+        brush.Tick();
+        Assert.NotNull(board.Top);
+        Assert.Equal(1, inputs.Listening);
+        int version = HeldBrush.Version;
+        held = false;
+        brush.Tick();
+        Assert.True(inputs.Session!.Disposed);
+        Assert.Equal(0, inputs.Listening);
+        Assert.Null(board.Top);
+        Assert.False(brush.Held);
+        Assert.False(HeldBrush.Active);
+        Assert.Null(HeldBrush.Aim);
+        Assert.NotEqual(version, HeldBrush.Version);
+        brush.Tick(); // still away: nothing taken again
+        Assert.Single(inputs.Begun);
+    }
+
+    [Fact]
+    public void Shaper_mode_takes_over_from_the_brush()
+    {
+        brush.Tick();
+        allowed = false; // mode on (or the server said no)
+        brush.Tick();
+        Assert.True(inputs.Session!.Disposed);
+        Assert.False(HeldBrush.Active);
+        inputs.Key(Left, down: true);
+        Assert.Empty(session.Sent);
+    }
+
+    [Fact]
+    public void Esc_or_a_game_screen_ends_the_input_and_it_is_taken_again_after()
+    {
+        brush.Tick();
+        inputs.Session!.Active = false;
+        inputs.Begun[0].OnEnd!(ToolInputEnd.GameMenu);
+        Assert.False(brush.Active);
+        inputs.Refuse = true;
+        brush.Tick();
+        Assert.Equal(3, inputs.Begun.Count); // asked with the game's actions, then the buttons alone
+        Assert.False(brush.Active);
+        inputs.Refuse = false;
+        now += HeldInput.RetryMs - 1;
+        brush.Tick();
+        Assert.Equal(3, inputs.Begun.Count);
+        now += 1;
+        brush.Tick();
+        Assert.True(brush.Active);
+    }
+
+    [Fact]
+    public void Shift_Alt_and_Q_with_the_wheel_change_size_strength_and_height_and_the_plain_wheel_stays_the_game_s()
+    {
+        brush.Tick();
+        Assert.False(inputs.Wheel(WandInput.WheelUp));
+        Assert.False(inputs.Wheel(WandInput.WheelUp, KeyMods.Ctrl));
+        Assert.True(inputs.Wheel(WandInput.WheelUp, KeyMods.Shift));
+        Assert.Equal(7, brush.Preset.Size);
+        Assert.True(inputs.Wheel(WandInput.WheelDown, KeyMods.Alt));
+        Assert.Equal(0.45, brush.Preset.Strength, 3);
+        Assert.Empty(saved); // kept after a pause, with the server's copy
+        Assert.Equal("Dig · 7", board.Top!.Status);
+        inputs.Key(Q, down: true);
+        Assert.True(inputs.Wheel(WandInput.WheelUp));
+        Assert.True(inputs.Wheel(WandInput.WheelUp, KeyMods.Shift)); // Q wins
+        inputs.Key(Q, down: false);
+        Assert.Equal(2, HeldBrush.Lift);
+        Assert.Equal(7, brush.Preset.Size);
+        inputs.Key(Left, down: true);
+        Assert.Equal("4,1,6", session.Sent[0].Args.Get("at"));
+        Assert.Equal("7", session.Sent[0].Args.Get("radius"));
+        now += BrushSync.PauseMs;
+        brush.Tick();
+        var kept = Assert.Single(saved);
+        Assert.Equal(7, kept.Size);
+        Assert.Equal(0.45, kept.Strength, 3);
+        var sync = Assert.Single(session.Sent, x => x.Args.Get(BrushPreset.SetKey) == BrushPreset.Sync);
+        Assert.Equal("7", sync.Args.Get("radius"));
+        Assert.False(sync.Args.Has(BrushAim.LiftKey)); // height isn't a setting
+    }
+
+    [Fact]
+    public void New_settings_apply_to_the_brush_in_hand_and_its_hints()
+    {
+        brush.Tick();
+        Assert.Equal("Dig · 6", board.Top!.Status);
+        int version = HeldBrush.Version;
+        brush.Use(new BrushPreset("add", 3, 1, "none", Pattern: "9"));
+        Assert.Equal("Add · 3", board.Top!.Status);
+        Assert.NotEqual(version, HeldBrush.Version);
+        Assert.Equal("add", HeldBrush.Preset.Kind);
+        inputs.Key(Left, down: true);
+        var dab = Assert.Single(session.Sent);
+        Assert.Equal("add", dab.Args.Get("kind"));
+        Assert.Equal("9", dab.Args.Get("pattern"));
+        Assert.Equal("4,0,6", dab.Args.Get("at")); // add lands in front of the face
+        Assert.Empty(saved); // the caller saved what it applied
+    }
+
+    [Fact]
+    public void A_refused_dab_says_why_once_in_a_while_and_a_miss_is_left_to_the_aim_hint()
+    {
+        brush.Tick();
+        inputs.Key(Left, down: true);
+        session.Refuse(session.Sent[0].Id, RefusalCode.Nothing, BrushAim.NothingHit);
+        inputs.Key(Left, down: false);
+        inputs.Key(Left, down: true);
+        session.Refuse(session.Sent[1].Id, RefusalCode.Protected, "That spot is protected.");
+        inputs.Key(Left, down: false);
+        inputs.Key(Left, down: true);
+        session.Refuse(session.Sent[2].Id, RefusalCode.Protected, "That spot is protected.");
+        Assert.Equal(["That spot is protected."], said);
+    }
+
+    private sealed class WandSource(Func<bool> held) : IWandHeldSource
+    {
+        public bool Held => held();
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Switching_hands_lets_go_of_the_old_item_before_the_new_one_takes_the_mouse(bool fromBrush)
+    {
+        var shared = new FakeInputs { Exclusive = true };
+        bool brushHeld = fromBrush;
+        using var wand = new WandController(new WandSource(() => !brushHeld), () => true, _ => { }, _ => { }, () => WandInput.Hints(new KilnShaper.Protocol.ShaperSelectionState(0, null, null, null, 0), "T"), () => false, _ => { }, board, shared);
+        using var other = new BrushController(() => brushHeld, () => true, session, () => aim, BrushPreset.Default, said.Add, saved.Add, _ => { },
+            shared, board, a => a(), () => now);
+        ShaperHands.Tick(brushHeld, wand.Tick, other.Tick);
+        Assert.Equal(fromBrush, other.Active);
+        brushHeld = !fromBrush; // one hotbar press: the other item in hand
+        ShaperHands.Tick(brushHeld, wand.Tick, other.Tick);
+        Assert.Equal(!fromBrush, other.Active);
+        Assert.Single(shared.Sessions, x => x.Active); // the new one took the mouse on the same tick
+        Assert.Equal(2, shared.Sessions.Count);
+    }
+
+    [Theory]
+    [InlineData(WandInput.WheelUp, KeyMods.Shift, false, 1)]
+    [InlineData(WandInput.WheelDown, KeyMods.Alt, false, -1)]
+    [InlineData(WandInput.WheelUp, KeyMods.None, true, 1)]
+    [InlineData(WandInput.WheelUp, KeyMods.None, false, 0)]
+    [InlineData(WandInput.WheelUp, KeyMods.Shift | KeyMods.Alt, false, 0)]
+    [InlineData(WandInput.WheelUp, KeyMods.Ctrl, false, 0)]
+    [InlineData(0x41u, KeyMods.Shift, false, 0)]
+    public void The_wheel_rules(uint key, KeyMods mods, bool q, int steps) => Assert.Equal(steps, BrushInput.WheelSteps(key, mods, q, false));
+}
+
+/// <summary>Tests that use the one <see cref="HeldBrush"/> run one at a time.</summary>
+[CollectionDefinition(Name)]
+public sealed class HeldBrushCollection
+{
+    /// <summary>The collection's name.</summary>
+    public const string Name = "HeldBrush";
+}

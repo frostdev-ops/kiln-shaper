@@ -180,6 +180,21 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         kiln.Run(() => Commands.Complete(CommandSource.ForPlayer(who.Entity, who.Name), line, 50).Suggestions);
 
     [Fact]
+    public void Brush_tab_completes_tools_then_materials_and_edges_and_typed_lines_still_run()
+    {
+        var (kiln, ada, _) = Loaded();
+        using var __ = kiln;
+        Assert.Contains("smooth", Complete(kiln, ada, "//brush sm"));
+        Assert.Contains("flatten", Complete(kiln, ada, "//brush "));
+        Assert.Contains("stone", Complete(kiln, ada, "//brush paint 6 0.5 st"));
+        Assert.Contains("edge=soft", Complete(kiln, ada, "//brush smooth 6 50% edge=s"));
+        Assert.Contains("edge=fading", Complete(kiln, ada, "//brush paint 6 0.5 stone edge=f"));
+        Assert.DoesNotContain(Complete(kiln, ada, "//brush smooth 6 0.5 "), s => s.StartsWith("falloff", StringComparison.OrdinalIgnoreCase));
+        foreach (var line in new[] { "//brush", "//brush smooth", "//brush smooth 6 50% edge=soft", "//brush paint 6 0.5 stone edge=fading" })
+            Assert.True(kiln.RunCommand(ada, line).Found, line);
+    }
+
+    [Fact]
     public void Tab_completes_materials_after_the_catalogue_loads()
     {
         var (kiln, ada, _) = Loaded();

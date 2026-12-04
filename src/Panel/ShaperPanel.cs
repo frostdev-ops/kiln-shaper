@@ -229,7 +229,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelResult(r) || ReadBlueprintResult(r)) return;
+        if (ReadPanelResult(r) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
         {
@@ -250,7 +250,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelRefusal(r) || ReadBlueprintRefusal(r)) return;
+        if (ReadPanelRefusal(r) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text)) return;
         if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
         {
             // A newer automatic preview replaced this one (s2 review): never news. If it was the one on screen, build it

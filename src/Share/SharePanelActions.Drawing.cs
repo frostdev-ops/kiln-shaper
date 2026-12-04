@@ -11,7 +11,7 @@ public sealed partial class SharePanelActions
     private readonly UiKit toolsKit = new();
     private bool toolsWanted, galleryStarted;
     private string toolMode = "", uploadPath = "", thumbnailPath = "", sharedCode = "";
-    private SchematicLibraryEntry? exportEntry;
+    private SchematicLibraryEntry? exportEntry, shareEntry;
     private StructureTrigger trigger;
     private bool customEvent, repeat, merge;
     private string eventName = "shaper.build";
@@ -34,38 +34,52 @@ public sealed partial class SharePanelActions
             toolsScreen.Open();
         }
     }
-    private static bool Choose(UiDraw ui, string id, string label, bool selected = false, bool disabled = false) =>
-        ui.ActionButton(label + "##" + id, UiButtonKind.Secondary, new() { Compact = true, Selected = selected, Disabled = disabled });
+    /// <summary>A small button as wide as its words (cut to the region); <paramref name="beside"/>: after the last one when it
+    /// fits, else under it (panel-fix: rows wrap inside the card). Needs <see cref="toolsKit"/> begun this frame.</summary>
+    private bool Choose(UiDraw ui, string id, string label, bool selected = false, bool disabled = false, bool beside = false) =>
+        PanelLayout.Button(ui, toolsKit, label + "##" + id, UiButtonKind.Secondary, true, selected, disabled, beside);
     private void DrawTools(UiDraw ui)
     {
         lock (gate)
         {
             if (disposed) return;
-            toolsKit.Begin(ui); ui.InfoLine(status);
+            toolsKit.Begin(ui); PanelLayout.Note(ui, status);
             if (toolMode == "share")
             {
-                ui.TextWrapped("The original file is shared as-is. Check its saved author, description and other information before uploading. Only share work you have permission to share.");
+                ui.SectionDivider("Share on Crucible");
+                if (shareEntry is { } sharing) ui.TextWrapped(sharing.Name);
+                ui.TextWrapped("You get a Crucible code at once. Anyone you give it to can open the build; it isn't listed on Crucible for everyone. No sign-in needed.");
+                ui.TextWrapped("The file is shared as it is, with the name, description and builder saved in it. Only share builds you made or may share.");
+                if (Choose(ui, "share.go", "Share on Crucible", disabled: Busy)) ConfirmShare();
+                ui.SectionDivider("List it for everyone");
+                ui.TextWrapped("To list it on Crucible for everyone, sign in on Crucible's Blueprints page and share its file there.");
                 ui.TextWrapped("Blueprint file: " + uploadPath);
-                if (Choose(ui, "share.path", "Copy blueprint path")) desktop.Copy(uploadPath);
-                ui.TextWrapped("Picture file: " + thumbnailPath);
-                if (Choose(ui, "share.picture", "Copy picture path")) desktop.Copy(thumbnailPath);
-                if (Choose(ui, "share.open", "Open upload page")) Run(async cancel => await desktop.OpenUrlAsync(ShareGalleryClient.UploadPage + "#share").WaitAsync(cancel).ConfigureAwait(false));
+                if (Choose(ui, "share.path", "Copy file path")) desktop.Copy(uploadPath);
+                if (thumbnailPath.Length > 0)
+                {
+                    ui.TextWrapped("Picture file: " + thumbnailPath);
+                    if (Choose(ui, "share.picture", "Copy picture path")) desktop.Copy(thumbnailPath);
+                }
+                if (Choose(ui, "share.open", "Open Crucible's Blueprints page", disabled: Busy)) ListOnCrucible();
             }
             else if (toolMode == "receipt")
             {
-                ui.TextWrapped(sharedCode + " · Shared. It shows in the gallery once it is approved.");
-                if (Choose(ui, "share.code", "Copy share code")) desktop.Copy(sharedCode);
+                ui.SectionDivider("Shared on Crucible");
+                ui.TextWrapped("Crucible code: " + sharedCode);
+                if (Choose(ui, "share.code", "Copy Crucible code")) desktop.Copy(sharedCode);
+                if (Choose(ui, "share.page", "Open its Crucible page", beside: true)) Run(async cancel => await desktop.OpenUrlAsync(ShareGalleryClient.PageOf(sharedCode)).WaitAsync(cancel).ConfigureAwait(false));
+                if (Choose(ui, "share.remove", "Remove from Crucible", disabled: Busy, beside: true)) RemoveShared();
             }
             else if (exportEntry is { } entry)
             {
                 ui.SectionDivider("Export for a data pack"); ui.TextWrapped(entry.Name);
                 if (Choose(ui, "export.once", "Once per world", trigger == StructureTrigger.Once)) { trigger = StructureTrigger.Once; repeat = false; }
-                ui.SameLine(); if (Choose(ui, "export.command", "On request", trigger == StructureTrigger.Command)) trigger = StructureTrigger.Command;
-                ui.SameLine(); if (Choose(ui, "export.event", "On an event", trigger == StructureTrigger.Event)) trigger = StructureTrigger.Event;
+                if (Choose(ui, "export.command", "On request", trigger == StructureTrigger.Command, beside: true)) trigger = StructureTrigger.Command;
+                if (Choose(ui, "export.event", "On an event", trigger == StructureTrigger.Event, beside: true)) trigger = StructureTrigger.Event;
                 if (trigger == StructureTrigger.Event)
                 {
                     if (Choose(ui, "export.event.build", "Build request", !customEvent)) customEvent = false;
-                    ui.InfoLine("/structure event shaper.build");
+                    PanelLayout.Note(ui, "/structure event shaper.build");
                     if (ui.CollapsingHeader("Other event (for mod makers)"))
                     {
                         ui.Toggle("Use an exact event name", ref customEvent);
@@ -78,8 +92,7 @@ public sealed partial class SharePanelActions
                 ui.SectionDivider("Turn");
                 foreach (int turn in new[] { 0, 90, 180, 270 })
                 {
-                    if (turn != 0) ui.SameLine();
-                    if (Choose(ui, "export.turn." + turn, turn + "°", turns == turn)) turns = turn;
+                    if (Choose(ui, "export.turn." + turn, turn + "°", turns == turn, beside: turn != 0)) turns = turn;
                 }
                 ui.Toggle("Keep existing blocks", ref merge);
                 if (trigger != StructureTrigger.Once) ui.Toggle("Place again at each request", ref repeat);
@@ -100,21 +113,22 @@ public sealed partial class SharePanelActions
             }
         }
     }
-    private static void Coordinate(UiDraw ui, string label, ref float value)
+    private void Coordinate(UiDraw ui, string label, ref float value)
     {
-        ui.ValueSlider(label, ref value, -65536, 65536, .5f, "%.1f", new() { Width = 460 });
-        ui.SameLine(); if (Choose(ui, "coordinate." + label + ".less", "−")) value = Math.Max(-65536, value - .5f);
-        ui.SameLine(); if (Choose(ui, "coordinate." + label + ".more", "+")) value = Math.Min(65536, value + .5f);
+        float room = ui.Cursor.AvailWidth / Math.Max(.01f, toolsKit.Scale) - 2 * 54 - 2 * 8 - 4;
+        ui.ValueSlider(label, ref value, -65536, 65536, .5f, "%.1f", new() { Width = Math.Clamp(room, 120, 460) });
+        if (Choose(ui, "coordinate." + label + ".less", "−", beside: true)) value = Math.Max(-65536, value - .5f);
+        if (Choose(ui, "coordinate." + label + ".more", "+", beside: true)) value = Math.Min(65536, value + .5f);
     }
     public void DrawGallery(PanelTabContainer container)
     {
         lock (gate)
         {
-            if (disposed) return; var ui = container.Draw;
-            if (Choose(ui, "share.public", "Gallery", source == 0, disabled: Busy)) SelectSource(0);
-            ui.SameLine(); if (Choose(ui, "share.mine", "Your uploads", source == 1, disabled: Busy)) SelectSource(1);
-            ui.SameLine(); if (Choose(ui, "share.server", "Server library", source == 2, disabled: Busy)) SelectSource(2);
-            ui.SameLine(); if (Choose(ui, "share.captures", "Your server copies", source == 3, disabled: Busy)) SelectSource(3);
+            if (disposed) return; var ui = container.Draw; toolsKit.Begin(ui);
+            if (Choose(ui, "share.public", "Crucible", source == 0, disabled: Busy)) SelectSource(0);
+            if (Choose(ui, "share.mine", "Shared by you", source == 1, disabled: Busy, beside: true)) SelectSource(1);
+            if (Choose(ui, "share.server", "Server library", source == 2, disabled: Busy, beside: true)) SelectSource(2);
+            if (Choose(ui, "share.captures", "Your server copies", source == 3, disabled: Busy, beside: true)) SelectSource(3);
             if (source is 2 or 3) { DrawServerLibrary(ui); return; }
             if (!galleryStarted && !Busy) { galleryStarted = true; Browse(search, tag, 0, source == 1); }
             if (source == 0)
@@ -124,10 +138,23 @@ public sealed partial class SharePanelActions
                 if (Choose(ui, "share.alltags", "All blueprints", tag is null)) tag = null;
                 foreach (var choice in ShareGalleryClient.AllowedTags)
                 {
-                    ui.SameLine(); if (Choose(ui, "share.tag." + choice, choice, tag == choice)) tag = choice;
+                    if (Choose(ui, "share.tag." + choice, choice, tag == choice, beside: true)) tag = choice;
                 }
             }
             if (Choose(ui, "share.find", "Search / refresh", disabled: Busy)) { galleryOffset = 0; Browse(search, tag, 0, source == 1); }
+            if (source == 1)
+            {
+                // shares made from this game (no sign-in): only this game's kept key can remove them
+                var saved = gallery.SavedShares;
+                if (saved.Count > 0) PanelLayout.Note(ui, "Shared from this game (link only):");
+                foreach (var share in saved)
+                {
+                    string code = share.Code!;
+                    PanelLayout.Note(ui, $"{share.Name ?? "Blueprint"} · {code} · {share.Created.ToLocalTime():d MMM yyyy}");
+                    if (Choose(ui, "share.saved.copy." + code, "Copy Crucible code")) desktop.Copy(code);
+                    if (Choose(ui, "share.saved.remove." + code, "Remove from Crucible", disabled: Busy, beside: true)) RemoveCode(code);
+                }
+            }
             foreach (var entry in page.Items)
             {
                 UiImage? image = null;
@@ -140,17 +167,18 @@ public sealed partial class SharePanelActions
                     }
                 }
                 if (ui.Card("##gallery." + entry.Code, new UiCardContent { Image = image, Title = entry.Name, Caption = $"{entry.Size.X} × {entry.Size.Y} × {entry.Size.Z}",
-                    Subtitle = $"{entry.PropCount:N0} objects · {entry.Author} · {entry.Downloads:N0} downloads · {entry.State ?? string.Join(" · ", entry.Tags)}" }, new() { Width = 300, Selected = selectedGallery?.Code == entry.Code })) selectedGallery = entry;
+                    Subtitle = $"{entry.PropCount:N0} objects · {entry.Author} · {entry.Downloads:N0} downloads · {ShareGalleryClient.StateText(entry.State) ?? string.Join(" · ", entry.Tags)}" }, new() { Width = 300, Selected = selectedGallery?.Code == entry.Code })) selectedGallery = entry;
             }
             if (selectedGallery is { } selected)
             {
-                ui.InfoLine(selected.Code + " · " + string.Join(" · ", selected.Tags));
-                if (Choose(ui, "share.fetch", "Save to your library", disabled: Busy || source == 1 && selected.State != "published")) ImportCode(selected.Code);
-                ui.SameLine(); if (Choose(ui, "share.copy", "Copy code")) desktop.Copy(selected.Code);
-                if (source == 1 && selected.State != "published") ui.InfoLine("This blueprint is not public yet. It can be fetched once it is approved.");
+                PanelLayout.Note(ui, selected.Code + " · " + string.Join(" · ", selected.Tags));
+                if (Choose(ui, "share.fetch", "Save to your library", disabled: Busy || selected.State is "hidden" or "removed")) ImportCode(selected.Code);
+                if (Choose(ui, "share.copy", "Copy Crucible code", beside: true)) desktop.Copy(selected.Code);
+                if (selected.State == "hidden") PanelLayout.Note(ui, "Hidden while the Kiln team looks at reports about it. It can't be saved until then.");
+                if (selected.State == "removed") PanelLayout.Note(ui, "The Kiln team took this blueprint down. Its code no longer works.");
             }
             if (Choose(ui, "share.first", "First page", disabled: Busy || galleryOffset == 0)) { galleryOffset = 0; Browse(search, tag); }
-            ui.SameLine(); if (Choose(ui, "share.next", "Next page", disabled: Busy || page.NextOffset is null)) { galleryOffset = page.NextOffset ?? 0; Browse(search, tag, galleryOffset); }
+            if (Choose(ui, "share.next", "Next page", disabled: Busy || page.NextOffset is null, beside: true)) { galleryOffset = page.NextOffset ?? 0; Browse(search, tag, galleryOffset); }
         }
     }
 }

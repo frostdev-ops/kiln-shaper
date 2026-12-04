@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Kiln;
+using KilnShaper.Panel;
 using KilnShaper.Protocol;
 
 namespace KilnShaper.Share;
@@ -25,21 +26,20 @@ public sealed partial class SharePanelActions
         if (selectedServer is { } name)
         {
             if (Choose(ui, "server.download", "Save to your PC", disabled: Busy)) Pull(name, source == 2);
-            ui.SameLine();
             if (source == 2)
             {
-                if (Choose(ui, "server.delete", "Remove from server library", disabled: Busy)) ChangeServerLibrary("delete", name);
+                if (Choose(ui, "server.delete", "Remove from server library", disabled: Busy, beside: true)) ChangeServerLibrary("delete", name);
             }
-            else if (Choose(ui, "server.save", "Add to server library", disabled: Busy)) ChangeServerLibrary("save", name);
+            else if (Choose(ui, "server.save", "Add to server library", disabled: Busy, beside: true)) ChangeServerLibrary("save", name);
         }
         if (serverConfirmation is { } confirmation)
         {
-            ui.InfoLine((confirmation.Action == "delete" ? "Remove " : "Replace ") + confirmation.Name + " in the server library? This cannot be undone.");
+            PanelLayout.Note(ui, (confirmation.Action == "delete" ? "Remove " : "Replace ") + confirmation.Name + " in the server library? This cannot be undone.");
             if (Choose(ui, "server.confirm", "Confirm", disabled: Busy)) ChangeServerLibrary(confirmation.Action, confirmation.Name, confirm: true);
-            ui.SameLine(); if (Choose(ui, "server.cancel", "Keep it", disabled: Busy)) serverConfirmation = null;
+            if (Choose(ui, "server.cancel", "Keep it", disabled: Busy, beside: true)) serverConfirmation = null;
         }
         if (Choose(ui, "server.first", "First page", disabled: Busy || serverOffset == 0)) RefreshServer(0);
-        ui.SameLine(); if (Choose(ui, "server.next", "Next page", disabled: Busy || (long)serverOffset + serverRows.Count >= serverTotal)) RefreshServer(serverOffset + serverRows.Count);
+        if (Choose(ui, "server.next", "Next page", disabled: Busy || (long)serverOffset + serverRows.Count >= serverTotal, beside: true)) RefreshServer(serverOffset + serverRows.Count);
     }
     internal void ChangeServerLibrary(string action, string name, bool confirm = false)
     {

@@ -22,6 +22,8 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
         Adapters.CoreSelection.Register();
         // s1-tools: the Shaper Wand item, on both halves (its look on the client, its id for the held check on the server).
         Tools.ShaperWandItem.Define(Log);
+        // s3-brush: the Shaper Brush item, the same way.
+        Tools.ShaperBrushItem.Define(Log);
         var serverSettings = Config.Register<ShaperServerSettings>(ConfigKind.Server);
         server = new ShaperServer(Context, () => serverSettings.Value);
         if (GameClient.IsClient)

@@ -27,7 +27,7 @@ public sealed class PanelArmedToolTests
         p.ArmTool(new("brush", Parameters: new Dictionary<string, string> { ["radius"] = "2" }), "Brush");
         var tool = p.ArmedTool!;
         Assert.True(tool.TryWheel(1, KeyMods.Shift, false)); Assert.True(tool.TryWheel(2, KeyMods.None, true));
-        tool.Primary(new(new(0, 0, 0), true, KeyMods.None, false));
+        tool.Primary(new(new(0, 0, 0), false, KeyMods.None, false)); // on the ground: a brush never dabs in the air
         Assert.Equal(3, session.Sent[0].Args.GetInt("radius")); Assert.Equal("0,2,0", session.Sent[0].Args.GetString("center"));
     }
 }

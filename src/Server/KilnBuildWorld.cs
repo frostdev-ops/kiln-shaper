@@ -89,6 +89,20 @@ internal sealed class KilnBuildWorld : IShaperWorld
         }
     }
 
+    public ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to)
+    {
+        if (!Capabilities.Is("queries.voxel_ray")) return ShaperRayAnswer.Unknown("the server's voxel ray is off");
+        try
+        {
+            var r = Queries.RaycastVoxels(from, to);
+            return !r.Ok ? ShaperRayAnswer.Unknown(r.Reason ?? "unknown") : r.Hit is { } hit ? ShaperRayAnswer.At(hit.Position) : ShaperRayAnswer.Clear;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            return ShaperRayAnswer.Unknown(e.Message);
+        }
+    }
+
     private KilnUnavailableException Off() => new("kiln.build", WhyUnavailable);
 
     internal static BuildFlags Flags(EditSettings s)

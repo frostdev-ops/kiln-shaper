@@ -127,27 +127,27 @@ public sealed class ZonesPanelTab : IShaperPanelTab
         var session = context.Session; var model = ZonesViewModel.For(session);
         lock (model.Gate)
         {
-            var ui = c.Draw;
-            ui.InfoLine(ZonesText.NoUndo); ui.InfoLine(ZonesText.Overlap);
-            if (Button(ui, "refresh", "Refresh zones")) model.Refresh(session, Environment.TickCount64, true);
-            ui.SameLine(); if (Button(ui, "new", "New zone")) { model.New(); c.Drop(); }
-            if (model.Note.Length > 0) ui.InfoLine(model.Note);
+            var ui = c.Draw; var kit = c.Kit;
+            PanelLayout.Note(ui, ZonesText.NoUndo); PanelLayout.Note(ui, ZonesText.Overlap);
+            if (Button(ui, kit, "refresh", "Refresh zones")) model.Refresh(session, Environment.TickCount64, true);
+            if (BesideButton(ui, kit, "new", "New zone")) { model.New(); c.Drop(); }
+            if (model.Note.Length > 0) PanelLayout.Note(ui, model.Note);
             ui.SectionDivider("Zones in this world");
-            if (model.Zones.Count == 0) ui.InfoLine("No zones to show.");
+            if (model.Zones.Count == 0) PanelLayout.Note(ui, "No zones to show.");
             foreach (var z in model.Zones)
             {
                 bool own = z.Owner == "kiln-shaper";
-                if (Button(ui, "pick." + z.Owner + "." + z.Key, z.DisplayName + (own ? "" : " · another mod"), model.Editing && z.Key == model.Key && own, !own))
+                if (Button(ui, kit, "pick." + z.Owner + "." + z.Key, z.DisplayName + (own ? "" : " · another mod"), model.Editing && z.Key == model.Key && own, !own))
                 { model.Pick(z); c.Drop(); }
-                ui.SameLine(); if (Button(ui, "jump." + z.Owner + "." + z.Key, "Jump to", disabled: !own || !z.Active)) session.Send("zone.jump", new ShaperArgs().Set("key", z.Key));
-                ui.InfoLine(ZonesText.Rules(z.Zone.Rules) + (!z.Active ? " · not active" : z.Enforced != z.Zone.Rules ? " · some rules are waiting" : ""));
-                if (!string.IsNullOrWhiteSpace(z.Reason)) ui.InfoLine(z.Reason);
+                if (BesideButton(ui, kit, "jump." + z.Owner + "." + z.Key, "Jump to", disabled: !own || !z.Active)) session.Send("zone.jump", new ShaperArgs().Set("key", z.Key));
+                PanelLayout.Note(ui, ZonesText.Rules(z.Zone.Rules) + (!z.Active ? " · not active" : z.Enforced != z.Zone.Rules ? " · some rules are waiting" : ""));
+                if (!string.IsNullOrWhiteSpace(z.Reason)) PanelLayout.Note(ui, z.Reason);
             }
             ui.SectionDivider(model.Editing ? "Edit " + model.Name : "Create a zone");
-            if (model.Editing && Button(ui, "existing", "Keep this zone's area", model.Source == "existing")) { model.Source = "existing"; c.Drop(); }
-            if (Button(ui, "selection", "Use current selection", model.Source == "selection")) { model.Source = "selection"; c.Drop(); }
-            ui.SameLine(); if (Button(ui, "altar", "Follow aimed Flame Altar", model.Source == "altar")) { model.Source = "altar"; c.Drop(); }
-            ui.InfoLine("Selections can be boxes, round balls or round columns. Oval and outline selections aren't zones.");
+            if (model.Editing && Button(ui, kit, "existing", "Keep this zone's area", model.Source == "existing")) { model.Source = "existing"; c.Drop(); }
+            if (Button(ui, kit, "selection", "Use current selection", model.Source == "selection")) { model.Source = "selection"; c.Drop(); }
+            if (BesideButton(ui, kit, "altar", "Follow aimed Flame Altar", model.Source == "altar")) { model.Source = "altar"; c.Drop(); }
+            PanelLayout.Note(ui, "Selections can be boxes, round balls or round columns. Oval and outline selections aren't zones.");
             foreach (var (bit, label) in new[] { (ZoneRules.NoBuilding, "No building or dismantling"), (ZoneRules.NoTerraforming, "No ground changes"),
                 (ZoneRules.NoGlider, "No gliding"), (ZoneRules.NoRespawn, "No respawning here"), (ZoneRules.VisitorsOnly, "Visitors can interact, but can't take things") })
             {
@@ -157,7 +157,7 @@ public sealed class ZonesPanelTab : IShaperPanelTab
                 { model.Rules = value ? model.Rules | bit : model.Rules & ~bit; c.Drop(); }
             }
             ui.SectionDivider("Groups allowed to ignore these rules");
-            ui.InfoLine("The host is always allowed. Pick any other groups here.");
+            PanelLayout.Note(ui, "The host is always allowed. Pick any other groups here.");
             foreach (string group in model.Groups.Concat(model.ExemptGroups).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
             {
                 bool selected = model.ExemptGroups.Contains(group);
@@ -166,25 +166,29 @@ public sealed class ZonesPanelTab : IShaperPanelTab
             }
             if (model.Rules.HasFlag(ZoneRules.NoRespawn))
             {
-                ui.InfoLine("Respawn uses the player's last allowed point first. A fallback is used when there isn't one.");
-                ui.InfoLine(model.Fallback is null ? "No fallback chosen. A first respawn here may not be moved." : "Fallback: " + model.Fallback);
-                if (Button(ui, "fallback", "Use where I'm standing")) { model.ChoosePosition(session); c.Drop(); }
-                ui.SameLine(); if (Button(ui, "clearFallback", "Clear fallback")) { model.Fallback = null; c.Drop(); }
+                PanelLayout.Note(ui, "Respawn uses the player's last allowed point first. A fallback is used when there isn't one.");
+                PanelLayout.Note(ui, model.Fallback is null ? "No fallback chosen. A first respawn here may not be moved." : "Fallback: " + model.Fallback);
+                if (Button(ui, kit, "fallback", "Use where I'm standing")) { model.ChoosePosition(session); c.Drop(); }
+                if (BesideButton(ui, kit, "clearFallback", "Clear fallback")) { model.Fallback = null; c.Drop(); }
             }
-            if (Button(ui, "preview", model.Editing ? "Preview zone changes" : "Preview new zone")) c.Preview(model.Draft());
+            if (Button(ui, kit, "preview", model.Editing ? "Preview zone changes" : "Preview new zone")) c.Preview(model.Draft());
             if (model.Editing)
-            { ui.SameLine(); if (Button(ui, "remove", "Preview removal")) c.Preview(model.Draft(remove: true)); }
+            { if (BesideButton(ui, kit, "remove", "Preview removal")) c.Preview(model.Draft(remove: true)); }
             ui.SectionDivider("Architect Flame Altar");
-            ui.InfoLine("Aim at a Flame Altar. These switches replace its current choices; they use the exempt groups picked above.");
-            ui.InfoLine(ZonesText.Room(model.Room, model.RoomReason));
+            PanelLayout.Note(ui, "Aim at a Flame Altar. These switches replace its current choices; they use the exempt groups picked above.");
+            PanelLayout.Note(ui, ZonesText.Room(model.Room, model.RoomReason));
             if (ui.Toggle("Leave this altar out of the base count", ref model.Uncounted)) c.Drop();
             if (ui.Toggle("Hide this altar from other players", ref model.Hidden)) c.Drop();
             if (ui.Toggle("Don't allow fast travel to this altar", ref model.NoTeleport)) c.Drop();
-            ui.InfoLine("Hiding an altar doesn't remove it from players who have already seen it until they leave its range or join again.");
-            if (Button(ui, "altarPreview", "Preview altar changes")) c.Preview(model.AltarDraft());
-            ui.SameLine(); if (Button(ui, "altarRestore", "Preview restoring normal altar")) c.Preview(model.AltarDraft(restore: true));
+            PanelLayout.Note(ui, "Hiding an altar doesn't remove it from players who have already seen it until they leave its range or join again.");
+            if (Button(ui, kit, "altarPreview", "Preview altar changes")) c.Preview(model.AltarDraft());
+            if (BesideButton(ui, kit, "altarRestore", "Preview restoring normal altar")) c.Preview(model.AltarDraft(restore: true));
         }
     }
-    private static bool Button(UiDraw ui, string id, string label, bool selected = false, bool disabled = false) =>
-        ui.ActionButton(label + "##zones." + id, UiButtonKind.Secondary, new() { Compact = true, Selected = selected, Disabled = disabled });
+    private static bool Button(UiDraw ui, UiKit kit, string id, string label, bool selected = false, bool disabled = false) =>
+        PanelLayout.Button(ui, kit, label + "##zones." + id, UiButtonKind.Secondary, true, selected, disabled);
+
+    /// <summary>A button beside the last one when it fits in the card, else under it.</summary>
+    private static bool BesideButton(UiDraw ui, UiKit kit, string id, string label, bool selected = false, bool disabled = false) =>
+        PanelLayout.Button(ui, kit, label + "##zones." + id, UiButtonKind.Secondary, true, selected, disabled, beside: true);
 }

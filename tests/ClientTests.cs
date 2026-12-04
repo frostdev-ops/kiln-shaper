@@ -181,7 +181,7 @@ public sealed class ClientTests
         Assert.Equal(EscapeStep.DropPreview, ShaperClickRouter.Escape(false, true, true, true));
         Assert.Equal(EscapeStep.ClosePanel, ShaperClickRouter.Escape(false, false, true, true));
         Assert.Equal(EscapeStep.ClearSelection, ShaperClickRouter.Escape(false, false, false, true));
-        Assert.Equal(EscapeStep.EndMode, ShaperClickRouter.Escape(false, false, false, false));
+        Assert.Equal(EscapeStep.None, ShaperClickRouter.Escape(false, false, false, false));   // panel-fix: nothing left, Esc is the game's
         Assert.Contains(ShaperInput.Escape, ShaperInput.Options(false, false, _ => { }, _ => { }, _ => { }).Keys);
     }
 

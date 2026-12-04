@@ -131,6 +131,7 @@ public sealed class TuningPanelTab : IShaperPanelTab
             else
             {
                 float n = float.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : 1;
+                ui.NextItemWidth(-(ui.MeasureText(Label(field)).Width + 14 * ui.Scale)); // its label stays inside the card
                 ui.Slider(Label(field), ref n, 1, 4);
                 if (ui.SmallButton("−##tuning")) n = Math.Max(1, n - .25f);
                 ui.SameLine(); if (ui.SmallButton("+##tuning")) n = Math.Min(4, n + .25f);

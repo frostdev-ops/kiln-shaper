@@ -23,7 +23,7 @@ public sealed record BlueprintCard(string Key, BlueprintSource Source, string Na
         BlueprintSource.ThisPc => "On this PC",
         BlueprintSource.ServerCopy => "Your server copy",
         BlueprintSource.ServerLibrary => "Server library",
-        _ => "Gallery",
+        _ => "Crucible",
     };
 }
 

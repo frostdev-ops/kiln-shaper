@@ -1,0 +1,181 @@
+using Kiln;
+
+namespace KilnShaper.Panel;
+
+/// <summary>What the layout helper asks of the window: the cursor, an empty item, wrapped text, a child region. The panel
+/// passes Kiln's <see cref="UiDraw"/> (<see cref="PanelLayout.For"/>); the host tests pass a recorder, since ImGui can't
+/// run without the game.</summary>
+internal interface IPanelLayoutTarget
+{
+    /// <summary>Moves the cursor to (x, y) screen pixels (UiKit.At).</summary>
+    void MoveTo(float x, float y);
+
+    /// <summary>An empty item of this size at the cursor (ImGui's Dummy): it grows the window or child to hold it.</summary>
+    void Item(float width, float height);
+
+    /// <summary>Plain text that wraps at the region's right edge (an item).</summary>
+    void Text(string text);
+
+    /// <summary>Begins a child region; EndChild always follows.</summary>
+    bool BeginChild(string id, float width, float height);
+
+    void EndChild();
+}
+
+/// <summary>The card's layout rules in one place (panel-fix). Dear ImGui refuses a window or child that ends with the cursor
+/// moved past its last item ("Code uses SetCursorPos()/SetCursorScreenPos() to extend window/parent boundaries"): so every
+/// hand-drawn block claims its space with an item (<see cref="Block"/>), every child region ends with one
+/// (<see cref="Region"/>), and descriptions and status lines are plain wrapped text (<see cref="Note"/>), never Kiln's
+/// one-line info box. Button rows wrap to the card's width (<see cref="Wrap"/>, <see cref="PanelButtonRow"/>).
+/// <c>UiKit.At</c> and <c>UiDraw.SetCursor</c> appear only here (a guard test checks the sources).</summary>
+internal static class PanelLayout
+{
+    /// <summary>The draw's layout target (one adapter per UiDraw).</summary>
+    public static IPanelLayoutTarget For(UiDraw ui, UiKit k) => new KilnTarget(ui, k);
+
+    /// <summary>A hand-drawn block from (x0, y0) to (x1, y1) screen pixels takes its space: the cursor goes to its top left
+    /// and an empty item of its size follows, so the next widget goes under it and the region grows to hold it.</summary>
+    public static void Block(IPanelLayoutTarget t, float x0, float y0, float x1, float y1)
+    {
+        t.MoveTo(x0, y0);
+        t.Item(Math.Max(1, x1 - x0), Math.Max(1, y1 - y0));
+    }
+
+    /// <inheritdoc cref="Block(IPanelLayoutTarget, float, float, float, float)"/>
+    public static void Block(UiDraw ui, UiKit k, float x0, float y0, float x1, float y1) => Block(For(ui, k), x0, y0, x1, y1);
+
+    /// <summary>A description or status line: plain text wrapped inside the region. Nothing for empty text.</summary>
+    public static void Note(IPanelLayoutTarget t, string? text)
+    {
+        if (!string.IsNullOrWhiteSpace(text)) t.Text(text);
+    }
+
+    /// <inheritdoc cref="Note(IPanelLayoutTarget, string?)"/>
+    public static void Note(UiDraw ui, string? text)
+    {
+        if (!string.IsNullOrWhiteSpace(text)) ui.TextWrapped(text);
+    }
+
+    /// <summary>A child region whose contents always end with an item: whatever <paramref name="draw"/> did last (a
+    /// hosted tab may end on a cursor move), an empty item closes it before EndChild, which is always called.</summary>
+    public static void Region(IPanelLayoutTarget t, string id, float width, float height, Action draw)
+    {
+        try
+        {
+            if (t.BeginChild(id, width, height))
+            {
+                draw();
+                t.Item(0, 0);
+            }
+        }
+        finally { t.EndChild(); }
+    }
+
+    /// <inheritdoc cref="Region(IPanelLayoutTarget, string, float, float, Action)"/>
+    public static void Region(UiDraw ui, UiKit k, string id, float width, float height, Action draw) => Region(For(ui, k), id, width, height, draw);
+
+    /// <summary>Ends a window's layout with an item (the card, the material picker).</summary>
+    public static void End(UiDraw ui) => ui.Space(0, 0);
+
+    /// <summary>An image in a square at (x, y) screen pixels: the cursor moves there and the image is the item.</summary>
+    public static void Picture(UiDraw ui, UiKit k, UiImage image, float x, float y, float size)
+    {
+        k.At(x, y);
+        ui.Image(image, size, size);
+    }
+
+    /// <summary>Which items of a row start a new line: items of <paramref name="widths"/> go left to right with
+    /// <paramref name="spacing"/> between them, and one that would pass <paramref name="available"/> goes to the next line.
+    /// An item wider than the line is cut to it (<paramref name="fitted"/>). Pure, for the host tests.</summary>
+    public static bool[] Wrap(IReadOnlyList<float> widths, float available, float spacing, out float[] fitted)
+    {
+        var breaks = new bool[widths.Count];
+        fitted = new float[widths.Count];
+        float used = 0;
+        for (int i = 0; i < widths.Count; i++)
+        {
+            float w = Math.Min(Math.Max(0, widths[i]), Math.Max(1, available));
+            fitted[i] = w;
+            breaks[i] = i > 0 && used + spacing + w > available;
+            used = i == 0 || breaks[i] ? w : used + spacing + w;
+        }
+        return breaks;
+    }
+
+    /// <summary>The width in UI units a Kiln button needs for <paramref name="label"/> (the "##id" part is not shown): its
+    /// words and the stone's padding (19 units a side), with room to spare.</summary>
+    public static float ButtonUnits(UiKit k, string label, bool compact)
+    {
+        int id = label.IndexOf("##", StringComparison.Ordinal);
+        string shown = id >= 0 ? label[..id] : label;
+        float text = k.Measure(shown, GameTextStyle.UiControl).Width / Math.Max(.01f, k.Scale);
+        return MathF.Ceiling(text + (compact ? 44 : 50));
+    }
+
+    /// <summary>Whether an item <paramref name="width"/> wide fits after the last item (its right edge
+    /// <paramref name="lastRight"/>) and <paramref name="spacing"/> before the region's right edge.</summary>
+    public static bool Fits(float lastRight, float right, float spacing, float width) => lastRight + spacing + width <= right;
+
+    /// <summary>The next item (<paramref name="units"/> wide) goes beside the last one when it fits in the region, else under
+    /// it: a row that wraps instead of running past the card's edge.</summary>
+    public static void Beside(UiDraw ui, UiKit k, float units)
+    {
+        var c = ui.Cursor;
+        if (Fits(ui.LastItem.MaxX, c.ScreenX + c.AvailWidth, k.U(8), k.U(units))) ui.SameLine(0, k.U(8));
+    }
+
+    /// <summary>For plain widgets: the next one (<paramref name="width"/> pixels) goes beside the last when it fits in the region,
+    /// else under it.</summary>
+    public static void SameLineIfFits(UiDraw ui, float width)
+    {
+        var c = ui.Cursor;
+        float spacing = 10 * ui.Scale;
+        if (Fits(ui.LastItem.MaxX, c.ScreenX + c.AvailWidth, spacing, width)) ui.SameLine(0, spacing);
+    }
+
+    /// <summary>A Kiln button as wide as its words (cut to the region), beside the last item when <paramref name="beside"/>
+    /// and it fits, else on the next line.</summary>
+    public static bool Button(UiDraw ui, UiKit k, string label, UiButtonKind kind = UiButtonKind.Secondary, bool compact = true,
+        bool selected = false, bool disabled = false, bool beside = false)
+    {
+        float w = Math.Min(ButtonUnits(k, label, compact), Math.Max(1, ui.Cursor.AvailWidth / Math.Max(.01f, k.Scale) - 2));
+        if (beside) Beside(ui, k, w);
+        return ui.ActionButton(label, kind, new() { Compact = compact, Selected = selected, Disabled = disabled, Width = w });
+    }
+
+    private sealed class KilnTarget(UiDraw ui, UiKit k) : IPanelLayoutTarget
+    {
+        public void MoveTo(float x, float y) => k.At(x, y);
+        public void Item(float width, float height) => ui.Space(width, height);
+        public void Text(string text) => ui.TextWrapped(text);
+        public bool BeginChild(string id, float width, float height) => ui.BeginChild(id, width, height);
+        public void EndChild() => ui.EndChild();
+    }
+}
+
+/// <summary>One button of a <see cref="PanelButtonRow"/>.</summary>
+internal readonly record struct PanelButton(string Label, UiButtonKind Kind = UiButtonKind.Secondary, bool Compact = true,
+    bool Selected = false, bool Disabled = false, float Units = 0);
+
+/// <summary>A row of Kiln buttons that wraps inside the region instead of running past its right edge: each button is as
+/// wide as its words (or <see cref="PanelButton.Units"/>), and one that doesn't fit beside the last goes under it.</summary>
+internal static class PanelButtonRow
+{
+    /// <summary>Draws the buttons; answers the index of the one clicked, or -1.</summary>
+    public static int Draw(UiDraw ui, UiKit k, IReadOnlyList<PanelButton> buttons)
+    {
+        if (buttons.Count == 0) return -1;
+        float available = Math.Max(1, ui.Cursor.AvailWidth / Math.Max(.01f, k.Scale)), spacing = 8;
+        var widths = buttons.Select(b => b.Units > 0 ? b.Units : PanelLayout.ButtonUnits(k, b.Label, b.Compact)).ToArray();
+        var breaks = PanelLayout.Wrap(widths, available - 2, spacing, out var fitted);
+        int clicked = -1;
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            var b = buttons[i];
+            if (i > 0 && !breaks[i]) ui.SameLine(0, k.U(spacing));
+            if (ui.ActionButton(b.Label, b.Kind, new() { Compact = b.Compact, Selected = b.Selected, Disabled = b.Disabled, Width = fitted[i] }))
+                clicked = i;
+        }
+        return clicked;
+    }
+}

@@ -31,6 +31,24 @@ public sealed partial class ShaperPanel
             return true;
         }
     }
+    /// <summary>Tells the player something with the panel closed (the game's toast).</summary>
+    internal Action<string>? Say { get; set; }
+    private uint brushSetUpId;
+    /// <summary>s3-brush: Start shaping arms Shaper mode's brush as before, and sets the player's Shaper Brush up the way
+    /// <c>//brush</c> does (one is given when the bag has none); the server's answer says so.</summary>
+    private void StartShaping(PanelDraft draft, string name)
+    {
+        if (!Arm(draft, name, 0, close: true)) return;
+        lock (gate) brushSetUpId = session.Send("brush", Ops.BrushPreset.PanelSetUp(draft.Parameters));
+    }
+    private bool ReadBrushSetUp(uint id, string text)
+    {
+        if (id != brushSetUpId || brushSetUpId == 0) return false;
+        brushSetUpId = 0;
+        Message = text;
+        Say?.Invoke(text);
+        return true;
+    }
     /// <summary>A dab the server turned down for a reason the player should hear (not Busy): show it.</summary>
     private void DabRefused(ShaperRefusal r) => incoming.Enqueue(() => Message = r.Text);
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with

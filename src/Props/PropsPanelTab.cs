@@ -25,7 +25,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         var tool = model.Tool;
         if (state.Status == "Choose a prop from the pictures.") model.Load(search, category);
         ui.SectionDivider("Choose a prop");
-        ui.InfoLine("Props are kept in the world. They give nothing back when taken apart.");
+        PanelLayout.Note(ui, "Props are kept in the world. They give nothing back when taken apart.");
         if (ui.SearchField("##props.find", ref search, "Search props")) model.Load(search, category);
         int categoryIndex = Math.Max(0, Array.IndexOf(state.Categories, category));
         if (ui.TabStrip("##props.categories", state.Categories, ref categoryIndex))
@@ -48,29 +48,28 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 if (PropCatalogue.IsWall(choice.Name)) Stage("prop-place", choice);
             }
         }
-        kit.At(x, y + Math.Max(1, (state.Choices.Length + columns - 1) / columns) * rowHeight);
-        if (ui.ActionButton("Previous props", UiButtonKind.Secondary, new() { Disabled = state.Offset == 0 }))
+        Grid(x, y, state.Choices.Length);
+        if (PanelLayout.Button(ui, kit, "Previous props##props.previous", disabled: state.Offset == 0))
             model.Load(search, category, Math.Max(0, state.Offset - PropChoiceWire.PageSize));
-        ui.SameLine();
-        if (ui.ActionButton("More props", UiButtonKind.Secondary, new() { Disabled = state.Next < 0 })) model.Load(search, category, state.Next);
-        if (ui.ActionButton("Refresh props", UiButtonKind.Secondary)) model.Load(search, category, state.Offset);
-        ui.InfoLine($"{state.Total} props · {state.Status}");
+        if (PanelLayout.Button(ui, kit, "More props##props.more", disabled: state.Next < 0, beside: true)) model.Load(search, category, state.Next);
+        if (PanelLayout.Button(ui, kit, "Refresh props##props.refresh", beside: true)) model.Load(search, category, state.Offset);
+        PanelLayout.Note(ui, $"{state.Total} props · {state.Status}");
         ui.SectionDivider(tool.Template?.DisplayName ?? "Placement");
         float distance = (float)tool.Distance, height = (float)tool.Height;
-        Number(ui, "Distance", ref distance, 2, 64, .5f);
-        Number(ui, "Up or down", ref height, -64, 64, .5f);
+        Number(ui, kit, "Distance", ref distance, 2, 64, .5f);
+        Number(ui, kit, "Up or down", ref height, -64, 64, .5f);
         string[] snaps = ["In the air", "On the grid", "On a surface"];
         int snap = (int)tool.Snap;
         ui.TabStrip("##props.snap", snaps, ref snap);
         bool free = tool.FreeRotation;
         ui.Toggle("Turn freely", ref free);
         float yaw = (float)tool.Yaw, pitch = (float)tool.Pitch, roll = (float)tool.Roll;
-        Number(ui, "Turn left or right", ref yaw, -180, 180, free ? 1 : 15);
-        Number(ui, "Tilt forward or back", ref pitch, -180, 180, free ? 1 : 15);
-        Number(ui, "Tilt sideways", ref roll, -180, 180, free ? 1 : 15);
+        Number(ui, kit, "Turn left or right", ref yaw, -180, 180, free ? 1 : 15);
+        Number(ui, kit, "Tilt forward or back", ref pitch, -180, 180, free ? 1 : 15);
+        Number(ui, kit, "Tilt sideways", ref roll, -180, 180, free ? 1 : 15);
         bool alwaysWalls = tool.AlwaysShowWalls, freeHammer = tool.FreeHammer;
         ui.Toggle("Always show nearby invisible walls", ref alwaysWalls);
-        ui.InfoLine("Wall outlines are markers, not exact collision edges.");
+        PanelLayout.Note(ui, "Wall outlines are markers, not exact collision edges.");
         ui.Toggle("Place hammer pieces in the air", ref freeHammer);
         bool refund = tool.Refund;
         if (context.Session.Grant.Admin || context.Session.Grant.PropsRefund) ui.Toggle("Give its item back when taken apart", ref refund);
@@ -80,22 +79,28 @@ public sealed class PropsPanelTab : IShaperPanelTab
         model.Tool = tool;
         if (ui.ActionButton("Preview prop", options: new() { Disabled = tool.Template is null || state.Target is null })) Stage("prop-place", tool.Template);
         ui.SectionDivider("Change props already in the world");
-        if (ui.ActionButton("Select props in area", UiButtonKind.Secondary)) model.Send("props-select");
-        ui.SameLine();
-        if (ui.ActionButton("Select aimed prop", UiButtonKind.Secondary))
+        if (PanelLayout.Button(ui, kit, "Select props in area##props.select.area")) model.Send("props-select");
+        if (PanelLayout.Button(ui, kit, "Select aimed prop##props.select.aim", beside: true))
         {
             if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.Position is { } p)
                 model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", p.X).Set("y", p.Y).Set("z", p.Z));
         }
-        ui.InfoLine($"{state.Selected} props selected");
-        Number(ui, "Move east or west", ref dx, -64, 64, .5f);
-        Number(ui, "Move up or down", ref dy, -64, 64, .5f);
-        Number(ui, "Move north or south", ref dz, -64, 64, .5f);
-        if (ui.ActionButton("Preview move", UiButtonKind.Secondary)) Stage("prop-move");
-        if (ui.ActionButton("Preview turn", UiButtonKind.Secondary)) Stage("prop-rotate");
-        if (ui.ActionButton("Preview copy", UiButtonKind.Secondary)) Stage("prop-duplicate");
-        if (ui.ActionButton("Preview removal", UiButtonKind.Destructive)) Stage("prop-delete");
-        ui.InfoLine(state.Status);
+        PanelLayout.Note(ui, $"{state.Selected} props selected");
+        Number(ui, kit, "Move east or west", ref dx, -64, 64, .5f);
+        Number(ui, kit, "Move up or down", ref dy, -64, 64, .5f);
+        Number(ui, kit, "Move north or south", ref dz, -64, 64, .5f);
+        switch (PanelButtonRow.Draw(ui, kit,
+        [
+            new("Preview move##props.move"), new("Preview turn##props.turn"), new("Preview copy##props.copy"),
+            new("Preview removal##props.delete", UiButtonKind.Destructive),
+        ]))
+        {
+            case 0: Stage("prop-move"); break;
+            case 1: Stage("prop-rotate"); break;
+            case 2: Stage("prop-duplicate"); break;
+            case 3: Stage("prop-delete"); break;
+        }
+        PanelLayout.Note(ui, state.Status);
         ui.SectionDivider("Hammer material");
         if (!materialsRequested || materialWorld != Kiln.Client.ClientWorldSession)
         { materialsRequested = true; materialWorld = Kiln.Client.ClientWorldSession; model.LoadMaterials(); }
@@ -103,6 +108,10 @@ public sealed class PropsPanelTab : IShaperPanelTab
         if (ui.ActionButton("Use the hammer's own material", UiButtonKind.Secondary)) model.Tool = tool = tool with { Material = 0 };
         ui.SearchField("##props.material.find", ref materialSearch, "Search hammer materials");
         DrawMaterials();
+
+        // The picture grids' space, as an item: the tab never ends on a bare cursor move (ImGui's error box, panel-fix).
+        void Grid(float gx, float gy, int count) =>
+            PanelLayout.Block(ui, kit, gx, gy, gx + columns * (side + gap) - gap, gy + Math.Max(1, (count + columns - 1) / columns) * rowHeight - gap);
 
         void Stage(string op, PropTemplate? template = null)
         {
@@ -136,15 +145,19 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 kit.Text(px, py + side + kit.U(2), kit.Fit(material.DisplayName, GameTextStyle.UiControl, 15, side), GameTextStyle.UiControl, 15);
                 if (clicked) model.Tool = tool = tool with { Material = material.Material };
             }
-            kit.At(mx, my + Math.Max(1, (choices.Length + columns - 1) / columns) * rowHeight);
+            Grid(mx, my, choices.Length);
         }
     }
-    private static void Number(UiDraw ui, string name, ref float value, float min, float max, float step)
+
+    /// <summary>− slider +, the slider as wide as the region leaves (at most 300 units) so the + stays inside the card.</summary>
+    private static void Number(UiDraw ui, UiKit kit, string name, ref float value, float min, float max, float step)
     {
-        if (ui.ActionButton("−##props." + name, UiButtonKind.Secondary, new() { Width = 36, Compact = true })) value = Math.Clamp(value - step, min, max);
-        ui.SameLine();
-        ui.ValueSlider(name + "##props.slider", ref value, min, max, step, "%.1f", new() { Width = 300 });
-        ui.SameLine();
-        if (ui.ActionButton("+##props." + name, UiButtonKind.Secondary, new() { Width = 36, Compact = true })) value = Math.Clamp(value + step, min, max);
+        const float chip = 40, spacing = 8;
+        float room = ui.Cursor.AvailWidth / Math.Max(.01f, kit.Scale) - 2 * chip - 2 * spacing - 4;
+        if (ui.ActionButton("−##props." + name, UiButtonKind.Secondary, new() { Width = chip, Compact = true })) value = Math.Clamp(value - step, min, max);
+        ui.SameLine(0, kit.U(spacing));
+        ui.ValueSlider(name + "##props.slider", ref value, min, max, step, "%.1f", new() { Width = Math.Clamp(room, 80, 300) });
+        ui.SameLine(0, kit.U(spacing));
+        if (ui.ActionButton("+##props." + name, UiButtonKind.Secondary, new() { Width = chip, Compact = true })) value = Math.Clamp(value + step, min, max);
     }
 }

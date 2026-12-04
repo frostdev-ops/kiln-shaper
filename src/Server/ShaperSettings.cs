@@ -104,6 +104,10 @@ public sealed class ShaperGroupLimits
     [Comment("Brush strokes per second (0: no limit)."), Range(0, 1000)]
     public int BrushStrokesPerSecond { get; set; } = 10;
 
+    /// <summary>How far from the player a brush may reach, in metres (0: no limit).</summary>
+    [Comment("How far from where the player stands a brush may shape, in metres, plus the brush's own size (0: no limit)."), Range(0, 100000)]
+    public double BrushReachMetres { get; set; } = 128;
+
     /// <summary>Edits must stay inside bases the player may build in.</summary>
     [Comment("Edits must stay inside bases the player may build in (owner or member).")]
     public bool OwnBasesOnly { get; set; }
@@ -127,7 +131,7 @@ public sealed class ShaperGroupLimits
     /// <summary>The admin group's defaults: 4 M cells, no rate limits, every tab.</summary>
     public static ShaperGroupLimits AdminDefaults() => new()
     {
-        Name = "admin", MaxSelectionCells = 4L << 20, OperationsPerMinute = 0, BrushStrokesPerSecond = 0,
+        Name = "admin", MaxSelectionCells = 4L << 20, OperationsPerMinute = 0, BrushStrokesPerSecond = 0, BrushReachMetres = 0,
         Tabs = TabNames(ShaperTabs.All),
     };
 

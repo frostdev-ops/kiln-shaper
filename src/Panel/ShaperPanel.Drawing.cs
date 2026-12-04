@@ -22,22 +22,46 @@ public sealed partial class ShaperPanel
     /// <summary>The card's width in UI units: 488, or the job's wide card.</summary>
     private int CardWidth => (int)(job?.Width ?? 488);
 
-    /// <summary>The card's height: it grows up from the bottom edge, never above y ≈ 380 (under the minimap).</summary>
-    private int CardHeight => job?.Id switch
+    /// <summary>Kiln's top-right HUD box (other mods' and Kiln's status lines, y 400 at 1920 × 1080, about 44 tall) ends
+    /// about here: the card stays under it (panel-fix: a 652-high card reached up to y 380 and the box showed over its top
+    /// right corner).</summary>
+    internal const float TopRightHudBottom = 456;
+
+    /// <summary>A job's card height in UI units: it grows up from the bottom edge, its top under Kiln's top-right HUD box;
+    /// the body scrolls when a job needs more.</summary>
+    internal static int HeightFor(string? id) => id switch
     {
         null => 240,
         "history" or "area" => 560,
-        "fill" or "copy" or "ground" or "settings" => 600,
-        _ => 652,
+        _ => 576,
     };
+
+    /// <summary>Where <see cref="PlaceCard"/> puts the card on the 1920 × 1080 canvas: its bottom right corner
+    /// <see cref="CardRight"/> in from the right edge and <see cref="CardBottom"/> up from the bottom, as wide and high as
+    /// the open job's card.</summary>
+    internal (float X0, float Y0, float X1, float Y1) CardBounds()
+    {
+        lock (gate)
+        {
+            float x1 = CanvasWidth - CardRight, y1 = CanvasHeight - CardBottom;
+            return (x1 - CardWidth, y1 - CardHeight, x1, y1);
+        }
+    }
+
+    private int CardHeight => HeightFor(job?.Id);
+
+    /// <summary>The footer's height last frame in UI units (its message wraps and its buttons may wrap): the body leaves it
+    /// room.</summary>
+    private float footUnits = 100;
 
     private void PlaceCard()
     {
         string key = job?.Id ?? "";
         if (card is null || placed && placedFor == key) return;
         placed = true; placedFor = key;
-        card.Resize(CardWidth, CardHeight);
-        card.MoveTo(1 - CardRight / CanvasWidth, 1 - CardBottom / CanvasHeight, 1, 1);
+        var b = CardBounds();
+        card.Resize((int)(b.X1 - b.X0), (int)(b.Y1 - b.Y0));
+        card.MoveTo(b.X1 / CanvasWidth, b.Y1 / CanvasHeight, 1, 1);
     }
 
     private void DrawCard(UiDraw ui)
@@ -56,17 +80,20 @@ public sealed partial class ShaperPanel
             PlaceCard();
             var window = ui.WindowRect;
             RingInput(ui, k, new UiRect(window.X, window.Y, window.Width, window.Height));
-            if (job is null) { DrawWelcome(ui, k); return; }
+            if (job is null) { DrawWelcome(ui, k); PanelLayout.End(ui); return; }
             DrawHeader(ui, k);
             var area = k.ContentArea;
             bool footer = job.Id != "settings";
-            float foot = footer ? k.U(Job.Active ? 128 : 100) : k.U(8);
-            try
+            float foot = footer ? k.U(footUnits) : k.U(8);
+            PanelLayout.Region(ui, k, "##shaper.card.body", area.Width, Math.Max(k.U(60), area.Height - foot), () => DrawBody(ui, kit));
+            if (footer)
             {
-                if (ui.BeginChild("##shaper.card.body", area.Width, Math.Max(k.U(60), area.Height - foot))) DrawBody(ui, kit);
+                float top = ui.Cursor.ScreenY;
+                DrawFooter(ui, k);
+                float used = (ui.Cursor.ScreenY - top) / Math.Max(.01f, k.Scale);
+                if (float.IsFinite(used) && used > 0) footUnits = Math.Clamp(used + 4, 40, 260);
             }
-            finally { ui.EndChild(); }
-            if (footer) DrawFooter(ui);
+            PanelLayout.End(ui);
         }
     }
 
@@ -75,10 +102,10 @@ public sealed partial class ShaperPanel
         var c = ui.Cursor;
         k.Text(c.ScreenX, c.ScreenY, "KILN SHAPER", GameTextStyle.UiCaption, 12);
         k.Text(c.ScreenX, c.ScreenY + k.U(16), "Pick a tool", GameTextStyle.UiSubsection, 22);
-        k.At(c.ScreenX, c.ScreenY + k.U(52));
-        ui.TextWrapped("Hold Tab and move towards a tool, then let go. A quick tap keeps the ring open for clicks. Keys 1 to 8 open a tool's card.");
-        if (!session.Grant.CanUse) ui.InfoLine(session.Grant.Text);
-        ui.InfoLine(Message);
+        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(44));
+        PanelLayout.Note(ui, "Hold Tab and move towards a tool, then let go. A quick tap keeps the ring open for clicks. Keys 1 to 8 open a tool's card.");
+        if (!session.Grant.CanUse) PanelLayout.Note(ui, session.Grant.Text);
+        PanelLayout.Note(ui, Message);
     }
 
     private void DrawHeader(UiDraw ui, UiKit k)
@@ -87,7 +114,7 @@ public sealed partial class ShaperPanel
         float x = c.ScreenX, y = c.ScreenY, side = k.U(48), right = c.ScreenX + c.AvailWidth;
         var (clicked, item) = k.Hit("##card.tools", x, y, x + side, y + side);
         k.Tile(x, y, x + side, y + side, Palette.Open, item);
-        if (GlyphImage(job!.Icon, 255, 251, 236) is { } icon) PictureAt(ui, k, icon, x + k.U(8), y + k.U(8), side - k.U(16));
+        if (GlyphImage(job!.Icon, 255, 251, 236) is { } icon) PanelLayout.Picture(ui, k, icon, x + k.U(8), y + k.U(8), side - k.U(16));
         if (item.Hovered) k.Tip(x, y + side + k.U(4), "All tools · Tab", right);
         if (clicked) { if (Palette.Open) Palette.Escape(); else Palette.Browse(); }
         float tx = x + side + k.U(14), keyWidth = k.U(170);
@@ -95,7 +122,7 @@ public sealed partial class ShaperPanel
         k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, 12);
         k.Text(tx, y + k.U(18), k.Fit(title, GameTextStyle.UiSubsection, 22, right - tx - keyWidth), GameTextStyle.UiSubsection, 22);
         k.Text(right, y + k.U(8), "Tab · Back to the world", GameTextStyle.UiSecondary, 14, null, TextAlign.Right);
-        k.At(x, y + side + k.U(10));
+        PanelLayout.Block(ui, k, x, y, right, y + side + k.U(4));
     }
 
     private void DrawBody(UiDraw ui, UiKit k)
@@ -144,7 +171,7 @@ public sealed partial class ShaperPanel
             k.Tile(x, y, x + side, y + side, v is not null && v == current, item);
             byte ink = allowed ? (byte)236 : (byte)128;
             var picture = more ? GlyphImage("more", 255, 251, ink) : VariantPicture(v!, allowed ? (byte)255 : (byte)128, allowed ? (byte)251 : (byte)132, ink).Image;
-            if (picture is not null) PictureAt(ui, k, picture, x + k.U(9), y + k.U(5), side - k.U(18));
+            if (picture is not null) PanelLayout.Picture(ui, k, picture, x + k.U(9), y + k.U(5), side - k.U(18));
             string name = more ? (moreVariants ? "Fewer" : "More") : v!.Label;
             k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, 14, side + gap), GameTextStyle.UiControl, 14, null, TextAlign.Center);
             if (item.Hovered && !allowed) k.Tip(x, y - k.U(24), ShaperJobs.Why(job, session.Grant), c.ScreenX + c.AvailWidth);
@@ -152,7 +179,8 @@ public sealed partial class ShaperPanel
             if (more) moreVariants = !moreVariants;
             else if (allowed) Choose(job, v!, close: false);
         }
-        k.At(x0, y0 + (count + columns - 1) / columns * (side + label + gap));
+        int rows = (count + columns - 1) / columns;
+        PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * (side + gap) - gap), y0 + rows * (side + label + gap) - gap);
     }
 
     /// <summary>The context strip: the marked area, then what Enter will do (or why not yet) and the preview's state.</summary>
@@ -164,17 +192,16 @@ public sealed partial class ShaperPanel
             if (s.Selection is { } sel)
             {
                 string metres = cellSize > 0 ? $" · {sel.Bounds.SizeX * cellSize:0.#} × {sel.Bounds.SizeY * cellSize:0.#} × {sel.Bounds.SizeZ * cellSize:0.#} m" : "";
-                ui.InfoLine($"Area {sel.Bounds.SizeX} × {sel.Bounds.SizeY} × {sel.Bounds.SizeZ} cells{metres}");
-                ui.SameLine();
-                if (Chip(ui, "area.clear", "Clear")) { Drop(); debounce.Cancel(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
+                PanelLayout.Note(ui, $"Area {sel.Bounds.SizeX} × {sel.Bounds.SizeY} × {sel.Bounds.SizeZ} cells{metres}");
+                if (Chip(ui, "area.clear", "Clear", beside: true)) { Drop(); debounce.Cancel(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
             }
-            else ui.InfoLine("No area marked yet: left click one corner, right click the opposite corner.");
+            else PanelLayout.Note(ui, "No area marked yet: left click one corner, right click the opposite corner.");
         }
         var line = EnterLineFor(v);
-        if (!line.Ready) { ui.InfoLine(line.Reason); return; }
+        if (!line.Ready) { PanelLayout.Note(ui, line.Reason); return; }
         string state = State.Phase == PreviewPhase.Ready ? "  ◆ Preview ready"
             : State.Phase == PreviewPhase.Loading || debounce.Pending ? "  · Building the preview…" : "";
-        ui.InfoLine("Enter · " + line.Text + state);
+        PanelLayout.Note(ui, "Enter · " + line.Text + state);
     }
 
     /// <summary>The one material the tool needs (or Change → Into), recent picks beside it, and the mix.</summary>
@@ -203,11 +230,10 @@ public sealed partial class ShaperPanel
             if (clicked) SetMaterial(m);
             rx += small + k.U(6);
         }
-        k.At(c.ScreenX, y + side + k.U(26));
+        PanelLayout.Block(ui, k, c.ScreenX, y, c.ScreenX + c.AvailWidth, y + side + k.U(20));
         if (mix.Count == 0) return;
-        ui.InfoLine("Mix: " + string.Join(" · ", mix.OrderBy(x => x.Key).Select(x => $"{Materials.Choices.FirstOrDefault(m => m.Material == x.Key)?.Name ?? "Material"} ×{x.Value}")));
-        ui.SameLine();
-        if (Chip(ui, "mix.clear", "Clear mix")) { mix.Clear(); OptionsChanged(); }
+        PanelLayout.Note(ui, "Mix: " + string.Join(" · ", mix.OrderBy(x => x.Key).Select(x => $"{Materials.Choices.FirstOrDefault(m => m.Material == x.Key)?.Name ?? "Material"} ×{x.Value}")));
+        if (Chip(ui, "mix.clear", "Clear mix", beside: true)) { mix.Clear(); OptionsChanged(); }
     }
 
     private void MaterialSlot(UiKit k, string id, float x, float y, float side, byte value, string caption, bool from)
@@ -235,36 +261,43 @@ public sealed partial class ShaperPanel
         string[] categories = ["All", "Ground", "Blocks"];
         for (int i = 0; i < categories.Length; i++)
         {
-            if (i > 0) ui.SameLine();
-            if (Chip(ui, "mask." + categories[i], categories[i] == "All" ? "Every material" : categories[i] + " only", maskCategory == categories[i]))
+            if (Chip(ui, "mask." + categories[i], categories[i] == "All" ? "Every material" : categories[i] + " only", maskCategory == categories[i], beside: i > 0))
             { maskCategory = categories[i]; changed = true; }
         }
-        if (temporary) ui.InfoLine("Your changes are temporary: they go at the next restart (Settings).");
+        if (temporary) PanelLayout.Note(ui, "Your changes are temporary: they go at the next restart (Settings).");
         else changed |= ui.Toggle("Temporary: this change goes at the next restart", ref temporaryOnce);
         if (session.Grant.Admin) changed |= ui.Toggle("Include protected objects in this change", ref includeProtected);
         if (changed) OptionsChanged();
     }
 
-    private void DrawFooter(UiDraw ui)
+    /// <summary>The message (wrapped), then Make change, the Esc button (it says what Esc does next and does it) and Undo, in
+    /// a row that wraps to the card's width; a job's progress and Cancel while one runs.</summary>
+    private void DrawFooter(UiDraw ui, UiKit k)
     {
-        ui.InfoLine(Message);
+        PanelLayout.Note(ui, Message);
         if (Job.Active)
         {
             ui.Meter("##shaper.progress", Job.Fraction, $"{Job.Text} · {Job.Fraction:P0}");
-            if (ui.ActionButton("Cancel", UiButtonKind.Secondary, new() { Disabled = !Job.CanCancel })) CancelJob();
+            if (PanelLayout.Button(ui, k, "Cancel##shaper.cancel", compact: false, disabled: !Job.CanCancel)) CancelJob();
             return;
         }
-        if (ui.ActionButton("Make change · Enter", UiButtonKind.Primary, new() { Disabled = State.Phase != PreviewPhase.Ready })) Apply();
-        ui.SameLine();
-        bool putAway = armedTool is not null && !HasPreview;
-        if (ui.ActionButton(putAway ? "Put away · Esc" : "Drop · Esc", UiButtonKind.Secondary, new() { Disabled = !HasPreview && armedTool is null }))
-        { if (putAway) Disarm(); else { Drop(); debounce.Cancel(); } }
-        ui.SameLine();
-        if (Chip(ui, "undo", "Undo")) Stage(new("undo", session.Temporary));
+        int clicked = PanelButtonRow.Draw(ui, k,
+        [
+            new("Make change · Enter##footer.apply", UiButtonKind.Primary, Compact: false, Disabled: State.Phase != PreviewPhase.Ready),
+            new(EscapeLabel() + "##footer.esc", Compact: false),
+            new("Undo##footer.undo"),
+        ]);
+        switch (clicked)
+        {
+            case 0: Apply(); break;
+            case 1: Back(); break;
+            case 2: Stage(new("undo", session.Temporary)); break;
+        }
     }
 
-    private static bool Chip(UiDraw ui, string id, string label, bool selected = false, bool disabled = false) =>
-        ui.ActionButton(label + "##" + id, UiButtonKind.Secondary, new() { Compact = true, Selected = selected, Disabled = disabled });
+    /// <summary>A small secondary button as wide as its words; <paramref name="beside"/>: after the last one when it fits.</summary>
+    private bool Chip(UiDraw ui, string id, string label, bool selected = false, bool disabled = false, bool beside = false) =>
+        PanelLayout.Button(ui, kit, label + "##" + id, UiButtonKind.Secondary, true, selected, disabled, beside);
 
     /// <summary>A number with a slider and − / + steps. A change re-previews (area tools) or re-arms (aimed tools, brushes).</summary>
     private bool Number(UiDraw ui, string label, ref int value, int min, int max, int step = 1)
@@ -272,10 +305,8 @@ public sealed partial class ShaperPanel
         float n = value;
         bool changed = ui.ValueSlider(label, ref n, min, max, step, "%.0f", new() { Width = 250 });
         int next = Math.Clamp((int)MathF.Round(n), min, max);
-        ui.SameLine();
-        if (Chip(ui, label + ".less", "−")) { next = PanelNumbers.Step(next, -step, min, max); changed = true; }
-        ui.SameLine();
-        if (Chip(ui, label + ".more", "+")) { next = PanelNumbers.Step(next, step, min, max); changed = true; }
+        if (Chip(ui, label + ".less", "−", beside: true)) { next = PanelNumbers.Step(next, -step, min, max); changed = true; }
+        if (Chip(ui, label + ".more", "+", beside: true)) { next = PanelNumbers.Step(next, step, min, max); changed = true; }
         if (!changed || next == value) return false;
         value = next; OptionsChanged();
         return true;
@@ -289,10 +320,7 @@ public sealed partial class ShaperPanel
             : [("look", "Side you look at"), ("up", "Up"), ("down", "Down")];
         if (!allSides && direction == "all") direction = "look";
         for (int i = 0; i < choices.Length; i++)
-        {
-            if (i > 0) ui.SameLine();
-            if (Chip(ui, "direction." + choices[i].Id, choices[i].Label, direction == choices[i].Id)) { direction = choices[i].Id; OptionsChanged(); }
-        }
+            if (Chip(ui, "direction." + choices[i].Id, choices[i].Label, direction == choices[i].Id, beside: i > 0)) { direction = choices[i].Id; OptionsChanged(); }
     }
 
     // ---- the jobs ----
@@ -312,11 +340,11 @@ public sealed partial class ShaperPanel
         var v = VariantOf(job)!;
         DrawVariantTiles(ui, k);
         if (ui.Toggle("Fit the marked area", ref useSelectionSize)) Choose(job!, v, close: false);
-        if (useSelectionSize) { DrawContext(ui, v); ui.InfoLine("The shape fills your marked area. Nothing changes outside it."); }
+        if (useSelectionSize) { DrawContext(ui, v); PanelLayout.Note(ui, "The shape fills your marked area. Nothing changes outside it."); }
         else
         {
             Number(ui, "Size: cells from the middle", ref radius, 1, 128);
-            ui.InfoLine($"{2 * radius + 1} cells across.");
+            PanelLayout.Note(ui, $"{2 * radius + 1} cells across.");
             if (v.Op is "cyl" or "cone" or "pyramid" or "arch" or "ellipsoid" or "masonry") Number(ui, "Height in cells", ref height, 1, 256);
         }
         if (v.Op is "hollowsphere" or "arch" or "line") Number(ui, "Thickness in cells", ref thickness, 1, 32);
@@ -330,8 +358,7 @@ public sealed partial class ShaperPanel
         var v = VariantOf(job)!;
         bool whole = v.Group == "area";
         if (Chip(ui, "ground.brush", "Brush", !whole)) SwitchGroup("");
-        ui.SameLine();
-        if (Chip(ui, "ground.area", "Whole area", whole, disabled: !job!.Group("area").Any(x => ShaperJobs.Allowed(x, session.Grant)))) SwitchGroup("area");
+        if (Chip(ui, "ground.area", "Whole area", whole, disabled: !job!.Group("area").Any(x => ShaperJobs.Allowed(x, session.Grant)), beside: true)) SwitchGroup("area");
         DrawVariantTiles(ui, k);
         v = VariantOf(job)!;
         if (v.Group == "area")
@@ -348,14 +375,11 @@ public sealed partial class ShaperPanel
         Number(ui, "Strength", ref strength, 1, 100);
         (string Id, string Label)[] edges = [("none", "Firm edge"), ("linear", "Fading edge"), ("smooth", "Soft edge")];
         for (int i = 0; i < edges.Length; i++)
-        {
-            if (i > 0) ui.SameLine();
-            if (Chip(ui, "edge." + edges[i].Id, edges[i].Label, brushFalloff == edges[i].Id)) { brushFalloff = edges[i].Id; OptionsChanged(); }
-        }
+            if (Chip(ui, "edge." + edges[i].Id, edges[i].Label, brushFalloff == edges[i].Id, beside: i > 0)) { brushFalloff = edges[i].Id; OptionsChanged(); }
         DrawMaterialSlot(ui, k, v);
         DrawMoreOptions(ui);
-        ui.InfoLine("Hold left click to shape. Shift + wheel: size · Alt + wheel: strength. Each dab is one undo step.");
-        if (ui.ActionButton("Start shaping", UiButtonKind.Primary)) Arm(MakeDraft(v), "Brush: " + v.Label, 0, close: true);
+        PanelLayout.Note(ui, "Hold left click to shape. Shift + wheel: size · Alt + wheel: strength. Each dab is one undo step.");
+        if (ui.ActionButton("Start shaping", UiButtonKind.Primary)) StartShaping(MakeDraft(v), "Brush: " + v.Label);
     }
 
     private void SwitchGroup(string group)
@@ -374,12 +398,9 @@ public sealed partial class ShaperPanel
         DrawContext(ui, v);
         ui.SectionDivider("Your copy");
         if (Chip(ui, "copy.turn", "Turn 90°")) { Drop(); RequestFromUi("rotate", new ShaperArgs().Set("degrees", 90)); }
-        ui.SameLine();
-        if (Chip(ui, "copy.mirror", "Mirror east–west")) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "east-west")); }
-        ui.SameLine();
-        if (Chip(ui, "copy.mirror2", "Mirror north–south")) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "north-south")); }
-        ui.SameLine();
-        if (Chip(ui, "copy.flip", "Upside down")) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "up-down")); }
+        if (Chip(ui, "copy.mirror", "Mirror east–west", beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "east-west")); }
+        if (Chip(ui, "copy.mirror2", "Mirror north–south", beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "north-south")); }
+        if (Chip(ui, "copy.flip", "Upside down", beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "up-down")); }
         bool changed = ui.Toggle("Keep existing blocks", ref merge) | ui.Toggle("Copy empty space too", ref includeAir) | ui.Toggle("Copy objects too", ref includeProps);
         if (changed) OptionsChanged();
         if (v.Op == "stack") { Number(ui, "Copies", ref repeats, 1, 64); DrawDirections(ui, false); }
@@ -396,31 +417,28 @@ public sealed partial class ShaperPanel
         var s = session.Selection;
         if (s.Selection is { } sel)
         {
-            ui.InfoLine($"{sel.Bounds.SizeX} × {sel.Bounds.SizeY} × {sel.Bounds.SizeZ} cells · {s.Cells:N0} cells");
-            if (cellSize > 0) ui.InfoLine($"{sel.Bounds.SizeX * cellSize:0.#} × {sel.Bounds.SizeY * cellSize:0.#} × {sel.Bounds.SizeZ * cellSize:0.#} metres");
+            PanelLayout.Note(ui, $"{sel.Bounds.SizeX} × {sel.Bounds.SizeY} × {sel.Bounds.SizeZ} cells · {s.Cells:N0} cells");
+            if (cellSize > 0) PanelLayout.Note(ui, $"{sel.Bounds.SizeX * cellSize:0.#} × {sel.Bounds.SizeY * cellSize:0.#} × {sel.Bounds.SizeZ * cellSize:0.#} metres");
             if (Chip(ui, "area.clear", "Clear the area")) { Drop(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
         }
-        else ui.InfoLine("Left click one corner, right click the opposite corner, or use the buttons below.");
+        else PanelLayout.Note(ui, "Left click one corner, right click the opposite corner, or use the buttons below.");
         if (Chip(ui, "corner1", "Corner 1 where I aim")) RequestFromUi("pos1");
-        ui.SameLine();
-        if (Chip(ui, "corner2", "Corner 2 where I aim")) RequestFromUi("pos2");
+        if (Chip(ui, "corner2", "Corner 2 where I aim", beside: true)) RequestFromUi("pos2");
         ui.SectionDivider("Grow, shrink or move");
         Number(ui, "Cells", ref amount, 1, 256);
         DrawDirections(ui, true);
         if (Chip(ui, "grow", "Grow")) { Drop(); RequestFromUi("expand", new ShaperArgs().Set("cells", amount).Set("face", Direction(true))); }
-        ui.SameLine();
-        if (Chip(ui, "shrink", "Shrink")) { Drop(); RequestFromUi("contract", new ShaperArgs().Set("cells", amount).Set("face", Direction(true))); }
-        ui.SameLine();
-        if (Chip(ui, "shift", "Move the area", disabled: direction == "all")) { Drop(); RequestFromUi("shift", new ShaperArgs().Set("cells", amount).Set("face", Direction(false))); }
+        if (Chip(ui, "shrink", "Shrink", beside: true)) { Drop(); RequestFromUi("contract", new ShaperArgs().Set("cells", amount).Set("face", Direction(true))); }
+        if (Chip(ui, "shift", "Move the area", disabled: direction == "all", beside: true)) { Drop(); RequestFromUi("shift", new ShaperArgs().Set("cells", amount).Set("face", Direction(false))); }
     }
 
     private void DrawHistory(UiDraw ui)
     {
-        ui.InfoLine("Your changes on this server. They are lost when the server restarts.");
+        PanelLayout.Note(ui, "Your changes on this server. They are lost when the server restarts.");
         if (Chip(ui, "history.undo", "Undo")) Stage(new("undo", session.Temporary));
-        ui.SameLine(); if (Chip(ui, "history.redo", "Redo")) Stage(new("redo", session.Temporary));
-        ui.SameLine(); if (Chip(ui, "history.read", "Refresh")) RefreshHistory();
-        if (History.Entries.Count == 0) { ui.InfoLine("Nothing yet. Your changes show here."); return; }
+        if (Chip(ui, "history.redo", "Redo", beside: true)) Stage(new("redo", session.Temporary));
+        if (Chip(ui, "history.read", "Refresh", beside: true)) RefreshHistory();
+        if (History.Entries.Count == 0) { PanelLayout.Note(ui, "Nothing yet. Your changes show here."); return; }
         foreach (var h in History.Entries.Take(40))
         {
             ui.ListRow("##history." + h.Id, new UiRowContent { Title = h.Name, Subtitle = $"{h.Cells:N0} cells", Badge = h.Undone ? "Undone" : "Kept" });
@@ -433,55 +451,47 @@ public sealed partial class ShaperPanel
     {
         var area = k.ContentArea;
         float half = (area.Width - k.U(20)) / 2;
-        try
+        PanelLayout.Region(ui, k, "##settings.left", half, area.Height, () =>
         {
-            if (ui.BeginChild("##settings.left", half, area.Height))
-            {
                 ui.SectionDivider("Preview");
                 int budget = renderer.FallbackBudget;
                 float n = budget;
                 if (ui.ValueSlider("Preview detail", ref n, 100, 10_000, 100, "%.0f", new() { Width = 260 })) SavePreviewBudget((int)MathF.Round(n));
-                ui.InfoLine("Lower detail helps when your game cannot draw see-through faces.");
+                PanelLayout.Note(ui, "Lower detail helps when your game cannot draw see-through faces.");
                 DrawKeepSelection(ui);
+                DrawBrushHologram(ui);
                 ui.SectionDivider("Saving your changes");
                 if (Chip(ui, "kept", "Kept", !temporary)) { temporary = false; session.Temporary = false; OptionsChanged(); }
-                ui.SameLine();
-                if (Chip(ui, "temporary", "Temporary", temporary)) { temporary = true; session.Temporary = true; OptionsChanged(); }
-                ui.InfoLine(temporary ? "Your changes go at the next server restart." : "Your changes stay after a restart.");
+                if (Chip(ui, "temporary", "Temporary", temporary, beside: true)) { temporary = true; session.Temporary = true; OptionsChanged(); }
+                PanelLayout.Note(ui, temporary ? "Your changes go at the next server restart." : "Your changes stay after a restart.");
                 ui.SectionDivider("Tips");
                 ui.Toggle("Show a tip on the glance card", ref showTips);
-            }
-        }
-        finally { ui.EndChild(); }
+        });
         ui.SameLine();
-        try
+        PanelLayout.Region(ui, k, "##settings.right", half, area.Height, () =>
         {
-            if (ui.BeginChild("##settings.right", half, area.Height))
-            {
                 ui.SectionDivider("Undo");
-                ui.InfoLine($"The server keeps your newest {session.Grant.HistoryEntries:N0} undo steps. They are lost at a restart.");
+                PanelLayout.Note(ui, $"The server keeps your newest {session.Grant.HistoryEntries:N0} undo steps. They are lost at a restart.");
                 ui.SectionDivider("Kept areas");
-                ui.InfoLine($"Your kept areas add {KeptAreas:N0} extra Flame Altars to the world's list. These are save areas, not usable altars.");
+                PanelLayout.Note(ui, $"Your kept areas add {KeptAreas:N0} extra Flame Altars to the world's list. These are save areas, not usable altars.");
                 if (Chip(ui, "kept.read", "Refresh kept areas")) RefreshKept();
                 foreach (var row in keptRows)
                 {
-                    ui.InfoLine($"Saved area {row.Index} · {row.Chunks:N0} parts");
-                    ui.SameLine();
+                    PanelLayout.Note(ui, $"Saved area {row.Index} · {row.Chunks:N0} parts");
                     if (Chip(ui, "release." + row.Index, "See what releasing it does"))
                         Stage(new("release", Parameters: new Dictionary<string, string> { ["area"] = row.Index.ToString(CultureInfo.InvariantCulture) }));
                 }
-                ui.InfoLine(Message);
-                if (HasPreview && ui.ActionButton("Release it · Enter", UiButtonKind.Destructive, new() { Disabled = State.Phase != PreviewPhase.Ready })) Apply();
-            }
-        }
-        finally { ui.EndChild(); }
+                PanelLayout.Note(ui, Message);
+                if (HasPreview && PanelLayout.Button(ui, k, "Release it · Enter##settings.release", UiButtonKind.Destructive, compact: false,
+                        disabled: State.Phase != PreviewPhase.Ready)) Apply();
+        });
     }
 
     /// <summary>Props, loot chests, zones and tool tuning keep their own tab code: the card hosts it as the old window did.</summary>
     private void DrawHosted(UiDraw ui, UiKit k)
     {
         var tab = HostedTab(ShaperPanelTabs.For(session.Grant), job!.Tab);
-        if (tab is null) { ui.InfoLine(ShaperJobs.Why(job!, session.Grant)); return; }
+        if (tab is null) { PanelLayout.Note(ui, ShaperJobs.Why(job!, session.Grant)); return; }
         tab.Build(new(session, new PanelTabContainer(ui, k, k.ContentArea, Stage, Drop)));
     }
 
@@ -505,7 +515,7 @@ public sealed partial class ShaperPanel
             var c = ui.Cursor;
             k.Text(c.ScreenX, c.ScreenY, fromSlot ? "WHAT TO CHANGE" : "MATERIAL", GameTextStyle.UiCaption, 12);
             k.Text(c.ScreenX, c.ScreenY + k.U(16), "Choose a material", GameTextStyle.UiSubsection, 22);
-            k.At(c.ScreenX, c.ScreenY + k.U(50));
+            PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(42));
             ui.SearchField("##shaper.material.search", ref materialSearch, "Find a material");
             var tabs = new List<string> { "Recent" };
             tabs.AddRange(Materials.Categories);
@@ -520,7 +530,7 @@ public sealed partial class ShaperPanel
             var grid = ui.Cursor;
             float gap = k.U(10), side = Math.Min(k.U(96), (grid.AvailWidth - 3 * gap) / 4);
             if (list.Count == 0)
-                ui.InfoLine(flyoutCategory == 0 ? "Materials you pick show here." : Materials.Choices.Count == 0 ? "Materials are loading." : "No materials found. Try another search.");
+                PanelLayout.Note(ui, flyoutCategory == 0 ? "Materials you pick show here." : Materials.Choices.Count == 0 ? "Materials are loading." : "No materials found. Try another search.");
             byte current = fromSlot ? (byte)(fromMaterial ?? 0) : material;
             for (int i = 0; i < list.Count && i < 64; i++)
             {
@@ -531,10 +541,13 @@ public sealed partial class ShaperPanel
                 if (item.Hovered) hovered = choice;
                 if (clicked) PickMaterial(choice.Material, (ui.HeldMods & KeyMods.Shift) != 0);
             }
-            if (list.Count > 0) k.At(grid.ScreenX, grid.ScreenY + (Math.Min(list.Count, 64) + 3) / 4 * (side + gap));
+            if (list.Count > 0)
+                PanelLayout.Block(ui, k, grid.ScreenX, grid.ScreenY, grid.ScreenX + Math.Min(grid.AvailWidth, 4 * (side + gap) - gap),
+                    grid.ScreenY + (Math.Min(list.Count, 64) + 3) / 4 * (side + gap) - gap);
             var named = hovered ?? Materials.Choices.FirstOrDefault(x => x.Material == current);
-            ui.InfoLine(named?.Name ?? (fromSlot ? "Pick the material to change." : "Pick a material. Shift + click adds it to a mix."));
-            if (Chip(ui, "flyout.done", "Done")) flyoutOpen = false;
+            PanelLayout.Note(ui, named?.Name ?? (fromSlot ? "Pick the material to change." : "Pick a material. Shift + click adds it to a mix."));
+            if (PanelLayout.Button(ui, k, "Done##flyout.done")) flyoutOpen = false;
+            PanelLayout.End(ui);
         }
     }
 
@@ -591,13 +604,6 @@ public sealed partial class ShaperPanel
 
     private void DisposeArt() { art.Dispose(); artPng.Clear(); }
 
-    /// <summary>An image in a square at (x, y) screen pixels inside a window (the cursor moves there first).</summary>
-    private static void PictureAt(UiDraw ui, UiKit k, UiImage image, float x, float y, float size)
-    {
-        k.At(x, y);
-        ui.Image(image, size, size);
-    }
-
     // ---- keys the card can't see itself ----
 
     /// <summary>Number keys 1–8 (UiKey has no digits) and the Tab release while a Kiln window has the input. Runs on the
@@ -628,7 +634,7 @@ public abstract class EmptyPanelSlot(ShaperTabs tab, string title) : IShaperPane
     public ShaperTabs Tab => tab;
     public string Title => title;
     public int Order => ShaperPanelTabs.Order(tab);
-    public void Build(ShaperPanelContext context) { if (context.Container is PanelTabContainer c) c.Draw.InfoLine("These tools are not ready in this build."); }
+    public void Build(ShaperPanelContext context) { if (context.Container is PanelTabContainer c) PanelLayout.Note(c.Draw, "These tools are not ready in this build."); }
 }
 public sealed class PropsPanelSlot() : EmptyPanelSlot(ShaperTabs.Props, "Props");
 public sealed class ChestsPanelSlot() : EmptyPanelSlot(ShaperTabs.Chests, "Chests");

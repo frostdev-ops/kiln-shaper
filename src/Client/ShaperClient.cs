@@ -25,7 +25,7 @@ internal interface IShaperTransport
 /// selection's wireframe and size label, the HUD line, and <see cref="IShaperSession"/> for the panel and the lanes'
 /// client features. It never writes the world: every action is a request. Client main thread, except
 /// <see cref="OnFrame"/> (render thread, reads snapshots only).</summary>
-internal sealed class ShaperClient : IShaperSession, IDisposable
+internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDisposable
 {
     /// <summary>The mode key's id on Kiln's Keys page.</summary>
     public const string ModeKeyId = "kiln-shaper.mode";
@@ -42,9 +42,12 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     private List<IShaperClientFeature> features = [];
     private IShaperPanel? panel;
     private KeyBinding? modeKey;
-    private ToolInputSession? input;
+    private IModeInput? input;
     private Tools.WandController? wand;
-    private HudLine? hud;
+    // s3-brush: the Shaper Brush in the hand (no mode needed); it keeps the server's copy of its settings in step itself.
+    private Tools.BrushController? brush;
+    private Tools.IWandHeldSource? hands;
+    private volatile bool brushActive;
     private uint nextId;
     private uint helloSession = uint.MaxValue;
     private bool temporarySet;
@@ -59,6 +62,38 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     private readonly ShaperClickRouter clicks;
     private readonly HotkeyStager staged;
     private readonly HashSet<uint> toastResults = [];
+    private readonly HintOnce groundHint = new(quietMs: 1500);
+    // Previews (the brush hologram asks often and misses often) never raise the ground hint.
+    private readonly HashSet<uint> previewRequests = [];
+    private const int MaxPreviewRequests = 256;
+    // panel-fix: Shaper mode's badge and hints, and Esc
+    private volatile string badgeTool = "Select", modeKeyText = "T";
+    private ModIcon? modIcon;
+    private bool escapeOwned;
+    /// <summary>The hint row's board (tests use their own).</summary>
+    internal ShaperHintBoard Hints { get; init; } = ShaperHints.Board;
+    /// <summary>Where Shaper's short toasts go (tests record them).</summary>
+    internal Action<string?> Say { get; init; } = ShaperToasts.Show;
+    /// <summary>The hint row's owner name in Shaper mode.</summary>
+    public const string ModeHintOwner = "mode";
+    // panel-fix review: the input's generation (an older session's end changes nothing), a mode paused by a game menu, and
+    // the "mode off" toast waiting until the player can see it
+    private int inputGeneration;
+    private bool modeSuspended;
+    private long resumeAt, modeOffToastAt = -1, playHudSeenAt;
+    private const long ResumeRetryMs = 250, ModeOffToastMs = 60_000, PlayHudFreshMs = 250;
+    /// <summary>Begins Shaper mode's input (Kiln's tool input; null where there is none). Tests fake it.</summary>
+    internal Func<ToolInputOptions, IModeInput?> BeginSession { get; init; } = ShaperInput.Begin;
+    /// <summary>Runs work on the client main thread (tests run it at once).</summary>
+    internal Action<Action> Post { get; init; } = a => GameClient.Post(a);
+    /// <summary>Warnings the player must see ("couldn't take the mouse"); tests record them.</summary>
+    internal Action<string> Alert { get; init; } = t => Hud.Toast(t, ToastKind.Warning);
+    /// <summary>Milliseconds, for the retries and the waiting toast (tests drive it).</summary>
+    internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
+    /// <summary>Whether the play HUD shows now (null: drawn in the last quarter second). Tests set it.</summary>
+    internal Func<bool>? HudVisible { get; init; }
+    /// <summary>The panel, for the tests (Start finds the real one).</summary>
+    internal IShaperPanel? TestPanel { init => panel = value; }
 
     private static readonly ShaperSelectionState Empty = new(0, null, null, null, 0);
 
@@ -99,6 +134,12 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
         uint id = ++nextId & 0x7FFF_FFFFu;
         if (id == 0) id = nextId = 1;
         if (Temporary) flags |= RequestFlags.Temporary;
+        if ((flags & RequestFlags.Preview) != 0)
+        {
+            // A lost answer must not grow this for ever.
+            if (previewRequests.Count >= MaxPreviewRequests) previewRequests.Clear();
+            previewRequests.Add(id);
+        }
         transport.Request(new ShaperRequest(id, op, selection, args ?? new ShaperArgs(), flags, seed));
         return id;
     }
@@ -110,7 +151,10 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     public void Start()
     {
         modeKey = KeyBindings.Register(ModeKeyId, "T", ToggleMode, "Shaper mode: select and shape the world", "Kiln Shaper");
+        try { modIcon = ModIcons.Of(context.Info.Id); }
+        catch (Exception e) when (e is not OutOfMemoryException) { modIcon = null; }
         panel = MakePanel();
+        if (panel is Panel.ShaperPanel shaperPanel) shaperPanel.Say = Info;
         try
         {
             panel?.SetLibraryDirectory(Path.Combine(Config.Directory, "kiln-shaper", "schematics"));
@@ -118,8 +162,11 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
         }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to start", e); }
         features = ShaperFeatures.StartClient(context, this, () => modeOn, (t, e) => Warn($"{t.Name} failed to start", e));
-        wand = new Tools.WandController(Tools.WandHeld.Create(), () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
-            () => Tools.WandInput.HudLine(selection), () => settings.Value.ShowHud, m => context.Log.Debug(m));
+        var held = hands = Tools.WandHeld.Create();
+        wand = new Tools.WandController(held, () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
+            () => Tools.WandInput.Hints(selection, modeKeyText), () => settings.Value.ShowHud, m => context.Log.Debug(m));
+        brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
+            Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Info, SaveBrush, m => context.Log.Debug(m));
         GameClient.Tick += OnTick;
     }
 
@@ -152,14 +199,80 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
         try { panel?.Tick(); }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
         // s1-tools: the Shaper Wand in the hand (no mode needed) takes the clicks while Shaper mode is off.
-        wand?.Tick();
+        // s3-brush: the Shaper Brush in the hand dabs with no mode. The item that left the hand lets go of the mouse first.
+        Tools.ShaperHands.Tick(hands?.BrushHeld == true, () => wand?.Tick(), () => brush?.Tick());
         wandActive = wand?.Held == true;
+        brushActive = brush?.Held == true;
         // A feature that needs the mouse (props' hammer) gets it: Shaper mode takes its input again without the buttons.
         bool yield = ShaperInput.Yielding(features);
-        if (modeOn && input is not null && yield != pointerYielded) BeginInput();
+        if (modeOn && input is { Active: true } && yield != pointerYielded && !HoldingOwnedKey()) BeginInput(retake: true);
         // A held brush repeats at its rate (capped by the player's strokes per second).
         if (clicks.Holding)
             clicks.Tick(Environment.TickCount64, modeOn && !pointerYielded && input?.IsDown(VkLeft) == true, ToolClick);
+        if (modeKey is { Key.IsNone: false } k) modeKeyText = k.Key.ToString();
+        TickMode();
+    }
+
+    /// <summary>Shaper mode's part of the client tick (the tests drive it): the "mode off" toast once the player can see it,
+    /// the input taken again after a game menu, then <see cref="ModeTick"/>.</summary>
+    internal void TickMode()
+    {
+        if (modeOffToastAt >= 0 && (HudVisible?.Invoke() ?? Environment.TickCount64 - Volatile.Read(ref playHudSeenAt) < PlayHudFreshMs))
+        {
+            if (Clock() - modeOffToastAt <= ModeOffToastMs) Say(ShaperModeText.Off);
+            modeOffToastAt = -1;
+        }
+        if (!modeOn) return;
+        if (modeSuspended)
+        {
+            if (Clock() < resumeAt || !BeginInput(retake: true)) return;
+            modeSuspended = false;
+            if (panel is { } p) Safe(() => p.ModeChanged(true));
+        }
+        ModeTick();
+    }
+
+    /// <summary>Each tick in Shaper mode (panel-fix): what the next Esc does (Shaper takes Esc only while it has a layer to
+    /// peel, so a bare Esc reaches the game), the badge's tool and the hint row.</summary>
+    private void ModeTick()
+    {
+        var next = NextEscape(out var tool);
+        if (panel is { } p) Safe(() => p.EscapeAhead(next));
+        // Taking or freeing Esc means a new session: only while this one is live (a game menu ended it: TickMode takes the
+        // input again when the screen closes) and none of its keys is down (a held Tab's release would reach nobody and
+        // the ring would stay held). A later tick tries again.
+        if (input is { Active: true } && (next != EscapeStep.None) != escapeOwned && !HoldingOwnedKey())
+        {
+            BeginInput(retake: true);
+            if (!modeOn || modeSuspended) return;
+        }
+        string? name = tool?.Name;
+        if (name is null && panel is { } q)
+        {
+            try { name = q.ToolName; }
+            catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
+        }
+        badgeTool = ShaperModeText.Badge(name);
+        Hints.Show(ModeHintOwner, ShaperHud.ModeRow(selection, Temporary, Connected, grant.CanUse, grid,
+            aim is { InAir: true } ? airDistance : null, tool, next));
+    }
+
+    /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>
+    private EscapeStep NextEscape(out IShaperTool? tool)
+    {
+        tool = ArmedTool();
+        bool preview = staged.HasPreview, open = false;
+        try
+        {
+            preview |= panel?.HasPreview == true;
+            open = panel?.IsOpen == true;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Warn("the panel failed", e);
+        }
+        var s = selection;
+        return ShaperClickRouter.Escape(tool is not null, preview, open, s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null);
     }
 
     /// <summary>The channel reached the server (a joined client): say hello.</summary>
@@ -172,8 +285,9 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     private void Reset()
     {
         Connected = false;
-        SetMode(false);
+        EndMode();
         wandActive = false;
+        brushActive = false;
         grant = ShaperGrant.None;
         selection = Empty;
         temporarySet = false;
@@ -203,6 +317,10 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
         Connected = true;
         grant = w.Grant;
         if (w.CellSize > 0) grid = new ShaperGrid(w.CellSize, w.Origin);
+        var cells = grid;
+        GameClient.Post(() => Tools.HeldBrush.UseGrid(cells));
+        // The server keeps the brush for the session; the game's copy (the settings file) carries it across sessions.
+        GameClient.Post(() => brush?.SyncNow());
         if (!temporarySet)
         {
             Temporary = w.Grant.TemporaryDefault;
@@ -226,10 +344,11 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     public void OnResult(ShaperResult r)
     {
         modeRequests.Remove(r.Id);
+        previewRequests.Remove(r.Id);
         switch (r.Data.Get(WandOperation.ModeKey))
         {
-            case "on": SetMode(true); break;
-            case "off": SetMode(false); break;
+            case "on": SwitchMode(true); break;
+            case "off": SwitchMode(false); break;
         }
         if (toastResults.Remove(r.Id)) Info(r.Text);
         bool wasWaiting = staged.HasPreview && !staged.Ready;
@@ -245,9 +364,12 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     {
         // Refusals of what Shaper mode itself asked (clicks, keys) show as a toast; the panel shows its own.
         toastResults.Remove(r.Id);
+        bool preview = previewRequests.Remove(r.Id);
         bool wasStaged = staged.HasPreview;
         staged.Answer(r.Id, false);
         if (modeRequests.Remove(r.Id) || (wasStaged && !staged.HasPreview)) Toast(r.Text);
+        // A brush whose view ray met nothing in reach: once per stroke, not once per repeat.
+        else if (!preview && r.Op == "brush" && r.Code == RefusalCode.Nothing && groundHint.Show(r.Text, Environment.TickCount64)) Info(r.Text);
         Refusal?.Invoke(r);
     }
 
@@ -260,80 +382,141 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
 
     // ---- Shaper mode ----
 
-    private void ToggleMode() => SetMode(!modeOn);
+    private void ToggleMode() => SwitchMode(!modeOn);
+
+    /// <summary>The player turns Shaper mode on or off (T, /sh mode): a short toast says what clicks do now.</summary>
+    internal void SwitchMode(bool on)
+    {
+        bool was = modeOn;
+        SetMode(on);
+        if (modeOn != was) Say(modeOn ? ShaperModeText.On : ShaperModeText.Off);
+    }
 
     /// <summary>Turns Shaper mode on or off.</summary>
     public void SetMode(bool on)
     {
         if (on == modeOn) return;
-        if (on)
+        if (!on)
         {
-            if (!Connected)
-            {
-                Toast("Kiln Shaper isn't on this server, or it hasn't answered yet.");
-                return;
-            }
-            if (!grant.CanUse)
-            {
-                Toast(grant.Text);
-                return;
-            }
-            modeOn = true;
-            wand?.Stop();
-            BeginInput();
-            if (settings.Value.ShowHud)
-            {
-                hud = Hud.Show("kiln-shaper.hud", HudText, HudAnchor.BottomCenter);
-                hud.PlayHudOnly = true;
-            }
+            ModeLost();
+            return;
         }
-        else
+        if (!Connected)
         {
-            modeOn = false;
-            clicks.Stop();
-            input?.Dispose();
-            input = null;
-            hud?.Dispose();
-            hud = null;
-            aim = null;
+            Toast("Kiln Shaper isn't on this server, or it hasn't answered yet.");
+            return;
         }
-        if (panel is { } p) Safe(() => p.ModeChanged(modeOn));
+        if (!grant.CanUse)
+        {
+            Toast(grant.Text);
+            return;
+        }
+        modeOn = true;
+        modeOffToastAt = -1;
+        wand?.Stop();
+        brush?.Stop();
+        if (!BeginInput(retake: false)) return; // ModeLost told the panel
+        // panel-fix: the old boxed line at the bottom is now the small hint row with the status apart (ShaperHints,
+        // owner "mode"), and the badge at the top centre says the mode is on
+        ModeTick();
+        if (panel is { } p) Safe(() => p.ModeChanged(true));
     }
 
-    private void BeginInput()
+    /// <summary>Takes the mouse and keys for Shaper mode. A first take that fails turns the mode off with the reason; a
+    /// re-take (Esc's ownership, a feature yielding the pointer, after a game menu) that fails pauses the mode quietly and
+    /// tries again soon (Kiln may have ended the old session for a game screen). False when it failed.</summary>
+    private bool BeginInput(bool retake)
     {
+        int generation = ++inputGeneration; // the old session's end, posted later, is not this one's
         input?.Dispose();
         input = null;
-        if (!ToolInput.Available)
+        pointerYielded = ShaperInput.Yielding(features);
+        escapeOwned = NextEscape(out _) != EscapeStep.None;
+        var session = BeginSession(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
+            why => Post(() => InputEnded(generation, why)), escapeOwned));
+        if (session is null)
         {
             Toast("Shaper mode needs a newer Kiln for clicks; /sh commands still work.");
-            return;
+            return true;
         }
-        pointerYielded = ShaperInput.Yielding(features);
-        var session = ToolInput.Begin(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
-            _ => GameClient.Post(() => { if (input is { Active: false }) SetMode(false); })));
         if (!session.Ok)
         {
-            Toast($"Shaper mode couldn't take the mouse: {session.Reason}");
-            modeOn = false;
-            hud?.Dispose();
-            hud = null;
-            return;
+            if (retake) Suspend();
+            else
+            {
+                Toast($"Shaper mode couldn't take the mouse: {session.Reason}");
+                ModeLost();
+            }
+            return false;
         }
         input = session;
+        return true;
     }
+
+    /// <summary>Kiln ended Shaper mode's input (posted to the main thread). A game menu pauses the mode, which takes the input
+    /// again when the screen closes: only T or /sh mode leave it. Death or a new world end it. The client's own ending
+    /// (Closed), or an older session's, changes nothing.</summary>
+    private void InputEnded(int generation, ToolInputEnd why)
+    {
+        if (generation != inputGeneration || why == ToolInputEnd.Closed || !modeOn || modeSuspended || input is { Active: true }) return;
+        if (why == ToolInputEnd.GameMenu) Suspend();
+        else EndMode();
+    }
+
+    /// <summary>Shaper mode waits without input (a game screen is open): no clicks, no aim, no hint row, the ring and card
+    /// put away; <see cref="TickMode"/> takes the input again soon.</summary>
+    private void Suspend()
+    {
+        inputGeneration++;
+        input?.Dispose();
+        input = null;
+        clicks.Stop();
+        aim = null;
+        resumeAt = Clock() + ResumeRetryMs;
+        if (modeSuspended) return;
+        modeSuspended = true;
+        Hints.Hide(ModeHintOwner);
+        if (panel is { } p) Safe(() => p.ModeChanged(false));
+    }
+
+    /// <summary>Shaper mode is off: clicks stopped, the input given back, no aim, no hint row; the panel is told once.</summary>
+    private void ModeLost()
+    {
+        bool was = modeOn;
+        modeOn = false;
+        modeSuspended = false;
+        inputGeneration++;
+        clicks.Stop();
+        input?.Dispose();
+        input = null;
+        aim = null;
+        Hints.Hide(ModeHintOwner);
+        if (was && panel is { } p) Safe(() => p.ModeChanged(false));
+    }
+
+    /// <summary>Death or a new world ends Shaper mode; "Shaper mode off" shows once the player can see it.</summary>
+    private void EndMode()
+    {
+        if (!modeOn) return;
+        ModeLost();
+        modeOffToastAt = Clock();
+    }
+
+    /// <summary>One of the session's keys is down: its release must reach this session.</summary>
+    private bool HoldingOwnedKey() => input is { } i &&
+        (i.IsDown(VkTab) || i.IsDown(VkLeft) || i.IsDown(VkRight) || i.IsDown(VkEnter) || i.IsDown(VkEscape));
 
     private void OnKey(KeyPress k)
     {
         if (!k.Down)
         {
-            if (k.Code is VkLeft or VkRight) GameClient.Post(() => clicks.Release(k.Code));
+            if (k.Code is VkLeft or VkRight) Post(() => clicks.Release(k.Code));
             // The hold-Tab ring picks on the release (the press was owned, so its release comes here).
-            else if (k.Code == VkTab) GameClient.Post(() => { if (panel is { } p) Safe(p.TabUp); });
+            else if (k.Code == VkTab) Post(() => { if (panel is { } p) Safe(p.TabUp); });
             return;
         }
         if (k.Repeat || k.Captured) return;
-        GameClient.Post(() => Key(k));
+        Post(() => Key(k));
     }
 
     private void Key(KeyPress k)
@@ -448,24 +631,16 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
 
     private ShaperToolClick? ToolClick() => ToolClick(KeyMods.None);
 
-    private ShaperToolClick? ToolClick(KeyMods mods) => aim is { } a ? new ShaperToolClick(a.Cell, a.InAir, mods, false) : null;
+    private ShaperToolClick? ToolClick(KeyMods mods) => aim is { } a ? new ShaperToolClick(a.Cell, a.InAir, mods, false) { Ray = a.Ray } : null;
 
-    /// <summary>Esc: one layer per press (tool, preview, window, selection, mode).</summary>
+    /// <summary>Esc: one layer per press (tool, preview, window, selection), each said in a short toast. With nothing left
+    /// Shaper doesn't hold Esc back (ModeTick), so the game gets it and Shaper shows nothing; T leaves the mode.</summary>
     private void Escape()
     {
-        var tool = ArmedTool();
-        bool preview = staged.HasPreview, open = false;
-        try
-        {
-            preview |= panel?.HasPreview == true;
-            open = panel?.IsOpen == true;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Warn("the panel failed", e);
-        }
-        var s = selection;
-        switch (ShaperClickRouter.Escape(tool is not null, preview, open, s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null))
+        var step = NextEscape(out _);
+        // Nothing left: Shaper lets Esc go to the game on the next tick; a press before that still says something.
+        Say(ShaperEscape.Done(step) ?? ShaperEscape.Nothing);
+        switch (step)
         {
             case EscapeStep.Disarm:
                 clicks.Stop();
@@ -479,7 +654,6 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
                 break;
             case EscapeStep.ClosePanel: Safe(panel!.Toggle); break;
             case EscapeStep.ClearSelection: Mode("sel", new ShaperArgs().Set(ShaperArgs.PositionalKey(0), "clear")); break;
-            default: SetMode(false); break;
         }
     }
 
@@ -513,14 +687,16 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     public void OnFrame(RenderFrameEvent e)
     {
         playHudShown = e.PlayHudShown;
+        if (e.PlayHudShown) Volatile.Write(ref playHudSeenAt, Environment.TickCount64);
+        // Shaper's hint row (wand, mode, items): the play HUD only, and only while the player shows Shaper's line.
+        if (e.PlayHudShown) DrawHud(e);
         if (!e.World.Ready) return;
-        bool wand = wandActive, active = modeOn || wand;
+        bool wand = wandActive, active = modeOn || wand || brushActive;
         // s1-tools: the outline stays (dimmer) after leaving the mode, while the player's setting says so.
         var style = Tools.SelectionDisplay.For(modeOn, wand, settings.Value.KeepSelectionShown, e.PlayHudShown);
-        if (!active) aim = null;
-        if (style == Tools.SelectionStyle.Hidden) return;
         var g = grid;
-        if (active) aim = ReadAim(g, e.Camera);
+        aim = active ? ReadAim(g, e.Camera) : null;
+        if (style == Tools.SelectionStyle.Hidden) return;
         var s = selection;
         bool bright = style == Tools.SelectionStyle.Bright;
         if (s.Selection is { } w)
@@ -533,41 +709,73 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
         }
         if (s.Pos1 is { } p1) e.World.Marker(g.CenterOf(p1), Tools.SelectionDisplay.Tint(Corner1Color, style), bright ? 10 : 7, MarkerShape.Diamond);
         if (s.Pos2 is { } p2) e.World.Marker(g.CenterOf(p2), Tools.SelectionDisplay.Tint(Corner2Color, style), bright ? 10 : 7, MarkerShape.Square);
-        if (aim is { } a) e.World.Box(g.CornerOf(a.Cell), g.CornerOf(new CellPos(a.Cell.X + 1, a.Cell.Y + 1, a.Cell.Z + 1)), AimColor, 1.5f);
+        // s5-holo's hologram shows where a held brush lands instead of the aim cell.
+        if (aim is { } a && !(Tools.HeldBrush.Active && Tools.HeldBrush.HologramShowing)) e.World.Box(g.CornerOf(a.Cell), g.CornerOf(new CellPos(a.Cell.X + 1, a.Cell.Y + 1, a.Cell.Z + 1)), AimColor, 1.5f);
     }
 
     private AimSnapshot? ReadAim(ShaperGrid g, RenderCamera camera)
     {
+        // Brushes follow the view ray to the ground themselves (BrushAim), never the air point below.
+        AimRay? ray = camera.Valid ? new AimRay(ShaperAim.BrushRayOrigin(camera.Position, camera.Forward, camera.Distance), camera.Forward) : null;
         if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.IsHit && hit.Position is { } p)
-            return new AimSnapshot(ShaperAim.HitCell(g, p, hit.Normal, settings.Value.SnapToFace), false);
+        {
+            if (ray is { } r && !hit.HasEntity)
+            {
+                var (solid, outside) = ShaperAim.GroundCells(g, p, hit.Normal ?? -r.Direction);
+                ray = r with { Solid = solid, Outside = outside };
+            }
+            return new AimSnapshot(ShaperAim.HitCell(g, p, hit.Normal, settings.Value.SnapToFace), false, ray);
+        }
         if (!camera.Valid) return null;
-        return new AimSnapshot(g.CellOf(ShaperAim.AirPoint(camera.Position, camera.Forward, airDistance)), true);
+        return new AimSnapshot(g.CellOf(ShaperAim.AirPoint(camera.Position, camera.Forward, airDistance)), true, ray);
     }
 
-    private string HudText()
+    /// <summary>The play HUD (render thread): the hint row and, in Shaper mode, the badge at the top centre and the ember ring
+    /// on the crosshair, all only with ShowHud on; Shaper's toast always (it is short and says what a key just did).</summary>
+    private void DrawHud(RenderFrameEvent e)
     {
-        string? tool = null;
-        try
+        float u = ShaperHints.Scale(e.Width, e.Height);
+        bool show = settings.Value.ShowHud;
+        if (show) Hints.Draw(e.PlayHud, e.Width, e.Height, u);
+        if (show && modeOn)
         {
-            if (ArmedTool() is { } t) tool = $"{t.Name}: {t.ClickHint}";
+            ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeKeyText, modIcon is { } icon ? ModIcons.Image(icon) : null);
+            ShaperModeHud.DrawCrosshair(e.PlayHud, e.Width, e.Height, u);
         }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            tool = null;
-        }
-        return ShaperHud.Line(selection, Temporary, Connected, grant.CanUse, grid, aim is { InAir: true } ? airDistance : null, tool);
+        if (ShaperToasts.Slot.At(Environment.TickCount64) is { } toast) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, toast.Text, toast.Alpha);
     }
 
     private static readonly Color SelectionColor = new(120, 200, 255, 230), ShapeBoundsColor = new(120, 200, 255, 120),
         LabelColor = Color.White, Corner1Color = new(110, 220, 120), Corner2Color = new(90, 160, 255), AimColor = new(255, 230, 120, 200);
 
-    private sealed record AimSnapshot(CellPos Cell, bool InAir);
+    private sealed record AimSnapshot(CellPos Cell, bool InAir, AimRay? Ray);
+
+    // ---- the Shaper Brush (s3-brush) ----
+
+    /// <summary>A forwarded <c>//brush</c> (or the panel's Start shaping): the brush in hand dabs with it now, and the settings
+    /// file keeps it.</summary>
+    public void UseBrush(Ops.BrushPreset preset) => GameClient.Post(() =>
+    {
+        // HeldBrush is written on the client's tick thread only (s5-holo reads it there).
+        brush?.Use(preset);
+        SaveBrush(preset);
+    });
+
+    private void SaveBrush(Ops.BrushPreset preset)
+    {
+        string text = preset.Text;
+        if (settings.Value.Brush == text) return;
+        if (!settings.TrySet(BrushSettingKey, text, out string? error)) context.Log.Debug($"Kiln Shaper: the brush settings weren't saved: {error}");
+    }
+
+    /// <summary>The settings file's key for <see cref="ShaperClientSettings.Brush"/>.</summary>
+    internal const string BrushSettingKey = "brush";
 
     // ---- helpers ----
 
     private void Toast(string text)
     {
-        if (!string.IsNullOrWhiteSpace(text)) Hud.Toast(text, ToastKind.Warning);
+        if (!string.IsNullOrWhiteSpace(text)) Alert(text);
     }
 
     private static void Info(string text)
@@ -587,9 +795,15 @@ internal sealed class ShaperClient : IShaperSession, IDisposable
     {
         GameClient.Tick -= OnTick;
         SetMode(false);
+        Hints.Clear();
         wand?.Dispose();
         wand = null;
         wandActive = false;
+        brush?.Dispose();
+        brush = null;
+        hands = null;
+        brushActive = false;
+        Tools.HeldBrush.Reset();
         ShaperFeatures.Stop(features, (t, e) => Warn($"{t.Name} failed to stop", e));
         try { panel?.Dispose(); }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to close", e); }

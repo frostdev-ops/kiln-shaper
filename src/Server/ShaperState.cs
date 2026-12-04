@@ -76,6 +76,9 @@ public sealed class PlayerShaperState
     /// <summary>The running job, or null.</summary>
     public ActiveJob? Job { get; set; }
 
+    /// <summary>One of Shaper's items is being given to the player now (s3-brush: two quick <c>//brush</c> give one brush).</summary>
+    public bool GivingItem { get; set; }
+
     /// <summary>Whether the player's history depth was set in Kiln.Build (on their first edit).</summary>
     public bool HistoryConfigured { get; internal set; }
 

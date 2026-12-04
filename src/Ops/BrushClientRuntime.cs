@@ -5,8 +5,9 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Ops;
 
-/// <summary>The validated brush command arms the panel's existing preview-first tool, shared by the wand and mode.
-/// This feature never writes the world and leaves point targeting, frozen seeds and repeats to the panel.</summary>
+/// <summary>A <c>//brush</c> the server checked and kept comes back here with the player's whole brush: the Shaper Brush in
+/// hand dabs with it from now on and the game's settings file keeps it (s3-brush). It also arms Shaper mode's brush, as
+/// before, unless the panel's Start shaping asked (the panel arms its own). This feature never writes the world.</summary>
 public sealed class BrushClientRuntime : IShaperClientFeature
 {
     private readonly IShaperSession session;
@@ -19,12 +20,19 @@ public sealed class BrushClientRuntime : IShaperClientFeature
     public bool TryCommand(string op, ShaperArgs args)
     {
         if (disposed || op != "brush" || !session.Connected || !session.Grant.CanUse || !args.Has(ShaperToolIds.Kind)) return false;
-        var parameters = args.Items.Where(p => !p.Key.StartsWith('#') && p.Key is not ("center" or "at"))
+        bool used = false;
+        if (BrushPreset.Read(args.Items) is { } preset && session is Tools.IShaperBrushHost host)
+        {
+            host.UseBrush(preset);
+            used = true;
+        }
+        if (args.Get(BrushPreset.SetKey) == "1") return used; // the panel's Start shaping armed its own
+        var parameters = args.Items.Where(p => !p.Key.StartsWith('#') && p.Key is not ("center" or "at" or BrushPreset.SetKey))
             .ToDictionary(p => p.Key, p => p.Value);
         string kind = args.Get(ShaperToolIds.Kind)!;
         string name = "Brush: " + char.ToUpperInvariant(kind[0]) + kind[1..];
         return ShaperPanelStaging.TryArmTool(new PanelDraft("brush", session.Temporary,
-            unchecked((ulong)Random.Shared.NextInt64()), parameters), name, 10);
+            unchecked((ulong)Random.Shared.NextInt64()), parameters), name, 10) || used;
     }
 
     /// <inheritdoc/>

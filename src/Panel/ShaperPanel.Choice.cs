@@ -1,5 +1,6 @@
 using System.Globalization;
 using Kiln;
+using KilnShaper.Client;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
@@ -186,12 +187,14 @@ public sealed partial class ShaperPanel
         }
     }
 
-    /// <summary>Esc inside the panel: one level per press.</summary>
+    /// <summary>Esc inside the panel: one level per press, and a toast says which (panel-fix).</summary>
     public void Back()
     {
         lock (gate)
         {
-            switch (PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen, armedTool is not null, HasPreview))
+            var step = BackStep();
+            bool closes = step == PanelBack.ClosePalette && job is null;
+            switch (step)
             {
                 case PanelBack.CloseFlyout: flyoutOpen = false; break;
                 case PanelBack.ClosePalette: Palette.Escape(); if (job is null) Close(); break;
@@ -200,8 +203,31 @@ public sealed partial class ShaperPanel
                 case PanelBack.DropPreview: Drop(); debounce.Cancel(); break;
                 default: Close(); break;
             }
+            EscapeToast(PanelEscape.Done(step, closes));
         }
     }
+
+    private PanelBack BackStep() => PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen, armedTool is not null, HasPreview);
+
+    /// <summary>The footer's Esc button: what the next Esc in the card does ("Esc · Drop preview").</summary>
+    internal string EscapeLabel() { lock (gate) return PanelEscape.Label(BackStep()); }
+
+    /// <summary>Opens the material picker for the main slot (as clicking it does).</summary>
+    internal void OpenMaterialPicker() { lock (gate) OpenFlyout(false); }
+
+    /// <summary>Where Esc's toasts go (Shaper's one toast under the mode badge; the tests listen).</summary>
+    internal Action<string> EscapeToast { get; init; } = ShaperToasts.Show;
+
+    private EscapeStep escapeAhead = EscapeStep.None;
+
+    /// <summary>What the next Esc in Shaper mode will do (the client tells it every tick): the glance card shows it.</summary>
+    public void EscapeAhead(EscapeStep step) { lock (gate) escapeAhead = step; }
+
+    /// <summary>The glance card's Esc words ("Put tool away"), or null when Esc is the game's.</summary>
+    internal string? GlanceEscape() { lock (gate) return ShaperEscape.Next(escapeAhead); }
+
+    /// <summary>The tool in use for the mode badge: the armed tool, else the open card's job, else null (Select).</summary>
+    public string? ToolName { get { lock (gate) return armedTool?.Name ?? job?.Title; } }
 
     /// <summary>Shaper mode turned on or off: the glance card shows only in Shaper mode. Leaving the mode (a game menu, death,
     /// a world change: Kiln ends the tool input and a held Tab's release never arrives) puts the ring and the card away, so

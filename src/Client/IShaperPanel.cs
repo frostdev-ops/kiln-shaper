@@ -4,8 +4,8 @@ namespace KilnShaper.Client;
 /// the one class implementing this with a public constructor taking an <see cref="IShaperSession"/>, makes it when the
 /// client half starts, calls <see cref="SetLibraryDirectory"/> and <see cref="Start"/> once and <see cref="Tick"/> every client tick, and disposes it at unload.
 /// In Shaper mode with the window closed, Tab calls <see cref="Toggle"/> and Enter <see cref="Apply"/>; Esc peels one layer
-/// per press: <see cref="Disarm"/> an armed tool, <see cref="Drop"/> a preview, close the window, clear the selection,
-/// leave the mode. Client main thread.</summary>
+/// per press: <see cref="Disarm"/> an armed tool, <see cref="Drop"/> a preview, close the window, clear the selection; with
+/// nothing left Esc is the game's (T leaves the mode). Client main thread.</summary>
 public interface IShaperPanel : IDisposable
 {
     /// <summary>Whether the window is open.</summary>
@@ -53,4 +53,11 @@ public interface IShaperPanel : IDisposable
 
     /// <summary>Shaper mode turned on or off (the panel shows its glance card only in the mode).</summary>
     void ModeChanged(bool on) { }
+
+    /// <summary>What the next Esc in Shaper mode will do (panel-fix), told every tick while the mode is on: the glance card
+    /// shows it.</summary>
+    void EscapeAhead(EscapeStep step) { }
+
+    /// <summary>The tool in use for the mode badge ("Fill &amp; replace", "Ball"), or null for Select (panel-fix).</summary>
+    string? ToolName => null;
 }

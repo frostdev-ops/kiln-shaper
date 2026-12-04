@@ -78,7 +78,7 @@ public static class ShaperJobs
             V("ground", "area.lower", "Lower", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape),
         ]),
         new("props", 4, "Props", "Props", "Place furniture, lights and decorations.", ShaperTabs.Props, "props", []),
-        new("blueprints", 5, "Blueprints", "Yours · This server · The gallery", "Place a saved build: yours, this server's or the gallery's.", ShaperTabs.Schematics, "blueprints", [], Width: 900),
+        new("blueprints", 5, "Blueprints", "Yours · This server · Crucible", "Place a saved build: yours, this server's or Crucible's.", ShaperTabs.Schematics, "blueprints", [], Width: 900),
         new("copy", 6, "Copy & paste", "Copy & paste", "Copy the marked area and place copies.", ShaperTabs.Clipboard, "copy",
         [
             V("copy", "copy", "Copy", "copy", JobKind.Action, "op.copy"), V("copy", "cut", "Cut", "cut", JobKind.Area, "op.cut"),

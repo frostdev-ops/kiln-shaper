@@ -1,0 +1,97 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace KilnShaper.Share;
+
+/// <summary>A signed-out share's owner key (Crucible's anonymous shares: 32 random bytes as lowercase hex, sent as
+/// <c>Authorization: CrucibleOwner &lt;key&gt;</c>). It can only remove that one share. Code is null until Crucible
+/// answered with the share's code; Name is the blueprint's name, for the player's list.</summary>
+public sealed record ShareOwnerKey(string Key, string? Code, DateTimeOffset Created, string? Name = null);
+
+/// <summary>Where signed-out shares keep their owner keys. A key is kept (<see cref="Begin"/>) before the upload, so a
+/// share Crucible made is never left without its key. Every change is stored before it counts; a change that can't be
+/// stored throws and changes nothing.</summary>
+public interface IShareOwnerKeys
+{
+    IReadOnlyList<ShareOwnerKey> All { get; }
+    /// <summary>A new key, kept before it is used.</summary>
+    string Begin(string? name = null);
+    void Bind(string key, string code);
+    void Forget(string key);
+    string? KeyFor(string code);
+}
+
+public class MemoryShareOwnerKeys(Func<DateTimeOffset>? clock = null) : IShareOwnerKeys
+{
+    /// <summary>Kept keys at most (the oldest go first).</summary>
+    public const int Max = 2000;
+    /// <summary>A key that never got a code (the upload failed in a way that can't tell) goes after this long.</summary>
+    public static readonly TimeSpan Unbound = TimeSpan.FromDays(7);
+    private readonly object gate = new();
+    private List<ShareOwnerKey> keys = [];
+    private DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
+    public IReadOnlyList<ShareOwnerKey> All { get { lock (gate) return [.. keys]; } }
+    public string Begin(string? name = null)
+    {
+        string key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        Change(list => list.Add(new(key, null, Now, name)));
+        return key;
+    }
+    public void Bind(string key, string code) => Change(list =>
+    {
+        int i = list.FindIndex(k => k.Key == key);
+        if (i >= 0) list[i] = list[i] with { Code = code };
+    });
+    public void Forget(string key) => Change(list => list.RemoveAll(k => k.Key == key));
+    public string? KeyFor(string code) { lock (gate) return keys.LastOrDefault(k => k.Code == code)?.Key; }
+    private void Change(Action<List<ShareOwnerKey>> change)
+    {
+        lock (gate)
+        {
+            var next = new List<ShareOwnerKey>(keys); change(next); Prune(next);
+            Save(next); keys = next;
+        }
+    }
+    private void Prune(List<ShareOwnerKey> list)
+    {
+        var cut = Now - Unbound;
+        list.RemoveAll(k => k.Code is null && k.Created < cut);
+        if (list.Count > Max) list.RemoveRange(0, list.Count - Max);
+    }
+    /// <summary>Stores the whole list; throws when it can't, and then nothing changes.</summary>
+    protected virtual void Save(IReadOnlyList<ShareOwnerKey> list) { }
+    protected void Load(IEnumerable<ShareOwnerKey> list) { lock (gate) { var loaded = list.ToList(); Prune(loaded); keys = loaded; } }
+}
+
+/// <summary>Owner keys in a JSON file next to Shaper's other files: written whole through a temporary file, readable by
+/// the player only where the system has file modes, never through a link; a file that can't be read starts an empty list.</summary>
+public sealed class FileShareOwnerKeys : MemoryShareOwnerKeys
+{
+    private readonly string path;
+    public FileShareOwnerKeys(string path, Func<DateTimeOffset>? clock = null) : base(clock)
+    {
+        this.path = Path.GetFullPath(path);
+        try
+        {
+            if (File.Exists(this.path) && (File.GetAttributes(this.path) & FileAttributes.ReparsePoint) == 0 && new FileInfo(this.path).Length <= 1 << 20)
+                Load((JsonSerializer.Deserialize<ShareOwnerKey[]>(File.ReadAllBytes(this.path)) ?? [])
+                    .Where(k => k is { Key.Length: 64 } && k.Key.All(char.IsAsciiHexDigitLower)));
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+    }
+    protected override void Save(IReadOnlyList<ShareOwnerKey> list)
+    {
+        string? folder = Path.GetDirectoryName(path);
+        if (folder is not null) Directory.CreateDirectory(folder);
+        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("The Crucible key file cannot be a link.");
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        try
+        {
+            using (var file = new FileStream(temp, options)) file.Write(JsonSerializer.SerializeToUtf8Bytes(list));
+            File.Move(temp, path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}

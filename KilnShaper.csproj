@@ -8,13 +8,16 @@
   <PropertyGroup>
     <KilnModId>kiln-shaper</KilnModId>
     <KilnModName>Kiln Shaper</KilnModName>
-    <Version>0.2.1</Version>
+    <Version>0.2.3</Version>
     <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo.</Description>
     <Authors>Frostdev</Authors>
+    <!-- The wand's picture is the mod's icon (kiln.mod.json "icon"): Kiln's menus show it, and Shaper mode's badge draws it
+         through ModIcons (panel-fix). -->
+    <KilnIcon>icons/shaper-wand.png</KilnIcon>
     <KilnSide>both</KilnSide>
     <KilnClients>mod</KilnClients>
     <!-- Every service the wave's lanes use (panel, props, chests, zones, tuning, schematics), so none hits KILN108. -->
-    <KilnServices>Build;Ui;Client;Network;Players;Rules;Gameplay;Blocks;Spawn;Content;Items;Saves;World;Assets;Chat;Permissions;Registry;Terrain;Tools;Camera</KilnServices>
+    <KilnServices>Build;Ui;Client;Network;Players;Rules;Gameplay;Blocks;Spawn;Content;Items;Saves;World;Assets;Chat;Permissions;Registry;Terrain;Tools;Camera;Queries</KilnServices>
     <KilnGameIds>None</KilnGameIds>
     <RootNamespace>KilnShaper</RootNamespace>
     <Nullable>enable</Nullable>

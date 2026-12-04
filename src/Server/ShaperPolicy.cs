@@ -17,7 +17,7 @@ public static class ShaperNodes
     public const string PropsRefund = "shaper.props.refund";
     /// <summary>Import schematics from outside the server's library.</summary>
     public const string SchematicsImport = "shaper.schematics.import";
-    /// <summary>Share schematics through share codes and the gallery.</summary>
+    /// <summary>Share blueprints on Crucible with Crucible codes.</summary>
     public const string Share = "shaper.share";
     /// <summary>Loot chests.</summary>
     public const string Chests = "shaper.chests";
@@ -36,7 +36,7 @@ public static class ShaperNodes
         (Props, "place, move and remove props with Kiln Shaper"),
         (PropsRefund, "props placed with Kiln Shaper give their item back when dismantled"),
         (SchematicsImport, "import blueprints into the server"),
-        (Share, "share blueprints with share codes and the gallery"),
+        (Share, "share blueprints on Crucible with Crucible codes"),
         (Chests, "set up loot chests"),
         (Zones, "set up Architect zones"),
         (Tuning, "change tool and block tuning"),

@@ -26,13 +26,18 @@ public static class ShareSessions
 
 public sealed class ShareClientRuntime : IShaperClientFeature
 {
+    /// <summary>The HttpClient's own limit: longer than the longest upload deadline (<see cref="ShareGalleryClient.UploadTimeout"/>).</summary>
+    public static readonly TimeSpan HttpTimeout = TimeSpan.FromMinutes(10);
     private readonly HttpClient http;
     private readonly SharePanelActions actions;
     private readonly IDisposable registration;
     public ShareClientRuntime(ModContext context, IShaperSession session, Func<bool> modeActive)
     {
-        http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(30) };
-        actions = new(session, new ShareGalleryClient(http, new ShareSessions.Dynamic()), Path.Combine(Config.Directory, "kiln-shaper", "schematics"),
+        // each request has its own deadline (ShareGalleryClient: reads 30 s, uploads by size); this only backs them up
+        http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = HttpTimeout };
+        // signed-out shares keep their Crucible owner keys here, so the player can take a share back later
+        var keys = new FileShareOwnerKeys(Path.Combine(Config.Directory, "kiln-shaper", "crucible-keys.json"));
+        actions = new(session, new ShareGalleryClient(http, new ShareSessions.Dynamic(), keys), Path.Combine(Config.Directory, "kiln-shaper", "schematics"),
             Path.Combine(Config.Directory, "kiln-shaper", "exports"), new ShareDesktop());
         registration = ShaperSchematicActions.Register(actions); Kiln.Client.Tick += Tick;
     }

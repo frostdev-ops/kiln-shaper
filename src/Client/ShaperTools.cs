@@ -33,7 +33,34 @@ public interface IShaperTool
 /// <param name="InAir">The crosshair hit nothing; <paramref name="Cell"/> is the point in the air at the wheel's distance.</param>
 /// <param name="Mods">Modifier keys held.</param>
 /// <param name="Repeat">A repeat while the button is held (brushes).</param>
-public readonly record struct ShaperToolClick(CellPos Cell, bool InAir, KeyMods Mods, bool Repeat);
+public readonly record struct ShaperToolClick(CellPos Cell, bool InAir, KeyMods Mods, bool Repeat)
+{
+    /// <summary>The view ray behind the click, for tools that find their own landing (brushes: the server follows it to the
+    /// first ground or block, <see cref="Ops.BrushAim"/>). Null where the camera isn't known.</summary>
+    public AimRay? Ray { get; init; }
+}
+
+/// <summary>The view ray behind a click: it starts about at the character (<see cref="ShaperAim.BrushRayOrigin"/>).
+/// <paramref name="Solid"/> and <paramref name="Outside"/>: the game's crosshair met the ground (no prop or creature) in reach,
+/// in that cell, through the face in front of which <paramref name="Outside"/> lies; null past its reach.</summary>
+public readonly record struct AimRay(WorldPosition Origin, System.Numerics.Vector3 Direction, CellPos? Solid = null, CellPos? Outside = null);
+
+/// <summary>Shows a hint that would repeat (each refused dab of a held stroke) once: again only for other words, or after
+/// <paramref name="quietMs"/> without it (a new stroke). Times are milliseconds.</summary>
+public sealed class HintOnce(long quietMs)
+{
+    private string? last;
+    private long lastAt;
+
+    /// <summary>Whether to show <paramref name="text"/> now.</summary>
+    public bool Show(string text, long now)
+    {
+        bool show = last is null || text != last || now - lastAt >= quietMs;
+        last = text;
+        lastAt = now;
+        return show;
+    }
+}
 
 /// <summary>What Esc does in Shaper mode: one layer per press.</summary>
 public enum EscapeStep
@@ -46,8 +73,46 @@ public enum EscapeStep
     ClosePanel,
     /// <summary>Clear the selection and corners.</summary>
     ClearSelection,
-    /// <summary>Leave Shaper mode (the next Esc reaches the game's menu).</summary>
-    EndMode,
+    /// <summary>Nothing of Shaper's to peel: Shaper mode leaves Esc to the game (panel-fix: T leaves the mode).</summary>
+    None,
+}
+
+/// <summary>Esc's words (panel-fix): the short toast after a step, and what the next press will do for the glance card and
+/// the hint row. Null for <see cref="EscapeStep.None"/>: Esc is the game's and Shaper shows nothing.</summary>
+public static class ShaperEscape
+{
+    /// <summary>Esc pressed with nothing left to peel, before Shaper let Esc go back to the game (a tick later).</summary>
+    public const string Nothing = "Nothing to step back from";
+
+    /// <summary>What Esc just did ("Preview dropped").</summary>
+    public static string? Done(EscapeStep step) => step switch
+    {
+        EscapeStep.Disarm => "Tool put away",
+        EscapeStep.DropPreview => "Preview dropped",
+        EscapeStep.ClosePanel => "Panel closed",
+        EscapeStep.ClearSelection => "Selection cleared",
+        _ => null,
+    };
+
+    /// <summary>What the next Esc will do ("Drop preview").</summary>
+    public static string? Next(EscapeStep step) => step switch
+    {
+        EscapeStep.Disarm => "Put tool away",
+        EscapeStep.DropPreview => "Drop preview",
+        EscapeStep.ClosePanel => "Close panel",
+        EscapeStep.ClearSelection => "Clear selection",
+        _ => null,
+    };
+
+    /// <summary>The hint row's one word for the next Esc ("Drop").</summary>
+    public static string? Short(EscapeStep step) => step switch
+    {
+        EscapeStep.Disarm => "Put away",
+        EscapeStep.DropPreview => "Drop",
+        EscapeStep.ClosePanel => "Close",
+        EscapeStep.ClearSelection => "Clear",
+        _ => null,
+    };
 }
 
 /// <summary>Routes Shaper mode's mouse buttons: to the armed tool (with held repeats at the brush rate), else to the
@@ -86,13 +151,13 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
         return null;
     }
 
-    /// <summary>Which layer Esc peels: the tool, the preview, the window, the selection, then the mode.</summary>
+    /// <summary>Which layer Esc peels: the tool, the preview, the window, the selection; then none (Esc is the game's).</summary>
     public static EscapeStep Escape(bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
         toolArmed ? EscapeStep.Disarm
         : panelPreview ? EscapeStep.DropPreview
         : panelOpen ? EscapeStep.ClosePanel
         : anythingSelected ? EscapeStep.ClearSelection
-        : EscapeStep.EndMode;
+        : EscapeStep.None;
 
     /// <summary>A mouse button went down. <paramref name="click"/> is null when there is no aim point.</summary>
     public void Press(uint button, ShaperToolClick? click, long now, int strokesPerSecond)

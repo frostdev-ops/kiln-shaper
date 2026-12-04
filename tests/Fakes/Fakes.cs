@@ -49,6 +49,44 @@ public sealed class FakeWorld : IShaperWorld
 
     public bool? BlockOccupied(CellPos cell) => Blocks.TryGetValue(cell, out var b) ? b : null;
 
+    /// <summary>What the voxel ray counts as ground; null: a cell of <see cref="Cells"/> with some fill.</summary>
+    public Func<CellPos, bool>? Solid { get; set; }
+    /// <summary>False: the ray can't tell (Kiln.Queries off, the area not loaded).</summary>
+    public bool RaysKnown { get; set; } = true;
+    public List<(WorldPosition From, WorldPosition To)> Rays { get; } = [];
+
+    /// <summary>An exact walk through the 0.5 m cells: the point where the segment enters the first solid cell.</summary>
+    public ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to)
+    {
+        Rays.Add((from, to));
+        if (!RaysKnown) return ShaperRayAnswer.Unknown("not loaded");
+        bool IsSolid(CellPos c) => Solid?.Invoke(c) ?? (Cells.TryGetValue(c, out var v) && v.Fill > 0);
+        double[] o = [from.X, from.Y, from.Z], d = [to.X - from.X, to.Y - from.Y, to.Z - from.Z];
+        double length = Math.Sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        for (int i = 0; i < 3; i++) d[i] /= length;
+        var cell = CellOf(from);
+        int[] c = [cell.X, cell.Y, cell.Z], step = new int[3];
+        double[] next = new double[3], delta = new double[3];
+        for (int i = 0; i < 3; i++)
+        {
+            step[i] = Math.Sign(d[i]);
+            delta[i] = step[i] == 0 ? double.PositiveInfinity : 0.5 / Math.Abs(d[i]);
+            double edge = (c[i] + (step[i] > 0 ? 1 : 0)) * 0.5;
+            next[i] = step[i] == 0 ? double.PositiveInfinity : (edge - o[i]) / d[i];
+        }
+        if (IsSolid(cell)) return ShaperRayAnswer.At(from);
+        while (true)
+        {
+            int axis = next[0] <= next[1] && next[0] <= next[2] ? 0 : next[1] <= next[2] ? 1 : 2;
+            double t = next[axis];
+            if (t > length) return ShaperRayAnswer.Clear;
+            c[axis] += step[axis];
+            next[axis] += delta[axis];
+            if (IsSolid(new CellPos(c[0], c[1], c[2])))
+                return ShaperRayAnswer.At(new WorldPosition(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t));
+        }
+    }
+
     public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings)
     {
         Jobs.Add((box, settings));

@@ -27,7 +27,7 @@ public sealed class PanelBlueprintTests
     {
         var b = Filled();
         Assert.Equal(["Garden shed", "Stone cottage", "village well", "market stall", "arch bridge", "Garden wall", "Lookout ring"], b.Items.Select(c => c.Name));
-        Assert.Equal(["On this PC", "On this PC", "Your server copy", "Server library", "Server library", "Gallery", "Gallery"], b.Items.Select(c => c.Badge));
+        Assert.Equal(["On this PC", "On this PC", "Your server copy", "Server library", "Server library", "Crucible", "Crucible"], b.Items.Select(c => c.Badge));
         Assert.Equal(3, b.Count(BlueprintTab.Mine)); Assert.Equal(2, b.Count(BlueprintTab.ThisServer)); Assert.Equal(2, b.Count(BlueprintTab.Gallery));
         b.Tab = BlueprintTab.ThisServer; Assert.All(b.Items, c => Assert.Equal(BlueprintSource.ServerLibrary, c.Source));
         b.Tab = BlueprintTab.Mine; Assert.All(b.Items, c => Assert.Contains(c.Source, new[] { BlueprintSource.ThisPc, BlueprintSource.ServerCopy }));

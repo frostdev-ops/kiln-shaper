@@ -120,7 +120,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
             title = action.Id;
             entries.Add("/sh " + action.Usage);
             if (action.Id == "brush")
-                entries.Add("Size is the radius in cells. Strength is 0 to 1. Firm, fading and soft edges use falloff=none, linear or smooth. Hold left click to shape at the aim point. Each dab is a separate undo step. Add at=x,y,z to apply a typed sample at once.");
+                entries.Add("//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 to 64). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each dab is its own undo step. Add at=x,y,z to apply one dab there at once.");
         }
         else return No(RefusalCode.BadArguments, "That help topic isn't ready or isn't known. Try /sh help for the groups.");
         var pages = Pack(entries);

@@ -39,6 +39,10 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend) : IDisposable
     public int FaceCount => faces.Length;
     public int FallbackBudget { get; set; } = 2_000;
     public (WorldPosition Min, WorldPosition Max, Color Colour)? Box { get; private set; }
+    /// <summary>Optional colour for each kind (s5-holo: the brush hologram's blue and red). Null: <see cref="SurfacePreview.Colour"/>.</summary>
+    public Func<PreviewColour, Color>? Colours { get; init; }
+    /// <summary>Optional change to the GPU batch's options (s5-holo: see-through where buried, its own priority). Null: the defaults.</summary>
+    public Func<WorldFaceOptions, WorldFaceOptions>? Style { get; init; }
     public void Begin(uint id)
     {
         Clear(); Id = id;
@@ -64,15 +68,17 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend) : IDisposable
         Thinned = layers.Values.Any(x => x.Thinned);
         faces = layers.OrderBy(x => x.Key).SelectMany(x => x.Value.Faces.Select(f => WorldFace.CellSide(
             new Vector3((float)(((long)f.Cell.X - reference.X) * preview.CellSize), (float)(((long)f.Cell.Y - reference.Y) * preview.CellSize), (float)(((long)f.Cell.Z - reference.Z) * preview.CellSize)),
-            (float)preview.CellSize, (WorldCellSide)f.Direction, SurfacePreview.Colour((PreviewColour)x.Key)))).ToArray();
+            (float)preview.CellSize, (WorldCellSide)f.Direction, ColourOf((PreviewColour)x.Key)))).ToArray();
         batch?.Dispose(); batch = null;
         if (backend.Available && faces.Length > 0 && faces.All(InNativeRange))
         {
-            batch = backend.Create(faces, new() { Origin = Origin, Depth = WorldFaceDepth.TestedOrPlain, Priority = 50 });
+            var options = new WorldFaceOptions { Origin = Origin, Depth = WorldFaceDepth.TestedOrPlain, Priority = 50 };
+            batch = backend.Create(faces, Style is { } style ? style(options) with { Origin = Origin } : options);
             if (!batch.Live) { batch.Dispose(); batch = null; }
         }
         return true;
     }
+    private Color ColourOf(PreviewColour kind) => Colours?.Invoke(kind) ?? SurfacePreview.Colour(kind);
     private static bool InNativeRange(WorldFace f)
     {
         bool In(Vector3 p) => Math.Abs(p.X) <= 65536 && Math.Abs(p.Y) <= 65536 && Math.Abs(p.Z) <= 65536;

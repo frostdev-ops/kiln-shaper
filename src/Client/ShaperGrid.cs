@@ -63,6 +63,29 @@ public static class ShaperAim
         return grid.CellOf(hit);
     }
 
+    /// <summary>The farthest a brush ray's start moves forward from the camera, in metres.</summary>
+    public const double MaxCameraSkipMetres = 16;
+
+    /// <summary>Where a brush's view ray starts: on the view axis about at the character (the third-person camera's distance
+    /// from what it looks at), like the game's own crosshair trace, so nothing between the camera and the character catches
+    /// it and the camera's distance never moves the landing.</summary>
+    public static WorldPosition BrushRayOrigin(WorldPosition camera, Vector3 forward, double cameraDistance)
+    {
+        double d = double.IsFinite(cameraDistance) ? Math.Clamp(cameraDistance, 0, MaxCameraSkipMetres) : 0;
+        var f = forward.LengthSquared() > 1e-12f ? Vector3.Normalize(forward) : Vector3.UnitZ;
+        return new WorldPosition(camera.X + f.X * d, camera.Y + f.Y * d, camera.Z + f.Z * d);
+    }
+
+    /// <summary>For a crosshair hit on the ground: the cell it met and the cell in front of that face. The game moves its
+    /// point 1 cm into the surface or back toward the camera; a step along the normal settles both.</summary>
+    public static (CellPos Solid, CellPos Outside) GroundCells(ShaperGrid grid, WorldPosition hit, Vector3 normal)
+    {
+        var u = normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : Vector3.UnitY;
+        double inward = grid.CellSize * 0.25;
+        var solid = grid.CellOf(new WorldPosition(hit.X - u.X * inward, hit.Y - u.Y * inward, hit.Z - u.Z * inward));
+        return (solid, HitCell(grid, hit, u, faceSide: true));
+    }
+
     /// <summary>The air distance after <paramref name="notches"/> of the wheel (one metre each; two beyond 16 m).</summary>
     public static double Wheel(double metres, int notches)
     {
@@ -98,6 +121,31 @@ public static class ShaperHud
     }
 
     private static string M(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>Shaper mode's hint row (panel-fix, <see cref="ShaperHints"/>): what the buttons and keys do in a word or two
+    /// (the armed tool's click, else the corners; Tab for the tools; Esc when it has a layer to peel), and the status apart:
+    /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
+    public static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
+        double? airMetres, IShaperTool? tool, EscapeStep esc)
+    {
+        if (!connected) return new([], "Waiting for the server", ShaperHints.ModePriority);
+        if (!canUse) return new([], "You can't use Kiln Shaper on this server", ShaperHints.ModePriority);
+        var hints = new List<ShaperHint>();
+        if (tool is not null) hints.Add(ShaperHint.Left(tool.RepeatPerSecond > 0 ? "Shape" : "Place"));
+        else
+        {
+            hints.Add(ShaperHint.Left("Corner 1"));
+            hints.Add(ShaperHint.Right("Corner 2"));
+        }
+        hints.Add(ShaperHint.Press("Tab", "Tools"));
+        if (ShaperEscape.Short(esc) is { } next) hints.Add(ShaperHint.Press("Esc", next));
+        string what = selection.Selection is { } w
+            ? string.Create(CultureInfo.InvariantCulture, $"{SelectionFactory.Describe(w.Shape)} {w.Bounds.SizeX} × {w.Bounds.SizeY} × {w.Bounds.SizeZ} cells")
+            : selection.Pos1 is not null || selection.Pos2 is not null ? "One corner set" : "Nothing selected";
+        if (airMetres is { } a) what += string.Create(CultureInfo.InvariantCulture, $" · aim {a:0} m");
+        if (temporary) what += " · Temporary";
+        return new(hints, what, ShaperHints.ModePriority);
+    }
 }
 
 /// <summary>The player's Kiln Shaper settings (<c>kiln-shaper-client.json</c>). The mode key is on Kiln's Keys page.</summary>
@@ -118,6 +166,14 @@ public sealed class ShaperClientSettings
     /// <summary>Keep drawing the selection's outline, a little dimmer, after leaving Shaper mode (s1-tools).</summary>
     [Comment("Keep showing your selection's outline, a little dimmer, after you leave Shaper mode. Clearing the selection removes it.")]
     public bool KeepSelectionShown { get; set; } = true;
+
+    /// <summary>Show a see-through preview of what a held Shaper Brush would do where it lands (s5-holo draws it).</summary>
+    [Comment("Show a see-through preview of what your Shaper Brush would do where you aim it.")]
+    public bool ShowBrushHologram { get; set; } = true;
+
+    /// <summary>The Shaper Brush's settings, kept across sessions (s3-brush; written by the game, not meant for editing).</summary>
+    [Comment("Your Shaper Brush's settings, as //brush last set them. Kiln Shaper keeps this up to date; type //brush to change it.")]
+    public string Brush { get; set; } = "";
 
     /// <summary>Projected faces drawn per frame when depth-tested world faces are unavailable.</summary>
     [Comment("Preview detail without see-through faces. Lower this if the game feels slower while a preview is showing."), Range(100, 10000)]

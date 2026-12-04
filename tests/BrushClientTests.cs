@@ -61,7 +61,7 @@ public sealed class BrushClientTests
         var tool = panel.ArmedTool!;
         Assert.True(tool.TryWheel(1, KeyMods.Alt, false));
         Assert.True(tool.TryWheel(1, KeyMods.Shift, false));
-        tool.Primary(new(new(0, 0, 0), true, KeyMods.None, false));
+        tool.Primary(new(new(0, 0, 0), false, KeyMods.None, false)); // on the ground: a brush never dabs in the air
         Assert.Equal("0.55", session.Sent[0].Args.Get("strength"));
         Assert.Equal(3, session.Sent[0].Args.GetInt("radius"));
         Assert.False(session.Sent[0].Flags.HasFlag(RequestFlags.Preview));
@@ -75,13 +75,13 @@ public sealed class BrushClientTests
         var parameters = Settings().Set("radius", 6.5).Set("size", 6.5).Items.ToDictionary();
         Assert.True(panel.ArmTool(new("brush", Parameters: parameters), "Brush: Add", 10));
         var tool = panel.ArmedTool!;
-        tool.Primary(new(new(0, 0, 0), true, KeyMods.None, false));
+        tool.Primary(new(new(0, 0, 0), false, KeyMods.None, false)); // on the ground: a brush never dabs in the air
         // The server reaches ceil(6.5) = 7 cells from the aim point: the dab keeps the typed size, with no box of its own.
         Assert.Equal("6.5", session.Sent[0].Args.Get("radius"));
         Assert.Null(session.Sent[0].Selection);
         Assert.True(tool.TryWheel(1, KeyMods.Shift, false));
         session.Answer(session.Sent[0].Id); panel.Tick();
-        tool.Primary(new(new(0, 0, 0), true, KeyMods.None, false));
+        tool.Primary(new(new(0, 0, 0), false, KeyMods.None, false)); // on the ground: a brush never dabs in the air
         Assert.Equal(2, session.Sent.Count);
         Assert.Equal(8, session.Sent[^1].Args.GetInt("radius"));
     }
@@ -91,13 +91,16 @@ public sealed class BrushClientTests
     {
         var session = new PanelSessionTests.Session();
         using var feature = Feature(session);
-        Assert.False(feature.TryCommand("brush", Settings()));
+        // s3-brush: with no panel, the Shaper Brush in hand still takes the settings (it needs no mode).
+        Assert.True(feature.TryCommand("brush", Settings()));
+        Assert.Single(session.Brushes);
         using var panel = new ShaperPanel(session);
         session.Grant = ShaperGrant.None;
         Assert.False(feature.TryCommand("brush", Settings()));
         Assert.Null(panel.ArmedTool);
         Assert.False(feature.TryCommand("other", Settings()));
         Assert.Empty(session.Sent);
+        Assert.Single(session.Brushes);
     }
 
     [Theory]
@@ -139,5 +142,59 @@ public sealed class BrushClientTests
         public double RepeatPerSecond => rate;
         public int Count { get; private set; }
         public void Primary(ShaperToolClick click) => Count++;
+    }
+
+    [Fact]
+    public void A_forwarded_brush_goes_to_the_brush_in_hand_and_the_panel_s_own_doesn_t_arm_twice()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        using var feature = Feature(session);
+        Assert.True(feature.TryCommand("brush", Settings()));
+        var preset = Assert.Single(session.Brushes);
+        Assert.Equal(new Ops.BrushPreset("add", 2, 0.5, "linear", Pattern: "9"), preset);
+        Assert.NotNull(panel.ArmedTool);
+        panel.Disarm();
+        Assert.True(feature.TryCommand("brush", Settings().Set(Ops.BrushPreset.SetKey, "1")));
+        Assert.Equal(2, session.Brushes.Count);
+        Assert.Null(panel.ArmedTool); // Start shaping armed the panel's own
+    }
+
+    [Fact]
+    public void Start_shaping_also_sets_the_shaper_brush_up_and_says_the_answer()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        var said = new List<string>();
+        panel.Say = said.Add;
+        var draft = new PanelDraft("brush", Parameters: new Dictionary<string, string>
+        {
+            ["kind"] = "smooth", ["radius"] = "6", ["size"] = "6", ["strength"] = "0.5", ["falloff"] = "smooth", ["material"] = "0",
+            ["height"] = "8", ["merge"] = "0",
+        });
+        typeof(ShaperPanel).GetMethod("StartShaping", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(panel, [draft, "Brush: Smooth"]);
+        Assert.NotNull(panel.ArmedTool); // Shaper mode's brush, as before
+        var setUp = Assert.Single(session.Sent);
+        Assert.Equal("brush", setUp.Op);
+        Assert.Equal("1", setUp.Args.Get(Ops.BrushPreset.SetKey));
+        Assert.Equal("smooth", setUp.Args.Get("kind"));
+        Assert.Equal("6", setUp.Args.Get("radius"));
+        Assert.Equal("none", setUp.Args.Get("pattern")); // material 0: the ground's own
+        Assert.Equal("none", setUp.Args.Get("mask"));
+        Assert.False(setUp.Args.Has("height"));
+        session.Answer(setUp.Id);
+        panel.Tick();
+        Assert.Equal(["Done"], said);
+    }
+
+    [Fact]
+    public void The_panel_s_material_or_mix_and_mask_become_the_brush_s()
+    {
+        var a = Ops.BrushPreset.PanelSetUp(new Dictionary<string, string> { ["kind"] = "add", ["material"] = "9", ["mask"] = "surface" });
+        Assert.Equal("9", a.Get("pattern"));
+        Assert.Equal("surface", a.Get("mask"));
+        var b = Ops.BrushPreset.PanelSetUp(new Dictionary<string, string> { ["kind"] = "paint", ["material"] = "9", ["pattern"] = "9:2,12:1" });
+        Assert.Equal("9:2,12:1", b.Get("pattern"));
     }
 }

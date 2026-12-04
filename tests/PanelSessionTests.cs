@@ -7,8 +7,11 @@ using Xunit;
 namespace KilnShaper.Tests;
 public sealed class PanelSessionTests
 {
-    internal sealed class Session : IShaperSession
+    internal sealed class Session : IShaperSession, KilnShaper.Tools.IShaperBrushHost
     {
+        /// <summary>s3-brush: settings a forwarded //brush gave the Shaper Brush.</summary>
+        public List<KilnShaper.Ops.BrushPreset> Brushes = [];
+        public void UseBrush(KilnShaper.Ops.BrushPreset preset) => Brushes.Add(preset);
         public bool Connected { get; set; } = true;
         public ShaperGrant Grant { get; set; } = new(true, true, "admin", ShaperTabs.All, 4_000_000, 100, 10, false, true, true, true, true, false, 64, "Ready");
         public ShaperSelectionState Selection { get; set; } = new(1, new(SelectionShape.Cuboid, new(0, 0, 0, 2, 2, 2), 1, []), new(0, 0, 0), new(1, 1, 1), 8);

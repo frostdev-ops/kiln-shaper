@@ -53,7 +53,7 @@ public sealed class PanelAReviewTests
         var reach = new Dictionary<string, string>
         {
             ["ShareClientRuntime"] = "blueprints", ["PropsClientRuntime"] = "props", ["TuningClientRuntime"] = "tuning",
-            ["BrushClientRuntime"] = "ground", ["ZonesClientRuntime"] = "zones",
+            ["BrushClientRuntime"] = "ground", ["ZonesClientRuntime"] = "zones", ["BrushHologram"] = "ground",
         };
         var features = OperationRegistry.DiscoverTypes<IShaperClientFeature>(Mod).Select(t => t.Name).ToArray();
         Assert.NotEmpty(features);

@@ -275,10 +275,12 @@ public sealed class ChestPanelTab : IShaperPanelTab
         if (ui.Selectable("The item's own rarity", draft.MaxRarity is null)) draft = draft with { MaxRarity = null };
         foreach (var rarity in Enum.GetValues<ItemRarity>())
         {
-            if ((int)rarity > 0) ui.SameLine();
+            string chip = draft.MaxRarity == rarity ? "Chosen" : "Choose";
+            // A rarity and its button stay together; the pair wraps instead of running past the card (panel-fix).
+            if ((int)rarity > 0) PanelLayout.SameLineIfFits(ui, ui.MeasureText(rarity.ToString()).Width + ui.MeasureText(chip).Width + 24 * ui.Scale);
             ui.Text(RarityColor(rarity), rarity.ToString());
             ui.SameLine();
-            if (ui.SmallButton((draft.MaxRarity == rarity ? "Chosen" : "Choose") + "##rarity" + rarity)) draft = draft with { MaxRarity = rarity };
+            if (ui.SmallButton(chip + "##rarity" + rarity)) draft = draft with { MaxRarity = rarity };
         }
         ui.Separator("Lock");
         bool locked = draft.LockItem != 0;
@@ -387,7 +389,9 @@ public sealed class ChestPanelTab : IShaperPanelTab
     {
         using var id = ui.Id(label);
         if (ui.SmallButton("-")) value = (int)Math.Clamp((long)value - 1, min, max);
-        ui.SameLine(); ui.Slider(label, ref value, min, max);
+        ui.SameLine();
+        ui.NextItemWidth(-(ui.MeasureText(label).Width + ui.MeasureText("+").Width + 30 * ui.Scale)); // the label and + stay inside the card
+        ui.Slider(label, ref value, min, max);
         ui.SameLine(); if (ui.SmallButton("+")) value = (int)Math.Clamp((long)value + 1, min, max);
         return value;
     }

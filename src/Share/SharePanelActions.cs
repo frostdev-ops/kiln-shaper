@@ -37,7 +37,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     private readonly Dictionary<string, UiImage?> images = [];
     private Dictionary<string, byte[]> pictures = [];
     private ShareGalleryPage page = new([], null, []);
-    private string status = "Choose a saved blueprint, browse the gallery, or enter a share code.";
+    private string status = "Choose a saved blueprint, look on Crucible, or enter a Crucible code.";
     private bool disposed, wasConnected;
     private Task completion = Task.CompletedTask;
     public Task Completion { get { lock (gate) return completion; } }
@@ -59,7 +59,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     private void Result(ShaperResult result) => answers.Enqueue(result);
     private void Refusal(ShaperRefusal refusal) => answers.Enqueue(refusal);
     private void Say(string text) { lock (gate) if (!disposed) status = text; }
-    private void Run(Func<CancellationToken, Task> action)
+    private void Run(Func<CancellationToken, Task> action, string canceled = "Blueprint task canceled. Nothing was placed.")
     {
         lock (gate)
         {
@@ -69,7 +69,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             completion = Task.Run(async () =>
             {
                 try { await action(token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { Say("Blueprint task canceled. Nothing was placed."); }
+                catch (OperationCanceledException) { Say(canceled); }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ShareGalleryException or HttpRequestException or JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException)
                 {
                     Say(e is InvalidDataException or ShareGalleryException ? e.Message : "The blueprint task could not finish. Try again.");
@@ -160,7 +160,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         try { code = ShareGalleryClient.Code(canonicalCode); } catch (InvalidDataException e) { Say(e.Message); return; }
         Run(async cancel =>
         {
-            Say("Fetching blueprint…"); byte[] bytes = await gallery.FetchAsync(code, cancel).ConfigureAwait(false);
+            Say("Getting the blueprint from Crucible…"); byte[] bytes = await gallery.FetchAsync(code, cancel).ConfigureAwait(false);
             bool replaced = File.Exists(Path.Combine(personalDirectory, code + ".kschem"));
             SharePersonalFiles.Save(personalDirectory, code, bytes, cancel);
             Say(replaced ? $"Saved {code}, replacing the copy with the same name. Refresh your blueprints to use it."
@@ -176,30 +176,77 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             Pull(name, op == "share.library" || args.GetBool("library")); return true;
         }
         if (op != "schem" || action != "load") return false;
-        if (!SchematicShareCodes.TryNormalize(name, out var canonical)) return false;
+        if (!ShareGalleryClient.TryCode(name, out var canonical)) return false;
         ImportCode(canonical); return true;
     }
+    /// <summary>Share on Crucible, step one: the card that says what is shared and who can open it. Nothing leaves the
+    /// PC until the player presses Share on Crucible (<see cref="ConfirmShare"/>).</summary>
     public void Share(SchematicLibraryEntry entry)
     {
         if (!session.Grant.Share) { Say("You cannot share blueprints on this server."); return; }
+        lock (gate) { if (disposed) return; shareEntry = entry; uploadPath = entry.Path; thumbnailPath = ""; toolsWanted = true; toolMode = "share"; }
+        Say($"Press Share on Crucible to share “{entry.Name}”.");
+    }
+    /// <summary>Shares the chosen build on Crucible. Its Crucible code works at once for anyone who has it. Without a
+    /// sign-in the share is link only and this game keeps its owner key, so <see cref="RemoveShared"/> can take it back.</summary>
+    public void ConfirmShare()
+    {
+        SchematicLibraryEntry? entry; lock (gate) entry = shareEntry;
+        if (entry is null) { Say("Choose a blueprint to share first."); return; }
+        if (!session.Grant.Share) { Say("You cannot share blueprints on this server."); return; }
         Run(async cancel =>
         {
+            Say("Sharing on Crucible…");
             byte[] bytes = ReadPersonal(entry);
-            if (!await gallery.CanShareAsync(cancel).ConfigureAwait(false))
-            {
-                byte[] thumbnail = SharePersonalFiles.Thumbnail(bytes);
-                string folder = Path.Combine(exportDirectory, "share-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
-                string picture = Path.Combine(folder, "preview.png"); File.WriteAllBytes(picture, thumbnail);
-                string text = "Upload it on frostdev.io to get a share code. Blueprint file: " + entry.Path + ". Picture: " + picture;
-                lock (gate) { uploadPath = entry.Path; thumbnailPath = picture; toolsWanted = true; toolMode = "share"; }
-                Say(text); await desktop.OpenUrlAsync(ShareGalleryClient.UploadPage + "#share").WaitAsync(cancel).ConfigureAwait(false); return;
-            }
             var tags = entry.Tags.Where(ShareGalleryClient.AllowedTags.Contains).Distinct().Take(8).ToArray();
             var receipt = await gallery.ShareAsync(bytes, entry.Name, tags, SharePersonalFiles.Thumbnail(bytes), cancel).ConfigureAwait(false);
             lock (gate) { sharedCode = receipt.Code; toolsWanted = true; toolMode = "receipt"; }
             Say(receipt.Code + " · " + receipt.Message);
+        }, "Sharing stopped before Crucible answered. Try again.");
+    }
+    /// <summary>To list the build for everyone: a signed-in player shares its file on Crucible's Blueprints page. This
+    /// opens that page and saves a picture next to the file for the form (the page reads the picture saved in the
+    /// build when it has one).</summary>
+    public void ListOnCrucible()
+    {
+        SchematicLibraryEntry? entry; lock (gate) entry = shareEntry;
+        if (entry is null) { Say("Choose a blueprint to share first."); return; }
+        Run(async cancel =>
+        {
+            byte[] bytes = ReadPersonal(entry);
+            string folder = Path.Combine(exportDirectory, "share-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
+            string picture = Path.Combine(folder, "preview.png"); File.WriteAllBytes(picture, SharePersonalFiles.Thumbnail(bytes));
+            lock (gate) { uploadPath = entry.Path; thumbnailPath = picture; }
+            Say("On Crucible's page, sign in and choose this file: " + entry.Path + ". Picture, if it asks: " + picture);
+            await desktop.OpenUrlAsync(ShareGalleryClient.SharePage).WaitAsync(cancel).ConfigureAwait(false);
         });
     }
+    /// <summary>Takes the last share back off Crucible (its code stops working).</summary>
+    public void RemoveShared()
+    {
+        string code; lock (gate) code = sharedCode;
+        if (code.Length == 0) { Say("Nothing to remove."); return; }
+        RemoveCode(code);
+    }
+    /// <summary>Takes a share back off Crucible: one in <see cref="SavedShares"/>, or the signed-in account's. One that
+    /// is already gone is dropped from the list too.</summary>
+    public void RemoveCode(string code)
+    {
+        Run(async cancel =>
+        {
+            Say("Removing it from Crucible…");
+            bool removed = await gallery.RemoveAsync(code, cancel).ConfigureAwait(false);
+            lock (gate) { if (sharedCode == code) { sharedCode = ""; if (toolMode == "receipt") toolMode = ""; } }
+            Say(removed ? $"Removed from Crucible. The code {code} no longer works; copies people saved keep working for them."
+                : $"{code} was already gone from Crucible.");
+        }, "Removing stopped before Crucible answered. Try again.");
+    }
+    /// <summary>This game's signed-out shares, newest first, each removable with <see cref="RemoveCode"/>.</summary>
+    public IReadOnlyList<ShareOwnerKey> SavedShares => gallery.SavedShares;
+    /// <summary>The Crucible code of the last share, until it is removed.</summary>
+    public string? SharedCode { get { lock (gate) return sharedCode.Length == 0 ? null : sharedCode; } }
+    /// <summary>The picture saved for Crucible's share form (empty until <see cref="ListOnCrucible"/>).</summary>
+    public string PicturePath { get { lock (gate) return thumbnailPath; } }
     public void Export(SchematicLibraryEntry entry)
     {
         lock (gate) { if (disposed) return; exportEntry = entry; toolsWanted = true; toolMode = "export"; }
@@ -208,13 +255,17 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     {
         Run(async cancel =>
         {
-            Say(own ? "Finding your uploads…" : "Finding shared blueprints…");
-            var found = own ? await gallery.OwnAsync(cancel).ConfigureAwait(false) : await gallery.BrowseAsync(search, tag, offset, cancel).ConfigureAwait(false);
+            Say(own ? "Finding what you shared…" : "Looking on Crucible…");
+            bool account = !own || await gallery.CanShareAsync(cancel).ConfigureAwait(false);
+            var found = !account ? new ShareGalleryPage([], null, []) : own ? await gallery.OwnAsync(cancel).ConfigureAwait(false)
+                : await gallery.BrowseAsync(search, tag, offset, cancel).ConfigureAwait(false);
             lock (gate) { page = found; pictures = []; }
-            Say(found.Items.Count == 0 ? "No shared blueprints found." : "Choose a blueprint to save it in your library.");
-            if (own) return; // Pending owner uploads deliberately have no public thumbnail/file route.
+            Say(!account ? (gallery.SavedShares.Count == 0 ? "Nothing shared from this game yet." : "Shared from this game: copy a code or remove a share.")
+                : found.Items.Count == 0 ? (own ? "Nothing shared from your Crucible account yet." : "No blueprints found on Crucible.")
+                : "Choose a blueprint to save it in your library.");
             using var slots = new SemaphoreSlim(4);
-            await Task.WhenAll(found.Items.Select(async entry =>
+            // a hidden share has no public picture or file until the Kiln team is done with it; a taken-down one has none
+            await Task.WhenAll(found.Items.Where(entry => entry.State is not ("hidden" or "removed")).Select(async entry =>
             {
                 await slots.WaitAsync(cancel).ConfigureAwait(false);
                 try

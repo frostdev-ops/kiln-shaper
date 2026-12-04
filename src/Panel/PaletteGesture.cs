@@ -143,4 +143,27 @@ public static class PanelEscape
     public static PanelBack Step(bool flyout, bool palette, bool more, bool armed, bool preview) =>
         flyout ? PanelBack.CloseFlyout : palette ? PanelBack.ClosePalette : more ? PanelBack.CloseMore
         : armed ? PanelBack.Disarm : preview ? PanelBack.DropPreview : PanelBack.ClosePanel;
+
+    /// <summary>The footer's Esc button: what the next Esc does (panel-fix).</summary>
+    public static string Label(PanelBack step) => step switch
+    {
+        PanelBack.CloseFlyout => "Esc · Close picker",
+        PanelBack.ClosePalette => "Esc · Close tools",
+        PanelBack.CloseMore => "Esc · Fewer options",
+        PanelBack.Disarm => "Esc · Put tool away",
+        PanelBack.DropPreview => "Esc · Drop preview",
+        _ => "Esc · Close",
+    };
+
+    /// <summary>The toast after Esc did <paramref name="step"/> (panel-fix); <paramref name="panelCloses"/>: closing the ring
+    /// closed the panel too (no job behind it).</summary>
+    public static string Done(PanelBack step, bool panelCloses = false) => step switch
+    {
+        PanelBack.CloseFlyout => "Material picker closed",
+        PanelBack.ClosePalette => panelCloses ? "Panel closed" : "Tool ring closed",
+        PanelBack.CloseMore => "More options closed",
+        PanelBack.Disarm => "Tool put away",
+        PanelBack.DropPreview => "Preview dropped",
+        _ => "Panel closed",
+    };
 }
