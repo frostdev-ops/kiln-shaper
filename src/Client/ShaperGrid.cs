@@ -131,7 +131,8 @@ public static class ShaperHud
         if (!connected) return new([], "Waiting for the server", ShaperHints.ModePriority);
         if (!canUse) return new([], "You can't use Kiln Shaper on this server", ShaperHints.ModePriority);
         var hints = new List<ShaperHint>();
-        if (tool is not null) hints.Add(ShaperHint.Left(tool.RepeatPerSecond > 0 ? "Shape" : "Place"));
+        if (tool?.Hints is { Count: > 0 } own) hints.AddRange(own);
+        else if (tool is not null) hints.Add(ShaperHint.Left(tool.RepeatPerSecond > 0 ? "Shape" : "Place"));
         else
         {
             hints.Add(ShaperHint.Left("Corner 1"));

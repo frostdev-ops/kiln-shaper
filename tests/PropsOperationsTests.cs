@@ -105,7 +105,7 @@ public sealed class PropsOperationsTests
     }
 
     [Fact]
-    public void Non_unit_scale_is_refused_instead_of_silently_shrunk()
+    public void Non_unit_scale_stays_instead_of_being_silently_shrunk()
     {
         var f = new PropsFixture();
         f.Props.ScaleAvailable = false; // a game build without Kiln's build.prop_scale
@@ -113,7 +113,8 @@ public sealed class PropsOperationsTests
         var ctx = f.Context("prop-move", new ShaperArgs().Set("dx", 1), selection: new CuboidSelection(new(0, 0, 0, 8, 8, 8)));
         new MovePropsOperation(f.Props).Footprint(ctx, out var refusal);
         Assert.NotNull(refusal);
-        Assert.Contains("Scaled props can't be moved", refusal.Text);
+        // props-clear: the shared object rule leaves it where it is and says why.
+        Assert.Contains("1 resized object stayed where it is: this server can't place objects at a different size.", refusal.Text);
     }
 
     [Fact]
@@ -249,7 +250,7 @@ public sealed class PropsOperationsTests
     }
 
     [Fact]
-    public async Task Removing_scaled_props_warns_that_undo_restores_normal_size()
+    public async Task Removing_scaled_props_warns_that_undo_may_bring_them_back_at_their_usual_size()
     {
         var f = new PropsFixture();
         f.Props.ScaleAvailable = false; // a game build without Kiln's build.prop_scale
@@ -260,7 +261,7 @@ public sealed class PropsOperationsTests
         Assert.Null(refusal);
         var result = await op.RunAsync(ctx);
         Assert.True(result.Ok);
-        Assert.Contains("Undo brings it back at normal size.", result.Text);
+        Assert.Contains("1 resized object may come back at its usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
         Assert.Equal(0, f.World.Groups);
         Assert.Empty(f.Props.Removed);
     }
@@ -356,7 +357,12 @@ internal sealed class PropsFixture
 
 internal sealed class PropsBackendFake : IPropWorld
 {
-    public PropCatalogue Catalogue { get; } = new([PropsCatalogueTests.Chair], () => []);
+    public PropCatalogue Catalogue { get; set; } = new([PropsCatalogueTests.Chair], () => []);
+    /// <summary>Filled item slots per object (missing: 0; null: can't be read).</summary>
+    public readonly Dictionary<EntityId, int?> ItemsIn = [];
+    public int? ItemsInside(EntityId entity) => ItemsIn.TryGetValue(entity, out var n) ? n : 0;
+    /// <summary>The template each placement asked for, in placement order.</summary>
+    public readonly List<Guid> PlacedTemplates = [];
     public readonly Dictionary<EntityId, PlacedProp> Live = [];
     public readonly List<(WorldPosition Position, uint Item, Quaternion Rotation)> Placements = [];
     public readonly List<EntityId> Removed = [];
@@ -379,11 +385,28 @@ internal sealed class PropsBackendFake : IPropWorld
         if (RefusePlace) return EntityId.None;
         Placements.Add((p, item, q));
         Scales.Add(scale);
+        PlacedTemplates.Add(t.Id);
         var id = new EntityId(next++);
-        Live[id] = PropsFixture.Chair(id, p) with { Rotation = q, ItemId = item == uint.MaxValue ? 0 : item, Scale = new(scale ?? 1) };
+        Live[id] = PropsFixture.Chair(id, p) with { Template = t.Id, TemplateName = t.Name, Rotation = q, ItemId = item == uint.MaxValue ? 0 : item, Scale = new(scale ?? 1) };
         return id;
     }
-    public bool Remove(EntityId e, BuildOptions o) { LastOptions = o; Removed.Add(e); return Live.Remove(e); }
+    /// <summary>prop-hands review: entities whose removal Kiln refuses.</summary>
+    public readonly HashSet<EntityId> RefuseRemove = [];
+    public bool Remove(EntityId e, BuildOptions o) { LastOptions = o; if (RefuseRemove.Contains(e)) return false; Removed.Add(e); return Live.Remove(e); }
+    /// <summary>prop-hands: a Kiln with an in-place move (Build.SetPropTransform): the same entity moves.</summary>
+    public bool MoveInPlaceAvailable { get; set; }
+    public string? RefuseMoveInPlace;
+    public readonly List<(EntityId Entity, WorldPosition Position, Quaternion Rotation, float? Scale)> MovedInPlace = [];
+    public PropActionResult MoveInPlace(EntityId entity, WorldPosition position, Quaternion rotation, float? scale, BuildOptions options)
+    {
+        LastOptions = options;
+        if (RefuseMoveInPlace is { } why) return PropActionResult.Refused(why);
+        if (!Live.TryGetValue(entity, out var prop)) return PropActionResult.Refused("It's gone.");
+        MovedInPlace.Add((entity, position, rotation, scale));
+        Live[entity] = prop with { Position = position, Rotation = rotation };
+        return PropActionResult.Done();
+    }
+    public string NameOf(PlacedProp prop) => Catalogue.ResolveObject(prop.Template)?.DisplayName ?? prop.TemplateName;
 }
 
 internal sealed class PropsWorldFake : IShaperWorld

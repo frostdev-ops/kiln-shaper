@@ -71,11 +71,27 @@ public sealed record OperationOutcome(bool Ok, RefusalCode Code, string Text, lo
     {
         if (job.Succeeded)
             return Done(job.NotUndoable ? $"{done} It was too big to keep in your undo history." : done, job.CellsChanged, job.JournalId);
+        // perf-mod: what a chunked write managed stays as one undo entry (and is kept like any edit).
+        if (job.Partial && job.CellsChanged > 0)
+            return Done(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Stopped partway{(job.Canceled || string.IsNullOrWhiteSpace(job.Reason) ? "" : " (" + job.Reason.TrimEnd('.') + ")")}: {job.CellsChanged:N0} cells changed. Undo takes them back."),
+                job.CellsChanged, job.JournalId);
+        if (job.Partial && job.Canceled) return Refused(RefusalCode.Failed, "Canceled. Nothing was changed.");
         if (job.Canceled)
             return Refused(RefusalCode.Failed, job.RollbackComplete ? "Canceled. Everything it changed is back as it was."
                 : "Canceled. Some of what it changed could not be put back.");
         return Refused(RefusalCode.WorldRefused, string.IsNullOrWhiteSpace(job.Reason) ? "The world refused the change." : job.Reason);
     }
+}
+
+/// <summary>perf-mod: an operation whose <see cref="IShaperOperation.Footprint"/> needs slow, pure work first (a blueprint's
+/// first decode). The pipeline waits for it before the footprint and every check after it, so the work runs off the tick
+/// and the footprint, still worked out on the tick, finds it done.</summary>
+public interface IShaperWarmUp
+{
+    /// <summary>The work, or null when there is none (the usual case: the request goes on at once, as before). Tick thread.
+    /// A failure is not reported from here: the footprint, then without the work done, refuses in words as it always did.</summary>
+    Task? WarmUp(OperationContext context);
 }
 
 /// <summary>One Shaper operation: <c>set</c>, <c>replace</c>, <c>copy</c>, <c>pos1</c>, <c>undo</c>... Each lane adds its
@@ -213,6 +229,50 @@ public sealed class OperationContext
 
     /// <summary>Waits for the next server tick.</summary>
     public Task NextTick() => nextTick();
+
+    /// <summary>Runs pure work off the tick (perf-mod: Kiln's task pool through <see cref="ShaperServices.Tasks"/>, inline
+    /// without one) and continues on the tick with its result. The work gets the request's cancellation and may only touch
+    /// what it was handed: no Kiln tick-only API, no player state.</summary>
+    public Task<T> OffTick<T>(string name, Func<CancellationToken, T> work) =>
+        (Services?.Tasks ?? InlineShaperTasks.Instance).Run(name, work, Cancel);
+
+    /// <summary>perf-mod: how many <see cref="OffTick"/> calls may run at once (Kiln runs two tasks per mod; 1 inline).</summary>
+    public int Parallelism => Services?.Tasks is { OffTick: true } tasks ? Math.Max(1, tasks.Parallelism) : 1;
+
+    /// <summary>perf-mod: up to this many cell tests (<see cref="ISelection.ScanCells"/>, and cells in its box; about half a
+    /// millisecond) a count runs on the tick at once; more goes to a Kiln task.</summary>
+    public const long InlineScanCells = 1 << 16;
+
+    /// <summary>perf-mod: counts a selection's cells when they aren't known yet (a curve, sphere, cylinder or outline visits
+    /// every cell): a small one here at once, a big one off the tick. Its <see cref="ISelection.CellCount"/> answers at once
+    /// afterwards. Returns it.</summary>
+    public Task<ISelection> Counted(ISelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (selection.CellCountKnown) return Task.FromResult(selection);
+        // The box bounds it too: a curve's ScanCells is its estimate, (length + 1) × its cross-section, which a short,
+        // thick one (one point: a ball) is far over.
+        if (selection.ScanCells <= InlineScanCells && selection.Bounds.Count <= InlineScanCells)
+        {
+            _ = selection.CellCount;
+            return Task.FromResult(selection);
+        }
+        return OffTickCount(selection);
+    }
+
+    private async Task<ISelection> OffTickCount(ISelection selection)
+    {
+        await OffTick("shaper.count", _ => selection.CellCount);
+        return selection;
+    }
+
+    /// <summary>perf-mod (box-cap review): set by the request pipeline; takes from the player's budget for a shape about to
+    /// be counted, and gives the refusal when it is spent.</summary>
+    public Func<ISelection, string?>? CountCharge { get; init; }
+
+    /// <summary>perf-mod (box-cap review): before a new curve, sphere, cylinder or outline is counted (a box or a shape
+    /// counted once never is), one from the player's read budget; null when taken (or nothing charges), else why not.</summary>
+    public string? ChargeCount(ISelection selection) => selection.CellCountKnown ? null : CountCharge?.Invoke(selection);
 
     /// <summary>Runs one sliced edit (Kiln.Build's <c>StartJob</c>) with this request's <see cref="Edit"/> settings: reports
     /// progress to the player every few ticks, cancels it when the request is canceled (Kiln.Build puts back what it

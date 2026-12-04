@@ -6,16 +6,33 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Props;
 
-/// <summary>In-world prop tool: click stages a frozen preview in M3's panel; Enter follows its existing apply path.</summary>
-public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession session, Func<PanelDraft, bool> stage) : IShaperTool
+/// <summary>In-world prop tool: click stages a frozen preview in M3's panel; Enter follows its existing apply path.
+/// prop-hands: a held object (picked up or copied) is put down the same way: the click previews it at the aim point with the
+/// tool's grid, snap, lift and turn, and Enter puts it down. <paramref name="keyName"/>: the key in use for a hands-on key
+/// (null: unbound), for the hint row.</summary>
+public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession session, Func<PanelDraft, bool> stage,
+    Func<PropHandKey, string?>? keyName = null) : IShaperTool
 {
-    public string Name => model.Tool.FreeHammer ? "Free hammer placement" : model.Tool.Template?.DisplayName ?? "Props";
-    public string ClickHint => model.Tool.FreeHammer ? "Use the hammer as usual · Wheel: distance · Q + wheel: height" : "Left click: preview prop · Right click: select prop";
+    private readonly Func<PropHandKey, string?> keyName = keyName ?? DefaultKey;
+
+    /// <summary>The keys Shaper registers (Kiln's Keys page may change them).</summary>
+    public static string DefaultKey(PropHandKey key) => key switch { PropHandKey.PickUp => "F", PropHandKey.Copy => "C", _ => "E" };
+
+    public string Name => model.Held is { } held ? (held.Copy ? "Copying " : "Moving ") + held.Name
+        : model.Tool.FreeHammer ? "Free hammer placement" : model.Tool.Template?.DisplayName ?? "Props";
+    public string ClickHint => model.Held is not null ? "Left click: see it there · Enter: put it down · Esc: put it back"
+        : model.Tool.FreeHammer ? "Use the hammer as usual · Wheel: distance · Q + wheel: height" : "Left click: preview prop · Right click: select prop";
     public double RepeatPerSecond => 0;
     public void Primary(ShaperToolClick click)
     {
         var tool = model.Tool;
-        if (click.Repeat || tool.Template is null || model.Snapshot.Target is not { } point) return;
+        if (click.Repeat || model.Snapshot.Target is not { } point) return;
+        if (model.Held is not null)
+        {
+            if (model.HeldDraft(point, (click.Mods & KeyMods.Shift) != 0, session.Temporary) is { } put) stage(put);
+            return;
+        }
+        if (tool.Template is null) return;
         var args = new Dictionary<string, string>
         {
             ["template"] = tool.Template.Id.ToString("D"), ["free"] = tool.FreeRotation ? "1" : "0",
@@ -23,6 +40,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         void Number(string key, double value) => args[key] = value.ToString("R", CultureInfo.InvariantCulture);
         Number("x", point.X); Number("y", point.Y); Number("z", point.Z);
         Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
+        if (!PropScales.IsNormal(tool.Scale)) Number("scale", tool.Scale);
         if (stage(new("prop-place", Temporary: session.Temporary, Parameters: args, Refund: tool.Refund)))
             model.Tool = tool with { Refund = false };
     }
@@ -42,4 +60,35 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
             : tool with { Distance = Math.Clamp(tool.Distance + steps * .5, 2, 64) };
         return true;
     }
+
+    /// <summary>prop-hands: the hint row. Holding: where the click puts it. Aiming at an object: its name and the hands-on keys,
+    /// or why it can't be picked up. Otherwise Shaper's usual "Place".</summary>
+    public IReadOnlyList<ShaperHint>? Hints => Hint(model, keyName);
+
+    /// <summary>The hint row for <paramref name="model"/>'s state (the tool's and the tab's; tests read it).</summary>
+    public static IReadOnlyList<ShaperHint>? Hint(PropsClientModel model, Func<PropHandKey, string?>? keyName = null)
+    {
+        keyName ??= DefaultKey;
+        if (model.Held is { } held)
+        {
+            var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? "Copy " + Short(held.Name) + " here" : "Put " + Short(held.Name) + " here") };
+            if (held.Copy) holding.Add(ShaperHint.Left("Keep copying", "Shift"));
+            if (held.Staged) holding.Add(ShaperHint.Press("Enter", held.Copy ? "Place it" : "Put it down"));
+            return holding;
+        }
+        var hints = new List<ShaperHint>();
+        if (model.Tool.Template is not null || model.Tool.FreeHammer) hints.Add(ShaperHint.Left("Place"));
+        if (model.Snapshot.Look is { } look)
+        {
+            string name = Short(look.Name);
+            if (keyName(PropHandKey.PickUp) is { } pick)
+                hints.Add(ShaperHint.Press(pick, look.CanMove ? "Pick up " + name
+                    : "Can't pick up " + name + (look.MoveBrief is { } why ? ": " + why : "")));
+            if (look.CanCopy && keyName(PropHandKey.Copy) is { } copy) hints.Add(ShaperHint.Press(copy, "Copy"));
+            if (look.CanPlace && keyName(PropHandKey.PlaceMore) is { } more) hints.Add(ShaperHint.Press(more, "Place more"));
+        }
+        return hints.Count == 0 ? null : hints;
+    }
+
+    private static string Short(string name) => name.Length <= 32 ? name : name[..31] + "…";
 }

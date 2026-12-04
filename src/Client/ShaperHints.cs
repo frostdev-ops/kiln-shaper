@@ -6,14 +6,14 @@ namespace KilnShaper.Client;
 public enum ShaperHintInput { LeftClick, RightClick, Wheel, Key }
 
 /// <summary>One hint: what to press and a short word for what it does ("Corner 1"). <see cref="Key"/> is the key cap's text
-/// for <see cref="ShaperHintInput.Key"/> ("Tab", "Ctrl+Z"), or the modifier held with the wheel ("Shift"; empty: none).</summary>
+/// for <see cref="ShaperHintInput.Key"/> ("Tab", "Ctrl+Z"), or the modifier held with the wheel or a click ("Shift"; empty: none).</summary>
 public readonly record struct ShaperHint(ShaperHintInput Input, string Label, string Key = "")
 {
-    /// <summary>Left click: <paramref name="label"/>.</summary>
-    public static ShaperHint Left(string label) => new(ShaperHintInput.LeftClick, label);
+    /// <summary>Left click: <paramref name="label"/>; with <paramref name="mods"/> held ("Shift"; empty: none, s7-curve).</summary>
+    public static ShaperHint Left(string label, string mods = "") => new(ShaperHintInput.LeftClick, label, mods);
 
-    /// <summary>Right click: <paramref name="label"/>.</summary>
-    public static ShaperHint Right(string label) => new(ShaperHintInput.RightClick, label);
+    /// <summary>Right click: <paramref name="label"/>; with <paramref name="mods"/> held ("Shift"; empty: none, s7-curve).</summary>
+    public static ShaperHint Right(string label, string mods = "") => new(ShaperHintInput.RightClick, label, mods);
 
     /// <summary>The wheel, with <paramref name="mods"/> held ("Shift", "Alt"; empty: none).</summary>
     public static ShaperHint Wheel(string label, string mods = "") => new(ShaperHintInput.Wheel, label, mods);
@@ -105,7 +105,7 @@ public sealed class ShaperHintBoard
         {
             if (string.IsNullOrWhiteSpace(h.Label)) continue;
             if (line.Count > 0) x += between;
-            if (h.Input == ShaperHintInput.Key || h.Input == ShaperHintInput.Wheel && h.Key.Length > 0)
+            if (h.Input == ShaperHintInput.Key || h.Key.Length > 0)
             {
                 string text = h.Key.ToUpperInvariant();
                 float w = Math.Max(capHeight, measure(text, cap) + 10 * u);

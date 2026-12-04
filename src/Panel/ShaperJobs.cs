@@ -91,6 +91,7 @@ public static class ShaperJobs
             V("area", "cuboid", "Box", "sel", JobKind.Action, "sel.cuboid", "cuboid"), V("area", "sphere", "Ball", "sel", JobKind.Action, "sel.sphere", "sphere"),
             V("area", "ellipsoid", "Oval", "sel", JobKind.Action, "sel.ellipsoid", "ellipsoid"), V("area", "cylinder", "Round column", "sel", JobKind.Action, "sel.cylinder", "cylinder"),
             V("area", "polygon", "Outline", "sel", JobKind.Action, "sel.polygon", "polygon"),
+            V("area", "curve", "Curve", "sel", JobKind.Action, "sel.curve", "curve"),
         ]),
         new("history", 8, "History", "History", "Undo, redo or go back to an earlier change.", ShaperTabs.History, "history",
         [

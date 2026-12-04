@@ -56,6 +56,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private bool pointerYielded;
     private volatile bool modeOn;
     private volatile bool wandActive, playHudShown;
+    // s7-curve: curve mode's feature (its swept path and the curve's drawing), and the drawing of the last curve selection.
+    private CurveClientFeature? curveFeature;
+    private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Display)? curveDrawn;
     private volatile AimSnapshot? aim;
     private volatile ShaperSelectionState selection = Empty;
     private volatile ShaperGrant grant = ShaperGrant.None;
@@ -96,6 +99,19 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal Func<bool>? HudVisible { get; init; }
     /// <summary>The panel, for the tests (Start finds the real one).</summary>
     internal IShaperPanel? TestPanel { init => panel = value; }
+    /// <summary>The Shaper Brush, for the tests (Start makes the real one).</summary>
+    internal Tools.BrushController? TestBrush { get => brush; set => brush = value; }
+    /// <summary>The client features, for the tests (Start finds the real ones).</summary>
+    internal List<IShaperClientFeature> TestFeatures { init => features = value; }
+    /// <summary>Runs work on Kiln's tick thread (null: the mod's <c>Scheduler.Post</c>; tests: the harness's tick).</summary>
+    internal Action<Action>? TickPost { get; init; }
+    /// <summary>Warning lines for kiln.log (null: the mod's log; tests record them).</summary>
+    internal Action<string>? WarnLine { get; init; }
+    // hotfix-101: each part of the client tick runs on its own, so one that throws never takes the others (or the whole
+    // handler: Kiln drops a Client.Tick handler after 5 faults in a row) down with it.
+    private readonly TickGuard tickGuard;
+    /// <summary>The client tick's guard, for the tests.</summary>
+    internal TickGuard TestTickGuard => tickGuard;
 
     private static readonly ShaperSelectionState Empty = new(0, null, null, null, 0);
 
@@ -107,6 +123,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         airDistance = settings.Value.AirDistance;
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed));
+        tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
     }
 
     // ---- IShaperSession ----
@@ -118,6 +135,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public ShaperSelectionState Selection => selection;
 
     public bool Temporary { get; set; }
+
+    /// <inheritdoc/>
+    public CellPos? Aim => aim?.Cell;
 
     /// <summary>Whether Shaper mode is on.</summary>
     public bool ModeOn => modeOn;
@@ -148,6 +168,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void Cancel(uint id) => transport.Cancel(id);
 
+    /// <summary>Hands <paramref name="work"/> to Kiln's tick thread with the mod's <c>Scheduler.Post</c> (hotfix-101).</summary>
+    public void PostToTick(Action work) => (TickPost ?? context.Scheduler.Post)(work);
+
     // ---- lifecycle ----
 
     public void Start()
@@ -165,8 +188,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to start", e); }
         features = ShaperFeatures.StartClient(context, this, () => modeOn, (t, e) => Warn($"{t.Name} failed to start", e));
         var held = hands = Tools.WandHeld.Create();
+        curveFeature = features.OfType<CurveClientFeature>().FirstOrDefault();
         wand = new Tools.WandController(held, () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
-            () => Tools.WandInput.Hints(selection, modeKeyText), () => settings.Value.ShowHud, m => context.Log.Debug(m));
+            () => wand?.Tool() is { } tool ? Tools.WandInput.ToolHints(tool, selection, modeKeyText) : Tools.WandInput.Hints(selection, modeKeyText),
+            () => settings.Value.ShowHud, m => context.Log.Debug(m),
+            tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast));
         brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
             Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Info, SaveBrush, m => context.Log.Debug(m));
         GameClient.Tick += OnTick;
@@ -185,7 +211,25 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         return null;
     }
 
-    private void OnTick(in TickInfo tick)
+    private void OnTick(in TickInfo tick) => TickParts();
+
+    /// <summary>One client tick (the tests drive it): each part on its own (<see cref="TickGuard"/>), so a part that throws
+    /// is logged once with its stack and the rest still run. Never throws.</summary>
+    internal void TickParts()
+    {
+        tickGuard.Run("hello", TickHello);
+        tickGuard.Run("panel", TickPanel);
+        tickGuard.Run("wand and brush", TickHands);
+        tickGuard.Run("pointer", TickPointer);
+        tickGuard.Run("held click", TickHeldClick);
+        tickGuard.Run("mode", () =>
+        {
+            if (modeKey is { Key.IsNone: false } k) modeKeyText = k.Key.ToString();
+            TickMode();
+        });
+    }
+
+    private void TickHello()
     {
         // A new world (or none): forget the old session's answers; say hello again when there is a server to reach.
         uint session = GameClient.ClientWorldSession;
@@ -202,21 +246,33 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // exactly while this client doesn't read it (otherwise a client that stops reading waits for a word that never comes).
         else if (handSaid.Changed(hands?.ReadsHand == true) && transport.CanSend)
             transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
-        try { panel?.Tick(); }
-        catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
+    }
+
+    private void TickPanel() => panel?.Tick();
+
+    private void TickHands()
+    {
         // s1-tools: the Shaper Wand in the hand (no mode needed) takes the clicks while Shaper mode is off.
         // s3-brush: the Shaper Brush in the hand dabs with no mode. The item that left the hand lets go of the mouse first.
-        Tools.ShaperHands.Tick(hands?.BrushHeld == true, () => wand?.Tick(), () => brush?.Tick());
+        // Each item on its own too: a brush that throws must not stop the wand (or the other way round).
+        Tools.ShaperHands.Tick(hands?.BrushHeld == true, () => tickGuard.Run("wand", () => wand?.Tick()),
+            () => tickGuard.Run("brush", () => brush?.Tick()));
         wandActive = wand?.Held == true;
         brushActive = brush?.Held == true;
+    }
+
+    private void TickPointer()
+    {
         // A feature that needs the mouse (props' hammer) gets it: Shaper mode takes its input again without the buttons.
         bool yield = ShaperInput.Yielding(features);
         if (modeOn && input is { Active: true } && yield != pointerYielded && !HoldingOwnedKey()) BeginInput(retake: true);
+    }
+
+    private void TickHeldClick()
+    {
         // A held brush repeats at its rate (capped by the player's strokes per second).
         if (clicks.Holding)
             clicks.Tick(Environment.TickCount64, modeOn && !pointerYielded && input?.IsDown(VkLeft) == true, ToolClick);
-        if (modeKey is { Key.IsNone: false } k) modeKeyText = k.Key.ToString();
-        TickMode();
     }
 
     /// <summary>Shaper mode's part of the client tick (the tests drive it): the "mode off" toast once the player can see it,
@@ -321,7 +377,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public void OnWelcome(ShaperWelcome w)
     {
         Connected = true;
-        grant = w.Grant;
+        // Another protocol version: Shaper stays off here, and the player is told to update both sides.
+        grant = ShaperProtocol.ClientGrant(w);
         if (w.CellSize > 0) grid = new ShaperGrid(w.CellSize, w.Origin);
         var cells = grid;
         GameClient.Post(() => Tools.HeldBrush.UseGrid(cells));
@@ -635,6 +692,23 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private IShaperTool? ArmedTool() =>
         ShaperClickRouter.Armed(panel, features, (t, e) => Warn($"{t.Name} failed to say its tool", e));
 
+    // s7-curve: the first feature's tool for the wand (curve points), else none (the wand sets corners).
+    private IShaperTool? WandTool()
+    {
+        foreach (var f in features)
+        {
+            try
+            {
+                if (f.WandTool is { } t) return t;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Warn($"{f.GetType().Name} failed to say its wand tool", e);
+            }
+        }
+        return null;
+    }
+
     private ShaperToolClick? ToolClick() => ToolClick(KeyMods.None);
 
     private ShaperToolClick? ToolClick(KeyMods mods) => aim is { } a ? new ShaperToolClick(a.Cell, a.InAir, mods, false) { Ray = a.Ray } : null;
@@ -705,7 +779,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (style == Tools.SelectionStyle.Hidden) return;
         var s = selection;
         bool bright = style == Tools.SelectionStyle.Bright;
-        if (s.Selection is { } w)
+        if (s.Selection is { Shape: SelectionShape.Curve } cw) DrawCurve(e, g, cw, s.Cells, style);
+        else if (s.Selection is { } w)
         {
             var (min, max) = g.Corners(w.Bounds);
             var color = w.Shape == SelectionShape.Cuboid ? SelectionColor : ShapeBoundsColor;
@@ -713,10 +788,54 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             var top = new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2);
             if (bright) e.World.Label(top, Tools.SelectionDisplay.Label(w.Bounds), LabelColor);
         }
+        if (curveFeature?.Tool.Pending is { Count: > 1 } sweep) DrawSweep(e, g, sweep);
         if (s.Pos1 is { } p1) e.World.Marker(g.CenterOf(p1), Tools.SelectionDisplay.Tint(Corner1Color, style), bright ? 10 : 7, MarkerShape.Diamond);
         if (s.Pos2 is { } p2) e.World.Marker(g.CenterOf(p2), Tools.SelectionDisplay.Tint(Corner2Color, style), bright ? 10 : 7, MarkerShape.Square);
         // s5-holo's hologram shows where a held brush lands instead of the aim cell.
         if (aim is { } a && !(Tools.HeldBrush.Active && Tools.HeldBrush.HologramShowing)) e.World.Box(g.CornerOf(a.Cell), g.CornerOf(new CellPos(a.Cell.X + 1, a.Cell.Y + 1, a.Cell.Z + 1)), AimColor, 1.5f);
+    }
+
+    // s7-curve: a curve selection draws its path, its points (the first one green) and four rails along its edges; the drawing
+    // is worked out once per selection.
+    private void DrawCurve(RenderFrameEvent e, ShaperGrid g, SelectionWire w, long cells, Tools.SelectionStyle style)
+    {
+        var drawn = curveDrawn;
+        if (drawn is not { } d || !ReferenceEquals(d.Wire, w) || d.Grid != g)
+        {
+            d = (w, g, CurveDisplay.Of(w, cells, g));
+            curveDrawn = d;
+        }
+        bool bright = style == Tools.SelectionStyle.Bright;
+        if (d.Display is not { } c)
+        {
+            var (min, max) = g.Corners(w.Bounds);
+            e.World.Box(min, max, Tools.SelectionDisplay.Tint(ShapeBoundsColor, style), 1.5f);
+            return;
+        }
+        var line = Tools.SelectionDisplay.Tint(SelectionColor, style);
+        for (int i = 1; i < c.Line.Count; i++) e.World.Line(c.Line[i - 1], c.Line[i], line, bright ? 2.5f : 2);
+        var rail = Tools.SelectionDisplay.Tint(ShapeBoundsColor, style);
+        foreach (var r in c.Rails)
+            for (int i = 1; i < r.Count; i++) e.World.Line(r[i - 1], r[i], rail, 1.5f);
+        for (int i = 0; i < c.Points.Count; i++)
+            e.World.Marker(c.Points[i], Tools.SelectionDisplay.Tint(i == 0 ? Corner1Color : CurvePointColor, style), bright ? 9 : 6,
+                i == 0 ? MarkerShape.Diamond : MarkerShape.Circle);
+        if (bright) e.World.Label(c.Top, c.Label, LabelColor);
+    }
+
+    // s7-curve: the path a held sweep has recorded so far.
+    private static void DrawSweep(RenderFrameEvent e, ShaperGrid g, IReadOnlyList<CellPos> sweep)
+    {
+        int stride = Math.Max(1, sweep.Count / CurveDisplay.MaxSegments);
+        var last = g.CenterOf(sweep[0]);
+        for (int i = stride; ; i += stride)
+        {
+            int j = Math.Min(i, sweep.Count - 1);
+            var next = g.CenterOf(sweep[j]);
+            e.World.Line(last, next, AimColor, 2);
+            last = next;
+            if (j == sweep.Count - 1) break;
+        }
     }
 
     private AimSnapshot? ReadAim(ShaperGrid g, RenderCamera camera)
@@ -752,7 +871,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     }
 
     private static readonly Color SelectionColor = new(120, 200, 255, 230), ShapeBoundsColor = new(120, 200, 255, 120),
-        LabelColor = Color.White, Corner1Color = new(110, 220, 120), Corner2Color = new(90, 160, 255), AimColor = new(255, 230, 120, 200);
+        LabelColor = Color.White, Corner1Color = new(110, 220, 120), Corner2Color = new(90, 160, 255), AimColor = new(255, 230, 120, 200),
+        CurvePointColor = new(200, 230, 255);
 
     private sealed record AimSnapshot(CellPos Cell, bool InAir, AimRay? Ray);
 
@@ -767,11 +887,17 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         SaveBrush(preset);
     });
 
-    private void SaveBrush(Ops.BrushPreset preset)
+    /// <summary>Keeps <paramref name="preset"/> in the client settings file. Called on the game's main thread (the client
+    /// tick's brush sync, Client.Post work), but <c>ConfigFile.TrySet</c> is tick-thread only: the write goes to Kiln's tick
+    /// thread (hotfix-101: at world load it threw five ticks in a row and Kiln dropped the whole client tick).</summary>
+    internal void SaveBrush(Ops.BrushPreset preset)
     {
         string text = preset.Text;
-        if (settings.Value.Brush == text) return;
-        if (!settings.TrySet(BrushSettingKey, text, out string? error)) context.Log.Debug($"Kiln Shaper: the brush settings weren't saved: {error}");
+        PostToTick(() =>
+        {
+            if (settings.Value.Brush == text) return;
+            if (!settings.TrySet(BrushSettingKey, text, out string? error)) context?.Log.Debug($"Kiln Shaper: the brush settings weren't saved: {error}");
+        });
     }
 
     /// <summary>The settings file's key for <see cref="ShaperClientSettings.Brush"/>.</summary>
@@ -804,6 +930,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         Hints.Clear();
         wand?.Dispose();
         wand = null;
+        curveFeature = null;
+        curveDrawn = null;
         wandActive = false;
         brush?.Dispose();
         brush = null;

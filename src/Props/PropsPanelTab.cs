@@ -21,9 +21,17 @@ public sealed class PropsPanelTab : IShaperPanelTab
         var ui = container.Draw;
         var kit = container.Kit;
         var model = PropsClientModels.For(context.Session);
+        model.SeenTab(); // prop-hands: the tab being shown counts as the Props tool being out (the hands-on keys work)
         var state = model.Snapshot;
         var tool = model.Tool;
         if (state.Status == "Choose a prop from the pictures.") model.Load(search, category);
+        float side = kit.U(70), gap = kit.U(8), rowHeight = kit.U(102);
+        int columns = Math.Max(1, Math.Min(8, (int)(container.Area.Width / (side + gap))));
+        Hands();
+        // prop-hands: this frame's edits are applied as changes on top of the model's settings (Commit), never as a whole copy:
+        // a pick-up or put-back from a key on the client thread, or from Hands() above, must not be undone by this frame.
+        tool = model.Tool;
+        var frameTool = tool;
         ui.SectionDivider("Choose a prop");
         PanelLayout.Note(ui, "Props are kept in the world. They give nothing back when taken apart.");
         if (ui.SearchField("##props.find", ref search, "Search props")) model.Load(search, category);
@@ -31,8 +39,6 @@ public sealed class PropsPanelTab : IShaperPanelTab
         if (ui.TabStrip("##props.categories", state.Categories, ref categoryIndex))
         { category = state.Categories[categoryIndex]; model.Load(search, category); }
         float x = ui.Cursor.ScreenX, y = ui.Cursor.ScreenY;
-        float side = kit.U(70), gap = kit.U(8), rowHeight = kit.U(102);
-        int columns = Math.Max(1, Math.Min(8, (int)(container.Area.Width / (side + gap))));
         for (int i = 0; i < state.Choices.Length; i++)
         {
             var choice = state.Choices[i];
@@ -44,7 +50,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (item.Hovered) kit.Tip(px, py - kit.U(22), choice.DisplayName, container.Area.X + container.Area.Width);
             if (clicked)
             {
-                tool = tool with { Template = choice, Refund = false };
+                tool = tool with { Template = choice, Refund = false, Scale = 1 };
                 if (PropCatalogue.IsWall(choice.Name)) Stage("prop-place", choice);
             }
         }
@@ -54,7 +60,12 @@ public sealed class PropsPanelTab : IShaperPanelTab
         if (PanelLayout.Button(ui, kit, "More props##props.more", disabled: state.Next < 0, beside: true)) model.Load(search, category, state.Next);
         if (PanelLayout.Button(ui, kit, "Refresh props##props.refresh", beside: true)) model.Load(search, category, state.Offset);
         PanelLayout.Note(ui, $"{state.Total} props · {state.Status}");
-        ui.SectionDivider(tool.Template?.DisplayName ?? "Placement");
+        ui.SectionDivider(model.Held is { } holding ? (holding.Copy ? "Copying " : "Moving ") + holding.Name : tool.Template?.DisplayName ?? "Placement");
+        if (!PropScales.IsNormal(tool.Scale))
+        {
+            PanelLayout.Note(ui, string.Create(CultureInfo.InvariantCulture, $"Size: {tool.Scale:0.##} times the usual size (from the object it came from)."));
+            if (model.Held is null && PanelLayout.Button(ui, kit, "Usual size##props.size.usual")) tool = tool with { Scale = 1 };
+        }
         float distance = (float)tool.Distance, height = (float)tool.Height;
         Number(ui, kit, "Distance", ref distance, 2, 64, .5f);
         Number(ui, kit, "Up or down", ref height, -64, 64, .5f);
@@ -76,8 +87,13 @@ public sealed class PropsPanelTab : IShaperPanelTab
         else refund = false;
         tool = tool with { Distance = distance, Height = height, Snap = (PropSnap)snap, FreeRotation = free, Yaw = yaw, Pitch = pitch, Roll = roll,
             AlwaysShowWalls = alwaysWalls, FreeHammer = freeHammer, Refund = refund };
-        model.Tool = tool;
-        if (ui.ActionButton("Preview prop", options: new() { Disabled = tool.Template is null || state.Target is null })) Stage("prop-place", tool.Template);
+        Commit();
+        if (model.Held is not null)
+        {
+            if (ui.ActionButton("Preview the spot", options: new() { Disabled = state.Target is null }) && state.Target is { } spot &&
+                model.HeldDraft(spot, false, context.Session.Temporary) is { } put) container.Preview(put);
+        }
+        else if (ui.ActionButton("Preview prop", options: new() { Disabled = tool.Template is null || state.Target is null })) Stage("prop-place", tool.Template);
         ui.SectionDivider("Change props already in the world");
         if (PanelLayout.Button(ui, kit, "Select props in area##props.select.area")) model.Send("props-select");
         if (PanelLayout.Button(ui, kit, "Select aimed prop##props.select.aim", beside: true))
@@ -105,7 +121,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         if (!materialsRequested || materialWorld != Kiln.Client.ClientWorldSession)
         { materialsRequested = true; materialWorld = Kiln.Client.ClientWorldSession; model.LoadMaterials(); }
         if (state.Materials.Length == 0 && ui.ActionButton("Load hammer materials", UiButtonKind.Secondary)) model.LoadMaterials();
-        if (ui.ActionButton("Use the hammer's own material", UiButtonKind.Secondary)) model.Tool = tool = tool with { Material = 0 };
+        if (ui.ActionButton("Use the hammer's own material", UiButtonKind.Secondary)) { tool = tool with { Material = 0 }; Commit(); }
         ui.SearchField("##props.material.find", ref materialSearch, "Search hammer materials");
         DrawMaterials();
 
@@ -122,6 +138,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             {
                 if (template is null || state.Target is not { } p) return;
                 args["template"] = template.Id.ToString("D"); Set("x", p.X); Set("y", p.Y); Set("z", p.Z);
+                if (!PropScales.IsNormal(tool.Scale)) Set("scale", tool.Scale);
             }
             else
             {
@@ -129,7 +146,65 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 if (state.Selected > 0) args["picked"] = "1";
             }
             container.Preview(new PanelDraft(op, Temporary: context.Session.Temporary, Parameters: args, Refund: tool.Refund));
-            tool = tool with { Refund = false }; model.Tool = tool;
+            tool = tool with { Refund = false }; Commit();
+        }
+        // prop-hands: the object in hand, or the one aimed at, with its name and the hands-on buttons (their keys beside them).
+        void Hands()
+        {
+            string Key(PropHandKey key) => model.KeyName(key) is { } k ? " · " + k : "";
+            if (model.Held is { } held)
+            {
+                ui.SectionDivider(held.Copy ? "Copying" : "In your hands");
+                Named(held.Template.ItemId, held.Name);
+                PanelLayout.Note(ui, held.Copy
+                    ? "Aim where the copy goes and left click to see it there; Enter places it. Hold Shift on the click to keep copying."
+                    : "Aim where it goes and left click to see it there; Enter puts it down. It stays where it is until then. The grid, surface snap, lift and turning below work as for a new prop.");
+                if (held.Copy)
+                {
+                    bool keep = tool.KeepCopying;
+                    ui.Toggle("Keep copying after each one", ref keep);
+                    if (keep != tool.KeepCopying) model.Edit(t => t with { KeepCopying = keep });
+                }
+                if (PanelLayout.Button(ui, kit, (held.Copy ? "Stop copying" : "Put it back") + " · Esc##props.hands.back")) model.PutBack();
+                return;
+            }
+            ui.SectionDivider("Object you aim at");
+            if (state.Look is not { } look)
+            {
+                PanelLayout.Note(ui, $"Aim at an object to pick it up{Key(PropHandKey.PickUp)}, copy it{Key(PropHandKey.Copy)} or place more of it{Key(PropHandKey.PlaceMore)}.");
+                return;
+            }
+            Named(look.Icon, look.Name);
+            switch (PanelButtonRow.Draw(ui, kit,
+            [
+                new("Pick up" + Key(PropHandKey.PickUp) + "##props.hands.pick", Disabled: !look.CanMove),
+                new("Copy" + Key(PropHandKey.Copy) + "##props.hands.copy", Disabled: !look.CanCopy),
+                new("Place more" + Key(PropHandKey.PlaceMore) + "##props.hands.more", Disabled: !look.CanPlace),
+            ]))
+            {
+                case 0: model.PickUp(copy: false); break;
+                case 1: model.PickUp(copy: true); break;
+                case 2: model.PlaceMore(); break;
+            }
+            if (look.Move is { } cantMove) PanelLayout.Note(ui, cantMove);
+            if (look.Copy is { } cantCopy && cantCopy != look.Move) PanelLayout.Note(ui, cantCopy);
+        }
+        void Named(uint icon, string name)
+        {
+            float nx = ui.Cursor.ScreenX, ny = ui.Cursor.ScreenY, size = kit.U(48);
+            var (_, slot) = kit.Hit("##props.hands.icon", nx, ny, nx + size, ny + size);
+            kit.ItemSlot(nx, ny, nx + size, ny + size, icon == 0 ? null : Ui.ItemImage(new(icon)), false, slot);
+            if (icon == 0) kit.IconOr("icons.genericIcons.build", nx + size * .2f, ny + size * .2f, size * .6f, Color.White);
+            float room = Math.Max(kit.U(40), container.Area.X + container.Area.Width - (nx + size + gap) - kit.U(8));
+            kit.Text(nx + size + gap, ny + size / 2 - kit.U(10), kit.Fit(name, GameTextStyle.UiControl, 18, room), GameTextStyle.UiControl, 18);
+            PanelLayout.Block(ui, kit, nx, ny, nx + size + gap + room, ny + size);
+        }
+        void Commit()
+        {
+            if (tool == frameTool) return;
+            var (was, edited) = (frameTool, tool);
+            model.Edit(now => PropsClientModel.Merge(now, was, edited));
+            frameTool = tool;
         }
         void DrawMaterials()
         {
@@ -143,7 +218,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 kit.ItemSlot(px, py, px + side, py + side, material.Icon == 0 ? null : Ui.ItemImage(new(material.Icon)), tool.Material == material.Material, item);
                 if (material.Icon == 0) kit.IconOr("icons.genericIcons.build", px + side * .2f, py + side * .2f, side * .6f, Color.White);
                 kit.Text(px, py + side + kit.U(2), kit.Fit(material.DisplayName, GameTextStyle.UiControl, 15, side), GameTextStyle.UiControl, 15);
-                if (clicked) model.Tool = tool = tool with { Material = material.Material };
+                if (clicked) { tool = tool with { Material = material.Material }; Commit(); }
             }
             Grid(mx, my, choices.Length);
         }

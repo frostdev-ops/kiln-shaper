@@ -179,6 +179,38 @@ public sealed class ToolsMaterialNamesTests : IDisposable
     }
 
     [Fact]
+    public void Area_edits_offer_props_no_and_confirm_and_no_placeholders()
+    {
+        Assert.Equal(["props=no", "confirm", "noprops"], ShaperCommandTree.OptionWords("move <cells> [direction] [props=no] [confirm]"));
+        Assert.Equal(["ground", "blocks", "all", "props=no", "confirm", "noprops"],
+            ShaperCommandTree.OptionWords("excavate [ground|blocks|all] [mask=...] [props=no] [confirm]"));
+        Assert.Equal(["merge=yes", "air=yes", "props=no", "noprops"],
+            ShaperCommandTree.OptionWords("paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"));
+        Assert.Empty(ShaperCommandTree.OptionWords("hollow [wall thickness in cells]"));
+        Assert.Empty(ShaperCommandTree.OptionWords("flip [east-west|north-south|up-down]"));
+    }
+
+    [Fact]
+    public void Tab_offers_the_object_words_to_set_air_clear_and_the_clipboard_and_typed_lines_still_run()
+    {
+        var (kiln, ada, _) = Loaded();
+        using var __ = kiln;
+        Assert.Contains("props=no", Complete(kiln, ada, "//set air "));
+        Assert.Contains("confirm", Complete(kiln, ada, "//set air c"));
+        Assert.Contains("all", Complete(kiln, ada, "//excavate "));
+        Assert.Contains("confirm", Complete(kiln, ada, "//excavate all props=no c"));
+        Assert.Contains("confirm", Complete(kiln, ada, "//cut "));
+        Assert.Contains("props=no", Complete(kiln, ada, "//copy p"));
+        Assert.Contains("confirm", Complete(kiln, ada, "//move 2 east c"));
+        foreach (var line in new[] { "//set air props=no", "//set air confirm", "//excavate", "//excavate all confirm", "//cut confirm", "//copy noprops", "//move 2 east confirm" })
+        {
+            var r = kiln.RunCommand(ada, line);
+            Assert.True(r.Found, line);
+            Assert.Contains("Select an area first", r.Text);
+        }
+    }
+
+    [Fact]
     public void Tab_completes_materials_after_the_catalogue_loads()
     {
         var (kiln, ada, _) = Loaded();

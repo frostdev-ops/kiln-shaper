@@ -56,7 +56,7 @@ public abstract class PropReadOperation(IPropWorld props) : IShaperOperation
     public ShaperTabs Tab => ShaperTabs.Props;
     public OperationTraits Traits => OperationTraits.Props | OperationTraits.Read;
     public string PermissionNode => ShaperNodes.Props;
-    public string Usage => Id;
+    public virtual string Usage => Id;
     public virtual OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
         // The shared pipeline applies M1's read budget to every read-only Props request.
@@ -100,7 +100,7 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
             var a = context.World.CellOf(new(hit.X - 2, hit.Y - 2, hit.Z - 2));
             var b = context.World.CellOf(new(hit.X + 2, hit.Y + 2, hit.Z + 2));
             selected = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
-                .Where(p => Props.Catalogue.Resolve(p.Template.ToString()) is not null && (p.Flags & PropFlags.Altar) == 0)
+                .Where(p => Props.Catalogue.ResolveObject(p.Template) is not null && (p.Flags & PropFlags.Altar) == 0)
                 .OrderBy(p => DistanceSquared(p.Position, hit)).Take(1).ToArray();
         }
         else if (context.Selection is { } selection)
@@ -108,7 +108,7 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
             if (context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
                 return Task.FromResult(OperationOutcome.Refused(RefusalCode.TooLarge, "Select a smaller area first."));
             selected = Props.Query(selection.Bounds).Where(p => selection.Contains(context.World.CellOf(p.Position)) &&
-                (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.Resolve(p.Template.ToString()) is not null).ToArray();
+                (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.ResolveObject(p.Template) is not null).ToArray();
         }
         else return Task.FromResult(OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area or aim at a prop first."));
         if (!context.PreviewOnly) context.State.Extra["props.selection"] = selected;
@@ -121,7 +121,13 @@ public sealed class NearbyWallsOperation : PropReadOperation
 {
     private readonly IPlayerLocator players;
     public NearbyWallsOperation(ShaperServices services) : base(new KilnPropWorld(() => services.Settings.UnsafeProps)) => players = services.Players;
+    /// <summary>On a prop world and locator (tests).</summary>
+    public NearbyWallsOperation(IPropWorld props, IPlayerLocator players) : base(props) => this.players = players;
     public override string Id => "props-walls";
+    /// <summary>prop-hands: with <c>look.x</c>/<c>look.y</c>/<c>look.z</c> (the crosshair's hit) the answer also says what object
+    /// the player aims at (<see cref="PropLook"/>, under <c>look</c>): the Props tool's hint row and tab. It rides on this
+    /// once-a-second request, so it costs no extra reads.</summary>
+    public override string Usage => "props-walls [look.x look.y look.z]";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
         if (!players.TryGetPosition(context.Caller.Player, out var pos)) return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, "Your position isn't available yet."));
@@ -136,6 +142,18 @@ public sealed class NearbyWallsOperation : PropReadOperation
             // Marker size follows the variant and entity scale; it is intentionally not advertised as collision bounds.
             float width = p.TemplateName.Contains("Mini", StringComparison.OrdinalIgnoreCase) ? 1 : p.TemplateName.Contains("Wide", StringComparison.OrdinalIgnoreCase) ? 8 : 4;
             data.Set("w" + i, new PropWallOutline(p.Entity, p.Position, p.Rotation, Vector3.Abs(p.Scale) * new Vector3(width, 3, .2f)).Encode());
+        }
+        if (context.Args.Has(PropLook.X) && context.Args.TryGetDouble(PropLook.X, out double lx) && context.Args.TryGetDouble(PropLook.Y, out double ly) &&
+            context.Args.TryGetDouble(PropLook.Z, out double lz))
+        {
+            var hit = new WorldPosition(lx, ly, lz);
+            try
+            {
+                PropGeometry.Validate(hit);
+                if (PropHands.OnAim(players, context.Caller.Player, hit) && PropHands.Look(context, Props, hit)?.EncodeFitting() is { } look)
+                    data.Set(PropLook.Key, look);
+            }
+            catch (ArgumentException) { }
         }
         return Task.FromResult(OperationOutcome.Done("Invisible walls nearby.", data: data));
     }

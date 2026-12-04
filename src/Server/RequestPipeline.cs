@@ -106,7 +106,7 @@ public sealed class RequestPipeline
             if (!automatic) return SubmitCore(caller, request);
             if (!automaticPreviews.TryGetValue(caller.Player.Value, out var queue))
                 automaticPreviews[caller.Player.Value] = queue = new(nextTick ?? YieldTick);
-            return queue.Submit(() => SubmitCore(caller, request, automatic: true));
+            return queue.Submit(superseded => SubmitCore(caller, request, automatic: true, superseded));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -117,10 +117,15 @@ public sealed class RequestPipeline
 
     private static async Task YieldTick() => await Task.Yield();
 
-    private Task<OperationOutcome> SubmitCore(ShaperCaller caller, ShaperRequest request, bool automatic = false)
+    private Task<OperationOutcome> SubmitCore(ShaperCaller caller, ShaperRequest request, bool automatic = false,
+        CancellationToken superseded = default)
     {
         var player = caller.Player;
         var state = StateOf(player);
+        // A client that said hello with another protocol version can't read what the answer may carry (a curve, since 2):
+        // nothing runs for it, and it hears what to do. 0 is a player whose client never said hello (a typed command).
+        if (state.Protocol != 0 && state.Protocol != ShaperProtocol.Version)
+            return No(RefusalCode.ProtocolMismatch, ShaperProtocol.MismatchText);
         if (!Services.Registry.TryGet(request.Op, out var op))
             return No(RefusalCode.UnknownOperation, $"There's no Shaper action called \"{request.Op}\". Try /sh help.");
         // One hop: an operation may name another that answers this request (set water -> water.set).
@@ -149,91 +154,163 @@ public sealed class RequestPipeline
         ISelection? selection = state.Selection;
         if (request.Selection is { } wire)
         {
-            selection = SelectionFactory.TryCreate(wire, out var why);
-            if (selection is null) return No(RefusalCode.BadArguments, why);
+            // perf-mod: the held selection when the request carries that one (the panel sends it with every preview), so it is
+            // counted once.
+            if (state.Selection is { } held && wire.Equals(held.ToWire())) selection = held;
+            else
+            {
+                selection = SelectionFactory.TryCreate(wire, out var why, out bool spread);
+                if (selection is null) return No(spread ? RefusalCode.TooLarge : RefusalCode.BadArguments, why);
+            }
+            // s7-curve review, box-cap: a whole shape from the client gets the box cap (in TryCreate) and the same size check
+            // as //curve, before anything counts its cells.
+            if (SelectionLimits.TooBig(selection, grant) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         }
         if ((traits & OperationTraits.NeedsSelection) != 0 && selection is null)
             return No(RefusalCode.NoSelection, "Select an area first: set two corners (left and right click in Shaper mode, or /sh pos1 and /sh pos2).");
 
-        var cts = new CancellationTokenSource();
+        // perf-mod: an automatic preview also stops when a newer one replaces it.
+        var cts = superseded.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(superseded) : new CancellationTokenSource();
         var ctx = new OperationContext(caller, request, state, Services.World, grant, selection,
             p => replies.Progress(player, p), p => replies.Preview(player, p), cts.Token, Services, nextTick)
         {
             NodeCheck = node => grant.Admin || Policy.Permissions.Has(player, node),
+            // perf-mod (box-cap review): a new shape to count takes from the read budget first; brush-rated requests (curve
+            // points) are paced by the stroke rate already.
+            CountCharge = (traits & OperationTraits.Brush) != 0 ? null : _ => ChargeCount(state),
         };
-        var footprint = op.Footprint(ctx, out var refusal);
-        if (refusal is not null) { cts.Dispose(); return Task.FromResult(refusal); }
+        // perf-mod: slow, pure work the footprint needs (counting a curve's cells, a blueprint's first decode) runs off the
+        // tick first. Selection edits (free) charge and count their own selection after making it, so quick ones stay in order.
+        bool counts = (traits & OperationTraits.Free) == 0 && ((traits & OperationTraits.NeedsSelection) != 0 || request.Selection is not null);
+        if (counts && selection is not null && ctx.ChargeCount(selection) is { } busy)
+        {
+            cts.Dispose();
+            return No(RefusalCode.RateLimited, busy);
+        }
+        if (WarmUp(op, ctx, counts) is { IsCompleted: false } pending)
+            return AfterWarmUp(pending, player, state, new ActiveJob(request.Id, op.Id, cts), Checked);
+        return Checked();
 
-        bool edits = (traits & OperationTraits.Edits) != 0;
-        bool preview = (flags & RequestFlags.Preview) != 0;
-        if ((edits || footprint.Box is not null) && !Services.World.Available)
+        Task<OperationOutcome> Checked()
         {
-            cts.Dispose();
-            return No(RefusalCode.Unavailable, Services.World.WhyUnavailable);
-        }
-        if (grant.MaxCells > 0 && footprint.Cells > grant.MaxCells)
-        {
-            cts.Dispose();
-            return No(RefusalCode.TooLarge, $"That's {Num(footprint.Cells)} cells. You can change up to {Num(grant.MaxCells)} at once.");
-        }
-        if (edits && !preview && state.Job is not null)
-        {
-            cts.Dispose();
-            return No(RefusalCode.Busy, "Your last change is still running. Wait for it, or cancel it.");
-        }
-        if (!(automatic && preview) && !TakeRate(state, traits, preview, out var rate))
-        {
-            cts.Dispose();
-            return No(RefusalCode.RateLimited, rate);
-        }
+            var footprint = op.Footprint(ctx, out var refusal);
+            if (refusal is not null) { cts.Dispose(); return Task.FromResult(refusal); }
 
-        bool inBases = false;
-        var baseAreas = new List<CellBox>();
-        if (footprint.Box is { IsEmpty: false } box && (edits || preview))
-        {
-            var touched = Services.Guard.BasesTouching(player, box);
-            foreach (var t in touched)
-            {
-                baseAreas.Add(t.Area);
-                if (grant.Admin) continue;
-                if (!grant.Bases)
-                {
-                    cts.Dispose();
-                    return No(RefusalCode.Base, $"That reaches into {t.Name}. You can't use Kiln Shaper inside bases.");
-                }
-                if (!t.MayBuild)
-                {
-                    cts.Dispose();
-                    return No(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? $"You can't build in {t.Name}." : t.Reason);
-                }
-            }
-            if (!grant.Admin && grant.OwnBasesOnly && !Covered(box, touched.Where(t => t.MayBuild).Select(t => t.Area).ToList()))
+            bool edits = (traits & OperationTraits.Edits) != 0;
+            bool preview = (flags & RequestFlags.Preview) != 0;
+            if ((edits || footprint.Box is not null) && !Services.World.Available)
             {
                 cts.Dispose();
-                return No(RefusalCode.OutsideOwnBases, "Keep the change inside a base you may build in.");
+                return No(RefusalCode.Unavailable, Services.World.WhyUnavailable);
             }
-            inBases = touched.Count > 0;
-            bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
-            if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
+            if (grant.MaxCells > 0 && footprint.Cells > grant.MaxCells)
             {
-                var prot = Services.Guard.ProtectedIn(box).Where(p => p.Entity.IsNone ||
-                    footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity)).ToArray();
-                if (prot.Length > 0)
+                cts.Dispose();
+                return No(RefusalCode.TooLarge, $"That's {Num(footprint.Cells)} cells. You can change up to {Num(grant.MaxCells)} at once.");
+            }
+            if (edits && !preview && state.Job is not null)
+            {
+                cts.Dispose();
+                return No(RefusalCode.Busy, "Your last change is still running. Wait for it, or cancel it.");
+            }
+            if (!(automatic && preview) && !TakeRate(state, traits, preview, out var rate))
+            {
+                cts.Dispose();
+                return No(RefusalCode.RateLimited, rate);
+            }
+
+            bool inBases = false;
+            var baseAreas = new List<CellBox>();
+            if (footprint.Box is { IsEmpty: false } box && (edits || preview))
+            {
+                var touched = Services.Guard.BasesTouching(player, box);
+                foreach (var t in touched)
+                {
+                    baseAreas.Add(t.Area);
+                    if (grant.Admin) continue;
+                    if (!grant.Bases)
+                    {
+                        cts.Dispose();
+                        return No(RefusalCode.Base, $"That reaches into {t.Name}. You can't use Kiln Shaper inside bases.");
+                    }
+                    if (!t.MayBuild)
+                    {
+                        cts.Dispose();
+                        return No(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? $"You can't build in {t.Name}." : t.Reason);
+                    }
+                }
+                if (!grant.Admin && grant.OwnBasesOnly && !Covered(box, touched.Where(t => t.MayBuild).Select(t => t.Area).ToList()))
                 {
                     cts.Dispose();
-                    string what = prot[0].Name + (prot.Length > 1 ? $" and {prot.Length - 1} more" : "");
-                    return No(RefusalCode.Protected, grant.Admin
-                        ? $"{what} is in the way. Kiln Shaper leaves it alone; tick \"include protected\" to change it anyway."
-                        : $"{what} is in the way. Kiln Shaper leaves it alone; move the selection.");
+                    return No(RefusalCode.OutsideOwnBases, "Keep the change inside a base you may build in.");
+                }
+                inBases = touched.Count > 0;
+                bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
+                if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
+                {
+                    var prot = Services.Guard.ProtectedIn(box).Where(p => p.Entity.IsNone ||
+                        footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity)).ToArray();
+                    if (prot.Length > 0)
+                    {
+                        cts.Dispose();
+                        string what = prot[0].Name + (prot.Length > 1 ? $" and {prot.Length - 1} more" : "");
+                        return No(RefusalCode.Protected, grant.Admin
+                            ? $"{what} is in the way. Kiln Shaper leaves it alone; tick \"include protected\" to change it anyway."
+                            : $"{what} is in the way. Kiln Shaper leaves it alone; move the selection.");
+                    }
                 }
             }
-        }
 
-        bool temporary = (flags & RequestFlags.Temporary) != 0;
-        ctx.Edit = new EditSettings(caller.HistoryOwner, player, temporary, inBases,
-            grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, op.DisplayName);
-        if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
-        return Run(op, ctx, state, cts, edits && !preview, footprint, baseAreas, caller);
+            bool temporary = (flags & RequestFlags.Temporary) != 0;
+            ctx.Edit = new EditSettings(caller.HistoryOwner, player, temporary, inBases,
+                grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, op.DisplayName);
+            if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
+            return Run(op, ctx, state, cts, edits && !preview, footprint, baseAreas, caller);
+        }
+    }
+
+    /// <summary>perf-mod: the work before a request's checks: its selection's cells counted when it uses the selection and
+    /// they aren't known yet (a curve, sphere, cylinder or outline visits every cell: seconds for an admin's largest curve),
+    /// then the operation's own <see cref="IShaperWarmUp"/>. Null or completed: nothing to wait for.</summary>
+    private static Task? WarmUp(IShaperOperation op, OperationContext ctx, bool usesSelection)
+    {
+        var counting = usesSelection && ctx.Selection is { } selection ? ctx.Counted(selection) : null;
+        if (counting is null || counting.IsCompletedSuccessfully) return (op as IShaperWarmUp)?.WarmUp(ctx);
+        return CountThen(counting);
+
+        async Task CountThen(Task counted)
+        {
+            await counted;
+            if ((op as IShaperWarmUp)?.WarmUp(ctx) is { } more) await more;
+        }
+    }
+
+    /// <summary>perf-mod (box-cap review): one from the player's read budget for counting a new shape; null when taken, else
+    /// the refusal. Off for admins, as reads are.</summary>
+    private string? ChargeCount(PlayerShaperState state)
+    {
+        long now = clockMs();
+        if (state.Reads.TryTake(now)) return null;
+        double seconds = Math.Max(1, Math.Ceiling(state.Reads.WaitMs(now) / 1000.0));
+        return $"Too many new shapes too fast. Try again in {seconds.ToString(CultureInfo.InvariantCulture)} second{(seconds == 1 ? "" : "s")}.";
+    }
+
+    /// <summary>Waits for an operation's warm-up (<see cref="IShaperWarmUp"/>; the await comes back on the tick), then goes on
+    /// with the request's checks. A failed warm-up is left to the footprint to refuse. A cancel, the player leaving or the
+    /// server stopping meanwhile ends the request there: nothing was changed.</summary>
+    private async Task<OperationOutcome> AfterWarmUp(Task pending, EntityId player, PlayerShaperState state, ActiveJob warming,
+        Func<Task<OperationOutcome>> then)
+    {
+        state.WarmingUp = warming;
+        try { await pending; }
+        catch (Exception e) when (e is not OutOfMemoryException) { }
+        finally { if (ReferenceEquals(state.WarmingUp, warming)) state.WarmingUp = null; }
+        if (warming.Cancel.IsCancellationRequested || !states.TryGetValue(player.Value, out var now) || !ReferenceEquals(now, state))
+        {
+            warming.Cancel.Dispose();
+            return OperationOutcome.Refused(RefusalCode.Failed, "Canceled. Nothing was changed.");
+        }
+        return await then();
     }
 
     private async Task<OperationOutcome> Run(IShaperOperation op, OperationContext ctx, PlayerShaperState state,
@@ -263,17 +340,31 @@ public sealed class RequestPipeline
         }
         if (outcome.Ok && holdsJob && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
             Services.Kept.Record(box, caller.SteamId, baseAreas);
-        if (state.Revision != revision) replies.Selection(caller.Player, state.Snapshot());
+        // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
+        if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());
         return outcome;
     }
 
     /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs).</summary>
     public bool Cancel(EntityId player, uint id)
     {
-        if (!states.TryGetValue(player.Value, out var s) || s.Job is not { } job || (id != 0 && job.RequestId != id)) return false;
+        if (!states.TryGetValue(player.Value, out var s)) return false;
+        var job = s.Job is { } running && (id == 0 || running.RequestId == id) ? running
+            : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming : null;
+        if (job is null) return false;
         try { job.Cancel.Cancel(); }
         catch (ObjectDisposedException) { return false; }
+        catch (AggregateException e) { Services.Log($"Shaper: canceling a request: {e.InnerException?.Message ?? e.Message}"); }
         return true;
+    }
+
+    // review: a cancel's callbacks run in the canceling call; one that throws must not stop the others' cancels.
+    private void CancelQuietly(ActiveJob? job)
+    {
+        if (job is null) return;
+        try { job.Cancel.Cancel(); }
+        catch (ObjectDisposedException) { }
+        catch (AggregateException e) { Services.Log($"Shaper: canceling a request: {e.InnerException?.Message ?? e.Message}"); }
     }
 
     /// <summary>A player left: cancel their job, drop their history (their entity id goes to the next player) and state.</summary>
@@ -281,11 +372,8 @@ public sealed class RequestPipeline
     {
         if (automaticPreviews.Remove(player.Value, out var previews)) previews.Dispose();
         if (!states.Remove(player.Value, out var s)) return;
-        if (s.Job is { } job)
-        {
-            try { job.Cancel.Cancel(); }
-            catch (ObjectDisposedException) { }
-        }
+        CancelQuietly(s.Job);
+        CancelQuietly(s.WarmingUp);
         if (s.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(s.HistoryOwner);
     }
 
@@ -293,11 +381,10 @@ public sealed class RequestPipeline
     public void Clear()
     {
         foreach (var s in states.Values)
-            if (s.Job is { } job)
-            {
-                try { job.Cancel.Cancel(); }
-                catch (ObjectDisposedException) { }
-            }
+        {
+            CancelQuietly(s.Job);
+            CancelQuietly(s.WarmingUp);
+        }
         states.Clear();
         foreach (var previews in automaticPreviews.Values) previews.Dispose();
         automaticPreviews.Clear();

@@ -54,7 +54,7 @@ public abstract class GenerateOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, $"That {DisplayName.ToLowerInvariant()} doesn't fit these sizes.");
             return null;
         }
-        return new KernelCall((v, s) => ShapeOperations.Generate(v, s, mask, pattern, shape));
+        return new KernelCall((v, s) => ShapeOperations.Generate(v, s, mask, pattern, shape)) { Slices = true };
     }
 
     /// <summary>The shape's geometry for the selection's bounds.</summary>

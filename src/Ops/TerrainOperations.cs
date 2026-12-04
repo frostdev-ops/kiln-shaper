@@ -2,6 +2,8 @@ using KilnShaper.Core.Masks;
 using KilnShaper.Core.Ops;
 using KilnShaper.Core.Patterns;
 using KilnShaper.Operations;
+using KilnShaper.Props;
+using KilnShaper.Server;
 using KilnShaper.Protocol;
 using Ids = KilnShaper.Panel.ShaperToolIds;
 using CoreCell = KilnShaper.Core.Cell;
@@ -45,6 +47,15 @@ public static class GroundPattern
 /// it in the request pipeline unless an admin includes them.</summary>
 public sealed class ExcavateOperation : KernelOperation
 {
+    /// <summary>A dig that leaves objects alone (tests).</summary>
+    public ExcavateOperation() { }
+
+    /// <summary>The server's Clear: clearing everything removes objects through Kiln.Build.</summary>
+    public ExcavateOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+
+    /// <summary>A dig whose "everything" removes <paramref name="objects"/>' objects.</summary>
+    public ExcavateOperation(IPropWorld objects) : base(objects) { }
+
     /// <inheritdoc/>
     public override string Id => "excavate";
 
@@ -52,13 +63,22 @@ public sealed class ExcavateOperation : KernelOperation
     public override string DisplayName => "Dig out";
 
     /// <inheritdoc/>
-    public override string Usage => "excavate [ground|blocks|all] [mask=...]";
+    public override string Usage => "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]";
+
+    /// <inheritdoc/>
+    /// <remarks>Clearing everything (no mask) empties the selection, so its objects go too (<see cref="AreaObjects"/>);
+    /// ground or blocks only leave them.</remarks>
+    protected override bool EmptiesArea(OperationContext ctx) =>
+        FilterWord(ctx) is "all" or "everything" && KernelArgs.Mask(ctx, out _) is { } mask && ReferenceEquals(mask, CellMask.All);
+
+    private static string FilterWord(OperationContext ctx) =>
+        (ctx.Args.Get("filter") ?? AreaObjects.Word(ctx.Args.Positional(0)) ?? "all").ToLowerInvariant();
 
     /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
-        string word = (ctx.Args.Get("filter") ?? ctx.Args.Positional(0) ?? "all").ToLowerInvariant();
+        string word = FilterWord(ctx);
         ExcavationFilter? filter = word switch
         {
             "all" or "everything" => ExcavationFilter.All,
@@ -72,7 +92,7 @@ public sealed class ExcavateOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? "Dig out ground, blocks or all." : Usage);
             return null;
         }
-        return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f));
+        return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f)) { Slices = true };
     }
 }
 
@@ -101,7 +121,7 @@ public sealed class SmoothOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
             return null;
         }
-        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.Smooth(v, s, mask, p, strength)));
+        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.Smooth(v, s, mask, p, strength))) { Slices = true };
     }
 }
 
@@ -146,7 +166,7 @@ public sealed class FlattenOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
             return null;
         }
-        return new KernelCall((v, sl) => GroundPattern.With(pattern, v, p => EditOperations.Flatten(v, sl, mask, p, target, strength)));
+        return new KernelCall((v, sl) => GroundPattern.With(pattern, v, p => EditOperations.Flatten(v, sl, mask, p, target, strength))) { Slices = true };
     }
 }
 
@@ -170,8 +190,8 @@ public abstract class RaiseLowerOperation : KernelOperation
         }
         int offset = Sign * cells;
         // Lowering never adds ground, so it needs no material.
-        if (Sign < 0) return new KernelCall((v, s) => EditOperations.RaiseLower(v, s, mask, new SinglePattern(CoreCell.Air), offset));
-        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.RaiseLower(v, s, mask, p, offset)));
+        if (Sign < 0) return new KernelCall((v, s) => EditOperations.RaiseLower(v, s, mask, new SinglePattern(CoreCell.Air), offset)) { Slices = true };
+        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.RaiseLower(v, s, mask, p, offset))) { Slices = true };
     }
 }
 
@@ -244,7 +264,7 @@ public sealed class TapestryOperation : KernelOperation
             return null;
         }
         var cls = sample.Class;
-        return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls));
+        return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls)) { Slices = true };
     }
 }
 
@@ -281,7 +301,7 @@ public sealed class MasonryOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? (kind is null ? $"\"{word}\" isn't a masonry shape." : Usage));
             return null;
         }
-        return new KernelCall((v, s) => EditOperations.Masonry(v, s, mask, pattern, k, anchor));
+        return new KernelCall((v, s) => EditOperations.Masonry(v, s, mask, pattern, k, anchor)) { Slices = true };
     }
 
     /// <summary>A masonry shape by its name (M2's enum name, any case) or a short word.</summary>

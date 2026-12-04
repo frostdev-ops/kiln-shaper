@@ -33,7 +33,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         this.settings = settings;
         Registry = new OperationRegistry();
         Services = new ShaperServices(new KilnBuildWorld(), new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
-            new KeptAreas(), line => context.Log.Info(line)) { Water = new WaterOps.KilnWater() };
+            new KeptAreas(), line => context.Log.Info(line)) { Water = new WaterOps.KilnWater(), Tasks = new KilnShaperTasks(context) };
         Pipeline = new RequestPipeline(Services, new ShaperPolicy(new KilnPermissionSource(), settings), this,
             nextTick: async () => await context.Scheduler.NextTick());
     }
@@ -103,10 +103,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private ShaperWelcome Welcome(EntityId player, int protocol)
     {
         if (protocol != ShaperProtocol.Version)
-            return new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with
-            {
-                Text = "Your Kiln Shaper is a different version from the server's. Update it to use Shaper here.",
-            });
+            return new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with { Text = ShaperProtocol.MismatchText });
         var world = Services.World;
         return world.Available
             ? new ShaperWelcome(ShaperProtocol.Version, Pipeline.Grant(player), world.CellSize, world.Origin)
@@ -191,7 +188,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         }
         if (parsed.Op == "cancel")
         {
-            c.Reply(Pipeline.Cancel(player, 0) ? "Canceling your change; what it did so far is being put back." : "Nothing of yours is running.");
+            c.Reply(Pipeline.Cancel(player, 0) ? "Canceling your change." : "Nothing of yours is running.");
             return;
         }
         var caller = Caller(player, true, c.Source.Name);

@@ -2,20 +2,22 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed.</summary>
+/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed; hotfix-101: 1.0.1; 1.1.0: perf, curves, objects, hands-on props.</summary>
 public sealed class ReleaseTests
 {
     private static string Root => TuningTests.FindRoot();
 
     [Fact]
-    public void Shaper_is_version_1_0_0()
+    public void Shaper_is_version_1_1_0()
     {
         string project = File.ReadAllText(Path.Combine(Root, "KilnShaper.csproj"));
-        Assert.Contains("<Version>1.0.0</Version>", project);
-        Assert.Equal(new Version(1, 0, 0, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
+        Assert.Contains("<Version>1.1.0</Version>", project);
+        Assert.Equal(new Version(1, 1, 0, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
         foreach (var built in Directory.EnumerateFiles(Path.Combine(Root, "bin"), "kiln.mod.json", SearchOption.AllDirectories))
-            Assert.Contains("\"version\": \"1.0.0\"", File.ReadAllText(built));
-        Assert.StartsWith("## 1.0.0", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md")).First(l => l.StartsWith("## ", StringComparison.Ordinal)));
+            Assert.Contains("\"version\": \"1.1.0\"", File.ReadAllText(built));
+        // The newest released entry (an "## Unreleased" section for what is merged but not shipped may sit above it).
+        Assert.StartsWith("## 1.1.0", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md"))
+            .First(l => l.StartsWith("## ", StringComparison.Ordinal) && !l.StartsWith("## Unreleased", StringComparison.Ordinal)));
     }
 
     [Fact]

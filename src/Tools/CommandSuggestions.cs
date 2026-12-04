@@ -76,6 +76,16 @@ public sealed class CommandSuggestions(ShaperServices services, Func<EntityId, b
         catch (Exception e) when (e is not OutOfMemoryException) { return []; }
     }
 
+    /// <summary>s7-curve: <c>//sel</c>'s shape words.</summary>
+    public static IReadOnlyList<string> SelShapes(string prefix) => Filter(Operations.SelOperation.Words, prefix);
+
+    /// <summary>s7-curve: a curve's cross-sections, after <c>//sel curve</c>.</summary>
+    public static IReadOnlyList<string> CurveSections(string prefix) => Filter(["round", "flat"], prefix);
+
+    /// <summary>s7-curve: <c>//curve</c>'s actions and settings.</summary>
+    public static IReadOnlyList<string> CurveWords(string prefix) =>
+        Filter([.. Selections.CurveOperation.Actions, "toggle", "radius=", "width=", "height=", "size="], prefix);
+
     /// <summary>The brush's tools (<c>add</c>, <c>smooth</c>, ...).</summary>
     public static IReadOnlyList<string> BrushTools(string prefix) => Filter(Ops.BrushPreset.Kinds, prefix);
 

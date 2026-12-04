@@ -81,31 +81,35 @@ public static class EditOperations
     public static List<CellChange> Smooth(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, double strength = 1)
     {
         ValidateStrength(strength); ArgumentNullException.ThrowIfNull(pattern);
-        return Compute(volume, selection, mask, (p, c) =>
-        {
-            if (c.Class == MaterialClass.Block || strength == 0) return c;
-            int sum = c.Class == MaterialClass.Terrain ? c.Fill : 0;
-            foreach (var d in Faces.Neighbors) { var n = volume.GetOrAir(p, d); if (n.Class == MaterialClass.Terrain) sum += n.Fill; }
-            int oldFill = c.IsAir ? 0 : c.Fill;
-            byte fill = (byte)Math.Clamp(Math.Round(oldFill + (sum / 7.0 - oldFill) * strength, MidpointRounding.AwayFromZero), 0, 255);
-            if (fill == 0) return c.IsAir ? c : Cell.Air;
-            byte material = c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material;
-            return Cell.Of(material, fill);
-        });
+        return Compute(volume, selection, mask, (p, c) => SmoothCell(volume, pattern, strength, p, c), mayChangeAll: false);
+    }
+    /// <summary>One cell of <see cref="Smooth"/>.</summary>
+    internal static Cell SmoothCell(CellVolume volume, ICellPattern pattern, double strength, CellPos p, Cell c)
+    {
+        if (c.Class == MaterialClass.Block || strength == 0) return c;
+        int sum = c.Class == MaterialClass.Terrain ? c.Fill : 0;
+        foreach (var d in Faces.Neighbors) { var n = volume.GetOrAir(p, d); if (n.Class == MaterialClass.Terrain) sum += n.Fill; }
+        int oldFill = c.IsAir ? 0 : c.Fill;
+        byte fill = (byte)Math.Clamp(Math.Round(oldFill + (sum / 7.0 - oldFill) * strength, MidpointRounding.AwayFromZero), 0, 255);
+        if (fill == 0) return c.IsAir ? c : Cell.Air;
+        byte material = c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material;
+        return Cell.Of(material, fill);
     }
     /// <summary>Levels terrain to the top of targetY: fills below it and clears above, preserving building occupancy and paint.
     /// Existing terrain keeps its material. Newly filled cells use a terrain pattern.</summary>
     public static List<CellChange> Flatten(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int targetY, double strength = 1)
     {
         ValidateStrength(strength); ArgumentNullException.ThrowIfNull(pattern);
-        return Compute(volume, selection, mask, (p, c) =>
-        {
-            if (c.Class == MaterialClass.Block || strength == 0) return c;
-            int oldFill = c.IsAir ? 0 : c.Fill, target = p.Y <= targetY ? 255 : 0;
-            byte fill = Approach(oldFill, target, strength);
-            if (fill == 0) return c.IsAir ? c : Cell.Air;
-            return Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, fill);
-        });
+        return Compute(volume, selection, mask, (p, c) => FlattenCell(pattern, targetY, strength, p, c), mayChangeAll: false);
+    }
+    /// <summary>One cell of <see cref="Flatten"/>.</summary>
+    internal static Cell FlattenCell(ICellPattern pattern, int targetY, double strength, CellPos p, Cell c)
+    {
+        if (c.Class == MaterialClass.Block || strength == 0) return c;
+        int oldFill = c.IsAir ? 0 : c.Fill, target = p.Y <= targetY ? 255 : 0;
+        byte fill = Approach(oldFill, target, strength);
+        if (fill == 0) return c.IsAir ? c : Cell.Air;
+        return Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, fill);
     }
     /// <summary>Raises or lowers each selected column's top terrain by an integer number of cells. Raising fills above
     /// its old top, lowering removes from the top; neither translates the entire ground nor modifies buildings.</summary>
@@ -159,13 +163,18 @@ public static class EditOperations
             _ => Set(volume, selection, targets, pattern)
         };
     }
-    internal static List<CellChange> Compute(CellVolume volume, Selection selection, CellMask mask, Func<CellPos, Cell, Cell> transform)
+    internal static List<CellChange> Compute(CellVolume volume, Selection selection, CellMask mask, Func<CellPos, Cell, Cell> transform,
+        bool mayChangeAll = true)
     {
         ArgumentNullException.ThrowIfNull(volume); ArgumentNullException.ThrowIfNull(selection); ArgumentNullException.ThrowIfNull(mask);
         var box = selection.Bounds.Intersect(volume.Bounds);
+        // perf-mod: inside a slab (ComputeSlab), only the slab's part of the box.
+        box = ComputeSlab.Narrow(box);
         // An unmasked fill may change every cell, so it reserves one output buffer; masked kernels (replace, walls,
         // overlay, masonry) on a big box usually change few cells and start small instead of reserving 20 B per cell.
-        var changes = new List<CellChange>((int)(ReferenceEquals(mask, CellMask.All) ? box.Count : Math.Min(box.Count, InitialChangeCapacity)));
+        // perf-mod: kernels that change a surface (smooth, flatten) say so and start small too: a 129³ smooth reserved 43 MB
+        // for 37k changes.
+        var changes = new List<CellChange>((int)(mayChangeAll && ReferenceEquals(mask, CellMask.All) ? box.Count : Math.Min(box.Count, InitialChangeCapacity)));
         foreach (var p in selection.Cells(box))
         {
             var before = volume[p];
@@ -207,4 +216,52 @@ public static class EditOperations
     internal static byte TerrainMaterial(Cell cell) => cell.Material is > 0 and < 128 ? cell.Material : throw new ArgumentException("This operation requires a terrain pattern.");
     internal static void ValidateStrength(double strength)
     { if (!double.IsFinite(strength) || strength < 0 || strength > 1) throw new ArgumentOutOfRangeException(nameof(strength)); }
+}
+
+/// <summary>perf-mod: one slab of a kernel run on several threads. While a slab is open on a thread, every per-cell kernel
+/// (<see cref="EditOperations.Set"/>, <see cref="EditOperations.Smooth"/>, a brush stroke, ...) visits only the slab's part of
+/// its box, in the usual z, y, x order; so slabs split along z, run on their own threads over one shared snapshot, give
+/// outputs that concatenate (in z order) to exactly the serial output, as long as the kernel made one such pass
+/// (<see cref="Calls"/> is 1). A kernel that makes no pass, or several, must be run whole instead. Dispose closes it.</summary>
+public sealed class ComputeSlab : IDisposable
+{
+    [ThreadStatic] private static ComputeSlab? current;
+    private readonly ComputeSlab? outer;
+    private bool closed;
+
+    private ComputeSlab(CellBox clip, ComputeSlab? outer)
+    {
+        Clip = clip;
+        this.outer = outer;
+    }
+
+    /// <summary>The part of space this slab computes.</summary>
+    public CellBox Clip { get; }
+
+    /// <summary>Per-cell passes made on this thread while the slab was open.</summary>
+    public int Calls { get; private set; }
+
+    /// <summary>Opens a slab on this thread.</summary>
+    public static ComputeSlab Open(CellBox clip)
+    {
+        var slab = new ComputeSlab(clip, current);
+        current = slab;
+        return slab;
+    }
+
+    /// <summary>The part of <paramref name="box"/> the open slab (if any) computes; counts the pass.</summary>
+    internal static CellBox Narrow(CellBox box)
+    {
+        if (current is not { } slab) return box;
+        slab.Calls++;
+        return box.Intersect(slab.Clip);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (closed) return;
+        closed = true;
+        if (ReferenceEquals(current, this)) current = outer;
+    }
 }

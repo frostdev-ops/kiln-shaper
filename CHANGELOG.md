@@ -1,5 +1,89 @@
 # Changelog
 
+## 1.1.0: smooth big edits, curves, and every object
+
+### Big edits run smoothly
+
+- **Big edits no longer freeze the server.** Brushes, fills, smoothing, pastes and Blueprints work out their changes
+  in the background, and the server writes them a little at a time without slowing down. A 4-million-cell Blueprint
+  paste used to stall the server for about a third of a second per preview and take 9 seconds to land. Now the
+  server's frame stays smooth and the paste lands in about a third of a second.
+- **Previews are quicker.** A large brush or paste preview shows up within a few frames. The first preview of a big
+  Blueprint no longer stalls the server while the file is read.
+- **Soft brush edges are faster**, and use far less memory.
+- **Large spheres, cylinders, outlines and curves** are counted in the background, so making or growing a big one
+  doesn't freeze the server. Players who make many new shapes very quickly are asked to wait a moment.
+- **Clear and cut take any number of objects** on servers that support it, still in one undo step.
+- **A new automatic preview stops the old one** instead of waiting for it to finish.
+- **A cut or move goes all the way or not at all.** Cancel one partway, or have a protected area refuse part of it,
+  and everything goes back as it was, so an area is never left half moved.
+
+### Curve selections
+
+- **Curve selections.** `//sel curve` (or the **Curve** tile in the Area card) marks an area that bends smoothly
+  through points you place, for curved roads, paths, walls, tunnels and rings, with no step-by-step glitch building.
+  Left click adds a point where you aim, or hold the button and sweep to draw a free curve. Right click moves the
+  nearest point, <kbd>Shift</kbd> + left click removes the last one, and <kbd>Shift</kbd> + right click (or a click on
+  the first point) closes it into a loop. It works in Shaper mode and with the Shaper Wand.
+- **Round or flat.** A round curve is a tube; a flat one (`//sel curve flat`) is a band that stays level across, so a
+  road up a hill doesn't tilt sideways, and a tall flat curve is a wall. <kbd>Shift</kbd> + wheel makes it thicker or
+  thinner, <kbd>Alt</kbd> + wheel tapers it around the point you aim at, and the Area card has round and flat picks and
+  sliders.
+- **`//curve`** does it all by typing: `add [x y z]`, `undo`, `move`, `close`, `open`, `round`, `flat`, `thicker`,
+  `thinner`, `radius=`, `width=`, `height=`, `size=` and `clear`. Tab completes the words.
+- Fill, replace, walls, cut, copy, paste and Blueprint save all work on a curve. Your game draws its path, its points
+  and its edges.
+- **Update both sides.** Curves changed how Shaper talks to the server. A game and a server on different Kiln Shaper
+  versions now say so in plain words ("Update Kiln Shaper on both the server and your game"), and Shaper stays off
+  until they match.
+- **Huge thin shapes can't stall the server.** A sphere, cylinder or outline can reach up to 512 × 512 × 512 cells
+  (or the same room in another shape), as a curve can, and one far bigger than you may change is refused before the
+  server counts it. Before, a huge thin one sent by a game or grown with `//expand` could freeze the server for
+  minutes. `//set water` and `//drain` on a selection over your limit now answer at once too.
+
+### Clearing and copying take every object
+
+- **`//set air`, Clear and <kbd>Delete</kbd> take the objects too.** Furniture, props, crafting stations, chests, trees,
+  bushes, rocks and loose pickups in the area go with the ground and blocks, in the same undo step, and the step is
+  named for what it did ("Fill: 1,200 cells, 37 objects"). The preview marks each object that goes with a red post.
+  Add `props=no` (or `noprops`) to leave them.
+- **Copy, cut, paste, Repeat, Move and Blueprints take the same objects,** each at its own spot, turn and size,
+  a tree's own size included. Before, they only took what the Props list offers.
+- **A chest with items stays unless you say `confirm`.** Removing it destroys its items and undo brings it back empty,
+  so Shaper leaves it and gives you the exact command to remove it anyway.
+- **What can't come along stays, and the reply says so:** Flame Altars, objects with special settings, and objects
+  the server can't place again at their size. A copy no longer refuses the whole area because of one of them.
+- **The Props tab's Move, Turn, Copy and Remove take the same objects,** trees, stations and rocks included, by the
+  same rules: Flame Altars and objects with special settings stay, a chest with items needs `confirm`, and copies of
+  chests are empty. Select props picks them too.
+- **Pick up, copy and place more by hand** (Avagdu's idea on Nexus). With the Props tool out in Shaper mode, aiming at an
+  object shows its name in the hint row and the Props tab. <kbd>F</kbd> picks it up and <kbd>C</kbd> copies it: it then
+  follows your aim like a new prop, with the same grid, surface snap, lift and turning, a left click shows it there and
+  <kbd>Enter</kbd> puts it down in one undo step (<kbd>Shift</kbd> + click keeps copying). <kbd>Esc</kbd> puts it back.
+  <kbd>E</kbd> loads its kind and size into the placement tool. The keys are on Kiln's Keys page and are Shaper's only
+  while the Props tool is out. Flame Altars and protected objects can't be picked up, and the hint says why. Until Kiln
+  can move an object in place, only an object with nothing inside and no settings can be picked up ("Moved. It was put
+  down fresh; it had nothing inside and no settings."); a chest with items says why and gives the typed command. The
+  typed tools keep working.
+- **Undo's size note tells the truth.** For now Kiln's undo only puts back sizes Kiln set, so any resized object you
+  remove or move may come back at its usual size, and the reply says so (before, Remove props only said so on some
+  servers).
+- **`maxPropsPerEdit` counts these objects too** (`//set air`, Clear, cut, paste, Repeat, Move). 0 means no limit, and
+  admins now have no limit by default. A server that already saved 2,000 for admins keeps it.
+- **Canceling while objects are being removed or placed** says "Canceled. Nothing was changed." instead of calling it
+  a failure.
+
+## 1.0.1: the Wand and the Brush work again
+
+Needs Kiln 0.2.0-dev.32.17 or newer, on the server and in every player's game.
+
+- **The Shaper Wand and Brush work again.** In 1.0.0 they acted like a normal game wand: right at world load, saving
+  the brush's settings stopped Shaper's part of the game's tick, so the wand, the brush, the panel's keys and Shaper
+  mode all went quiet. Settings now save the right way, and the Brush hologram, Keep selection shown and Preview
+  detail switches save again too.
+- **One broken part can't stop the rest.** The wand, the brush, the panel, the hologram, props, zones and sharing each
+  run on their own: if one fails, the others keep working and kiln.log says what failed, once.
+
 ## 1.0.0: water, and Kiln 32.17
 
 Needs Kiln 0.2.0-dev.32.17 or newer, on the server and in every player's game.

@@ -10,6 +10,19 @@ internal static class PropScales
 {
     private const float Tolerance = 1e-4f;
 
+    /// <summary>prop-hands: the sizes a placement may ask for (Place more sends the size it read from an object): anything
+    /// outside is refused as not a real size.</summary>
+    public const float Smallest = .01f, Largest = 100;
+
+    /// <summary>prop-hands: a placement's requested size, or why it isn't one (null: fine).</summary>
+    public static string? Requested(double size, bool available)
+    {
+        if (!double.IsFinite(size) || size < Smallest || size > Largest)
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Choose a size from {Smallest:0.##} to {Largest:0} times the usual size.");
+        return !IsNormal((float)size) && !available ? "This server can't place objects at a different size." : null;
+    }
+
     /// <summary>The prop's one size, or null when it is stretched unevenly (or not a usable number).</summary>
     public static float? Uniform(Vector3 scale)
     {
@@ -38,8 +51,8 @@ internal static class PropScales
         return size;
     }
 
-    /// <summary>Whether undo would put this removed prop back at another size: Kiln's undo puts back one uniform size, and
-    /// only on a game build with <c>build.prop_scale</c>.</summary>
-    public static bool UndoLosesSize(Vector3 scale, bool available) =>
-        !IsNormal(scale) && (Uniform(scale) is null || !available);
+    /// <summary>Whether undo may put this removed (or moved) object back at another size: Kiln's undo only puts back a size
+    /// Kiln set, and Shaper can't tell which sizes those are, so any size but the usual one may come back as the usual one
+    /// until Kiln's fix lands (KILN-ASKS (a)).</summary>
+    public static bool UndoMayLoseSize(Vector3 scale) => !IsNormal(scale);
 }

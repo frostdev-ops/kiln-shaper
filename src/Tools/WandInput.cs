@@ -34,6 +34,15 @@ public static class WandInput
         captured || (mods & (KeyMods.Shift | KeyMods.Ctrl | KeyMods.Alt)) != KeyMods.Shift ? 0
         : virtualKey switch { WheelUp => 1, WheelDown => -1, _ => 0 };
 
+    /// <summary>s7-curve: a wheel notch for a feature's wand tool (curve points): with only Shift or only Alt held during play,
+    /// +1 or -1; 0 for anything else (the game gets it).</summary>
+    public static int ToolWheelSteps(uint virtualKey, KeyMods mods, bool captured)
+    {
+        var held = mods & (KeyMods.Shift | KeyMods.Ctrl | KeyMods.Alt);
+        if (captured || held is not (KeyMods.Shift or KeyMods.Alt)) return 0;
+        return virtualKey switch { WheelUp => 1, WheelDown => -1, _ => 0 };
+    }
+
     /// <summary>The corner a mouse button sets: left <c>pos1</c>, right <c>pos2</c>.</summary>
     public static string? CornerFor(uint button) => button switch
     {
@@ -64,7 +73,32 @@ public static class WandInput
             : s.Pos1 is not null || s.Pos2 is not null ? "One corner set" : "Nothing selected";
         return new(hints, status, KilnShaper.Client.ShaperHints.WandPriority);
     }
+    /// <summary>s7-curve: the wand's hint row while a feature's tool has it (curve points): the tool's words, then the mode
+    /// key; the status apart ("Curve · 4 points").</summary>
+    public static KilnShaper.Client.ShaperHintRow ToolHints(KilnShaper.Client.IShaperTool tool, ShaperSelectionState s, string modeKey)
+    {
+        var hints = new List<KilnShaper.Client.ShaperHint>();
+        if (tool.Hints is { Count: > 0 } own) hints.AddRange(own);
+        else hints.Add(KilnShaper.Client.ShaperHint.Left(tool.Name));
+        hints.Add(KilnShaper.Client.ShaperHint.Press(string.IsNullOrWhiteSpace(modeKey) ? "T" : modeKey, "Shaper mode"));
+        string status = s.Selection is { Shape: SelectionShape.Curve, Curve: { } c }
+            ? $"Curve · {c.Points.Count} point{(c.Points.Count == 1 ? "" : "s")}"
+            : s.Selection is { } w ? SelectionDisplay.Label(w.Bounds) : $"{tool.Name}: nothing yet";
+        return new(hints, status, KilnShaper.Client.ShaperHints.WandPriority);
+    }
 }
+
+/// <summary>s7-curve: what the wand hands a feature's tool (curve points) while one is out
+/// (<see cref="IShaperClientFeature.WandTool"/>): the clicks (held left repeats too) and the Shift/Alt wheel go to it instead
+/// of the corners.</summary>
+/// <param name="Tool">The feature's wand tool now (null: corners as usual). Client main thread.</param>
+/// <param name="Aim">This tick's aim with the modifier keys held; null without one.</param>
+/// <param name="StrokesPerSecond">The player's strokes per second (held repeats are capped by it; 0: no cap).</param>
+/// <param name="Say">Tells the player something ("Aim at a spot first.").</param>
+/// <param name="Post">Runs on the client main thread (null: <c>Client.Post</c>; tests: now).</param>
+/// <param name="Clock">Milliseconds.</param>
+internal sealed record WandToolHooks(Func<KilnShaper.Client.IShaperTool?> Tool, Func<KeyMods, KilnShaper.Client.ShaperToolClick?> Aim,
+    Func<int> StrokesPerSecond, Action<string> Say, Action<Action>? Post = null, Func<long>? Clock = null);
 
 /// <summary>Runs the wand while it is held and Shaper mode is off: takes the mouse buttons (K1 tool input), listens for
 /// Shift+wheel, shows the wand's hint row (<see cref="KilnShaper.Client.ShaperHints"/>, owner "wand"). Started again after a game menu closes; stopped when the wand leaves the hand or
@@ -79,6 +113,10 @@ internal sealed class WandController : IDisposable
     private readonly Func<bool> showHud;
     private readonly KilnShaper.Client.ShaperHintBoard board;
     private readonly HeldInput input;
+    private readonly WandToolHooks? toolHooks;
+    private readonly KilnShaper.Client.ShaperClickRouter? toolClicks;
+    private readonly Action<Action> post;
+    private volatile bool toolOut;
     private bool shown;
 
     /// <param name="source">Whether the wand is in the hand.</param>
@@ -90,10 +128,14 @@ internal sealed class WandController : IDisposable
     /// <param name="log">A debug line.</param>
     /// <param name="board">Where the row shows (null: <see cref="KilnShaper.Client.ShaperHints.Board"/>).</param>
     /// <param name="inputs">Kiln's tool input (tests: a fake).</param>
+    /// <param name="tool">s7-curve: a feature's wand tool takes the clicks while it is out (null: corners only).</param>
     public WandController(IWandHeldSource source, Func<bool> allowed, Action<string> corner, Action<int> grow,
         Func<KilnShaper.Client.ShaperHintRow> hints, Func<bool> showHud, Action<string> log, KilnShaper.Client.ShaperHintBoard? board = null,
-        IToolInputSource? inputs = null)
+        IToolInputSource? inputs = null, WandToolHooks? tool = null)
     {
+        toolHooks = tool;
+        post = tool?.Post ?? (a => GameClient.Post(a));
+        if (tool is not null) toolClicks = new KilnShaper.Client.ShaperClickRouter(() => Held ? Tool() : null, _ => { }, tool.Say);
         this.source = source;
         this.allowed = allowed;
         this.corner = corner;
@@ -122,7 +164,24 @@ internal sealed class WandController : IDisposable
         if (showHud()) { board.Show(HintOwner, hints()); shown = true; }
         else HideHints();
         input.Ensure();
+        toolOut = Tool() is not null;
+        if (toolClicks is { Holding: true } r) r.Tick(Now(), input.IsDown(KilnShaper.Client.ShaperInput.Left), () => toolHooks!.Aim(KeyMods.None));
     }
+
+    /// <summary>s7-curve: the feature's wand tool, while one is out.</summary>
+    public KilnShaper.Client.IShaperTool? Tool()
+    {
+        try
+        {
+            return toolHooks?.Tool();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    private long Now() => toolHooks?.Clock?.Invoke() ?? Environment.TickCount64;
 
     /// <summary>The wand's owner name on the hint board.</summary>
     public const string HintOwner = "wand";
@@ -135,24 +194,53 @@ internal sealed class WandController : IDisposable
 
     private void OnKey(KeyPress k)
     {
-        if (!k.Down || k.Repeat || k.Captured) return;
-        if (WandInput.CornerFor(k.Code) is { } op) GameClient.Post(() => { if (Held) corner(op); });
+        uint code = k.Code;
+        var mods = k.Mods;
+        if (!k.Down)
+        {
+            // s7-curve: the release ends a held sweep.
+            if (toolClicks is { } r && code is KilnShaper.Client.ShaperInput.Left or KilnShaper.Client.ShaperInput.Right) post(() => r.Release(code));
+            return;
+        }
+        if (k.Repeat || k.Captured) return;
+        if (WandInput.CornerFor(code) is { } op) post(() =>
+        {
+            if (!Held) return;
+            if (toolClicks is { } r && Tool() is not null) r.Press(code, toolHooks!.Aim(mods), Now(), toolHooks.StrokesPerSecond());
+            else corner(op);
+        });
     }
 
     private bool OnListen(KeyPress k)
     {
         if (!k.Down || !input.Active) return false;
-        int steps = WandInput.WheelSteps(k.VirtualKey, k.Mods, k.Captured || k.TextInput);
+        bool captured = k.Captured || k.TextInput;
+        var mods = k.Mods;
+        if (toolOut)
+        {
+            // s7-curve: Shift or Alt with the wheel is the wand tool's (curve thickness, a point's size).
+            int notches = WandInput.ToolWheelSteps(k.VirtualKey, mods, captured);
+            if (notches == 0) return false;
+            post(() => { if (Held && Tool() is { } t) t.TryWheel(notches, mods, false); });
+            return true;
+        }
+        int steps = WandInput.WheelSteps(k.VirtualKey, mods, captured);
         if (steps == 0) return false;
-        GameClient.Post(() => { if (Held) grow(steps); });
+        post(() => { if (Held) grow(steps); });
         return true;
     }
 
-    private void OnEnd(ToolInputEnd why) => GameClient.Post(input.Ended);
+    private void OnEnd(ToolInputEnd why) => post(() =>
+    {
+        input.Ended();
+        toolClicks?.Stop();
+    });
 
     /// <summary>Puts the wand's input and line away (Shaper mode takes over, or the wand left the hand).</summary>
     public void Stop()
     {
+        toolClicks?.Stop();
+        toolOut = false;
         input.Stop();
         HideHints();
     }

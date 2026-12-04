@@ -127,7 +127,7 @@ internal static class ClipboardArgs
         Int(args.Get("dz"), 0, -4096, 4096, "a north-south offset"));
     public static SCellPos Direction(OperationContext ctx)
     {
-        string? word = ctx.Args.Get("direction") ?? ctx.Args.Get("face") ?? ctx.Args.Positional(1);
+        string? word = ctx.Args.Get("direction") ?? ctx.Args.Get("face") ?? AreaObjects.Word(ctx.Args.Positional(1));
         ShaperFace face;
         if (word is not null)
         {
@@ -152,17 +152,6 @@ internal static class ClipboardArgs
 
 internal static class ClipboardProps
 {
-    public static PlacedProp[] Capture(OperationContext ctx, IPropWorld world, bool enabled)
-    {
-        if (!enabled || ctx.Selection is not { } selection) return [];
-        var result = world.Query(selection.Bounds).Where(p => selection.Contains(ctx.World.CellOf(p.Position)) &&
-            (p.Flags & PropFlags.Altar) == 0 && world.Catalogue.Resolve(p.Template.ToString()) is not null).ToArray();
-        if (result.Length > ClipboardStore.MaxProps) throw new ClipboardLimitException();
-        foreach (var p in result)
-            PropScales.Keep(p.Scale, world.ScaleAvailable, "An object stretched unevenly can't be copied or moved. Leave objects out for this selection.",
-                "This server can't place objects at a different size, so scaled objects can't be copied or moved. Leave objects out for this selection.");
-        return result;
-    }
     public static PropRecord Record(OperationContext ctx, PlacedProp p)
     {
         var origin = ctx.World.Origin; double s = ctx.World.CellSize;

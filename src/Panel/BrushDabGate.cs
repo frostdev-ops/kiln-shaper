@@ -58,6 +58,7 @@ internal sealed class BrushDabGate(IShaperSession inner, Func<long> clock, Actio
     public ShaperGrant Grant => inner.Grant;
     public ShaperSelectionState Selection => inner.Selection;
     public bool Temporary { get => inner.Temporary; set => inner.Temporary = value; }
+    public void PostToTick(Action work) => inner.PostToTick(work);
     public void Cancel(uint id) => inner.Cancel(id);
     public event Action<ShaperGrant>? GrantChanged { add => inner.GrantChanged += value; remove => inner.GrantChanged -= value; }
     public event Action<ShaperSelectionState>? SelectionChanged { add => inner.SelectionChanged += value; remove => inner.SelectionChanged -= value; }

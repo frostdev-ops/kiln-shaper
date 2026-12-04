@@ -59,6 +59,20 @@ public sealed class CellClipboard
         this.included = included.IsEmpty ? Enumerable.Repeat(true, cells.Length).ToArray() : included.ToArray();
         foreach (var p in props) ValidateProp(p);
     }
+    /// <summary>A whole-volume clipboard that takes <paramref name="cells"/> as it is, without copying it (perf-mod: a
+    /// decoded blueprint). The caller hands the array over and must not change it afterwards.</summary>
+    public static CellClipboard Adopt(int sizeX, int sizeY, int sizeZ, Cell[] cells, PropRecord[] props)
+    {
+        ArgumentNullException.ThrowIfNull(cells); ArgumentNullException.ThrowIfNull(props);
+        var bounds = new CellBox(0, 0, 0, sizeX, sizeY, sizeZ);
+        if (bounds.Count != cells.Length) throw new ArgumentException("Clipboard spans must match its bounds.");
+        foreach (var p in props) ValidateProp(p);
+        var included = new bool[cells.Length];
+        Array.Fill(included, true);
+        return new(bounds, cells, included, (PropRecord[])props.Clone(), false);
+    }
+    /// <summary>The same cells without props, sharing this clipboard's (immutable) cell arrays instead of copying them.</summary>
+    public CellClipboard WithoutProps() => props.Length == 0 ? this : new(Bounds, cells, included, [], false);
     private CellClipboard(CellBox bounds, Cell[] cells, bool[] included, PropRecord[] props, bool mirrored)
     { Bounds = bounds; this.cells = cells; this.included = included; this.props = props; this.mirrored = mirrored; }
     internal static void ValidateProp(PropRecord p)

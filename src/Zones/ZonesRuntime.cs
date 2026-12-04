@@ -98,8 +98,10 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
     private readonly EventSubscription render;
     private uint worldSession;
     private bool disposed;
+    private readonly TickGuard tickGuard;
     public ZonesClientRuntime(ModContext context, IShaperSession session, Func<bool> modeActive)
     {
+        tickGuard = TickGuard.For(context);
         this.session = session; this.modeActive = modeActive; model = ZonesViewModel.For(session);
         session.Result += OnResult; session.Refusal += OnRefusal;
         ZonesNoticeChannel.Acquire(); ZonesNoticeChannel.Received += OnNotice;
@@ -109,7 +111,9 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
     private void OnResult(ShaperResult result) => model.Enqueue(result);
     private void OnRefusal(ShaperRefusal refusal) => model.Enqueue(refusal);
     private void OnNotice(ZoneNotice notice) { if (!disposed) notices.Enqueue(notice); }
-    private void Tick(in TickInfo tick)
+    // hotfix-101: a failure is logged once and never makes Kiln drop the handler.
+    private void Tick(in TickInfo tick) => tickGuard.Run("zones", TickZones);
+    private void TickZones()
     {
         if (disposed) return;
         lock (model.Gate)

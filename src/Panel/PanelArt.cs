@@ -175,6 +175,9 @@ public static class PanelArt
             ["sel.cylinder"] = [Circle(12, 6, 7).Select((v, i) => i % 2 == 1 ? 6 + (v - 6) * .35f : v).ToArray(), P(5, 6, 5, 18), P(19, 6, 19, 18),
                 Circle(12, 18, 7, 0, 180).Select((v, i) => i % 2 == 1 ? 18 + (v - 18) * .35f : v).ToArray()],
             ["sel.polygon"] = [P(4, 8, 11, 3, 20, 7, 18, 17, 9, 21, 4, 15, 4, 8)],
+            // s7-curve: a smooth S through three points.
+            ["sel.curve"] = [P(3, 19, 4.5f, 15, 7, 12, 10, 11, 12, 12, 14, 13, 17, 12, 19.5f, 9, 21, 5), Circle(3, 19, 1.6f), Circle(12, 12, 1.6f),
+                Circle(21, 5, 1.6f)],
             ["wand"] = [P(4, 20, 15, 9), P(17, 2, 17, 5), P(17, 9, 17, 12), P(12, 7, 15, 7), P(19, 7, 22, 7)],
             ["box"] = cube,
             ["close"] = [P(6, 6, 18, 18), P(18, 6, 6, 18)],

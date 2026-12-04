@@ -97,41 +97,48 @@ public sealed class FillHoleOperation : ShaperOperation
     {
         if (Prepare(ctx, out var refusal) is not { } s) return refusal!;
         Voxel[] voxels;
-        try { voxels = await ctx.World.ReadAsync(s.Box); }
+        try { voxels = await CellIo.ReadAsync(ctx, s.Box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
             return OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed.");
         }
         if (voxels.Length != s.Box.Count)
             return OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed.");
-        // Block occupancy (Kiln.Build's BlockAt) is a tick-thread read.
-        await ctx.NextTick();
         ctx.Cancel.ThrowIfCancellationRequested();
-        var volume = KernelOperation.Volume(s.Box, voxels, ctx.World.BlockOccupied);
+        // Block occupancy (Kiln.Build's BlockAt) is a tick-thread read; the flood and the plan run off the tick (perf-mod).
+        KilnShaper.Core.CellVolume? asked = null;
+        if (KernelOperation.Asks(ctx.World) is { } asks)
+        {
+            await ctx.NextTick();
+            ctx.Cancel.ThrowIfCancellationRequested();
+            asked = KernelOperation.Volume(s.Box, voxels, asks);
+        }
         long max = ctx.Grant.MaxCells > 0 ? ctx.Grant.MaxCells : long.MaxValue;
-        var flood = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, s.Depth, s.Pattern, max);
+        var (flood, plan) = await ctx.OffTick("shaper.fill", cancel =>
+        {
+            var volume = asked ?? KernelOperation.Volume(s.Box, voxels);
+            var f = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, s.Depth, s.Pattern, max);
+            cancel.ThrowIfCancellationRequested();
+            return (f, f.StartBlocked || f.TooMany ? KernelPlan.Empty : KernelPlan.From(f.Changes, s.Box, pooled: true));
+        });
+        using var owned = plan;
         if (flood.StartBlocked)
             return OperationOutcome.Refused(RefusalCode.BadArguments,
                 "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want it filled to.");
         if (flood.TooMany)
             return OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
                 $"That would fill more than {max:N0} cells. You can change up to {max:N0} cells at once: use a smaller radius or depth."));
-        var plan = KernelPlan.From(flood.Changes, s.Box);
-        if (plan.Changes.Count == 0)
+        if (plan.Count == 0)
             return OperationOutcome.Refused(RefusalCode.Nothing,
                 "There's no hole below you to fill here. Stand at the edge of the hole, at the height you want it filled to.");
         var data = plan.Data();
         if (ctx.PreviewOnly)
         {
-            int budget = Math.Clamp(ctx.Services?.Settings.PreviewFaces ?? 50_000, 100, 50_000);
-            var sent = ProposedSurface.Send(ctx, plan.Changes, budget);
-            data.Set("faces", sent.Values.Sum());
+            data.Set("faces", await KernelOperation.SendPreview(ctx, plan));
             return OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
-                $"Fill hole would fill {plan.Changes.Count:N0} cell{(plan.Changes.Count == 1 ? "" : "s")}."), data: data);
+                $"Fill hole would fill {plan.Count:N0} cell{(plan.Count == 1 ? "" : "s")}."), data: data);
         }
-        var changes = plan.Changes;
-        var job = await ctx.RunJob(plan.Box, (p, v) =>
-            changes.TryGetValue(p, out var c) && v.Raw == c.Before.Raw ? c.After.ToKiln() : v);
+        var job = await KernelOperation.Apply(ctx, plan);
         string filled = string.Create(CultureInfo.InvariantCulture, $"Filled {job.CellsChanged:N0} cell{(job.CellsChanged == 1 ? "" : "s")}.");
         if (job.Succeeded && !job.NotUndoable)
             return OperationOutcome.Done(filled + " //undo takes it back.", job.CellsChanged, job.JournalId, data);

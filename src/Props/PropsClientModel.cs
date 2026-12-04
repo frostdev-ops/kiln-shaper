@@ -9,10 +9,15 @@ namespace KilnShaper.Props;
 
 public sealed record PropsToolSettings(PropTemplate? Template = null, double Distance = 6, double Height = 0,
     double Yaw = 0, double Pitch = 0, double Roll = 0, bool FreeRotation = false, PropSnap Snap = PropSnap.Free,
-    bool FreeHammer = false, bool AlwaysShowWalls = false, bool Refund = false, int Material = 0);
+    bool FreeHammer = false, bool AlwaysShowWalls = false, bool Refund = false, int Material = 0, float Scale = 1, bool KeepCopying = false)
+{
+    // prop-hands: Scale is the size the next placement asks for (Place more's eyedropper: the aimed object's own; 1: the usual
+    // size). KeepCopying keeps a copied object in hand after each copy is placed (as Shift on the click does).
+}
 public sealed record PropsClientSnapshot(PropTemplate[] Choices, string[] Categories, PropHammerMaterial[] Materials,
     PropWallOutline[] Walls, WorldPosition? Target, Vector3 Normal, int Next = -1, int Offset = 0, int Total = 0,
-    int Selected = 0, double CellSize = .5, WorldPosition Origin = default, string Status = "Choose a prop from the pictures.");
+    int Selected = 0, double CellSize = .5, WorldPosition Origin = default, string Status = "Choose a prop from the pictures.",
+    PropLook? Look = null);
 
 /// <summary>One client's intent and immutable snapshots. Runtime ticks/results run on the client thread; the tab reads
 /// snapshots on render. Sends are always marshaled to the client thread (tests may inject an immediate dispatcher).</summary>
@@ -24,7 +29,11 @@ public sealed class PropsClientModel : IDisposable
     private PropsToolSettings tool = new();
     private PropsClientSnapshot state = new([], ["All"], [], [], null, Vector3.UnitY);
     private bool disposed;
-    private uint listRequest, wallRequest, selectionRequest;
+    private uint listRequest, wallRequest, selectionRequest, lookRequest, lookClientEntity;
+    private WorldPosition lookPoint;
+    private PropHeld? held;
+    private PropsToolSettings? before;
+    private long tabSeen;
     private readonly HashSet<uint> materialRequests = [];
     public PropsClientModel(IShaperSession session, Action<Action>? dispatch = null)
     {
@@ -34,15 +43,154 @@ public sealed class PropsClientModel : IDisposable
         session.Refusal += OnRefusal;
     }
     public PropsToolSettings Tool { get { lock (gate) return tool; } set { lock (gate) tool = value; } }
+
+    /// <summary>prop-hands: changes the settings in one step from what they are now (the panel applies only what it changed
+    /// this frame, so a key press on the client thread, such as a pick-up, isn't overwritten by a frame's stale copy).</summary>
+    public void Edit(Func<PropsToolSettings, PropsToolSettings> change) { lock (gate) tool = change(tool); }
+
+    /// <summary>prop-hands: <paramref name="now"/> with the fields that <paramref name="edited"/> changed from <paramref name="was"/>.</summary>
+    public static PropsToolSettings Merge(PropsToolSettings now, PropsToolSettings was, PropsToolSettings edited) => now with
+    {
+        Template = edited.Template != was.Template ? edited.Template : now.Template,
+        Distance = edited.Distance != was.Distance ? edited.Distance : now.Distance,
+        Height = edited.Height != was.Height ? edited.Height : now.Height,
+        Yaw = edited.Yaw != was.Yaw ? edited.Yaw : now.Yaw,
+        Pitch = edited.Pitch != was.Pitch ? edited.Pitch : now.Pitch,
+        Roll = edited.Roll != was.Roll ? edited.Roll : now.Roll,
+        FreeRotation = edited.FreeRotation != was.FreeRotation ? edited.FreeRotation : now.FreeRotation,
+        Snap = edited.Snap != was.Snap ? edited.Snap : now.Snap,
+        FreeHammer = edited.FreeHammer != was.FreeHammer ? edited.FreeHammer : now.FreeHammer,
+        AlwaysShowWalls = edited.AlwaysShowWalls != was.AlwaysShowWalls ? edited.AlwaysShowWalls : now.AlwaysShowWalls,
+        Refund = edited.Refund != was.Refund ? edited.Refund : now.Refund,
+        Material = edited.Material != was.Material ? edited.Material : now.Material,
+        Scale = edited.Scale != was.Scale ? edited.Scale : now.Scale,
+        KeepCopying = edited.KeepCopying != was.KeepCopying ? edited.KeepCopying : now.KeepCopying,
+    };
     public PropsClientSnapshot Snapshot { get { lock (gate) return state; } }
+
+    /// <summary>prop-hands: the key in use for a hands-on key (null: unbound); the client runtime sets it from Kiln's bindings.</summary>
+    public Func<PropHandKey, string?> KeyName { get; set; } = key => PropsPlacementTool.DefaultKey(key);
+
+    /// <summary>prop-hands: the object in the player's hands, or null.</summary>
+    public PropHeld? Held { get { lock (gate) return held; } }
+
+    /// <summary>prop-hands: the Props tab drew this frame (the tab counts as the Props tool being out).</summary>
+    public void SeenTab() { lock (gate) tabSeen = Math.Max(1, Environment.TickCount64); }
+
+    /// <summary>prop-hands: the Props tab drew within the last half second.</summary>
+    public bool TabShowing(long now) { lock (gate) return tabSeen != 0 && now - tabSeen < 500; }
+
+    /// <summary>prop-hands: forgets the aimed object (the crosshair left it).</summary>
+    public void ClearLook() { lock (gate) if (state.Look is not null) state = state with { Look = null }; }
+
+    /// <summary>prop-hands: the once-a-second nearby-walls request, with the crosshair's hit on an object (<paramref name="look"/>)
+    /// when the Props tool is out, so the answer names the aimed object. <paramref name="clientEntity"/>: the crosshair's entity,
+    /// to drop the answer once the crosshair moves to another object.</summary>
+    public void SendWalls(WorldPosition? look = null, uint clientEntity = 0) => dispatch(() =>
+    {
+        if (disposed) return;
+        var args = new ShaperArgs();
+        if (look is { } p) args.Set(PropLook.X, p.X).Set(PropLook.Y, p.Y).Set(PropLook.Z, p.Z);
+        uint id = session.Send("props-walls", args);
+        lock (gate)
+        {
+            wallRequest = id;
+            if (look is { } at) { lookRequest = id; lookClientEntity = clientEntity; lookPoint = at; }
+        }
+    });
+
+    /// <summary>prop-hands: picks the aimed object up (<paramref name="copy"/>: a copy; the original stays). It then follows the
+    /// placement tool like a new prop. Returns why not in plain words, or null.</summary>
+    public string? PickUp(bool copy)
+    {
+        lock (gate)
+        {
+            if (disposed) return null;
+            if (held is not null) return Say(BusyWords);
+            if (state.Look is not { } look) return Say("Aim at an object first.");
+            if ((copy ? look.Copy : look.Move) is { } why) return Say(why);
+            if (look.Template is not { } template) return Say(copy ? "This object can't be copied." : "This object can't be picked up.");
+            before = tool;
+            held = new(look.Entity, look.Name, template, look.Rotation, look.Size, copy, Guid.NewGuid().ToString("N")[..16]);
+            tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false };
+            Say(copy ? $"Copying {look.Name}: aim where the copy goes, left click to see it there, Enter to place it. Esc stops."
+                : $"Holding {look.Name}: aim where it goes, left click to see it there, Enter to put it down. Esc puts it back.");
+            return null;
+        }
+    }
+
+    /// <summary>prop-hands: loads the aimed object's kind and size into the placement tool (an eyedropper). Returns why not, or null.</summary>
+    public string? PlaceMore()
+    {
+        lock (gate)
+        {
+            if (disposed) return null;
+            if (held is not null) return Say(BusyWords);
+            if (state.Look is not { } look) return Say("Aim at an object first.");
+            if (look.Place is { } why) return Say(why);
+            if (look.Template is not { } template) return Say("This kind of object can't be placed.");
+            tool = tool with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false };
+            Say(PropScales.IsNormal(look.Size) ? $"Placing more {look.Name}. Left click to see one, Enter to place it."
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"Placing more {look.Name} at {look.Size:0.##} times the usual size. Left click to see one, Enter to place it."));
+            return null;
+        }
+    }
+
+    /// <summary>prop-hands: puts the held object back: it stays where it was (it never moved), the server forgets a staged
+    /// put-down, and the tool goes back to what it was (<paramref name="restore"/>: false when the player chose another item).
+    /// False when nothing was held.</summary>
+    public bool PutBack(bool restore = true, string? words = null)
+    {
+        PropHeld was;
+        lock (gate)
+        {
+            if (held is null) return false;
+            was = held;
+            held = null;
+            if (restore && before is { } b) tool = Restored(tool, b);
+            before = null;
+            Say(words ?? $"Put back. {was.Name} stays where it was.");
+        }
+        if (was.Staged) Send("props-held", new ShaperArgs().Set("drop", was.Token));
+        return true;
+    }
+
+    /// <summary>prop-hands: the put-down of the held object at <paramref name="target"/> as a panel draft (preview first, Enter
+    /// applies): <c>prop-move</c> (or <c>prop-duplicate</c> for a copy) with the object's server id, the exact spot and the
+    /// tool's turn. <paramref name="keep"/>: Shift on the click, a copy stays in hand after it is placed. Null: nothing held.</summary>
+    public KilnShaper.Panel.PanelDraft? HeldDraft(WorldPosition target, bool keep, bool temporary)
+    {
+        lock (gate)
+        {
+            if (held is not { } h) return null;
+            var args = new Dictionary<string, string>(StringComparer.Ordinal);
+            void Number(string key, double value) => args[key] = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            args["entity"] = h.Entity.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Number("x", target.X); Number("y", target.Y); Number("z", target.Z);
+            Number("yaw", tool.Yaw); Number("pitch", tool.Pitch); Number("roll", tool.Roll);
+            args["free"] = tool.FreeRotation ? "1" : "0";
+            args["held"] = h.Token;
+            held = h with { Staged = true, KeepNext = keep && h.Copy };
+            return new(h.Copy ? "prop-duplicate" : "prop-move", Temporary: temporary, Parameters: args, Refund: h.Copy && tool.Refund);
+        }
+    }
+
+    private const string BusyWords = "Put it down first (left click, then Enter), or press Esc to put it back.";
+    private string Say(string text) { state = state with { Status = text }; return text; }
+    private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
+    {
+        Template = was.Template, Yaw = was.Yaw, Pitch = was.Pitch, Roll = was.Roll, Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer,
+    };
     public void Target(WorldPosition? target, Vector3 normal) { lock (gate) state = state with { Target = target, Normal = normal }; }
     public void ClearWorld()
     {
         lock (gate)
         {
-            tool = tool with { Template = null, FreeHammer = false, Refund = false, Material = 0 };
+            tool = tool with { Template = null, FreeHammer = false, Refund = false, Material = 0, Scale = 1 };
             state = new([], ["All"], [], [], null, Vector3.UnitY);
-            listRequest = wallRequest = selectionRequest = 0; materialRequests.Clear();
+            listRequest = wallRequest = selectionRequest = lookRequest = 0; materialRequests.Clear();
+            held = null; before = null; // a new world: the old one's object can't be put down any more
         }
     }
     public void Load(string search = "", string category = "All", int offset = 0)
@@ -74,44 +222,73 @@ public sealed class PropsClientModel : IDisposable
     });
     private void OnResult(ShaperResult result)
     {
+        string? drop = null;
         lock (gate)
         {
             if (disposed || !result.Ok) return;
             var data = result.Data;
-            if (result.Op == "props-list" && result.Id == listRequest)
+            Answer(result, data, ref drop);
+        }
+        if (drop is not null) Send("props-held", new ShaperArgs().Set("drop", drop));
+    }
+
+    private void Answer(ShaperResult result, ShaperArgs data, ref string? drop)
+    {
+        if (result.Op == "props-list" && result.Id == listRequest)
+        {
+            var rows = data.Items.Where(p => p.Key.Length > 1 && p.Key[0] == 'p' && int.TryParse(p.Key.AsSpan(1), out _))
+                .Select(p => PropChoiceWire.Decode(p.Value)).OfType<PropTemplate>().ToArray();
+            string[] categories;
+            try { categories = JsonSerializer.Deserialize<string[]>(data.GetString("categories")) ?? []; }
+            catch (JsonException) { categories = []; }
+            state = state with { Choices = rows, Categories = new[] { "All" }.Concat(categories.Where(s => s is { Length: > 0 and <= 64 })).Distinct().ToArray(),
+                Offset = data.GetInt("offset"), Next = data.GetInt("next", -1), Total = data.GetInt("total"),
+                CellSize = data.GetDouble("cellSize", .5), Origin = new(data.GetDouble("originX"), data.GetDouble("originY"), data.GetDouble("originZ")), Status = result.Text };
+        }
+        else if (result.Op == "props-materials" && materialRequests.Remove(result.Id))
+        {
+            var rows = new List<PropHammerMaterial>();
+            foreach (var pair in data.Items.Where(p => p.Key.StartsWith('m')))
             {
-                var rows = data.Items.Where(p => p.Key.Length > 1 && p.Key[0] == 'p' && int.TryParse(p.Key.AsSpan(1), out _))
-                    .Select(p => PropChoiceWire.Decode(p.Value)).OfType<PropTemplate>().ToArray();
-                string[] categories;
-                try { categories = JsonSerializer.Deserialize<string[]>(data.GetString("categories")) ?? []; }
-                catch (JsonException) { categories = []; }
-                state = state with { Choices = rows, Categories = new[] { "All" }.Concat(categories.Where(s => s is { Length: > 0 and <= 64 })).Distinct().ToArray(),
-                    Offset = data.GetInt("offset"), Next = data.GetInt("next", -1), Total = data.GetInt("total"),
-                    CellSize = data.GetDouble("cellSize", .5), Origin = new(data.GetDouble("originX"), data.GetDouble("originY"), data.GetDouble("originZ")), Status = result.Text };
-            }
-            else if (result.Op == "props-materials" && materialRequests.Remove(result.Id))
-            {
-                var rows = new List<PropHammerMaterial>();
-                foreach (var pair in data.Items.Where(p => p.Key.StartsWith('m')))
+                try
                 {
-                    try
-                    {
-                        var m = JsonSerializer.Deserialize<PropHammerMaterial>(pair.Value);
-                        if (m is { Material: > 0 and <= 255, DisplayName.Length: > 0 and <= 256 }) rows.Add(m);
-                    }
-                    catch (JsonException) { }
+                    var m = JsonSerializer.Deserialize<PropHammerMaterial>(pair.Value);
+                    if (m is { Material: > 0 and <= 255, DisplayName.Length: > 0 and <= 256 }) rows.Add(m);
                 }
-                state = state with { Materials = state.Materials.Concat(rows).DistinctBy(m => m.Material).ToArray() };
-                int next = data.GetInt("next", -1);
-                if (next >= 0 && next <= 255) LoadMaterials(next);
+                catch (JsonException) { }
             }
-            else if (result.Op == "props-walls" && result.Id == wallRequest && wallRequest != 0)
-                state = state with { Walls = data.Items.Where(p => p.Key.StartsWith('w')).Select(p => PropWallOutline.Decode(p.Value)).OfType<PropWallOutline>().ToArray() };
-            else if (result.Op == "props-select" && result.Id == selectionRequest && selectionRequest != 0)
-                state = state with { Selected = data.GetInt("count"), Status = result.Text };
-            else if (result.Op.StartsWith("prop-", StringComparison.Ordinal)) state = state with { Status = result.Text };
-            else if (KilnShaper.Panel.ShaperToolIds.ShapeTools.Contains(result.Op) || result.Op is "brush" or "paste" or "move" or "stack")
-                tool = tool with { Template = null, FreeHammer = false };
+            state = state with { Materials = state.Materials.Concat(rows).DistinctBy(m => m.Material).ToArray() };
+            int next = data.GetInt("next", -1);
+            if (next >= 0 && next <= 255) LoadMaterials(next);
+        }
+        else if (result.Op == "props-walls" && result.Id == wallRequest && wallRequest != 0)
+        {
+            state = state with { Walls = data.Items.Where(p => p.Key.StartsWith('w')).Select(p => PropWallOutline.Decode(p.Value)).OfType<PropWallOutline>().ToArray() };
+            if (result.Id == lookRequest)
+                state = state with { Look = PropLook.Decode(data.Get(PropLook.Key)) is { } look ? look with { ClientEntity = lookClientEntity, ClientPoint = lookPoint } : null };
+        }
+        else if (result.Op is "prop-move" or "prop-duplicate" && data.GetString("kind") == "prop-held")
+        {
+            // prop-hands: the held object was put down (or a copy placed). A copy stays in hand when asked to.
+            if (held is not { } h || data.GetString("held") != h.Token) { state = state with { Status = result.Text }; return; }
+            bool keep = h.Copy && (tool.KeepCopying || h.KeepNext);
+            if (keep) held = h with { Staged = false, KeepNext = false };
+            else
+            {
+                held = null;
+                if (before is { } b) tool = Restored(tool, b);
+                before = null;
+            }
+            state = state with { Status = result.Text + (keep ? " Still copying: aim for the next one, or press Esc to stop." : "") };
+        }
+        else if (result.Op == "props-select" && result.Id == selectionRequest && selectionRequest != 0)
+            state = state with { Selected = data.GetInt("count"), Status = result.Text };
+        else if (result.Op.StartsWith("prop-", StringComparison.Ordinal)) state = state with { Status = result.Text };
+        else if (KilnShaper.Panel.ShaperToolIds.ShapeTools.Contains(result.Op) || result.Op is "brush" or "paste" or "move" or "stack")
+        {
+            tool = tool with { Template = null, FreeHammer = false };
+            // prop-hands: another edit tool took over: the held object goes back (it never moved).
+            if (held is { } h) { if (h.Staged) drop = h.Token; held = null; before = null; }
         }
     }
     private void OnRefusal(ShaperRefusal refusal) { lock (gate) { if (!disposed) state = state with { Status = refusal.Text }; } }

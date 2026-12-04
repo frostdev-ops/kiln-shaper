@@ -261,6 +261,14 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// <summary>The player's tier limits (the builder defaults for an unknown tier).</summary>
     protected ShaperGroupLimits Limits(OperationContext ctx) => Services.Settings.Find(ctx.Grant.Group) ?? new ShaperGroupLimits();
 
+    /// <summary>box-cap: a selection over the player's size limit, refused before its columns are listed (a long box lists one
+    /// span per row) with the request pipeline's own words; null when it fits.</summary>
+    protected static OperationOutcome? OverLimit(OperationContext ctx, Selections.ISelection s) =>
+        ctx.Grant.MaxCells > 0 && s.CellCount > ctx.Grant.MaxCells
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
+                $"That's {s.CellCount:N0} cells. You can change up to {ctx.Grant.MaxCells:N0} at once."))
+            : null;
+
     /// <summary>The refusal for an area taller than the tier's <c>WaterMaxHeight</c> (0: no limit), or null.</summary>
     protected OperationOutcome? TooTall(OperationContext ctx, int cells)
     {
@@ -388,6 +396,7 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
             return null;
         }
         if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
+        if (OverLimit(ctx, s) is { } over) { refusal = over; return null; }
         return new Target(s.Bounds, s.CellCount, null, WaterSpans.OfSelection(s));
     }
 
@@ -495,7 +504,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
             return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed."));
         await ctx.NextTick();
         ctx.Cancel.ThrowIfCancellationRequested();
-        var volume = KernelOperation.Volume(target.Box, voxels, ctx.World.BlockOccupied);
+        var volume = KernelOperation.Volume(target.Box, voxels, KernelOperation.Asks(ctx.World));
         long max = ctx.Grant.MaxCells > 0 ? ctx.Grant.MaxCells : long.MaxValue;
         var flood = FloodFill.Run(volume, start.ToCore(), target.Radius, target.Depth, new SinglePattern(CoreCell.Of(1)), max);
         if (flood.StartBlocked)
@@ -556,6 +565,7 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
                 return null;
             }
             if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
+            if (OverLimit(ctx, s) is { } over) { refusal = over; return null; }
             return new Target(s.Bounds, s.CellCount, null, WaterSpans.OfSelection(s));
         }
         // Without a height limit only the size limit bounds the radius: refuse what surely exceeds it before building the

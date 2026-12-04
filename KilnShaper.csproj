@@ -8,7 +8,7 @@
   <PropertyGroup>
     <KilnModId>kiln-shaper</KilnModId>
     <KilnModName>Kiln Shaper</KilnModName>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo.</Description>
     <Authors>Frostdev</Authors>
     <!-- The wand's picture is the mod's icon (kiln.mod.json "icon"): Kiln's menus show it, and Shaper mode's badge draws it
@@ -26,7 +26,7 @@
     <!-- Release (the zip that goes public): deterministic source paths, so the dll and pdb name /_/ instead of the
          builder's folder. core/KilnShaper.Core.csproj sets the same. -->
     <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
-    <DefaultItemExcludes>$(DefaultItemExcludes);core/**;core.tests/**;tests/**;reports/**;research_notes/**;dist/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);core/**;core.tests/**;tests/**;perf/**;reports/**;research_notes/**;dist/**</DefaultItemExcludes>
     <!-- Kiln's game-look UI and its kit (UiKit, the widget set) are experimental (KILNX033): the panel (M3) uses them. -->
     <NoWarn>$(NoWarn);KILNX033</NoWarn>
     <!-- The 32.16 SDK has AltarClasses.Room() (k9b): the zones tab shows the real altar room (src/Zones/IZonesWorld.cs).
@@ -42,6 +42,7 @@
     <KilnDependency Include="kiln" Version="&gt;=$(ShaperMinKiln)" />
     <AssemblyMetadata Include="KilnShaper.MinKiln" Value="$(ShaperMinKiln)" />
     <InternalsVisibleTo Include="KilnShaper.Tests" />
+    <InternalsVisibleTo Include="KilnShaper.Perf" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="core/KilnShaper.Core.csproj" />

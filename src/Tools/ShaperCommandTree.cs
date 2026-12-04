@@ -34,6 +34,9 @@ public sealed class ShaperCommandTree : IDisposable
 
     private static readonly string[] SchematicVerbs = ["load", "paste", "pull"];
 
+    /// <summary>s7-curve: <c>//sel</c> and <c>//curve</c> get Tab completion for their words.</summary>
+    public const string SelOp = "sel", CurveOp = "curve";
+
     /// <summary>Blueprint names to complete for a player (<see cref="EntityId.None"/>: the console, the server's library
     /// only). Null: none. The server sets M11's <c>SchemNames.For</c> here when it registers the commands (unless something
     /// set it first).</summary>
@@ -77,13 +80,41 @@ public sealed class ShaperCommandTree : IDisposable
         return n;
     }
 
-    /// <summary>Registers <c>//id</c> as a typed tree when the action takes materials or is <c>schem</c>. False: register it
-    /// plainly.</summary>
+    /// <summary>Registers <c>//id</c> as a typed tree when the action takes materials, takes objects along
+    /// (<see cref="OptionWords"/>) or is <c>schem</c>. False: register it plainly.</summary>
     public bool TryRegister(string id)
     {
         if (!services.Registry.TryGet(IsSchematicName(id) ? SchematicOp : id, out var op)) return false;
-        if (!IsSchematicName(id) && op.Id != BrushOp && MaterialWords(op.Usage) == 0) return false;
+        if (!IsSchematicName(id) && op.Id is not (BrushOp or SelOp or CurveOp) && MaterialWords(op.Usage) == 0 && OptionWords(op.Usage).Count == 0) return false;
         return Register(op, id);
+    }
+
+    /// <summary>The words Tab offers after an area edit's first words, from its usage: for an action that takes objects
+    /// along (its usage has <c>[props=no]</c>), each optional word that is typed as it is (<c>props=no</c>,
+    /// <c>confirm</c>, <c>merge=yes</c>) or picked from a list (<c>[ground|blocks|all]</c>), plus <c>noprops</c>; never a
+    /// placeholder (<c>[direction]</c>, <c>[at=x,y,z]</c>). Empty for every other action.</summary>
+    public static IReadOnlyList<string> OptionWords(string usage)
+    {
+        if (!usage.Contains("[props=no]", StringComparison.Ordinal)) return [];
+        var words = new List<string>();
+        int i = 0;
+        while ((i = usage.IndexOf('[', i)) >= 0)
+        {
+            int end = usage.IndexOf(']', i);
+            if (end < 0) break;
+            string inner = usage[(i + 1)..end];
+            i = end + 1;
+            if (inner.Contains('<') || inner.Contains("...", StringComparison.Ordinal) || inner.Contains(' ')) continue;
+            bool choice = inner.Contains('|');
+            foreach (var w in inner.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                // A list's words, a word typed as it is (props=no, merge=yes) and confirm; not placeholders (direction, at=x,y,z).
+                bool literal = choice || w == "confirm" || (w.Contains('=') && !w.EndsWith('=') && !w.Contains(','));
+                if (literal && !words.Contains(w)) words.Add(w);
+            }
+        }
+        if (!words.Contains("noprops")) words.Add("noprops");
+        return words;
     }
 
     private bool Register(IShaperOperation op, string? command = null)
@@ -132,6 +163,20 @@ public sealed class ShaperCommandTree : IDisposable
             root.Then(Commands.Argument("tool", Suggesting((typed, _) => CommandSuggestions.BrushTools(typed))).Executes(handler)
                 .Then(size).Then(Rest("rest", handler)));
         }
+        else if (op.Id.Equals(SelOp, StringComparison.OrdinalIgnoreCase))
+        {
+            // //sel [box|sphere|cylinder|outline|curve|clear] [round|flat]
+            root.Then(Commands.Argument("shape", Suggesting((typed, _) => CommandSuggestions.SelShapes(typed))).Executes(handler)
+                .Then(Commands.Argument("section", Suggesting((typed, _) => CommandSuggestions.CurveSections(typed))).Executes(handler)
+                    .Then(Rest("more", handler)))
+                .Then(Rest("rest", handler)));
+        }
+        else if (op.Id.Equals(CurveOp, StringComparison.OrdinalIgnoreCase))
+        {
+            // //curve [add|undo|move|close|open|round|flat|thicker|thinner|clear|radius=|width=|height=|size=] ...
+            root.Then(Commands.Argument("action", Suggesting((typed, _) => CommandSuggestions.CurveWords(typed))).Executes(handler)
+                .Then(Rest("rest", handler)));
+        }
         else if (MaterialWords(op.Usage) is var words and > 0)
         {
             string id = op.Id;
@@ -140,9 +185,27 @@ public sealed class ShaperCommandTree : IDisposable
             if (words > 1)
                 first.Then(Commands.Argument("material", Suggesting((typed, source) => suggestions.Materials(id, typed, source.Player, firstWord: false)))
                     .Executes(handler).Then(Rest("more", handler)));
+            else if (Options(op, handler) is { } options) first.Then(options);
             root.Then(first.Then(Rest("rest", handler)));
         }
+        else if (Options(op, handler) is { } options) root.Then(options);
         return root.Then(Rest("words", handler));
+    }
+
+    /// <summary>Tab's <see cref="OptionWords"/> for an action that takes objects along, for the next three words (after a
+    /// count and a direction, say); null for other actions. Any word still parses.</summary>
+    private static ArgumentNode? Options(IShaperOperation op, CommandHandler handler)
+    {
+        var words = OptionWords(op.Usage);
+        if (words.Count == 0) return null;
+        ArgumentNode? next = null;
+        for (int depth = 3; depth >= 1; depth--)
+        {
+            var node = Commands.Argument("option" + depth, Suggesting((typed, _) => CommandSuggestions.Filter(words, typed))).Executes(handler);
+            if (next is not null) node.Then(next);
+            next = node.Then(Rest("more" + depth, handler));
+        }
+        return next;
     }
 
     /// <summary>One word with suggestions made as the player types (Kiln 32.17's <c>Arg.Suggest</c>); any word parses.</summary>

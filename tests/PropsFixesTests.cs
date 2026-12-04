@@ -47,12 +47,14 @@ public sealed class PropsFixesTests
             "prop-duplicate" => new DuplicatePropsOperation(f.Props), _ => new DeletePropsOperation(f.Props) };
         var previewContext = f.Context(id, new ShaperArgs().Set("dx", 1), RequestFlags.Preview, new CuboidSelection(new(0, 0, 0, 8, 8, 8)));
         op.Footprint(previewContext, out var refusal); Assert.Null(refusal);
-        var preview = await op.RunAsync(previewContext); Assert.Contains("Skipped 2", preview.Text); Assert.Equal(1, preview.Data!.GetInt("count"));
+        // props-clear: the Props tab tools say what stayed in the shared object rule's words.
+        string stayed = id == "prop-duplicate" ? "2 Flame Altars or protected objects were left out." : "2 Flame Altars or protected objects were left in place.";
+        var preview = await op.RunAsync(previewContext); Assert.Contains(stayed, preview.Text); Assert.Equal(1, preview.Data!.GetInt("count"));
         previewContext.Args.Set("preview.token", preview.Data.GetString("preview.token"));
         var apply = new OperationContext(previewContext.Caller, previewContext.Request with { Flags = 0 }, previewContext.State,
             f.World, previewContext.Grant, previewContext.Selection, null, null, default) { Edit = previewContext.Edit };
         op.Footprint(apply, out refusal); Assert.Null(refusal);
-        var result = await op.RunAsync(apply); Assert.True(result.Ok, result.Text); Assert.Contains("Skipped 2", result.Text);
+        var result = await op.RunAsync(apply); Assert.True(result.Ok, result.Text); Assert.Contains(stayed, result.Text);
         Assert.DoesNotContain(new EntityId(11), f.Props.Removed); Assert.DoesNotContain(new EntityId(12), f.Props.Removed);
     }
 
@@ -70,7 +72,7 @@ public sealed class PropsFixesTests
         var pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
         var r = await pipe.Submit(new(new(7), "builder"), new(1, id, new(SelectionShape.Cuboid, new(0, 0, 0, 8, 8, 8), 1, []),
             new ShaperArgs().Set("dx", 1), RequestFlags.Preview));
-        Assert.True(r.Ok, r.Text); Assert.Contains("Skipped 1", r.Text); Assert.Empty(f.Props.Removed);
+        Assert.True(r.Ok, r.Text); Assert.Contains("1 Flame Altar or protected object was left in place.", r.Text); Assert.Empty(f.Props.Removed);
         var args = new ShaperArgs().Set("dx", 1).Set("preview.token", r.Data!.GetString("preview.token"));
         guard.Protected.Add((new(2, 4, 6, 1, 1, 1), new(new(10), "Chest with items", new(1, 2, 3))));
         var apply = new ShaperRequest(2, id, new(SelectionShape.Cuboid, new(0, 0, 0, 8, 8, 8), 1, []), args, 0);
@@ -98,12 +100,13 @@ public sealed class PropsFixesTests
         Assert.Empty(f.Props.Removed);
     }
 
-    [Fact] public void Every_tier_defaults_to_2000_props_and_the_setting_round_trips()
+    [Fact] public void Every_tier_but_admin_defaults_to_2000_props_and_the_setting_round_trips()
     {
         var settings = new ShaperServerSettings();
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(settings));
-        foreach (string tier in new[] { "Admin", "Trusted", "Builder", "Limited" })
+        foreach (string tier in new[] { "Trusted", "Builder", "Limited" })
             Assert.Equal(2000, json.RootElement.GetProperty(tier).GetProperty("MaxPropsPerEdit").GetInt32());
+        Assert.Equal(0, json.RootElement.GetProperty("Admin").GetProperty("MaxPropsPerEdit").GetInt32()); // props-clear: no limit
         var restored = JsonSerializer.Deserialize<ShaperServerSettings>("""{"Builder":{"MaxPropsPerEdit":3120}}""")!;
         using var saved = JsonDocument.Parse(JsonSerializer.Serialize(restored));
         Assert.Equal(3120, saved.RootElement.GetProperty("Builder").GetProperty("MaxPropsPerEdit").GetInt32());
@@ -117,7 +120,7 @@ public sealed class PropsFixesTests
         var settings = JsonSerializer.Deserialize<ShaperServerSettings>("""{"Admin":{"MaxPropsPerEdit":2000},"Trusted":{"MaxPropsPerEdit":2000},"Builder":{"MaxPropsPerEdit":2000}}""")!;
         var services = new ShaperServices(f.World, new FakeGuard(), new FakeLocator(), () => settings, new());
         var c = new OperationContext(new(new(7), "builder"), new(1, "prop-delete", null, new(), RequestFlags.Preview), new(new(7)), f.World,
-            ShaperGrant.None with { Group = tier, MaxCells = 4_000_000 }, new CuboidSelection(new(0, 0, 0, 8, 8, 8)), null, null, default, services);
+            ShaperGrant.None with { Group = tier, Props = true, MaxCells = 4_000_000 }, new CuboidSelection(new(0, 0, 0, 8, 8, 8)), null, null, default, services);
         var op = new DeletePropsOperation(f.Props); op.Footprint(c, out var refusal);
         Assert.NotNull(refusal); Assert.Equal(RefusalCode.TooLarge, refusal.Code);
         Assert.Equal("This would change 3,120 props; your limit is 2,000 per edit.", refusal.Text); Assert.Equal(0, f.World.Groups);
@@ -125,18 +128,30 @@ public sealed class PropsFixesTests
         op.Footprint(c, out refusal); Assert.Null(refusal); Assert.True((await op.RunAsync(c)).Ok);
     }
 
-    [Fact] public async Task A_saved_placement_preview_rechecks_the_current_server_cap()
+    [Fact] public async Task A_saved_prop_preview_rechecks_the_current_server_cap_and_zero_means_no_limit()
     {
-        var f = new PropsFixture(); var settings = new ShaperServerSettings(); var registry = new OperationRegistry();
-        registry.Register(new PlacePropOperation(f.Props)); var perms = new FakePermissions().Grant(new(7), ShaperNodes.Admin);
-        var services = new ShaperServices(f.World, new FakeGuard(), new FakeLocator(), () => settings, registry);
-        var pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
-        var args = PropsFixture.Position(1, 2, 3).Set("template", "Prop_Chair"); var caller = new ShaperCaller(new(7), "builder");
-        var preview = await pipe.Submit(caller, new(1, "prop-place", null, args, RequestFlags.Preview)); Assert.True(preview.Ok, preview.Text);
-        args.Set("preview.token", preview.Data!.GetString("preview.token")); settings.Admin.MaxPropsPerEdit = 0;
-        Assert.Equal(RefusalCode.TooLarge, (await pipe.Submit(caller, new(2, "prop-place", null, args, 0))).Code);
-        Assert.Empty(f.Props.Placements); settings.Admin.MaxPropsPerEdit = 1;
-        var r = await pipe.Submit(caller, new(3, "prop-place", null, args, 0)); Assert.True(r.Ok, r.Text); Assert.Single(f.Props.Placements);
+        // props-clear: MaxPropsPerEdit 0 is no limit (the admin default), so the recheck is shown with a cap of 1.
+        var f = new PropsFixture();
+        f.Props.Live[new(1)] = PropsFixture.Chair(new(1), new(1, 2, 3));
+        f.Props.Live[new(2)] = PropsFixture.Chair(new(2), new(1.5, 2, 3));
+        var settings = new ShaperServerSettings();
+        var services = new ShaperServices(f.World, new FakeGuard(), new FakeLocator(), () => settings, new());
+        var state = new PlayerShaperState(new(7));
+        var op = new DeletePropsOperation(f.Props);
+        OperationContext Context(ShaperArgs args, RequestFlags flags) => new(new(new(7), "builder"), new(1, "prop-delete", null, args, flags), state, f.World,
+            ShaperGrant.None with { Group = "admin", Admin = true, CanUse = true, Props = true, MaxCells = 4_000_000 }, new CuboidSelection(new(0, 0, 0, 8, 8, 8)),
+            null, null, default, services) { Edit = new("player:7", new(7), false, false, false, "Delete props") };
+        var preview = Context(new ShaperArgs(), RequestFlags.Preview);
+        op.Footprint(preview, out var refusal); Assert.Null(refusal);
+        var shown = await op.RunAsync(preview); Assert.True(shown.Ok, shown.Text);
+        var args = new ShaperArgs().Set("preview.token", shown.Data!.GetString("preview.token"));
+        settings.Admin.MaxPropsPerEdit = 1;
+        op.Footprint(Context(args, 0), out refusal);
+        Assert.NotNull(refusal); Assert.Equal(RefusalCode.TooLarge, refusal.Code); Assert.Empty(f.Props.Removed);
+        settings.Admin.MaxPropsPerEdit = 0;
+        var apply = Context(args, 0);
+        op.Footprint(apply, out refusal); Assert.Null(refusal);
+        var r = await op.RunAsync(apply); Assert.True(r.Ok, r.Text); Assert.Equal(2, f.Props.Removed.Count);
     }
 
     [Fact] public void Stopping_a_feature_clears_but_does_not_poison_its_shared_hammer_materials()

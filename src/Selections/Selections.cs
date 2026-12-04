@@ -1,9 +1,12 @@
+using System.Globalization;
 using Kiln;
+using KilnShaper.Adapters;
 using KilnShaper.Protocol;
+using CoreKind = KilnShaper.Core.Selections.SelectionKind;
 
 namespace KilnShaper.Selections;
 
-/// <summary>A selection's geometry (the same four kinds as core's <c>SelectionKind</c>).</summary>
+/// <summary>A selection's geometry (the same kinds as core's <c>SelectionKind</c>).</summary>
 public enum SelectionShape : byte
 {
     /// <summary>A box between two corners.</summary>
@@ -14,6 +17,8 @@ public enum SelectionShape : byte
     Cylinder = 2,
     /// <summary>An outline in x/z extruded between two heights.</summary>
     PolygonPrism = 3,
+    /// <summary>A round or flat cross-section swept along a smooth curve through points (s7-curve; players see "Curve").</summary>
+    Curve = 4,
 }
 
 /// <summary>The six faces of a selection, in Kiln's world axes (x east, y up, z north).</summary>
@@ -92,6 +97,14 @@ public interface ISelection
     /// <summary>The exact number of selected cells.</summary>
     long CellCount { get; }
 
+    /// <summary>perf-mod: whether <see cref="CellCount"/> is known (a box, or a shape counted once); false for a curve,
+    /// sphere, cylinder or outline not counted yet, whose count visits every cell (<see cref="ScanCells"/> of them);
+    /// <see cref="Operations.OperationContext.Counted"/> counts it, a big one off the tick.</summary>
+    bool CellCountKnown => true;
+
+    /// <summary>perf-mod: the cell tests counting takes (box-cap's core <c>Selection.ScanCells</c>; 0 for a box).</summary>
+    long ScanCells => 0;
+
     /// <summary>Whether the cell belongs to the selection.</summary>
     bool Contains(CellPos cell);
 
@@ -118,9 +131,11 @@ public static class SelectionExtensions
         return s.Shift(new CellPos(checked(step.X * cells), checked(step.Y * cells), checked(step.Z * cells)));
     }
 
-    /// <summary>Grows (positive) or shrinks (negative) every face.</summary>
+    /// <summary>Grows (positive) or shrinks (negative) every face. A curve has no faces: it grows or thins on every side once
+    /// (<see cref="IGrowsAllSides"/>).</summary>
     public static ISelection ExpandAll(this ISelection s, int cells)
     {
+        if (s is IGrowsAllSides g && g.GrowAllSides(cells) is { } grown) return grown;
         for (int f = 0; f < 6; f++)
             s = cells >= 0 ? s.Expand((ShaperFace)f, cells) : s.Contract((ShaperFace)f, -cells);
         return s;
@@ -133,6 +148,14 @@ public static class SelectionExtensions
     /// <summary>Size in metres of a box, for the HUD and the size label.</summary>
     public static (double X, double Y, double Z) Metres(this CellBox box, double cellSize = 0.5) =>
         (box.SizeX * cellSize, box.SizeY * cellSize, box.SizeZ * cellSize);
+}
+
+/// <summary>A selection that grows on all sides by itself rather than face by face (a curve: its thickness).</summary>
+public interface IGrowsAllSides
+{
+    /// <summary>The selection grown (positive) or thinned (negative) by <paramref name="cells"/> on every side, or null to
+    /// grow it face by face.</summary>
+    ISelection? GrowAllSides(int cells);
 }
 
 /// <summary>A box selection. Expand, contract and shift change its bounds; a contracted face stops at one cell.</summary>
@@ -213,7 +236,7 @@ public static class BoxMath
 /// core's selections through an adapter that calls <see cref="Register"/> at load.</summary>
 public static class SelectionFactory
 {
-    private static readonly Func<SelectionWire, ISelection>?[] builders = new Func<SelectionWire, ISelection>?[4];
+    private static readonly Func<SelectionWire, ISelection>?[] builders = new Func<SelectionWire, ISelection>?[5];
 
     static SelectionFactory() => builders[(int)SelectionShape.Cuboid] = w => new CuboidSelection(w.Bounds);
 
@@ -229,12 +252,24 @@ public static class SelectionFactory
     public static bool Supports(SelectionShape shape) => (int)shape < builders.Length && builders[(int)shape] is not null;
 
     /// <summary>Builds the selection, or null with a plain reason when the shape is not available or the wire is bad.</summary>
-    public static ISelection? TryCreate(SelectionWire wire, out string reason)
+    public static ISelection? TryCreate(SelectionWire wire, out string reason) => TryCreate(wire, out reason, out _);
+
+    /// <summary>Builds the selection, or null with a plain reason when the shape is not available, the wire is bad or the
+    /// shape is spread too far (<paramref name="tooLarge"/>: over <see cref="SelectionLimits.MaxBoundsCells"/>, refused before
+    /// anything counts it). Building never counts cells.</summary>
+    public static ISelection? TryCreate(SelectionWire wire, out string reason, out bool tooLarge)
     {
         reason = "";
+        tooLarge = false;
         if (wire.Bounds.IsEmpty) { reason = "That selection is empty."; return null; }
         if (!Supports(wire.Shape)) { reason = $"{Describe(wire.Shape)} selections aren't ready yet."; return null; }
         try { return builders[(int)wire.Shape]!(wire); }
+        catch (SelectionTooLargeException)
+        {
+            reason = SelectionLimits.TooSpread(wire.Shape);
+            tooLarge = true;
+            return null;
+        }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException)
         {
             reason = "That selection doesn't fit together.";
@@ -249,6 +284,53 @@ public static class SelectionFactory
         SelectionShape.Ellipsoid => "Sphere",
         SelectionShape.Cylinder => "Cylinder",
         SelectionShape.PolygonPrism => "Outline",
+        SelectionShape.Curve => "Curve",
         _ => "Unknown",
     };
 }
+
+/// <summary>box-cap: what keeps a selection from stalling the server when it is counted. Counting a sphere, cylinder or
+/// outline walks its box (and each cell of an outline looks at every corner), so a huge thin one, with few cells in a vast
+/// box, used to stall the tick thread for minutes. Before anything counts a shape made from a client's request or a
+/// command:
+/// <list type="bullet">
+/// <item>what counting it looks at (core's <c>Selection.ScanCells</c>: its box, times a quarter of its corners for an
+/// outline) is within <see cref="MaxBoundsCells"/>. <see cref="CoreSelection"/> refuses to make one over it with
+/// <see cref="SelectionTooLargeException"/>; the factory, <c>sel</c> and the grow commands word that with
+/// <see cref="TooSpread"/>;</item>
+/// <item><see cref="TooBig"/>: what counting it looks at (core's <c>Selection.ScanCells</c>; a curve: its estimated cells) is
+/// within <see cref="SizeHeadroom"/> times the player's selection limit. Up to that a player may hold a shape bigger than
+/// they can change (they hear so), as with curves.</item>
+/// </list>
+/// The plain box needs neither: its count is its size.</summary>
+public static class SelectionLimits
+{
+    /// <summary>The largest box a sphere, cylinder, outline or curve may span: 512 × 512 × 512 cells, or the same room in
+    /// another shape (core's <c>Selection.MaxBoundsCells</c>, the curve's cap; 32 × what one change reads at once).</summary>
+    public const long MaxBoundsCells = KilnShaper.Core.Selections.Selection.MaxBoundsCells;
+
+    /// <summary>How many times the player's selection limit a held shape may span (the curve's rule).</summary>
+    public const int SizeHeadroom = CurveOperation.SizeHeadroom;
+
+    /// <summary>The refusal for a shape spread over <see cref="MaxBoundsCells"/>.</summary>
+    public static string TooSpread(SelectionShape shape) =>
+        $"That {SelectionFactory.Describe(shape).ToLowerInvariant()} is spread too far to select. A sphere, cylinder or outline can reach up to 512 × 512 × 512 cells, or the same room in another shape. Make it smaller.";
+
+    /// <summary>Why <paramref name="selection"/> is far too big for <paramref name="grant"/> to hold, or null: a curve whose
+    /// estimate, or another shape whose cell tests, are over <see cref="SizeHeadroom"/> times the group's selection limit.
+    /// Known before any cell is counted.</summary>
+    public static string? TooBig(ISelection? selection, ShaperGrant grant)
+    {
+        if (CurveSelections.TooBig(selection, grant) is { } curve) return curve;
+        long max = grant.MaxCells;
+        if (max <= 0 || selection is not CoreSelection { Core: { Kind: not (CoreKind.Cuboid or CoreKind.Curve) } core } ||
+            core.ScanCells <= max * SizeHeadroom)
+            return null;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"That {SelectionFactory.Describe(selection.Shape).ToLowerInvariant()} spans far more than you can change at once ({max:N0} cells). Make it smaller.");
+    }
+}
+
+/// <summary>A sphere, cylinder or outline spread over <see cref="SelectionLimits.MaxBoundsCells"/>: refused when it is made
+/// (built from a wire, grown or stretched), before anything counts its cells.</summary>
+public sealed class SelectionTooLargeException() : ArgumentException("That shape is spread too far to select.");

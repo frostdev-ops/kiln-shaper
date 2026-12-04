@@ -421,15 +421,21 @@ public sealed partial class ShaperPanel
     {
         DrawVariantTiles(ui, k);
         var s = session.Selection;
-        if (s.Selection is { } sel)
+        // s7-curve: Curve's points, thickness and loop (ShaperPanel.Curve.cs) instead of the corners.
+        bool curve = VariantOf(job) is { Op: "sel", Value: "curve" } || s.Selection?.Shape == Selections.SelectionShape.Curve;
+        if (curve) DrawCurveArea(ui, k);
+        else if (s.Selection is { } sel)
         {
             PanelLayout.Note(ui, $"{sel.Bounds.SizeX} × {sel.Bounds.SizeY} × {sel.Bounds.SizeZ} cells · {s.Cells:N0} cells");
             if (cellSize > 0) PanelLayout.Note(ui, $"{sel.Bounds.SizeX * cellSize:0.#} × {sel.Bounds.SizeY * cellSize:0.#} × {sel.Bounds.SizeZ * cellSize:0.#} metres");
             if (Chip(ui, "area.clear", "Clear the area")) { Drop(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
         }
         else PanelLayout.Note(ui, "Left click one corner, right click the opposite corner, or use the buttons below.");
-        if (Chip(ui, "corner1", "Corner 1 where I aim")) RequestFromUi("pos1");
-        if (Chip(ui, "corner2", "Corner 2 where I aim", beside: true)) RequestFromUi("pos2");
+        if (!curve)
+        {
+            if (Chip(ui, "corner1", "Corner 1 where I aim")) RequestFromUi("pos1");
+            if (Chip(ui, "corner2", "Corner 2 where I aim", beside: true)) RequestFromUi("pos2");
+        }
         ui.SectionDivider("Grow, shrink or move");
         Number(ui, "Cells", ref amount, 1, 256);
         DrawDirections(ui, true);

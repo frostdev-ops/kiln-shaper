@@ -26,6 +26,20 @@ public static class PropGeometry
             (float)((free ? roll % 360 : SnapDegrees(roll)) * radians)));
     }
 
+    /// <summary>prop-hands: the yaw, pitch and roll in degrees that <see cref="Quaternion.CreateFromYawPitchRoll"/> turns back
+    /// into <paramref name="rotation"/> (a picked-up object's turn, for the preview marker and the ghost).</summary>
+    public static (double Yaw, double Pitch, double Roll) Angles(Quaternion rotation)
+    {
+        if (!float.IsFinite(rotation.LengthSquared()) || rotation.LengthSquared() < 1e-12f) return (0, 0, 0);
+        var q = Quaternion.Normalize(rotation);
+        double x = q.X, y = q.Y, z = q.Z, w = q.W;
+        const double degrees = 180 / Math.PI;
+        double pitch = Math.Asin(Math.Clamp(2 * (w * x - y * z), -1, 1));
+        double yaw = Math.Atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y));
+        double roll = Math.Atan2(2 * (x * y + w * z), 1 - 2 * (x * x + z * z));
+        return (yaw * degrees, pitch * degrees, roll * degrees);
+    }
+
     public static WorldPosition Snap(WorldPosition point, PropSnap snap, WorldPosition origin, double cellSize, WorldPosition? surface)
     {
         Validate(point);

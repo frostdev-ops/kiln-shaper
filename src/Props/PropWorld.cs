@@ -22,6 +22,22 @@ public interface IPropWorld
     /// <param name="scale">The prop's absolute uniform size; null: the template's own (as every placement before 32.17).</param>
     EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null);
     bool Remove(EntityId entity, BuildOptions options);
+    /// <summary>How many slots of the object's inventory hold an item: 0 when it has no inventory or an empty one, null
+    /// when that can't be read. Removing an object destroys what is in it, and Kiln's undo brings it back empty.</summary>
+    int? ItemsInside(EntityId entity) => null;
+
+    /// <summary>prop-hands: Kiln can move an object in place, keeping its entity (its items, chest settings and holds),
+    /// journaled in the edit's transaction: the planned <c>Build.SetPropTransform</c>. No Kiln has it yet (it was dropped
+    /// from 32.17: the game makes a static object's collision once), so this stays false until one does.</summary>
+    bool MoveInPlaceAvailable => false;
+
+    /// <summary>prop-hands: moves the object in place (see <see cref="MoveInPlaceAvailable"/>) at its own size
+    /// (<paramref name="scale"/>: null keeps it). The answer says why not in plain words.</summary>
+    PropActionResult MoveInPlace(EntityId entity, WorldPosition position, Quaternion rotation, float? scale, BuildOptions options) =>
+        PropActionResult.Refused("This Kiln can't move objects in place yet.");
+
+    /// <summary>prop-hands: what players call the object (Kiln's never-empty <see cref="PlacedProp.DisplayName"/>).</summary>
+    string NameOf(PlacedProp prop) => prop.DisplayName;
 }
 
 [ServerOnly]
@@ -41,13 +57,31 @@ internal sealed class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IP
                 foreach (var item in Items.All)
                     if (Build.TemplateOf(item.Id.Value) is { } guid) icons.TryAdd(guid, item.Id.Value);
             var source = PropCatalogue.FromTemplates(templates, () => []);
-            return catalogue = new PropCatalogue(source.Search().Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }), exclusions);
+            var areaTemplates = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid>(icons.Keys))
+                .Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }).ToArray();
+            return catalogue = new PropCatalogue(source.Search().Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }), exclusions)
+            {
+                AreaTemplates = areaTemplates,
+            };
         }
     }
     public PlacedProp? Get(EntityId entity) => Build.Available ? Build.Prop(entity) : null;
     public IReadOnlyList<PlacedProp> Query(CellBox box) => Build.Available ? Build.Props(box, PropFilter.All) : [];
+    public int? ItemsInside(EntityId entity)
+    {
+        if (!Items.Available) return null;
+        try { return Items.Read(entity)?.UsedSlots ?? 0; }
+        catch (KilnUnavailableException) { return null; }
+    }
     public bool LootChestsAvailable => LootChests.Available;
     public bool NetworkHoldsAvailable => NetEntityHolds.Available;
+    // prop-hands: MoveInPlaceAvailable/MoveInPlace keep their "not yet" defaults. When a Kiln ships Build.SetPropTransform,
+    // they call it here (with ProtectedOptions, like Place and Remove) behind that Kiln's #if.
+    public string NameOf(PlacedProp prop)
+    {
+        try { return prop.DisplayName; }
+        catch (KilnUnavailableException) { return Catalogue.ResolveObject(prop.Template)?.DisplayName ?? prop.TemplateName; }
+    }
 #if KILN_3217
     public bool ScaleAvailable => Build.PropScaleAvailable;
 #endif

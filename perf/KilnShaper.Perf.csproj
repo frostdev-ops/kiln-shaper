@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- perf-mod (scratch branch only): micro-benchmarks and a simulated server tick for Kiln Shaper's heavy edits.
+       Runs the real mod code (core kernels, KernelOperation, ClipboardOperation, RequestPipeline) against a dense
+       in-memory world. Kiln's own costs (Build.ReadAsync, native writes, journal, remesh) are NOT in these numbers.
+         dotnet run -c Release -/-project perf/KilnShaper.Perf.csproj -/- [stages|e2e|proto|all] -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>KilnShaper.Perf</AssemblyName>
+    <RootNamespace>KilnShaper.Perf</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NoWarn>$(NoWarn);KILNX033;CS1591</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TieredPGO>true</TieredPGO>
+    <!-- The game hosts .NET with the workstation, concurrent GC (Kiln's host); match it. -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Kiln.TestKit" Version="0.2.0-dev.32.17" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../KilnShaper.csproj" />
+    <ProjectReference Include="../core/KilnShaper.Core.csproj" />
+  </ItemGroup>
+</Project>

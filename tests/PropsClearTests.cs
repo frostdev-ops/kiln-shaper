@@ -1,0 +1,801 @@
+using System.Numerics;
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Props;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
+using KilnShaper.Server;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>props-clear: <c>//set air</c>, Clear, cut, copy, paste, repeat, move and Blueprints take the same objects:
+/// furniture, props, stations, chests, trees, bushes, rocks and pickups. <c>props=no</c> leaves them all out.</summary>
+public sealed class PropsClearTests
+{
+    internal static readonly PropTemplate Tree = new(Guid.Parse("5ca77e20-0000-4000-8000-000000000001"), "Scatter_Loot_Grassland_Above_Tree_02_a", "Tree", "Nature");
+    internal static readonly PropTemplate Station = new(Guid.Parse("5ca77e20-0000-4000-8000-000000000002"), "T1_Forge_Factory", "Forge", "Decorations");
+    internal static readonly PropTemplate Furniture = new(Guid.Parse("5ca77e20-0000-4000-8000-000000000003"), "Props_Furniture_Comfort3_Table_Medium_Cairn", "Table", "Furniture");
+    internal static readonly PropTemplate WorldChest = new(Guid.Parse("5ca77e20-0000-4000-8000-000000000004"), "LootChest_Random_Wood_T1", "Chest", "Storage");
+    internal static readonly PropTemplate Pickup = new(Guid.Parse("5ca77e20-0000-4000-8000-000000000005"), "LootPickup_Material_Wood_Bush_T1", "Wood", "Decorations");
+    internal static readonly PropTemplate Rock = new(Guid.Parse("5ca77e20-0000-4000-8000-000000000006"), "Loot_Node_Material_Stone_Mines_c", "Stone", "Nature");
+    internal static readonly PropTemplate Quest = new(Guid.Parse("5ca77e20-0000-4000-8000-000000000007"), "Prop_Quest_Lever", "Lever", "Decorations");
+    internal static readonly Guid SpawnPoint = Guid.Parse("5ca77e20-0000-4000-8000-000000000008");
+
+    /// <summary>Every kind an area edit takes, as the fake's catalogue.</summary>
+    internal static readonly PropTemplate[] Kinds = [PropsCatalogueTests.Chair, Tree, Station, Furniture, WorldChest, Pickup, Rock];
+
+    internal static PropsBackendFake Backend() => new()
+    {
+        Catalogue = new PropCatalogue([PropsCatalogueTests.Chair], () => []) { AreaTemplates = [Tree, Station, Furniture, WorldChest, Pickup, Rock, Quest] },
+    };
+
+    internal static PlacedProp Object(uint id, PropTemplate t, WorldPosition at, Quaternion? turn = null, float size = 1, PropFlags flags = PropFlags.None) =>
+        new(new(id), t.Id, t.Name, at, turn ?? Quaternion.Identity, new Vector3(size), 0, TemplateKind.Other, flags);
+
+    private static ClipboardFixture WithObjects(PropsBackendFake props)
+    {
+        var f = new ClipboardFixture();
+        foreach (var op in new IShaperOperation[] { new SetOperation(props), new ExcavateOperation(props), new CopyOperation(props), new CutOperation(props),
+            new PasteOperation(props), new StackOperation(props), new MoveOperation(props), new SchemOperation(props) })
+            f.Services.Registry.Register(op);
+        return f;
+    }
+
+    /// <summary>One of each kind in cells 0..3 along x (a 4×2×2 selection), plus logic and an altar the edits never take.</summary>
+    private static async Task<(ClipboardFixture F, PropsBackendFake Props)> Area()
+    {
+        var props = Backend();
+        var f = WithObjects(props);
+        await f.Select(0, 0, 0, 3, 1, 1);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        props.Live[new(32)] = Object(32, Tree, new(.75, .25, .25), Quaternion.CreateFromYawPitchRoll(1.1f, 0, 0), size: .83f);
+        props.Live[new(33)] = Object(33, Station, new(1.25, .25, .25), Quaternion.CreateFromYawPitchRoll(-.6f, 0, 0), flags: PropFlags.Placed);
+        props.Live[new(34)] = Object(34, Furniture, new(1.75, .25, .25));
+        props.Live[new(35)] = Object(35, WorldChest, new(.25, .75, .25));
+        props.Live[new(36)] = Object(36, Pickup, new(.75, .75, .25));
+        props.Live[new(37)] = Object(37, Rock, new(1.25, .75, .25), size: 1.07f);
+        props.Live[new(40)] = new(new(40), SpawnPoint, "Spawnpoint_Wolf", new(.25, .25, .75), Quaternion.Identity, Vector3.One, 0, TemplateKind.Other, PropFlags.None);
+        props.Live[new(41)] = PropsFixture.Chair(new(41), new(.75, .25, .75)) with { Flags = PropFlags.Altar };
+        props.Live[new(42)] = Object(42, Quest, new(1.25, .25, .75));
+        return (f, props);
+    }
+
+    private static readonly EntityId[] Every = [new(31), new(32), new(33), new(34), new(35), new(36), new(37)];
+
+    [Fact]
+    public async Task Set_air_removes_every_kind_of_object_in_one_undo_entry_named_for_what_it_did()
+    {
+        var (f, props) = await Area();
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(Every.OrderBy(e => e.Value), props.Removed.OrderBy(e => e.Value));
+        Assert.Single(f.World.Jobs);
+        Assert.Same(f.World.LastJob!.Options, props.LastOptions);
+        Assert.Equal(ClipboardFixture.Player, props.LastOptions!.Actor);
+        Assert.Contains("removed 7 objects", result.Text);
+        Assert.Contains("2 Flame Altars or protected objects were left in place", result.Text);
+        Assert.Contains("2 resized objects may come back at their usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
+        Assert.Equal(default(Voxel), f.World.Cells[new(0, 0, 0)]);
+        Assert.Equal("Fill: 1 cell, 7 objects", f.Services.HistoryLabels.For(result.JournalId, "Fill"));
+        Assert.Equal(7, result.Data!.GetInt("props"));
+    }
+
+    [Theory]
+    [InlineData("0")]          // the Delete key sends material 0
+    [InlineData("material=0")]
+    [InlineData("pattern=air")]
+    public async Task Every_way_of_asking_for_air_takes_the_objects(string word)
+    {
+        var (f, props) = await Area();
+        var result = await f.Run("set", word);
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(7, props.Removed.Count);
+    }
+
+    [Fact]
+    public async Task Logic_altars_and_blocked_objects_are_never_removed()
+    {
+        var (f, props) = await Area();
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.DoesNotContain(new EntityId(40), props.Removed);
+        Assert.DoesNotContain(new EntityId(41), props.Removed);
+        Assert.DoesNotContain(new EntityId(42), props.Removed);
+        Assert.Contains("2 Flame Altars or protected objects were left in place", result.Text);
+        Assert.DoesNotContain("Spawnpoint", result.Text);
+    }
+
+    [Theory]
+    [InlineData("props=no")]
+    [InlineData("noprops")]
+    public async Task Props_no_leaves_every_object_to_set_air_and_clear(string word)
+    {
+        var (f, props) = await Area();
+        Assert.True((await f.Run("set", "air", word)).Ok);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        Assert.True((await f.Run("excavate", word)).Ok);
+        Assert.Empty(props.Removed);
+        Assert.Equal(2, f.World.Jobs.Count);
+    }
+
+    [Theory]
+    [InlineData("set", "5")]
+    [InlineData("set", "air", "mask=solid")]
+    [InlineData("excavate", "ground")]
+    [InlineData("excavate", "blocks")]
+    [InlineData("excavate", "all", "mask=solid")]
+    public async Task Filling_with_matter_or_clearing_only_some_cells_leaves_objects(params string[] words)
+    {
+        var (f, props) = await Area();
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(9);
+        await f.Run(words[0], words[1..]);
+        Assert.Empty(props.Removed);
+    }
+
+    [Theory]
+    [InlineData("excavate")]
+    [InlineData("excavate", "all")]
+    [InlineData("excavate", "everything")]
+    public async Task Clearing_everything_removes_the_objects_too(params string[] words)
+    {
+        var (f, props) = await Area();
+        var result = await f.Run(words[0], words[1..]);
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(7, props.Removed.Count);
+        Assert.Single(f.World.Jobs);
+    }
+
+    [Fact]
+    public async Task An_area_with_only_objects_is_emptied_without_cells_to_change()
+    {
+        var props = Backend();
+        var f = WithObjects(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        props.Live[new(32)] = Object(32, Tree, new(.25, .25, .25));
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(new EntityId(32), Assert.Single(props.Removed));
+        Assert.Single(f.World.Jobs);
+        Assert.Contains("removed 1 object", result.Text);
+        // The job covers only the tree's cell and writes none of it (the fake counts every cell of a job as changed).
+        Assert.Equal(new CellBox(0, 0, 0, 1, 1, 1), f.World.Jobs[0].Box);
+        Assert.Equal($"Fill: {result.CellsChanged} cell, 1 object", f.Services.HistoryLabels.For(result.JournalId, "Fill"));
+    }
+
+    [Fact]
+    public async Task A_container_with_items_stays_unless_confirmed_and_then_the_reply_says_the_items_are_gone()
+    {
+        var (f, props) = await Area();
+        props.ItemsIn[new(35)] = 3;
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.DoesNotContain(new EntityId(35), props.Removed);
+        Assert.Contains("1 container with items stayed where it is: removing it destroys its items.", result.Text);
+        Assert.Contains("To remove it anyway: /sh set air confirm", result.Text);
+        Assert.Equal(6, props.Removed.Count);
+
+        props.Live[new(35)] = Object(35, WorldChest, new(.25, .75, .25));
+        props.Removed.Clear();
+        result = await f.Run("set", "air", "confirm");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains(new EntityId(35), props.Removed);
+        Assert.Contains("Removing 1 container destroys the items in it; Undo brings it back empty.", result.Text);
+    }
+
+    [Fact]
+    public async Task An_occupied_chest_needs_include_protected_first_and_then_still_needs_confirm()
+    {
+        var (f, props) = await Area();
+        props.ItemsIn[new(35)] = 2;
+        f.Guard.Protected.Add((new(0, 1, 0, 1, 1, 1), new(new(35), "Chest with items in it", new(.25, .75, .25))));
+        var refused = await f.Run("set", "air");
+        Assert.Equal(RefusalCode.Protected, refused.Code);
+        Assert.Empty(props.Removed);
+        var kept = await f.RunFlags("set", RequestFlags.IncludeProtected, "air");
+        Assert.True(kept.Ok, kept.Text);
+        Assert.DoesNotContain(new EntityId(35), props.Removed);
+        Assert.Contains("/sh set air -p confirm", kept.Text);
+        var gone = await f.RunFlags("set", RequestFlags.IncludeProtected, "air", "confirm");
+        Assert.True(gone.Ok, gone.Text);
+        Assert.Contains(new EntityId(35), props.Removed);
+    }
+
+    [Fact]
+    public async Task Objects_whose_contents_cannot_be_read_stay_unless_confirmed()
+    {
+        var (f, props) = await Area();
+        props.ItemsIn[new(33)] = null;
+        var result = await f.Run("excavate");
+        Assert.True(result.Ok, result.Text);
+        Assert.DoesNotContain(new EntityId(33), props.Removed);
+        Assert.Contains("can't check it for items right now", result.Text);
+        Assert.Contains("/sh excavate confirm", result.Text);
+        Assert.True((await f.Run("excavate", "confirm")).Ok);
+        Assert.Contains(new EntityId(33), props.Removed);
+    }
+
+    [Fact]
+    public async Task Objects_with_special_settings_stay_where_they_are_with_a_note()
+    {
+        var (f, props) = await Area();
+        props.IdentityStates[new(34)] = (int)PropIdentityState.LootChest;
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.DoesNotContain(new EntityId(34), props.Removed);
+        Assert.Contains("1 object with special settings stayed where it is", result.Text);
+        var cut = await f.Run("cut");
+        Assert.True(cut.Ok, cut.Text);
+        Assert.Contains("special settings", cut.Text);
+        Assert.True(props.Live.ContainsKey(new(34)));
+    }
+
+    [Fact]
+    public async Task The_group_object_limit_covers_area_edits_and_zero_means_no_limit()
+    {
+        var (f, props) = await Area();
+        f.Settings.Admin.MaxPropsPerEdit = 6;
+        foreach (var op in new[] { "set", "excavate", "cut" })
+        {
+            var refused = await f.Run(op, op == "set" ? new[] { "air" } : Array.Empty<string>());
+            Assert.Equal(RefusalCode.TooLarge, refused.Code);
+            Assert.Equal("This would change 7 objects; your limit is 6 per edit. Add props=no to leave objects alone.", refused.Text);
+        }
+        Assert.Empty(props.Removed);
+        Assert.Empty(f.World.Jobs);
+        Assert.True((await f.Run("copy")).Ok); // copying changes no object
+        Assert.Equal(RefusalCode.TooLarge, (await f.Run("paste", "at=8,0,0")).Code);
+        Assert.True((await f.Run("set", "air", "props=no")).Ok);
+        f.Settings.Admin.MaxPropsPerEdit = 0;
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(7, props.Removed.Count);
+    }
+
+    [Fact]
+    public async Task One_change_takes_at_most_as_many_objects_as_a_copy_holds()
+    {
+        var props = Backend();
+        var f = WithObjects(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        for (uint i = 1; i <= ClipboardStore.MaxProps + 1; i++) props.Live[new(i)] = Object(i, Tree, new(.25, .25, .25));
+        var result = await f.Run("set", "air");
+        Assert.Equal(RefusalCode.TooLarge, result.Code);
+        Assert.Contains("props=no", result.Text);
+        Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public void The_admin_group_has_no_object_limit_by_default_and_the_others_keep_2000()
+    {
+        var settings = new ShaperServerSettings();
+        Assert.Equal(0, settings.Admin.MaxPropsPerEdit);
+        Assert.Equal(2000, settings.Trusted.MaxPropsPerEdit);
+        Assert.Equal(2000, settings.Builder.MaxPropsPerEdit);
+        Assert.Equal(2000, settings.Limited.MaxPropsPerEdit);
+    }
+
+    [Fact]
+    public async Task A_preview_changes_nothing_and_shows_the_objects_that_go_in_red()
+    {
+        var (f, props) = await Area();
+        var preview = await f.RunFlags("set", RequestFlags.Preview, "air");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Contains("would change", preview.Text);
+        Assert.Contains("remove 7 objects", preview.Text);
+        Assert.Empty(props.Removed);
+        Assert.Empty(f.World.Jobs);
+        Assert.Equal(Voxel.Of(5), f.World.Cells[new(0, 0, 0)]);
+        var red = f.Replies.Previews.Where(p => p.Page.Kind == PreviewKind.Removed).ToArray();
+        Assert.NotEmpty(red);
+        // The one removed cell's 6 faces, and a red post on each object.
+        Assert.True(preview.Data!.GetInt("faces") > 6 + 14, preview.Data.GetInt("faces").ToString());
+    }
+
+    [Fact]
+    public void Object_markers_are_three_cell_posts_with_no_duplicate_faces()
+    {
+        var faces = ProposedSurface.ObjectMarkers([new(1, 2, 3), new(1, 2, 3)]);
+        Assert.Equal(14, faces.Count);
+        Assert.All(faces, f => Assert.InRange(f.Cell.Y, 2, 4));
+    }
+
+    [Fact]
+    public async Task A_cut_preview_shows_the_objects_that_go_in_red()
+    {
+        var props = Backend();
+        var f = WithObjects(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        props.Live[new(32)] = Object(32, Tree, new(.25, .25, .25));
+        var preview = await f.RunFlags("cut", RequestFlags.Preview);
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Contains(f.Replies.Previews, p => p.Page.Kind == PreviewKind.Removed);
+        Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public async Task Copy_then_paste_round_trips_every_object_kind_with_its_position_turn_and_size()
+    {
+        var (f, props) = await Area();
+        var copy = await f.Run("copy");
+        Assert.True(copy.Ok, copy.Text);
+        Assert.Contains("7 objects", copy.Text);
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(7, props.Placements.Count);
+        Assert.Equal(Kinds.Select(k => k.Id).Order(), props.PlacedTemplates.Order());
+        foreach (var id in Every)
+        {
+            var source = props.Live[id];
+            int i = props.PlacedTemplates.IndexOf(source.Template);
+            var placed = props.Placements[i];
+            Assert.Equal(new WorldPosition(source.Position.X + 4, source.Position.Y, source.Position.Z), placed.Position);
+            Assert.True(Math.Abs(Quaternion.Dot(source.Rotation, placed.Rotation)) > .99999f, source.TemplateName);
+            Assert.Equal(PropScales.ToPlace(source.Scale.X), props.Scales[i]);
+        }
+        Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public async Task Trees_keep_their_own_natural_size_through_copy_and_paste()
+    {
+        var props = Backend();
+        var f = WithObjects(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        props.Live[new(32)] = Object(32, Tree, new(.25, .25, .25), size: .71f);
+        props.Live[new(33)] = Object(33, Tree, new(.75, .25, .25), size: 1.07f);
+        props.Live[new(34)] = Object(34, Tree, new(.25, .75, .25), size: .9437f);
+        Assert.True((await f.Run("copy")).Ok);
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal([.71f, .9437f, 1.07f], props.Scales.Select(s => s!.Value).Order());
+        Assert.All(props.Live.Values.Where(p => p.Entity.Value >= 100), p => Assert.Equal(Tree.Id, p.Template));
+    }
+
+    [Fact]
+    public async Task Cut_and_move_take_trees_furniture_and_stations_and_paste_puts_them_back()
+    {
+        var (f, props) = await Area();
+        var cut = await f.Run("cut");
+        Assert.True(cut.Ok, cut.Text);
+        Assert.Equal(Every.OrderBy(e => e.Value), props.Removed.OrderBy(e => e.Value));
+        Assert.Single(f.World.Jobs);
+        Assert.Contains("2 resized objects may come back at their usual size if you undo: for now, Undo only puts back sizes Kiln set.", cut.Text);
+        var paste = await f.Run("paste", "at=8,0,0");
+        Assert.True(paste.Ok, paste.Text);
+        Assert.Equal(7, props.Placements.Count);
+        Assert.Contains(.83f, props.Scales);
+        Assert.Contains(1.07f, props.Scales);
+
+        var (g, moved) = await Area();
+        var move = await g.Run("move", "8", "east");
+        Assert.True(move.Ok, move.Text);
+        Assert.Equal(7, moved.Removed.Count);
+        Assert.Equal(7, moved.Placements.Count);
+    }
+
+    [Fact]
+    public async Task Move_with_only_confirm_keeps_its_default_distance()
+    {
+        var (f, props) = await Area();
+        props.ItemsIn[new(35)] = 1;
+        var move = await f.Run("move", "confirm");
+        Assert.True(move.Ok, move.Text);
+        Assert.Contains(new EntityId(35), props.Removed);
+    }
+
+    [Fact]
+    public async Task Repeat_copies_every_kind_and_leaves_the_originals()
+    {
+        var (f, props) = await Area();
+        var stack = await f.Run("stack", "2", "east");
+        Assert.True(stack.Ok, stack.Text);
+        Assert.Equal(14, props.Placements.Count);
+        Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public async Task A_Blueprint_carries_every_kind_and_each_size_through_save_and_load()
+    {
+        var (f, props) = await Area();
+        var saved = await f.Run("schem", "save", "grove");
+        Assert.True(saved.Ok, saved.Text);
+        Assert.True((await f.Run("schem", "load", "grove")).Ok);
+        var pasted = await f.Run("paste", "at=8,0,0");
+        Assert.True(pasted.Ok, pasted.Text);
+        Assert.Equal(Kinds.Select(k => k.Id).Order(), props.PlacedTemplates.Order());
+        Assert.Contains(.83f, props.Scales);
+        Assert.Contains(1.07f, props.Scales);
+    }
+
+    [Fact]
+    public async Task Copy_leaves_out_what_this_server_cannot_place_and_says_so_plainly()
+    {
+        var (f, props) = await Area();
+        props.ScaleAvailable = false;
+        props.Live[new(34)] = props.Live[new(34)] with { Scale = new(2, 1, 1) };
+        var copy = await f.Run("copy");
+        Assert.True(copy.Ok, copy.Text);
+        Assert.Contains("2 resized objects were left out: this server can't place objects at a different size.", copy.Text);
+        Assert.Contains("1 object stretched unevenly was left out", copy.Text);
+        Assert.Contains("4 objects", copy.Text);
+        var cut = await f.Run("cut");
+        Assert.True(cut.Ok, cut.Text);
+        Assert.Contains("stayed where they are", cut.Text);
+        Assert.Equal(4, props.Removed.Count);
+        // Set air removes them anyway: removal places nothing.
+        var set = await f.Run("set", "air");
+        Assert.True(set.Ok, set.Text);
+        Assert.Equal(7, props.Removed.Count);
+    }
+
+    [Fact]
+    public async Task Copying_a_full_container_says_the_copy_is_empty()
+    {
+        var (f, props) = await Area();
+        props.ItemsIn[new(35)] = 4;
+        var copy = await f.Run("copy");
+        Assert.True(copy.Ok, copy.Text);
+        Assert.Contains("Containers are copied empty", copy.Text);
+        Assert.Contains("7 objects", copy.Text);
+    }
+
+    [Fact]
+    public async Task Without_the_props_right_set_air_changes_the_cells_and_leaves_the_objects()
+    {
+        var (f, props) = await Area();
+        f.Permissions.Nodes[ClipboardFixture.Player.Value].Remove(ShaperNodes.Admin);
+        f.Permissions.Grant(ClipboardFixture.Player, ShaperNodes.Use);
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Empty(props.Removed);
+        Assert.Contains("Objects stayed where they are: you can't change objects here.", result.Text);
+        Assert.Equal(default(Voxel), f.World.Cells[new(0, 0, 0)]);
+    }
+
+    [Fact]
+    public async Task A_zone_that_forbids_changes_refuses_set_air_before_anything_runs()
+    {
+        var (f, props) = await Area();
+        props.DenyChanges = true;
+        var result = await f.Run("set", "air");
+        Assert.False(result.Ok);
+        Assert.Contains("zone", result.Text);
+        Assert.Empty(f.World.Jobs);
+        Assert.Empty(props.Removed);
+    }
+
+    [Fact]
+    public async Task A_temporary_set_air_leaves_objects_with_a_note()
+    {
+        var (f, props) = await Area();
+        var result = await f.RunFlags("set", RequestFlags.Temporary, "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Empty(props.Removed);
+        Assert.Contains("a temporary edit doesn't remove them", result.Text);
+    }
+
+    [Fact]
+    public async Task A_failed_removal_rolls_the_whole_edit_back()
+    {
+        var (f, props) = await Area();
+        f.Services.Registry.Register(new SetOperation(new FailingRemoval(props, new(34))));
+        var result = await f.Run("set", "air");
+        Assert.False(result.Ok);
+        Assert.Equal(RefusalCode.WorldRefused, result.Code);
+        Assert.Contains("couldn't be removed", result.Text);
+        Assert.True(f.World.LastJob!.Canceled);
+    }
+
+    [Theory]
+    [InlineData(true, "Canceled. Nothing was changed.")]
+    [InlineData(false, "Canceled. Some changes remain; use Undo to put them back.")]
+    public async Task Canceling_while_objects_are_removed_says_canceled_not_failed(bool putBack, string words)
+    {
+        // props-clear review: a cancel between two removals was worded as a failure ("The objects couldn't be removed.").
+        var (f, props) = await Area();
+        f.World.Hold = new();
+        f.World.Hold.SetResult(new JobOutcome(false, true, putBack, 0, 0, ""));
+        f.Services.Registry.Register(new SetOperation(new CancelingRemoval(props, () => f.Pipe.StateOf(ClipboardFixture.Player).Job?.Cancel.Cancel())));
+        var result = await f.Run("set", "air");
+        Assert.False(result.Ok);
+        Assert.Equal(words, result.Text);
+        Assert.True(f.World.LastJob!.Canceled);
+    }
+
+    [Theory]
+    [InlineData("set", "props=no")]
+    [InlineData("excavate", "confirm")]
+    [InlineData("cut", "confirm")]
+    [InlineData("copy", "trees")]
+    public async Task Help_for_an_area_edit_says_what_happens_to_objects(string action, string word)
+    {
+        var f = WithObjects(Backend());
+        var help = await f.Run("help", action);
+        Assert.True(help.Ok, help.Text);
+        Assert.Contains(word, help.Text);
+    }
+
+    [Fact]
+    public void The_area_object_set_takes_world_objects_and_placeable_things_but_not_logic()
+    {
+        Guid Id(int n) => new($"00000000-0000-4000-8000-{n:D12}");
+        TemplateInfo T(int n, string name, TemplateKind kind = TemplateKind.Other, bool? neverSaved = false, bool expires = false) =>
+            new(Id(n), name, "", kind, true, true, neverSaved, expires);
+        var templates = new[]
+        {
+            T(1, "Scatter_Loot_Grassland_Above_Tree_02_a"), T(2, "T1_Forge_Factory"), T(3, "Props_Furniture_Comfort3_Table_Medium_Cairn"),
+            T(4, "LootChest_Random_Wood_T1"), T(5, "LootPickup_Material_Wood_Bush_T1", TemplateKind.Pickup), T(6, "Loot_Node_Material_Stone_Mines_c"),
+            T(7, "Prop_Chair", TemplateKind.Prop), T(8, "Buildings_Roofprop_03"), T(9, "Dummy_Prop_Furniture_ColdHeights_Shelf_Wall_Broken_01"),
+            T(10, "Flower_Pot_Round_Large_Empty"), T(11, "Craftingstation_Alchemist"), T(12, "dungeons_catacombs_props_4column_a"),
+            T(13, "Some_Item_Placed_Thing"),
+            T(20, "Spawnpoint_Wolf"), T(21, "Zone_Fog"), T(22, "8kMapLabel_Town"), T(23, "Scatter_VFX_Birds_Crow"), T(24, "Trap_Spikes"),
+            T(25, "LootPickup_Generic", TemplateKind.Pickup, neverSaved: true), T(26, "Projectile_Arrow", expires: true),
+            T(27, "Enemy_Wolf", TemplateKind.Creature), T(28, "Townsfolk_Blacksmith", TemplateKind.Npc), T(29, "Base_Impact_Zone"),
+        };
+        var set = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid> { Id(13) }).Select(t => t.Name).ToHashSet();
+        foreach (var t in templates)
+            if (int.Parse(t.Id.ToString()[^12..]) < 20) Assert.Contains(t.Name, set);
+            else Assert.DoesNotContain(t.Name, set);
+        var catalogue = new PropCatalogue([], () => ["LootChest_Random_Wood_T1"])
+        {
+            AreaTemplates = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid>()).ToArray(),
+        };
+        Assert.NotNull(catalogue.ResolveObject(Id(1)));
+        Assert.Null(catalogue.ResolveObject(Id(4)));
+        Assert.True(catalogue.IsBlocked(Id(4)));
+        Assert.Null(catalogue.ResolveObject(Id(20)));
+        Assert.False(catalogue.IsBlocked(Id(20)));
+    }
+
+    [Fact]
+    public async Task Items_put_in_a_chest_after_a_cut_preview_stop_the_cut()
+    {
+        var props = Backend();
+        var f = WithObjects(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        props.Live[new(35)] = Object(35, WorldChest, new(.25, .25, .25));
+        var preview = await f.RunFlags("cut", RequestFlags.Preview);
+        Assert.True(preview.Ok, preview.Text);
+        props.ItemsIn[new(35)] = 2;
+        var result = await f.Run("cut", "preview.token=" + preview.Data!.GetString("preview.token"));
+        Assert.False(result.Ok, result.Text);
+        Assert.Contains("A container changed since the preview", result.Text);
+        Assert.Empty(props.Removed);
+        Assert.Empty(f.World.Jobs);
+    }
+
+    [Fact]
+    public async Task Items_put_in_a_chest_while_set_air_reads_the_area_keep_the_chest()
+    {
+        var (f, props) = await Area();
+        f.Services.Registry.Register(new SetOperation(new FillsLater(props, new(35))));
+        var result = await f.Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.DoesNotContain(new EntityId(35), props.Removed);
+        Assert.Equal(6, props.Removed.Count);
+        Assert.Contains("1 object changed in the meantime", result.Text);
+    }
+
+    /// <summary>A backend where one container is empty when first checked and holds items after that.</summary>
+    private sealed class FillsLater(PropsBackendFake inner, EntityId fills) : IPropWorld
+    {
+        private int asked;
+        public PropCatalogue Catalogue => inner.Catalogue;
+        public PlacedProp? Get(EntityId entity) => inner.Get(entity);
+        public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
+        public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);
+        public PropIdentityState IdentityState(EntityId entity) => inner.IdentityState(entity);
+        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
+            inner.Place(template, position, rotation, usedItem, options, scale);
+        public bool Remove(EntityId entity, BuildOptions options) => inner.Remove(entity, options);
+        public int? ItemsInside(EntityId entity) => entity == fills ? (asked++ == 0 ? 0 : 3) : inner.ItemsInside(entity);
+    }
+
+    /// <summary>A backend whose removal of one object fails.</summary>
+    /// <summary>Cancels the request on the first removal (the player pressed cancel while objects were going).</summary>
+    private sealed class CancelingRemoval(PropsBackendFake inner, Action cancel) : IPropWorld
+    {
+        public PropCatalogue Catalogue => inner.Catalogue;
+        public PlacedProp? Get(EntityId entity) => inner.Get(entity);
+        public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
+        public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);
+        public PropIdentityState IdentityState(EntityId entity) => inner.IdentityState(entity);
+        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
+            inner.Place(template, position, rotation, usedItem, options, scale);
+        public bool Remove(EntityId entity, BuildOptions options) { cancel(); return inner.Remove(entity, options); }
+        public int? ItemsInside(EntityId entity) => inner.ItemsInside(entity);
+    }
+
+    private sealed class FailingRemoval(PropsBackendFake inner, EntityId fails) : IPropWorld
+    {
+        public PropCatalogue Catalogue => inner.Catalogue;
+        public PlacedProp? Get(EntityId entity) => inner.Get(entity);
+        public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
+        public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);
+        public PropIdentityState IdentityState(EntityId entity) => inner.IdentityState(entity);
+        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
+            inner.Place(template, position, rotation, usedItem, options, scale);
+        public bool Remove(EntityId entity, BuildOptions options) => entity != fails && inner.Remove(entity, options);
+        public int? ItemsInside(EntityId entity) => inner.ItemsInside(entity);
+    }
+
+    // ---- The Props tab's move, turn, copy and remove tools take the same objects ----
+
+    private static readonly CuboidSelection TabSelection = new(new(0, 0, 0, 8, 8, 8));
+
+    /// <summary>A chair, a tree (at its own size), a forge and a rock, plus logic and an altar the tools never take.</summary>
+    private static PropsFixture TabArea()
+    {
+        var f = new PropsFixture();
+        f.Props.Catalogue = Backend().Catalogue;
+        f.Props.Live[new(31)] = PropsFixture.Chair(new(31), new(1, 2, 3));
+        f.Props.Live[new(32)] = Object(32, Tree, new(1.5, 2, 3), size: .83f);
+        f.Props.Live[new(33)] = Object(33, Station, new(2, 2, 3), flags: PropFlags.Placed);
+        f.Props.Live[new(34)] = Object(34, Rock, new(2.5, 2, 3));
+        f.Props.Live[new(40)] = new(new(40), SpawnPoint, "Spawnpoint_Wolf", new(1, 2.5, 3), Quaternion.Identity, Vector3.One, 0, TemplateKind.Other, PropFlags.None);
+        f.Props.Live[new(41)] = PropsFixture.Chair(new(41), new(1.5, 2.5, 3)) with { Flags = PropFlags.Altar };
+        return f;
+    }
+
+    private static readonly EntityId[] TabTaken = [new(31), new(32), new(33), new(34)];
+
+    private static PropEditOperation Tool(string id, IPropWorld props) => id switch
+    {
+        "prop-move" => new MovePropsOperation(props),
+        "prop-rotate" => new RotatePropsOperation(props),
+        "prop-duplicate" => new DuplicatePropsOperation(props),
+        _ => new DeletePropsOperation(props),
+    };
+
+    private static async Task<OperationOutcome> RunTool(PropsFixture f, string id, ShaperArgs args, ISelection? selection = null)
+    {
+        var op = Tool(id, f.Props);
+        var ctx = f.Context(id, args, RequestFlags.None, selection);
+        op.Footprint(ctx, out var refusal);
+        return refusal ?? await op.RunAsync(ctx);
+    }
+
+    [Theory]
+    [InlineData("prop-move")]
+    [InlineData("prop-rotate")]
+    [InlineData("prop-duplicate")]
+    [InlineData("prop-delete")]
+    public async Task Props_tab_tools_take_trees_stations_and_rocks_and_leave_altars_and_logic(string id)
+    {
+        var f = TabArea();
+        var result = await RunTool(f, id, new ShaperArgs().Set("dx", 1).Set("yaw", 90), TabSelection);
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains(": 4 prop(s).", result.Text);
+        Assert.Contains(id == "prop-duplicate" ? "1 Flame Altar or protected object was left out." : "1 Flame Altar or protected object was left in place.", result.Text);
+        if (id == "prop-duplicate") Assert.Empty(f.Props.Removed);
+        else
+        {
+            Assert.Equal(TabTaken, f.Props.Removed.OrderBy(e => e.Value));
+            // Kiln's undo only puts back sizes Kiln set: the tree may come back at its usual size, and the reply says so.
+            Assert.Contains("1 resized object may come back at its usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
+        }
+        if (id == "prop-delete") Assert.Empty(f.Props.Placements);
+        else
+        {
+            Assert.Equal(new[] { PropsCatalogueTests.ChairId, Tree.Id, Station.Id, Rock.Id }.Order(), f.Props.PlacedTemplates.Order());
+            Assert.Contains(.83f, f.Props.Scales); // the tree keeps its own size
+        }
+        Assert.True(f.Props.Live.ContainsKey(new(40)));
+        Assert.True(f.Props.Live.ContainsKey(new(41)));
+    }
+
+    [Theory]
+    [InlineData("prop-move")]
+    [InlineData("prop-rotate")]
+    [InlineData("prop-delete")]
+    public async Task Props_tab_tools_leave_objects_with_special_settings_and_say_so(string id)
+    {
+        var f = TabArea();
+        f.Props.IdentityStates[new(33)] = (int)PropIdentityState.NetworkHold;
+        var result = await RunTool(f, id, new ShaperArgs().Set("dx", 1), TabSelection);
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("1 object with special settings stayed where it is; clear its settings to include it.", result.Text);
+        Assert.DoesNotContain(new EntityId(33), f.Props.Removed);
+        Assert.Equal(3, f.Props.Removed.Count);
+        // One aimed object with special settings gets the exact reason instead of a count.
+        var single = await RunTool(f, id, new ShaperArgs().Set("entity", 33).Set("dx", 1));
+        Assert.False(single.Ok);
+        Assert.Contains("This prop is hidden from some players", single.Text);
+    }
+
+    [Fact]
+    public async Task Removing_a_set_up_loot_chest_in_the_props_tab_says_to_clear_it_first()
+    {
+        var f = TabArea();
+        f.Props.IdentityStates[new(31)] = (int)PropIdentityState.LootChest;
+        var single = await RunTool(f, "prop-delete", new ShaperArgs().Set("entity", 31));
+        Assert.False(single.Ok);
+        Assert.Equal("This is a set-up loot chest. Clear it from the Chests tab before removing it.", single.Text);
+        Assert.Empty(f.Props.Removed);
+    }
+
+    [Theory]
+    [InlineData("prop-delete")]
+    [InlineData("prop-move")]
+    public async Task A_container_with_items_needs_confirm_in_the_props_tab(string id)
+    {
+        var f = TabArea();
+        f.Props.Live[new(35)] = Object(35, WorldChest, new(3, 2, 3));
+        f.Props.ItemsIn[new(35)] = 4;
+        var refused = await RunTool(f, id, new ShaperArgs().Set("entity", 35).Set("dx", 1));
+        Assert.False(refused.Ok);
+        Assert.Contains("1 container with items stayed where it is: removing it destroys its items.", refused.Text);
+        Assert.Contains($"To remove it anyway: /sh {id} entity=35 dx=1 confirm", refused.Text);
+        Assert.Empty(f.Props.Removed);
+
+        var done = await RunTool(f, id, new ShaperArgs().Set("entity", 35).Set("dx", 1).Set("confirm", true));
+        Assert.True(done.Ok, done.Text);
+        Assert.Equal(new EntityId(35), Assert.Single(f.Props.Removed));
+        Assert.Contains("Removing 1 container destroys the items in it; Undo brings it back empty.", done.Text);
+    }
+
+    [Fact]
+    public async Task Items_put_in_a_container_after_the_preview_stop_its_removal()
+    {
+        var f = TabArea();
+        f.Props.Live[new(35)] = Object(35, WorldChest, new(3, 2, 3));
+        var op = new DeletePropsOperation(f.Props);
+        var preview = f.Context("prop-delete", new ShaperArgs().Set("entity", 35), RequestFlags.Preview);
+        op.Footprint(preview, out var refusal);
+        Assert.Null(refusal);
+        var ready = await op.RunAsync(preview);
+        Assert.True(ready.Ok, ready.Text);
+        f.Props.ItemsIn[new(35)] = 2;
+        preview.Args.Set("preview.token", ready.Data!.GetString("preview.token"));
+        var apply = new OperationContext(preview.Caller, preview.Request with { Flags = 0 }, preview.State, f.World, preview.Grant, null, null, null, default)
+        { Edit = preview.Edit };
+        op.Footprint(apply, out refusal);
+        Assert.Null(refusal);
+        var result = await op.RunAsync(apply);
+        Assert.False(result.Ok);
+        Assert.Contains("A container changed since the preview", result.Text);
+        Assert.Empty(f.Props.Removed);
+    }
+
+    [Fact]
+    public async Task Copying_a_container_in_the_props_tab_copies_it_empty_and_says_so()
+    {
+        var f = TabArea();
+        f.Props.Live[new(35)] = Object(35, WorldChest, new(3, 2, 3));
+        f.Props.ItemsIn[new(35)] = 4;
+        var result = await RunTool(f, "prop-duplicate", new ShaperArgs().Set("entity", 35).Set("dx", 1));
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("Containers are copied empty; their items stay in the originals.", result.Text);
+        Assert.Equal(WorldChest.Id, Assert.Single(f.Props.PlacedTemplates));
+        Assert.Empty(f.Props.Removed);
+    }
+
+    [Fact]
+    public async Task Selecting_props_takes_trees_and_stations_and_the_tools_use_that_selection()
+    {
+        var f = TabArea();
+        var ctx = f.Context("props-select", new ShaperArgs(), selection: TabSelection);
+        Assert.Contains("Selected 4 prop(s).", (await new SelectPropsOperation(f.Props).RunAsync(ctx)).Text);
+        var op = new DeletePropsOperation(f.Props);
+        var delete = new OperationContext(ctx.Caller, new(2, "prop-delete", null, new ShaperArgs().Set("picked", true), 0), ctx.State, f.World, ctx.Grant,
+            null, null, null, default) { Edit = ctx.Edit };
+        op.Footprint(delete, out var refusal);
+        Assert.Null(refusal);
+        Assert.True((await op.RunAsync(delete)).Ok);
+        Assert.Equal(TabTaken, f.Props.Removed.OrderBy(e => e.Value));
+    }
+
+    [Fact]
+    public void Props_tab_usage_offers_confirm_where_the_tool_removes_objects()
+    {
+        var props = Backend();
+        Assert.EndsWith("[confirm]", new DeletePropsOperation(props).Usage);
+        Assert.EndsWith("[confirm]", new MovePropsOperation(props).Usage);
+        Assert.EndsWith("[confirm]", new RotatePropsOperation(props).Usage);
+        Assert.DoesNotContain("confirm", new DuplicatePropsOperation(props).Usage);
+    }
+}

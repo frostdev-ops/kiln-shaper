@@ -162,6 +162,7 @@ public sealed class BrushHologram : IShaperClientFeature
         : this(session, new KilnHeldBrushView(), new KilnFaceBackend(), () => Environment.TickCount64, GameSettings(), GameHooks)
     {
         _ = context; _ = modeActive; // HeldBrush.Active already says T mode is off
+        tickGuard = TickGuard.For(context);
     }
 
     /// <summary>Tests: <paramref name="settings"/> stands in for the player's settings file (null: unreadable), and
@@ -250,7 +251,9 @@ public sealed class BrushHologram : IShaperClientFeature
     /// <summary>The ring on screen, if any.</summary>
     public HologramRing? Ring { get { lock (gate) return ring; } }
 
-    private void OnTick(in TickInfo _) => Tick();
+    // hotfix-101: a failure is logged once and never makes Kiln drop the handler.
+    private void OnTick(in TickInfo _) => tickGuard.Run("brush hologram", Tick);
+    private TickGuard tickGuard = TickGuard.For(null);
 
     /// <summary>Once per client tick: reads the held brush and asks for a new hologram when the aim has settled.</summary>
     internal void Tick()

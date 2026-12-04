@@ -57,23 +57,105 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<OperationContext, LoadedOffset> offsets = new();
     protected override CellClipboard Source(OperationContext ctx)
     {
-        var clipboard = Load(ctx, Name(ctx.Args), out var offset);
-        offsets.Remove(ctx); offsets.Add(ctx, new(offset));
-        return clipboard;
+        var entry = Load(ctx, Name(ctx.Args));
+        offsets.Remove(ctx); offsets.Add(ctx, new(entry.Offset));
+        return entry.Clipboard.Value;
+    }
+    /// <summary>perf-mod: the blueprint's size, props and offset for the footprint; its cells are made off the tick.</summary>
+    protected override PendingSource? Pending(OperationContext ctx)
+    {
+        var entry = Load(ctx, Name(ctx.Args));
+        offsets.Remove(ctx); offsets.Add(ctx, new(entry.Offset));
+        return new PendingSource(entry.Size, entry.Props, entry.Offset, () => entry.Clipboard.Value);
     }
     protected override SCellPos? SourceOffset(OperationContext ctx) => offsets.TryGetValue(ctx, out var offset) ? offset.Value : null;
-    private static CellClipboard Load(OperationContext ctx, string name, out SCellPos offset)
+    private DecodeCache.Entry Load(OperationContext ctx, string name)
     {
-        var services = ctx.Services ?? throw new ArgumentException("Blueprints aren't available on this server yet.");
-        byte[] bytes;
-        string inboxName = services.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name)) ?? name;
-        // Library files are plain lower-case names with _ for spaces: try that first, so a hit never lists the whole library.
-        if (!services.Schematics.TryGet(ctx.Caller.Player, inboxName, out bytes!) && !services.Library.TryLoad(SchemNames.Word(name), out bytes!))
+        var bytes = Bytes(ctx, name);
+        if (DecodeCache.TryGet(bytes, out var cached))
         {
-            string? libraryName = services.Library.CompletionNames.FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
-            if (libraryName is null || !services.Library.TryLoad(libraryName, out bytes!))
-                throw new ArgumentException($"Couldn't find a blueprint called {name.Replace(' ', '_')}. Try blueprint list.");
+            if (Math.Abs(cached.CellSize - ctx.World.CellSize) > 1e-9) throw new ArgumentException("That blueprint uses a different block size.");
+            return cached;
         }
+        var entry = Decode(bytes, ctx.World.CellSize);
+        DecodeCache.Put(bytes, entry);
+        return entry;
+    }
+    /// <summary>perf-mod: a paste or load of a blueprint not decoded yet decodes it off the tick before its footprint (header,
+    /// Kiln's <see cref="Schematic.Read"/>, props), so even the first preview of a big file has no slow tick; a server
+    /// library file is read from disk off the tick too (review). A save reads the area's objects over ticks, as copy does.</summary>
+    public override Task? WarmUp(OperationContext ctx)
+    {
+        string name;
+        try
+        {
+            string action = ActionFor(ctx.Args);
+            if (action == "save") return base.WarmUp(ctx);
+            if (action is not ("paste" or "load") || SchematicShareCodes.TryDecode(NameWord(ctx.Args), out _)) return null;
+            name = Name(ctx.Args);
+        }
+        catch (ArgumentException) { return null; }
+        if (ctx.Services is not { } services) return null;
+        double cellSize = ctx.World.CellSize;
+        // The request's later steps use this file, not another read of the inbox or the library.
+        if (InboxBytes(ctx, name) is { } inbox)
+        {
+            Keep(ctx, inbox);
+            return DecodeCache.TryGet(inbox, out _) ? null : Decoded(ctx, inbox, cellSize);
+        }
+        var library = services.Library;
+        return FromLibrary(ctx);
+
+        async Task FromLibrary(OperationContext c)
+        {
+            var bytes = await c.OffTick("shaper.library", _ => LibraryBytes(library, name));
+            // Not there: the footprint says so in words, without reading the library again.
+            Keep(c, bytes ?? Missing);
+            if (bytes is not null && !DecodeCache.TryGet(bytes, out _)) await Decoded(c, bytes, cellSize);
+        }
+
+        static async Task Decoded(OperationContext ctx, byte[] bytes, double cellSize)
+        {
+            var entry = await ctx.OffTick("shaper.decode", _ => Decode(bytes, cellSize));
+            DecodeCache.Put(bytes, entry);
+        }
+    }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<OperationContext, byte[]> files = new();
+    /// <summary>A file the warm-up looked for and didn't find.</summary>
+    private static readonly byte[] Missing = [];
+    private void Keep(OperationContext ctx, byte[] bytes)
+    {
+        files.Remove(ctx);
+        files.Add(ctx, bytes);
+    }
+    /// <summary>The blueprint's file: the player's inbox first, then the server library (once per request: the warm-up
+    /// reads it off the tick). Tick thread.</summary>
+    private byte[] Bytes(OperationContext ctx, string name)
+    {
+        if (files.TryGetValue(ctx, out var known) && !ReferenceEquals(known, Missing)) return known;
+        var services = ctx.Services ?? throw new ArgumentException("Blueprints aren't available on this server yet.");
+        return (known is null ? InboxBytes(ctx, name) ?? LibraryBytes(services.Library, name) : null)
+            ?? throw new ArgumentException($"Couldn't find a blueprint called {name.Replace(' ', '_')}. Try blueprint list.");
+    }
+    /// <summary>The player's inbox (session memory). Tick thread.</summary>
+    private static byte[]? InboxBytes(OperationContext ctx, string name)
+    {
+        if (ctx.Services is not { } services) return null;
+        string inboxName = services.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name)) ?? name;
+        return services.Schematics.TryGet(ctx.Caller.Player, inboxName, out var bytes) ? bytes : null;
+    }
+    /// <summary>The server library's file (disk). Any thread: the library locks its own folder.</summary>
+    private static byte[]? LibraryBytes(IServerSchematicLibrary library, string name)
+    {
+        // Library files are plain lower-case names with _ for spaces: try that first, so a hit never lists the whole library.
+        if (library.TryLoad(SchemNames.Word(name), out var bytes)) return bytes;
+        string? libraryName = library.CompletionNames.FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
+        return libraryName is not null && library.TryLoad(libraryName, out bytes) ? bytes : null;
+    }
+    /// <summary>Decodes a blueprint file for a world of <paramref name="worldCellSize"/>: pure, any thread. The cells are
+    /// mapped when first needed.</summary>
+    private static DecodeCache.Entry Decode(byte[] bytes, double worldCellSize)
+    {
         try
         {
             using var stream = new MemoryStream(bytes, writable: false);
@@ -81,11 +163,10 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             if (header.PropCount > ClipboardStore.MaxProps) throw new ClipboardLimitException();
             // Bound the claimed size before decoding any cells.
             ClipboardArgs.CheckBox(new(0, 0, 0, header.Size.X, header.Size.Y, header.Size.Z));
-            if (Math.Abs(header.CellSize - ctx.World.CellSize) > 1e-9) throw new ArgumentException("That blueprint uses a different block size.");
+            if (Math.Abs(header.CellSize - worldCellSize) > 1e-9) throw new ArgumentException("That blueprint uses a different block size.");
             stream.Position = 0;
             var schematic = Schematic.Read(stream);
-            offset = FileOffset(schematic);
-            var cells = schematic.Cells.ToArray().Select(v => v.IsBuilding ? new CoreCell(v.Raw, true) : new CoreCell(v.Raw)).ToArray();
+            var offset = FileOffset(schematic);
             // s6-adopt: Kiln's prop entries have no size; Shaper's header block keeps each scaled prop's, by its place in the list.
             var sizes = header.Shaper?.PropScales;
             var props = schematic.Props.Select((p, i) =>
@@ -94,14 +175,22 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 return new PropRecord(p.Template, p.Offset / (float)schematic.CellSize, angles.Yaw, angles.Pitch, angles.Roll, IsAsymmetric: true, ItemId: p.ItemId,
                     Scale: sizes?.GetValueOrDefault(i, 1f) ?? 1f);
             }).ToArray();
-            var clipboard = new CellClipboard(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
             ClipboardArgs.CheckBox(new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ));
+            // perf-mod: the cells are mapped when first needed (off the tick for a paste): one pass, one array, handed to
+            // the clipboard without another copy.
+            var clipboard = new Lazy<CellClipboard>(() =>
+            {
+                var source = schematic.Cells;
+                var cells = new CoreCell[source.Length];
+                for (int i = 0; i < cells.Length; i++) cells[i] = new CoreCell(source[i].Raw, source[i].IsBuilding);
+                return CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
+            }, LazyThreadSafetyMode.ExecutionAndPublication);
             // A malicious file must not use far-away prop anchors to reach outside its checked paste footprint.
             foreach (var p in props)
                 if (p.Position.X < 0 || p.Position.Y < 0 || p.Position.Z < 0 ||
                     p.Position.X > schematic.SizeX || p.Position.Y > schematic.SizeY || p.Position.Z > schematic.SizeZ)
                     throw new ArgumentException("An object is outside that blueprint. Choose another file.");
-            return clipboard;
+            return new DecodeCache.Entry(clipboard, new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ), props, offset, header.CellSize);
         }
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or System.Text.Json.JsonException or FormatException or OverflowException)
         { throw new InvalidDataException("That blueprint couldn't be read.", e); }
@@ -177,12 +266,18 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             {
                 if (SchematicShareCodes.TryDecode(NameWord(ctx.Args), out _))
                     return ctx.PreviewOnly ? OperationOutcome.Done("This will fetch a shared blueprint. Load it first, then preview its paste.") : ClientCommand.Forward(ctx, "Fetching the shared blueprint...");
-                var clipboard = Load(ctx, Name(ctx.Args), out var offset);
+                var entry = Load(ctx, Name(ctx.Args));
+                var offset = entry.Offset;
                 bool include = ClipboardArgs.Props(ctx, out string note);
-                if (!include) clipboard = new(clipboard.Bounds.SizeX, clipboard.Bounds.SizeY, clipboard.Bounds.SizeZ, clipboard.Cells, included: clipboard.Included);
-                if (!ctx.PreviewOnly) ClipboardStore.Put(ctx, clipboard, offset);
+                if (!ctx.PreviewOnly)
+                {
+                    // perf-mod: the cells are made off the tick.
+                    var clipboard = await ctx.OffTick("shaper.decode", _ => include ? entry.Clipboard.Value : entry.Clipboard.Value.WithoutProps());
+                    ClipboardStore.Put(ctx, clipboard, offset);
+                }
+                var at = ClipboardArgs.Target(ctx, offset);
                 return OperationOutcome.Done($"{(ctx.PreviewOnly ? "Ready to load" : "Loaded")} {Name(ctx.Args).Replace(' ', '_')}. Use paste to place it." + note,
-                    data: ctx.PreviewOnly ? PreviewMarkers.Box(ClipboardArgs.At(clipboard, ClipboardArgs.Target(ctx, offset)), ctx.World, "Blueprint") : null);
+                    data: ctx.PreviewOnly ? PreviewMarkers.Box(new CellBox(at.X, at.Y, at.Z, entry.Size.SizeX, entry.Size.SizeY, entry.Size.SizeZ), ctx.World, "Blueprint") : null);
             }
             if (action == "pull") return Pull(ctx);
             return await base.RunAsync(ctx);
@@ -218,4 +313,52 @@ public static class SchemNames
         }
     }
     internal static string Word(string name) => Share.ShareServerLibrary.PlainName(name);
+}
+
+/// <summary>The last decoded blueprints (perf-mod), so a preview repeated three times a second, and the paste after it, don't
+/// decode millions of cells again. Keyed by the file's bytes, compared in full (two entries: a memory compare of a few MB is
+/// well under a millisecond, and no hash runs on the tick), so a file loaded from disk again still hits. Decoded clipboards
+/// are immutable and shared.</summary>
+internal static class DecodeCache
+{
+    internal sealed record Entry(Lazy<CellClipboard> Clipboard, SCellBox Size, PropRecord[] Props, SCellPos Offset, double CellSize);
+
+    private const int Keep = 2;
+    private static readonly object Gate = new();
+    private static readonly List<(byte[] Bytes, Entry Value)> Entries = [];
+
+    public static bool TryGet(byte[] bytes, out Entry entry)
+    {
+        lock (Gate)
+        {
+            // The same array (the session inbox) needs no compare.
+            foreach (var e in Entries)
+                if (ReferenceEquals(e.Bytes, bytes)) { entry = e.Value; return true; }
+            for (int i = 0; i < Entries.Count; i++)
+                if (Entries[i].Bytes.AsSpan().SequenceEqual(bytes))
+                {
+                    entry = Entries[i].Value;
+                    Entries[i] = (bytes, entry);
+                    return true;
+                }
+        }
+        entry = null!;
+        return false;
+    }
+
+    public static void Put(byte[] bytes, Entry entry)
+    {
+        lock (Gate)
+        {
+            Entries.RemoveAll(e => ReferenceEquals(e.Bytes, bytes) || e.Bytes.AsSpan().SequenceEqual(bytes));
+            if (Entries.Count >= Keep) Entries.RemoveAt(0);
+            Entries.Add((bytes, entry));
+        }
+    }
+
+    /// <summary>Forgets every entry (tests).</summary>
+    public static void Clear()
+    {
+        lock (Gate) Entries.Clear();
+    }
 }

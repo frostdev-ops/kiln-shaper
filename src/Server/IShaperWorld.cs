@@ -40,6 +40,9 @@ public interface IShaperWorld
     /// <summary>Undoes the owner's newest entry.</summary>
     Task<HistoryStep?> Undo(string owner);
 
+    /// <summary>perf-mod: undoes one entry by its id (an edit that failed partway puts back what it did). Null: not available.</summary>
+    Task<HistoryStep?> UndoEntry(long journalId) => Task.FromResult<HistoryStep?>(null);
+
     /// <summary>Redoes the owner's newest undone entry.</summary>
     Task<HistoryStep?> Redo(string owner);
 
@@ -68,9 +71,51 @@ public interface IShaperWorld
     /// Tick thread.</summary>
     bool? BlockOccupied(CellPos cell) => null;
 
+    /// <summary>Whether a voxel alone tells a block, so <see cref="BlockOccupied"/> would add nothing and Shaper asks it
+    /// nothing (perf-mod). Kiln.Build's <c>BlockAt</c> derives a cell's kind from its material (building ids 128-255), which
+    /// is what an unanswered ask already assumes. Any thread.</summary>
+    bool OccupancyFromVoxel => false;
+
+    /// <summary>Whether this world reads and writes cells directly (perf-mod): <see cref="LoadAsync"/>, <see cref="Read"/> and
+    /// <see cref="WriteIfUnchanged"/> inside one <see cref="BeginGroup"/> transaction, chunk by chunk at the pace Shaper picks.
+    /// False: reads go through <see cref="ReadAsync"/> and edits through <see cref="StartJob"/>.</summary>
+    bool DirectCells => false;
+
+    /// <summary>Waits until the tiles under a box are loaded (Kiln.Build's <c>Load</c>); false after the timeout. Tick
+    /// thread.</summary>
+    Task<bool> LoadAsync(CellBox box) => Task.FromResult(false);
+
+    /// <summary>Reads the cells of a loaded box now, x fastest, then y, then z (Kiln.Build's <c>Read</c>). Tick thread.</summary>
+    Voxel[] Read(CellBox box) => throw new NotSupportedException("this world can't read cells directly");
+
+    /// <summary>A compare-and-write (Kiln.Build's <c>WriteIfUnchanged</c>): writes <paramref name="cells"/> where
+    /// <paramref name="mask"/> is true only if the world still holds <paramref name="expected"/> in every one of those cells;
+    /// if one differs nothing is written (<see cref="CellWriteRefusal.Changed"/>). Tick thread.</summary>
+    CellWrite WriteIfUnchanged(CellBox box, ReadOnlySpan<Voxel> cells, ReadOnlySpan<Voxel> expected, BuildOptions options,
+        ReadOnlySpan<bool> mask) => throw new NotSupportedException("this world can't write cells directly");
+
     /// <summary>The first terrain or building voxel on the segment (Kiln.Queries' voxel ray; s3-brush, additive): where a
     /// brush dab lands. Props, creatures and players are not seen. Tick thread.</summary>
     ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to) => ShaperRayAnswer.Unknown("this world can't cast rays");
+}
+
+/// <summary>What one <see cref="IShaperWorld.WriteIfUnchanged"/> did.</summary>
+/// <param name="CellsChanged">Cells whose value changed.</param>
+/// <param name="Refusal">Why it wrote nothing, or <see cref="CellWriteRefusal.None"/>.</param>
+/// <param name="Reason">The world's reason, in its words (logs).</param>
+public readonly record struct CellWrite(long CellsChanged, CellWriteRefusal Refusal = CellWriteRefusal.None, string Reason = "");
+
+/// <summary>Why a <see cref="CellWrite"/> wrote nothing.</summary>
+public enum CellWriteRefusal
+{
+    /// <summary>It was not refused.</summary>
+    None,
+    /// <summary>A compared cell no longer held what was read.</summary>
+    Changed,
+    /// <summary>A tile under the box is not loaded.</summary>
+    NotLoaded,
+    /// <summary>The world refused it (a zone, a base, a handler).</summary>
+    Refused,
 }
 
 /// <summary>A voxel ray's answer: <see cref="Known"/> with <see cref="Hit"/> (where the segment met the first voxel) or with
@@ -118,7 +163,12 @@ public interface IShaperJob
 /// <param name="Reason">Why it stopped (empty on success).</param>
 /// <param name="NotUndoable">It was larger than the history keeps (undoable only while it is the newest edit).</param>
 public sealed record JobOutcome(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, long CellsChanged,
-    string Reason, bool NotUndoable = false);
+    string Reason, bool NotUndoable = false)
+{
+    /// <summary>perf-mod's chunked writes: it stopped partway (canceled, or the world stopped it) and what it wrote stays,
+    /// as one undo entry (<see cref="JournalId"/>), instead of being put back.</summary>
+    public bool Partial { get; init; }
+}
 
 /// <summary>An open transaction: pass <see cref="Options"/> to every Kiln.Build call of the operation.</summary>
 public interface IShaperEditGroup : IDisposable

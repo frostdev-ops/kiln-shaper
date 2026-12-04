@@ -13,20 +13,37 @@ public enum SelectionKind
     Cylinder,
     /// <summary>An X/Z polygon extruded along Y.</summary>
     PolygonPrism,
+    /// <summary>A round or flat cross-section swept along a smooth curve through points (<see cref="Selections.Curve"/>).</summary>
+    Curve,
 }
 
 /// <summary>Immutable cell-center selection. Rounded boundaries and polygon edges include their boundary cells.
 /// Resizing a rounded shape stretches it; a sphere can become an ellipsoid.</summary>
 public sealed class Selection
 {
+    /// <summary>The most cells counting or listing a selection may look at (<see cref="ScanCells"/>): 512 × 512 × 512, or the
+    /// same room in another shape (2^27, 32 × what one change reads at once). A huge thin sphere, cylinder or outline holds few
+    /// cells but its box is walked, so it would stall whoever counts it. A curve refuses a bigger box itself
+    /// (<see cref="Curve.MaxBoundsCells"/>); Shaper refuses the other shapes a player makes over it. The shapes kernels use
+    /// inside (a generated ball clipped to the area) are not capped: they are only tested cell by cell within what was read.</summary>
+    public const long MaxBoundsCells = 1L << 27;
+
     private readonly (double X, double Z)[]? polygon;
     private readonly double radiusScale;
     /// <summary>Geometry kind.</summary>
     public SelectionKind Kind { get; }
     /// <summary>Bounding box, possibly containing unselected cells.</summary>
     public CellBox Bounds { get; }
-    private Selection(SelectionKind kind, CellBox bounds, (double X, double Z)[]? polygon = null, double radiusScale = 1)
-    { Kind = kind; Bounds = bounds; this.polygon = polygon; this.radiusScale = radiusScale; }
+    /// <summary>A <see cref="SelectionKind.Curve"/> selection's curve; null for the other kinds.</summary>
+    public Curve? CurveShape { get; }
+    private Selection(SelectionKind kind, CellBox bounds, (double X, double Z)[]? polygon = null, double radiusScale = 1, Curve? curve = null)
+    { Kind = kind; Bounds = bounds; this.polygon = polygon; this.radiusScale = radiusScale; CurveShape = curve; }
+    /// <summary>The cells of a curve (s7-curve).</summary>
+    public static Selection Curve(Curve curve)
+    {
+        ArgumentNullException.ThrowIfNull(curve);
+        return new(SelectionKind.Curve, curve.Bounds, curve: curve);
+    }
     /// <summary>All cells of a box.</summary>
     public static Selection Cuboid(CellBox box) => new(SelectionKind.Cuboid, box);
     /// <summary>A sphere, measured between cell centers; radius is in cells, not metres.</summary>
@@ -63,6 +80,7 @@ public sealed class Selection
     {
         if (!Bounds.Contains(p)) return false;
         if (Kind == SelectionKind.Cuboid) return true;
+        if (Kind == SelectionKind.Curve) return CurveShape!.Contains(p);
         double x = Unit(p.X, Bounds.X, Bounds.SizeX), y = Unit(p.Y, Bounds.Y, Bounds.SizeY), z = Unit(p.Z, Bounds.Z, Bounds.SizeZ);
         if (Kind == SelectionKind.Ellipsoid) return x * x + y * y + z * z <= radiusScale * radiusScale + 1e-12;
         if (Kind == SelectionKind.Cylinder) return x * x + z * z <= 1 + 1e-12;
@@ -77,16 +95,45 @@ public sealed class Selection
         }
         return inside;
     }
+    // A long curve's box is mostly empty: walks skip the parts of a row no curve segment comes near.
+    internal int NextCandidateX(int x, int y, int z, int endX) => Kind == SelectionKind.Curve ? CurveShape!.NextCandidateX(x, y, z, endX) : x;
     internal bool ContainsOffset(CellPos p, CellPos offset) => p.TryOffset(offset, out var neighbor) && Contains(neighbor);
     internal static double Unit(int p, int min, int size) => size <= 1 ? 0 : 2 * ((long)p - min) / (size - 1.0) - 1;
-    /// <summary>Exact count; non-box shapes scan their bounds without per-cell allocations.</summary>
-    public long Count { get { if (Kind == SelectionKind.Cuboid) return Bounds.Count; long count = 0; foreach (var _ in Cells()) count++; return count; } }
+    /// <summary>Exact count; non-box shapes scan their bounds without per-cell allocations (a cylinder or an outline only its
+    /// bottom layer: every layer is the same).</summary>
+    public long Count
+    {
+        get
+        {
+            if (Kind == SelectionKind.Cuboid) return Bounds.Count;
+            if (Kind == SelectionKind.Curve) return CurveShape!.Count;
+            long count = 0;
+            if (Kind is SelectionKind.Cylinder or SelectionKind.PolygonPrism)
+            {
+                foreach (var _ in Cells(new CellBox(Bounds.X, Bounds.Y, Bounds.Z, Bounds.SizeX, Math.Min(1, Bounds.SizeY), Bounds.SizeZ))) count++;
+                return count * Bounds.SizeY;
+            }
+            foreach (var _ in Cells()) count++;
+            return count;
+        }
+    }
+    /// <summary>The cell tests listing this selection's cells takes, known before anything is counted: none for a box (its count
+    /// is its size), its box for a sphere or a cylinder, its box times a quarter of its corners (rounded up) for an outline
+    /// (each test looks at every edge), and about its estimated cells for a curve, which skips the empty parts of its box.
+    /// Compare it with <see cref="MaxBoundsCells"/> before counting a shape someone else made.</summary>
+    public long ScanCells => Kind switch
+    {
+        SelectionKind.Cuboid => 0,
+        SelectionKind.Curve => (long)Math.Min(Math.Ceiling(CurveShape!.EstimatedCells), long.MaxValue),
+        SelectionKind.PolygonPrism => Bounds.Count > long.MaxValue / ((polygon!.Length + 3) / 4) ? long.MaxValue : Bounds.Count * ((polygon.Length + 3) / 4),
+        _ => Bounds.Count,
+    };
     /// <summary>Allocation-free enumeration, x fastest, then y, then z.</summary>
     public CellEnumerable Cells() => new(this, Bounds);
     /// <summary>Allocation-free enumeration clipped to a snapshot.</summary>
     public CellEnumerable Cells(CellBox clip) => new(this, Bounds.Intersect(clip));
     /// <summary>Moves a selection by a cell offset.</summary>
-    public Selection Shift(CellPos delta) => new(Kind, Bounds.Offset(delta), polygon, radiusScale);
+    public Selection Shift(CellPos delta) => Kind == SelectionKind.Curve ? Curve(CurveShape!.Shift(delta)) : new(Kind, Bounds.Offset(delta), polygon, radiusScale);
     /// <summary>Moves in a face direction; negative distances move the opposite way.</summary>
     public Selection Shift(Face face, int cells) => Shift(face.Offset() * cells);
     /// <summary>Extends a single face outward.</summary>
@@ -96,6 +143,8 @@ public sealed class Selection
     private Selection Resize(Face face, int cells, bool contract)
     {
         if (cells < 0) throw new ArgumentOutOfRangeException(nameof(cells));
+        // A curve has no faces: pushing one changes its thickness (Curve.Resize).
+        if (Kind == SelectionKind.Curve) return Curve(CurveShape!.Resize(face, cells, contract));
         var dir = face.Offset(); int x = Bounds.X, y = Bounds.Y, z = Bounds.Z, sx = Bounds.SizeX, sy = Bounds.SizeY, sz = Bounds.SizeZ;
         int size = dir.X != 0 ? sx : dir.Y != 0 ? sy : sz;
         int delta = contract ? -Math.Min(cells, size) : cells;
@@ -133,6 +182,12 @@ public readonly struct CellEnumerable(Selection selection, CellBox bounds) : IEn
                 if (!started) started = true;
                 else if (++x >= bounds.End.X) { x = bounds.X; if (++y >= bounds.End.Y) { y = bounds.Y; z++; } }
                 if (z >= bounds.End.Z) { finished = true; return false; }
+                if (selection.Kind == SelectionKind.Curve)
+                {
+                    int next = selection.NextCandidateX(x, y, z, bounds.End.X);
+                    if (next >= bounds.End.X) { x = bounds.End.X - 1; continue; }
+                    x = next;
+                }
                 var p = new CellPos(x, y, z);
                 if (selection.Contains(p)) { Current = p; return true; }
             }

@@ -4,31 +4,47 @@ using KilnShaper.Protocol;
 namespace KilnShaper.Server;
 
 /// <summary>One player's automatic previews: one running calculation and one replaceable pending request. Requests
-/// superseded before starting do no work. Computation starts at most three times a second, on the server tick.</summary>
+/// superseded before starting do no work. Computation starts at most three times a second, on the server tick. perf-mod: a
+/// newer request also cancels the running one (its token), which stops at its next check and answers as replaced; so
+/// does the queue closing (the player left, the server stopped). A preview changes nothing, so stopping one is always safe.</summary>
 internal sealed class AutomaticPreviewQueue(Func<Task> nextTick) : IDisposable
 {
-    private sealed record Pending(Func<Task<OperationOutcome>> Run, TaskCompletionSource<OperationOutcome> Answer);
+    private sealed record Pending(Func<CancellationToken, Task<OperationOutcome>> Run, TaskCompletionSource<OperationOutcome> Answer)
+    {
+        public CancellationTokenSource Cancel { get; } = new();
+    }
+
     private readonly object gate = new();
     private readonly CancellationTokenSource stop = new();
-    private Pending? pending;
+    private Pending? pending, running;
     private bool draining, disposed;
     private long nextStart;
     private static OperationOutcome Replaced() => OperationOutcome.Refused(RefusalCode.Busy, "A newer preview replaced this one.");
 
-    public Task<OperationOutcome> Submit(Func<Task<OperationOutcome>> run)
+    public Task<OperationOutcome> Submit(Func<CancellationToken, Task<OperationOutcome>> run)
     {
         var item = new Pending(run, new());
         bool start;
+        Pending? superseded;
         lock (gate)
         {
             if (disposed) return Task.FromResult(Replaced());
             pending?.Answer.TrySetResult(Replaced());
             pending = item;
+            superseded = running;
             start = !draining;
             draining = true;
         }
+        Stop(superseded);
         if (start) _ = Drain();
         return item.Answer.Task;
+    }
+
+    // Outside the lock: a cancel runs its callbacks (a Kiln task's cancel) at once.
+    private static void Stop(Pending? item)
+    {
+        try { item?.Cancel.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 
     private async Task Drain()
@@ -47,10 +63,16 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick) : IDisposable
                     if (disposed) return;
                     active = pending; pending = null;
                     if (active is null) { draining = false; return; }
+                    running = active;
                 }
                 nextStart = Environment.TickCount64 + 334;
-                var outcome = await active.Run();
-                active.Answer.TrySetResult(outcome);
+                OperationOutcome outcome;
+                try { outcome = await active.Run(active.Cancel.Token); }
+                catch (OperationCanceledException) when (active.Cancel.IsCancellationRequested) { outcome = Replaced(); }
+                lock (gate) running = null;
+                // A preview stopped because a newer one came (or the queue closed) answers as replaced.
+                active.Answer.TrySetResult(active.Cancel.IsCancellationRequested && !outcome.Ok ? Replaced() : outcome);
+                active.Cancel.Dispose();
                 active = null;
                 lock (gate)
                     if (pending is null) { draining = false; return; }
@@ -62,6 +84,7 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick) : IDisposable
                 e is OperationCanceledException ? "Preview stopped." : "The preview couldn't be made. Try again.");
             lock (gate)
             {
+                running = null;
                 active?.Answer.TrySetResult(outcome);
                 pending?.Answer.TrySetResult(outcome); pending = null; draining = false;
             }
@@ -70,12 +93,15 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick) : IDisposable
 
     public void Dispose()
     {
+        Pending? active;
         lock (gate)
         {
             if (disposed) return;
             disposed = true;
             pending?.Answer.TrySetResult(Replaced()); pending = null;
+            active = running;
             stop.Cancel();
         }
+        Stop(active);
     }
 }

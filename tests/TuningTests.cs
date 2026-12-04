@@ -125,7 +125,50 @@ public sealed class TuningTests
             var read = kiln.RunCommand(admin, "/sh tuning.get tier=" + tier);
             Assert.True(read.Ok, read.Text + kiln.DumpLogs());
         }
-        Assert.DoesNotContain("NullReference", kiln.DumpLogs());
+        Assert.DoesNotContain("NullReference", LogsWithoutKilnProtectionProbe(kiln.DumpLogs()));
+    }
+
+    [Fact]
+    public void The_log_filter_drops_only_Kiln_s_protection_probe_entries()
+    {
+        const string logs = """
+                 0 ERROR [kiln] kiln service tick 'kiln.stations.guard' threw (1x): System.NullReferenceException: Object reference not set to an instance of an object.
+               at Kiln.Gameplay.ProtectionDenies(GameplayActions actions)
+               at Kiln.StationGuard.Tick(TickInfo& tick)
+                 1 INFO  [mod:kiln-shaper] Kiln Shaper loaded.
+                 2 ERROR [mod:kiln-shaper] tuning.get threw: System.NullReferenceException: Object reference not set to an instance of an object.
+               at KilnShaper.Tuning.TuningFields.Read()
+            """;
+        var kept = LogsWithoutKilnProtectionProbe(logs);
+        Assert.DoesNotContain("ProtectionDenies", kept);
+        Assert.Contains("Kiln Shaper loaded.", kept);
+        Assert.Contains("tuning.get threw: System.NullReferenceException", kept);
+        Assert.Contains("at KilnShaper.Tuning.TuningFields.Read()", kept);
+    }
+
+    // Kiln 0.2.0-dev.32.17's own station guard throws in every KilnHarness, with or without a mod: Kiln.Gameplay's
+    // ProtectionDenies takes &t->DeniesAny of a null kiln.gameplay.protect table (the kit has no fake of it), and that
+    // null check throws before ProtectNative.Has can say "not there". Its two service ticks ('kiln.stations.guard',
+    // 'kiln.playerstate events') log a NullReferenceException each step. That is Kiln's, not Shaper's: drop those log
+    // entries (by their top frame) so the assert still catches any other NullReferenceException.
+    internal static string LogsWithoutKilnProtectionProbe(string logs)
+    {
+        var kept = new System.Text.StringBuilder();
+        var entry = new System.Text.StringBuilder();
+        void Flush()
+        {
+            var text = entry.ToString();
+            if (!text.Contains("at Kiln.Gameplay.ProtectionDenies(", StringComparison.Ordinal)) kept.Append(text);
+            entry.Clear();
+        }
+        foreach (var line in logs.Split('\n'))
+        {
+            // a log entry starts "<step> <LEVEL> [source] ..."; a stack line starts "   at ..."
+            if (!line.StartsWith("   at ", StringComparison.Ordinal)) Flush();
+            entry.Append(line).Append('\n');
+        }
+        Flush();
+        return kept.ToString();
     }
 
     internal static string FindRoot()

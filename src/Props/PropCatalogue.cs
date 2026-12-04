@@ -35,6 +35,35 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
         return choices.FirstOrDefault(t => (guid ? t.Id == id : t.Name.Equals(value, StringComparison.OrdinalIgnoreCase)) && !Unsafe(t, blocked));
     }
 
+    /// <summary>Every kind of object an area edit takes along: copy, cut, paste, repeat, move, Blueprint save and load,
+    /// <c>//set air</c> and Clear. That is the props panel's list plus anything a player can place with an item (furniture,
+    /// stations, chests, lights, crops) and the world's own objects (<see cref="IsWorldObject"/>: trees, bushes, plants,
+    /// rocks, furniture, ruins, chests, pickups). Logic the world runs on (spawn points, zones, map labels, triggers) is
+    /// never in it. Blocked templates (the shipped list and the server's <c>UnsafeProps</c>) stay out here too.</summary>
+    public IReadOnlyList<PropTemplate> AreaTemplates { get; init; } = [];
+
+    private Dictionary<Guid, PropTemplate>? objects;
+
+    /// <summary>The object kind for an area edit (<see cref="AreaTemplates"/> or the props panel's list), or null for
+    /// logic, altars and blocked templates.</summary>
+    public PropTemplate? ResolveObject(Guid id) => ObjectTemplate(id) is { } t && !Unsafe(t, exclusions()) ? t : null;
+
+    /// <summary>Whether <paramref name="id"/> is an object kind that a blocked list keeps out of area edits.</summary>
+    public bool IsBlocked(Guid id) => ObjectTemplate(id) is { } t && Unsafe(t, exclusions());
+
+    private PropTemplate? ObjectTemplate(Guid id)
+    {
+        var map = objects;
+        if (map is null)
+        {
+            map = new Dictionary<Guid, PropTemplate>();
+            foreach (var t in choices.Concat(AreaTemplates))
+                if (t.Id != Guid.Empty && !string.IsNullOrWhiteSpace(t.Name)) map.TryAdd(t.Id, t);
+            objects = map;
+        }
+        return map.GetValueOrDefault(id);
+    }
+
     private static bool Unsafe(PropTemplate template, IReadOnlyList<string> blocked) =>
         ShippedUnsafe.Any(prefix => template.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) ||
         template.Name.Contains("FlameAltar", StringComparison.OrdinalIgnoreCase) ||
@@ -45,6 +74,29 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     public static PropCatalogue FromTemplates(IEnumerable<TemplateInfo> templates, Func<IReadOnlyList<string>> unsafeTemplates) => new(
         templates.Where(t => (t.Kind == TemplateKind.Prop || IsWall(t.Name)) && t.NeverSaved != true && !t.Expires)
             .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name))), unsafeTemplates);
+
+    /// <summary>The templates for <see cref="AreaTemplates"/>: kind Prop, invisible walls, anything an item places
+    /// (<paramref name="placeable"/>) and the world's objects; never creatures, people, or templates the game never saves
+    /// or removes after a while (those come back or go by themselves).</summary>
+    public static IEnumerable<PropTemplate> AreaTemplatesOf(IEnumerable<TemplateInfo> templates, IReadOnlySet<Guid> placeable) =>
+        templates.Where(t => t.Kind is not (TemplateKind.Creature or TemplateKind.Npc) && t.NeverSaved != true && !t.Expires &&
+                (t.Kind == TemplateKind.Prop || IsWall(t.Name) || placeable.Contains(t.Id) || IsWorldObject(t.Name)))
+            .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name)));
+
+    // The game's own name families for things that stand in the world (read from the server's templates, kfc dump
+    // 2026-12-04): trees, bushes, plants and mushrooms (Scatter_Loot_*), rocks and ore (Loot_Node_*), loose pickups,
+    // world chests, furniture and ruins (Props_*, Buildings_*, Dummy_Prop_*, dungeons_*), flower pots, stations and
+    // crops (T1_ to T9_, Craftingstation_*). Not Scatter_VFX_* (weather and birds), spawn points, zones, labels or traps.
+    private static readonly string[] WorldFamilies =
+    [
+        "Scatter_Loot_", "Loot_", "LootChest_", "LootPickup_", "Props_", "Buildings_", "Dummy_Prop_", "dungeons_",
+        "Flower_Pot_", "Craftingstation_",
+    ];
+
+    /// <summary>Whether a template name belongs to one of the world's object families (see <see cref="AreaTemplates"/>).</summary>
+    public static bool IsWorldObject(string name) =>
+        WorldFamilies.Any(f => name.StartsWith(f, StringComparison.OrdinalIgnoreCase)) ||
+        (name.Length > 3 && name[0] is 'T' or 't' && name[1] is >= '1' and <= '9' && name[2] == '_');
 
     private static string CategoryOf(string name)
     {

@@ -26,6 +26,13 @@ public interface IShaperTool
     /// <summary>The wheel while armed, after the features had it and before Shaper's own handling: <paramref name="mods"/>
     /// held (Shift: brush size), <paramref name="vertical"/> while Q is held (paste and masonry offset). True: consumed.</summary>
     bool TryWheel(int steps, KeyMods mods, bool vertical) => false;
+
+    /// <summary>s7-curve: the held left button came up (or the hold ended: mode off, tool put away, a new press). Only for a
+    /// tool that repeats (<see cref="RepeatPerSecond"/> above 0), once per press. The curve tool sends its swept path here.</summary>
+    void Released() { }
+
+    /// <summary>s7-curve: the tool's own hint row words (null: Shaper's usual "Shape"/"Place" on the left button).</summary>
+    IReadOnlyList<ShaperHint>? Hints => null;
 }
 
 /// <summary>Where a tool click lands.</summary>
@@ -162,6 +169,8 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
     /// <summary>A mouse button went down. <paramref name="click"/> is null when there is no aim point.</summary>
     public void Press(uint button, ShaperToolClick? click, long now, int strokesPerSecond)
     {
+        // A left press while a hold is still open (its release never came) ends that hold first.
+        if (button == ShaperInput.Left) EndHold();
         var tool = armed();
         if (tool is null)
         {
@@ -193,7 +202,15 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
     /// <summary>A mouse button came up.</summary>
     public void Release(uint button)
     {
-        if (button == ShaperInput.Left) holding = null;
+        if (button == ShaperInput.Left) EndHold();
+    }
+
+    // The hold is over: the tool hears it once (s7-curve's sweep ends here).
+    private void EndHold()
+    {
+        var was = holding;
+        holding = null;
+        was?.Released();
     }
 
     /// <summary>Every client tick: repeats a held tool while <paramref name="stillDown"/>, the same tool is armed, and its
@@ -203,7 +220,7 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
         if (holding is null) return;
         if (!stillDown || !ReferenceEquals(armed(), holding))
         {
-            holding = null;
+            EndHold();
             return;
         }
         if (now < nextRepeat) return;
@@ -212,5 +229,5 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
     }
 
     /// <summary>Stops a held repeat (mode off, tool put away).</summary>
-    public void Stop() => holding = null;
+    public void Stop() => EndHold();
 }

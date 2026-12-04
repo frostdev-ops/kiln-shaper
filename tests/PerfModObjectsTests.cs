@@ -1,0 +1,228 @@
+using System.Numerics;
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Props;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>perf-mod: on a world with transactions, an edit's objects go on the same paced transaction as its cells (one undo
+/// entry), a few a tick, so there is no technical object cap; the reads before the checks are paced too.</summary>
+public sealed class PerfModObjectsTests
+{
+    private static readonly EntityId Player = ClipboardFixture.Player;
+    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true };
+    private readonly FakePermissions permissions = new();
+    private readonly FakeReplies replies = new();
+    private readonly ShaperServerSettings settings = new();
+    private readonly ShaperServices services;
+    private readonly RequestPipeline pipe;
+    private readonly Recording props;
+    private long tick;
+    private uint id;
+    /// <summary>Runs at each tick the edit waits for (review: a leave or cancel between two steps).</summary>
+    private Action? onTick;
+
+    public PerfModObjectsTests()
+    {
+        props = new Recording(PropsClearTests.Backend(), () => tick);
+        var registry = new OperationRegistry();
+        services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        registry.Discover(services);
+        ShaperStubs.RegisterMissing(registry);
+        foreach (var op in new IShaperOperation[] { new SetOperation(props), new CopyOperation(props), new CutOperation(props),
+            new PasteOperation(props), new MoveOperation(props) })
+            registry.Register(op);
+        permissions.Grant(Player, ShaperNodes.Admin);
+        pipe = new RequestPipeline(services, new ShaperPolicy(permissions, () => settings), replies, null, async () =>
+        {
+            tick++;
+            world.Tick = tick;
+            onTick?.Invoke();
+            await Task.Yield();
+        });
+    }
+
+    private Task<OperationOutcome> Run(string op, params string[] words) => Run(op, RequestFlags.None, words);
+
+    private Task<OperationOutcome> Run(string op, RequestFlags flags, params string[] words)
+    {
+        var p = KilnShaper.CommandLine.ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new InvalidOperationException(error);
+        return pipe.Submit(new ShaperCaller(Player, "root"), new ShaperRequest(++id, p.Op, null, p.Args, flags | p.Flags, 7));
+    }
+
+    private async Task Select(int x, int y, int z, int xx, int yy, int zz)
+    {
+        Assert.True((await Run("pos1", $"{x},{y},{z}")).Ok);
+        Assert.True((await Run("pos2", $"{xx},{yy},{zz}")).Ok);
+    }
+
+    private void Trees(int count, uint first = 1)
+    {
+        for (uint i = first; i < first + count; i++)
+            props.Inner.Live[new(i)] = PropsClearTests.Object(i, PropsClearTests.Tree, new(.25 + i % 4 * .5, .25, .25));
+    }
+
+    [Fact]
+    public async Task Set_air_takes_more_objects_than_a_copy_holds_in_one_entry_a_few_a_tick()
+    {
+        settings.EditObjectsPerTick = 1024;
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        int count = ClipboardStore.MaxProps + 100;
+        Trees(count);
+        var result = await Run("set", "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(count, props.Inner.Removed.Count);
+        Assert.Empty(world.Jobs);
+        var group = Assert.Single(world.Groups);
+        Assert.Equal(1, group.Commits);
+        Assert.All(props.Removals, r => Assert.Same(group.Options, r.Options));
+        // At most EditObjectsPerTick removals in any tick, and the cells after the objects, on a tick of their own.
+        Assert.All(props.Removals.GroupBy(r => r.Tick), g => Assert.True(g.Count() <= 1024, $"{g.Count()} removals in tick {g.Key}"));
+        var write = Assert.Single(world.ChunkWrites);
+        Assert.True(write.Tick > props.Removals.Max(r => r.Tick));
+        Assert.Equal(default(Voxel), world.Cells[new(0, 0, 0)]);
+        Assert.Contains($"{count:N0} objects", result.Text);
+        Assert.Equal(count, result.Data!.GetInt("props"));
+    }
+
+    [Fact]
+    public async Task Objects_are_read_a_few_a_tick_before_the_checks()
+    {
+        settings.EditObjectsPerTick = 2;
+        await Select(0, 0, 0, 3, 0, 0);
+        Trees(40);
+        long start = tick;
+        var result = await Run("set", RequestFlags.Preview, "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("remove 40 objects", result.Text);
+        // Four times the objects per tick: 8 contents read in any tick, so 40 objects take at least 5 ticks.
+        Assert.All(props.Reads.GroupBy(r => r.Tick), g => Assert.True(g.Count() <= 8, $"{g.Count()} reads in tick {g.Key}"));
+        Assert.True(tick - start >= 4);
+        Assert.Empty(props.Inner.Removed);
+        Assert.Empty(world.Groups);
+    }
+
+    [Fact]
+    public async Task A_failed_removal_puts_back_everything_the_edit_did()
+    {
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        Trees(10);
+        props.FailRemoving = new EntityId(6);
+        var result = await Run("set", "air");
+        Assert.False(result.Ok);
+        Assert.Equal(RefusalCode.WorldRefused, result.Code);
+        Assert.Equal("An object couldn't be removed. Everything was put back.", result.Text);
+        Assert.Equal([77L], world.UndoneEntries);
+        Assert.Empty(world.ChunkWrites);
+    }
+
+    [Fact]
+    public async Task A_zone_that_forbids_removing_an_object_refuses_before_anything_is_written()
+    {
+        await Select(0, 0, 0, 3, 0, 0);
+        Trees(10);
+        props.Inner.DenyChanges = true;
+        var result = await Run("set", "air");
+        Assert.False(result.Ok);
+        Assert.Empty(props.Inner.Removed);
+        Assert.Empty(world.Groups);
+    }
+
+    [Fact]
+    public async Task Cut_and_paste_with_objects_each_go_on_one_transaction()
+    {
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(1, 0, 0)] = Voxel.Of(5);
+        Trees(3);
+        var cut = await Run("cut");
+        Assert.True(cut.Ok, cut.Text);
+        Assert.Equal(3, props.Inner.Removed.Count);
+        var paste = await Run("paste", "at=0,4,0");
+        Assert.True(paste.Ok, paste.Text);
+        Assert.Equal(3, props.Inner.PlacedTemplates.Count);
+        Assert.Empty(world.Jobs);
+        Assert.Equal(2, world.Groups.Count);
+        Assert.All(world.Groups, g => Assert.Equal(1, g.Commits));
+        Assert.Equal(Voxel.Of(5).Raw, world.Cells[new(1, 4, 0)].Raw);
+    }
+
+    [Fact]
+    public async Task Canceling_a_move_while_its_objects_go_puts_it_all_back()
+    {
+        settings.EditObjectsPerTick = 1;
+        await Select(0, 0, 0, 3, 0, 0);
+        Trees(6);
+        props.OnRemove = n => { if (n == 2) Assert.True(pipe.Cancel(Player, 0)); };
+        var result = await Run("move", "4", "up");
+        Assert.False(result.Ok);
+        Assert.Contains("back", result.Text);
+        Assert.Equal([77L], world.UndoneEntries);
+    }
+
+    [Fact]
+    public async Task Leaving_while_a_moves_objects_go_puts_it_all_back_before_the_players_history_is_dropped()
+    {
+        // review: leaving cancels the move and then forgets the player's history; the put-back must come first, or the
+        // objects placed so far stay as copies next to the ones not yet removed.
+        settings.EditObjectsPerTick = 1;
+        await Select(0, 0, 0, 3, 0, 0);
+        Trees(6);
+        onTick = () => { if (props.Removals.Count == 2) { onTick = null; pipe.Forget(Player); } };
+        var result = await Run("move", "4", "up");
+        Assert.False(result.Ok);
+        Assert.Equal("Canceled. Everything it changed is back as it was.", result.Text);
+        Assert.Equal([77L], world.UndoneEntries);
+        Assert.Single(world.Forgotten);
+    }
+
+    [Fact]
+    public async Task A_paste_canceled_after_its_objects_and_before_its_cells_says_what_it_placed()
+    {
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(1, 0, 0)] = Voxel.Of(5);
+        Trees(3);
+        Assert.True((await Run("copy")).Ok);
+        onTick = () => { if (props.Inner.PlacedTemplates.Count == 3) { onTick = null; Assert.True(pipe.Cancel(Player, 0)); } };
+        var paste = await Run("paste", "at=0,4,0");
+        Assert.True(paste.Ok, paste.Text);
+        Assert.StartsWith("Stopped partway", paste.Text);
+        Assert.Contains("3 objects", paste.Text);
+        Assert.Empty(world.UndoneEntries);
+    }
+
+    /// <summary>The props fake, recording the tick of every removal and every contents read.</summary>
+    private sealed class Recording(PropsBackendFake inner, Func<long> tick) : IPropWorld
+    {
+        public PropsBackendFake Inner { get; } = inner;
+        public List<(EntityId Entity, BuildOptions Options, long Tick)> Removals { get; } = [];
+        public List<(EntityId Entity, long Tick)> Reads { get; } = [];
+        public EntityId? FailRemoving { get; set; }
+        public Action<int>? OnRemove { get; set; }
+        public PropCatalogue Catalogue => Inner.Catalogue;
+        public PlacedProp? Get(EntityId entity) => Inner.Get(entity);
+        public IReadOnlyList<PlacedProp> Query(CellBox box) => Inner.Query(box);
+        public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => Inner.MayChange(player, position, removal);
+        public PropIdentityState IdentityState(EntityId entity) => Inner.IdentityState(entity);
+        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
+            Inner.Place(template, position, rotation, usedItem, options, scale);
+        public bool Remove(EntityId entity, BuildOptions options)
+        {
+            if (entity == FailRemoving) return false;
+            Removals.Add((entity, options, tick()));
+            OnRemove?.Invoke(Removals.Count);
+            return Inner.Remove(entity, options);
+        }
+        public int? ItemsInside(EntityId entity)
+        {
+            Reads.Add((entity, tick()));
+            return Inner.ItemsInside(entity);
+        }
+    }
+}

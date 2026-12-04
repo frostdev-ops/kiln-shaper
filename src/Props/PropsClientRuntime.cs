@@ -14,6 +14,10 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     private readonly PropHammerCursor cursor = new(new KilnPropCursorHost());
     private readonly PropsPlacementTool placementTool;
     private readonly IDisposable drawing;
+    private readonly PropHandKeys keys;
+    private string? heldToken;
+    private uint? heldHand;
+    private volatile bool modeOn;
     private uint world;
     private long nextWalls, nextMaterial;
     private bool materialSent, disposed;
@@ -21,10 +25,12 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     public PropsClientModel Model { get; }
     public bool HammerActive => cursor.Active;
     public bool YieldsPointer => HammerActive;
-    public IShaperTool? ArmedTool => Model.Tool.Template is not null || Model.Tool.FreeHammer ? placementTool : null;
+    public IShaperTool? ArmedTool => Model.Tool.Template is not null || Model.Tool.FreeHammer || Model.Held is not null ? placementTool : null;
     public void Disarm()
     {
-        Model.Tool = Model.Tool with { Template = null, FreeHammer = false, Refund = false, Material = 0 };
+        // prop-hands: Esc while holding puts the object back (it never moved) and the tool goes back to what it was.
+        if (Model.PutBack()) return;
+        Model.Tool = Model.Tool with { Template = null, FreeHammer = false, Refund = false, Material = 0, Scale = 1 };
         cursor.Update(false, false, world, default, Vector3.UnitY);
         ClearMaterial();
     }
@@ -38,9 +44,12 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     public PropsClientRuntime(ModContext context, IShaperSession session, Func<bool> modeActive)
     {
         _ = context; // ownership is explicit even though Kiln.Client/Events infer the calling mod
+        tickGuard = TickGuard.For(context);
         this.session = session; this.modeActive = modeActive;
         Model = PropsClientModels.For(session);
-        placementTool = new PropsPlacementTool(Model, session, Panel.ShaperPanelStaging.TryStage);
+        keys = new PropHandKeys(key => Kiln.Client.Post(() => tickGuard.Run("props keys", () => Pressed(key))));
+        placementTool = new PropsPlacementTool(Model, session, Panel.ShaperPanelStaging.TryStage, keys.Name);
+        Model.KeyName = keys.Name;
         Kiln.Client.Tick += OnTick;
         drawing = Events.On<RenderFrameEvent>(OnFrame);
     }
@@ -53,7 +62,11 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             : tool with { Distance = Math.Clamp(tool.Distance + steps * .5, 2, 64) };
     }
 
-    private void OnTick(in TickInfo _)
+    // hotfix-101: a failure is logged once and never makes Kiln drop the handler.
+    private void OnTick(in TickInfo _) => tickGuard.Run("props", TickProps);
+    private readonly TickGuard tickGuard;
+
+    private void TickProps()
     {
         if (disposed) return;
         uint currentWorld = Kiln.Client.ClientWorldSession;
@@ -71,11 +84,17 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         bool mode = playing && alive && modeActive();
         var camera = Render.Camera;
         WorldPosition? target = null;
+        (WorldPosition Point, uint Entity)? aimed = null;
         Vector3 normal = Vector3.UnitY;
         if (mode && camera.Valid)
         {
             WorldPosition? hit = null;
-            if (Crosshair.Available && Crosshair.TryGet(out var crosshair)) { hit = crosshair.Position; normal = crosshair.Normal ?? Vector3.UnitY; }
+            if (Crosshair.Available && Crosshair.TryGet(out var crosshair))
+            {
+                hit = crosshair.Position; normal = crosshair.Normal ?? Vector3.UnitY;
+                // Any hit: some objects may not report an entity to the crosshair; the server finds the nearest object.
+                aimed = crosshair.Position is { } on ? (on, crosshair.HasEntity ? crosshair.Entity.Value : 0u) : null;
+            }
             try
             {
                 var p = PropGeometry.AirTarget(camera.Position, camera.Forward, tool.Distance);
@@ -86,12 +105,17 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             catch (ArgumentException) { target = null; }
         }
         Model.Target(target, normal);
+        // A game screen or menu over the world doesn't put a held object back; leaving Shaper mode, dying or losing the
+        // right to use props does.
+        var lookAt = Hands(mode, permitted && alive && currentWorld != 0 && modeActive(), aimed, HeldItemOf(local));
         cursor.Update(mode && tool.FreeHammer && target is not null, hammer, currentWorld, target ?? default, normal);
         long now = Environment.TickCount64;
         showWalls = permitted && alive && (mode || tool.AlwaysShowWalls);
+        modeOn = mode;
         if (showWalls && now >= nextWalls)
         {
-            Model.Send("props-walls"); nextWalls = now + 1000;
+            // prop-hands: the aimed object's name rides on this once-a-second request (no extra reads).
+            Model.SendWalls(lookAt?.Point, lookAt?.Entity ?? 0); nextWalls = now + 1000;
         }
         if (mode && hammer && tool.Material != 0)
         {
@@ -103,6 +127,53 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         }
         else ClearMaterial();
     }
+
+    /// <summary>prop-hands, each tick: the keys work while the Props tool is out in Shaper mode (armed, or the Props tab shown);
+    /// a held object goes back when it can't be held any more (<paramref name="canHold"/>: Shaper mode on, alive, in a world,
+    /// allowed props), another prop or the free hammer is chosen, or the item in hand changes; the aimed object is asked about
+    /// while the tool is out and nothing is held. Returns the crosshair's hit to ask about.</summary>
+    private (WorldPosition Point, uint Entity)? Hands(bool mode, bool canHold, (WorldPosition Point, uint Entity)? aimed, uint? hand)
+    {
+        long now = Environment.TickCount64;
+        bool toolOut = mode && (ArmedTool is not null || Model.TabShowing(now));
+        keys.Enable(toolOut);
+        if (Model.Held is { } held)
+        {
+            if (held.Token != heldToken) { heldToken = held.Token; heldHand = hand; }
+            var tool = Model.Tool;
+            if (!canHold) Model.PutBack(words: $"Put back: Shaper mode ended. {held.Name} stays where it was.");
+            else if (tool.Template?.Id != held.Template.Id || tool.FreeHammer)
+                Model.PutBack(restore: false, words: $"Put back: you chose something else. {held.Name} stays where it was.");
+            else if (hand != heldHand) Model.PutBack(words: $"Put back: you switched items. {held.Name} stays where it was.");
+        }
+        else heldToken = null;
+        if (!toolOut || Model.Held is not null || aimed is not { } on)
+        {
+            Model.ClearLook();
+            return null;
+        }
+        // An answer about another object (or, without a crosshair entity, a point a metre away) is dropped at once; the next
+        // answer names what the crosshair is on now.
+        if (Model.Snapshot.Look is { } look && (look.ClientEntity != on.Entity ||
+            on.Entity == 0 && SelectPropsOperation.DistanceSquared(look.ClientPoint, on.Point) > 1)) Model.ClearLook();
+        return on;
+    }
+
+    /// <summary>prop-hands: a hands-on key (client thread). Refusals show as a toast and in the Props tab.</summary>
+    private void Pressed(PropHandKey key)
+    {
+        if (disposed || !modeOn) return;
+        string? refused = key switch
+        {
+            PropHandKey.PickUp => Model.PickUp(copy: false),
+            PropHandKey.Copy => Model.PickUp(copy: true),
+            _ => Model.PlaceMore(),
+        };
+        if (refused is not null && Ui.Available) Hud.Toast(refused, ToastKind.Warning);
+    }
+
+    private static uint? HeldItemOf(EntityId player) =>
+        PlayerStates.Available && PlayerStates.EquipmentOf(player) is { } equipment ? equipment.Held.Id : null;
 
     private static bool HammerHeld(EntityId player)
     {
@@ -119,8 +190,12 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     }
     private void OnFrame(RenderFrameEvent frame)
     {
-        if (disposed || !showWalls || !frame.World.Ready) return;
-        foreach (var wall in Model.Snapshot.Walls) DrawOutline(frame.World, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
+        if (disposed || !frame.World.Ready) return;
+        var snapshot = Model.Snapshot;
+        if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(frame.World, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
+        // prop-hands: the held object's ghost follows the aim (the real object stays where it is until it is put down).
+        if (modeOn && Model.Held is { } held && snapshot.Target is { } at)
+            DrawOutline(frame.World, at, held.Turned(Model.Tool), Vector3.One * held.Size, Color.Yellow);
     }
     public static void DrawOutline(WorldDraw draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color)
     {
@@ -136,7 +211,50 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     {
         if (disposed) return;
         disposed = true;
-        Kiln.Client.Tick -= OnTick; drawing.Dispose(); cursor.Dispose(); ClearMaterial();
+        Kiln.Client.Tick -= OnTick; drawing.Dispose(); cursor.Dispose(); keys.Dispose(); ClearMaterial();
         Model.Dispose(); PropsClientModels.Remove(session);
+    }
+}
+
+/// <summary>prop-hands: the three hands-on keys as Kiln key bindings (Kiln's Keys page rebinds them; keybinds.json keeps the
+/// choice). They are switched on only while the Props tool is out in Shaper mode, so the rest of the time the game keeps F
+/// (take all), C (sneak) and E (use); while on, Kiln keeps the press from the game. None of the three is one of Shaper mode's
+/// own keys (Tab, Enter, Esc, Delete, Q, R, M, T and the Ctrl chords; plain C is not Ctrl+C).</summary>
+internal sealed class PropHandKeys : IDisposable
+{
+    public const string PickUpId = "kiln-shaper.props.pickup", CopyId = "kiln-shaper.props.copy", PlaceMoreId = "kiln-shaper.props.placemore";
+    private readonly KeyBinding?[] bindings;
+    private bool enabled = true;
+
+    public PropHandKeys(Action<PropHandKey> pressed)
+    {
+        KeyBinding? Register(string id, PropHandKey key, string words)
+        {
+            try { return KeyBindings.Register(id, PropsPlacementTool.DefaultKey(key), () => pressed(key), words, "Kiln Shaper"); }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException) { return null; }
+        }
+        bindings =
+        [
+            Register(PickUpId, PropHandKey.PickUp, "Shaper Props: pick up the object you aim at (Props tool out)"),
+            Register(CopyId, PropHandKey.Copy, "Shaper Props: copy the object you aim at (Props tool out)"),
+            Register(PlaceMoreId, PropHandKey.PlaceMore, "Shaper Props: place more of the object you aim at (Props tool out)"),
+        ];
+        Enable(false);
+    }
+
+    /// <summary>Switches the keys on or off (client tick).</summary>
+    public void Enable(bool on)
+    {
+        if (on == enabled) return;
+        enabled = on;
+        foreach (var b in bindings) if (b is not null) b.Enabled = on;
+    }
+
+    /// <summary>The key in use for <paramref name="key"/> ("F"), or null when the player unbound it.</summary>
+    public string? Name(PropHandKey key) => bindings[(int)key] is { } b ? b.Key.IsNone ? null : b.Key.ToString() : PropsPlacementTool.DefaultKey(key);
+
+    public void Dispose()
+    {
+        foreach (var b in bindings) b?.Dispose();
     }
 }

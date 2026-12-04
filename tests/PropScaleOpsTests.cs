@@ -54,7 +54,7 @@ public sealed class PropScaleOpsTests
     }
 
     [Fact]
-    public async Task Removing_a_scaled_prop_no_longer_warns_about_normal_size_where_Kiln_puts_the_size_back()
+    public async Task Removing_a_resized_prop_says_undo_may_bring_it_back_at_its_usual_size()
     {
         var f = new PropsFixture();
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3)) with { Scale = new(2) };
@@ -64,12 +64,13 @@ public sealed class PropScaleOpsTests
         Assert.Null(refusal);
         var result = await op.RunAsync(ctx);
         Assert.True(result.Ok, result.Text);
-        Assert.DoesNotContain("normal size", result.Text);
-        // an uneven stretch is the one Kiln can't put back
+        // props-clear: Kiln's undo only puts back a size Kiln set, and Shaper can't tell which ones those are.
+        Assert.Contains("1 resized object may come back at its usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
+        // an uneven stretch too
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3)) with { Scale = new(2, 1, 1) };
         ctx = f.Context("prop-delete", new ShaperArgs(), RequestFlags.Preview, Area);
         op.Footprint(ctx, out refusal);
-        Assert.Contains("normal size", (await op.RunAsync(ctx)).Text);
+        Assert.Contains("may come back at its usual size", (await op.RunAsync(ctx)).Text);
     }
 
     private static ClipboardFixture WithProps(PropsBackendFake props)
@@ -115,16 +116,19 @@ public sealed class PropScaleOpsTests
     }
 
     [Fact]
-    public async Task Without_prop_sizes_on_the_server_a_scaled_object_is_refused_not_shrunk()
+    public async Task Without_prop_sizes_on_the_server_a_scaled_object_is_left_out_not_shrunk()
     {
         var props = new PropsBackendFake { ScaleAvailable = false };
         var f = WithProps(props);
         await f.Select(0, 0, 0, 1, 1, 1);
         props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25)) with { Scale = new(3) };
+        props.Live[new(32)] = PropsFixture.Chair(new(32), new(.75, .25, .25));
+        // props-clear: the copy goes ahead without the object it can't place at its size, and says so.
         var copy = await f.Run("copy");
-        Assert.False(copy.Ok);
-        Assert.Contains("Leave objects out", copy.Text);
-        Assert.Empty(props.Placements);
+        Assert.True(copy.Ok, copy.Text);
+        Assert.Contains("1 resized object was left out: this server can't place objects at a different size.", copy.Text);
+        Assert.True((await f.Run("paste", "at=8,0,0")).Ok);
+        Assert.Null(Assert.Single(props.Scales));
     }
 
     [Fact]

@@ -20,7 +20,9 @@ public static class ZoneGeometry
         var center = Mid(min, max);
         var z = new RuleZone { Min = min, Max = max, Center = center };
         if (selection.Shape == SelectionShape.Cuboid) return z;
-        if (selection.Shape == SelectionShape.PolygonPrism) throw new ArgumentException("Zones need a box, a ball or a round column. Change the selection first.");
+        // s7-curve: a curve isn't a round column, however square its box.
+        if (selection.Shape is SelectionShape.PolygonPrism or SelectionShape.Curve)
+            throw new ArgumentException("Zones need a box, a ball or a round column. Change the selection first.");
         if (b.SizeX != b.SizeZ || (selection.Shape == SelectionShape.Ellipsoid && b.SizeX != b.SizeY))
             throw new ArgumentException("This selection is oval. Zones need a round ball or column; make its round sides the same size.");
         double radius = (b.SizeX - 1) * grid.CellSize / 2;

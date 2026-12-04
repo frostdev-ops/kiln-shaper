@@ -1,0 +1,541 @@
+namespace KilnShaper.Core.Selections;
+
+/// <summary>A curve's cross-section.</summary>
+public enum CurveSection : byte
+{
+    /// <summary>A round tube of <see cref="Curve.Radius"/> around the curve.</summary>
+    Round = 0,
+    /// <summary>A level band <see cref="Curve.Width"/> wide and <see cref="Curve.Height"/> tall standing on the curve: a road
+    /// or a wall. The height is measured straight up and the width stays level, so a road on a slope is never tilted
+    /// sideways.</summary>
+    Flat = 1,
+}
+
+/// <summary>One point the player placed: the cell the curve passes through, and the thickness there as a percentage of the
+/// curve's own (a taper: the radius of a round curve, the width of a flat one). Between points it changes evenly.</summary>
+/// <param name="Cell">The cell (the curve passes through its centre).</param>
+/// <param name="Size">The thickness here in percent, <see cref="MinSize"/> to <see cref="MaxSize"/>.</param>
+public readonly record struct CurvePoint(CellPos Cell, int Size = CurvePoint.FullSize)
+{
+    /// <summary>No taper.</summary>
+    public const int FullSize = 100;
+    /// <summary>The thinnest a point may be, in percent.</summary>
+    public const int MinSize = 10;
+    /// <summary>The thickest a point may be, in percent.</summary>
+    public const int MaxSize = 400;
+}
+
+/// <summary>A point of the smooth path in cell units (cell centres are whole numbers), with the taper there (1 = the curve's
+/// own thickness).</summary>
+public readonly record struct CurveVertex(double X, double Y, double Z, double Size);
+
+/// <summary>An immutable Curve selection: a smooth path through the player's points (centripetal Catmull-Rom, so it neither
+/// overshoots nor loops on uneven spacing), open or closed, with a round or flat cross-section swept along it.
+/// <para>The path is sampled into short straight segments. A cell belongs to the curve when its centre lies inside the
+/// cross-section swept along a segment (open ends are cut flat), or in the wedge a bend opens between two segments. A grid
+/// of buckets holds the segments near each part of space, so a cell is tested against only a few of them; the grid is
+/// built on first use (a client that only draws the path never builds it). Thread-safe.</para></summary>
+public sealed class Curve
+{
+    /// <summary>The most points a curve holds.</summary>
+    public const int MaxPoints = 256;
+    /// <summary>Radius bounds in cells.</summary>
+    public const double MinRadius = 0.5, MaxRadius = 64;
+    /// <summary>Width bounds in cells.</summary>
+    public const double MinWidth = 1, MaxWidth = 128;
+    /// <summary>Height bounds in cells.</summary>
+    public const double MinHeight = 1, MaxHeight = 128;
+    /// <summary>Defaults for a new curve: a 1 m tube, a 3 m wide road one cell deep.</summary>
+    public const double DefaultRadius = 2, DefaultWidth = 6, DefaultHeight = 1;
+    /// <summary>The most segments the path is cut into.</summary>
+    public const int MaxSegments = 16_384;
+    /// <summary>The largest curve that can be made at all, in cells (estimated from its length and cross-section before
+    /// anything is counted): far above any group's selection limit, it only keeps a server from stalling on a typo.</summary>
+    public const long MaxCells = 1L << 24;
+    /// <summary>The largest box a curve may span, in cells (512 × 512 × 512, or the same room in another shape; far beyond
+    /// what one change works on at once). A thin curve between far points holds few cells but a vast box, and walking that box is what
+    /// counting and listing its cells cost: this keeps one far point from stalling a server. Shaper holds the other shapes a
+    /// player makes to the same cap (<see cref="Selection.MaxBoundsCells"/>).</summary>
+    public const long MaxBoundsCells = Selection.MaxBoundsCells;
+
+    private const double Eps = 1e-9;
+    private const int MaxBuckets = 1 << 21;
+
+    private readonly CurvePoint[] points;
+    private readonly CellPos origin;
+    // Local path (relative to origin) and its taper.
+    private readonly double[] px, py, pz, ps;
+    private readonly double[] boundsMin = new double[3];
+    private readonly IReadOnlyList<CurveVertex> path;
+    private Grid? grid;
+    private long count = -1;
+
+    /// <summary>The points, in order.</summary>
+    public IReadOnlyList<CurvePoint> Points => points;
+    /// <summary>The path closes back to the first point (only with three points or more).</summary>
+    public bool Closed { get; }
+    /// <summary>The cross-section.</summary>
+    public CurveSection Section { get; }
+    /// <summary>A round curve's radius in cells (kept for a flat one too, so switching back keeps it).</summary>
+    public double Radius { get; }
+    /// <summary>A flat curve's width in cells.</summary>
+    public double Width { get; }
+    /// <summary>A flat curve's height in cells, measured straight up from the path.</summary>
+    public double Height { get; }
+    /// <summary>A box holding every cell of the curve (it may hold a few more).</summary>
+    public CellBox Bounds { get; }
+    /// <summary>The smooth path in world cell units: every point is on it, in order; a closed path ends where it starts.</summary>
+    public IReadOnlyList<CurveVertex> Path => path;
+    /// <summary>The path's length in cells.</summary>
+    public double Length { get; }
+    /// <summary>A quick upper estimate of the cell count (length times the widest cross-section), known before any cell is
+    /// counted: callers refuse far too big curves with it.</summary>
+    public double EstimatedCells { get; }
+    /// <summary>An upper bound on the cell count that is never far under it, known before any cell is counted: the estimate
+    /// with both ends added (a ball's worth for a round curve, a disc's for a flat one, which a short, thick curve is mostly
+    /// made of), and never more than the box. Size checks use it (perf-mod review: one round point of radius 64 is about
+    /// 1.1 million cells, its estimate 13 thousand).</summary>
+    public double UpperCells { get; }
+
+    private Curve(CurvePoint[] points, bool closed, CurveSection section, double radius, double width, double height)
+    {
+        this.points = points;
+        Section = section;
+        Radius = radius;
+        Width = width;
+        Height = height;
+        origin = points[0].Cell;
+        var distinct = Distinct(points, false);
+        if (closed && Distinct(points, true) is { Count: >= 3 } loop) { distinct = loop; Closed = true; }
+        (px, py, pz, ps) = Sample(distinct, Closed, Step(section, radius, width, distinct));
+        var verts = new CurveVertex[px.Length];
+        double length = 0;
+        for (int i = 0; i < px.Length; i++)
+        {
+            verts[i] = new(origin.X + px[i], origin.Y + py[i], origin.Z + pz[i], ps[i]);
+            if (i > 0) length += Math.Sqrt(Sq(px[i] - px[i - 1]) + Sq(py[i] - py[i - 1]) + Sq(pz[i] - pz[i - 1]));
+        }
+        path = verts;
+        Length = length;
+        double maxSize = ps.Max();
+        double area = section == CurveSection.Round ? Math.PI * Sq(radius * maxSize + 0.5) : (width * maxSize + 1) * (height + 1);
+        EstimatedCells = (length + 1) * area;
+        if (EstimatedCells > MaxCells) throw new ArgumentException("That curve is far too big to select.", nameof(points));
+        Bounds = MakeBounds();
+        if (Bounds.Count > MaxBoundsCells) throw new ArgumentException("That curve is spread too far to select.", nameof(points));
+        double ends = section == CurveSection.Round ? 2 * (radius * maxSize + 0.5) : width * maxSize + 1;
+        UpperCells = Math.Min((length + 1 + ends) * area, Bounds.Count);
+    }
+
+    /// <summary>Makes a curve.</summary>
+    /// <param name="points">One to <see cref="MaxPoints"/> points; one point is a ball (round) or a disc (flat).</param>
+    /// <param name="section">The cross-section.</param>
+    /// <param name="radius">The round radius in cells.</param>
+    /// <param name="width">The flat width in cells.</param>
+    /// <param name="height">The flat height in cells.</param>
+    /// <param name="closed">Close the path into a loop (ignored with fewer than three different points).</param>
+    /// <exception cref="ArgumentException">No points, too many, far too big (<see cref="MaxCells"/>) or spread too far
+    /// (<see cref="MaxBoundsCells"/>).</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A size or thickness out of range, or an unknown section.</exception>
+    /// <exception cref="OverflowException">The curve reaches past the edge of the cell grid.</exception>
+    public static Curve Create(IEnumerable<CurvePoint> points, CurveSection section = CurveSection.Round, double radius = DefaultRadius,
+        double width = DefaultWidth, double height = DefaultHeight, bool closed = false)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        var list = points.Take(MaxPoints + 1).ToArray();
+        if (list.Length == 0) throw new ArgumentException("A curve needs at least one point.", nameof(points));
+        if (list.Length > MaxPoints) throw new ArgumentException($"A curve holds at most {MaxPoints} points.", nameof(points));
+        if (!Enum.IsDefined(section)) throw new ArgumentOutOfRangeException(nameof(section));
+        Check(radius, MinRadius, MaxRadius, nameof(radius));
+        Check(width, MinWidth, MaxWidth, nameof(width));
+        Check(height, MinHeight, MaxHeight, nameof(height));
+        foreach (var p in list)
+            if (p.Size is < CurvePoint.MinSize or > CurvePoint.MaxSize) throw new ArgumentOutOfRangeException(nameof(points), "point size");
+        return new Curve(list, closed, section, radius, width, height);
+    }
+
+    /// <summary>The same curve with some parts changed (null: kept).</summary>
+    public Curve With(IEnumerable<CurvePoint>? points = null, CurveSection? section = null, double? radius = null, double? width = null,
+        double? height = null, bool? closed = null) =>
+        Create(points ?? this.points, section ?? Section, radius ?? Radius, width ?? Width, height ?? Height, closed ?? Closed);
+
+    /// <summary>The curve moved by whole cells.</summary>
+    public Curve Shift(CellPos delta) => With(points.Select(p => p with { Cell = p.Cell + delta }));
+
+    /// <summary>The index of the point nearest <paramref name="cell"/> (the first of equals).</summary>
+    public int Nearest(CellPos cell)
+    {
+        int best = 0;
+        double bestD = double.MaxValue;
+        for (int i = 0; i < points.Length; i++)
+        {
+            double d = Sq((double)points[i].Cell.X - cell.X) + Sq((double)points[i].Cell.Y - cell.Y) + Sq((double)points[i].Cell.Z - cell.Z);
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
+    }
+
+    /// <summary>A face pushed out (or pulled in) by <paramref name="cells"/>. A curve has no faces of its own, so this changes
+    /// its thickness: a round curve's radius for any face; a flat curve's height for up (the top moves) and down (the bottom
+    /// moves, so the path moves too), and its width for the sides (both edges move). Clamped to the allowed range.</summary>
+    public Curve Resize(Face face, int cells, bool contract)
+    {
+        if (cells < 0) throw new ArgumentOutOfRangeException(nameof(cells));
+        double d = contract ? -(double)cells : cells;
+        if (Section == CurveSection.Round) return With(radius: Clamp(Radius + d, MinRadius, MaxRadius));
+        return face switch
+        {
+            Face.Up => With(height: Clamp(Height + d, MinHeight, MaxHeight)),
+            Face.Down => Lower(Clamp(Height + d, MinHeight, MaxHeight)),
+            _ => With(width: Clamp(Width + 2 * d, MinWidth, MaxWidth)),
+        };
+    }
+
+    /// <summary>Every side pushed out (positive) or pulled in by <paramref name="cells"/>: a round curve's radius, a flat
+    /// curve's width (each edge) and height (top and bottom).</summary>
+    public Curve GrowAllSides(int cells)
+    {
+        if (Section == CurveSection.Round) return With(radius: Clamp(Radius + cells, MinRadius, MaxRadius));
+        return Lower(Clamp(Height + 2.0 * cells, MinHeight, MaxHeight), Clamp(Width + 2.0 * cells, MinWidth, MaxWidth));
+    }
+
+    // A flat curve with a new height (and width) whose bottom moved down by the height change (all of it for Down, half
+    // of it, rounded toward zero, when every side grows); the path moves with the bottom.
+    private Curve Lower(double height, double? width = null)
+    {
+        double change = height - Height;
+        int down = (int)(width is null ? Math.Round(change) : Math.Truncate(change / 2));
+        var moved = down == 0 ? points : points.Select(p => p with { Cell = p.Cell + new CellPos(0, -down, 0) }).ToArray();
+        return Create(moved, Section, Radius, width ?? Width, height, Closed);
+    }
+
+    /// <summary>Whether the cell's centre is inside the curve.</summary>
+    public bool Contains(CellPos p)
+    {
+        if (!Bounds.Contains(p)) return false;
+        var g = GridOf();
+        double x = (double)p.X - origin.X, y = (double)p.Y - origin.Y, z = (double)p.Z - origin.Z;
+        int b = g.Bucket(p.X - Bounds.X, p.Y - Bounds.Y, p.Z - Bounds.Z);
+        for (int i = g.Start[b], end = g.Start[b + 1]; i < end; i++)
+            if (Inside(g.Items[i], x, y, z)) return true;
+        return false;
+    }
+
+    /// <summary>The exact number of cells, counted bucket by bucket (cached).</summary>
+    public long Count
+    {
+        get
+        {
+            long c = Interlocked.Read(ref count);
+            if (c >= 0) return c;
+            c = CountCells();
+            Interlocked.Exchange(ref count, c);
+            return c;
+        }
+    }
+
+    /// <summary>The first x at or after <paramref name="x"/> (below <paramref name="endX"/>) whose bucket in row (y, z) has
+    /// any segment: cells before it are outside. For fast walks over a long curve's mostly empty box.</summary>
+    internal int NextCandidateX(int x, int y, int z, int endX)
+    {
+        if (!Bounds.Contains(new CellPos(Math.Max(x, Bounds.X), y, z))) return x;
+        var g = GridOf();
+        int lx = x - Bounds.X, ly = y - Bounds.Y, lz = z - Bounds.Z;
+        if (lx < 0) return x;
+        while (lx < Bounds.SizeX)
+        {
+            int b = g.Bucket(lx, ly, lz);
+            if (g.Start[b] != g.Start[b + 1]) return Bounds.X + lx;
+            lx = (lx / g.Size + 1) * g.Size;
+        }
+        return Math.Max(endX, Bounds.X + Bounds.SizeX);
+    }
+
+    // ---- sampling ----
+
+    private static List<CurvePoint> Distinct(CurvePoint[] points, bool closed)
+    {
+        var d = new List<CurvePoint>(points.Length);
+        foreach (var p in points)
+        {
+            if (d.Count > 0 && d[^1].Cell == p.Cell) d[^1] = p;
+            else d.Add(p);
+        }
+        if (closed) while (d.Count > 1 && d[^1].Cell == d[0].Cell) d.RemoveAt(d.Count - 1);
+        return d;
+    }
+
+    // Samples about every quarter of the thickness (between half a cell and four cells): fine enough that the straight
+    // pieces follow the smooth path to well under a cell, coarse enough that a bucket holds few of them.
+    private static double Step(CurveSection section, double radius, double width, List<CurvePoint> points)
+    {
+        double min = points.Min(p => p.Size) / 100.0;
+        double thickness = section == CurveSection.Round ? 2 * radius * min : width * min;
+        return Clamp(thickness / 4, 0.5, 4);
+    }
+
+    private (double[] X, double[] Y, double[] Z, double[] S) Sample(List<CurvePoint> d, bool closed, double step)
+    {
+        int n = d.Count;
+        var local = d.Select(p => (X: (double)p.Cell.X - origin.X, Y: (double)p.Cell.Y - origin.Y, Z: (double)p.Cell.Z - origin.Z, S: p.Size / 100.0)).ToArray();
+        if (n == 1) return ([local[0].X], [local[0].Y], [local[0].Z], [local[0].S]);
+        int spans = closed ? n : n - 1;
+        var per = new int[spans];
+        long total = 0;
+        for (int i = 0; i < spans; i++)
+        {
+            var a = local[i]; var b = local[(i + 1) % n];
+            per[i] = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(Sq(b.X - a.X) + Sq(b.Y - a.Y) + Sq(b.Z - a.Z)) / step));
+            total += per[i];
+        }
+        if (total > MaxSegments - spans)
+        {
+            double scale = (double)(MaxSegments - spans) / total;
+            for (int i = 0; i < spans; i++) per[i] = Math.Max(1, (int)(per[i] * scale));
+        }
+        int count = per.Sum() + 1;
+        double[] xs = new double[count], ys = new double[count], zs = new double[count], ss = new double[count];
+        int k = 0;
+        (double X, double Y, double Z) At(int i)
+        {
+            if (closed) { var c = local[((i % n) + n) % n]; return (c.X, c.Y, c.Z); }
+            if (i < 0) return (2 * local[0].X - local[1].X, 2 * local[0].Y - local[1].Y, 2 * local[0].Z - local[1].Z);
+            if (i >= n) return (2 * local[n - 1].X - local[n - 2].X, 2 * local[n - 1].Y - local[n - 2].Y, 2 * local[n - 1].Z - local[n - 2].Z);
+            return (local[i].X, local[i].Y, local[i].Z);
+        }
+        for (int i = 0; i < spans; i++)
+        {
+            var p0 = At(i - 1); var p1 = At(i); var p2 = At(i + 1); var p3 = At(i + 2);
+            double s1 = local[i].S, s2 = local[(i + 1) % n].S;
+            double t0 = 0, t1 = t0 + Knot(p0, p1), t2 = t1 + Knot(p1, p2), t3 = t2 + Knot(p2, p3);
+            xs[k] = p1.X; ys[k] = p1.Y; zs[k] = p1.Z; ss[k] = s1; k++;
+            for (int j = 1; j < per[i]; j++)
+            {
+                double f = (double)j / per[i], t = t1 + (t2 - t1) * f;
+                xs[k] = Catmull(p0.X, p1.X, p2.X, p3.X, t0, t1, t2, t3, t);
+                ys[k] = Catmull(p0.Y, p1.Y, p2.Y, p3.Y, t0, t1, t2, t3, t);
+                zs[k] = Catmull(p0.Z, p1.Z, p2.Z, p3.Z, t0, t1, t2, t3, t);
+                ss[k] = s1 + (s2 - s1) * f;
+                k++;
+            }
+        }
+        var last = closed ? local[0] : local[n - 1];
+        xs[k] = last.X; ys[k] = last.Y; zs[k] = last.Z; ss[k] = last.S;
+        return (xs, ys, zs, ss);
+    }
+
+    // Centripetal parameterisation: knot spacing is the square root of the distance.
+    private static double Knot((double X, double Y, double Z) a, (double X, double Y, double Z) b) =>
+        Math.Max(1e-6, Math.Pow(Sq(b.X - a.X) + Sq(b.Y - a.Y) + Sq(b.Z - a.Z), 0.25));
+
+    // Barry and Goldman's pyramid form of the Catmull-Rom segment between p1 (at t1) and p2 (at t2).
+    private static double Catmull(double p0, double p1, double p2, double p3, double t0, double t1, double t2, double t3, double t)
+    {
+        double a1 = ((t1 - t) * p0 + (t - t0) * p1) / (t1 - t0);
+        double a2 = ((t2 - t) * p1 + (t - t1) * p2) / (t2 - t1);
+        double a3 = ((t3 - t) * p2 + (t - t2) * p3) / (t3 - t2);
+        double b1 = ((t2 - t) * a1 + (t - t0) * a2) / (t2 - t0);
+        double b2 = ((t3 - t) * a2 + (t - t1) * a3) / (t3 - t1);
+        return ((t2 - t) * b1 + (t - t1) * b2) / (t2 - t1);
+    }
+
+    // ---- membership ----
+
+    // Primitive i < segments: the segment from sample i to i + 1. Primitive >= segments: a bend's wedge at sample
+    // (i - segments) (closed: every sample; open: the inner ones). A single point is one wedge without neighbours (a ball or
+    // a disc).
+    private int Segments => px.Length - 1;
+
+    private int Primitives => px.Length == 1 ? 1 : Segments + (Closed ? Segments : Math.Max(0, Segments - 1));
+
+    private int JointSample(int prim) => px.Length == 1 ? 0 : Closed ? prim - Segments : prim - Segments + 1;
+
+    private bool Inside(int prim, double x, double y, double z)
+    {
+        if (px.Length == 1) return Joint(0, -1, -1, x, y, z);
+        if (prim < Segments) return Segment(prim, x, y, z);
+        int j = JointSample(prim);
+        int prev = Closed && j == 0 ? Segments - 1 : j - 1;
+        return Joint(j, prev, j, x, y, z);
+    }
+
+    private bool Segment(int k, double x, double y, double z)
+    {
+        double ax = px[k], ay = py[k], az = pz[k], dx = px[k + 1] - ax, dy = py[k + 1] - ay, dz = pz[k + 1] - az;
+        if (Section == CurveSection.Round)
+        {
+            double len2 = dx * dx + dy * dy + dz * dz;
+            if (len2 < 1e-18) return false;
+            double u = ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / len2;
+            if (u < -Eps || u > 1 + Eps) return false;
+            u = Clamp(u, 0, 1);
+            double r = Radius * (ps[k] + (ps[k + 1] - ps[k]) * u);
+            return Sq(x - ax - u * dx) + Sq(y - ay - u * dy) + Sq(z - az - u * dz) <= r * r + Eps;
+        }
+        double h2 = dx * dx + dz * dz;
+        if (h2 < 1e-12)
+        {
+            // A vertical piece: a flat curve going straight up is a column as wide as the curve.
+            double hw = Width * Math.Max(ps[k], ps[k + 1]) / 2;
+            double lo = Math.Min(ay, ay + dy) - 0.5, hi = Math.Max(ay, ay + dy) + Height - 0.5;
+            return Sq(x - ax) + Sq(z - az) < hw * hw - Eps && y >= lo - Eps && y < hi - Eps;
+        }
+        double uh = ((x - ax) * dx + (z - az) * dz) / h2;
+        if (uh < -Eps || uh > 1 + Eps) return false;
+        uh = Clamp(uh, 0, 1);
+        double v = y - (ay + uh * dy);
+        if (v < -0.5 - Eps || v >= Height - 0.5 - Eps) return false;
+        // The level side direction, always pointing the same way in the world, so an even width covers the same cells
+        // whichever way the curve runs.
+        double l = Math.Sqrt(h2), sx = -dz / l, sz = dx / l;
+        if (sx < -1e-12 || (Math.Abs(sx) <= 1e-12 && sz < 0)) { sx = -sx; sz = -sz; }
+        double side = (x - ax) * sx + (z - az) * sz;
+        double half = Width * (ps[k] + (ps[k + 1] - ps[k]) * uh) / 2;
+        return side >= -half - Eps && side < half - Eps;
+    }
+
+    // The wedge a bend opens at sample j between the segment ending there (prev) and the one starting there (next); without
+    // neighbours (a single point, or a vertical neighbour on a flat curve) the whole ball or disc.
+    private bool Joint(int j, int prev, int next, double x, double y, double z)
+    {
+        double wx = x - px[j], wy = y - py[j], wz = z - pz[j];
+        if (Section == CurveSection.Round)
+        {
+            double r = Radius * ps[j];
+            if (wx * wx + wy * wy + wz * wz > r * r + Eps) return false;
+            if (prev < 0) return true;
+            double ux = px[prev + 1] - px[prev], uy = py[prev + 1] - py[prev], uz = pz[prev + 1] - pz[prev];
+            double vx = px[next + 1] - px[next], vy = py[next + 1] - py[next], vz = pz[next + 1] - pz[next];
+            return wx * ux + wy * uy + wz * uz >= -Eps && wx * vx + wy * vy + wz * vz <= Eps;
+        }
+        if (wy < -0.5 - Eps || wy >= Height - 0.5 - Eps) return false;
+        double hw = Width * ps[j] / 2;
+        if (wx * wx + wz * wz >= hw * hw - Eps) return false;
+        if (prev < 0) return true;
+        double hux = px[prev + 1] - px[prev], huz = pz[prev + 1] - pz[prev], hvx = px[next + 1] - px[next], hvz = pz[next + 1] - pz[next];
+        if (hux * hux + huz * huz < 1e-12 || hvx * hvx + hvz * hvz < 1e-12) return true;
+        return wx * hux + wz * huz >= -Eps && wx * hvx + wz * hvz <= Eps;
+    }
+
+    // A primitive's box in local units.
+    private (double X0, double Y0, double Z0, double X1, double Y1, double Z1) Box(int prim)
+    {
+        int a, b;
+        if (px.Length == 1 || prim >= Segments) a = b = JointSample(prim);
+        else { a = prim; b = prim + 1; }
+        double s = Math.Max(ps[a], ps[b]);
+        double hx, y0, y1;
+        if (Section == CurveSection.Round) { hx = Radius * s; y0 = Math.Min(py[a], py[b]) - hx; y1 = Math.Max(py[a], py[b]) + hx; }
+        else { hx = Width * s / 2; y0 = Math.Min(py[a], py[b]) - 0.5; y1 = Math.Max(py[a], py[b]) + Height - 0.5; }
+        return (Math.Min(px[a], px[b]) - hx, y0, Math.Min(pz[a], pz[b]) - hx, Math.Max(px[a], px[b]) + hx, y1, Math.Max(pz[a], pz[b]) + hx);
+    }
+
+    private CellBox MakeBounds()
+    {
+        double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
+        for (int i = 0; i < Primitives; i++)
+        {
+            var b = Box(i);
+            x0 = Math.Min(x0, b.X0); y0 = Math.Min(y0, b.Y0); z0 = Math.Min(z0, b.Z0);
+            x1 = Math.Max(x1, b.X1); y1 = Math.Max(y1, b.Y1); z1 = Math.Max(z1, b.Z1);
+        }
+        long lx0 = (long)Math.Ceiling(x0 - Eps) + origin.X, ly0 = (long)Math.Ceiling(y0 - Eps) + origin.Y, lz0 = (long)Math.Ceiling(z0 - Eps) + origin.Z;
+        long lx1 = (long)Math.Floor(x1 + Eps) + origin.X, ly1 = (long)Math.Floor(y1 + Eps) + origin.Y, lz1 = (long)Math.Floor(z1 + Eps) + origin.Z;
+        // The exclusive end must fit too (CellBox's own check would say ArgumentOutOfRange).
+        _ = checked((int)(lx1 + 1)); _ = checked((int)(ly1 + 1)); _ = checked((int)(lz1 + 1));
+        boundsMin[0] = lx0 - origin.X; boundsMin[1] = ly0 - origin.Y; boundsMin[2] = lz0 - origin.Z;
+        return new CellBox(checked((int)lx0), checked((int)ly0), checked((int)lz0), checked((int)(lx1 - lx0 + 1)), checked((int)(ly1 - ly0 + 1)),
+            checked((int)(lz1 - lz0 + 1)));
+    }
+
+    private Grid GridOf() => LazyInitializer.EnsureInitialized(ref grid, BuildGrid);
+
+    private Grid BuildGrid()
+    {
+        double maxS = ps.Max();
+        double extent = Section == CurveSection.Round ? 2 * Radius * maxS : Math.Max(Width * maxS, Height);
+        int size = (int)Clamp(Math.Ceiling(extent), 4, 64);
+        int nx, ny, nz;
+        while (true)
+        {
+            nx = (Bounds.SizeX + size - 1) / size; ny = (Bounds.SizeY + size - 1) / size; nz = (Bounds.SizeZ + size - 1) / size;
+            if ((long)nx * ny * nz <= MaxBuckets) break;
+            size *= 2;
+        }
+        var g = new Grid(size, nx, ny, nz);
+        int prims = Primitives;
+        var ranges = new (int X0, int Y0, int Z0, int X1, int Y1, int Z1)[prims];
+        var counts = new int[g.Buckets + 1];
+        for (int i = 0; i < prims; i++)
+        {
+            var b = Box(i);
+            var r = ranges[i] = (Cell(b.X0, 0, nx, size), Cell(b.Y0, 1, ny, size), Cell(b.Z0, 2, nz, size),
+                Cell(b.X1, 0, nx, size), Cell(b.Y1, 1, ny, size), Cell(b.Z1, 2, nz, size));
+            for (int bz = r.Z0; bz <= r.Z1; bz++)
+            for (int by = r.Y0; by <= r.Y1; by++)
+            for (int bx = r.X0; bx <= r.X1; bx++)
+                counts[(bz * ny + by) * nx + bx + 1]++;
+        }
+        for (int i = 0; i < g.Buckets; i++) counts[i + 1] += counts[i];
+        var items = new int[counts[g.Buckets]];
+        var fill = (int[])counts.Clone();
+        for (int i = 0; i < prims; i++)
+        {
+            var r = ranges[i];
+            for (int bz = r.Z0; bz <= r.Z1; bz++)
+            for (int by = r.Y0; by <= r.Y1; by++)
+            for (int bx = r.X0; bx <= r.X1; bx++)
+                items[fill[(bz * ny + by) * nx + bx]++] = i;
+        }
+        g.Start = counts;
+        g.Items = items;
+        return g;
+    }
+
+    // The bucket holding a local coordinate on one axis, clamped to the grid.
+    private int Cell(double local, int axis, int n, int size) =>
+        Math.Clamp((int)Math.Floor((Math.Floor(local - boundsMin[axis] + Eps)) / size), 0, n - 1);
+
+    private long CountCells()
+    {
+        var g = GridOf();
+        long total = 0;
+        for (int bz = 0; bz < g.NZ; bz++)
+        for (int by = 0; by < g.NY; by++)
+        for (int bx = 0; bx < g.NX; bx++)
+        {
+            int b = (bz * g.NY + by) * g.NX + bx;
+            int start = g.Start[b], end = g.Start[b + 1];
+            if (start == end) continue;
+            int x0 = bx * g.Size, y0 = by * g.Size, z0 = bz * g.Size;
+            int x1 = Math.Min(x0 + g.Size, Bounds.SizeX), y1 = Math.Min(y0 + g.Size, Bounds.SizeY), z1 = Math.Min(z0 + g.Size, Bounds.SizeZ);
+            for (int z = z0; z < z1; z++)
+            for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                double lx = boundsMin[0] + x, ly = boundsMin[1] + y, lz = boundsMin[2] + z;
+                for (int i = start; i < end; i++)
+                    if (Inside(g.Items[i], lx, ly, lz)) { total++; break; }
+            }
+        }
+        return total;
+    }
+
+    private sealed class Grid(int size, int nx, int ny, int nz)
+    {
+        public readonly int Size = size, NX = nx, NY = ny, NZ = nz;
+        public int Buckets => NX * NY * NZ;
+        public int[] Start = [];
+        public int[] Items = [];
+        public int Bucket(int lx, int ly, int lz) => (lz / Size * NY + ly / Size) * NX + lx / Size;
+    }
+
+    private static void Check(double value, double min, double max, string name)
+    {
+        if (!double.IsFinite(value) || value < min || value > max) throw new ArgumentOutOfRangeException(name, value, $"{name} must be {min} to {max} cells.");
+    }
+
+    private static double Clamp(double v, double min, double max) => Math.Min(max, Math.Max(min, v));
+
+    private static double Sq(double v) => v * v;
+}

@@ -35,21 +35,29 @@ public sealed partial class ShaperPanel
     internal void SetBrushHologram(bool show)
     {
         showHologram = show;
-        incoming.Enqueue(() =>
-        {
-            if (!Preview.BrushHologram.SaveSetting(Config.Find("kiln-shaper-client"), show, out var error))
-                Message = "The setting could not be saved. " + error;
-        });
+        SaveOnTick((out string error) => Preview.BrushHologram.SaveSetting(Config.Find("kiln-shaper-client"), show, out error), "The setting could not be saved. ");
     }
 
     /// <summary>Saves the switch (client main thread, like the preview budget).</summary>
     internal void SetKeepSelection(bool keep)
     {
         keepSelection = keep;
-        incoming.Enqueue(() =>
-        {
-            if (!SelectionDisplay.Save(Config.Find("kiln-shaper-client"), keep, out var error))
-                Message = "The setting could not be saved. " + error;
-        });
+        SaveOnTick((out string error) => SelectionDisplay.Save(Config.Find("kiln-shaper-client"), keep, out error), "The setting could not be saved. ");
     }
+
+    /// <summary>A settings write (<c>ConfigFile.TrySet</c>) is tick-thread only, and the panel runs on the game's main thread
+    /// (hotfix-101): the write goes to Kiln's tick thread, and a failure comes back through the panel's queue as
+    /// <paramref name="failed"/> + why.</summary>
+    private void SaveOnTick(SaveSetting save, string failed) => session.PostToTick(() =>
+    {
+        string error;
+        try
+        {
+            if (save(out error)) return;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { error = e.Message; }
+        incoming.Enqueue(() => Message = failed + error);
+    });
+
+    private delegate bool SaveSetting(out string error);
 }

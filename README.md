@@ -40,8 +40,16 @@ game and the world is yours to shape.
 
 - **Mark an area** with two clicks: left click for one corner, right click for the opposite one. It can be a box, a
   ball, a round column or an outline. Turn the mouse wheel while you look at a side to push or pull it.
+- **Curves:** `//sel curve` (or the **Curve** tile in the Area card) marks an area that bends through points you place:
+  left click point by point, or hold the button and sweep to draw it freehand. It can be a round tube, or a flat band
+  (`//sel curve flat`) for a road that stays level across, a path up a hill, or a curved wall. Close it into a loop for
+  a ring road or a round moat. Every fill, replace, cut, copy, walls and Blueprint save works on it.
 - **Fill and replace:** fill the area, swap one material for another, build walls, a floor, a ceiling or a hollow
   shell, cover the top with a layer, recolour blocks, or clear it out.
+- **Clearing takes the objects too.** `//set air`, **Clear** (`//excavate`) and the <kbd>Delete</kbd> key also remove
+  the furniture, props, crafting stations, chests, trees, bushes, rocks and loose pickups in the area, in the same undo
+  step. The preview marks each one with a red post. Add `props=no` to leave them where they are. A chest or station
+  with items in it stays unless you add `confirm`, because removing it destroys the items (undo brings it back empty).
 - **Shapes:** a ball, hollow ball, oval, round column, cone, pyramid, arch, thick line, or a room (solid, four walls or
   a floor, square or round), in any material or a mix of materials.
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
@@ -62,7 +70,8 @@ the edge can be firm, fading or soft. Brushes shape while you hold the button: t
 
 <p align="center"><img src="docs/readme/copy-and-paste.webp" alt="A cottage is copied from one hill and its copy appears in green on the next" width="100%"></p>
 
-Copy or cut the marked area, objects included, and paste it anywhere: it follows your crosshair, a click shows it in
+Copy or cut the marked area, objects included (furniture, props, stations, chests, trees, bushes, rocks and pickups,
+each at its own spot, turn and size), and paste it anywhere: it follows your crosshair, a click shows it in
 place, and a second click or <kbd>Enter</kbd> makes it. <kbd>R</kbd> turns it, <kbd>M</kbd> mirrors it, and Q with the
 wheel lifts or lowers it. **Repeat** stacks copies in a row, **Move** moves the area in one step, and *Keep existing
 blocks* pastes without overwriting.
@@ -85,7 +94,8 @@ sign in to list it for everyone.
 <table>
 <tr>
 <td width="50%" valign="top"><b>Props.</b> Place furniture, lights and decorations from a picture grid, exactly where
-you want them, even in the air. Move, turn, copy or remove the ones in your area. Place the hammer's pieces in the
+you want them, even in the air. Move, turn, copy or remove the ones in your area. <b>Pick one up or copy it by
+hand</b> and put it down like a new prop, or aim at one and <b>place more</b> of it. Place the hammer's pieces in the
 air, build them in any ground material, and see the game's invisible walls.</td>
 <td width="50%" valign="top"><b>Zones.</b> Mark a box, ball or round column, or a Flame Altar's area, with its own
 rules: no building, no ground changes, no gliding, no respawning, or visit without taking. <b>Architect altars</b> can
@@ -143,7 +153,7 @@ Prefer typing? `//set stone` does the same as steps 4 and 5. `/sh help` lists ev
 | <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open) |
 | <kbd>Enter</kbd> | Make the change you see in the preview |
 | <kbd>Esc</kbd> | Step back: put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
-| <kbd>Delete</kbd> | Clear the area to air (preview first, then <kbd>Enter</kbd>) |
+| <kbd>Delete</kbd> | Clear the area to air, objects included (preview first, then <kbd>Enter</kbd>) |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
 | <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo your own changes |
@@ -151,8 +161,41 @@ Prefer typing? `//set stone` does the same as steps 4 and 5. `/sh help` lists ev
 Movement, the camera, jumping and the glider keep working. The hotbar doesn't scroll and the bow isn't drawn while
 Shaper mode is on. With a controller, LB and RB switch tools in the card and B steps back.
 
+**With the Props tool out** in Shaper mode (a prop chosen, an object in your hands, or the Props tab open), aiming at
+an object shows its name in the hint row:
+
+| Input | Does |
+|---|---|
+| <kbd>F</kbd> | Pick the object up. It follows your aim like a new prop: the same grid, surface snap, lift (<kbd>Q</kbd> + wheel) and turning (the Props tab's sliders) |
+| <kbd>C</kbd> | Copy it: the same, but the original stays and you place a copy at the same size and turn |
+| <kbd>E</kbd> | Place more: the object's kind and size go into the placement tool, like an eyedropper |
+| Left click | See it where you aim (a preview). <kbd>Shift</kbd> + left click on a copy keeps copying after it is placed |
+| <kbd>Enter</kbd> | Put it down there (one undo step) |
+| <kbd>Esc</kbd> | Put it back: it never moved |
+
+<kbd>F</kbd>, <kbd>C</kbd> and <kbd>E</kbd> are Shaper's only while the Props tool is out; the rest of the time they are
+the game's (take all, sneak, use). Change them on the Keys page of Kiln's menu. Flame Altars and protected objects
+can't be picked up, and the hint says why. Until Kiln can move an object in place, putting one down places a fresh one
+and removes the old one, so only an object with nothing inside and no settings can be picked up; anything else says why
+(a chest with items also gives the typed command that moves it anyway). Copying works on anything the Props tab can copy.
+
 **Holding the Shaper Wand** (no Shaper mode needed): left click sets corner 1, right click corner 2, and
 <kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual.
+
+**In Curve mode** (`//sel curve`, or the Curve tile in the Area card), in Shaper mode and with the Shaper Wand alike:
+
+| Input | Does |
+|---|---|
+| Left click | Add a point where you aim. A click on the first point (with three or more) closes the loop |
+| Hold left click and sweep | Draw a free curve along what you aim at; it becomes points when you let go |
+| Right click | Move the nearest point to where you aim |
+| <kbd>Shift</kbd> + left click | Remove the last point |
+| <kbd>Shift</kbd> + right click | Close the loop, or open it again |
+| <kbd>Shift</kbd> + wheel | Thicker or thinner (a tube's radius, a flat curve's width) |
+| <kbd>Alt</kbd> + wheel | Make the curve bigger or smaller around the point you aim at (a taper) |
+| <kbd>Esc</kbd> | Leave Curve mode (in Shaper mode). The curve stays selected |
+
+Picking another shape (`//sel box`, or another tile) leaves Curve mode too.
 
 ## Commands
 
@@ -167,15 +210,15 @@ protected things (admins), `-r` props give their item back when taken apart.
 
 | Group | Commands |
 |---|---|
-| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|cylinder\|outline]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
-| **Fill and shape** | `//set <material or mix> [mask=...]` · `//replace <from material> <material or mix>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
+| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|cylinder\|outline\|curve [round\|flat]]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
+| **Fill and shape** | `//set <material or mix> [mask=...]` (`//set air` removes objects too: `[props=no]` keeps them, `[confirm]` removes chests with items) · `//replace <from material> <material or mix>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
 | | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
-| | Ground: `//excavate [ground\|blocks\|all]` · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
+| | Ground: `//excavate [ground\|blocks\|all] [props=no] [confirm]` (all: objects too) · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
 | | Water: `//set water` (your area) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
 | **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size 0-64> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
-| **Clipboard** | `//copy [props=no]` · `//cut [props=no]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction]` |
+| **Clipboard** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction] [confirm]` |
 | **Blueprints** | `//bp list` · `//bp save <name>` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
-| **Props** | `//prop-place` · `//prop-move` · `//prop-rotate` · `//prop-duplicate` · `//prop-delete` · `//props-select` · `//props-walls`. The Props card is the easy way |
+| **Props** | `//prop-place` · `//prop-move [confirm]` · `//prop-rotate [confirm]` · `//prop-duplicate` · `//prop-delete [confirm]` · `//props-select` · `//props-walls`. Move, turn, copy and remove work on every object, trees and stations too. The Props card is the easy way, and <kbd>F</kbd> / <kbd>C</kbd> / <kbd>E</kbd> pick up, copy and place more by hand (Keys and mouse) |
 | **Zones** | `//zone action=set\|edit\|remove key=<name> source=selection\|altar noBuilding=on noTerraforming=on noGlider=on noRespawn=on visitorsOnly=on groups=<a;b>` · `//altar uncounted=on hidden=on noTeleport=on` (aim at a Flame Altar). Add `confirm` to apply |
 | **History** | `//undo [steps]` · `//redo [steps]` · `//history [offset=<n>]` · `/sh cancel` (stop a running change) |
 | **Chests** | `//chest action=place\|apply\|edit\|clear loot=<choice> [look=<choice>]`. The Loot chests card is the easy way |
@@ -218,7 +261,8 @@ everyone else gets **builder**.
 | builder | 262,144 | 60 | 10 | 4,096 | 128 | 16 | |
 | limited | 32,768 | 20 | 5 | 1,024 | 64 | 8 | own bases only, no props, no Blueprint imports |
 
-Each tier also has `maxPropsPerEdit` (2,000), `ownBasesOnly`, `noProps`, `noSchematicImport` and `tabs` (all tiers but
+Each tier also has `maxPropsPerEdit` (the most objects one change may place, move or remove, `//set air`, Clear, cut
+and paste included; admin no limit, others 2,000; 0 means no limit), `ownBasesOnly`, `noProps`, `noSchematicImport` and `tabs` (all tiers but
 admin leave out Chests, Zones and Tuning). A cell is a 0.5 m cube. `waterColumnsPerEdit` is how many 0.5 m squares of
 water one water edit may fill or drain, and `waterMaxHeight` how many cells tall (it also caps `//drain`'s radius and
 `//fill water`'s depth); 0 means no limit. Kiln sets no water limits of its own, so these are where you set them.
@@ -253,7 +297,10 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
   placed shape or paste again, hold a brush, or type a command.
 - **Undo** puts back what Shaper changed, one change at a time, and leaves alone any cell someone changed since.
 - **Protected things stay.** Flame Altars and chests with items in them stop a change that would remove them. Copies
-  and Blueprints leave altars out. An admin can tick *Include protected objects* (or type `-p`) for one change.
+  and Blueprints leave altars out. An admin can tick *Include protected objects* (or type `-p`) for one change; even
+  then, a chest or station with items stays unless the command also says `confirm`, and Flame Altars always stay.
+- **What a change leaves, it says.** Objects with special settings (a loot chest's settings, say), objects Shaper can't
+  place again at their size, and spawn points, zones and other things the world runs on stay where they are.
 - **Bases and zones.** Changing a base needs `shaper.bases` and a base you may build in (admins: any base); a tier
   with `ownBasesOnly` works only inside such bases. Zones stop everyone but the groups you name and a world's host.
 - **Water goes only where you may build.** Each column is checked as it is written, with a cell around it: Shaper
@@ -275,8 +322,24 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
 - **Removing a loot chest forgets its loot settings.** `//undo` brings a removed chest back, but as a plain chest: Kiln
   doesn't keep a removed chest's settings in the history yet. Changing or clearing a chest's settings undoes fully.
 - **Resized props after a restart** show at their size, but the game gives them their normal size to bump into.
-- **A prop stretched unevenly** (taller than it is wide, say) can't be moved, turned or copied, and undoing its removal
-  brings it back at its normal size: the game places a prop at one size.
+- **Picking an object up by hand places a fresh one.** Kiln can't move an object in place yet (the game builds a fixed
+  object's collision once), so putting one down removes it and places a new one in one undo step. An object with items,
+  loot chest settings, altar settings or a hold can't be picked up; the hint and the Props tab say why. When Kiln can,
+  Shaper will move them in place.
+- **The aimed object's name** shows up to a second after you aim at it (it rides on the once-a-second wall check), and
+  the server finds the object nearest the point you aim at, within 2 m of it.
+- **A prop stretched unevenly** (taller than it is wide, say) can't be moved, turned or copied: it stays where it is
+  (copies leave it out), and the reply says so. The game places a prop at one size.
+- **Undo may bring a resized object back at its usual size.** For now Kiln's undo only puts back sizes Kiln set, so a
+  tree, bush or rock (each grows at its own size), or a prop resized some other way, can come back at its usual size
+  after you undo its removal or move. Copy and paste keep each one's size; the reply says when undo might not.
+- **One change takes up to 16,384 objects,** like a copy. Select less for a bigger forest, or add `props=no`. The
+  objects go in the same undo step as the ground, which today means one server tick; spreading them over several is
+  planned.
+- **A removed chest's items are gone.** Clearing or cutting a chest with items needs `confirm`, and undo brings the
+  chest back empty.
+- **Not yet checked in a running game:** whether a removed tree grows back after a server restart, and whether players
+  far away still see it until they come closer.
 - **Blueprints exported for a data pack** place their props at normal size: the game's structures keep no prop size.
 - **Props keep the size they were saved at, however large.** Server owners decide who may paste Blueprints.
 - **History is per session.** It is gone when the server restarts or when you leave.
@@ -284,7 +347,19 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
   they aren't real altars. Settings lists them, and **Release** lets one go back to how the game made it.
 - **Saving a Blueprint** is a command for now: `//bp save <name>`, then **Save to this PC** in the Blueprints card.
 - **Controllers** can switch tools and step back in the card; the tool ring needs a mouse.
-- **Zones** can be a box, a ball or a round column, not an oval or an outline. Props are placed at their mirrored
+- **Curves** hold up to 256 points. A round curve's radius goes from 0.5 to 64 cells; a flat one is 1 to 128 cells wide
+  and tall, and `size=` sets a point's thickness from 10% to 400%. A curve far bigger than your selection limit is
+  refused as you place the point that makes it so, and so is a curve spread over a box bigger than 512 × 512 × 512
+  cells (or the same room in another shape). Curve clicks, slider moves and wheel notches count against your brush rate.
+- **Spheres, cylinders and outlines** have the same box cap as curves (512 × 512 × 512 cells, or the same room in
+  another shape; an outline with more than four corners gets a quarter of the room per four corners). One whose box
+  holds more than four times your selection limit is refused too, before the server counts it.
+- **A change looks at the whole box around a curve.** A very long curve that runs diagonally and climbs can be refused
+  as too big at once, though it holds few cells: split it into shorter curves. Base and kept-area checks use that box
+  too.
+- **Sweeping a free curve** reads where you aim up to 30 times a second (fewer for players with a lower brush rate),
+  so sweep slowly through tight bends.
+- **Zones** can be a box, a ball or a round column, not an oval, an outline or a curve. Props are placed at their mirrored
   spot and turn, but a lopsided object can't be truly mirrored.
 
 ## FAQ
@@ -405,7 +480,7 @@ Write the test first: kernels against fixed cell arrays, actions against the fak
 | `BuildCursor`, `HammerMaterials`, `ScaledShapes` | Free hammer placement, hammer material, the bigger pieces |
 | `LootChests`, `RuleZones`, `AltarClasses`, `Rules` | Loot chests, zones, Architect altars, tool tuning |
 
-Shaper 1.0.0 needs Kiln 0.2.0-dev.32.17 (mod API 0.2.45). `Kiln.Water`, `BuildOptions.Scale`, `LootChests.SetPolicy`,
+Shaper 1.1.0 needs Kiln 0.2.0-dev.32.17 (mod API 0.2.45). `Kiln.Water`, `BuildOptions.Scale`, `LootChests.SetPolicy`,
 `Arg.Suggest` and `GameInput.HeldItem` are new in that release; the rest has been in Kiln since 0.2.0-dev.32.16. See the
 [Kiln API reference](https://frostdev.io/kiln/api/).
 

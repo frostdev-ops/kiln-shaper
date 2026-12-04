@@ -278,27 +278,24 @@ public sealed class BrushOperation : ShaperOperation
                 var pattern = settings.Pattern ?? (settings.Kind == BrushKind.Dig ? new SinglePattern(KilnShaper.Core.Cell.Air)
                     : GroundPattern.Dominant(volume) ?? throw new ArgumentException("This operation requires a terrain pattern."));
                 return Stroke(volume, settings.Mask, pattern, stroke, settings.Falloff);
-            });
+            }) { Slices = true };
         }
     }
 
-    // For soft edges, ask the same kernel at each proposed cell using the original immutable volume. In particular,
-    // Smooth must never blur an already blurred neighbor, and Flatten must keep the original sample's target height.
+    // Soft edges: each cell gets the kernel's own rule at its weighted strength, on the original immutable volume (Smooth
+    // never blurs an already blurred neighbor; Flatten keeps the original sample's target height). perf-mod: one pass
+    // (core's strength-per-cell Stroke), the same changes in the same order as asking the kernel again at every cell.
     private static List<SCellChange> Stroke(SCellVolume volume, CellMask mask, ICellPattern pattern, BrushStroke stroke, string falloff)
     {
         if (falloff == "none" || stroke.Radius == 0) return BrushOperations.Stroke(volume, mask, pattern, stroke);
-        var candidates = BrushOperations.Stroke(volume, mask, pattern, stroke with { Strength = 1 });
-        var changes = new List<SCellChange>(candidates.Count);
-        foreach (var c in candidates)
+        bool smooth = falloff == "smooth";
+        return BrushOperations.Stroke(volume, mask, pattern, stroke, p =>
         {
-            double dx = (double)c.Position.X - stroke.Center.X, dy = (double)c.Position.Y - stroke.Center.Y, dz = (double)c.Position.Z - stroke.Center.Z;
+            double dx = (double)p.X - stroke.Center.X, dy = (double)p.Y - stroke.Center.Y, dz = (double)p.Z - stroke.Center.Z;
             double t = Math.Clamp(1 - Math.Sqrt(dx * dx + dy * dy + dz * dz) / stroke.Radius, 0, 1);
-            double weight = falloff == "smooth" ? t * t * (3 - 2 * t) : t;
-            if (weight <= 0) continue;
-            changes.AddRange(BrushOperations.Stroke(volume, mask, pattern, stroke with
-            { Center = c.Position, Radius = 0, Strength = stroke.Strength * weight }));
-        }
-        return changes;
+            double weight = smooth ? t * t * (3 - 2 * t) : t;
+            return weight <= 0 ? 0 : stroke.Strength * weight;
+        });
     }
 }
 

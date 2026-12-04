@@ -31,8 +31,10 @@ public sealed class ShareClientRuntime : IShaperClientFeature
     private readonly HttpClient http;
     private readonly SharePanelActions actions;
     private readonly IDisposable registration;
+    private readonly TickGuard tickGuard;
     public ShareClientRuntime(ModContext context, IShaperSession session, Func<bool> modeActive)
     {
+        tickGuard = TickGuard.For(context);
         // each request has its own deadline (ShareGalleryClient: reads 30 s, uploads by size); this only backs them up
         http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = HttpTimeout };
         // signed-out shares keep their Crucible owner keys here, so the player can take a share back later
@@ -41,7 +43,8 @@ public sealed class ShareClientRuntime : IShaperClientFeature
             Path.Combine(Config.Directory, "kiln-shaper", "exports"), new ShareDesktop());
         registration = ShaperSchematicActions.Register(actions); Kiln.Client.Tick += Tick;
     }
-    private void Tick(in TickInfo tick) => actions.Tick();
+    // hotfix-101: a failure is logged once and never makes Kiln drop the handler.
+    private void Tick(in TickInfo tick) => tickGuard.Run("sharing", () => actions.Tick());
     public bool TryCommand(string op, ShaperArgs args) => actions.TryCommand(op, args);
     public void Dispose() { Kiln.Client.Tick -= Tick; registration.Dispose(); actions.Dispose(); http.Dispose(); }
 }

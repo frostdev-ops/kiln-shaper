@@ -49,6 +49,21 @@ public sealed class ShaperServerSettings
     [Comment("The most faces one preview sends; larger previews are thinned."), Range(1000, 500000)]
     public int PreviewFaces { get; set; } = 50_000;
 
+    /// <summary>perf-mod: milliseconds of each server tick one edit may spend reading and writing cells (Kiln Shaper picks
+    /// its own pace: at least one chunk per tick, then more while time is left).</summary>
+    [Comment("Milliseconds of each server tick one big edit may spend reading and writing cells. Lower is smoother, higher finishes sooner."), Range(0.25, 50.0)]
+    public double EditMsPerTick { get; set; } = 2.0;
+
+    /// <summary>perf-mod: the most 32-cell game chunks one edit writes per tick (0: as many as <see cref="EditMsPerTick"/>
+    /// allows).</summary>
+    [Comment("The most 32-cell chunks one edit writes per server tick (0: as many as the time above allows)."), Range(0, 4096)]
+    public int EditChunksPerTick { get; set; }
+
+    /// <summary>perf-mod: the most objects one edit removes or places per tick, on the same transaction as its cells (it
+    /// reads up to four times as many: each object's contents and settings), within <see cref="EditMsPerTick"/>.</summary>
+    [Comment("The most objects one edit removes or places per server tick (it checks up to four times as many), within the time above."), Range(1, 4096)]
+    public int EditObjectsPerTick { get; set; } = 64;
+
     /// <summary>Server memory for schematics players send in a session, all players together, in MiB.</summary>
     [Comment("Memory for schematics players send this session, all players together, in MiB; the oldest go first when it is full."), Range(16, 4096)]
     public int SchematicMemoryMiB { get; set; } = 256;
@@ -116,8 +131,9 @@ public sealed class ShaperGroupLimits
     [Comment("No placing, moving or removing props.")]
     public bool NoProps { get; set; }
 
-    /// <summary>The most props one edit may change.</summary>
-    [Comment("The most props one edit may change, including for admins. Default: 2000.")]
+    /// <summary>The most objects (props, furniture, trees, chests) one edit may place, move or remove: prop edits, copy and
+    /// paste, cut, move, repeat, Blueprint loads, <c>//set air</c> and Clear. 0: no limit.</summary>
+    [Comment("The most objects (props, furniture, trees, chests) one edit may place, move or remove, including //set air, cut and paste (0: no limit). Default: admin no limit, others 2000.")]
     public int MaxPropsPerEdit { get; set; } = 2000;
 
     /// <summary>The most water columns one water edit may fill or drain (0: no limit). Kiln has no water caps of its own,
@@ -151,11 +167,11 @@ public sealed class ShaperGroupLimits
     [Comment("Panel tabs the group may use: Select, Shape, Brush, Clipboard, Schematics, Props, Chests, Zones, Tuning, History, Settings.")]
     public List<string> Tabs { get; set; } = TabNames(ShaperTabs.Builder);
 
-    /// <summary>The admin group's defaults: 4 M cells, no rate limits or water limits, every tab.</summary>
+    /// <summary>The admin group's defaults: 4 M cells, no rate limits, water limits or object limit, every tab.</summary>
     public static ShaperGroupLimits AdminDefaults() => new()
     {
         Name = "admin", MaxSelectionCells = 4L << 20, OperationsPerMinute = 0, BrushStrokesPerSecond = 0, BrushReachMetres = 0,
-        WaterColumnsPerEdit = 0, WaterMaxHeight = 0, WaterColumnsPerStep = 64,
+        WaterColumnsPerEdit = 0, WaterMaxHeight = 0, WaterColumnsPerStep = 64, MaxPropsPerEdit = 0,
         Tabs = TabNames(ShaperTabs.All),
     };
 

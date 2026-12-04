@@ -311,13 +311,13 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void RequestFromUi(string op, ShaperArgs? args = null) => incoming.Enqueue(() => session.Send(op, args));
     private void SavePreviewBudget(int budget)
     {
-        renderer.FallbackBudget = Math.Clamp(budget, 100, 10000);
-        incoming.Enqueue(() =>
+        int saved = renderer.FallbackBudget = Math.Clamp(budget, 100, 10000);
+        // hotfix-101: TrySet is tick-thread only (SaveOnTick).
+        SaveOnTick((out string error) =>
         {
-            var config = Config.Find("kiln-shaper-client");
-            if (config is not null && !config.TrySet("fallbackFaceBudget", renderer.FallbackBudget, out var error))
-                Message = "The preview setting could not be saved. " + error;
-        });
+            error = "";
+            return Config.Find("kiln-shaper-client") is not { } config || config.TrySet("fallbackFaceBudget", saved, out error);
+        }, "The preview setting could not be saved. ");
     }
     public static string PlainOperation(string op) => op switch
     { "set" => "Fill", "cyl" => "Round column", "excavate" => "Clear", "tapestry" => "Recolour", "paste" => "Paste", "hollow" => "Hollow out", _ => op.Length == 0 ? "Edit" : char.ToUpperInvariant(op[0]) + op[1..] };

@@ -30,6 +30,10 @@ public interface IShaperClientFeature : IDisposable
     /// <summary>A tool this feature has armed (when the panel has none): Shaper mode's clicks go to it. Null: none.</summary>
     IShaperTool? ArmedTool => null;
 
+    /// <summary>s7-curve: a tool this feature hands the Shaper Wand while Shaper mode is off (curve points): the wand's
+    /// clicks and Shift/Alt wheel go to it instead of the corners. Null: none (the wand sets corners).</summary>
+    IShaperTool? WandTool => null;
+
     /// <summary>Puts this feature's armed tool away (Esc).</summary>
     void Disarm() { }
 

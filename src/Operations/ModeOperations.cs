@@ -69,7 +69,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
     private sealed record HelpGroup(string Key, string Label, ShaperTabs Tab, string[] First);
     private static readonly HelpGroup[] Groups =
     [
-        new("select", "Select", ShaperTabs.Select, ["pos1", "pos2", "sel", "wand", "expand", "contract", "shift"]),
+        new("select", "Select", ShaperTabs.Select, ["pos1", "pos2", "sel", "curve", "wand", "expand", "contract", "shift"]),
         new("fill", "Fill and shape", ShaperTabs.Shape, ["set", "replace", "fill", "drain", "sphere", "cyl", "walls", "outline"]),
         new("brushes", "Brushes", ShaperTabs.Brush, ["brush"]),
         new("clipboard", "Clipboard", ShaperTabs.Clipboard, ["copy", "paste", "cut", "rotate", "flip", "stack", "move"]),
@@ -131,6 +131,9 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
             title = action.Id;
             entries.Add("/sh " + action.Usage);
             if (WaterHelp(action.Id, fillWater, drainWater) is { } water) entries.Add(water);
+            if (ObjectHelp(action.Id) is { } objects) entries.Add(objects);
+            // s7-curve: how a curve is drawn, in plain words.
+            if (action.Id is "curve" or "sel") entries.Add(CurveHelp);
             if (action.Id == "brush")
                 entries.Add("//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 to 64). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each dab is its own undo step. Add at=x,y,z to apply one dab there at once.");
         }
@@ -141,6 +144,9 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         string text = $"Kiln Shaper help - {title} ({page}/{pages.Count}): {pages[page - 1]}{next} Every /sh action also works as //action.";
         return Done(text, new ShaperArgs().Set("page", page).Set("pages", pages.Count).Set("next", page < pages.Count ? page + 1 : -1));
     }
+
+    /// <summary>s7-curve: the Curve lines of <c>/sh help curve</c> and <c>/sh help sel</c>.</summary>
+    internal const string CurveHelp = "A Curve selection bends through points you place: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it freehand. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and Blueprint save all work on it.";
 
     /// <summary>The water lines of an action's help (s4-water) for a player with the fill and drain nodes as given, or
     /// null.</summary>
@@ -156,6 +162,23 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         };
         return text.Length > 0 ? text.TrimEnd() : null;
     }
+
+    /// <summary>What an area edit does with the objects in the area (props-clear), or null for other actions.</summary>
+    internal static string? ObjectHelp(string id) => id switch
+    {
+        "set" => "/sh set air also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Add props=no to keep them. A chest or station with items stays unless you add confirm: its items are destroyed, and undo brings it back empty.",
+        "excavate" => "Clearing all (the default) also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. ground or blocks leave them, and so does props=no. A chest or station with items stays unless you add confirm: its items are destroyed, and undo brings it back empty.",
+        "cut" or "move" => "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them. A chest or station with items stays unless you add confirm: its items are destroyed.",
+        "copy" or "paste" or "stack" => "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them out. Chests are copied empty.",
+        "prop-move" or "prop-rotate" or "prop-delete" => "Works on every object, not only the Props list: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Flame Altars and objects with special settings stay where they are. A chest or station with items stays unless you add confirm: its items are destroyed, and undo brings it back empty." +
+            (id == "prop-move" ? HandsHelp : ""),
+        "prop-duplicate" => "Works on every object, not only the Props list: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own size. Chests are copied empty." + HandsHelp,
+        "prop-place" => "Or aim at an object with the Props tool out and press E (place more): its kind and size go into the placement tool.",
+        _ => null,
+    };
+
+    /// <summary>prop-hands: the hands-on way, after the typed one.</summary>
+    private const string HandsHelp = " Or by hand: in Shaper mode with the Props tool out, aim at an object and press F to pick it up or C to copy it, then put it down like a new prop (left click, then Enter); Esc puts it back.";
 
     private static List<string> Pack(IEnumerable<string> entries)
     {

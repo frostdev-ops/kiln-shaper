@@ -19,7 +19,8 @@ public interface IServerSchematicLibrary
     /// <summary>Cached plain file names only, without opening headers. Completion may include damaged files.</summary>
     IReadOnlyList<string> CompletionNames => [];
 
-    /// <summary>A schematic's bytes by name (case-insensitive).</summary>
+        /// <summary>A schematic's bytes by name (case-insensitive). Any thread (perf-mod review: a paste reads the file off the
+    /// tick), as <see cref="CompletionNames"/>.</summary>
     bool TryLoad(string name, out byte[] bytes);
 
     /// <summary>Saves validated bytes under a name, recording who made it.</summary>

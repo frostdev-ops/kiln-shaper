@@ -27,6 +27,16 @@ public interface IShaperSession
     /// <summary>Asks the server to cancel a running request.</summary>
     void Cancel(uint id);
 
+    /// <summary>Runs <paramref name="work"/> on Kiln's tick thread, where tick-thread-only calls must run: the client
+    /// settings writes (<c>ConfigFile.TrySet</c> asserts it). The client tick, Client.Post work and the panel's queue run on
+    /// the game's main thread, which is not it (hotfix-101). The client half posts with <c>Scheduler.Post</c>; fakes run it
+    /// at once.</summary>
+    void PostToTick(Action work) => work();
+
+    /// <summary>s7-curve: the cell the player aims at now (Shaper mode, the wand or a brush in hand), null without one. The
+    /// render thread writes it each frame.</summary>
+    Kiln.CellPos? Aim => null;
+
     /// <summary>The grant changed (the server answered the hello, or permissions changed).</summary>
     event Action<ShaperGrant>? GrantChanged;
 

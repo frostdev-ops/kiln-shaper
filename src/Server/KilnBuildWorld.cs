@@ -49,6 +49,12 @@ internal sealed class KilnBuildWorld : IShaperWorld
         return Step(await Build.Undo(owner));
     }
 
+    public async Task<HistoryStep?> UndoEntry(long journalId)
+    {
+        if (!Build.Available || journalId == 0) return null;
+        return Step(await Build.UndoEntry(journalId));
+    }
+
     public async Task<HistoryStep?> Redo(string owner)
     {
         if (!Build.TransactionsAvailable) return null;
@@ -72,6 +78,33 @@ internal sealed class KilnBuildWorld : IShaperWorld
     public long Release(CellBox box) => Build.Available ? Build.Release(box) : 0;
 
     public Task<Voxel[]> ReadAsync(CellBox box) => Build.Available ? Build.ReadAsync(box, TimeSpan.FromSeconds(30)) : throw Off();
+
+    /// <summary>Native <c>BlockAt</c> answers Building for every building-material cell (perf-kiln): asking per cell (up to
+    /// 65,536 calls on the tick for a big read) adds nothing.</summary>
+    public bool OccupancyFromVoxel => true;
+
+    /// <summary>perf-mod: Shaper reads per chunk and writes each changed game chunk once with WriteIfUnchanged, in one
+    /// transaction, instead of a StartJob that slices one z-plane per tick and commits each 8³ block about five times.</summary>
+    public bool DirectCells => Build.Available && Build.TransactionsAvailable;
+
+    public Task<bool> LoadAsync(CellBox box) => Build.Available ? Build.Load(box, TimeSpan.FromSeconds(30)) : throw Off();
+
+    public Voxel[] Read(CellBox box) => Build.Available ? Build.Read(box) : throw Off();
+
+    public CellWrite WriteIfUnchanged(CellBox box, ReadOnlySpan<Voxel> cells, ReadOnlySpan<Voxel> expected, BuildOptions options,
+        ReadOnlySpan<bool> mask)
+    {
+        if (!Build.Available) throw Off();
+        var r = Build.WriteIfUnchanged(box, cells, expected, options, mask);
+        var refusal = r.Refusal switch
+        {
+            BuildRefusal.None or BuildRefusal.DryRun => CellWriteRefusal.None,
+            BuildRefusal.Changed => CellWriteRefusal.Changed,
+            BuildRefusal.NotLoaded => CellWriteRefusal.NotLoaded,
+            _ => CellWriteRefusal.Refused,
+        };
+        return new CellWrite(r.CellsChanged, refusal, refusal == CellWriteRefusal.None ? "" : r.Refusal.ToString());
+    }
 
     public bool? BlockOccupied(CellPos cell)
     {

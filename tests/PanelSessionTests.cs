@@ -21,6 +21,9 @@ public sealed class PanelSessionTests
         public uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null, long seed = 0)
         { uint id = (uint)Sent.Count + 1; Sent.Add((id, op, args ?? ShaperArgs.Empty, flags | (Temporary ? RequestFlags.Temporary : 0), selection, seed)); return id; }
         public void Cancel(uint id) => Cancelled.Add(id);
+        /// <summary>hotfix-101: Kiln's tick thread (null: at once, as before; the harness's tick in the tick-thread tests).</summary>
+        public Action<Action>? Tick { get; set; }
+        public void PostToTick(Action work) => (Tick ?? (a => a()))(work);
         public event Action<ShaperGrant>? GrantChanged;
         public event Action<ShaperSelectionState>? SelectionChanged;
         public event Action<ShaperProgress>? Progress;

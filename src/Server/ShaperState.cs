@@ -76,6 +76,10 @@ public sealed class PlayerShaperState
     /// <summary>The running job, or null.</summary>
     public ActiveJob? Job { get; set; }
 
+    /// <summary>perf-mod: a request still in its warm-up (<see cref="Operations.IShaperWarmUp"/>, reading before its
+    /// checks), so a cancel, leaving or a stopping server reaches it too.</summary>
+    public ActiveJob? WarmingUp { get; set; }
+
     /// <summary>One of Shaper's items is being given to the player now (s3-brush: two quick <c>//brush</c> give one brush).</summary>
     public bool GivingItem { get; set; }
 

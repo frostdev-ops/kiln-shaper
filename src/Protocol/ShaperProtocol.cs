@@ -5,10 +5,13 @@ namespace KilnShaper.Protocol;
 /// <summary>Kiln Shaper's one NetChannel: its name, version and message table. Both sides call <see cref="Open"/>, so
 /// the message ids (registration order) always match.</summary>
 /// <remarks>
-/// Versioning: the channel's version is <see cref="Version"/>. A client on another version does not reach the channel at
-/// all (Kiln's mod sync), and <see cref="ShaperHello"/> carries the same number so the server can refuse a request with
-/// <see cref="RefusalCode.ProtocolMismatch"/> in plain words instead of dropping it. Append new messages at the end of
-/// <see cref="Open"/>; changing a message's fields bumps <see cref="Version"/>.
+/// Versioning: <see cref="ShaperHello"/> carries <see cref="Version"/>. A server that hears another number answers with a
+/// grant that can't use Shaper and <see cref="MismatchText"/>, and refuses that player's requests with
+/// <see cref="RefusalCode.ProtocolMismatch"/>, so nothing it can't read (a curve selection, since version 2) is ever sent to
+/// it; the client shows the same words (<see cref="ClientGrant"/>). The channel's own version is <see cref="ChannelVersion"/>
+/// and never changes: a client on another channel version would not reach the channel at all and would hear nothing. So
+/// <see cref="ShaperHello"/>, <see cref="ShaperWelcome"/> and <see cref="ShaperRefusal"/> keep their layout and ids for
+/// good. Append new messages at the end of <see cref="Open"/>; changing a message's fields bumps <see cref="Version"/>.
 /// </remarks>
 public static class ShaperProtocol
 {
@@ -16,7 +19,25 @@ public static class ShaperProtocol
     public const string ChannelName = "kiln-shaper:main";
 
     /// <summary>The wire protocol version (the channel version and <see cref="ShaperHello.Protocol"/>).</summary>
-    public const int Version = 1;
+    /// <remarks>2 (s7-curve): selections may be curves (<see cref="CurveWire"/>), which a version 1 client can't read.</remarks>
+    public const int Version = 2;
+
+    /// <summary>The channel's own version, fixed at "1" so a client on another <see cref="Version"/> still reaches the
+    /// server and is told to update (see the remarks above).</summary>
+    public const string ChannelVersion = "1";
+
+    /// <summary>What a player hears when the client and the server speak different protocol versions.</summary>
+    public const string MismatchText =
+        "Kiln Shaper on this server is a different version from yours. Update Kiln Shaper on both the server and your game to use it here.";
+
+    /// <summary>The grant a client works with after <paramref name="welcome"/>: the server's, or none with
+    /// <see cref="MismatchText"/> when the server speaks another protocol version (an older server says it in its own words,
+    /// or not at all).</summary>
+    public static ShaperGrant ClientGrant(ShaperWelcome welcome)
+    {
+        ArgumentNullException.ThrowIfNull(welcome);
+        return welcome.Protocol == Version ? welcome.Grant : ShaperGrant.None with { Text = MismatchText };
+    }
 
     /// <summary>The largest message either side sends (Kiln's default channel limit).</summary>
     public const int MaxMessageBytes = 256 * 1024;
@@ -37,12 +58,15 @@ public static class ShaperProtocol
     /// <summary>The most polygon corners a selection carries.</summary>
     public const int MaxPolygon = 256;
 
+    /// <summary>The most points a curve selection carries (core's <c>Curve.MaxPoints</c>).</summary>
+    public const int MaxCurvePoints = KilnShaper.Core.Selections.Curve.MaxPoints;
+
     /// <summary>Opens the channel and registers every message in a fixed order, with the handlers the caller gives (null
     /// handlers register the message for sending only).</summary>
     public static NetChannel Open(ShaperHandlers handlers)
     {
         ArgumentNullException.ThrowIfNull(handlers);
-        return Network.Channel(ChannelName, Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        return Network.Channel(ChannelName, ChannelVersion,
                 required: true, maxMessageBytes: MaxMessageBytes)
             .Register<ShaperHello>(handlers.Hello, NetDirection.ToServer)
             .Register<ShaperWelcome>(handlers.Welcome, NetDirection.ToClient)

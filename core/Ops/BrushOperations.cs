@@ -39,44 +39,76 @@ public static class BrushOperations
     /// <summary>Computes one sphere-shaped brush sample without writing the snapshot.</summary>
     public static List<CellChange> Stroke(CellVolume volume, CellMask mask, ICellPattern pattern, BrushStroke stroke)
     {
+        var selection = Check(pattern, stroke);
+        if (stroke.Strength == 0) return [];
+        if (stroke.Kind == BrushKind.Smooth) return EditOperations.Smooth(volume, selection, mask, pattern, stroke.Strength);
+        if (stroke.Kind == BrushKind.Flatten) return EditOperations.Flatten(volume, selection, mask, pattern, stroke.FlattenY ?? stroke.Center.Y, stroke.Strength);
+        return EditOperations.Compute(volume, selection, mask, (p, c) => Sample(volume, pattern, stroke, stroke.Strength, p, c));
+    }
+
+    /// <summary>A brush sample whose strength changes from cell to cell (a soft edge): <paramref name="strengthAt"/> gives each
+    /// cell's strength, 0–1 (0 leaves the cell). The same changes, in the same order, as running the sample at full strength
+    /// and then, for each cell it would change, the sample on that one cell at its strength, both on the original snapshot
+    /// (Smooth never blurs a blurred neighbour; Flatten keeps the stroke's height), but in one pass with nothing allocated
+    /// per cell (perf-mod).</summary>
+    public static List<CellChange> Stroke(CellVolume volume, CellMask mask, ICellPattern pattern, BrushStroke stroke, Func<CellPos, double> strengthAt)
+    {
+        ArgumentNullException.ThrowIfNull(strengthAt);
+        var selection = Check(pattern, stroke);
+        if (stroke.Strength == 0) return [];
+        return EditOperations.Compute(volume, selection, mask, (p, c) =>
+        {
+            // A cell the full-strength sample leaves alone stays at any strength; asking first keeps the full sample's refusals.
+            if (Sample(volume, pattern, stroke, 1, p, c) == c) return c;
+            double strength = strengthAt(p);
+            if (!(strength > 0)) return c;
+            EditOperations.ValidateStrength(strength);
+            return Sample(volume, pattern, stroke, strength, p, c);
+        }, mayChangeAll: stroke.Kind is not (BrushKind.Smooth or BrushKind.Flatten));
+    }
+
+    private static Selection Check(ICellPattern pattern, BrushStroke stroke)
+    {
         ArgumentNullException.ThrowIfNull(stroke); ArgumentNullException.ThrowIfNull(pattern);
         if (!Enum.IsDefined(stroke.Kind)) throw new ArgumentOutOfRangeException(nameof(stroke));
         EditOperations.ValidateStrength(stroke.Strength);
         var selection = Selection.Sphere(stroke.Center, stroke.Radius);
         if (stroke.Kind == BrushKind.Replace && stroke.ReplaceMaterial is null) throw new ArgumentException("Replace needs a source material.", nameof(stroke));
-        if (stroke.Strength == 0) return [];
-        if (stroke.Kind == BrushKind.Smooth) return EditOperations.Smooth(volume, selection, mask, pattern, stroke.Strength);
-        if (stroke.Kind == BrushKind.Flatten) return EditOperations.Flatten(volume, selection, mask, pattern, stroke.FlattenY ?? stroke.Center.Y, stroke.Strength);
-        bool Covered(CellPos p) => stroke.Strength == 1 || (WeightedPattern.CoordinateHash(p, stroke.Seed) >> 11) * (1.0 / (1UL << 53)) < stroke.Strength;
-        return EditOperations.Compute(volume, selection, mask, (p, c) =>
+        return selection;
+    }
+
+    /// <summary>One cell of a brush sample at <paramref name="strength"/>: the rule every brush kind applies to a cell.</summary>
+    internal static Cell Sample(CellVolume volume, ICellPattern pattern, BrushStroke stroke, double strength, CellPos p, Cell c)
+    {
+        bool Covered() => strength == 1 || (WeightedPattern.CoordinateHash(p, stroke.Seed) >> 11) * (1.0 / (1UL << 53)) < strength;
+        switch (stroke.Kind)
         {
-            switch (stroke.Kind)
+            case BrushKind.Dig:
+                if (c.IsAir) return c;
+                if (c.Class == MaterialClass.Block) return Covered() ? Cell.Air : c;
+                byte remaining = EditOperations.Approach(c.Fill, 0, strength);
+                return remaining == 0 ? Cell.Air : Cell.Of(c.Material, remaining);
+            case BrushKind.Add:
             {
-                case BrushKind.Dig:
-                    if (c.IsAir) return c;
-                    if (c.Class == MaterialClass.Block) return Covered(p) ? Cell.Air : c;
-                    byte remaining = EditOperations.Approach(c.Fill, 0, stroke.Strength);
-                    return remaining == 0 ? Cell.Air : Cell.Of(c.Material, remaining);
-                case BrushKind.Add:
-                {
-                    if (c.Class == MaterialClass.Block) return c;
-                    var target = pattern.Sample(p);
-                    if (target.IsAir) return c;
-                    if (target.Class == MaterialClass.Block) return c.IsAir && Covered(p) ? target : c;
-                    int oldFill = c.IsAir ? 0 : c.Fill;
-                    byte fill = EditOperations.Approach(oldFill, Math.Max(oldFill, (int)target.Fill), stroke.Strength);
-                    return fill == 0 ? c : Cell.Of(c.IsAir ? target.Material : c.Material, fill);
-                }
-                case BrushKind.Paint:
-                case BrushKind.Replace:
-                {
-                    if (c.IsAir || !Covered(p) || stroke.Kind == BrushKind.Replace && c.Material != stroke.ReplaceMaterial) return c;
-                    // A brush sweeps over mixed ground and buildings: cells of the other class are skipped, not refused.
-                    byte material = pattern.Sample(p).Material;
-                    return material != 0 && (material >= 128) == (c.Class == MaterialClass.Block) ? c.Repaint(material) : c;
-                }
-                default: return c;
+                if (c.Class == MaterialClass.Block) return c;
+                var target = pattern.Sample(p);
+                if (target.IsAir) return c;
+                if (target.Class == MaterialClass.Block) return c.IsAir && Covered() ? target : c;
+                int oldFill = c.IsAir ? 0 : c.Fill;
+                byte fill = EditOperations.Approach(oldFill, Math.Max(oldFill, (int)target.Fill), strength);
+                return fill == 0 ? c : Cell.Of(c.IsAir ? target.Material : c.Material, fill);
             }
-        });
+            case BrushKind.Paint:
+            case BrushKind.Replace:
+            {
+                if (c.IsAir || !Covered() || stroke.Kind == BrushKind.Replace && c.Material != stroke.ReplaceMaterial) return c;
+                // A brush sweeps over mixed ground and buildings: cells of the other class are skipped, not refused.
+                byte material = pattern.Sample(p).Material;
+                return material != 0 && (material >= 128) == (c.Class == MaterialClass.Block) ? c.Repaint(material) : c;
+            }
+            case BrushKind.Smooth: return EditOperations.SmoothCell(volume, pattern, strength, p, c);
+            case BrushKind.Flatten: return EditOperations.FlattenCell(pattern, stroke.FlattenY ?? stroke.Center.Y, strength, p, c);
+            default: return c;
+        }
     }
 }

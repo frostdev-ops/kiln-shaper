@@ -2,7 +2,9 @@ using KilnShaper.Core.Masks;
 using KilnShaper.Core.Ops;
 using KilnShaper.Core.Patterns;
 using KilnShaper.Operations;
+using KilnShaper.Props;
 using KilnShaper.Protocol;
+using KilnShaper.Server;
 using Ids = KilnShaper.Panel.ShaperToolIds;
 using CoreSel = KilnShaper.Core.Selections.Selection;
 using SCellChange = KilnShaper.Core.CellChange;
@@ -13,6 +15,12 @@ namespace KilnShaper.Ops;
 /// <summary>A kernel that writes a pattern where a mask allows: set, walls, outline, floor, ceiling, overlay.</summary>
 public abstract class PatternKernelOperation : KernelOperation
 {
+    /// <summary>A pattern kernel that leaves objects alone.</summary>
+    protected PatternKernelOperation() { }
+
+    /// <summary>A pattern kernel whose area-emptying requests remove objects too.</summary>
+    protected PatternKernelOperation(IPropWorld objects) : base(objects) { }
+
     /// <summary>The kernel.</summary>
     protected abstract Func<SCellVolume, CoreSel, CellMask, ICellPattern, List<SCellChange>> Kernel { get; }
 
@@ -31,13 +39,24 @@ public abstract class PatternKernelOperation : KernelOperation
             return null;
         }
         var kernel = Kernel;
-        return new KernelCall((v, s) => kernel(v, s, mask, pattern));
+        return new KernelCall((v, s) => kernel(v, s, mask, pattern)) { Slices = true };
     }
 }
 
-/// <summary><c>set &lt;pattern&gt;</c>: fills the selection.</summary>
+/// <summary><c>set &lt;pattern&gt;</c>: fills the selection. <c>set air</c> over the whole selection (no mask) empties it,
+/// so its objects go too (furniture, props, stations, chests, trees, bushes, rocks, pickups: <see cref="AreaObjects"/>),
+/// in the same undo entry; <c>props=no</c> leaves them.</summary>
 public sealed class SetOperation : PatternKernelOperation
 {
+    /// <summary>A fill that leaves objects alone (tests).</summary>
+    public SetOperation() { }
+
+    /// <summary>The server's fill: <c>set air</c> removes objects through Kiln.Build.</summary>
+    public SetOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+
+    /// <summary>A fill whose <c>set air</c> removes <paramref name="objects"/>' objects.</summary>
+    public SetOperation(IPropWorld objects) : base(objects) { }
+
     /// <inheritdoc/>
     public override string Id => "set";
 
@@ -45,7 +64,12 @@ public sealed class SetOperation : PatternKernelOperation
     public override string DisplayName => "Fill";
 
     /// <inheritdoc/>
-    public override string Usage => "set <material or mix> [mask=...]";
+    public override string Usage => "set <material or mix> [mask=...] [props=no] [confirm]";
+
+    /// <inheritdoc/>
+    protected override bool EmptiesArea(OperationContext ctx) =>
+        KernelArgs.Pattern(ctx, PatternWord, out _) is SinglePattern p && p.Sample(default).IsAir &&
+        KernelArgs.Mask(ctx, out _) is { } mask && ReferenceEquals(mask, CellMask.All);
 
     /// <inheritdoc/>
     /// <remarks><c>set water</c> is Kiln.Water's, not a voxel pattern (s4-water).</remarks>
@@ -162,7 +186,7 @@ public sealed class ReplaceOperation : KernelOperation
             return null;
         }
         var targets = ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
-        return new KernelCall((v, s) => EditOperations.Replace(v, s, targets, pattern));
+        return new KernelCall((v, s) => EditOperations.Replace(v, s, targets, pattern)) { Slices = true };
     }
 }
 
@@ -188,6 +212,6 @@ public sealed class HollowOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
             return null;
         }
-        return new KernelCall((v, s) => EditOperations.Hollow(v, s, mask, thickness));
+        return new KernelCall((v, s) => EditOperations.Hollow(v, s, mask, thickness)) { Slices = true };
     }
 }

@@ -58,6 +58,10 @@ public sealed class ShaperServices
     /// fake, water requests answer which Kiln they need.</summary>
     public WaterOps.IShaperWater Water { get; set; } = WaterOps.UnavailableWater.Instance;
 
+    /// <summary>Where heavy planning runs (perf-mod): Kiln's task pool on a server, inline until the server sets it and in
+    /// tests that don't.</summary>
+    public IShaperTasks Tasks { get; set; } = InlineShaperTasks.Instance;
+
     /// <summary>Undo entries renamed after they were made (a water edit that stopped partway, s4-water).</summary>
     public HistoryLabels HistoryLabels { get; } = new();
 }

@@ -2,6 +2,7 @@ using System.Numerics;
 using Kiln;
 using KilnShaper.Core.Clipboard;
 using KilnShaper.Ops;
+using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
 using Xunit;
@@ -83,16 +84,20 @@ public sealed class ClipboardPropsTests
     }
 
     [Fact]
-    public async Task Cut_and_move_refuse_identity_bound_objects_and_temporary_props()
+    public async Task Cut_and_move_leave_identity_bound_objects_in_place_and_refuse_temporary_props()
     {
         var props = new PropsBackendFake();
         var f = WithProps(props);
         await f.Select(0, 0, 0, 1, 1, 1);
         props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
         props.IdentityStates[new(31)] = 1;
+        // props-clear: an object with special settings stays where it is (with a note); the rest of the move goes ahead.
         var result = await f.Run("move", "2", "east");
-        Assert.False(result.Ok);
+        Assert.True(result.Ok, result.Text);
         Assert.Contains("special settings", result.Text);
+        Assert.Empty(props.Removed);
+        Assert.Empty(props.Placements);
+        f.World.Jobs.Clear();
         props.IdentityStates.Clear();
         result = await f.RunFlags("cut", RequestFlags.Temporary);
         Assert.False(result.Ok);
@@ -266,5 +271,43 @@ public sealed class ClipboardPropsTests
         Assert.False(result.Ok);
         Assert.Contains("preview", result.Text, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(f.World.Jobs);
+    }
+
+    [Theory]
+    [InlineData(true, "Canceled. Nothing was changed.")]
+    [InlineData(false, "Canceled. Some changes remain; use Undo to put them back.")]
+    public async Task Canceling_while_objects_are_placed_says_canceled_not_failed(bool putBack, string words)
+    {
+        // box-cap (props-clear review): a cancel between two placements was worded as a failure ("The objects couldn't be changed.").
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        props.Live[new(32)] = PropsFixture.Chair(new(32), new(.75, .25, .25));
+        Assert.True((await f.Run("copy")).Ok);
+        f.World.Hold = new();
+        f.World.Hold.SetResult(new JobOutcome(false, true, putBack, 0, 0, ""));
+        f.Services.Registry.Register(new PasteOperation(new CancelingPlace(props, () => f.Pipe.StateOf(ClipboardFixture.Player).Job?.Cancel.Cancel())));
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.False(result.Ok);
+        Assert.Equal(words, result.Text);
+        Assert.True(f.World.LastJob!.Canceled);
+    }
+
+    /// <summary>Cancels the request on the first placement (the player pressed cancel while objects were going in).</summary>
+    private sealed class CancelingPlace(PropsBackendFake inner, Action cancel) : IPropWorld
+    {
+        public PropCatalogue Catalogue => inner.Catalogue;
+        public PlacedProp? Get(EntityId entity) => inner.Get(entity);
+        public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
+        public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);
+        public PropIdentityState IdentityState(EntityId entity) => inner.IdentityState(entity);
+        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null)
+        {
+            cancel();
+            return inner.Place(template, position, rotation, usedItem, options, scale);
+        }
+        public bool Remove(EntityId entity, BuildOptions options) => inner.Remove(entity, options);
+        public int? ItemsInside(EntityId entity) => inner.ItemsInside(entity);
     }
 }
