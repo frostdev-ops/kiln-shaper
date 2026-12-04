@@ -47,13 +47,10 @@ public static class KernelArgs
     /// <summary>The word for water, typed or sent as <c>material=water</c>.</summary>
     public const string WaterWord = "water";
 
-    /// <summary>What a request for water answers while <see cref="WaterPattern"/> is null.</summary>
-    public const string NoWater = "Water isn't supported yet.";
-
-    /// <summary>The one place water comes in (s1-tools): null until Kiln Shaper can write water, then the pattern
-    /// <c>water</c> stands for. Every pattern (set, fill, replace's new material, the panel's <c>material=</c>) goes through
-    /// <see cref="Pattern"/>, which asks this.</summary>
-    public static Func<ICellPattern>? WaterPattern { get; set; }
+    /// <summary>What a pattern with water in it answers. Water is not a voxel material: <c>set water</c> and
+    /// <c>fill water</c> hand over to the water operations (s4-water, Kiln.Water) before any pattern is read, so water
+    /// reaching <see cref="Pattern"/> is a mix or another action's material.</summary>
+    public const string NoWater = "Water works on its own, with /sh set water, /sh fill water and /sh drain. It can't be mixed or used here.";
 
     /// <summary>Whether a word names water.</summary>
     public static bool IsWater(string word) => word.Trim().Equals(WaterWord, StringComparison.OrdinalIgnoreCase);
@@ -91,7 +88,6 @@ public static class KernelArgs
         }
         if (parts.Any(p => IsWater(p.Split(':')[0])))
         {
-            if (parts.Length == 1 && !parts[0].Contains(':') && WaterPattern is { } water) return water();
             error = NoWater;
             return null;
         }

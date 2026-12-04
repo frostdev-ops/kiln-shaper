@@ -25,6 +25,9 @@ public abstract class ShaperOperation : IShaperOperation
     public virtual OperationTraits TraitsFor(ShaperRequest request) => Traits;
 
     /// <inheritdoc/>
+    public virtual string? HandOff(ShaperRequest request) => null;
+
+    /// <inheritdoc/>
     public virtual string? PermissionNode => null;
 
     /// <inheritdoc/>

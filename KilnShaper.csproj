@@ -1,14 +1,14 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.32.16">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.17">
   <!-- Kiln Shaper: a world editor for Enshrouded.
        One mod with a client half (Shaper mode, selection, preview, panel, keys) and a server half ([ServerOnly]: the request
        pipeline, permissions and limits, per-player state, every world change through Kiln.Build).
-       Builds against Kiln's public SDK feed for 0.2.0-dev.32.16 (nuget.config). Run every dotnet command from this folder:
+       Builds against Kiln 0.2.0-dev.32.17's public SDK feed (nuget.config). Run every dotnet command from this folder:
          dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/      (the zip the launcher imports)
        core/ is the game-free library (selections, masks, patterns, kernels); src/ adapts it to Kiln. -->
   <PropertyGroup>
     <KilnModId>kiln-shaper</KilnModId>
     <KilnModName>Kiln Shaper</KilnModName>
-    <Version>0.2.3</Version>
+    <Version>1.0.0</Version>
     <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo.</Description>
     <Authors>Frostdev</Authors>
     <!-- The wand's picture is the mod's icon (kiln.mod.json "icon"): Kiln's menus show it, and Shaper mode's badge draws it
@@ -23,20 +23,48 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Release (the zip that goes public): deterministic source paths, so the dll and pdb name /_/ instead of the
+         builder's folder. core/KilnShaper.Core.csproj sets the same. -->
+    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
     <DefaultItemExcludes>$(DefaultItemExcludes);core/**;core.tests/**;tests/**;reports/**;research_notes/**;dist/**</DefaultItemExcludes>
     <!-- Kiln's game-look UI and its kit (UiKit, the widget set) are experimental (KILNX033): the panel (M3) uses them. -->
     <NoWarn>$(NoWarn);KILNX033</NoWarn>
-    <!-- The 32.16 SDK has AltarClasses.Room() (k9b): the zones tab shows the real altar room (src/Zones/IZonesWorld.cs). -->
-    <DefineConstants>$(DefineConstants);KILN_ALTAR_ROOM</DefineConstants>
+    <!-- The 32.16 SDK has AltarClasses.Room() (k9b): the zones tab shows the real altar room (src/Zones/IZonesWorld.cs).
+         KILN_3217: the 32.17 calls (Arg.Suggest, GameInput.HeldItem, LootChests.SetPolicy/ClearPolicy with BuildOptions,
+         BuildOptions.Scale) sit behind thin #if adapters; without it each one quietly falls back. -->
+    <DefineConstants>$(DefineConstants);KILN_ALTAR_ROOM;KILN_3217</DefineConstants>
+    <!-- THE minimum Kiln, in one place: the manifest's kiln dependency below and the "needs Kiln ..." refusals in the code
+         (src/Server/ShaperKilnVersion.cs reads it back from the assembly) both come from it. Kiln.Water (//set water,
+         //fill water, //drain) ships in this Kiln; K1-K14 shipped in 0.2.0-dev.32.16. The owner picks the release. -->
+    <ShaperMinKiln>0.2.0-dev.32.17</ShaperMinKiln>
   </PropertyGroup>
   <ItemGroup>
-    <!-- K1-K14 ship in Kiln 0.2.0-dev.32.16. -->
-    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.16" />
+    <KilnDependency Include="kiln" Version="&gt;=$(ShaperMinKiln)" />
+    <AssemblyMetadata Include="KilnShaper.MinKiln" Value="$(ShaperMinKiln)" />
     <InternalsVisibleTo Include="KilnShaper.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="core/KilnShaper.Core.csproj" />
   </ItemGroup>
+  <!-- s6-adopt: Kiln keeps the size Shaper gives a prop (BuildOptions.Scale) across a restart only for a mod whose
+       kiln.mod.json lists CurrentTransform under "writes". Kiln.Sdk adds that name only for World.SetTransformScale calls,
+       so this target adds it to the built manifest; Kiln.Sdk's own KilnWrites runs next and keeps it (KILN-ASK: a way to
+       list a write by hand, or BuildOptions.Scale counted as one). -->
+  <Target Name="ShaperTransformWrites" AfterTargets="KilnManifest" BeforeTargets="KilnWrites"
+          Condition="'$(KilnManifest)' != 'false' and Exists('$(OutDir)kiln.mod.json')">
+    <PropertyGroup>
+      <_ShaperManifest>$([System.IO.File]::ReadAllText('$(OutDir)kiln.mod.json'))</_ShaperManifest>
+      <_ShaperHasWrites>$(_ShaperManifest.Contains('"writes"'))</_ShaperHasWrites>
+      <_ShaperHasTransform>$(_ShaperManifest.Contains('"CurrentTransform"'))</_ShaperHasTransform>
+    </PropertyGroup>
+    <Error Condition="'$(_ShaperHasWrites)' == 'True' and '$(_ShaperHasTransform)' != 'True'"
+           Text="kiln.mod.json already has a &quot;writes&quot; list without CurrentTransform: add it there (Kiln Shaper's prop sizes need it)." />
+    <PropertyGroup Condition="'$(_ShaperHasWrites)' != 'True'">
+      <_ShaperManifest>$(_ShaperManifest.Insert($([MSBuild]::Add($(_ShaperManifest.IndexOf('{')), 1)), ' "writes": ["CurrentTransform"],'))</_ShaperManifest>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'$(_ShaperHasWrites)' != 'True'" File="$(OutDir)kiln.mod.json" Lines="$([MSBuild]::Escape($(_ShaperManifest)))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
   <ItemGroup>
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <!-- the mod's icon in the Kiln Launcher and Kiln's in-game menu -->

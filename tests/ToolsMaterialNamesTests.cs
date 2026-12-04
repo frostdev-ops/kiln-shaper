@@ -17,7 +17,6 @@ public sealed class ToolsMaterialNamesTests : IDisposable
     {
         ShaperMaterials.Reset();
         ShaperCommandTree.SchematicNames = null;
-        KernelArgs.WaterPattern = null;
     }
 
     private static MaterialEntry T(int id, string name, string display, bool derived = false) => new(id, false, name, display, derived);
@@ -81,7 +80,7 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         Assert.Null(n.Lookup("nothing"));
         Assert.DoesNotContain(n.Completions, c => c.StartsWith("cell", StringComparison.Ordinal) || c == "26");
         Assert.Contains("air", n.Completions);
-        Assert.DoesNotContain("water", n.Completions);
+        Assert.DoesNotContain("water", n.Completions); // //set and //fill offer it themselves, with the node (s4-water)
         Assert.Equal(n.Completions.OrderBy(c => c, StringComparer.Ordinal), n.Completions);
     }
 
@@ -141,21 +140,6 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         Assert.Equal(0, ShaperCommandTree.MaterialWords("pos1 [x y z]"));
         // a picker's numeric id by key, not a typed name
         Assert.Equal(0, ShaperCommandTree.MaterialWords("props-hammer [material]"));
-    }
-
-    [Fact]
-    public void Schematic_name_refreshes_wait_a_few_seconds()
-    {
-        var d = new RefreshGate(3000);
-        Assert.False(d.Due(0));
-        d.Ask(0);
-        Assert.True(d.Due(0));      // the first one goes at once
-        d.Done(0);
-        d.Ask(500);
-        Assert.False(d.Due(1000));  // then at most once every three seconds
-        Assert.True(d.Due(3000));
-        d.Done(3000);
-        Assert.False(d.Due(9000));  // nothing asked: nothing to do
     }
 
     // ---- in Kiln's real command system ----
@@ -227,19 +211,22 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         var hook = tree.GetProperty(nameof(ShaperCommandTree.SchematicNames))!;
         var services = Expression.Parameter(hook.PropertyType.GetGenericArguments()[0]);
         var player = Expression.Parameter(typeof(EntityId));
-        var names = Expression.Condition(Expression.Property(player, nameof(EntityId.IsNone)),
+        // s6-adopt: the provider is asked for the player who is typing (Arg.Suggest's source), so each player sees their own
+        var names = Expression.Condition(Expression.Equal(player, Expression.Constant(ada.Entity)),
             Expression.Constant(new[] { "castle", "bridge" }, typeof(IEnumerable<string>)),
-            Expression.Constant(Array.Empty<string>(), typeof(IEnumerable<string>)));
+            Expression.Constant(new[] { "barn" }, typeof(IEnumerable<string>)));
         hook.SetValue(null, Expression.Lambda(hook.PropertyType, names, services, player).Compile());
         try
         {
-            kiln.Step();
+            var bob = kiln.Players.Join("Bob", 7656120);
             foreach (string command in new[] { "schem", "blueprint", "bp" })
             {
                 Assert.Contains("castle", Complete(kiln, ada, $"//{command} load c"));
                 Assert.Contains("bridge", Complete(kiln, ada, $"//{command} paste b"));
                 Assert.Contains("castle", Complete(kiln, ada, $"//{command} pull "));
                 Assert.DoesNotContain("castle", Complete(kiln, ada, $"//{command} save c"));
+                Assert.DoesNotContain("castle", Complete(kiln, bob, $"//{command} load c"));
+                Assert.Contains("barn", Complete(kiln, bob, $"//{command} load b"));
                 Assert.True(kiln.RunCommand(ada, $"//{command} list").Found);
                 Assert.True(kiln.RunCommand(ada, $"//{command} load castle").Found);
             }
@@ -248,12 +235,38 @@ public sealed class ToolsMaterialNamesTests : IDisposable
     }
 
     [Fact]
-    public void Water_is_named_only_once_it_is_supported()
+    public void Water_is_reserved_but_never_a_voxel_material_or_a_material_completion()
     {
         var n = MaterialNameSet.From(Game);
         Assert.DoesNotContain("water", n.Completions);
-        KernelArgs.WaterPattern = () => new SinglePattern(CoreCell.Of(9));
-        Assert.Contains("water", MaterialNameSet.From(Game).Completions);
+        Assert.Null(n.Lookup("water"));
+    }
+
+    [Fact]
+    public void Tab_offers_water_only_after_set_and_fill_and_only_with_the_water_node()
+    {
+        var (kiln, ada, _) = Loaded();
+        using var __ = kiln;
+        Assert.DoesNotContain("water", Complete(kiln, ada, "//set w"));
+        Assert.DoesNotContain("water", Complete(kiln, ada, "//fill w"));
+        // without the node a typed line still reaches Kiln Shaper, which says why
+        var r = kiln.RunCommand(ada, "//set water");
+        Assert.True(r.Found);
+        Assert.Contains("permission", r.Text);
+
+        kiln.WritePermissions("""{ "players": { "7656119": { "name": "Ada", "nodes": ["shaper.use", "shaper.water.fill"] } } }""");
+        for (int i = 0; i < 200 && !Complete(kiln, ada, "//set w").Contains("water"); i++) kiln.Step();
+        Assert.Contains("water", Complete(kiln, ada, "//set w"));
+        Assert.Contains("water", Complete(kiln, ada, "//fill w"));
+        Assert.DoesNotContain("water", Complete(kiln, ada, "//replace w"));
+        Assert.DoesNotContain("water", Complete(kiln, ada, "//replace stone w"));
+        Assert.DoesNotContain("water", Complete(kiln, ada, "//sphere w"));
+        foreach (var line in new[] { "//set water", "//set water -t", "//fill water 4" })
+        {
+            var typed = kiln.RunCommand(ada, line);
+            Assert.True(typed.Found, line);
+            Assert.DoesNotContain("permission", typed.Text);
+        }
     }
 
     [Fact]

@@ -166,7 +166,8 @@ public sealed partial class ShaperPanel
             float x = x0 + i % columns * (side + gap), y = y0 + i / columns * (side + label + gap);
             bool more = i >= shown.Count;
             var v = more ? null : shown[i];
-            bool allowed = v is null || ShaperJobs.Allowed(v, session.Grant);
+            string? waterDenied = v?.Op == "drain" ? WaterDenied(waterDrain) : null;    // s4-water: no drain node, or no water here
+            bool allowed = v is null || (ShaperJobs.Allowed(v, session.Grant) && waterDenied is null);
             var (clicked, item) = k.Hit("##tile." + (v?.Id ?? job.Id + ".more"), x, y, x + side, y + side);
             k.Tile(x, y, x + side, y + side, v is not null && v == current, item);
             byte ink = allowed ? (byte)236 : (byte)128;
@@ -174,7 +175,7 @@ public sealed partial class ShaperPanel
             if (picture is not null) PanelLayout.Picture(ui, k, picture, x + k.U(9), y + k.U(5), side - k.U(18));
             string name = more ? (moreVariants ? "Fewer" : "More") : v!.Label;
             k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, 14, side + gap), GameTextStyle.UiControl, 14, null, TextAlign.Center);
-            if (item.Hovered && !allowed) k.Tip(x, y - k.U(24), ShaperJobs.Why(job, session.Grant), c.ScreenX + c.AvailWidth);
+            if (item.Hovered && !allowed) k.Tip(x, y - k.U(24), waterDenied ?? ShaperJobs.Why(job, session.Grant), c.ScreenX + c.AvailWidth);
             if (!clicked) continue;
             if (more) moreVariants = !moreVariants;
             else if (allowed) Choose(job, v!, close: false);
@@ -218,9 +219,9 @@ public sealed partial class ShaperPanel
             k.Text(x + side + gap, y + side / 2 - k.U(12), "→", GameTextStyle.UiSubsection, 22);
             x += side + gap * 3;
         }
-        MaterialSlot(k, "slot.into", x, y, side, material, swap ? "Into" : Materials.Choices.FirstOrDefault(m => m.Material == material)?.Name ?? "Pick one", false);
+        MaterialSlot(k, "slot.into", x, y, side, material, swap ? "Into" : water ? "Water" : Materials.Choices.FirstOrDefault(m => m.Material == material)?.Name ?? "Pick one", false, water);
         float rx = x + side + gap * 2, small = k.U(40);
-        foreach (var m in recent.Where(m => m != material).Take(4))
+        foreach (var m in recent.Where(m => m != material || water).Take(4))
         {
             var choice = Materials.Choices.FirstOrDefault(x => x.Material == m);
             if (choice is null) continue;
@@ -236,13 +237,13 @@ public sealed partial class ShaperPanel
         if (Chip(ui, "mix.clear", "Clear mix", beside: true)) { mix.Clear(); OptionsChanged(); }
     }
 
-    private void MaterialSlot(UiKit k, string id, float x, float y, float side, byte value, string caption, bool from)
+    private void MaterialSlot(UiKit k, string id, float x, float y, float side, byte value, string caption, bool from, bool isWater = false)
     {
-        var choice = Materials.Choices.FirstOrDefault(m => m.Material == value);
+        var choice = isWater ? null : Materials.Choices.FirstOrDefault(m => m.Material == value);
         var (clicked, item) = k.Hit("##" + id, x, y, x + side, y + side);
-        k.ItemSlot(x, y, x + side, y + side, choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && fromSlot == from, item);
+        k.ItemSlot(x, y, x + side, y + side, isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && fromSlot == from, item);
         k.Text(x + side / 2, y + side + k.U(2), k.Fit(caption, GameTextStyle.UiControl, 14, side + k.U(40)), GameTextStyle.UiControl, 14, null, TextAlign.Center);
-        if (item.Hovered && choice is not null) k.Tip(x, y - k.U(24), choice.Name, x + k.U(420));
+        if (item.Hovered && (isWater || choice is not null)) k.Tip(x, y - k.U(24), isWater ? "Water" : choice!.Name, x + k.U(420));
         if (clicked) OpenFlyout(from);
     }
 
@@ -257,12 +258,17 @@ public sealed partial class ShaperPanel
     {
         if (Chip(ui, "more", moreOpen ? "Fewer options" : "More options", moreOpen)) moreOpen = !moreOpen;
         if (!moreOpen) return;
-        bool changed = ui.Toggle("Outside faces only", ref maskSurface) | ui.Toggle("Filled cells only", ref maskSolid) | ui.Toggle("Empty cells only", ref maskAir);
-        string[] categories = ["All", "Ground", "Blocks"];
-        for (int i = 0; i < categories.Length; i++)
+        bool changed = false;
+        if (VariantOf(job) is { } current && WaterTool(current)) PanelLayout.Note(ui, WaterNoMask);
+        else
         {
-            if (Chip(ui, "mask." + categories[i], categories[i] == "All" ? "Every material" : categories[i] + " only", maskCategory == categories[i], beside: i > 0))
-            { maskCategory = categories[i]; changed = true; }
+            changed = ui.Toggle("Outside faces only", ref maskSurface) | ui.Toggle("Filled cells only", ref maskSolid) | ui.Toggle("Empty cells only", ref maskAir);
+            string[] categories = ["All", "Ground", "Blocks"];
+            for (int i = 0; i < categories.Length; i++)
+            {
+                if (Chip(ui, "mask." + categories[i], categories[i] == "All" ? "Every material" : categories[i] + " only", maskCategory == categories[i], beside: i > 0))
+                { maskCategory = categories[i]; changed = true; }
+            }
         }
         if (temporary) PanelLayout.Note(ui, "Your changes are temporary: they go at the next restart (Settings).");
         else changed |= ui.Toggle("Temporary: this change goes at the next restart", ref temporaryOnce);
@@ -519,33 +525,50 @@ public sealed partial class ShaperPanel
             ui.SearchField("##shaper.material.search", ref materialSearch, "Find a material");
             var tabs = new List<string> { "Recent" };
             tabs.AddRange(Materials.Categories);
+            if (!fromSlot) tabs.Add(WaterTab);                     // Water fills; it is never what Replace changes
             flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Count - 1);
             ui.TabStrip("##shaper.material.tabs", tabs, ref flyoutCategory);
             string term = materialSearch.Trim();
+            bool waterTab = !fromSlot && flyoutCategory == tabs.Count - 1;
             IReadOnlyList<MaterialChoice> list = flyoutCategory == 0
                 ? recent.Select(m => Materials.Choices.FirstOrDefault(x => x.Material == m)).OfType<MaterialChoice>()
                     .Where(x => term.Length == 0 || x.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)).ToArray()
-                : Materials.Find(tabs[flyoutCategory], materialSearch);
+                : waterTab ? [] : Materials.Find(tabs[flyoutCategory], materialSearch);
+            // The Water tile leads All, the Water tab, and Recent while Water is picked (and a search for "water").
+            bool showWater = !fromSlot && (waterTab || tabs[flyoutCategory] == "All" || flyoutCategory == 0 && water) &&
+                (term.Length == 0 || WaterTab.Contains(term, StringComparison.CurrentCultureIgnoreCase));
+            int lead = showWater ? 1 : 0, count = Math.Min(list.Count, 64) + lead;
             MaterialChoice? hovered = null;
+            bool hoveredWater = false;
             var grid = ui.Cursor;
             float gap = k.U(10), side = Math.Min(k.U(96), (grid.AvailWidth - 3 * gap) / 4);
-            if (list.Count == 0)
+            if (count == 0)
                 PanelLayout.Note(ui, flyoutCategory == 0 ? "Materials you pick show here." : Materials.Choices.Count == 0 ? "Materials are loading." : "No materials found. Try another search.");
-            byte current = fromSlot ? (byte)(fromMaterial ?? 0) : material;
+            byte current = fromSlot ? (byte)(fromMaterial ?? 0) : water ? (byte)0 : material;
+            if (showWater)
+            {
+                float x = grid.ScreenX, y = grid.ScreenY;
+                var (clicked, item) = k.Hit("##material.water", x, y, x + side, y + side);
+                k.ItemSlot(x, y, x + side, y + side, WaterPicture(), water, item, disabled: WaterDenied(waterFill) is not null);
+                hoveredWater = item.Hovered;
+                if (clicked) PickWater();                            // Shift too: water is never mixed
+            }
             for (int i = 0; i < list.Count && i < 64; i++)
             {
                 var choice = list[i];
-                float x = grid.ScreenX + i % 4 * (side + gap), y = grid.ScreenY + i / 4 * (side + gap);
+                int at = i + lead;
+                float x = grid.ScreenX + at % 4 * (side + gap), y = grid.ScreenY + at / 4 * (side + gap);
                 var (clicked, item) = k.Hit("##material." + choice.Material, x, y, x + side, y + side);
                 k.ItemSlot(x, y, x + side, y + side, Ui.ItemImage(choice.Icon), current == choice.Material || mix.ContainsKey(choice.Material), item);
                 if (item.Hovered) hovered = choice;
                 if (clicked) PickMaterial(choice.Material, (ui.HeldMods & KeyMods.Shift) != 0);
             }
-            if (list.Count > 0)
+            if (count > 0)
                 PanelLayout.Block(ui, k, grid.ScreenX, grid.ScreenY, grid.ScreenX + Math.Min(grid.AvailWidth, 4 * (side + gap) - gap),
-                    grid.ScreenY + (Math.Min(list.Count, 64) + 3) / 4 * (side + gap) - gap);
+                    grid.ScreenY + (count + 3) / 4 * (side + gap) - gap);
             var named = hovered ?? Materials.Choices.FirstOrDefault(x => x.Material == current);
-            PanelLayout.Note(ui, named?.Name ?? (fromSlot ? "Pick the material to change." : "Pick a material. Shift + click adds it to a mix."));
+            PanelLayout.Note(ui, hoveredWater ? WaterNote() : named?.Name ?? (water && !fromSlot ? "Water"
+                : fromSlot ? "Pick the material to change." : "Pick a material. Shift + click adds it to a mix."));
             if (PanelLayout.Button(ui, k, "Done##flyout.done")) flyoutOpen = false;
             PanelLayout.End(ui);
         }
@@ -554,7 +577,7 @@ public sealed partial class ShaperPanel
     private void PickMaterial(byte value, bool addToMix)
     {
         if (fromSlot) { SetFromMaterial(value); flyoutOpen = false; return; }
-        if (addToMix)
+        if (addToMix && !water)                                     // Water is never mixed: Shift picks plainly
         {
             if (mix.Count == 0 && material != 0) mix[material] = 1;
             mix[value] = Math.Min(100, mix.GetValueOrDefault(value) + 1);

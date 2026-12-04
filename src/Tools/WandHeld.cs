@@ -15,9 +15,10 @@ public enum ShaperHeld : byte
     Brush,
 }
 
-/// <summary>Whether the local player holds the Shaper Wand (or, s3-brush, the Shaper Brush). One small interface so the source can change in one line
-/// (<see cref="WandHeld.Create"/>): today the server polls the hand (<see cref="ServerPollWandSource"/>); a client-side
-/// held-item read in Kiln (KILN-ASK, accepted for 0.2.0-dev.32.17) replaces it. Client main thread.</summary>
+/// <summary>Whether the local player holds the Shaper Wand (or, s3-brush, the Shaper Brush). s6-adopt: the client reads its
+/// own hand (Kiln 32.17's <c>GameInput.HeldItem</c>, <see cref="HandReadWandSource"/>), so switching items hands control back
+/// on the very next frame; where the game input can't read it, the server's poll (<see cref="ServerPollWandSource"/>) is the
+/// fallback. Client main thread.</summary>
 public interface IWandHeldSource : IDisposable
 {
     /// <summary>The local player holds the wand now.</summary>
@@ -25,13 +26,117 @@ public interface IWandHeldSource : IDisposable
 
     /// <summary>The local player holds the Shaper Brush now (s3-brush; additive).</summary>
     bool BrushHeld => false;
+
+    /// <summary>The client reads its own hand, so the server need not tell it (s6-adopt; additive).</summary>
+    bool ReadsHand => false;
 }
 
 /// <summary>Makes the wand's held source.</summary>
 public static class WandHeld
 {
-    /// <summary>The source the client uses. Switch here when Kiln reads the held item on the client.</summary>
-    public static IWandHeldSource Create() => new ServerPollWandSource();
+    /// <summary>The source the client uses: its own hand through Kiln's game input, the server's poll where that can't read
+    /// it.</summary>
+    public static IWandHeldSource Create() => Create(GameInputHand.Available, GameInputHand.Read, () => GameClient.InGame);
+
+    /// <summary>The source for a client whose game input can read the hand (<paramref name="gameInput"/>, asked each time,
+    /// since Kiln's game input is ready only once there is a local player) and, while it can't, the server's poll.</summary>
+    public static IWandHeldSource Create(Func<bool> gameInput, Func<ItemId?> read, Func<bool> inGame) =>
+        new HandOrServerWandSource(gameInput, new HandReadWandSource(read, inGame), new ServerPollWandSource());
+}
+
+/// <summary>The thin adapter over Kiln 32.17's <c>GameInput</c> (capability <c>client.game_input</c>): whether it reads the
+/// local player's hand here, and what is in it. Both never throw; the first read installs Kiln's game-input hooks.</summary>
+[ClientOnly]
+internal static class GameInputHand
+{
+#if KILN_3217
+    public static bool Available() => GameInput.Available;
+    public static ItemId? Read() => GameInput.HeldItem;
+#else
+    public static bool Available() => false;
+    public static ItemId? Read() => null;
+#endif
+}
+
+/// <summary>The local player's own hand, read when asked: the item the game sampled last (fresh within a quarter second), so
+/// taking the wand out or putting it away counts on the next frame. Nothing in the hand, no fresh sample (a menu, a loading
+/// screen) or out of a world: neither item.</summary>
+/// <param name="read">The held item now (<c>GameInput.HeldItem</c>); null: none.</param>
+/// <param name="inGame">Whether a world is in play.</param>
+public sealed class HandReadWandSource(Func<ItemId?> read, Func<bool> inGame) : IWandHeldSource
+{
+    private ShaperHeld Now => inGame() && read() is { } item
+        ? ShaperWandItem.Is(item) ? ShaperHeld.Wand : ShaperBrushItem.Is(item) ? ShaperHeld.Brush : ShaperHeld.None
+        : ShaperHeld.None;
+
+    /// <inheritdoc/>
+    public bool Held => Now == ShaperHeld.Wand;
+
+    /// <inheritdoc/>
+    public bool BrushHeld => Now == ShaperHeld.Brush;
+
+    /// <inheritdoc/>
+    public bool ReadsHand => true;
+
+    /// <inheritdoc/>
+    public void Dispose() { }
+}
+
+/// <summary>The hand while Kiln's game input reads it, the server's word while it can't.</summary>
+internal sealed class HandOrServerWandSource(Func<bool> gameInput, HandReadWandSource hand, ServerPollWandSource server) : IWandHeldSource
+{
+    public bool ReadsHand => gameInput();
+    public bool Held => ReadsHand ? hand.Held : server.Held;
+    public bool BrushHeld => ReadsHand ? hand.BrushHeld : server.BrushHeld;
+
+    public void Dispose()
+    {
+        hand.Dispose();
+        server.Dispose();
+    }
+}
+
+/// <summary>The client's side of <see cref="HandReaders"/>: what its last hello in this world said about reading its own hand,
+/// so a change (Kiln's game input ready later, or no longer reading) is said again and the server polls exactly the hands
+/// the clients don't read. Client tick.</summary>
+public sealed class HandSaid
+{
+    private bool? said;
+
+    /// <summary>A hello says <paramref name="readsHand"/>; returns it, for the hello.</summary>
+    public bool Say(bool readsHand)
+    {
+        said = readsHand;
+        return readsHand;
+    }
+
+    /// <summary>Whether the hand reading is not what the last hello said (false before the first hello).</summary>
+    public bool Changed(bool readsHand) => said is { } s && s != readsHand;
+
+    /// <summary>A new world: the next hello is the first.</summary>
+    public void Reset() => said = null;
+}
+
+/// <summary>Which players' clients read their own hand (they said so in their hello): the server polls only the others.
+/// A new hello says again (a reconnect may be another client); a player who leaves is forgotten. Tick thread.</summary>
+public sealed class HandReaders
+{
+    private readonly HashSet<EntityId> reading = [];
+
+    /// <summary>A hello from <paramref name="player"/>'s client.</summary>
+    public void Said(EntityId player, bool readsHand)
+    {
+        if (readsHand) reading.Add(player); else reading.Remove(player);
+    }
+
+    /// <summary>The player left.</summary>
+    public void Forget(EntityId player) => reading.Remove(player);
+
+    /// <summary>The server stops.</summary>
+    public void Clear() => reading.Clear();
+
+    /// <summary>Whether the server reads this player's hand for them.</summary>
+    public bool Polled(EntityId player) => !reading.Contains(player);
 }
 
 /// <summary>The server's word to one client: what the player holds now (the Shaper Wand, the Shaper Brush, or neither).</summary>
@@ -173,11 +278,13 @@ public sealed class WandHeldServer : IShaperServerFeature
     /// <summary>Ticks between reads.</summary>
     public const int PollTicks = 6;
 
-    private static event Action<EntityId>? ResyncRequested;
-    /// <summary>A client said hello in its new world session: send its current held state again.</summary>
-    internal static void Resync(EntityId player) => ResyncRequested?.Invoke(player);
+    private static event Action<EntityId, bool>? ResyncRequested;
+    /// <summary>A client said hello in its new world session: send its current held state again, or (s6-adopt) stop polling a
+    /// player whose client reads its own hand (<paramref name="readsHand"/>).</summary>
+    internal static void Resync(EntityId player, bool readsHand = false) => ResyncRequested?.Invoke(player, readsHand);
     private readonly ModContext context;
     private readonly WandHeldTracker tracker = new();
+    private readonly HandReaders readers = new();
     private readonly List<(EntityId, ShaperHeld)> now = [];
     private int countdown;
     private bool off;
@@ -190,11 +297,16 @@ public sealed class WandHeldServer : IShaperServerFeature
         WandHeldChannel.Acquire();
         context.Tick.Pre += OnTick;
         ResyncRequested += OnResync;
-        left = Events.On<PlayerLeftEvent>(e => tracker.Forget(e.Player.Entity));
-        stopping = Events.On<ServerStoppingEvent>(_ => tracker.Clear());
+        left = Events.On<PlayerLeftEvent>(e => { tracker.Forget(e.Player.Entity); readers.Forget(e.Player.Entity); });
+        stopping = Events.On<ServerStoppingEvent>(_ => { tracker.Clear(); readers.Clear(); });
     }
 
-    private void OnResync(EntityId player) { tracker.Forget(player); countdown = 0; }
+    private void OnResync(EntityId player, bool readsHand)
+    {
+        readers.Said(player, readsHand);
+        tracker.Forget(player);
+        countdown = 0;
+    }
 
     private void OnTick(in TickInfo _)
     {
@@ -205,7 +317,7 @@ public sealed class WandHeldServer : IShaperServerFeature
         try
         {
             foreach (var p in Players.All)
-                now.Add((p.Entity, HeldOf(Items.Held(p.Entity).Item)));
+                if (readers.Polled(p.Entity)) now.Add((p.Entity, HeldOf(Items.Held(p.Entity).Item)));
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -227,6 +339,7 @@ public sealed class WandHeldServer : IShaperServerFeature
         ResyncRequested -= OnResync;
         left.Dispose(); stopping.Dispose();
         tracker.Clear();
+        readers.Clear();
         WandHeldChannel.Release();
     }
 }

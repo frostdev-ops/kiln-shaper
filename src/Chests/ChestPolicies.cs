@@ -130,6 +130,24 @@ public sealed record ChestChange(LootChestStatus Status)
     public bool Ok => Status == LootChestStatus.Ok;
 }
 
+/// <summary>Plain words for why an undo or redo left a loot chest's settings alone (Kiln 32.17's loot chest history reasons,
+/// joined with "; " when an entry has several).</summary>
+public static class ChestWords
+{
+    /// <summary>A sentence for one of Kiln's loot-chest reasons; null for any other reason.</summary>
+    public static string? Sentence(string reason) => reason.Trim() switch
+    {
+        "a loot chest's policy changed since and was left alone" => "The chest's loot settings changed since, so they were left alone.",
+        "a loot chest is gone, so its policy was not put back" => "The chest is gone, so its loot settings weren't put back.",
+        "a loot chest was busy (a player's payment or a fill being given) and its policy was left alone" =>
+            "The chest was busy (someone paying or loot being added), so its loot settings were left alone.",
+        "a loot chest is not saved by the game, so its policy was not put back" => "The game doesn't save that chest, so its loot settings weren't put back.",
+        "loot chests are not available now, so a chest's policy was left alone" => "Loot chests aren't available right now, so the chest's loot settings were left alone.",
+        "a loot chest's kept policy could not be read back" => "The chest's earlier loot settings couldn't be read back.",
+        _ => null,
+    };
+}
+
 /// <summary>Player-facing words for every Kiln loot chest refusal.</summary>
 public static class ChestFeedback
 {

@@ -1,0 +1,91 @@
+using System.Runtime.CompilerServices;
+using Kiln;
+
+namespace KilnShaper.WaterOps;
+
+/// <summary><see cref="IShaperWater"/> on Kiln.Water (Kiln 32.17): one Kiln.Build transaction per edit, so a whole
+/// <c>//set water</c> is one undo entry in the player's history, and Kiln's K2 journal undoes it (best effort: water that
+/// flowed or drained away since is reported, not invented).</summary>
+[ServerOnly]
+internal sealed class KilnWater : IShaperWater
+{
+    public bool Available
+    {
+        get
+        {
+            // A Kiln without Kiln.Water has no such type: that is "not available", never a crash.
+            try { return Probe(); }
+            catch (Exception e) when (e is TypeLoadException or MissingMethodException or MissingFieldException) { return false; }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Probe() => global::Kiln.Water.Available && Build.TransactionsAvailable;
+
+    public IShaperWaterEdit Begin(WaterEditSettings settings)
+    {
+        var flags = BuildFlags.None;
+        if (settings.Temporary) flags |= BuildFlags.Transient;
+        if (settings.InBases) flags |= BuildFlags.InBases;
+        BuildTransaction tx;
+        try { tx = Build.BeginTransaction(new BuildOptions { Actor = settings.Actor, Flags = flags, Journal = true, Label = settings.Label }); }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+        var options = new WaterOptions
+        {
+            Actor = settings.Actor,
+            Flags = settings.RespectZones ? flags | BuildFlags.RespectZones : flags,
+            Transaction = tx,
+            Journal = true,
+            Label = settings.Label,
+            ColumnsPerStep = settings.ColumnsPerStep, // the group's pace (WaterColumnsPerStep)
+            BasePermission = settings.MayEditBaseArea is { } may ? b => may(AreaOf(b)) : null,
+        };
+        return new Edit(tx, options);
+    }
+
+    /// <summary>A base's area in cells; an empty box when the grid can't be read (no base matches it: the column is refused).</summary>
+    private static CellBox AreaOf(PlayerBase b)
+    {
+        var min = new WorldPosition(b.Center.X - b.Half.X, b.Center.Y - b.Half.Y, b.Center.Z - b.Half.Z);
+        var max = new WorldPosition(b.Center.X + b.Half.X, b.Center.Y + b.Half.Y, b.Center.Z + b.Half.Z);
+        try { return CellBox.FromCorners(Build.CellOf(min), Build.CellOf(max)); }
+        catch (KilnUnavailableException) { return default; }
+    }
+
+    private sealed class Edit(BuildTransaction tx, WaterOptions options) : IShaperWaterEdit
+    {
+        public async Task<WaterCall> Fill(CellBox box)
+        {
+            try { return Of(await global::Kiln.Water.Fill(box, options)); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException or BuildException)
+            {
+                return Failed(e);
+            }
+        }
+
+        public async Task<WaterCall> Clear(CellBox box)
+        {
+            try { return Of(await global::Kiln.Water.Clear(box, options)); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException or BuildException)
+            {
+                return Failed(e);
+            }
+        }
+
+        private static WaterCall Of(WaterResult r) => new(r.Ok, r.Reason ?? "", r.CellsAdded, r.CellsRemoved, r.Columns, r.ColumnsRefused);
+
+        private static WaterCall Failed(Exception e) => new(false, e.Message, 0, 0, 0, 1);
+
+        public long Commit()
+        {
+            try { return tx.Commit(); }
+            catch (InvalidOperationException) { return 0; }
+        }
+
+        public void Dispose()
+        {
+            try { tx.Dispose(); }
+            catch (InvalidOperationException) { }
+        }
+    }
+}

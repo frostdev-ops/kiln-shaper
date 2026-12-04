@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/frostdev-ops/kiln-shaper?include_prereleases&sort=date&style=for-the-badge&label=release&labelColor=1a120e&color=ff6a1a"></a>
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/frostdev-ops/kiln-shaper/total?style=for-the-badge&label=downloads&labelColor=1a120e&color=e5530a"></a>
-  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.16 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.16%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
+  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.17 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.17%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
   <br>
   <a href="https://discord.gg/7pjr8SMTfU"><img alt="Discord" src="https://img.shields.io/discord/1568454645683195976?style=for-the-badge&logo=discord&logoColor=white&label=discord&labelColor=1a120e&color=5865F2"></a>
   <a href="https://ko-fi.com/frostdev_ops"><img alt="Support Kiln on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support%20Kiln-f9c74f?style=for-the-badge&logo=kofi&logoColor=white&labelColor=1a120e"></a>
@@ -45,6 +45,10 @@ game and the world is yours to shape.
 - **Shapes:** a ball, hollow ball, oval, round column, cone, pyramid, arch, thick line, or a room (solid, four walls or
   a floor, square or round), in any material or a mix of materials.
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
+- **Water:** `//set water` fills the open space in the area with water, `//fill water` fills the hole around your feet,
+  and `//drain` takes water away, from the area or from a circle around you. In the panel, Water is a tile in the
+  material picker (it works with Fill), and Drain is under Fill & replace. It's the game's own water, so it flows: some
+  can spread past the area, and lakes and rivers can flow back after a drain.
 - **The preview builds by itself.** Green is added, red is removed, blue is recoloured, yellow is where a paste meets
   what is already there. Press <kbd>Enter</kbd> to make the change, <kbd>Esc</kbd> to step back.
 
@@ -71,7 +75,8 @@ Save a build as a **Blueprint** and place it again in any world. The Blueprints 
 copies on the server and the server's own library, with pictures and search. **Place it** puts one in your hands like
 a paste. Admins look after the server's library, and every builder can place its Blueprints. **Data pack** exports a
 Blueprint for a [Kiln data pack](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/data-packs.md).
-**Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible) (coming soon).**
+**Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible/blueprints):** share one by link straight away, or
+sign in to list it for everyone.
 
 <sub>The pictures in this README are art, not in-game screenshots.</sub>
 
@@ -137,7 +142,7 @@ Prefer typing? `//set stone` does the same as steps 4 and 5. `/sh help` lists ev
 | Hold <kbd>Tab</kbd> | The tool ring: move towards a job, let go on a tool. A quick tap keeps the ring open for clicks |
 | <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open) |
 | <kbd>Enter</kbd> | Make the change you see in the preview |
-| <kbd>Esc</kbd> | Step back: put the tool down, drop the preview, close the panel, clear the area, then leave Shaper mode |
+| <kbd>Esc</kbd> | Step back: put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
 | <kbd>Delete</kbd> | Clear the area to air (preview first, then <kbd>Enter</kbd>) |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
 | <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
@@ -166,7 +171,8 @@ protected things (admins), `-r` props give their item back when taken apart.
 | **Fill and shape** | `//set <material or mix> [mask=...]` · `//replace <from material> <material or mix>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
 | | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
 | | Ground: `//excavate [ground\|blocks\|all]` · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
-| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size 0-64> [strength 0-1] [material] [from=<material>] [falloff=none\|linear\|smooth]` |
+| | Water: `//set water` (your area) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
+| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size 0-64> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
 | **Clipboard** | `//copy [props=no]` · `//cut [props=no]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction]` |
 | **Blueprints** | `//bp list` · `//bp save <name>` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
 | **Props** | `//prop-place` · `//prop-move` · `//prop-rotate` · `//prop-duplicate` · `//prop-delete` · `//props-select` · `//props-walls`. The Props card is the easy way |
@@ -178,7 +184,7 @@ protected things (admins), `-r` props give their item back when taken apart.
 
 ## For server owners
 
-**Install** Kiln 0.2.0-dev.32.16 or newer and Kiln Shaper on the server and in every player's game. A player who joins
+**Install** Kiln 0.2.0-dev.32.17 or newer and Kiln Shaper on the server and in every player's game. A player who joins
 without it is told what's missing, and the launcher offers the server's mods. A host has every part of Shaper.
 
 **Who may use it.** The host and Kiln admins can use everything. Give other players the nodes in
@@ -192,8 +198,9 @@ without it is told what's missing, and the launcher offers the server's mods. A 
 | `shaper.props.refund` | Have props they place give their item back when taken apart |
 | `shaper.schematics.import` | Bring Blueprints from their PC to the server |
 | `shaper.schematics.server` | Add and remove Blueprints in the server's library, and see it in the panel |
-| `shaper.share` | Share Blueprints on Crucible (coming soon) |
+| `shaper.share` | Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible/blueprints) |
 | `shaper.chests` · `shaper.zones` · `shaper.tuning` | Set up loot chests, zones, tool tuning (their tier needs the tab too) |
+| `shaper.water.fill` · `shaper.water.drain` | Add water (`//set water`, `//fill water`), take it away (`//drain`). `shaper.water.*` gives both. Without them, help and Tab leave water out and the panel greys it |
 | `shaper.admin` | Everything: any base, protected things, the admin limits |
 
 ```jsonc
@@ -204,15 +211,20 @@ without it is told what's missing, and the launcher offers the server's mods. A 
 **admin**; the `groups` list maps permission groups to a tier (`"groups": ["builders=trusted"]`, first match wins);
 everyone else gets **builder**.
 
-| Tier | Largest area (cells) | Changes a minute | Brush dabs a second | Other defaults |
-|---|---|---|---|---|
-| admin | 4,194,304 | no limit | no limit | every tab |
-| trusted | 1,048,576 | 120 | 20 | |
-| builder | 262,144 | 60 | 10 | |
-| limited | 32,768 | 20 | 5 | own bases only, no props, no Blueprint imports |
+| Tier | Largest area (cells) | Changes a minute | Brush dabs a second | Water columns an edit | Water height (cells) | Water columns a tick | Other defaults |
+|---|---|---|---|---|---|---|---|
+| admin | 4,194,304 | no limit | no limit | no limit | no limit | 64 | every tab |
+| trusted | 1,048,576 | 120 | 20 | 8,192 | 128 | 32 | |
+| builder | 262,144 | 60 | 10 | 4,096 | 128 | 16 | |
+| limited | 32,768 | 20 | 5 | 1,024 | 64 | 8 | own bases only, no props, no Blueprint imports |
 
 Each tier also has `maxPropsPerEdit` (2,000), `ownBasesOnly`, `noProps`, `noSchematicImport` and `tabs` (all tiers but
-admin leave out Chests, Zones and Tuning). A cell is a 0.5 m cube.
+admin leave out Chests, Zones and Tuning). A cell is a 0.5 m cube. `waterColumnsPerEdit` is how many 0.5 m squares of
+water one water edit may fill or drain, and `waterMaxHeight` how many cells tall (it also caps `//drain`'s radius and
+`//fill water`'s depth); 0 means no limit. Kiln sets no water limits of its own, so these are where you set them.
+`waterColumnsPerStep` (1 to 256) is how many columns the server pours or drains each tick: Kiln reads each column over
+its height before and after it writes, so a bigger number finishes a big water edit sooner but makes each server tick
+longer. The defaults keep a tick's water work small.
 
 **Config files** (in `kiln/config/`; the Kiln Launcher's Configs window edits them too):
 
@@ -244,19 +256,33 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
   and Blueprints leave altars out. An admin can tick *Include protected objects* (or type `-p`) for one change.
 - **Bases and zones.** Changing a base needs `shaper.bases` and a base you may build in (admins: any base); a tier
   with `ownBasesOnly` works only inside such bases. Zones stop everyone but the groups you name and a world's host.
+- **Water goes only where you may build.** Each column is checked as it is written, with a cell around it: Shaper
+  writes no water into a base you can't build in or a protected area (admins: unless they use `-p`). After that it
+  flows like the game's own water.
 - **The server decides.** Your game only asks; the server checks your rights and limits before anything changes, and
-  big changes run a slice at a time so the server keeps up. `/sh cancel` stops one and puts back what it did.
+  big changes run a slice at a time so the server keeps up. `/sh cancel` stops one and puts back what it did. Water
+  is the exception: canceling keeps the water already poured or drained, as one step `//undo` can take back.
 
 ## Known limits
 
-- **Water** (`//set water`, `//fill water`) needs Kiln 0.2.0-dev.32.18, which is coming. Until then Shaper says
-  "Water isn't supported yet."
+- **Water flows.** `//undo` takes back the water that is still where it was put, and puts drained water back where
+  nothing has refilled it since; it says so when some had flowed or drained away. A server with undo turned off
+  (`historyEntries` 0) asks you to type `confirm` first. Water outside bases and kept areas is gone after a restart
+  when the change was temporary; inside them the game saves it anyway.
+- **Water editing depends on the server's game build.** On a game build where Kiln can't edit water, Shaper says
+  "Water editing isn't available on this server's game build."
 - **Each brush dab is its own undo step.** Kiln can't join a held stroke into one step yet.
+- **Removing a loot chest forgets its loot settings.** `//undo` brings a removed chest back, but as a plain chest: Kiln
+  doesn't keep a removed chest's settings in the history yet. Changing or clearing a chest's settings undoes fully.
+- **Resized props after a restart** show at their size, but the game gives them their normal size to bump into.
+- **A prop stretched unevenly** (taller than it is wide, say) can't be moved, turned or copied, and undoing its removal
+  brings it back at its normal size: the game places a prop at one size.
+- **Blueprints exported for a data pack** place their props at normal size: the game's structures keep no prop size.
+- **Props keep the size they were saved at, however large.** Server owners decide who may paste Blueprints.
 - **History is per session.** It is gone when the server restarts or when you leave.
 - **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them:
   they aren't real altars. Settings lists them, and **Release** lets one go back to how the game made it.
 - **Saving a Blueprint** is a command for now: `//bp save <name>`, then **Save to this PC** in the Blueprints card.
-  Sharing Blueprints on Crucible is coming soon.
 - **Controllers** can switch tools and step back in the card; the tool ring needs a mouse.
 - **Zones** can be a box, a ball or a round column, not an oval or an outline. Props are placed at their mirrored
   spot and turn, but a lopsided object can't be truly mirrored.
@@ -304,7 +330,7 @@ groups follow each action's tab. Nothing lists the actions by hand.
 ## Build from source
 
 You need the .NET 10 SDK. Kiln's packages come from Kiln's public SDK feed, set in `nuget.config`
-(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.16/sdk/feed/index.json`); everything else from nuget.org. Run every
+(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.17/sdk/feed/index.json`); everything else from nuget.org. Run every
 command from the repo's root or the named folder: the Kiln SDK writes the zip relative to where you are.
 
 ```sh
@@ -366,6 +392,11 @@ Write the test first: kernels against fixed cell arrays, actions against the fak
 | Kiln | For |
 |---|---|
 | `Kiln.Build`: `BeginTransaction`, `StartJob`, `Undo`/`Redo`/`History`, `Surface`, `PlaceProp`, `Release` | Every world change, its undo entry, previews, props, kept areas |
+| `Kiln.Water`: `Fill`, `Clear`, `WaterOptions.ColumnsPerStep` | `//set water`, `//fill water`, `//drain`, in the same undo entry as the rest, at the tier's pace |
+| `BuildOptions.Scale`, `Build.PropScaleAvailable` | Props placed again at their size: moved, turned, copied, pasted, from Blueprints |
+| `LootChests.SetPolicy` / `ClearPolicy` | Loot chest settings in the undo history, in the same step as the chest |
+| `Arg.Suggest` (Kiln.Chat) | Tab completion that reads the names when you type: materials, your Blueprints, `water` |
+| `GameInput.HeldItem` (Kiln.Client) | Whether the Shaper Wand or Brush is in your hand, read by your game |
 | `ToolInput` (Kiln.Client) | Shaper mode and the wand: the mouse, the wheel and keys held back from the game |
 | `Render.CreateFaces`, `Crosshair`, `Render.Camera`, `Hud` | Preview faces, the aim point, the HUD line and toasts |
 | `Ui` with UiKit, `KeyBindings`, `KeyInput` | The ring, the card, the <kbd>T</kbd> key, number keys |
@@ -374,7 +405,9 @@ Write the test first: kernels against fixed cell arrays, actions against the fak
 | `BuildCursor`, `HammerMaterials`, `ScaledShapes` | Free hammer placement, hammer material, the bigger pieces |
 | `LootChests`, `RuleZones`, `AltarClasses`, `Rules` | Loot chests, zones, Architect altars, tool tuning |
 
-All of them are in Kiln 0.2.0-dev.32.16 (mod API 0.2.44). See the [Kiln API reference](https://frostdev.io/kiln/api/).
+Shaper 1.0.0 needs Kiln 0.2.0-dev.32.17 (mod API 0.2.45). `Kiln.Water`, `BuildOptions.Scale`, `LootChests.SetPolicy`,
+`Arg.Suggest` and `GameInput.HeldItem` are new in that release; the rest has been in Kiln since 0.2.0-dev.32.16. See the
+[Kiln API reference](https://frostdev.io/kiln/api/).
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 

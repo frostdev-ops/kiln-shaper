@@ -96,17 +96,24 @@ internal sealed class KilnChestBackend : IChestBackend
         Find(info.Chest) is { } target ? new ChestRecord(target, info.Policy, info.Active, info.Locked, info.Fills) : null)
         .Where(c => c is not null).Select(c => c!).ToArray();
 
-    public ChestChange Set(EntityId chest, LootChestPolicy policy)
+    public ChestChange Set(EntityId chest, LootChestPolicy policy, BuildOptions? history = null)
     {
         if (!LootChests.Available) throw new KilnUnavailableException(LootChests.Capability, "Loot chests are not available.");
         if (policy.Lock is not null && !LootChests.LocksAvailable)
             throw new KilnUnavailableException(LootChests.LocksCapability, "Chest locks are not available.");
+#if KILN_3217
+        // Kiln 32.17: in Build's history, inside the request's transaction when it gives one (undo/redo put the policy back).
+        if (history is not null) return new(LootChests.SetPolicy(chest, policy, history).Status);
+#endif
         return new(LootChests.Set(chest, policy).Status);
     }
 
-    public ChestChange Clear(EntityId chest)
+    public ChestChange Clear(EntityId chest, BuildOptions? history = null)
     {
         if (!LootChests.Available) throw new KilnUnavailableException(LootChests.Capability, "Loot chests are not available.");
+#if KILN_3217
+        if (history is not null) return new(LootChests.ClearPolicy(chest, history).Status);
+#endif
         return new(LootChests.Clear(chest).Status);
     }
 

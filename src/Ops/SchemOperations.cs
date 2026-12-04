@@ -86,10 +86,13 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             var schematic = Schematic.Read(stream);
             offset = FileOffset(schematic);
             var cells = schematic.Cells.ToArray().Select(v => v.IsBuilding ? new CoreCell(v.Raw, true) : new CoreCell(v.Raw)).ToArray();
-            var props = schematic.Props.Select(p =>
+            // s6-adopt: Kiln's prop entries have no size; Shaper's header block keeps each scaled prop's, by its place in the list.
+            var sizes = header.Shaper?.PropScales;
+            var props = schematic.Props.Select((p, i) =>
             {
                 var angles = ClipboardProps.Angles(p.Rotation);
-                return new PropRecord(p.Template, p.Offset / (float)schematic.CellSize, angles.Yaw, angles.Pitch, angles.Roll, IsAsymmetric: true, ItemId: p.ItemId);
+                return new PropRecord(p.Template, p.Offset / (float)schematic.CellSize, angles.Yaw, angles.Pitch, angles.Roll, IsAsymmetric: true, ItemId: p.ItemId,
+                    Scale: sizes?.GetValueOrDefault(i, 1f) ?? 1f);
             }).ToArray();
             var clipboard = new CellClipboard(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
             ClipboardArgs.CheckBox(new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ));
@@ -121,6 +124,9 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         var cells = clipboard.Cells.ToArray().Select(c => c.IsAir ? Voxel.Air : new Voxel(c.Raw)).ToArray();
         var objects = clipboard.Props.ToArray().Select(p => new SchematicProp(p.Template, "", p.Position * (float)ctx.World.CellSize,
             ClipboardProps.Rotation(p), 0)).ToArray();
+        // s6-adopt: the size of each scaled prop, by its place in the list (Kiln's prop entries have none)
+        var sizes = clipboard.Props.ToArray().Select((p, i) => (p, i)).Where(x => !PropScales.IsNormal(x.p.Scale))
+            .ToDictionary(x => x.i, x => x.p.Scale);
         var offset = ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds) ?? default;
         var schematic = new Schematic(bounds.SizeX, bounds.SizeY, bounds.SizeZ, cells, objects, new CellPos(checked(-offset.X), checked(-offset.Y), checked(-offset.Z)), ctx.World.CellSize)
         { Name = name, Author = ctx.Caller.Name };
@@ -132,7 +138,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         SchematicHeaders.Write(input, output, new ShaperMetadata
         {
             Author = ctx.Caller.Name, Created = DateTimeOffset.UtcNow, CellCount = bounds.Count,
-            PropCount = objects.Length, ThumbnailPng = thumbnail.Png,
+            PropCount = objects.Length, ThumbnailPng = thumbnail.Png, PropScales = sizes.Count > 0 ? sizes : null,
         });
         string? earlier = ctx.Services?.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
         if (ctx.Services?.Schematics.Accept(ctx.Caller.Player, earlier ?? name, output.ToArray()) != true)

@@ -120,6 +120,29 @@ public sealed class ShaperGroupLimits
     [Comment("The most props one edit may change, including for admins. Default: 2000.")]
     public int MaxPropsPerEdit { get; set; } = 2000;
 
+    /// <summary>The most water columns one water edit may fill or drain (0: no limit). Kiln has no water caps of its own,
+    /// so this is where a server limits water.</summary>
+    [Comment("The most water columns (0.5 m squares) one water edit may fill or drain (0: no limit). Default: admin no limit, trusted 8192, builder 4096, limited 1024."), Range(0, 1 << 24)]
+    public int WaterColumnsPerEdit { get; set; } = 4096;
+
+    /// <summary>The tallest area one water edit may fill or drain, in cells (0: no Shaper limit). It also bounds
+    /// <c>//drain</c>'s radius (2 × radius + 1 cells tall) and <c>//fill water</c>'s depth. Kiln has no height limit of its
+    /// own (a Kiln that still has one says so).</summary>
+    [Comment("The tallest area one water edit may fill or drain, in cells (0: no limit); it also caps //drain's radius and //fill water's depth. Default: admin no limit, trusted 128, builder 128, limited 64."), Range(0, 1 << 20)]
+    public int WaterMaxHeight { get; set; } = 128;
+
+    /// <summary>The water columns Kiln pours or drains per server tick (Kiln 32.17's <c>WaterOptions.ColumnsPerStep</c>), which
+    /// paces a big water edit over several ticks. Kiln reads each column over its height before and after the write (up to
+    /// about 2 × 128 cells at the default height limit) and waits a tick by itself when the game's read budget for the tick
+    /// is spent, so a few dozen columns a tick keeps the server's tick short; more only makes a big edit finish sooner.
+    /// Default: admin 64, trusted 32, builder 16, limited 8 (Kiln Shaper's pace before this setting). Kiln itself has no
+    /// upper limit; this one stops at 256.</summary>
+    [Comment("Water columns Kiln pours or drains per server tick; higher finishes big water edits sooner but makes each tick longer. Default: admin 64, trusted 32, builder 16, limited 8."), Range(1, 256)]
+    public int WaterColumnsPerStep { get; set; } = DefaultWaterColumnsPerStep;
+
+    /// <summary>The builder group's <see cref="WaterColumnsPerStep"/>.</summary>
+    public const int DefaultWaterColumnsPerStep = 16;
+
     /// <summary>No importing schematics from outside the server's library.</summary>
     [Comment("No importing schematics (share codes, personal files) into the server.")]
     public bool NoSchematicImport { get; set; }
@@ -128,28 +151,32 @@ public sealed class ShaperGroupLimits
     [Comment("Panel tabs the group may use: Select, Shape, Brush, Clipboard, Schematics, Props, Chests, Zones, Tuning, History, Settings.")]
     public List<string> Tabs { get; set; } = TabNames(ShaperTabs.Builder);
 
-    /// <summary>The admin group's defaults: 4 M cells, no rate limits, every tab.</summary>
+    /// <summary>The admin group's defaults: 4 M cells, no rate limits or water limits, every tab.</summary>
     public static ShaperGroupLimits AdminDefaults() => new()
     {
         Name = "admin", MaxSelectionCells = 4L << 20, OperationsPerMinute = 0, BrushStrokesPerSecond = 0, BrushReachMetres = 0,
+        WaterColumnsPerEdit = 0, WaterMaxHeight = 0, WaterColumnsPerStep = 64,
         Tabs = TabNames(ShaperTabs.All),
     };
 
-    /// <summary>The builder group's defaults: 256 k cells, 60 operations a minute, 10 strokes a second, no chests, zones or
-    /// tuning.</summary>
+    /// <summary>The builder group's defaults: 256 k cells, 60 operations a minute, 10 strokes a second, 4096 water columns
+    /// and 128 cells of water height an edit, no chests, zones or tuning.</summary>
     public static ShaperGroupLimits BuilderDefaults() => new() { Name = "builder" };
 
-    /// <summary>The trusted group's defaults: 1 M cells, 120 operations a minute, 20 strokes a second.</summary>
+    /// <summary>The trusted group's defaults: 1 M cells, 120 operations a minute, 20 strokes a second, 8192 water columns
+    /// and 128 cells of water height an edit.</summary>
     public static ShaperGroupLimits TrustedDefaults() => new()
     {
-        Name = "trusted", MaxSelectionCells = 1L << 20, OperationsPerMinute = 120, BrushStrokesPerSecond = 20,
+        Name = "trusted", MaxSelectionCells = 1L << 20, OperationsPerMinute = 120, BrushStrokesPerSecond = 20, WaterColumnsPerEdit = 8192,
+        WaterColumnsPerStep = 32,
     };
 
-    /// <summary>The limited group's defaults: 32 k cells, 20 operations a minute, own bases only, no props or imports.</summary>
+    /// <summary>The limited group's defaults: 32 k cells, 20 operations a minute, own bases only, no props or imports, 1024
+    /// water columns and 64 cells of water height an edit.</summary>
     public static ShaperGroupLimits LimitedDefaults() => new()
     {
         Name = "limited", MaxSelectionCells = 32 * 1024, OperationsPerMinute = 20, BrushStrokesPerSecond = 5, OwnBasesOnly = true,
-        NoProps = true, NoSchematicImport = true,
+        NoProps = true, NoSchematicImport = true, WaterColumnsPerEdit = 1024, WaterMaxHeight = 64, WaterColumnsPerStep = 8,
     };
 
     /// <summary>The tabs as flags (unknown names are ignored).</summary>

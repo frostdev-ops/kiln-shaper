@@ -251,7 +251,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation
                     {
                         ctx.Cancel.ThrowIfCancellationRequested();
                         var template = Props.Catalogue.Resolve(p.Template.ToString())!;
-                        if (Props.Place(template, ClipboardProps.Position(ctx, p), ClipboardProps.Rotation(p), uint.MaxValue, options).IsNone)
+                        if (Props.Place(template, ClipboardProps.Position(ctx, p), ClipboardProps.Rotation(p), uint.MaxValue, options, PropScales.ToPlace(p.Scale)).IsNone)
                         { propFailure = "An object couldn't be placed."; break; }
                     }
                     if (propFailure is null)
@@ -285,6 +285,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation
         foreach (var p in w.Edit.PropsToPlace)
         {
             if (Props.Catalogue.Resolve(p.Template.ToString()) is null) return "One of the objects isn't safe to place. Leave objects out.";
+            if (!PropScales.IsNormal(p.Scale) && !Props.ScaleAvailable)
+                return "This server can't place objects at a different size. Leave objects out.";
             if (!w.Footprint.Contains(ctx.World.CellOf(ClipboardProps.Position(ctx, p)))) return "An object reaches outside the checked area. Preview again.";
             if (Props.MayChange(ctx.Caller.Player, ClipboardProps.Position(ctx, p), false) is { Ok: false } denied) return denied.Text;
         }

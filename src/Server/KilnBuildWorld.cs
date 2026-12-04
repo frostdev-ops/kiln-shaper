@@ -16,7 +16,7 @@ internal sealed class KilnBuildWorld : IShaperWorld
             if (!Build.Available) return "World editing isn't available on this server right now.";
             if (Build.Grid is null) return "The world isn't running yet.";
             if (!Build.TransactionsAvailable || !Build.JobsAvailable)
-                return "This server's Kiln is too old for Kiln Shaper (it needs Kiln 0.2.0-dev.32.16).";
+                return $"This server's Kiln is too old for Kiln Shaper (it needs {ShaperKilnVersion.OrNewer}).";
             return "";
         }
     }
@@ -114,7 +114,11 @@ internal sealed class KilnBuildWorld : IShaperWorld
     }
 
     private static HistoryStep? Step(UndoResult? r) =>
-        r is null ? null : new(r.Id, r.Label, r.CellsRestored, r.CellsKept, r.Complete, r.Reason);
+        r is null ? null : new(r.Id, r.Label, r.CellsRestored, r.CellsKept, r.Complete, r.Reason)
+        {
+            WaterRestored = r.WaterRestored,
+            WaterMissing = r.WaterMissing,
+        };
 
     private static IReadOnlyList<HistoryEntry> Entries(IReadOnlyList<JournalInfo> list) =>
         list.Select(j => new HistoryEntry(j.Id, j.Label, j.Cells, j.At)).ToArray();

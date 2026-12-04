@@ -20,6 +20,8 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
+            // Water only fills a marked area (Fill): an aimed tool or brush never takes it, nor keeps an older material.
+            if (draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material) == "water") { armedTool = null; Message = WaterOnlyFill; return false; }
             Drop();
             var snapshot = Snapshot(draft);
             armedTool = draft.Operation == "brush"

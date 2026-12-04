@@ -80,10 +80,11 @@ public sealed partial class ShaperPanel
     private void DrawGlanceMaterials(RenderDraw d, float u, float right, float y)
     {
         if (VariantOf(job) is not { } v || !v.NeedsMaterial && v.Op is not ("replace" or "tapestry")) return;
-        var into = Materials.Choices.FirstOrDefault(c => c.Material == material);
+        var into = WaterFor(v) ? null : Materials.Choices.FirstOrDefault(c => c.Material == material);
         var from = v.Op is "replace" or "tapestry" || v.Op == "brush" && v.Value == "replace" ? Materials.Choices.FirstOrDefault(c => c.Material == fromMaterial) : null;
         float side = 40 * u, x = right - side;
         if (into is not null) { d.FillRect(x, y, x + side, y + side, SlateDark); if (Ui.ItemImage(into.Icon) is { } icon) d.ImageTrimmed(icon, x + 3 * u, y + 3 * u, x + side - 3 * u, y + side - 3 * u, null); }
+        else if (WaterFor(v)) { d.FillRect(x, y, x + side, y + side, SlateDark); if (WaterPicture() is { } drop) d.ImageTrimmed(drop, x + 3 * u, y + 3 * u, x + side - 3 * u, y + side - 3 * u, null); }
         if (from is null) return;
         d.Arrow(new(x - 8 * u, y + side / 2), 0, 10 * u, Ink);
         x -= side + 24 * u;

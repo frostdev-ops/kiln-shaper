@@ -1,0 +1,738 @@
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using KilnShaper.WaterOps;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>A fake of the water seam: records every call and answers as a test says.</summary>
+public sealed class FakeWater : IShaperWater
+{
+    public bool Available { get; set; } = true;
+    public List<WaterEditSettings> Begins { get; } = [];
+    public List<(string Kind, CellBox Box)> Calls { get; } = [];
+    public int Commits { get; private set; }
+    public int Disposed { get; private set; }
+    public long Journal { get; set; } = 77;
+
+    /// <summary>The answer for a call (default: done, two cells of water per column).</summary>
+    public Func<string, CellBox, int, WaterCall>? Answer { get; set; }
+
+    /// <summary>When set, the first call waits for it.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+
+    public IShaperWaterEdit Begin(WaterEditSettings settings)
+    {
+        Begins.Add(settings);
+        return new Edit(this);
+    }
+
+    private sealed class Edit(FakeWater water) : IShaperWaterEdit
+    {
+        public Task<WaterCall> Fill(CellBox box) => Call("fill", box);
+        public Task<WaterCall> Clear(CellBox box) => Call("clear", box);
+
+        private async Task<WaterCall> Call(string kind, CellBox box)
+        {
+            water.Calls.Add((kind, box));
+            if (water.Gate is { } gate) { water.Gate = null; await gate.Task; }
+            int columns = box.SizeX * box.SizeZ;
+            return water.Answer?.Invoke(kind, box, water.Calls.Count) ??
+                   new WaterCall(true, "", kind == "fill" ? 2.0 * columns : 0, kind == "clear" ? 2.0 * columns : 0, columns, 0);
+        }
+
+        public long Commit() { water.Commits++; return water.Journal; }
+        public void Dispose() => water.Disposed++;
+    }
+}
+
+/// <summary>s4-water: <c>//set water</c>, <c>//fill water</c> and <c>//drain</c> on Kiln.Water, through the request pipeline.</summary>
+public sealed class WaterTests
+{
+    private const byte Dirt = 5;
+    private static readonly EntityId Root = new(5), Ada = new(3);
+    private readonly FakeWorld world = new();
+    private readonly FakeGuard guard = new();
+    private readonly FakeLocator locator = new();
+    private readonly FakePermissions perms = new();
+    private readonly FakeReplies replies = new();
+    private readonly ShaperServerSettings settings = new();
+    private readonly FakeWater water = new();
+    private RequestPipeline? pipe;
+    private uint nextId = 1;
+
+    private RequestPipeline Pipe()
+    {
+        if (pipe is not null) return pipe;
+        var registry = new OperationRegistry();
+        var services = new ShaperServices(world, guard, locator, () => settings, registry) { Water = water };
+        registry.Discover(services);
+        ShaperStubs.RegisterMissing(registry);
+        perms.Grant(Root, ShaperNodes.Admin);
+        perms.Grant(Ada, ShaperNodes.Use);
+        return pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), replies);
+    }
+
+    private Task<OperationOutcome> Run(EntityId who, string op, params string[] words) => Send(who, RequestFlags.None, op, words);
+
+    private Task<OperationOutcome> Send(EntityId who, RequestFlags flags, string op, params string[] words)
+    {
+        var p = KilnShaper.CommandLine.ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new InvalidOperationException(error);
+        return Pipe().Submit(new ShaperCaller(who, "p", 0, true), new ShaperRequest(nextId++, p.Op, null, p.Args, p.Flags | flags, 7));
+    }
+
+    /// <summary>A panel request (not typed): named arguments only.</summary>
+    private Task<OperationOutcome> Panel(EntityId who, RequestFlags flags, string op, ShaperArgs args) =>
+        Pipe().Submit(new ShaperCaller(who, "p", 0, false), new ShaperRequest(nextId++, op, null, args, flags, 7));
+
+    private async Task Select(EntityId who, string a, string b)
+    {
+        Assert.True((await Run(who, "pos1", a)).Ok);
+        Assert.True((await Run(who, "pos2", b)).Ok);
+    }
+
+    /// <summary>Ground below y=0 from -8 to 8, with a 2×2×3 pit at x 2..3, z 0..1; the player stands at the origin.</summary>
+    private void PitWorld(EntityId who)
+    {
+        for (int x = -10; x <= 10; x++)
+        for (int z = -10; z <= 10; z++)
+        for (int y = -9; y < 0; y++)
+            if (!(x is >= 2 and <= 3 && z is >= 0 and <= 1 && y >= -3))
+                world.Cells[new CellPos(x, y, z)] = Voxel.Of(Dirt, 255);
+        locator.Positions[who.Value] = new WorldPosition(0.25, 0.0, 0.25);
+    }
+
+    // ---- //set water ----
+
+    [Fact]
+    public async Task Set_water_fills_the_selection_through_Kiln_Water_as_one_undo_entry()
+    {
+        await Select(Root, "0,0,0", "3,1,2");
+        var r = await Run(Root, "set", "water");
+        Assert.True(r.Ok, r.Text);
+        var begin = Assert.Single(water.Begins);
+        Assert.Equal("Water: 12 columns", begin.Label);
+        Assert.Equal(Root, begin.Actor);
+        Assert.Equal(3, water.Calls.Count);
+        Assert.All(water.Calls, c => Assert.Equal("fill", c.Kind));
+        Assert.Equal([new CellBox(0, 0, 0, 4, 2, 1), new CellBox(0, 0, 1, 4, 2, 1), new CellBox(0, 0, 2, 4, 2, 1)], water.Calls.Select(c => c.Box));
+        Assert.Equal(1, water.Commits);
+        Assert.Equal(77, r.JournalId);
+        Assert.Equal(24, r.CellsChanged);
+        Assert.Contains("about 24 cells of water in 12 columns", r.Text);
+        Assert.Contains("//undo", r.Text);
+        Assert.Empty(world.Jobs); // never a voxel job
+    }
+
+    [Fact]
+    public async Task Set_water_from_the_panel_hands_over_too_and_the_material_word_is_any_case()
+    {
+        await Select(Root, "0,0,0", "1,0,1");
+        Assert.True((await Panel(Root, RequestFlags.None, "set", new ShaperArgs().Set("material", "Water"))).Ok);
+        Assert.True((await Run(Root, "set", "pattern=water")).Ok);
+        Assert.Equal(2, water.Begins.Count);
+    }
+
+    [Fact]
+    public async Task A_round_selection_hands_Kiln_one_span_per_column()
+    {
+        KilnShaper.Adapters.CoreSelection.Register();
+        await Select(Root, "0,0,0", "4,4,4");
+        Assert.True((await Run(Root, "sel", "sphere")).Ok);
+        var r = await Run(Root, "set", "water");
+        Assert.True(r.Ok, r.Text);
+        Assert.All(water.Calls, c => { Assert.Equal(1, c.Box.SizeX); Assert.Equal(1, c.Box.SizeZ); });
+        Assert.Equal(water.Calls.Count, water.Calls.Select(c => (c.Box.X, c.Box.Z)).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Water_mixed_with_materials_or_in_other_actions_is_refused_plainly()
+    {
+        await Select(Root, "0,0,0", "1,0,1");
+        var mix = await Run(Root, "set", "water:1,5:1");
+        Assert.False(mix.Ok);
+        Assert.Equal(KernelArgs.NoWater, mix.Text);
+        Assert.Equal(KernelArgs.NoWater, (await Run(Root, "replace", "5", "water")).Text);
+        Assert.Contains("can't use a mask", (await Run(Root, "set", "water", "mask=surface")).Text);
+        Assert.Empty(water.Begins);
+    }
+
+    [Fact]
+    public async Task Too_tall_an_area_for_the_tier_is_refused_before_anything_runs()
+    {
+        perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.WaterDrain);
+        await Select(Ada, "0,0,0", "1,200,1");
+        var r = await Run(Ada, "set", "water");
+        Assert.False(r.Ok);
+        Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Equal("That's 201 cells tall. You can change water up to 128 cells tall in one edit. Choose a smaller area.", r.Text);
+        Assert.Equal(r.Text, (await Run(Ada, "drain")).Text);
+        Assert.Equal(RefusalCode.TooLarge, (await Send(Ada, RequestFlags.Preview, "set", "water")).Code); // previews too
+        Assert.Empty(water.Begins);
+
+        settings.Builder.WaterMaxHeight = 10;
+        await Select(Ada, "0,0,0", "1,10,1");
+        Assert.Equal("That's 11 cells tall. You can change water up to 10 cells tall in one edit. Choose a smaller area.",
+            (await Run(Ada, "set", "water")).Text);
+        await Select(Ada, "0,0,0", "1,9,1");
+        Assert.True((await Run(Ada, "set", "water")).Ok);
+    }
+
+    [Fact]
+    public void Each_tier_has_a_water_height_limit_and_admins_have_none()
+    {
+        var s = new ShaperServerSettings();
+        Assert.Equal(0, s.Admin.WaterMaxHeight);
+        Assert.Equal(128, s.Trusted.WaterMaxHeight);
+        Assert.Equal(128, s.Builder.WaterMaxHeight);
+        Assert.Equal(64, s.Limited.WaterMaxHeight);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<ShaperServerSettings>("""{"Builder":{"WaterMaxHeight":40}}""")!;
+        Assert.Equal(40, restored.Builder.WaterMaxHeight);
+    }
+
+    [Fact]
+    public async Task With_no_Shaper_height_limit_Kiln_s_own_refusal_is_passed_on()
+    {
+        await Select(Root, "0,0,0", "1,199,1"); // 200 tall: no Shaper limit for admins
+        var ok = await Run(Root, "set", "water");
+        Assert.True(ok.Ok, ok.Text);
+        Assert.Equal(200, water.Calls[0].Box.SizeY);
+
+        // a Kiln that still caps the height (deb62379) says so; Shaper doesn't check for it first
+        water.Answer = (_, box, _) => new WaterCall(false, "water columns are at most 128 cells tall per edit (sampling safety budget)", 0, 0, 0, box.SizeX);
+        var r = await Run(Root, "set", "water");
+        Assert.Equal(RefusalCode.WorldRefused, r.Code);
+        Assert.Equal("Water columns are at most 128 cells tall per edit. Nothing was changed.", r.Text);
+    }
+
+    [Fact]
+    public async Task The_drain_radius_and_the_fill_depth_follow_the_tier_s_height()
+    {
+        perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.WaterDrain);
+        locator.Positions[Ada.Value] = new WorldPosition(0.25, 0.0, 0.25);
+        Assert.Contains("from 1 to 63", (await Run(Ada, "drain", "64")).Text); // 128 tall: 2 × 63 + 1
+        settings.Builder.WaterMaxHeight = 21;
+        Assert.Contains("from 1 to 10", (await Run(Ada, "drain", "11")).Text);
+        Assert.True((await Run(Ada, "drain", "10")).Ok);
+        Assert.Equal(21, water.Calls[^1].Box.SizeY);
+
+        PitWorld(Ada);
+        settings.Builder.WaterMaxHeight = 3;
+        Assert.Contains("from 1 to 3", (await Run(Ada, "fill", "water", "4", "4")).Text);
+        Assert.True((await Run(Ada, "fill", "water", "4")).Ok); // the default depth stays within the limit
+
+        locator.Positions[Root.Value] = new WorldPosition(0.25, 0.0, 0.25);
+        var big = await Run(Root, "drain", "70");                  // admins: no Shaper height limit
+        Assert.True(big.Ok, big.Text);
+        Assert.Equal(141, water.Calls[^1].Box.SizeY);
+    }
+
+    // ---- refusals and rights ----
+
+    [Fact]
+    public async Task Without_Kiln_Water_the_refusal_says_this_game_build_can_t_edit_water()
+    {
+        water.Available = false;
+        await Select(Root, "0,0,0", "1,0,1");
+        var r = await Run(Root, "set", "water");
+        Assert.Equal(RefusalCode.Unavailable, r.Code);
+        Assert.Equal("Water editing isn't available on this server's game build.", r.Text);
+        Assert.Equal(r.Text, (await Run(Root, "drain")).Text);
+        PitWorld(Root);
+        Assert.Equal(r.Text, (await Run(Root, "fill", "water", "4")).Text);
+        Assert.Empty(water.Begins);
+    }
+
+    [Fact]
+    public void The_minimum_Kiln_comes_from_the_one_project_constant()
+    {
+        Assert.Equal("0.2.0-dev.32.17", ShaperKilnVersion.Minimum);
+        Assert.Equal("32.17", ShaperKilnVersion.Short("0.2.0-dev.32.17"));
+        Assert.Equal("32.18", ShaperKilnVersion.Short("0.2.0-dev.32.18-local"));
+        Assert.Equal("0.3.0", ShaperKilnVersion.Short("0.3.0"));
+        // the manifest's kiln dependency and the refusals read the same project constant
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "KilnShaper.csproj"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string project = File.ReadAllText(Path.Combine(dir!.FullName, "KilnShaper.csproj"));
+        Assert.Contains($"<ShaperMinKiln>{ShaperKilnVersion.Minimum}</ShaperMinKiln>", project);
+        Assert.Contains("<KilnDependency Include=\"kiln\" Version=\"&gt;=$(ShaperMinKiln)\" />", project);
+        Assert.Equal(1, project.Split("<KilnDependency Include=\"kiln\"").Length - 1);
+        foreach (var built in Directory.EnumerateFiles(Path.Combine(dir.FullName, "bin"), "kiln.mod.json", SearchOption.AllDirectories))
+            Assert.Contains($"\"kiln\": \">={ShaperKilnVersion.Minimum}\"", File.ReadAllText(built));
+    }
+
+    [Fact]
+    public async Task Water_needs_its_own_permission_nodes()
+    {
+        await Select(Ada, "0,0,0", "1,0,1");
+        var r = await Run(Ada, "set", "water");
+        Assert.Equal(RefusalCode.NoPermission, r.Code);
+        Assert.Contains("Water", r.Text);
+        perms.Grant(Ada, ShaperNodes.WaterFill);
+        Assert.True((await Run(Ada, "set", "water")).Ok);
+        Assert.Equal(RefusalCode.NoPermission, (await Run(Ada, "drain")).Code);
+        perms.Grant(Ada, ShaperNodes.WaterDrain);
+        Assert.True((await Run(Ada, "drain")).Ok);
+        Assert.Contains(ShaperNodes.All, n => n.Node == "shaper.water.fill");
+        Assert.Contains(ShaperNodes.All, n => n.Node == "shaper.water.drain");
+    }
+
+    [Fact]
+    public async Task The_pipeline_checks_bases_and_size_first()
+    {
+        perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.Bases);
+        guard.Bases.Add(new TouchedBase("Bo's base", new CellBox(0, 0, 0, 4, 4, 4), false, "You can't build in Bo's base."));
+        await Select(Ada, "0,0,0", "1,0,1");
+        var r = await Run(Ada, "set", "water");
+        Assert.Equal(RefusalCode.Base, r.Code);
+        Assert.Empty(water.Begins);
+        settings.Builder.MaxSelectionCells = 10;
+        await Select(Ada, "10,0,10", "20,0,20");
+        Assert.Equal(RefusalCode.TooLarge, (await Run(Ada, "set", "water")).Code);
+        Assert.Empty(water.Begins);
+    }
+
+    [Fact]
+    public void Each_tier_has_a_water_column_limit_and_admins_have_none()
+    {
+        var s = new ShaperServerSettings();
+        Assert.Equal(0, s.Admin.WaterColumnsPerEdit);
+        Assert.Equal(8192, s.Trusted.WaterColumnsPerEdit);
+        Assert.Equal(4096, s.Builder.WaterColumnsPerEdit);
+        Assert.Equal(1024, s.Limited.WaterColumnsPerEdit);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<ShaperServerSettings>("""{"Builder":{"WaterColumnsPerEdit":300}}""")!;
+        Assert.Equal(300, restored.Builder.WaterColumnsPerEdit);
+    }
+
+    [Fact]
+    public async Task A_water_edit_over_the_tier_s_column_limit_is_refused_in_plain_words()
+    {
+        perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.WaterDrain);
+        settings.Builder.WaterColumnsPerEdit = 12;
+        await Select(Ada, "0,0,0", "3,0,3"); // 16 columns
+        var r = await Run(Ada, "set", "water");
+        Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Equal("That's 16 columns of water. You can change up to 12 in one water edit. Choose a smaller area.", r.Text);
+        Assert.Equal(RefusalCode.TooLarge, (await Send(Ada, RequestFlags.Preview, "set", "water")).Code); // previews too
+        Assert.Equal(RefusalCode.TooLarge, (await Run(Ada, "drain")).Code);
+        Assert.Empty(water.Begins);
+        await Select(Ada, "0,0,0", "2,0,3"); // 12 columns
+        Assert.True((await Run(Ada, "set", "water")).Ok);
+
+        // Kiln no longer caps water itself: an admin (0, no limit) can pour more than any other tier's default.
+        await Select(Root, "0,0,0", "99,0,99");
+        var big = await Run(Root, "set", "water");
+        Assert.True(big.Ok, big.Text);
+        Assert.Contains("10,000 columns", big.Text);
+    }
+
+    [Fact]
+    public async Task Kiln_checks_every_base_and_protected_area_the_water_touches()
+    {
+        perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.Bases);
+        guard.Bases.Add(new TouchedBase("Ada's base", new CellBox(0, 0, 0, 8, 8, 8), true, ""));
+        guard.Bases.Add(new TouchedBase("Bo's base", new CellBox(20, 0, 0, 8, 8, 8), false, "no"));
+        await Select(Ada, "1,0,1", "2,0,2");
+        Assert.True((await Run(Ada, "set", "water")).Ok);
+        var s = Assert.Single(water.Begins);
+        Assert.True(s.InBases);
+        Assert.True(s.RespectZones);
+        Assert.NotNull(s.MayEditBaseArea);
+        Assert.True(s.MayEditBaseArea!(new CellBox(0, 0, 0, 8, 8, 8)));
+        Assert.False(s.MayEditBaseArea(new CellBox(20, 0, 0, 8, 8, 8)));
+        Assert.False(s.MayEditBaseArea(new CellBox(100, 0, 100, 2, 2, 2))); // no base known there: refused
+
+        await Select(Root, "1,0,1", "2,0,2");
+        Assert.True((await Run(Root, "set", "water")).Ok);
+        Assert.Null(water.Begins[^1].MayEditBaseArea); // admins: any base
+        Assert.True(water.Begins[^1].RespectZones);
+        Assert.True((await Run(Root, "set", "water", "-p")).Ok);
+        Assert.False(water.Begins[^1].RespectZones); // an admin's "include protected"
+    }
+
+    [Fact]
+    public async Task Kiln_reasons_come_back_in_plain_words_with_what_was_done()
+    {
+        water.Answer = (kind, box, n) => n == 2
+            ? new WaterCall(false, "the actor may not edit that base", 1.5, 0, 1, 3)
+            : new WaterCall(true, "", 8, 0, 4, 0);
+        await Select(Root, "0,0,0", "3,0,2");
+        var r = await Run(Root, "set", "water");
+        Assert.False(r.Ok);
+        Assert.Equal(RefusalCode.WorldRefused, r.Code);
+        Assert.StartsWith("That reaches into a base you can't build in.", r.Text);
+        Assert.Contains("about 10 cells of water went into 4 columns", r.Text);
+        Assert.Equal(2, water.Calls.Count); // it stopped there
+        Assert.Equal(1, water.Commits);     // and kept what it did as one undo entry
+    }
+
+    [Theory]
+    [InlineData("inside a base (pass InBases)", "That reaches into a base")]
+    [InlineData("a protected zone", "protected area")]
+    [InlineData("outside the voxel grid", "edge of the world")]
+    [InlineData("that water isn't loaded yet, or the game's water isn't running (timed out)", "isn't loaded yet")]
+    [InlineData("the water area's voxel tiles aren't loaded yet (timed out)", "isn't loaded yet")]
+    [InlineData("the step's water write budget is spent (timed out)", "busy with water")]
+    [InlineData("water is off on this server", "Water editing isn't available on this server's game build.")]
+    [InlineData("the water edit was canceled", "Another mod stopped this water edit.")]
+    [InlineData("something new from Kiln", "The game refused part of the water change.")]
+    public void Every_Kiln_reason_has_plain_words(string kiln, string plain) => Assert.Contains(plain, WaterWords.Plain(kiln));
+
+    [Fact]
+    public async Task Another_mod_s_veto_is_not_called_a_cancel()
+    {
+        water.Answer = (_, box, _) => new WaterCall(false, "the water edit was canceled", 0, 0, 0, box.SizeX * box.SizeZ);
+        await Select(Root, "0,0,0", "1,0,1");
+        var r = await Run(Root, "set", "water");
+        Assert.Equal(RefusalCode.WorldRefused, r.Code);
+        Assert.Equal("Another mod stopped this water edit. Nothing was changed.", r.Text);
+    }
+
+    [Fact]
+    public async Task Nothing_to_fill_is_said_and_no_entry_is_kept()
+    {
+        water.Answer = (_, box, _) => new WaterCall(true, "", 0, 0, box.SizeX, 0);
+        await Select(Root, "0,0,0", "1,0,1");
+        var r = await Run(Root, "set", "water");
+        Assert.Equal(RefusalCode.Nothing, r.Code);
+        Assert.Contains("no room for more water", r.Text);
+    }
+
+    // ---- previews and tokens ----
+
+    [Fact]
+    public async Task A_preview_sends_a_box_marker_and_a_token_and_changes_nothing()
+    {
+        await Select(Root, "0,0,0", "3,1,2");
+        world.Cells[new CellPos(0, 0, 0)] = Voxel.Of(Dirt, 255); // one solid cell: 23 open
+        var p = await Send(Root, RequestFlags.Preview, "set", "water");
+        Assert.True(p.Ok, p.Text);
+        Assert.Empty(water.Begins);
+        Assert.Equal("box", p.Data!.Get("preview"));
+        Assert.Equal(1.0, p.Data.GetDouble("x"));
+        Assert.Equal(2.0, p.Data.GetDouble("sizeX"));
+        Assert.Equal(23, p.Data.GetInt("cells"));
+        Assert.Contains("up to 23 empty cells in 12 columns", p.Text);
+        string token = p.Data.Get("preview.token")!;
+        Assert.False(string.IsNullOrEmpty(token));
+
+        Assert.True((await Run(Root, "set", "water", "preview.token=" + token)).Ok);
+        Assert.Single(water.Begins);
+        // a token is used once, and never for other words
+        Assert.Contains("out of date", (await Run(Root, "set", "water", "preview.token=" + token)).Text);
+        var again = await Send(Root, RequestFlags.Preview, "set", "water");
+        Assert.Contains("out of date", (await Run(Root, "set", "water", "-t", "preview.token=" + again.Data!.Get("preview.token"))).Text);
+    }
+
+    [Fact]
+    public async Task A_fill_preview_pins_where_the_player_stood()
+    {
+        PitWorld(Root);
+        var p = await Send(Root, RequestFlags.Preview, "fill", "water", "6");
+        Assert.True(p.Ok, p.Text);
+        Assert.Contains("up to 12 empty cells in 4 columns", p.Text);
+        locator.Positions[Root.Value] = new WorldPosition(-4.0, 0.0, -4.0); // walked away
+        var r = await Run(Root, "fill", "water", "6", "preview.token=" + p.Data!.Get("preview.token"));
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(4, water.Calls.Count);
+        Assert.All(water.Calls, c => Assert.Equal(new CellBox(c.Box.X, -3, c.Box.Z, 1, 3, 1), c.Box));
+    }
+
+    // ---- //fill water ----
+
+    [Fact]
+    public async Task Fill_water_fills_the_basin_below_the_feet_column_by_column()
+    {
+        PitWorld(Root);
+        var r = await Run(Root, "fill", "water", "6");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal("Water: 4 columns", Assert.Single(water.Begins).Label);
+        Assert.Equal(
+            [new CellBox(2, -3, 0, 1, 3, 1), new CellBox(3, -3, 0, 1, 3, 1), new CellBox(2, -3, 1, 1, 3, 1), new CellBox(3, -3, 1, 1, 3, 1)],
+            water.Calls.Select(c => c.Box));
+        Assert.Empty(world.Jobs);
+    }
+
+    [Fact]
+    public async Task Fill_water_takes_a_default_radius_and_says_what_is_wrong()
+    {
+        PitWorld(Root);
+        Assert.True((await Run(Root, "fill", "water")).Ok); // radius 8 by default
+        Assert.Contains("radius", (await Run(Root, "fill", "water", "500")).Text);
+        Assert.Contains("depth", (await Run(Root, "fill", "water", "4", "0")).Text);
+        locator.Positions[Root.Value] = new WorldPosition(-3.0, 0.0, -3.0); // flat ground, no pit within two cells
+        Assert.Contains("no hole", (await Run(Root, "fill", "water", "2")).Text);
+        locator.Positions[Root.Value] = new WorldPosition(4.25, -1.0, 4.25);
+        Assert.Contains("solid", (await Run(Root, "fill", "water", "2")).Text);
+        Assert.Single(water.Begins);
+    }
+
+    // ---- //drain ----
+
+    [Fact]
+    public async Task Drain_clears_the_selection()
+    {
+        await Select(Root, "0,0,0", "3,1,2");
+        var r = await Run(Root, "drain");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal("Drain water: 12 columns", Assert.Single(water.Begins).Label);
+        Assert.All(water.Calls, c => Assert.Equal("clear", c.Kind));
+        Assert.Contains("Drained about 24 cells of water from 12 columns", r.Text);
+    }
+
+    [Fact]
+    public async Task Drain_with_a_radius_clears_the_round_area_around_the_player()
+    {
+        locator.Positions[Root.Value] = new WorldPosition(0.25, 0.0, 0.25);
+        var r = await Run(Root, "drain", "2");
+        Assert.True(r.Ok, r.Text);
+        // radius 2: rows of 3, 5, 5, 5, 3 columns (dx² + dz² ≤ 6), 5 cells tall from two below the feet
+        Assert.Equal([3, 5, 5, 5, 3], water.Calls.Select(c => c.Box.SizeX));
+        Assert.All(water.Calls, c => { Assert.Equal(-2, c.Box.Y); Assert.Equal(5, c.Box.SizeY); });
+        Assert.Equal("Drain water: 21 columns", water.Begins[0].Label);
+    }
+
+    [Fact]
+    public async Task Drain_without_a_selection_or_radius_says_what_to_do()
+    {
+        var r = await Run(Root, "drain");
+        Assert.Equal(RefusalCode.NoSelection, r.Code);
+        Assert.Contains("/sh drain 6", r.Text);
+        perms.Grant(Ada, ShaperNodes.WaterDrain);
+        Assert.Contains("radius", (await Run(Ada, "drain", "99")).Text);
+        Assert.Empty(water.Begins);
+    }
+
+    // ---- confirm, temporary, cancel ----
+
+    [Fact]
+    public async Task With_undo_off_a_typed_water_command_needs_confirm()
+    {
+        settings.HistoryEntries = 0;
+        await Select(Root, "0,0,0", "1,0,1");
+        var ask = await Run(Root, "set", "water");
+        Assert.True(ask.Ok);
+        Assert.Contains("can't be undone", ask.Text);
+        Assert.Contains("/sh set water -k confirm", ask.Text);
+        Assert.Empty(water.Begins);
+        var done = await Run(Root, "set", "water", "confirm");
+        Assert.True(done.Ok, done.Text);
+        Assert.Contains("Undo is off", done.Text);
+        Assert.Single(water.Begins);
+        locator.Positions[Root.Value] = new WorldPosition(0.25, 0.0, 0.25);
+        Assert.Contains("/sh drain 3 -k confirm", (await Run(Root, "drain", "3")).Text);
+        settings.HistoryEntries = 64;
+        Assert.True((await Run(Root, "drain")).Ok); // undo on: no confirm
+    }
+
+    [Fact]
+    public async Task The_confirm_line_keeps_the_temporary_kept_and_protected_switches()
+    {
+        settings.HistoryEntries = 0;
+        await Select(Root, "0,0,0", "1,0,1");
+        var temp = await Run(Root, "set", "water", "-t");
+        Assert.Contains("/sh set water -t confirm", temp.Text);
+        Assert.Empty(water.Begins);
+        var done = await Run(Root, "set", "water", "-t", "confirm");
+        Assert.True(done.Ok, done.Text);
+        Assert.True(Assert.Single(water.Begins).Temporary); // the confirmed edit is still temporary
+
+        locator.Positions[Root.Value] = new WorldPosition(0.25, 0.0, 0.25);
+        var prot = await Run(Root, "drain", "3", "-p");
+        Assert.Contains("/sh drain 3 -k -p confirm", prot.Text);
+        Assert.True((await Run(Root, "drain", "3", "-k", "-p", "confirm")).Ok);
+        Assert.False(water.Begins[1].Temporary);
+        Assert.False(water.Begins[1].RespectZones); // admin with -p goes through kept areas
+    }
+
+    [Fact]
+    public async Task Temporary_water_says_where_the_game_keeps_it_anyway()
+    {
+        await Select(Root, "0,0,0", "1,0,1");
+        var r = await Run(Root, "set", "water", "-t");
+        Assert.True(r.Ok);
+        Assert.True(water.Begins[0].Temporary);
+        Assert.Contains("inside bases and kept areas", r.Text);
+    }
+
+    [Fact]
+    public async Task Cancel_stops_between_calls_and_keeps_what_was_done_as_one_entry()
+    {
+        var gate = water.Gate = new TaskCompletionSource();
+        await Select(Root, "0,0,0", "3,0,3");
+        var running = Run(Root, "set", "water");
+        Assert.False(running.IsCompleted);
+        Assert.Equal(RefusalCode.Busy, (await Run(Root, "set", "water")).Code);
+        Assert.True(Pipe().Cancel(Root, 0));
+        gate.SetResult();
+        var r = await running;
+        Assert.False(r.Ok);
+        Assert.StartsWith("Canceled after 4 of 16 columns", r.Text);
+        Assert.Single(water.Calls);
+        Assert.Equal(1, water.Commits);
+
+        // The undo entry is named for the 4 columns done, not the 16 planned.
+        world.HistoryList.Add(new HistoryEntry(77, "Water: 16 columns", 8, DateTimeOffset.UnixEpoch));
+        Assert.Equal("Water: 4 columns", (await Run(Root, "history")).Data!.Get("undo.0.label"));
+        Assert.StartsWith("Undoing Water: 4 columns would", (await Send(Root, RequestFlags.Preview, "undo")).Text);
+        world.NextUndo = new HistoryStep(77, "Water: 16 columns", 0, 0, true, "") { WaterRestored = 8 };
+        Assert.Equal("Undid Water: 4 columns: about 8 cells of water back as they were.", (await Run(Root, "undo")).Text);
+    }
+
+    [Fact]
+    public async Task A_water_edit_Kiln_stops_partway_is_named_for_the_columns_done()
+    {
+        water.Answer = (kind, box, n) => n == 2 ? new WaterCall(false, "the area is outside the loaded world", 0, 0, 0, box.SizeX)
+            : new WaterCall(true, "", 2.0 * box.SizeX, 0, box.SizeX, 0);
+        await Select(Root, "0,0,0", "3,0,3");
+        var r = await Run(Root, "set", "water");
+        Assert.False(r.Ok);
+        world.HistoryList.Add(new HistoryEntry(77, "Water: 16 columns", 8, DateTimeOffset.UnixEpoch));
+        Assert.Equal("Water: 4 columns", (await Run(Root, "history")).Data!.Get("undo.0.label"));
+    }
+
+    // ---- undo ----
+
+    [Fact]
+    public async Task Undo_says_how_much_water_went_back_and_Kiln_s_reason_when_some_moved_on()
+    {
+        Pipe();
+        world.NextUndo = new HistoryStep(5, "Water: 12 columns", 0, 0, false,
+            "some water had flowed or drained away since, or could not be restored") { WaterRestored = 20.4, WaterMissing = 3.5 };
+        var r = await Run(Root, "undo");
+        Assert.True(r.Ok);
+        Assert.Equal("Undid Water: 12 columns: about 20 cells of water back as they were. Some water had flowed or drained away since, or could not be restored.", r.Text);
+
+        world.NextUndo = new HistoryStep(6, "Water: 4 columns", 0, 0, true, "") { WaterRestored = 8 };
+        Assert.Equal("Undid Water: 4 columns: about 8 cells of water back as they were.", (await Run(Root, "undo")).Text);
+        world.NextUndo = new HistoryStep(7, "Fill", 10, 0, true, "");
+        Assert.Equal("Undid Fill: 10 cells back as they were.", (await Run(Root, "undo")).Text); // cells as before
+    }
+
+    [Fact]
+    public void Undo_reasons_keep_Kiln_s_plain_words_and_translate_the_rest()
+    {
+        Assert.Equal("Some water had flowed or drained away since, or could not be restored. That reaches into a base you can't build in.",
+            WaterWords.Sentence("4 cells changed since and were left alone; some water had flowed or drained away since, or could not be restored; the actor may not edit that base"));
+    }
+
+    // ---- status, help, completion ----
+
+    [Fact]
+    public async Task Water_status_tells_the_panel_whether_water_works()
+    {
+        var on = await Run(Root, "water.status");
+        Assert.True(on.Ok);
+        Assert.True(on.Data!.GetBool("available"));
+        water.Available = false;
+        var off = await Run(Root, "water.status");
+        Assert.False(off.Data!.GetBool("available"));
+        Assert.Equal("Water editing isn't available on this server's game build.", off.Data.Get("text"));
+    }
+
+    [Fact]
+    public async Task Water_status_says_which_water_rights_the_player_has()
+    {
+        var none = await Run(Ada, "water.status");
+        Assert.True(none.Ok, none.Text);
+        Assert.True(none.Data!.GetBool("available"));
+        Assert.False(none.Data.GetBool("fill", true));
+        Assert.False(none.Data.GetBool("drain", true));
+        perms.Grant(Ada, ShaperNodes.WaterDrain);
+        var drain = (await Run(Ada, "water.status")).Data!;
+        Assert.False(drain.GetBool("fill", true));
+        Assert.True(drain.GetBool("drain"));
+        var admin = (await Run(Root, "water.status")).Data!;
+        Assert.True(admin.GetBool("fill"));
+        Assert.True(admin.GetBool("drain"));
+    }
+
+    [Fact]
+    public async Task Help_shows_water_only_to_players_with_the_water_nodes()
+    {
+        string group = (await Run(Ada, "help", "fill")).Text;
+        Assert.DoesNotContain("/sh set water", group);
+        Assert.DoesNotContain("/sh drain", group);
+        Assert.DoesNotContain("water", (await Run(Ada, "help", "set")).Text);
+        var drain = await Run(Ada, "help", "drain");
+        Assert.Equal(RefusalCode.NoPermission, drain.Code);
+        Assert.Equal("You don't have permission for water.", drain.Text);
+
+        perms.Grant(Ada, ShaperNodes.WaterFill);
+        group = (await Run(Ada, "help", "fill")).Text;
+        Assert.Contains("/sh set water | /sh fill water [radius] [depth]", group);
+        Assert.DoesNotContain("/sh drain", group);
+        string set = (await Run(Ada, "help", "set")).Text;
+        Assert.Contains("/sh set water fills the selection", set);
+        Assert.DoesNotContain("/sh drain", set);
+
+        perms.Grant(Ada, ShaperNodes.WaterDrain);
+        Assert.Contains("/sh drain [radius]", (await Run(Ada, "help", "fill")).Text);
+        Assert.Contains("use /sh drain", (await Run(Ada, "help", "set")).Text);
+        Assert.Contains("round area around you", (await Run(Ada, "help", "drain")).Text);
+    }
+
+    [Fact]
+    public async Task Help_lists_the_water_commands()
+    {
+        var group = await Run(Root, "help", "fill");
+        Assert.Contains("/sh set water | /sh fill water [radius] [depth]", group.Text);
+        Assert.Contains("/sh drain [radius]", group.Text);
+        Assert.Contains("/sh drain", (await Run(Root, "help", "set")).Text);
+        Assert.Contains("round area around you", (await Run(Root, "help", "drain")).Text);
+        Assert.Contains("fill water", (await Run(Root, "help", "fill")).Text);
+    }
+
+    [Fact]
+    public void Water_is_no_material_completion_set_and_fill_offer_it_on_their_own()
+    {
+        Assert.DoesNotContain("water", KilnShaper.Tools.MaterialNameSet.Empty.Completions);
+        Assert.Null(KilnShaper.Tools.MaterialNameSet.Empty.Lookup("water")); // never a voxel material
+        Assert.Equal(["set", "fill"], WaterIds.MaterialOps);
+    }
+
+    // s6-adopt item 5: how many columns Kiln pours per server tick is a group setting (Kiln 32.17's WaterOptions.ColumnsPerStep).
+
+    [Fact]
+    public void Each_tier_pours_a_set_number_of_columns_per_tick_and_admins_the_most()
+    {
+        var s = new ShaperServerSettings();
+        Assert.Equal(64, s.Admin.WaterColumnsPerStep);
+        Assert.Equal(32, s.Trusted.WaterColumnsPerStep);
+        Assert.Equal(16, s.Builder.WaterColumnsPerStep);
+        Assert.Equal(8, s.Limited.WaterColumnsPerStep);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<ShaperServerSettings>("""{"Builder":{"WaterColumnsPerStep":3}}""")!;
+        Assert.Equal(3, restored.Builder.WaterColumnsPerStep);
+        var range = typeof(ShaperGroupLimits).GetProperty(nameof(ShaperGroupLimits.WaterColumnsPerStep))!
+            .GetCustomAttributes(typeof(RangeAttribute), false).Cast<RangeAttribute>().Single();
+        Assert.Equal(1, Convert.ToInt64(range.Min));
+        Assert.Equal(256, Convert.ToInt64(range.Max));
+    }
+
+    [Fact]
+    public async Task The_water_edit_asks_Kiln_for_the_tier_s_columns_per_tick()
+    {
+        perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.WaterDrain);
+        await Select(Ada, "0,0,0", "3,0,3");
+        Assert.True((await Run(Ada, "set", "water")).Ok);
+        Assert.Equal(16, water.Begins[^1].ColumnsPerStep);
+        settings.Builder.WaterColumnsPerStep = 5;
+        Assert.True((await Run(Ada, "drain")).Ok);
+        Assert.Equal(5, water.Begins[^1].ColumnsPerStep);
+        // a value outside the range (a hand-edited file) is held to it, never 0 or a flood
+        settings.Builder.WaterColumnsPerStep = 0;
+        Assert.True((await Run(Ada, "set", "water")).Ok);
+        Assert.Equal(1, water.Begins[^1].ColumnsPerStep);
+        settings.Builder.WaterColumnsPerStep = 100_000;
+        Assert.True((await Run(Ada, "set", "water")).Ok);
+        Assert.Equal(256, water.Begins[^1].ColumnsPerStep);
+        await Select(Root, "0,0,0", "3,0,3");
+        Assert.True((await Run(Root, "set", "water")).Ok);
+        Assert.Equal(64, water.Begins[^1].ColumnsPerStep);
+    }
+}

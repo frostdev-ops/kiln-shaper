@@ -342,7 +342,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
         }
         Pages(ui, m.ListPage, m.ListTotal, p => m.Refresh(p));
         ui.TextDisabled("Clear keeps the chest and everything inside it. Chest settings are saved with the world, not in a separate file.");
-        ui.TextDisabled("Undo can remove a chest you placed. Changing loot settings on an existing chest is not in undo history.");
+        ui.TextDisabled("Undo takes back a chest you placed, and any change to a chest's loot settings.");
     }
 
     private static WorldPosition? Aim() => Crosshair.TryGet(out var hit) && hit.IsHit ? hit.Position : null;

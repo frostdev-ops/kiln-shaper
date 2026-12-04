@@ -16,12 +16,10 @@ namespace KilnShaper.Tests;
 
 /// <summary>s1-tools item 3: <c>//fill &lt;material&gt; &lt;radius&gt; [depth]</c>, a bounded flood fill from the player's feet
 /// that fills the air below the level they stand on.</summary>
-public sealed class ToolsFillTests : IDisposable
+public sealed class ToolsFillTests
 {
     private const byte Dirt = 5, Sand = 7;
     private static readonly CoreCell Ground = CoreCell.Of(Dirt);
-
-    public void Dispose() => KernelArgs.WaterPattern = null;
 
     // ---- the flood (pure) ----
 
@@ -238,7 +236,8 @@ public sealed class ToolsFillTests : IDisposable
         Assert.Contains("radius", (await Fill(Root, RequestFlags.None, "5")).Text);
         Assert.Contains("isn't a material", (await Fill(Root, RequestFlags.None, "nothing-like-it", "4")).Text);
         Assert.Contains("not air", (await Fill(Root, RequestFlags.None, "air", "4")).Text);
-        Assert.Equal("Water isn't supported yet.", (await Fill(Root, RequestFlags.None, "water", "4")).Text);
+        // fill water hands over to the water operation (s4-water); with no water on this host it says which Kiln it needs
+        Assert.Equal(KilnShaper.Server.ShaperKilnVersion.WaterNeeds, (await Fill(Root, RequestFlags.None, "water", "4")).Text);
         locator.Positions.Remove(Root.Value);
         Assert.Contains("where you are", (await Fill(Root, RequestFlags.None, "5", "4")).Text);
         locator.Positions[Root.Value] = new WorldPosition(4.25, -1.0, 4.25); // inside the ground
@@ -249,16 +248,16 @@ public sealed class ToolsFillTests : IDisposable
     }
 
     [Fact]
-    public async Task Set_water_is_refused_too_and_the_water_hook_takes_over_when_set()
+    public async Task Set_water_hands_over_to_the_water_operation_and_never_writes_cells()
     {
         Pipe();
         Assert.True((await Run(Root, "pos1", "0,0,0")).Ok);
         Assert.True((await Run(Root, "pos2", "1,1,1")).Ok);
         var r = await Run(Root, "set", "water");
         Assert.False(r.Ok);
-        Assert.Equal("Water isn't supported yet.", r.Text);
-        KernelArgs.WaterPattern = () => new SinglePattern(CoreCell.Of(Sand));
-        Assert.True((await Run(Root, "set", "water")).Ok);
+        Assert.Equal(KilnShaper.Server.ShaperKilnVersion.WaterNeeds, r.Text); // no Kiln.Water on this host
+        Assert.Equal(KernelArgs.NoWater, (await Run(Root, "set", "water:1,sand:1")).Text);
+        Assert.Empty(world.Jobs);
     }
 
     private Task<OperationOutcome> Run(EntityId who, string op, params string[] words)

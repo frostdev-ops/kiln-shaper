@@ -25,6 +25,10 @@ public static class ShaperNodes
     public const string Zones = "shaper.zones";
     /// <summary>Tool and block tuning.</summary>
     public const string Tuning = "shaper.tuning";
+    /// <summary>Add water: <c>//set water</c>, <c>//fill water</c> (Kiln.Water). <c>shaper.water.*</c> grants both water nodes.</summary>
+    public const string WaterFill = WaterOps.WaterIds.FillNode;
+    /// <summary>Take water away: <c>//drain</c> (Kiln.Water).</summary>
+    public const string WaterDrain = WaterOps.WaterIds.DrainNode;
     /// <summary>Everything: any base, "include protected", the admin limits group.</summary>
     public const string Admin = "shaper.admin";
 
@@ -40,6 +44,8 @@ public static class ShaperNodes
         (Chests, "set up loot chests"),
         (Zones, "set up Architect zones"),
         (Tuning, "change tool and block tuning"),
+        (WaterFill, "add water with Kiln Shaper (//set water, //fill water)"),
+        (WaterDrain, "drain water with Kiln Shaper (//drain)"),
         (Admin, "Kiln Shaper admin: any base, protected objects, the admin limits"),
     ];
 }

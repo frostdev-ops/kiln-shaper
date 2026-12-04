@@ -248,7 +248,7 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (value == 0) return;
-            material = value;
+            material = value; water = false;
             if (Materials.Choices.FirstOrDefault(c => c.Material == value) is { } c) PatternColour = c.Swatch;
             recent.Remove(value); recent.Insert(0, value); if (recent.Count > 5) recent.RemoveAt(5);
             OptionsChanged();
@@ -297,7 +297,8 @@ public sealed partial class ShaperPanel
         var s = session.Selection;
         if (s.Selection is null) return new("", "Mark an area first: left click one corner, right click the opposite corner.", false);
         string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? "the material" : "";
-        if (v.NeedsMaterial && material == 0) return new("", "Pick a material.", false);
+        if (WaterBlocked(v) is { } why) return new("", why, false);
+        if (v.NeedsMaterial && material == 0 && !water) return new("", "Pick a material.", false);
         if (v.Op == "replace" && fromMaterial is null) return new("", "Pick what to change: the Change slot, then a material.", false);
         string label = v.Op == "excavate" ? "Clear" : v.Label;
         string cells = $"{label} {s.Cells:N0} cells";
@@ -305,7 +306,8 @@ public sealed partial class ShaperPanel
         {
             "replace" => new($"{cells} · {Name(fromMaterial)} becomes {Name(material)}", "", true),
             "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" => new(cells, "", true),
-            _ => new($"{cells} · with {Name(material)}", "", true),
+            "drain" => new($"Drain water from {s.Cells:N0} cells", "", true),
+            _ => new($"{cells} · with {(water ? "Water" : Name(material))}", "", true),
         };
     }
 
@@ -332,9 +334,13 @@ public sealed partial class ShaperPanel
         if (v.Op == "masonry") p[ShaperToolIds.Kind] = v.Value ?? "BoxSolid";
         if (fromMaterial is { } from && (v.Op is "replace" or "tapestry" || v.Op == "brush" && v.Value == "replace")) p[ShaperToolIds.From] = from.ToString(CultureInfo.InvariantCulture);
         if (useSelectionSize && v.Kind == JobKind.Aimed && IsShape(v)) { p.Remove(ShaperToolIds.Radius); p.Remove(ShaperToolIds.Size); p.Remove(ShaperToolIds.Height); }
-        if (maskSurface || maskSolid || maskAir || maskCategory != "All")
+        // Water: Fill sends material=water (the server's water.set); Drain empties the marked area, so no radius (a radius
+        // drains a circle around the player). Neither takes a mask or a mix.
+        if (WaterFor(v)) p[ShaperToolIds.Material] = "water";
+        if (v.Op == "drain") { p.Remove(ShaperToolIds.Radius); p.Remove(ShaperToolIds.Size); }
+        if (!WaterTool(v) && (maskSurface || maskSolid || maskAir || maskCategory != "All"))
             p[ShaperToolIds.Mask] = string.Join(",", new[] { maskSurface ? "surface" : "", maskSolid ? "solid" : "", maskAir ? "air" : "", maskCategory == "All" ? "" : maskCategory.ToLowerInvariant() }.Where(x => x.Length > 0));
-        if (mix.Count > 0) p[ShaperToolIds.Pattern] = string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
+        if (!WaterTool(v) && mix.Count > 0) p[ShaperToolIds.Pattern] = string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
     }
 

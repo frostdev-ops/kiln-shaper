@@ -108,6 +108,7 @@ public sealed class PropsOperationsTests
     public void Non_unit_scale_is_refused_instead_of_silently_shrunk()
     {
         var f = new PropsFixture();
+        f.Props.ScaleAvailable = false; // a game build without Kiln's build.prop_scale
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3)) with { Scale = new(2) };
         var ctx = f.Context("prop-move", new ShaperArgs().Set("dx", 1), selection: new CuboidSelection(new(0, 0, 0, 8, 8, 8)));
         new MovePropsOperation(f.Props).Footprint(ctx, out var refusal);
@@ -251,6 +252,7 @@ public sealed class PropsOperationsTests
     public async Task Removing_scaled_props_warns_that_undo_restores_normal_size()
     {
         var f = new PropsFixture();
+        f.Props.ScaleAvailable = false; // a game build without Kiln's build.prop_scale
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3)) with { Scale = new(2) };
         var op = new DeletePropsOperation(f.Props);
         var ctx = f.Context("prop-delete", new ShaperArgs(), RequestFlags.Preview, new CuboidSelection(new(0, 0, 0, 8, 8, 8)));
@@ -361,6 +363,9 @@ internal sealed class PropsBackendFake : IPropWorld
     public readonly Dictionary<EntityId, int> IdentityStates = [];
     public bool LootChestsAvailable { get; set; } = true;
     public bool NetworkHoldsAvailable { get; set; } = true;
+    public bool ScaleAvailable { get; set; } = true;
+    /// <summary>The size each placement asked for (null: the template's own), in placement order.</summary>
+    public readonly List<float?> Scales = [];
     public PropIdentityState IdentityState(EntityId entity) => (PropIdentityState)IdentityStates.GetValueOrDefault(entity);
     public BuildOptions? LastOptions;
     public bool RefusePlace, DenyChanges;
@@ -368,13 +373,14 @@ internal sealed class PropsBackendFake : IPropWorld
     private uint next = 100;
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
     public IReadOnlyList<PlacedProp> Query(CellBox box) => Live.Values.ToArray();
-    public EntityId Place(PropTemplate t, WorldPosition p, Quaternion q, uint item, BuildOptions o)
+    public EntityId Place(PropTemplate t, WorldPosition p, Quaternion q, uint item, BuildOptions o, float? scale = null)
     {
         LastOptions = o;
         if (RefusePlace) return EntityId.None;
         Placements.Add((p, item, q));
+        Scales.Add(scale);
         var id = new EntityId(next++);
-        Live[id] = PropsFixture.Chair(id, p) with { Rotation = q, ItemId = item == uint.MaxValue ? 0 : item };
+        Live[id] = PropsFixture.Chair(id, p) with { Rotation = q, ItemId = item == uint.MaxValue ? 0 : item, Scale = new(scale ?? 1) };
         return id;
     }
     public bool Remove(EntityId e, BuildOptions o) { LastOptions = o; Removed.Add(e); return Live.Remove(e); }

@@ -25,6 +25,10 @@ public abstract class HistoryStepOperation : ShaperOperation
     /// <summary>True for redo.</summary>
     protected abstract bool Forward { get; }
 
+    /// <summary>An entry's name, with Shaper's rename when it has one (<see cref="HistoryLabels"/>).</summary>
+    private static string HistoryName(OperationContext ctx, long journal, string label) =>
+        ctx.Services?.HistoryLabels.For(journal, label) ?? label;
+
     /// <inheritdoc/>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
@@ -53,7 +57,7 @@ public abstract class HistoryStepOperation : ShaperOperation
         {
             var steps = list.Take(count).ToList();
             long cells = steps.Sum(e => e.Cells);
-            string what = steps.Count == 1 ? steps[0].Label : $"{steps.Count} changes";
+            string what = steps.Count == 1 ? HistoryName(ctx, steps[0].JournalId, steps[0].Label) : $"{steps.Count} changes";
             var preview = new ShaperArgs().Set("steps", steps.Count).Set("cells", cells).Set("to", steps[^1].JournalId);
             return OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
                 $"{(Forward ? "Redoing" : "Undoing")} {what} would change about {cells:N0} cell{(cells == 1 ? "" : "s")}."), 0, 0, preview);
@@ -72,12 +76,26 @@ public abstract class HistoryStepOperation : ShaperOperation
         if (done.Count == 0)
             return OperationOutcome.Refused(RefusalCode.Nothing, Forward ? "Nothing to redo." : "Nothing to undo.");
         long restored = done.Sum(s => s.CellsRestored), kept = done.Sum(s => s.CellsKept);
-        string said = done.Count == 1 ? done[0].Label : $"{done.Count} changes";
-        string text = string.Create(CultureInfo.InvariantCulture,
-            $"{(Forward ? "Redid" : "Undid")} {said}: {restored:N0} cell{(restored == 1 ? "" : "s")} {(Forward ? "changed again" : "back as they were")}.");
+        string said = done.Count == 1 ? HistoryName(ctx, done[0].JournalId, done[0].Label) : $"{done.Count} changes";
+        string back = Forward ? "changed again" : "back as they were";
+        var water = done.Where(s => s.HasWater).ToList();
+        var parts = new List<string>();
+        if (restored > 0 || water.Count == 0)
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{restored:N0} cell{(restored == 1 ? "" : "s")} {back}"));
+        // s4-water: Kiln.Water's K2 undo is best effort; it says how much water went back and, when some had moved on, why.
+        if (water.Count > 0) parts.Add($"{WaterOps.WaterWords.Volume(water.Sum(s => s.WaterRestored))} {back}");
+        // s6-adopt: steps that hold no cells (a loot chest's settings, props) say what they undid, not "0 cells".
+        bool cellFree = restored == 0 && kept == 0 && water.Count == 0 && list.Take(done.Count).All(e => e.Cells == 0);
+        string text = cellFree ? $"{(Forward ? "Redid" : "Undid")} {said}." : $"{(Forward ? "Redid" : "Undid")} {said}: {string.Join(" and ", parts)}.";
         if (kept > 0)
             text += string.Create(CultureInfo.InvariantCulture,
                 $" {kept:N0} cell{(kept == 1 ? " was" : "s were")} left alone because someone changed them since.");
+        foreach (var reason in water.Where(s => !s.Complete && !string.IsNullOrWhiteSpace(s.Reason))
+                     .Select(s => WaterOps.WaterWords.Sentence(s.Reason)).Distinct())
+            text += " " + reason;
+        foreach (var reason in done.Where(s => !s.Complete && !s.HasWater && !string.IsNullOrWhiteSpace(s.Reason))
+                     .SelectMany(s => s.Reason.Split("; ")).Select(Chests.ChestWords.Sentence).OfType<string>().Distinct())
+            text += " " + reason;
         if (done.Count < count) text += $" Stopped after {done.Count} of {count}.";
         var data = new ShaperArgs().Set("steps", done.Count).Set("cells", restored).Set("kept", kept);
         return OperationOutcome.Done(text, restored, done[^1].JournalId, data);
@@ -150,21 +168,22 @@ public sealed class HistoryOperation : ShaperOperation
         int undoFrom = Math.Min(offset, undo.Count), undoShown = Math.Clamp(undo.Count - undoFrom, 0, limit);
         int redoFrom = Math.Max(0, offset - undo.Count), redoShown = Math.Clamp(redo.Count - redoFrom, 0, limit - undoShown);
         var data = new ShaperArgs().Set("undo.total", undo.Count).Set("redo.total", redo.Count);
-        Fill(data, "undo", undo, undoFrom, undoShown);
-        Fill(data, "redo", redo, redoFrom, redoShown);
+        var labels = ctx.Services?.HistoryLabels;
+        Fill(data, "undo", undo, undoFrom, undoShown, labels);
+        Fill(data, "redo", redo, redoFrom, redoShown, labels);
         ResultPages.Mark(data, offset, undoShown + redoShown, total);
         string text = undo.Count == 0 ? "You have no changes to undo." : $"You can undo {undo.Count} change{(undo.Count == 1 ? "" : "s")}.";
         if (redo.Count > 0) text += $" {redo.Count} can be redone.";
         return Done(text + " The history is gone after a server restart.", data);
     }
 
-    private static void Fill(ShaperArgs data, string list, IReadOnlyList<HistoryEntry> entries, int from, int n)
+    private static void Fill(ShaperArgs data, string list, IReadOnlyList<HistoryEntry> entries, int from, int n, HistoryLabels? labels)
     {
         data.Set(list, n);
         for (int i = 0; i < n; i++)
         {
             var e = entries[from + i];
-            data.Set($"{list}.{i}.id", e.JournalId).Set($"{list}.{i}.label", e.Label).Set($"{list}.{i}.cells", e.Cells)
+            data.Set($"{list}.{i}.id", e.JournalId).Set($"{list}.{i}.label", labels?.For(e.JournalId, e.Label) ?? e.Label).Set($"{list}.{i}.cells", e.Cells)
                 .Set($"{list}.{i}.at", e.At.ToUnixTimeSeconds());
         }
     }

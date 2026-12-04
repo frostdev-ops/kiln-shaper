@@ -158,7 +158,9 @@ internal static class ClipboardProps
         var result = world.Query(selection.Bounds).Where(p => selection.Contains(ctx.World.CellOf(p.Position)) &&
             (p.Flags & PropFlags.Altar) == 0 && world.Catalogue.Resolve(p.Template.ToString()) is not null).ToArray();
         if (result.Length > ClipboardStore.MaxProps) throw new ClipboardLimitException();
-        if (result.Any(p => p.Scale != Vector3.One)) throw new ArgumentException("Scaled objects can't be copied or moved yet. Leave objects out for this selection.");
+        foreach (var p in result)
+            PropScales.Keep(p.Scale, world.ScaleAvailable, "An object stretched unevenly can't be copied or moved. Leave objects out for this selection.",
+                "This server can't place objects at a different size, so scaled objects can't be copied or moved. Leave objects out for this selection.");
         return result;
     }
     public static PropRecord Record(OperationContext ctx, PlacedProp p)
@@ -166,7 +168,8 @@ internal static class ClipboardProps
         var origin = ctx.World.Origin; double s = ctx.World.CellSize;
         var angles = Angles(p.Rotation);
         return new(p.Template, new((float)((p.Position.X - origin.X) / s), (float)((p.Position.Y - origin.Y) / s), (float)((p.Position.Z - origin.Z) / s)),
-            angles.Yaw, angles.Pitch, angles.Roll, IsAsymmetric: true, ItemId: p.ItemId, SourceId: p.Entity.Value);
+            angles.Yaw, angles.Pitch, angles.Roll, IsAsymmetric: true, ItemId: p.ItemId, SourceId: p.Entity.Value,
+            Scale: PropScales.Uniform(p.Scale) is { } size && !PropScales.IsNormal(size) ? size : 1);
     }
     public static WorldPosition Position(OperationContext ctx, PropRecord p) => new(
         ctx.World.Origin.X + p.Position.X * ctx.World.CellSize,

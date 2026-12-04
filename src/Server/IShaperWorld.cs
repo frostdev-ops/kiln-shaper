@@ -140,7 +140,18 @@ public interface IShaperEditGroup : IDisposable
 /// <param name="CellsKept">Cells left as they are because someone changed them since.</param>
 /// <param name="Complete">Everything went back.</param>
 /// <param name="Reason">Why not complete, in words.</param>
-public sealed record HistoryStep(long JournalId, string Label, long CellsRestored, long CellsKept, bool Complete, string Reason);
+public sealed record HistoryStep(long JournalId, string Label, long CellsRestored, long CellsKept, bool Complete, string Reason)
+{
+    /// <summary>Full cells of water put back or taken back (Kiln's <c>UndoResult.WaterRestored</c>, s4-water).</summary>
+    public double WaterRestored { get; init; }
+
+    /// <summary>Full cells of recorded water that could not be restored: it flowed or drained away, or a base now refuses
+    /// it (Kiln's <c>UndoResult.WaterMissing</c>). Under one cell is within Kiln's sampling and still complete.</summary>
+    public double WaterMissing { get; init; }
+
+    /// <summary>Whether this step moved, or meant to move, water.</summary>
+    public bool HasWater => WaterRestored > 0 || WaterMissing > 0;
+}
 
 /// <summary>One history entry.</summary>
 /// <param name="JournalId">Its id.</param>

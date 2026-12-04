@@ -128,7 +128,7 @@ public sealed class TuningTests
         Assert.DoesNotContain("NullReference", kiln.DumpLogs());
     }
 
-    private static string FindRoot()
+    internal static string FindRoot()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
         while (d is not null && !File.Exists(Path.Combine(d.FullName, "KilnShaper.csproj"))) d = d.Parent;

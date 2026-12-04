@@ -20,8 +20,11 @@ public interface IChestBackend
     ChestTarget? Find(EntityId chest);
     ChestRecord? Get(EntityId chest);
     IReadOnlyList<ChestRecord> All { get; }
-    ChestChange Set(EntityId chest, LootChestPolicy policy);
-    ChestChange Clear(EntityId chest);
+    /// <summary>Sets a chest's loot settings; with <paramref name="history"/> (an edit group's options) the change is part of
+    /// that undo step (Kiln 32.17's <c>LootChests.SetPolicy</c>), so undo and redo put the settings back.</summary>
+    ChestChange Set(EntityId chest, LootChestPolicy policy, BuildOptions? history = null);
+    /// <summary>Clears a chest's loot settings; with <paramref name="history"/>, as <see cref="Set"/>.</summary>
+    ChestChange Clear(EntityId chest, BuildOptions? history = null);
     EntityId Place(ChestLook look, WorldPosition at, BuildOptions options);
     bool Remove(EntityId chest, BuildOptions options);
     Task<bool> Jump(EntityId player, WorldPosition at);
@@ -128,6 +131,8 @@ public sealed class ChestOperation : ChestOperationBase
     }
 
     private const string PreviewKey = "m6.chests.preview";
+    /// <summary>History names: the chest and its settings are one step, so undo and redo take both.</summary>
+    public const string ChangeLabel = "Change loot chest", ClearLabel = "Clear loot chest", PlaceLabel = "Place loot chest";
     private sealed record PreviewStamp(long Seed, WorldPosition At, EntityId Chest, KeyValuePair<string, string>[] Args);
     private sealed record Prepared(string Action, WorldPosition At, ChestTarget? Target, ChestLook? Look, LootChestPolicy? Policy);
 
@@ -198,23 +203,35 @@ public sealed class ChestOperation : ChestOperationBase
                 return Bad("The chest or its settings changed. Preview it again before applying.");
             context.State.Extra.Remove(PreviewKey);
         }
-        if (p.Action == "clear") return ChestFeedback.Outcome(Backend.Clear(p.Target!.Chest), "Loot settings cleared. The chest and its contents stay.");
-        if (p.Action != "place") return ChestFeedback.Outcome(Backend.Set(p.Target!.Chest, p.Policy!), "Chest settings applied. Its look and contents stay.");
+        if (p.Action != "place")
+        {
+            // One undo step named for what it did: the change joins the group's transaction (a refused one records nothing).
+            bool clear = p.Action == "clear";
+            using var change = context.World.BeginGroup(context.Edit with { Label = clear ? ClearLabel : ChangeLabel });
+            var result = clear ? Backend.Clear(p.Target!.Chest, change.Options) : Backend.Set(p.Target!.Chest, p.Policy!, change.Options);
+            long journal = change.Commit();
+            string undo = context.Grant.HistoryEntries <= 0 ? " Undo is off on this server."
+                : clear ? " Undo puts the settings back." : " Undo puts the earlier settings back.";
+            var outcome = ChestFeedback.Outcome(result, (clear
+                ? "Loot settings cleared. The chest and its contents stay."
+                : "Chest settings applied. Its look and contents stay.") + undo);
+            return result.Ok ? outcome with { JournalId = journal } : outcome;
+        }
 
-        using var group = context.World.BeginGroup(context.Edit);
+        using var group = context.World.BeginGroup(context.Edit with { Label = PlaceLabel });
         var chest = Backend.Place(p.Look!, p.At, group.Options);
         if (chest.IsNone) return OperationOutcome.Refused(RefusalCode.WorldRefused, "The chest could not be placed there. Try another place.");
         bool configured = false;
         try
         {
-            var result = Backend.Set(chest, p.Policy!);
+            var result = Backend.Set(chest, p.Policy!, group.Options);
             // A freshly placed prop may not have its container yet. Retry this SAME entity, never place a second chest.
             for (int i = 0; result.Status == LootChestStatus.NotAChest && i < 4; i++)
             {
                 // The request's tick wait (Kiln's Scheduler.NextTick on a server), never a timer.
                 await context.NextTick();
                 context.Cancel.ThrowIfCancellationRequested();
-                result = Backend.Set(chest, p.Policy!);
+                result = Backend.Set(chest, p.Policy!, group.Options);
             }
             if (!result.Ok) return ChestFeedback.Outcome(result, "");
             configured = true;

@@ -33,7 +33,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         this.settings = settings;
         Registry = new OperationRegistry();
         Services = new ShaperServices(new KilnBuildWorld(), new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
-            new KeptAreas(), line => context.Log.Info(line));
+            new KeptAreas(), line => context.Log.Info(line)) { Water = new WaterOps.KilnWater() };
         Pipeline = new RequestPipeline(Services, new ShaperPolicy(new KilnPermissionSource(), settings), this,
             nextTick: async () => await context.Scheduler.NextTick());
     }
@@ -67,7 +67,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     {
         var state = Pipeline.StateOf(net.Player);
         state.Protocol = hello.Protocol;
-        Tools.WandHeldServer.Resync(net.Player);
+        Tools.WandHeldServer.Resync(net.Player, hello.ReadsHand);
         net.Reply(Welcome(net.Player, hello.Protocol));
     }
 
@@ -90,7 +90,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     public void LocalHello(EntityId player, ShaperHello hello)
     {
         Pipeline.StateOf(player).Protocol = hello.Protocol;
-        Tools.WandHeldServer.Resync(player);
+        Tools.WandHeldServer.Resync(player, hello.ReadsHand);
         SendTo(player, Welcome(player, hello.Protocol));
     }
 
@@ -134,7 +134,6 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         LoadKept();
         int before = Services.Kept.Chunks;
         var outcome = await Pipeline.Submit(caller, request);
-        if (request.Op == Tools.ShaperCommandTree.SchematicOp) trees?.SchematicsChanged();
         if (Services.Kept.Chunks != before) SaveKept();
         if (request.Payload != 0) Pipeline.StateOf(caller.Player).Extra.Remove(PayloadKey(request.Payload));
         return outcome;
@@ -148,9 +147,9 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         // s1-tools: // commands that take materials or schematic names get typed trees with Tab completion.
         if (Commands.DoubledPrefixAvailable)
         {
-            // Schematic names to complete: the player's server copies and the server library (M11), cached by the library.
+            // Blueprint names to complete: the typing player's server copies and the server library (M11), cached by the library.
             Tools.ShaperCommandTree.SchematicNames ??= Ops.SchemNames.For;
-            trees = new Tools.ShaperCommandTree(context, Services, RunCommand, m => context.Log.Warn(m));
+            trees = new Tools.ShaperCommandTree(Services, CanPourWater, RunCommand, m => context.Log.Warn(m));
         }
         commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, "<action> [words]",
             "Kiln Shaper: select and shape the world. /sh help lists the actions.", "shaper"));
@@ -158,6 +157,11 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         RegisterDoubled("blueprint");
         RegisterDoubled("bp");
     }
+
+    /// <summary>Whether Tab offers <c>water</c> to a player: an admin, or <c>shaper.water.fill</c> (read at each keystroke, so a
+    /// node given or taken shows at once). Not the console: water is poured where a player stands.</summary>
+    private bool CanPourWater(EntityId player) => !player.IsNone &&
+        (Pipeline.Policy.Permissions.Has(player, ShaperNodes.Admin) || Pipeline.Policy.Permissions.Has(player, ShaperNodes.WaterFill));
 
     private void RegisterDoubled(string id)
     {

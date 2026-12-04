@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.0: water, and Kiln 32.17
+
+Needs Kiln 0.2.0-dev.32.17 or newer, on the server and in every player's game.
+
+- **Water.** `//set water` fills your area, `//fill water [radius] [depth]` fills the hole around you and `//drain
+  [radius]` takes water away. Each is one undo step. Server owners give `shaper.water.fill` and `shaper.water.drain`
+  and choose how much one edit may change.
+- **Tab knows more, at once.** Materials a data pack adds, your own Blueprints and the server's show while you type,
+  with no wait after a save. The last name of a mix completes too (`stone:3,d` gives `stone:3,dirt`). `water` shows
+  only to players who may pour it.
+- **The Wand and the Brush answer at once.** Your game reads what is in your hand, so putting one away gives the mouse
+  back on the very next frame.
+- **Loot chest settings can be undone.** `//undo` puts a chest's earlier loot settings back and `//redo` brings the
+  change back. Placing a chest and setting it up is one step.
+- **Props keep their size.** Moving, turning, copying, pasting, stacking and Blueprints keep a resized prop's size,
+  where Shaper used to refuse it. Removing one and undoing brings it back at its size.
+- **Water pace per tier.** `waterColumnsPerStep` sets how many water columns the server pours or drains each tick:
+  admin 64, trusted 32, builder 16, limited 8.
+- **Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible/blueprints).** Share one by link straight away,
+  or sign in to list it for everyone.
+- **Esc no longer leaves Shaper mode.** It steps back as before; with nothing left to close it goes to the game.
+  <kbd>T</kbd> leaves Shaper mode.
+- Undoing a change with no blocks in it (props, loot chest settings) says what it undid instead of "0 cells".
+
 ## 0.2.1: the new panel
 
 - **Hold Tab for the tool ring.** Eight jobs sit in a ring around the crosshair: Fill & replace, Shapes, Ground, Props,

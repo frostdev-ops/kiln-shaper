@@ -28,8 +28,9 @@ public enum MirrorAxis
 /// <param name="IsAsymmetric">Whether this template cannot visually reproduce a reflected shape.</param>
 /// <param name="ItemId">Captured item metadata, not authorization to refund it; creative placement must default to no UsedItem.</param>
 /// <param name="SourceId">Original entity identity for removals; placement results clear it.</param>
+/// <param name="Scale">The prop's uniform size (1: as placed by default); finite and above 0. Every transform keeps it.</param>
 public sealed record PropRecord(Guid Template, Vector3 Position, double Yaw = 0, double Pitch = 0, double Roll = 0,
-    bool IsAsymmetric = false, uint ItemId = 0, ulong SourceId = 0);
+    bool IsAsymmetric = false, uint ItemId = 0, ulong SourceId = 0, float Scale = 1);
 
 /// <summary>Immutable clipboard with dense local cells, selection-membership bits and continuous prop transforms.
 /// Membership bits prevent an irregular selection's unselected bounding-box corners from clearing a destination.</summary>
@@ -65,6 +66,8 @@ public sealed class CellClipboard
         ArgumentNullException.ThrowIfNull(p);
         if (!float.IsFinite(p.Position.X) || !float.IsFinite(p.Position.Y) || !float.IsFinite(p.Position.Z) || !double.IsFinite(p.Yaw) || !double.IsFinite(p.Pitch) || !double.IsFinite(p.Roll))
             throw new ArgumentException("Prop transforms must be finite.", nameof(p));
+        if (!float.IsFinite(p.Scale) || !(p.Scale > 0))
+            throw new ArgumentException("A prop's size must be a number above 0.", nameof(p));
     }
     /// <summary>Rotates around +Y in multiples of 90 degrees (including negative rotations). Cells rotate about their
     /// centers; continuous props rotate about bounding-box corners. Four quarter turns recover the original.</summary>

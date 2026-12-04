@@ -86,7 +86,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 .Set("sizeX", singlePlace ? 1 : hi.X - lo.X).Set("sizeY", singlePlace ? 1 : hi.Y - lo.Y).Set("sizeZ", singlePlace ? 1 : hi.Z - lo.Z)
                 .Set("yaw", Angle("yaw")).Set("pitch", Angle("pitch")).Set("roll", Angle("roll"))
                 .Set("name", singlePlace ? plan.Changes[0].Template!.DisplayName : $"{plan.Changes.Length} props");
-            string warning = Id == "prop-delete" && plan.Changes.Any(change => change.Before?.Scale != Vector3.One)
+            string warning = Id == "prop-delete" && plan.Changes.Any(change => change.Before is { } before && PropScales.UndoLosesSize(before.Scale, Props.ScaleAvailable))
                 ? " Undo brings it back at normal size." : Id == "prop-duplicate" && plan.Changes.Any(change => change.PlainChestCopy)
                 ? " Copies are plain chests." : "";
             if (warning.Length > 0) data.Set("name", data.GetString("name") + "." + warning);
@@ -111,7 +111,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             EntityId placed = EntityId.None;
             if (change.Template is { } template)
             {
-                placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options);
+                placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
                 if (placed == EntityId.None) return FinishFailure("A prop couldn't be placed.");
             }
             if (change.Remove && change.Before is { } old && !Props.Remove(old.Entity, group.Options))
@@ -199,8 +199,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             {
                 if ((prop.Flags & PropFlags.Altar) != 0) throw new ArgumentException("Flame Altars can't be edited as props.");
                 var template = Props.Catalogue.Resolve(prop.Template.ToString()) ?? throw new ArgumentException("One of these props isn't safe to edit.");
-                if (Id != "prop-delete" && prop.Scale != Vector3.One)
-                    throw new ArgumentException("Scaled props can't be moved, turned or copied yet.");
+                float scale = Id == "prop-delete" ? 1 : PropScales.Keep(prop.Scale, Props.ScaleAvailable,
+                    "A prop stretched unevenly can't be moved, turned or copied.", "Scaled props can't be moved, turned or copied on this server.");
                 var target = Id is "prop-move" or "prop-duplicate" ?
                     new WorldPosition(prop.Position.X + delta.X, prop.Position.Y + delta.Y, prop.Position.Z + delta.Z) : prop.Position;
                 PropGeometry.Validate(target);
@@ -208,7 +208,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 // Moving a prop preserves its existing refund exactly. Copying is a new creative placement.
                 uint item = Id == "prop-duplicate" ? (refund ? template.ItemId : uint.MaxValue) : prop.ItemId is 0 or uint.MaxValue ? uint.MaxValue : prop.ItemId;
                 changes.Add(new(prop, Id == "prop-delete" ? null : template, target, rotation, item, Id != "prop-duplicate",
-                    Id == "prop-duplicate" && (Props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0));
+                    Id == "prop-duplicate" && (Props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0, scale));
             }
         }
         // Kiln's prop placement base check covers +/- 0.5 m, not only its anchor cell. The pipeline must
@@ -238,7 +238,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             throw new ArgumentException("Choose a valid turn angle.");
         return PropGeometry.Rotation(yaw, pitch, roll, args.GetBool("free"));
     }
-    private sealed record Change(PlacedProp? Before, PropTemplate? Template, WorldPosition Position, Quaternion Rotation, uint UsedItem, bool Remove, bool PlainChestCopy = false);
+    /// <param name="Scale">The size the prop is placed at (1: the template's own).</param>
+    private sealed record Change(PlacedProp? Before, PropTemplate? Template, WorldPosition Position, Quaternion Rotation, uint UsedItem, bool Remove,
+        bool PlainChestCopy = false, float Scale = 1);
     private static KeyValuePair<string, string>[] Arguments(ShaperArgs args) => args.Items.Where(p => p.Key != "preview.token").OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
     private string HoldWarning() => Id is "prop-move" or "prop-rotate" && !Props.NetworkHoldsAvailable
         ? " Couldn't check for holds on this server, so a hold on these props won't follow them." : "";

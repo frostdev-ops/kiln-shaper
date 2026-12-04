@@ -44,6 +44,10 @@ public sealed class FillHoleOperation : ShaperOperation
     /// <inheritdoc/>
     public override string Usage => "fill <material> <radius> [depth]";
 
+    /// <inheritdoc/>
+    /// <remarks><c>fill water</c> pours Kiln.Water into the same basin (s4-water).</remarks>
+    public override string? HandOff(ShaperRequest request) => WaterOps.WaterIds.NamesWater(request.Args) ? WaterOps.WaterIds.Fill : null;
+
     private sealed record Setup(CellPos Start, int Radius, int Depth, ICellPattern Pattern, CellBox Box);
 
     private Setup? Prepare(OperationContext ctx, out OperationOutcome? refusal)

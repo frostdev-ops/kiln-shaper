@@ -25,7 +25,7 @@ public sealed record MaterialEntry(int CellId, bool Building, string Name, strin
 /// The same names are used for parsing, Tab completion and messages. Unnamed materials (<c>Cell26</c>) have no name and stay
 /// out of completions, but their numbers still parse. Earlier forms still parse: the short name without "Terrain"
 /// (<c>SandDesert</c>), the display name (<c>Desert Sand</c>) and the full name (<c>TerrainSandDesert</c>). <c>air</c> is
-/// always a name, and <c>water</c> is one once it is supported (<see cref="KernelArgs.WaterPattern"/>). Immutable, any thread.</summary>
+/// always a name, and so is <c>water</c> (<c>//set water</c>, <c>//fill water</c>: Kiln.Water, s4-water). Immutable, any thread.</summary>
 public sealed class MaterialNameSet
 {
     private readonly Dictionary<string, byte> lookup = new(StringComparer.OrdinalIgnoreCase);
@@ -34,7 +34,7 @@ public sealed class MaterialNameSet
     /// <summary>No names: numbers and <c>air</c> only.</summary>
     public static MaterialNameSet Empty { get; } = From([]);
 
-    /// <summary>Every name a command can complete, sorted: the materials', <c>air</c>, and <c>water</c> once supported.</summary>
+    /// <summary>Every name a command can complete, sorted: the materials', <c>air</c> and <c>water</c>.</summary>
     public IReadOnlyList<string> Completions { get; private set; } = [];
 
     /// <summary>How many materials have a name.</summary>
@@ -142,8 +142,8 @@ public sealed class MaterialNameSet
             set.lookup.TryAdd(Canonical(m.DisplayName), (byte)m.CellId);
         foreach (var word in new[] { "air", KernelArgs.WaterWord }) set.lookup.Remove(word);
 
+        // "water" stays reserved but is no material: //set and //fill offer it themselves, to players with the water node.
         var completions = final.Values.Append("air");
-        if (KernelArgs.WaterPattern is not null) completions = completions.Append(KernelArgs.WaterWord);
         set.Completions = completions.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c, StringComparer.Ordinal).ToArray();
         set.Count = final.Count;
         return set;

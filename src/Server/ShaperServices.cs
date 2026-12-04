@@ -53,6 +53,13 @@ public sealed class ShaperServices
 
     /// <summary>Writes a line to the mod's log (info).</summary>
     public Action<string> Log { get; }
+
+    /// <summary>Simulated water (Kiln.Water, s4-water). The server sets Kiln's; until then, and in tests that don't set a
+    /// fake, water requests answer which Kiln they need.</summary>
+    public WaterOps.IShaperWater Water { get; set; } = WaterOps.UnavailableWater.Instance;
+
+    /// <summary>Undo entries renamed after they were made (a water edit that stopped partway, s4-water).</summary>
+    public HistoryLabels HistoryLabels { get; } = new();
 }
 
 /// <summary>Where a player stands and looks, for commands typed without coordinates. The server's implementation reads

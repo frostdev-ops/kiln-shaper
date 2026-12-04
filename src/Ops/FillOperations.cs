@@ -48,6 +48,10 @@ public sealed class SetOperation : PatternKernelOperation
     public override string Usage => "set <material or mix> [mask=...]";
 
     /// <inheritdoc/>
+    /// <remarks><c>set water</c> is Kiln.Water's, not a voxel pattern (s4-water).</remarks>
+    public override string? HandOff(ShaperRequest request) => WaterOps.WaterIds.NamesWater(request.Args) ? WaterOps.WaterIds.Set : null;
+
+    /// <inheritdoc/>
     protected override Func<SCellVolume, CoreSel, CellMask, ICellPattern, List<SCellChange>> Kernel => EditOperations.Set;
 }
 

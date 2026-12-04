@@ -62,7 +62,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 renderer.FallbackBudget = Math.Clamp(config.Value.FallbackFaceBudget, 100, 10000);
             renderSubscription = Events.On<RenderFrameEvent>(Frame);
             ListenForKeys();
-            if (session.Connected) RequestCatalog();
+            if (session.Connected) { RequestCatalog(); AskWaterStatus(); }
         }
     }
     public void Tick()
@@ -229,7 +229,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelResult(r) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text)) return;
+        if (ReadPanelResult(r) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterResult(r)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
         {
@@ -250,7 +250,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelRefusal(r) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text)) return;
+        if (ReadPanelRefusal(r) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterRefusal(r)) return;
         if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
         {
             // A newer automatic preview replaced this one (s2 review): never news. If it was the one on screen, build it
@@ -271,8 +271,10 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         if (!session.Connected) { ResetWorld(); return; }
         Drop();
-        if (!g.CanUse) Close();
-        else if (started) RequestCatalog();
+        if (!g.CanUse) { Close(); return; }
+        if (started) RequestCatalog();
+        // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
+        RefreshWaterStatus();
     });
     private void ResetWorld()
     {
@@ -281,7 +283,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = 0;
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
-        History.Replace([]); DisposePictures(); ResetBlueprints();
+        History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();
     }
     private void RequestCatalog()
     {

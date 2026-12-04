@@ -123,6 +123,10 @@ public sealed class RequestPipeline
         var state = StateOf(player);
         if (!Services.Registry.TryGet(request.Op, out var op))
             return No(RefusalCode.UnknownOperation, $"There's no Shaper action called \"{request.Op}\". Try /sh help.");
+        // One hop: an operation may name another that answers this request (set water -> water.set).
+        if (op.HandOff(request) is { } other && !other.Equals(op.Id, StringComparison.OrdinalIgnoreCase) &&
+            Services.Registry.TryGet(other, out var next))
+            op = next;
         var traits = op.TraitsFor(request);
         var grant = Grant(player);
         if (!grant.CanUse && (traits & OperationTraits.Public) == 0) return No(RefusalCode.NoPermission, grant.Text);
@@ -153,7 +157,10 @@ public sealed class RequestPipeline
 
         var cts = new CancellationTokenSource();
         var ctx = new OperationContext(caller, request, state, Services.World, grant, selection,
-            p => replies.Progress(player, p), p => replies.Preview(player, p), cts.Token, Services, nextTick);
+            p => replies.Progress(player, p), p => replies.Preview(player, p), cts.Token, Services, nextTick)
+        {
+            NodeCheck = node => grant.Admin || Policy.Permissions.Has(player, node),
+        };
         var footprint = op.Footprint(ctx, out var refusal);
         if (refusal is not null) { cts.Dispose(); return Task.FromResult(refusal); }
 

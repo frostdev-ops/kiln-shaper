@@ -101,6 +101,11 @@ public interface IShaperOperation
     /// <summary>Request-specific rights and budget declarations; defaults to the operation's traits.</summary>
     OperationTraits TraitsFor(ShaperRequest request) => Traits;
 
+    /// <summary>The id of another operation that answers this request instead, or null (s4-water: <c>set water</c> and
+    /// <c>fill water</c> go to the water operations). The pipeline asks once, before any check, so every check, the
+    /// permission node included, is the other operation's. Additive seam: defaults to null.</summary>
+    string? HandOff(ShaperRequest request) => null;
+
     /// <summary>A permission node needed besides <c>shaper.use</c> (<c>shaper.props</c>, <c>shaper.zones</c>), or null.</summary>
     string? PermissionNode { get; }
 
@@ -175,6 +180,13 @@ public sealed class OperationContext
 
     /// <summary>Whether this request only previews.</summary>
     public bool PreviewOnly => (Request.Flags & RequestFlags.Preview) != 0;
+
+    /// <summary>The player's permission check behind <see cref="Has"/>. The pipeline sets it (admins have every node).</summary>
+    public Func<string, bool>? NodeCheck { get; init; }
+
+    /// <summary>Whether the player has a permission node, for answers that depend on it (help, water.status). Without
+    /// <see cref="NodeCheck"/> (a context built by hand) only an admin grant has nodes.</summary>
+    public bool Has(string node) => NodeCheck?.Invoke(node) ?? Grant.Admin;
 
     /// <summary>The edit settings for Kiln.Build: the player's history owner, Kept or Temporary, bases and protection as
     /// the pipeline allowed them.</summary>

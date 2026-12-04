@@ -70,7 +70,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
     private static readonly HelpGroup[] Groups =
     [
         new("select", "Select", ShaperTabs.Select, ["pos1", "pos2", "sel", "wand", "expand", "contract", "shift"]),
-        new("fill", "Fill and shape", ShaperTabs.Shape, ["set", "replace", "fill", "sphere", "cyl", "walls", "outline"]),
+        new("fill", "Fill and shape", ShaperTabs.Shape, ["set", "replace", "fill", "drain", "sphere", "cyl", "walls", "outline"]),
         new("brushes", "Brushes", ShaperTabs.Brush, ["brush"]),
         new("clipboard", "Clipboard", ShaperTabs.Clipboard, ["copy", "paste", "cut", "rotate", "flip", "stack", "move"]),
         new("blueprints", "Blueprints", ShaperTabs.Schematics, ["schem"]),
@@ -92,6 +92,14 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         topic = topic switch { "shape" or "shapes" => "fill", "selection" => "select", "schematic" or "schematics" or "blueprint" or "bp" => "blueprints", _ => topic };
         var operations = services.Registry.All.Where(o => !services.Registry.IsStub(o.Id) && !o.Id.Contains('.')).ToArray();
         bool Visible(IShaperOperation op) => op.Tab == ShaperTabs.None || (ctx.Grant.Tabs & op.Tab) != 0;
+        // s4-water: water shows only to players with its nodes (shaper.water.fill / .drain).
+        bool fillWater = ctx.Has(WaterOps.WaterIds.FillNode), drainWater = ctx.Has(WaterOps.WaterIds.DrainNode);
+        bool WaterAllowed(IShaperOperation op) => op.PermissionNode switch
+        {
+            WaterOps.WaterIds.FillNode => fillWater,
+            WaterOps.WaterIds.DrainNode => drainWater,
+            _ => true,
+        };
         string title;
         var entries = new List<string>();
         if (topic.Length == 0)
@@ -108,17 +116,21 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         {
             if ((ctx.Grant.Tabs & group.Tab) == 0) return No(RefusalCode.TabNotAllowed, "Your group can't use those actions.");
             title = group.Label;
-            var matching = operations.Where(o => o.Tab == group.Tab && Visible(o))
+            var matching = operations.Where(o => o.Tab == group.Tab && Visible(o) && WaterAllowed(o))
                 .OrderBy(o => Array.IndexOf(group.First, o.Id) is var i && i >= 0 ? i : int.MaxValue)
                 .ThenBy(o => o.Id, StringComparer.Ordinal);
             entries.AddRange(matching.Select(o => "/sh " + o.Usage));
+            // s4-water: water rides on set and fill (Kiln.Water), so it has no actions of its own to list.
+            if (group.Key == "fill" && entries.Count > 0 && fillWater) entries.Insert(Math.Min(3, entries.Count), "/sh set water | /sh fill water [radius] [depth]");
             if (entries.Count == 0) entries.Add("No actions in this group are ready yet.");
         }
         else if (operations.FirstOrDefault(o => o.Id == topic) is { } action)
         {
             if (!Visible(action)) return No(RefusalCode.TabNotAllowed, "Your group can't use that action.");
+            if (!WaterAllowed(action)) return No(RefusalCode.NoPermission, WaterOps.WaterIds.NoPermission);
             title = action.Id;
             entries.Add("/sh " + action.Usage);
+            if (WaterHelp(action.Id, fillWater, drainWater) is { } water) entries.Add(water);
             if (action.Id == "brush")
                 entries.Add("//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 to 64). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each dab is its own undo step. Add at=x,y,z to apply one dab there at once.");
         }
@@ -128,6 +140,21 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         string next = page < pages.Count ? (topic.Length > 0 ? $" Next: /sh help {topic} {page + 1}." : $" Next: /sh help page={page + 1}.") : "";
         string text = $"Kiln Shaper help - {title} ({page}/{pages.Count}): {pages[page - 1]}{next} Every /sh action also works as //action.";
         return Done(text, new ShaperArgs().Set("page", page).Set("pages", pages.Count).Set("next", page < pages.Count ? page + 1 : -1));
+    }
+
+    /// <summary>The water lines of an action's help (s4-water) for a player with the fill and drain nodes as given, or
+    /// null.</summary>
+    internal static string? WaterHelp(string id, bool fill, bool drain)
+    {
+        string text = id switch
+        {
+            "set" => (fill ? "/sh set water fills the selection with water. Water flows, so it can spread past the area. " : "") +
+                     (drain ? "/sh set air leaves water alone: use /sh drain." : ""),
+            "fill" when fill => "/sh fill water [radius] [depth] fills the hole around you with water, up to your feet. The radius is in cells (8 if you leave it out).",
+            "drain" when drain => "Takes the water out of your selection, or with a radius, out of the round area around you (radius in cells; your group's water height sets the largest). Lakes and rivers can flow back. /sh undo puts back what hasn't been refilled since.",
+            _ => "",
+        };
+        return text.Length > 0 ? text.TrimEnd() : null;
     }
 
     private static List<string> Pack(IEnumerable<string> entries)

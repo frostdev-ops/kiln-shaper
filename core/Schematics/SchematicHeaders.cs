@@ -28,6 +28,9 @@ public sealed record ShaperMetadata
     public int? PropCount { get; init; }
     public string? ThumbnailReference { get; init; }
     public byte[]? ThumbnailPng { get; init; }
+    /// <summary>The size of each scaled prop, by its place in the file's prop list (Kiln's own prop entries have no size);
+    /// a prop not listed is at size 1. Each size is finite and above 0. Null or empty: the key is left out.</summary>
+    public IReadOnlyDictionary<int, float>? PropScales { get; init; }
 }
 
 /// <summary>A header-only snapshot; no cell decompression is performed.</summary>
@@ -57,7 +60,7 @@ public static class SchematicHeaders
         if (ReferenceEquals(input, output)) throw new ArgumentException("Use different input and output streams.");
         var (root, header) = Parse(input);
         var shaper = root["shaper"] as JsonObject ?? new JsonObject();
-        ValidateMetadata(metadata);
+        ValidateMetadata(metadata, header.PropCount);
         shaper["tags"] = new JsonArray(metadata.Tags.Select(t => (JsonNode?)JsonValue.Create(t)).ToArray());
         Set(shaper, "author", metadata.Author is null ? null : JsonValue.Create(metadata.Author));
         Set(shaper, "created", metadata.Created is null ? null : JsonValue.Create(metadata.Created.Value.ToString("O", CultureInfo.InvariantCulture)));
@@ -65,6 +68,8 @@ public static class SchematicHeaders
         Set(shaper, "propCount", metadata.PropCount is null ? null : JsonValue.Create(metadata.PropCount.Value));
         Set(shaper, "thumbnailRef", metadata.ThumbnailReference is null ? null : JsonValue.Create(metadata.ThumbnailReference));
         Set(shaper, "thumbnailPng", metadata.ThumbnailPng is null ? null : JsonValue.Create(Convert.ToBase64String(metadata.ThumbnailPng)));
+        Set(shaper, "propScales", metadata.PropScales is not { Count: > 0 } scales ? null : new JsonObject(scales.OrderBy(p => p.Key)
+            .Select(p => KeyValuePair.Create(p.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)JsonValue.Create(p.Value)))));
         if (root["shaper"] is null) root["shaper"] = shaper;
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(root);
         if (json.Length > MaxHeaderBytes) throw new ArgumentException("The blueprint header is too large.");
@@ -123,7 +128,7 @@ public static class SchematicHeaders
             double cellSize = (double?)root["cellSize"] ?? .5;
             if (!double.IsFinite(cellSize) || cellSize <= 0) throw new InvalidDataException("Invalid cell size.");
             int props = KilnReadableExtras(root);
-            ShaperMetadata? metadata = root["shaper"] is null ? null : ReadMetadata(root["shaper"]!.AsObject());
+            ShaperMetadata? metadata = root["shaper"] is null ? null : ReadMetadata(root["shaper"]!.AsObject(), props);
             Span<byte> packed = stackalloc byte[4];
             input.ReadExactly(packed);
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(packed);
@@ -168,7 +173,7 @@ public static class SchematicHeaders
         return count;
     }
 
-    private static ShaperMetadata ReadMetadata(JsonObject shaper)
+    private static ShaperMetadata ReadMetadata(JsonObject shaper, int propCount)
     {
         var result = new ShaperMetadata
         {
@@ -177,14 +182,32 @@ public static class SchematicHeaders
             Created = shaper["created"] is null ? null : DateTimeOffset.Parse((string)shaper["created"]!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             CellCount = (long?)shaper["cellCount"], PropCount = (int?)shaper["propCount"],
             ThumbnailReference = (string?)shaper["thumbnailRef"],
-            ThumbnailPng = shaper["thumbnailPng"] is null ? null : Convert.FromBase64String((string)shaper["thumbnailPng"]!)
+            ThumbnailPng = shaper["thumbnailPng"] is null ? null : Convert.FromBase64String((string)shaper["thumbnailPng"]!),
+            PropScales = shaper["propScales"] is null ? null : ReadScales(shaper["propScales"]!.AsObject()),
         };
-        ValidateMetadata(result);
+        ValidateMetadata(result, propCount);
         return result;
     }
 
-    private static void ValidateMetadata(ShaperMetadata metadata)
+    /// <summary>"propScales": { "&lt;index&gt;": size }, each index a plain whole number (no sign, no leading zero).</summary>
+    private static Dictionary<int, float> ReadScales(JsonObject scales)
     {
+        var result = new Dictionary<int, float>();
+        foreach (var (key, value) in scales)
+        {
+            int index = int.Parse(key, NumberStyles.None, CultureInfo.InvariantCulture);
+            if (index.ToString(CultureInfo.InvariantCulture) != key) throw new FormatException("A prop size's index must be a plain number.");
+            result[index] = (float)value!;
+        }
+        return result;
+    }
+
+    private static void ValidateMetadata(ShaperMetadata metadata, int propCount)
+    {
+        if (metadata.PropScales is { } scales)
+            foreach (var (index, scale) in scales)
+                if (index < 0 || index >= propCount || !float.IsFinite(scale) || !(scale > 0))
+                    throw new ArgumentException("A prop size must be above 0 and belong to a prop in the blueprint.");
         if (metadata.Tags is null || metadata.Tags.Any(t => string.IsNullOrWhiteSpace(t)) || metadata.CellCount < 0 || metadata.PropCount < 0)
             throw new ArgumentException("Tags must not be blank and counts must not be negative.");
         if (metadata.ThumbnailPng is { } png && (png.Length > MaxThumbnailBytes || !png.AsSpan().StartsWith(PngSignature)))

@@ -1,0 +1,612 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Kiln;
+using KilnShaper.Adapters;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Tools;
+using Ids = KilnShaper.Panel.ShaperToolIds;
+using Keys = KilnShaper.Panel.ShaperPreviewKeys;
+using CoreCell = KilnShaper.Core.Cell;
+using SinglePattern = KilnShaper.Core.Patterns.SinglePattern;
+
+namespace KilnShaper.WaterOps;
+
+/// <summary>The water operations' ids and permission nodes. <c>set water</c> and <c>fill water</c> are typed (and sent by
+/// the panel) as <c>set</c> and <c>fill</c>; those hand the request over (<see cref="IShaperOperation.HandOff"/>) before any
+/// check, so every check below is the water operation's own.</summary>
+public static class WaterIds
+{
+    /// <summary><c>set water</c>.</summary>
+    public const string Set = "water.set";
+
+    /// <summary><c>fill water [radius] [depth]</c>.</summary>
+    public const string Fill = "water.fill";
+
+    /// <summary><c>drain [radius]</c>.</summary>
+    public const string Drain = "drain";
+
+    /// <summary>Whether this server can edit water (a read).</summary>
+    public const string Status = "water.status";
+
+    /// <summary>Add water: <c>//set water</c>, <c>//fill water</c>.</summary>
+    public const string FillNode = "shaper.water.fill";
+
+    /// <summary>The material actions that take the word <c>water</c> (they hand off to <see cref="Set"/> and
+    /// <see cref="Fill"/>).</summary>
+    public static IReadOnlyList<string> MaterialOps { get; } = ["set", "fill"];
+
+    /// <summary>What help and the panel say to a player without the water nodes.</summary>
+    public const string NoPermission = "You don't have permission for water.";
+
+    /// <summary>Take water away: <c>//drain</c>.</summary>
+    public const string DrainNode = "shaper.water.drain";
+
+    /// <summary>Whether the request names water as its one material: <c>pattern=</c>, else <c>material=</c>, else the first
+    /// word (as <see cref="KernelArgs.Pattern"/> reads them). A mix with water is not this; it stays a refused pattern.</summary>
+    public static bool NamesWater(ShaperArgs args) =>
+        (args.Get(Ids.Pattern) ?? args.Get(Ids.Material) ?? args.Positional(0)) is { } word && KernelArgs.IsWater(word);
+}
+
+/// <summary>What the water operations share: Kiln.Water through <see cref="ShaperServices.Water"/>, a box marker and a
+/// token for the preview, <c>confirm</c> when this server keeps no undo history, one undo entry per edit labelled with
+/// its columns, progress and cancel between Kiln calls, and Kiln's reasons in plain words.
+/// <list type="bullet">
+/// <item>Bases: the pipeline checks the area first. Kiln checks every column again as it writes, the pour's one-cell
+/// fringe included: a player edits only bases they may build in, admins any base.</item>
+/// <item>Protected areas: Kiln checks building and terraforming zones for players (<c>RespectZones</c>); an admin's
+/// "include protected" skips them.</item>
+/// <item>Water is not a voxel and not destructive: altars and chests are never touched, so the protected-object check of
+/// cell edits does not apply.</item>
+/// </list></summary>
+public abstract class WaterOperation(ShaperServices services) : ShaperOperation
+{
+    /// <summary>The server's services.</summary>
+    protected ShaperServices Services { get; } = services;
+
+    /// <summary>The player state key of the last water preview.</summary>
+    public const string PreviewKey = "water.preview";
+
+    /// <summary>How long a preview's token may be applied.</summary>
+    public const long PreviewLifetimeMs = 10 * 60_000;
+
+    /// <summary>Progress every this many Kiln calls.</summary>
+    public const int ProgressEvery = 8;
+
+    /// <summary>The fewest and most columns a tick (the group setting <c>WaterColumnsPerStep</c>, held to this range).</summary>
+    public const int MinColumnsPerStep = 1, MaxColumnsPerStep = 256;
+
+    /// <summary>The player's group's water columns per server tick, held to 1 to 256 (a hand-edited file may say more).</summary>
+    protected int ColumnsPerStep(OperationContext ctx) => Math.Clamp(Limits(ctx).WaterColumnsPerStep, MinColumnsPerStep, MaxColumnsPerStep);
+
+    private readonly ConditionalWeakTable<OperationContext, Target> targets = new();
+
+    /// <summary>What a request aims at, decided before the checks.</summary>
+    /// <param name="Box">The area for the pipeline's base checks.</param>
+    /// <param name="Cells">Cells for the group's size limit (0: checked on the plan).</param>
+    /// <param name="Start">The cell it starts from (fill and a drain radius), frozen by a preview.</param>
+    /// <param name="Spans">The spans, when known before reading the world.</param>
+    protected sealed record Target(CellBox Box, long Cells, CellPos? Start, IReadOnlyList<CellBox>? Spans)
+    {
+        /// <summary>A fill's radius in cells.</summary>
+        public int Radius { get; init; }
+
+        /// <summary>A fill's depth in levels.</summary>
+        public int Depth { get; init; }
+    }
+
+    /// <summary>The spans to work on and the empty cells they hold (-1: not counted).</summary>
+    protected sealed record Work(IReadOnlyList<CellBox> Spans, long Cells);
+
+    /// <inheritdoc/>
+    public override ShaperTabs Tab => ShaperTabs.Shape;
+
+    /// <inheritdoc/>
+    public override bool SupportsPreview => true;
+
+    /// <inheritdoc/>
+    public override OperationTraits Traits => OperationTraits.Edits;
+
+    /// <summary>True when it takes water away.</summary>
+    protected abstract bool Drains { get; }
+
+    /// <summary>The history label: "Water: 412 columns".</summary>
+    protected abstract string Label(int columns);
+
+    /// <summary>The area, before the checks. <paramref name="frozen"/> is the start a preview pinned.</summary>
+    protected abstract Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal);
+
+    /// <summary>The spans, reading the world when it must.</summary>
+    protected virtual Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target) =>
+        Task.FromResult<(Work?, OperationOutcome?)>((new Work(target.Spans ?? [], -1), null));
+
+    /// <inheritdoc/>
+    public sealed override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        targets.Remove(ctx);
+        if (!Services.Water.Available)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeeds);
+            return OperationFootprint.None;
+        }
+        CellPos? frozen = null;
+        if (!ctx.PreviewOnly && ctx.Args.Get(Keys.Token) is { } token)
+        {
+            if (ctx.State.Extra.GetValueOrDefault(PreviewKey) is not WaterPreview saved || saved.Token != token || saved.Operation != Id ||
+                saved.Fingerprint != Fingerprint(ctx) || saved.Expires < Environment.TickCount64)
+            {
+                refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That water preview is out of date. Preview it again.");
+                return OperationFootprint.None;
+            }
+            frozen = saved.Start;
+        }
+        if (Aim(ctx, frozen, out refusal) is not { } target) return OperationFootprint.None;
+        targets.AddOrUpdate(ctx, target);
+        return new OperationFootprint(target.Box, target.Cells);
+    }
+
+    /// <inheritdoc/>
+    public sealed override async Task<OperationOutcome> RunAsync(OperationContext ctx)
+    {
+        if (!targets.TryGetValue(ctx, out var target)) return OperationOutcome.Refused(RefusalCode.BadArguments, "Choose the area and try again.");
+        targets.Remove(ctx);
+        var (work, refusal) = await Plan(ctx, target);
+        if (work is null) return refusal!;
+        int columns = WaterSpans.Columns(work.Spans);
+        if (columns == 0)
+            return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? "There's nothing to drain there." : "There's no open space for water there.");
+        // Kiln.Water has no caps of its own: the player's tier limits how much one water edit may change (0: no limit).
+        int limit = Limits(ctx).WaterColumnsPerEdit;
+        if (limit > 0 && columns > limit)
+            return OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
+                $"That's {columns:N0} columns of water. You can change up to {limit:N0} in one water edit. Choose a smaller area."));
+        bool undoOff = ctx.Grant.HistoryEntries <= 0;
+        string would = Would(columns, work.Cells);
+        if (ctx.PreviewOnly)
+        {
+            string token = Guid.NewGuid().ToString("N");
+            ctx.State.Extra[PreviewKey] = new WaterPreview(token, Id, Fingerprint(ctx), target.Start, Environment.TickCount64 + PreviewLifetimeMs);
+            var data = PreviewMarkers.Box(WaterSpans.Bounds(work.Spans), ctx.World, DisplayName).Set(Keys.Token, token).Set("columns", columns);
+            if (work.Cells >= 0) data.Set("cells", work.Cells);
+            return OperationOutcome.Done(would + (undoOff ? " It can't be undone on this server." : " Nothing has changed yet."), data: data);
+        }
+        if (undoOff && ctx.Caller.FromCommand && !Confirmed(ctx))
+            return OperationOutcome.Done($"{would} Undo is off on this server, so it can't be undone. To do it: {ConfirmationLine(ctx)}");
+        if (ctx.Args.Has(Keys.Token)) ctx.State.Extra.Remove(PreviewKey);
+        return await Apply(ctx, work.Spans, columns, undoOff);
+    }
+
+    private async Task<OperationOutcome> Apply(OperationContext ctx, IReadOnlyList<CellBox> spans, int columns, bool undoOff)
+    {
+        string label = Label(columns);
+        bool admin = ctx.Grant.Admin;
+        var player = ctx.Caller.Player;
+        var guard = Services.Guard;
+        Func<CellBox, bool>? mayEdit = admin ? null : area =>
+        {
+            var touched = guard.BasesTouching(player, area);
+            return touched.Count > 0 && touched.All(t => t.MayBuild);
+        };
+        int perStep = ColumnsPerStep(ctx);
+        var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, admin || ctx.Grant.Bases,
+            !(admin && ctx.Edit.IncludeProtected), mayEdit) { ColumnsPerStep = perStep };
+        IShaperWaterEdit edit;
+        try { edit = Services.Water.Begin(settings); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Services.Log($"Kiln Shaper {Id}: the water edit couldn't start: {e.Message}");
+            return OperationOutcome.Refused(RefusalCode.Unavailable, Services.Water.Available
+                ? "Water editing isn't available right now. Try again in a moment." : ShaperKilnVersion.WaterNeeds);
+        }
+        double added = 0, removed = 0;
+        int done = 0, calls = 0, sinceTick = 0;
+        string why = "";
+        bool canceled = false;
+        long journal;
+        using (edit)
+        {
+            foreach (var span in spans)
+            {
+                if (ctx.Cancel.IsCancellationRequested) { canceled = true; break; }
+                if (calls++ % ProgressEvery == 0) ctx.Progress(ShaperJobState.Running, done, columns, label);
+                int spanColumns = span.SizeX * span.SizeZ;
+                var r = Drains ? await edit.Clear(span) : await edit.Fill(span);
+                added += r.Added;
+                removed += r.Removed;
+                if (!r.Ok)
+                {
+                    done += Math.Clamp(r.Columns - r.Refused, 0, spanColumns);
+                    why = string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason;
+                    break;
+                }
+                done += spanColumns;
+                // Kiln waits a tick inside a call of several columns; one-column calls (round areas) wait here.
+                if ((sinceTick += spanColumns) >= perStep)
+                {
+                    sinceTick = 0;
+                    await ctx.NextTick();
+                }
+            }
+            journal = edit.Commit();
+        }
+        // Kiln named the entry for the planned columns when it began; name it for the columns done.
+        if (done != columns) Services.HistoryLabels.Rename(journal, Label(done));
+        ctx.Progress(ShaperJobState.Done, done, columns, label);
+        double volume = Drains ? removed : added;
+        long cells = (long)Math.Ceiling(volume);
+        string back = undoOff ? "Undo is off on this server." : Drains ? "//undo puts back what hasn't been refilled since." : "//undo takes back what's still there.";
+        string what = Drains ? $"drained {WaterWords.Volume(volume)} from {WaterWords.Columns(done)}" : $"{WaterWords.Volume(volume)} went into {WaterWords.Columns(done)}";
+        if (canceled)
+            return OperationOutcome.Refused(RefusalCode.Failed, volume > 0 ? $"Canceled after {done:N0} of {columns:N0} columns: {what}. {back}" : "Canceled. Nothing was changed.");
+        if (why.Length > 0)
+        {
+            Services.Log($"Kiln Shaper {Id} for {ctx.Caller.Name}: Kiln.Water stopped: {why}");
+            string plain = WaterWords.Plain(why);
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, volume > 0 ? $"{plain} Before that, {what}. {back}" : $"{plain} Nothing was changed.");
+        }
+        if (volume <= 0)
+            return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? "There was no water to drain there."
+                : "There was no room for more water there: it's already full of water or solid.");
+        var data = new ShaperArgs().Set("columns", done).Set("water", Math.Round(volume, 2));
+        string text = Drains
+            ? $"Drained {WaterWords.Volume(volume)} from {WaterWords.Columns(done)}. Lakes and rivers can flow back in. {back}"
+            : $"Water: {WaterWords.Volume(volume)} in {WaterWords.Columns(done)}. Water flows, so some may spread past the area. {back}";
+        if (ctx.Edit.Temporary)
+            text += " It's temporary: gone after a restart, except inside bases and kept areas, where the game saves water anyway.";
+        return OperationOutcome.Done(text, cells, journal, data);
+    }
+
+    /// <summary>The player's tier limits (the builder defaults for an unknown tier).</summary>
+    protected ShaperGroupLimits Limits(OperationContext ctx) => Services.Settings.Find(ctx.Grant.Group) ?? new ShaperGroupLimits();
+
+    /// <summary>The refusal for an area taller than the tier's <c>WaterMaxHeight</c> (0: no limit), or null.</summary>
+    protected OperationOutcome? TooTall(OperationContext ctx, int cells)
+    {
+        int limit = Limits(ctx).WaterMaxHeight;
+        return limit > 0 && cells > limit
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
+                $"That's {cells:N0} cells tall. You can change water up to {limit:N0} cells tall in one edit. Choose a smaller area."))
+            : null;
+    }
+
+    /// <summary>What it would do, for previews and the confirmation.</summary>
+    protected virtual string Would(int columns, long cells) => Drains
+        ? $"Drain would clear the water in {WaterWords.Columns(columns)}."
+        : cells >= 0
+            ? string.Create(CultureInfo.InvariantCulture, $"Water would fill up to {cells:N0} empty cell{(cells == 1 ? "" : "s")} in {WaterWords.Columns(columns)}.")
+            : $"Water would fill {WaterWords.Columns(columns)}.";
+
+    /// <summary>The request without its token and confirmation, and the selection it uses: what a preview binds.</summary>
+    private string Fingerprint(OperationContext ctx)
+    {
+        var words = ctx.Args.Items.Where(p => p.Key is not (Keys.Token or "preview.auto" or "confirm") && !IsConfirmWord(p))
+            .OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value);
+        var s = ctx.Selection;
+        string selection = s is null ? "-" : string.Create(CultureInfo.InvariantCulture,
+            $"{s.Shape}:{s.Bounds.X},{s.Bounds.Y},{s.Bounds.Z},{s.Bounds.SizeX},{s.Bounds.SizeY},{s.Bounds.SizeZ}:{s.CellCount}");
+        var flags = ctx.Request.Flags & ~RequestFlags.Preview;
+        return $"{Id}|{flags}|{selection}|{string.Join('&', words)}";
+    }
+
+    private static bool IsConfirmWord(KeyValuePair<string, string> p) =>
+        p.Key.StartsWith('#') && p.Value.Equals("confirm", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A typed <c>confirm</c> word (or <c>confirm=1</c>).</summary>
+    protected static bool Confirmed(OperationContext ctx) => ctx.Args.GetBool("confirm") || ctx.Args.Items.Any(IsConfirmWord);
+
+    /// <summary>The command to type to go ahead: the same words and <c>confirm</c>.</summary>
+    private static string ConfirmationLine(OperationContext ctx)
+    {
+        var words = ctx.Args.Items.Where(p => p.Key is not (Keys.Token or "preview.auto" or "confirm") && !IsConfirmWord(p))
+            .Select(p => p.Key.StartsWith('#') ? p.Value : p.Key + "=" + p.Value).ToList();
+        // The command line turns -t, -k and -p into request flags, so they are not in the arguments: put them back, with -k
+        // spelled out so a server that makes edits temporary by default still does the kept edit the player was asked about.
+        var flags = ctx.Request.Flags;
+        words.Add((flags & RequestFlags.Temporary) != 0 ? "-t" : "-k");
+        if ((flags & RequestFlags.IncludeProtected) != 0) words.Add("-p");
+        return "/sh " + ctx.Request.Op + " " + string.Join(' ', words) + " confirm";
+    }
+
+    /// <summary>The typed words that are not water, a switch or <c>confirm</c>: the numbers, in order.</summary>
+    protected static List<string> Numbers(OperationContext ctx)
+    {
+        var list = new List<string>();
+        for (int i = 0; ctx.Args.Positional(i) is { } w; i++)
+            if (!KernelArgs.IsWater(w) && !w.Equals("confirm", StringComparison.OrdinalIgnoreCase)) list.Add(w);
+        return list;
+    }
+
+    /// <summary>A whole number from <paramref name="key"/>, else the <paramref name="index"/>th typed number.</summary>
+    protected static bool Number(OperationContext ctx, string key, int index, int fallback, int min, int max, out int value, out bool given)
+    {
+        value = fallback;
+        var numbers = Numbers(ctx);
+        string? s = ctx.Args.Get(key) ?? (index < numbers.Count ? numbers[index] : null);
+        given = s is not null;
+        if (s is null) return true;
+        return int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) && value >= min && value <= max;
+    }
+
+    /// <summary>Where the request starts: the preview's cell, <c>pos=x,y,z</c>, or the player's feet.</summary>
+    protected static CellPos? StartOf(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        if (frozen is { } f) return f;
+        if (ctx.Args.Get("pos") is { } pinned)
+        {
+            if (ShaperArgs.TryParseCell(pinned, out var cell)) return cell;
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "pos= must be a cell: x,y,z.");
+            return null;
+        }
+        if (ctx.Services?.Players is { } players && players.TryGetPosition(ctx.Caller.Player, out var feet))
+            // a quarter cell up: standing exactly on the ground is the air cell above it
+            return ctx.World.CellOf(new WorldPosition(feet.X, feet.Y + ctx.World.CellSize / 4, feet.Z));
+        refusal = OperationOutcome.Refused(RefusalCode.Unavailable, "Kiln Shaper can't tell where you are right now. Try again in a moment.");
+        return null;
+    }
+}
+
+/// <summary>A water preview the player may apply: its token, what it was for and the start cell it pinned.</summary>
+public sealed record WaterPreview(string Token, string Operation, string Fingerprint, CellPos? Start, long Expires);
+
+/// <summary><c>set water</c> (and the panel's Fill with Water): fills the selection's open cells with water through Kiln's
+/// <c>Water.Fill</c>, which pours each column's empty volume, less the water already there, at its lowest open cell. Solid
+/// cells and blocks stay. One undo entry, "Water: N columns".</summary>
+public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(services)
+{
+    /// <inheritdoc/>
+    public override string Id => WaterIds.Set;
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Water";
+
+    /// <inheritdoc/>
+    public override string Usage => "set water";
+
+    /// <inheritdoc/>
+    public override string? PermissionNode => WaterIds.FillNode;
+
+    /// <inheritdoc/>
+    public override OperationTraits Traits => OperationTraits.Edits | OperationTraits.NeedsSelection;
+
+    /// <inheritdoc/>
+    protected override bool Drains => false;
+
+    /// <inheritdoc/>
+    protected override string Label(int columns) => "Water: " + WaterWords.Columns(columns);
+
+    /// <inheritdoc/>
+    protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        if (ctx.Selection is not { } s) return null;
+        if (ctx.Args.Has(Ids.Mask))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "Water fills every open cell in the selection. It can't use a mask.");
+            return null;
+        }
+        if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
+        return new Target(s.Bounds, s.CellCount, null, WaterSpans.OfSelection(s));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>A preview reads the cells to count the open ones (Kiln pours into cells that are neither ground nor a block);
+    /// an apply leaves the counting to Kiln.</remarks>
+    protected override async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
+    {
+        var spans = target.Spans ?? [];
+        if (!ctx.PreviewOnly || ctx.Selection is not { } s) return (new Work(spans, -1), null);
+        var box = s.Bounds;
+        if (box.Count > KernelOperation.ReadLimit) return (new Work(spans, -1), null);
+        Voxel[] voxels;
+        try { voxels = await ctx.World.ReadAsync(box); }
+        catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
+        {
+            return (new Work(spans, -1), null);
+        }
+        if (voxels.Length != box.Count) return (new Work(spans, -1), null);
+        long open = 0;
+        bool cuboid = s.CellCount == box.Count;
+        for (int i = 0; i < voxels.Length; i++)
+        {
+            if (!voxels[i].IsAir || voxels[i].IsBuilding) continue;
+            if (!cuboid && !s.Contains(new CellPos(box.X + i % box.SizeX, box.Y + i / box.SizeX % box.SizeY, box.Z + i / (box.SizeX * box.SizeY)))) continue;
+            open++;
+        }
+        if (open == 0) return (null, OperationOutcome.Refused(RefusalCode.Nothing, "There's no open space for water in the selection: it's all ground or blocks."));
+        return (new Work(spans, open), null);
+    }
+}
+
+/// <summary><c>fill water [radius] [depth]</c>: fills the hole around the player's feet with water, up to the level they
+/// stand on, the same basin <c>//fill</c> finds (<see cref="FloodFill"/>). Radius in cells (default
+/// <see cref="DefaultRadius"/>), depth in levels below the feet (default the radius, at most 128).</summary>
+public sealed class WaterFillOperation(ShaperServices services) : WaterOperation(services)
+{
+    /// <summary>The radius when none is given.</summary>
+    public const int DefaultRadius = 8;
+
+    /// <summary>The largest radius.</summary>
+    public const int MaxRadius = 64;
+
+    /// <inheritdoc/>
+    public override string Id => WaterIds.Fill;
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Water";
+
+    /// <inheritdoc/>
+    public override string Usage => "fill water [radius] [depth]";
+
+    /// <inheritdoc/>
+    public override string? PermissionNode => WaterIds.FillNode;
+
+    /// <inheritdoc/>
+    protected override bool Drains => false;
+
+    /// <inheritdoc/>
+    protected override string Label(int columns) => "Water: " + WaterWords.Columns(columns);
+
+    /// <inheritdoc/>
+    protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
+    {
+        if (!Number(ctx, Ids.Radius, 0, DefaultRadius, 1, MaxRadius, out int radius, out _))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, $"The radius must be a whole number from 1 to {MaxRadius}.");
+            return null;
+        }
+        // The depth is the water's height: the tier's WaterMaxHeight bounds it (0: only the read limit below does).
+        int height = Limits(ctx).WaterMaxHeight, maxDepth = height > 0 ? height : int.MaxValue;
+        if (!Number(ctx, FillHoleOperation.DepthKey, 1, Math.Min(radius, maxDepth), 1, maxDepth, out int depth, out _))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, height > 0
+                ? $"The depth must be a whole number from 1 to {height}." : "The depth must be a whole number from 1 up.");
+            return null;
+        }
+        if (StartOf(ctx, frozen, out refusal) is not { } start) return null;
+        CellBox box;
+        try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
+        catch (OverflowException)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That's past the edge of the world.");
+            return null;
+        }
+        if (box.Count > KernelOperation.ReadLimit)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, "That's too big to fill at once. Use a smaller radius or depth.");
+            return null;
+        }
+        return new Target(box, 0, start, null) { Radius = radius, Depth = depth };
+    }
+
+    /// <inheritdoc/>
+    protected override async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
+    {
+        var start = target.Start!.Value;
+        Voxel[] voxels;
+        try { voxels = await ctx.World.ReadAsync(target.Box); }
+        catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
+        {
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed."));
+        }
+        if (voxels.Length != target.Box.Count)
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed."));
+        await ctx.NextTick();
+        ctx.Cancel.ThrowIfCancellationRequested();
+        var volume = KernelOperation.Volume(target.Box, voxels, ctx.World.BlockOccupied);
+        long max = ctx.Grant.MaxCells > 0 ? ctx.Grant.MaxCells : long.MaxValue;
+        var flood = FloodFill.Run(volume, start.ToCore(), target.Radius, target.Depth, new SinglePattern(CoreCell.Of(1)), max);
+        if (flood.StartBlocked)
+            return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
+                "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want the water to reach."));
+        if (flood.TooMany)
+            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
+                $"That would fill more than {max:N0} cells. Use a smaller radius or depth.")));
+        if (flood.Changes.Count == 0)
+            return (null, OperationOutcome.Refused(RefusalCode.Nothing,
+                "There's no hole below you to fill here. Stand at the edge of the hole, at the height you want the water to reach."));
+        return (new Work(WaterSpans.OfCells(flood.Changes.Select(c => c.Position.ToKiln())), flood.Changes.Count), null);
+    }
+}
+
+/// <summary><c>drain [radius]</c>: takes the water away with Kiln's <c>Water.Clear</c> (the game's own clear), in the
+/// selection, or with a radius in the round area around the player: that many cells across each way, from that many
+/// below the feet to as many above.</summary>
+public sealed class DrainOperation(ShaperServices services) : WaterOperation(services)
+{
+    /// <inheritdoc/>
+    public override string Id => WaterIds.Drain;
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Drain water";
+
+    /// <inheritdoc/>
+    public override string Usage => "drain [radius]";
+
+    /// <inheritdoc/>
+    public override string? PermissionNode => WaterIds.DrainNode;
+
+    /// <inheritdoc/>
+    protected override bool Drains => true;
+
+    /// <inheritdoc/>
+    protected override string Label(int columns) => "Drain water: " + WaterWords.Columns(columns);
+
+    /// <inheritdoc/>
+    protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        // The round area is 2 × radius + 1 cells tall, so the tier's WaterMaxHeight sets the largest radius (0: no limit).
+        int height = Limits(ctx).WaterMaxHeight, maxRadius = height > 0 ? (height - 1) / 2 : int.MaxValue / 4;
+        if (!Number(ctx, Ids.Radius, 0, 0, 1, maxRadius, out int radius, out bool given))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments,
+                height <= 0 ? "The radius must be a whole number from 1 up."
+                : maxRadius >= 1 ? $"The radius must be a whole number from 1 to {maxRadius}."
+                : $"You can change water up to {height} cells tall in one edit, too little for a round area. Select an area to drain instead.");
+            return null;
+        }
+        if (!given)
+        {
+            if (ctx.Selection is not { } s)
+            {
+                refusal = OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area first, or give a radius around you: /sh drain 6.");
+                return null;
+            }
+            if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
+            return new Target(s.Bounds, s.CellCount, null, WaterSpans.OfSelection(s));
+        }
+        // Without a height limit only the size limit bounds the radius: refuse what surely exceeds it before building the
+        // area (the square inside the circle is in it, all 2 × radius + 1 cells tall).
+        long max = ctx.Grant.MaxCells;
+        double inside = 2.0 * Math.Floor(radius / Math.Sqrt(2)) + 1;
+        if (max > 0 && inside * inside * (2.0 * radius + 1) > max)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
+                $"That's more than {max:N0} cells, as much as you can change at once. Use a smaller radius."));
+            return null;
+        }
+        if (StartOf(ctx, frozen, out refusal) is not { } start) return null;
+        List<CellBox> disc;
+        try { disc = WaterSpans.Disc(start, radius); }
+        catch (OverflowException)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That's past the edge of the world.");
+            return null;
+        }
+        long cells = disc.Sum(d => d.Count);
+        return new Target(WaterSpans.Bounds(disc), cells, start, disc);
+    }
+}
+
+/// <summary><c>water.status</c>: whether this server can edit water, for the panel's Water tile (a read: its own budget).
+/// Answers <c>available</c> (0|1) and <c>text</c>.</summary>
+public sealed class WaterStatusOperation(ShaperServices services) : ShaperOperation
+{
+    /// <inheritdoc/>
+    public override string Id => WaterIds.Status;
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Water";
+
+    /// <inheritdoc/>
+    public override ShaperTabs Tab => ShaperTabs.Shape;
+
+    /// <inheritdoc/>
+    public override OperationTraits Traits => OperationTraits.Read;
+
+    /// <inheritdoc/>
+    public override string Usage => "water.status";
+
+    /// <inheritdoc/>
+    public override Task<OperationOutcome> RunAsync(OperationContext ctx)
+    {
+        bool on = services.Water.Available;
+        string text = on ? "Water editing works on this server." : ShaperKilnVersion.WaterNeeds;
+        // The panel greys the Water tile and Drain for a player without the node (the server still checks every edit).
+        return Done(text, new ShaperArgs().Set("available", on).Set("text", text)
+            .Set("fill", ctx.Has(WaterIds.FillNode)).Set("drain", ctx.Has(WaterIds.DrainNode)));
+    }
+}

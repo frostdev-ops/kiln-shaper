@@ -16,8 +16,11 @@ public interface IPropWorld
     PropActionResult MayChange(EntityId player, WorldPosition position, bool removal);
     bool LootChestsAvailable => true;
     bool NetworkHoldsAvailable => true;
+    /// <summary>The game build can place a prop at a size (Kiln's <c>build.prop_scale</c>, Kiln 32.17).</summary>
+    bool ScaleAvailable => false;
     PropIdentityState IdentityState(EntityId entity);
-    EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options);
+    /// <param name="scale">The prop's absolute uniform size; null: the template's own (as every placement before 32.17).</param>
+    EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null);
     bool Remove(EntityId entity, BuildOptions options);
 }
 
@@ -45,6 +48,9 @@ internal sealed class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IP
     public IReadOnlyList<PlacedProp> Query(CellBox box) => Build.Available ? Build.Props(box, PropFilter.All) : [];
     public bool LootChestsAvailable => LootChests.Available;
     public bool NetworkHoldsAvailable => NetEntityHolds.Available;
+#if KILN_3217
+    public bool ScaleAvailable => Build.PropScaleAvailable;
+#endif
     public PropIdentityState IdentityState(EntityId entity)
     {
         var state = PropIdentityState.None;
@@ -59,13 +65,16 @@ internal sealed class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IP
         return Gameplay.IsDenied(player, position, removal ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build, out _)
             ? PropActionResult.Refused("This area doesn't allow changing props.") : PropActionResult.Done();
     }
-    public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options) =>
-        Build.Available && MayChange(options.Actor, position, false).Ok ? Build.PlaceProp(template.Id, position, rotation, usedItem, ProtectedOptions(options)) : EntityId.None;
+    public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
+        Build.Available && MayChange(options.Actor, position, false).Ok ? Build.PlaceProp(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale)) : EntityId.None;
     public bool Remove(EntityId entity, BuildOptions options) => Build.Available && Build.Prop(entity) is { } prop &&
         MayChange(options.Actor, prop.Position, true).Ok && Build.RemoveProp(entity, ProtectedOptions(options));
-    private static BuildOptions ProtectedOptions(BuildOptions options) => new()
+    private static BuildOptions ProtectedOptions(BuildOptions options, float? scale = null) => new()
     {
         Actor = options.Actor, Flags = options.Flags | BuildFlags.RespectZones, Journal = options.Journal,
         LoadTimeout = options.LoadTimeout, Label = options.Label, Transaction = options.Transaction,
+#if KILN_3217
+        Scale = scale,
+#endif
     };
 }

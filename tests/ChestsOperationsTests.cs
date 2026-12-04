@@ -172,12 +172,13 @@ public sealed class ChestsOperationsTests
         public ChestTarget? Find(EntityId chest) => chest.Value == 42 ? new(chest, "Chest", new(1, 2, 3)) : null;
         public ChestRecord? Get(EntityId chest) => Find(chest) is { } target ? new(target, Policy ?? new() { Table = "custom:loot" }, true, false, 0) : null;
         public IReadOnlyList<ChestRecord> All => [Get(new(42))!];
-        public ChestChange Set(EntityId chest, LootChestPolicy policy)
+        public readonly List<BuildOptions?> SetHistory = [], ClearHistory = [];
+        public ChestChange Set(EntityId chest, LootChestPolicy policy, BuildOptions? history = null)
         {
-            LastSet = chest; Policy = policy;
+            LastSet = chest; Policy = policy; SetHistory.Add(history);
             return new(SetStatuses.Count == 0 ? LootChestStatus.Ok : SetStatuses.Dequeue());
         }
-        public ChestChange Clear(EntityId chest) { Clears++; return new(LootChestStatus.Ok); }
+        public ChestChange Clear(EntityId chest, BuildOptions? history = null) { Clears++; ClearHistory.Add(history); return new(LootChestStatus.Ok); }
         public EntityId Place(ChestLook look, WorldPosition at, BuildOptions options) { Placements++; return new(42); }
         public bool Remove(EntityId chest, BuildOptions options) { Removals++; return true; }
         public Task<bool> Jump(EntityId player, WorldPosition at) { Jumped = at; return Task.FromResult(true); }
@@ -199,7 +200,9 @@ public sealed class ChestsOperationsTests
         public WorldPosition CornerOf(CellPos p) => new(p.X * .5, p.Y * .5, p.Z * .5);
         public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) => throw new NotSupportedException();
         public int Groups { get; private set; }
-        public IShaperEditGroup BeginGroup(EditSettings settings) { Groups++; return new GroupFake(); }
+        public readonly List<string> Labels = [];
+        public readonly List<GroupFake> Opened = [];
+        public IShaperEditGroup BeginGroup(EditSettings settings) { Groups++; Labels.Add(settings.Label); var g = new GroupFake(); Opened.Add(g); return g; }
         public BuildOptions OptionsFor(EditSettings settings) => new();
         public Task<HistoryStep?> Undo(string owner) => Task.FromResult<HistoryStep?>(null);
         public Task<HistoryStep?> Redo(string owner) => Task.FromResult<HistoryStep?>(null);
@@ -209,9 +212,9 @@ public sealed class ChestsOperationsTests
         public void ForgetHistory(string owner) { }
         public long Release(CellBox box) => 0;
     }
-    private sealed class GroupFake : IShaperEditGroup
+    internal sealed class GroupFake : IShaperEditGroup
     {
-        public BuildOptions Options => new();
+        public BuildOptions Options { get; } = new() { Label = "group" };
         public PasteOptions PasteOptions(PasteOptions? from = null) => new();
         public long Commit() => 123;
         public void Dispose() { }

@@ -116,13 +116,21 @@ public enum ShaperJobState : byte
 /// <summary>Client to server, once the channel reaches the server: the client's protocol version.</summary>
 /// <param name="Protocol">The client's <see cref="ShaperProtocol.Version"/>.</param>
 /// <param name="ModVersion">The client's Kiln Shaper version, for the server's log.</param>
-public sealed record ShaperHello(int Protocol, string ModVersion) : INetMessage<ShaperHello>
+/// <param name="ReadsHand">The client reads its own held item (Kiln 32.17's <c>GameInput.HeldItem</c>), so the server need not
+/// poll this player's hand for the Shaper Wand and Brush (s6-adopt). A trailing byte: an older server leaves it unread and an
+/// older client sends none (read as false), so the protocol version stays.</param>
+public sealed record ShaperHello(int Protocol, string ModVersion, bool ReadsHand = false) : INetMessage<ShaperHello>
 {
     /// <inheritdoc />
-    public void Encode(NetWriter w) => w.VarInt(Protocol).String(ModVersion);
+    public void Encode(NetWriter w) => w.VarInt(Protocol).String(ModVersion).Bool(ReadsHand);
 
     /// <inheritdoc />
-    public static ShaperHello Decode(ref NetReader r) => new((int)r.VarInt(), r.String(64));
+    public static ShaperHello Decode(ref NetReader r)
+    {
+        int protocol = (int)r.VarInt();
+        string version = r.String(64);
+        return new(protocol, version, r.Remaining > 0 && r.Bool());
+    }
 }
 
 /// <summary>Server to client: what this player may do. Sent after <see cref="ShaperHello"/> and whenever the

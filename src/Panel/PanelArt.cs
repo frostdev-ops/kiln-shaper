@@ -154,6 +154,9 @@ public static class PanelArt
             ["settings"] = [Circle(12, 12, 3.5f), Circle(12, 12, 7), P(12, 2, 12, 5), P(12, 19, 12, 22), P(2, 12, 5, 12), P(19, 12, 22, 12),
                 P(5, 5, 7, 7), P(17, 17, 19, 19), P(19, 5, 17, 7), P(5, 19, 7, 17)],
             ["more"] = [Dot(6, 12), Dot(12, 12), Dot(18, 12)],
+            // s4-water: a drop (the Water tile), and waves with an arrow down (Drain)
+            ["water"] = [P(12, 3, 16.76f, 11.75f), Circle(12, 14.5f, 5.5f, -30, 210), P(7.24f, 11.75f, 12, 3), Circle(12, 14.5f, 3, 100, 160)],
+            ["op.drain"] = [P(3, 6, 6, 4, 9, 6, 12, 8, 15, 6, 18, 4, 21, 6), P(12, 11, 12, 21), P(8.5f, 17.5f, 12, 21, 15.5f, 17.5f)],
             ["brush.add"] = raise, ["brush.dig"] = dig, ["brush.smooth"] = smooth, ["brush.flatten"] = level,
             ["brush.paint"] = paint, ["brush.replace"] = swap,
             ["op.copy"] = [Rect(8, 8, 20, 20), P(4, 16, 4, 4, 16, 4)],

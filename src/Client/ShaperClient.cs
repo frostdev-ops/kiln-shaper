@@ -47,6 +47,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     // s3-brush: the Shaper Brush in the hand (no mode needed); it keeps the server's copy of its settings in step itself.
     private Tools.BrushController? brush;
     private Tools.IWandHeldSource? hands;
+    // s6-adopt review: what the last hello said about reading the hand, so a change is said again (the server polls the rest).
+    private readonly Tools.HandSaid handSaid = new();
     private volatile bool brushActive;
     private uint nextId;
     private uint helloSession = uint.MaxValue;
@@ -193,9 +195,13 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (GameClient.InGame && transport.CanSend && !GameClient.LocalPlayer.IsNone)
             {
                 helloSession = session;
-                transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version));
+                transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
             }
         }
+        // The game input started or stopped reading the hand in this world: say hello again, so the server polls the hand
+        // exactly while this client doesn't read it (otherwise a client that stops reading waits for a word that never comes).
+        else if (handSaid.Changed(hands?.ReadsHand == true) && transport.CanSend)
+            transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
         try { panel?.Tick(); }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
         // s1-tools: the Shaper Wand in the hand (no mode needed) takes the clicks while Shaper mode is off.
@@ -279,7 +285,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public void OnReady()
     {
         helloSession = GameClient.ClientWorldSession;
-        transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version));
+        transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
     }
 
     private void Reset()
