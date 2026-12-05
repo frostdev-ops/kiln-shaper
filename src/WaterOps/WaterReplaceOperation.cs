@@ -1,0 +1,271 @@
+using System.Globalization;
+using Kiln;
+using KilnShaper.Core.Masks;
+using KilnShaper.Core.Ops;
+using KilnShaper.Core.Patterns;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using Ids = KilnShaper.Panel.ShaperToolIds;
+
+namespace KilnShaper.WaterOps;
+
+/// <summary>Replace-to-water is a destructive terrain cut followed by a pour into only the cells actually cut. Both
+/// join the terrain transaction. On cancel/refusal the cut is restored by compare-and-write on that same transaction;
+/// water already poured stays, like other water operations, and the single undo entry can take it back.</summary>
+public sealed class WaterReplaceOperation(ShaperServices services) : KernelOperation
+{
+    public override string Id => "water.replace";
+    public override string DisplayName => "Replace with water";
+    public override string Usage => "replace <from material> water";
+    public override string? PermissionNode => WaterIds.FillNode;
+
+    public static bool NamesWater(ShaperArgs args) =>
+        (args.Get(Ids.Pattern) ?? args.Get(Ids.Material) ?? args.Positional(args.Has(Ids.From) ? 0 : 1)) is { } word && KernelArgs.IsWater(word);
+
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = null;
+        var from = KernelArgs.Materials(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0), out var error);
+        var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
+        if (from is null || mask is null)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            return null;
+        }
+        var targets = ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
+        return new KernelCall((v, s) => EditOperations.Replace(v, s, targets, new SinglePattern(default))) { Slices = true, Streams = true };
+    }
+
+    private ShaperGroupLimits Limits(OperationContext ctx) => services.Settings.Find(ctx.Grant.Group) ?? new();
+
+    public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        refusal = !services.Water.Available ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeeds)
+            : !ctx.World.DirectCells ? OperationOutcome.Refused(RefusalCode.Unavailable, "This server can't combine ground and water edits.")
+            : ctx.Selection is { } s && Limits(ctx).WaterMaxHeight is > 0 and var height && s.Bounds.SizeY > height
+                ? OperationOutcome.Refused(RefusalCode.TooLarge, $"That's {s.Bounds.SizeY:N0} cells tall. You can change water up to {height:N0} cells tall in one edit. Choose a smaller area.")
+                : null;
+        return refusal is not null ? OperationFootprint.None : base.Footprint(ctx, out refusal);
+    }
+
+    public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
+    {
+        var selection = ctx.Selection!;
+        var call = Prepare(ctx, out var refusal);
+        if (call is null) return refusal!;
+        bool streamed = KernelStream.Wanted(ctx, call, selection.Bounds);
+        KernelStream Stream() => new(ctx, call, CoreOf(selection), selection.Bounds, Border);
+        var scan = streamed ? Stream() : null;
+        KernelPlan? whole = null;
+        var columns = new HashSet<(int X, int Z)>();
+        long matched = 0;
+        int budget = Math.Clamp(services.Settings.PreviewFaces, 100, 50_000), faces = 0;
+        var pages = new List<ShaperPreviewPage>();
+        async Task Count(KernelPlan plan)
+        {
+            await ctx.OffTick("shaper.water.matches", cancel =>
+            {
+                foreach (var (p, _) in plan.Changes()) { cancel.ThrowIfCancellationRequested(); columns.Add((p.X, p.Z)); }
+                return true;
+            });
+            matched += plan.Count;
+            if (!ctx.PreviewOnly || faces >= budget || plan.Count == 0) return;
+            double cellSize = ctx.World.CellSize;
+            var origin = ctx.World.Origin;
+            var batch = await ctx.OffTick("shaper.water.preview", cancel =>
+                ProposedSurface.Build(ProposedSurface.Thinned(plan, budget - faces, cancel), ctx.Request.Id, cellSize, origin));
+            pages.AddRange(batch.Pages.Select(p => p with { Kind = PreviewKind.Repainted }));
+            faces += batch.Faces;
+        }
+        try
+        {
+            // Preflight every part before cutting: group limits and unreadable later tiles must not leave a hole.
+            if (scan is not null)
+            {
+                for (var part = await scan.Next(); part is not null; part = await scan.Next())
+                    using (part) await Count(part);
+                if (scan.Stopped is not null) return OperationOutcome.Refused(RefusalCode.Unavailable, "Part of the area couldn't be read. Nothing was changed.");
+            }
+            else
+            {
+                (whole, refusal) = await Plan(ctx);
+                if (whole is null) return refusal!;
+                await Count(whole);
+            }
+            ctx.Cancel.ThrowIfCancellationRequested();
+            if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, "Replace would change nothing here.");
+            if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
+            string material = ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0) ?? "that material";
+            if (byte.TryParse(material, out byte id)) material = KernelArgs.MaterialName(id);
+            string label = string.Create(CultureInfo.InvariantCulture, $"Replace with water: {matched:N0} cells");
+            bool undoOff = ctx.Grant.HistoryEntries <= 0;
+            if (ctx.PreviewOnly)
+            {
+                for (int i = 0; i < pages.Count; i++) ctx.Preview(pages[i] with { Page = i, Pages = pages.Count });
+                return OperationOutcome.Done($"Replace would turn {matched:N0} cells of {material} into water. Nothing has changed yet.",
+                    data: new ShaperArgs().Set("cells", matched).Set("faces", faces));
+            }
+            if (undoOff && ctx.Caller.FromCommand && !ctx.Args.GetBool("confirm") && !ctx.Args.Items.Any(p => p.Key.StartsWith('#') && p.Value.Equals("confirm", StringComparison.OrdinalIgnoreCase)))
+            {
+                string words = string.Join(' ', ctx.Args.Items.Select(p => p.Key.StartsWith('#') ? p.Value : p.Key + "=" + p.Value));
+                string flags = ctx.Edit.Temporary ? "-t" : "-k";
+                if (ctx.Edit.IncludeProtected) flags += " -p";
+                return OperationOutcome.Done($"Replace would turn {matched:N0} cells of {material} into water. Undo is off on this server. To do it: /sh replace {words} {flags} confirm");
+            }
+            return await ApplyWater(ctx, whole, streamed ? Stream() : null, label, material, undoOff);
+        }
+        finally { whole?.Dispose(); }
+    }
+
+    private OperationOutcome? ColumnLimit(OperationContext ctx, int columns) =>
+        Limits(ctx).WaterColumnsPerEdit is > 0 and var limit && columns > limit
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, $"That's {columns:N0} columns of water. You can change up to {limit:N0} in one water edit. Choose a smaller area.") : null;
+
+    private async Task<OperationOutcome> ApplyWater(OperationContext ctx, KernelPlan? whole, KernelStream? stream, string label, string material, bool undoOff)
+    {
+        using var group = ctx.World.BeginGroup(ctx.Edit with { Label = label });
+        if (ctx.State.Job is { } job) job.HistoryPending = true;
+        var cut = new CutRuns();
+        // Cancels arrive on the tick. Put the observed terrain back in that call: a stopping server may never run
+        // another tick. Leave the transaction open until any in-flight Water.Run has released its HoldWater lease.
+        using var restoreOnCancel = ctx.Cancel.Register(() => cut.RestoreNow(ctx, group.Options));
+        WaterOperation.Pass pass = default;
+        string failure = "";
+        bool canceled = false, restored = true, cutting = false, cutFault = false;
+        long journal;
+        try
+        {
+            using var first = whole is null ? await stream!.Next() ?? KernelPlan.Empty : null;
+            cutting = true;
+            var done = await CellIo.WriteAsync(ctx, whole ?? first!, label, more: stream is null ? null : stream.Next,
+                transaction: group, onWritten: cut.Add);
+            cutting = false;
+            canceled = ctx.Cancel.IsCancellationRequested;
+            if (!done.Succeeded || stream?.Stopped is not null) failure = "The world refused part of the ground change.";
+            if (!canceled && failure.Length == 0 && ColumnLimit(ctx, cut.Columns) is { } limit) failure = limit.Text;
+            if (!canceled && failure.Length == 0 && cut.Count > 0)
+            {
+                bool zones = !(ctx.Grant.Admin && ctx.Edit.IncludeProtected);
+                int perStep = Math.Clamp(Limits(ctx).WaterColumnsPerStep, WaterOperation.MinColumnsPerStep, WaterOperation.MaxColumnsPerStep);
+                var spans = cut.Runs.Select(r => r.Box).ToArray();
+                var pour = DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep, bottomUp: true);
+                var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, ctx.Grant.Admin || ctx.Grant.Bases, zones,
+                    ctx.Grant.Admin ? null : area =>
+                    {
+                        var bases = services.Guard.BasesTouching(ctx.Caller.Player, area);
+                        return bases.Count > 0 && bases.All(b => b.MayBuild);
+                    })
+                {
+                    SharedOptions = group.Options,
+                    ColumnsPerStep = pour.Pace,
+                };
+                using var water = services.Water.Begin(settings);
+                pass = await WaterOperation.Pour(ctx, water, pour, cut.Columns, label);
+                canceled = pass.Canceled || ctx.Cancel.IsCancellationRequested;
+                if (pass.Why is { Length: > 0 }) failure = WaterWords.Plain(pass.Why);
+            }
+        }
+        catch (OperationCanceledException) { canceled = true; }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            services.Log($"Kiln Shaper water.replace: {e.Message}");
+            failure = "The change couldn't finish.";
+            // Only a cell writer's fault can hide unobserved partial native writes. A failed water Begin (or planning
+            // the pour) has a fully observed cut, which can be restored even when undo history is disabled.
+            cutFault = cutting;
+        }
+        finally
+        {
+            // Kiln can throw after a native writer committed only some blocks. Those cells are in its transaction's
+            // journal, but the successful-write observer never saw them. Before water starts, reverse that whole entry.
+            if (cutFault)
+            {
+                journal = group.Commit();
+                try { restored = journal == 0 || await ctx.World.UndoEntry(journal) is { Complete: true }; }
+                catch (Exception e) when (e is not OutOfMemoryException) { restored = false; }
+            }
+            else
+            {
+                if (canceled || failure.Length > 0) restored = await cut.Restore(ctx, group.Options);
+                journal = group.Commit();
+            }
+        }
+        ctx.Progress(ShaperJobState.Done, cut.Count, cut.Count, label);
+        string back = undoOff ? "Undo is off on this server." : "//undo takes back what's still there.";
+        if (canceled || failure.Length > 0)
+        {
+            string ground = restored ? "The terrain is back as it was." : "Some terrain couldn't be put back.";
+            string water = pass.Added > 0 ? $" {WaterWords.Volume(pass.Added)} was poured and stays. {back}" : restored ? " No water was poured." : $" {back}";
+            return new(false, canceled ? RefusalCode.Failed : RefusalCode.WorldRefused,
+                (canceled ? "Canceled." : failure) + " " + ground + water, 0, journal);
+        }
+        if (cut.Count == 0) return OperationOutcome.Refused(RefusalCode.Nothing, "Replace would change nothing here: those cells changed in the meantime.");
+        return OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
+            $"Replaced {cut.Count:N0} cells of {material} with water ({WaterWords.Volume(pass.Added)} poured). Water flows, so some may spread past the area. {back}")
+            + (ctx.Edit.Temporary ? " It's temporary: gone after a restart, except inside bases and kept areas, where the game saves water anyway." : ""),
+            cut.Count, journal, new ShaperArgs().Set("cells", cut.Count).Set("water", Math.Round(pass.Added, 2)).Set("columns", cut.Columns));
+    }
+
+    // Compact y-runs of the exact successful compare masks, including the original raw value for cancellation. Unlike
+    // retaining dense plans, this keeps streamed edits bounded by their actual changed runs (the journal also holds cells).
+    private sealed class CutRuns
+    {
+        public readonly List<(CellBox Box, Voxel Before)> Runs = [];
+        private readonly HashSet<(int, int)> columns = [];
+        public int Columns => columns.Count;
+        public long Count { get; private set; }
+        public void Add(CellIo.ChunkWrite write)
+        {
+            var b = write.Box;
+            for (int z = 0; z < b.SizeZ; z++)
+            for (int x = 0; x < b.SizeX; x++)
+            for (int y = 0; y < b.SizeY;)
+            {
+                int i = x + b.SizeX * (y + b.SizeY * z);
+                if (!write.Mask[i]) { y++; continue; }
+                int start = y;
+                var before = write.Expected[i];
+                while (++y < b.SizeY && write.Mask[i = x + b.SizeX * (y + b.SizeY * z)] && write.Expected[i] == before) { }
+                Runs.Add((new(b.X + x, b.Y + start, b.Z + z, 1, y - start, 1), before));
+                Count += y - start; columns.Add((b.X + x, b.Z + z));
+            }
+        }
+
+        private int restoredRuns;
+        private bool complete = true;
+
+        public bool RestoreNow(OperationContext ctx, BuildOptions options)
+        {
+            while (restoredRuns < Runs.Count) RestoreOne(ctx, options);
+            return complete;
+        }
+
+        public async Task<bool> Restore(OperationContext ctx, BuildOptions options)
+        {
+            var pace = new CellIo.Pacer(ctx, CellIo.ObjectsPerTick(ctx), throwOnCancel: false);
+            while (restoredRuns < Runs.Count)
+            {
+                await pace.Step();
+                // A cancel can restore the remaining runs during the wait. Never restore a run twice, nor mistake
+                // one already put back by that callback for a compare conflict.
+                RestoreOne(ctx, options);
+            }
+            return complete;
+        }
+
+        private void RestoreOne(OperationContext ctx, BuildOptions options)
+        {
+            if (restoredRuns >= Runs.Count) return;
+            var (box, before) = Runs[restoredRuns++];
+            try
+            {
+                int n = (int)box.Count;
+                var r = CellIo.Write(ctx.World, new(box, Enumerable.Repeat(before, n).ToArray(), new Voxel[n], Enumerable.Repeat(true, n).ToArray(), n), options);
+                if (r.Refusal != CellWriteRefusal.None || r.CellsChanged != n) complete = false;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { complete = false; }
+        }
+    }
+}

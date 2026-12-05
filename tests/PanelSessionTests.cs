@@ -30,6 +30,8 @@ public sealed class PanelSessionTests
         public event Action<ShaperResult>? Result;
         public event Action<ShaperRefusal>? Refusal;
         public event Action<ShaperPreview>? Preview;
+        public int ResultListeners => Result?.GetInvocationList().Length ?? 0;
+        public int RefusalListeners => Refusal?.GetInvocationList().Length ?? 0;
         public void Answer(uint id, bool ok = true, ShaperArgs? data = null) => Result?.Invoke(new(id, "set", ok, 8, 1, "Done", data ?? ShaperArgs.Empty));
         public void Surface(uint id, int count = 0) => Preview?.Invoke(new(id, PreviewKind.Repainted, .5, default, Enumerable.Repeat(new BuildSurfaceFace(new(0, 0, 0), BuildFaceDirection.PositiveY, 1, BuildBlockKind.Terrain), count).ToArray(), false, count));
         public void Changed() => SelectionChanged?.Invoke(Selection);

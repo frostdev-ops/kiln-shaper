@@ -35,6 +35,10 @@ public sealed record WaterEditSettings(EntityId Actor, string Label, bool Tempor
     /// <c>WaterColumnsPerStep</c>, 1 to 256. A drain in slabs passes <see cref="DrainPlan.Pace"/>: as many of its shorter
     /// columns as cost the same a tick.</summary>
     public int ColumnsPerStep { get; init; } = Server.ShaperGroupLimits.DefaultWaterColumnsPerStep;
+
+    /// <summary>Join a terrain edit's transaction instead of opening another entry (replace-to-water). The caller owns
+    /// it: it commits only after every water call and any canceled terrain restoration has finished.</summary>
+    public BuildOptions? SharedOptions { get; init; }
 }
 
 /// <summary>One open water edit: every call joins the same undo entry until <see cref="Commit"/>.</summary>

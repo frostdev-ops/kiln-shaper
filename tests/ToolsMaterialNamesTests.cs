@@ -275,12 +275,13 @@ public sealed class ToolsMaterialNamesTests : IDisposable
     }
 
     [Fact]
-    public void Tab_offers_water_only_after_set_and_fill_and_only_with_the_water_node()
+    public void Tab_offers_water_for_set_fill_and_the_replace_target_only_with_the_water_node()
     {
         var (kiln, ada, _) = Loaded();
         using var __ = kiln;
         Assert.DoesNotContain("water", Complete(kiln, ada, "//set w"));
         Assert.DoesNotContain("water", Complete(kiln, ada, "//fill w"));
+        Assert.DoesNotContain("water", Complete(kiln, ada, "//replace stone w"));
         // without the node a typed line still reaches Kiln Shaper, which says why
         var r = kiln.RunCommand(ada, "//set water");
         Assert.True(r.Found);
@@ -291,7 +292,7 @@ public sealed class ToolsMaterialNamesTests : IDisposable
         Assert.Contains("water", Complete(kiln, ada, "//set w"));
         Assert.Contains("water", Complete(kiln, ada, "//fill w"));
         Assert.DoesNotContain("water", Complete(kiln, ada, "//replace w"));
-        Assert.DoesNotContain("water", Complete(kiln, ada, "//replace stone w"));
+        Assert.Contains("water", Complete(kiln, ada, "//replace stone w"));
         Assert.DoesNotContain("water", Complete(kiln, ada, "//sphere w"));
         foreach (var line in new[] { "//set water", "//set water -t", "//fill water 4" })
         {

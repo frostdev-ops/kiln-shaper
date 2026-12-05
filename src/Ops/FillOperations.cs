@@ -173,6 +173,9 @@ public sealed class ReplaceOperation : KernelOperation
     public override string Usage => "replace <from material> <material or mix>";
 
     /// <inheritdoc/>
+    public override string? HandOff(ShaperRequest request) => WaterOps.WaterReplaceOperation.NamesWater(request.Args) ? "water.replace" : null;
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;

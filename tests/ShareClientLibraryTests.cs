@@ -31,6 +31,38 @@ public sealed class ShareClientLibraryTests
         Assert.True(actions.Completion.IsCompleted, "The client task did not finish."); await actions.Completion;
         actions.Tick();
     }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Save_Blueprint_saves_the_selected_source_and_pulls_to_this_PC(bool selection)
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "save-blueprint-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            byte[] file = ShareTests.FileBytes(8);
+            var session = new PanelSessionTests.Session();
+            using var http = new HttpClient(new ShareTests.FakeHttp(_ => throw new InvalidOperationException("Saving needs no website.")));
+            using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+            var save = typeof(SharePanelActions).GetMethod("SaveBlueprint");
+            Assert.NotNull(save);
+            save.Invoke(actions, ["My Build", selection]);
+            await Drive(actions, session, (op, args) =>
+            {
+                if (op == "copy") return new();
+                if (op == "schem") { Assert.Equal("save", args.GetString("action")); Assert.Equal("my_build", args.GetString("name")); Assert.Equal(!selection, args.GetBool("clipboard")); return new ShaperArgs().Set("saved.name", "my build"); }
+                if (args.GetString("phase") == "begin")
+                { Assert.Equal("my build", args.GetString("name")); return new ShaperArgs().Set("length", file.Length).Set("sha256", Convert.ToHexString(SHA256.HashData(file))); }
+                int offset = args.GetInt("offset"); return ShareTransferPages.Encode(new(offset, file[offset..]));
+            });
+            Assert.Equal(file, File.ReadAllBytes(Path.Combine(root, "my_build.kschem")));
+            Assert.DoesNotContain(session.Sent, r => r.Op == "copy");
+            Assert.Equal("schem", session.Sent[0].Op);
+            if (selection) Assert.Equal(session.Selection.Selection, session.Sent[0].Selection);
+            else Assert.Null(session.Sent[0].Selection);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Theory] [InlineData("share.library", true)] [InlineData("schem", true)] [InlineData("schem", false)]
     public async Task Forwarded_pull_commands_accept_positional_names_and_a_library_flag(string op, bool library)
     {

@@ -4,8 +4,8 @@ using KilnShaper.Protocol;
 namespace KilnShaper.Panel;
 
 /// <summary>s4-water: Water in the material picker and the Drain variant. Water is not a Build material (no byte), so the
-/// main slot holds it as a flag: Fill sends <c>material=water</c> (the server hands it to water.set), every other material
-/// tool waits for a real material, and water is never mixed or masked. <c>water.status</c> greys the tile and Drain with
+/// main slot holds it as a flag: Fill and Replace send <c>material=water</c> (the server hands it to water operations),
+/// other material tools wait for a real material, and water is never mixed or masked in the picker. <c>water.status</c> greys the tile and Drain with
 /// the server's own words when it can't edit water, and with <see cref="NoWaterPermission"/> for a player without
 /// <c>shaper.water.fill</c> (the tile) or <c>shaper.water.drain</c> (Drain). It is asked again when the grant changes,
 /// which the server sends whenever permissions change.</summary>
@@ -15,10 +15,10 @@ public sealed partial class ShaperPanel
     internal static readonly Color WaterColour = new(84, 160, 232, 170);
 
     /// <summary>Why a material tool other than Fill can't use Water.</summary>
-    internal const string WaterOnlyFill = "Water works with Fill only. Pick a material.";
+    internal const string WaterOnlyFill = "Water works with Fill and Replace only. Pick a material.";
 
     /// <summary>The More options line in place of the masks for Fill with Water and for Drain.</summary>
-    internal const string WaterNoMask = "Masks don't change water: it fills or drains every open cell in the area.";
+    internal const string WaterNoMask = "Water can't be mixed. Replace uses the chosen material's cells; Fill and Drain use the open cells.";
 
     /// <summary>What the Water tile and Drain say to a player without the water nodes.</summary>
     internal const string NoWaterPermission = WaterOps.WaterIds.NoPermission;
@@ -47,7 +47,7 @@ public sealed partial class ShaperPanel
         {
             if (disposed) return;
             if (WaterDenied(waterFill) is { } why) { Message = why; return; }
-            water = true;
+            water = true; air = false;
             mix.Clear();
             PatternColour = WaterColour;
             flyoutOpen = false;
@@ -73,7 +73,7 @@ public sealed partial class ShaperPanel
     {
         if (r.Id != waterId || waterId == 0) return false;
         waterId = 0;
-        if (!r.Ok) return true;
+        if (!r.Ok) { Message = "Water availability could not be checked. " + r.Text; return true; }
         waterKnown = true;
         waterOn = r.Data.GetBool("available");
         waterFill = r.Data.GetBool("fill", true);
@@ -88,6 +88,7 @@ public sealed partial class ShaperPanel
     {
         if (r.Id != waterId || waterId == 0) return false;
         waterId = 0;
+        Message = "Water availability could not be checked. " + r.Text + " The server will check your water change when you preview it.";
         return true;
     }
 
@@ -111,7 +112,7 @@ public sealed partial class ShaperPanel
     private string? WaterBlocked(JobVariant v)
     {
         if (!WaterTool(v)) return null;
-        if (WaterFor(v) && v.Op != "set") return WaterOnlyFill;
+        if (WaterFor(v) && v.Op is not ("set" or "replace")) return WaterOnlyFill;
         return WaterDenied(v.Op == "drain" ? waterDrain : waterFill);
     }
 
@@ -120,7 +121,8 @@ public sealed partial class ShaperPanel
 
     /// <summary>What the picker says under a hovered Water tile.</summary>
     private string WaterNote() => WaterDenied(waterFill)
-        ?? "Water: fills the open cells of the area. It works with Fill only and can't be mixed.";
+        ?? (!waterKnown ? "Water availability hasn't been checked yet. The server checks each preview. " : "")
+            + "Water fills open space in the marked area with Fill, or takes the place of the chosen material with Replace. Not a brush. It can flow beyond the area, and drained water can flow back.";
 
     /// <summary>Water's picture: the drop glyph in water's colour (dimmed when the player can't use water here).</summary>
     private UiImage? WaterPicture() => WaterDenied(waterFill) is not null ? GlyphImage("water", 120, 128, 140) : GlyphImage("water", 120, 190, 245);

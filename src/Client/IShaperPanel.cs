@@ -60,4 +60,16 @@ public interface IShaperPanel : IDisposable
 
     /// <summary>The tool in use for the mode badge ("Fill &amp; replace", "Ball"), or null for Select (panel-fix).</summary>
     string? ToolName => null;
+
+    /// <summary>The current tool's live settings for the badge, not the last browsed card.</summary>
+    string? ToolSummary => ToolName;
+
+    /// <summary>The tool picker is showing: use its hints instead of world-click hints.</summary>
+    bool PickerOpen => false;
+
+    /// <summary>Tab is still held: releasing picks. A tapped-open picker instead advertises Tab to close.</summary>
+    bool PickerHeld => false;
+
+    /// <summary>Open the current tool's settings, without holding Tab or choosing the tool again. G closes them again.</summary>
+    void OpenToolSettings() { Toggle(); }
 }

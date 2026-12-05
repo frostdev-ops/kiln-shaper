@@ -1,0 +1,501 @@
+using System.Reflection;
+using Kiln;
+using Kiln.TestKit;
+using KilnShaper.Client;
+using KilnShaper.Ops;
+using KilnShaper.Operations;
+using KilnShaper.Selections;
+using KilnShaper.Panel;
+using KilnShaper.Protocol;
+using KilnShaper.Props;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>The real panel's choices through Shaper mode's input, not just a tool called in isolation.</summary>
+public sealed class ModeToolPickingTests
+{
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    private sealed class Input(ToolInputOptions options, bool ok) : IModeInput
+    {
+        public ToolInputOptions Options => options;
+        public bool Ok { get; } = ok;
+        public string? Reason => Ok ? null : "client.game_input is off";
+        public bool Active { get; private set; } = ok;
+        private readonly HashSet<uint> down = [];
+        public bool IsDown(uint code) => Active && down.Contains(code);
+        public void Press(uint code, KeyMods mods = KeyMods.None)
+        {
+            bool owned = code is ShaperInput.Left or ShaperInput.Right ? options.Pointer
+                : options.Keys.Contains(code) || options.Chords.Contains(new KeyChord(code, mods));
+            if (!Active || !owned) return;
+            down.Add(code);
+            options.OnKey!(new KeyPress(code, 0, mods, true, false, false, false));
+        }
+        public void Release(uint code)
+        {
+            if (!Active || !down.Remove(code)) return;
+            options.OnKey!(new KeyPress(code, 0, KeyMods.None, false, false, false, false));
+        }
+        public void Dispose() { Active = false; options.OnEnd?.Invoke(ToolInputEnd.Closed); }
+    }
+
+    private sealed class Transport : IShaperTransport
+    {
+        public bool CanSend => true;
+        public List<ShaperRequest> Sent { get; } = [];
+        public void Hello(ShaperHello hello) { }
+        public void Request(ShaperRequest request) => Sent.Add(request);
+        public void Cancel(uint id) { }
+    }
+
+    private sealed class Rig : IDisposable
+    {
+        public Transport Transport { get; } = new();
+        public List<Input> Inputs { get; } = [];
+        public Input Input => Inputs[^1];
+        public ShaperHintBoard Hints { get; } = new();
+        public List<IShaperClientFeature> Features { get; } = [];
+        public ShaperClient Client { get; }
+        public ShaperPanel Panel { get; }
+        public string Badge => (string)typeof(ShaperClient).GetField("badgeTool", Private)!.GetValue(Client)!;
+
+        public Rig(bool refuseEvade)
+        {
+            var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "mode-picks");
+            Client = new ShaperClient(null!, Transport, config)
+            {
+                BeginSession = o =>
+                {
+                    var input = new Input(o, !refuseEvade || o.HoldActions.Count == 0);
+                    Inputs.Add(input);
+                    return input;
+                },
+                EvadeHoldAvailable = () => true,
+                Post = a => a(), Hints = Hints, Say = _ => { }, Alert = Assert.Fail,
+                TestFeatures = Features,
+            };
+            Client.OnWelcome(new(ShaperProtocol.Version,
+                new(true, true, "admin", ShaperTabs.All, 4_000_000, 0, 10, false, true, true, true, true, false, 64, "Ready"), .5));
+            Panel = new ShaperPanel(Client);
+            Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(1, 2, 3, 4))]);
+            typeof(ShaperClient).GetField("panel", Private)!.SetValue(Client, Panel);
+            Client.SwitchMode(true);
+            Aim();
+        }
+
+        public void Aim()
+        {
+            var snapshot = typeof(ShaperClient).GetNestedType("AimSnapshot", BindingFlags.NonPublic)!;
+            typeof(ShaperClient).GetField("aim", Private)!.SetValue(Client,
+                Activator.CreateInstance(snapshot, [new CellPos(8, 6, 4), false, null]));
+        }
+
+        public void Ready(ShaperRequest request)
+        {
+            Client.OnResult(new(request.Id, request.Op, true, 0, 0, "Ready",
+                new ShaperArgs().Set("preview", "point").Set("x", 1).Set("y", 2).Set("z", 3)));
+            Panel.Tick();
+            Assert.Equal(PreviewPhase.Ready, Panel.State.Phase);
+        }
+
+        public void Click()
+        {
+            Input.Press(ShaperInput.Left);
+            Input.Release(ShaperInput.Left);
+        }
+        public void Tick() => Client.TickMode();
+        public void TickPointer() => typeof(ShaperClient).GetMethod("TickPointer", Private)!.Invoke(Client, null);
+        public void Dispose() => Client.Dispose();
+    }
+
+    private static void Run(Action<Rig> test, bool refuseEvade = false)
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() => { using var rig = new Rig(refuseEvade); test(rig); });
+    }
+
+    [Theory]
+    [InlineData("ground", "Raise", "brush", false)]
+    [InlineData("ground", "Raise", "brush", true)]
+    [InlineData("shapes", "Ball", "sphere", false)]
+    [InlineData("shapes", "Ball", "sphere", true)]
+    public void Opening_a_tool_card_arms_its_highlighted_choice_before_returning_to_the_world(string job, string name, string op, bool refused) => Run(r =>
+    {
+        Assert.True(r.Panel.OpenJob(job));
+        r.Panel.SetMaterial(9);
+        r.Panel.Close();
+        r.Tick();
+        r.Click();
+        var request = Assert.Single(r.Transport.Sent);
+        Assert.Equal(op, request.Op);
+        Assert.Equal("Shaper mode · " + r.Panel.ArmedTool!.Summary, r.Badge);
+        Assert.StartsWith(name + " · ", r.Hints.Top!.Status);
+        Assert.DoesNotContain(r.Hints.Top!.Hints, h => h.Label == "Corner 1");
+        Assert.Equal(!refused, r.Input.Options.HoldActions.Contains(GameAction.Dodge));
+    }, refused);
+
+    [Fact]
+    public void Number_key_card_picks_and_switching_back_from_whole_area_arm_the_brush() => Run(r =>
+    {
+        Assert.True(r.Panel.JumpTo(3));
+        Assert.True(r.Panel.Choose("ground", "ground.area.smooth"));
+        typeof(ShaperPanel).GetMethod("SwitchGroup", Private)!.Invoke(r.Panel, [""]);
+        r.Panel.Close();
+        r.Click();
+        Assert.Equal("brush", Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Fact]
+    public void Opening_an_area_card_puts_the_previous_aimed_tool_away() => Run(r =>
+    {
+        Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
+        Assert.True(r.Panel.OpenJob("fill"));
+        r.Panel.Close();
+        r.Click();
+        Assert.Equal("pos1", Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Fact]
+    public void Esc_puts_a_tool_away_and_the_badge_and_hint_row_return_to_select() => Run(r =>
+    {
+        Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
+        r.Tick();
+        Assert.Equal("Shaper mode · Ball · size 4", r.Badge);
+        r.Input.Press(ShaperInput.Escape);
+        r.Input.Release(ShaperInput.Escape);
+        r.Tick();
+        Assert.Equal("Shaper mode · Select", r.Badge);
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Corner 1");
+        Assert.Contains("corner", r.Panel.EnterLine().Text);
+        r.Click();
+        Assert.Equal("pos1", Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Explicit_tiles_ring_picks_and_tool_changes_route_without_rebinding_input(bool refused) => Run(r =>
+    {
+        r.Input.Press(ShaperInput.Tab);
+        r.Panel.PalettePointer(150, -150);
+        r.Input.Release(ShaperInput.Tab);
+        r.Tick();
+        r.Click();
+        Assert.Equal("sphere", Assert.Single(r.Transport.Sent).Op);
+        int sessions = r.Inputs.Count;
+        Assert.True(r.Panel.Choose("ground", "ground.dig"));
+        r.Tick();
+        r.Click();
+        Assert.Equal("brush", r.Transport.Sent[^1].Op);
+        Assert.Equal("dig", r.Transport.Sent[^1].Args.Get("kind"));
+        Assert.Equal("Shaper mode · Dig · size 4 · strength 100% · firm edge", r.Badge);
+        Assert.Equal(sessions, r.Inputs.Count);
+    }, refused);
+
+    [Theory]
+    [InlineData("copy")]
+    [InlineData("area")]
+    [InlineData("history")]
+    public void Opening_an_action_card_does_not_run_its_highlighted_action(string job) => Run(r =>
+    {
+        Assert.True(r.Panel.OpenJob(job));
+        r.Panel.Tick(); // UI actions are queued; checking immediately after OpenJob would miss an accidental Copy/Area.
+        Assert.DoesNotContain(r.Transport.Sent, q => q.Op is "copy" or "sel" or "undo" or "redo");
+        Assert.False(r.Panel.HasPreview);
+    });
+
+    [Fact]
+    public void Opening_ground_with_only_area_permission_chooses_an_allowed_variant() => Run(r =>
+    {
+        r.Client.OnWelcome(new(ShaperProtocol.Version, r.Client.Grant with { Tabs = ShaperTabs.Shape }, .5));
+        Assert.True(r.Panel.OpenJob("ground"));
+        Assert.Equal("ground.area.smooth", r.Panel.CurrentVariant!.Id);
+        Assert.Null(r.Panel.ArmedTool);
+        r.Panel.Close();
+        r.Click();
+        Assert.Equal("pos1", Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Theory]
+    [InlineData("shapes", "sphere")]
+    [InlineData("ground", "brush")]
+    public void Tool_card_opening_does_not_send_a_preview_or_edit_and_mode_reentry_keeps_the_choice(string job, string op) => Run(r =>
+    {
+        Assert.True(r.Panel.OpenJob(job));
+        r.Panel.Tick();
+        Assert.Empty(r.Transport.Sent);
+        var tool = r.Panel.ArmedTool;
+        r.Panel.Close();
+        r.Panel.Toggle();
+        Assert.Same(tool, r.Panel.ArmedTool);
+        r.Client.SwitchMode(false);
+        Assert.False(r.Input.Active);
+        Assert.False(r.Panel.IsOpen);
+        r.Client.SwitchMode(true);
+        r.Aim();
+        Assert.Same(tool, r.Panel.ArmedTool);
+        r.Click();
+        Assert.Equal(op, Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Fact]
+    public void Switching_tools_cancels_a_held_curve_without_submitting_its_release() => Run(r =>
+    {
+        using var curve = new CurveClientFeature(r.Client, () => r.Client.ModeOn, _ => { }, Assert.Fail);
+        r.Features.Add(curve);
+        curve.Set(true);
+        r.Input.Press(ShaperInput.Left);
+        Assert.True(curve.Tool.Sweeping);
+        Assert.True(r.Panel.OpenJob("ground"));
+        r.Input.Release(ShaperInput.Left);
+        Assert.False(curve.On);
+        Assert.False(curve.Tool.Sweeping);
+        Assert.Empty(r.Transport.Sent);
+    });
+
+    [Fact]
+    public void The_first_material_catalogue_updates_an_already_chosen_tools_snapshot() => Run(r =>
+    {
+        typeof(ShaperPanel).GetField("material", Private)!.SetValue(r.Panel, (byte)0);
+        Assert.True(r.Panel.OpenJob("shapes"));
+        r.Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(1, 2, 3, 4))]);
+        r.Panel.Close();
+        r.Click();
+        Assert.Equal("9", Assert.Single(r.Transport.Sent).Args.Get("material"));
+    });
+
+    [Theory]
+    [InlineData("shapes", "sphere")]
+    [InlineData("ground", "brush")]
+    public void A_tool_refused_for_water_arms_when_a_real_material_is_picked(string job, string op) => Run(r =>
+    {
+        r.Panel.PickWater();
+        Assert.True(r.Panel.OpenJob(job));
+        Assert.Null(r.Panel.ArmedTool);
+        Assert.Contains("Water works with Fill and Replace only", r.Panel.EnterLine().Reason);
+        r.Panel.SetMaterial(9);
+        r.Panel.Close();
+        r.Tick();
+        r.Click();
+        Assert.Equal(op, Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Fact]
+    public void Losing_brush_permission_puts_the_tool_away_and_options_do_not_rearm_it() => Run(r =>
+    {
+        Assert.True(r.Panel.OpenJob("ground"));
+        r.Client.OnWelcome(new(ShaperProtocol.Version, r.Client.Grant with { Tabs = ShaperTabs.Shape }, .5));
+        r.Panel.Tick();
+        Assert.Null(r.Panel.ArmedTool);
+        r.Panel.SetMaterial(9);
+        r.Panel.Close();
+        r.Tick();
+        r.Click();
+        Assert.Equal("pos1", r.Transport.Sent[^1].Op);
+        Assert.Equal("Shaper mode · Select", r.Badge);
+    });
+
+    [Fact]
+    public void Feature_tools_also_follow_permission_changes_before_the_next_click() => Run(r =>
+    {
+        using var curve = new CurveClientFeature(r.Client, () => r.Client.ModeOn, _ => { }, Assert.Fail);
+        r.Features.Add(curve);
+        curve.Set(true);
+        Assert.NotNull(curve.ArmedTool);
+        r.Client.OnWelcome(new(ShaperProtocol.Version, r.Client.Grant with { Tabs = ShaperTabs.Brush }, .5));
+        Assert.Null(curve.ArmedTool);
+        Assert.Null(curve.WandTool);
+        r.Tick();
+        r.Click();
+        Assert.Equal("pos1", r.Transport.Sent[^1].Op);
+        Assert.Equal("Shaper mode · Select", r.Badge);
+    });
+
+    [Fact]
+    public void Props_tool_is_put_away_completely_on_a_new_pick_and_cannot_survive_revoked_permission() => Run(r =>
+    {
+        using var props = new PropsClientRuntime(null!, r.Client, () => r.Client.ModeOn);
+        r.Features.Add(props);
+        props.Model.Tool = props.Model.Tool with { Template = PropsCatalogueTests.Chair, FreeHammer = true };
+        Assert.NotNull(props.ArmedTool);
+        Assert.True(r.Panel.OpenJob("ground"));
+        Assert.Null(props.Model.Tool.Template);
+        Assert.False(props.Model.Tool.FreeHammer);
+        props.Model.Tool = props.Model.Tool with { Template = PropsCatalogueTests.Chair };
+        r.Client.OnWelcome(new(ShaperProtocol.Version, r.Client.Grant with { Props = false }, .5));
+        Assert.Null(props.ArmedTool);
+    });
+
+    [Fact]
+    public void Command_brush_is_not_replaced_by_options_from_the_previous_shape_card() => Run(r =>
+    {
+        Assert.True(r.Panel.OpenJob("shapes"));
+        using var feature = new BrushClientRuntime(null!, r.Client, () => true);
+        r.Features.Add(feature);
+        r.Client.OnResult(new(1000, "brush", true, 0, 0, "Brush ready",
+            new ShaperArgs().Set(ClientCommand.Key, "brush").Set("kind", "smooth").Set("radius", 2).Set("strength", .5)));
+        r.Panel.Toggle(); // reopen, as a quick Tab does
+        Assert.Null(r.Panel.CurrentJob); // an external draft must not retain unrelated card options
+        r.Panel.SetMaterial(9);
+        r.Panel.Close();
+        r.Tick();
+        r.Click();
+        Assert.Equal("brush", Assert.Single(r.Transport.Sent).Op);
+        Assert.Equal("smooth", r.Transport.Sent[0].Args.Get("kind"));
+        Assert.Equal("2", r.Transport.Sent[0].Args.Get("radius"));
+    });
+
+    private sealed class Hammer : IShaperClientFeature, IShaperTool
+    {
+        public bool On { get; set; } = true;
+        public bool YieldsPointer => On;
+        public IShaperTool? ArmedTool => On ? this : null;
+        public string Name => "Props";
+        public string ClickHint => "place prop";
+        public void Primary(ShaperToolClick click) => Assert.Fail("The old tool must not receive a click.");
+        public void Disarm() => On = false;
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData("ground", "brush")]
+    [InlineData("fill", "pos1")]
+    public void Picking_a_panel_tool_releases_the_old_features_pointer_and_clicks(string job, string op) => Run(r =>
+    {
+        var hammer = new Hammer();
+        r.Features.Add(hammer);
+        r.TickPointer();
+        Assert.False(r.Input.Options.Pointer);
+        Assert.True(r.Panel.OpenJob(job));
+        r.Panel.Close();
+        r.TickPointer();
+        Assert.False(hammer.On);
+        Assert.True(r.Input.Options.Pointer);
+        r.Click();
+        Assert.Equal(op, Assert.Single(r.Transport.Sent).Op);
+        r.Input.Press(ShaperInput.Escape);
+        r.Input.Release(ShaperInput.Escape);
+        Assert.Null(ShaperClickRouter.Armed(r.Panel, r.Features, null));
+    });
+
+    [Fact]
+    public void Opening_a_feature_card_puts_the_panels_previous_tool_away() => Run(r =>
+    {
+        Assert.True(r.Panel.OpenJob("shapes"));
+        Assert.True(r.Panel.OpenJob("props"));
+        Assert.Null(r.Panel.ArmedTool);
+        r.Panel.Close();
+        r.Click();
+        Assert.Equal("pos1", Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Fact]
+    public void Opening_the_area_card_to_adjust_a_curve_keeps_curve_mode() => Run(r =>
+    {
+        using var curve = new CurveClientFeature(r.Client, () => r.Client.ModeOn, _ => { }, Assert.Fail);
+        r.Features.Add(curve);
+        r.Client.OnResult(new(1000, "sel", true, 0, 0, "Curve ready",
+            new ShaperArgs().Set(ClientCommand.Key, "sel").Set("shape", "curve")));
+        Assert.True(r.Panel.JumpTo(7)); // the Area card holds the curve's width, height and loop
+        r.Panel.Tick();
+        Assert.True(curve.On);
+        r.Panel.Close();
+        r.Tick();
+        r.Click();
+        Assert.Equal("curve", Assert.Single(r.Transport.Sent).Op);
+    });
+
+    [Fact]
+    public void Opening_the_props_card_keeps_the_chosen_prop() => Run(r =>
+    {
+        using var props = new PropsClientRuntime(null!, r.Client, () => r.Client.ModeOn);
+        r.Features.Add(props);
+        props.Model.Tool = props.Model.Tool with { Template = PropsCatalogueTests.Chair };
+        Assert.True(r.Panel.OpenJob("shapes"));
+        Assert.Null(props.Model.Tool.Template); // a real panel tool pick still puts it away
+        props.Model.Tool = props.Model.Tool with { Template = PropsCatalogueTests.Chair };
+        Assert.True(r.Panel.OpenJob("props"));
+        Assert.Null(r.Panel.ArmedTool);
+        Assert.Equal(PropsCatalogueTests.ChairId, props.Model.Tool.Template?.Id);
+        Assert.NotNull(props.ArmedTool);
+    });
+
+    [Fact]
+    public void A_curve_command_takes_over_from_the_panels_brush_and_does_not_return_after_an_area_pick() => Run(r =>
+    {
+        using var curve = new CurveClientFeature(r.Client, () => r.Client.ModeOn, _ => { }, Assert.Fail);
+        r.Features.Add(curve);
+        Assert.True(r.Panel.OpenJob("ground"));
+        r.Client.OnResult(new(1000, "sel", true, 0, 0, "Curve ready",
+            new ShaperArgs().Set(ClientCommand.Key, "sel").Set("shape", "curve")));
+        r.Panel.Close();
+        r.Tick();
+        r.Click();
+        Assert.Equal("curve", Assert.Single(r.Transport.Sent).Op);
+        Assert.True(r.Panel.OpenJob("fill"));
+        r.Panel.Close();
+        r.Tick();
+        r.Click();
+        Assert.Equal("pos1", r.Transport.Sent[^1].Op);
+    });
+
+    [Fact]
+    public void A_shape_click_never_applies_a_foreign_hotkey_preview_at_its_previous_location() => Run(r =>
+    {
+        Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
+        r.Click();
+        r.Ready(r.Transport.Sent[0]);
+        r.Input.Press(ShaperInput.V, KeyMods.Ctrl);
+        r.Input.Release(ShaperInput.V);
+        r.Ready(r.Transport.Sent[1]);
+        r.Click();
+        Assert.Equal("sphere", r.Transport.Sent[^1].Op);
+        Assert.True(r.Transport.Sent[^1].Flags.HasFlag(RequestFlags.Preview));
+    });
+
+    [Fact]
+    public void Return_is_the_games_chat_key_unless_a_preview_is_waiting_to_be_confirmed() => Run(r =>
+    {
+        Assert.DoesNotContain(ShaperInput.Enter, r.Input.Options.Keys);
+        Assert.DoesNotContain(r.Hints.Top!.Hints, h => h.Key == "Enter");
+        Assert.True(r.Panel.Stage(new("sphere"))); r.Tick();
+        Assert.Contains(ShaperInput.Enter, r.Input.Options.Keys);
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Key == "Enter" && h.Label == "Make change");
+        r.Ready(Assert.Single(r.Transport.Sent));
+        var confirming = r.Input;
+        confirming.Press(ShaperInput.Enter); r.Tick();
+        Assert.Same(confirming, r.Input); // its release must still reach the session that owned the press
+        Assert.Equal(RequestFlags.None, r.Transport.Sent[^1].Flags);
+        confirming.Release(ShaperInput.Enter); r.Tick();
+        Assert.DoesNotContain(ShaperInput.Enter, r.Input.Options.Keys);
+        Assert.DoesNotContain(r.Hints.Top!.Hints, h => h.Key == "Enter");
+        Assert.DoesNotContain(0x4Au, r.Input.Options.Keys); // journal
+        Assert.DoesNotContain(0x42u, r.Input.Options.Keys); // inventory on B (if bound there)
+    });
+
+    [Fact]
+    public void G_opens_live_settings_without_holding_Tab_or_rearming_the_tool() => Run(r =>
+    {
+        r.Panel.Choose("ground", "ground.smooth");
+        var tool = r.Panel.ArmedTool;
+        r.Input.Press(ShaperInput.G); r.Input.Release(ShaperInput.G); r.Tick();
+        Assert.True(r.Panel.IsOpen); Assert.False(r.Panel.PickerOpen);
+        Assert.Same(tool, r.Panel.ArmedTool);
+        r.Panel.Close(); r.Tick(); r.Click();
+        Assert.Equal("smooth", Assert.Single(r.Transport.Sent).Args.Get("kind"));
+    });
+
+    [Fact]
+    public void A_validated_brush_command_arms_the_same_modes_click_path() => Run(r =>
+    {
+        using var feature = new BrushClientRuntime(null!, r.Client, () => true);
+        Assert.True(feature.TryCommand("brush", new ShaperArgs().Set("kind", "smooth").Set("radius", 2).Set("strength", .5)));
+        r.Tick();
+        r.Click();
+        Assert.Equal("brush", Assert.Single(r.Transport.Sent).Op);
+        Assert.Equal("smooth", r.Transport.Sent[0].Args.Get("kind"));
+        Assert.Equal("Shaper mode · Smooth · size 2 · strength 50% · firm edge", r.Badge);
+    });
+}

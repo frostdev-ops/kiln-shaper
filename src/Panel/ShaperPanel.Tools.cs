@@ -10,10 +10,24 @@ namespace KilnShaper.Panel;
 public sealed partial class ShaperPanel
 {
     private IShaperTool? armedTool;
+    private readonly HashSet<BrushDabGate> pendingBrushDabs = [];
+    private bool toolRequested; // a refused material can be corrected; Esc explicitly clears this intent
+    private ShaperTabs armedTab;
     public bool HasPreview => State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
     public IShaperTool? ArmedTool => armedTool;
-    public void Disarm() { lock (gate) armedTool = null; }
-    public bool ArmTool(PanelDraft draft, string? name = null, double repeatsPerSecond = 0) => Arm(draft, name, repeatsPerSecond, close: true);
+    public void Disarm() { lock (gate) { armedTool = null; toolRequested = false; armedTab = ShaperTabs.None; } }
+    public bool ArmTool(PanelDraft draft, string? name = null, double repeatsPerSecond = 0)
+    {
+        lock (gate)
+        {
+            if (disposed || !session.Connected || !session.Grant.CanUse) return false;
+            session.PutOtherToolsAway();
+            // An external draft (//brush) owns its settings. An old card must not describe it or rebuild it as a shape.
+            job = null;
+            debounce.Cancel();
+            return Arm(draft, name, repeatsPerSecond, close: true);
+        }
+    }
     /// <summary>Arms a tool for the world. Brushes are the direct dab tool (they shape while held, no Enter); everything else
     /// previews on the first click and applies on the second or on Enter. <paramref name="close"/> hands the world back.</summary>
     private bool Arm(PanelDraft draft, string? name, double repeatsPerSecond, bool close)
@@ -21,12 +35,15 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
+            armedTab = VariantOf(job)?.Tab ?? (draft.Operation == "brush" ? ShaperTabs.Brush : ShaperTabs.None);
+            if (armedTab != ShaperTabs.None && (session.Grant.Tabs & armedTab) == 0) { Disarm(); return false; }
+            toolRequested = true;
             // Water only fills a marked area (Fill): an aimed tool or brush never takes it, nor keeps an older material.
             if (draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material) == "water") { armedTool = null; Message = WaterOnlyFill; return false; }
             Drop();
             var snapshot = Snapshot(draft);
             armedTool = draft.Operation == "brush"
-                ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused)
+                ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs => pendingBrushDabs.Add(dabs))
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
             if (close) Close();
             Message = draft.Operation == "brush" ? "Hold left click on the ground to shape it. Each stroke is one undo step."
@@ -60,8 +77,12 @@ public sealed partial class ShaperPanel
     {
         private PanelDraft draft = original;
         private CellPos? last;
+        private uint previewId;
         private int offsetY;
         public string Name => name;
+        public string Summary => draft.Operation == "paste" ? Name : Name + " · size " +
+            (draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
+            (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? " · height " + (draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
         public string ClickHint => "click to preview; click again or Enter to make the change";
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         public void Primary(ShaperToolClick click)
@@ -72,8 +93,9 @@ public sealed partial class ShaperPanel
                 CellPos at;
                 try { at = new(click.Cell.X, checked(click.Cell.Y + offsetY), click.Cell.Z); }
                 catch (OverflowException) { return; }
-                if (last == at && panel.State.Phase == PreviewPhase.Loading) return;
-                if (last == at && panel.State.Phase == PreviewPhase.Ready) { panel.Apply(); return; }
+                bool ownPreview = previewId != 0 && panel.State.PreviewId == previewId;
+                if (ownPreview && last == at && panel.State.Phase == PreviewPhase.Loading) return;
+                if (ownPreview && last == at && panel.State.Phase == PreviewPhase.Ready) { panel.Apply(); return; }
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
                 SelectionWire? footprint = null;
@@ -89,7 +111,8 @@ public sealed partial class ShaperPanel
                     }
                     catch (OverflowException) { return; }
                 }
-                if (panel.StageAt(draft with { Parameters = parameters }, footprint)) last = at;
+                if (panel.StageAt(draft with { Parameters = parameters }, footprint))
+                { last = at; previewId = panel.State.PreviewId; }
             }
         }
         public bool Secondary(ShaperToolClick click) { panel.Drop(); last = null; return true; }

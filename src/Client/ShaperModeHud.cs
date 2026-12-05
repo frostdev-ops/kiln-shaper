@@ -19,7 +19,7 @@ public static class ShaperModeText
 /// toasts stack). Shown <see cref="ShowMs"/>, fading out over the last <see cref="FadeMs"/>. Any thread.</summary>
 public sealed class ShaperToastSlot
 {
-    public const long ShowMs = 1800, FadeMs = 350;
+    public const long ShowMs = 1800, FadeMs = ShaperUiMotion.TextMs;
     private readonly object gate = new();
     private string? text;
     private long at;
@@ -39,7 +39,7 @@ public sealed class ShaperToastSlot
             if (text is null) return null;
             long age = now - at;
             if (age < 0 || age > ShowMs) return null;
-            return (text, age <= ShowMs - FadeMs ? 1f : (ShowMs - age) / (float)FadeMs);
+            return (text, ShaperUiMotion.ToastAlpha(age, ShowMs, FadeMs));
         }
     }
 }
@@ -62,6 +62,8 @@ internal readonly record struct BadgeLayout(HudRect Box, HudRect Icon, HudRect T
 /// the client on the play HUD (the game's menus hide it). Layout is pure for the host tests.</summary>
 public static class ShaperModeHud
 {
+    private static readonly UiTextMotion badgeText = new(), toastText = new();
+    private static readonly UiTween badgeWidth = new(), toastWidth = new();
     /// <summary>In UI units from the top: the game's compass ends about here; the badge's top and height; the toast's.</summary>
     public const float CompassBottom = 64, BadgeTop = 84, BadgeHeight = 40, TextSize = 18, KeySize = 13, ToastGap = 8, ToastHeight = 32,
         ToastSize = 15;
@@ -71,6 +73,11 @@ public static class ShaperModeHud
         if (leaveWidth < 0) leaveWidth = 64 * u;
         float pad = 12 * u, icon = 28 * u, gap = 10 * u, sep = 16 * u, cap = Math.Max(22 * u, keyWidth + 12 * u);
         float total = pad + icon + gap + textWidth + sep + cap + 6 * u + leaveWidth + pad;
+        if (total > width - 24 * u)
+        {
+            float fit = Math.Max(.001f, (width - 24 * u) / total);
+            return LayBadge(width, u * fit, textWidth * fit, keyWidth * fit, leaveWidth * fit);
+        }
         float x = width / 2 - total / 2, top = BadgeTop * u, bottom = top + BadgeHeight * u, mid = (top + bottom) / 2;
         var box = new HudRect(x, top, x + total, bottom);
         x += pad;
@@ -95,14 +102,20 @@ public static class ShaperModeHud
     {
         if (u <= 0 || !float.IsFinite(u)) return;
         const string leave = "to leave";
-        var b = LayBadge(width, u, d.MeasureText(text, TextSize * u).Width, d.MeasureText(key, KeySize * u).Width,
+        long now = Environment.TickCount64;
+        var layers = badgeText.Sample(text, now);
+        // Store widths in UI units, so a resolution or UI-scale change does not distort an in-flight text transition.
+        badgeWidth.To(d.MeasureText(text, TextSize * u).Width / u, now, ShaperUiMotion.TextMs);
+        var b = LayBadge(width, u, badgeWidth.At(now) * u, d.MeasureText(key, KeySize * u).Width,
             d.MeasureText(leave, KeySize * u).Width);
+        u = (b.Icon.Y1 - b.Icon.Y0) / 28;
         d.FillRect(b.Box.X0, b.Box.Y0, b.Box.X1, b.Box.Y1, Slate, 4 * u);
         d.Rect(b.Box.X0, b.Box.Y0, b.Box.X1, b.Box.Y1, Gold, 1.5f * u, 4 * u);
         d.FillRect(b.Box.X0 + 6 * u, b.Box.Y1 - 3 * u, b.Box.X1 - 6 * u, b.Box.Y1 - 1 * u, Ember, u);
         if (icon is not null) d.Image(icon, b.Icon.X0, b.Icon.Y0, b.Icon.X1, b.Icon.Y1);
         else d.FillCircle((b.Icon.X0 + b.Icon.X1) / 2, (b.Icon.Y0 + b.Icon.Y1) / 2, 7 * u, Ember);
-        d.Text(b.Text.X0, (b.Text.Y0 + b.Text.Y1) / 2, text, Ink, TextSize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
+        foreach (var layer in layers)
+            d.Text(b.Text.X0, (b.Text.Y0 + b.Text.Y1) / 2, FitText(d, layer.Text, TextSize * u, b.Text.X1 - b.Text.X0), Fade(Ink, layer.Alpha), TextSize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
         d.FillRect(b.Key.X0, b.Key.Y0, b.Key.X1, b.Key.Y1, Cream, 3 * u);
         d.Text((b.Key.X0 + b.Key.X1) / 2, (b.Key.Y0 + b.Key.Y1) / 2, key, DarkInk, KeySize * u, TextAlign.Center, TextStyle.Plain, middle: true);
         d.Text(b.Leave.X0, (b.Leave.Y0 + b.Leave.Y1) / 2, leave, Sub, KeySize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
@@ -111,11 +124,18 @@ public static class ShaperModeHud
     /// <summary>The toast under the badge (render thread, play HUD).</summary>
     public static void DrawToast(RenderDraw d, float width, float u, string text, float alpha)
     {
-        if (u <= 0 || !float.IsFinite(u) || alpha <= 0) return;
-        var r = LayToast(width, u, d.MeasureText(text, ToastSize * u).Width);
-        d.FillRect(r.X0, r.Y0, r.X1, r.Y1, Fade(Slate, alpha), 3 * u);
-        d.FillRect(r.X0, r.Y0, r.X0 + 3 * u, r.Y1, Fade(Ember, alpha));
-        d.Text((r.X0 + r.X1) / 2 + 1.5f * u, (r.Y0 + r.Y1) / 2, text, Fade(Ink, alpha), ToastSize * u, TextAlign.Center, TextStyle.Shadow, middle: true);
+        if (u <= 0 || !float.IsFinite(u) || alpha < 0) return;
+        long now = Environment.TickCount64;
+        var layers = toastText.Sample(text, now);
+        float envelope = layers.Count > 1 ? 1 : alpha; // a replacement crossfades; it must not blank the previous message
+        toastWidth.To(d.MeasureText(text, ToastSize * u).Width / u, now, ShaperUiMotion.TextMs);
+        var r = LayToast(width, u, toastWidth.At(now) * u);
+        float lift = (1 - envelope) * 4 * u;
+        d.FillRect(r.X0, r.Y0 - lift, r.X1, r.Y1 - lift, Fade(Slate, envelope), 3 * u);
+        d.FillRect(r.X0, r.Y0 - lift, r.X0 + 3 * u, r.Y1 - lift, Fade(Ember, envelope));
+        foreach (var layer in layers)
+            d.Text((r.X0 + r.X1) / 2 + 1.5f * u, (r.Y0 + r.Y1) / 2 - lift,
+                FitText(d, layer.Text, ToastSize * u, r.X1 - r.X0 - 28 * u), Fade(Ink, envelope * layer.Alpha), ToastSize * u, TextAlign.Center, TextStyle.Shadow, middle: true);
     }
 
     /// <summary>A faint ember ring around the screen's centre, where the game's crosshair is: Shaper mode at a glance.</summary>
@@ -123,6 +143,12 @@ public static class ShaperModeHud
     {
         if (u <= 0 || !float.IsFinite(u)) return;
         d.Circle(width / 2, height / 2, 11 * u, CrossTint, 1.5f * u, 32);
+    }
+
+    private static string FitText(RenderDraw draw, string text, float size, float width)
+    {
+        while (text.Length > 0 && draw.MeasureText(text, size).Width > width) text = text[..^1];
+        return text;
     }
 
     private static Color Fade(Color c, float alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * alpha, 0, 255));

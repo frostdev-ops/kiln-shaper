@@ -71,7 +71,7 @@ public sealed class BrushOperationTests
         Assert.True(apply.Ok, apply.Text);
         Assert.Single(world.Jobs);
         Assert.True(apply.JournalId > 0);
-        Assert.Contains("one sample", world.Jobs[0].Settings.Label);
+        Assert.Equal(KilnShaper.Client.ShaperToolText.BrushName(tool), world.Jobs[0].Settings.Label);
         Assert.Equal(preview.Data!.GetInt("cells"), world.Written.Count);
         Assert.All(faces, f =>
         {

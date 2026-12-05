@@ -70,10 +70,27 @@ public sealed partial class SharePanelActions
             Say(rows.Length == 0 ? "No saved blueprints here yet." : "Choose a blueprint.");
         });
     }
-    internal void Pull(string name, bool library)
+    public bool CanSave => Available && session.Connected && session.Grant.CanUse && (session.Grant.Tabs & ShaperTabs.Schematics) != 0;
+    public void SaveBlueprint(string name, bool fromSelection)
     {
+        if (!CanSave) { Say("Blueprint saving isn't available on this server."); return; }
+        string safe = ShareServerLibrary.PlainName(name);
+        if (!ShareServerLibrary.SafeName(safe)) { Say("Use a name with letters, numbers, spaces, dashes or underscores (up to 64 characters)."); return; }
+        var selection = session.Selection.Selection;
+        if (fromSelection && selection is null) { Say("Mark an area first, or choose the clipboard."); return; }
+        if (selection is not null) selection = selection with { Polygon = selection.Polygon.ToArray() };
         Run(async cancel =>
         {
+            var saved = await SendAsync("schem", new ShaperArgs().Set("action", "save").Set("#0", "save").Set("name", safe).Set("#1", safe)
+                .Set("clipboard", !fromSelection), cancel, fromSelection ? selection : null).ConfigureAwait(false);
+            // The inbox keeps spaces while disk names use underscores. A replacement also keeps its earlier stored spelling.
+            await PullAsync(saved.GetString("saved.name", safe.Replace('_', ' ')), false, cancel).ConfigureAwait(false);
+        });
+    }
+
+    internal void Pull(string name, bool library) => Run(cancel => PullAsync(name, library, cancel));
+    private async Task PullAsync(string name, bool library, CancellationToken cancel)
+    {
             string token = Guid.NewGuid().ToString("N");
             try
             {
@@ -107,6 +124,5 @@ public sealed partial class SharePanelActions
                 // Also drop after a lost begin reply: the server may have allocated its slot already.
                 tickQueue.Enqueue(() => { if (session.Connected && !disposed) session.Send("share.transfer", new ShaperArgs().Set("action", "pull").Set("phase", "drop").Set("token", token)); });
             }
-        });
     }
 }

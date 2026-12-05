@@ -10,6 +10,9 @@ public interface IShaperTool
     /// <summary>For the HUD: the tool's plain name ("Brush: Add").</summary>
     string Name { get; }
 
+    /// <summary>The actual live settings for the badge (wheel changes included). Features without settings use their name.</summary>
+    string Summary => Name;
+
     /// <summary>For the HUD: what a left click does ("add ground where you aim").</summary>
     string ClickHint { get; }
 

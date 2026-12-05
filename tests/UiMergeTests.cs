@@ -1,0 +1,131 @@
+using KilnShaper.Client;
+using KilnShaper.Panel;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+public sealed class UiMergeTests
+{
+    private static string Source(string file, [System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", file));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Picker_has_one_close_hint_and_a_mouse_button_for_picking(bool held)
+    {
+        var row = ShaperHud.ModeRow(new PanelSessionTests.Session().Selection, false, true, true, ShaperGrid.Default,
+            null, null, EscapeStep.ClosePanel, picking: true, pickerHeld: held);
+        Assert.Single(row.Hints, h => h.Label == "Close tools");
+        var pick = Assert.Single(row.Hints, h => h.Label == "Pick tool");
+        Assert.Equal(ShaperHintInput.LeftClick, pick.Input);
+        var parts = ShaperHintBoard.Lay(row, 1280, 720, 1, (t, size) => t.Length * size * .53f);
+        Assert.Contains(parts, p => p.Piece == HintPiece.Mouse && p.Input == ShaperHintInput.LeftClick);
+        Assert.DoesNotContain(parts, p => p.Piece == HintPiece.Key && p.Text.Length == 0);
+    }
+
+    [Fact]
+    public void Outer_tools_do_not_repeat_the_job_card_number()
+    {
+        Assert.DoesNotContain("· card", Source("src/Panel/ShaperPanel.Ring.cs"));
+        Assert.DoesNotContain("3 · card", Source("tests/UiLayoutPicturesTests.cs"));
+    }
+
+    [Fact]
+    public void History_does_not_call_applied_edits_kept_areas()
+    {
+        Assert.Contains("Badge = h.Undone ? \"Undone\" : \"Applied\"", Source("src/Panel/ShaperPanel.Drawing.cs"));
+    }
+
+    [Fact]
+    public void All_sides_explains_why_moving_the_area_is_unavailable()
+    {
+        Assert.Contains("Choose one side to move the area. All sides only grows or shrinks it.", Source("src/Panel/ShaperPanel.Drawing.cs"));
+    }
+
+    [Fact]
+    public void Every_ring_variant_is_reachable_even_before_the_animation()
+    {
+        for (int sector = 0; sector < 8; sector++)
+        for (int tile = 0; tile < ShaperJobs.Ring[sector].Variants.Count; tile++)
+        {
+            using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1 };
+            panel.TabDown();
+            // Crossing the parent slice first keeps its band active even when it wraps behind other jobs.
+            var slice = PaletteGeometry.Point(180, PaletteGeometry.SectorDegrees(sector));
+            panel.PalettePointer(slice.X, slice.Y);
+            var target = PaletteGeometry.TileCentre(sector, tile, ShaperJobs.Ring[sector].FanCount);
+            panel.PalettePointer(target.X, target.Y);
+            Assert.Equal(new PaletteHover(sector, tile), panel.Palette.Hover);
+            panel.TabUp();
+            Assert.Equal(ShaperJobs.Ring[sector].Variants[tile].Id, panel.CurrentVariant?.Id);
+        }
+    }
+
+    [Fact]
+    public void Full_bands_have_fixed_wedges_gaps_and_no_wraparound_overlap()
+    {
+        for (int sector = 0; sector < 8; sector++)
+        {
+            var job = ShaperJobs.Ring[sector];
+            for (int i = 0; i < job.FanCount; i++)
+            {
+                var arc = PaletteGeometry.TileArc(sector, i, job.FanCount);
+                Assert.Equal(PaletteGeometry.ToolDegrees, arc.SweepDegrees);
+                var point = PaletteGeometry.TileCentre(sector, i, job.FanCount);
+                Assert.Equal(i, PaletteGeometry.TileAt(point.X, point.Y, sector, job.FanCount));
+                for (int j = 0; j < job.FanCount; j++)
+                    if (i != j) Assert.False(PaletteGeometry.TileArc(sector, j, job.FanCount).Contains(point.X, point.Y));
+                if (i > 0)
+                {
+                    var previous = PaletteGeometry.TileArc(sector, i - 1, job.FanCount);
+                    Assert.True(arc.Start - previous.End >= PaletteGeometry.ToolGapDegrees - .001f);
+                    if (job.Fan[i].Group != job.Fan[i - 1].Group)
+                        Assert.True(arc.Start - previous.End >= PaletteGeometry.ToolGapDegrees + 4 - .001f);
+                }
+            }
+            if (job.FanCount > 0)
+            {
+                var first = PaletteGeometry.TileArc(sector, 0, job.FanCount);
+                var last = PaletteGeometry.TileArc(sector, job.FanCount - 1, job.FanCount);
+                Assert.True(last.End - first.Start <= 360 - PaletteGeometry.ToolGapDegrees);
+                Assert.Equal(PaletteGeometry.SectorDegrees(sector), (first.Start + last.End) / 2, 3);
+            }
+        }
+    }
+
+    [Fact]
+    public void Compact_chrome_leaves_room_for_page_choice_primary_action_and_reason_at_720p()
+    {
+        const float scale = 1.5f;
+        foreach (var job in ShaperJobs.Ring.Concat(ShaperJobs.Pills))
+        {
+            var card = PanelChromeLayout.Options(1280, 720, scale, job.Width, ShaperPanel.HeightFor(job.Id), false).Card;
+            float content = card.Height - 40 * scale; // conservative native window padding
+            Assert.True(PanelChromeLayout.Compact(content, scale));
+            float remaining = content - (36 + 34 + 8) * scale; // compact header and World tools menu
+            var rooms = PanelLayout.BodyAndFooter(remaining, PanelChromeLayout.CompactFooterUnits("Result") * scale, 8 * scale, scale);
+            Assert.True(rooms.Body >= 150 * scale, $"{job.Id}: only {rooms.Body / scale} UI units remain");
+            Assert.True(TabCardControls.CompactPages(card.Width - 40 * scale, scale, 4, rooms.Body));
+        }
+    }
+
+    [Fact]
+    public void Tuning_and_area_keep_their_edit_controls_above_long_explanations()
+    {
+        Assert.Contains("ui.Combo(\"##tuning.tier\"", Source("src/Tuning/TuningPanel.cs"));
+        Assert.Contains("Resize or move", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("bool compact =", Source("src/Props/PropsPanelTab.cs"));
+        Assert.Contains("rulesPage", Source("src/Zones/ZonesPanelTab.cs"));
+    }
+
+    [Fact]
+    public void Small_card_does_not_spend_its_body_on_full_size_navigation_and_footer()
+    {
+        // 720p at scale 1.5 leaves only 355 UI units before window padding. The shared chrome must use its compact
+        // branch, with a one-line navigation menu and compact footer, so the tab's page and primary action are visible.
+        Assert.Contains("CompactCard", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("CompactCard", Source("src/Panel/ShaperPanel.Chrome.cs"));
+        Assert.Contains("Compact: compact", Source("src/Panel/ShaperPanel.Drawing.cs"));
+    }
+}

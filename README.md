@@ -54,10 +54,12 @@ game and the world is yours to shape.
   a floor, square or round), in any material or a mix of materials.
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
 - **Water:** `//set water` fills the open space in the area with water, `//fill water` fills the hole around your feet,
-  and `//drain` takes water away, from the area or from a circle around you. In the panel, Water is a tile in the
-  material picker (it works with Fill), and Drain is under Fill & replace. A drain empties the area from the top down:
-  the water level drops across the whole area together, a layer at a time, down to the bottom. It's the game's own
-  water, so it flows: some can spread past the area, and lakes and rivers can flow back after a drain.
+  and `//replace stone water` turns only the Stone cells in your area into water. Existing air, such as a cave below
+  the Stone, isn't included in the pour. In the panel, choose Water in Replace's **Into** slot or Fill's material
+  picker; Drain is under Fill & replace. Filling raises the water across the whole area together, a layer at a time
+  from the bottom up; draining lowers it from the top down. It's the game's own water, so it flows: some can spread
+  past the area or into a cave afterwards, and lakes and rivers can flow back after a drain. Replace's cut and water
+  are one undo step. Cancel puts its terrain back and keeps any water already poured, which `//undo` can take back.
 - **The preview builds by itself.** Green is added, red is removed, blue is recoloured, yellow is where a paste meets
   what is already there. Press <kbd>Enter</kbd> to make the change, <kbd>Esc</kbd> to step back.
 
@@ -151,13 +153,43 @@ Prefer typing? `//set stone` does the same as steps 4 and 5. `/sh help` lists ev
 | <kbd>Alt</kbd> + wheel | A brush's strength |
 | <kbd>Ctrl</kbd> + wheel | The next or previous tool of the same job |
 | Hold <kbd>Tab</kbd> | The tool ring: move towards a job, let go on a tool. A quick tap keeps the ring open for clicks |
-| <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open) |
-| <kbd>Enter</kbd> | Make the change you see in the preview |
+| <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open; each ring slice shows its job's number) |
+| <kbd>G</kbd> | Open the current tool's settings without holding Tab; press again, or click Back to world, to keep working |
+| <kbd>Enter</kbd> / Return | Confirm a waiting preview. With nothing pending, open the game's chat without leaving Shaper mode |
 | <kbd>Esc</kbd> | Step back: put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
 | <kbd>Delete</kbd> | Clear the area to air, objects included (preview first, then <kbd>Enter</kbd>) |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
 | <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo your own changes |
+
+A job's tools open in a curved band just outside its slice of the ring. The ready tool has a gold mark and a short
+confirmation when you pick it. The band unfolds smoothly; a fast Tab flick still picks immediately. The badge shows what
+is actually armed and its live settings; the small strip above the hotbar keeps **G · Tool settings** in reach. Use
+sliders, arrows, edge chips and material pictures in the settings. No key needs to stay held. Tab is for picking tools.
+
+**World tools** (Loot chests, Zones, Tool tuning and Settings) live in their own card beside the ring and in each tool
+card, not under the ring. First-use tips stay inside those cards: **Got it** dismisses them, and picking a tool retires
+those tips automatically for your local player. Cards stay readable with Kiln's see-through look without blurring the
+world; the selection's blue outline returns when you close the UI.
+
+The outer band shows every tool, with no More wedge, extending farther around the circle when needed. Ground's
+brushes and whole-area tools have a wider gap between them; the area tools say **Smooth area**, **Level area**,
+**Raise area** and **Lower area**. Move through the job's slice before following its band around the circle.
+Letting go of Tab in a gap leaves your current tool unchanged.
+
+The larger cards have focused pages at the top (a choice menu in narrow cards). **Props** separates choosing a prop,
+its position and turn, moving or copying existing props, and the hammer. **Loot chests** separates Look, Loot,
+Lock & refill, and Saved chests. **Zones** separates rules, the world list, and Flame Altars. Preview buttons come
+before the details; Enter applies the preview, not choices changed afterwards. **Tool tuning** keeps tool values
+separate from bigger hammer pieces. **Settings** has Display, Saving & undo, and Kept areas pages. At a large UI scale
+on a small screen, **World tools** becomes a choice menu, **Area** separates marking from resizing, and **Blueprints**
+has Browse, Find & add, and Save Blueprint pages. The Apply, Back and Undo buttons stay below the scrolling contents.
+Zones also separates Area & name, Rules, and Allowed groups in compact cards, so its switches stay reachable.
+History uses **Applied** for changes that have not been undone; this is separate from Settings' kept save areas.
+
+**Remove only one material:** choose **Replace**, pick the material in **Change**, then pick **Air (empty)** in
+**Into** (beside Water under All materials). The preview shows what will be removed; Enter makes the change.
+Fill can use Air too, to empty the whole marked area. Air is a picture tile, not a typed material number.
 
 Movement, the camera, jumping and the glider keep working. The hotbar doesn't scroll and the bow isn't drawn while
 Shaper mode is on. With a controller, LB and RB switch tools in the card and B steps back.
@@ -212,10 +244,10 @@ protected things (admins), `-r` props give their item back when taken apart.
 | Group | Commands |
 |---|---|
 | **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|cylinder\|outline\|curve [round\|flat]]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
-| **Fill and shape** | `//set <material or mix> [mask=...]` (`//set air` removes objects too: `[props=no]` keeps them, `[confirm]` removes chests with items) · `//replace <from material> <material or mix>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
+| **Fill and shape** | `//set <material or mix> [mask=...]` (`//set air` removes objects too: `[props=no]` keeps them, `[confirm]` removes chests with items) · `//replace <from material> <material or mix or water>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
 | | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
 | | Ground: `//excavate [ground\|blocks\|all] [props=no] [confirm]` (all: objects too) · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
-| | Water: `//set water` (your area) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
+| | Water: `//set water` (your area) · `//replace <from material> water` (only that material) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
 | **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
 | **Clipboard** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction] [confirm]` |
 | **Blueprints** | `//bp list` · `//bp save <name>` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
@@ -244,7 +276,7 @@ without it is told what's missing, and the launcher offers the server's mods. A 
 | `shaper.schematics.server` | Add and remove Blueprints in the server's library, and see it in the panel |
 | `shaper.share` | Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible/blueprints) |
 | `shaper.chests` · `shaper.zones` · `shaper.tuning` | Set up loot chests, zones, tool tuning (their tier needs the tab too) |
-| `shaper.water.fill` · `shaper.water.drain` | Add water (`//set water`, `//fill water`), take it away (`//drain`). `shaper.water.*` gives both. Without them, help and Tab leave water out and the panel greys it |
+| `shaper.water.fill` · `shaper.water.drain` | Add water (`//set water`, `//fill water`, `//replace <material> water`), take it away (`//drain`). `shaper.water.*` gives both. Without them, help and Tab leave water out and the panel greys it |
 | `shaper.admin` | Everything: any base, protected things, the admin limits |
 
 ```jsonc
@@ -277,7 +309,10 @@ down, and skips the layers above the water after reading where the water starts 
 than a whole column, so a drain takes more of them each tick, as many as cost the server what `waterColumnsPerStep`
 whole columns would: a tick's work stays the same, and a drain takes about as long as before (less when there is air
 over the water, up to about half as long again when every layer holds water). An area up to 8 cells tall drains in one
-layer, exactly as before.
+layer, exactly as before. Filling (`//set water`, `//fill water`, Replace into Water and the panel's pour) uses the
+same layers and tick budget in the opposite order: the lowest layer across the area first, then the next one up.
+Layers known to be solid are skipped. Counts still show distinct columns and all the water poured, and it is one undo
+step even when the area takes many layers.
 
 **Config files** (in `kiln/config/`; the Kiln Launcher's Configs window edits them too):
 
@@ -355,7 +390,9 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
 - **History is per session.** It is gone when the server restarts or when you leave.
 - **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them:
   they aren't real altars. Settings lists them, and **Release** lets one go back to how the game made it.
-- **Saving a Blueprint** is a command for now: `//bp save <name>`, then **Save to this PC** in the Blueprints card.
+- **Saving a Blueprint:** use **Save Blueprint** in Blueprints or Copy & Paste, give it a name, choose **Marked area**
+  or **Clipboard**, then **Save to this PC**. A personal Blueprint with the same name is replaced. `//bp save <name>`
+  and the server-copy **Save to this PC** action still work too.
 - **Controllers** can switch tools and step back in the card; the tool ring needs a mouse.
 - **Curves** hold up to 256 points. A round curve's radius goes from 0.5 to 64 cells; a flat one is 1 to 128 cells wide
   and tall, and `size=` sets a point's thickness from 10% to 400%. When your group has a selection limit, a curve far

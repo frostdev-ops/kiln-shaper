@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using Kiln;
 using KilnShaper.Core.Schematics;
 
 namespace KilnShaper.Panel;
@@ -10,6 +11,9 @@ public static class PanelArt
 {
     private const float Box = 24, Stroke = 1.9f;
     private static readonly Dictionary<string, float[][]> glyphs = Build();
+
+    /// <summary>The ring's slate reading surface, with the same opacity rule as Shaper's windows.</summary>
+    internal static Color Surface(float alpha) => new(47, 50, 69, (byte)MathF.Ceiling(Math.Clamp(alpha, .85f, 1) * 255));
 
     public static IReadOnlyCollection<string> GlyphIds => glyphs.Keys;
     public static bool HasGlyph(string id) => glyphs.ContainsKey(id);
@@ -155,6 +159,7 @@ public static class PanelArt
                 P(5, 5, 7, 7), P(17, 17, 19, 19), P(19, 5, 17, 7), P(5, 19, 7, 17)],
             ["more"] = [Dot(6, 12), Dot(12, 12), Dot(18, 12)],
             // s4-water: a drop (the Water tile), and waves with an arrow down (Drain)
+            ["air"] = [P(4, 8, 4, 4, 8, 4), P(16, 4, 20, 4, 20, 8), P(20, 16, 20, 20, 16, 20), P(8, 20, 4, 20, 4, 16), P(7, 10, 16, 10), P(9, 14, 18, 14)],
             ["water"] = [P(12, 3, 16.76f, 11.75f), Circle(12, 14.5f, 5.5f, -30, 210), P(7.24f, 11.75f, 12, 3), Circle(12, 14.5f, 3, 100, 160)],
             ["op.drain"] = [P(3, 6, 6, 4, 9, 6, 12, 8, 15, 6, 18, 4, 21, 6), P(12, 11, 12, 21), P(8.5f, 17.5f, 12, 21, 15.5f, 17.5f)],
             ["brush.add"] = raise, ["brush.dig"] = dig, ["brush.smooth"] = smooth, ["brush.flatten"] = level,

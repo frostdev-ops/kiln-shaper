@@ -1,10 +1,12 @@
 namespace KilnShaper.Panel;
 
 /// <summary>Where the pointer is over the tool ring: a sector (0..7, clockwise from the top; -1 none) and a tile of that
-/// sector's fan (-1 none). The fan's last tile is "More" when the job has more variants than fit.</summary>
+/// sector's full tool band (-1 none).</summary>
 public readonly record struct PaletteHover(int Sector, int Tile)
 {
     public static PaletteHover None { get; } = new(-1, -1);
+    /// <summary>The parent stays open across a tool-band gap, but the gap itself never activates its first tool.</summary>
+    public bool ToolGap { get; init; }
 }
 
 /// <summary>The ring's maths in UI units (one unit = one pixel at 1920 × 1080), relative to the ring's centre (the
@@ -12,10 +14,31 @@ public readonly record struct PaletteHover(int Sector, int Tile)
 public static class PaletteGeometry
 {
     public const int Sectors = 8;
-    /// <summary>The ring band (DESIGN.md §2: r 104–252), the fan arc (r 362), and the centre's dead zone.</summary>
-    public const float InnerRadius = 104, OuterRadius = 252, FanRadius = 362, DeadZone = 30;
-    /// <summary>A fan tile's side and the angle between neighbouring tiles (≈ 110 units of arc at the fan radius).</summary>
-    public const float TileSize = 100, FanStepDegrees = 17.5f;
+    /// <summary>The ring band and the centre's dead zone.</summary>
+    public const float InnerRadius = 104, OuterRadius = 252, DeadZone = 30;
+    /// <summary>A concentric outer band. All variants keep the same wedge size, with two-degree gaps (over 9 units at the inner edge).
+    /// Unlike square tiles on an arc, these curved sectors cannot overlap each other or the inner ring.</summary>
+    public const float ToolInnerRadius = 276, ToolOuterRadius = 378, ToolDegrees = 22, ToolGapDegrees = 2;
+    public const float ToolRadius = (ToolInnerRadius + ToolOuterRadius) / 2;
+
+    public static PaletteArc TileArc(int sector, int tile, float count) =>
+        AnimatedTileArc(SectorDegrees(sector), tile, count, 1, GroupOffset(sector, tile, count));
+
+    /// <summary>Four extra degrees between a job's groups; keep the complete band centred on its slice.</summary>
+    public static float GroupOffset(int sector, int tile, float count)
+    {
+        var variants = ShaperJobs.Ring[sector].Variants;
+        int split = variants.TakeWhile(v => v.Group == variants.FirstOrDefault()?.Group).Count();
+        return split > 0 && split < count && split < variants.Count ? (tile < split ? -2 : 2) : 0;
+    }
+
+    /// <summary>Visual unfolding only. Hit-testing always uses TileArc with reveal=1.</summary>
+    public static PaletteArc AnimatedTileArc(float centreDegrees, int tile, float count, float reveal, float groupOffset = 0) =>
+        new(centreDegrees + ((tile - (count - 1) / 2) * (ToolDegrees + ToolGapDegrees) + groupOffset) * reveal,
+            ToolDegrees * reveal, ToolInnerRadius, ToolOuterRadius);
+
+    public static (float X, float Y) Point(float radius, float degrees) =>
+        (radius * MathF.Cos(degrees * MathF.PI / 180), radius * MathF.Sin(degrees * MathF.PI / 180));
 
     /// <summary>The centre angle of <paramref name="sector"/> in screen degrees (-90 = straight up, clockwise).</summary>
     public static float SectorDegrees(int sector) => -90f + 360f / Sectors * sector;
@@ -29,36 +52,48 @@ public static class PaletteGeometry
         return Math.Min(Sectors - 1, (int)(degrees / (360.0 / Sectors)));
     }
 
-    /// <summary>The centre of tile <paramref name="tile"/> of <paramref name="count"/> on the fan arc of <paramref name="sector"/>.</summary>
-    public static (float X, float Y) TileCentre(int sector, int tile, int count)
-    {
-        double degrees = SectorDegrees(sector) + (tile - (count - 1) / 2.0) * FanStepDegrees;
-        double rad = degrees * Math.PI / 180;
-        return ((float)(FanRadius * Math.Cos(rad)), (float)(FanRadius * Math.Sin(rad)));
-    }
+    /// <summary>Tool centres on the outer band, centred around their job's slice.</summary>
+    public static (float X, float Y) TileCentre(int sector, int tile, int count) => Point(ToolRadius, TileArc(sector, tile, count).CentreDegrees);
 
     /// <summary>The fan tile of <paramref name="sector"/> under the pointer, or -1.</summary>
     public static int TileAt(float dx, float dy, int sector, int count)
     {
         if (sector is < 0 or >= Sectors) return -1;
-        const float half = TileSize / 2;
         for (int i = 0; i < count; i++)
-        {
-            var (x, y) = TileCentre(sector, i, count);
-            if (MathF.Abs(dx - x) <= half && MathF.Abs(dy - y) <= half) return i;
-        }
+            if (TileArc(sector, i, count).Contains(dx, dy)) return i;
         return -1;
     }
 
-    /// <summary>The hover for a pointer offset. The open sector's fan wins past the ring (its outer tiles lie beyond the
-    /// sector's own edges); otherwise the direction decides, and a tile only counts on the decided sector's fan.</summary>
+    /// <summary>The hover for a pointer offset. The open job stays selected outside the ring, including the gutter and
+    /// the outer band's gaps. Inside the ring the direction chooses a job.</summary>
     public static PaletteHover Resolve(float dx, float dy, int openSector, Func<int, int> fanCount)
     {
         bool outside = dx * dx + dy * dy > OuterRadius * OuterRadius;
-        if (outside && openSector >= 0 && TileAt(dx, dy, openSector, fanCount(openSector)) is var kept and >= 0) return new(openSector, kept);
+        // Keep the job while crossing the gutter or the gaps between its tools. Return to the ring to change jobs.
+        if (outside && openSector >= 0) return Outside(openSector);
         int sector = SectorAt(dx, dy);
         if (sector < 0) return PaletteHover.None;
-        return new(sector, outside ? TileAt(dx, dy, sector, fanCount(sector)) : -1);
+        return outside ? Outside(sector) : new(sector, -1);
+
+        PaletteHover Outside(int parent)
+        {
+            int count = fanCount(parent), tile = TileAt(dx, dy, parent, count);
+            return new(parent, tile) { ToolGap = count > 0 && tile < 0 };
+        }
+    }
+}
+
+/// <summary>A tool's actual annular hit region, independent of animation.</summary>
+public readonly record struct PaletteArc(float CentreDegrees, float SweepDegrees, float Inner, float Outer)
+{
+    public float Start => CentreDegrees - SweepDegrees / 2;
+    public float End => CentreDegrees + SweepDegrees / 2;
+    public bool Contains(float x, float y)
+    {
+        float radius = MathF.Sqrt(x * x + y * y);
+        float angle = MathF.Atan2(y, x) * 180 / MathF.PI;
+        float delta = ((angle - CentreDegrees) % 360 + 540) % 360 - 180;
+        return float.IsFinite(radius) && radius >= Inner && radius <= Outer && MathF.Abs(delta) <= SweepDegrees / 2;
     }
 }
 
@@ -95,6 +130,7 @@ public sealed class PaletteGesture
     public PaletteResult TabUp(long now)
     {
         if (Mode != PaletteMode.Held) return new(PaletteOutcome.None);
+        if (Hover.ToolGap) { Reset(); return new(PaletteOutcome.Cancel); }
         if (Hover.Sector >= 0)
         {
             var pick = new PaletteResult(PaletteOutcome.Pick, Hover.Sector, Math.Max(0, Hover.Tile));
@@ -107,7 +143,7 @@ public sealed class PaletteGesture
     /// <summary>A click while the ring is open: a tile picks it, a sector opens its card, the middle does nothing.</summary>
     public PaletteResult Click(PaletteHover at)
     {
-        if (Mode == PaletteMode.Closed || at.Sector < 0) return new(PaletteOutcome.None);
+        if (Mode == PaletteMode.Closed || at.Sector < 0 || at.ToolGap) return new(PaletteOutcome.None);
         Reset();
         return at.Tile >= 0 ? new(PaletteOutcome.Pick, at.Sector, at.Tile) : new(PaletteOutcome.OpenCard, at.Sector);
     }

@@ -1,0 +1,72 @@
+using Kiln;
+
+namespace KilnShaper.Panel;
+
+/// <summary>Focused pages and label-first numbers for the small tool cards. Uses the normal Kiln controls (and their
+/// feedback), not another window or motion system. Pure grid/number geometry is also used by the layout evidence.</summary>
+internal static class TabCardControls
+{
+    internal static readonly string[] PropsPages = ["Choose prop", "Position", "Move & copy", "Hammer"];
+    internal static readonly string[] ChestPages = ["Look", "Loot", "Lock & refill", "Saved chests"];
+    internal static readonly string[] ZonePages = ["Zone rules", "World zones", "Flame Altars"];
+    internal static readonly string[] TuningPages = ["Tools", "Hammer pieces"];
+    internal static readonly string[] SettingsPages = ["Display", "Saving & undo", "Kept areas"];
+
+    public static bool Pages(UiDraw ui, UiKit kit, string id, IReadOnlyList<string> labels, ref int selected)
+    {
+        // At large UI scales a fitted card can be narrower than its labels. A single choice menu keeps the primary
+        // action visible instead of turning navigation into several screens of wrapped chips. This is never free text.
+        if (CompactPages(ui.Cursor.AvailWidth, kit.Scale, labels.Count, ui.Cursor.AvailHeight))
+        {
+            ui.NextItemWidth(Math.Max(1, ui.Cursor.AvailWidth - 2));
+            return ui.Combo("##" + id, ref selected, labels);
+        }
+        int current = selected;
+        int clicked = PanelButtonRow.Draw(ui, kit, labels.Select((label, i) =>
+            new PanelButton(label + "##" + id + "." + i, Selected: i == current)).ToArray());
+        if (clicked < 0 || clicked == selected) return false;
+        selected = clicked;
+        return true;
+    }
+
+    internal static bool CompactPages(float pixels, float scale, int count, float height = float.PositiveInfinity) =>
+        pixels / Math.Max(.01f, scale) < 400 || count > 6 || height / Math.Max(.01f, scale) < 400;
+
+    public static bool Number(UiDraw ui, UiKit kit, string id, string label, ref float value,
+        float min, float max, float step, string format = "%.1f")
+    {
+        PanelLayout.Note(ui, label);
+        var widths = NumberWidths(ui.Cursor.AvailWidth, kit.Scale);
+        bool changed = false;
+        if (ui.ActionButton("−##" + id + ".less", UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true }))
+        { value = Math.Clamp(value - step, min, max); changed = true; }
+        ui.SameLine(0, kit.U(8));
+        changed |= ui.ValueSlider("##" + id + ".slider", ref value, min, max, step, format, new() { Width = widths.Slider });
+        ui.SameLine(0, kit.U(8));
+        if (ui.ActionButton("+##" + id + ".more", UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true }))
+        { value = Math.Clamp(value + step, min, max); changed = true; }
+        return changed;
+    }
+
+    // Widths are UI units; the label has its own wrapped line and never steals the slider's space.
+    internal static (float Stepper, float Slider) NumberWidths(float pixels, float scale)
+    {
+        float available = Math.Max(1, pixels / Math.Max(.01f, scale) - 2);
+        float stepper = Math.Min(40, Math.Max(1, (available - 18) / 3));
+        return (stepper, Math.Max(1, Math.Min(300, available - stepper * 2 - 16)));
+    }
+
+    internal static TabCardGrid Grid(float pixels, float scale, float preferredSide = 70)
+    {
+        float gap = 8 * scale, side = Math.Min(preferredSide * scale, Math.Max(1, pixels));
+        int columns = Math.Max(1, Math.Min(8, (int)((pixels + gap) / (side + gap))));
+        return new(columns, side, gap, side + 32 * scale);
+    }
+}
+
+internal readonly record struct TabCardGrid(int Columns, float Side, float Gap, float RowHeight)
+{
+    public ShaperRect Tile(float x, float y, int index) => new(x + index % Columns * (Side + Gap), y + index / Columns * RowHeight, Side, Side);
+    public float Height(int count) => Math.Max(1, (count + Columns - 1) / Columns) * RowHeight - Gap;
+    public float Width => Columns * (Side + Gap) - Gap;
+}

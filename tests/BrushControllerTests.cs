@@ -126,10 +126,69 @@ public sealed class BrushControllerTests : IDisposable
         inputs.Key(Left, down: false);
         now += 1_000;
         brush.Tick();
-        Assert.Equal(2, session.Sent.Count);
+        Assert.Equal(3, session.Sent.Count);
+        Assert.Equal("1", session.Sent[2].Args.Get(BrushAim.EndKey));
         Assert.False(HeldBrush.Dabbing);
         inputs.Key(Left, down: true); // a new press is a new stroke
-        Assert.NotEqual(session.Sent[0].Args.Get(BrushAim.StrokeKey), session.Sent[2].Args.Get(BrushAim.StrokeKey));
+        Assert.NotEqual(session.Sent[0].Args.Get(BrushAim.StrokeKey), session.Sent[3].Args.Get(BrushAim.StrokeKey));
+    }
+
+    [Theory]
+    [InlineData(ShaperInput.Z, "undo")]
+    [InlineData(ShaperInput.Y, "redo")]
+    public void Holding_a_brush_owns_history_chords_and_routes_them_without_another_dab(uint key, string op)
+    {
+        brush.Tick();
+        Assert.Contains(new KeyChord(key, KeyMods.Ctrl), inputs.Begun[0].Chords);
+        inputs.Key(key, down: true, KeyMods.Ctrl);
+        Assert.Equal(op, Assert.Single(session.Sent).Op);
+        Assert.Contains(board.Top!.Hints, h => h.Key == "Ctrl+Z" && h.Label == "Undo");
+        Assert.Contains(board.Top.Hints, h => h.Key == "Ctrl+Y" && h.Label == "Redo");
+    }
+
+    [Fact]
+    public void Undo_during_a_dab_waits_for_its_end_and_stops_the_held_repeat()
+    {
+        brush.Tick();
+        inputs.Key(Left, down: true);
+        inputs.Session!.Down.Add(Left);
+        inputs.Key(ShaperInput.Z, down: true, KeyMods.Ctrl);
+        Assert.Single(session.Sent);
+        session.Answer(1);
+        Assert.Equal(3, session.Sent.Count);
+        Assert.Equal("1", session.Sent[1].Args.Get(BrushAim.EndKey));
+        Assert.Equal("undo", session.Sent[2].Op);
+        now += 1_000;
+        brush.Tick();
+        Assert.Equal(3, session.Sent.Count);
+        session.Answer(3);
+        Assert.Contains("Done", said);
+    }
+
+    [Fact]
+    public void A_lost_dab_reply_does_not_hold_a_history_chord_forever()
+    {
+        brush.Tick();
+        inputs.Key(Left, down: true);
+        inputs.Key(ShaperInput.Z, down: true, KeyMods.Ctrl);
+        now += KilnShaper.Panel.BrushDabGate.LostAfterMs + 1;
+        brush.Tick();
+        Assert.Equal(3, session.Sent.Count);
+        Assert.Equal("1", session.Sent[1].Args.Get(BrushAim.EndKey));
+        Assert.Equal("undo", session.Sent[2].Op);
+    }
+
+    [Fact]
+    public void Disposing_with_a_dab_in_flight_cancels_it_and_releases_all_session_listeners()
+    {
+        brush.Tick();
+        inputs.Key(Left, down: true);
+        brush.Dispose();
+        Assert.Equal(new uint[] { 1 }, session.Cancelled);
+        Assert.Equal(2, session.Sent.Count);
+        Assert.Equal("1", session.Sent[1].Args.Get(BrushAim.EndKey));
+        Assert.Equal(0, session.ResultListeners);
+        Assert.Equal(0, session.RefusalListeners);
     }
 
     [Fact]

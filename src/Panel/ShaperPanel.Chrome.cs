@@ -1,0 +1,105 @@
+using Kiln;
+
+namespace KilnShaper.Panel;
+
+/// <summary>Shared chrome and client-only onboarding. The ring owns its art; admin navigation lives in a child card
+/// on its existing input surface, so a second window can never steal the ring's focus (or vice versa).</summary>
+public sealed partial class ShaperPanel
+{
+    private readonly UiKit chromeKit = new();
+    internal PanelHelpProgress? HelpProgress { get; set; }
+    private long retryHelpSaveAt;
+    private float? chromeAlpha;
+    private bool chromeWatching;
+
+    private void TickChrome()
+    {
+        if (!chromeWatching) { Ui.Frame += PanelChrome.ObserveCapture; chromeWatching = true; }
+        float alpha = PanelChrome.BackgroundAlpha(Ui.Themes.Player);
+        if (chromeAlpha is { } previous && previous != alpha)
+        {
+            // Options are immutable. Re-create reading surfaces when the player raises/lowers their opacity setting.
+            card?.Dispose(); flyout?.Dispose(); paletteWindow?.Dispose(); card = flyout = paletteWindow = null;
+            placed = flyoutPlaced = false; paletteViewport = default;
+        }
+        chromeAlpha = alpha;
+        HelpProgress ??= new(ReadHelp, WriteHelp);
+        var steam = SteamMessages.Status;
+        HelpProgress.Player = (steam.Flags & SteamMessagesFlags.HasIdentity) != 0 ? steam.LocalSteamId : 0;
+        _ = HelpProgress.Visible; // Load on the client tick, never during drawing.
+        ObserveHelpUse();
+        if (Clock() >= retryHelpSaveAt)
+        {
+            try { HelpProgress.Flush(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Message = "Your tips choice could not be saved. " + e.Message;
+                retryHelpSaveAt = Clock() + 30_000;
+            }
+        }
+    }
+
+    internal void ObserveHelpUse()
+    {
+        if (job is { Variants.Count: > 0 } || armedTool is not null || HasPreview) HelpProgress?.Complete();
+    }
+
+    private void DisposeChrome()
+    {
+        if (chromeWatching) Ui.Frame -= PanelChrome.ObserveCapture;
+        chromeWatching = false; PanelChrome.ForgetCapture();
+    }
+
+    private static string HelpFile => Path.Combine(Config.Directory, "kiln-shaper", "ui-help.json");
+    private static string? ReadHelp() => File.Exists(HelpFile) ? File.ReadAllText(HelpFile) : null;
+    private static void WriteHelp(string json)
+    {
+        string path = HelpFile;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path + ".tmp", json);
+        File.Move(path + ".tmp", path, overwrite: true);
+    }
+
+    partial void DrawPaletteChrome(UiDraw ui)
+    {
+        if (!ui.HasLayout || !UiWidgets.Available) return;
+        using var look = ui.Look(UiStyle.Game);
+        var k = chromeKit.Begin(ui);
+        var b = PanelChromeLayout.Navigation(ui.Width, ui.Height, ui.Scale);
+        k.Rect(b.X, b.Y, b.Right, b.Bottom, PanelArt.Surface(PanelChrome.BackgroundAlpha(Ui.Themes.Player)));
+        k.Rect(b.X, b.Y, b.Right, b.Bottom, k.TokenColor(UiToken.Edge), Math.Max(1, k.U(1)));
+        float pad = k.U(12);
+        PanelLayout.RegionAt(ui, k, "##chrome.navigation", new(b.X + pad, b.Y + pad, b.Width - 2 * pad, b.Height - 2 * pad), () =>
+        {
+            ui.Text("WORLD TOOLS");
+            if (PanelTabContainer.Navigation(ui, k, job?.Id, session.Grant, vertical: true) is { } chosen) OpenJob(chosen);
+            DrawFirstUseHelp(ui, k);
+        });
+    }
+
+    private void DrawCardNavigation(UiDraw ui, UiKit k)
+    {
+        if (PanelTabContainer.Navigation(ui, k, job?.Id, session.Grant, compact: CompactCard) is { } chosen) OpenJob(chosen);
+    }
+
+    private void DrawFirstUseHelp(UiDraw ui, UiKit k)
+    {
+        if (!showTips || HelpProgress is not { Visible: true }) return;
+        ui.SectionDivider("Pick a tool");
+        PanelLayout.Note(ui, "Hold Tab, point at a tool, then release. Tap Tab to use clicks. Keys 1–8 open tool cards; G opens settings.");
+        if (PanelLayout.Button(ui, k, "Got it##help.dismiss")) HelpProgress.Complete();
+    }
+
+    private void DrawHome(UiDraw ui, UiKit k)
+    {
+        var area = k.ContentArea;
+        PanelLayout.Region(ui, k, "##chrome.home", area.Width, area.Height, () =>
+        {
+            ui.Text("KILN SHAPER");
+            if (PanelLayout.Button(ui, k, "Pick a tool##home.tools", UiButtonKind.Primary, compact: false)) Palette.Browse();
+            DrawCardNavigation(ui, k);
+            DrawFirstUseHelp(ui, k);
+            if (!session.Grant.CanUse) PanelLayout.Note(ui, session.Grant.Text);
+        });
+    }
+}

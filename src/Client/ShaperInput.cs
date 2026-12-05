@@ -8,7 +8,7 @@ public static class ShaperInput
 {
     /// <summary>Virtual-key codes Shaper mode uses.</summary>
     public const uint Left = 0x01, Right = 0x02, Tab = 0x09, Enter = 0x0D, Escape = 0x1B, Delete = 0x2E, Q = 0x51, R = 0x52, M = 0x4D,
-        C = 0x43, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A;
+        C = 0x43, G = 0x47, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A;
 
     /// <summary>Whether a feature needs the mouse buttons now.</summary>
     public static bool Yielding(IEnumerable<IShaperClientFeature> features) => features.Any(f => f.YieldsPointer);
@@ -36,13 +36,13 @@ public static class ShaperInput
     /// <paramref name="escape"/>: Shaper takes Esc (it has a layer to peel: a tool, a preview, the panel, a selection);
     /// without one Esc goes on to the game (panel-fix).</summary>
     public static ToolInputOptions Options(bool yieldPointer, bool hotbar, Action<KeyPress> onKey, Action<ToolInputWheel> onWheel,
-        Action<ToolInputEnd> onEnd, bool escape = true, bool holdEvade = false) => new()
+        Action<ToolInputEnd> onEnd, bool escape = true, bool holdEvade = false, bool confirm = false) => new()
     {
         DisplayName = "Kiln Shaper",
         Pointer = !yieldPointer,
         Wheel = true,
         Hotbar = hotbar,
-        Keys = escape ? [Tab, Enter, Escape, Delete, Q, R, M] : [Tab, Enter, Delete, Q, R, M],
+        Keys = [Tab, Delete, Q, R, M, G, ..(escape ? new[] { Escape } : []), ..(confirm ? new[] { Enter } : [])],
         Chords = [new KeyChord(Z, KeyMods.Ctrl), new KeyChord(Y, KeyMods.Ctrl), new KeyChord(C, KeyMods.Ctrl),
             new KeyChord(X, KeyMods.Ctrl), new KeyChord(V, KeyMods.Ctrl)],
         // Kiln holds a chord's key, not its modifier: the Ctrl press of Ctrl+Z (or Ctrl+wheel) still reaches the game, whose

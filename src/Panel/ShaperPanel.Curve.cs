@@ -32,15 +32,15 @@ public sealed partial class ShaperPanel
         if (look.Flat)
         {
             float w = (float)curveSliders.Width, h = (float)curveSliders.Height;
-            if (ui.ValueSlider("Width (cells)", ref w, (float)CoreCurve.MinWidth, (float)CoreCurve.MaxWidth, 1, "%.0f", new() { Width = 250 }))
+            if (TabCardControls.Number(ui, k, "curve.width", "Width (cells)", ref w, (float)CoreCurve.MinWidth, (float)CoreCurve.MaxWidth, 1, "%.0f"))
                 curveSliders.Change("width", MathF.Round(w), now);
-            if (ui.ValueSlider("Height (cells)", ref h, (float)CoreCurve.MinHeight, (float)CoreCurve.MaxHeight, 1, "%.0f", new() { Width = 250 }))
+            if (TabCardControls.Number(ui, k, "curve.height", "Height (cells)", ref h, (float)CoreCurve.MinHeight, (float)CoreCurve.MaxHeight, 1, "%.0f"))
                 curveSliders.Change("height", MathF.Round(h), now);
         }
         else
         {
             float r = (float)curveSliders.Radius;
-            if (ui.ValueSlider("Radius (cells)", ref r, (float)CoreCurve.MinRadius, (float)CoreCurve.MaxRadius, 0.5f, "%.1f", new() { Width = 250 }))
+            if (TabCardControls.Number(ui, k, "curve.radius", "Radius (cells)", ref r, (float)CoreCurve.MinRadius, (float)CoreCurve.MaxRadius, 0.5f, "%.1f"))
                 curveSliders.Change("radius", MathF.Round(r * 2) / 2, now);
         }
         if (cellSize > 0) PanelLayout.Note(ui, CurveLook.Metres(look.Flat, curveSliders.Radius, curveSliders.Width, curveSliders.Height, cellSize));
@@ -48,6 +48,7 @@ public sealed partial class ShaperPanel
         ui.SectionDivider("Points");
         int points = held?.Points.Count ?? 0;
         bool closed = held?.Closed == true;
+        if (points < 3) PanelLayout.Note(ui, points == 0 ? "No points yet. G returns to the world so you can draw. A loop needs at least 3 points." : $"Add {3 - points} more point{(points == 2 ? "" : "s")} to close a loop.");
         if (Chip(ui, "curve.loop", closed ? "Open the loop" : "Close the loop", closed, disabled: points < 3))
             RequestFromUi("curve", new ShaperArgs().Set("#0", closed ? "open" : "close"));
         if (Chip(ui, "curve.undo", "Remove the last point", disabled: points == 0, beside: true)) RequestFromUi("curve", new ShaperArgs().Set("#0", "undo"));

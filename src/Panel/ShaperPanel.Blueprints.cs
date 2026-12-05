@@ -45,6 +45,7 @@ public sealed partial class ShaperPanel
     private void RefreshServerBlueprints()
     {
         if (!session.Connected) return;
+        ResetBlueprintPictures();
         libraryRows.Clear(); copyRows.Clear(); libraryListOffset = copyListOffset = 0;
         libraryListId = session.Send("share.library", new ShaperArgs().Set("action", "list").Set("offset", 0));
         copyListId = session.Send("share.transfer", new ShaperArgs().Set("action", "pull").Set("phase", "list").Set("offset", 0));
@@ -76,7 +77,7 @@ public sealed partial class ShaperPanel
             }
             var items = page.Items.Take(24).ToArray();
             incoming.Enqueue(() => { if (generation == galleryGeneration) { galleryLoading = false; blueprints.SetGallery(items); } });
-            foreach (var entry in items.Take(12).Where(e => !have.Contains(e.Code)))
+            foreach (var entry in items.Where(e => !have.Contains(e.Code)))
             {
                 if (cancel.IsCancellationRequested || Volatile.Read(ref galleryGeneration) != generation) return;
                 try
@@ -92,8 +93,10 @@ public sealed partial class ShaperPanel
     /// <summary>Every client tick: the gallery search after a pause, and the Place it steps (import → load → paste).</summary>
     private void TickBlueprints()
     {
+        TickBlueprintPictures();
         if (gallerySearchAt >= 0 && Clock() - gallerySearchAt >= GallerySearchPauseMs) RefreshGallery();
-        if (refreshAfter is { IsCompleted: true }) { refreshAfter = null; RefreshServerBlueprints(); }
+        if (refreshAfter is { IsCompleted: true })
+        { refreshAfter = null; library?.Rescan(); RefreshLocal(); RefreshServerBlueprints(); }
         if (placeStep == PlaceStep.None || placeTask is not { IsCompleted: true }) return;
         var actions = ShaperSchematicActions.Current;
         if (placeStep == PlaceStep.Importing)
@@ -126,6 +129,7 @@ public sealed partial class ShaperPanel
 
     private bool ReadBlueprintResult(ShaperResult r)
     {
+        if (ReadBlueprintPicture(r)) return true;
         if (r.Id == blueprintLoadId && blueprintLoadId != 0)
         {
             blueprintLoadId = 0;
@@ -159,6 +163,7 @@ public sealed partial class ShaperPanel
     /// <summary>A refused list (the server library may be closed to this group) leaves that source empty, silently.</summary>
     private bool ReadBlueprintRefusal(ShaperRefusal r)
     {
+        if (ReadBlueprintPictureRefusal(r)) return true;
         if (r.Id == blueprintLoadId && blueprintLoadId != 0) { blueprintLoadId = 0; blueprintStatus = r.Text; return true; }
         if (r.Id == libraryListId && libraryListId != 0) { libraryListId = 0; return true; }
         if (r.Id == copyListId && copyListId != 0) { copyListId = 0; return true; }
@@ -167,6 +172,7 @@ public sealed partial class ShaperPanel
 
     private void ResetBlueprints()
     {
+        ResetBlueprintPictures();
         libraryListId = copyListId = blueprintLoadId = 0;
         libraryRows.Clear(); copyRows.Clear(); galleryPng.Clear();
         blueprints.SetServer(true, []); blueprints.SetServer(false, []); blueprints.SetGallery([]);
@@ -176,68 +182,120 @@ public sealed partial class ShaperPanel
 
     // ---- the card ----
 
-    private void DrawBlueprints(UiDraw ui, UiKit k)
+    private readonly KilnShaper.Client.UiTween blueprintSelection = new(1);
+    private string? blueprintSelectionKey;
+
+    private int compactBlueprintPage;
+    private void DrawCompactBlueprints(UiDraw ui, UiKit k)
+    {
+        TabCardControls.Pages(ui, k, "blueprints.pages", ["Browse", "Find & add", "Save Blueprint"], ref compactBlueprintPage);
+        if (compactBlueprintPage == 2) { DrawSaveBlueprint(ui); return; }
+        DrawBlueprints(ui, k, compact: true, find: compactBlueprintPage == 1);
+    }
+
+    private void DrawBlueprints(UiDraw ui, UiKit k, bool compact = false, bool find = false)
     {
         var actions = ShaperSchematicActions.Current;
         BlueprintTab[] order = [BlueprintTab.All, BlueprintTab.Mine, BlueprintTab.ThisServer, BlueprintTab.Gallery];
         string[] names = ["All", "Mine", "This server", "Crucible"];
         var labels = order.Select((t, i) => $"{names[i]} ({blueprints.Count(t):N0})").ToArray();
         int tab = Array.IndexOf(order, blueprints.Tab);
-        if (ui.TabStrip("##blueprints.tabs", labels, ref tab)) { blueprints.Tab = order[Math.Clamp(tab, 0, 3)]; blueprints.Page = 0; }
-        if (ui.SearchField("##blueprints.search", ref blueprintSearch, "Find a blueprint, tag or builder") && blueprints.SetSearch(blueprintSearch))
-            gallerySearchAt = Clock();
-        var area = k.ContentArea;
-        float gridWidth = area.Width * .62f, height = Math.Max(k.U(200), area.Height - k.U(58));
-        PanelLayout.Region(ui, k, "##blueprints.grid", gridWidth, height, () =>
+        bool changedTab;
+        if (compact && !find)
         {
-            // Your own uploads (with their review state) and Crucible's tag filter live in the share bridge's own list.
-            if (blueprints.Tab == BlueprintTab.Gallery && actions?.Available == true)
+            ui.NextItemWidth(Math.Min(k.U(230), ui.Cursor.AvailWidth / 2));
+            changedTab = ui.Combo("##blueprints.tabs", ref tab, labels);
+        }
+        else changedTab = ui.TabStrip("##blueprints.tabs", labels, ref tab);
+        if (changedTab)
+        { blueprints.Tab = order[Math.Clamp(tab, 0, 3)]; blueprints.Page = 0; blueprintConfirm = null; }
+        if ((!compact || find) && ui.SearchField("##blueprints.search", ref blueprintSearch, "Find a blueprint, tag or builder") && blueprints.SetSearch(blueprintSearch))
+        { blueprints.SetGallery([]); gallerySearchAt = Clock(); blueprintConfirm = null; }
+
+        // Code import is not the selected blueprint's Save action. No tempting disabled button for an empty code.
+        if (!compact || find)
+        {
+            float codeWidth = Math.Min(330, Math.Max(100, ui.Cursor.AvailWidth / k.Scale - 220));
+            ui.TextBox("##blueprints.code", ref shareCodeText, "Crucible code: KS-XXXX-XXXX", 32, new() { Width = codeWidth });
+            bool valid = ShareGalleryClient.TryCode(shareCodeText, out var canonical);
+            if (valid && actions?.Available == true)
             {
-                if (Chip(ui, "blueprints.uploads", galleryTools ? "Back to the cards" : "Shared by you and tags")) galleryTools = !galleryTools;
-                if (galleryTools) actions.DrawGallery(new PanelTabContainer(ui, k, k.ContentArea, Stage, Drop));
-                else DrawBlueprintGrid(ui, k);
+                if (Chip(ui, "blueprints.code.add", "Add from code", beside: true))
+                { actions.ImportCode(canonical!); refreshAfter = (actions as SharePanelActions)?.Completion; }
             }
-            else DrawBlueprintGrid(ui, k);
-        });
-        ui.SameLine();
-        PanelLayout.Region(ui, k, "##blueprints.detail", area.Width - gridWidth - k.U(12), height, () => DrawBlueprintDetail(ui, k, actions));
-        ui.TextBox("Crucible code", ref shareCodeText, "KS-XXXX-XXXX", maxBytes: 32);
-        bool valid = ShareGalleryClient.TryCode(shareCodeText, out var canonical); // pasted codes: any case, spaces, dashes
-        if (Chip(ui, "blueprints.code", "Save to this PC", disabled: actions?.Available != true || !valid, beside: true)) actions!.ImportCode(canonical!);
+            else if (shareCodeText.Length > 0)
+                PanelLayout.Note(ui, actions?.Available != true ? "Code imports are not ready. Try again in a moment." : "Use a Crucible code like KS-XXXX-XXXX.");
+
+            if (compact) { PanelLayout.Note(ui, blueprintStatus); return; }
+        }
+
+        bool previous = blueprints.Page > 0;
+        if (previous && Chip(ui, "blueprints.previous", "Previous", beside: compact)) blueprints.Page--;
+        bool next = blueprints.Page < blueprints.PageCount - 1;
+        if (next && Chip(ui, "blueprints.next", "Next", beside: compact || previous)) blueprints.Page++;
+        if (Chip(ui, "blueprints.refresh", "Refresh", beside: compact || previous || next)) RefreshBlueprints();
+        if (blueprints.Tab == BlueprintTab.Gallery && actions?.Available == true &&
+            Chip(ui, "blueprints.uploads", galleryTools ? "Back to blueprint cards" : "Your shares & tag filters", beside: true)) galleryTools = !galleryTools;
+        if (!compact) PanelLayout.Note(ui, $"Page {blueprints.Page + 1} of {blueprints.PageCount}");
+
+        var c = ui.Cursor;
+        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale);
+        if (blueprints.Tab == BlueprintTab.Gallery && galleryTools && actions?.Available == true)
+        {
+            // The legacy sharing view has its own selection and actions. Give it the whole width, not a second browser
+            // squeezed beside an unrelated selection in the detail pane.
+            PanelLayout.Region(ui, k, "##blueprints.sharing", c.AvailWidth, layout.Browser.Height,
+                () => actions.DrawGallery(new PanelTabContainer(ui, k, k.ContentArea, Stage, Drop)));
+        }
+        else
+        {
+            PanelLayout.Region(ui, k, "##blueprints.grid", layout.Browser.Width, layout.Browser.Height, () => DrawBlueprintGrid(ui, k));
+            ui.SameLine(0, k.U(10));
+            PanelLayout.Region(ui, k, "##blueprints.detail", layout.Detail.Width, layout.Detail.Height, () => DrawBlueprintDetail(ui, k, actions));
+        }
+        // Both operation messages get a bounded, full-width status band of their own, away from the code field and from
+        // the outer card's Message/footer. Claim the band with an item even when the text is empty.
+        string status = string.Join(" · ", new[] { blueprintStatus, actions?.Status }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
+        k.Paragraph(layout.Status.X, layout.Status.Y, layout.Status.Width, status, GameTextStyle.UiSecondary, 13, UiToken.Sub, maxLines: 2);
+        PanelLayout.Block(ui, k, layout.Status.X, layout.Status.Y, layout.Status.Right, layout.Status.Bottom);
     }
 
     private void DrawBlueprintGrid(UiDraw ui, UiKit k)
     {
         var items = blueprints.PageItems;
         var c = ui.Cursor;
-        float gap = k.U(10), w = (c.AvailWidth - 2 * gap) / 3, h = k.U(176);
+        var area = new ShaperRect(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight));
         if (items.Count == 0)
         {
             PanelLayout.Note(ui, blueprints.Tab == BlueprintTab.Gallery && galleryLoading ? "Looking on Crucible…"
                 : blueprints.Search.Length > 0 ? "Nothing matches that search."
                 : blueprints.Tab == BlueprintTab.ThisServer ? "This server has no blueprints yet."
                 : blueprints.Tab == BlueprintTab.Gallery ? "Nothing on Crucible yet, or it's out of reach."
-                : "No blueprints yet. Copy an area, then save it with /sh save <name>.");
+                : "No blueprints yet. Use Save Blueprint above, or //bp save <name> for a server copy.");
+            return;
         }
-        var selected = blueprints.Selected?.Key;
+        var grid = new BlueprintGridLayout(area, k.Scale, items.Count);
+        string? selected = blueprints.Selected?.Key;
+        long now = Clock();
+        if (selected != blueprintSelectionKey)
+        { blueprintSelectionKey = selected; blueprintSelection.Snap(0); blueprintSelection.To(1, now, KilnShaper.Client.ShaperUiMotion.OpenMs); }
         for (int i = 0; i < items.Count; i++)
         {
-            var card = items[i];
-            float x = c.ScreenX + i % 3 * (w + gap), y = c.ScreenY + i / 3 * (h + gap);
-            var (clicked, item) = k.Hit("##blueprint." + card.Key, x, y, x + w, y + h);
-            k.Tile(x, y, x + w, y + h, card.Key == selected, item);
-            float picture = Math.Min(w - k.U(16), k.U(104));
-            if (BlueprintPicture(card) is { } image) PanelLayout.Picture(ui, k, image, x + (w - picture) / 2, y + k.U(8), picture);
-            k.Text(x + k.U(8), y + k.U(116), k.Fit(card.Name, GameTextStyle.UiControl, 15, w - k.U(16)), GameTextStyle.UiControl, 15);
-            k.Text(x + k.U(8), y + k.U(136), k.Fit(card.Badge.ToUpperInvariant(), GameTextStyle.UiCaption, 11, w - k.U(16)), GameTextStyle.UiCaption, 11);
-            k.Text(x + k.U(8), y + k.U(152), k.Fit(card.Size, GameTextStyle.UiSecondary, 13, w - k.U(16)), GameTextStyle.UiSecondary, 13);
+            var card = items[i]; var b = grid.Tile(i);
+            var (clicked, item) = k.Hit("##blueprint." + card.Key, b.X, b.Y, b.Right, b.Bottom);
+            bool cream = k.Tile(b.X, b.Y, b.Right, b.Bottom, card.Key == selected, item);
+            float unit = Math.Min(k.Scale, b.Height / 72), textScale = unit / k.Scale;
+            var artArea = new ShaperRect(b.X + 8 * unit, b.Y + 6 * unit, b.Width - 16 * unit, Math.Max(0, b.Height - 64 * unit));
+            DrawBlueprintPicture(ui, k, card, artArea, placeholderNote: false);
+            var ink = cream ? UiToken.FocusInk : UiToken.Ink;
+            k.Text(b.X + 8 * unit, b.Bottom - 54 * unit, k.Fit(card.Name, GameTextStyle.UiControl, 15 * textScale, b.Width - 16 * unit), GameTextStyle.UiControl, 15 * textScale, ink);
+            k.Text(b.X + 8 * unit, b.Bottom - 34 * unit, k.Fit(card.Badge.ToUpperInvariant(), GameTextStyle.UiCaption, 10 * textScale, b.Width - 16 * unit), GameTextStyle.UiCaption, 10 * textScale, cream ? UiToken.FocusSub : UiToken.Sub);
+            k.Text(b.X + 8 * unit, b.Bottom - 18 * unit, k.Fit(card.Size, GameTextStyle.UiSecondary, 12 * textScale, b.Width - 16 * unit), GameTextStyle.UiSecondary, 12 * textScale, ink);
+            if (card.Key == selected)
+                ui.DrawRect(b.X, b.Y, b.Right, b.Bottom, k.TokenColor(UiToken.Gold, blueprintSelection.At(now)), k.U(1));
             if (clicked) { blueprints.Select(card.Key); blueprintConfirm = null; }
         }
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + 2 * (h + gap) - gap);
-        if (Chip(ui, "blueprints.previous", "Previous", disabled: blueprints.Page == 0)) blueprints.Page--;
-        if (Chip(ui, "blueprints.next", "Next", disabled: blueprints.Page >= blueprints.PageCount - 1, beside: true)) blueprints.Page++;
-        if (Chip(ui, "blueprints.refresh", "Refresh", beside: true)) RefreshBlueprints();
-        PanelLayout.Note(ui, $"Page {blueprints.Page + 1} of {blueprints.PageCount}");
+        PanelLayout.Block(ui, k, area.X, area.Y, area.Right, area.Bottom);
     }
 
     private void DrawBlueprintDetail(UiDraw ui, UiKit k, ISchematicPanelActions? actions)
@@ -245,50 +303,77 @@ public sealed partial class ShaperPanel
         if (blueprints.Selected is not { } card)
         {
             ui.TextWrapped("Pick a blueprint to see it here. Place it puts a copy where you aim, like Paste.");
-            PanelLayout.Note(ui, blueprintStatus);
-            PanelLayout.Note(ui, actions?.Status);
             return;
         }
         var c = ui.Cursor;
-        float side = Math.Min(c.AvailWidth, k.U(200));
-        if (BlueprintPicture(card) is { } image) PanelLayout.Picture(ui, k, image, c.ScreenX + (c.AvailWidth - side) / 2, c.ScreenY, side);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + side);
-        float ny = ui.Cursor.ScreenY;
-        k.Text(c.ScreenX, ny, k.Fit(card.Name, GameTextStyle.UiSubsection, 20, c.AvailWidth), GameTextStyle.UiSubsection, 20);
-        PanelLayout.Block(ui, k, c.ScreenX, ny, c.ScreenX + c.AvailWidth, ny + k.U(24));
-        PanelLayout.Note(ui, card.Badge + (card.Author.Length > 0 ? " · by " + card.Author : ""));
-        PanelLayout.Note(ui, string.Join(" · ", new[] { card.Size, card.Props }.Where(x => x.Length > 0)));
-        if (card.Tags.Count > 0) PanelLayout.Note(ui, string.Join(" · ", card.Tags));
         var list = BlueprintBrowser.Actions(card, session.Grant);
+        var layout = new BlueprintDetailLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, list.Count);
+        float sizeScale = layout.Unit / k.Scale;
+        k.Text(layout.Name.X, layout.Name.Y, k.Fit(card.Name, GameTextStyle.UiSubsection, 20 * sizeScale, layout.Name.Width), GameTextStyle.UiSubsection, 20 * sizeScale);
         for (int i = 0; i < list.Count; i++)
         {
-            bool busy = placeStep != PlaceStep.None || blueprintLoadId != 0;
-            bool disabled = list[i] switch
-            {
-                BlueprintAction.Place => busy || (card.Source is BlueprintSource.ThisPc or BlueprintSource.Gallery && actions?.Available != true),
-                BlueprintAction.CopyCode => card.Code is null,
-                BlueprintAction.DataPack => actions?.Available != true && SchematicExportRequested is null,
-                _ => actions?.Available != true,
-            };
-            var kind = i == 0 ? UiButtonKind.Primary : list[i] == BlueprintAction.Remove ? UiButtonKind.Destructive : UiButtonKind.Secondary;
-            if (PanelLayout.Button(ui, k, BlueprintBrowser.Label(list[i]) + "##blueprint.action." + i, kind, compact: i > 0, disabled: disabled, beside: i > 1))
-                RunBlueprintAction(list[i], card, actions);
+            var action = list[i]; var b = layout.Action(i);
+            string? why = BlueprintActionUnavailable(action, card, actions);
+            var (clicked, item) = k.Hit("##blueprint.action." + i, b.X, b.Y, b.Right, b.Bottom);
+            bool cream = k.Tile(b.X, b.Y, b.Right, b.Bottom, i == 0 && why is null, item);
+            string label = why is null ? BlueprintBrowser.Label(action) : BlueprintBrowser.Label(action) + " · unavailable";
+            var ink = cream ? UiToken.FocusInk : why is not null ? UiToken.Muted : action == BlueprintAction.Remove ? UiToken.Bad : UiToken.Ink;
+            k.Text(b.X + 10 * layout.Unit, b.Y + 7 * layout.Unit, k.Fit(label, GameTextStyle.UiControl, 15 * sizeScale, b.Width - 20 * layout.Unit), GameTextStyle.UiControl, 15 * sizeScale, ink);
+            if (item.Hovered || item.Focused) k.Tip(b.X, b.Bottom + k.U(2), why ?? BlueprintBrowser.Label(action), layout.Area.Right);
+            if (clicked && why is null) RunBlueprintAction(action, card, actions);
         }
+        string meta = card.Badge + (card.Author.Length > 0 ? " · by " + card.Author : "");
+        k.Text(layout.Metadata.X, layout.Metadata.Y, k.Fit(meta, GameTextStyle.UiSecondary, 12 * sizeScale, layout.Metadata.Width), GameTextStyle.UiSecondary, 12 * sizeScale, UiToken.Sub);
+        k.Text(layout.Metadata.X, layout.Metadata.Y + 16 * layout.Unit, k.Fit(string.Join(" · ", new[] { card.Size, card.Props }.Concat(card.Tags).Where(x => x.Length > 0)), GameTextStyle.UiSecondary, 12 * sizeScale, layout.Metadata.Width), GameTextStyle.UiSecondary, 12 * sizeScale);
         if (blueprintConfirm is { } ask && ask.Key == card.Key)
         {
-            PanelLayout.Note(ui, ask.Action == BlueprintAction.Remove
-                ? $"Remove {card.Name} from this server's library? This can't be undone."
-                : $"Add {card.Name} to this server's library? One with the same name is replaced.");
-            if (Chip(ui, "blueprint.confirm", "Yes, do it"))
+            // Confirmation can scroll in the picture's slot; it never moves or covers the action toolbar.
+            PanelLayout.For(ui, k).MoveTo(layout.Picture.X, layout.Picture.Y);
+            PanelLayout.Region(ui, k, "##blueprint.confirmation", layout.Picture.Width, Math.Max(1, layout.Picture.Height), () =>
             {
-                (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
-                refreshAfter = (actions as SharePanelActions)?.Completion;
-                blueprintConfirm = null;
-            }
-            if (Chip(ui, "blueprint.keep", "Keep it as it is", beside: true)) blueprintConfirm = null;
+                PanelLayout.Note(ui, ask.Action == BlueprintAction.Remove
+                    ? $"Remove {card.Name} from this server's library? This can't be undone."
+                    : $"Add {card.Name} to this server's library? One with the same name is replaced.");
+                if (Chip(ui, "blueprint.confirm", "Yes, do it"))
+                {
+                    (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
+                    refreshAfter = (actions as SharePanelActions)?.Completion; blueprintConfirm = null;
+                }
+                if (Chip(ui, "blueprint.keep", "Keep it as it is", beside: true)) blueprintConfirm = null;
+            });
         }
-        PanelLayout.Note(ui, blueprintStatus);
-        PanelLayout.Note(ui, actions?.Status);
+        else DrawBlueprintPicture(ui, k, card, layout.Picture, placeholderNote: true);
+        PanelLayout.Block(ui, k, layout.Area.X, layout.Area.Y, layout.Area.Right, layout.Area.Bottom);
+    }
+
+    private string? BlueprintActionUnavailable(BlueprintAction action, BlueprintCard card, ISchematicPanelActions? actions) => action switch
+    {
+        BlueprintAction.Place when placeStep != PlaceStep.None || blueprintLoadId != 0 => "Loading a blueprint. Wait a moment.",
+        BlueprintAction.Place when card.Source is BlueprintSource.ThisPc or BlueprintSource.Gallery && !session.Grant.Import => "Your group cannot bring saved blueprints into this server.",
+        BlueprintAction.Place when card.Source is BlueprintSource.ServerCopy or BlueprintSource.ServerLibrary => null,
+        BlueprintAction.CopyCode => card.Code is null ? "This blueprint has no Crucible code." : null,
+        BlueprintAction.DataPack when SchematicExportRequested is not null => null,
+        BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when actions is not SharePanelActions => "The server library tools are not ready.",
+        _ => actions?.Available == true ? null : "The blueprint tools are not ready. Try again in a moment.",
+    };
+
+    private void DrawBlueprintPicture(UiDraw ui, UiKit k, BlueprintCard card, ShaperRect area, bool placeholderNote)
+    {
+        if (area.Width < 1 || area.Height < 1) return;
+        if (BlueprintPicture(card) is { } image)
+        {
+            var b = BlueprintCardLayout.FitPicture(area, image.Width, image.Height, k.Scale);
+            PanelLayout.For(ui, k).MoveTo(b.X, b.Y); ui.Image(image, b.Width, b.Height);
+        }
+        else
+        {
+            float side = Math.Min(32, Math.Min(area.Width, area.Height));
+            var b = new ShaperRect(area.X + (area.Width - side) / 2, area.Y, side, side);
+            if (GlyphImage("blueprints", 255, 251, 236) is { } glyph)
+            { b = BlueprintCardLayout.FitPicture(b, glyph.Width, glyph.Height, k.Scale); PanelLayout.For(ui, k).MoveTo(b.X, b.Y); ui.Image(glyph, b.Width, b.Height); }
+            if (placeholderNote && area.Height >= side + k.U(40))
+                k.Paragraph(area.X, b.Bottom + k.U(6), area.Width, "Preview not available. You can still place or save this blueprint.", GameTextStyle.UiSecondary, 12, UiToken.Sub, maxLines: 2);
+        }
     }
 
     private void RunBlueprintAction(BlueprintAction action, BlueprintCard card, ISchematicPanelActions? actions)
@@ -314,6 +399,7 @@ public sealed partial class ShaperPanel
             case BlueprintAction.SaveToPc:
                 if (card.Code is { } galleryCode) actions?.ImportCode(galleryCode);
                 else if (card.ServerName is { } serverName) share?.Pull(serverName, card.Source == BlueprintSource.ServerLibrary);
+                refreshAfter = share?.Completion;
                 break;
             case BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when card.ServerName is not null:
                 blueprintConfirm = (action, card.Key);
@@ -327,8 +413,9 @@ public sealed partial class ShaperPanel
 
     private UiImage? BlueprintPicture(BlueprintCard card) => card switch
     {
-        { Local: { } e } => Picture("pc:" + e.Path + e.ModifiedUtc.Ticks, e.ThumbnailPng) ?? GlyphImage("blueprints", 255, 251, 236),
+        { Local: { } e } => Picture("pc:" + e.Path + e.ModifiedUtc.Ticks, e.ThumbnailPng),
         { Code: { } code } when galleryPng.TryGetValue(code, out var png) => Picture("code:" + code, png),
-        _ => GlyphImage("blueprints", 255, 251, 236),
+        { ThumbnailPng: { } png } => Picture("server:" + card.Key + ":" + card.PictureKey, png),
+        _ => null,
     };
 }

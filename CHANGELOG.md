@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.3.0: a new tool ring, clearer cards, and water that fills and replaces
+
+Needs Kiln 0.2.0-dev.32.18 or newer. Update both the server and every player's game.
+
+### The tool ring
+
+- **Clearer tool picking.** Tools unfold in a concentric, curved outer band following the hovered slice, with real gaps
+  instead of overlapping squares. Every tool is on the band, with no More wedge; it reaches farther around the ring
+  as needed. Brushes and whole-area tools have a wider gap between them and distinct names. The ready tool is marked
+  in gold, picks give a short confirmation, and brushes use the same plain name in their tiles, badge and undo. Ring, arc, highlights, badge text, confirmation and tool-strip
+  changes use short, interruptible, time-based ease-out transitions. Fast Tab flicks always use the final hit regions.
+- **Chat while shaping.** Return opens the game's chat unless a preview is waiting for confirmation. Only then does the
+  hint row show **Enter · Make change**. A held confirmation keeps its matching key release before input ownership changes.
+- **Settings without holding Tab.** A small tool strip stays visible while working. Press **G** to open the current
+  tool's visual settings and press it again to return to the world. The badge shows live size and brush strength,
+  including wheel changes. Tab still opens the tool picker; keys 1–8 still open job cards.
+- **Less clutter.** One contextual hint row, with World tools in a card beside the ring and in each tool card instead
+  of a crowded row under the ring. First-use help stays inside those cards, can be dismissed with **Got it**, and
+  retires when you pick a tool (remembered per player on this PC), clear of the game's area banners.
+- **Clearer small details.** The picker shows one close hint and a mouse button for picking. Tool wedges say whether
+  they use a brush, the whole area or the aim point. History calls completed edits **Applied**, not Kept, and Area
+  explains why All sides can grow or shrink the area but cannot move it.
+
+### Cards and Blueprints
+
+- **Readable Shaper cards.** Cards and material pickers keep at least 85% background opacity, even with Kiln's
+  see-through look, without blurring the world. The selection outline hides while Shaper cards or the Kiln menu are open.
+- **Easier tool cards.** Props, loot chests, zones, tool tuning and Settings have focused pages, with preview actions
+  before the details. Narrow cards use a choice menu instead of a tall pile of tabs. Numbers have a wrapped label,
+  slider and arrows that stay inside the card. Curves explain why a loop is unavailable; Water explains its flow.
+- **Clearer loading and errors.** Props, loot chests, zones and tool tuning say when they are loading. Failed
+  requests no longer leave an empty form or a permanent loading message; a refused water check explains what happened.
+- **Clearer Blueprints.** Server copies and the server library show their saved isometric previews and dimensions.
+  Place, save and library actions stay above the picture; missing previews use a small crisp placeholder instead of
+  an enlarged icon. The browser fits its cards to the available space, Crucible imports say **Add from code**, and
+  status messages have their own row. All Crucible cards get previews, and saving to this PC refreshes the local list.
+- **Remove just one material from the panel.** Pick **Air (empty)** beside Water in the material picker. Fill leaves
+  empty space; Replace changes only the material in **Change** into air, keeping the rest of the area.
+- **Save Blueprint without chat.** Blueprints and Copy & Paste have **Save Blueprint**: give it a name, choose the marked
+  area or the clipboard, and save to this PC through the existing checked download flow.
+- **Cards fit their controls.** Cards use their actual text/control scale, capped to the viewport, instead of shrinking
+  with the ring while leaving their text large. Material pickers stay beside the card; long bodies and footers scroll
+  in their own bounded regions without pushing the actions off screen. Small screens at a large UI scale use shorter
+  headers, a World tools menu and compact action buttons. Area has separate marking and resizing pages; Blueprints
+  keeps browsing separate from finding, code imports and saving. Tool tuning keeps its value controls near the top;
+  Props leaves room for pictures, and Zones separates its area, rules and allowed groups.
+
+### Water
+
+- **Replace a material with water.** `//replace <material> water`, or Water in Replace's **Into** slot, cuts only the
+  matching cells and pours into their places, not air that was already there. The cut and water share one undo step;
+  cancel puts the terrain back and keeps any water already poured for `//undo` to take back. Water still flows.
+- **Water fills from the bottom up.** Fill, `//set water`, `//fill water` and Replace into Water now raise the level
+  across the whole area together in horizontal layers, with the same work budget each tick and one undo step.
+
+### Fixes
+
+- **Undo takes back a whole brush stroke.** Holding a brush (Smooth, Raise, Dig, Level, Paint ...) and letting go is
+  now one undo step. Before, every dab was its own step, so Undo, Ctrl+Z or the panel's Undo button took back only the
+  last little dab and smoothing seemed not to undo at all. Thanks Wulfhram.
+- **Ctrl+Z and Ctrl+Y work with the held Shaper Brush**, outside Shaper mode too, without making you evade.
+- **The tool you pick is the tool you get.** In Shaper mode, opening Ground or Shapes now readies the highlighted brush
+  or shape, and switching a brush back from "Whole area" to "Brush" keeps it ready, so clicks shape the ground instead
+  of placing another selection corner. A click no longer applies another tool's preview, an old Props or Curve tool no
+  longer keeps the mouse after you pick a panel tool, and a tool refused for the material (Water) comes back when you
+  pick a solid material. The badge and the hint row name the tool that is actually ready; after Esc they say Select.
+
 ## 1.2.1: drain from the top down
 
 Needs Kiln 0.2.0-dev.32.18 or newer.

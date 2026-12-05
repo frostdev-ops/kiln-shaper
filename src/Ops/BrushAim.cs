@@ -23,6 +23,9 @@ public static class BrushAim
     /// <summary>The press a dab belongs to (its repeats share it): a whole number other than 0.</summary>
     public const string StrokeKey = "stroke";
 
+    /// <summary>A brush release, sent after its final dab's reply: closes that stroke's undo entry without shaping.</summary>
+    public const string EndKey = "stroke.end";
+
     /// <summary>Cells to move a landed dab up (or down, negative): Q and the wheel.</summary>
     public const string LiftKey = "lift";
 

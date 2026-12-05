@@ -74,6 +74,24 @@ internal static class PanelLayout
     /// <inheritdoc cref="Region(IPanelLayoutTarget, string, float, float, Action)"/>
     public static void Region(UiDraw ui, UiKit k, string id, float width, float height, Action draw) => Region(For(ui, k), id, width, height, draw);
 
+    /// <summary>A positioned child card on the palette's existing input surface. Shares its input/focus, and always
+    /// claims its final bounds so mouse, keyboard and controller controls see the same rectangle.</summary>
+    public static void RegionAt(UiDraw ui, UiKit k, string id, UiRect area, Action draw)
+    {
+        k.At(area.X, area.Y);
+        Region(ui, k, id, area.Width, area.Height, draw);
+        Block(ui, k, area.X, area.Y, area.X + area.Width, area.Y + area.Height);
+    }
+
+    /// <summary>Reserve a footer independently from the scrolling body, in screen pixels.</summary>
+    internal static (float Body, float Footer) BodyAndFooter(float available, float requestedFooter, float gap, float scale)
+    {
+        float room = Math.Max(2, available - gap);
+        float bodyFloor = Math.Min(room / 2, 40 * scale);
+        float footer = Math.Clamp(requestedFooter, 1, Math.Max(1, room - bodyFloor));
+        return (room - footer, footer);
+    }
+
     /// <summary>Ends a window's layout with an item (the card, the material picker).</summary>
     public static void End(UiDraw ui) => ui.Space(0, 0);
 

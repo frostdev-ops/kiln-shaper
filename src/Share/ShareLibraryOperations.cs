@@ -159,6 +159,7 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
         try
         {
             string action = Phase(context.Args);
+            if (action == "picture") return await BlueprintThumbnails.Read(services, context, library);
             if (action == "list")
             {
                 var names = services.Schematics.Names(context.Caller.Player); int offset = Math.Max(0, context.Args.GetInt("offset"));

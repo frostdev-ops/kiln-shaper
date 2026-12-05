@@ -63,8 +63,7 @@ public abstract class HistoryStepOperation : ShaperOperation
                 $"{(Forward ? "Redoing" : "Undoing")} {what} would change about {cells:N0} cell{(cells == 1 ? "" : "s")}."), 0, 0, preview);
         }
 
-        if (ctx.State.Job is not null)
-            return OperationOutcome.Refused(RefusalCode.Busy, "Your last change is still running. Wait for it, or cancel it.");
+        // The pipeline holds this player's edit slot for the entire queued/paced reversal.
         var done = new List<HistoryStep>();
         for (int i = 0; i < count; i++)
         {

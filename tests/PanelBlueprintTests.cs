@@ -55,6 +55,28 @@ public sealed class PanelBlueprintTests
         Assert.DoesNotContain(BlueprintAction.Share, BlueprintBrowser.Actions(card["Stone cottage"], Player with { Share = false }));
     }
 
+    [Fact] public void Details_do_not_keep_showing_a_blueprint_hidden_by_a_new_tab_or_search()
+    {
+        var b = Filled();
+        b.Select("copy:village_well");
+        Assert.NotNull(b.Selected);
+        b.Tab = BlueprintTab.ThisServer;
+        Assert.Null(b.Selected);
+        b.Tab = BlueprintTab.All;
+        b.SetSearch("garden");
+        Assert.Null(b.Selected);
+    }
+
+    [Fact] public void A_server_preview_updates_both_the_grid_card_and_the_selected_details()
+    {
+        var b = Filled(); b.Select("copy:village_well");
+        var png = ShaperPanel.ShapeThumbnail(ShapeChoices.All[0]);
+        b.SetPreview("copy:village_well", new(12, 8, 20), 3, png);
+        Assert.Equal("12 × 8 × 20 cells", b.Selected!.Size);
+        Assert.Same(png, b.Selected.ThumbnailPng);
+        Assert.Same(png, b.Items.Single(c => c.Key == b.Selected.Key).ThumbnailPng);
+    }
+
     [Fact] public void Pages_hold_six_cards_and_the_choice_survives_a_refresh()
     {
         var b = Filled();

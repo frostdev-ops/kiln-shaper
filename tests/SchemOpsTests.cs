@@ -18,6 +18,7 @@ public sealed class SchemOpsTests
         f.World.Cells[new(1, 0, 0)] = Voxel.Of(9);
         var saved = await f.Run("schem", "save", "little_house");
         Assert.True(saved.Ok, saved.Text);
+        Assert.Equal("little house", saved.Data?.GetString("saved.name"));
         Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "little house", out var bytes));
         using var input = new MemoryStream(bytes);
         var header = SchematicHeaders.Read(input);
@@ -31,6 +32,48 @@ public sealed class SchemOpsTests
         Assert.Equal(Voxel.Of(5), f.World.Cells[new(4, 0, 0)]);
         Assert.Equal(Voxel.Of(9), f.World.Cells[new(5, 0, 0)]);
         Assert.Empty(f.Replies.Previews);
+    }
+
+    [Fact]
+    public async Task Saving_the_clipboard_needs_no_selection_and_never_recaptures_changed_world_cells()
+    {
+        await f.Select(0, 0, 0, 0, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        Assert.True((await f.Run("copy")).Ok);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(9);
+        Assert.True((await f.Run("sel", "clear")).Ok);
+        var saved = await f.Run("schem", "save", "clipboard_build", "clipboard=1");
+        Assert.True(saved.Ok, saved.Text);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "clipboard build", out var bytes));
+        using var stream = new MemoryStream(bytes);
+        Assert.NotNull(SchematicHeaders.Read(stream).Shaper?.ThumbnailPng);
+        Assert.True((await f.Run("schem", "load", "clipboard_build")).Ok);
+        Assert.True((await f.Run("paste", "at=10,0,0")).Ok);
+        Assert.Equal(Voxel.Of(5), f.World.Cells[new(10, 0, 0)]);
+    }
+
+    [Fact]
+    public async Task Saving_the_clipboard_preserves_its_original_copy_anchor_after_the_player_moves()
+    {
+        await f.Select(4, 2, 6, 4, 2, 6);
+        f.World.Cells[new(4, 2, 6)] = Voxel.Of(5);
+        Assert.True((await f.Run("copy")).Ok);
+        Assert.True((await f.Run("sel", "clear")).Ok);
+        f.Locator.Positions[ClipboardFixture.Player.Value] = new(100, 50, 100);
+        var saved = await f.Run("schem", "save", "offset", "clipboard=1");
+        Assert.True(saved.Ok, saved.Text);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "offset", out var bytes));
+        using var input = new MemoryStream(bytes);
+        Assert.Equal(new CellPos(-4, -2, -6), Schematic.Read(input).Anchor);
+    }
+
+    [Fact]
+    public async Task Saving_an_empty_clipboard_refuses_without_creating_a_blueprint()
+    {
+        var saved = await f.Run("schem", "save", "empty", "clipboard=1");
+        Assert.False(saved.Ok);
+        Assert.Contains("Copy a selection", saved.Text);
+        Assert.Empty(f.Services.Schematics.Names(ClipboardFixture.Player));
     }
 
     [Fact]
@@ -80,8 +123,9 @@ public sealed class SchemOpsTests
         await f.Select(0, 0, 0, 0, 0, 0);
         f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
         Assert.True((await f.Run("schem", "save", "small_house")).Ok);
-        var replaced = await f.Run("schem", "save", "small_house");
+        var replaced = await f.Run("schem", "save", "small__house");
         Assert.True(replaced.Ok, replaced.Text);
+        Assert.Equal("small house", replaced.Data?.GetString("saved.name"));
         Assert.Contains("replaced your earlier one", replaced.Text);
         f.Services.Library = new SchemTestLibrary();
         Assert.Equal(new[] { "small_house", "tower" }, KilnShaper.Ops.SchemNames.For(f.Services, ClipboardFixture.Player));

@@ -205,8 +205,9 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             }
             if (!drain.AnyWater) return OperationOutcome.Refused(RefusalCode.Nothing, "There was no water to drain there.");
         }
+        var pour = Drains ? null : DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep, bottomUp: true);
         var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, admin || ctx.Grant.Bases,
-            zones, mayEdit) { ColumnsPerStep = drain?.Pace ?? perStep };
+            zones, mayEdit) { ColumnsPerStep = (drain ?? pour!).Pace };
         IShaperWaterEdit edit;
         try { edit = Services.Water.Begin(settings); }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -219,7 +220,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         long journal;
         using (edit)
         {
-            pass = drain is null ? await Pour(ctx, edit, spans, columns, perStep, label) : await Drain(ctx, edit, drain, columns, label);
+            pass = drain is null ? await Pour(ctx, edit, pour!, columns, label) : await Drain(ctx, edit, drain, columns, label);
             journal = edit.Commit();
         }
         var (added, removed, done, why, canceled) = pass;
@@ -251,35 +252,38 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     }
 
     /// <summary>What a run of water calls did.</summary>
-    private readonly record struct Pass(double Added, double Removed, int Done, string Why, bool Canceled);
+    internal readonly record struct Pass(double Added, double Removed, int Done, string Why, bool Canceled);
 
-    /// <summary>Pours (fill and set water): one call per span, progress and cancel between calls.</summary>
-    private static async Task<Pass> Pour(OperationContext ctx, IShaperWaterEdit edit, IReadOnlyList<CellBox> spans, int columns, int perStep, string label)
+    /// <summary>Pours across each horizontal slab, lowest first, using the drain's cost-matched tick budget. Spans may
+    /// have gaps (replace water); cutting them never includes those gaps. Counts are distinct columns, not slab visits.</summary>
+    internal static async Task<Pass> Pour(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan, int columns, string label)
     {
         double added = 0, removed = 0;
-        int done = 0, calls = 0, sinceTick = 0;
-        foreach (var span in spans)
+        int calls = 0;
+        long work = plan.Work(), worked = 0;
+        var touched = new HashSet<(int X, int Z)>();
+        foreach (var (box, tickAfter) in plan.Steps())
         {
-            if (ctx.Cancel.IsCancellationRequested) return new(added, removed, done, "", true);
-            if (calls++ % ProgressEvery == 0) ctx.Progress(ShaperJobState.Running, done, columns, label);
-            int spanColumns = span.SizeX * span.SizeZ;
-            var r = await edit.Fill(span);
+            if (ctx.Cancel.IsCancellationRequested) return new(added, removed, touched.Count, "", true);
+            if (calls++ % ProgressEvery == 0)
+                ctx.Progress(ShaperJobState.Running, work == 0 ? 0 : (long)(columns * (double)worked / work), columns, label);
+            int n = box.SizeX * box.SizeZ;
+            // A short, loaded slab is cheap to read. Unknown/unloaded: let Kiln load and check it as usual.
+            bool solid = false;
+            if (ctx.World.DirectCells)
+            {
+                try { solid = ctx.World.Read(box).All(v => !v.IsAir || v.IsBuilding); }
+                catch (Exception e) when (e is BuildException or KilnUnavailableException or ArgumentException or NotSupportedException) { }
+            }
+            var r = solid ? new WaterCall(true, "", 0, 0, n, 0) : await edit.Fill(box);
             added += r.Added;
             removed += r.Removed;
-            if (!r.Ok)
-            {
-                done += Math.Clamp(r.Columns - r.Refused, 0, spanColumns);
-                return new(added, removed, done, string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason, false);
-            }
-            done += spanColumns;
-            // Kiln waits a tick inside a call of several columns; one-column calls (round areas) wait here.
-            if ((sinceTick += spanColumns) >= perStep)
-            {
-                sinceTick = 0;
-                await ctx.NextTick();
-            }
+            Touch(touched, box, r.Ok ? n : Math.Clamp(r.Columns, 0, n));
+            if (!r.Ok) return new(added, removed, touched.Count, string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason, false);
+            worked += n;
+            if (tickAfter) await ctx.NextTick();
         }
-        return new(added, removed, done, "", false);
+        return new(added, removed, columns, "", ctx.Cancel.IsCancellationRequested);
     }
 
     /// <summary>drain-order: drains slab by slab, highest first: every column of a slab, then the next slab down. Done is

@@ -8,14 +8,15 @@ using KilnShaper.Core.Patterns;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
+using KilnShaper.Server;
 using Ids = KilnShaper.Panel.ShaperToolIds;
 using SCellChange = KilnShaper.Core.CellChange;
 using SCellVolume = KilnShaper.Core.CellVolume;
 
 namespace KilnShaper.Ops;
 
-/// <summary>Configures an armed brush, or plans one point-targeted sample. Every sample is one compare-and-write job;
-/// Kiln cannot yet join the undo entries of successive samples in a held stroke.</summary>
+/// <summary>Configures an armed brush, or plans one point-targeted sample. Dabs with the same stroke id share one
+/// transaction until release; a typed dab without a stroke id remains one independent undo step.</summary>
 public sealed class BrushOperation : ShaperOperation
 {
     /// <inheritdoc/>
@@ -41,13 +42,15 @@ public sealed class BrushOperation : ShaperOperation
     private static bool IsSetUp(OperationContext ctx) => !ctx.PreviewOnly && IsSetUp(ctx.Request);
 
     /// <inheritdoc/>
-    public override OperationTraits TraitsFor(ShaperRequest request) => IsSetUp(request) ? OperationTraits.Free : Traits;
+    public override OperationTraits TraitsFor(ShaperRequest request) => IsEnd(request) || IsSetUp(request) ? OperationTraits.Free : Traits;
+
+    internal static bool IsEnd(ShaperRequest request) => request.Args.Get(BrushAim.EndKey) == "1";
 
     /// <inheritdoc/>
     public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
-        if (IsSetUp(ctx)) return OperationFootprint.None;
+        if (IsEnd(ctx.Request) || IsSetUp(ctx)) return OperationFootprint.None;
         var settings = BrushSettings.Read(ctx, out refusal);
         if (settings is null) return OperationFootprint.None;
         if (!TryTarget(ctx, settings, out var box, out _, out refusal)) return OperationFootprint.None;
@@ -57,6 +60,13 @@ public sealed class BrushOperation : ShaperOperation
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
+        if (IsEnd(ctx.Request))
+        {
+            long stroke = BrushStrokeHistory.StrokeOf(ctx.Request);
+            return Task.FromResult(ctx.PreviewOnly || stroke == 0
+                ? OperationOutcome.Refused(RefusalCode.BadArguments, "A brush release needs its stroke.")
+                : OperationOutcome.Done("Brush stroke finished.", journal: BrushStrokeHistory.Finish(ctx.State, stroke)));
+        }
         if (IsSetUp(ctx)) return SetUp(ctx);
         var settings = BrushSettings.Read(ctx, out var refusal);
         if (settings is null) return Task.FromResult(refusal!);
@@ -66,7 +76,7 @@ public sealed class BrushOperation : ShaperOperation
         var b = box.Value;
         var target = new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, new CuboidSelection(b),
             p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick)
-        { Edit = ctx.Edit with { Label = $"Brush: {settings.Label} (one sample)" } };
+        { Edit = ctx.Edit with { Label = settings.Label } };
         var center = new CellPos(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
         return Landed(new BrushKernel(settings, center).RunAsync(target), center, settings.Radius);
     }
@@ -274,7 +284,7 @@ public sealed class BrushOperation : ShaperOperation
     private sealed class BrushKernel(BrushSettings settings, CellPos center) : KernelOperation
     {
         public override string Id => "brush";
-        public override string DisplayName => $"Brush: {settings.Label}";
+        public override string DisplayName => settings.Label;
         public override string Usage => "brush";
         protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
         {
@@ -311,7 +321,7 @@ public sealed class BrushOperation : ShaperOperation
 internal sealed record BrushSettings(BrushKind Kind, double Radius, double Strength, string Falloff, ICellPattern? Pattern,
     string? PatternText, CellMask Mask, byte? From, int? FlattenY)
 {
-    public string Label => Kind.ToString();
+    public string Label => Client.ShaperToolText.BrushName(Kind.ToString().ToLowerInvariant());
 
     public static BrushSettings? Read(OperationContext ctx, out OperationOutcome? refusal)
     {

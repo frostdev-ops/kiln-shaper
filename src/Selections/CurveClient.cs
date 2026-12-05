@@ -47,10 +47,12 @@ public sealed class CurveClientFeature : IShaperClientFeature
     public bool On => on;
 
     /// <inheritdoc/>
-    public IShaperTool? ArmedTool => on && modeActive() ? Tool : null;
+    public IShaperTool? ArmedTool => on && Permitted && modeActive() ? Tool : null;
+
+    private bool Permitted => session.Connected && session.Grant.CanUse && (session.Grant.Tabs & ShaperTabs.Select) != 0;
 
     /// <inheritdoc/>
-    public IShaperTool? WandTool => on ? Tool : null;
+    public IShaperTool? WandTool => on && Permitted ? Tool : null;
 
     /// <summary>Turns curve mode on or off (a held sweep is dropped when it goes off).</summary>
     public void Set(bool value)
@@ -68,6 +70,8 @@ public sealed class CurveClientFeature : IShaperClientFeature
         // The server hands every shape change of //sel here: curve turns the mode on, any other shape turns it off.
         if (op != "sel") return false;
         string word = args.NamedOr("shape", 0)?.Trim().ToLowerInvariant() ?? "";
+        session.PutOtherToolsAway(this);
+        Tool.Cancel();
         Set(word is "curve" or "curves" or "path");
         return true;
     }
@@ -76,7 +80,11 @@ public sealed class CurveClientFeature : IShaperClientFeature
     {
         if (s.Selection is not { } w) return; // cleared: the mode stays as it was (the next point starts a new curve)
         bool curve = w.Shape == SelectionShape.Curve;
-        if (curve && !hadCurve) Set(true);
+        if (curve && !hadCurve)
+        {
+            session.PutOtherToolsAway(this);
+            Set(true);
+        }
         else if (!curve) Set(false);
         hadCurve = curve;
     }

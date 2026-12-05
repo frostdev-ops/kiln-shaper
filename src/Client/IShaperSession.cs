@@ -27,6 +27,10 @@ public interface IShaperSession
     /// <summary>Asks the server to cancel a running request.</summary>
     void Cancel(uint id);
 
+    /// <summary>A new tool choice replaces other features' tools (including a free hammer). Null means a panel choice;
+    /// a feature passes itself to keep its tool and put the panel's away. The client marshals this to its main thread.</summary>
+    void PutOtherToolsAway(IShaperClientFeature? keep = null) { }
+
     /// <summary>Runs <paramref name="work"/> on Kiln's tick thread, where tick-thread-only calls must run: the client
     /// settings writes (<c>ConfigFile.TrySet</c> asserts it). The client tick, Client.Post work and the panel's queue run on
     /// the game's main thread, which is not it (hotfix-101). The client half posts with <c>Scheduler.Post</c>; fakes run it

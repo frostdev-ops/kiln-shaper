@@ -33,36 +33,29 @@ public sealed class PanelPaletteTests
         Assert.Equal(2, PaletteGeometry.SectorAt(60, 3));
     }
 
-    [Fact] public void Fan_tiles_sit_on_the_outer_arc_centred_on_their_sector_and_hit_test_back()
+    [Fact] public void Tool_band_is_curved_clear_of_the_ring_and_hit_tests_back()
     {
-        var first = PaletteGeometry.TileCentre(0, 0, 6);
-        Assert.Equal(PaletteGeometry.FanRadius, MathF.Sqrt(first.X * first.X + first.Y * first.Y), 2);
-        Assert.True(first.X < 0 && first.Y < 0);                         // the first variant is left of the top
-        var last = PaletteGeometry.TileCentre(0, 5, 6);
-        Assert.Equal(-first.X, last.X, 2); Assert.Equal(first.Y, last.Y, 2); // symmetric around straight up
-        for (int i = 0; i < 6; i++)
+        for (int s = 0; s < 8; s++) for (int i = 0; i < 6; i++)
         {
-            var c = PaletteGeometry.TileCentre(2, i, 6);
-            Assert.Equal(i, PaletteGeometry.TileAt(c.X, c.Y, 2, 6));
-            Assert.Equal(i, PaletteGeometry.TileAt(c.X + 40, c.Y - 40, 2, 6));
+            var arc = PaletteGeometry.TileArc(s, i, 6);
+            var c = PaletteGeometry.TileCentre(s, i, 6);
+            Assert.Equal(i, PaletteGeometry.TileAt(c.X, c.Y, s, 6));
+            var inner = PaletteGeometry.Point(arc.Inner + 2, arc.CentreDegrees);
+            Assert.Equal(i, PaletteGeometry.TileAt(inner.X, inner.Y, s, 6));
+            var gap = PaletteGeometry.Point(PaletteGeometry.ToolRadius, arc.End + 1);
+            Assert.Equal(-1, PaletteGeometry.TileAt(gap.X, gap.Y, s, 6));
         }
-        // Neighbouring tiles never overlap: each centre only hits itself.
-        var a = PaletteGeometry.TileCentre(4, 2, 6); var b = PaletteGeometry.TileCentre(4, 3, 6);
-        Assert.True(MathF.Abs(a.X - b.X) > PaletteGeometry.TileSize || MathF.Abs(a.Y - b.Y) > PaletteGeometry.TileSize);
         Assert.Equal(-1, PaletteGeometry.TileAt(0, -150, 0, 6));
     }
 
-    [Fact] public void Resolve_keeps_the_open_sector_while_the_pointer_is_on_its_fan_even_past_the_sector_edge()
+    [Fact] public void The_open_job_stays_while_crossing_the_gutter_and_gaps_return_to_the_ring_to_change_jobs()
     {
         static int Fan(int sector) => 6;
         var tile0 = PaletteGeometry.TileCentre(0, 0, 6);
-        // The first tile of the top sector lies at about -134 degrees: by direction that is History (7).
-        Assert.Equal(7, PaletteGeometry.SectorAt(tile0.X, tile0.Y));
         Assert.Equal(new PaletteHover(0, 0), PaletteGeometry.Resolve(tile0.X, tile0.Y, 0, Fan));
-        // With nothing open yet, the direction decides.
-        Assert.Equal(7, PaletteGeometry.Resolve(tile0.X, tile0.Y, -1, Fan).Sector);
+        Assert.Equal(new PaletteHover(0, -1) { ToolGap = true }, PaletteGeometry.Resolve(0, -264, 0, Fan));
         Assert.Equal(new PaletteHover(2, -1), PaletteGeometry.Resolve(150, 0, 0, Fan));
-        Assert.Equal(new PaletteHover(-1, -1), PaletteGeometry.Resolve(1, 1, 3, Fan));
+        Assert.Equal(PaletteHover.None, PaletteGeometry.Resolve(1, 1, 3, Fan));
     }
 
     [Fact] public void Hold_tab_move_to_a_sector_and_release_picks_its_first_variant()
@@ -177,15 +170,19 @@ public sealed class PanelReachabilityTests
         Assert.All(ShaperJobs.Ring.SelectMany(j => j.Variants).GroupBy(v => v.Id), g => Assert.Single(g));
     }
 
-    [Fact] public void Fans_show_at_most_five_main_variants_plus_More_when_there_are_more()
+    [Fact] public void Fans_show_every_variant_without_a_more_tile()
     {
-        var fill = ShaperJobs.Ring[0];
-        Assert.Equal(["Fill", "Replace", "Walls", "Floor", "Clear"], fill.Fan.Select(v => v.Label));
-        Assert.True(fill.HasMore); Assert.Equal(6, fill.FanCount);
-        Assert.All(ShaperJobs.Ring, j => Assert.True(j.Fan.Count <= ShaperJobs.MainVariants));
-        Assert.Equal(0, ShaperJobs.Ring[3].FanCount);   // props opens its card
-        Assert.Equal(0, ShaperJobs.Ring[4].FanCount);   // blueprints opens its browse view
-        Assert.All(ShaperJobs.Ring[2].Fan, v => Assert.Equal(JobKind.Brush, v.Kind));
+        Assert.All(ShaperJobs.Ring, j =>
+        {
+            Assert.Equal(j.Variants, j.Fan);
+            Assert.Equal(j.Variants.Count, j.FanCount);
+            Assert.DoesNotContain(j.Fan, v => v.Label == "More");
+        });
+        Assert.Equal(10, ShaperJobs.Ring[2].FanCount);
+        Assert.Equal(["Smooth area", "Level area", "Raise area", "Lower area"],
+            ShaperJobs.Ring[2].Fan.Skip(6).Select(v => v.Label));
+        Assert.Equal(0, ShaperJobs.Ring[3].FanCount);
+        Assert.Equal(0, ShaperJobs.Ring[4].FanCount);
     }
 
     [Fact] public void Admin_areas_show_only_to_players_whose_group_allows_them()

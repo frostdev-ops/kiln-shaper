@@ -126,6 +126,13 @@ public sealed class ShaperHintBoard
         if (said is not null) statusWidth = measure(said, status) + 2 * pad;
         float total = (line.Count > 0 ? hintsWidth + 2 * pad : 0) + (line.Count > 0 && said is not null ? between : 0) + statusWidth;
         if (total <= 0) return parts;
+        if (total > width - 24 * u)
+        {
+            float fitted = u * Math.Max(.001f, (width - 24 * u) / total);
+            float shiftY = (RowFromBottom * (fitted - u));
+            return Lay(row, width, height, fitted, measure)
+                .Select(p => p with { Y0 = p.Y0 + shiftY, Y1 = p.Y1 + shiftY }).ToArray();
+        }
         float left = width / 2 - total / 2;
         if (line.Count > 0)
         {
@@ -200,6 +207,6 @@ public static class ShaperHints
     public static void Hide(string owner) => Board.Hide(owner);
 
     /// <summary>Pixels per UI unit for a frame: the game look's scale, else the screen's size against 1920 × 1080.</summary>
-    public static float Scale(float width, float height) =>
-        UiGameLook.Available && UiGameLook.Scale.Scale > 0 ? UiGameLook.Scale.Scale : Math.Min(width / 1920f, height / 1080f);
+    public static float Scale(float width, float height) => Math.Min(Math.Min(width / 1200f, height / 1080f),
+        UiGameLook.Available && UiGameLook.Scale.Scale > 0 ? UiGameLook.Scale.Scale : Math.Min(width / 1920f, height / 1080f));
 }

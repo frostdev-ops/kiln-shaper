@@ -1,0 +1,377 @@
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using KilnShaper.Tools;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+public sealed class ReplaceWaterTests
+{
+    private readonly EntityId player = new(3);
+    private readonly FakeWorld world = new() { DirectCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWater water = new();
+    private readonly FakeGuard guard = new();
+    private readonly FakePermissions permissions = new();
+    private readonly FakeReplies replies = new();
+    private readonly ShaperServerSettings settings = new();
+    private RequestPipeline? pipeline;
+    private uint id;
+    private Action? onTick;
+    private Func<Task>? waitTick;
+    private IShaperTasks tasks = InlineShaperTasks.Instance;
+
+    private RequestPipeline Pipe()
+    {
+        if (pipeline is not null) return pipeline;
+        permissions.Grant(player, ShaperNodes.Use);
+        var registry = new OperationRegistry();
+        var services = new ShaperServices(world, guard, new FakeLocator(), () => settings, registry) { Water = water, Tasks = tasks };
+        registry.Discover(services);
+        return pipeline = new RequestPipeline(services, new ShaperPolicy(permissions, () => settings), replies,
+            nextTick: () => { world.Tick++; onTick?.Invoke(); return waitTick?.Invoke() ?? Task.CompletedTask; });
+    }
+
+    private Task<OperationOutcome> Run(string op, params string[] words)
+    {
+        var parsed = KilnShaper.CommandLine.ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new Exception(error);
+        return Pipe().Submit(new ShaperCaller(player, "p", 0, true), new ShaperRequest(++id, parsed.Op, null, parsed.Args, parsed.Flags | (words.Contains("preview=yes") ? RequestFlags.Preview : RequestFlags.None), 1));
+    }
+
+    private async Task Select(string end = "2,23,1")
+    {
+        Assert.True((await Run("pos1", "0,0,0")).Ok);
+        Assert.True((await Run("pos2", end)).Ok);
+    }
+
+    private void AllowWater() => permissions.Grant(player, ShaperNodes.WaterFill);
+    private void Put(int x, int y, int z = 0, byte material = 5) => world.Cells[new(x, y, z)] = Voxel.Of(material, 255);
+    private static IEnumerable<CellPos> Cells(CellBox b)
+    {
+        for (int z = b.Z; z < b.Z + b.SizeZ; z++)
+        for (int y = b.Y; y < b.Y + b.SizeY; y++)
+        for (int x = b.X; x < b.X + b.SizeX; x++) yield return new(x, y, z);
+    }
+
+    [Fact]
+    public async Task Replace_water_needs_water_permission_and_normal_replace_access()
+    {
+        await Select(); Put(0, 4);
+        Assert.Equal(RefusalCode.NoPermission, (await Run("replace", "5", "water")).Code);
+        Assert.Empty(world.ChunkWrites); Assert.Empty(water.Begins);
+        AllowWater();
+        Assert.True((await Run("replace", "5", "water")).Ok);
+        Assert.Single(world.Groups);
+    }
+
+    [Fact]
+    public async Task Only_matched_cells_are_cut_and_poured_caves_and_other_materials_stay_out()
+    {
+        await Select(); AllowWater();
+        Put(0, 10); Put(0, 11); Put(0, 14); Put(1, 1); Put(1, 2); Put(1, 10, material: 6);
+        var matched = world.Cells.Where(p => p.Value.Material == 5).Select(p => p.Key).ToHashSet();
+        water.Answer = (_, b, _) => new(true, "", b.Count, 0, b.SizeX * b.SizeZ, 0);
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(matched.OrderBy(p => p.Y).ThenBy(p => p.X), water.Calls.SelectMany(c => Cells(c.Box)).OrderBy(p => p.Y).ThenBy(p => p.X));
+        Assert.All(matched, p => Assert.True(world.Cells[p].IsAir));
+        Assert.Equal((byte)6, world.Cells[new(1, 10, 0)].Material);
+        Assert.Equal(5, result.CellsChanged);
+        Assert.Contains("Replaced 5 cells of", result.Text);
+        Assert.Contains("with water (about 5 cells of water poured)", result.Text);
+        Assert.Contains("Water flows", result.Text);
+        Assert.Single(world.Groups); Assert.Equal(1, world.Groups[0].Commits);
+        Assert.Equal(77, result.JournalId);
+        Assert.True(water.Calls.Zip(water.Calls.Skip(1)).All(p => p.First.Box.Y <= p.Second.Box.Y));
+    }
+
+    [Fact]
+    public async Task One_undo_restores_the_cut_and_removes_water_and_redo_repeats_both()
+    {
+        world.CellHistory = water.CellHistory = new FakeCellHistory(world);
+        water.Answer = (_, b, _) => new(true, "", b.Count, 0, b.SizeX, 0);
+        await Select(); AllowWater(); Put(0, 10); Put(1, 2);
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Same(world.Groups[0].Options, Assert.Single(water.Begins).SharedOptions);
+        Assert.Equal(0, water.Commits); // the outer terrain group alone commits
+        Assert.Equal(1, (await Run("history")).Data!.GetInt("undo.total"));
+        Assert.Equal(2, world.CellHistory.Water.Values.Sum());
+        Assert.True((await Run("undo")).Ok);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 10, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 2, 0)]);
+        Assert.Equal(0, world.CellHistory.Water.Values.Sum());
+        Assert.True((await Run("redo")).Ok);
+        Assert.True(world.Cells[new(0, 10, 0)].IsAir);
+        Assert.Equal(2, world.CellHistory.Water.Values.Sum());
+    }
+
+    [Fact]
+    public async Task Panel_arguments_and_mask_are_honored()
+    {
+        await Select(); AllowWater(); Put(0, 0); Put(1, 0, material: 6);
+        var result = await Run("replace", "from=5", "material=WaTeR", "mask=solid");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(new CellBox(0, 0, 0, 1, 1, 1), Assert.Single(water.Calls).Box);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Protected_objects_and_foreign_bases_refuse_before_cut(bool protection)
+    {
+        await Select(); AllowWater(); Put(0, 0);
+        if (protection) guard.Protected.Add((new(0, 0, 0, 1, 1, 1), new(new(9), "Flame Altar", default)));
+        else { permissions.Grant(player, ShaperNodes.Bases); guard.Bases.Add(new("Base", new(0, 0, 0, 3, 24, 2), false, "Not your base.")); }
+        var result = await Run("replace", "5", "water");
+        Assert.False(result.Ok); Assert.Equal(protection ? RefusalCode.Protected : RefusalCode.Base, result.Code);
+        Assert.Empty(world.ChunkWrites); Assert.Empty(water.Begins);
+    }
+
+    [Fact]
+    public async Task Water_group_limits_and_unavailability_refuse_before_cutting()
+    {
+        await Select(); AllowWater(); Put(0, 0); Put(1, 0);
+        settings.Builder.WaterColumnsPerEdit = 1;
+        Assert.Equal(RefusalCode.TooLarge, (await Run("replace", "5", "water")).Code);
+        settings.Builder.WaterColumnsPerEdit = 0; settings.Builder.WaterMaxHeight = 8;
+        Assert.Equal(RefusalCode.TooLarge, (await Run("replace", "5", "water")).Code);
+        settings.Builder.WaterMaxHeight = 0; water.Available = false;
+        Assert.Equal(RefusalCode.Unavailable, (await Run("replace", "5", "water")).Code);
+        Assert.Empty(world.ChunkWrites); Assert.Empty(water.Begins);
+    }
+
+    [Fact]
+    public async Task Undo_off_asks_for_confirmation_before_the_cut()
+    {
+        settings.HistoryEntries = 0;
+        await Select(); AllowWater(); Put(0, 0);
+        var result = await Run("replace", "5", "water", "-t");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("/sh replace 5 water -t confirm", result.Text);
+        Assert.Empty(world.ChunkWrites); Assert.Empty(water.Begins);
+        Assert.True((await Run("replace", "5", "water", "-t", "confirm")).Ok);
+        Assert.True(Assert.Single(water.Begins).Temporary);
+    }
+
+    [Fact]
+    public async Task A_large_replace_reads_and_writes_in_parts_on_one_entry()
+    {
+        settings.EditPartCells = 32_768;
+        await Select("129,7,129"); AllowWater();
+        Put(0, 1); Put(129, 1, 129);
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(2, result.CellsChanged); Assert.Single(world.Groups);
+        Assert.All(world.DirectReads, b => Assert.True(b.Count <= 32_768));
+        Assert.Equal(2, water.Calls.Sum(c => c.Box.Count));
+    }
+
+    [Fact]
+    public async Task Cancel_during_the_pour_restores_terrain_but_keeps_poured_water_in_the_entry()
+    {
+        world.CellHistory = water.CellHistory = new FakeCellHistory(world);
+        water.Answer = (_, b, _) => new(true, "", b.Count, 0, b.SizeX, 0);
+        await Select(); AllowWater(); Put(0, 0); Put(1, 20);
+        var gate = water.Gate = new TaskCompletionSource();
+        var running = Run("replace", "5", "water");
+        Assert.False(running.IsCompleted);
+        Assert.True(Pipe().Cancel(player, 0));
+        Assert.Equal(0, world.Groups[0].Commits); // never close while the water call holds its lease
+        gate.SetResult();
+        var result = await running;
+        Assert.False(result.Ok); Assert.Contains("Canceled", result.Text);
+        Assert.Contains("terrain", result.Text); Assert.Contains("//undo", result.Text);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 20, 0)]);
+        Assert.Single(water.Calls); Assert.Single(world.Groups); Assert.Equal(1, world.Groups[0].Commits);
+        Assert.Equal(1, world.CellHistory.Water.Values.Sum());
+        Assert.Equal(1, (await Run("history")).Data!.GetInt("undo.total"));
+        Assert.True((await Run("undo")).Ok);
+        Assert.Equal(0, world.CellHistory.Water.Values.Sum());
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+    }
+
+    [Fact]
+    public async Task Cancel_during_the_cut_restores_terrain_without_pouring()
+    {
+        settings.EditChunksPerTick = 1;
+        await Select("64,0,0"); AllowWater(); Put(0, 0); Put(64, 0);
+        onTick = () => { if (world.ChunkWrites.Count > 0) Pipe().Cancel(player, 0); };
+        var result = await Run("replace", "5", "water");
+        Assert.False(result.Ok); Assert.Empty(water.Calls);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(64, 0, 0)]);
+    }
+
+    [Fact]
+    public async Task A_native_writer_fault_after_a_partial_cut_uses_the_journal_to_put_it_back()
+    {
+        world.CellHistory = new FakeCellHistory(world);
+        await Select(); AllowWater(); Put(0, 0); Put(1, 0);
+        bool first = true;
+        world.BeforeWrite = _ =>
+        {
+            if (!first) return;
+            first = false;
+            var p = new CellPos(0, 0, 0);
+            world.CellHistory.Write(world.Groups[0].Options, p, world.Cells[p], default);
+            world.Cells[p] = default;
+            throw new BuildException("native writer failed after one block");
+        };
+        var result = await Run("replace", "5", "water");
+        Assert.False(result.Ok);
+        Assert.Empty(water.Calls);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 0, 0)]);
+        Assert.Single(world.UndoneEntries);
+    }
+
+    [Fact]
+    public async Task Cells_changed_since_planning_are_never_poured()
+    {
+        await Select(); AllowWater(); Put(0, 0); Put(1, 0);
+        bool first = true;
+        world.BeforeWrite = _ => { if (first) { first = false; world.Cells[new(0, 0, 0)] = default; } };
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(new CellBox(1, 0, 0, 1, 1, 1), Assert.Single(water.Calls).Box);
+        Assert.Equal(1, result.CellsChanged);
+    }
+
+    [Fact]
+    public async Task Water_refusal_puts_the_cut_back_and_keeps_any_water_already_poured()
+    {
+        await Select(); AllowWater(); Put(0, 0); Put(1, 20);
+        water.Answer = (_, b, n) => n == 1 ? new(true, "", 1, 0, 1, 0) : new(false, "protected zone", 0, 0, 0, 1);
+        var result = await Run("replace", "5", "water");
+        Assert.Equal(RefusalCode.WorldRefused, result.Code);
+        Assert.Contains("protected area", result.Text);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 20, 0)]);
+        Assert.Single(world.Groups);
+    }
+
+    [Fact]
+    public async Task A_water_begin_failure_restores_known_cuts_without_needing_retained_undo_history()
+    {
+        settings.HistoryEntries = 0;
+        world.UndoEntryCompletes = false; // No retained entry to reverse (also possible after a history clear).
+        await Select(); AllowWater(); Put(0, 0); Put(1, 20);
+        water.BeginFailure = new InvalidOperationException("the water edit couldn't start");
+        var result = await Run("replace", "5", "water", "confirm");
+        Assert.False(result.Ok);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 20, 0)]);
+        Assert.Contains("terrain is back", result.Text);
+        Assert.Empty(world.UndoneEntries);
+        Assert.Empty(water.Calls);
+    }
+
+    [Fact]
+    public async Task Preview_shows_only_matched_cells_in_blue_and_writes_nothing()
+    {
+        await Select(); AllowWater(); Put(0, 10); Put(1, 2, material: 6);
+        var result = await Run("replace", "5", "water", "preview=yes");
+        Assert.True(result.Ok, result.Text);
+        Assert.Empty(world.ChunkWrites); Assert.Empty(water.Calls);
+        Assert.NotEmpty(replies.Previews);
+        Assert.All(replies.Previews, p => Assert.Equal(PreviewKind.Repainted, p.Page.Kind));
+        Assert.All(replies.Previews.SelectMany(p => BuildSurfacePage.Decode(p.Page.Data).Faces), f => Assert.Equal(new CellPos(0, 10, 0), f.Cell));
+    }
+
+    [Fact]
+    public async Task Preview_reads_the_grid_on_the_tick_before_building_faces_on_a_worker()
+    {
+        using var tick = new TickThread();
+        var pool = new PoolTasks();
+        tasks = pool;
+        await tick.Run(async () =>
+        {
+            world.OnGridRead = () => Assert.True(tick.OnTick, "Build.Grid must only be read on the tick.");
+            await Select(); AllowWater(); Put(0, 10);
+            var result = await Run("replace", "5", "water", "preview=yes");
+            Assert.True(result.Ok, result.Text);
+            Assert.NotEmpty(replies.Previews);
+            Assert.All(replies.PreviewThreads, t => Assert.Equal(tick.ThreadId, t));
+            return true;
+        });
+        Assert.Contains(pool.Runs, r => r.Name == "shaper.water.preview" && r.Thread != tick.ThreadId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cancel_restores_every_observed_cut_even_if_no_later_tick_arrives(bool stopping)
+    {
+        settings.EditChunksPerTick = 1;
+        settings.EditObjectsPerTick = 1;
+        await Select("64,0,0"); AllowWater();
+        for (int x = 0; x <= 64; x++) Put(x, 0);
+        var gate = new TaskCompletionSource();
+        waitTick = () => world.ChunkWrites.Count > 0 ? gate.Task : Task.CompletedTask;
+        var running = Run("replace", "5", "water");
+        try
+        {
+            Assert.False(running.IsCompleted);
+            Assert.Contains(world.ChunkWrites, w => w.Changed > 0);
+            if (stopping) Pipe().Clear();
+            else Assert.True(Pipe().Cancel(player, 0));
+            Assert.Equal(65, world.Cells.Values.Count(v => v == Voxel.Of(5, 255)));
+            Assert.Empty(water.Calls);
+        }
+        finally { gate.TrySetResult(); await running; }
+    }
+
+    [Fact]
+    public async Task Leaving_during_a_pending_pour_restores_now_and_drops_the_late_history_before_actor_reuse()
+    {
+        world.CellHistory = water.CellHistory = new FakeCellHistory(world);
+        water.Answer = (_, b, _) => new(true, "", b.Count, 0, b.SizeX, 0);
+        await Select(); AllowWater(); Put(0, 0); Put(1, 20);
+        var gate = water.Gate = new TaskCompletionSource();
+        var running = Run("replace", "5", "water");
+        try
+        {
+            Assert.False(running.IsCompleted);
+            Pipe().Forget(player);
+            Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+            Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 20, 0)]);
+            Assert.Equal(0, world.Groups[0].Commits); // Kiln still holds the pending-water lease.
+            Assert.Equal(RefusalCode.Busy, (await Run("pos1", "0,0,0")).Code);
+        }
+        finally { gate.TrySetResult(); await running; }
+        Assert.Empty(world.CellHistory.History(ShaperCaller.OwnerOf(player)));
+        Assert.Empty(world.CellHistory.History(ShaperCaller.OwnerOf(player), forward: true));
+        Assert.True((await Run("pos1", "0,0,0")).Ok);
+    }
+
+    [Fact]
+    public async Task Leaving_during_a_pending_pour_does_not_recreate_the_departed_players_history()
+    {
+        world.CellHistory = water.CellHistory = new FakeCellHistory(world);
+        water.Answer = (_, b, _) => new(true, "", b.Count, 0, b.SizeX, 0);
+        await Select(); AllowWater(); Put(0, 0);
+        var gate = water.Gate = new TaskCompletionSource();
+        var running = Run("replace", "5", "water");
+        Pipe().Forget(player);
+        gate.SetResult();
+        Assert.False((await running).Ok);
+        Assert.Empty(world.CellHistory.History(ShaperCaller.OwnerOf(player)));
+        Assert.Empty(world.CellHistory.History(ShaperCaller.OwnerOf(player), forward: true));
+    }
+
+    [Fact]
+    public void Completion_offers_water_only_for_the_second_replace_word_with_the_water_right()
+    {
+        var registry = new OperationRegistry();
+        var services = new ShaperServices(world, guard, new FakeLocator(), () => settings, registry);
+        var suggest = new CommandSuggestions(services, p => p == player);
+        Assert.Contains("water", suggest.Materials("replace", "wa", player, firstWord: false));
+        Assert.DoesNotContain("water", suggest.Materials("replace", "wa", player));
+        Assert.DoesNotContain("water", suggest.Materials("replace", "wa", new(9), firstWord: false));
+        Assert.DoesNotContain("water", suggest.Materials("replace", "5,wa", player, firstWord: false));
+    }
+}

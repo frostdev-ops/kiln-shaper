@@ -24,8 +24,9 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     private volatile bool showWalls;
     public PropsClientModel Model { get; }
     public bool HammerActive => cursor.Active;
-    public bool YieldsPointer => HammerActive;
-    public IShaperTool? ArmedTool => Model.Tool.Template is not null || Model.Tool.FreeHammer || Model.Held is not null ? placementTool : null;
+    private bool Permitted => session.Connected && session.Grant.CanUse && session.Grant.Props && (session.Grant.Tabs & ShaperTabs.Props) != 0;
+    public bool YieldsPointer => Permitted && HammerActive;
+    public IShaperTool? ArmedTool => Permitted && (Model.Tool.Template is not null || Model.Tool.FreeHammer || Model.Held is not null) ? placementTool : null;
     public void Disarm()
     {
         // prop-hands: Esc while holding puts the object back (it never moved) and the tool goes back to what it was.
@@ -34,9 +35,14 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         cursor.Update(false, false, world, default, Vector3.UnitY);
         ClearMaterial();
     }
+    public void Deselect()
+    {
+        Model.PutBack(restore: false);
+        Disarm();
+    }
     public bool TryWheel(int steps, bool vertical)
     {
-        if (!modeActive() || (!Model.Tool.FreeHammer && Model.Tool.Template is null)) return false;
+        if (!Permitted || !modeActive() || (!Model.Tool.FreeHammer && Model.Tool.Template is null)) return false;
         Wheel(steps, vertical);
         return true;
     }
@@ -75,7 +81,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             ClearMaterial();
             Model.ClearWorld(); world = currentWorld; nextWalls = nextMaterial = 0;
         }
-        bool permitted = session.Connected && session.Grant.CanUse && session.Grant.Props && (session.Grant.Tabs & ShaperTabs.Props) != 0;
+        bool permitted = Permitted;
         var tool = Model.Tool;
         bool playing = permitted && currentWorld != 0 && Ui.Screens.Current.Kind == ScreenKind.InGame && !Ui.MenuOpen;
         var local = Kiln.Client.LocalPlayer;

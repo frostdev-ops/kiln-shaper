@@ -18,6 +18,8 @@ public sealed class FakeWater : IShaperWater
     public int Commits { get; private set; }
     public int Disposed { get; private set; }
     public long Journal { get; set; } = 77;
+    public FakeCellHistory? CellHistory { get; set; }
+    public Exception? BeginFailure { get; set; }
 
     /// <summary>The answer for a call (default: done, two cells of water per column).</summary>
     public Func<string, CellBox, int, WaterCall>? Answer { get; set; }
@@ -40,10 +42,11 @@ public sealed class FakeWater : IShaperWater
     public IShaperWaterEdit Begin(WaterEditSettings settings)
     {
         Begins.Add(settings);
-        return new Edit(this);
+        if (BeginFailure is { } failure) throw failure;
+        return new Edit(this, settings);
     }
 
-    private sealed class Edit(FakeWater water) : IShaperWaterEdit
+    private sealed class Edit(FakeWater water, WaterEditSettings settings) : IShaperWaterEdit
     {
         public Task<WaterCall> Fill(CellBox box) => Call("fill", box);
         public Task<WaterCall> Clear(CellBox box) => Call("clear", box);
@@ -53,8 +56,20 @@ public sealed class FakeWater : IShaperWater
             water.Calls.Add((kind, box));
             if (water.Gate is { } gate) { water.Gate = null; await gate.Task; }
             int columns = box.SizeX * box.SizeZ;
-            return water.Answer?.Invoke(kind, box, water.Calls.Count) ??
+            var result = water.Answer?.Invoke(kind, box, water.Calls.Count) ??
                    new WaterCall(true, "", kind == "fill" ? 2.0 * columns : 0, kind == "clear" ? 2.0 * columns : 0, columns, 0);
+            if (kind == "fill" && water.CellHistory is { } history && settings.SharedOptions is { } options)
+            {
+                double left = result.Added;
+                for (int z = box.Z; z < box.Z + box.SizeZ; z++)
+                for (int y = box.Y; y < box.Y + box.SizeY; y++)
+                for (int x = box.X; x < box.X + box.SizeX && left > 0; x++)
+                {
+                    double amount = Math.Min(1, left);
+                    history.Pour(options, new(x, y, z), amount); left -= amount;
+                }
+            }
+            return result;
         }
 
         public long Commit() { water.Commits++; return water.Journal; }
@@ -172,7 +187,7 @@ public sealed class WaterTests
         var mix = await Run(Root, "set", "water:1,5:1");
         Assert.False(mix.Ok);
         Assert.Equal(KernelArgs.NoWater, mix.Text);
-        Assert.Equal(KernelArgs.NoWater, (await Run(Root, "replace", "5", "water")).Text);
+        Assert.Equal(KernelArgs.NoWater, (await Run(Root, "replace", "5", "water:1,6:1")).Text);
         Assert.Contains("can't use a mask", (await Run(Root, "set", "water", "mask=surface")).Text);
         Assert.Empty(water.Begins);
     }
@@ -218,7 +233,8 @@ public sealed class WaterTests
         await Select(Root, "0,0,0", "1,199,1"); // 200 tall: no Shaper limit for admins
         var ok = await Run(Root, "set", "water");
         Assert.True(ok.Ok, ok.Text);
-        Assert.Equal(200, water.Calls[0].Box.SizeY);
+        Assert.Equal(200, Height(water.Calls));
+        Assert.All(water.Calls, c => Assert.InRange(c.Box.SizeY, 1, 8));
 
         // a Kiln that still caps the height (deb62379) says so; Shaper doesn't check for it first
         water.Answer = (_, box, _) => new WaterCall(false, "water columns are at most 128 cells tall per edit (sampling safety budget)", 0, 0, 0, box.SizeX);
@@ -408,7 +424,7 @@ public sealed class WaterTests
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.WorldRefused, r.Code);
         Assert.StartsWith("That reaches into a base you can't build in.", r.Text);
-        Assert.Contains("about 10 cells of water went into 4 columns", r.Text);
+        Assert.Contains("about 10 cells of water went into 5 columns", r.Text);
         Assert.Equal(2, water.Calls.Count); // it stopped there
         Assert.Equal(1, water.Commits);     // and kept what it did as one undo entry
     }
@@ -779,6 +795,98 @@ public sealed class WaterTests
         Assert.Equal(64, water.Begins[^1].ColumnsPerStep);
     }
 
+    [Fact]
+    public async Task Set_water_pours_slabs_lowest_first_with_distinct_columns_and_one_entry()
+    {
+        await TallBox(Root);
+        var result = await Run(Root, "set", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(Rows(0, 8).Concat(Rows(8, 8)).Concat(Rows(16, 8)), water.Calls.Select(c => c.Box));
+        Assert.Equal(12, result.Data!.GetInt("columns"));
+        Assert.Equal(72, result.CellsChanged);
+        Assert.Single(water.Begins); Assert.Equal(1, water.Commits);
+    }
+
+    [Fact]
+    public async Task A_slab_pour_uses_the_cost_matched_pace_and_cuts_calls_at_the_tick_budget()
+    {
+        settings.Admin.WaterColumnsPerStep = 4;
+        await Select(Root, "0,0,0", "9,15,1");
+        var result = await Run(Root, "set", "water", "-p");
+        Assert.True(result.Ok, result.Text);
+        int pace = DrainPlan.Of([new(0, 0, 0, 10, 16, 1), new(0, 0, 1, 10, 16, 1)], .5, false, 4).Pace;
+        Assert.Equal(pace, water.Begins[0].ColumnsPerStep);
+        Assert.All(water.Calls, c => Assert.True(c.Box.SizeX <= pace));
+        int previous = 0;
+        foreach (int mark in tickMarks.Where(m => m > previous))
+        {
+            Assert.Equal(pace, water.Calls.Skip(previous).Take(mark - previous).Sum(c => c.Box.SizeX));
+            previous = mark;
+        }
+        Assert.True(water.Calls.Zip(water.Calls.Skip(1)).All(p => p.First.Box.Y <= p.Second.Box.Y));
+    }
+
+    [Fact]
+    public async Task Cancel_in_a_later_slab_counts_distinct_columns_not_slab_visits()
+    {
+        await TallBox(Root);
+        water.Answer = (_, b, n) =>
+        {
+            if (n == 4) Pipe().Cancel(Root, 0);
+            return new(true, "", b.Count, 0, b.SizeX, 0);
+        };
+        var result = await Run(Root, "set", "water");
+        Assert.False(result.Ok);
+        Assert.StartsWith("Canceled after 12 of 12 columns", result.Text);
+        Assert.Equal(1, water.Commits);
+        Assert.Equal([0, 0, 0, 8], water.Calls.Select(c => c.Box.Y));
+    }
+
+    [Fact]
+    public async Task Fill_water_around_the_player_uses_the_same_lowest_first_slabs()
+    {
+        for (int x = -6; x <= 6; x++)
+        for (int z = -6; z <= 6; z++)
+        for (int y = -24; y < 0; y++)
+            if (!(x is >= 2 and <= 3 && z is >= 0 and <= 1 && y >= -20)) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);
+        locator.Positions[Root.Value] = new(.25, 0, .25);
+        var result = await Run(Root, "fill", "water", "4", "24");
+        Assert.True(result.Ok, result.Text);
+        Assert.True(water.Calls.Select(c => c.Box.Y).Distinct().Count() >= 3);
+        Assert.True(water.Calls.Zip(water.Calls.Skip(1)).All(p => p.First.Box.Y <= p.Second.Box.Y));
+        Assert.All(water.Calls, c => Assert.InRange(c.Box.SizeY, 1, 8));
+        Assert.Single(water.Begins); Assert.Equal(1, water.Commits);
+    }
+
+    [Fact]
+    public async Task A_partial_slab_refusal_counts_the_columns_Kiln_processed()
+    {
+        await TallBox(Root);
+        water.Answer = (_, _, _) => new(false, "protected zone", 1, 0, 1, 3);
+        var result = await Run(Root, "set", "water");
+        Assert.False(result.Ok);
+        Assert.Contains("went into 1 column", result.Text);
+        Assert.Equal(1, water.Commits);
+    }
+
+    [Fact]
+    public async Task A_cheap_solid_slab_read_skips_the_pour_but_keeps_the_full_area_count()
+    {
+        world.DirectCells = true;
+        for (int x = 0; x < 4; x++)
+        for (int z = 0; z < 3; z++)
+        for (int y = 0; y < 8; y++) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);
+        await TallBox(Root);
+        var result = await Run(Root, "set", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(Rows(8, 8).Concat(Rows(16, 8)), water.Calls.Select(c => c.Box));
+        Assert.Equal(12, result.Data!.GetInt("columns"));
+        water.Calls.Clear();
+        await Select(Root, "0,0,0", "3,7,2");
+        Assert.Contains("already full of water or solid", (await Run(Root, "set", "water")).Text);
+        Assert.Empty(water.Calls);
+    }
+
     // ---- drain-order: //drain empties water from the top down ----
 
     /// <summary>A 4 × 24 × 3 box (12 columns, 24 cells tall): three slabs of 8 cells at 0.5 m cells.</summary>
@@ -958,12 +1066,12 @@ public sealed class WaterTests
     }
 
     [Fact]
-    public async Task Fill_keeps_its_full_height_rows()
+    public async Task Fill_uses_bottom_up_slabs_without_the_drains_water_search()
     {
         await TallBox(Root);
         Assert.True((await Run(Root, "set", "water")).Ok);
-        Assert.Equal(Rows(0, 24), water.Calls.Select(c => c.Box));
+        Assert.Equal(Rows(0, 8).Concat(Rows(8, 8)).Concat(Rows(16, 8)), water.Calls.Select(c => c.Box));
         Assert.Empty(water.Reads);
-        Assert.Equal(64, water.Begins[0].ColumnsPerStep);
+        Assert.Equal(DrainPlan.Of(Rows(0, 24).ToArray(), .5, true, 64).Pace, water.Begins[0].ColumnsPerStep);
     }
 }

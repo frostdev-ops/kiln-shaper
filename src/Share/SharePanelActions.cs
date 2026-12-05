@@ -97,14 +97,14 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         }
         EnsureToolsScreen();
     }
-    private async Task<ShaperArgs> SendAsync(string op, ShaperArgs args, CancellationToken cancel)
+    private async Task<ShaperArgs> SendAsync(string op, ShaperArgs args, CancellationToken cancel, SelectionWire? selection = null)
     {
         var source = new TaskCompletionSource<ShaperArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         uint id = 0;
         tickQueue.Enqueue(() =>
         {
             if (cancel.IsCancellationRequested || !session.Connected || disposed) { source.TrySetCanceled(); return; }
-            id = session.Send(op, args);
+            id = session.Send(op, args, selection: selection);
             if (id == 0) source.TrySetException(new ShareGalleryException("The server is not ready. Try again in a moment."));
             else pending.Add(id, source);
         });

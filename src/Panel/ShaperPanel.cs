@@ -28,7 +28,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private int catalogOffset;
     private readonly List<MaterialChoice> catalog = [];
     private long stagedAt;
-    private UiWindow? card, flyout;
+    private UiWindow? card, flyout, paletteWindow;
     private KeyListener? keys;
     /// <summary>The panel's clock in milliseconds (tests drive it).</summary>
     internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
@@ -72,6 +72,11 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (disposed) return;
             clientThread = Environment.CurrentManagedThreadId;
             while (incoming.TryDequeue(out var action)) action();
+            foreach (var dabs in pendingBrushDabs.ToArray())
+            {
+                dabs.Tick();
+                if (!dabs.Pending) pendingBrushDabs.Remove(dabs);
+            }
             if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > 25_000)
             { Drop(); Message = "The preview took too long. Please try again."; }
             if (debounce.Due(Clock())) AutoPreview();
@@ -79,17 +84,21 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (!started) return;
             if (!Kiln.Client.InGame || !session.Connected)
             { ResetWorld(); return; }
-            if (State.Open && screenWasOpen && card is { Open: false }) Close();
+            TickChrome();
+            if (State.Open && !Palette.Open && screenWasOpen && card is { Open: false }) Close();
             if (State.Open && card is null && Ui.Available)
             {
                 // A window, not a full screen: the world stays sharp and visible around the card (no backdrop), and the ring
                 // is drawn under it on the render frame. Shaper handles Esc, Tab and Enter itself (DrawCard).
-                card = Ui.Window("Kiln Shaper", DrawCard, new UiWindowOptions { Interactive = true, Backdrop = false, TitleBar = false,
-                    StartOpen = false, Width = CardWidth, Height = 520, PlacementId = "kiln-shaper.card" });
-                flyout = Ui.Window("Choose a material", DrawFlyout, new UiWindowOptions { Interactive = true, Backdrop = false, TitleBar = false,
-                    StartOpen = false, Width = 476, Height = 520, PlacementId = "kiln-shaper.materials" });
+                card = Ui.Window("Kiln Shaper", DrawCard, PanelChrome.Window(CardWidth, 520, "kiln-shaper.card", Ui.Themes.Player));
+                flyout = Ui.Window("Choose a material", DrawFlyout, PanelChrome.Window(476, 520, "kiln-shaper.materials", Ui.Themes.Player));
+                // Only an input surface. Ring art is drawn on the render layer; no welcome card covers game banners.
+                paletteWindow = Ui.Window("Shaper tools", DrawPaletteInput, new UiWindowOptions { Interactive = true, Backdrop = false,
+                    TitleBar = false, ClassicLook = true, BackgroundAlpha = 0, StartOpen = false, Width = 1920, Height = 1080 });
             }
-            if (card is not null && card.Open != State.Open) { card.Open = State.Open; if (State.Open) placed = false; }
+            bool cardOpen = State.Open && !Palette.Open;
+            if (card is not null && card.Open != cardOpen) { card.Open = cardOpen; if (cardOpen) placed = false; }
+            if (paletteWindow is not null) paletteWindow.Open = State.Open && Palette.Open;
             if (flyout is not null && flyout.Open != (State.Open && flyoutOpen)) { flyout.Open = State.Open && flyoutOpen; flyoutPlaced = false; }
             screenWasOpen = card?.Open == true;
         }
@@ -101,8 +110,12 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (disposed) return;
             renderer.Frame(frame);
             if (frame.PlayHudShown) Marker?.Draw(frame.World);
-            if (State.Open && Palette.Open) DrawRing(frame.Draw, frame.Width, frame.Height);
-            else if (!State.Open && modeOn && frame.PlayHudShown) DrawGlance(frame.PlayHud, frame.Width, frame.Height);
+            long now = Clock();
+            bool ring = State.Open && Palette.Open;
+            motion.Update(now, ring, Palette.Hover, modeOn && (!State.Open || Palette.Open));
+            if (ring || motion.Open.At(now) > .001f) DrawRing(frame.Draw, frame.Width, frame.Height);
+            if (frame.PlayHudShown && motion.Strip.At(now) > .001f)
+                DrawToolStrip(ring ? frame.Draw : frame.PlayHud, frame.Width, frame.Height);
         }
     }
     public void Toggle() { lock (gate) { if (disposed) return; if (State.Open) Close(); else OpenPanel(); } }
@@ -114,6 +127,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             State.Close(); Palette.Escape(); flyoutOpen = false;
             if (card is { Open: true }) card.Open = false;
             if (flyout is { Open: true }) flyout.Open = false;
+            if (paletteWindow is { Open: true }) paletteWindow.Open = false;
         }
     }
     public void SetGrid(double size, WorldPosition gridOrigin)
@@ -271,6 +285,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         if (!session.Connected) { ResetWorld(); return; }
         Drop();
+        if (!g.CanUse || armedTab != ShaperTabs.None && (g.Tabs & armedTab) == 0) Disarm();
         if (!g.CanUse) { Close(); return; }
         if (started) RequestCatalog();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
@@ -306,7 +321,11 @@ public sealed partial class ShaperPanel : IShaperPanel
     public void SetMaterials(IEnumerable<MaterialChoice> choices)
     {
         Materials = new(choices);
-        if (material == 0 && Materials.Choices.FirstOrDefault() is { } first) { material = first.Material; PatternColour = first.Swatch; }
+        if (material == 0 && Materials.Choices.FirstOrDefault() is { } first)
+        {
+            material = first.Material; PatternColour = first.Swatch;
+            OptionsChanged(); // a tool may have been chosen before the first catalogue reply
+        }
     }
     private void RequestFromUi(string op, ShaperArgs? args = null) => incoming.Enqueue(() => session.Send(op, args));
     private void SavePreviewBudget(int budget)
@@ -327,9 +346,12 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (disposed) return;
             disposed = true; stagingLease.Dispose(); Disarm(); keys?.Dispose(); blueprintLife.Cancel();
+            foreach (var dabs in pendingBrushDabs) dabs.Dispose();
+            pendingBrushDabs.Clear();
             session.Preview -= ReceivePreview; session.Result -= ReceiveResult; session.Progress -= ReceiveProgress;
             session.Refusal -= ReceiveRefusal; session.SelectionChanged -= ReceiveSelection; session.GrantChanged -= ReceiveGrant;
-            renderSubscription?.Dispose(); card?.Dispose(); flyout?.Dispose(); renderer.Dispose(); DisposePictures(); DisposeArt();
+            DisposeChrome();
+            renderSubscription?.Dispose(); card?.Dispose(); flyout?.Dispose(); paletteWindow?.Dispose(); renderer.Dispose(); DisposePictures(); DisposeArt();
             while (incoming.TryDequeue(out _)) { }
         }
     }

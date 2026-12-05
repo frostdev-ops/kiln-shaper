@@ -104,7 +104,6 @@ public sealed partial class ShaperPanel
         if (j.FanCount == 0 || tile >= j.Fan.Count)
         {
             OpenJob(j.Id);
-            moreVariants = tile >= j.Fan.Count && j.HasMore;
             return;
         }
         Choose(j, j.Fan[tile]);
@@ -125,7 +124,15 @@ public sealed partial class ShaperPanel
                 case "settings": RefreshKept(); break;
                 case "blueprints": RefreshBlueprints(); break;
             }
-            if (VariantOf(j) is { } v && KindOf(v) == JobKind.Area) Changed();
+            // A card already highlights a variant. Make that the actual world tool too, just as a tile or ring pick does;
+            // merely browsing an action card must not run Copy, Undo or a selection command.
+            var variant = VariantOf(j);
+            if (variant is not null && !ShaperJobs.Allowed(variant, session.Grant))
+                variant = j.Variants.FirstOrDefault(v => ShaperJobs.Allowed(v, session.Grant));
+            // Opening a card that arms nothing (Props, Blueprints, or Area while a curve is drawn) puts only the panel's
+            // tool away. A feature's own tool (the chosen prop, curve mode) stays: its card is where it is adjusted.
+            if (variant is not null) Choose(j, variant, close: false, runAction: false);
+            else { Disarm(); Drop(); debounce.Cancel(); }
             return true;
         }
     }
@@ -145,20 +152,28 @@ public sealed partial class ShaperPanel
 
     /// <summary>A ring pick closes the panel for aimed tools and brushes (the ghost follows the crosshair at once); a tile
     /// in the card arms them and keeps the card, so their options can still change.</summary>
-    private bool Choose(ShaperJob j, JobVariant v, bool close = true)
+    private bool Choose(ShaperJob j, JobVariant v, bool close = true, bool runAction = true)
     {
         if (disposed || !Allowed(j)) return false;
         if (!ShaperJobs.Allowed(v, session.Grant)) { Message = ShaperJobs.Why(j, session.Grant); return false; }
+        SyncArmedSettings();
+        var kind = KindOf(v);
+        if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         Drop(); debounce.Cancel();
-        var kind = KindOf(v);
-        if (kind is not (JobKind.Aimed or JobKind.Brush) && armedTool is not null) Disarm();
+        if (kind is not (JobKind.Aimed or JobKind.Brush)) Disarm();
         switch (kind)
         {
             case JobKind.Area: Changed(); break;
             case JobKind.Aimed: Arm(MakeDraft(v), v.Label, 0, close); break;
-            case JobKind.Brush: Arm(MakeDraft(v), "Brush: " + v.Label, 0, close); break;
-            case JobKind.Action: RunAction(v); break;
+            case JobKind.Brush: Arm(MakeDraft(v), v.Label, 0, close); break;
+            case JobKind.Action when runAction: RunAction(v); break;
+        }
+        if (runAction)
+        {
+            if (kind is JobKind.Aimed or JobKind.Brush && armedTool is not null)
+                EscapeToast(v.Label + (kind == JobKind.Brush ? " brush ready" : " ready"));
+            else if (kind == JobKind.Area) EscapeToast(v.Label + " selected · uses the marked area");
         }
         return true;
     }
@@ -226,8 +241,8 @@ public sealed partial class ShaperPanel
     /// <summary>The glance card's Esc words ("Put tool away"), or null when Esc is the game's.</summary>
     internal string? GlanceEscape() { lock (gate) return ShaperEscape.Next(escapeAhead); }
 
-    /// <summary>The tool in use for the mode badge: the armed tool, else the open card's job, else null (Select).</summary>
-    public string? ToolName { get { lock (gate) return armedTool?.Name ?? job?.Title; } }
+    /// <summary>The tool actually taking world clicks, not the last browsed card; null means Select.</summary>
+    public string? ToolName { get { lock (gate) return armedTool?.Name; } }
 
     /// <summary>Shaper mode turned on or off: the glance card shows only in Shaper mode. Leaving the mode (a game menu, death,
     /// a world change: Kiln ends the tool input and a held Tab's release never arrives) puts the ring and the card away, so
@@ -248,7 +263,7 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (value == 0) return;
-            material = value; water = false;
+            material = value; water = air = false;
             if (Materials.Choices.FirstOrDefault(c => c.Material == value) is { } c) PatternColour = c.Swatch;
             recent.Remove(value); recent.Insert(0, value); if (recent.Count > 5) recent.RemoveAt(5);
             OptionsChanged();
@@ -269,10 +284,11 @@ public sealed partial class ShaperPanel
     private void OptionsChanged()
     {
         if (VariantOf(job) is not { } v) return;
+        if (!ShaperJobs.Allowed(v, session.Grant)) { Disarm(); return; }
         var kind = KindOf(v);
         if (kind == JobKind.Area) { Drop(); Changed(); }
-        else if (kind is JobKind.Aimed or JobKind.Brush && armedTool is not null)
-            Arm(MakeDraft(v), kind == JobKind.Brush ? "Brush: " + v.Label : v.Label, 0, close: false);
+        else if (kind is JobKind.Aimed or JobKind.Brush && toolRequested)
+            Arm(MakeDraft(v), v.Label, 0, close: false);
     }
 
     private void AutoPreview()
@@ -288,6 +304,10 @@ public sealed partial class ShaperPanel
 
     private PanelEnterLine EnterLineFor(JobVariant v)
     {
+        if (!ShaperJobs.Allowed(v, session.Grant)) return new("", "Your group can't use this tool on this server.", false);
+        if (WaterBlocked(v) is { } blocked) return new("", blocked, false);
+        if (!toolRequested && armedTool is null && !HasPreview && KindOf(v) is JobKind.Aimed or JobKind.Brush)
+            return new("Left click: corner 1 · Right click: corner 2", "", true);
         switch (KindOf(v))
         {
             case JobKind.Brush: return new("Hold left click on the ground", "", true);
@@ -298,16 +318,17 @@ public sealed partial class ShaperPanel
         if (s.Selection is null) return new("", "Mark an area first: left click one corner, right click the opposite corner.", false);
         string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? "the material" : "";
         if (WaterBlocked(v) is { } why) return new("", why, false);
-        if (v.NeedsMaterial && material == 0 && !water) return new("", "Pick a material.", false);
+        if (v.NeedsMaterial && material == 0 && !water && !air) return new("", "Pick a material.", false);
         if (v.Op == "replace" && fromMaterial is null) return new("", "Pick what to change: the Change slot, then a material.", false);
         string label = v.Op == "excavate" ? "Clear" : v.Label;
         string cells = $"{label} {s.Cells:N0} cells";
+        string into = air ? AirName : water ? "Water" : Name(material);
         return v.Op switch
         {
-            "replace" => new($"{cells} · {Name(fromMaterial)} becomes {Name(material)}", "", true),
+            "replace" => new($"{cells} · {Name(fromMaterial)} becomes {into}", "", true),
             "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" => new(cells, "", true),
             "drain" => new($"Drain water from {s.Cells:N0} cells", "", true),
-            _ => new($"{cells} · with {(water ? "Water" : Name(material))}", "", true),
+            _ => new($"{cells} · with {into}", "", true),
         };
     }
 
@@ -337,6 +358,7 @@ public sealed partial class ShaperPanel
         // Water: Fill sends material=water (the server's water.set); Drain empties the marked area, so no radius (a radius
         // drains a circle around the player). Neither takes a mask or a mix.
         if (WaterFor(v)) p[ShaperToolIds.Material] = "water";
+        else if (air) p[ShaperToolIds.Material] = "air";
         if (v.Op == "drain") { p.Remove(ShaperToolIds.Radius); p.Remove(ShaperToolIds.Size); }
         if (!WaterTool(v) && (maskSurface || maskSolid || maskAir || maskCategory != "All"))
             p[ShaperToolIds.Mask] = string.Join(",", new[] { maskSurface ? "surface" : "", maskSolid ? "solid" : "", maskAir ? "air" : "", maskCategory == "All" ? "" : maskCategory.ToLowerInvariant() }.Where(x => x.Length > 0));

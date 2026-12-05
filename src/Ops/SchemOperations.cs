@@ -25,6 +25,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     public override OperationTraits TraitsFor(ShaperRequest request) => ActionFor(request.Args) switch
     {
         "paste" => OperationTraits.Edits | OperationTraits.Destructive,
+        "save" when request.Args.GetBool("clipboard") => OperationTraits.Read,
         "save" => OperationTraits.Read | OperationTraits.NeedsSelection,
         "load" when SchematicShareCodes.TryDecode(NameWord(request.Args), out _) => OperationTraits.Read | OperationTraits.Import,
         _ => OperationTraits.Read,
@@ -42,6 +43,8 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         try
         {
             string action = ActionFor(ctx.Args);
+            if (action == "save" && ctx.Args.GetBool("clipboard"))
+            { _ = Name(ctx.Args); _ = ClipboardStore.Get(ctx); refusal = null; return OperationFootprint.None; }
             if (action is "list" or "load" or "pull")
             {
                 if (action is "load" or "pull") _ = Name(ctx.Args);
@@ -90,7 +93,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         try
         {
             string action = ActionFor(ctx.Args);
-            if (action == "save") return base.WarmUp(ctx);
+            if (action == "save") return ctx.Args.GetBool("clipboard") ? null : base.WarmUp(ctx);
             if (action is not ("paste" or "load") || SchematicShareCodes.TryDecode(NameWord(ctx.Args), out _)) return null;
             name = Name(ctx.Args);
         }
@@ -224,7 +227,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         // s6-adopt: the size of each scaled prop, by its place in the list (Kiln's prop entries have none)
         var sizes = clipboard.Props.ToArray().Select((p, i) => (p, i)).Where(x => !PropScales.IsNormal(x.p.Scale))
             .ToDictionary(x => x.i, x => x.p.Scale);
-        var offset = ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds) ?? default;
+        var offset = (ctx.Args.GetBool("clipboard") ? ClipboardStore.OffsetOf(ctx) : ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds)) ?? default;
         var schematic = new Schematic(bounds.SizeX, bounds.SizeY, bounds.SizeZ, cells, objects, new CellPos(checked(-offset.X), checked(-offset.Y), checked(-offset.Z)), ctx.World.CellSize)
         { Name = name, Author = ctx.Caller.Name };
         var thumbnailCells = clipboard.Cells.ToArray().Select(c => c.IsAir ? (ushort)0 : (ushort)(c.Raw | (c.Fill == 0 ? 0xff00 : 0))).ToArray();
@@ -240,7 +243,8 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         string? earlier = ctx.Services?.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
         if (ctx.Services?.Schematics.Accept(ctx.Caller.Player, earlier ?? name, output.ToArray()) != true)
             return OperationOutcome.Refused(RefusalCode.TooLarge, "That blueprint is too large to keep. Select less.");
-        return OperationOutcome.Done($"Saved '{name.Replace(' ', '_')}'" + (earlier is not null ? " (replaced your earlier one)." : $" ({bounds.Count:N0} cells, {objects.Length:N0} objects).") + note);
+        return OperationOutcome.Done($"Saved '{name.Replace(' ', '_')}'" + (earlier is not null ? " (replaced your earlier one)." : $" ({bounds.Count:N0} cells, {objects.Length:N0} objects).") + note,
+            data: new ShaperArgs().Set("saved.name", earlier ?? name));
     }
     /// <summary><c>schem pull &lt;name&gt; [library]</c>: the player's client copies a blueprint to the PC (the share
     /// feature's <c>TryCommand</c>). Forwarded as op=schem #0=pull #1=&lt;name&gt; library=1 (server library) or library=0 (the
@@ -261,6 +265,9 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         string action = ActionFor(ctx.Args);
         try
         {
+            if (action == "save" && ctx.Args.GetBool("clipboard"))
+                return ctx.PreviewOnly ? OperationOutcome.Refused(RefusalCode.NoPreview, "Saving a Blueprint makes no world change. Save it directly.")
+                    : Captured(ctx, ClipboardStore.Get(ctx), "");
             if (action == "list")
             {
                 var names = SchemNames.ForList(ctx.Services!, ctx.Caller.Player);

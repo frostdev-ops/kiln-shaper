@@ -11,8 +11,9 @@ public sealed class FakeWorld : IShaperWorld
 {
     public bool Available { get; set; } = true;
     public string WhyUnavailable { get; set; } = "";
-    public double CellSize => 0.5;
-    public WorldPosition Origin => default;
+    public Action? OnGridRead { get; set; }
+    public double CellSize { get { OnGridRead?.Invoke(); return 0.5; } }
+    public WorldPosition Origin { get { OnGridRead?.Invoke(); return default; } }
     public CellPos CellOf(WorldPosition p) => new((int)Math.Floor(p.X / 0.5), (int)Math.Floor(p.Y / 0.5), (int)Math.Floor(p.Z / 0.5));
     public WorldPosition CornerOf(CellPos c) => new(c.X * 0.5, c.Y * 0.5, c.Z * 0.5);
 
@@ -29,6 +30,8 @@ public sealed class FakeWorld : IShaperWorld
     /// <summary>The world's cells (absent: air). Read by <see cref="ReadAsync"/>; written by jobs when <see cref="ApplyEdits"/>.</summary>
     public Dictionary<CellPos, Voxel> Cells { get; } = [];
     public bool ApplyEdits { get; set; }
+    /// <summary>Opt-in transaction recording and compare-on-reversal for tests that check actual undo/redo.</summary>
+    public FakeCellHistory? CellHistory { get; set; }
     public Dictionary<CellPos, Voxel> Written { get; } = [];
     public List<CellBox> Reads { get; } = [];
     /// <summary>Runs just before a job writes (someone else changing cells after the read).</summary>
@@ -198,7 +201,11 @@ public sealed class FakeWorld : IShaperWorld
             }
             if (now.Raw != cells[k].Raw) at.Add((p, cells[k]));
         }
-        foreach (var (p, v) in at) { Cells[p] = v; Written[p] = v; }
+        foreach (var (p, v) in at)
+        {
+            CellHistory?.Write(options, p, Cells.GetValueOrDefault(p), v);
+            Cells[p] = v; Written[p] = v;
+        }
         ChunkWrites.Add((box, n, at.Count, CellWriteRefusal.None, Tick));
         return new CellWrite(at.Count);
     }
@@ -241,13 +248,30 @@ public sealed class FakeWorld : IShaperWorld
     public IShaperEditGroup BeginGroup(EditSettings settings)
     {
         if (!DirectCells) throw new NotSupportedException();
-        var g = new FakeGroup(OptionsFor(settings)) { FailCommits = FailCommits };
+        var options = OptionsFor(settings);
+        var g = new FakeGroup(options, CellHistory?.Begin(options, settings))
+        {
+            FailCommits = FailCommits,
+            OptionsFactory = call =>
+            {
+                var result = OptionsFor(call);
+                CellHistory?.Alias(options, result);
+                return result;
+            },
+        };
         Groups.Add(g);
         return g;
     }
 
-    public BuildOptions OptionsFor(EditSettings settings) => new() { Actor = settings.Actor, Label = settings.Label };
-    public Task<HistoryStep?> Undo(string owner) { Undos.Add(owner); return Task.FromResult(NextUndo); }
+    public BuildOptions OptionsFor(EditSettings settings) => new() { Actor = settings.Actor, Label = settings.Label, Flags = KilnBuildWorld.Flags(settings) };
+    /// <summary>Waits for another player's reversal, as Kiln's global history queue does before selecting an entry.</summary>
+    public Task? HistoryTurn { get; set; }
+    public async Task<HistoryStep?> Undo(string owner)
+    {
+        Undos.Add(owner);
+        if (HistoryTurn is { } turn) await turn;
+        return CellHistory is { } h ? h.Reverse(owner) : NextUndo;
+    }
     /// <summary>Entries put back by id (an edit that failed partway).</summary>
     public List<long> UndoneEntries { get; } = [];
     public bool UndoEntryCompletes { get; set; } = true;
@@ -258,15 +282,21 @@ public sealed class FakeWorld : IShaperWorld
         UndoneEntries.Add(journalId);
         // As Kiln.Build: an entry the owner's history no longer holds (ForgetHistory drops them all) isn't found.
         if (Forgotten.Count > 0) return Task.FromResult<HistoryStep?>(null);
+        if (CellHistory is { } history) return Task.FromResult(history.Reverse("", journalId: journalId));
         return Task.FromResult<HistoryStep?>(new HistoryStep(journalId, "", 0, 0, UndoEntryCompletes, UndoEntryCompletes ? "" : "Some cells changed."));
     }
-    public Task<HistoryStep?> Redo(string owner) { Redos.Add(owner); return Task.FromResult(NextUndo); }
+    public async Task<HistoryStep?> Redo(string owner)
+    {
+        Redos.Add(owner);
+        if (HistoryTurn is { } turn) await turn;
+        return CellHistory is { } h ? h.Reverse(owner, forward: true) : NextUndo;
+    }
     public List<HistoryEntry> HistoryList { get; } = [];
-    public IReadOnlyList<HistoryEntry> History(string owner) => HistoryList.Count > 0 ? HistoryList : [new(1, "Fill", 10, DateTimeOffset.UnixEpoch)];
+    public IReadOnlyList<HistoryEntry> History(string owner) => CellHistory?.History(owner) ?? (HistoryList.Count > 0 ? HistoryList : [new(1, "Fill", 10, DateTimeOffset.UnixEpoch)]);
     public List<HistoryEntry> RedoList { get; } = [];
-    public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => RedoList;
+    public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => CellHistory?.History(owner, forward: true) ?? RedoList;
     public void ConfigureHistory(string owner, int entries, long cells) => Depths.Add((owner, entries, cells));
-    public void ForgetHistory(string owner) => Forgotten.Add(owner);
+    public void ForgetHistory(string owner) { Forgotten.Add(owner); CellHistory?.Forget(owner); }
     public long Release(CellBox box) { Released.Add(box); return 1; }
 }
 
@@ -344,6 +374,7 @@ public sealed class FakePatchSet(FakeWorld world, int edge) : IShaperPatchSet
                 {
                     var now = world.Cells.TryGetValue(p, out var v) ? v : default;
                     if (now.Raw != expected.Raw) { if (now.Raw != after.Raw) kept++; continue; }
+                    world.CellHistory?.Write(options, p, now, after);
                     world.Cells[p] = after;
                     world.Written[p] = after;
                     changed++;
@@ -361,9 +392,11 @@ public sealed class FakePatchSet(FakeWorld world, int edge) : IShaperPatchSet
         new(next, blocks.Count - next, changed, kept, waiting, refused, reason);
 }
 
-public sealed class FakeGroup(BuildOptions options) : IShaperEditGroup
+public sealed class FakeGroup(BuildOptions options, Func<long>? commit = null) : IShaperEditGroup
 {
     public BuildOptions Options { get; } = options;
+    public Func<EditSettings, BuildOptions>? OptionsFactory { get; init; }
+    public BuildOptions OptionsFor(EditSettings settings) => OptionsFactory?.Invoke(settings) ?? Options;
     public int Commits { get; private set; }
     public bool Disposed { get; private set; }
     public PasteOptions PasteOptions(PasteOptions? from = null) => from ?? new PasteOptions();
@@ -372,7 +405,7 @@ public sealed class FakeGroup(BuildOptions options) : IShaperEditGroup
     {
         if (FailCommits > 0) { FailCommits--; throw new InvalidOperationException("BuildTransaction.Commit is tick-thread only"); }
         Commits++;
-        return 77;
+        return commit?.Invoke() ?? 77;
     }
     public void Dispose() => Disposed = true;
 }

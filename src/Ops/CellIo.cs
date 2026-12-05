@@ -297,9 +297,11 @@ public static class CellIo
     /// <paramref name="objects"/> says to put it back (<see cref="EditObjects.PutBackOnCancel"/>,
     /// <see cref="EditObjects.AllOrNothing"/>): then it is put back right in the cancel, before a player who left has their
     /// history dropped. An object call that fails stops it and puts back everything it did (<see cref="EditObjects.PutBack"/>).
-    /// Otherwise one sliced Kiln.Build job (no object calls: a world without transactions can't pace them).</summary>
+    /// Otherwise one sliced Kiln.Build job (no object calls: a world without transactions can't pace them).
+    /// A composed edit may lend <paramref name="transaction"/> (it remains open) and observe the exact successful
+    /// chunk masks with <paramref name="onWritten"/>; observed writes use chunks, not aggregate patch-set totals.</summary>
     public static async Task<JobOutcome> WriteAsync(OperationContext ctx, KernelPlan plan, string? text = null, EditObjects? objects = null,
-        Func<Task<KernelPlan?>>? more = null)
+        Func<Task<KernelPlan?>>? more = null, IShaperEditGroup? transaction = null, Action<ChunkWrite>? onWritten = null)
     {
         var world = ctx.World;
         int calls = objects?.Calls.Count ?? 0;
@@ -312,13 +314,15 @@ public static class CellIo
         string label = text ?? ctx.Edit.Label;
         // s8-1218: Kiln 32.18's prepared block writes: the whole change goes into one patch set off the tick. Older worlds
         // write the plan chunk by chunk.
-        IShaperPatchSet? set = plan.Count > 0 && world.PatchCells ? world.NewPatchSet() : null;
+        // An observer needs the exact successful compare mask (replace-to-water must never pour a skipped cell).
+        // Patch sets report totals only, so observed cuts use the same paced chunk path as older worlds.
+        IShaperPatchSet? set = plan.Count > 0 && world.PatchCells && onWritten is null ? world.NewPatchSet() : null;
         List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(plan, set, cancel));
         var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel)) : [];
         long total = plan.Count + calls, done = 0, changed = 0, refused = 0;
         string stop = "";
         bool notLoaded = false;
-        var group = world.BeginGroup(ctx.Edit);
+        var group = transaction is null ? BrushStrokeHistory.Begin(ctx) : new BorrowedGroup(transaction);
         bool closed = false, objectsDone = calls == 0;
         long journal = 0;
         Task<HistoryStep?>? putBack = null;
@@ -455,7 +459,7 @@ public static class CellIo
                     {
                         var chunk = chunks[next++];
                         written++;
-                        var r = Write(world, chunk, group.Options);
+                        var r = Write(world, chunk, group.Options, onWritten);
                         if (r.Refusal == CellWriteRefusal.NotLoaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
                         if (r.Refusal == CellWriteRefusal.Refused)
                         {
@@ -481,7 +485,7 @@ public static class CellIo
                 {
                     if (part.Count == 0 || Stopped()) continue;
                     total += part.Count;
-                    var partSet = world.PatchCells ? world.NewPatchSet() : null;
+                    var partSet = world.PatchCells && onWritten is null ? world.NewPatchSet() : null;
                     var partGroups = partSet is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(part, partSet, cancel));
                     var partChunks = partSet is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(part, cancel)) : [];
                     if (Stopped()) break;
@@ -540,10 +544,14 @@ public static class CellIo
 
     /// <summary>One chunk: compare-and-write; if a compared cell changed since the read, read the chunk again and write only
     /// the cells that still hold what was read.</summary>
-    private static CellWrite Write(IShaperWorld world, ChunkWrite chunk, BuildOptions options)
+    internal static CellWrite Write(IShaperWorld world, ChunkWrite chunk, BuildOptions options, Action<ChunkWrite>? onWritten = null)
     {
+        void Observe(CellWrite r, ChunkWrite actual)
+        {
+            if (r.Refusal == CellWriteRefusal.None && r.CellsChanged > 0) onWritten?.Invoke(actual);
+        }
         var r = world.WriteIfUnchanged(chunk.Box, chunk.After, chunk.Expected, options, chunk.Mask);
-        if (r.Refusal != CellWriteRefusal.Changed) return r;
+        if (r.Refusal != CellWriteRefusal.Changed) { Observe(r, chunk); return r; }
         Voxel[] now;
         try { now = world.Read(chunk.Box); }
         catch (Exception e) when (e is BuildException or KilnUnavailableException) { return new CellWrite(0, CellWriteRefusal.NotLoaded, e.Message); }
@@ -553,7 +561,18 @@ public static class CellIo
             if (chunk.Mask[i] && now[i].Raw == chunk.Expected[i].Raw) any = mask[i] = true;
         if (!any) return new CellWrite(0);
         r = world.WriteIfUnchanged(chunk.Box, chunk.After, chunk.Expected, options, mask);
+        Observe(r, chunk with { Mask = mask });
         return r.Refusal == CellWriteRefusal.Changed ? new CellWrite(0) : r;
+    }
+
+    // A composed edit owns the transaction until its water calls and any terrain restoration finish. In particular a
+    // cancel of the cell pass must not commit it while Water.Run still holds its pending-water lease.
+    private sealed class BorrowedGroup(IShaperEditGroup group) : IShaperEditGroup
+    {
+        public BuildOptions Options => group.Options;
+        public PasteOptions PasteOptions(PasteOptions? from = null) => group.PasteOptions(from);
+        public long Commit() => 0;
+        public void Dispose() { }
     }
 }
 

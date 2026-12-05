@@ -28,15 +28,14 @@ public sealed record JobVariant(string Id, string Label, string Op, JobKind Kind
         || Op == "brush" && Value is "add" or "paint" or "replace";
 }
 
-/// <summary>One sector of the ring (or a pill under it). <paramref name="Main"/> variants show on the fan and as the card's
-/// first row of tiles; the rest sit behind "More".</summary>
+/// <summary>One sector of the ring (or a World tools entry). The outer band shows every variant;
+/// <paramref name="Main"/> only limits the card's first row of tiles.</summary>
 public sealed record ShaperJob(string Id, int Number, string Title, string Caption, string Description, ShaperTabs Tab,
     string Icon, IReadOnlyList<JobVariant> Variants, int Main = ShaperJobs.MainVariants, float Width = 488)
 {
     public IReadOnlyList<JobVariant> Group(string group) => Variants.Where(v => v.Group == group).ToArray();
-    public IReadOnlyList<JobVariant> Fan => Variants.Count == 0 ? [] : Group(Variants[0].Group).Take(Main).ToArray();
-    public bool HasMore => Variants.Count > Fan.Count;
-    public int FanCount => Fan.Count == 0 ? 0 : Fan.Count + (HasMore ? 1 : 0);
+    public IReadOnlyList<JobVariant> Fan => Variants;
+    public int FanCount => Variants.Count;
     /// <summary>"Uses the marked area" / "Works where you aim" (the ring's centre caption).</summary>
     public string KindLine => Variants.FirstOrDefault()?.Kind switch
     {
@@ -73,10 +72,10 @@ public static class ShaperJobs
             V("ground", "add", "Raise", "brush", JobKind.Brush, "brush.add", "add"), V("ground", "dig", "Dig", "brush", JobKind.Brush, "brush.dig", "dig"),
             V("ground", "smooth", "Smooth", "brush", JobKind.Brush, "brush.smooth", "smooth"), V("ground", "flatten", "Level", "brush", JobKind.Brush, "brush.flatten", "flatten"),
             V("ground", "paint", "Paint", "brush", JobKind.Brush, "brush.paint", "paint"), V("ground", "replace", "Swap material", "brush", JobKind.Brush, "brush.replace", "replace"),
-            V("ground", "area.smooth", "Smooth", "smooth", JobKind.Area, "brush.smooth", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.flatten", "Level", "flatten", JobKind.Area, "brush.flatten", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.raise", "Raise", "raise", JobKind.Area, "brush.add", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.lower", "Lower", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.smooth", "Smooth area", "smooth", JobKind.Area, "brush.smooth", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.flatten", "Level area", "flatten", JobKind.Area, "brush.flatten", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.raise", "Raise area", "raise", JobKind.Area, "brush.add", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.lower", "Lower area", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape),
         ]),
         new("props", 4, "Props", "Props", "Place furniture, lights and decorations.", ShaperTabs.Props, "props", []),
         new("blueprints", 5, "Blueprints", "Yours · This server · Crucible", "Place a saved build: yours, this server's or Crucible's.", ShaperTabs.Schematics, "blueprints", [], Width: 900),

@@ -385,7 +385,7 @@ public sealed class CurveClientTests
     {
         var row = ShaperHud.ModeRow(new ShaperSelectionState(0, null, null, null, 0), false, true, true, ShaperGrid.Default, null, feature.Tool,
             EscapeStep.Disarm);
-        Assert.Equal(["Add point", "Move point", "Undo point", "Thickness", "Tools", "Put away"], row.Hints.Select(h => h.Label).ToArray());
+        Assert.Equal(["Add point", "Move point", "Undo point", "Thickness", "Tools", "Settings", "Put away"], row.Hints.Select(h => h.Label).ToArray());
         var parts = ShaperHintBoard.Lay(new ShaperHintRow([ShaperHint.Left("Undo point", "Shift")]), 1920, 1080, 1, (t, s) => t.Length * s / 2);
         Assert.Contains(parts, p => p.Piece == HintPiece.Key && p.Text == "SHIFT");
         Assert.Contains(parts, p => p.Piece == HintPiece.Mouse && p.Input == ShaperHintInput.LeftClick);

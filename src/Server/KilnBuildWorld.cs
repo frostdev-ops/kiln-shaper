@@ -183,6 +183,15 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
     {
         public BuildOptions Options => tx.Options;
 
+        public BuildOptions OptionsFor(EditSettings call) => new()
+        {
+            Actor = call.Actor,
+            Flags = Flags(call),
+            Journal = true,
+            Label = call.Label,
+            Transaction = tx,
+        };
+
         public PasteOptions PasteOptions(PasteOptions? from = null) => new()
         {
             Rotation = from?.Rotation ?? 0,

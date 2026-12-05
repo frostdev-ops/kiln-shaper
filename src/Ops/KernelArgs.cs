@@ -50,7 +50,7 @@ public static class KernelArgs
     /// <summary>What a pattern with water in it answers. Water is not a voxel material: <c>set water</c> and
     /// <c>fill water</c> hand over to the water operations (s4-water, Kiln.Water) before any pattern is read, so water
     /// reaching <see cref="Pattern"/> is a mix or another action's material.</summary>
-    public const string NoWater = "Water works on its own, with /sh set water, /sh fill water and /sh drain. It can't be mixed or used here.";
+    public const string NoWater = "Water works on its own, with /sh set water, /sh fill water, /sh replace <material> water and /sh drain. It can't be mixed or used here.";
 
     /// <summary>Whether a word names water.</summary>
     public static bool IsWater(string word) => word.Trim().Equals(WaterWord, StringComparison.OrdinalIgnoreCase);

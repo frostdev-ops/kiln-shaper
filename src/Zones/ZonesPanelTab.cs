@@ -22,6 +22,9 @@ public sealed class ZonesViewModel
     public string Key { get; private set; } = "area-" + Guid.NewGuid().ToString("N");
     public string Name { get; private set; } = "New area";
     public bool Editing { get; private set; }
+    public bool Loading => pending != 0 || pageQueued;
+    public bool HasCatalogue { get; private set; }
+    public void Rename(string name) => Name = name;
     public string Source { get; set; } = "selection";
     public ZoneRules Rules { get; set; }
     public HashSet<string> ExemptGroups { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -52,7 +55,10 @@ public sealed class ZonesViewModel
         RequestPage(session, now); nextRefresh = now + 5_000;
     }
     private void RequestPage(IShaperSession session, long now)
-    { pending = session.Send("zone.list", new ShaperArgs().Set("page", requestedPage)); deadline = now + 10_000; }
+    {
+        pending = session.Send("zone.list", new ShaperArgs().Set("page", requestedPage)); deadline = now + 10_000;
+        Note = pending == 0 ? "The server could not be reached. Refresh zones to try again." : "Loading zones and available rules…";
+    }
     public void ReadReplies(IShaperSession session, long now)
     {
         while (replies.TryDequeue(out var value))
@@ -78,7 +84,7 @@ public sealed class ZonesViewModel
                     else { pageQueued = true; nextPageAt = now + 1100; }
                 }
                 else
-                { Zones = incomingZones.DistinctBy(z => (z.Owner, z.Key)).ToArray(); Groups = incomingGroups.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); Note = page.Note; nextRefresh = now + 5000; }
+                { HasCatalogue = true; Zones = incomingZones.DistinctBy(z => (z.Owner, z.Key)).ToArray(); Groups = incomingGroups.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); Note = page.Note; nextRefresh = now + 5000; }
             }
             catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or ArgumentException)
             { Note = "The zone list couldn't be read. Update Kiln Shaper or refresh it."; }
@@ -110,7 +116,7 @@ public sealed class ZonesViewModel
     public void ChoosePosition(IShaperSession session) => positionRequest = session.Send("zone.position");
     public void Clear()
     {
-        pending = positionRequest = 0; requestedPage = 0; nextRefresh = 0; pageQueued = false; nextPageAt = 0; Zones = []; Groups = []; Room = null; RoomReason = null; AvailableRules = ZoneRules.None;
+        HasCatalogue = false; pending = positionRequest = 0; requestedPage = 0; nextRefresh = 0; pageQueued = false; nextPageAt = 0; Zones = []; Groups = []; Room = null; RoomReason = null; AvailableRules = ZoneRules.None;
         incomingZones.Clear(); incomingGroups.Clear(); while (replies.TryDequeue(out _)) { }
         New(); Uncounted = Hidden = NoTeleport = false; Note = "Refresh the zone list to see this world's rules and groups.";
     }
@@ -119,70 +125,121 @@ public sealed class ZonesViewModel
 public sealed class ZonesPanelTab : IShaperPanelTab
 {
     public ShaperTabs Tab => ShaperTabs.Zones;
+    private int page, rulesPage;
     public string Title => "Zones";
     public int Order => ShaperPanelTabs.Order(Tab);
     public void Build(ShaperPanelContext context)
     {
         if (context.Container is not PanelTabContainer c) return;
-        var session = context.Session; var model = ZonesViewModel.For(session);
+        var session = context.Session;
+        if (!session.Connected || !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Zones) == 0)
+        { PanelLayout.Note(c.Draw, "Ask an admin for access to zones."); return; }
+        var model = ZonesViewModel.For(session);
         lock (model.Gate)
         {
             var ui = c.Draw; var kit = c.Kit;
-            PanelLayout.Note(ui, ZonesText.NoUndo); PanelLayout.Note(ui, ZonesText.Overlap);
-            if (Button(ui, kit, "refresh", "Refresh zones")) model.Refresh(session, Environment.TickCount64, true);
-            if (BesideButton(ui, kit, "new", "New zone")) { model.New(); c.Drop(); }
+            bool compact = PanelChromeLayout.Compact(c.Area.Height, kit.Scale);
+            TabCardControls.Pages(ui, kit, "zones.pages", TabCardControls.ZonePages, ref page);
+            if (page == 0)
+            {
+                if (Button(ui, kit, "preview", model.Editing ? "Preview zone changes" : "Preview new zone")) c.Preview(model.Draft());
+                if (model.Editing && BesideButton(ui, kit, "remove", "Preview removal")) c.Preview(model.Draft(remove: true));
+            }
+            if (page == 2)
+            {
+                if (Button(ui, kit, "altarPreview", "Preview altar changes")) c.Preview(model.AltarDraft());
+                if (BesideButton(ui, kit, "altarRestore", "Preview normal altar")) c.Preview(model.AltarDraft(restore: true));
+            }
+            PanelLayout.Note(ui, ZonesText.NoUndo);
+            if (!compact || page != 0)
+            {
+                if (Button(ui, kit, "refresh", "Refresh zones")) model.Refresh(session, Environment.TickCount64, true);
+            }
+            if (BesideButton(ui, kit, "new", "New zone")) { model.New(); page = 0; c.Drop(); }
             if (model.Note.Length > 0) PanelLayout.Note(ui, model.Note);
-            ui.SectionDivider("Zones in this world");
-            if (model.Zones.Count == 0) PanelLayout.Note(ui, "No zones to show.");
-            foreach (var z in model.Zones)
+            if (page == 1)
             {
-                bool own = z.Owner == "kiln-shaper";
-                if (Button(ui, kit, "pick." + z.Owner + "." + z.Key, z.DisplayName + (own ? "" : " · another mod"), model.Editing && z.Key == model.Key && own, !own))
-                { model.Pick(z); c.Drop(); }
-                if (BesideButton(ui, kit, "jump." + z.Owner + "." + z.Key, "Jump to", disabled: !own || !z.Active)) session.Send("zone.jump", new ShaperArgs().Set("key", z.Key));
-                PanelLayout.Note(ui, ZonesText.Rules(z.Zone.Rules) + (!z.Active ? " · not active" : z.Enforced != z.Zone.Rules ? " · some rules are waiting" : ""));
-                if (!string.IsNullOrWhiteSpace(z.Reason)) PanelLayout.Note(ui, z.Reason);
+                ui.SectionDivider("Zones in this world");
+                PanelLayout.Note(ui, ZonesText.Overlap);
+                if (model.Zones.Count == 0 && model.HasCatalogue && !model.Loading) PanelLayout.Note(ui, "No zones yet. Choose New zone to protect an area.");
+                foreach (var z in model.Zones)
+                {
+                    bool own = z.Owner == "kiln-shaper";
+                    if (Button(ui, kit, "pick." + z.Owner + "." + z.Key, z.DisplayName + (own ? "" : " · another mod"), model.Editing && z.Key == model.Key && own, !own))
+                    { model.Pick(z); page = 0; c.Drop(); }
+                    if (BesideButton(ui, kit, "jump." + z.Owner + "." + z.Key, "Jump to", disabled: !own || !z.Active)) session.Send("zone.jump", new ShaperArgs().Set("key", z.Key));
+                    PanelLayout.Note(ui, ZonesText.Rules(z.Zone.Rules) + (!z.Active ? " · not active" : z.Enforced != z.Zone.Rules ? " · some rules are waiting" : ""));
+                    if (!own) PanelLayout.Note(ui, "This zone belongs to another mod. Change it through that mod.");
+                    if (!string.IsNullOrWhiteSpace(z.Reason)) PanelLayout.Note(ui, z.Reason);
+                }
             }
-            ui.SectionDivider(model.Editing ? "Edit " + model.Name : "Create a zone");
-            if (model.Editing && Button(ui, kit, "existing", "Keep this zone's area", model.Source == "existing")) { model.Source = "existing"; c.Drop(); }
-            if (Button(ui, kit, "selection", "Use current selection", model.Source == "selection")) { model.Source = "selection"; c.Drop(); }
-            if (BesideButton(ui, kit, "altar", "Follow aimed Flame Altar", model.Source == "altar")) { model.Source = "altar"; c.Drop(); }
-            PanelLayout.Note(ui, "Selections can be boxes, round balls or round columns. Oval and outline selections aren't zones.");
-            foreach (var (bit, label) in new[] { (ZoneRules.NoBuilding, "No building or dismantling"), (ZoneRules.NoTerraforming, "No ground changes"),
-                (ZoneRules.NoGlider, "No gliding"), (ZoneRules.NoRespawn, "No respawning here"), (ZoneRules.VisitorsOnly, "Visitors can interact, but can't take things") })
+            if (page == 0)
             {
-                bool value = model.Rules.HasFlag(bit);
-                // Existing rules remain switchable off even while their mechanism is unavailable.
-                if (ui.Toggle(label, ref value, new() { Disabled = !value && (model.AvailableRules & bit) == 0 }))
-                { model.Rules = value ? model.Rules | bit : model.Rules & ~bit; c.Drop(); }
+                if (compact) TabCardControls.Pages(ui, kit, "zones.rules-pages", ["Area & name", "Rules", "Allowed groups"], ref rulesPage);
+                if (!compact || rulesPage == 0)
+                {
+                    if (!compact) PanelLayout.Note(ui, "Enter saves the preview; Esc drops it. Changing a choice drops an older preview.");
+                    ui.SectionDivider(model.Editing ? "Edit " + model.Name : "Create a zone");
+                    string name = model.Name;
+                    if (ui.InputText("Zone name", ref name, 256)) { model.Rename(name); c.Drop(); }
+                    if (model.Editing && Button(ui, kit, "existing", "Keep this zone's area", model.Source == "existing")) { model.Source = "existing"; c.Drop(); }
+                    if (Button(ui, kit, "selection", "Use current selection", model.Source == "selection")) { model.Source = "selection"; c.Drop(); }
+                    if (BesideButton(ui, kit, "altar", "Follow aimed Flame Altar", model.Source == "altar")) { model.Source = "altar"; c.Drop(); }
+                    PanelLayout.Note(ui, "Selections can be boxes, round balls or round columns. Oval and outline selections aren't zones.");
+                }
+                if (!compact || rulesPage == 1)
+                {
+                    const ZoneRules allRules = ZoneRules.NoBuilding | ZoneRules.NoTerraforming | ZoneRules.NoGlider | ZoneRules.NoRespawn | ZoneRules.VisitorsOnly;
+                    int ruleIndex = 0;
+                    foreach (var (bit, label) in new[] { (ZoneRules.NoBuilding, "No building or dismantling"), (ZoneRules.NoTerraforming, "No ground changes"),
+                        (ZoneRules.NoGlider, "No gliding"), (ZoneRules.NoRespawn, "No respawning here"), (ZoneRules.VisitorsOnly, "Visitors can't take things") })
+                    {
+                        if (compact && ruleIndex++ % 2 == 1) ui.SameLine(0, kit.U(16));
+                        bool value = model.Rules.HasFlag(bit);
+                        // Existing rules remain switchable off even while their mechanism is unavailable.
+                        if (ui.Toggle(label, ref value, new() { Disabled = !value && (model.AvailableRules & bit) == 0 }))
+                        { model.Rules = value ? model.Rules | bit : model.Rules & ~bit; c.Drop(); }
+                        if (!compact && !value && (model.AvailableRules & bit) == 0)
+                            PanelLayout.Note(ui, model.Loading || !model.HasCatalogue ? "Checking this rule…" : "This rule is unavailable on this server.");
+                    }
+                    if (compact)
+                    {
+                        if (model.Loading || !model.HasCatalogue) PanelLayout.Note(ui, "Checking rules…");
+                        else if ((model.AvailableRules & allRules) != allRules)
+                            PanelLayout.Note(ui, "Some rules are unavailable on this server; their switches are disabled.");
+                    }
+                }
+                if (!compact || rulesPage == 2)
+                {
+                    ui.SectionDivider("Groups allowed to ignore these rules");
+                    PanelLayout.Note(ui, "The host is always allowed. Pick any other groups here.");
+                    if (model.Groups.Count == 0 && model.ExemptGroups.Count == 0) PanelLayout.Note(ui, model.Loading ? "Loading groups…" : "No permission groups to choose. The host is still allowed.");
+                    foreach (string group in model.Groups.Concat(model.ExemptGroups).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
+                    {
+                        bool selected = model.ExemptGroups.Contains(group);
+                        if (ui.Toggle(group + "##exempt." + group, ref selected))
+                        { if (selected) model.ExemptGroups.Add(group); else model.ExemptGroups.Remove(group); c.Drop(); }
+                    }
+                    if (model.Rules.HasFlag(ZoneRules.NoRespawn))
+                    {
+                        PanelLayout.Note(ui, "Respawn uses the player's last allowed point first. A fallback is used when there isn't one.");
+                        PanelLayout.Note(ui, model.Fallback is null ? "No fallback chosen. A first respawn here may not be moved." : "Fallback: " + model.Fallback);
+                        if (Button(ui, kit, "fallback", "Use where I'm standing")) { model.ChoosePosition(session); c.Drop(); }
+                        if (BesideButton(ui, kit, "clearFallback", "Clear fallback")) { model.Fallback = null; c.Drop(); }
+                    }
+                }
             }
-            ui.SectionDivider("Groups allowed to ignore these rules");
-            PanelLayout.Note(ui, "The host is always allowed. Pick any other groups here.");
-            foreach (string group in model.Groups.Concat(model.ExemptGroups).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
+            if (page == 2)
             {
-                bool selected = model.ExemptGroups.Contains(group);
-                if (ui.Toggle(group + "##exempt." + group, ref selected))
-                { if (selected) model.ExemptGroups.Add(group); else model.ExemptGroups.Remove(group); c.Drop(); }
+                ui.SectionDivider("Architect Flame Altar");
+                PanelLayout.Note(ui, "Aim at a Flame Altar. These switches replace its current choices; they use the exempt groups on the Zone rules page.");
+                PanelLayout.Note(ui, "Allowed groups: " + (model.ExemptGroups.Count == 0 ? "host only" : "host, " + string.Join(", ", model.ExemptGroups)));
+                PanelLayout.Note(ui, ZonesText.Room(model.Room, model.RoomReason));
+                if (ui.Toggle("Exclude from base count", ref model.Uncounted)) c.Drop();
+                if (ui.Toggle("Hide from other players", ref model.Hidden)) c.Drop();
+                if (ui.Toggle("Disable fast travel", ref model.NoTeleport)) c.Drop();
+                PanelLayout.Note(ui, "Hiding an altar doesn't remove it from players who have already seen it until they leave its range or join again.");
             }
-            if (model.Rules.HasFlag(ZoneRules.NoRespawn))
-            {
-                PanelLayout.Note(ui, "Respawn uses the player's last allowed point first. A fallback is used when there isn't one.");
-                PanelLayout.Note(ui, model.Fallback is null ? "No fallback chosen. A first respawn here may not be moved." : "Fallback: " + model.Fallback);
-                if (Button(ui, kit, "fallback", "Use where I'm standing")) { model.ChoosePosition(session); c.Drop(); }
-                if (BesideButton(ui, kit, "clearFallback", "Clear fallback")) { model.Fallback = null; c.Drop(); }
-            }
-            if (Button(ui, kit, "preview", model.Editing ? "Preview zone changes" : "Preview new zone")) c.Preview(model.Draft());
-            if (model.Editing)
-            { if (BesideButton(ui, kit, "remove", "Preview removal")) c.Preview(model.Draft(remove: true)); }
-            ui.SectionDivider("Architect Flame Altar");
-            PanelLayout.Note(ui, "Aim at a Flame Altar. These switches replace its current choices; they use the exempt groups picked above.");
-            PanelLayout.Note(ui, ZonesText.Room(model.Room, model.RoomReason));
-            if (ui.Toggle("Leave this altar out of the base count", ref model.Uncounted)) c.Drop();
-            if (ui.Toggle("Hide this altar from other players", ref model.Hidden)) c.Drop();
-            if (ui.Toggle("Don't allow fast travel to this altar", ref model.NoTeleport)) c.Drop();
-            PanelLayout.Note(ui, "Hiding an altar doesn't remove it from players who have already seen it until they leave its range or join again.");
-            if (Button(ui, kit, "altarPreview", "Preview altar changes")) c.Preview(model.AltarDraft());
-            if (BesideButton(ui, kit, "altarRestore", "Preview restoring normal altar")) c.Preview(model.AltarDraft(restore: true));
         }
     }
     private static bool Button(UiDraw ui, UiKit kit, string id, string label, bool selected = false, bool disabled = false) =>

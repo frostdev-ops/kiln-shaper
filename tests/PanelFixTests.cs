@@ -124,27 +124,19 @@ public sealed class PanelFixTests
 
     [Fact] public void Every_cards_placed_rectangle_and_the_glance_card_clear_Kilns_top_right_HUD_box()
     {
-        // Kiln's top-right HUD box (native/services/ui/window_skin.h): its top at 400, one 21-unit line at 1.26 line
-        // height with 9 above and below, its right edge at the canvas' inset: as wide as its words, so any card at the right
-        // edge shares its columns.
-        const float gap = 8;
-        float hudBottom = 400 + 2 * 9 + 21 * 1.26f;
         var session = new PanelSessionTests.Session();
         using var p = new ShaperPanel(session);
-        var welcome = p.CardBounds();                                       // what PlaceCard resizes and moves the card to
-        Assert.True(welcome.Y0 >= hudBottom + gap, $"the welcome card reaches up to y {welcome.Y0}");
         foreach (var j in ShaperJobs.Ring.Concat(ShaperJobs.Pills))
         {
             Assert.True(p.OpenJob(j.Id), j.Id);
             var b = p.CardBounds();
-            Assert.True(b.Y0 >= hudBottom + gap, $"{j.Id}'s card reaches up to y {b.Y0}, into the HUD box (bottom {hudBottom})");
-            Assert.True(b.X0 >= 0 && b.X1 <= 1920 && b.Y1 <= 1080, $"{j.Id}'s card leaves the screen: {b}");
-            Assert.True(b.X1 - b.X0 >= 488 && b.Y1 - b.Y0 >= 240, $"{j.Id}'s card is too small: {b}");
+            // Cards are central now, not in the right-hand HUD/banner column.
+            Assert.True(b.X0 >= 0 && b.X1 <= 1440 && b.Y0 >= 164 && b.Y1 <= 900, $"{j.Id}: {b}");
+            Assert.True(b.X1 - b.X0 >= 488 && b.Y1 - b.Y0 >= 240);
         }
-        var glance = ShaperPanel.GlanceBounds(1920, 1080);                    // what DrawGlance draws at 1920 x 1080
-        Assert.True(glance.Y0 >= hudBottom + gap, $"the glance card starts at y {glance.Y0}");
-        Assert.True(glance.X1 <= 1920 && glance.X0 >= 0);
-        var big = ShaperPanel.GlanceBounds(3840, 2160);                       // it scales with the screen
+        var glance = ShaperPanel.GlanceBounds(1920, 1080);
+        Assert.True(glance.Y0 >= 800 && glance.X0 >= 0 && glance.X1 <= 1440);
+        var big = ShaperPanel.GlanceBounds(3840, 2160);
         Assert.Equal(glance.Y0 * 2, big.Y0, 2);
     }
 
@@ -164,8 +156,9 @@ public sealed class PanelFixTests
         var said = new List<string>();
         using var p = Panel(session, said);
         Assert.True(p.OpenJob("shapes"));
-        Assert.Equal("Esc · Close", p.EscapeLabel());
-        Assert.True(p.Choose("shapes", "shapes.sphere"));                   // an aimed tool: armed
+        Assert.NotNull(p.ArmedTool);                                       // opening the card arms its highlighted Ball
+        Assert.Equal("Esc · Put tool away", p.EscapeLabel());
+        Assert.True(p.Choose("shapes", "shapes.sphere"));                   // an explicit tile pick stays armed
         Assert.NotNull(p.ArmedTool);
         Assert.Equal("Esc · Put tool away", p.EscapeLabel());
         p.Back();
@@ -186,7 +179,7 @@ public sealed class PanelFixTests
         p.Back();
         Assert.Equal("Panel closed", said[^1]);
         Assert.False(p.IsOpen);
-        Assert.Equal(4, said.Count);                                       // Tab closing the card is not Esc: no toast
+        Assert.Equal(5, said.Count);                                       // Tab closing the card is not Esc: no toast
     }
 
     [Fact] public void Esc_with_the_material_picker_open_closes_it_and_says_so()
@@ -272,7 +265,8 @@ public sealed class PanelFixTests
         Assert.Equal("Preview dropped", slot.At(1100)?.Text);
         slot.Show("Tool put away", 1200);
         Assert.Equal("Tool put away", slot.At(1300)?.Text);
-        Assert.Equal(1, slot.At(1300)!.Value.Alpha);
+        Assert.Equal(ShaperUiMotion.Ease(100f / ShaperUiMotion.TextMs), slot.At(1300)!.Value.Alpha);
+        Assert.Equal(1, slot.At(1200 + ShaperUiMotion.TextMs)!.Value.Alpha);
         Assert.InRange(slot.At(1200 + ShaperToastSlot.ShowMs - 10)!.Value.Alpha, 0.01f, .99f);  // fading
         Assert.Null(slot.At(1200 + ShaperToastSlot.ShowMs + 1));
         slot.Show("  ", 5000);
@@ -301,7 +295,7 @@ public sealed class PanelFixTests
     {
         var row = ShaperHud.ModeRow(Nothing, false, true, true, ShaperGrid.Default, null, null, EscapeStep.None);
         Assert.Equal(ShaperHints.ModePriority, row.Priority);
-        Assert.Equal([ShaperHint.Left("Corner 1"), ShaperHint.Right("Corner 2"), ShaperHint.Press("Tab", "Tools")], row.Hints);
+        Assert.Equal([ShaperHint.Left("Corner 1"), ShaperHint.Right("Corner 2"), ShaperHint.Press("Tab", "Tools"), ShaperHint.Press("G", "Settings")], row.Hints);
         Assert.Equal("Nothing selected", row.Status);
         var boxed = ShaperHud.ModeRow(Box, true, true, true, ShaperGrid.Default, 12, null, EscapeStep.ClearSelection);
         Assert.Contains(ShaperHint.Press("Esc", "Clear"), boxed.Hints);

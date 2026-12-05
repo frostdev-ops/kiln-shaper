@@ -23,7 +23,9 @@ public static class BrushInput
         Wheel = false,
         Hotbar = false,
         Keys = [ShaperInput.Q],
-        HoldActions = holdActions ? [GameAction.PrimaryAttack, GameAction.SecondaryAttack] : [],
+        Chords = [new KeyChord(ShaperInput.Z, KeyMods.Ctrl), new KeyChord(ShaperInput.Y, KeyMods.Ctrl)],
+        // Ctrl is also the game's evade key; holding only the chord's Z/Y would still evade (as in Shaper mode).
+        HoldActions = holdActions ? [GameAction.PrimaryAttack, GameAction.SecondaryAttack, GameAction.Dodge] : [],
         OnKey = onKey,
         OnEnd = onEnd,
     };
@@ -40,7 +42,8 @@ public static class BrushInput
 
     /// <summary>The brush's hint row: left click shapes; Shift, Alt and Q with the wheel; the tool and size as the status.</summary>
     public static ShaperHintRow Hints(BrushPreset preset) =>
-        new([ShaperHint.Left("Shape"), ShaperHint.Wheel("Size", "Shift"), ShaperHint.Wheel("Strength", "Alt"), ShaperHint.Wheel("Height", "Q")],
+        new([ShaperHint.Left("Shape"), ShaperHint.Wheel("Size", "Shift"), ShaperHint.Wheel("Strength", "Alt"), ShaperHint.Wheel("Height", "Q"),
+            ShaperHint.Press("Ctrl+Z", "Undo"), ShaperHint.Press("Ctrl+Y", "Redo")],
             Status: preset.Status, Priority: ShaperHints.ItemPriority);
 }
 
@@ -165,6 +168,7 @@ internal sealed class BrushController : IDisposable
     private readonly BrushDabTool tool;
     private readonly ShaperClickRouter clicks;
     private readonly HintOnce refusals = new(quietMs: 1500);
+    private readonly HashSet<uint> historyRequests = [];
     private BrushPreset preset;
     private string? shownStatus;
     private bool published;
@@ -227,9 +231,17 @@ internal sealed class BrushController : IDisposable
         return session.Send("brush", p.Write(new ShaperArgs()).Set(BrushPreset.SetKey, BrushPreset.Sync));
     }
 
-    private void SyncAnswered(ShaperResult r) => sync.Answered(r.Id, r.Ok, RefusalCode.None);
+    private void SyncAnswered(ShaperResult r)
+    {
+        sync.Answered(r.Id, r.Ok, RefusalCode.None);
+        if (historyRequests.Remove(r.Id)) say(r.Text);
+    }
 
-    private void SyncRefused(ShaperRefusal r) => sync.Answered(r.Id, false, r.Code);
+    private void SyncRefused(ShaperRefusal r)
+    {
+        sync.Answered(r.Id, false, r.Code);
+        if (historyRequests.Remove(r.Id)) say(r.Text);
+    }
 
     /// <summary>Dabs with <paramref name="next"/> from now on (a <c>//brush</c>, the panel, the settings file).</summary>
     public void Use(BrushPreset next)
@@ -244,8 +256,9 @@ internal sealed class BrushController : IDisposable
     /// <summary>Each client tick: starts, runs or stops the brush.</summary>
     public void Tick()
     {
-        sync.Tick(SendSync);
         Held = held() && allowed();
+        gate.Tick();
+        sync.Tick(SendSync);
         if (!Held)
         {
             Stop();
@@ -275,10 +288,30 @@ internal sealed class BrushController : IDisposable
     private void OnKey(KeyPress k)
     {
         if (k.Code == ShaperInput.Q) { qDown = k.Down; return; }
+        if (k.Down && !k.Repeat && !k.Captured && !k.TextInput &&
+            ShaperHotkeys.Map(k.Code, k.Mods) is { Kind: HotkeyKind.Immediate, Op: "undo" or "redo" } key)
+        {
+            post(() => History(key.Op));
+            return;
+        }
         if (k.Code != ShaperInput.Left) return;
         if (!k.Down) { post(() => clicks.Release(ShaperInput.Left)); return; }
         if (k.Repeat || k.Captured) return;
         post(Press);
+    }
+
+    private void History(string op)
+    {
+        if (!Active) return;
+        clicks.Stop(); // ends the stroke and prevents another repeat from immediately smoothing over the undo
+        Publish();
+        gate.AfterDab(() =>
+        {
+            if (!Active || !session.Connected) return;
+            uint id = session.Send(op);
+            if (id != 0) historyRequests.Add(id);
+            else say("The server can't be reached.");
+        });
     }
 
     private void Press()
@@ -342,6 +375,8 @@ internal sealed class BrushController : IDisposable
     public void Dispose()
     {
         Stop();
+        gate.Dispose();
+        historyRequests.Clear();
         Held = false;
         session.Result -= SyncAnswered;
         session.Refusal -= SyncRefused;

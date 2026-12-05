@@ -126,8 +126,17 @@ public static class ShaperHud
     /// (the armed tool's click, else the corners; Tab for the tools; Esc when it has a layer to peel), and the status apart:
     /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
     public static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
-        double? airMetres, IShaperTool? tool, EscapeStep esc)
+        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false)
     {
+        if (picking)
+        {
+            var pickingHints = new List<ShaperHint>();
+            if (pickerHeld) pickingHints.Add(ShaperHint.Press("Tab", "Release to pick"));
+            pickingHints.Add(ShaperHint.Left("Pick tool"));
+            pickingHints.Add(ShaperHint.Press("1–8", "Tool cards"));
+            pickingHints.Add(ShaperHint.Press("Esc", "Close tools"));
+            return new(pickingHints, Priority: ShaperHints.ModePriority);
+        }
         if (!connected) return new([], "Waiting for the server", ShaperHints.ModePriority);
         if (!canUse) return new([], "You can't use Kiln Shaper on this server", ShaperHints.ModePriority);
         var hints = new List<ShaperHint>();
@@ -139,10 +148,13 @@ public static class ShaperHud
             hints.Add(ShaperHint.Right("Corner 2"));
         }
         hints.Add(ShaperHint.Press("Tab", "Tools"));
+        hints.Add(ShaperHint.Press("G", "Settings"));
+        if (confirm) hints.Add(ShaperHint.Press("Enter", "Make change"));
         if (ShaperEscape.Short(esc) is { } next) hints.Add(ShaperHint.Press("Esc", next));
         string what = selection.Selection is { } w
             ? string.Create(CultureInfo.InvariantCulture, $"{SelectionFactory.Describe(w.Shape)} {w.Bounds.SizeX} × {w.Bounds.SizeY} × {w.Bounds.SizeZ} cells")
             : selection.Pos1 is not null || selection.Pos2 is not null ? "One corner set" : "Nothing selected";
+        if (tool is not null) what = tool.Name + " · " + what;
         if (airMetres is { } a) what += string.Create(CultureInfo.InvariantCulture, $" · aim {a:0} m");
         if (temporary) what += " · Temporary";
         return new(hints, what, ShaperHints.ModePriority);

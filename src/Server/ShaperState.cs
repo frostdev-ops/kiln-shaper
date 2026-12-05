@@ -37,7 +37,14 @@ public sealed record EditSettings(string Owner, EntityId Actor, bool Temporary, 
 /// <param name="RequestId">The request it answers.</param>
 /// <param name="Op">The operation id.</param>
 /// <param name="Cancel">Cancels it (Kiln.Build puts back what it wrote).</param>
-public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSource Cancel);
+public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSource Cancel)
+{
+    // A release can arrive while a dab is still reading/planning, before it has borrowed an edit group.
+    internal long BrushStroke { get; init; }
+    internal bool BrushReleased { get; set; }
+    // A composed edit can still hold a water lease after cancellation; its history must be forgotten after it closes.
+    internal bool HistoryPending { get; set; }
+}
 
 /// <summary>One player's Shaper state on the server, kept for the session: corners, selection, clipboard, the running
 /// job and the rate buckets. Undo history lives in Kiln.Build under <see cref="ShaperCaller.HistoryOwner"/>.</summary>

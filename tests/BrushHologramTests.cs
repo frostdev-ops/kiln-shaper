@@ -702,11 +702,10 @@ public sealed class BrushHologramTests
     [Fact]
     public void The_settings_tab_draws_the_switch_with_wrapped_text()
     {
-        string drawing = File.ReadAllText(Path.Combine(Root(), "src/Panel/ShaperPanel.Drawing.cs"));
-        int settingsTab = drawing.IndexOf("private void DrawSettings(", StringComparison.Ordinal);
-        int next = drawing.IndexOf("private void ", settingsTab + 10, StringComparison.Ordinal);
-        Assert.Contains("DrawBrushHologram(ui);", drawing[settingsTab..next]);
         string tab = File.ReadAllText(Path.Combine(Root(), "src/Panel/ShaperPanel.Tools.Settings.cs"));
+        int settingsTab = tab.IndexOf("private void DrawSettings(", StringComparison.Ordinal);
+        int next = tab.IndexOf("private void ", settingsTab + 10, StringComparison.Ordinal);
+        Assert.Contains("DrawBrushHologram(ui);", tab[settingsTab..next]);
         int body = tab.IndexOf("private void DrawBrushHologram(", StringComparison.Ordinal);
         Assert.True(body >= 0);
         string method = tab[body..tab.IndexOf("\n    }\n", body, StringComparison.Ordinal)];

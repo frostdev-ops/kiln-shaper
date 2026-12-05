@@ -18,6 +18,8 @@ public sealed record BlueprintCard(string Key, BlueprintSource Source, string Na
     public SchematicLibraryEntry? Local { get; init; }
     public string? Code { get; init; }
     public string? ServerName { get; init; }
+    public byte[]? ThumbnailPng { get; init; }
+    public string PictureKey { get; init; } = "";
     public string Badge => Source switch
     {
         BlueprintSource.ThisPc => "On this PC",
@@ -36,6 +38,19 @@ public sealed class BlueprintBrowser
     private IReadOnlyList<BlueprintCard> local = [], copies = [], library = [], gallery = [];
     private int page;
     private string? selected;
+    private readonly Dictionary<string, (SchematicSize Size, int Props, byte[]? Png, string Key)> previews = [];
+
+    public void ClearPreviews() => previews.Clear();
+    public void SetPreview(string key, SchematicSize size, int props, byte[]? png)
+    {
+        if (size.X <= 0 || size.Y <= 0 || size.Z <= 0 || (long)size.X * size.Y > long.MaxValue / 2 / size.Z)
+            throw new ArgumentException("Invalid blueprint dimensions.");
+        if (previews.Count >= 192) previews.Clear();
+        previews[key] = (size, props, png, png is null ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)));
+    }
+    private BlueprintCard WithPreview(BlueprintCard card) => previews.TryGetValue(card.Key, out var p)
+        ? card with { Size = SizeText(p.Size), Props = PropsText(p.Props), ThumbnailPng = p.Png, PictureKey = p.Key }
+        : card;
     public BlueprintTab Tab { get; set; }
     public string Search { get; private set; } = "";
 
@@ -50,13 +65,13 @@ public sealed class BlueprintBrowser
     }
 
     public void SetLocal(IEnumerable<SchematicLibraryEntry> entries) => local = entries.Select(e => new BlueprintCard("pc:" + e.Path, BlueprintSource.ThisPc,
-        e.Name, e.Author, SizeText(e.Size), PropsText(e.PropCount), e.Tags, e.ModifiedUtc.Ticks) { Local = e }).OrderByDescending(c => c.Newest).ToArray();
+        e.Name, e.Author, SizeText(e.Size), PropsText(e.PropCount), e.Tags, e.ModifiedUtc.Ticks) { Local = e, ThumbnailPng = e.ThumbnailPng }).OrderByDescending(c => c.Newest).ToArray();
 
     public void SetServer(bool serverLibrary, IEnumerable<BlueprintServerRow> rows)
     {
         var source = serverLibrary ? BlueprintSource.ServerLibrary : BlueprintSource.ServerCopy;
         var cards = rows.Select(r => new BlueprintCard((serverLibrary ? "lib:" : "copy:") + r.Name, source, r.Name.Replace('_', ' '), r.Author,
-            r.Bytes > 0 ? $"{(r.Bytes + 1023) / 1024:N0} KB" : "", "", [], r.SavedMs) { ServerName = r.Name }).OrderByDescending(c => c.Newest).ToArray();
+            "Size not loaded", "", [], r.SavedMs) { ServerName = r.Name }).OrderByDescending(c => c.Newest).ToArray();
         if (serverLibrary) library = cards; else copies = cards;
     }
 
@@ -78,12 +93,12 @@ public sealed class BlueprintBrowser
         _ => local.Concat(copies).Concat(library).Concat(gallery),
     };
 
-    public IReadOnlyList<BlueprintCard> Items => Of(Tab).Where(Matches).ToArray();
+    public IReadOnlyList<BlueprintCard> Items => Of(Tab).Where(Matches).Select(WithPreview).ToArray();
     public int Count(BlueprintTab tab) => Of(tab).Count(Matches);
     public int PageCount => Math.Max(1, (Items.Count + PageSize - 1) / PageSize);
     public int Page { get => Math.Clamp(page, 0, PageCount - 1); set => page = Math.Clamp(value, 0, PageCount - 1); }
     public IReadOnlyList<BlueprintCard> PageItems => Items.Skip(Page * PageSize).Take(PageSize).ToArray();
-    public BlueprintCard? Selected => selected is null ? null : Of(BlueprintTab.All).FirstOrDefault(c => c.Key == selected);
+    public BlueprintCard? Selected => selected is null ? null : Items.FirstOrDefault(c => c.Key == selected);
     public void Select(string? key) => selected = key;
 
     /// <summary>The detail pane's buttons: Place it first, then what the source allows (UX.md §8).</summary>

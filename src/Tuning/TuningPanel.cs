@@ -33,12 +33,16 @@ public sealed class TuningPanelModel : IDisposable
     public void Refresh(string selected)
     {
         int version;
-        lock (gate) { if (disposed || !Allowed) return; tier = selected; values = null; pending = 0; version = ++generation; }
+        lock (gate) { if (disposed || !Allowed) return; tier = selected; values = null; pending = 0; Message = "Loading tool settings…"; version = ++generation; }
         post(() =>
         {
             lock (gate)
             {
-                if (!disposed && Allowed && version == generation) pending = session.Send("tuning.get", new ShaperArgs().Set("tier", selected));
+                if (!disposed && Allowed && version == generation)
+                {
+                    pending = session.Send("tuning.get", new ShaperArgs().Set("tier", selected));
+                    if (pending == 0) Message = "The server could not be reached. Refresh tool settings to try again.";
+                }
             }
         });
     }
@@ -87,7 +91,8 @@ public sealed class TuningClientRuntime : IShaperClientFeature
 public sealed class TuningPanelTab : IShaperPanelTab
 {
     public ShaperTabs Tab => ShaperTabs.Tuning;
-    public string Title => "Tuning";
+    public string Title => "Tool tuning";
+    private int page;
     public int Order => 90;
     private IShaperSession? previousSession;
     private string field = "digRadius", loadedTier = "", loadedField = "", candidate = "1";
@@ -96,56 +101,80 @@ public sealed class TuningPanelTab : IShaperPanelTab
     public void Build(ShaperPanelContext context)
     {
         if (context.Container is not PanelTabContainer frame) return;
-        var ui = frame.Draw; var model = TuningClientRuntime.Get(context.Session);
-        if (!model.Allowed) { ui.TextWrapped("Ask an admin for access to tool settings."); return; }
+        var ui = frame.Draw; var kit = frame.Kit; var model = TuningClientRuntime.Get(context.Session);
+        bool compact = PanelChromeLayout.Compact(frame.Area.Height, kit.Scale);
+        if (!model.Allowed) { PanelLayout.Note(ui, "Ask an admin for access to tool tuning."); return; }
         if (!ReferenceEquals(previousSession, context.Session)) { previousSession = context.Session; model.Refresh("server"); }
-        ui.TextWrapped("Change tool sizes for everyone, or give a group its own values. Kiln's server rules still apply.");
-        foreach (string tier in TuningFields.Tiers)
+        TabCardControls.Pages(ui, kit, "tuning.pages", TabCardControls.TuningPages, ref page);
+        if (page == 1)
         {
-            if (ui.Selectable(char.ToUpperInvariant(tier[0]) + tier[1..] + "##tuning-tier", model.Tier == tier)) model.Refresh(tier);
+            PanelLayout.Note(ui, "Bigger pieces are separate entries in the building hammer. Pick a picture to see its sizes.");
+            DrawShapes(ui);
+            return;
         }
-        if (ui.Button("Refresh tool settings")) model.Refresh(model.Tier);
-        ui.TextWrapped(model.Message);
         var values = model.Values;
-        if (values is not null)
+        bool group = model.Tier != "server";
+        if (values is not null) Adopt(values);
+        if (PanelLayout.Button(ui, kit, "Preview value##tuning.value", UiButtonKind.Primary, disabled: values is null))
+            frame.Preview(model.Draft(field, "value", candidate));
+        if (group && PanelLayout.Button(ui, kit, "Preview group switch##tuning.override", disabled: values is null, beside: true))
+            frame.Preview(model.Draft(field, "override", own ? "1" : "0"));
+        if (!compact) PanelLayout.Note(ui, model.Tier + " · " + Label(field));
+        // Short chips replace eleven full-width list rows. At narrow widths these are single choice menus.
+        int tierIndex = Math.Max(0, TuningFields.Tiers.ToList().IndexOf(model.Tier));
+        string[] tiers = TuningFields.Tiers.Select(t => char.ToUpperInvariant(t[0]) + t[1..]).ToArray();
+        bool changedTier;
+        if (compact) { ui.NextItemWidth(kit.U(160)); changedTier = ui.Combo("##tuning.tier", ref tierIndex, tiers); }
+        else changedTier = TabCardControls.Pages(ui, kit, "tuning.tier", tiers, ref tierIndex);
+        if (changedTier) model.Refresh(TuningFields.Tiers[tierIndex]);
+        int fieldIndex = Math.Max(0, TuningFields.All.ToList().IndexOf(field));
+        string[] fields = ["Pickaxe", "Rake", "Overgrowth", "Decay", "Mining", "Shroud"];
+        bool changedField;
+        if (compact)
         {
-            ui.Text($"Largest tool size allowed: ×{values.GetDouble("max", 4):0.##}");
-            if (!values.GetBool("mineAllowed")) ui.TextWrapped("Mining any material is off in the server's Kiln rules.");
-            if (!values.GetBool("shroudAllowed")) ui.TextWrapped("Building in the shroud is off in the server's Kiln rules.");
-            foreach (string f in TuningFields.All)
-                if (ui.Selectable(Label(f), field == f)) field = f;
-            if (!ReferenceEquals(loaded, values) || loadedTier != model.Tier || loadedField != field)
-            { loaded = values; loadedTier = model.Tier; loadedField = field; candidate = values.GetString(field, "1"); own = values.GetBool(field + ".override"); }
-            bool group = model.Tier != "server";
-            if (group)
-            {
-                ui.Checkbox("Use this group's own value", ref own);
-                ui.TextDisabled("Off uses the server value. Change the value and this switch separately.");
-                if (ui.Button("Preview group switch")) frame.Preview(model.Draft(field, "override", own ? "1" : "0"));
-            }
-            if (field is "mineAnyMaterial" or "buildInShroud")
-            {
-                bool on = candidate.Equals("true", StringComparison.OrdinalIgnoreCase) || candidate == "1";
-                if (ui.Checkbox(Label(field), ref on)) candidate = on ? "1" : "0";
-            }
-            else
-            {
-                float n = float.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : 1;
-                ui.NextItemWidth(-(ui.MeasureText(Label(field)).Width + 14 * ui.Scale)); // its label stays inside the card
-                ui.Slider(Label(field), ref n, 1, 4);
-                if (ui.SmallButton("−##tuning")) n = Math.Max(1, n - .25f);
-                ui.SameLine(); if (ui.SmallButton("+##tuning")) n = Math.Min(4, n + .25f);
-                n = Math.Clamp(MathF.Round(n * 4) / 4, 1, 4); // the slider moves freely; keep the 0.25 steps the settings use
-                candidate = n.ToString(CultureInfo.InvariantCulture);
-            }
-            ui.TextDisabled("Group value: " + values.GetString(field + ".effective"));
-            if (ui.Button("Preview value")) frame.Preview(model.Draft(field, "value", candidate));
-            ui.TextWrapped("Enter applies the preview. Esc drops it. Tool settings have no undo.");
+            ui.SameLine(0, kit.U(8)); ui.NextItemWidth(kit.U(160));
+            changedField = ui.Combo("##tuning.field", ref fieldIndex, fields);
         }
-        ui.Separator("Bigger hammer pieces");
-        ui.TextWrapped("These pieces are separate entries in the building hammer. Choose a picture to see its sizes.");
-        DrawShapes(ui);
+        else changedField = TabCardControls.Pages(ui, kit, "tuning.field", fields, ref fieldIndex);
+        if (changedField) field = TuningFields.All[fieldIndex];
+        if (PanelLayout.Button(ui, kit, "Refresh##tuning.refresh", beside: compact)) model.Refresh(model.Tier);
+        values = model.Values;
+        if (values is null) { PanelLayout.Note(ui, model.Message); return; }
+        Adopt(values);
+        group = model.Tier != "server";
+        if (!compact) ui.SectionDivider(Label(field));
+        if (!compact) PanelLayout.Note(ui, "Enter saves the preview; Esc drops it. Tool tuning has no undo.");
+        if (group)
+        {
+            ui.Toggle("Use this group's own value", ref own);
+            if (!compact) PanelLayout.Note(ui, "Save the group switch separately. Off uses the server value; the value below stays stored for later.");
+        }
+        if (field is "mineAnyMaterial" or "buildInShroud")
+        {
+            bool on = candidate.Equals("true", StringComparison.OrdinalIgnoreCase) || candidate == "1";
+            if (ui.Toggle(Label(field), ref on)) candidate = on ? "1" : "0";
+            if (!values.GetBool(field == "mineAnyMaterial" ? "mineAllowed" : "shroudAllowed"))
+                PanelLayout.Note(ui, "Kiln's server rules have this switched off. Saving On here cannot override that rule.");
+        }
+        else
+        {
+            float n = float.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : 1;
+            TabCardControls.Number(ui, kit, "tuning.value", "Size multiplier", ref n, 1, 4, .25f, "×%.2f");
+            n = Math.Clamp(MathF.Round(n * 4) / 4, 1, 4);
+            candidate = n.ToString(CultureInfo.InvariantCulture);
+            PanelLayout.Note(ui, $"Kiln's server limit is ×{values.GetDouble("max", 4):0.##}. Higher saved values are limited to that size.");
+        }
+        if (compact) PanelLayout.Note(ui, "Enter saves the preview; Esc drops it. Tool tuning has no undo.");
+        PanelLayout.Note(ui, (group ? "This group's active value: " : "Server's active value: ") + values.GetString(field + ".effective"));
+        PanelLayout.Note(ui, model.Message);
     }
+    private void Adopt(ShaperArgs values)
+    {
+        if (ReferenceEquals(loaded, values) && loadedTier == values.GetString("tier") && loadedField == field) return;
+        loaded = values; loadedTier = values.GetString("tier"); loadedField = field;
+        candidate = values.GetString(field, "1"); own = values.GetBool(field + ".override");
+    }
+
     private string selectedShape = "";
     private void DrawShapes(UiDraw ui)
     {
@@ -165,7 +194,12 @@ public sealed class TuningPanelTab : IShaperPanelTab
     }
     public static string Label(string f) => f switch
     {
-        "digRadius" => "Pickaxe size and damage", "rakeRadius" => "Rake strength", "overgrowthRadius" => "Overgrowth strength",
-        "decayRadius" => "Decay strength", "mineAnyMaterial" => "Mine any material", "buildInShroud" => "Build in the shroud", _ => f,
+        "digRadius" => "Pickaxe size and damage",
+        "rakeRadius" => "Rake strength",
+        "overgrowthRadius" => "Overgrowth strength",
+        "decayRadius" => "Decay strength",
+        "mineAnyMaterial" => "Mine any material",
+        "buildInShroud" => "Build in the shroud",
+        _ => f,
     };
 }

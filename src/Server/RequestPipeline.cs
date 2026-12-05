@@ -32,6 +32,8 @@ public interface IShaperReplies
 public sealed class RequestPipeline
 {
     private readonly Dictionary<uint, PlayerShaperState> states = [];
+    // Do not lend a departed actor id to another request while an old composed edit can still commit into its history.
+    private readonly Dictionary<uint, PlayerShaperState> retiring = [];
     private readonly Dictionary<uint, AutomaticPreviewQueue> automaticPreviews = [];
     private readonly IShaperReplies replies;
     private readonly Func<long> clockMs;
@@ -121,6 +123,8 @@ public sealed class RequestPipeline
         CancellationToken superseded = default)
     {
         var player = caller.Player;
+        if (retiring.ContainsKey(player.Value))
+            return No(RefusalCode.Busy, "A previous water change is still finishing. Try again in a moment.");
         var state = StateOf(player);
         // A client that said hello with another protocol version can't read what the answer may carry (a curve, since 2):
         // nothing runs for it, and it hears what to do. 0 is a player whose client never said hello (a typed command).
@@ -208,7 +212,7 @@ public sealed class RequestPipeline
                 cts.Dispose();
                 return No(RefusalCode.TooLarge, $"That's {Num(footprint.Cells)} cells. You can change up to {Num(grant.MaxCells)} at once.");
             }
-            if (edits && !preview && state.Job is not null)
+            if (state.Job is not null && (edits && !preview || op.Id is "undo" or "redo" or "history"))
             {
                 cts.Dispose();
                 return No(RefusalCode.Busy, "Your last change is still running. Wait for it, or cancel it.");
@@ -265,7 +269,10 @@ public sealed class RequestPipeline
             ctx.Edit = new EditSettings(caller.HistoryOwner, player, temporary, inBases,
                 grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, op.DisplayName);
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
-            return Run(op, ctx, state, cts, edits && !preview, footprint, baseAreas, caller);
+            BrushStrokeHistory.Before(state, request, op.Id, traits);
+            // Kiln's undo/redo can wait in its global queue before selecting an entry, then run over several ticks.
+            // Keep this player's edit slot for that whole wait, not just for ordinary edits.
+            return Run(op, ctx, state, cts, !preview && (edits || op.Id is "undo" or "redo"), footprint, baseAreas, caller);
         }
     }
 
@@ -317,20 +324,30 @@ public sealed class RequestPipeline
         CancellationTokenSource cts, bool holdsJob, OperationFootprint footprint, List<CellBox> baseAreas, ShaperCaller caller)
     {
         uint revision = state.Revision;
-        var job = holdsJob ? new ActiveJob(ctx.Request.Id, op.Id, cts) : null;
+        var job = holdsJob ? new ActiveJob(ctx.Request.Id, op.Id, cts)
+        { BrushStroke = BrushStrokeHistory.StrokeOf(ctx.Request) } : null;
         if (job is not null) state.Job = job;
         OperationOutcome outcome;
         try { outcome = await op.RunAsync(ctx); }
-        catch (OperationCanceledException) { outcome = OperationOutcome.Refused(RefusalCode.Failed, "Canceled."); }
+        catch (OperationCanceledException) { FinishBrushQuietly(state); outcome = OperationOutcome.Refused(RefusalCode.Failed, "Canceled."); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
+            FinishBrushQuietly(state);
             Services.Log($"Shaper {op.Id} from {caller.Name} failed: {e}");
             outcome = OperationOutcome.Refused(RefusalCode.Failed, $"{op.DisplayName} failed. The server's log has the details.");
         }
         finally
         {
             if (job is not null && ReferenceEquals(state.Job, job)) state.Job = null;
+            if (job is { BrushReleased: true }) FinishBrushQuietly(state);
             cts.Dispose();
+            if (retiring.TryGetValue(caller.Player.Value, out var old) && ReferenceEquals(old, state))
+            {
+                // Forget ran before Water.Run's pending lease could finish. Drop that final commit too, before the
+                // actor id can edit again (or a later player could inherit this water in their undo history).
+                if (state.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(state.HistoryOwner);
+                retiring.Remove(caller.Player.Value);
+            }
         }
         if (outcome.Data is { Count: > ShaperProtocol.MaxArgs } tooMany)
         {
@@ -351,7 +368,12 @@ public sealed class RequestPipeline
         if (!states.TryGetValue(player.Value, out var s)) return false;
         var job = s.Job is { } running && (id == 0 || running.RequestId == id) ? running
             : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming : null;
-        if (job is null) return false;
+        if (job is null)
+        {
+            if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return false;
+            FinishBrushQuietly(s);
+            return true;
+        }
         try { job.Cancel.Cancel(); }
         catch (ObjectDisposedException) { return false; }
         catch (AggregateException e) { Services.Log($"Shaper: canceling a request: {e.InnerException?.Message ?? e.Message}"); }
@@ -372,8 +394,10 @@ public sealed class RequestPipeline
     {
         if (automaticPreviews.Remove(player.Value, out var previews)) previews.Dispose();
         if (!states.Remove(player.Value, out var s)) return;
+        if (s.Job is { HistoryPending: true }) retiring[player.Value] = s;
         CancelQuietly(s.Job);
         CancelQuietly(s.WarmingUp);
+        FinishBrushQuietly(s);
         if (s.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(s.HistoryOwner);
     }
 
@@ -384,10 +408,20 @@ public sealed class RequestPipeline
         {
             CancelQuietly(s.Job);
             CancelQuietly(s.WarmingUp);
+            FinishBrushQuietly(s);
         }
         states.Clear();
         foreach (var previews in automaticPreviews.Values) previews.Dispose();
         automaticPreviews.Clear();
+    }
+
+    private void FinishBrushQuietly(PlayerShaperState state)
+    {
+        try { BrushStrokeHistory.Finish(state); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Services.Log($"Shaper: closing a brush stroke: {e.Message}");
+        }
     }
 
     private void EnsureHistory(PlayerShaperState state)

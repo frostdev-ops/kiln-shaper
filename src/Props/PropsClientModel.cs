@@ -201,7 +201,7 @@ public sealed class PropsClientModel : IDisposable
             var args = new ShaperArgs().Set("search", search).Set("offset", offset);
             if (category != "All") args.Set("category", category);
             uint id = session.Send("props-list", args);
-            lock (gate) { listRequest = id; state = state with { Status = "Loading props…" }; }
+            lock (gate) { listRequest = id; state = state with { Status = id == 0 ? "The server could not be reached. Refresh props to try again." : "Loading props…" }; }
         });
     }
     public void LoadMaterials(int offset = 0) => dispatch(() =>
@@ -225,7 +225,13 @@ public sealed class PropsClientModel : IDisposable
         string? drop = null;
         lock (gate)
         {
-            if (disposed || !result.Ok) return;
+            if (disposed) return;
+            if (!result.Ok)
+            {
+                if (result.Id != 0 && (result.Id == listRequest || result.Id == selectionRequest || materialRequests.Remove(result.Id)))
+                    state = state with { Status = result.Text };
+                return;
+            }
             var data = result.Data;
             Answer(result, data, ref drop);
         }

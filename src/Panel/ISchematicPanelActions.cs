@@ -14,6 +14,9 @@ public interface ISchematicPanelActions
     void ImportCode(string canonicalCode);
     void Export(SchematicLibraryEntry entry);
     void DrawGallery(PanelTabContainer container);
+    /// <summary>The bridge can save the current selection or clipboard to this PC.</summary>
+    bool CanSave => false;
+    void SaveBlueprint(string name, bool fromSelection) { }
 }
 
 /// <summary>M10 registers its client-scoped bridge once and disposes the returned lease on unload. Late registration is

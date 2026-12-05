@@ -44,8 +44,10 @@ internal sealed class KilnWater : IShaperWater
         var flags = BuildFlags.None;
         if (settings.Temporary) flags |= BuildFlags.Transient;
         if (settings.InBases) flags |= BuildFlags.InBases;
+        bool owns = settings.SharedOptions is null;
         BuildTransaction tx;
-        try { tx = Build.BeginTransaction(new BuildOptions { Actor = settings.Actor, Flags = flags, Journal = true, Label = settings.Label }); }
+        try { tx = owns ? Build.BeginTransaction(new BuildOptions { Actor = settings.Actor, Flags = flags, Journal = true, Label = settings.Label })
+            : settings.SharedOptions!.Transaction ?? throw new InvalidOperationException("The shared terrain edit has no transaction."); }
         catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
         var options = new WaterOptions
         {
@@ -57,7 +59,7 @@ internal sealed class KilnWater : IShaperWater
             ColumnsPerStep = settings.ColumnsPerStep, // the group's pace (WaterColumnsPerStep)
             BasePermission = settings.MayEditBaseArea is { } may ? b => may(AreaOf(b)) : null,
         };
-        return new Edit(tx, options);
+        return new Edit(tx, options, owns);
     }
 
     /// <summary>A base's area in cells; an empty box when the grid can't be read (no base matches it: the column is refused).</summary>
@@ -69,7 +71,7 @@ internal sealed class KilnWater : IShaperWater
         catch (KilnUnavailableException) { return default; }
     }
 
-    private sealed class Edit(BuildTransaction tx, WaterOptions options) : IShaperWaterEdit
+    private sealed class Edit(BuildTransaction tx, WaterOptions options, bool owns) : IShaperWaterEdit
     {
         public async Task<WaterCall> Fill(CellBox box)
         {
@@ -95,12 +97,14 @@ internal sealed class KilnWater : IShaperWater
 
         public long Commit()
         {
+            if (!owns) return 0;
             try { return tx.Commit(); }
             catch (InvalidOperationException) { return 0; }
         }
 
         public void Dispose()
         {
+            if (!owns) return;
             try { tx.Dispose(); }
             catch (InvalidOperationException) { }
         }

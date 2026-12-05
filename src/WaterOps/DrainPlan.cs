@@ -67,10 +67,13 @@ public sealed class DrainPlan
                 ? (Math.Min(e.Lo, s.Y), Math.Max(e.Hi, s.Y + s.SizeY)) : (s.Y, s.Y + s.SizeY);
     }
 
+    /// <summary>A pour visits the same slabs lowest first, without the drain's search for water.</summary>
+    public bool BottomUp { get; private init; }
+
     /// <summary>A slab's height in cells.</summary>
     public int Thickness { get; }
 
-    /// <summary>The slabs, highest first: [Lo, Hi) in cells.</summary>
+    /// <summary>The slabs, highest first for a drain, lowest first for a pour: [Lo, Hi) in cells.</summary>
     public IReadOnlyList<(int Lo, int Hi)> Slabs { get; }
 
     /// <summary>Slab columns Kiln takes a tick (<c>WaterOptions.ColumnsPerStep</c>); the tier's pace with one slab.</summary>
@@ -90,7 +93,8 @@ public sealed class DrainPlan
     /// <param name="cellSize">The grid's cell size in metres.</param>
     /// <param name="zones">Whether Kiln checks protected zones (players; admins unless <c>-p</c>).</param>
     /// <param name="perStep">The tier's <c>WaterColumnsPerStep</c>.</param>
-    public static DrainPlan Of(IReadOnlyList<CellBox> spans, double cellSize, bool zones, int perStep)
+    /// <param name="bottomUp">Pour: visit the lowest slab first; do not call the drain's wet-column scan.</param>
+    public static DrainPlan Of(IReadOnlyList<CellBox> spans, double cellSize, bool zones, int perStep, bool bottomUp = false)
     {
         int thickness = SlabCells(cellSize);
         var bounds = WaterSpans.Bounds(spans);
@@ -105,7 +109,8 @@ public sealed class DrainPlan
         double full = calls > 0 ? cost / calls : CallCost(Math.Max(1, bounds.SizeY), cellSize, zones);
         double slab = CallCost(Math.Min(thickness, Math.Max(1, bounds.SizeY)), cellSize, zones);
         int pace = slabs.Count <= 1 ? perStep : (int)Math.Clamp(Math.Floor(perStep * full / slab), perStep, int.MaxValue);
-        return new DrainPlan(spans, thickness, slabs, pace, perStep * full);
+        if (bottomUp) slabs.Reverse();
+        return new DrainPlan(spans, thickness, slabs, pace, perStep * full) { BottomUp = bottomUp };
     }
 
     /// <summary>A slab's height in cells: <see cref="SlabMetres"/> of them, at least one (8 when the grid is unknown).</summary>
@@ -195,7 +200,7 @@ public sealed class DrainPlan
     public long Work()
     {
         if (Slabs.Count == 0) return 0;
-        long top = Slabs[0].Hi, work = 0;
+        long top = BottomUp ? Slabs[^1].Hi : Slabs[0].Hi, work = 0;
         // Slabs run down from the top in whole thicknesses; the lowest takes the rest, so a cell's slab is a division.
         int SlabOf(long y) => (int)((top - 1 - y) / Thickness);
         foreach (var s in spans)

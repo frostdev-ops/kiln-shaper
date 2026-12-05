@@ -135,7 +135,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
             // s7-curve: how a curve is drawn, in plain words.
             if (action.Id is "curve" or "sel") entries.Add(CurveHelp);
             if (action.Id == "brush")
-                entries.Add("//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each dab is its own undo step. Add at=x,y,z to apply one dab there at once.");
+                entries.Add("//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to apply one dab there at once.");
         }
         else return No(RefusalCode.BadArguments, "That help topic isn't ready or isn't known. Try /sh help for the groups.");
         var pages = Pack(entries);

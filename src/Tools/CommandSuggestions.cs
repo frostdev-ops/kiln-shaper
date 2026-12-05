@@ -44,8 +44,8 @@ public sealed class CommandSuggestions(ShaperServices services, Func<EntityId, b
     }
 
     /// <summary>Material names for an action's material word. In a mix (<c>stone:3,d</c>) the last name completes and the
-    /// rest is kept; a weight (after <c>:</c>) gets none. <c>water</c> comes first after <c>set</c> and <c>fill</c>, on the
-    /// first word only, for a player who may pour it.</summary>
+    /// rest is kept; a weight (after <c>:</c>) gets none. <c>water</c> comes first after <c>set</c> and <c>fill</c> on the
+    /// first word, and after <c>replace</c> on the second word only, for a player who may pour it.</summary>
     public IReadOnlyList<string> Materials(string op, string prefix, EntityId player, bool firstWord = true)
     {
         int comma = prefix.LastIndexOf(',');
@@ -53,7 +53,8 @@ public sealed class CommandSuggestions(ShaperServices services, Func<EntityId, b
         if (tail.Contains(':')) return [];
         var names = ShaperMaterials.Current.Completions;
         if (head.Length > 0) return Filter(names.Where(n => n.StartsWith(tail, StringComparison.OrdinalIgnoreCase)).Select(n => head + n), prefix);
-        bool water = firstWord && WaterOps.WaterIds.MaterialOps.Contains(op, StringComparer.OrdinalIgnoreCase) &&
+        bool water = (firstWord && WaterOps.WaterIds.MaterialOps.Contains(op, StringComparer.OrdinalIgnoreCase) ||
+            !firstWord && op.Equals("replace", StringComparison.OrdinalIgnoreCase)) &&
             Ops.KernelArgs.WaterWord.StartsWith(tail, StringComparison.OrdinalIgnoreCase) && MayWater(player);
         return water ? Filter([Ops.KernelArgs.WaterWord, .. names], tail) : Filter(names, tail);
     }

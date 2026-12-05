@@ -37,6 +37,10 @@ public interface IShaperClientFeature : IDisposable
     /// <summary>Puts this feature's armed tool away (Esc).</summary>
     void Disarm() { }
 
+    /// <summary>Another tool was chosen: put this feature away completely, without restoring a previous tool or applying
+    /// a pending stroke. Unlike Esc, this is not a one-layer step.</summary>
+    void Deselect() => Disarm();
+
     /// <summary>A command the server handed to this client (<see cref="Operations.ClientCommand"/>, e.g.
     /// <c>schem load &lt;share code&gt;</c>): <paramref name="op"/> and its arguments. Return true when this feature runs
     /// it; the first that does wins. Client main thread.</summary>

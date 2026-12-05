@@ -137,11 +137,12 @@ public sealed class BrushSyncTests : IDisposable
         now += 5_000;
         brush.Tick();
         session.Pump(); // sent again, and the server takes it while the stroke still runs
-        Assert.Equal(sentBefore + 1, session.Sent.Count);
+        Assert.Equal(sentBefore + 2, session.Sent.Count); // retry plus the queued stroke end after the dab reply times out
+        Assert.Single(session.Sent, x => x.Args.Has(BrushAim.EndKey));
         Assert.Equal(0.55, BrushPreset.Read(session.Sent[^1].Args.Items)!.Strength, 3);
         now += 60_000;
         brush.Tick();
-        Assert.Equal(sentBefore + 1, session.Sent.Count); // done: nothing more to send
+        Assert.Equal(sentBefore + 2, session.Sent.Count); // done: nothing more to send
         Assert.Equal(0.55, Assert.Single(saved.Distinct()).Strength, 3);
 
         var r = Typed("size=8");

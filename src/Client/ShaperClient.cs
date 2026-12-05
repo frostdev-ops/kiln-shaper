@@ -74,7 +74,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     // panel-fix: Shaper mode's badge and hints, and Esc
     private volatile string badgeTool = "Select", modeKeyText = "T";
     private ModIcon? modIcon;
-    private bool escapeOwned;
+    private bool escapeOwned, enterOwned;
+    private bool ConfirmationPending
+    {
+        get
+        {
+            try { return staged.HasPreview || panel?.HasPreview == true; }
+            catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); return staged.HasPreview; }
+        }
+    }
     /// <summary>The hint row's board (tests use their own).</summary>
     internal ShaperHintBoard Hints { get; init; } = ShaperHints.Board;
     /// <summary>Where Shaper's short toasts go (tests record them).</summary>
@@ -170,6 +178,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     }
 
     public void Cancel(uint id) => transport.Cancel(id);
+
+    public void PutOtherToolsAway(IShaperClientFeature? keep = null) => Post(() =>
+    {
+        // Cancel feature strokes before ending the input hold: Released must not submit a curve just for opening a card.
+        foreach (var feature in features)
+            if (!ReferenceEquals(feature, keep)) Safe(feature.Deselect);
+        clicks.Stop();
+        if (keep is not null && panel is { } p) Safe(p.Disarm);
+    });
 
     /// <summary>Hands <paramref name="work"/> to Kiln's tick thread with the mod's <c>Scheduler.Post</c> (hotfix-101).</summary>
     public void PostToTick(Action work) => (TickPost ?? context.Scheduler.Post)(work);
@@ -306,20 +323,21 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // Taking or freeing Esc means a new session: only while this one is live (a game menu ended it: TickMode takes the
         // input again when the screen closes) and none of its keys is down (a held Tab's release would reach nobody and
         // the ring would stay held). A later tick tries again.
-        if (input is { Active: true } && (next != EscapeStep.None) != escapeOwned && !HoldingOwnedKey())
+        bool confirm = ConfirmationPending;
+        if (input is { Active: true } && ((next != EscapeStep.None) != escapeOwned || confirm != enterOwned) && !HoldingOwnedKey())
         {
             BeginInput(retake: true);
             if (!modeOn || modeSuspended) return;
         }
-        string? name = tool?.Name;
+        string? name = tool?.Summary;
         if (name is null && panel is { } q)
         {
-            try { name = q.ToolName; }
+            try { name = q.ToolSummary; }
             catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
         }
         badgeTool = ShaperModeText.Badge(name);
         Hints.Show(ModeHintOwner, ShaperHud.ModeRow(selection, Temporary, Connected, grant.CanUse, grid,
-            aim is { InAir: true } ? airDistance : null, tool, next));
+            aim is { InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm));
     }
 
     /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>
@@ -498,15 +516,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         input = null;
         pointerYielded = ShaperInput.Yielding(features);
         escapeOwned = NextEscape(out _) != EscapeStep.None;
+        enterOwned = ConfirmationPending;
         bool holdEvade = !evadeHoldRefused && EvadeHoldAvailable();
         var session = BeginSession(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
-            why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade));
+            why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade, enterOwned));
         if (session is { Ok: false } && holdEvade)
         {
             // Kiln can't hold the game's evade here (no client.game_input): take the keys without it, as before 1.1.1
             session.Dispose();
             session = BeginSession(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
-                why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade: false));
+                why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade: false, confirm: enterOwned));
             if (session is { Ok: true }) evadeHoldRefused = true; // it was the hold Kiln refused, not the session
         }
         if (session is null)
@@ -602,6 +621,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             case VkLeft or VkRight: clicks.Press(k.Code, ToolClick(k.Mods), Environment.TickCount64, grant.StrokesPerSecond); break;
             case VkEscape: Escape(); break;
             case VkTab: if (panel is { IsOpen: false }) Safe(panel.TabDown); break;
+            case ShaperInput.G: if (panel is { } settingsPanel) Safe(settingsPanel.OpenToolSettings); break;
             case VkEnter:
                 if (staged.HasPreview) ApplyStaged();
                 else if (panel is { IsOpen: false }) Safe(panel.Apply);
@@ -785,7 +805,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (!e.World.Ready) return;
         bool wand = wandActive, active = modeOn || wand || brushActive;
         // s1-tools: the outline stays (dimmer) after leaving the mode, while the player's setting says so.
-        var style = Tools.SelectionDisplay.For(modeOn, wand, settings.Value.KeepSelectionShown, e.PlayHudShown);
+        var style = Panel.PanelChrome.Outline(
+            Tools.SelectionDisplay.For(modeOn, wand, settings.Value.KeepSelectionShown, e.PlayHudShown),
+            panel?.IsOpen == true, Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
         var g = grid;
         aim = active ? ReadAim(g, e.Camera) : null;
         if (style == Tools.SelectionStyle.Hidden) return;

@@ -243,6 +243,10 @@ public interface IShaperEditGroup : IDisposable
     /// <summary>The options for each call (actor, transaction, kept/temporary, bases).</summary>
     BuildOptions Options { get; }
 
+    /// <summary>Options joining this transaction with this call's checked settings. Held brush dabs can cross a base edge:
+    /// InBases comes from each dab's checks, not whichever dab opened the stroke. Default: the group's options.</summary>
+    BuildOptions OptionsFor(EditSettings settings) => Options;
+
     /// <summary>Paste options with the same transaction.</summary>
     PasteOptions PasteOptions(PasteOptions? from = null);
 

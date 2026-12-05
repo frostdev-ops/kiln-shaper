@@ -30,7 +30,7 @@ public sealed class PanelWaterTests
         Assert.Equal(JobKind.Area, drain.Kind);
         Assert.False(drain.NeedsMaterial);
         Assert.True(PanelArt.HasGlyph(drain.Icon));
-        Assert.Equal(["Fill", "Replace", "Walls", "Floor", "Clear"], fill.Fan.Select(v => v.Label));  // behind More
+        Assert.Contains(drain, fill.Fan);                                                          // directly on the band
         Assert.Equal("tapestry", fill.Variants[^1].Op);                                            // Ctrl+wheel order kept
     }
 
@@ -71,6 +71,22 @@ public sealed class PanelWaterTests
         Assert.True(p.Apply());
         Assert.Equal("water", session.Sent[^1].Args.Get("material"));
         Assert.Equal("t-water", session.Sent[^1].Args.Get("preview.token"));
+    }
+
+    [Fact] public void Water_in_the_Into_slot_previews_Replace_with_the_from_material()
+    {
+        var session = new PanelSessionTests.Session(); using var p = Panel(session, out var later);
+        p.Choose("fill", "fill.replace"); p.SetFromMaterial(9);
+        p.PickWater(); later(); p.Tick();
+        Assert.True(p.EnterLine().Ready);
+        var preview = session.Sent[^1];
+        Assert.Equal("replace", preview.Op);
+        Assert.Equal("water", preview.Args.Get("material"));
+        Assert.Equal("9", preview.Args.Get("from"));
+        Assert.True(preview.Flags.HasFlag(RequestFlags.Preview));
+        session.Answer(preview.Id, true, new ShaperArgs().Set("faces", 6)); session.Surface(preview.Id, 6); p.Tick();
+        Assert.True(p.Apply());
+        Assert.Equal("water", session.Sent[^1].Args.Get("material"));
     }
 
     [Fact] public void Water_works_with_Fill_only_and_a_material_puts_it_back()
