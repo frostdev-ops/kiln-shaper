@@ -153,6 +153,7 @@ public sealed class FakeWorld : IShaperWorld
     {
         if (KilnBoxRefusal(box) is { } refused) return Task.FromException<bool>(refused);
         Loads.Add(box);
+        OnLoad?.Invoke(box);
         return Task.FromResult(LoadResult);
     }
 
@@ -202,6 +203,41 @@ public sealed class FakeWorld : IShaperWorld
         return new CellWrite(at.Count);
     }
 
+    // ---- s8-1218: prepared block writes (Kiln 32.18's BuildPatchSet, Build.ApplyPatches, Build.ReadInto) ----
+
+    /// <summary>True: Shaper writes a change as one patch set (needs <see cref="DirectCells"/> too).</summary>
+    public bool PatchCells { get; set; }
+    /// <summary>True: reads go straight into Shaper's buffer (bigger read parts).</summary>
+    public bool ReadsInPlace { get; set; }
+    /// <summary>Every patch set Shaper made, in order.</summary>
+    public List<FakePatchSet> PatchSets { get; } = [];
+    /// <summary>A block (by its box) whose tiles aren't loaded: an apply stops at it (Waiting).</summary>
+    public Func<CellBox, bool>? NotLoaded { get; set; }
+    /// <summary>Runs on each load (tiles coming back, say).</summary>
+    public Action<CellBox>? OnLoad { get; set; }
+    /// <summary>Every ReadInto, with the thread it ran on.</summary>
+    public List<CellBox> ReadIntos { get; } = [];
+    /// <summary>A box ReadInto answers false for (a tile went away); a load clears it.</summary>
+    public CellBox? ReadIntoMisses { get; set; }
+    /// <summary>ReadInto calls that answered false.</summary>
+    public int ReadIntoMissCount { get; private set; }
+
+    public IShaperPatchSet NewPatchSet()
+    {
+        var set = new FakePatchSet(this, 8);
+        PatchSets.Add(set);
+        return set;
+    }
+
+    public bool ReadInto(CellBox box, Span<Voxel> cells)
+    {
+        ReadIntos.Add(box);
+        if (ReadIntoMisses is { } miss && Selections.BoxMath.Overlaps(miss, box)) { ReadIntoMissCount++; return false; }
+        var read = Read(box);
+        read.CopyTo(cells);
+        return true;
+    }
+
     public IShaperEditGroup BeginGroup(EditSettings settings)
     {
         if (!DirectCells) throw new NotSupportedException();
@@ -232,6 +268,97 @@ public sealed class FakeWorld : IShaperWorld
     public void ConfigureHistory(string owner, int entries, long cells) => Depths.Add((owner, entries, cells));
     public void ForgetHistory(string owner) => Forgotten.Add(owner);
     public long Release(CellBox box) { Released.Add(box); return 1; }
+}
+
+/// <summary>s8-1218: Kiln 32.18's BuildPatchSet as the fake world applies it: cells binned into blocks of
+/// <see cref="BlockEdge"/>, blocks applied in the order the set first touched them, compare-and-write per cell (a cell
+/// changed since is kept), a refused call writes nothing (<see cref="FakeWorld.RefuseIn"/>), and a call stops at a block
+/// whose tiles aren't loaded (<see cref="FakeWorld.NotLoaded"/>).</summary>
+public sealed class FakePatchSet(FakeWorld world, int edge) : IShaperPatchSet
+{
+    private readonly object gate = new();
+    private readonly Dictionary<CellPos, int> index = [];
+    private readonly List<(CellPos Origin, Dictionary<CellPos, (Voxel After, Voxel Expected)> Cells)> blocks = [];
+    private int next;
+    private long changed, kept, cells;
+    private bool sealedSet;
+
+    public int BlockEdge { get; } = edge;
+    public int Blocks { get { lock (gate) return blocks.Count; } }
+    public long Cells { get { lock (gate) return cells; } }
+    /// <summary>Threads the cells were added on.</summary>
+    public List<int> AddThreads { get; } = [];
+    /// <summary>Every apply: the most blocks asked for, the blocks it applied, the options' transaction actor, the tick.</summary>
+    public List<(int Most, int Applied, BuildOptions Options, long Tick, int Thread)> Applies { get; } = [];
+    /// <summary>The order the blocks went in, by origin.</summary>
+    public List<CellPos> Applied { get; } = [];
+
+    private static int Down(int v, int e) => (int)Math.Floor(v / (double)e) * e;
+
+    public void Add(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected, ReadOnlySpan<bool> mask)
+    {
+        if (after.Length != box.Count || expected.Length != box.Count || mask.Length != box.Count)
+            throw new ArgumentException("one value per cell of the box");
+        lock (gate)
+        {
+            if (sealedSet) throw new InvalidOperationException("the set is being applied");
+            AddThreads.Add(Environment.CurrentManagedThreadId);
+            int i = 0;
+            for (int z = box.Z; z < box.Z + box.SizeZ; z++)
+            for (int y = box.Y; y < box.Y + box.SizeY; y++)
+            for (int x = box.X; x < box.X + box.SizeX; x++, i++)
+            {
+                if (!mask[i] || after[i].Raw == expected[i].Raw) continue;
+                var origin = new CellPos(Down(x, BlockEdge), Down(y, BlockEdge), Down(z, BlockEdge));
+                if (!index.TryGetValue(origin, out int at)) { at = blocks.Count; blocks.Add((origin, [])); index.Add(origin, at); }
+                if (blocks[at].Cells.TryAdd(new CellPos(x, y, z), (after[i], expected[i]))) cells++;
+                else blocks[at].Cells[new CellPos(x, y, z)] = (after[i], expected[i]);
+            }
+        }
+    }
+
+    private CellBox BoxOf(CellPos o) => new(o.X, o.Y, o.Z, BlockEdge, BlockEdge, BlockEdge);
+
+    public ShaperPatchProgress Apply(int maxBlocks, BuildOptions options)
+    {
+        if (maxBlocks < 1) throw new ArgumentOutOfRangeException(nameof(maxBlocks));
+        lock (gate)
+        {
+            sealedSet = true;
+            int take = Math.Min(maxBlocks, blocks.Count - next);
+            // A refusal is checked on every block of the call before anything commits: nothing of it is written.
+            for (int k = next; k < next + take; k++)
+                if (world.RefuseIn is { } zone && blocks[k].Cells.Keys.Any(c => zone.Contains(c)))
+                {
+                    Applies.Add((maxBlocks, 0, options, world.Tick, Environment.CurrentManagedThreadId));
+                    return Progress(false, true, "Zone");
+                }
+            int done = 0;
+            bool waiting = false;
+            for (int k = next; k < next + take; k++)
+            {
+                var (origin, block) = blocks[k];
+                if (world.NotLoaded?.Invoke(BoxOf(origin)) == true) { waiting = true; break; }
+                world.BeforeWrite?.Invoke(BoxOf(origin));
+                foreach (var (p, (after, expected)) in block)
+                {
+                    var now = world.Cells.TryGetValue(p, out var v) ? v : default;
+                    if (now.Raw != expected.Raw) { if (now.Raw != after.Raw) kept++; continue; }
+                    world.Cells[p] = after;
+                    world.Written[p] = after;
+                    changed++;
+                }
+                Applied.Add(origin);
+                done++;
+            }
+            next += done;
+            Applies.Add((maxBlocks, done, options, world.Tick, Environment.CurrentManagedThreadId));
+            return Progress(waiting, false, waiting ? "waiting for voxel tiles" : "");
+        }
+    }
+
+    private ShaperPatchProgress Progress(bool waiting, bool refused, string reason) =>
+        new(next, blocks.Count - next, changed, kept, waiting, refused, reason);
 }
 
 public sealed class FakeGroup(BuildOptions options) : IShaperEditGroup

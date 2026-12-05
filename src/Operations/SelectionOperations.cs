@@ -208,7 +208,7 @@ public abstract class ResizeOperation : ShaperOperation
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
         if (ctx.State.Selection is not { } s) return No(RefusalCode.NoSelection, "Select an area first.");
-        if (!OperationArgs.Count(ctx.Args, "cells", 0, 1, -100_000, 100_000, out int n))
+        if (!OperationArgs.Count(ctx.Args, "cells", 0, 1, -(int.MaxValue / 2), int.MaxValue / 2, out int n))
             return No(RefusalCode.BadArguments, "Give how many cells as a whole number.");
         var face = OperationArgs.Direction(ctx, 1, out bool all, out bool bad);
         if (bad) return No(RefusalCode.BadArguments, "Say which way: up, down, north, south, east, west" + (AllowsAll ? " or all." : "."));
@@ -216,7 +216,6 @@ public abstract class ResizeOperation : ShaperOperation
         if (!all && face is null) return No(RefusalCode.BadArguments, "Say which way: up, down, north, south, east or west.");
         ISelection changed;
         try { changed = Change(s, all ? null : face, n); }
-        catch (SelectionTooLargeException) { return No(RefusalCode.TooLarge, SelectionLimits.TooSpread(s.Shape)); }
         catch (OverflowException) { return No(RefusalCode.BadArguments, "That goes past the edge of the world."); }
         catch (ArgumentException) { return No(RefusalCode.BadArguments, "That goes past the edge of the world."); }
         // box-cap: checked before the reply counts it.

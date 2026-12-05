@@ -107,8 +107,8 @@ public sealed class BrushDabTool : IShaperTool
             return true;
         }
         if ((mods & KeyMods.Shift) == 0) return false;
-        int radius = (int)Math.Clamp(Math.Ceiling(Number("radius", Number("size", 4))), 0, 64);
-        int nextRadius = (int)Math.Clamp((long)radius + steps, 0, 64);
+        int radius = (int)Math.Clamp(Math.Ceiling(Number("radius", Number("size", 4))), 0, BrushPreset.MaxSize);
+        int nextRadius = (int)Math.Clamp((long)radius + steps, 0, BrushPreset.MaxSize);
         parameters["radius"] = parameters["size"] = nextRadius.ToString(CultureInfo.InvariantCulture);
         return true;
     }

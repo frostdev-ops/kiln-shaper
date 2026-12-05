@@ -27,6 +27,10 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
     /// <summary><see cref="SetKey"/>'s value for the game's quiet copy.</summary>
     public const string Sync = "sync";
 
+    /// <summary>The largest brush size (s8-1218, owner: no size limit; was 64). A dab reads its whole box at once, so a size
+    /// whose box one array can't hold is refused when it lands; a group with a selection limit has a smaller one.</summary>
+    public const int MaxSize = KernelArgs.NoMax;
+
     /// <summary>The server's per-player copy in <c>PlayerShaperState.Extra</c>.</summary>
     public const string StateKey = "brush.preset";
 
@@ -81,7 +85,7 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
         if (!Kinds.Contains(kind)) return null;
         static double? Num(string? s, double min, double max) =>
             s is null ? null : double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) && v >= min && v <= max ? v : double.NaN;
-        double? size = Num(d.GetValueOrDefault(Ids.Radius) ?? d.GetValueOrDefault(Ids.Size), 0, 64), strength = Num(d.GetValueOrDefault(Ids.Strength), 0, 1);
+        double? size = Num(d.GetValueOrDefault(Ids.Radius) ?? d.GetValueOrDefault(Ids.Size), 0, MaxSize), strength = Num(d.GetValueOrDefault(Ids.Strength), 0, 1);
         if (size is double.NaN || strength is double.NaN) return null;
         int? y = null;
         if (d.GetValueOrDefault(YKey) is { } yText)

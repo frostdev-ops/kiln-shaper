@@ -16,8 +16,8 @@ namespace KilnShaper.Ops;
 /// <c>sphere &lt;pattern&gt; [radius]</c>, <c>cyl &lt;pattern&gt; [radius] [height]</c>.</summary>
 public abstract class GenerateOperation : KernelOperation
 {
-    /// <summary>The largest radius.</summary>
-    public const int MaxRadius = 1024;
+    /// <summary>The largest radius (s8-1218: no limit of Shaper's own; the shape is only tested within the selection).</summary>
+    public const int MaxRadius = KernelArgs.NoMax;
 
     /// <summary>The shape.</summary>
     protected abstract GenerateKind Kind { get; }
@@ -40,8 +40,8 @@ public abstract class GenerateOperation : KernelOperation
         bool sized = ctx.Args.Has(radiusKey) || ctx.Args.Positional(1) is not null;
         int radius = 0, height = 0, thickness = 1;
         if (error is null) KernelArgs.Int(ctx, radiusKey, 1, 4, 0, MaxRadius, out radius, out error);
-        if (error is null) KernelArgs.Int(ctx, Ids.Height, 2, sel.Bounds.SizeY, 1, 4096, out height, out error);
-        if (error is null) KernelArgs.Int(ctx, Ids.Thickness, -1, 1, 1, 256, out thickness, out error);
+        if (error is null) KernelArgs.Int(ctx, Ids.Height, 2, sel.Bounds.SizeY, 1, int.MaxValue / 2, out height, out error);
+        if (error is null) KernelArgs.Int(ctx, Ids.Thickness, -1, 1, 1, KernelArgs.NoMax, out thickness, out error);
         if (pattern is null || mask is null || error is not null)
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
@@ -54,7 +54,7 @@ public abstract class GenerateOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, $"That {DisplayName.ToLowerInvariant()} doesn't fit these sizes.");
             return null;
         }
-        return new KernelCall((v, s) => ShapeOperations.Generate(v, s, mask, pattern, shape)) { Slices = true };
+        return new KernelCall((v, s) => ShapeOperations.Generate(v, s, mask, pattern, shape)) { Slices = true, Streams = true };
     }
 
     /// <summary>The shape's geometry for the selection's bounds.</summary>
@@ -75,10 +75,10 @@ public abstract class GenerateOperation : KernelOperation
                 break;
             case GenerateKind.Arch:
                 // In X/Y, standing on the floor, as deep as the selection along Z.
-                box = sized ? new SCellBox(cx - radius, b.Y, b.Z, d, height, b.SizeZ) : b.ToCore();
+                box = sized ? new SCellBox(checked(cx - radius), b.Y, b.Z, d, height, b.SizeZ) : b.ToCore();
                 break;
             default: // cylinder, cone, pyramid: on the selection's floor
-                box = sized ? new SCellBox(cx - radius, b.Y, cz - radius, d, height, d) : b.ToCore();
+                box = sized ? new SCellBox(checked(cx - radius), b.Y, checked(cz - radius), d, height, d) : b.ToCore();
                 break;
         }
         return new Generation(Kind, box, shell);

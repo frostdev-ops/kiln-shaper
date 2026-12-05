@@ -97,6 +97,73 @@ public interface IShaperWorld
     /// <summary>The first terrain or building voxel on the segment (Kiln.Queries' voxel ray; s3-brush, additive): where a
     /// brush dab lands. Props, creatures and players are not seen. Tick thread.</summary>
     ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to) => ShaperRayAnswer.Unknown("this world can't cast rays");
+
+    /// <summary>s8-1218 (additive): reads the cells of a loaded box into <paramref name="cells"/> (x fastest, then y, then z;
+    /// at least <see cref="CellBox.Count"/> long). False: a tile under the box isn't loaded (it is asked for). Kiln 32.18's
+    /// <c>Build.ReadInto</c> allocates nothing; the default copies a <see cref="Read"/>. Tick thread.</summary>
+    bool ReadInto(CellBox box, Span<Voxel> cells)
+    {
+        var read = Read(box);
+        if (read.LongLength != box.Count) throw new BuildException("The world read the wrong number of cells.");
+        read.CopyTo(cells);
+        return true;
+    }
+
+    /// <summary>s8-1218 (additive): <see cref="ReadInto"/> reads straight into the caller's buffer, with no array of its own,
+    /// so a read may take bigger parts per call (<see cref="Ops.CellIo.ReadIntoCells"/>) without large-object garbage.</summary>
+    bool ReadsInPlace => false;
+
+    /// <summary>s8-1218 (additive): this world takes prepared block writes (Kiln 32.18's <c>Build.PatchesAvailable</c>,
+    /// capability <c>build.patches</c>): a change is collected off the tick in a <see cref="NewPatchSet"/> and written a few
+    /// engine blocks a call, each block once, inside the edit's transaction. False: the chunk writes of
+    /// <see cref="WriteIfUnchanged"/> (needs <see cref="DirectCells"/> too).</summary>
+    bool PatchCells => false;
+
+    /// <summary>s8-1218 (additive): a new empty patch set for this world's grid (Kiln's <c>new BuildPatchSet(Build.Grid)</c>).
+    /// Tick thread; the set is then filled on any thread and applied on the tick.</summary>
+    IShaperPatchSet NewPatchSet() => throw new NotSupportedException("this world can't write prepared blocks");
+}
+
+/// <summary>s8-1218: cells prepared ahead for one compare-and-write (Kiln 32.18's <c>BuildPatchSet</c>), binned into the
+/// engine's commit blocks (<see cref="BlockEdge"/> cells per edge). Filled on any thread (<see cref="Add"/>), then applied on
+/// the tick a few blocks a call (<see cref="Apply"/>); the first apply seals it.</summary>
+public interface IShaperPatchSet
+{
+    /// <summary>The engine's commit block edge in cells (8 in Enshrouded).</summary>
+    int BlockEdge { get; }
+
+    /// <summary>Blocks that hold a cell of the set.</summary>
+    int Blocks { get; }
+
+    /// <summary>Cells the set holds.</summary>
+    long Cells { get; }
+
+    /// <summary>The cells of a box where <paramref name="mask"/> is true: each is written only while the world still holds
+    /// its <paramref name="expected"/> value when its block commits (a cell changed since is left alone and counted in
+    /// <see cref="ShaperPatchProgress.CellsKept"/>). Any thread; one value per cell of the box in every span.</summary>
+    void Add(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected, ReadOnlySpan<bool> mask);
+
+    /// <summary>Applies the next blocks, at most <paramref name="maxBlocks"/>, in one call (Kiln's <c>Build.ApplyPatches</c>),
+    /// with <paramref name="options"/> (a transaction's: the whole set is one undo entry). The answer is the set's totals so
+    /// far and what stopped this call. Throws as Kiln.Build's writes do (a writer fault). Tick thread.</summary>
+    ShaperPatchProgress Apply(int maxBlocks, BuildOptions options);
+}
+
+/// <summary>s8-1218: a patch set's totals after an apply (Kiln 32.18's <c>BuildPatchProgress</c>).</summary>
+/// <param name="BlocksApplied">Blocks applied so far.</param>
+/// <param name="BlocksLeft">Blocks still to apply.</param>
+/// <param name="CellsChanged">Cells changed so far.</param>
+/// <param name="CellsKept">Cells left alone because someone changed them since they were read.</param>
+/// <param name="Waiting">The call stopped at a block whose tiles aren't loaded (they are asked for); the blocks before it
+/// went.</param>
+/// <param name="Refused">The world refused the call (a zone, a base, a handler): nothing of it was written, and the set stays
+/// where it was.</param>
+/// <param name="Reason">Why the call stopped short, in the world's words (logs); empty otherwise.</param>
+public readonly record struct ShaperPatchProgress(int BlocksApplied, int BlocksLeft, long CellsChanged, long CellsKept, bool Waiting,
+    bool Refused, string Reason = "")
+{
+    /// <summary>No block is left.</summary>
+    public bool Done => BlocksLeft == 0;
 }
 
 /// <summary>What one <see cref="IShaperWorld.WriteIfUnchanged"/> did.</summary>

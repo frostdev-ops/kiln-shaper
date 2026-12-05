@@ -408,9 +408,10 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
         var spans = target.Spans ?? [];
         if (!ctx.PreviewOnly || ctx.Selection is not { } s) return (new Work(spans, -1), null);
         var box = s.Bounds;
-        if (box.Count > KernelOperation.ReadLimit) return (new Work(spans, -1), null);
+        // s8-1218: the preview counts the cells it would fill when one array holds the area (Kiln-sized reads, CellIo).
+        if (box.Count > Array.MaxLength) return (new Work(spans, -1), null);
         Voxel[] voxels;
-        try { voxels = await ctx.World.ReadAsync(box); }
+        try { voxels = await CellIo.ReadAsync(ctx, box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
             return (new Work(spans, -1), null);
@@ -437,8 +438,8 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
     /// <summary>The radius when none is given.</summary>
     public const int DefaultRadius = 8;
 
-    /// <summary>The largest radius.</summary>
-    public const int MaxRadius = 64;
+    /// <summary>The largest radius (s8-1218: no limit of Shaper's own; the basin's box must fit one array).</summary>
+    public const int MaxRadius = KernelArgs.NoMax;
 
     /// <inheritdoc/>
     public override string Id => WaterIds.Fill;
@@ -463,7 +464,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
     {
         if (!Number(ctx, Ids.Radius, 0, DefaultRadius, 1, MaxRadius, out int radius, out _))
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, $"The radius must be a whole number from 1 to {MaxRadius}.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "The radius must be a whole number from 1 up.");
             return null;
         }
         // The depth is the water's height: the tier's WaterMaxHeight bounds it (0: only the read limit below does).
@@ -482,9 +483,9 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That's past the edge of the world.");
             return null;
         }
-        if (box.Count > KernelOperation.ReadLimit)
+        if (box.Count > Array.MaxLength)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, "That's too big to fill at once. Use a smaller radius or depth.");
+            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, "That reaches too far to look at in one piece. Use a smaller radius or depth.");
             return null;
         }
         return new Target(box, 0, start, null) { Radius = radius, Depth = depth };
@@ -495,7 +496,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
     {
         var start = target.Start!.Value;
         Voxel[] voxels;
-        try { voxels = await ctx.World.ReadAsync(target.Box); }
+        try { voxels = await CellIo.ReadAsync(ctx, target.Box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
             return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed."));

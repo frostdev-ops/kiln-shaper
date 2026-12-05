@@ -261,8 +261,8 @@ public class CurveTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Curve.Create([P(0, 0, 0)], CurveSection.Flat, height: Curve.MaxHeight + 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => Curve.Create([P(0, 0, 0, size: 5)]));
         Assert.Throws<ArgumentOutOfRangeException>(() => Curve.Create([P(0, 0, 0)], (CurveSection)9));
-        // Far too big to hold: refused before any cell is counted.
-        Assert.Throws<ArgumentException>(() => Curve.Create([P(0, 0, 0), P(20_000, 0, 0)], CurveSection.Round, radius: 60));
+        // s8-1218 (owner: no size limit): far too big for the old cap, made without counting.
+        Assert.True(Curve.Create([P(0, 0, 0), P(20_000, 0, 0)], CurveSection.Round, radius: 60).EstimatedCells > 1L << 24);
         Assert.Throws<OverflowException>(() => Curve.Create([P(int.MaxValue - 1, 0, 0), P(int.MaxValue - 2, 0, 0)], CurveSection.Round, radius: 4));
     }
 
@@ -282,22 +282,23 @@ public class CurveTests
     }
 
     [Fact]
-    public void A_thin_curve_spread_across_a_huge_box_is_refused_before_counting()
+    public void A_thin_curve_spread_across_a_huge_box_is_made_without_counting()
     {
-        // Review (s7-curve): two far points make a thin tube with few cells but a vast box. Its estimate is well under
-        // MaxCells, so before the fix it was made and Count then walked buckets of tens of thousands of cells a side
-        // (minutes of server time from one typed point).
-        Assert.Throws<ArgumentException>(() => Curve.Create([P(0, 0, 0), P(200_000, 200_000, 200_000)], CurveSection.Round, radius: 0.5));
-        Assert.Throws<ArgumentException>(() => Curve.Create([P(0, 0, 0), P(2_000, 2_000, 2_000)], CurveSection.Round, radius: 0.5));
+        // s7-curve review refused these (counting walks buckets of tens of thousands of cells a side); s8-1218 (owner: no size
+        // limit) makes them, and Shaper counts off the server's tick.
+        var watch = Stopwatch.StartNew();
+        Assert.True(Curve.Create([P(0, 0, 0), P(200_000, 200_000, 200_000)], CurveSection.Round, radius: 0.5).Bounds.Count > 1L << 27);
+        Assert.True(Curve.Create([P(0, 0, 0), P(int.MaxValue / 2, 0, int.MaxValue / 2)], CurveSection.Flat, width: 2, height: 1).Bounds.SizeX > 1 << 29);
+        Assert.True(watch.ElapsedMilliseconds < 1000, $"{watch.ElapsedMilliseconds} ms");
     }
 
     [Fact]
-    public void A_curve_at_the_box_limit_counts_fast()
+    public void A_curve_in_the_old_largest_box_counts_fast()
     {
-        // The largest box allowed, as a thin diagonal: counting stays quick.
-        int side = (int)Math.Floor(Math.Cbrt(Curve.MaxBoundsCells)) - 40; // the bend bulges a little past the points
+        // The largest box allowed before s8-1218 (2^27 cells), as a thin diagonal: counting stays quick.
+        int side = (int)Math.Floor(Math.Cbrt(1L << 27)) - 40; // the bend bulges a little past the points
         var c = Curve.Create([P(0, 0, 0), P(side, side / 2, side), P(0, side, side)], CurveSection.Round, radius: 0.5);
-        Assert.True(c.Bounds.Count <= Curve.MaxBoundsCells);
+        Assert.True(c.Bounds.Count <= 1L << 27);
         var watch = Stopwatch.StartNew();
         long count = c.Count;
         watch.Stop();

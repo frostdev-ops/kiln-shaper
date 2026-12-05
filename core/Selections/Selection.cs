@@ -21,13 +21,6 @@ public enum SelectionKind
 /// Resizing a rounded shape stretches it; a sphere can become an ellipsoid.</summary>
 public sealed class Selection
 {
-    /// <summary>The most cells counting or listing a selection may look at (<see cref="ScanCells"/>): 512 × 512 × 512, or the
-    /// same room in another shape (2^27, 32 × what one change reads at once). A huge thin sphere, cylinder or outline holds few
-    /// cells but its box is walked, so it would stall whoever counts it. A curve refuses a bigger box itself
-    /// (<see cref="Curve.MaxBoundsCells"/>); Shaper refuses the other shapes a player makes over it. The shapes kernels use
-    /// inside (a generated ball clipped to the area) are not capped: they are only tested cell by cell within what was read.</summary>
-    public const long MaxBoundsCells = 1L << 27;
-
     private readonly (double X, double Z)[]? polygon;
     private readonly double radiusScale;
     /// <summary>Geometry kind.</summary>
@@ -120,7 +113,7 @@ public sealed class Selection
     /// <summary>The cell tests listing this selection's cells takes, known before anything is counted: none for a box (its count
     /// is its size), its box for a sphere or a cylinder, its box times a quarter of its corners (rounded up) for an outline
     /// (each test looks at every edge), and about its estimated cells for a curve, which skips the empty parts of its box.
-    /// Compare it with <see cref="MaxBoundsCells"/> before counting a shape someone else made.</summary>
+    /// s8-1218: no shape is capped by it any more (counting runs off the server's tick); it says what counting costs.</summary>
     public long ScanCells => Kind switch
     {
         SelectionKind.Cuboid => 0,

@@ -362,12 +362,13 @@ public sealed class PerfModTests
     public async Task Without_direct_cells_a_selection_whose_border_goes_past_the_read_limit_is_refused_in_plain_words()
     {
         // review: a world without transactions reads the whole box in one Kiln.Build call, which refuses over 4,194,304
-        // cells; the player hears the limit, not "is it loaded?".
+        // cells; the player hears plain words, not "is it loaded?". s8-1218: no number (it isn't a limit a player has; only
+        // a game without Kiln 32.18's transactions, which Shaper 1.2.0 no longer runs on, gets here).
         world.OccupancyFromVoxel = true;
         await Select(0, 10, 0, 255, 73, 255);
         var r = await Run("set", RequestFlags.Preview, 0, "pattern=9");
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Contains("4,194,304", r.Text);
+        Assert.Equal("Set can't work on an area this big in one piece. Select less, or split it in parts.", r.Text.Replace("Fill", "Set"));
     }
 
     // ---- review: cancels ----

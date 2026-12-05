@@ -16,19 +16,15 @@ namespace KilnShaper.Adapters;
 /// rebuilds it from the bounds, the radius scale and the outline's corners (a resized outline's corners are rounded to
 /// cells, a resized non-cube sphere keeps its box but loses a radius scale other than 1: core has no public way to build
 /// those, see the HANDOFF's follow-ups). A curve (s7-curve) is core's curve selection; its wire form always comes from the
-/// curve itself (points, thickness, loop), so every change round-trips exactly. box-cap: a sphere, cylinder or outline over
-/// <see cref="SelectionLimits.MaxBoundsCells"/> is never made (built, grown or stretched), so nothing counts one.</summary>
+/// curve itself (points, thickness, loop), so every change round-trips exactly. s8-1218: no shape is capped; counting a big
+/// one runs off the server's tick.</summary>
 public sealed class CoreSelection : ISelection, IGrowsAllSides
 {
     private readonly SelectionWire wire;
     private long count = -1;
 
-    /// <exception cref="SelectionTooLargeException">A sphere, cylinder or outline whose cell tests are over
-    /// <see cref="SelectionLimits.MaxBoundsCells"/> (box-cap: refused before anything counts it; a curve checks its own box).</exception>
     private CoreSelection(CoreSel core, SelectionWire wire)
     {
-        if (core.Kind is not (CoreKind.Cuboid or CoreKind.Curve) && core.ScanCells > SelectionLimits.MaxBoundsCells)
-            throw new SelectionTooLargeException();
         Core = core;
         this.wire = wire;
     }
@@ -139,14 +135,8 @@ public sealed class CoreSelection : ISelection, IGrowsAllSides
     /// enclosing an area).</exception>
     public static ISelection FromWire(SelectionWire w)
     {
-        // review: a box whose cell count doesn't fit a long can't become a core box at all (its checked count throws); it is
-        // spread too far, so say that (the constructor's exact check covers the rest).
-        if (w.Shape is SelectionShape.Ellipsoid or SelectionShape.Cylinder && Cells(w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ) > SelectionLimits.MaxBoundsCells)
-            throw new SelectionTooLargeException();
-        if (w.Shape == SelectionShape.PolygonPrism && w.Polygon.Count > 0 &&
-            Cells((long)w.Polygon.Max(p => p.X) - w.Polygon.Min(p => p.X) + 1, w.Bounds.SizeY, (long)w.Polygon.Max(p => p.Z) - w.Polygon.Min(p => p.Z) + 1)
-                > SelectionLimits.MaxBoundsCells)
-            throw new SelectionTooLargeException();
+        // s8-1218: no size cap; a box whose cell count doesn't fit a long can't become a core box at all (its checked count
+        // throws OverflowException: the wire doesn't fit together).
         var box = w.Bounds.ToCore();
         CoreSel core;
         switch (w.Shape)
@@ -157,8 +147,6 @@ public sealed class CoreSelection : ISelection, IGrowsAllSides
                 if (Math.Abs(w.RadiusScale - 1) > 1e-9 && box.SizeX == box.SizeY && box.SizeY == box.SizeZ && box.SizeX % 2 == 1)
                 {
                     int extent = box.SizeX / 2;
-                    double side = 2 * Math.Ceiling(w.RadiusScale * extent) + 1;
-                    if (double.IsFinite(side) && side * side * side > SelectionLimits.MaxBoundsCells) throw new SelectionTooLargeException();
                     core = CoreSel.Sphere(new SCellPos(box.X + extent, box.Y + extent, box.Z + extent), w.RadiusScale * extent);
                 }
                 else core = CoreSel.Ellipsoid(box);
@@ -187,8 +175,6 @@ public sealed class CoreSelection : ISelection, IGrowsAllSides
         SelectionFactory.Register(SelectionShape.PolygonPrism, FromWire);
         SelectionFactory.Register(SelectionShape.Curve, FromWire);
     }
-
-    private static Int128 Cells(long x, long y, long z) => (Int128)Math.Max(0, x) * Math.Max(0, y) * Math.Max(0, z);
 
     private ISelection Resized(CoreSel resized)
     {

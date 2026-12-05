@@ -9,16 +9,17 @@ namespace KilnShaper.Share;
 /// Kiln v1 encoding and the complete bounded cell payload before any import, export or byte hand-off.</summary>
 public static class ShareFiles
 {
-    public const int MaxFileBytes = 8 << 20;
-    public const int MaxHeaderBytes = 2 << 20;
-    public const int MaxProps = 4096;
+    // s8-1218 (owner: no size caps): a blueprint file may be as large as one .NET byte array holds; the checks below are
+    // only that it is well formed (framing, a size that matches its data, valid objects).
+    public const int MaxFileBytes = 0x7FFFFFC7; // Array.MaxLength
+    public const int MaxHeaderBytes = MaxFileBytes - 20;
 
     public static byte[] Prefix(byte[] file)
     {
         if (file.Length < 20 || !file.AsSpan(0, 8).SequenceEqual("KSCHEM\r\n"u8) || BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(8)) != 1)
             throw new InvalidDataException("This is not a Kiln blueprint file.");
         uint json = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12));
-        if (json == 0 || json > MaxHeaderBytes || json + 20 > file.Length) throw new InvalidDataException("The blueprint header is too large or incomplete.");
+        if (json == 0 || json > MaxHeaderBytes || json + 20L > file.Length) throw new InvalidDataException("The blueprint header is too large or incomplete.");
         return file[..((int)json + 20)];
     }
 
@@ -31,7 +32,7 @@ public static class ShareFiles
         var header = SchematicHeaders.Read(nonSeeking);
         if ((long)prefix.Length + header.PackedLength != fileLength) throw new InvalidDataException("The blueprint file has missing or extra bytes.");
         if (maxCells > 0 && header.CellCount > maxCells) throw new InvalidDataException($"This blueprint has {header.CellCount:N0} cells. Your limit is {maxCells:N0} cells.");
-        if (header.CellSize != .5 || header.PropCount > MaxProps) throw new InvalidDataException("The blueprint uses an unsupported size or too many objects.");
+        if (header.CellSize != .5 || header.PropCount < 0) throw new InvalidDataException("The blueprint uses an unsupported size or an invalid object count.");
         try
         {
             using var json = JsonDocument.Parse(prefix.AsMemory(16, prefix.Length - 20)); var root = json.RootElement;
@@ -67,7 +68,6 @@ public static class ShareFiles
 
     public static SchematicHeader Validate(byte[] file, long maxCells = 0)
     {
-        if (file.Length > MaxFileBytes) throw new InvalidDataException("The blueprint file is larger than 8 MiB.");
         var prefix = Prefix(file); var header = Header(prefix, file.Length, maxCells);
         // A one-byte source prevents DeflateStream read-ahead from hiding trailing compressed streams or junk.
         using var packed = new ExactDeflateSource(file, prefix.Length, file.Length - prefix.Length);
@@ -86,7 +86,7 @@ public static class ShareFiles
     public static byte[] Read(string path)
     {
         using var stream = File.OpenRead(path);
-        if (stream.Length > MaxFileBytes) throw new InvalidDataException("The blueprint file is larger than 8 MiB.");
+        if (stream.Length > MaxFileBytes) throw new InvalidDataException("The blueprint file is too large to read at once.");
         var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes); Validate(bytes); return bytes;
     }
 

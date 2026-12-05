@@ -112,7 +112,10 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
         if (ctx.PreviewOnly)
             return Done("Release this saved area? The ground there goes back to how the game made it at the next restart.",
                 PreviewMarkers.Box(box, ctx.World, "Release saved area"));
-        long chunks = ctx.World.Release(box);
+        // review (s8-1218, no size limit): Build.Release takes a box Kiln.Build's calls take (4,194,304 cells, 4,096 a side);
+        // a selection, or a kept area recorded from a big edit, goes in such parts.
+        long chunks = 0;
+        foreach (var part in KilnShaper.Ops.CellIo.KilnParts(box)) chunks += ctx.World.Release(part);
         services.Kept.Forget(box);
         services.Log($"Kiln Shaper: {ctx.Caller.Name} released kept area {box} ({chunks} chunks).");
         return Done("Released. The ground there goes back to how the game made it at the next restart, unless a base covers it. "

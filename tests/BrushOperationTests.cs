@@ -195,7 +195,7 @@ public sealed class BrushOperationTests
     [InlineData("strength=NaN")]
     [InlineData("strength=Infinity")]
     [InlineData("size=-1")]
-    [InlineData("size=65")]
+    [InlineData("size=1e12")] // s8-1218: no size cap of Shaper's own (was 64)
     [InlineData("falloff=unknown")]
     [InlineData("at=bad")]
     [InlineData("center=2147483647,0,0")]
@@ -272,5 +272,22 @@ public sealed class BrushOperationTests
         result = await Run(Root, RequestFlags.None, "kind=dig", "at=0,0,0", "size=1");
         Assert.Equal(RefusalCode.Protected, result.Code);
         Assert.Empty(world.Reads);
+    }
+
+    // review (s8-1218, no brush size cap): a dab's box is (2 × size + 1)³ cells; past about 1,000,000 that count wraps a long,
+    // so a group's cell limit was waved through and the read went wild. A dab whose box one array can't hold never works:
+    // it is refused in plain words before any box math, for every group.
+    [Fact]
+    public async Task A_brush_too_big_to_work_in_one_piece_is_refused_plainly_before_its_box_overflows()
+    {
+        settings.Builder.MaxSelectionCells = 1_000_000;
+        foreach (var player in new[] { Builder, Root })
+        {
+            var r = await Run(player, RequestFlags.None, "kind=add", "at=0,0,0", "size=3000000", "material=9");
+            Assert.Equal(RefusalCode.TooLarge, r.Code);
+            Assert.DoesNotContain("failed", r.Text);
+        }
+        Assert.Empty(world.Reads);
+        Assert.Empty(world.Jobs);
     }
 }

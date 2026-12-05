@@ -162,7 +162,7 @@ public sealed class BrushItemTests : IDisposable
         Assert.Equal(preset, BrushPreset.Parse(preset.Text));
         Assert.Null(BrushPreset.Parse(""));
         Assert.Null(BrushPreset.Parse("kind=wobbly"));
-        Assert.Null(BrushPreset.Parse("kind=add;radius=99"));
+        Assert.Null(BrushPreset.Parse("kind=add;radius=1e12")); // s8-1218: 99 is fine now (no cap of 64)
         using var kiln = new Kiln.TestKit.KilnHarness();
         kiln.Run(() =>
         {
@@ -343,7 +343,7 @@ public sealed class BrushItemTests : IDisposable
     }
 
     [Theory]
-    [InlineData("65")]
+    [InlineData("size=1e12")] // s8-1218: no size cap of Shaper's own (was 64), only what an int holds
     [InlineData("size=-1")]
     [InlineData("strength=1.5")]
     [InlineData("strength=NaN")]

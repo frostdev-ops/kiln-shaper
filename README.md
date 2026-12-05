@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/frostdev-ops/kiln-shaper?include_prereleases&sort=date&style=for-the-badge&label=release&labelColor=1a120e&color=ff6a1a"></a>
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/frostdev-ops/kiln-shaper/total?style=for-the-badge&label=downloads&labelColor=1a120e&color=e5530a"></a>
-  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.17 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.17%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
+  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.18 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.18%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
   <br>
   <a href="https://discord.gg/7pjr8SMTfU"><img alt="Discord" src="https://img.shields.io/discord/1568454645683195976?style=for-the-badge&logo=discord&logoColor=white&label=discord&labelColor=1a120e&color=5865F2"></a>
   <a href="https://ko-fi.com/frostdev_ops"><img alt="Support Kiln on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support%20Kiln-f9c74f?style=for-the-badge&logo=kofi&logoColor=white&labelColor=1a120e"></a>
@@ -49,7 +49,7 @@ game and the world is yours to shape.
 - **Clearing takes the objects too.** `//set air`, **Clear** (`//excavate`) and the <kbd>Delete</kbd> key also remove
   the furniture, props, crafting stations, chests, trees, bushes, rocks and loose pickups in the area, in the same undo
   step. The preview marks each one with a red post. Add `props=no` to leave them where they are. A chest or station
-  with items in it stays unless you add `confirm`, because removing it destroys the items (undo brings it back empty).
+  with items in it stays unless you add `confirm`, because its items go with it (undo brings the items back).
 - **Shapes:** a ball, hollow ball, oval, round column, cone, pyramid, arch, thick line, or a room (solid, four walls or
   a floor, square or round), in any material or a mix of materials.
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
@@ -215,7 +215,7 @@ protected things (admins), `-r` props give their item back when taken apart.
 | | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
 | | Ground: `//excavate [ground\|blocks\|all] [props=no] [confirm]` (all: objects too) · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
 | | Water: `//set water` (your area) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
-| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size 0-64> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
+| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
 | **Clipboard** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction] [confirm]` |
 | **Blueprints** | `//bp list` · `//bp save <name>` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
 | **Props** | `//prop-place` · `//prop-move [confirm]` · `//prop-rotate [confirm]` · `//prop-duplicate` · `//prop-delete [confirm]` · `//props-select` · `//props-walls`. Move, turn, copy and remove work on every object, trees and stations too. The Props card is the easy way, and <kbd>F</kbd> / <kbd>C</kbd> / <kbd>E</kbd> pick up, copy and place more by hand (Keys and mouse) |
@@ -227,7 +227,7 @@ protected things (admins), `-r` props give their item back when taken apart.
 
 ## For server owners
 
-**Install** Kiln 0.2.0-dev.32.17 or newer and Kiln Shaper on the server and in every player's game. A player who joins
+**Install** Kiln 0.2.0-dev.32.18 or newer and Kiln Shaper on the server and in every player's game. A player who joins
 without it is told what's missing, and the launcher offers the server's mods. A host has every part of Shaper.
 
 **Who may use it.** The host and Kiln admins can use everything. Give other players the nodes in
@@ -256,16 +256,19 @@ everyone else gets **builder**.
 
 | Tier | Largest area (cells) | Changes a minute | Brush dabs a second | Water columns an edit | Water height (cells) | Water columns a tick | Other defaults |
 |---|---|---|---|---|---|---|---|
-| admin | 4,194,304 | no limit | no limit | no limit | no limit | 64 | every tab |
-| trusted | 1,048,576 | 120 | 20 | 8,192 | 128 | 32 | |
-| builder | 262,144 | 60 | 10 | 4,096 | 128 | 16 | |
-| limited | 32,768 | 20 | 5 | 1,024 | 64 | 8 | own bases only, no props, no Blueprint imports |
+| admin | no limit | no limit | no limit | no limit | no limit | 64 | every tab |
+| trusted | no limit | 120 | 20 | no limit | no limit | 32 | |
+| builder | no limit | 60 | 10 | no limit | no limit | 16 | |
+| limited | no limit | 20 | 5 | no limit | no limit | 8 | own bases only, no props, no Blueprint imports |
 
-Each tier also has `maxPropsPerEdit` (the most objects one change may place, move or remove, `//set air`, Clear, cut
-and paste included; admin no limit, others 2,000; 0 means no limit), `ownBasesOnly`, `noProps`, `noSchematicImport` and `tabs` (all tiers but
-admin leave out Chests, Zones and Tuning). A cell is a 0.5 m cube. `waterColumnsPerEdit` is how many 0.5 m squares of
-water one water edit may fill or drain, and `waterMaxHeight` how many cells tall (it also caps `//drain`'s radius and
-`//fill water`'s depth); 0 means no limit. Kiln sets no water limits of its own, so these are where you set them.
+**There is no size limit by default.** Set `maxSelectionCells` on a tier to cap the cells one change may touch (a
+server whose file already has a number keeps it). A very big edit can run for a long time, use a lot of memory, and
+stall or crash the server or a player's game: if you'd rather nobody tried, set a limit. Each tier also has
+`maxPropsPerEdit` (the most objects one change may place, move or remove, `//set air`, Clear, cut and paste included),
+`ownBasesOnly`, `noProps`, `noSchematicImport` and `tabs` (all tiers but admin leave out Chests, Zones and Tuning). A
+cell is a 0.5 m cube. `waterColumnsPerEdit` is how many 0.5 m squares of water one water edit may fill or drain, and
+`waterMaxHeight` how many cells tall (it also caps `//drain`'s radius and `//fill water`'s depth). For every one of
+these, 0 means no limit, and 0 is the default. Kiln sets no water limits of its own, so these are where you set them.
 `waterColumnsPerStep` (1 to 256) is how many columns the server pours or drains each tick: Kiln reads each column over
 its height before and after it writes, so a bigger number finishes a big water edit sooner but makes each server tick
 longer. The defaults keep a tick's water work small.
@@ -275,7 +278,8 @@ longer. The defaults keep a tick's water work small.
 | File | Setting | Default |
 |---|---|---|
 | `kiln-shaper-server.json` | `temporaryByDefault`: new changes go at the next restart | `false` |
-| | `historyEntries` / `historyCells`: undo history kept per player | 64 / 25,165,824 |
+| | `historyEntries` / `historyCells`: undo history kept per player (the newest change always stays undoable, however big) | 64 / 25,165,824 |
+| | `editPartCells`: how many cells a very big edit reads at a time (32,768 to 67,108,864) | 4,194,304 |
 | | `previewFaces`: the most faces one preview sends | 50,000 |
 | | `schematicMemoryMiB`: memory for Blueprints players send, all together | 256 |
 | | `unsafeProps`: more props to leave out of the picker | empty |
@@ -319,8 +323,6 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
 - **Water editing depends on the server's game build.** On a game build where Kiln can't edit water, Shaper says
   "Water editing isn't available on this server's game build."
 - **Each brush dab is its own undo step.** Kiln can't join a held stroke into one step yet.
-- **Removing a loot chest forgets its loot settings.** `//undo` brings a removed chest back, but as a plain chest: Kiln
-  doesn't keep a removed chest's settings in the history yet. Changing or clearing a chest's settings undoes fully.
 - **Resized props after a restart** show at their size, but the game gives them their normal size to bump into.
 - **Picking an object up by hand places a fresh one.** Kiln can't move an object in place yet (the game builds a fixed
   object's collision once), so putting one down removes it and places a new one in one undo step. An object with items,
@@ -329,17 +331,19 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
 - **The aimed object's name** shows up to a second after you aim at it (it rides on the once-a-second wall check), and
   the server finds the object nearest the point you aim at, within 2 m of it.
 - **A prop stretched unevenly** (taller than it is wide, say) can't be moved, turned or copied: it stays where it is
-  (copies leave it out), and the reply says so. The game places a prop at one size.
-- **Undo may bring a resized object back at its usual size.** For now Kiln's undo only puts back sizes Kiln set, so a
-  tree, bush or rock (each grows at its own size), or a prop resized some other way, can come back at its usual size
-  after you undo its removal or move. Copy and paste keep each one's size; the reply says when undo might not.
-- **One change takes up to 16,384 objects,** like a copy. Select less for a bigger forest, or add `props=no`. The
-  objects go in the same undo step as the ground, which today means one server tick; spreading them over several is
-  planned.
-- **A removed chest's items are gone.** Clearing or cutting a chest with items needs `confirm`, and undo brings the
-  chest back empty.
-- **Not yet checked in a running game:** whether a removed tree grows back after a server restart, and whether players
-  far away still see it until they come closer.
+  (copies leave it out), and the reply says so. The game places a prop at one size. `//set air` still clears it, and
+  undo brings it back unstretched.
+- **Very big edits take time and memory.** There's no size limit by default, so a map-sized edit runs until it's done
+  (in parts of 4,194,304 cells, the most Kiln takes at a time, all in one undo step) and can stall or crash a server or
+  a game. Smoothing, flattening, raising and lowering look at their whole area at once, and so does any edit that only
+  changes the surface (`mask=surface`), so they stop at about two billion cells. Clearing takes objects a few dozen a server tick, in the same undo step as the ground.
+- **Blueprints hold up to 4,194,304 cells** for now: that's the most Kiln's Blueprint files take. Save a bigger area in
+  parts, or use copy and paste, which has no limit.
+- **A chest with items needs `confirm`** to be cleared, cut or moved. Undo brings it back with its items and loot
+  settings, but Shaper still asks first until a running game shows that the game doesn't also drop them on the ground.
+  Without `confirm`, a chest that gets items after you typed the command stays where it is.
+- **Not yet checked in a running game:** whether a removed tree grows back after a server restart, whether players
+  far away still see it until they come closer, and whether undoing a cleared chest gives its items back exactly once.
 - **Blueprints exported for a data pack** place their props at normal size: the game's structures keep no prop size.
 - **Props keep the size they were saved at, however large.** Server owners decide who may paste Blueprints.
 - **History is per session.** It is gone when the server restarts or when you leave.
@@ -348,15 +352,16 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
 - **Saving a Blueprint** is a command for now: `//bp save <name>`, then **Save to this PC** in the Blueprints card.
 - **Controllers** can switch tools and step back in the card; the tool ring needs a mouse.
 - **Curves** hold up to 256 points. A round curve's radius goes from 0.5 to 64 cells; a flat one is 1 to 128 cells wide
-  and tall, and `size=` sets a point's thickness from 10% to 400%. A curve far bigger than your selection limit is
-  refused as you place the point that makes it so, and so is a curve spread over a box bigger than 512 × 512 × 512
-  cells (or the same room in another shape). Curve clicks, slider moves and wheel notches count against your brush rate.
-- **Spheres, cylinders and outlines** have the same box cap as curves (512 × 512 × 512 cells, or the same room in
-  another shape; an outline with more than four corners gets a quarter of the room per four corners). One whose box
-  holds more than four times your selection limit is refused too, before the server counts it.
-- **A change looks at the whole box around a curve.** A very long curve that runs diagonally and climbs can be refused
-  as too big at once, though it holds few cells: split it into shorter curves. Base and kept-area checks use that box
-  too.
+  and tall, and `size=` sets a point's thickness from 10% to 400%. When your group has a selection limit, a curve far
+  bigger than it is refused as you place the point that makes it so. Curve clicks, slider moves and wheel notches count
+  against your brush rate.
+- **Spheres, cylinders and outlines** can be spread as far as you like. When your group has a selection limit, one
+  whose box holds more than four times that limit is refused before the server counts it (an outline with more than
+  four corners gets a quarter of the room per four corners). A thin shape spread across a vast box takes the server a
+  while to count, in the background.
+- **A change looks at the whole box around a curve.** A very long curve that runs diagonally and climbs works on a big
+  box though it holds few cells, so it takes longer, and with a selection limit set it can be refused as too big at
+  once: split it into shorter curves. Base and kept-area checks use that box too.
 - **Sweeping a free curve** reads where you aim up to 30 times a second (fewer for players with a lower brush rate),
   so sweep slowly through tight bends.
 - **Zones** can be a box, a ball or a round column, not an oval, an outline or a curve. Props are placed at their mirrored
@@ -405,7 +410,7 @@ groups follow each action's tab. Nothing lists the actions by hand.
 ## Build from source
 
 You need the .NET 10 SDK. Kiln's packages come from Kiln's public SDK feed, set in `nuget.config`
-(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.17/sdk/feed/index.json`); everything else from nuget.org. Run every
+(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.18/sdk/feed/index.json`); everything else from nuget.org. Run every
 command from the repo's root or the named folder: the Kiln SDK writes the zip relative to where you are.
 
 ```sh
@@ -480,8 +485,10 @@ Write the test first: kernels against fixed cell arrays, actions against the fak
 | `BuildCursor`, `HammerMaterials`, `ScaledShapes` | Free hammer placement, hammer material, the bigger pieces |
 | `LootChests`, `RuleZones`, `AltarClasses`, `Rules` | Loot chests, zones, Architect altars, tool tuning |
 
-Shaper 1.1.0 needs Kiln 0.2.0-dev.32.17 (mod API 0.2.45). `Kiln.Water`, `BuildOptions.Scale`, `LootChests.SetPolicy`,
-`Arg.Suggest` and `GameInput.HeldItem` are new in that release; the rest has been in Kiln since 0.2.0-dev.32.16. See the
+Shaper 1.2.0 needs Kiln 0.2.0-dev.32.18. `BuildPatchSet`, `Build.ApplyPatches`, `Build.ReadInto`, `Build.TryRemoveProp`,
+`BuildOptions.KeepFilledContainers` and `TemplateInfo.Family` are new in that release; `Kiln.Water`,
+`BuildOptions.Scale`, `LootChests.SetPolicy`, `Arg.Suggest` and `GameInput.HeldItem` came in 0.2.0-dev.32.17; the rest
+has been in Kiln since 0.2.0-dev.32.16. See the
 [Kiln API reference](https://frostdev.io/kiln/api/).
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>

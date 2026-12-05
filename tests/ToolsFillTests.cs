@@ -223,6 +223,7 @@ public sealed class ToolsFillTests
         Assert.Empty(world.Jobs);
 
         PitWorld(Root);
+        // A world without direct cells writes a fill as one Kiln.Build job, which takes up to 4,194,304 cells.
         var huge = await Fill(Root, RequestFlags.None, "5", "200", "200");
         Assert.False(huge.Ok);
         Assert.Equal(RefusalCode.TooLarge, huge.Code);

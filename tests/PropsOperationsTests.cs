@@ -250,7 +250,7 @@ public sealed class PropsOperationsTests
     }
 
     [Fact]
-    public async Task Removing_scaled_props_warns_that_undo_may_bring_them_back_at_their_usual_size()
+    public async Task Removing_scaled_props_without_prop_scale_warns_that_undo_brings_them_back_at_the_normal_size()
     {
         var f = new PropsFixture();
         f.Props.ScaleAvailable = false; // a game build without Kiln's build.prop_scale
@@ -261,7 +261,8 @@ public sealed class PropsOperationsTests
         Assert.Null(refusal);
         var result = await op.RunAsync(ctx);
         Assert.True(result.Ok);
-        Assert.Contains("1 resized object may come back at its usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
+        // s8-1218: Kiln 32.18's undo puts a size back only where a placement can set it (build.prop_scale on).
+        Assert.Contains("1 resized object comes back at the normal size if you undo", result.Text);
         Assert.Equal(0, f.World.Groups);
         Assert.Empty(f.Props.Removed);
     }
@@ -393,6 +394,17 @@ internal sealed class PropsBackendFake : IPropWorld
     /// <summary>prop-hands review: entities whose removal Kiln refuses.</summary>
     public readonly HashSet<EntityId> RefuseRemove = [];
     public bool Remove(EntityId e, BuildOptions o) { LastOptions = o; if (RefuseRemove.Contains(e)) return false; Removed.Add(e); return Live.Remove(e); }
+    /// <summary>s8-1218: every <see cref="TryRemove"/>, with its keep-filled switch.</summary>
+    public readonly List<(EntityId Entity, bool KeepFilled)> TryRemovals = [];
+    /// <summary>s8-1218: what Kiln 32.18's keep-filled check finds right at the removal (Shaper's check a moment earlier
+    /// found these empty): with the switch on, the object stays and this is the answer.</summary>
+    public readonly Dictionary<EntityId, PropRemoval> FilledAtRemoval = [];
+    public PropRemoval TryRemove(EntityId e, BuildOptions o, bool keepFilled)
+    {
+        TryRemovals.Add((e, keepFilled));
+        if (keepFilled && FilledAtRemoval.TryGetValue(e, out var kept)) { LastOptions = o; return kept; }
+        return Remove(e, o) ? PropRemoval.Removed : PropRemoval.Failed;
+    }
     /// <summary>prop-hands: a Kiln with an in-place move (Build.SetPropTransform): the same entity moves.</summary>
     public bool MoveInPlaceAvailable { get; set; }
     public string? RefuseMoveInPlace;

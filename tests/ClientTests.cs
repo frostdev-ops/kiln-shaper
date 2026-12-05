@@ -32,6 +32,8 @@ public sealed class ClientTests
         Assert.True(normal.Pointer);
         Assert.DoesNotContain(ShaperInput.Left, normal.Keys);
         Assert.Contains(new KeyChord(ShaperInput.Z, KeyMods.Ctrl), normal.Chords);
+        Assert.Empty(normal.HoldActions);
+        Assert.Equal([GameAction.Dodge], ShaperInput.Options(false, true, _ => { }, _ => { }, _ => { }, holdEvade: true).HoldActions);
     }
 
     private sealed class Wheeler(bool takes, bool onlyVertical = false) : IShaperClientFeature

@@ -37,7 +37,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// one area rule (<see cref="AreaObjects"/>), in the same undo entry as the cells.</summary>
     protected KernelOperation(IPropWorld objects) => this.objects = objects;
 
-    /// <summary>The most cells one kernel run reads (Kiln.Build's largest read box).</summary>
+    /// <summary>The most cells one Kiln.Build call takes (its box check: 4,194,304 cells, at most 4,096 per axis). s8-1218: no
+    /// longer a limit on edits; Shaper splits every read, load and write into calls this size. Only a world without
+    /// direct cells (no Kiln Shaper 1.2.0 supports one) reads a change's box in one call.</summary>
     public const long ReadLimit = 1L << 22;
 
     /// <summary>Building-material cells with zero paint whose occupancy is asked of Kiln.Build per run; beyond this they
@@ -97,18 +99,6 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             refusal = tooMany;
             return OperationFootprint.None;
         }
-        // A technical cap, only for a world without transactions (Kiln.Build before 32.16, the fakes). There the removals
-        // must share the cell job's undo step, which means one server tick: StartJob refuses a caller's transaction
-        // (Kiln.Build/Jobs.cs:266 at 7e64d38d), so the removals can only join the job's own one through job.Options, and
-        // the job commits that transaction as soon as its cells are written, so they can't wait for later ticks. On a
-        // world with transactions (DirectCells) perf-mod writes the cells in paced chunks on one transaction and the
-        // removals go on it too, at most EditObjectsPerTick a tick (WithObjectsPaced), so there is no cap.
-        if (!context.World.DirectCells && pick.Taken.Length > ClipboardStore.MaxProps)
-        {
-            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"That's {pick.Taken.Length:N0} objects; one change takes up to {ClipboardStore.MaxProps:N0}. Select less, or add props=no."));
-            return OperationFootprint.None;
-        }
         picks.AddOrUpdate(context, pick);
         return pick.Taken.Length == 0 ? footprint
             : footprint with { Box = ClipboardProps.Envelope(context, s.Bounds, pick.Taken.Select(p => p.Position)) };
@@ -117,6 +107,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <inheritdoc/>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
+        // s8-1218: a very big run of a kernel that allows it goes in parts (bounded memory); null: it can't after all.
+        if (ctx.Selection is { } big && Prepare(ctx, out _) is { } call && KernelStream.Wanted(ctx, call, big.Bounds) &&
+            await RunInParts(ctx, call, big) is { } inParts)
+            return inParts;
         var (plan, refusal) = await Plan(ctx);
         if (plan is null) return refusal!;
         using var owned = plan;
@@ -142,6 +136,56 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         return await WithObjects(ctx, plan, pick, counts, data);
     }
 
+    /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no
+    /// cells (too many to draw); an apply writes part after part on one transaction, objects first. Null when the kernel turns
+    /// out not to go in parts (nothing is written then: it is known at the first part).</summary>
+    private async Task<OperationOutcome?> RunInParts(OperationContext ctx, KernelCall call, ISelection selection)
+    {
+        var stream = new KernelStream(ctx, call, CoreOf(selection), selection.Bounds, Border);
+        var first = await stream.Next();
+        if (stream.NotInParts) return null;
+        if (stream.Error is { } error)
+            return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} can't do that here: {Plain(error)}");
+        if (first is null && stream.Stopped is not null)
+            return OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed.");
+        ctx.Cancel.ThrowIfCancellationRequested();
+        var pick = picks.TryGetValue(ctx, out var picked) ? picked : AreaObjectPick.None;
+        picks.Remove(ctx);
+        using var owned = first ?? KernelPlan.Empty;
+        if (ctx.PreviewOnly)
+        {
+            for (var part = await stream.Next(); part is not null; part = await stream.Next()) part.Dispose();
+            ctx.Cancel.ThrowIfCancellationRequested();
+            if (stream.Error is { } later)
+                return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} can't do that here: {Plain(later)}");
+            if (stream.Stopped is not null)
+                return OperationOutcome.Refused(RefusalCode.Unavailable, "Part of the world there couldn't be read (is it loaded?).");
+        }
+        if (stream.Count == 0 && pick.Taken.Length == 0 && (ctx.PreviewOnly || first is null))
+            return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} would change nothing here." + pick.Note);
+        var data = PartsData(stream);
+        if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
+        if (ctx.PreviewOnly)
+        {
+            data.Set("faces", 0);
+            string preview = string.Create(CultureInfo.InvariantCulture,
+                $"{DisplayName} would {What(stream.Count, Counts(stream.Count, stream.Added, stream.Removed, stream.Repainted), pick.Taken.Length)}. That's too big to show cell by cell; it goes in {stream.Total:N0} parts.");
+            return OperationOutcome.Done(preview + pick.Note, data: data);
+        }
+        if (pick.Taken.Length > 0) return await WithObjectsPaced(ctx, owned, pick, "", data, stream);
+        var done = Stopped(await CellIo.WriteAsync(ctx, owned, more: stream.Next), stream);
+        var result = OperationOutcome.FromJob(done, $"{DisplayName}: changed {Counts(stream.Count, stream.Added, stream.Removed, stream.Repainted)}." + pick.Note);
+        return result.Ok ? result with { Data = PartsData(stream) } : result;
+    }
+
+    /// <summary>s8-1218: a run in parts that stopped before its last part (one couldn't be read) is partial: what was written
+    /// stays as one undo step, and the reply says it stopped partway.</summary>
+    private static JobOutcome Stopped(JobOutcome done, KernelStream stream) =>
+        stream.Stopped is { } why && done.Succeeded ? done with { Succeeded = false, Reason = why, Partial = true } : done;
+
+    private static ShaperArgs PartsData(KernelStream stream) => new ShaperArgs().Set("cells", stream.Count).Set("added", stream.Added)
+        .Set("removed", stream.Removed).Set("repainted", stream.Repainted).Set("parts", stream.Total);
+
     /// <summary>Cells and objects as one Kiln.Build job: one undo entry, named for what it did.</summary>
     private async Task<OperationOutcome> WithObjects(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data)
     {
@@ -164,7 +208,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         // Start once, then join the removals through that job's own transaction before yielding to the tick.
         var job = ctx.World.StartJob(box, plan.Edit, ctx.Edit);
         using var cancel = ctx.Cancel.Register(job.Cancel);
-        int removed = 0;
+        int removed = 0, holds = 0, unreadable = 0;
         string? failure = null;
         try
         {
@@ -172,8 +216,12 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             foreach (var p in still)
             {
                 ctx.Cancel.ThrowIfCancellationRequested();
-                if (!world.Remove(p.Entity, options)) { failure = "An object couldn't be removed."; break; }
-                removed++;
+                // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object.
+                var r = world.TryRemove(p.Entity, options, keepFilled: !confirmed);
+                if (r == PropRemoval.HoldsItems) holds++;
+                else if (r == PropRemoval.ItemsUnreadable) unreadable++;
+                else if (r != PropRemoval.Removed) { failure = "An object couldn't be removed."; break; }
+                else removed++;
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { failure = e is OperationCanceledException ? "Canceled." : "The objects couldn't be removed."; }
@@ -187,6 +235,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         var result = await job.Completed;
         ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, DisplayName);
+        note += AreaObjects.ItemsNote(ctx, holds, unreadable);
         var outcome = OperationOutcome.FromJob(result, $"{DisplayName}: {What(plan.Count, counts, removed, done: true)}." + note);
         if (failure is not null)
             return outcome with
@@ -207,7 +256,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// area must let the player remove it, a few hundred a tick; then the removals, at most
     /// <see cref="ShaperServerSettings.EditObjectsPerTick"/> a tick (a container that got items meanwhile stays), then the
     /// cells in chunks. A removal that fails puts everything back.</summary>
-    private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data)
+    private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data,
+        KernelStream? stream = null)
     {
         var world = objects!;
         bool confirmed = AreaObjects.Confirmed(ctx);
@@ -222,17 +272,35 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text);
             still.Add(p);
         }
-        if (still.Count == 0 && plan.Count == 0)
+        if (still.Count == 0 && plan.Count == 0 && stream is null)
             return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} would change nothing here." + pick.Note + Stayed(pick.Taken.Length - still.Count));
+        int holds = 0, unreadable = 0;
         var edit = new EditObjects(still.Select(p => (Func<BuildOptions, ObjectCall>)(options =>
-            world.Get(p.Entity) != p || !(confirmed || world.ItemsInside(p.Entity) is 0) ? ObjectCall.Skip
-            : world.Remove(p.Entity, options) ? ObjectCall.Ok : ObjectCall.Fail("An object couldn't be removed."))).ToArray());
-        var result = await CellIo.WriteAsync(ctx, plan, DisplayName, edit);
+        {
+            if (world.Get(p.Entity) != p || !(confirmed || world.ItemsInside(p.Entity) is 0)) return ObjectCall.Skip;
+            // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object.
+            switch (world.TryRemove(p.Entity, options, keepFilled: !confirmed))
+            {
+                case PropRemoval.Removed: return ObjectCall.Ok;
+                case PropRemoval.HoldsItems: holds++; return ObjectCall.Skip;
+                case PropRemoval.ItemsUnreadable: unreadable++; return ObjectCall.Skip;
+                default: return ObjectCall.Fail("An object couldn't be removed.");
+            }
+        })).ToArray());
+        var result = await CellIo.WriteAsync(ctx, plan, DisplayName, edit, stream is null ? null : stream.Next);
         if (edit.Failure is { } failure)
             return OperationOutcome.Refused(RefusalCode.WorldRefused,
                 failure + (edit.PutBack ? " Everything was put back." : " Some changes remain; use Undo to put them back."));
+        long cells = plan.Count;
+        if (stream is not null)
+        {
+            result = Stopped(result, stream);
+            counts = Counts(stream.Count, stream.Added, stream.Removed, stream.Repainted);
+            cells = stream.Count;
+            data = PartsData(stream); // every part's counts, not the first part's
+        }
         int removed = edit.Done;
-        string note = pick.Note + Stayed(pick.Taken.Length - still.Count + edit.Skipped);
+        string note = pick.Note + Stayed(pick.Taken.Length - still.Count + edit.Skipped - holds - unreadable) + AreaObjects.ItemsNote(ctx, holds, unreadable);
         OperationOutcome outcome;
         if (result.Partial)
             outcome = result.CellsChanged + removed == 0
@@ -240,7 +308,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 : OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
                     $"Stopped partway{(result.Canceled || string.IsNullOrWhiteSpace(result.Reason) ? "" : " (" + result.Reason.TrimEnd('.') + ")")}: {result.CellsChanged:N0} cells changed and {AreaObjects.Objects(removed)} removed. Undo takes them back."),
                     result.CellsChanged, result.JournalId);
-        else outcome = OperationOutcome.FromJob(result, $"{DisplayName}: {What(plan.Count, counts, removed, done: true)}." + note);
+        else outcome = OperationOutcome.FromJob(result, $"{DisplayName}: {What(cells, counts, removed, done: true)}." + note);
         if (!outcome.Ok) return outcome;
         if (result.JournalId != 0 && !result.NotUndoable)
             ctx.Services?.HistoryLabels.Rename(result.JournalId, HistoryLabel(DisplayName, result.CellsChanged, removed));
@@ -266,7 +334,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         cells > 0 ? string.Create(CultureInfo.InvariantCulture, $"{name}: {cells:N0} cell{(cells == 1 ? "" : "s")}, {AreaObjects.Objects(objectsRemoved)}")
             : $"{name}: {AreaObjects.Objects(objectsRemoved)}";
 
-    private static string What(int cells, string counts, int objectsRemoved, bool done = false)
+    private static string What(long cells, string counts, int objectsRemoved, bool done = false)
     {
         if (objectsRemoved == 0) return (done ? "changed " : "change ") + counts;
         string remove = (done ? "removed " : "remove ") + AreaObjects.Objects(objectsRemoved);
@@ -283,11 +351,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         if (call is null) return (null, refusal ?? OperationOutcome.Refused(RefusalCode.BadArguments, Usage));
         var bounds = selection.Bounds;
         var readBox = Grow(bounds, Border);
-        // The limit is the selection's, as the answer says; its one-cell border is read too (in blocks, perf-mod). A world
-        // without direct cells reads the whole box in one Kiln.Build call, which takes up to the limit (review).
-        if (bounds.Count > ReadLimit || (!ctx.World.DirectCells && readBox.Count > ReadLimit))
-            return (null, OperationOutcome.Refused(RefusalCode.TooLarge,
-                string.Create(CultureInfo.InvariantCulture, $"{DisplayName} works on up to {ReadLimit:N0} cells at once. Select less.")));
+        // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this). A world without direct
+        // cells reads the whole box in one Kiln.Build call, which takes up to ReadLimit; one array holds up to Array.MaxLength.
+        if ((!ctx.World.DirectCells && readBox.Count > ReadLimit) || readBox.Count > Array.MaxLength)
+            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(DisplayName)));
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
@@ -335,7 +402,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     public static Task<JobOutcome> Apply(OperationContext ctx, KernelPlan plan) => CellIo.WriteAsync(ctx, plan);
 
     /// <summary>"1,234 cells (1,000 added, 234 repainted)".</summary>
-    public static string Counts(int cells, int added, int removed, int repainted)
+    public static string Counts(long cells, long added, long removed, long repainted)
     {
         var parts = new List<string>();
         if (added > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{added:N0} added"));
@@ -385,6 +452,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         _ => "those settings don't work here.",
     };
 
+    /// <summary>s8-1218: the words for a change bigger than this world, or one array, can take in one piece.</summary>
+    public static string TooBigInOnePiece(string name) => $"{name} can't work on an area this big in one piece. Select less, or split it in parts.";
+
     private static CellBox Grow(CellBox b, int n) =>
         n <= 0 ? b : new CellBox(checked(b.X - n), checked(b.Y - n), checked(b.Z - n), checked(b.SizeX + 2 * n), checked(b.SizeY + 2 * n),
             checked(b.SizeZ + 2 * n));
@@ -398,4 +468,11 @@ public sealed record KernelCall(Func<SCellVolume, CoreSel, List<SCellChange>> Ru
     /// around it, so a big one may run as z slabs on two Kiln tasks (<see cref="KernelSlabs"/>; core's
     /// <see cref="KilnShaper.Core.Ops.ComputeSlab"/>). A slab that sees another number of passes is run whole instead.</summary>
     public bool Slices { get; init; }
+
+    /// <summary>s8-1218: besides <see cref="Slices"/>, each cell's result depends only on the cell itself (and the cells
+    /// above and below it, which stay in the same part: parts are columns of whole height) and the selection, never on the
+    /// whole area read (no "most common ground"), so a very big run may go in parts, each read, planned and written on its own
+    /// (<see cref="KernelStream"/>): set, walls, replace, hollow, excavate, repaint and the shape generators. review: a mask
+    /// that looks at the neighbours around a cell (<c>surface</c>) keeps the run whole.</summary>
+    public bool Streams { get; init; }
 }

@@ -92,7 +92,7 @@ public sealed class ExcavateOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? "Dig out ground, blocks or all." : Usage);
             return null;
         }
-        return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f)) { Slices = true };
+        return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f)) { Slices = true, Streams = true };
     }
 }
 
@@ -154,7 +154,7 @@ public sealed class FlattenOperation : KernelOperation
         {
             if (!KernelArgs.Int(ctx, "y", -1, 0, int.MinValue / 2, int.MaxValue / 2, out target, out error)) target = 0;
         }
-        else if (KernelArgs.Int(ctx, Ids.Height, 0, (b.SizeY + 1) / 2, 1, 4096, out int height, out error))
+        else if (KernelArgs.Int(ctx, Ids.Height, 0, (b.SizeY + 1) / 2, 1, int.MaxValue / 2, out int height, out error))
             target = b.Y + Math.Min(height, b.SizeY) - 1;
         else target = 0;
         double strength = 1;
@@ -264,7 +264,7 @@ public sealed class TapestryOperation : KernelOperation
             return null;
         }
         var cls = sample.Class;
-        return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls)) { Slices = true };
+        return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls)) { Slices = true, Streams = true };
     }
 }
 

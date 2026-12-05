@@ -6,19 +6,21 @@ using Xunit;
 
 namespace KilnShaper.Core.Tests.Selections;
 
-/// <summary>box-cap: counting a sphere, cylinder or outline walks its box, so a huge thin one (few cells, a vast box) stalled
-/// whoever counted it. Core says what counting looks at before it starts (<see cref="Selection.ScanCells"/>), shares the
-/// curve's cap for it, and counts a cylinder or an outline one layer at a time. Shaper refuses a player's shape over the cap.</summary>
+/// <summary>box-cap: counting a sphere, cylinder or outline walks its box, so a huge thin one (few cells, a vast box) is slow
+/// to count. Core says what counting looks at before it starts (<see cref="Selection.ScanCells"/>) and counts a cylinder or an
+/// outline one layer at a time. s8-1218 (owner: no size limit): no shape is capped by it any more; Shaper counts off the
+/// server's tick, and a group with a selection limit set refuses a shape whose scan is far over it.</summary>
 public class SelectionBoxCapTests
 {
-    private const long Cap = Selection.MaxBoundsCells;
-
     [Fact]
-    public void The_cap_is_the_curves_and_far_above_what_one_change_works_on()
+    public void Shapes_and_curves_spread_far_are_made_without_counting_them()
     {
-        Assert.Equal(1L << 27, Cap);
-        Assert.Equal(Curve.MaxBoundsCells, Cap);
-        Assert.True(Cap >= 32 * (4L << 20)); // 32 × the 4,194,304 cells a kernel reads at once
+        var watch = Stopwatch.StartNew();
+        Assert.Equal(20_000_400_002L, Selection.Ellipsoid(new CellBox(0, 0, 0, 2, 100_001, 100_001)).ScanCells);
+        Assert.True(Selection.Cylinder(new CellBox(0, 0, 0, 4096, 4096, 4096)).ScanCells > 1L << 27); // over the old cap
+        var far = Curve.Create([new(new CellPos(0, 0, 0)), new(new CellPos(200_000, 200_000, 200_000))], CurveSection.Round, radius: 0.5);
+        Assert.True(far.Bounds.Count > 1L << 27);
+        Assert.True(watch.ElapsedMilliseconds < 1000, $"{watch.ElapsedMilliseconds} ms");
     }
 
     [Fact]
@@ -73,24 +75,6 @@ public class SelectionBoxCapTests
         Assert.Equal(eight.Bounds.Count * 2, eight.ScanCells);
         var many = Selection.PolygonPrism(Ring(256, 300), 0, 64);
         Assert.Equal(many.Bounds.Count * 64, many.ScanCells);
-        Assert.True(many.Bounds.Count <= Cap && many.ScanCells > Cap);
-    }
-
-    [Theory]
-    [InlineData(4096, 1, 1024)]
-    [InlineData(1, 4096, 1024)]
-    [InlineData(1024, 4096, 1)]
-    [InlineData(2048, 2048, 1)]
-    [InlineData(128, 256, 128)]
-    [InlineData(4_194_304, 1, 1)]
-    public void Every_shape_one_change_can_work_on_is_far_inside_the_cap(int sx, int sy, int sz)
-    {
-        // A kernel reads at most 4,194,304 cells: any shape that fits that, in any proportions, has 32 × the room.
-        var box = new CellBox(-100, 0, 100, sx, sy, sz);
-        Assert.True(Selection.Ellipsoid(box).ScanCells * 32 <= Cap);
-        Assert.True(Selection.Cylinder(box).ScanCells * 32 <= Cap);
-        if (sx > 1 && sz > 1)
-            Assert.True(Selection.PolygonPrism([new(box.X, 0, box.Z), new(box.X + sx - 1, 0, box.Z), new(box.X + sx - 1, 0, box.Z + sz - 1), new(box.X, 0, box.Z + sz - 1)], 0, sy).ScanCells * 32 <= Cap);
     }
 
     [Fact]
@@ -99,7 +83,6 @@ public class SelectionBoxCapTests
         // A generated ball of radius 1,024 clipped to a small area is fine: nothing walks its box.
         var ball = new Generation(GenerateKind.Sphere, new CellBox(-1024, -1024, -1024, 2049, 2049, 2049));
         Assert.True(ball.Contains(new CellPos(0, 0, 0)));
-        Assert.True(Selection.Ellipsoid(new CellBox(0, 0, 0, 2049, 2049, 2049)).ScanCells > Cap);
     }
 
     [Fact]

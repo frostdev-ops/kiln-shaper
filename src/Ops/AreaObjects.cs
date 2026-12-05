@@ -36,8 +36,9 @@ public sealed record AreaObjectPick(PlacedProp[] Taken, string Note)
 /// <item>Flame Altars and blocked templates: never.</item>
 /// <item>Logic the world runs on (spawn points, zones, labels): never, and not mentioned (players don't see it).</item>
 /// <item>Objects with special settings (a loot chest's settings, an altar class, a network hold): not moved or removed.</item>
-/// <item>A container with items: removing it destroys the items, and Kiln's undo brings it back empty, so it is only
-/// removed (or cut, or moved) with <c>confirm</c>.</item>
+/// <item>A container with items: removing it takes the items too (Kiln 32.18's undo brings them back), so it is only
+/// removed (or cut, or moved) with <c>confirm</c>, until a lab shows the game doesn't also drop them (which would duplicate
+/// them on undo).</item>
 /// <item>A size Shaper can't place again (an uneven stretch, or any other size on a game build without
 /// <c>build.prop_scale</c>): not copied, cut or moved; <c>//set air</c> still removes it.</item>
 /// </list></summary>
@@ -126,7 +127,7 @@ internal static class AreaObjects
             return new([], note + " Objects stayed where they are: a temporary edit doesn't remove them.");
 
         bool confirmed = Confirmed(ctx);
-        int special = 0, uneven = 0, sized = 0, full = 0, unknown = 0, emptied = 0, copiedFull = 0, undoSize = 0;
+        int special = 0, uneven = 0, sized = 0, full = 0, unknown = 0, emptied = 0, copiedFull = 0, lostStretch = 0, lostSize = 0;
         var taken = new List<PlacedProp>(candidates.Count);
         foreach (var p in candidates)
         {
@@ -146,7 +147,10 @@ internal static class AreaObjects
                     if (!confirmed) { full++; continue; }
                     emptied++;
                 }
-                if (PropScales.UndoMayLoseSize(p.Scale)) undoSize++;
+                // Kiln 32.18's undo puts a removed object back at the size it had, except a size a placement can't set: an
+                // uneven stretch, or any size but the usual one on a game build without build.prop_scale.
+                if (size is null) lostStretch++;
+                else if (!PropScales.IsNormal(size.Value) && !world.ScaleAvailable) lostSize++;
             }
             else if (items > 0) copiedFull++;
             taken.Add(p);
@@ -167,6 +171,26 @@ internal static class AreaObjects
                     " resized objects stayed where they are: this server can't place objects at a different size.")
                 : Sentence(sized, " resized object was left out: this server can't place objects at a different size.",
                     " resized objects were left out: this server can't place objects at a different size.");
+        note += ItemsNote(ctx, full, unknown);
+        if (emptied > 0)
+            note += emptied == 1 ? " Removing 1 container takes the items in it too; Undo brings the items back."
+                : string.Create(CultureInfo.InvariantCulture, $" Removing {emptied:N0} containers takes the items in them too; Undo brings the items back.");
+        if (copiedFull > 0) note += " Containers are copied empty; their items stay in the originals.";
+        if (lostStretch > 0)
+            note += Sentence(lostStretch, " object stretched unevenly comes back unstretched if you undo.",
+                " objects stretched unevenly come back unstretched if you undo.");
+        if (lostSize > 0)
+            note += Sentence(lostSize, " resized object comes back at the normal size if you undo: this server can't place objects at a different size.",
+                " resized objects come back at the normal size if you undo: this server can't place objects at a different size.");
+        return new(taken.ToArray(), note);
+    }
+
+    /// <summary>The words for objects left because they hold items (<paramref name="full"/>) or can't be checked for items
+    /// (<paramref name="unknown"/>), and the command that removes them anyway: the pick's own check, and Kiln 32.18's check at
+    /// the removal (<see cref="PropRemoval.HoldsItems"/>, <see cref="PropRemoval.ItemsUnreadable"/>).</summary>
+    public static string ItemsNote(OperationContext ctx, int full, int unknown)
+    {
+        string note = "";
         if (full > 0)
             note += Sentence(full, " container with items stayed where it is: removing it destroys its items.",
                 " containers with items stayed where they are: removing them destroys their items.");
@@ -174,15 +198,17 @@ internal static class AreaObjects
             note += Sentence(unknown, " object stayed where it is: Shaper can't check it for items right now.",
                 " objects stayed where they are: Shaper can't check them for items right now.");
         if (full + unknown > 0) note += $" To remove {(full + unknown == 1 ? "it" : "them")} anyway: {ConfirmLine(ctx)}";
-        if (emptied > 0)
-            note += emptied == 1 ? " Removing 1 container destroys the items in it; Undo brings it back empty."
-                : string.Create(CultureInfo.InvariantCulture, $" Removing {emptied:N0} containers destroys the items in them; Undo brings them back empty.");
-        if (copiedFull > 0) note += " Containers are copied empty; their items stay in the originals.";
-        if (undoSize > 0)
-            note += Sentence(undoSize, " resized object may come back at its usual size if you undo: for now, Undo only puts back sizes Kiln set.",
-                " resized objects may come back at their usual size if you undo: for now, Undo only puts back sizes Kiln set.");
-        return new(taken.ToArray(), note);
+        return note;
     }
+
+    /// <summary>A cut or move goes whole or not at all: the words when Kiln 32.18 kept one of its objects at the removal
+    /// (<paramref name="kept"/>), before the put-back's words; <see cref="GoAheadLine"/> follows them.</summary>
+    public static string KeptFailure(PropRemoval kept) => kept == PropRemoval.HoldsItems
+        ? "A container got items in the meantime, and removing it would destroy them."
+        : "Shaper can't check an object for items right now.";
+
+    /// <summary>The command that goes ahead with what the items check stopped.</summary>
+    public static string GoAheadLine(OperationContext ctx) => " To go ahead anyway: " + ConfirmLine(ctx);
 
     /// <summary>The most objects one edit may change for the caller's group (0: no limit), or a refusal past it.</summary>
     public static OperationOutcome? OverLimit(OperationContext ctx, int count)

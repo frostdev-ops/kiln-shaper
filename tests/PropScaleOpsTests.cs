@@ -54,7 +54,7 @@ public sealed class PropScaleOpsTests
     }
 
     [Fact]
-    public async Task Removing_a_resized_prop_says_undo_may_bring_it_back_at_its_usual_size()
+    public async Task Removing_a_resized_prop_keeps_its_size_on_undo_but_an_uneven_stretch_is_named()
     {
         var f = new PropsFixture();
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3)) with { Scale = new(2) };
@@ -64,13 +64,15 @@ public sealed class PropScaleOpsTests
         Assert.Null(refusal);
         var result = await op.RunAsync(ctx);
         Assert.True(result.Ok, result.Text);
-        // props-clear: Kiln's undo only puts back a size Kiln set, and Shaper can't tell which ones those are.
-        Assert.Contains("1 resized object may come back at its usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
+        // s8-1218: Kiln 32.18's undo puts a removed object back at the size it had, so the reply no longer warns about it.
+        Assert.DoesNotContain("usual size", result.Text);
         // an uneven stretch too
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3)) with { Scale = new(2, 1, 1) };
         ctx = f.Context("prop-delete", new ShaperArgs(), RequestFlags.Preview, Area);
         op.Footprint(ctx, out refusal);
-        Assert.Contains("may come back at its usual size", (await op.RunAsync(ctx)).Text);
+        var uneven = (await op.RunAsync(ctx)).Text;
+        Assert.Contains("1 object stretched unevenly comes back unstretched if you undo.", uneven); // Kiln places one even size
+        Assert.DoesNotContain("normal size", uneven);
     }
 
     private static ClipboardFixture WithProps(PropsBackendFake props)

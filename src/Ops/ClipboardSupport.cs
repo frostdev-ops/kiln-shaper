@@ -15,10 +15,8 @@ using SPasteMode = KilnShaper.Core.Clipboard.PasteMode;
 namespace KilnShaper.Ops;
 
 /// <summary>One player's session clipboard. Owned only by PlayerShaperState, so leaving drops all its references.</summary>
-public sealed class ClipboardStore(long maxBytes = ClipboardStore.DefaultMaxBytes)
+public sealed class ClipboardStore(long maxBytes = long.MaxValue)
 {
-    public const long DefaultMaxBytes = 32L << 20;
-    public const int MaxProps = 16_384;
     public CellClipboard? Value { get; private set; }
     public long Bytes { get; private set; }
     public long Revision { get; private set; }
@@ -28,7 +26,8 @@ public sealed class ClipboardStore(long maxBytes = ClipboardStore.DefaultMaxByte
     public bool TrySet(CellClipboard value, SCellPos? offset = null)
     {
         long bytes = Estimate(value);
-        if (value.Bounds.Count > KernelOperation.ReadLimit || value.Props.Length > MaxProps || bytes > maxBytes) return false;
+        // s8-1218: no size cap by default (the owner: copy memory may grow with the copy); a store made with a byte budget keeps it.
+        if (bytes > maxBytes) return false;
         Value = value; Offset = offset; Bytes = bytes; Revision++;
         return true;
     }
@@ -45,11 +44,15 @@ public sealed class ClipboardStore(long maxBytes = ClipboardStore.DefaultMaxByte
 
 internal sealed class ClipboardLimitException : ArgumentException
 {
-    public ClipboardLimitException() : base("That copied blueprint is too large to keep. Select less or leave objects out.") { }
+    public ClipboardLimitException() : base("That's too big to hold in one piece. Select less.") { }
 }
 
 internal static class ClipboardArgs
 {
+    /// <summary>s8-1218: the farthest a paste offset, a move or a repeat count reaches: as far as cell numbers go (half the
+    /// grid's range, so adding it to a position can't overflow unnoticed). No size cap of its own.</summary>
+    public const int MaxOffset = int.MaxValue / 2;
+
     public static bool Bool(ShaperArgs args, string key, bool fallback)
     {
         string? word = args.Get(key);
@@ -122,9 +125,9 @@ internal static class ClipboardArgs
         _ => new(o.X, checked(1 - size.SizeY - o.Y), o.Z),
     };
     public static SCellPos Offset(ShaperArgs args) => new(
-        Int(args.Get("dx"), 0, -4096, 4096, "an east-west offset"),
-        Int(args.Get("dy") ?? args.Get("offsetY"), 0, -4096, 4096, "an up-down offset"),
-        Int(args.Get("dz"), 0, -4096, 4096, "a north-south offset"));
+        Int(args.Get("dx"), 0, -MaxOffset, MaxOffset, "an east-west offset"),
+        Int(args.Get("dy") ?? args.Get("offsetY"), 0, -MaxOffset, MaxOffset, "an up-down offset"),
+        Int(args.Get("dz"), 0, -MaxOffset, MaxOffset, "a north-south offset"));
     public static SCellPos Direction(OperationContext ctx)
     {
         string? word = ctx.Args.Get("direction") ?? ctx.Args.Get("face") ?? AreaObjects.Word(ctx.Args.Positional(1));
@@ -143,10 +146,11 @@ internal static class ClipboardArgs
         return new(x, y, z, checked(Math.Max(a.End.X, b.End.X) - x), checked(Math.Max(a.End.Y, b.End.Y) - y), checked(Math.Max(a.End.Z, b.End.Z) - z));
     }
     public static CellBox At(CellClipboard clipboard, CellPos at) => new(at.X, at.Y, at.Z, clipboard.Bounds.SizeX, clipboard.Bounds.SizeY, clipboard.Bounds.SizeZ);
+    /// <summary>s8-1218: a box a copy, paste or Blueprint can hold: not empty, and no more cells than one array takes (a .NET
+    /// limit, about 2.1 billion). No size cap of its own.</summary>
     public static void CheckBox(CellBox b)
     {
-        if (b.IsEmpty || b.Count > KernelOperation.ReadLimit || b.SizeX > 4096 || b.SizeY > 4096 || b.SizeZ > 4096)
-            throw new ClipboardLimitException();
+        if (b.IsEmpty || b.Count > Array.MaxLength) throw new ClipboardLimitException();
     }
 }
 

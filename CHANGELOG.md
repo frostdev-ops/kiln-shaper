@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.2.0: no size limit, faster big edits, and chests that keep their items
+
+Needs Kiln 0.2.0-dev.32.18 or newer.
+
+### No size limit
+
+- **No size limit by default.** Every group can now change an area of any size, place or remove any number of objects
+  and pour or drain any amount of water in one go. A server owner can still set a limit per group in
+  `kiln/config/kiln-shaper-server.json` (`maxSelectionCells`, `maxPropsPerEdit`, `waterColumnsPerEdit`,
+  `waterMaxHeight`; 0 means no limit), and a server whose file already has numbers keeps them. The limits on how often
+  someone can make a change (changes a minute, brush dabs a second) stay as they were.
+- **Very big edits go in parts.** Kiln takes up to 4,194,304 cells (4,096 a side) at a time, so Shaper hands it a
+  bigger area in pieces that size, all in one undo step. Set, fill, replace, walls, clear, generated shapes and the like
+  work through a very big area one part at a time, so the server holds one part in memory, not the whole area. The
+  preview of such an edit says how many cells it changes and how many parts it takes instead of drawing every cell.
+  Smoothing, flattening, raising and lowering still look at the whole area at once, and so does an edit that only
+  changes the surface (`mask=surface`). `editPartCells` (default
+  4,194,304) sets the size of a part.
+- **Big edits take time and memory.** A map-sized edit can run for a long time, use a lot of memory, and stall or crash
+  a server or a game. Shaper doesn't stop anyone trying: server owners who want a cap can set one.
+- **No caps of Shaper's own.** Selections can be spread as far as you like, brushes, `//fill`, `//fill water`,
+  `//drain`, balls and cylinders take any radius, a copy holds any number of objects, and Blueprint files can be any
+  size. Blueprints still hold up to 4,194,304 cells for now: that's the most Kiln's Blueprint files take, so save a
+  bigger area in parts, or use copy and paste.
+
+### Faster big edits
+
+- **Big edits write faster.** On Kiln 32.18 Shaper hands the game its changes a few blocks at a time instead of chunk
+  by chunk. Each brush dab costs the server about half to a quarter of the time it did, and big pastes land as smoothly
+  as before.
+
+### Chests and objects
+
+- **Undo puts objects back at their size.** Clearing or cutting resized props and then undoing brings them back at the
+  size they had. One exception: a prop stretched unevenly (taller than it is wide, say) comes back at an even size, and
+  so does any resized prop when the server has prop sizes switched off.
+- **Undo brings back a chest's items and loot settings.** Clearing a chest that holds items still asks for `confirm`
+  first, and the reply now says that undo brings the items back.
+- **A chest that gets items at the last moment stays.** If someone puts items into a chest after you typed a clear,
+  cut or move (without `confirm`), the chest stays where it is and Shaper says why, so nothing is destroyed.
+- **Clear and cut pick objects more carefully.** Kiln now says what kind of thing each object is, so game pieces that
+  only looked like world objects by their name (some campfires and gravity pickups, for example) stay where they are.
+
+### Ctrl no longer makes you dodge
+
+- **Ctrl shortcuts in Shaper mode no longer make your character evade (or Blink).** Kiln kept Ctrl+Z, Ctrl+Y, Ctrl+C,
+  Ctrl+X and Ctrl+V for Shaper, but the Ctrl press on its own still reached the game, whose evade is on Ctrl. Shaper mode
+  now holds the game's evade while it is on, so undo, copy and paste (and Ctrl + wheel) keep you standing still. Where
+  Kiln can't hold it, Shaper mode works as before. Thanks HadToRegister.
+
 ## 1.1.0: smooth big edits, curves, and every object
 
 ### Big edits run smoothly

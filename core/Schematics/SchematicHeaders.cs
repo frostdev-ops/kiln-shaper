@@ -12,9 +12,11 @@ public readonly record struct SchematicSize(int X, int Y, int Z)
 
     internal void Validate()
     {
-        // Check each axis before multiplication so malicious dimensions cannot overflow Int64.
-        if (X is <= 0 or > 4194304 || Y is <= 0 or > 4194304 || Z is <= 0 or > 4194304 || (long)X * Y > 4194304 || (long)X * Y * Z > 4194304)
-            throw new ArgumentException("A blueprint must contain between 1 and 4,194,304 cells.");
+        // s8-1218: no size limit (the owner: no size caps), only a well-formed size: every axis positive, and a cell count
+        // whose cell data (two bytes a cell) fits (checked before multiplying, so malicious dimensions cannot overflow Int64;
+        // review: the data check counts Count * 2 bytes, which wrapped for a count over long.MaxValue / 2).
+        if (X <= 0 || Y <= 0 || Z <= 0 || (long)X * Y > long.MaxValue / 2 / Z)
+            throw new ArgumentException("A blueprint's size must be positive on every axis and fit its cell data.");
     }
 }
 
@@ -43,8 +45,8 @@ public sealed record SchematicHeader(string Name, string Author, SchematicSize S
 /// <summary>Reads Kiln v1 framing and edits only the shaper JSON block, preserving all other JSON values and packed bytes.</summary>
 public static class SchematicHeaders
 {
-    public const int MaxHeaderBytes = 64 << 20;
-    public const int MaxPackedBytes = 64 << 20;
+    /// <summary>s8-1218: the most header bytes one file can hold (a .NET byte array's limit); no size cap of its own.</summary>
+    public static readonly int MaxHeaderBytes = Array.MaxLength - 20;
     /// <summary>Embedded thumbnail cap (the gallery's PNG cap). Library entries keep these bytes in memory.</summary>
     public const int MaxThumbnailBytes = 512 << 10;
     private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -132,7 +134,7 @@ public static class SchematicHeaders
             Span<byte> packed = stackalloc byte[4];
             input.ReadExactly(packed);
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(packed);
-            if (count > MaxPackedBytes || (input.CanSeek && count > input.Length - input.Position))
+            if (input.CanSeek && count > input.Length - input.Position)
                 throw new InvalidDataException("The blueprint cell data is too large or incomplete.");
             return (root, new((string?)root["name"] ?? "", (string?)root["author"] ?? "", size, cellSize, props, count, metadata));
         }

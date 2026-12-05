@@ -78,9 +78,12 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     /// <summary>The templates for <see cref="AreaTemplates"/>: kind Prop, invisible walls, anything an item places
     /// (<paramref name="placeable"/>) and the world's objects; never creatures, people, or templates the game never saves
     /// or removes after a while (those come back or go by themselves).</summary>
-    public static IEnumerable<PropTemplate> AreaTemplatesOf(IEnumerable<TemplateInfo> templates, IReadOnlySet<Guid> placeable) =>
+    /// <param name="familyOf">s8-1218: each template's family (Kiln 32.18 <c>TemplateInfo.Family</c>, "" when unknown); it
+    /// only takes a name-list match out (<see cref="IsWorldObject(string, string)"/>). Null: none known.</param>
+    public static IEnumerable<PropTemplate> AreaTemplatesOf(IEnumerable<TemplateInfo> templates, IReadOnlySet<Guid> placeable,
+        Func<TemplateInfo, string>? familyOf = null) =>
         templates.Where(t => t.Kind is not (TemplateKind.Creature or TemplateKind.Npc) && t.NeverSaved != true && !t.Expires &&
-                (t.Kind == TemplateKind.Prop || IsWall(t.Name) || placeable.Contains(t.Id) || IsWorldObject(t.Name)))
+                (t.Kind == TemplateKind.Prop || IsWall(t.Name) || placeable.Contains(t.Id) || IsWorldObject(t.Name, familyOf?.Invoke(t) ?? "")))
             .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name)));
 
     // The game's own name families for things that stand in the world (read from the server's templates, kfc dump
@@ -92,6 +95,21 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
         "Scatter_Loot_", "Loot_", "LootChest_", "LootPickup_", "Props_", "Buildings_", "Dummy_Prop_", "dungeons_",
         "Flower_Pot_", "Craftingstation_",
     ];
+
+    /// <summary>s8-1218 (main, 12-04): the game's families (Kiln 32.18 <c>TemplateInfo.Family</c>) that are clearly not a
+    /// world object. A name-list match in one stays out (the 12-04 dump: 68 None-family names, such as
+    /// LootPickup_Gravity_* drops). Not Switch: harvest bushes and player-built doors are Switch-family. Water stays with
+    /// Kiln.Water. The real line between a physical object and logic is a Kiln prop filter (a collider or a render
+    /// model), a follow-up on Kiln's side.</summary>
+    public static IReadOnlySet<string> NotWorldObjectFamilies { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "None", "Water", "Animal", "Npc", "Npc_Townsfolk", "Altar", "Teleporter", "Tombstone",
+    };
+
+    /// <summary>s8-1218: <see cref="IsWorldObject(string)"/>, less a template whose <paramref name="family"/> is in
+    /// <see cref="NotWorldObjectFamilies"/>. A family never adds a template; "" (unknown) takes nothing out.</summary>
+    public static bool IsWorldObject(string name, string family) =>
+        IsWorldObject(name) && (string.IsNullOrEmpty(family) || !NotWorldObjectFamilies.Contains(family));
 
     /// <summary>Whether a template name belongs to one of the world's object families (see <see cref="AreaTemplates"/>).</summary>
     public static bool IsWorldObject(string name) =>

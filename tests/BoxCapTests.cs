@@ -10,9 +10,9 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>box-cap: a sphere, cylinder or outline sent by a client (or grown by a command) used to have no box limit, and
-/// counting its cells walks its whole box on the tick thread. A huge thin one, with few cells in a vast box, stalled the
-/// server for minutes. Every shape now has the curve's box cap and the group size check before anything counts it.</summary>
+/// <summary>box-cap, then s8-1218 (owner, 12-04: no size limit by default): counting a shape's cells runs off the server's tick,
+/// so no shape is capped by its spread any more. A group with a selection limit set by the server owner still refuses a shape
+/// far bigger than it may change (4 × the limit) before anything counts it.</summary>
 public sealed class BoxCapTests
 {
     private readonly ClipboardFixture f = new();
@@ -53,76 +53,30 @@ public sealed class BoxCapTests
     private static SelectionWire Cylinder(CellBox box) => new(SelectionShape.Cylinder, box, 1, []);
     private static SelectionWire Outline(CellBox box, params (int X, int Z)[] corners) => new(SelectionShape.PolygonPrism, box, 1, corners);
 
-    private async Task Refused_fast(EntityId player, SelectionWire wire, RefusalCode code, string words)
-    {
-        await WarmUp(player);
-        foreach (var op in new[] { "sel", "set" })
-        {
-            var (r, ms) = await Timed(() => op == "set" ? Send(player, "set", wire, "9") : Send(player, "sel", wire));
-            Assert.False(r.Ok, r.Text);
-            Assert.Equal(code, r.Code);
-            Assert.Contains(words, r.Text);
-            Assert.True(ms < 50, $"{op}: {ms} ms");
-            Assert.Null(f.Pipe.StateOf(player).Selection);
-        }
-    }
-
-    // ---- one shared box cap, for everyone ----
+    // ---- s8-1218: no box cap for anyone ----
 
     [Fact]
-    public Task A_huge_thin_sphere_from_a_client_is_refused_at_once() =>
-        // Two cells thick: only the centre line is in it, but its box holds 20 billion cells.
-        Refused_fast(Admin, Sphere(new CellBox(0, 0, 0, 2, 100_001, 100_001)), RefusalCode.TooLarge, "spread too far");
-
-    [Fact]
-    public Task A_huge_thin_cylinder_from_a_client_is_refused_at_once() =>
-        Refused_fast(Admin, Cylinder(new CellBox(0, 0, 0, 2, 50_000, 100_001)), RefusalCode.TooLarge, "spread too far");
-
-    [Fact]
-    public Task A_huge_thin_outline_from_a_client_is_refused_at_once_whatever_box_it_claims() =>
-        // A thin diagonal sliver; the wire's own box says 1 × 10 × 1, the corners reach 100,000 cells away.
-        Refused_fast(Admin, Outline(new CellBox(0, 0, 0, 1, 10, 1), (0, 0), (100_000, 100_000), (100_001, 100_000)), RefusalCode.TooLarge, "spread too far");
-
-    // review: a box whose cell count doesn't fit a whole number used to fall out as "doesn't fit together" (core's checked
-    // count threw), not the cap's words.
-    [Fact]
-    public Task A_sphere_too_big_to_count_at_all_gets_the_cap_words() =>
-        Refused_fast(Admin, Sphere(new CellBox(0, 0, 0, 3_000_000, 3_000_000, 3_000_000)), RefusalCode.TooLarge, "spread too far");
-
-    [Fact]
-    public void A_shape_too_big_to_count_at_all_is_refused_as_too_large()
-    {
-        Assert.Throws<SelectionTooLargeException>(() => CoreSelection.FromWire(Cylinder(new CellBox(0, 0, 0, 3_000_000, 3_000_000, 3_000_000))));
-        Assert.Throws<SelectionTooLargeException>(() => CoreSelection.FromWire(Outline(new CellBox(0, 0, 0, 1, 3_000_000, 1),
-            (0, 0), (2_999_999, 0), (2_999_999, 2_999_999), (0, 2_999_999))));
-    }
-
-    [Fact]
-    public void A_shape_over_the_cap_is_never_made_so_nothing_counts_it()
+    public void Shapes_spread_far_are_made_without_counting_them()
     {
         var watch = Stopwatch.StartNew();
-        Assert.Throws<SelectionTooLargeException>(() => CoreSelection.FromWire(Sphere(new CellBox(0, 0, 0, 2, 100_001, 100_001))));
-        Assert.Throws<SelectionTooLargeException>(() => CoreSelection.FromWire(Cylinder(new CellBox(0, 0, 0, 513, 512, 512))));
-        Assert.Throws<SelectionTooLargeException>(() => CoreSelection.FromWire(Outline(new CellBox(0, 0, 0, 1, 10, 1), (0, 0), (100_000, 100_000), (100_001, 100_000))));
-        // Growing or stretching one past it is refused the same way, on every path.
+        // Each holds few cells in a vast box (the old cap refused these); making one counts nothing.
+        Assert.NotNull(CoreSelection.FromWire(Sphere(new CellBox(0, 0, 0, 2, 100_001, 100_001))));
+        Assert.NotNull(CoreSelection.FromWire(Cylinder(new CellBox(0, 0, 0, 513, 512, 512))));
+        Assert.NotNull(CoreSelection.FromWire(Outline(new CellBox(0, 0, 0, 1, 10, 1), (0, 0), (100_000, 100_000), (100_001, 100_000))));
         var ball = CoreSelection.FromWire(Sphere(new CellBox(0, 0, 0, 5, 5, 5)));
-        Assert.Throws<SelectionTooLargeException>(() => ball.Expand(ShaperFace.Up, 100_000).Expand(ShaperFace.East, 100_000));
-        Assert.Throws<SelectionTooLargeException>(() => ball.ExpandAll(300));
-        Assert.Throws<SelectionTooLargeException>(() => CoreSelection.FromWire(Cylinder(new CellBox(0, 0, 0, 512, 512, 512))).Expand(ShaperFace.North, 1));
-        // 256 corners take 64 × the room of their box (each cell test looks at every corner).
-        var ring = Enumerable.Range(0, 256)
-            .Select(i => ((int)Math.Round(300 + 300 * Math.Cos(i * Math.PI / 128)), (int)Math.Round(300 + 300 * Math.Sin(i * Math.PI / 128)))).ToArray();
-        Assert.Throws<SelectionTooLargeException>(() => CoreSelection.FromWire(Outline(new CellBox(0, 0, 0, 601, 64, 601), ring)));
+        Assert.NotNull(ball.Expand(ShaperFace.Up, 100_000).Expand(ShaperFace.East, 100_000));
+        Assert.NotNull(ball.ExpandAll(300));
         watch.Stop();
-        Assert.True(watch.ElapsedMilliseconds < 50, $"{watch.ElapsedMilliseconds} ms");
+        Assert.True(watch.ElapsedMilliseconds < 1000, $"{watch.ElapsedMilliseconds} ms");
+    }
 
-        // At the cap, in any proportions, a shape is made (and shifting never changes its box).
-        Assert.NotNull(CoreSelection.FromWire(Sphere(new CellBox(0, 0, 0, 512, 512, 512))).Shift(new CellPos(1_000_000, -5, 7)));
-        Assert.NotNull(CoreSelection.FromWire(Cylinder(new CellBox(-5792, 0, -5792, 11585, 1, 11585))));
-        Assert.NotNull(CoreSelection.FromWire(Sphere(new CellBox(0, 0, 0, 1, (int)SelectionLimits.MaxBoundsCells, 1))));
-        Assert.NotNull(CoreSelection.FromWire(Cylinder(new CellBox(0, 0, 0, 64, 32_768, 64))));
-        Assert.NotNull(CoreSelection.FromWire(Outline(new CellBox(0, 0, 0, 601, 64, 601), (0, 0), (600, 0), (600, 600), (0, 600))));
-        Assert.NotNull(CoreSelection.FromWire(Outline(new CellBox(0, 0, 0, 8192, 1, 16_384), (0, 0), (8191, 0), (8191, 16_383), (0, 16_383))));
+    [Fact]
+    public void A_shape_whose_size_doesnt_fit_a_number_is_refused_as_not_fitting_together()
+    {
+        // The only size refusal left for a shape: a box whose cell count overflows (a malformed request).
+        Assert.ThrowsAny<Exception>(() => CoreSelection.FromWire(Cylinder(new CellBox(0, 0, 0, 3_000_000, 3_000_000, 3_000_000))));
+        Assert.Null(SelectionFactory.TryCreate(Sphere(new CellBox(0, 0, 0, 3_000_000, 3_000_000, 3_000_000)), out var why));
+        Assert.Equal("That selection doesn't fit together.", why);
     }
 
     [Fact]
@@ -132,13 +86,6 @@ public sealed class BoxCapTests
         await f.Select(0, 0, 0, 9, 9, 9);
         var r = await f.Run("sphere", "9", "300");
         Assert.True(r.Ok, r.Text);
-    }
-
-    [Fact]
-    public async Task The_box_cap_refusal_names_the_shape_in_plain_words()
-    {
-        var r = await Send(Builder, "sel", Cylinder(new CellBox(0, 0, 0, 2, 50_000, 100_001)));
-        Assert.Equal("That cylinder is spread too far to select. A sphere, cylinder or outline can reach up to 512 × 512 × 512 cells, or the same room in another shape. Make it smaller.", r.Text);
     }
 
     // ---- the group size check (4 × the selection limit), as curves have it ----
@@ -165,6 +112,7 @@ public sealed class BoxCapTests
     public async Task An_outline_with_many_corners_has_less_room_because_each_cell_test_looks_at_every_corner()
     {
         // 256 corners on a ring in a 201 × 1 × 201 box: 40,401 box cells, 64 × that in corner tests (2.6 M > 4 × 256 K).
+        f.Settings.Builder.MaxSelectionCells = 256 * 1024;
         var ring = Enumerable.Range(0, 256)
             .Select(i => ((int)Math.Round(100 + 100 * Math.Cos(i * Math.PI / 128)), (int)Math.Round(100 + 100 * Math.Sin(i * Math.PI / 128)))).ToArray();
         await WarmUp(Builder);
@@ -178,21 +126,10 @@ public sealed class BoxCapTests
     // ---- commands that make shapes ----
 
     [Fact]
-    public async Task Turning_a_huge_box_into_a_sphere_is_refused_at_once_and_the_box_stays()
+    public async Task Turning_a_box_into_a_sphere_far_over_a_set_limit_is_refused_and_the_box_stays()
     {
-        await WarmUp(Admin);
-        Assert.True((await Send(Admin, "pos1", null, "0,0,0")).Ok);
-        Assert.True((await Send(Admin, "pos2", null, "100000,1,100000")).Ok);
-        var box = f.Pipe.StateOf(Admin).Selection;
-        foreach (var shape in new[] { "sphere", "cylinder", "outline" })
-        {
-            var (r, ms) = await Timed(() => Send(Admin, "sel", null, shape));
-            Assert.Equal(RefusalCode.TooLarge, r.Code);
-            Assert.Contains("spread too far", r.Text);
-            Assert.True(ms < 50, $"{shape}: {ms} ms");
-            Assert.Same(box, f.Pipe.StateOf(Admin).Selection);
-        }
-        // Within the cap but far over 4 × the builder's limit: refused the same way.
+        await WarmUp(Builder);
+        // Far over 4 × the builder's limit (set by the server owner): refused before counting.
         f.Settings.Builder.MaxSelectionCells = 2000;
         Assert.True((await Send(Builder, "pos1", null, "0,0,0")).Ok);
         Assert.True((await Send(Builder, "pos2", null, "99,99,99")).Ok);
@@ -201,27 +138,8 @@ public sealed class BoxCapTests
     }
 
     [Fact]
-    public async Task Growing_a_sphere_past_the_cap_is_refused_at_once_and_the_sphere_stays()
+    public async Task Growing_a_sphere_far_over_a_set_limit_is_refused_and_the_sphere_stays()
     {
-        await WarmUp(Admin);
-        Assert.True((await Send(Admin, "sel", Sphere(new CellBox(0, 0, 0, 5, 5, 5)))).Ok);
-        var held = f.Pipe.StateOf(Admin).Selection;
-        foreach (var words in new[] { new[] { "100000", "all" }, new[] { "300", "all" }, new[] { "100000", "up" } })
-        {
-            var (r, ms) = await Timed(() => Send(Admin, "expand", null, words));
-            if (words[1] == "up")
-            {
-                // One long line up is inside the cap (5 × 100,005 × 5); a second direction is not.
-                Assert.True(r.Ok, r.Text);
-                (r, ms) = await Timed(() => Send(Admin, "expand", null, "100000", "east"));
-            }
-            Assert.Equal(RefusalCode.TooLarge, r.Code);
-            Assert.Contains("spread too far", r.Text);
-            Assert.True(ms < 50, $"{string.Join(' ', words)}: {ms} ms");
-        }
-        Assert.Equal(SelectionShape.Ellipsoid, f.Pipe.StateOf(Admin).Selection!.Shape);
-        Assert.NotSame(held, f.Pipe.StateOf(Admin).Selection); // the long line up stayed
-
         f.Settings.Builder.MaxSelectionCells = 2000;
         Assert.True((await Send(Builder, "sel", Sphere(new CellBox(0, 0, 0, 11, 11, 11)))).Ok);
         var small = f.Pipe.StateOf(Builder).Selection;
@@ -235,7 +153,8 @@ public sealed class BoxCapTests
     [Fact]
     public async Task The_largest_shapes_a_builder_may_hold_still_work()
     {
-        // Default builder: 262,144 cells, so boxes up to 1,048,576.
+        // s8-1218: the default builder has no limit; with the old default (262,144 cells) these still fit.
+        f.Settings.Builder.MaxSelectionCells = 256 * 1024;
         Assert.True((await Send(Builder, "sel", Sphere(new CellBox(0, 0, 0, 100, 100, 100)))).Ok);
         Assert.True((await Send(Builder, "sel", Cylinder(new CellBox(0, 0, 0, 64, 256, 64)))).Ok);
         Assert.True((await Send(Builder, "sel", Outline(new CellBox(0, 0, 0, 1000, 1, 1000), (0, 0), (999, 0), (999, 999), (0, 999)))).Ok);
@@ -251,7 +170,8 @@ public sealed class BoxCapTests
     [InlineData(4_194_304, 1, 1)]
     public void Every_shape_one_change_can_work_on_passes_both_checks_for_an_admin(int sx, int sy, int sz)
     {
-        // A change reads at most 4,194,304 cells; an admin's default limit is that too. Both checks are made before counting.
+        // s8-1218: an admin's default has no limit; with the old one (4,194,304) every such shape still passes.
+        f.Settings.Admin.MaxSelectionCells = 4L << 20;
         var grant = f.Pipe.Grant(Admin);
         var box = new CellBox(-7, 3, 11, sx, sy, sz);
         foreach (var wire in new[] { Sphere(box), Cylinder(box), Outline(box, (box.X, box.Z), (box.X + sx - 1, box.Z), (box.X + sx - 1, box.Z + sz - 1), (box.X, box.Z + sz - 1)) })
@@ -271,6 +191,7 @@ public sealed class BoxCapTests
         var registry = new OperationRegistry();
         var water = new FakeWater();
         var settings = new ShaperServerSettings();
+        settings.Admin.MaxSelectionCells = 4L << 20; // s8-1218: a limit the server owner set (none by default)
         var services = new ShaperServices(new FakeWorld(), new FakeGuard(), new FakeLocator(), () => settings, registry) { Water = water };
         registry.Discover(services);
         ShaperStubs.RegisterMissing(registry);

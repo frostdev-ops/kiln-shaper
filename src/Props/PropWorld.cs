@@ -7,6 +7,19 @@ namespace KilnShaper.Props;
 [Flags]
 public enum PropIdentityState { None = 0, LootChest = 1, AltarClass = 2, NetworkHold = 4 }
 
+/// <summary>What a removal did (<see cref="IPropWorld.TryRemove"/>).</summary>
+public enum PropRemoval
+{
+    /// <summary>The object is gone.</summary>
+    Removed,
+    /// <summary>The world wouldn't remove it (gone already, a zone, a handler): the edit's usual failure.</summary>
+    Failed,
+    /// <summary>Kiln kept it because it holds items (Kiln 32.18 <c>PropRemoveRefusal.HoldsItems</c>).</summary>
+    HoldsItems,
+    /// <summary>Kiln kept it because what it holds couldn't be read (Kiln 32.18 <c>PropRemoveRefusal.ItemsUnreadable</c>).</summary>
+    ItemsUnreadable,
+}
+
 /// <summary>Prop-only extension seam to M1's world, whose transaction options are passed to every write.</summary>
 public interface IPropWorld
 {
@@ -22,8 +35,16 @@ public interface IPropWorld
     /// <param name="scale">The prop's absolute uniform size; null: the template's own (as every placement before 32.17).</param>
     EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null);
     bool Remove(EntityId entity, BuildOptions options);
+    /// <summary>s8-1218: removes the object as <see cref="Remove"/> does and says why not. With <paramref name="keepFilled"/>
+    /// (the player didn't say <c>confirm</c>), Kiln 32.18 keeps an object that holds items, or whose items can't be read
+    /// (<c>BuildOptions.KeepFilledContainers</c>, <c>Build.TryRemoveProp</c>): it checks right before the game removes it, so
+    /// nothing can fill it in between. Only this call gets the switch, never the edit's transaction: an object the same edit
+    /// just placed has no inventory set up yet, so Kiln would keep it too. Without Kiln 32.18 it removes as before (Shaper's own
+    /// check a moment earlier is the guard).</summary>
+    PropRemoval TryRemove(EntityId entity, BuildOptions options, bool keepFilled) =>
+        Remove(entity, options) ? PropRemoval.Removed : PropRemoval.Failed;
     /// <summary>How many slots of the object's inventory hold an item: 0 when it has no inventory or an empty one, null
-    /// when that can't be read. Removing an object destroys what is in it, and Kiln's undo brings it back empty.</summary>
+    /// when that can't be read. Removing an object takes what is in it too; Kiln 32.18's undo brings the items back.</summary>
     int? ItemsInside(EntityId entity) => null;
 
     /// <summary>prop-hands: Kiln can move an object in place, keeping its entity (its items, chest settings and holds),
@@ -41,7 +62,7 @@ public interface IPropWorld
 }
 
 [ServerOnly]
-internal sealed class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IPropWorld
+internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IPropWorld
 {
     private PropCatalogue? catalogue;
     public PropCatalogue Catalogue
@@ -57,7 +78,7 @@ internal sealed class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IP
                 foreach (var item in Items.All)
                     if (Build.TemplateOf(item.Id.Value) is { } guid) icons.TryAdd(guid, item.Id.Value);
             var source = PropCatalogue.FromTemplates(templates, () => []);
-            var areaTemplates = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid>(icons.Keys))
+            var areaTemplates = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid>(icons.Keys), FamilyOf)
                 .Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }).ToArray();
             return catalogue = new PropCatalogue(source.Search().Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }), exclusions)
             {
@@ -65,6 +86,12 @@ internal sealed class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IP
             };
         }
     }
+    // s8-1218: the game's family of a template (Kiln 32.18 TemplateInfo.Family; "" when unknown or on an older SDK).
+#if KILN_3218
+    private static string FamilyOf(TemplateInfo t) => t.Family ?? "";
+#else
+    private static string FamilyOf(TemplateInfo t) => "";
+#endif
     public PlacedProp? Get(EntityId entity) => Build.Available ? Build.Prop(entity) : null;
     public IReadOnlyList<PlacedProp> Query(CellBox box) => Build.Available ? Build.Props(box, PropFilter.All) : [];
     public int? ItemsInside(EntityId entity)
@@ -103,12 +130,16 @@ internal sealed class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IP
         Build.Available && MayChange(options.Actor, position, false).Ok ? Build.PlaceProp(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale)) : EntityId.None;
     public bool Remove(EntityId entity, BuildOptions options) => Build.Available && Build.Prop(entity) is { } prop &&
         MayChange(options.Actor, prop.Position, true).Ok && Build.RemoveProp(entity, ProtectedOptions(options));
-    private static BuildOptions ProtectedOptions(BuildOptions options, float? scale = null) => new()
+    // keepFilled: s8-1218, Kiln 32.18's BuildOptions.KeepFilledContainers, for TryRemove only (PropWorld.Kiln3218.cs).
+    private static BuildOptions ProtectedOptions(BuildOptions options, float? scale = null, bool keepFilled = false) => new()
     {
         Actor = options.Actor, Flags = options.Flags | BuildFlags.RespectZones, Journal = options.Journal,
         LoadTimeout = options.LoadTimeout, Label = options.Label, Transaction = options.Transaction,
 #if KILN_3217
         Scale = scale,
+#endif
+#if KILN_3218
+        KeepFilledContainers = keepFilled,
 #endif
     };
 }

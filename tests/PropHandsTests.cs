@@ -299,7 +299,7 @@ public sealed class PropHandsTests
         Assert.Equal("t1", data.GetString("held"));
         Assert.Equal(90 + .5 * 180 / Math.PI, data.GetDouble("yaw"), 2);
         Assert.StartsWith("Ready to put Wooden chair down here.", result.Text);
-        Assert.Contains("If you undo, it may come back at its usual size", result.Text); // a fresh put-down of a resized object
+        Assert.DoesNotContain("usual size", result.Text); // s8-1218: Kiln 32.18's undo puts a moved object back at its size
     }
 
     [Fact]

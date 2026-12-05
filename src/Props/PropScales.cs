@@ -51,8 +51,4 @@ internal static class PropScales
         return size;
     }
 
-    /// <summary>Whether undo may put this removed (or moved) object back at another size: Kiln's undo only puts back a size
-    /// Kiln set, and Shaper can't tell which sizes those are, so any size but the usual one may come back as the usual one
-    /// until Kiln's fix lands (KILN-ASKS (a)).</summary>
-    public static bool UndoMayLoseSize(Vector3 scale) => !IsNormal(scale);
 }

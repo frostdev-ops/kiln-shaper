@@ -160,8 +160,8 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         {
             using var stream = new MemoryStream(bytes, writable: false);
             var header = SchematicHeaders.Read(stream);
-            if (header.PropCount > ClipboardStore.MaxProps) throw new ClipboardLimitException();
-            // Bound the claimed size before decoding any cells.
+            // A size Kiln's blueprint files can't hold, or one array can't, stops here, before decoding any cells.
+            if (header.CellCount > KilnSchematicCells) throw new ArgumentException(TooBigForKiln);
             ClipboardArgs.CheckBox(new(0, 0, 0, header.Size.X, header.Size.Y, header.Size.Z));
             if (Math.Abs(header.CellSize - worldCellSize) > 1e-9) throw new ArgumentException("That blueprint uses a different block size.");
             stream.Position = 0;
@@ -195,6 +195,13 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or System.Text.Json.JsonException or FormatException or OverflowException)
         { throw new InvalidDataException("That blueprint couldn't be read.", e); }
     }
+    /// <summary>s8-1218: the most cells Kiln's blueprint file format holds (Kiln.Build's <see cref="Schematic"/>: 4,194,304
+    /// cells). Shaper has no limit of its own; a bigger Blueprint needs Kiln's format to grow (KILN-ASKS).</summary>
+    public const long KilnSchematicCells = 1L << 22;
+
+    /// <summary>The words for a Blueprint over <see cref="KilnSchematicCells"/>.</summary>
+    public const string TooBigForKiln = "Blueprints hold up to 4,194,304 cells for now: that's the most Kiln's blueprint files take. Save a smaller part, or use copy and paste.";
+
     /// <summary>How far, in cells, a blueprint's saved copy offset may put it beyond the player's own cell. A file is
     /// untrusted: an offset further out (a crafted or odd file) is ignored and the paste starts at the player, as for old
     /// files, so a bare paste never lands somewhere the player can't see.</summary>
@@ -209,6 +216,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     {
         string name = Name(ctx.Args);
         var bounds = clipboard.Bounds;
+        if (bounds.Count > KilnSchematicCells) return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForKiln);
         // Kiln's on-disk format has no occupancy bit. Drop stale material on air, but preserve unpainted blocks.
         var cells = clipboard.Cells.ToArray().Select(c => c.IsAir ? Voxel.Air : new Voxel(c.Raw)).ToArray();
         var objects = clipboard.Props.ToArray().Select(p => new SchematicProp(p.Template, "", p.Position * (float)ctx.World.CellSize,

@@ -89,6 +89,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private const long ResumeRetryMs = 250, ModeOffToastMs = 60_000, PlayHudFreshMs = 250;
     /// <summary>Begins Shaper mode's input (Kiln's tool input; null where there is none). Tests fake it.</summary>
     internal Func<ToolInputOptions, IModeInput?> BeginSession { get; init; } = ShaperInput.Begin;
+    /// <summary>Whether Kiln can hold the game's evade during Shaper mode (client.game_input); tests replace it.</summary>
+    internal Func<bool> EvadeHoldAvailable { get; init; } = () => GameInput.Available;
+    private bool evadeHoldRefused; // Kiln refused the evade hold once: Shaper mode takes its keys without it from then on
     /// <summary>Runs work on the client main thread (tests run it at once).</summary>
     internal Action<Action> Post { get; init; } = a => GameClient.Post(a);
     /// <summary>Warnings the player must see ("couldn't take the mouse"); tests record them.</summary>
@@ -495,8 +498,17 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         input = null;
         pointerYielded = ShaperInput.Yielding(features);
         escapeOwned = NextEscape(out _) != EscapeStep.None;
+        bool holdEvade = !evadeHoldRefused && EvadeHoldAvailable();
         var session = BeginSession(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
-            why => Post(() => InputEnded(generation, why)), escapeOwned));
+            why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade));
+        if (session is { Ok: false } && holdEvade)
+        {
+            // Kiln can't hold the game's evade here (no client.game_input): take the keys without it, as before 1.1.1
+            session.Dispose();
+            session = BeginSession(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
+                why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade: false));
+            if (session is { Ok: true }) evadeHoldRefused = true; // it was the hold Kiln refused, not the session
+        }
         if (session is null)
         {
             Toast("Shaper mode needs a newer Kiln for clicks; /sh commands still work.");

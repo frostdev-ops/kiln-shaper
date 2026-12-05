@@ -85,11 +85,12 @@ public sealed class SchematicLibrary
     }
 
     /// <summary>Case-insensitive AND search over name, author and tags; tag filters all must match. Counts come from Kiln fields,
-    /// never untrusted Shaper summary counts. Returns the most recent scan's snapshot.</summary>
+    /// never untrusted Shaper summary counts. Returns the most recent scan's snapshot. <paramref name="maxCells"/>: null, 0 or
+    /// less means no limit (a group's cell limit of 0, the default since 1.2.0).</summary>
     public IReadOnlyList<SchematicLibraryEntry> Search(string? text = null, IReadOnlyList<string>? tags = null, long? maxCells = null)
     {
         string[] terms = (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return Entries.Where(entry => (maxCells is null || entry.CellCount <= maxCells)
+        return Entries.Where(entry => (maxCells is not > 0 || entry.CellCount <= maxCells)
             && (tags is null || tags.All(t => entry.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)))
             && terms.All(term => entry.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || entry.Author.Contains(term, StringComparison.OrdinalIgnoreCase)

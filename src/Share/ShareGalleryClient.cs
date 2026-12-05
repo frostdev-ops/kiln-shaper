@@ -184,7 +184,9 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
             if (size.GetArrayLength() != 3) throw new InvalidDataException("Crucible sent an invalid blueprint size.");
             var dimensions = new SchematicSize(size[0].GetInt32(), size[1].GetInt32(), size[2].GetInt32());
             int props = item.GetProperty("propCount").GetInt32();
-            if (dimensions.X <= 0 || dimensions.Y <= 0 || dimensions.Z <= 0 || dimensions.X > 4194304 || dimensions.Y > 4194304 || dimensions.Z > 4194304 || (long)dimensions.X * dimensions.Y > 4194304 || dimensions.Count > 4194304 || props is < 0 or > ShareFiles.MaxProps)
+            // s8-1218: no size cap, only a well-formed size (positive axes, a count whose two-byte cells fit a long, as a file's
+            // header must) and object count.
+            if (dimensions.X <= 0 || dimensions.Y <= 0 || dimensions.Z <= 0 || (long)dimensions.X * dimensions.Y > long.MaxValue / 2 / dimensions.Z || props < 0)
                 throw new InvalidDataException("Crucible sent an invalid blueprint size.");
             rows.Add(new(Code(Text(item.GetProperty("code"), 20)), Text(item.GetProperty("name"), 100), Text(item.GetProperty("author").GetProperty("name"), 100),
                 dimensions, props, item.GetProperty("tags").EnumerateArray().Take(8).Select(t => Text(t, 40)).ToArray(),

@@ -73,7 +73,7 @@ public sealed class PerfModObjectsTests
         settings.EditObjectsPerTick = 1024;
         await Select(0, 0, 0, 3, 0, 0);
         world.Cells[new(0, 0, 0)] = Voxel.Of(5);
-        int count = ClipboardStore.MaxProps + 100;
+        int count = 16_384 + 100; // more than a copy held in one entry before s8-1218
         Trees(count);
         var result = await Run("set", "air");
         Assert.True(result.Ok, result.Text);

@@ -1,0 +1,159 @@
+using Kiln;
+using KilnShaper.Core.Ops;
+using KilnShaper.Operations;
+using KilnShaper.Server;
+using CoreBox = KilnShaper.Core.CellBox;
+using CoreSel = KilnShaper.Core.Selections.Selection;
+using SCellVolume = KilnShaper.Core.CellVolume;
+
+namespace KilnShaper.Ops;
+
+/// <summary>s8-1218 (owner, 12-04: no size limit): a very big kernel run in parts. The selection is cut into columns of whole
+/// height (tiles in x and z); each part reads its tile and the kernel's border around it, plans it off the tick (the kernel
+/// visits only the tile: <see cref="ComputeSlab"/>) and is handed to <see cref="CellIo.WriteAsync"/>, which writes it on the
+/// edit's one transaction before asking for the next. Memory holds one part (about
+/// <see cref="ShaperServerSettings.EditPartCells"/> cells read), not the whole area, and every part compares with what it read
+/// itself. Only for kernels that allow it (<see cref="KernelCall.Streams"/>) on a world with direct cells.</summary>
+internal sealed class KernelStream
+{
+    private readonly OperationContext ctx;
+    private readonly KernelCall call;
+    private readonly CoreSel core;
+    private readonly int border;
+    private readonly List<CellBox> tiles;
+    private int next;
+
+    public KernelStream(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, int border)
+    {
+        this.ctx = ctx;
+        this.call = call;
+        this.core = core;
+        this.border = Math.Max(0, border);
+        tiles = Tiles(bounds, this.border, PartCells(ctx));
+    }
+
+    /// <summary>The cells one part reads at most (<see cref="ShaperServerSettings.EditPartCells"/>).</summary>
+    public static int PartCells(OperationContext ctx) =>
+        Math.Clamp(ctx.Services?.Settings.EditPartCells ?? ShaperServerSettings.DefaultEditPartCells, 32_768, 1 << 26);
+
+    /// <summary>Whether this run goes in parts: a kernel that allows it, a mask that looks only at each cell (review: not
+    /// <see cref="KernelArgs.MaskReadsNeighbours(OperationContext)"/>), a world with direct cells, and a selection bigger
+    /// than one part.</summary>
+    public static bool Wanted(OperationContext ctx, KernelCall call, CellBox bounds) =>
+        call.Streams && !KernelArgs.MaskReadsNeighbours(ctx) && ctx.World.DirectCells && bounds.Count > PartCells(ctx);
+
+    /// <summary>Cells that change, in the parts planned so far.</summary>
+    public long Count { get; private set; }
+
+    /// <summary>Cells that gain matter, in the parts planned so far.</summary>
+    public long Added { get; private set; }
+
+    /// <summary>Cells that lose matter, in the parts planned so far.</summary>
+    public long Removed { get; private set; }
+
+    /// <summary>Cells that change material, in the parts planned so far.</summary>
+    public long Repainted { get; private set; }
+
+    /// <summary>Parts read and planned so far.</summary>
+    public int Parts { get; private set; }
+
+    /// <summary>All the parts.</summary>
+    public int Total => tiles.Count;
+
+    /// <summary>The most cells one part read (its tile and border).</summary>
+    public long LargestRead { get; private set; }
+
+    /// <summary>Why it stopped before the last part (a part that couldn't be read), else null.</summary>
+    public string? Stopped { get; private set; }
+
+    /// <summary>What the kernel threw for a part (settings that don't work there), else null.</summary>
+    public Exception? Error { get; private set; }
+
+    /// <summary>The kernel doesn't make one per-cell pass after all, so it can't go in parts (known at the first part).</summary>
+    public bool NotInParts { get; private set; }
+
+    /// <summary>Columns of whole height, in z then x order, each read box (the tile and the border around it) within
+    /// <paramref name="most"/> cells and within what one Kiln.Build call takes across (so its reads stay whole rows).</summary>
+    internal static List<CellBox> Tiles(CellBox bounds, int border, int most)
+    {
+        long height = (long)bounds.SizeY + 2L * border;
+        long columns = Math.Max(1, most / Math.Max(1, height));
+        int widest = Math.Max(1, CellIo.KilnAxisCells - 2 * border);
+        int tx = (int)Math.Clamp((long)Math.Sqrt(columns) - 2L * border, 1, Math.Min(widest, bounds.SizeX));
+        int tz = (int)Math.Clamp(columns / (tx + 2L * border) - 2L * border, 1, Math.Min(widest, bounds.SizeZ));
+        var tiles = new List<CellBox>();
+        for (int z = 0; z < bounds.SizeZ; z += tz)
+        for (int x = 0; x < bounds.SizeX; x += tx)
+            tiles.Add(new CellBox(bounds.X + x, bounds.Y, bounds.Z + z, Math.Min(tx, bounds.SizeX - x), bounds.SizeY, Math.Min(tz, bounds.SizeZ - z)));
+        return tiles;
+    }
+
+    /// <summary>The next part's plan (the caller owns it), or null when every part is done, the edit was canceled, or a part
+    /// couldn't be read (<see cref="Stopped"/>). Reads on the tick, plans off it.</summary>
+    public async Task<KernelPlan?> Next()
+    {
+        while (next < tiles.Count)
+        {
+            if (ctx.Cancel.IsCancellationRequested) return null;
+            var tile = tiles[next++];
+            var read = new CellBox(checked(tile.X - border), checked(tile.Y - border), checked(tile.Z - border), checked(tile.SizeX + 2 * border),
+                checked(tile.SizeY + 2 * border), checked(tile.SizeZ + 2 * border));
+            LargestRead = Math.Max(LargestRead, read.Count);
+            Voxel[] voxels;
+            try { voxels = await CellIo.ReadAsync(ctx, read); }
+            catch (OperationCanceledException) { return null; }
+            catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
+            {
+                Stopped = "part of the area couldn't be read";
+                return null;
+            }
+            SCellVolume? asked = null;
+            if (KernelOperation.Asks(ctx.World) is { } asks)
+            {
+                await ctx.NextTick();
+                if (ctx.Cancel.IsCancellationRequested) return null;
+                asked = KernelOperation.Volume(read, voxels, asks);
+            }
+            var clip = new CoreBox(tile.X, tile.Y, tile.Z, tile.SizeX, tile.SizeY, tile.SizeZ);
+            KernelPlan? plan;
+            try
+            {
+                plan = await ctx.OffTick("shaper.plan", cancel =>
+                {
+                    var volume = asked ?? KernelOperation.Volume(read, voxels);
+                    cancel.ThrowIfCancellationRequested();
+                    List<KilnShaper.Core.CellChange> proposed;
+                    int passes;
+                    using (var slab = ComputeSlab.Open(clip))
+                    {
+                        proposed = call.Run(volume, core);
+                        passes = slab.Calls;
+                    }
+                    cancel.ThrowIfCancellationRequested();
+                    return passes == 1 ? KernelPlan.From(proposed, tile, pooled: true) : null;
+                });
+            }
+            catch (OperationCanceledException) { return null; }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException)
+            {
+                Error = e;
+                Stopped = "those settings don't work here";
+                return null;
+            }
+            if (plan is null)
+            {
+                NotInParts = true;
+                Stopped = "this change can't go in parts";
+                return null;
+            }
+            Parts++;
+            Count += plan.Count;
+            Added += plan.Added;
+            Removed += plan.Removed;
+            Repainted += plan.Repainted;
+            if (plan.Count > 0) return plan;
+            plan.Dispose();
+        }
+        return null;
+    }
+}

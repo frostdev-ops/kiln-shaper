@@ -5,7 +5,7 @@ namespace KilnShaper.Server;
 /// <summary><see cref="IShaperWorld"/> on Kiln.Build (K2: transactions, sliced jobs, redo, per-owner history).
 /// Every edit names the player as its actor, so it lands in the player's own history (<c>player:&lt;id&gt;</c>).</summary>
 [ServerOnly]
-internal sealed class KilnBuildWorld : IShaperWorld
+internal sealed partial class KilnBuildWorld : IShaperWorld
 {
     public bool Available => Build.Available && Build.TransactionsAvailable && Build.JobsAvailable && Build.Grid is not null;
 

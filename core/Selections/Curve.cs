@@ -49,14 +49,8 @@ public sealed class Curve
     public const double DefaultRadius = 2, DefaultWidth = 6, DefaultHeight = 1;
     /// <summary>The most segments the path is cut into.</summary>
     public const int MaxSegments = 16_384;
-    /// <summary>The largest curve that can be made at all, in cells (estimated from its length and cross-section before
-    /// anything is counted): far above any group's selection limit, it only keeps a server from stalling on a typo.</summary>
-    public const long MaxCells = 1L << 24;
-    /// <summary>The largest box a curve may span, in cells (512 × 512 × 512, or the same room in another shape; far beyond
-    /// what one change works on at once). A thin curve between far points holds few cells but a vast box, and walking that box is what
-    /// counting and listing its cells cost: this keeps one far point from stalling a server. Shaper holds the other shapes a
-    /// player makes to the same cap (<see cref="Selection.MaxBoundsCells"/>).</summary>
-    public const long MaxBoundsCells = Selection.MaxBoundsCells;
+    // s8-1218 (owner: no size caps): a curve may be as big and spread as far as the cell grid allows; counting it runs off the
+    // server's tick.
 
     private const double Eps = 1e-9;
     private const int MaxBuckets = 1 << 21;
@@ -120,9 +114,7 @@ public sealed class Curve
         double maxSize = ps.Max();
         double area = section == CurveSection.Round ? Math.PI * Sq(radius * maxSize + 0.5) : (width * maxSize + 1) * (height + 1);
         EstimatedCells = (length + 1) * area;
-        if (EstimatedCells > MaxCells) throw new ArgumentException("That curve is far too big to select.", nameof(points));
         Bounds = MakeBounds();
-        if (Bounds.Count > MaxBoundsCells) throw new ArgumentException("That curve is spread too far to select.", nameof(points));
         double ends = section == CurveSection.Round ? 2 * (radius * maxSize + 0.5) : width * maxSize + 1;
         UpperCells = Math.Min((length + 1 + ends) * area, Bounds.Count);
     }
@@ -134,8 +126,7 @@ public sealed class Curve
     /// <param name="width">The flat width in cells.</param>
     /// <param name="height">The flat height in cells.</param>
     /// <param name="closed">Close the path into a loop (ignored with fewer than three different points).</param>
-    /// <exception cref="ArgumentException">No points, too many, far too big (<see cref="MaxCells"/>) or spread too far
-    /// (<see cref="MaxBoundsCells"/>).</exception>
+    /// <exception cref="ArgumentException">No points or too many.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A size or thickness out of range, or an unknown section.</exception>
     /// <exception cref="OverflowException">The curve reaches past the edge of the cell grid.</exception>
     public static Curve Create(IEnumerable<CurvePoint> points, CurveSection section = CurveSection.Round, double radius = DefaultRadius,
@@ -458,8 +449,9 @@ public sealed class Curve
         int nx, ny, nz;
         while (true)
         {
-            nx = (Bounds.SizeX + size - 1) / size; ny = (Bounds.SizeY + size - 1) / size; nz = (Bounds.SizeZ + size - 1) / size;
-            if ((long)nx * ny * nz <= MaxBuckets) break;
+            // s8-1218: in longs, since a curve may now span the whole cell grid.
+            nx = (int)(((long)Bounds.SizeX + size - 1) / size); ny = (int)(((long)Bounds.SizeY + size - 1) / size); nz = (int)(((long)Bounds.SizeZ + size - 1) / size);
+            if ((long)nx * ny * nz <= MaxBuckets || size >= 1 << 30) break;
             size *= 2;
         }
         var g = new Grid(size, nx, ny, nz);

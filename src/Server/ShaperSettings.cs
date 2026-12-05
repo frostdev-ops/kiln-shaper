@@ -64,6 +64,15 @@ public sealed class ShaperServerSettings
     [Comment("The most objects one edit removes or places per server tick (it checks up to four times as many), within the time above."), Range(1, 4096)]
     public int EditObjectsPerTick { get; set; } = 64;
 
+    /// <summary>s8-1218: the most cells a very big edit reads, plans and writes at a time. An edit over this many cells whose
+    /// shaping looks at each cell on its own (set, replace, walls, fill and the like) goes in parts of about this size, one
+    /// after the other in the same undo step, so the server's memory holds one part, not the whole area.</summary>
+    [Comment("Cells a very big edit works on at a time: bigger edits go part by part (same undo step), so memory holds one part. Lower uses less memory, higher is a little faster."), Range(32768, 1 << 26)]
+    public int EditPartCells { get; set; } = DefaultEditPartCells;
+
+    /// <summary>The default <see cref="EditPartCells"/>: 4,194,304, the most one Kiln.Build call takes.</summary>
+    public const int DefaultEditPartCells = 1 << 22;
+
     /// <summary>Server memory for schematics players send in a session, all players together, in MiB.</summary>
     [Comment("Memory for schematics players send this session, all players together, in MiB; the oldest go first when it is full."), Range(16, 4096)]
     public int SchematicMemoryMiB { get; set; } = 256;
@@ -107,9 +116,9 @@ public sealed class ShaperGroupLimits
     [System.Text.Json.Serialization.JsonIgnore]
     public string Name { get; set; } = "";
 
-    /// <summary>The largest selection in cells.</summary>
-    [Comment("The largest selection, in cells (0.5 m cubes)."), Range(1, 1L << 34)]
-    public long MaxSelectionCells { get; set; } = 256 * 1024;
+    /// <summary>The largest selection in cells (0: no limit, the default for every group since 1.2.0).</summary>
+    [Comment("The largest selection one edit may change, in cells (0.5 m cubes; 0: no limit). Default: no limit."), Range(0, long.MaxValue)]
+    public long MaxSelectionCells { get; set; }
 
     /// <summary>Operations per minute (0: no limit).</summary>
     [Comment("Operations per minute (0: no limit)."), Range(0, 10000)]
@@ -133,19 +142,19 @@ public sealed class ShaperGroupLimits
 
     /// <summary>The most objects (props, furniture, trees, chests) one edit may place, move or remove: prop edits, copy and
     /// paste, cut, move, repeat, Blueprint loads, <c>//set air</c> and Clear. 0: no limit.</summary>
-    [Comment("The most objects (props, furniture, trees, chests) one edit may place, move or remove, including //set air, cut and paste (0: no limit). Default: admin no limit, others 2000.")]
-    public int MaxPropsPerEdit { get; set; } = 2000;
+    [Comment("The most objects (props, furniture, trees, chests) one edit may place, move or remove, including //set air, cut and paste (0: no limit). Default: no limit.")]
+    public int MaxPropsPerEdit { get; set; }
 
     /// <summary>The most water columns one water edit may fill or drain (0: no limit). Kiln has no water caps of its own,
     /// so this is where a server limits water.</summary>
-    [Comment("The most water columns (0.5 m squares) one water edit may fill or drain (0: no limit). Default: admin no limit, trusted 8192, builder 4096, limited 1024."), Range(0, 1 << 24)]
-    public int WaterColumnsPerEdit { get; set; } = 4096;
+    [Comment("The most water columns (0.5 m squares) one water edit may fill or drain (0: no limit). Default: no limit."), Range(0, int.MaxValue)]
+    public int WaterColumnsPerEdit { get; set; }
 
     /// <summary>The tallest area one water edit may fill or drain, in cells (0: no Shaper limit). It also bounds
     /// <c>//drain</c>'s radius (2 × radius + 1 cells tall) and <c>//fill water</c>'s depth. Kiln has no height limit of its
     /// own (a Kiln that still has one says so).</summary>
-    [Comment("The tallest area one water edit may fill or drain, in cells (0: no limit); it also caps //drain's radius and //fill water's depth. Default: admin no limit, trusted 128, builder 128, limited 64."), Range(0, 1 << 20)]
-    public int WaterMaxHeight { get; set; } = 128;
+    [Comment("The tallest area one water edit may fill or drain, in cells (0: no limit); it also caps //drain's radius and //fill water's depth. Default: no limit."), Range(0, int.MaxValue)]
+    public int WaterMaxHeight { get; set; }
 
     /// <summary>The water columns Kiln pours or drains per server tick (Kiln 32.17's <c>WaterOptions.ColumnsPerStep</c>), which
     /// paces a big water edit over several ticks. Kiln reads each column over its height before and after the write (up to
@@ -167,32 +176,31 @@ public sealed class ShaperGroupLimits
     [Comment("Panel tabs the group may use: Select, Shape, Brush, Clipboard, Schematics, Props, Chests, Zones, Tuning, History, Settings.")]
     public List<string> Tabs { get; set; } = TabNames(ShaperTabs.Builder);
 
-    /// <summary>The admin group's defaults: 4 M cells, no rate limits, water limits or object limit, every tab.</summary>
+    // s8-1218 (owner, 12-04: "we should ship with no limit"): no group has a size limit by default (cells, objects, water
+    // columns, water height); a server owner sets one per group. Rate limits and paces stay.
+
+    /// <summary>The admin group's defaults: no size limits, no rate limits, every tab.</summary>
     public static ShaperGroupLimits AdminDefaults() => new()
     {
-        Name = "admin", MaxSelectionCells = 4L << 20, OperationsPerMinute = 0, BrushStrokesPerSecond = 0, BrushReachMetres = 0,
-        WaterColumnsPerEdit = 0, WaterMaxHeight = 0, WaterColumnsPerStep = 64, MaxPropsPerEdit = 0,
+        Name = "admin", OperationsPerMinute = 0, BrushStrokesPerSecond = 0, BrushReachMetres = 0, WaterColumnsPerStep = 64,
         Tabs = TabNames(ShaperTabs.All),
     };
 
-    /// <summary>The builder group's defaults: 256 k cells, 60 operations a minute, 10 strokes a second, 4096 water columns
-    /// and 128 cells of water height an edit, no chests, zones or tuning.</summary>
+    /// <summary>The builder group's defaults: no size limits, 60 operations a minute, 10 strokes a second, no chests, zones
+    /// or tuning.</summary>
     public static ShaperGroupLimits BuilderDefaults() => new() { Name = "builder" };
 
-    /// <summary>The trusted group's defaults: 1 M cells, 120 operations a minute, 20 strokes a second, 8192 water columns
-    /// and 128 cells of water height an edit.</summary>
+    /// <summary>The trusted group's defaults: no size limits, 120 operations a minute, 20 strokes a second.</summary>
     public static ShaperGroupLimits TrustedDefaults() => new()
     {
-        Name = "trusted", MaxSelectionCells = 1L << 20, OperationsPerMinute = 120, BrushStrokesPerSecond = 20, WaterColumnsPerEdit = 8192,
-        WaterColumnsPerStep = 32,
+        Name = "trusted", OperationsPerMinute = 120, BrushStrokesPerSecond = 20, WaterColumnsPerStep = 32,
     };
 
-    /// <summary>The limited group's defaults: 32 k cells, 20 operations a minute, own bases only, no props or imports, 1024
-    /// water columns and 64 cells of water height an edit.</summary>
+    /// <summary>The limited group's defaults: no size limits, 20 operations a minute, own bases only, no props or imports.</summary>
     public static ShaperGroupLimits LimitedDefaults() => new()
     {
-        Name = "limited", MaxSelectionCells = 32 * 1024, OperationsPerMinute = 20, BrushStrokesPerSecond = 5, OwnBasesOnly = true,
-        NoProps = true, NoSchematicImport = true, WaterColumnsPerEdit = 1024, WaterMaxHeight = 64, WaterColumnsPerStep = 8,
+        Name = "limited", OperationsPerMinute = 20, BrushStrokesPerSecond = 5, OwnBasesOnly = true,
+        NoProps = true, NoSchematicImport = true, WaterColumnsPerStep = 8,
     };
 
     /// <summary>The tabs as flags (unknown names are ignored).</summary>

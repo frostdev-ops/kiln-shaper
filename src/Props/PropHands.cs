@@ -168,11 +168,11 @@ internal static class PropHands
         {
             case null:
                 brief = "can't check";
-                return "Shaper can't check this object for items right now, so it stays where it is. To move it anyway (anything inside is lost; Undo brings it back empty), type: " +
+                return "Shaper can't check this object for items right now, so it stays where it is. To move it anyway (anything inside may be lost), type: " +
                     TypedMove(prop, target);
             case > 0:
                 brief = "has items";
-                return $"This {props.NameOf(prop)} has items in it, and Kiln can't move things in place yet, so picking it up would lose them. Empty it first, or move it by typing this (its items are lost; Undo brings it back empty): " +
+                return $"This {props.NameOf(prop)} has items in it, and Kiln can't move things in place yet, so picking it up would lose them. Empty it first, or move it by typing this (it is put down empty; Undo brings the items back): " +
                     TypedMove(prop, target);
         }
         // The area edits' rule has the last word: whatever it leaves, a pick-up leaves too.

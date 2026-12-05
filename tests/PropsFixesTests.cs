@@ -100,13 +100,13 @@ public sealed class PropsFixesTests
         Assert.Empty(f.Props.Removed);
     }
 
-    [Fact] public void Every_tier_but_admin_defaults_to_2000_props_and_the_setting_round_trips()
+    [Fact] public void No_tier_has_a_prop_limit_by_default_and_the_setting_round_trips()
     {
+        // s8-1218 (owner: no size limit): was 2,000 for every tier but admin.
         var settings = new ShaperServerSettings();
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(settings));
-        foreach (string tier in new[] { "Trusted", "Builder", "Limited" })
-            Assert.Equal(2000, json.RootElement.GetProperty(tier).GetProperty("MaxPropsPerEdit").GetInt32());
-        Assert.Equal(0, json.RootElement.GetProperty("Admin").GetProperty("MaxPropsPerEdit").GetInt32()); // props-clear: no limit
+        foreach (string tier in new[] { "Admin", "Trusted", "Builder", "Limited" })
+            Assert.Equal(0, json.RootElement.GetProperty(tier).GetProperty("MaxPropsPerEdit").GetInt32());
         var restored = JsonSerializer.Deserialize<ShaperServerSettings>("""{"Builder":{"MaxPropsPerEdit":3120}}""")!;
         using var saved = JsonDocument.Parse(JsonSerializer.Serialize(restored));
         Assert.Equal(3120, saved.RootElement.GetProperty("Builder").GetProperty("MaxPropsPerEdit").GetInt32());

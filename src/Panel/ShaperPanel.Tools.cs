@@ -1,6 +1,7 @@
 using System.Globalization;
 using Kiln;
 using KilnShaper.Client;
+using KilnShaper.Ops;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 
@@ -78,13 +79,13 @@ public sealed partial class ShaperPanel
                 SelectionWire? footprint = null;
                 if (draft.Operation == "brush" || ShapeChoices.All.Any(s => s.Id == draft.Operation))
                 {
-                    int radius = Math.Clamp(Radius(parameters), 1, 128);
-                    int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, 256) : 8;
+                    int radius = Math.Clamp(Radius(parameters), 1, BrushPreset.MaxSize);
+                    int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
                     bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch";
                     try
                     {
                         footprint = new(SelectionShape.Cuboid, new CellBox(checked(at.X - radius), checked(at.Y - (column ? 0 : radius)), checked(at.Z - radius),
-                            2 * radius + 1, column ? height : 2 * radius + 1, 2 * radius + 1), 1, []);
+                            checked(2 * radius + 1), column ? height : checked(2 * radius + 1), checked(2 * radius + 1)), 1, []);
                     }
                     catch (OverflowException) { return; }
                 }
@@ -95,7 +96,7 @@ public sealed partial class ShaperPanel
         // A typed brush size may be fractional (2.5); the server reaches ceil(radius) cells, so the marker and wheel do too.
         private static int Radius(IReadOnlyDictionary<string, string> parameters) =>
             double.TryParse(parameters.GetValueOrDefault("radius", "4"), NumberStyles.Float, CultureInfo.InvariantCulture, out double r) &&
-            double.IsFinite(r) ? (int)Math.Clamp(Math.Ceiling(r), 0, 128) : 4;
+            double.IsFinite(r) ? (int)Math.Clamp(Math.Ceiling(r), 0, BrushPreset.MaxSize) : 4;
         public bool TryWheel(int steps, KeyMods mods, bool vertical)
         {
             lock (panel.gate)

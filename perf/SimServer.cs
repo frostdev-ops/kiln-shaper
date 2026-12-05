@@ -296,6 +296,125 @@ public sealed class DenseWorld : IShaperWorld
         return conflict ? new CellWrite(0, CellWriteRefusal.Changed) : new CellWrite(changed);
     }
 
+    // ---- s8-1218: Kiln 32.18's prepared block writes (BuildPatchSet, Build.ApplyPatches) and Build.ReadInto ----
+
+    /// <summary>On (default) like Kiln 32.18: a change goes as one patch set. Off (<c>--chunkpath</c>): 32.17's chunk writes.</summary>
+    public bool PatchCells { get; set; } = true;
+
+    /// <summary>Kiln 32.18's ReadInto: straight into the caller's buffer.</summary>
+    public bool ReadsInPlace => PatchCells;
+
+    /// <summary>perf-kiln FINDINGS §7: one native call per apply (modelled as 20 µs: the gate's note, regions_keep once, the
+    /// edit's events) and this many microseconds per changed engine block (StoreCommit 1.2-3 µs per 8³ block, read and
+    /// read-back). <c>--patchcost=</c> sets it; 2 is the chunk path's per-block figure.</summary>
+    public double PatchMicrosPerBlock { get; set; } = 2;
+
+    public long PatchApplies, PatchBlocks, PatchSets;
+
+    public IShaperPatchSet NewPatchSet() { PatchSets++; return new BenchPatchSet(this, 8); }
+
+    public bool ReadInto(Kiln.CellBox box, Span<Voxel> cells)
+    {
+        var sw = Stopwatch.StartNew();
+        int i = 0;
+        for (int z = box.Z; z < box.Z + box.SizeZ; z++)
+        for (int y = box.Y; y < box.Y + box.SizeY; y++)
+        {
+            if ((uint)y >= SY || (uint)z >= SZ) { cells.Slice(i, box.SizeX).Clear(); i += box.SizeX; continue; }
+            for (int x = box.X; x < box.X + box.SizeX; x++)
+                cells[i++] = (uint)x < SX ? new Voxel(raw[Index(x, y, z)]) : default;
+        }
+        double ms = sw.Elapsed.TotalMilliseconds;
+        ReadMs += ms; ReadCells += box.Count; DirectReads++;
+        loop.KilnMsThisTick += ms;
+        return true;
+    }
+
+    /// <summary>A patch set laid out as Kiln's: per 8³ block the values to write, a mode per cell and the expected values,
+    /// filled under a lock (any thread), applied in the order the blocks were first touched.</summary>
+    private sealed class BenchPatchSet(DenseWorld world, int edge) : IShaperPatchSet
+    {
+        private sealed class Block(Kiln.CellPos origin, int cells)
+        {
+            public readonly Kiln.CellPos Origin = origin;
+            public readonly ushort[] After = new ushort[cells], Expected = new ushort[cells];
+            public readonly byte[] Modes = new byte[cells];
+        }
+
+        private readonly object gate = new();
+        private readonly Dictionary<Kiln.CellPos, Block> index = [];
+        private readonly List<Block> blocks = [];
+        private int next;
+        private long cells, changed, kept;
+
+        public int BlockEdge => edge;
+        public int Blocks { get { lock (gate) return blocks.Count; } }
+        public long Cells { get { lock (gate) return cells; } }
+
+        public void Add(Kiln.CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected, ReadOnlySpan<bool> mask)
+        {
+            lock (gate)
+            {
+                Block? last = null;
+                int i = 0;
+                for (int z = box.Z; z < box.Z + box.SizeZ; z++)
+                for (int y = box.Y; y < box.Y + box.SizeY; y++)
+                for (int x = box.X; x < box.X + box.SizeX; x++, i++)
+                {
+                    if (!mask[i] || after[i].Raw == expected[i].Raw) continue;
+                    var origin = new Kiln.CellPos(x & ~(edge - 1), y & ~(edge - 1), z & ~(edge - 1));
+                    if (last is null || last.Origin != origin)
+                    {
+                        if (!index.TryGetValue(origin, out last)) { last = new Block(origin, edge * edge * edge); index.Add(origin, last); blocks.Add(last); }
+                    }
+                    int k = ((z - origin.Z) * edge + (y - origin.Y)) * edge + (x - origin.X);
+                    if (last.Modes[k] == 0) cells++;
+                    last.After[k] = after[i].Raw; last.Expected[k] = expected[i].Raw; last.Modes[k] = 2;
+                }
+            }
+        }
+
+        public ShaperPatchProgress Apply(int maxBlocks, BuildOptions options)
+        {
+            var sw = Stopwatch.StartNew();
+            int take;
+            lock (gate)
+            {
+                take = Math.Min(maxBlocks, blocks.Count - next);
+                for (int b = next; b < next + take; b++)
+                {
+                    var block = blocks[b];
+                    int k = 0;
+                    for (int z = block.Origin.Z; z < block.Origin.Z + edge; z++)
+                    for (int y = block.Origin.Y; y < block.Origin.Y + edge; y++)
+                    {
+                        if ((uint)y >= world.SY || (uint)z >= world.SZ) { k += edge; continue; }
+                        long row = world.Index(0, y, z);
+                        for (int x = block.Origin.X; x < block.Origin.X + edge; x++, k++)
+                        {
+                            if (block.Modes[k] == 0 || (uint)x >= world.SX) continue;
+                            long at = row + x;
+                            ushort now = world.raw[at];
+                            if (now != block.Expected[k]) { if (now != block.After[k]) kept++; continue; }
+                            if (now != block.After[k]) { world.raw[at] = block.After[k]; changed++; }
+                        }
+                    }
+                }
+                next += take;
+            }
+            if (world.ModelWriteCost)
+            {
+                double cost = 0.020 + world.PatchMicrosPerBlock / 1000 * take;
+                while (sw.Elapsed.TotalMilliseconds < cost) Thread.SpinWait(20);
+            }
+            double ms = sw.Elapsed.TotalMilliseconds;
+            world.WriteMs += ms;
+            world.loop.KilnMsThisTick += ms;
+            world.PatchApplies++; world.PatchBlocks += take;
+            lock (gate) return new(next, blocks.Count - next, changed, kept, false, false);
+        }
+    }
+
     private sealed class BenchGroup(DenseWorld world, BuildOptions options) : IShaperEditGroup
     {
         public BuildOptions Options { get; } = options;

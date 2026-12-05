@@ -78,6 +78,7 @@ public sealed class ShaperModeWiringTests
         public long Now = 10_000;
         public bool HudVisible = true;
         public string? Refuse;
+        public bool EvadeHold, RefuseHold;   // 1.1.1: Kiln can hold the game's evade / refuses sessions that ask to
         public ShaperClient Client = null!;
 
         public FakeInput Input => Sessions[^1];
@@ -87,9 +88,11 @@ public sealed class ShaperModeWiringTests
             var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "mode-wiring-" + name.ToLowerInvariant());
             Client = new ShaperClient(null!, Transport, config)
             {
+                EvadeHoldAvailable = () => EvadeHold,
                 BeginSession = o =>
                 {
-                    var s = new FakeInput(o, Refuse is null, Refuse);
+                    bool refusedHold = RefuseHold && o.HoldActions.Count > 0;
+                    var s = new FakeInput(o, Refuse is null && !refusedHold, Refuse ?? (refusedHold ? "client.game_input is off" : null));
                     Sessions.Add(s);
                     return s;
                 },
@@ -320,5 +323,43 @@ public sealed class ShaperModeWiringTests
         r.Input.Press(Esc);
         Assert.Equal([ShaperEscape.Nothing], r.Said);
         Assert.True(r.Client.ModeOn);
+    });
+
+    // ---- 1.1.1 (HTR): Kiln holds a chord's key, not its Ctrl, so Ctrl+Z's Ctrl reached the game's evade (or Blink) ----
+    [Fact] public void Shaper_mode_holds_the_games_evade_where_Kiln_can_so_Ctrl_shortcuts_never_dodge() => Run("evade-hold", r =>
+    {
+        r.EvadeHold = true;
+        r.Client.SwitchMode(true);
+        Assert.Single(r.Sessions);
+        Assert.True(r.Input.Ok);
+        Assert.Equal([GameAction.Dodge], r.Input.Options.HoldActions);
+        Assert.Contains(new KeyChord(ShaperInput.Z, KeyMods.Ctrl), r.Input.Options.Chords);
+    });
+
+    [Fact] public void Without_Kilns_game_input_Shaper_mode_takes_its_keys_without_the_evade_hold_and_stops_asking() => Run("evade-refused", r =>
+    {
+        r.EvadeHold = true;
+        r.RefuseHold = true;
+        r.Client.SwitchMode(true);
+        Assert.Equal(2, r.Sessions.Count);                  // asked with the hold, then without it
+        Assert.False(r.Sessions[0].Ok);
+        Assert.True(r.Input.Ok);
+        Assert.Empty(r.Input.Options.HoldActions);
+        Assert.DoesNotContain(r.Said, t => t.Contains("couldn't take", StringComparison.Ordinal));
+        r.Client.SwitchMode(false);
+        r.Client.SwitchMode(true);
+        Assert.Equal(3, r.Sessions.Count);                  // the next take doesn't ask for the hold again
+        Assert.Empty(r.Input.Options.HoldActions);
+    });
+
+    [Fact] public void A_refusal_that_is_not_about_the_hold_keeps_asking_for_it_next_time() => Run("evade-other", r =>
+    {
+        r.EvadeHold = true;
+        r.Refuse = "another tool has the input";
+        r.Client.SwitchMode(true);
+        Assert.Equal(2, r.Sessions.Count);                  // with and without the hold: both refused
+        r.Refuse = null;
+        r.Client.SwitchMode(true);
+        Assert.Equal([GameAction.Dodge], r.Input.Options.HoldActions);
     });
 }

@@ -158,13 +158,13 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (ctx.Selection is not { } selection) throw new ArgumentException("Select an area first.");
             readBox = selection.Bounds;
             ClipboardArgs.CheckBox(readBox);
+            if (action == "save" && readBox.Count > SchemOperation.KilnSchematicCells) throw new ArgumentException(SchemOperation.TooBigForKiln);
             var pick = warmed.TryGetValue(ctx, out var read) ? read : AreaObjects.Pick(ctx, Props, action is "cut" or "move" ? AreaObjectUse.Move : AreaObjectUse.Copy);
-            if (pick.Taken.Length > ClipboardStore.MaxProps) throw new ClipboardLimitException();
             originals = pick.Taken;
             note += pick.Note;
             if (action is "stack" or "move")
             {
-                count = ClipboardArgs.Int(AreaObjects.Word(ctx.Args.NamedOr(action == "stack" ? "count" : "cells", 0)), 1, 1, 4096, action == "stack" ? "copies" : "a distance");
+                count = ClipboardArgs.Int(AreaObjects.Word(ctx.Args.NamedOr(action == "stack" ? "count" : "cells", 0)), 1, 1, ClipboardArgs.MaxOffset, action == "stack" ? "copies" : "a distance");
                 var d = ClipboardArgs.Direction(ctx); var b = readBox;
                 step = action == "stack" ? new(d.X * b.SizeX, d.Y * b.SizeY, d.Z * b.SizeZ) : d * count + ClipboardArgs.Offset(ctx.Args);
                 var last = b.ToCore().Offset(action == "stack" ? step * count : step).ToKiln();
@@ -273,8 +273,6 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     return (c, e, e is null ? null : KernelPlan.From(e.Cells, readBox), src);
                 });
                 w.Captured = captured; w.Edit = edit; w.Plan = planned; w.Clipboard = source;
-                if (w.Captured is { } capture && (ClipboardStore.Estimate(capture) > ClipboardStore.DefaultMaxBytes || capture.Props.Length > ClipboardStore.MaxProps)) throw new ClipboardLimitException();
-                if (w.Edit?.PropsToPlace.Count > ClipboardStore.MaxProps) throw new ClipboardLimitException();
             }
             ctx.Cancel.ThrowIfCancellationRequested();
             if (w.Action is "copy" or "save")
@@ -320,11 +318,12 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             // perf-mod: the job covers the changed cells' box, not the whole read box (a 4.19M-cell paste read box was 512 ticks).
             var job = ctx.World.StartJob(plan.Count > 0 ? plan.Box : new CellBox(w.ReadBox.X, w.ReadBox.Y, w.ReadBox.Z, 1, 1, 1), plan.Edit, ctx.Edit);
             using var cancel = ctx.Cancel.Register(job.Cancel);
-            string? propFailure = null;
+            string? propFailure = null, goAhead = "";
             try
             {
                 if (data.GetInt("props") > 0)
                 {
+                    bool keepFilled = !AreaObjects.Confirmed(ctx);
                     var options = job.Options;
                     foreach (var p in w.Edit.PropsToPlace)
                     {
@@ -335,7 +334,15 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     }
                     if (propFailure is null)
                         foreach (var p in w.Edit.PropsToRemove)
-                            if (!Props.Remove(new(checked((uint)p.SourceId)), options)) { propFailure = "An object couldn't be removed."; break; }
+                        {
+                            // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled
+                            // object; a cut or move goes whole, so that stops it.
+                            var r = Props.TryRemove(new(checked((uint)p.SourceId)), options, keepFilled);
+                            if (r == PropRemoval.Removed) continue;
+                            propFailure = r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable ? AreaObjects.KeptFailure(r) : "An object couldn't be removed.";
+                            if (r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable) goAhead = AreaObjects.GoAheadLine(ctx);
+                            break;
+                        }
                 }
             }
             catch (Exception e) when (e is not OutOfMemoryException) { propFailure = e is OperationCanceledException ? "Canceled." : "The objects couldn't be changed."; }
@@ -351,7 +358,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, DisplayName);
             var outcome = OperationOutcome.FromJob(result, $"{DisplayName}: changed {result.CellsChanged:N0} cells and {data.GetInt("props"):N0} objects." + w.Note + MirrorNote(w.Clipboard));
             if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = propFailure == "Canceled." && result.RollbackComplete ? "Canceled. Nothing was changed."
-                : propFailure + (result.RollbackComplete ? " Everything was put back." : " Some changes remain; use Undo to put them back.") };
+                : propFailure + (result.RollbackComplete ? " Everything was put back." : " Some changes remain; use Undo to put them back.") + goAhead };
             if (outcome.Ok && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
             return outcome with { Data = data };
         }
@@ -377,19 +384,29 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var size = PropScales.ToPlace(p.Scale);
             calls.Add(options => Props.Place(template, at, turn, uint.MaxValue, options, size).IsNone ? ObjectCall.Fail("An object couldn't be placed.") : ObjectCall.Ok);
         }
+        string goAhead = "";
         foreach (var p in w.Edit.PropsToRemove)
         {
             var entity = new EntityId(checked((uint)p.SourceId));
             var was = originals.GetValueOrDefault(p.SourceId);
-            calls.Add(options => was is not null && (Props.Get(entity) != was || !confirmed && Props.ItemsInside(entity) is not 0)
-                ? ObjectCall.Fail("An object changed. Select it again.")
-                : Props.Remove(entity, options) ? ObjectCall.Ok : ObjectCall.Fail("An object couldn't be removed."));
+            calls.Add(options =>
+            {
+                if (was is not null && (Props.Get(entity) != was || !confirmed && Props.ItemsInside(entity) is not 0))
+                    return ObjectCall.Fail("An object changed. Select it again.");
+                // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object; a
+                // cut or move goes whole, so that stops it.
+                var r = Props.TryRemove(entity, options, keepFilled: !confirmed);
+                if (r == PropRemoval.Removed) return ObjectCall.Ok;
+                if (r is not (PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable)) return ObjectCall.Fail("An object couldn't be removed.");
+                goAhead = AreaObjects.GoAheadLine(ctx);
+                return ObjectCall.Fail(AreaObjects.KeptFailure(r));
+            });
         }
         var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move" };
         var result = await CellIo.WriteAsync(ctx, plan, DisplayName, edit);
         if (edit.Failure is { } failure)
             return OperationOutcome.Refused(RefusalCode.WorldRefused,
-                failure + (edit.PutBack ? " Everything was put back." : " Some changes remain; use Undo to put them back."));
+                failure + (edit.PutBack ? " Everything was put back." : " Some changes remain; use Undo to put them back.") + goAhead);
         // review: objects placed before the cancel came count too, even with no cell written yet.
         var outcome = result.Partial && (result.CellsChanged > 0 || edit.Done > 0)
             ? OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,

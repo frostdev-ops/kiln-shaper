@@ -254,9 +254,8 @@ public static class SelectionFactory
     /// <summary>Builds the selection, or null with a plain reason when the shape is not available or the wire is bad.</summary>
     public static ISelection? TryCreate(SelectionWire wire, out string reason) => TryCreate(wire, out reason, out _);
 
-    /// <summary>Builds the selection, or null with a plain reason when the shape is not available, the wire is bad or the
-    /// shape is spread too far (<paramref name="tooLarge"/>: over <see cref="SelectionLimits.MaxBoundsCells"/>, refused before
-    /// anything counts it). Building never counts cells.</summary>
+    /// <summary>Builds the selection, or null with a plain reason when the shape is not available or the wire is bad.
+    /// Building never counts cells. s8-1218: no shape is too spread any more (<paramref name="tooLarge"/> is always false).</summary>
     public static ISelection? TryCreate(SelectionWire wire, out string reason, out bool tooLarge)
     {
         reason = "";
@@ -264,12 +263,6 @@ public static class SelectionFactory
         if (wire.Bounds.IsEmpty) { reason = "That selection is empty."; return null; }
         if (!Supports(wire.Shape)) { reason = $"{Describe(wire.Shape)} selections aren't ready yet."; return null; }
         try { return builders[(int)wire.Shape]!(wire); }
-        catch (SelectionTooLargeException)
-        {
-            reason = SelectionLimits.TooSpread(wire.Shape);
-            tooLarge = true;
-            return null;
-        }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException)
         {
             reason = "That selection doesn't fit together.";
@@ -289,32 +282,14 @@ public static class SelectionFactory
     };
 }
 
-/// <summary>box-cap: what keeps a selection from stalling the server when it is counted. Counting a sphere, cylinder or
-/// outline walks its box (and each cell of an outline looks at every corner), so a huge thin one, with few cells in a vast
-/// box, used to stall the tick thread for minutes. Before anything counts a shape made from a client's request or a
-/// command:
-/// <list type="bullet">
-/// <item>what counting it looks at (core's <c>Selection.ScanCells</c>: its box, times a quarter of its corners for an
-/// outline) is within <see cref="MaxBoundsCells"/>. <see cref="CoreSelection"/> refuses to make one over it with
-/// <see cref="SelectionTooLargeException"/>; the factory, <c>sel</c> and the grow commands word that with
-/// <see cref="TooSpread"/>;</item>
-/// <item><see cref="TooBig"/>: what counting it looks at (core's <c>Selection.ScanCells</c>; a curve: its estimated cells) is
-/// within <see cref="SizeHeadroom"/> times the player's selection limit. Up to that a player may hold a shape bigger than
-/// they can change (they hear so), as with curves.</item>
-/// </list>
-/// The plain box needs neither: its count is its size.</summary>
+/// <summary>What keeps a selection from being far bigger than a server owner lets a group change. s8-1218 (owner: no size
+/// caps): no shape is capped by its spread any more (counting runs off the server's tick); only a group with a selection
+/// limit refuses a shape whose counting looks at more than <see cref="SizeHeadroom"/> times that limit
+/// (<see cref="TooBig"/>), before anything counts it. Without a limit (the default) nothing is refused.</summary>
 public static class SelectionLimits
 {
-    /// <summary>The largest box a sphere, cylinder, outline or curve may span: 512 × 512 × 512 cells, or the same room in
-    /// another shape (core's <c>Selection.MaxBoundsCells</c>, the curve's cap; 32 × what one change reads at once).</summary>
-    public const long MaxBoundsCells = KilnShaper.Core.Selections.Selection.MaxBoundsCells;
-
     /// <summary>How many times the player's selection limit a held shape may span (the curve's rule).</summary>
     public const int SizeHeadroom = CurveOperation.SizeHeadroom;
-
-    /// <summary>The refusal for a shape spread over <see cref="MaxBoundsCells"/>.</summary>
-    public static string TooSpread(SelectionShape shape) =>
-        $"That {SelectionFactory.Describe(shape).ToLowerInvariant()} is spread too far to select. A sphere, cylinder or outline can reach up to 512 × 512 × 512 cells, or the same room in another shape. Make it smaller.";
 
     /// <summary>Why <paramref name="selection"/> is far too big for <paramref name="grant"/> to hold, or null: a curve whose
     /// estimate, or another shape whose cell tests, are over <see cref="SizeHeadroom"/> times the group's selection limit.
@@ -330,7 +305,3 @@ public static class SelectionLimits
             $"That {SelectionFactory.Describe(selection.Shape).ToLowerInvariant()} spans far more than you can change at once ({max:N0} cells). Make it smaller.");
     }
 }
-
-/// <summary>A sphere, cylinder or outline spread over <see cref="SelectionLimits.MaxBoundsCells"/>: refused when it is made
-/// (built from a wire, grown or stretched), before anything counts its cells.</summary>
-public sealed class SelectionTooLargeException() : ArgumentException("That shape is spread too far to select.");

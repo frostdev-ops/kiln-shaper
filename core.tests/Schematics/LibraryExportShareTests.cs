@@ -32,6 +32,22 @@ public sealed class LibraryExportShareTests : IDisposable
         File.Delete(path); scan = index.Rescan(); Assert.Equal(1, scan.Removed); Assert.Empty(index.Entries);
     }
 
+    // review (s8-1218): a group's cell limit of 0 means no limit (every group's default since 1.2.0); the panel passes the
+    // grant's limit straight in, so 0 hid every blueprint in the player's own list.
+    [Fact]
+    public void ACellLimitOfZeroMeansNoLimit()
+    {
+        string path = Path.Combine(root, "hut.kschem");
+        using (var input = SchematicTests.Input())
+        using (var output = File.Create(path))
+            SchematicHeaders.Write(input, output, new ShaperMetadata { Tags = ["Cozy"], Author = "Snow" });
+        var index = new SchematicLibrary(root);
+        index.Rescan();
+        Assert.Single(index.Search(maxCells: 0));
+        Assert.Single(index.Search(maxCells: 12));
+        Assert.Empty(index.Search(maxCells: 11));
+    }
+
     [Fact]
     public void InvalidFileDoesNotHideGoodOnesAndUnchangedFailuresAreCached()
     {

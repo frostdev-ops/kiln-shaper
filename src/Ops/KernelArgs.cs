@@ -125,6 +125,16 @@ public static class KernelArgs
     /// <summary>The mask a request names (<c>mask=</c>), else every cell.</summary>
     public static CellMask? Mask(OperationContext ctx, out string? error) => Mask(ctx.Args.Get(Ids.Mask), out error);
 
+    /// <summary>review (s8-1218): whether the request's mask looks at a cell's neighbours (<c>surface</c>: a face next to air),
+    /// not only at the cell. A run in parts (<see cref="KernelStream"/>) would see, at a part's edge, the part written just
+    /// before instead of the ground as it was, so such a run works on the whole box.</summary>
+    public static bool MaskReadsNeighbours(OperationContext ctx) => MaskReadsNeighbours(ctx.Args.Get(Ids.Mask));
+
+    /// <summary><see cref="MaskReadsNeighbours(OperationContext)"/> for mask text.</summary>
+    public static bool MaskReadsNeighbours(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(w => w.Equals("surface", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Parses a mask (see the class summary); null with <paramref name="error"/> when a word is unknown.</summary>
     public static CellMask? Mask(string? text, out string? error)
     {
@@ -179,12 +189,18 @@ public static class KernelArgs
         return any;
     }
 
+    /// <summary>s8-1218 (owner: no size limit): the top of a size argument that has no limit of Shaper's own, far enough from
+    /// <see cref="int.MaxValue"/> that the sums made from it don't overflow (they are checked anyway). Replies say "from N up".</summary>
+    public const int NoMax = int.MaxValue / 4;
+
     /// <summary>A whole number from <c>key</c> or positional <paramref name="index"/> (fallback when absent); false when given but bad.</summary>
     public static bool Int(OperationContext ctx, string key, int index, int fallback, int min, int max, out int value, out string? error)
     {
         error = null;
         if (OperationArgs.Count(ctx.Args, key, index, fallback, min, max, out value)) return true;
-        error = string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a whole number from {min} to {max}.");
+        error = max >= NoMax
+            ? string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a whole number from {min} up.")
+            : string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a whole number from {min} to {max}.");
         return false;
     }
 
@@ -197,7 +213,9 @@ public static class KernelArgs
         if (s is null) return true;
         if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value) && value >= min && value <= max)
             return true;
-        error = string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a number from {min} to {max}.");
+        error = max >= NoMax
+            ? string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a number from {min} up.")
+            : string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a number from {min} to {max}.");
         return false;
     }
 

@@ -40,6 +40,7 @@ public sealed class EndToEnd
         var request = new ShaperRequest(++id, parsed.Op, null, parsed.Args, flags | parsed.Flags, 99);
         int first = Loop.Samples.Count;
         long lookups0 = World.BlockLookups; double read0 = World.ReadMs; long writes0 = World.ChunkWrites, dreads0 = World.DirectReads;
+        long applies0 = World.PatchApplies, blocks0 = World.PatchBlocks;
         double write0 = World.WriteMs; int pages0 = Replies.Pages; long bytes0 = Replies.PageBytes;
         int jobs0 = World.Started.Count;
         var g0 = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
@@ -64,7 +65,7 @@ public sealed class EndToEnd
             $"{label,-44} {(outcome.Ok ? "ok" : "REFUSED " + outcome.Text)} | ticks {ticks.Count} (job ticks {job.Count}) | " +
             $"worst tick mod {mod[0]:F1} ms (sim read copy {readMs:F1} ms, own tick), 2nd {(mod.Count > 1 ? mod[1] : 0):F1}, 3rd {(mod.Count > 2 ? mod[2] : 0):F1} | " +
             $"mod sum {mod.Sum():F0} ms | job callback {callback:F0} ms total, max/tick {(job.Count > 0 ? job.Max(t => t.JobMs) : 0):F2} ms | " +
-            $"direct: {World.DirectReads - dreads0} reads, {chunkWrites} chunk writes ({World.WriteMs - write0:F0} ms Kiln-modelled), ticks with Kiln work {writeTicks.Count}, worst Kiln/tick {(ticks.Count > 0 ? ticks.Max(t => t.KilnMs) : 0):F1} ms, worst whole tick {worstTotal:F1} ms | " +
+            $"direct: {World.DirectReads - dreads0} reads, {chunkWrites} chunk writes, {World.PatchApplies - applies0} patch applies ({World.PatchBlocks - blocks0} blocks) ({World.WriteMs - write0:F1} ms Kiln-modelled), ticks with Kiln work {writeTicks.Count}, worst Kiln/tick {(ticks.Count > 0 ? ticks.Max(t => t.KilnMs) : 0):F1} ms, worst whole tick {worstTotal:F1} ms | " +
             $"BlockAt {World.BlockLookups - lookups0:N0} | preview pages {Replies.Pages - pages0} ({(Replies.PageBytes - bytes0) / 1024.0:F0} KiB) | " +
             $"GC {GC.CollectionCount(0) - g0.Item1}/{GC.CollectionCount(1) - g0.Item2}/{GC.CollectionCount(2) - g0.Item3} pause {(GC.GetTotalPauseDuration() - pause0).TotalMilliseconds:F1} ms | " +
             $"alloc on tick {ticks.Sum(t => t.Allocated) / 1048576.0:F0} MB, all threads {(GC.GetTotalAllocatedBytes(true) - total0) / 1048576.0:F0} MB | " +

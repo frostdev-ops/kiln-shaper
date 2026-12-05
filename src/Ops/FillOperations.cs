@@ -39,7 +39,7 @@ public abstract class PatternKernelOperation : KernelOperation
             return null;
         }
         var kernel = Kernel;
-        return new KernelCall((v, s) => kernel(v, s, mask, pattern)) { Slices = true };
+        return new KernelCall((v, s) => kernel(v, s, mask, pattern)) { Slices = true, Streams = true };
     }
 }
 
@@ -186,7 +186,7 @@ public sealed class ReplaceOperation : KernelOperation
             return null;
         }
         var targets = ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
-        return new KernelCall((v, s) => EditOperations.Replace(v, s, targets, pattern)) { Slices = true };
+        return new KernelCall((v, s) => EditOperations.Replace(v, s, targets, pattern)) { Slices = true, Streams = true };
     }
 }
 
@@ -212,6 +212,6 @@ public sealed class HollowOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
             return null;
         }
-        return new KernelCall((v, s) => EditOperations.Hollow(v, s, mask, thickness)) { Slices = true };
+        return new KernelCall((v, s) => EditOperations.Hollow(v, s, mask, thickness)) { Slices = true, Streams = true };
     }
 }

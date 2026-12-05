@@ -29,7 +29,7 @@ public sealed class BrushOperation : ShaperOperation
     /// <inheritdoc/>
     public override bool SupportsPreview => true;
     /// <inheritdoc/>
-    public override string Usage => "brush [add|dig|smooth|paint|flatten|replace] [size 0-64] [strength 0-1] [material] [edge=firm|fading|soft] [mask=…] [from=material] [y=level] [at=x,y,z]";
+    public override string Usage => "brush [add|dig|smooth|paint|flatten|replace] [size] [strength 0-1] [material] [edge=firm|fading|soft] [mask=…] [from=material] [y=level] [at=x,y,z]";
 
     /// <summary>A request that sets the player's Shaper Brush up instead of dabbing: anything but a preview that names no spot
     /// (no view ray, <c>at</c> or <c>center</c>): a typed <c>//brush</c>, the panel's Start shaping, the game's quiet copy
@@ -94,11 +94,12 @@ public sealed class BrushOperation : ShaperOperation
             null, null, ctx.Cancel, ctx.Services, ctx.NextTick);
         var settings = BrushSettings.Read(check, out var refusal);
         if (settings is null) return refusal!;
-        long extent = (long)Math.Ceiling(settings.Radius), cells = (2 * extent + 1) * (2 * extent + 1) * (2 * extent + 1);
+        long extent = (long)Math.Ceiling(settings.Radius);
+        double cells = Math.Pow(2.0 * extent + 1, 3); // review: a long wraps past about size 1,000,000
         if (ctx.Grant.MaxCells > 0 && cells > ctx.Grant.MaxCells)
         {
             long largest = 0;
-            while ((2 * largest + 3) * (2 * largest + 3) * (2 * largest + 3) <= ctx.Grant.MaxCells && largest < 64) largest++;
+            while ((2 * largest + 3) * (2 * largest + 3) * (2 * largest + 3) <= ctx.Grant.MaxCells && largest < BrushPreset.MaxSize) largest++;
             return OperationOutcome.Refused(RefusalCode.TooLarge, $"Your group can use brushes up to size {largest}.");
         }
         string? mask = merged.Get(Ids.Mask);
@@ -169,6 +170,11 @@ public sealed class BrushOperation : ShaperOperation
                 }
             }
             int extent = (int)Math.Ceiling(settings.Radius);
+            // review (s8-1218, no size cap): a dab reads its whole box and the read border at once, which one array must hold
+            // (about 2.1 billion cells: size 640 or so). Bigger never works, and past about size 1,000,000 the box's cell count
+            // wraps a long (a group's limit was waved through), so it is refused here, before any box math.
+            if (Math.Pow(2.0 * extent + 3, 3) > Array.MaxLength)
+            { refusal = OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneDab); return false; }
             // Include the read border and exclusive end in this check, before the pipeline approves the footprint.
             if ((long)center.X - extent - 1 < int.MinValue || (long)center.Y - extent - 1 < int.MinValue || (long)center.Z - extent - 1 < int.MinValue ||
                 (long)center.X + extent + 2 > int.MaxValue || (long)center.Y + extent + 2 > int.MaxValue || (long)center.Z + extent + 2 > int.MaxValue)
@@ -230,6 +236,9 @@ public sealed class BrushOperation : ShaperOperation
         { refusal = OperationOutcome.Refused(RefusalCode.NoSelection, "Aim at a spot, or select an area to see the brush preview."); return false; }
         return true;
     }
+
+    /// <summary>review (s8-1218): the answer for a size whose dab can't be worked on in one piece (one array's worth of cells).</summary>
+    public const string TooBigForOneDab = "That brush is too big to shape in one piece. Use a smaller size.";
 
     /// <summary>How far a dab's view ray may start from where the server has the player (the camera behind or above them).</summary>
     public const double MaxRayOffsetMetres = 8;
@@ -317,7 +326,7 @@ internal sealed record BrushSettings(BrushKind Kind, double Radius, double Stren
         string sizeKey = ctx.Args.Has(Ids.Radius) ? Ids.Radius : Ids.Size;
         double radius = 4, strength = 1;
         if (kind is null) error = "Pick Add, Dig, Smooth, Paint, Flatten or Replace for the brush.";
-        else if (!KernelArgs.Number(ctx, sizeKey, 1, 4, 0, 64, out radius, out error)) { }
+        else if (!KernelArgs.Number(ctx, sizeKey, 1, 4, 0, BrushPreset.MaxSize, out radius, out error)) { }
         else if (!KernelArgs.Number(ctx, Ids.Strength, 2, 1, 0, 1, out strength, out error)) { }
         // Players type edge=firm|fading|soft; falloff=none|linear|smooth is the request key (and a hidden alias).
         string falloff = (ctx.Args.Get("falloff") ?? BrushPreset.EdgeToFalloff(ctx.Args.Get("edge")) ?? "none").ToLowerInvariant();

@@ -77,7 +77,7 @@ public sealed class PropsClearTests
         Assert.Equal(ClipboardFixture.Player, props.LastOptions!.Actor);
         Assert.Contains("removed 7 objects", result.Text);
         Assert.Contains("2 Flame Altars or protected objects were left in place", result.Text);
-        Assert.Contains("2 resized objects may come back at their usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
+        Assert.DoesNotContain("usual size", result.Text); // s8-1218: Kiln 32.18's undo keeps each one's size
         Assert.Equal(default(Voxel), f.World.Cells[new(0, 0, 0)]);
         Assert.Equal("Fill: 1 cell, 7 objects", f.Services.HistoryLabels.For(result.JournalId, "Fill"));
         Assert.Equal(7, result.Data!.GetInt("props"));
@@ -182,7 +182,7 @@ public sealed class PropsClearTests
         result = await f.Run("set", "air", "confirm");
         Assert.True(result.Ok, result.Text);
         Assert.Contains(new EntityId(35), props.Removed);
-        Assert.Contains("Removing 1 container destroys the items in it; Undo brings it back empty.", result.Text);
+        Assert.Contains("Removing 1 container takes the items in it too; Undo brings the items back.", result.Text);
     }
 
     [Fact]
@@ -256,26 +256,28 @@ public sealed class PropsClearTests
     }
 
     [Fact]
-    public async Task One_change_takes_at_most_as_many_objects_as_a_copy_holds()
+    public async Task One_change_takes_more_objects_than_a_copy_used_to_hold()
     {
+        // s8-1218 (owner: no size limit): the 16,384-object cap on one change is gone.
         var props = Backend();
         var f = WithObjects(props);
         await f.Select(0, 0, 0, 1, 1, 1);
-        for (uint i = 1; i <= ClipboardStore.MaxProps + 1; i++) props.Live[new(i)] = Object(i, Tree, new(.25, .25, .25));
+        const int count = 16_384 + 1;
+        for (uint i = 1; i <= count; i++) props.Live[new(i)] = Object(i, Tree, new(.25, .25, .25));
         var result = await f.Run("set", "air");
-        Assert.Equal(RefusalCode.TooLarge, result.Code);
-        Assert.Contains("props=no", result.Text);
-        Assert.Empty(props.Removed);
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(count, props.Removed.Count);
     }
 
     [Fact]
-    public void The_admin_group_has_no_object_limit_by_default_and_the_others_keep_2000()
+    public void No_group_has_an_object_limit_by_default()
     {
+        // s8-1218: was 2,000 for every group but admin.
         var settings = new ShaperServerSettings();
         Assert.Equal(0, settings.Admin.MaxPropsPerEdit);
-        Assert.Equal(2000, settings.Trusted.MaxPropsPerEdit);
-        Assert.Equal(2000, settings.Builder.MaxPropsPerEdit);
-        Assert.Equal(2000, settings.Limited.MaxPropsPerEdit);
+        Assert.Equal(0, settings.Trusted.MaxPropsPerEdit);
+        Assert.Equal(0, settings.Builder.MaxPropsPerEdit);
+        Assert.Equal(0, settings.Limited.MaxPropsPerEdit);
     }
 
     [Fact]
@@ -363,7 +365,7 @@ public sealed class PropsClearTests
         Assert.True(cut.Ok, cut.Text);
         Assert.Equal(Every.OrderBy(e => e.Value), props.Removed.OrderBy(e => e.Value));
         Assert.Single(f.World.Jobs);
-        Assert.Contains("2 resized objects may come back at their usual size if you undo: for now, Undo only puts back sizes Kiln set.", cut.Text);
+        Assert.DoesNotContain("usual size", cut.Text); // s8-1218: Kiln 32.18's undo keeps each one's size
         var paste = await f.Run("paste", "at=8,0,0");
         Assert.True(paste.Ok, paste.Text);
         Assert.Equal(7, props.Placements.Count);
@@ -675,8 +677,8 @@ public sealed class PropsClearTests
         else
         {
             Assert.Equal(TabTaken, f.Props.Removed.OrderBy(e => e.Value));
-            // Kiln's undo only puts back sizes Kiln set: the tree may come back at its usual size, and the reply says so.
-            Assert.Contains("1 resized object may come back at its usual size if you undo: for now, Undo only puts back sizes Kiln set.", result.Text);
+            // s8-1218: Kiln 32.18's undo puts the tree back at its own size, so the reply no longer warns about it.
+            Assert.DoesNotContain("usual size", result.Text);
         }
         if (id == "prop-delete") Assert.Empty(f.Props.Placements);
         else
@@ -735,7 +737,7 @@ public sealed class PropsClearTests
         var done = await RunTool(f, id, new ShaperArgs().Set("entity", 35).Set("dx", 1).Set("confirm", true));
         Assert.True(done.Ok, done.Text);
         Assert.Equal(new EntityId(35), Assert.Single(f.Props.Removed));
-        Assert.Contains("Removing 1 container destroys the items in it; Undo brings it back empty.", done.Text);
+        Assert.Contains("Removing 1 container takes the items in it too; Undo brings the items back.", done.Text);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using Kiln;
 using KilnShaper.Operations;
@@ -7,10 +8,13 @@ using KilnShaper.Server;
 namespace KilnShaper.Ops;
 
 /// <summary>perf-mod: how Shaper reads and writes cells when the world lets it (<see cref="IShaperWorld.DirectCells"/>,
-/// Kiln.Build): reads in blocks a few per tick, and writes each changed 32-cell game chunk once, compare-and-write, in one
-/// transaction (one undo entry), at the pace the server settings pick (<see cref="ShaperServerSettings.EditMsPerTick"/>,
-/// <see cref="ShaperServerSettings.EditChunksPerTick"/>). Other worlds read with <see cref="IShaperWorld.ReadAsync"/> and
-/// write with one <see cref="IShaperWorld.StartJob"/>. This is the one seam a later Kiln write API would switch.</summary>
+/// Kiln.Build): reads in blocks a few per tick, and writes in one transaction (one undo entry), compare-and-write, at the
+/// pace the server settings pick (<see cref="ShaperServerSettings.EditMsPerTick"/>,
+/// <see cref="ShaperServerSettings.EditChunksPerTick"/>). s8-1218: on Kiln 32.18 (<see cref="IShaperWorld.PatchCells"/>) the
+/// change is collected off the tick in one patch set and written a few engine blocks a call, each block once
+/// (<c>Build.ApplyPatches</c>); reads go straight into the result (<c>Build.ReadInto</c>). Older worlds write each changed
+/// 32-cell game chunk once (<see cref="IShaperWorld.WriteIfUnchanged"/>), and worlds without transactions read with
+/// <see cref="IShaperWorld.ReadAsync"/> and write with one <see cref="IShaperWorld.StartJob"/>.</summary>
 public static class CellIo
 {
     /// <summary>The game's chunk edge in cells: a write never spans two chunks, and each chunk is written once.</summary>
@@ -19,23 +23,53 @@ public static class CellIo
     /// <summary>The most cells one direct read asks for: its array stays below .NET's large-object size (64 KiB).</summary>
     public const int ReadBlockCells = 32_768;
 
+    /// <summary>s8-1218: the most cells one read into the result asks for (<see cref="IShaperWorld.ReadsInPlace"/>: no array
+    /// of its own, so no large-object garbage). About 0.4 ms of Kiln.Build's read (1.4 ns a cell, perf-kiln), so the edit's
+    /// time a tick is checked often enough.</summary>
+    public const int ReadIntoCells = 1 << 18;
+
     /// <summary>The most cells Kiln.Build looks at in one call (its box check: 4,194,304 cells, at most 4,096 per axis).</summary>
     public const int KilnBoxCells = 1 << 22;
 
+    /// <summary>s8-1218: the most cells along one axis Kiln.Build looks at in one call (its box check).</summary>
+    public const int KilnAxisCells = 4096;
+
+    /// <summary>s8-1218: a box as the boxes Kiln.Build takes in one call (at most <see cref="KilnAxisCells"/> per axis and
+    /// <see cref="KilnBoxCells"/> in all), as few as that allows, in z, y, x order. Loads go in these, so an area of any size
+    /// waits for its tiles part by part.</summary>
+    public static IEnumerable<CellBox> KilnParts(CellBox box)
+    {
+        if (box.IsEmpty) yield break;
+        int tx = Math.Min(box.SizeX, KilnAxisCells);
+        int ty = Math.Min(box.SizeY, Math.Min(KilnAxisCells, KilnBoxCells / tx));
+        int tz = Math.Min(box.SizeZ, Math.Min(KilnAxisCells, KilnBoxCells / (tx * ty)));
+        for (int z = 0; z < box.SizeZ; z += tz)
+        for (int y = 0; y < box.SizeY; y += ty)
+        for (int x = 0; x < box.SizeX; x += tx)
+            yield return new CellBox(box.X + x, box.Y + y, box.Z + z, Math.Min(tx, box.SizeX - x), Math.Min(ty, box.SizeY - y), Math.Min(tz, box.SizeZ - z));
+    }
+
+    /// <summary>s8-1218: what one engine block is first taken to cost to apply, in milliseconds (perf-kiln: 1.2 to 3 µs to
+    /// commit an 8³ block): the first call of an edit applies this tick's time divided by it, and later calls use what the
+    /// calls before them really took.</summary>
+    public const double FirstMsPerBlock = 0.003;
+
     /// <summary>Reads a box (x fastest, then y, then z). Direct: waits for its tiles (in parts Kiln.Build takes: a change's read
     /// box, its selection and a one-cell border, can be over <see cref="KilnBoxCells"/>), then reads blocks of whole rows
-    /// while the tick's time is left, continuing on later ticks. Throws as <see cref="IShaperWorld.ReadAsync"/> does.</summary>
+    /// while the tick's time is left, continuing on later ticks (s8-1218: each block straight into the result, where the
+    /// world can; a tile that went away meanwhile is waited for once more). Throws as <see cref="IShaperWorld.ReadAsync"/>
+    /// does.</summary>
     public static async Task<Voxel[]> ReadAsync(OperationContext ctx, CellBox box)
     {
         var world = ctx.World;
-        if (!world.DirectCells) return await world.ReadAsync(box);
-        foreach (var (part, _) in Blocks(box, KilnBoxCells))
+        if (!world.DirectCells) return await ReadByJobsAsync(ctx, box);
+        foreach (var part in KilnParts(box))
             if (!await world.LoadAsync(part)) throw new TimeoutException("The area didn't load in time.");
         ctx.Cancel.ThrowIfCancellationRequested();
         var cells = new Voxel[box.Count];
         double budget = BudgetMs(ctx);
         var tick = Stopwatch.StartNew();
-        foreach (var (part, offset) in ReadBlocks(box))
+        foreach (var (part, offset) in Blocks(box, world.ReadsInPlace ? ReadIntoCells : ReadBlockCells))
         {
             if (tick.Elapsed.TotalMilliseconds >= budget)
             {
@@ -43,9 +77,30 @@ public static class CellIo
                 ctx.Cancel.ThrowIfCancellationRequested();
                 tick.Restart();
             }
-            var read = world.Read(part);
-            if (read.LongLength != part.Count) throw new BuildException("The world read the wrong number of cells.");
-            read.CopyTo(cells, offset);
+            if (world.ReadInto(part, cells.AsSpan(checked((int)offset), checked((int)part.Count)))) continue;
+            if (!await world.LoadAsync(part)) throw new TimeoutException("The area didn't load in time.");
+            ctx.Cancel.ThrowIfCancellationRequested();
+            tick.Restart();
+            if (!world.ReadInto(part, cells.AsSpan(checked((int)offset), checked((int)part.Count))))
+                throw new BuildException("Part of the area isn't loaded.");
+        }
+        return cells;
+    }
+
+    // s8-1218: a world without direct cells reads with one Kiln.Build call a box, which takes at most KilnBoxCells and
+    // KilnAxisCells a side; a bigger box is read in parts of whole planes or rows and put together here.
+    private static async Task<Voxel[]> ReadByJobsAsync(OperationContext ctx, CellBox box)
+    {
+        var world = ctx.World;
+        if (box.Count <= KilnBoxCells && box.SizeX <= KilnAxisCells && box.SizeY <= KilnAxisCells && box.SizeZ <= KilnAxisCells)
+            return await world.ReadAsync(box);
+        var cells = new Voxel[box.Count];
+        foreach (var (part, offset) in Blocks(box, KilnBoxCells))
+        {
+            ctx.Cancel.ThrowIfCancellationRequested();
+            var got = await world.ReadAsync(part);
+            if (got.Length != part.Count) throw new BuildException("Part of the area couldn't be read.");
+            got.CopyTo(cells.AsSpan(checked((int)offset)));
         }
         return cells;
     }
@@ -54,20 +109,31 @@ public static class CellIo
     /// <see cref="ReadBlockCells"/> cells (whole planes when they fit, else bands of whole rows), with their offsets.</summary>
     public static IEnumerable<(CellBox Part, long Offset)> ReadBlocks(CellBox box) => Blocks(box, ReadBlockCells);
 
+    // Each part is also one box Kiln.Build takes (s8-1218: at most KilnAxisCells per axis): whole planes when they fit, else
+    // bands of whole rows, else (a row longer than Kiln takes) pieces of a row.
     private static IEnumerable<(CellBox Part, long Offset)> Blocks(CellBox box, int most)
     {
         long plane = (long)box.SizeX * box.SizeY;
-        if (plane <= most)
+        if (plane <= most && box.SizeX <= KilnAxisCells && box.SizeY <= KilnAxisCells)
         {
-            int planes = (int)Math.Max(1, most / plane);
+            int planes = (int)Math.Min(KilnAxisCells, Math.Max(1, most / plane));
             for (int z = 0; z < box.SizeZ; z += planes)
                 yield return (new CellBox(box.X, box.Y, box.Z + z, box.SizeX, box.SizeY, Math.Min(planes, box.SizeZ - z)), z * plane);
             yield break;
         }
-        int rows = Math.Max(1, most / box.SizeX);
+        if (box.SizeX <= KilnAxisCells)
+        {
+            int rows = Math.Min(KilnAxisCells, Math.Max(1, most / box.SizeX));
+            for (int z = 0; z < box.SizeZ; z++)
+            for (int y = 0; y < box.SizeY; y += rows)
+                yield return (new CellBox(box.X, box.Y + y, box.Z + z, box.SizeX, Math.Min(rows, box.SizeY - y), 1), z * plane + (long)y * box.SizeX);
+            yield break;
+        }
+        int piece = Math.Min(KilnAxisCells, Math.Max(1, most));
         for (int z = 0; z < box.SizeZ; z++)
-        for (int y = 0; y < box.SizeY; y += rows)
-            yield return (new CellBox(box.X, box.Y + y, box.Z + z, box.SizeX, Math.Min(rows, box.SizeY - y), 1), z * plane + (long)y * box.SizeX);
+        for (int y = 0; y < box.SizeY; y++)
+        for (int x = 0; x < box.SizeX; x += piece)
+            yield return (new CellBox(box.X + x, box.Y + y, box.Z + z, Math.Min(piece, box.SizeX - x), 1, 1), z * plane + (long)y * box.SizeX + x);
     }
 
     /// <summary>One chunk's write: the changed cells' tight box inside one game chunk, the voxels to write, the voxels read
@@ -75,68 +141,118 @@ public static class CellIo
     public sealed record ChunkWrite(CellBox Box, Voxel[] After, Voxel[] Expected, bool[] Mask, int Cells);
 
     /// <summary>The plan's writes, one per game chunk that has changes, chunks in z, y, x order. Pure: built off the tick.</summary>
-    public static List<ChunkWrite> Chunks(KernelPlan plan, CancellationToken cancel = default)
+    public static List<ChunkWrite> Chunks(KernelPlan plan, CancellationToken cancel = default) => Chunks(plan, ChunkCells, 0, cancel);
+
+    /// <summary>s8-1218: <see cref="Chunks(KernelPlan, CancellationToken)"/> over cubes of <paramref name="edge"/> cells,
+    /// leaving out the first <paramref name="skip"/> (a patch set's groups already written). Pure: built off the tick.</summary>
+    public static List<ChunkWrite> Chunks(KernelPlan plan, int edge, int skip, CancellationToken cancel = default)
     {
         var result = new List<ChunkWrite>();
-        if (plan.Count == 0) return result;
-        var b = plan.Box;
-        var entries = plan.Entries;
-        long sx = b.SizeX, sxy = (long)b.SizeX * b.SizeY;
-        int cx0 = FloorDiv(b.X), cx1 = FloorDiv(b.X + b.SizeX - 1), cy0 = FloorDiv(b.Y), cy1 = FloorDiv(b.Y + b.SizeY - 1),
-            cz0 = FloorDiv(b.Z), cz1 = FloorDiv(b.Z + b.SizeZ - 1);
-        for (int cz = cz0; cz <= cz1; cz++)
+        int index = 0;
+        ForEachChunk(plan, edge, cancel, (box, after, expected, mask, n) =>
         {
-            cancel.ThrowIfCancellationRequested();
-            for (int cy = cy0; cy <= cy1; cy++)
-            for (int cx = cx0; cx <= cx1; cx++)
-            {
-                // The chunk's part of the plan box, plan-relative.
-                int x0 = Math.Max(cx * ChunkCells, b.X) - b.X, x1 = Math.Min((cx + 1) * ChunkCells, b.X + b.SizeX) - b.X;
-                int y0 = Math.Max(cy * ChunkCells, b.Y) - b.Y, y1 = Math.Min((cy + 1) * ChunkCells, b.Y + b.SizeY) - b.Y;
-                int z0 = Math.Max(cz * ChunkCells, b.Z) - b.Z, z1 = Math.Min((cz + 1) * ChunkCells, b.Z + b.SizeZ) - b.Z;
-                int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue, maxX = -1, maxY = -1, maxZ = -1, n = 0;
-                for (int z = z0; z < z1; z++)
-                for (int y = y0; y < y1; y++)
-                {
-                    long row = z * sxy + y * sx;
-                    for (int x = x0; x < x1; x++)
-                    {
-                        if (entries[(int)(row + x)] == 0) continue;
-                        n++;
-                        if (x < minX) minX = x;
-                        if (x > maxX) maxX = x;
-                        if (y < minY) minY = y;
-                        if (y > maxY) maxY = y;
-                        if (z < minZ) minZ = z;
-                        if (z > maxZ) maxZ = z;
-                    }
-                }
-                if (n == 0) continue;
-                var box = new CellBox(b.X + minX, b.Y + minY, b.Z + minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1);
-                var after = new Voxel[box.Count];
-                var expected = new Voxel[box.Count];
-                var mask = new bool[box.Count];
-                int i = 0;
-                for (int z = minZ; z <= maxZ; z++)
-                for (int y = minY; y <= maxY; y++)
-                {
-                    long row = z * sxy + y * sx;
-                    for (int x = minX; x <= maxX; x++, i++)
-                    {
-                        ulong e = entries[(int)(row + x)];
-                        if (e == 0) continue;
-                        mask[i] = true;
-                        expected[i] = new Voxel((ushort)e);
-                        after[i] = new Voxel((ushort)(e >> 16));
-                    }
-                }
-                result.Add(new ChunkWrite(box, after, expected, mask, n));
-            }
-        }
+            if (index++ >= skip) result.Add(new ChunkWrite(box, after.ToArray(), expected.ToArray(), mask.ToArray(), n));
+        });
         return result;
     }
 
-    private static int FloorDiv(int v) => (int)Math.Floor(v / (double)ChunkCells);
+    /// <summary>s8-1218: one group of a patch set: the cells of one cube of the plan (<see cref="GroupEdge"/>), in the order
+    /// they went into the set, and the set's block count once they were in (so the blocks applied tell the groups done).</summary>
+    public readonly record struct PatchGroup(CellBox Box, int Cells, int BlockEnd);
+
+    /// <summary>s8-1218: the cube a patch set is filled by: the smallest whole number of engine blocks that holds a game chunk
+    /// (32 cells for Enshrouded's 8-cell blocks), so no block is shared by two groups.</summary>
+    public static int GroupEdge(int blockEdge) => blockEdge <= 0 ? ChunkCells : (ChunkCells + blockEdge - 1) / blockEdge * blockEdge;
+
+    /// <summary>s8-1218: fills <paramref name="set"/> with the plan's changes, each compared with the cell as read, cube by cube
+    /// (<see cref="GroupEdge"/>) in z, y, x order, and returns the groups. Pure apart from the set: built off the tick.</summary>
+    public static List<PatchGroup> Fill(KernelPlan plan, IShaperPatchSet set, CancellationToken cancel = default)
+    {
+        var groups = new List<PatchGroup>();
+        ForEachChunk(plan, GroupEdge(set.BlockEdge), cancel, (box, after, expected, mask, n) =>
+        {
+            set.Add(box, after, expected, mask);
+            groups.Add(new PatchGroup(box, n, set.Blocks));
+        });
+        return groups;
+    }
+
+    private delegate void ChunkVisit(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected, ReadOnlySpan<bool> mask, int cells);
+
+    /// <summary>Each cube of <paramref name="edge"/> cells that holds changes, in z, y, x order: the changed cells' tight box
+    /// in it, the voxels to write, the voxels read and which cells change (spans over buffers reused for the next cube).</summary>
+    private static void ForEachChunk(KernelPlan plan, int edge, CancellationToken cancel, ChunkVisit visit)
+    {
+        if (plan.Count == 0) return;
+        var b = plan.Box;
+        var entries = plan.Entries;
+        long sx = b.SizeX, sxy = (long)b.SizeX * b.SizeY;
+        int cx0 = FloorDiv(b.X, edge), cx1 = FloorDiv(b.X + b.SizeX - 1, edge), cy0 = FloorDiv(b.Y, edge), cy1 = FloorDiv(b.Y + b.SizeY - 1, edge),
+            cz0 = FloorDiv(b.Z, edge), cz1 = FloorDiv(b.Z + b.SizeZ - 1, edge);
+        int most = edge * edge * edge;
+        var after = ArrayPool<Voxel>.Shared.Rent(most);
+        var expected = ArrayPool<Voxel>.Shared.Rent(most);
+        var mask = ArrayPool<bool>.Shared.Rent(most);
+        try
+        {
+            for (int cz = cz0; cz <= cz1; cz++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                for (int cy = cy0; cy <= cy1; cy++)
+                for (int cx = cx0; cx <= cx1; cx++)
+                {
+                    // The chunk's part of the plan box, plan-relative.
+                    int x0 = Math.Max(cx * edge, b.X) - b.X, x1 = Math.Min((cx + 1) * edge, b.X + b.SizeX) - b.X;
+                    int y0 = Math.Max(cy * edge, b.Y) - b.Y, y1 = Math.Min((cy + 1) * edge, b.Y + b.SizeY) - b.Y;
+                    int z0 = Math.Max(cz * edge, b.Z) - b.Z, z1 = Math.Min((cz + 1) * edge, b.Z + b.SizeZ) - b.Z;
+                    int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue, maxX = -1, maxY = -1, maxZ = -1, n = 0;
+                    for (int z = z0; z < z1; z++)
+                    for (int y = y0; y < y1; y++)
+                    {
+                        long row = z * sxy + y * sx;
+                        for (int x = x0; x < x1; x++)
+                        {
+                            if (entries[(int)(row + x)] == 0) continue;
+                            n++;
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                            if (z < minZ) minZ = z;
+                            if (z > maxZ) maxZ = z;
+                        }
+                    }
+                    if (n == 0) continue;
+                    var box = new CellBox(b.X + minX, b.Y + minY, b.Z + minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1);
+                    int count = (int)box.Count;
+                    Array.Clear(mask, 0, count);
+                    int i = 0;
+                    for (int z = minZ; z <= maxZ; z++)
+                    for (int y = minY; y <= maxY; y++)
+                    {
+                        long row = z * sxy + y * sx;
+                        for (int x = minX; x <= maxX; x++, i++)
+                        {
+                            ulong e = entries[(int)(row + x)];
+                            if (e == 0) { after[i] = expected[i] = default; continue; }
+                            mask[i] = true;
+                            expected[i] = new Voxel((ushort)e);
+                            after[i] = new Voxel((ushort)(e >> 16));
+                        }
+                    }
+                    visit(box, after.AsSpan(0, count), expected.AsSpan(0, count), mask.AsSpan(0, count), n);
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<Voxel>.Shared.Return(after);
+            ArrayPool<Voxel>.Shared.Return(expected);
+            ArrayPool<bool>.Shared.Return(mask);
+        }
+    }
+
+    private static int FloorDiv(int v, int edge) => (int)Math.Floor(v / (double)edge);
 
     /// <summary>The time one edit may spend per tick (<see cref="ShaperServerSettings.EditMsPerTick"/>).</summary>
     public static double BudgetMs(OperationContext ctx) => Math.Clamp(ctx.Services?.Settings.EditMsPerTick ?? 2.0, 0.25, 50);
@@ -171,25 +287,34 @@ public static class CellIo
     }
 
     /// <summary>Writes a plan as one undo entry in the player's history. Direct: one transaction; first the edit's object
-    /// calls (<paramref name="objects"/>: removals, placements, at most <see cref="ObjectsPerTick"/> a tick), then each
-    /// changed game chunk written once with a compare-and-write (a cell someone changed since the read is left alone),
-    /// chunks written while the tick's time is left (at least one per tick), progress to the player. Canceling (the
+    /// calls (<paramref name="objects"/>: removals, placements, at most <see cref="ObjectsPerTick"/> a tick), then the cells
+    /// with a compare-and-write (a cell someone changed since the read is left alone), written while the tick's time is
+    /// left, progress to the player. s8-1218: on a world with prepared block writes (<see cref="IShaperWorld.PatchCells"/>)
+    /// the cells go as one patch set filled off the tick, a few engine blocks a call (at least one block a tick); blocks
+    /// whose tiles went away are waited for once, and a call the world refuses sends the rest chunk by chunk (a cut or
+    /// move is put back instead). Elsewhere each changed game chunk is written once (at least one per tick). Canceling (the
     /// player, leaving, the server stopping) stops it at once and keeps what it did as that one undo entry, unless
     /// <paramref name="objects"/> says to put it back (<see cref="EditObjects.PutBackOnCancel"/>,
     /// <see cref="EditObjects.AllOrNothing"/>): then it is put back right in the cancel, before a player who left has their
     /// history dropped. An object call that fails stops it and puts back everything it did (<see cref="EditObjects.PutBack"/>).
     /// Otherwise one sliced Kiln.Build job (no object calls: a world without transactions can't pace them).</summary>
-    public static async Task<JobOutcome> WriteAsync(OperationContext ctx, KernelPlan plan, string? text = null, EditObjects? objects = null)
+    public static async Task<JobOutcome> WriteAsync(OperationContext ctx, KernelPlan plan, string? text = null, EditObjects? objects = null,
+        Func<Task<KernelPlan?>>? more = null)
     {
         var world = ctx.World;
         int calls = objects?.Calls.Count ?? 0;
         if (!world.DirectCells)
         {
             if (calls > 0) throw new NotSupportedException("Object calls need a world with transactions.");
+            if (more is not null) throw new NotSupportedException("A change in parts needs a world with transactions.");
             return await ctx.RunJob(plan.Box, plan.Edit, text);
         }
         string label = text ?? ctx.Edit.Label;
-        var chunks = plan.Count > 0 ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel)) : [];
+        // s8-1218: Kiln 32.18's prepared block writes: the whole change goes into one patch set off the tick. Older worlds
+        // write the plan chunk by chunk.
+        IShaperPatchSet? set = plan.Count > 0 && world.PatchCells ? world.NewPatchSet() : null;
+        List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(plan, set, cancel));
+        var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel)) : [];
         long total = plan.Count + calls, done = 0, changed = 0, refused = 0;
         string stop = "";
         bool notLoaded = false;
@@ -250,31 +375,118 @@ public static class CellIo
                 }
                 objectsDone = objects!.Done + objects.Skipped >= calls;
                 // The cells start on a tick of their own.
-                if (objects.Failure is null && !Stopped() && chunks.Count > 0) await ctx.NextTick();
+                if (objects.Failure is null && !Stopped() && (chunks.Count > 0 || set is not null)) await ctx.NextTick();
             }
-            int next = 0;
-            while (objects?.Failure is null && next < chunks.Count && !Stopped())
+            // s8-1218: the cells of one plan, as below; a change in parts (more) runs it once per part, all on the one
+            // transaction.
+            async Task Cells(KernelPlan plan, IShaperPatchSet? set, List<PatchGroup> groups, List<ChunkWrite> chunks)
             {
-                if (ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
-                watch.Restart();
-                int written = 0;
-                while (next < chunks.Count && !Stopped() && (written == 0 || (watch.Elapsed.TotalMilliseconds < budget && (perTick == 0 || written < perTick))))
+                if (set is not null && objects?.Failure is null && !Stopped())
                 {
-                    var chunk = chunks[next++];
-                    written++;
-                    var r = Write(world, chunk, group.Options);
-                    if (r.Refusal == CellWriteRefusal.NotLoaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
-                    if (r.Refusal == CellWriteRefusal.Refused)
+                    // s8-1218: the set's blocks, a few per call, as many calls a tick as the edit's time allows (at least one). The
+                    // calls size themselves by what the calls before them took a block. Each call joins the edit's transaction.
+                    int perTickBlocks = perTick == 0 ? int.MaxValue : (int)Math.Min(int.MaxValue, (long)perTick * BlocksPerChunk(set.BlockEdge));
+                    double msPerBlock = FirstMsPerBlock;
+                    var progress = new ShaperPatchProgress(0, set.Blocks, 0, 0, false, false);
+                    long changedBefore = changed;
+                    int groupsDone = 0;
+                    bool reloaded = false, fallBack = false;
+                    while (!Stopped())
                     {
-                        refused += chunk.Cells;
-                        // review: a cut or move goes whole or not at all; a refused part would leave what it moved gone.
-                        if (objects is { AllOrNothing: true }) { objects.Failure = "The world refused part of the change here (a protected area)."; break; }
+                        if (ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
+                        watch.Restart();
+                        int applied = 0;
+                        bool stalled = false;
+                        while (!Stopped())
+                        {
+                            double left = budget - watch.Elapsed.TotalMilliseconds;
+                            if (applied > 0 && (left <= 0 || applied >= perTickBlocks)) break;
+                            int most = (int)Math.Clamp(left / msPerBlock, 1, perTickBlocks - applied);
+                            int before = progress.BlocksApplied;
+                            double started = watch.Elapsed.TotalMilliseconds;
+                            progress = set.Apply(most, group.Options);
+                            int blocks = progress.BlocksApplied - before;
+                            changed = changedBefore + progress.CellsChanged;
+                            while (groupsDone < groups.Count && groups[groupsDone].BlockEnd <= progress.BlocksApplied) done += groups[groupsDone++].Cells;
+                            if (blocks > 0)
+                            {
+                                applied += blocks;
+                                reloaded = false;
+                                msPerBlock = Math.Clamp((msPerBlock + (watch.Elapsed.TotalMilliseconds - started) / blocks) / 2, 0.0002, 1);
+                            }
+                            if (progress.Done || progress.Refused || progress.Waiting || blocks == 0) { stalled = blocks == 0; break; }
+                        }
+                        if (progress.Done || Stopped()) break;
+                        if (progress.Refused)
+                        {
+                            // Nothing of that call was written, and the set can't step past it: a cut or move goes back whole;
+                            // otherwise the rest goes chunk by chunk, so only the refused chunks stay as they were.
+                            if (objects is { AllOrNothing: true }) { objects.Failure = "The world refused part of the change here (a protected area)."; break; }
+                            fallBack = true;
+                            break;
+                        }
+                        if (stalled && !progress.Waiting) { fallBack = true; break; }
+                        if (stalled)
+                        {
+                            // The next block's tiles went away (the player moved off): ask for the area again, as the read did, once.
+                            if (reloaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
+                            reloaded = true;
+                            bool loaded = true;
+                            foreach (var part in KilnParts(plan.Box))
+                                if (!await world.LoadAsync(part)) { loaded = false; break; }
+                            if (!loaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
+                            continue;
+                        }
+                        await ctx.NextTick();
                     }
-                    changed += r.CellsChanged;
-                    done += chunk.Cells;
+                    if (fallBack && !Stopped())
+                    {
+                        chunks = await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, GroupEdge(set.BlockEdge), groupsDone, cancel));
+                        if (chunks.Count > 0 && !Stopped()) await ctx.NextTick();
+                    }
                 }
-                if (notLoaded || objects?.Failure is not null) break;
-                if (next < chunks.Count && !Stopped()) await ctx.NextTick();
+                int next = 0;
+                while (objects?.Failure is null && next < chunks.Count && !Stopped())
+                {
+                    if (ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
+                    watch.Restart();
+                    int written = 0;
+                    while (next < chunks.Count && !Stopped() && (written == 0 || (watch.Elapsed.TotalMilliseconds < budget && (perTick == 0 || written < perTick))))
+                    {
+                        var chunk = chunks[next++];
+                        written++;
+                        var r = Write(world, chunk, group.Options);
+                        if (r.Refusal == CellWriteRefusal.NotLoaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
+                        if (r.Refusal == CellWriteRefusal.Refused)
+                        {
+                            refused += chunk.Cells;
+                            // review: a cut or move goes whole or not at all; a refused part would leave what it moved gone.
+                            if (objects is { AllOrNothing: true }) { objects.Failure = "The world refused part of the change here (a protected area)."; break; }
+                        }
+                        changed += r.CellsChanged;
+                        done += chunk.Cells;
+                    }
+                    if (notLoaded || objects?.Failure is not null) break;
+                    if (next < chunks.Count && !Stopped()) await ctx.NextTick();
+                }
+            }
+            await Cells(plan, set, groups, chunks);
+            // s8-1218: a change in parts: each next part is read and planned (on and off the tick, by the caller) only when the
+            // one before is written, so memory holds one part at a time; each part compares with what it read itself.
+            while (more is not null && objects?.Failure is null && !notLoaded && !Stopped())
+            {
+                var part = await more();
+                if (part is null) break;
+                using (part)
+                {
+                    if (part.Count == 0 || Stopped()) continue;
+                    total += part.Count;
+                    var partSet = world.PatchCells ? world.NewPatchSet() : null;
+                    var partGroups = partSet is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(part, partSet, cancel));
+                    var partChunks = partSet is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(part, cancel)) : [];
+                    if (Stopped()) break;
+                    await Cells(part, partSet, partGroups, partChunks);
+                }
             }
         }
         finally
@@ -316,6 +528,14 @@ public static class CellIo
         if (complete && did == 0 && refused > 0)
             return new JobOutcome(false, false, true, journal, 0, "The world refused the change here (a protected area).");
         return new JobOutcome(complete, canceled, false, journal, changed, stop) { Partial = !complete };
+    }
+
+    /// <summary>s8-1218: engine blocks in one 32-cell game chunk (64 for 8-cell blocks): what
+    /// <see cref="ShaperServerSettings.EditChunksPerTick"/> means on the patch path.</summary>
+    public static int BlocksPerChunk(int blockEdge)
+    {
+        int per = Math.Max(1, ChunkCells / Math.Max(1, blockEdge));
+        return per * per * per;
     }
 
     /// <summary>One chunk: compare-and-write; if a compared cell changed since the read, read the chunk again and write only

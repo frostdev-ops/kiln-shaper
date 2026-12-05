@@ -165,6 +165,7 @@ public sealed class WaterTests
     public async Task Too_tall_an_area_for_the_tier_is_refused_before_anything_runs()
     {
         perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.WaterDrain);
+        settings.Builder.WaterMaxHeight = 128; // a height limit the server owner set (none by default)
         await Select(Ada, "0,0,0", "1,200,1");
         var r = await Run(Ada, "set", "water");
         Assert.False(r.Ok);
@@ -183,13 +184,14 @@ public sealed class WaterTests
     }
 
     [Fact]
-    public void Each_tier_has_a_water_height_limit_and_admins_have_none()
+    public void No_tier_has_a_water_height_limit_by_default()
     {
+        // s8-1218 (owner: no size limit): was 128 (64 for limited), none for admins.
         var s = new ShaperServerSettings();
         Assert.Equal(0, s.Admin.WaterMaxHeight);
-        Assert.Equal(128, s.Trusted.WaterMaxHeight);
-        Assert.Equal(128, s.Builder.WaterMaxHeight);
-        Assert.Equal(64, s.Limited.WaterMaxHeight);
+        Assert.Equal(0, s.Trusted.WaterMaxHeight);
+        Assert.Equal(0, s.Builder.WaterMaxHeight);
+        Assert.Equal(0, s.Limited.WaterMaxHeight);
         var restored = System.Text.Json.JsonSerializer.Deserialize<ShaperServerSettings>("""{"Builder":{"WaterMaxHeight":40}}""")!;
         Assert.Equal(40, restored.Builder.WaterMaxHeight);
     }
@@ -214,6 +216,7 @@ public sealed class WaterTests
     {
         perms.Grant(Ada, ShaperNodes.WaterFill, ShaperNodes.WaterDrain);
         locator.Positions[Ada.Value] = new WorldPosition(0.25, 0.0, 0.25);
+        settings.Builder.WaterMaxHeight = 128; // a height limit the server owner set (none by default)
         Assert.Contains("from 1 to 63", (await Run(Ada, "drain", "64")).Text); // 128 tall: 2 × 63 + 1
         settings.Builder.WaterMaxHeight = 21;
         Assert.Contains("from 1 to 10", (await Run(Ada, "drain", "11")).Text);
@@ -250,7 +253,6 @@ public sealed class WaterTests
     [Fact]
     public void The_minimum_Kiln_comes_from_the_one_project_constant()
     {
-        Assert.Equal("0.2.0-dev.32.17", ShaperKilnVersion.Minimum);
         Assert.Equal("32.17", ShaperKilnVersion.Short("0.2.0-dev.32.17"));
         Assert.Equal("32.18", ShaperKilnVersion.Short("0.2.0-dev.32.18-local"));
         Assert.Equal("0.3.0", ShaperKilnVersion.Short("0.3.0"));
@@ -259,7 +261,10 @@ public sealed class WaterTests
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "KilnShaper.csproj"))) dir = dir.Parent;
         Assert.NotNull(dir);
         string project = File.ReadAllText(Path.Combine(dir!.FullName, "KilnShaper.csproj"));
-        Assert.Contains($"<ShaperMinKiln>{ShaperKilnVersion.Minimum}</ShaperMinKiln>", project);
+        // s8-1218: 1.2.0 needs 32.18 when built with the 32.18 adapters; a build on the 32.17 SDK runs on 32.17 and says so.
+        bool sdk3217 = project.Contains("<Project Sdk=\"Kiln.Sdk/0.2.0-dev.32.17\">");
+        Assert.Equal(sdk3217 ? "0.2.0-dev.32.17" : "0.2.0-dev.32.18", ShaperKilnVersion.Minimum);
+        Assert.Contains("<ShaperMinKiln Condition=\"'$(ShaperKiln3218)' == 'true'\">0.2.0-dev.32.18</ShaperMinKiln>", project);
         Assert.Contains("<KilnDependency Include=\"kiln\" Version=\"&gt;=$(ShaperMinKiln)\" />", project);
         Assert.Equal(1, project.Split("<KilnDependency Include=\"kiln\"").Length - 1);
         foreach (var built in Directory.EnumerateFiles(Path.Combine(dir.FullName, "bin"), "kiln.mod.json", SearchOption.AllDirectories))
@@ -298,13 +303,14 @@ public sealed class WaterTests
     }
 
     [Fact]
-    public void Each_tier_has_a_water_column_limit_and_admins_have_none()
+    public void No_tier_has_a_water_column_limit_by_default()
     {
+        // s8-1218 (owner: no size limit): was 8,192 / 4,096 / 1,024, none for admins.
         var s = new ShaperServerSettings();
         Assert.Equal(0, s.Admin.WaterColumnsPerEdit);
-        Assert.Equal(8192, s.Trusted.WaterColumnsPerEdit);
-        Assert.Equal(4096, s.Builder.WaterColumnsPerEdit);
-        Assert.Equal(1024, s.Limited.WaterColumnsPerEdit);
+        Assert.Equal(0, s.Trusted.WaterColumnsPerEdit);
+        Assert.Equal(0, s.Builder.WaterColumnsPerEdit);
+        Assert.Equal(0, s.Limited.WaterColumnsPerEdit);
         var restored = System.Text.Json.JsonSerializer.Deserialize<ShaperServerSettings>("""{"Builder":{"WaterColumnsPerEdit":300}}""")!;
         Assert.Equal(300, restored.Builder.WaterColumnsPerEdit);
     }
@@ -463,7 +469,7 @@ public sealed class WaterTests
     {
         PitWorld(Root);
         Assert.True((await Run(Root, "fill", "water")).Ok); // radius 8 by default
-        Assert.Contains("radius", (await Run(Root, "fill", "water", "500")).Text);
+        Assert.Contains("radius", (await Run(Root, "fill", "water", "0")).Text); // s8-1218: no top radius (was 64)
         Assert.Contains("depth", (await Run(Root, "fill", "water", "4", "0")).Text);
         locator.Positions[Root.Value] = new WorldPosition(-3.0, 0.0, -3.0); // flat ground, no pit within two cells
         Assert.Contains("no hole", (await Run(Root, "fill", "water", "2")).Text);
@@ -504,6 +510,7 @@ public sealed class WaterTests
         Assert.Equal(RefusalCode.NoSelection, r.Code);
         Assert.Contains("/sh drain 6", r.Text);
         perms.Grant(Ada, ShaperNodes.WaterDrain);
+        settings.Builder.WaterMaxHeight = 128; // a height limit the server owner set (none by default)
         Assert.Contains("radius", (await Run(Ada, "drain", "99")).Text);
         Assert.Empty(water.Begins);
     }

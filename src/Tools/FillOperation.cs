@@ -17,11 +17,11 @@ namespace KilnShaper.Tools;
 /// It is capped at Kiln's largest read box and the player's cells at once.</summary>
 public sealed class FillHoleOperation : ShaperOperation
 {
-    /// <summary>The largest radius.</summary>
-    public const int MaxRadius = 512;
+    /// <summary>The largest radius (s8-1218: no limit of Shaper's own; the fill's box must fit one array).</summary>
+    public const int MaxRadius = KernelArgs.NoMax;
 
-    /// <summary>The largest depth.</summary>
-    public const int MaxDepth = 512;
+    /// <summary>The largest depth (s8-1218: no limit of Shaper's own).</summary>
+    public const int MaxDepth = KernelArgs.NoMax;
 
     /// <summary>The depth's key.</summary>
     public const string DepthKey = "depth";
@@ -74,9 +74,10 @@ public sealed class FillHoleOperation : ShaperOperation
         CellBox box;
         try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
         catch (OverflowException) { return Refuse(RefusalCode.BadArguments, "That's past the edge of the world.", out refusal); }
-        if (box.Count > KernelOperation.ReadLimit)
-            return Refuse(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"A fill looks at up to {KernelOperation.ReadLimit:N0} cells at once. Use a smaller radius or depth."), out refusal);
+        // s8-1218: no size limit of Shaper's own; the fill plans its whole box at once, which one array must hold (and, on
+        // a world without direct cells, one Kiln.Build job must take).
+        if ((!ctx.World.DirectCells && box.Count > KernelOperation.ReadLimit) || box.Count > Array.MaxLength)
+            return Refuse(RefusalCode.TooLarge, "That fill reaches too far to look at in one piece. Use a smaller radius or depth.", out refusal);
         return new Setup(start, radius, depth, pattern, box);
     }
 

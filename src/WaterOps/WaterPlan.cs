@@ -6,7 +6,8 @@ using KilnShaper.Server;
 namespace KilnShaper.WaterOps;
 
 /// <summary>The columns a water edit works on, as the boxes it hands Kiln: a cuboid selection is one box per row (Kiln
-/// slices it by column itself), any other shape one box per run of selected cells in a column. How tall an area may be
+/// slices it by column itself; a row longer than one Kiln call takes goes in pieces), any other shape one box per run of
+/// selected cells in a column. How tall an area may be
 /// is the player's tier's <c>WaterMaxHeight</c> (checked by the operations), not a Kiln constant.</summary>
 public static class WaterSpans
 {
@@ -17,7 +18,11 @@ public static class WaterSpans
         var spans = new List<CellBox>();
         if (s.CellCount == b.Count)
         {
-            for (int z = 0; z < b.SizeZ; z++) spans.Add(new CellBox(b.X, b.Y, b.Z + z, b.SizeX, b.SizeY, 1));
+            // s8-1218: a row longer than one Kiln call takes (4,096 cells across, 4,194,304 in all) goes in pieces.
+            int piece = (int)Math.Clamp(Ops.CellIo.KilnBoxCells / Math.Max(1, b.SizeY), 1, Ops.CellIo.KilnAxisCells);
+            for (int z = 0; z < b.SizeZ; z++)
+            for (int x = 0; x < b.SizeX; x += piece)
+                spans.Add(new CellBox(b.X + x, b.Y, b.Z + z, Math.Min(piece, b.SizeX - x), b.SizeY, 1));
             return spans;
         }
         for (int z = b.Z; z < b.Z + b.SizeZ; z++)

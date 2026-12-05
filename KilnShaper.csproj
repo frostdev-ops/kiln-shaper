@@ -1,14 +1,14 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.32.17">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.18">
   <!-- Kiln Shaper: a world editor for Enshrouded.
        One mod with a client half (Shaper mode, selection, preview, panel, keys) and a server half ([ServerOnly]: the request
        pipeline, permissions and limits, per-player state, every world change through Kiln.Build).
-       Builds against Kiln 0.2.0-dev.32.17's public SDK feed (nuget.config). Run every dotnet command from this folder:
+       Builds against Kiln 0.2.0-dev.32.18's public SDK feed (nuget.config). Run every dotnet command from this folder:
          dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/      (the zip the launcher imports)
        core/ is the game-free library (selections, masks, patterns, kernels); src/ adapts it to Kiln. -->
   <PropertyGroup>
     <KilnModId>kiln-shaper</KilnModId>
     <KilnModName>Kiln Shaper</KilnModName>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo.</Description>
     <Authors>Frostdev</Authors>
     <!-- The wand's picture is the mod's icon (kiln.mod.json "icon"): Kiln's menus show it, and Shaper mode's badge draws it
@@ -33,10 +33,22 @@
          KILN_3217: the 32.17 calls (Arg.Suggest, GameInput.HeldItem, LootChests.SetPolicy/ClearPolicy with BuildOptions,
          BuildOptions.Scale) sit behind thin #if adapters; without it each one quietly falls back. -->
     <DefineConstants>$(DefineConstants);KILN_ALTAR_ROOM;KILN_3217</DefineConstants>
+    <!-- s8-1218: KILN_3218 compiles the thin Kiln 32.18 adapters (prepared block writes and ReadInto, TryRemoveProp and
+         KeepFilledContainers, TemplateInfo.Family): src/Server/KilnBuildWorld.Kiln3218.cs, src/Props/PropWorld.Kiln3218.cs
+         and the two KILN_3218 blocks in src/Props/PropWorld.cs (ProtectedOptions, FamilyOf). It is on by itself once the
+         Project's Kiln.Sdk is newer than 0.2.0-dev.32.17 (Kiln.Version.props' KilnSdkVersion); on the 32.17 SDK every one of
+         them falls back to the 32.17 path behind the same seams. -->
+    <ShaperKiln3218 Condition="'$(ShaperKiln3218)' == '' and '$(KilnSdkVersion)' == '0.2.0-dev.32.17'">false</ShaperKiln3218>
+    <ShaperKiln3218 Condition="'$(ShaperKiln3218)' == ''">true</ShaperKiln3218>
+    <DefineConstants Condition="'$(ShaperKiln3218)' == 'true'">$(DefineConstants);KILN_3218</DefineConstants>
     <!-- THE minimum Kiln, in one place: the manifest's kiln dependency below and the "needs Kiln ..." refusals in the code
          (src/Server/ShaperKilnVersion.cs reads it back from the assembly) both come from it. Kiln.Water (//set water,
-         //fill water, //drain) ships in this Kiln; K1-K14 shipped in 0.2.0-dev.32.16. The owner picks the release. -->
-    <ShaperMinKiln>0.2.0-dev.32.17</ShaperMinKiln>
+         //fill water, //drain) ships in 32.17; K1-K14 shipped in 0.2.0-dev.32.16. s8-1218: 1.2.0 needs 32.18 (prepared block
+         writes, ReadInto, TryRemoveProp/KeepFilledContainers, TemplateInfo.Family), so a build with the 32.18 adapters says
+         so. A build on the 32.17 SDK (adapters off, every 32.18 call on its 32.17 fallback) still runs on 32.17 and says
+         that: it is what the tests load in Kiln.TestKit 32.17 until the 32.18 feed is published. The owner picks the release. -->
+    <ShaperMinKiln Condition="'$(ShaperKiln3218)' == 'true'">0.2.0-dev.32.18</ShaperMinKiln>
+    <ShaperMinKiln Condition="'$(ShaperMinKiln)' == ''">0.2.0-dev.32.17</ShaperMinKiln>
   </PropertyGroup>
   <ItemGroup>
     <KilnDependency Include="kiln" Version="&gt;=$(ShaperMinKiln)" />

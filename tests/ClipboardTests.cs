@@ -139,9 +139,11 @@ public sealed class ClipboardTests
         Assert.True((await f.Run("copy")).Ok);
         var old = f.Pipe.StateOf(ClipboardFixture.Player).Clipboard;
         f.World.Reads.Clear();
-        await f.Select(0, 0, 0, 4095, 4095, 0);
+        // s8-1218 (owner: no size limit): only a source one array can't hold (here 3.4 billion cells) is refused.
+        await f.Select(0, 0, 0, 4095, 4095, 199);
         var r = await f.Run("copy");
         Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Equal("That's too big to hold in one piece. Select less.", r.Text);
         Assert.Empty(f.World.Reads);
         Assert.Same(old, f.Pipe.StateOf(ClipboardFixture.Player).Clipboard);
     }

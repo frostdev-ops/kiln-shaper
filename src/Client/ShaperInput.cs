@@ -36,7 +36,7 @@ public static class ShaperInput
     /// <paramref name="escape"/>: Shaper takes Esc (it has a layer to peel: a tool, a preview, the panel, a selection);
     /// without one Esc goes on to the game (panel-fix).</summary>
     public static ToolInputOptions Options(bool yieldPointer, bool hotbar, Action<KeyPress> onKey, Action<ToolInputWheel> onWheel,
-        Action<ToolInputEnd> onEnd, bool escape = true) => new()
+        Action<ToolInputEnd> onEnd, bool escape = true, bool holdEvade = false) => new()
     {
         DisplayName = "Kiln Shaper",
         Pointer = !yieldPointer,
@@ -45,6 +45,9 @@ public static class ShaperInput
         Keys = escape ? [Tab, Enter, Escape, Delete, Q, R, M] : [Tab, Enter, Delete, Q, R, M],
         Chords = [new KeyChord(Z, KeyMods.Ctrl), new KeyChord(Y, KeyMods.Ctrl), new KeyChord(C, KeyMods.Ctrl),
             new KeyChord(X, KeyMods.Ctrl), new KeyChord(V, KeyMods.Ctrl)],
+        // Kiln holds a chord's key, not its modifier: the Ctrl press of Ctrl+Z (or Ctrl+wheel) still reaches the game, whose
+        // evade (or Blink) is on Ctrl. Holding the game's evade action keeps the player still in Shaper mode (HTR, 1.1.1).
+        HoldActions = holdEvade ? [GameAction.Dodge] : [],
         OnKey = onKey,
         OnWheel = onWheel,
         OnEnd = onEnd,

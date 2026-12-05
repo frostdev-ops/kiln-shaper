@@ -36,7 +36,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         {
             if ((context.Request.Flags & RequestFlags.Temporary) != 0)
                 throw new ArgumentException("Props are kept in the world. Turn off Temporary before editing props.");
-            if (context.Selection is { } selection && selection.CellCount > context.Grant.MaxCells)
+            if (context.Selection is { } selection && context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
             {
                 refusal = OperationOutcome.Refused(RefusalCode.TooLarge, "Select a smaller area first.");
                 return OperationFootprint.None;
@@ -126,7 +126,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         if (Denied(context, plan) is { } denied)
             return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, denied));
         using var group = context.World.BeginGroup(context.Edit);
-        int changed = 0;
+        int changed = 0, holds = 0, unreadable = 0;
         EntityId lastPlaced = EntityId.None;
         foreach (var change in plan.Changes)
         {
@@ -146,13 +146,30 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 if (placed == EntityId.None) return FinishFailure("A prop couldn't be placed.");
                 lastPlaced = placed;
             }
-            if (change.Remove && change.Before is { } old && !Props.Remove(old.Entity, group.Options))
+            if (change.Remove && change.Before is { } old)
             {
-                if (placed != EntityId.None && !Props.Remove(placed, group.Options)) changed++;
-                return FinishFailure("A prop couldn't be removed.");
+                // s8-1218: without confirm (a hands put-down never has it), Kiln 32.18 checks for items right at the
+                // removal and keeps a filled object. Its copy goes again (a plain removal: a copy placed this tick has no
+                // inventory set up yet, so the check would keep it too).
+                var removal = Props.TryRemove(old.Entity, group.Options, keepFilled: !confirmed);
+                if (removal != PropRemoval.Removed)
+                {
+                    bool kept = removal is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable;
+                    if (placed != EntityId.None && !Props.Remove(placed, group.Options))
+                    {
+                        changed++;
+                        return FinishFailure("A prop couldn't be removed.");
+                    }
+                    if (!kept) return FinishFailure("A prop couldn't be removed.");
+                    if (plan.Held is not null) return FinishFailure("That object changed since you picked it up. Put it back and pick it up again.");
+                    if (removal == PropRemoval.HoldsItems) holds++;
+                    else unreadable++;
+                    continue;
+                }
             }
             changed++;
         }
+        string itemsNote = AreaObjects.ItemsNote(context, holds, unreadable);
         if (plan.Held is { } put)
         {
             var source = plan.Changes[0].Before!;
@@ -161,7 +178,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 .Set("placed", (long)lastPlaced.Value);
             return Task.FromResult(OperationOutcome.Done(text + plan.Note, journal: group.Commit(), data: answer));
         }
-        return Task.FromResult(OperationOutcome.Done($"{DisplayName}: {changed} prop(s)." + plan.Note + HoldWarning(), journal: group.Commit()));
+        return Task.FromResult(OperationOutcome.Done($"{DisplayName}: {changed} prop(s)." + plan.Note + itemsNote + HoldWarning(), journal: group.Commit()));
 
         Task<OperationOutcome> FinishFailure(string text)
         {
@@ -332,8 +349,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         uint item = copy ? (refund ? template.ItemId : uint.MaxValue) : prop.ItemId is 0 or uint.MaxValue ? uint.MaxValue : prop.ItemId;
         var change = new Change(prop, template, target, rotation, item, Remove: !copy && !inPlace,
             PlainChestCopy: copy && (Props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0, Scale: scale) { InPlace = inPlace };
-        string note = copy ? PropHands.CopyNote(Props, prop)
-            : !inPlace && PropScales.UndoMayLoseSize(prop.Scale) ? " If you undo, it may come back at its usual size: for now, Undo only puts back sizes Kiln set." : "";
+        // s8-1218: Kiln 32.18's undo puts the object back at the size it had, so a move needs no size note.
+        string note = copy ? PropHands.CopyNote(Props, prop) : "";
         return new([change], FootprintOf(c, [change]), note) { Held = new(token, Props.NameOf(prop), !copy && !inPlace) };
     }
 
