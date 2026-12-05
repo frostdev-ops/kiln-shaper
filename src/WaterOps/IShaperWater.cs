@@ -13,6 +13,11 @@ public interface IShaperWater
 
     /// <summary>Opens one undo entry (a Kiln.Build transaction) for several water calls.</summary>
     IShaperWaterEdit Begin(WaterEditSettings settings);
+
+    /// <summary>drain-order: whether there is any water in a one-column box (Kiln's <c>Water.Column</c>, a read: no writes,
+    /// no waits). Null when it can't be read (the step's read budget is spent, the water isn't ready, an older host): the
+    /// drain asks again next tick, and counts it as wet when that fails too.</summary>
+    bool? HasWater(CellBox column) => null;
 }
 
 /// <summary>Who a water edit is for and what Kiln checks on every column it writes.</summary>
@@ -27,7 +32,8 @@ public sealed record WaterEditSettings(EntityId Actor, string Label, bool Tempor
     Func<CellBox, bool>? MayEditBaseArea)
 {
     /// <summary>Columns Kiln processes per server tick (<c>WaterOptions.ColumnsPerStep</c>): the player's group's
-    /// <c>WaterColumnsPerStep</c>, 1 to 256.</summary>
+    /// <c>WaterColumnsPerStep</c>, 1 to 256. A drain in slabs passes <see cref="DrainPlan.Pace"/>: as many of its shorter
+    /// columns as cost the same a tick.</summary>
     public int ColumnsPerStep { get; init; } = Server.ShaperGroupLimits.DefaultWaterColumnsPerStep;
 }
 
@@ -38,7 +44,7 @@ public interface IShaperWaterEdit : IDisposable
     /// empty cell.</summary>
     Task<WaterCall> Fill(CellBox box);
 
-    /// <summary>Kiln's <c>Water.Clear</c>: the game's own clear, column by column.</summary>
+    /// <summary>Kiln's <c>Water.Clear</c>: the game's own clear, column by column, each column over the box's own y range.</summary>
     Task<WaterCall> Clear(CellBox box);
 
     /// <summary>Closes the entry: its journal id, or 0 when nothing changed.</summary>

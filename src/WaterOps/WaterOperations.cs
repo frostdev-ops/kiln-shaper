@@ -190,8 +190,23 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             return touched.Count > 0 && touched.All(t => t.MayBuild);
         };
         int perStep = ColumnsPerStep(ctx);
+        bool zones = !(admin && ctx.Edit.IncludeProtected);
+        // drain-order: a drain empties the area slab by slab from the top down (DrainPlan says why and at what pace); it
+        // first finds where the water starts in each column so the slabs of air above it are skipped.
+        DrainPlan? drain = null;
+        if (Drains)
+        {
+            drain = DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep);
+            if (drain.Slabs.Count > 1) ctx.Progress(ShaperJobState.Running, 0, columns, label);
+            if (!await drain.Scan(Services.Water.HasWater, ctx.NextTick, ctx.Cancel))
+            {
+                ctx.Progress(ShaperJobState.Done, 0, columns, label);
+                return OperationOutcome.Refused(RefusalCode.Failed, "Canceled. Nothing was changed.");
+            }
+            if (!drain.AnyWater) return OperationOutcome.Refused(RefusalCode.Nothing, "There was no water to drain there.");
+        }
         var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, admin || ctx.Grant.Bases,
-            !(admin && ctx.Edit.IncludeProtected), mayEdit) { ColumnsPerStep = perStep };
+            zones, mayEdit) { ColumnsPerStep = drain?.Pace ?? perStep };
         IShaperWaterEdit edit;
         try { edit = Services.Water.Begin(settings); }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -200,37 +215,14 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             return OperationOutcome.Refused(RefusalCode.Unavailable, Services.Water.Available
                 ? "Water editing isn't available right now. Try again in a moment." : ShaperKilnVersion.WaterNeeds);
         }
-        double added = 0, removed = 0;
-        int done = 0, calls = 0, sinceTick = 0;
-        string why = "";
-        bool canceled = false;
+        Pass pass;
         long journal;
         using (edit)
         {
-            foreach (var span in spans)
-            {
-                if (ctx.Cancel.IsCancellationRequested) { canceled = true; break; }
-                if (calls++ % ProgressEvery == 0) ctx.Progress(ShaperJobState.Running, done, columns, label);
-                int spanColumns = span.SizeX * span.SizeZ;
-                var r = Drains ? await edit.Clear(span) : await edit.Fill(span);
-                added += r.Added;
-                removed += r.Removed;
-                if (!r.Ok)
-                {
-                    done += Math.Clamp(r.Columns - r.Refused, 0, spanColumns);
-                    why = string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason;
-                    break;
-                }
-                done += spanColumns;
-                // Kiln waits a tick inside a call of several columns; one-column calls (round areas) wait here.
-                if ((sinceTick += spanColumns) >= perStep)
-                {
-                    sinceTick = 0;
-                    await ctx.NextTick();
-                }
-            }
+            pass = drain is null ? await Pour(ctx, edit, spans, columns, perStep, label) : await Drain(ctx, edit, drain, columns, label);
             journal = edit.Commit();
         }
+        var (added, removed, done, why, canceled) = pass;
         // Kiln named the entry for the planned columns when it began; name it for the columns done.
         if (done != columns) Services.HistoryLabels.Rename(journal, Label(done));
         ctx.Progress(ShaperJobState.Done, done, columns, label);
@@ -256,6 +248,76 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         if (ctx.Edit.Temporary)
             text += " It's temporary: gone after a restart, except inside bases and kept areas, where the game saves water anyway.";
         return OperationOutcome.Done(text, cells, journal, data);
+    }
+
+    /// <summary>What a run of water calls did.</summary>
+    private readonly record struct Pass(double Added, double Removed, int Done, string Why, bool Canceled);
+
+    /// <summary>Pours (fill and set water): one call per span, progress and cancel between calls.</summary>
+    private static async Task<Pass> Pour(OperationContext ctx, IShaperWaterEdit edit, IReadOnlyList<CellBox> spans, int columns, int perStep, string label)
+    {
+        double added = 0, removed = 0;
+        int done = 0, calls = 0, sinceTick = 0;
+        foreach (var span in spans)
+        {
+            if (ctx.Cancel.IsCancellationRequested) return new(added, removed, done, "", true);
+            if (calls++ % ProgressEvery == 0) ctx.Progress(ShaperJobState.Running, done, columns, label);
+            int spanColumns = span.SizeX * span.SizeZ;
+            var r = await edit.Fill(span);
+            added += r.Added;
+            removed += r.Removed;
+            if (!r.Ok)
+            {
+                done += Math.Clamp(r.Columns - r.Refused, 0, spanColumns);
+                return new(added, removed, done, string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason, false);
+            }
+            done += spanColumns;
+            // Kiln waits a tick inside a call of several columns; one-column calls (round areas) wait here.
+            if ((sinceTick += spanColumns) >= perStep)
+            {
+                sinceTick = 0;
+                await ctx.NextTick();
+            }
+        }
+        return new(added, removed, done, "", false);
+    }
+
+    /// <summary>drain-order: drains slab by slab, highest first: every column of a slab, then the next slab down. Done is
+    /// distinct columns: all of them when it finishes, else those it cleared water from (at least one slab).</summary>
+    private static async Task<Pass> Drain(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan, int columns, string label)
+    {
+        double removed = 0;
+        int calls = 0;
+        // Review fix: the slabs are cut as the drain reaches them (a huge area never holds columns × slabs boxes at once),
+        // and the work for the progress is counted without cutting them.
+        long work = plan.Work(), worked = 0;
+        var touched = new HashSet<(int X, int Z)>();
+        int Shown() => work == 0 ? 0 : (int)Math.Min(columns, columns * worked / work);
+        foreach (var (box, tickAfter) in plan.Steps())
+        {
+            if (ctx.Cancel.IsCancellationRequested) return new(0, removed, touched.Count, "", true);
+            if (calls++ % ProgressEvery == 0) ctx.Progress(ShaperJobState.Running, Shown(), columns, label);
+            int boxColumns = box.SizeX * box.SizeZ;
+            var r = await edit.Clear(box);
+            removed += r.Removed;
+            if (!r.Ok)
+            {
+                Touch(touched, box, Math.Clamp(r.Columns - r.Refused, 0, boxColumns));
+                return new(0, removed, touched.Count, string.IsNullOrWhiteSpace(r.Reason) ? "the game refused" : r.Reason, false);
+            }
+            Touch(touched, box, boxColumns);
+            worked += boxColumns;
+            // Review fix: no call is wider than what is left of the tick's pace, so Kiln never waits inside one (it counts
+            // afresh in every call); the drain waits here once the pace is used.
+            if (tickAfter) await ctx.NextTick();
+        }
+        return new(0, removed, columns, "", false);
+    }
+
+    /// <summary>The first <paramref name="n"/> columns of <paramref name="box"/> in Kiln's order (x, then z).</summary>
+    private static void Touch(HashSet<(int X, int Z)> touched, CellBox box, int n)
+    {
+        for (int i = 0; i < n; i++) touched.Add((box.X + i % box.SizeX, box.Z + i / box.SizeX));
     }
 
     /// <summary>The player's tier limits (the builder defaults for an unknown tier).</summary>
@@ -523,7 +585,8 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
 
 /// <summary><c>drain [radius]</c>: takes the water away with Kiln's <c>Water.Clear</c> (the game's own clear), in the
 /// selection, or with a radius in the round area around the player: that many cells across each way, from that many
-/// below the feet to as many above.</summary>
+/// below the feet to as many above. drain-order: it empties the area from the top down, a slab across the whole area at
+/// a time (<see cref="DrainPlan"/>).</summary>
 public sealed class DrainOperation(ShaperServices services) : WaterOperation(services)
 {
     /// <inheritdoc/>

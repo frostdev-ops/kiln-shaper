@@ -22,6 +22,23 @@ internal sealed class KilnWater : IShaperWater
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool Probe() => global::Kiln.Water.Available && Build.TransactionsAvailable;
 
+    public bool? HasWater(CellBox column)
+    {
+        try
+        {
+            var c = global::Kiln.Water.Column(column.X, column.Z, column.Y, column.Y + column.SizeY);
+            if (!c.Ok) return null;
+            foreach (var units in c.Units)
+                if (units > 0) return true;
+            return false;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException or BuildException
+                                      or TypeLoadException or MissingMethodException)
+        {
+            return null; // unknown: the drain clears it anyway
+        }
+    }
+
     public IShaperWaterEdit Begin(WaterEditSettings settings)
     {
         var flags = BuildFlags.None;

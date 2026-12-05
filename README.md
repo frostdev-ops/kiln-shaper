@@ -55,8 +55,9 @@ game and the world is yours to shape.
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
 - **Water:** `//set water` fills the open space in the area with water, `//fill water` fills the hole around your feet,
   and `//drain` takes water away, from the area or from a circle around you. In the panel, Water is a tile in the
-  material picker (it works with Fill), and Drain is under Fill & replace. It's the game's own water, so it flows: some
-  can spread past the area, and lakes and rivers can flow back after a drain.
+  material picker (it works with Fill), and Drain is under Fill & replace. A drain empties the area from the top down:
+  the water level drops across the whole area together, a layer at a time, down to the bottom. It's the game's own
+  water, so it flows: some can spread past the area, and lakes and rivers can flow back after a drain.
 - **The preview builds by itself.** Green is added, red is removed, blue is recoloured, yellow is where a paste meets
   what is already there. Press <kbd>Enter</kbd> to make the change, <kbd>Esc</kbd> to step back.
 
@@ -271,7 +272,12 @@ cell is a 0.5 m cube. `waterColumnsPerEdit` is how many 0.5 m squares of water o
 these, 0 means no limit, and 0 is the default. Kiln sets no water limits of its own, so these are where you set them.
 `waterColumnsPerStep` (1 to 256) is how many columns the server pours or drains each tick: Kiln reads each column over
 its height before and after it writes, so a bigger number finishes a big water edit sooner but makes each server tick
-longer. The defaults keep a tick's water work small.
+longer. The defaults keep a tick's water work small. `//drain` works in layers 4 m (8 cells) tall, from the top layer
+down, and skips the layers above the water after reading where the water starts in each column. A layer is cheaper
+than a whole column, so a drain takes more of them each tick, as many as cost the server what `waterColumnsPerStep`
+whole columns would: a tick's work stays the same, and a drain takes about as long as before (less when there is air
+over the water, up to about half as long again when every layer holds water). An area up to 8 cells tall drains in one
+layer, exactly as before.
 
 **Config files** (in `kiln/config/`; the Kiln Launcher's Configs window edits them too):
 
@@ -472,7 +478,7 @@ Write the test first: kernels against fixed cell arrays, actions against the fak
 | Kiln | For |
 |---|---|
 | `Kiln.Build`: `BeginTransaction`, `StartJob`, `Undo`/`Redo`/`History`, `Surface`, `PlaceProp`, `Release` | Every world change, its undo entry, previews, props, kept areas |
-| `Kiln.Water`: `Fill`, `Clear`, `WaterOptions.ColumnsPerStep` | `//set water`, `//fill water`, `//drain`, in the same undo entry as the rest, at the tier's pace |
+| `Kiln.Water`: `Fill`, `Clear`, `Column`, `WaterOptions.ColumnsPerStep` | `//set water`, `//fill water`, `//drain` (top down, reading where the water starts), in the same undo entry as the rest, at the tier's pace |
 | `BuildOptions.Scale`, `Build.PropScaleAvailable` | Props placed again at their size: moved, turned, copied, pasted, from Blueprints |
 | `LootChests.SetPolicy` / `ClearPolicy` | Loot chest settings in the undo history, in the same step as the chest |
 | `Arg.Suggest` (Kiln.Chat) | Tab completion that reads the names when you type: materials, your Blueprints, `water` |

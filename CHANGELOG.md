@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1: drain from the top down
+
+Needs Kiln 0.2.0-dev.32.18 or newer.
+
+- **Drain empties from the top down.** `//drain` (and Drain in the panel) now lowers the water across the whole area
+  together, a layer at a time, instead of emptying it one column after another from one side to the other. Layers
+  above the water are skipped, the server does the same work each tick as before, and the reply, cancel and `//undo`
+  work as they did.
+
 ## 1.2.0: no size limit, faster big edits, and chests that keep their items
 
 Needs Kiln 0.2.0-dev.32.18 or newer.
