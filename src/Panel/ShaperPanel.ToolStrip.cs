@@ -9,7 +9,8 @@ public sealed partial class ShaperPanel
 {
     public bool PickerOpen => Palette.Open;
     public bool PickerHeld => Palette.Mode == PaletteMode.Held;
-    public string? ToolSummary { get { lock (gate) return armedTool?.Summary; } }
+    public string? ToolSummary { get { lock (gate) return armedTool?.Summary
+        ?? (VariantOf(job) is { } v && FragmentRepair(v) ? FragmentRepairName + " · marked area" : null); } }
 
     /// <summary>G opens the current settings without choosing again, losing a preview, or requiring a held key.</summary>
     public void OpenToolSettings()
@@ -46,7 +47,7 @@ public sealed partial class ShaperPanel
         var b = layout.Strip;
         d.FillRect(b.X, b.Y, b.Right, b.Bottom, PanelMotion.Fade(SlateDark, alpha), 4 * u);
         d.Rect(b.X, b.Y, b.Right, b.Bottom, PanelMotion.Fade(Edge, alpha), 4 * u, u);
-        string title = armedTool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? v.Label + " · marked area" : "Select");
+        string title = armedTool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? AreaToolLabel(v) + " · marked area" : "Select");
         foreach (var t in motion.StripTitle.Sample(title, now))
             d.Text(b.X + 14 * u, b.Y + 8 * u, t.Text, PanelMotion.Fade(Gold, alpha * t.Alpha), 16 * u);
         string settings = armedTool?.Summary ?? (HasPreview ? Message : "Left click: corner 1 · Right click: corner 2");

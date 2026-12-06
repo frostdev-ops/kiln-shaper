@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.1: clear floating bits
+
+Needs Kiln 0.2.0-dev.32.18 or newer. Update both the server and every player's game; the repair needs the server on 1.3.1.
+
+- **Smooth, Level and Dig no longer leave tiny floating bits of ground** just above the surface, which may cause dark
+  shadow patches. Weak Smooth now always keeps making progress instead of stalling. Weak Raise brushes still build up
+  ground in the air as before.
+- **Clear floating bits without changing the shape.** Open **Ground → Whole area → Smooth area**, mark the spot and
+  the air above it, and turn on **Clear floating bits only** (or type `//smooth fragments=yes`). It removes only
+  detached, nearly empty bits; connected ground and buildings stay. Preview and apply it like other area tools; Undo
+  takes it back.
+
 ## 1.3.0: a new tool ring, clearer cards, and water that fills and replaces
 
 Needs Kiln 0.2.0-dev.32.18 or newer. Update both the server and every player's game.

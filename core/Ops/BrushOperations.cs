@@ -43,20 +43,21 @@ public static class BrushOperations
         if (stroke.Strength == 0) return [];
         if (stroke.Kind == BrushKind.Smooth) return EditOperations.Smooth(volume, selection, mask, pattern, stroke.Strength);
         if (stroke.Kind == BrushKind.Flatten) return EditOperations.Flatten(volume, selection, mask, pattern, stroke.FlattenY ?? stroke.Center.Y, stroke.Strength);
-        return EditOperations.Compute(volume, selection, mask, (p, c) => Sample(volume, pattern, stroke, stroke.Strength, p, c));
+        return stroke.Kind == BrushKind.Dig
+            ? EditOperations.ComputeTerrain(volume, selection, mask, (p, c) => Sample(volume, pattern, stroke, stroke.Strength, p, c))
+            : EditOperations.Compute(volume, selection, mask, (p, c) => Sample(volume, pattern, stroke, stroke.Strength, p, c));
     }
 
     /// <summary>A brush sample whose strength changes from cell to cell (a soft edge): <paramref name="strengthAt"/> gives each
-    /// cell's strength, 0–1 (0 leaves the cell). The same changes, in the same order, as running the sample at full strength
-    /// and then, for each cell it would change, the sample on that one cell at its strength, both on the original snapshot
-    /// (Smooth never blurs a blurred neighbour; Flatten keeps the stroke's height), but in one pass with nothing allocated
-    /// per cell (perf-mod).</summary>
+    /// cell's strength, 0–1 (0 leaves the cell). Each raw sample uses the original snapshot (Smooth never blurs a blurred
+    /// neighbour; Flatten keeps the stroke's height). Smooth, Level and Dig then check the whole proposed dab for detached
+    /// near-empty components. Raise keeps its low-fill cells so weak dabs can build terrain up gradually.</summary>
     public static List<CellChange> Stroke(CellVolume volume, CellMask mask, ICellPattern pattern, BrushStroke stroke, Func<CellPos, double> strengthAt)
     {
         ArgumentNullException.ThrowIfNull(strengthAt);
         var selection = Check(pattern, stroke);
         if (stroke.Strength == 0) return [];
-        return EditOperations.Compute(volume, selection, mask, (p, c) =>
+        Cell Transform(CellPos p, Cell c)
         {
             // A cell the full-strength sample leaves alone stays at any strength; asking first keeps the full sample's refusals.
             if (Sample(volume, pattern, stroke, 1, p, c) == c) return c;
@@ -64,7 +65,10 @@ public static class BrushOperations
             if (!(strength > 0)) return c;
             EditOperations.ValidateStrength(strength);
             return Sample(volume, pattern, stroke, strength, p, c);
-        }, mayChangeAll: stroke.Kind is not (BrushKind.Smooth or BrushKind.Flatten));
+        }
+        return stroke.Kind is BrushKind.Add or BrushKind.Paint or BrushKind.Replace
+            ? EditOperations.Compute(volume, selection, mask, Transform)
+            : EditOperations.ComputeTerrain(volume, selection, mask, Transform, p => strengthAt(p) > 0);
     }
 
     private static Selection Check(ICellPattern pattern, BrushStroke stroke)

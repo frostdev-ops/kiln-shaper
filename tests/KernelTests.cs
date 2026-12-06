@@ -176,6 +176,69 @@ public sealed class KernelTests
     }
 
     [Fact]
+    public async Task Fragment_repair_previews_and_removes_only_detached_debris_without_reshaping_ground()
+    {
+        var debris = new CellPos(1, 2, 1);
+        var joinedDebris = new CellPos(2, 2, 1);
+        var connected = new CellPos(1, 0, 1);
+        world.Cells[debris] = Voxel.Of(Dirt, 1);
+        world.Cells[joinedDebris] = Voxel.Of(Dirt, 40);
+        world.Cells[connected] = Voxel.Of(Dirt, 1); // Connected to the full ground at y=-1.
+        await Select(0, -2, 0, 4, 3, 4);
+        var before = new Dictionary<CellPos, Voxel>(world.Cells);
+        var r = await PreviewThenApply("smooth", 1, "fragments=yes");
+        PreviewMatchesApply(r);
+        Assert.Equal(new[] { debris, joinedDebris }, r.Applied.Keys.OrderBy(p => p.X));
+        Assert.Single(world.Jobs);
+        Assert.True(r.Apply.JournalId > 0);
+        Assert.All(r.Applied.Values, c => Assert.Equal(Voxel.Air, c.After));
+        foreach (var (p, cell) in before)
+            if (p != debris && p != joinedDebris) Assert.Equal(cell, world.Cells[p]);
+    }
+
+    [Fact]
+    public async Task Mistyped_fragment_repair_is_refused_instead_of_smoothing_the_surface()
+    {
+        await Select(0, -2, 0, 4, 3, 4);
+        var before = new Dictionary<CellPos, Voxel>(world.Cells);
+        var result = await Run("smooth", RequestFlags.None, 1, "fragments=maybe");
+        Assert.Equal(RefusalCode.BadArguments, result.Code);
+        Assert.Empty(world.Jobs);
+        Assert.Equal(before, world.Cells);
+    }
+
+    [Fact]
+    public async Task Panel_repair_is_refused_by_a_server_without_fragment_repair_instead_of_smoothing_everything()
+    {
+        var debris = new CellPos(1, 2, 1);
+        world.Cells[debris] = Voxel.Of(Dirt, 1);
+        world.Cells[new CellPos(2, 0, 2)] = Voxel.Of(Dirt, 255); // A bump full-strength smoothing would reshape.
+        await Select(0, -2, 0, 4, 3, 4);
+        using var panel = new KilnShaper.Panel.ShaperPanel(new PanelSessionTests.Session());
+        Assert.True(panel.Choose("ground", "ground.area.smooth"));
+        PanelFragmentRepairTests.SetRepair(panel, true);
+        var draft = panel.DraftFor(panel.CurrentVariant!);
+        ShaperArgs Args(bool fragments)
+        {
+            var args = new ShaperArgs();
+            foreach (var (key, value) in draft.Parameters!)
+                if (fragments || key != "fragments") args.Set(key, value);
+            return args;
+        }
+        var before = new Dictionary<CellPos, Voxel>(world.Cells);
+        // A 1.3.0 server (same protocol) ignores fragments=yes: what it sees is the request without it.
+        var old = await pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(nextId++, draft.Operation, null, Args(false), RequestFlags.None, 1));
+        Assert.Equal(RefusalCode.BadArguments, old.Code);
+        Assert.Empty(world.Jobs);
+        Assert.Equal(before, world.Cells);
+        var repair = await pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(nextId++, draft.Operation, null, Args(true), RequestFlags.None, 1));
+        Assert.True(repair.Ok, repair.Text);
+        Assert.Equal(Voxel.Air, world.Cells.GetValueOrDefault(debris));
+        foreach (var (p, cell) in before)
+            if (p != debris) Assert.Equal(cell, world.Cells[p]);
+    }
+
+    [Fact]
     public async Task Masonry_builds_only_in_empty_cells()
     {
         await Select(0, 0, 0, 9, 3, 9);

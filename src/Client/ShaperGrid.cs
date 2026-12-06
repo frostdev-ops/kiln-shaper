@@ -126,7 +126,8 @@ public static class ShaperHud
     /// (the armed tool's click, else the corners; Tab for the tools; Esc when it has a layer to peel), and the status apart:
     /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
     public static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
-        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false)
+        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false,
+        string? areaTool = null)
     {
         if (picking)
         {
@@ -154,7 +155,7 @@ public static class ShaperHud
         string what = selection.Selection is { } w
             ? string.Create(CultureInfo.InvariantCulture, $"{SelectionFactory.Describe(w.Shape)} {w.Bounds.SizeX} × {w.Bounds.SizeY} × {w.Bounds.SizeZ} cells")
             : selection.Pos1 is not null || selection.Pos2 is not null ? "One corner set" : "Nothing selected";
-        if (tool is not null) what = tool.Name + " · " + what;
+        if ((tool?.Name ?? areaTool) is { } name) what = name + " · " + what;
         if (airMetres is { } a) what += string.Create(CultureInfo.InvariantCulture, $" · aim {a:0} m");
         if (temporary) what += " · Temporary";
         return new(hints, what, ShaperHints.ModePriority);

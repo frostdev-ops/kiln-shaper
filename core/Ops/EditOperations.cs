@@ -81,7 +81,8 @@ public static class EditOperations
     public static List<CellChange> Smooth(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, double strength = 1)
     {
         ValidateStrength(strength); ArgumentNullException.ThrowIfNull(pattern);
-        return Compute(volume, selection, mask, (p, c) => SmoothCell(volume, pattern, strength, p, c), mayChangeAll: false);
+        if (strength == 0) return [];
+        return ComputeTerrain(volume, selection, mask, (p, c) => SmoothCell(volume, pattern, strength, p, c));
     }
     /// <summary>One cell of <see cref="Smooth"/>.</summary>
     internal static Cell SmoothCell(CellVolume volume, ICellPattern pattern, double strength, CellPos p, Cell c)
@@ -90,7 +91,7 @@ public static class EditOperations
         int sum = c.Class == MaterialClass.Terrain ? c.Fill : 0;
         foreach (var d in Faces.Neighbors) { var n = volume.GetOrAir(p, d); if (n.Class == MaterialClass.Terrain) sum += n.Fill; }
         int oldFill = c.IsAir ? 0 : c.Fill;
-        byte fill = (byte)Math.Clamp(Math.Round(oldFill + (sum / 7.0 - oldFill) * strength, MidpointRounding.AwayFromZero), 0, 255);
+        byte fill = Approach(oldFill, sum / 7.0, strength);
         if (fill == 0) return c.IsAir ? c : Cell.Air;
         byte material = c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material;
         return Cell.Of(material, fill);
@@ -100,7 +101,8 @@ public static class EditOperations
     public static List<CellChange> Flatten(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int targetY, double strength = 1)
     {
         ValidateStrength(strength); ArgumentNullException.ThrowIfNull(pattern);
-        return Compute(volume, selection, mask, (p, c) => FlattenCell(pattern, targetY, strength, p, c), mayChangeAll: false);
+        if (strength == 0) return [];
+        return ComputeTerrain(volume, selection, mask, (p, c) => FlattenCell(pattern, targetY, strength, p, c));
     }
     /// <summary>One cell of <see cref="Flatten"/>.</summary>
     internal static Cell FlattenCell(ICellPattern pattern, int targetY, double strength, CellPos p, Cell c)
@@ -163,6 +165,32 @@ public static class EditOperations
             _ => Set(volume, selection, targets, pattern)
         };
     }
+    /// <summary>Removes only detached components of near-empty terrain. Connected terrain, buildings, material-only air
+    /// and components whose support extends beyond the read snapshot are unchanged. Does not smooth the surface.</summary>
+    public static List<CellChange> ClearFragments(CellVolume volume, Selection selection, CellMask mask) =>
+        ComputeTerrain(volume, selection, mask, (_, c) => c);
+
+    /// <summary>Density edits remove detached fill 1–40 components from their proposed result. Neighbours see the whole
+    /// selection's proposed values, even when Compute visits only one slab. Masks and zero-strength soft edges stay put.</summary>
+    internal static List<CellChange> ComputeTerrain(CellVolume volume, Selection selection, CellMask mask,
+        Func<CellPos, Cell, Cell> transform, Func<CellPos, bool>? active = null)
+    {
+        ArgumentNullException.ThrowIfNull(volume);
+        bool Target(CellPos p, Cell c) => selection.Contains(p) && mask.Matches(volume, p, c) && (active?.Invoke(p) ?? true);
+        Cell Proposed(CellPos p)
+        {
+            var c = volume[p];
+            return Target(p, c) ? transform(p, c) : c;
+        }
+        var fragments = new TerrainFragments(volume.Bounds, Proposed);
+        return Compute(volume, selection, mask, (p, c) =>
+        {
+            if (!(active?.Invoke(p) ?? true)) return c;
+            var after = transform(p, c);
+            return TerrainFragments.NearEmpty(after) && fragments.Detached(p) ? Cell.Air : after;
+        }, mayChangeAll: false);
+    }
+
     internal static List<CellChange> Compute(CellVolume volume, Selection selection, CellMask mask, Func<CellPos, Cell, Cell> transform,
         bool mayChangeAll = true)
     {
@@ -206,12 +234,13 @@ public static class EditOperations
     private const int InitialChangeCapacity = 1024;
     /// <summary>Moves a fill byte toward a target by strength (0–1), at least one step when strength is above zero so
     /// repeated weak strokes always finish instead of stalling where the rounded step becomes zero.</summary>
-    internal static byte Approach(int oldFill, int target, double strength)
+    internal static byte Approach(int oldFill, double target, double strength)
     {
-        if (strength <= 0 || oldFill == target) return (byte)oldFill;
+        int roundedTarget = (int)Math.Round(target, MidpointRounding.AwayFromZero);
+        if (strength <= 0 || oldFill == roundedTarget) return (byte)oldFill;
         int next = (int)Math.Round(oldFill + (target - oldFill) * strength, MidpointRounding.AwayFromZero);
-        if (next == oldFill) next += target > oldFill ? 1 : -1;
-        return (byte)Math.Clamp(next, Math.Min(oldFill, target), Math.Max(oldFill, target));
+        if (next == oldFill) next += roundedTarget > oldFill ? 1 : -1;
+        return (byte)Math.Clamp(next, Math.Min(oldFill, roundedTarget), Math.Max(oldFill, roundedTarget));
     }
     internal static byte TerrainMaterial(Cell cell) => cell.Material is > 0 and < 128 ? cell.Material : throw new ArgumentException("This operation requires a terrain pattern.");
     internal static void ValidateStrength(double strength)

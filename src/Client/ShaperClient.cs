@@ -329,15 +329,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             BeginInput(retake: true);
             if (!modeOn || modeSuspended) return;
         }
-        string? name = tool?.Summary;
+        string? name = tool?.Summary, areaName = null;
         if (name is null && panel is { } q)
         {
-            try { name = q.ToolSummary; }
+            try { name = q.ToolSummary; areaName = q.ToolName; }
             catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
         }
         badgeTool = ShaperModeText.Badge(name);
         Hints.Show(ModeHintOwner, ShaperHud.ModeRow(selection, Temporary, Connected, grant.CanUse, grid,
-            aim is { InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm));
+            aim is { InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm,
+            areaTool: areaName));
     }
 
     /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>

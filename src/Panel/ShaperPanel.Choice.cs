@@ -173,7 +173,7 @@ public sealed partial class ShaperPanel
         {
             if (kind is JobKind.Aimed or JobKind.Brush && armedTool is not null)
                 EscapeToast(v.Label + (kind == JobKind.Brush ? " brush ready" : " ready"));
-            else if (kind == JobKind.Area) EscapeToast(v.Label + " selected · uses the marked area");
+            else if (kind == JobKind.Area) EscapeToast(AreaToolLabel(v) + " selected · uses the marked area");
         }
         return true;
     }
@@ -241,8 +241,10 @@ public sealed partial class ShaperPanel
     /// <summary>The glance card's Esc words ("Put tool away"), or null when Esc is the game's.</summary>
     internal string? GlanceEscape() { lock (gate) return ShaperEscape.Next(escapeAhead); }
 
-    /// <summary>The tool actually taking world clicks, not the last browsed card; null means Select.</summary>
-    public string? ToolName { get { lock (gate) return armedTool?.Name; } }
+    /// <summary>The armed tool or the selected area repair, for the badge and hints. Area tools still leave clicks
+    /// marking corners; null means Select.</summary>
+    public string? ToolName { get { lock (gate) return armedTool?.Name
+        ?? (VariantOf(job) is { } v && FragmentRepair(v) ? FragmentRepairName : null); } }
 
     /// <summary>Shaper mode turned on or off: the glance card shows only in Shaper mode. Leaving the mode (a game menu, death,
     /// a world change: Kiln ends the tool input and a held Tab's release never arrives) puts the ring and the card away, so
@@ -320,7 +322,7 @@ public sealed partial class ShaperPanel
         if (WaterBlocked(v) is { } why) return new("", why, false);
         if (v.NeedsMaterial && material == 0 && !water && !air) return new("", "Pick a material.", false);
         if (v.Op == "replace" && fromMaterial is null) return new("", "Pick what to change: the Change slot, then a material.", false);
-        string label = v.Op == "excavate" ? "Clear" : v.Label;
+        string label = v.Op == "excavate" ? "Clear" : AreaToolLabel(v);
         string cells = $"{label} {s.Cells:N0} cells";
         string into = air ? AirName : water ? "Water" : Name(material);
         return v.Op switch
@@ -363,6 +365,16 @@ public sealed partial class ShaperPanel
         if (!WaterTool(v) && (maskSurface || maskSolid || maskAir || maskCategory != "All"))
             p[ShaperToolIds.Mask] = string.Join(",", new[] { maskSurface ? "surface" : "", maskSolid ? "solid" : "", maskAir ? "air" : "", maskCategory == "All" ? "" : maskCategory.ToLowerInvariant() }.Where(x => x.Length > 0));
         if (!WaterTool(v) && mix.Count > 0) p[ShaperToolIds.Pattern] = string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
+        if (FragmentRepair(v))
+        {
+            p["fragments"] = "yes";
+            p.Remove(ShaperToolIds.Material);
+            p.Remove(ShaperToolIds.Pattern);
+            // review (1.3.1): a 1.3.0 server speaks the same protocol but ignores fragments=yes, so with no strength it
+            // would smooth the whole area at full strength. Strength 0 is outside Smooth's 0.01–1: such a server refuses the
+            // repair instead. A server with fragment repair ignores strength here.
+            p[ShaperToolIds.Strength] = "0";
+        }
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
     }
 

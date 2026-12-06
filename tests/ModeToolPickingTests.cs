@@ -137,6 +137,23 @@ public sealed class ModeToolPickingTests
     }, refused);
 
     [Fact]
+    public void Fragment_repair_names_the_mode_badge_and_hint_without_turning_clicks_into_a_brush() => Run(r =>
+    {
+        Assert.True(r.Panel.Choose("ground", "ground.area.smooth"));
+        PanelFragmentRepairTests.SetRepair(r.Panel, true);
+        r.Panel.Close();
+        r.Tick();
+        Assert.Equal("Shaper mode · Clear floating bits · marked area", r.Badge);
+        Assert.StartsWith("Clear floating bits · ", r.Hints.Top!.Status);
+        Assert.Contains(r.Hints.Top.Hints, h => h.Label == "Corner 1");
+        Assert.Null(r.Panel.ArmedTool);
+        Assert.True(r.Panel.Choose("ground", "ground.area.flatten"));
+        r.Tick();
+        Assert.DoesNotContain("Clear floating bits", r.Badge);
+        Assert.DoesNotContain("Clear floating bits", r.Hints.Top!.Status!);
+    });
+
+    [Fact]
     public void Number_key_card_picks_and_switching_back_from_whole_area_arm_the_brush() => Run(r =>
     {
         Assert.True(r.Panel.JumpTo(3));

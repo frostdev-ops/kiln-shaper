@@ -6,7 +6,7 @@ using Xunit;
 
 namespace KilnShaper.Core.Tests.Kernels;
 
-/// <summary>perf-mod: the soft edge in one pass gives exactly what asking the whole kernel again at every proposed cell gave.</summary>
+/// <summary>The soft edge equals independent raw samples at each cell's strength; Smooth, Level and Dig then clean fragments.</summary>
 public class SoftEdgeOnePassTests
 {
     private static readonly CellBox Box = new(-8, -8, -8, 17, 17, 17);
@@ -32,21 +32,28 @@ public class SoftEdgeOnePassTests
         return new CellVolume(Box, cells);
     }
 
-    /// <summary>BrushOperation's soft edge before perf-mod: the full-strength sample's cells, each asked again on its own.</summary>
+    /// <summary>Builds an actual intermediate volume from independent raw samples, then cleans that final volume.
+    /// Cleaning each one-cell sample separately would incorrectly discard cells supported by the rest of the dab.</summary>
     private static List<CellChange> Reference(CellVolume volume, CellMask mask, ICellPattern pattern, BrushStroke stroke, string falloff)
     {
-        var candidates = BrushOperations.Stroke(volume, mask, pattern, stroke with { Strength = 1 });
-        var changes = new List<CellChange>(candidates.Count);
-        foreach (var c in candidates)
+        var selection = KilnShaper.Core.Selections.Selection.Sphere(stroke.Center, stroke.Radius);
+        var weight = Weights(stroke, falloff);
+        var changes = new List<CellChange>();
+        foreach (var p in selection.Cells(volume.Bounds))
         {
-            double dx = (double)c.Position.X - stroke.Center.X, dy = (double)c.Position.Y - stroke.Center.Y, dz = (double)c.Position.Z - stroke.Center.Z;
-            double t = Math.Clamp(1 - Math.Sqrt(dx * dx + dy * dy + dz * dz) / stroke.Radius, 0, 1);
-            double weight = falloff == "smooth" ? t * t * (3 - 2 * t) : t;
-            if (weight <= 0) continue;
-            changes.AddRange(BrushOperations.Stroke(volume, mask, pattern, stroke with
-            { Center = c.Position, Radius = 0, Strength = stroke.Strength * weight }));
+            var before = volume[p];
+            if (!mask.Matches(volume, p, before) || weight(p) <= 0) continue;
+            var after = BrushOperations.Sample(volume, pattern, stroke, weight(p), p, before);
+            if (before != after) changes.Add(new(p, before, after));
         }
-        return changes;
+        var proposed = volume.Apply(changes);
+        if (stroke.Kind is BrushKind.Smooth or BrushKind.Flatten or BrushKind.Dig)
+        {
+            var active = new CellMask((_, p, _) => mask.Matches(volume, p, volume[p]) && weight(p) > 0);
+            proposed = proposed.Apply(EditOperations.ClearFragments(proposed, selection, active));
+        }
+        return selection.Cells(volume.Bounds).Where(p => volume[p] != proposed[p])
+            .Select(p => new CellChange(p, volume[p], proposed[p])).ToList();
     }
 
     private static Func<CellPos, double> Weights(BrushStroke stroke, string falloff) => p =>

@@ -97,7 +97,8 @@ public sealed class ExcavateOperation : KernelOperation
 }
 
 /// <summary><c>smooth [strength]</c>: evens out the ground (0.01–1, default 1). New ground takes the material, else the
-/// ground that is there most. Buildings stay as they are.</summary>
+/// ground that is there most. Buildings stay as they are. With fragments=yes, removes only detached near-empty
+/// terrain without smoothing or needing a material.</summary>
 public sealed class SmoothOperation : KernelOperation
 {
     /// <inheritdoc/>
@@ -107,13 +108,27 @@ public sealed class SmoothOperation : KernelOperation
     public override string DisplayName => "Smooth";
 
     /// <inheritdoc/>
-    public override string Usage => "smooth [strength 0.01-1] [material=...]";
+    public override string Usage => "smooth [strength 0.01-1] [material=...] [fragments=yes]";
 
     /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
         string? error = null;
+        if (ctx.Args.Get("fragments") is { } word && word.ToLowerInvariant() is not
+            ("1" or "true" or "on" or "yes" or "0" or "false" or "off" or "no"))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "Use fragments=yes to remove only floating fragments, or fragments=no to smooth.");
+            return null;
+        }
+        if (ctx.Args.GetBool("fragments"))
+        {
+            var only = KernelArgs.Mask(ctx, out error);
+            if (only is not null)
+                return new KernelCall((v, s) => EditOperations.ClearFragments(v, s, only)) { Slices = true };
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            return null;
+        }
         var mask = KernelArgs.Number(ctx, Ids.Strength, 0, 1, 0.01, 1, out double strength, out error) ? KernelArgs.Mask(ctx, out error) : null;
         var pattern = mask is null ? null : GroundPattern.Requested(ctx, out error);
         if (mask is null || error is not null)

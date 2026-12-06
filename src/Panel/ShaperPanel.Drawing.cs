@@ -398,11 +398,20 @@ public sealed partial class ShaperPanel
         v = VariantOf(job)!;
         if (v.Group == "area")
         {
+            if (v.Op == "smooth")
+            {
+                bool only = fragmentsOnly;
+                if (ui.Toggle(FragmentRepairOption, ref only)) SetFragmentRepair(only);
+                PanelLayout.Note(ui, FragmentRepairHelp);
+            }
             DrawContext(ui, v);
             if (v.Op == "flatten") Number(ui, "Level: cell row from the bottom", ref height, 1, 256);
             if (v.Op is "raise" or "lower") Number(ui, "Cells to move the ground", ref amount, 1, 256);
-            if (v.Op is "smooth" or "flatten") Number(ui, "Strength (%)", ref strength, 1, 100);
-            DrawMaterialSlot(ui, k, v);
+            if (!FragmentRepair(v))
+            {
+                if (v.Op is "smooth" or "flatten") Number(ui, "Strength (%)", ref strength, 1, 100);
+                DrawMaterialSlot(ui, k, v);
+            }
             DrawMoreOptions(ui);
             return;
         }

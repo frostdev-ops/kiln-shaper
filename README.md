@@ -241,6 +241,14 @@ A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=
 `mask=ground`, `mask=blocks` or materials, joined with commas. **Switches:** `-t` temporary, `-k` kept, `-p` include
 protected things (admins), `-r` props give their item back when taken apart.
 
+**Remove floating terrain fragments without smoothing:** select the affected spot and the air above it, open
+**Ground → Whole area → Smooth area**, and turn on **Clear floating bits only**. Preview and apply it as usual;
+**Undo** takes it back. Commands also work: `//smooth fragments=yes` or `/sh smooth fragments=yes`.
+This only clears detached components whose cells all have fill 1–40. It leaves connected ground, buildings and
+material-only air unchanged, and keeps anything that reaches the edge of the read area because its support is unknown.
+No material or strength is needed. Dig, Smooth and Level brushes, plus the area Smooth and Level tools, also
+clear these fragments from their result. Raise preserves low-fill cells so weak dabs can build terrain up gradually.
+
 | Group | Commands |
 |---|---|
 | **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|cylinder\|outline\|curve [round\|flat]]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
