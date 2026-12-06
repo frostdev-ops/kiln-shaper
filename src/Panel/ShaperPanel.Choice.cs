@@ -15,6 +15,9 @@ public readonly record struct PanelEnterLine(string Text, string Reason, bool Re
 public sealed partial class ShaperPanel
 {
     public PaletteGesture Palette { get; } = new();
+    private bool tabHeld;
+    /// <summary>The physical Tab press, independent of the ring/card and Kiln's current input-session ownership.</summary>
+    public bool TabHeld { get { lock (gate) return tabHeld; } }
     private readonly PreviewDebounce debounce = new();
     private ShaperJob? job;
     private readonly Dictionary<string, int> variantOf = [];
@@ -47,17 +50,17 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
-            if (disposed) return;
+            if (disposed || tabHeld || !State.Open && !session.Grant.CanUse) return;
+            tabHeld = true;
             long now = Clock();
             if (!State.Open)
             {
-                if (!session.Grant.CanUse) return;
                 OpenPanel(); Palette.TabDown(now); return;
             }
             switch (Palette.Mode)
             {
                 case PaletteMode.Browsing: Palette.TabDown(now); Close(); break;
-                case PaletteMode.Held: Palette.Escape(); if (job is null) Close(); break; // a fresh press: its release was lost
+                case PaletteMode.Held: break;
                 default: Close(); break;
             }
         }
@@ -68,10 +71,23 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
-            if (disposed) return;
+            if (disposed || !tabHeld) return;
+            tabHeld = false;
             var result = Palette.TabUp(Clock());
             Handle(result);
             if (result.Outcome == PaletteOutcome.Cancel && job is null) Close();
+        }
+    }
+
+    /// <summary>Kiln ended the owned Tab press without its release (focus loss, world change): nothing will clear the latch,
+    /// so clear it here and cancel a held ring rather than pick whatever is under the pointer.</summary>
+    public void TabLost()
+    {
+        lock (gate)
+        {
+            if (disposed || !tabHeld) return;
+            tabHeld = false;
+            if (Palette.Mode == PaletteMode.Held) { Palette.Escape(); if (job is null) Close(); }
         }
     }
 
@@ -254,6 +270,7 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             modeOn = on;
+            if (!on) tabHeld = false;
             if (!on && !disposed && State.Open) Close();
         }
     }

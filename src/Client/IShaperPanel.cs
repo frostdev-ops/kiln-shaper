@@ -40,12 +40,18 @@ public interface IShaperPanel : IDisposable
     /// <summary>Puts the armed tool away (Esc): back to the Select tool.</summary>
     void Disarm() { }
 
-    /// <summary>Tab went down in Shaper mode with the window closed (since panel-a: the hold-Tab tool ring). The default
-    /// opens the window, as <see cref="Toggle"/> did.</summary>
+    /// <summary>A Tab press is awaiting its real release, even if the ring has become a card or input ownership ended.</summary>
+    bool TabHeld => PickerHeld;
+
+    /// <summary>Tab went down in Shaper mode or the panel (since panel-a: the hold-Tab tool ring). Duplicate downs of the
+    /// same held press are ignored. The default opens the window, as <see cref="Toggle"/> did.</summary>
     void TabDown() { if (!IsOpen) Toggle(); }
 
     /// <summary>Tab came up (the press <see cref="TabDown"/> saw): releasing over a tool picks it.</summary>
     void TabUp() { }
+
+    /// <summary>The held Tab's release will never come (the game window lost the focus): forget the press, put a held ring away.</summary>
+    void TabLost() { }
 
     /// <summary>A wheel turn with modifiers Shaper mode doesn't use itself (Ctrl: the next or previous tool of the same
     /// kind). True when the panel used it.</summary>

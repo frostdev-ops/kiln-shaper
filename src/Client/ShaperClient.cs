@@ -598,7 +598,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     }
 
     /// <summary>One of the session's keys is down: its release must reach this session.</summary>
-    private bool HoldingOwnedKey() => input is { } i &&
+    private bool HoldingOwnedKey() => panel?.TabHeld == true || input is { } i &&
         (i.IsDown(VkTab) || i.IsDown(VkLeft) || i.IsDown(VkRight) || i.IsDown(VkEnter) || i.IsDown(VkEscape));
 
     private void OnKey(KeyPress k)
@@ -607,7 +607,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         {
             if (k.Code is VkLeft or VkRight) Post(() => clicks.Release(k.Code));
             // The hold-Tab ring picks on the release (the press was owned, so its release comes here).
-            else if (k.Code == VkTab) Post(() => { if (panel is { } p) Safe(p.TabUp); });
+            // Ended is a synthetic ownership end, not the physical release (Lost precedes an unflagged repeat of the same
+            // press). Focus and World mean the release goes elsewhere: drop the press, or the latch would stay held.
+            else if (k.Code == VkTab && k.Ended == KeyOwnEnd.None) Post(() => { if (panel is { } p) Safe(p.TabUp); });
+            else if (k.Code == VkTab && k.Ended != KeyOwnEnd.Lost) Post(() => { if (panel is { } p) Safe(p.TabLost); });
             return;
         }
         if (k.Repeat || k.Captured) return;
@@ -621,7 +624,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         {
             case VkLeft or VkRight: clicks.Press(k.Code, ToolClick(k.Mods), Environment.TickCount64, grant.StrokesPerSecond); break;
             case VkEscape: Escape(); break;
-            case VkTab: if (panel is { IsOpen: false }) Safe(panel.TabDown); break;
+            case VkTab: if (panel is { } tabPanel) Safe(tabPanel.TabDown); break;
             case ShaperInput.G: if (panel is { } settingsPanel) Safe(settingsPanel.OpenToolSettings); break;
             case VkEnter:
                 if (staged.HasPreview) ApplyStaged();

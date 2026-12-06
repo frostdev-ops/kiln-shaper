@@ -38,6 +38,11 @@ public sealed class ModeToolPickingTests
             if (!Active || !down.Remove(code)) return;
             options.OnKey!(new KeyPress(code, 0, KeyMods.None, false, false, false, false));
         }
+        public void Key(KeyPress key)
+        {
+            if (key.Down) down.Add(key.Code); else down.Remove(key.Code);
+            options.OnKey!(key);
+        }
         public void Dispose() { Active = false; options.OnEnd?.Invoke(ToolInputEnd.Closed); }
     }
 
@@ -59,6 +64,8 @@ public sealed class ModeToolPickingTests
         public List<IShaperClientFeature> Features { get; } = [];
         public ShaperClient Client { get; }
         public ShaperPanel Panel { get; }
+        public long Now = 1000;
+        public void PanelKey(KeyPress key) => typeof(ShaperPanel).GetMethod("OnPanelKey", Private)!.Invoke(Panel, [key]);
         public string Badge => (string)typeof(ShaperClient).GetField("badgeTool", Private)!.GetValue(Client)!;
 
         public Rig(bool refuseEvade)
@@ -78,7 +85,7 @@ public sealed class ModeToolPickingTests
             };
             Client.OnWelcome(new(ShaperProtocol.Version,
                 new(true, true, "admin", ShaperTabs.All, 4_000_000, 0, 10, false, true, true, true, true, false, 64, "Ready"), .5));
-            Panel = new ShaperPanel(Client);
+            Panel = new ShaperPanel(Client) { Clock = () => Now };
             Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(1, 2, 3, 4))]);
             typeof(ShaperClient).GetField("panel", Private)!.SetValue(Client, Panel);
             Client.SwitchMode(true);
@@ -135,6 +142,138 @@ public sealed class ModeToolPickingTests
         Assert.DoesNotContain(r.Hints.Top!.Hints, h => h.Label == "Corner 1");
         Assert.Equal(!refused, r.Input.Options.HoldActions.Contains(GameAction.Dodge));
     }, refused);
+
+    [Fact]
+    public void Tab_opening_down_seen_again_by_the_new_window_does_not_close_the_held_ring() => Run(r =>
+    {
+        r.Input.Press(ShaperInput.Tab);
+        Assert.True(r.Panel.PickerHeld);
+        // input.cpp enqueues the owned WM_KEYDOWN for ImGui too. The first palette draw sees the same press.
+        r.Panel.TabDown();
+        Assert.True(r.Panel.IsOpen);
+        Assert.True(r.Panel.PickerHeld);
+        r.Now += 700;
+        r.Panel.TabDown(); // another down without a Repeat flag must not recover a supposedly lost release
+        Assert.True(r.Panel.PickerHeld);
+        r.Panel.PalettePointer(0, -180);
+        r.Input.Release(ShaperInput.Tab);
+        Assert.False(r.Panel.PickerOpen);
+        Assert.Equal("fill", r.Panel.CurrentJob?.Id);
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Tab_repeats_and_synthetic_ownership_ups_preserve_the_hold_and_defer_retake(bool repeat, bool captured) => Run(r =>
+    {
+        r.Input.Press(ShaperInput.Tab);
+        var original = r.Input;
+        if (!repeat)
+        {
+            // input_own.h ends the old claim with Lost before offering an unflagged down again.
+            original.Key(new(ShaperInput.Tab, 0, KeyMods.None, false, false, false, captured)
+                { Owned = true, Ended = KeyOwnEnd.Lost });
+            Assert.True(r.Panel.PickerHeld);
+            Assert.True(r.Panel.Stage(new("set"))); // Enter ownership now changes too, not only Escape
+            r.Tick();
+            Assert.Same(original, r.Input); // IsDown is false between Lost and the replacement press
+        }
+        var next = new KeyPress(ShaperInput.Tab, 0, KeyMods.None, true, repeat, false, captured) { Owned = repeat };
+        if (captured && !repeat) r.PanelKey(next); // the session refuses new captured presses; the panel listener gets it
+        else original.Key(next);                // owned repeats still reach the session even when captured
+        r.Panel.Tick();
+        r.Now += 700;
+        r.Tick();
+        Assert.Same(original, r.Input);
+        Assert.True(r.Panel.IsOpen);
+        Assert.True(r.Panel.PickerHeld);
+        r.Panel.PalettePointer(0, -180);
+        if (captured && !repeat)
+        {
+            // A text field becoming active must not hide the release from the panel listener.
+            r.PanelKey(new(ShaperInput.Tab, 0, KeyMods.None, false, false, true, true));
+            r.Panel.Tick();
+        }
+        else original.Release(ShaperInput.Tab);
+        Assert.False(r.Panel.PickerOpen);
+        Assert.Equal("fill", r.Panel.CurrentJob?.Id);
+        r.Tick();
+        Assert.NotSame(original, r.Input); // only the real release permits the Escape / Enter retake
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_quick_Tab_tap_stays_open_for_clicks_and_the_next_press_closes_it(bool captured) => Run(r =>
+    {
+        r.Input.Press(ShaperInput.Tab);
+        r.Now += 50;
+        r.Input.Release(ShaperInput.Tab);
+        r.PanelKey(new(ShaperInput.Tab, 0, KeyMods.None, false, false, false, true)); // duplicate release
+        r.Panel.Tick();
+        Assert.True(r.Panel.IsOpen);
+        Assert.Equal(PaletteMode.Browsing, r.Panel.Palette.Mode);
+        r.Tick();
+        if (captured)
+        {
+            r.PanelKey(new(ShaperInput.Tab, 0, KeyMods.None, true, true, false, true)); // flagged repeat is not a new press
+            r.Panel.Tick();
+            Assert.True(r.Panel.PickerOpen);
+            r.PanelKey(new(ShaperInput.Tab, 0, KeyMods.None, true, false, false, true));
+            r.Panel.Tick();
+        }
+        else r.Input.Press(ShaperInput.Tab);
+        Assert.False(r.Panel.IsOpen);
+        Assert.False(r.Panel.PickerOpen);
+    });
+
+    [Fact]
+    public void G_and_the_tool_strip_do_not_turn_a_held_Tab_repeat_into_a_card_close() => Run(r =>
+    {
+        r.Input.Press(ShaperInput.Tab);
+        r.Input.Press(ShaperInput.G);
+        Assert.True(r.Panel.IsOpen);
+        Assert.False(r.Panel.PickerOpen);
+        r.Panel.TabDown(); // duplicate down after the ring became a card, while the same physical Tab is held
+        Assert.True(r.Panel.IsOpen);
+        r.Input.Release(ShaperInput.Tab);
+        r.Panel.TabDown(); // a genuinely new press still closes the card
+        Assert.False(r.Panel.IsOpen);
+    });
+
+    [Fact]
+    public void Leaving_mode_resets_the_Tab_latch_even_when_the_release_is_lost() => Run(r =>
+    {
+        r.Input.Press(ShaperInput.Tab);
+        r.Client.SwitchMode(false);
+        r.Client.SwitchMode(true);
+        r.Input.Press(ShaperInput.Tab);
+        Assert.True(r.Panel.IsOpen);
+        Assert.True(r.Panel.PickerHeld);
+    });
+
+    [Theory]
+    [InlineData(KeyOwnEnd.Focus)]
+    [InlineData(KeyOwnEnd.World)]
+    public void An_ownership_end_that_loses_the_Tab_release_frees_the_latch_and_puts_the_held_ring_away(KeyOwnEnd end) => Run(r =>
+    {
+        r.Input.Press(ShaperInput.Tab);
+        r.Now += 700;
+        r.Panel.PalettePointer(0, -180); // over a tool: losing the release must not pick it
+        var original = r.Input;
+        // alt-tab: the real release goes to another window, so Kiln ends the owned press instead
+        original.Key(new(ShaperInput.Tab, 0, KeyMods.None, false, false, false, false) { Owned = true, Ended = end });
+        Assert.False(r.Panel.TabHeld);
+        Assert.False(r.Panel.IsOpen);
+        Assert.Null(r.Panel.CurrentJob);
+        Assert.True(r.Panel.Stage(new("set")));
+        r.Tick();
+        Assert.NotSame(original, r.Input); // Escape / Enter ownership can follow again
+        r.Input.Press(ShaperInput.Tab);    // back in the game: the next Tab opens the ring
+        Assert.True(r.Panel.PickerHeld);
+    });
 
     [Fact]
     public void Fragment_repair_names_the_mode_badge_and_hint_without_turning_clicks_into_a_brush() => Run(r =>

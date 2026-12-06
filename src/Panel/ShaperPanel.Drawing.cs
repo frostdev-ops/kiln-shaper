@@ -71,7 +71,8 @@ public sealed partial class ShaperPanel
         {
             if (disposed) return;
             if (ui.KeyPressed(UiKey.Escape, claim: true) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
-            if (ui.KeyPressed(UiKey.Tab, claim: true)) { TabDown(); return; }
+            // The window and the tool session share one Tab gesture, driven by KeyInput rather than ImGui's copy.
+            ui.KeyPressed(UiKey.Tab, claim: true);
             if (!UiWidgets.Input.TextActive && ui.KeyPressed(UiKey.Enter, claim: true)) Apply();
             if (ui.KeyPressed(UiKey.GamepadLB, claim: true)) Wheel(-1, KeyMods.Ctrl);
             if (ui.KeyPressed(UiKey.GamepadRB, claim: true)) Wheel(1, KeyMods.Ctrl);
@@ -660,7 +661,7 @@ public sealed partial class ShaperPanel
 
     // ---- keys the card can't see itself ----
 
-    /// <summary>Number keys 1–8 (UiKey has no digits) and the Tab release while a Kiln window has the input. Runs on the
+    /// <summary>Number keys 1–8 (UiKey has no digits), G and Tab while a Kiln window has the input. Runs on the
     /// game's window thread: it only queues work for the client tick.</summary>
     private void ListenForKeys()
     {
@@ -670,16 +671,19 @@ public sealed partial class ShaperPanel
 
     private bool OnPanelKey(KeyPress k)
     {
+        // An owned Tab's release goes to ShaperClient; a captured, unowned one comes here. Never lose it to a text field.
+        if (!k.Down && k.Code == Client.ShaperInput.Tab && k.Ended == KeyOwnEnd.None)
+            incoming.Enqueue(TabUp);
         if (k.TextInput || k.IsMouse || k.IsPad || k.IsPointer) return false;
-        if (k.Down && !k.Repeat && k.Captured && k.Code == Client.ShaperInput.G)
+        if (k.Down && !k.Repeat && k.Captured && k.Code == Client.ShaperInput.Tab)
+            incoming.Enqueue(() => { if (State.Open) TabDown(); });
+        else if (k.Down && !k.Repeat && k.Captured && k.Code == Client.ShaperInput.G)
             incoming.Enqueue(() => { if (State.Open && !UiWidgets.Input.TextActive) OpenToolSettings(); });
         else if (k.Down && !k.Repeat && k.Captured && k.Code is >= 0x31 and <= 0x38)
         {
             int number = (int)k.Code - 0x30;
             incoming.Enqueue(() => { if (State.Open && !UiWidgets.Input.TextActive) JumpTo(number); });
         }
-        else if (!k.Down && k.Code == Client.ShaperInput.Tab)
-            incoming.Enqueue(() => { if (Palette.Mode == PaletteMode.Held) TabUp(); });
         return false;
     }
 }

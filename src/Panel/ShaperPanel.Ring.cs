@@ -61,7 +61,8 @@ public sealed partial class ShaperPanel
                 paletteWindow.MoveTo(.5f, .5f);
             }
             if (ui.KeyPressed(UiKey.Escape, claim: true) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
-            if (ui.KeyPressed(UiKey.Tab, claim: true)) { TabDown(); return; }
+            // KeyInput handles Tab's physical edges. ImGui also sees the opening down: claim it, never replay it.
+            ui.KeyPressed(UiKey.Tab, claim: true);
             RingInput(ui);
             DrawPaletteChrome(ui);
             PanelLayout.End(ui);

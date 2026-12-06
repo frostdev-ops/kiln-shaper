@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.2: the tool ring stays open while you hold Tab
+
+Needs Kiln 0.2.0-dev.32.18 or newer. Update every player's game (the server can stay on 1.3.1).
+
+- **Holding Tab keeps the tool ring open again.** Since 1.3.0 the ring could open and close at once while Tab was
+  still held. Now it stays open until you let go; release over a tool to pick it. A quick tap still leaves it open
+  for clicks, and Tab again closes it. Alt-tabbing away while holding Tab puts the ring away without picking anything.
+
 ## 1.3.1: clear floating bits
 
 Needs Kiln 0.2.0-dev.32.18 or newer. Update both the server and every player's game; the repair needs the server on 1.3.1.

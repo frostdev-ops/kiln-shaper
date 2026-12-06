@@ -293,6 +293,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     });
     private void ResetWorld()
     {
+        tabHeld = false;
         Close(); Disarm();
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
