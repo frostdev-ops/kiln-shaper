@@ -36,6 +36,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             new KeptAreas(), line => context.Log.Info(line)) { Water = new WaterOps.KilnWater(), Tasks = new KilnShaperTasks(context) };
         Pipeline = new RequestPipeline(Services, new ShaperPolicy(new KilnPermissionSource(), settings), this,
             nextTick: async () => await context.Scheduler.NextTick());
+        Services.LanguageOf = LanguageOf;
     }
 
     public OperationRegistry Registry { get; }
@@ -73,6 +74,10 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     public void OnRequest(ShaperRequest request, NetContext net) => _ = Answer(Caller(net.Player, false), request);
 
+    /// <summary>A client said its player's game language: what the server sends them is in it from now on. A player who
+    /// already said hello hears their grant again (its sentence is in their language).</summary>
+    public void OnLanguage(ShaperLanguage language, NetContext net) => Language(net.Player, language.Language);
+
     public void OnCancel(ShaperCancel cancel, NetContext net) => Pipeline.Cancel(net.Player, cancel.Id);
 
     public void OnChunk(ShaperChunk chunk, NetContext net)
@@ -94,6 +99,16 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         SendTo(player, Welcome(player, hello.Protocol));
     }
 
+    /// <summary>The hosting game's own client: its game language.</summary>
+    public void LocalLanguage(EntityId player, string language) => Language(player, language);
+
+    private void Language(EntityId player, string language)
+    {
+        if (!Pipeline.SetLanguage(player, language)) return;
+        var state = Pipeline.StateOf(player);
+        if (state.Protocol != 0) SendTo(player, Welcome(player, state.Protocol));
+    }
+
     /// <summary>The hosting game's own client: a request.</summary>
     public void LocalRequest(EntityId player, ShaperRequest request) => _ = Answer(Caller(player, false), request);
 
@@ -103,7 +118,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private ShaperWelcome Welcome(EntityId player, int protocol)
     {
         if (protocol != ShaperProtocol.Version)
-            return new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with { Text = ShaperProtocol.MismatchText });
+            return new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with { Text = ShaperProtocol.MismatchIn(LanguageOf(player)) });
         var world = Services.World;
         return world.Available
             ? new ShaperWelcome(ShaperProtocol.Version, Pipeline.Grant(player), world.CellSize, world.Origin)
@@ -117,7 +132,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             context.Log.Warn($"Kiln Shaper: request {request.Op} failed: {e.Message}");
-            outcome = OperationOutcome.Refused(RefusalCode.Failed, "Something went wrong. The server's log has the details.");
+            outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(LanguageOf(caller.Player), "errors.something_went_wrong"));
         }
         if (outcome.Ok)
             SendTo(caller.Player, new ShaperResult(request.Id, request.Op, true, outcome.CellsChanged, outcome.JournalId, outcome.Text,
@@ -136,6 +151,10 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         return outcome;
     }
 
+    /// <summary>The language <paramref name="player"/> reads: what their client said, else English.</summary>
+    private string LanguageOf(EntityId player) =>
+        Pipeline.TryGetState(player, out var state) ? state.Language ?? ShaperLocale.English : ShaperLocale.English;
+
     // ---- commands ----
 
     private void RegisterCommands()
@@ -148,8 +167,10 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             Tools.ShaperCommandTree.SchematicNames ??= Ops.SchemNames.For;
             trees = new Tools.ShaperCommandTree(Services, CanPourWater, RunCommand, m => context.Log.Warn(m));
         }
-        commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, "<action> [words]",
-            "Kiln Shaper: select and shape the world. /sh help lists the actions.", "shaper"));
+        // Kiln's command list has one description per command, not one per player: the server's own language (en-us on a
+        // dedicated server; the host's on a hosted game).
+        commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, ShaperLocale.Get("commands.sh_usage"),
+            ShaperLocale.Get("commands.sh_description"), "shaper"));
         foreach (var op in Registry.All) RegisterDoubled(op.Id);
         RegisterDoubled("blueprint");
         RegisterDoubled("bp");
@@ -167,7 +188,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         try
         {
             commands.Add(Commands.Register("/" + id, c => RunCommand(c, id), CommandPermission.Everyone, null,
-                $"Kiln Shaper: /sh {id}"));
+                ShaperLocale.Get("commands.description", id))); // one description for everyone: the server's language, as above
         }
         catch (ArgumentException e) { context.Log.Warn($"Kiln Shaper: //{id} is taken ({e.Message}); /sh {id} still works."); }
     }
@@ -177,10 +198,11 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         var player = c.Source.Player;
         if (player.IsNone)
         {
-            c.Fail("Only a player in the world can use Kiln Shaper.");
+            c.Fail(ShaperLocale.In(ShaperLocale.English, "chat.sh.players_only")); // the console: no player, no language
             return;
         }
-        var parsed = ShaperCommandLine.Parse(c.Args, op, settings().TemporaryByDefault, out var error);
+        string language = LanguageOf(player);
+        var parsed = ShaperCommandLine.Parse(c.Args, op, settings().TemporaryByDefault, out var error, language);
         if (parsed is null)
         {
             c.Fail(error);
@@ -188,7 +210,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         }
         if (parsed.Op == "cancel")
         {
-            c.Reply(Pipeline.Cancel(player, 0) ? "Canceling your change." : "Nothing of yours is running.");
+            c.Reply(Pipeline.Cancel(player, 0) ? ShaperLocale.In(language, "chat.sh.canceling") : ShaperLocale.In(language, "chat.sh.nothing_running"));
             return;
         }
         var caller = Caller(player, true, c.Source.Name);
@@ -199,7 +221,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             Respond(c, request, task.Result);
             return;
         }
-        c.Reply("Working on it...");
+        c.Reply(ShaperLocale.In(language, "chat.sh.working"));
         _ = Later(task, request, player);
     }
 

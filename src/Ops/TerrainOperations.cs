@@ -89,7 +89,7 @@ public sealed class ExcavateOperation : KernelOperation
         var mask = filter is null ? null : KernelArgs.Mask(ctx, out var error);
         if (filter is not { } f || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? "Dig out ground, blocks or all." : Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? ShaperLocale.In(ctx.Language, "ops.excavate.bad_filter") : OperationText.Usage(this, ctx.Language));
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f)) { Slices = true, Streams = true };
@@ -97,8 +97,9 @@ public sealed class ExcavateOperation : KernelOperation
 }
 
 /// <summary><c>smooth [strength]</c>: evens out the ground (0.01–1, default 1). New ground takes the material, else the
-/// ground that is there most. Buildings stay as they are. With fragments=yes, removes only detached near-empty
-/// terrain without smoothing or needing a material.</summary>
+/// ground that is there most. Buildings stay as they are. With fragments=yes, a repair that keeps the shape: removes only
+/// detached near-empty terrain and resets the material left on empty cells (the ground's below them, else none), without
+/// smoothing or needing a material.</summary>
 public sealed class SmoothOperation : KernelOperation
 {
     /// <inheritdoc/>
@@ -111,6 +112,9 @@ public sealed class SmoothOperation : KernelOperation
     public override string Usage => "smooth [strength 0.01-1] [material=...] [fragments=yes]";
 
     /// <inheritdoc/>
+    protected override long CountShown(OperationContext ctx, long changed, long visible) => ctx.Args.GetBool("fragments") ? changed : visible;
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -118,22 +122,22 @@ public sealed class SmoothOperation : KernelOperation
         if (ctx.Args.Get("fragments") is { } word && word.ToLowerInvariant() is not
             ("1" or "true" or "on" or "yes" or "0" or "false" or "off" or "no"))
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "Use fragments=yes to remove only floating fragments, or fragments=no to smooth.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.smooth.bad_fragments"));
             return null;
         }
         if (ctx.Args.GetBool("fragments"))
         {
             var only = KernelArgs.Mask(ctx, out error);
             if (only is not null)
-                return new KernelCall((v, s) => EditOperations.ClearFragments(v, s, only)) { Slices = true };
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+                return new KernelCall((v, s) => EditOperations.RepairGround(v, s, only)) { Slices = true };
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         var mask = KernelArgs.Number(ctx, Ids.Strength, 0, 1, 0.01, 1, out double strength, out error) ? KernelArgs.Mask(ctx, out error) : null;
         var pattern = mask is null ? null : GroundPattern.Requested(ctx, out error);
         if (mask is null || error is not null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.Smooth(v, s, mask, p, strength))) { Slices = true };
@@ -159,7 +163,7 @@ public sealed class FlattenOperation : KernelOperation
         refusal = null;
         if (ctx.Selection is not { } sel)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area first.");
+            refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.kernel.select_first"));
             return null;
         }
         var b = sel.Bounds;
@@ -178,7 +182,7 @@ public sealed class FlattenOperation : KernelOperation
         var pattern = mask is null ? null : GroundPattern.Requested(ctx, out error);
         if (mask is null || error is not null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         return new KernelCall((v, sl) => GroundPattern.With(pattern, v, p => EditOperations.Flatten(v, sl, mask, p, target, strength))) { Slices = true };
@@ -200,7 +204,7 @@ public abstract class RaiseLowerOperation : KernelOperation
         var pattern = mask is null || Sign < 0 ? null : GroundPattern.Requested(ctx, out error);
         if (mask is null || error is not null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         int offset = Sign * cells;
@@ -269,13 +273,13 @@ public sealed class TapestryOperation : KernelOperation
         }
         if (pattern is null || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         var sample = pattern.Sample(default);
         if (sample.IsAir)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "Recolour needs a material, not air.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.tapestry.not_air"));
             return null;
         }
         var cls = sample.Class;
@@ -309,11 +313,11 @@ public sealed class MasonryOperation : KernelOperation
         if (ctx.Args.Get("anchor") is { } a)
         {
             if (ShaperArgs.TryParseCell(a, out var c)) anchor = new SCellPos(c.X, c.Y, c.Z);
-            else error ??= "The anchor is a cell like 10,4,-3.";
+            else error ??= ShaperLocale.In(ctx.Language, "ops.masonry.bad_anchor");
         }
         if (pattern is null || mask is null || kind is not { } k || error is not null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? (kind is null ? $"\"{word}\" isn't a masonry shape." : Usage));
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? (kind is null ? ShaperLocale.In(ctx.Language, "ops.masonry.bad_kind", word) : OperationText.Usage(this, ctx.Language)));
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Masonry(v, s, mask, pattern, k, anchor)) { Slices = true };

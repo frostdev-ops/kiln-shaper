@@ -35,7 +35,7 @@ public sealed class BrushDabTool : IShaperTool
     /// <inheritdoc/>
     public string Summary => ShaperToolText.BrushSummary(parameters);
     /// <inheritdoc/>
-    public string ClickHint => "hold left click to shape; each stroke is one undo step";
+    public string ClickHint => ShaperLocale.Get("ops.brush.click_hint");
     /// <inheritdoc/>
     public double RepeatPerSecond => session.Grant.StrokesPerSecond > 0 ? Math.Min(60, session.Grant.StrokesPerSecond) : 60;
 

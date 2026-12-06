@@ -51,6 +51,23 @@ public class SoftEdgeOnePassTests
         {
             var active = new CellMask((_, p, _) => mask.Matches(volume, p, volume[p]) && weight(p) > 0);
             proposed = proposed.Apply(EditOperations.ClearFragments(proposed, selection, active));
+            // Emptied cells keep their material; an empty cell emptied, or whose cell below changed, takes the result's
+            // empty-cell material (as RepairGround would give it).
+            var result = proposed;
+            Cell? At(CellPos p, CellPos offset) => p.TryOffset(offset, out var q) && result.Bounds.Contains(q) ? result[q] : null;
+            var down = new CellPos(0, -1, 0);
+            var empties = new List<CellChange>();
+            foreach (var p in selection.Cells(volume.Bounds))
+            {
+                Cell before = volume[p], after = result[p];
+                if (!active.Matches(volume, p, before) || after.Fill != 0 || after.Material >= 128) continue;
+                bool belowChanged = p.TryOffset(down, out var b) && volume.Bounds.Contains(b) && volume[b] != result[b];
+                if (after == before && !belowChanged) continue;
+                var start = before.Class == MaterialClass.Terrain ? new Cell(before.Material) : after;
+                var final = EditOperations.EmptyCellMaterial(p, start, At);
+                if (final != after) empties.Add(new(p, after, final));
+            }
+            proposed = proposed.Apply(empties);
         }
         return selection.Cells(volume.Bounds).Where(p => volume[p] != proposed[p])
             .Select(p => new CellChange(p, volume[p], proposed[p])).ToList();

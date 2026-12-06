@@ -32,8 +32,12 @@ public sealed class ShaperItem(string blockName, string displayName)
     /// <summary>The block's name: the item is <c>kiln-shaper:&lt;name&gt;</c>.</summary>
     public string BlockName { get; } = blockName;
 
-    /// <summary>Its name in messages ("Shaper Wand").</summary>
+    /// <summary>Its name in messages ("Shaper Wand"), in English (logs).</summary>
     public string DisplayName { get; } = displayName;
+
+    /// <summary>Its name in <paramref name="language"/> (a player's): <c>ops.items.&lt;block&gt;.name</c>.</summary>
+    public string NameIn(string? language) =>
+        ShaperLocale.In(language, "ops.items." + BlockName.Replace('-', '_') + ".name"); // text-keys: ops.items.*.name
 
     /// <summary>The item's game id once defined; null where blocks are not available.</summary>
     public ItemId? Id => id;
@@ -80,19 +84,25 @@ public sealed class ShaperItem(string blockName, string displayName)
     public bool InBag(EntityId player) => InBagOverride?.Invoke(player) ?? (id is { } item && Items.Available &&
         Items.Read(player)?.Slots.Any(slot => slot.Item == item && slot.Count > 0) == true);
 
-    /// <summary>Gives one to <paramref name="player"/>.</summary>
+    /// <summary>Gives one to <paramref name="player"/>; why not in English.</summary>
     [ServerOnly]
-    public async Task<GiveResult> Give(EntityId player)
+    public Task<GiveResult> Give(EntityId player) => Give(player, ShaperLocale.English);
+
+    /// <summary>Gives one to <paramref name="player"/>; why not in <paramref name="language"/> (the player's).</summary>
+    [ServerOnly]
+    public async Task<GiveResult> Give(EntityId player, string? language)
     {
         if (GiveOverride is { } give) return await give(player);
-        if (id is not { } item) return new(GiveOutcome.Unavailable, $"The {DisplayName} isn't available on this server.");
-        if (!Items.Available) return new(GiveOutcome.Unavailable, "Items can't be given on this server right now.");
+        if (id is not { } item) return new(GiveOutcome.Unavailable, ShaperLocale.In(language, "ops.items.not_available", NameIn(language)));
+        if (!Items.Available) return new(GiveOutcome.Unavailable, ShaperLocale.In(language, "ops.items.items_unavailable"));
         var r = await Items.Give(player, item);
         return r.Status switch
         {
             ItemsStatus.Done => new(GiveOutcome.Given, ""),
-            ItemsStatus.NoRoom or ItemsStatus.Partial => new(GiveOutcome.BagFull, $"Your bag is full. Make room for the {DisplayName} and try again."),
-            _ => new(GiveOutcome.Failed, string.IsNullOrWhiteSpace(r.Message) ? $"The {DisplayName} couldn't be given." : $"The {DisplayName} couldn't be given: " + r.Message),
+            ItemsStatus.NoRoom or ItemsStatus.Partial => new(GiveOutcome.BagFull, ShaperLocale.In(language, "ops.items.bag_full", NameIn(language))),
+            // r.Message is the game's (Kiln's) own words
+            _ => new(GiveOutcome.Failed, string.IsNullOrWhiteSpace(r.Message) ? ShaperLocale.In(language, "ops.items.not_given", NameIn(language))
+                : ShaperLocale.In(language, "ops.items.not_given_because", NameIn(language), r.Message)),
         };
     }
 

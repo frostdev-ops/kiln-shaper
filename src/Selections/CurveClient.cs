@@ -93,7 +93,7 @@ public sealed class CurveClientFeature : IShaperClientFeature
     {
         if (id == 0)
         {
-            warn("The server can't be reached.");
+            warn(ShaperLocale.Get("toasts.no_server"));
             return;
         }
         sent.Add(id);
@@ -160,17 +160,20 @@ public sealed class CurveTool : IShaperTool
     }
 
     /// <inheritdoc/>
-    public string Name => "Curve";
+    public string Name => ShaperLocale.Get("tools.area.variants.curve");
 
     /// <inheritdoc/>
-    public string ClickHint => "add a point where you aim, or hold and sweep to draw";
+    public string ClickHint => ShaperLocale.Get("tools.curve.click_hint");
 
     /// <inheritdoc/>
     public double RepeatPerSecond => SweepPerSecond;
 
     /// <inheritdoc/>
-    public IReadOnlyList<ShaperHint> Hints { get; } =
-        [ShaperHint.Left("Add point"), ShaperHint.Right("Move point"), ShaperHint.Left("Undo point", "Shift"), ShaperHint.Wheel("Thickness", "Shift")];
+    public IReadOnlyList<ShaperHint> Hints =>
+    [
+        ShaperHint.Left(ShaperLocale.Get("tools.curve.hints.add_point")), ShaperHint.Right(ShaperLocale.Get("tools.curve.hints.move_point")),
+        ShaperHint.Left(ShaperLocale.Get("tools.curve.hints.undo_point"), "Shift"), ShaperHint.Wheel(ShaperLocale.Get("tools.curve.hints.thickness"), "Shift"),
+    ];
 
     /// <summary>The cells the held sweep has recorded so far (empty while not sweeping). Any thread.</summary>
     public IReadOnlyList<CellPos> Pending => pending;
@@ -206,7 +209,7 @@ public sealed class CurveTool : IShaperTool
     public bool Secondary(ShaperToolClick click)
     {
         if ((click.Mods & (KeyMods.Shift | KeyMods.Ctrl | KeyMods.Alt)) == KeyMods.Shift) Send(Act("toggle"), quiet: false);
-        else if (Points == 0) say("Add a point first: left click where the curve should go.");
+        else if (Points == 0) say(ShaperLocale.Get("tools.curve.add_first"));
         else Send(Act("move").Set("pos", click.Cell), quiet: true);
         return true;
     }
@@ -310,7 +313,8 @@ public sealed class CurveDisplay
 
     /// <summary>The label's words.</summary>
     public static string LabelOf(int points, bool closed, long cells) =>
-        string.Create(CultureInfo.InvariantCulture, $"Curve · {points} point{(points == 1 ? "" : "s")}{(closed ? " · loop" : "")} · {cells:N0} cells");
+        ShaperLocale.Get("tools.curve.label", points == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", points),
+            closed ? ShaperLocale.Get("tools.curve.label_loop") : "", cells);
 
     /// <summary>The drawing for <paramref name="wire"/> on <paramref name="grid"/>; null when it isn't a curve or doesn't
     /// fit together.</summary>

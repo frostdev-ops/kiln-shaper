@@ -1,5 +1,6 @@
 using System.Numerics;
 using Kiln;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Zones;
 
@@ -10,7 +11,16 @@ public sealed record ZoneEntry(string Key, string Owner, RuleZone Zone, long Ord
     public string DisplayName => string.IsNullOrWhiteSpace(Zone.Name) ? Key : Zone.Name;
 }
 
-public sealed record ZoneWriteResult(bool Ok, string Text);
+/// <summary>What a zone write did: <paramref name="Text"/> in English, and <paramref name="Words"/> (the same text as a key) to say it
+/// in a player's language (<see cref="TextIn"/>); a result without words says its <paramref name="Text"/>.</summary>
+public sealed record ZoneWriteResult(bool Ok, string Text, TextRef? Words = null)
+{
+    /// <summary>A result whose words come from the locale.</summary>
+    public static ZoneWriteResult Said(bool ok, TextRef words) => new(ok, ShaperLocale.ResolveIn(ShaperLocale.English, words), words);
+
+    /// <summary>The result's text in <paramref name="language"/> (a player's).</summary>
+    public string TextIn(string? language) => Words is { } words ? ShaperLocale.ResolveIn(language, words) : Text;
+}
 
 /// <summary>The live remaining uncounted-altar capacity, or unknown. Never derive the engine's hard capacity in the mod.</summary>
 public interface IAltarRoomSource
@@ -97,49 +107,49 @@ public sealed class KilnZonesWorld : IZonesWorld, IAltarRoomSource
         return ZoneGeometry.AimedAltar(Build.Bases, aim.Origin, aim.Direction);
     }
     public ZoneWriteResult Set(string key, RuleZone zone)
-    { if (!RuleZones.Available) return new(false, "Zones aren't available here."); return WriteZone(() => RuleZones.Set(key, zone), "Zone saved."); }
+    { if (!RuleZones.Available) return ZoneWriteResult.Said(false, TextRef.Of("zones.write.unavailable")); return WriteZone(() => RuleZones.Set(key, zone), TextRef.Of("zones.write.saved")); }
     public ZoneWriteResult Remove(string key)
-    { if (!RuleZones.Available) return new(false, "Zones aren't available here."); return WriteZone(() => RuleZones.Remove(key), "Zone removed."); }
+    { if (!RuleZones.Available) return ZoneWriteResult.Said(false, TextRef.Of("zones.write.unavailable")); return WriteZone(() => RuleZones.Remove(key), TextRef.Of("zones.write.removed")); }
     public ZoneWriteResult SetAltar(EntityId altar, AltarClass value)
-    { if (!AltarClasses.Available) return new(false, "Architect altars aren't available here."); return WriteAltar(() => AltarClasses.Set(altar, value), "Altar saved."); }
+    { if (!AltarClasses.Available) return ZoneWriteResult.Said(false, TextRef.Of("zones.write.altars_unavailable")); return WriteAltar(() => AltarClasses.Set(altar, value), TextRef.Of("zones.write.altar_saved")); }
     public ZoneWriteResult RemoveAltar(EntityId altar)
-    { if (!AltarClasses.Available) return new(false, "Architect altars aren't available here."); return WriteAltar(() => AltarClasses.Remove(altar), "Altar restored."); }
-    internal static ZoneWriteResult WriteZone(Func<RuleZoneResult> write, string success)
+    { if (!AltarClasses.Available) return ZoneWriteResult.Said(false, TextRef.Of("zones.write.altars_unavailable")); return WriteAltar(() => AltarClasses.Remove(altar), TextRef.Of("zones.write.altar_restored")); }
+    internal static ZoneWriteResult WriteZone(Func<RuleZoneResult> write, TextRef success)
     {
         try
         {
             var r = write();
-            return new(r.Ok, r.Status switch
+            return ZoneWriteResult.Said(r.Ok, r.Status switch
             {
                 RuleZoneStatus.Ok => success,
-                RuleZoneStatus.NotFound => "That zone is gone. Refresh the zone list.",
-                RuleZoneStatus.RuleUnavailable => "One of those rules isn't available in this world yet.",
-                RuleZoneStatus.NoAltar => "That zone's Flame Altar is no longer here.",
-                RuleZoneStatus.TooMany => "This world has no room for another zone. Remove an unused zone first.",
-                _ => "The zone couldn't be changed. Try again shortly.",
+                RuleZoneStatus.NotFound => TextRef.Of("zones.gone"),
+                RuleZoneStatus.RuleUnavailable => TextRef.Of("zones.rule_unavailable"),
+                RuleZoneStatus.NoAltar => TextRef.Of("zones.altar_gone"),
+                RuleZoneStatus.TooMany => TextRef.Of("zones.write.too_many"),
+                _ => TextRef.Of("zones.write.zone_failed"),
             });
         }
-        catch (ArgumentException) { return new(false, "Those zone choices couldn't be saved. Check the area and switches, then preview again."); }
+        catch (ArgumentException) { return ZoneWriteResult.Said(false, TextRef.Of("zones.write.zone_invalid")); }
     }
-    internal static ZoneWriteResult WriteAltar(Func<AltarClassResult> write, string success)
+    internal static ZoneWriteResult WriteAltar(Func<AltarClassResult> write, TextRef success)
     {
         try
         {
             var r = write();
-            return new(r.Ok, r.Status switch
+            return ZoneWriteResult.Said(r.Ok, r.Status switch
             {
                 AltarClassStatus.Ok => success,
-                AltarClassStatus.NotFound => "That altar has no special settings to restore.",
-                AltarClassStatus.NotAnAltar => "That Flame Altar is no longer here. Aim at it again.",
-                AltarClassStatus.PartUnavailable => "One of those altar choices isn't available here, or there is no room to leave another altar out of the count.",
-                _ => "The altar couldn't be changed. Try again shortly.",
+                AltarClassStatus.NotFound => TextRef.Of("zones.write.altar_not_found"),
+                AltarClassStatus.NotAnAltar => TextRef.Of("zones.write.not_an_altar"),
+                AltarClassStatus.PartUnavailable => TextRef.Of("zones.write.altar_part_unavailable"),
+                _ => TextRef.Of("zones.write.altar_failed"),
             });
         }
-        catch (ArgumentException) { return new(false, "Those altar choices couldn't be saved. Check the switches, then preview again."); }
+        catch (ArgumentException) { return ZoneWriteResult.Said(false, TextRef.Of("zones.write.altar_invalid")); }
     }
     public async Task<ZoneWriteResult> Jump(EntityId player, WorldPosition position)
-    { var r = await Teleport.To(player, position); return new(r.Moved, r.Moved ? "Moved to the zone." : "You couldn't be moved there."); }
+    { var r = await Teleport.To(player, position); return ZoneWriteResult.Said(r.Moved, r.Moved ? TextRef.Of("zones.jump.done") : TextRef.Of("zones.jump.failed")); }
     internal static ZoneEntry Map(RuleZoneInfo z) => new(z.Key, z.Owner, z.Zone, z.Order, z.Active, z.Enforced,
-        !z.Active ? "This zone isn't active right now." : (z.Zone.Rules & ~z.Enforced) != 0 ? "Some rules aren't available yet." : "",
+        !z.Active ? ZoneReasons.Inactive : (z.Zone.Rules & ~z.Enforced) != 0 ? ZoneReasons.Waiting : "",
         z.Min, z.Max, z.Volume);
 }

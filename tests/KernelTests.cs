@@ -56,7 +56,7 @@ public sealed class KernelTests
     }
 
     private sealed record Round(OperationOutcome Preview, List<BuildSurfacePage> Pages, Dictionary<PreviewKind, List<BuildSurfaceFace>> Faces,
-        OperationOutcome Apply, Dictionary<CellPos, (Voxel Before, Voxel After)> Applied);
+        OperationOutcome Apply, Dictionary<CellPos, (Voxel Before, Voxel After)> Applied, bool CountEmpty);
 
     /// <summary>Preview, check it changed nothing, then apply with the same words and seed.</summary>
     private async Task<Round> PreviewThenApply(string op, long seed, params string[] words)
@@ -79,12 +79,13 @@ public sealed class KernelTests
             if (!faces.TryGetValue(page.Kind, out var list)) faces[page.Kind] = list = [];
             list.AddRange(decoded.Faces);
         }
-        Assert.NotEmpty(pages);
+        if (preview.Data!.GetInt("added") + preview.Data.GetInt("removed") + preview.Data.GetInt("repainted") > 0) Assert.NotEmpty(pages);
+        else Assert.Empty(pages);
         world.Written.Clear();
         var apply = await Run(op, RequestFlags.None, seed, words);
         Assert.True(apply.Ok, apply.Text);
         var applied = world.Written.ToDictionary(kv => kv.Key, kv => (before.TryGetValue(kv.Key, out var b) ? b : default, kv.Value));
-        return new Round(preview, pages, faces, apply, applied);
+        return new Round(preview, pages, faces, apply, applied, words.Contains("fragments=yes"));
     }
 
     private bool BlockAt(CellPos p, Dictionary<CellPos, Voxel> cells) =>
@@ -94,8 +95,6 @@ public sealed class KernelTests
     /// colour says, and every changed cell on the outside of its colour's volume has a face.</summary>
     private void PreviewMatchesApply(Round r)
     {
-        Assert.Equal(r.Preview.Data!.GetInt("cells"), r.Applied.Count);
-        Assert.Equal(r.Apply.Data!.GetInt("cells"), r.Applied.Count);
         var after = new Dictionary<CellPos, Voxel>(world.Cells);
         var before = new Dictionary<CellPos, Voxel>(after);
         foreach (var (p, (b, _)) in r.Applied) before[p] = b;
@@ -109,6 +108,10 @@ public sealed class KernelTests
             !Occupied(before, p) && Occupied(after, p) ? PreviewKind.Added
             : Occupied(before, p) && !Occupied(after, p) ? PreviewKind.Removed
             : PreviewKind.Repainted;
+        bool Visible(CellPos p) => Occupied(before, p) || Occupied(after, p);
+        int count = r.CountEmpty ? r.Applied.Count : r.Applied.Keys.Count(Visible);
+        Assert.Equal(count, r.Preview.Data!.GetInt("cells"));
+        Assert.Equal(count, r.Apply.Data!.GetInt("cells"));
         var faceCells = new Dictionary<PreviewKind, HashSet<CellPos>>();
         foreach (var (kind, faces) in r.Faces)
         {
@@ -116,6 +119,7 @@ public sealed class KernelTests
             foreach (var f in faces)
             {
                 Assert.True(r.Applied.ContainsKey(f.Cell), $"{kind} face at {f.Cell} but the apply left it alone");
+                Assert.True(Visible(f.Cell));
                 Assert.Equal(KindOf(f.Cell), kind);
                 faceCells[kind].Add(f.Cell);
             }
@@ -123,11 +127,12 @@ public sealed class KernelTests
         CellPos[] sides = [new(-1, 0, 0), new(1, 0, 0), new(0, -1, 0), new(0, 1, 0), new(0, 0, -1), new(0, 0, 1)];
         foreach (var p in r.Applied.Keys)
         {
+            if (!Visible(p)) continue;
             var kind = KindOf(p);
             bool shows = sides.Any(d =>
             {
                 var n = new CellPos(p.X + d.X, p.Y + d.Y, p.Z + d.Z);
-                return !(r.Applied.ContainsKey(n) && KindOf(n) == kind);
+                return !(r.Applied.ContainsKey(n) && Visible(n) && KindOf(n) == kind);
             });
             if (shows) Assert.True(faceCells.TryGetValue(kind, out var set) && set.Contains(p), $"{kind} cell {p} has no face");
         }
@@ -232,6 +237,41 @@ public sealed class KernelTests
         Assert.Equal(Voxel.Of(Brick, 0), world.Cells[new CellPos(3, 0, 3)]);
     }
 
+    [Theory]
+    [InlineData("smooth", "strength=1")]
+    [InlineData("flatten", "y=-2")]
+    [InlineData("brush", "dig")]
+    public async Task Empty_cell_material_writes_are_not_previewed_or_counted_as_repaints(string op, string word)
+    {
+        world.DirectCells = world.PatchCells = true;
+        world.CellHistory = new FakeCellHistory(world);
+        for (int x = 0; x <= 4; x++)
+        for (int z = 0; z <= 4; z++)
+            if (!world.Cells.GetValueOrDefault(new CellPos(x, 0, z)).IsBuilding)
+                world.Cells[new CellPos(x, 0, z)] = Voxel.Of(Dirt, 0);
+        await Select(0, -2, 0, 4, 3, 4);
+        var before = world.Cells.Where(c => c.Value.Raw != 0).ToDictionary();
+        string[] words = op == "brush" ? [word, "size=3", "strength=1", "at=1,-1,1"] : [word];
+        var r = await PreviewThenApply(op, 1, words);
+        bool Empty(Voxel c) => !c.IsBuilding && c.Fill == 0;
+        var hidden = r.Applied.Where(c => Empty(c.Value.Before) && Empty(c.Value.After)).Select(c => c.Key).ToHashSet();
+        Assert.NotEmpty(hidden);
+        Assert.DoesNotContain(r.Faces.Values.SelectMany(f => f), f => hidden.Contains(f.Cell));
+        int repainted = r.Applied.Values.Count(c => !Empty(c.Before) && !Empty(c.After));
+        Assert.Equal(repainted, r.Preview.Data!.GetInt("repainted"));
+        Assert.Equal(repainted, r.Apply.Data!.GetInt("repainted"));
+        Assert.Equal(r.Applied.Count - hidden.Count, r.Preview.Data.GetInt("cells"));
+        Assert.Equal(r.Applied.Count - hidden.Count, r.Apply.Data.GetInt("cells"));
+        if (repainted == 0)
+        {
+            Assert.False(r.Faces.ContainsKey(PreviewKind.Repainted));
+            Assert.DoesNotContain("repainted", r.Preview.Text);
+            Assert.DoesNotContain("repainted", r.Apply.Text);
+        }
+        Assert.True((await Run("undo", RequestFlags.None, 2)).Ok);
+        Assert.Equal(before, world.Cells.Where(c => c.Value.Raw != 0).ToDictionary());
+    }
+
     [Fact]
     public async Task Fragment_repair_previews_and_removes_only_detached_debris_without_reshaping_ground()
     {
@@ -245,12 +285,88 @@ public sealed class KernelTests
         var before = new Dictionary<CellPos, Voxel>(world.Cells);
         var r = await PreviewThenApply("smooth", 1, "fragments=yes");
         PreviewMatchesApply(r);
-        Assert.Equal(new[] { debris, joinedDebris }, r.Applied.Keys.OrderBy(p => p.X));
+        // Only the debris loses fill; every other change is the ground's material on an empty cell right above it.
+        Assert.Equal(new[] { debris, joinedDebris }, r.Applied.Where(c => c.Value.Before.Fill != c.Value.After.Fill).Select(c => c.Key).OrderBy(p => p.X));
         Assert.Single(world.Jobs);
         Assert.True(r.Apply.JournalId > 0);
-        Assert.All(r.Applied.Values, c => Assert.Equal(Voxel.Air, c.After));
+        Assert.Equal(Voxel.Air, r.Applied[debris].After);
+        Assert.Equal(Voxel.Air, r.Applied[joinedDebris].After);
+        foreach (var (p, c) in r.Applied)
+            if (p != debris && p != joinedDebris)
+            {
+                Assert.Equal(Voxel.Air, c.Before);
+                Assert.Equal(Voxel.Of(Dirt, 0), c.After);
+                Assert.False(world.Cells.GetValueOrDefault(p + new CellPos(0, -1, 0)).IsAir);
+            }
         foreach (var (p, cell) in before)
             if (p != debris && p != joinedDebris) Assert.Equal(cell, world.Cells[p]);
+    }
+
+    [Theory]
+    [InlineData("smooth", "strength=1")]
+    [InlineData("flatten", "y=-2")]
+    public async Task Repair_right_after_smooth_or_level_finds_nothing_and_undo_restores_the_ground(string op, string word)
+    {
+        world.DirectCells = world.PatchCells = true;
+        world.CellHistory = new FakeCellHistory(world);
+        // Ground as the game leaves it: the empty cell right above it carries its material. A bump to reshape.
+        world.Cells[new CellPos(1, 0, 1)] = Voxel.Of(Dirt);
+        for (int x = -3; x <= 6; x++)
+        for (int z = -3; z <= 6; z++)
+        {
+            var top = new CellPos(x, world.Cells.GetValueOrDefault(new CellPos(x, 0, z)).Fill != 0 ? 1 : 0, z);
+            if (world.Cells.GetValueOrDefault(top).Raw == 0) world.Cells[top] = Voxel.Of(Dirt, 0);
+        }
+        await Select(0, -2, 0, 4, 3, 4);
+        var before = world.Cells.Where(c => c.Value.Raw != 0).ToDictionary();
+        var r = await PreviewThenApply(op, 1, word);
+        PreviewMatchesApply(r);
+        if (op == "flatten") Assert.Contains(r.Applied.Values, c => c.Before.Fill != 0 && c.After.Fill == 0);
+        // Emptied ground keeps its material; nothing Shaper wrote is left for the repair.
+        foreach (var (p, c) in r.Applied.Where(c => c.Value.Before.Fill != 0 && c.Value.After.Fill == 0))
+        {
+            var below = world.Cells.GetValueOrDefault(p + new CellPos(0, -1, 0));
+            if (below.Fill != 0) Assert.Equal(Voxel.Of(below.Material, 0), c.After);
+            else Assert.True(c.After.Material is 0 or Dirt, c.After.ToString());
+        }
+        var repair = await Run("smooth", RequestFlags.None, 2, "fragments=yes");
+        Assert.Contains("would change nothing", repair.Text);
+        Assert.Equal(0L, repair.CellsChanged);
+        var undo = await Run("undo", RequestFlags.None, 3);
+        Assert.True(undo.Ok, undo.Text);
+        Assert.Equal(before, world.Cells.Where(c => c.Value.Raw != 0).ToDictionary());
+    }
+
+    [Fact]
+    public async Task Fragment_repair_resets_old_ground_material_left_above_painted_soil_without_changing_fill()
+    {
+        const byte Fertile = 80;
+        // Paint fertile soil over the dirt: the empty cells above keep the dirt's material, as Kiln's paint leaves them.
+        for (int x = 0; x <= 4; x++)
+        for (int z = 0; z <= 4; z++)
+        {
+            world.Cells[new CellPos(x, -1, z)] = Voxel.Of(Fertile, 140);
+            world.Cells[new CellPos(x, 0, z)] = Voxel.Of(Dirt, 0);
+        }
+        world.Cells[new CellPos(2, 0, 2)] = Voxel.Air; // emptied by an older Smooth
+        world.Cells[new CellPos(1, 2, 1)] = Voxel.Of(Fertile, 0); // a material on an empty cell touching nothing
+        await Select(0, -2, 0, 4, 3, 4);
+        var before = new Dictionary<CellPos, Voxel>(world.Cells);
+        var r = await PreviewThenApply("smooth", 1, "fragments=yes");
+        PreviewMatchesApply(r);
+        Assert.All(r.Applied.Values, c => Assert.Equal(0, c.Before.Fill + c.After.Fill));
+        for (int x = 0; x <= 4; x++)
+        for (int z = 0; z <= 4; z++)
+        {
+            Assert.Equal(Voxel.Of(Fertile, 0), world.Cells[new CellPos(x, 0, z)]);
+            Assert.Equal(Voxel.Of(Fertile, 140), world.Cells[new CellPos(x, -1, z)]);
+        }
+        Assert.Equal(Voxel.Air, world.Cells[new CellPos(1, 2, 1)]);
+        foreach (var (p, cell) in before) Assert.Equal(cell.Fill, world.Cells[p].Fill);
+        // Done in one go: a second repair finds nothing.
+        var again = await Run("smooth", RequestFlags.None, 2, "fragments=yes");
+        Assert.Contains("would change nothing", again.Text);
+        Assert.Equal(0L, again.CellsChanged);
     }
 
     [Fact]

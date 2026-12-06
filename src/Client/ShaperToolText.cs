@@ -7,12 +7,18 @@ public static class ShaperToolText
 {
     public static string BrushName(string? kind) => kind switch
     {
-        "dig" => "Dig", "smooth" => "Smooth", "flatten" => "Level", "paint" => "Paint", "replace" => "Swap material", _ => "Raise",
+        "dig" => ShaperLocale.Get("tools.ground.variants.dig"), "smooth" => ShaperLocale.Get("tools.ground.variants.smooth"),
+        "flatten" => ShaperLocale.Get("tools.ground.variants.flatten"), "paint" => ShaperLocale.Get("tools.ground.variants.paint"),
+        "replace" => ShaperLocale.Get("tools.ground.variants.replace"), _ => ShaperLocale.Get("tools.ground.variants.add"),
     };
     public static string BrushSummary(IReadOnlyDictionary<string, string> settings) =>
-        BrushName(settings.GetValueOrDefault("kind", "add")) + " · size " + Number(settings, "radius", Number(settings, "size", 4)).ToString("0.#", CultureInfo.InvariantCulture) +
-        " · strength " + (Number(settings, "strength", 1) * 100).ToString("0", CultureInfo.InvariantCulture) + "%" +
-        " · " + (settings.GetValueOrDefault("falloff") switch { "linear" => "fading edge", "smooth" => "soft edge", _ => "firm edge" });
+        ShaperLocale.Get("tools.ground.brush_summary", BrushName(settings.GetValueOrDefault("kind", "add")),
+            Number(settings, "radius", Number(settings, "size", 4)), Number(settings, "strength", 1) * 100,
+            settings.GetValueOrDefault("falloff") switch
+            {
+                "linear" => ShaperLocale.Get("tools.ground.brush_edge.linear"), "smooth" => ShaperLocale.Get("tools.ground.brush_edge.smooth"),
+                _ => ShaperLocale.Get("tools.ground.brush_edge.none"),
+            });
     internal static double Number(IReadOnlyDictionary<string, string> settings, string key, double fallback) =>
         double.TryParse(settings.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : fallback;
 }

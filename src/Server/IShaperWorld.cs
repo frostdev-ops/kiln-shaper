@@ -13,6 +13,10 @@ public interface IShaperWorld
     /// <summary>Why not, in plain words ("" when available).</summary>
     string WhyUnavailable { get; }
 
+    /// <summary>Why not, in <paramref name="language"/> (a player's; "" when available). Defaults to
+    /// <see cref="WhyUnavailable"/>.</summary>
+    string WhyUnavailableIn(string? language) => WhyUnavailable;
+
     /// <summary>The grid's cell size in metres.</summary>
     double CellSize { get; }
 
@@ -289,9 +293,17 @@ public interface IWorldGuard
     /// there (Kiln.Blocks' <c>Bases.MayBuild</c>, K12).</summary>
     IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box);
 
+    /// <summary><see cref="BasesTouching(EntityId, CellBox)"/> with names and reasons in <paramref name="language"/> (the
+    /// player's). Defaults to the plain one.</summary>
+    IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box, string? language) => BasesTouching(player, box);
+
     /// <summary>Objects in <paramref name="box"/> a destructive edit must not remove: Flame Altars, chests holding
     /// items.</summary>
     IReadOnlyList<GuardedObject> ProtectedIn(CellBox box);
+
+    /// <summary><see cref="ProtectedIn(CellBox)"/> with names in <paramref name="language"/> (the player's). Defaults to the
+    /// plain one.</summary>
+    IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language) => ProtectedIn(box);
 }
 
 /// <summary>A base an edit reaches into.</summary>

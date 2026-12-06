@@ -23,20 +23,20 @@ public abstract class CornerOperation : ShaperOperation
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
         var cell = OperationArgs.Cell(ctx.Args, out bool bad);
-        if (bad) return No(RefusalCode.BadArguments, "Give the corner as three whole numbers: x y z.");
+        if (bad) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.pos.bad_cell"));
         if (cell is null)
         {
-            if (!ctx.World.Available) return No(RefusalCode.Unavailable, ctx.World.WhyUnavailable);
+            if (!ctx.World.Available) return No(RefusalCode.Unavailable, ctx.World.WhyUnavailableIn(ctx.Language));
             if (ctx.Services?.Players is not { } players || !players.TryGetPosition(ctx.Caller.Player, out var where))
-                return No(RefusalCode.BadArguments, "Stand in the world, or give the corner as x y z.");
+                return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.pos.no_position"));
             cell = ctx.World.CellOf(where);
         }
         if (Corner == 1) ctx.State.SetPos1(cell.Value);
         else ctx.State.SetPos2(cell.Value);
         var sel = ctx.State.Selection;
-        string text = $"Corner {Corner} set at {ShaperText.Cell(cell.Value)}.";
+        string text = ShaperLocale.In(ctx.Language, "ops.pos.set", Corner, ShaperText.Cell(cell.Value));
         if (ctx.State.Pos1 is not null && ctx.State.Pos2 is not null)
-            text += " " + ShaperText.Selection(sel, ctx.World.CellSize) + ShaperText.OverLimit(sel, ctx.Grant);
+            text += " " + ShaperText.Selection(ctx.Language, sel, ctx.World.CellSize) + ShaperText.OverLimit(ctx.Language, sel, ctx.Grant);
         return Done(text);
     }
 }
@@ -105,20 +105,20 @@ public sealed class SelOperation : ShaperOperation
                 ctx.State.Shape = SelectionShape.Curve;
                 CurveSettings.Of(curve).Keep(ctx.State);
                 return Counted(ctx, given, s => OperationOutcome.Done(
-                    $"Curve: {CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize)}.{ShaperText.OverLimit(s, ctx.Grant)}"));
+                    ShaperLocale.In(ctx.Language, "ops.sel.curve", CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
             }
-            return Counted(ctx, given, s => OperationOutcome.Done(ShaperText.Selection(s, ctx.World.CellSize) + ShaperText.OverLimit(s, ctx.Grant)));
+            return Counted(ctx, given, s => OperationOutcome.Done(ShaperText.Selection(ctx.Language, s, ctx.World.CellSize) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
         }
         string? word = ctx.Args.NamedOr("shape", 0)?.ToLowerInvariant();
         switch (word)
         {
             case null when ctx.State.Selection is { } held:
-                return Counted(ctx, held, s => OperationOutcome.Done(ShaperText.Selection(s, ctx.World.CellSize)));
+                return Counted(ctx, held, s => OperationOutcome.Done(ShaperText.Selection(ctx.Language, s, ctx.World.CellSize)));
             case null:
-                return Done(ShaperText.Selection(null, ctx.World.CellSize));
+                return Done(ShaperText.Selection(ctx.Language, null, ctx.World.CellSize));
             case "clear" or "none" or "off":
                 ctx.State.ClearSelection();
-                return Done("Selection cleared.");
+                return Done(ShaperLocale.In(ctx.Language, "ops.sel.cleared"));
             case "curve" or "curves" or "path":
                 return CurveMode(ctx);
         }
@@ -130,27 +130,27 @@ public sealed class SelOperation : ShaperOperation
             "outline" or "poly" or "polygon" => SelectionShape.PolygonPrism,
             _ => null,
         };
-        if (shape is null) return No(RefusalCode.BadArguments, "Pick a shape: box, sphere, cylinder, outline or curve. Or say clear.");
+        if (shape is null) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.sel.pick_shape"));
         if (!SelectionFactory.Supports(shape.Value))
-            return No(RefusalCode.NotReady, $"{SelectionFactory.Describe(shape.Value)} selections aren't ready yet.");
+            return No(RefusalCode.NotReady, ShaperLocale.In(ctx.Language, "ops.sel.shape_not_ready", ShaperText.ShapeName(ctx.Language, shape.Value)));
         // s7-curve: shape changes go on to the player's client too, which leaves curve mode for any other shape.
         if (ctx.State.Selection is not { } current)
         {
             ctx.State.Shape = shape.Value;
-            return Task.FromResult(ClientCommand.Forward(ctx, $"New selections will be a {SelectionFactory.Describe(shape.Value).ToLowerInvariant()}. Set two corners."));
+            return Task.FromResult(ClientCommand.Forward(ctx, ShaperLocale.In(ctx.Language, "ops.sel.next_shape", ShaperText.Shape(ctx.Language, shape.Value))));
         }
         var b = current.Bounds;
         IReadOnlyList<(int X, int Z)> outline = shape == SelectionShape.PolygonPrism
             ? [(b.X, b.Z), (b.X + b.SizeX - 1, b.Z), (b.X + b.SizeX - 1, b.Z + b.SizeZ - 1), (b.X, b.Z + b.SizeZ - 1)]
             : [];
         // box-cap: a shape over a big box is refused before anything counts it; the held selection and shape stay.
-        var made = SelectionFactory.TryCreate(new SelectionWire(shape.Value, b, 1, outline), out var why, out bool spread);
+        var made = SelectionFactory.TryCreate(new SelectionWire(shape.Value, b, 1, outline), out var why, out bool spread, ctx.Language);
         if (made is null) return No(spread ? RefusalCode.TooLarge : RefusalCode.BadArguments, why);
-        if (SelectionLimits.TooBig(made, ctx.Grant) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
+        if (SelectionLimits.TooBig(made, ctx.Grant, ctx.Language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         if (ctx.ChargeCount(made) is { } spent) return No(RefusalCode.RateLimited, spent);
         ctx.State.Shape = shape.Value;
         ctx.State.SetSelection(made);
-        return Counted(ctx, made, s => ClientCommand.Forward(ctx, ShaperText.Selection(s, ctx.World.CellSize)));
+        return Counted(ctx, made, s => ClientCommand.Forward(ctx, ShaperText.Selection(ctx.Language, s, ctx.World.CellSize)));
     }
 
     /// <summary>perf-mod: the answer once the new selection's cells are counted off the tick (it is the player's selection
@@ -162,11 +162,12 @@ public sealed class SelOperation : ShaperOperation
     // section asked for.
     private static Task<OperationOutcome> CurveMode(OperationContext ctx)
     {
-        if (!SelectionFactory.Supports(SelectionShape.Curve)) return No(RefusalCode.NotReady, "Curve selections aren't ready yet.");
+        if (!SelectionFactory.Supports(SelectionShape.Curve))
+            return No(RefusalCode.NotReady, ShaperLocale.In(ctx.Language, "ops.sel.shape_not_ready", ShaperText.ShapeName(ctx.Language, SelectionShape.Curve)));
         var settings = CurveSettings.Of(ctx.State);
         if (ctx.Args.NamedOr("section", 1) is { } word)
         {
-            if (CurveSelections.Section(word) is not { } section) return No(RefusalCode.BadArguments, "Pick round (a tube) or flat (a road or wall).");
+            if (CurveSelections.Section(word) is not { } section) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.sel.pick_section"));
             settings = settings with { Section = section };
         }
         ctx.State.Shape = SelectionShape.Curve;
@@ -178,10 +179,10 @@ public sealed class SelOperation : ShaperOperation
             if (ctx.ChargeCount(made) is { } busy) return No(RefusalCode.RateLimited, busy);
             if (!ReferenceEquals(curve, held)) ctx.State.SetSelection(made);
             return Counted(ctx, made, s => ClientCommand.Forward(ctx,
-                $"Curve: {CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize)}.{ShaperText.OverLimit(s, ctx.Grant)}"));
+                ShaperLocale.In(ctx.Language, "ops.sel.curve", CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
         }
         return Task.FromResult(ClientCommand.Forward(ctx,
-            $"Curve mode ({CurveSelections.Thickness(settings, ctx.World.CellSize)}): left click adds a point where you aim, or hold and sweep to draw. Right click moves the nearest point. //curve has the rest."));
+            ShaperLocale.In(ctx.Language, "ops.sel.curve_mode", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language))));
     }
 }
 
@@ -201,34 +202,39 @@ public abstract class ResizeOperation : ShaperOperation
     /// <summary>The changed selection.</summary>
     protected abstract ISelection Change(ISelection s, ShaperFace? face, int cells);
 
-    /// <summary>The result's first words ("Grew the selection 5 cells up.").</summary>
-    protected abstract string Said(ShaperFace? face, int cells);
+    /// <summary>The result's first words ("Grew the selection 5 cells up."), in <paramref name="language"/>.</summary>
+    protected abstract string Said(string? language, ShaperFace? face, int cells);
 
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
-        if (ctx.State.Selection is not { } s) return No(RefusalCode.NoSelection, "Select an area first.");
+        if (ctx.State.Selection is not { } s) return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "errors.select_first"));
         if (!OperationArgs.Count(ctx.Args, "cells", 0, 1, -(int.MaxValue / 2), int.MaxValue / 2, out int n))
-            return No(RefusalCode.BadArguments, "Give how many cells as a whole number.");
+            return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.bad_cells"));
         var face = OperationArgs.Direction(ctx, 1, out bool all, out bool bad);
-        if (bad) return No(RefusalCode.BadArguments, "Say which way: up, down, north, south, east, west" + (AllowsAll ? " or all." : "."));
-        if (all && !AllowsAll) return No(RefusalCode.BadArguments, "Say one way: up, down, north, south, east or west.");
-        if (!all && face is null) return No(RefusalCode.BadArguments, "Say which way: up, down, north, south, east or west.");
+        if (bad) return No(RefusalCode.BadArguments, AllowsAll ? ShaperLocale.In(ctx.Language, "ops.resize.which_way_or_all") : ShaperLocale.In(ctx.Language, "ops.resize.which_way_bad"));
+        if (all && !AllowsAll) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.one_way"));
+        if (!all && face is null) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.which_way"));
         ISelection changed;
         try { changed = Change(s, all ? null : face, n); }
-        catch (OverflowException) { return No(RefusalCode.BadArguments, "That goes past the edge of the world."); }
-        catch (ArgumentException) { return No(RefusalCode.BadArguments, "That goes past the edge of the world."); }
+        catch (OverflowException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
+        catch (ArgumentException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
         // box-cap: checked before the reply counts it.
-        if (SelectionLimits.TooBig(changed, ctx.Grant) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
+        if (SelectionLimits.TooBig(changed, ctx.Grant, ctx.Language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         if (ctx.ChargeCount(changed) is { } busy) return No(RefusalCode.RateLimited, busy);
         ctx.State.SetSelection(changed);
         return SelOperation.Counted(ctx, changed, c =>
-            OperationOutcome.Done($"{Said(all ? null : face, n)} {ShaperText.Selection(c, ctx.World.CellSize)}{ShaperText.OverLimit(c, ctx.Grant)}"));
+            OperationOutcome.Done($"{Said(ctx.Language, all ? null : face, n)} {ShaperText.Selection(ctx.Language, c, ctx.World.CellSize)}{ShaperText.OverLimit(ctx.Language, c, ctx.Grant)}"));
     }
 
-    /// <summary>"5 cells up" / "1 cell on all sides".</summary>
-    protected static string Cells(ShaperFace? face, int n) =>
-        $"{Math.Abs(n)} cell{(Math.Abs(n) == 1 ? "" : "s")} {(face is { } f ? ShaperText.Face(f) : "on all sides")}";
+    /// <summary>"Grew the selection 5 cells up." / "... 1 cell on all sides.": <paramref name="verb"/> is grew, shrank or
+    /// moved (<c>ops.resize.&lt;verb&gt;[_all]_one|_other</c>).</summary>
+    protected static string Resized(string? language, string verb, ShaperFace? face, int n)
+    {
+        int cells = Math.Abs(n);
+        string key = "ops.resize." + verb + (face is null ? "_all" : "") + (cells == 1 ? "_one" : "_other");
+        return ShaperLocale.In(language, key, cells, face is { } f ? ShaperText.FaceWord(language, f) : ""); // text-keys: ops.resize.*
+    }
 }
 
 /// <summary><c>expand</c>: grows the selection.</summary>
@@ -248,8 +254,8 @@ public sealed class ExpandOperation : ResizeOperation
         face is { } f ? s.Resize(f, cells) : s.ExpandAll(cells);
 
     /// <inheritdoc/>
-    protected override string Said(ShaperFace? face, int cells) =>
-        (cells >= 0 ? "Grew the selection " : "Shrank the selection ") + Cells(face, cells) + ".";
+    protected override string Said(string? language, ShaperFace? face, int cells) =>
+        Resized(language, cells >= 0 ? "grew" : "shrank", face, cells);
 }
 
 /// <summary><c>contract</c>: shrinks the selection (never past one cell).</summary>
@@ -269,8 +275,8 @@ public sealed class ContractOperation : ResizeOperation
         face is { } f ? s.Resize(f, -cells) : s.ExpandAll(-cells);
 
     /// <inheritdoc/>
-    protected override string Said(ShaperFace? face, int cells) =>
-        (cells >= 0 ? "Shrank the selection " : "Grew the selection ") + Cells(face, cells) + ".";
+    protected override string Said(string? language, ShaperFace? face, int cells) =>
+        Resized(language, cells >= 0 ? "shrank" : "grew", face, cells);
 }
 
 /// <summary><c>shift</c>: moves the selection (not what is in it).</summary>
@@ -292,6 +298,6 @@ public sealed class ShiftOperation : ResizeOperation
     protected override ISelection Change(ISelection s, ShaperFace? face, int cells) => s.Shift(face!.Value, cells);
 
     /// <inheritdoc/>
-    protected override string Said(ShaperFace? face, int cells) =>
-        $"Moved the selection {Cells(cells < 0 && face is { } f ? f.Opposite() : face, cells)}.";
+    protected override string Said(string? language, ShaperFace? face, int cells) =>
+        Resized(language, "moved", cells < 0 && face is { } f ? f.Opposite() : face, cells);
 }

@@ -5,14 +5,15 @@ namespace KilnShaper.Client;
 /// <summary>Shaper mode's words (panel-fix): the badge, the key that leaves, and the toasts when T turns it on or off.</summary>
 public static class ShaperModeText
 {
-    public const string On = "Shaper mode on: clicks shape the world";
-    public const string Off = "Shaper mode off: clicks are the game's again";
+    public static string On => ShaperLocale.Get("toasts.mode_on");
+    public static string Off => ShaperLocale.Get("toasts.mode_off");
 
     /// <summary>"Shaper mode · Fill &amp; replace": the tool in use, else Select.</summary>
-    public static string Badge(string? tool) => "Shaper mode · " + (string.IsNullOrWhiteSpace(tool) ? "Select" : tool.Trim());
+    public static string Badge(string? tool) =>
+        ShaperLocale.Get("badge.mode", string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("badge.select") : tool.Trim());
 
     /// <summary>"T to leave", with the mode key as the player bound it.</summary>
-    public static string Leave(string key) => (string.IsNullOrWhiteSpace(key) ? "T" : key) + " to leave";
+    public static string Leave(string key) => (string.IsNullOrWhiteSpace(key) ? "T" : key) + " " + ShaperLocale.Get("badge.leave");
 }
 
 /// <summary>Shaper's one toast (panel-fix): short, drawn under the mode badge, and a newer one replaces the older one (Kiln's
@@ -101,7 +102,7 @@ public static class ShaperModeHud
     public static void DrawBadge(RenderDraw d, float width, float u, string text, string key, UiImage? icon)
     {
         if (u <= 0 || !float.IsFinite(u)) return;
-        const string leave = "to leave";
+        string leave = ShaperLocale.Get("badge.leave");
         long now = Environment.TickCount64;
         var layers = badgeText.Sample(text, now);
         // Store widths in UI units, so a resolution or UI-scale change does not distort an in-flight text transition.

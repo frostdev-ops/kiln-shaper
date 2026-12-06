@@ -56,8 +56,17 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         keys = new PropHandKeys(key => Kiln.Client.Post(() => tickGuard.Run("props keys", () => Pressed(key))));
         placementTool = new PropsPlacementTool(Model, session, Panel.ShaperPanelStaging.TryStage, keys.Name);
         Model.KeyName = keys.Name;
+        Model.ToolChosen += TakeTheMouse;
         Kiln.Client.Tick += OnTick;
         drawing = Events.On<RenderFrameEvent>(OnFrame);
+    }
+
+    /// <summary>A prop was picked, copied or picked up: the placement tool has the mouse alone. Every other tool goes away,
+    /// the panel's brush or shape too, or the click router (the panel's tool first) would keep raising ground underneath while
+    /// the prop's ghost shows and the hints talk about the prop.</summary>
+    private void TakeTheMouse()
+    {
+        if (!disposed && ArmedTool is not null) session.PutOtherToolsAway(this);
     }
 
     /// <summary>M1 routes wheel input here for the Props tool (Q: vertical offset).</summary>
@@ -147,10 +156,10 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         {
             if (held.Token != heldToken) { heldToken = held.Token; heldHand = hand; }
             var tool = Model.Tool;
-            if (!canHold) Model.PutBack(words: $"Put back: Shaper mode ended. {held.Name} stays where it was.");
+            if (!canHold) Model.PutBack(words: ShaperLocale.Get("props.hands.put_back_mode_ended", held.Name));
             else if (tool.Template?.Id != held.Template.Id || tool.FreeHammer)
-                Model.PutBack(restore: false, words: $"Put back: you chose something else. {held.Name} stays where it was.");
-            else if (hand != heldHand) Model.PutBack(words: $"Put back: you switched items. {held.Name} stays where it was.");
+                Model.PutBack(restore: false, words: ShaperLocale.Get("props.hands.put_back_chose_other", held.Name));
+            else if (hand != heldHand) Model.PutBack(words: ShaperLocale.Get("props.hands.put_back_switched", held.Name));
         }
         else heldToken = null;
         if (!toolOut || Model.Held is not null || aimed is not { } on)
@@ -217,7 +226,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     {
         if (disposed) return;
         disposed = true;
-        Kiln.Client.Tick -= OnTick; drawing.Dispose(); cursor.Dispose(); keys.Dispose(); ClearMaterial();
+        Kiln.Client.Tick -= OnTick; Model.ToolChosen -= TakeTheMouse; drawing.Dispose(); cursor.Dispose(); keys.Dispose(); ClearMaterial();
         Model.Dispose(); PropsClientModels.Remove(session);
     }
 }
@@ -241,9 +250,9 @@ internal sealed class PropHandKeys : IDisposable
         }
         bindings =
         [
-            Register(PickUpId, PropHandKey.PickUp, "Shaper Props: pick up the object you aim at (Props tool out)"),
-            Register(CopyId, PropHandKey.Copy, "Shaper Props: copy the object you aim at (Props tool out)"),
-            Register(PlaceMoreId, PropHandKey.PlaceMore, "Shaper Props: place more of the object you aim at (Props tool out)"),
+            Register(PickUpId, PropHandKey.PickUp, ShaperLocale.Get("props.keys.pick_up")),
+            Register(CopyId, PropHandKey.Copy, ShaperLocale.Get("props.keys.copy")),
+            Register(PlaceMoreId, PropHandKey.PlaceMore, ShaperLocale.Get("props.keys.place_more")),
         ];
         Enable(false);
     }

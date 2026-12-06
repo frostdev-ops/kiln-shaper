@@ -15,12 +15,11 @@ internal static class PropScales
     public const float Smallest = .01f, Largest = 100;
 
     /// <summary>prop-hands: a placement's requested size, or why it isn't one (null: fine).</summary>
-    public static string? Requested(double size, bool available)
+    public static string? Requested(double size, bool available, string? language = null)
     {
         if (!double.IsFinite(size) || size < Smallest || size > Largest)
-            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"Choose a size from {Smallest:0.##} to {Largest:0} times the usual size.");
-        return !IsNormal((float)size) && !available ? "This server can't place objects at a different size." : null;
+            return ShaperLocale.In(language, "props.refusals.size_range", Smallest, Largest);
+        return !IsNormal((float)size) && !available ? ShaperLocale.In(language, "props.refusals.size_unavailable") : null;
     }
 
     /// <summary>The prop's one size, or null when it is stretched unevenly (or not a usable number).</summary>

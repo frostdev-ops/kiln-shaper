@@ -66,21 +66,23 @@ public sealed record OperationOutcome(bool Ok, RefusalCode Code, string Text, lo
     /// <summary>It did not run.</summary>
     public static OperationOutcome Refused(RefusalCode code, string text) => new(false, code, text);
 
-    /// <summary>The outcome of a job: <paramref name="done"/> when it wrote everything, else why it stopped.</summary>
-    public static OperationOutcome FromJob(JobOutcome job, string done)
+    /// <summary>The outcome of a job: <paramref name="done"/> when it wrote everything, else why it stopped, in
+    /// <paramref name="language"/> (the asking player's, <see cref="OperationContext.Language"/>).</summary>
+    public static OperationOutcome FromJob(JobOutcome job, string done, string? language)
     {
         if (job.Succeeded)
-            return Done(job.NotUndoable ? $"{done} It was too big to keep in your undo history." : done, job.CellsChanged, job.JournalId);
+            return Done(job.NotUndoable ? done + " " + ShaperLocale.In(language, "ops.job.not_undoable") : done, job.CellsChanged, job.JournalId);
         // perf-mod: what a chunked write managed stays as one undo entry (and is kept like any edit).
         if (job.Partial && job.CellsChanged > 0)
-            return Done(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"Stopped partway{(job.Canceled || string.IsNullOrWhiteSpace(job.Reason) ? "" : " (" + job.Reason.TrimEnd('.') + ")")}: {job.CellsChanged:N0} cells changed. Undo takes them back."),
+            return Done(job.Canceled || string.IsNullOrWhiteSpace(job.Reason)
+                    ? ShaperLocale.In(language, "ops.job.stopped_partway", job.CellsChanged)
+                    : ShaperLocale.In(language, "ops.job.stopped_partway_because", job.Reason.TrimEnd('.'), job.CellsChanged),
                 job.CellsChanged, job.JournalId);
-        if (job.Partial && job.Canceled) return Refused(RefusalCode.Failed, "Canceled. Nothing was changed.");
+        if (job.Partial && job.Canceled) return Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"));
         if (job.Canceled)
-            return Refused(RefusalCode.Failed, job.RollbackComplete ? "Canceled. Everything it changed is back as it was."
-                : "Canceled. Some of what it changed could not be put back.");
-        return Refused(RefusalCode.WorldRefused, string.IsNullOrWhiteSpace(job.Reason) ? "The world refused the change." : job.Reason);
+            return Refused(RefusalCode.Failed, job.RollbackComplete ? ShaperLocale.In(language, "ops.job.canceled_put_back")
+                : ShaperLocale.In(language, "ops.job.canceled_not_all_put_back"));
+        return Refused(RefusalCode.WorldRefused, string.IsNullOrWhiteSpace(job.Reason) ? ShaperLocale.In(language, "ops.job.world_refused") : job.Reason);
     }
 }
 
@@ -181,6 +183,10 @@ public sealed class OperationContext
 
     /// <summary>The player's server state (corners, selection, clipboard, history owner).</summary>
     public PlayerShaperState State { get; }
+
+    /// <summary>The language the asking player reads (their client's game language; English when it never said one): what
+    /// an operation's answer is written in, <c>ShaperLocale.In(context.Language, "key", ...)</c>.</summary>
+    public string Language => State.Language ?? ShaperLocale.English;
 
     /// <summary>The world, through Kiln.Build (or a fake in tests).</summary>
     public IShaperWorld World { get; }

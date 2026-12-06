@@ -1,0 +1,2662 @@
+// Kiln Shaper in Korean: machine-drafted from en.json, review welcome. Keys and placeholders follow en.json.
+{
+  "badge": {
+    "mode": "셰이퍼 모드 · {0}",
+    "select": "선택",
+    "leave": "나가기"
+  },
+  "hints": {
+    "corner1": "모서리 1",
+    "corner2": "모서리 2",
+    "shape": "도형",
+    "place": "배치",
+    "tools": "도구",
+    "settings": "설정",
+    "make_change": "변경하기",
+    "picker": {
+      "release": "놓아서 선택",
+      "pick": "도구 선택",
+      "cards": "도구 카드",
+      "close": "도구 닫기"
+    },
+    "status": {
+      "waiting": "서버 응답 대기 중",
+      "no_access": "이 서버에서는 Kiln Shaper를 사용할 수 없습니다",
+      "nothing": "선택된 것 없음",
+      "one_corner": "모서리 1개 설정됨",
+      "size": "{0} {1} × {2} × {3}칸",
+      "aim": "조준 {0:0} m",
+      "temporary": "임시"
+    },
+    "escape": {
+      "put_tool_away": "도구 넣기",
+      "drop_preview": "미리보기 버리기",
+      "close_panel": "패널 닫기",
+      "clear_selection": "선택 해제",
+      "short": {
+        "put_away": "넣기",
+        "drop": "버리기",
+        "close": "닫기",
+        "clear": "해제"
+      }
+    }
+  },
+  "panel": {
+    "mode_key": "셰이퍼 모드: 세계 선택 및 변형",
+    "refresh": "새로고침",
+    "settings": {
+      "file_not_loaded": "Kiln Shaper 설정 파일을 불러오지 못했습니다.",
+      "preview_not_saved": "미리보기 설정을 저장할 수 없습니다.",
+      "preview_heading": "미리보기 및 외곽선",
+      "preview_detail": "미리보기 세부 수준",
+      "preview_detail_note": "게임에서 반투명 면이 표시되지 않으면 세부 수준을 낮추세요.",
+      "tips_heading": "팁",
+      "tips": "조작 안내 표시",
+      "saving_heading": "변경 내용 저장",
+      "kept": "유지",
+      "temporary": "임시",
+      "temporary_note": "변경 내용은 다음 서버 재시작 때 사라집니다.",
+      "kept_note": "변경 내용은 재시작 후에도 유지됩니다.",
+      "default_note": "다음 편집부터 적용되는 기본값입니다. 이미 한 편집은 바뀌지 않습니다.",
+      "undo_heading": "실행 취소",
+      "undo_note": "서버는 최근 실행 취소 단계를 {0:N0}개까지 보관합니다. 유지된 변경이라도 재시작하면 사라집니다.",
+      "kept_heading": "유지 영역",
+      "kept_refresh": "유지 영역 새로고침",
+      "release": "해제 · Enter",
+      "kept_altars": "유지 영역 때문에 세계 목록에 불꽃 제단이 {0:N0}개 추가됩니다. 저장용 영역이며 사용할 수 있는 제단이 아닙니다.",
+      "release_note": "영역을 해제하면 더 이상 저장되지 않습니다. 먼저 미리 보세요. Enter로 확정합니다. 실행 취소할 수 없습니다.",
+      "kept_loading": "유지 영역 불러오는 중…",
+      "kept_none": "불러온 유지 영역이 없습니다. 새로고침하여 서버를 확인하세요.",
+      "kept_row": "저장된 영역 {0} · 부분 {1:N0}개",
+      "release_preview": "이 영역 해제 미리보기",
+      "keep_selection": "선택 영역 계속 표시",
+      "keep_selection_note": "셰이퍼 모드를 나간 뒤에도 외곽선이 조금 흐리게 남습니다. 선택을 해제하면 사라집니다.",
+      "hologram": "브러시 홀로그램",
+      "hologram_note": "셰이퍼 브러시를 들고 있으면 바뀔 부분이 반투명 도형으로 보입니다. 파란색은 추가하거나 다시 칠할 땅, 빨간색은 없앨 땅입니다.",
+      "not_saved": "설정을 저장할 수 없습니다.",
+      "saved": "설정을 저장했습니다."
+    },
+    "needs_kiln_controls": "셰이퍼 패널에는 Kiln의 게임 UI 컨트롤이 필요합니다. Kiln을 다시 설치하세요.",
+    "card": {
+      "all_tools": "모든 도구 · Tab",
+      "world_short": "G · 세계",
+      "world": "G · 세계로 돌아가기",
+      "fewer": "접기",
+      "more": "더 보기"
+    },
+    "context": {
+      "area": "영역 {0} × {1} × {2}칸{3}",
+      "metres": " · {0:0.#} × {1:0.#} × {2:0.#} m",
+      "clear": "해제",
+      "no_area": "아직 표시한 영역이 없습니다. 한 모서리를 왼쪽 클릭하고, 반대쪽 모서리를 오른쪽 클릭하세요.",
+      "preview_ready": "  ◆ 미리보기 준비됨",
+      "preview_building": "  · 미리보기 만드는 중…"
+    },
+    "material": {
+      "change_into": "원본 → 대상",
+      "heading": "재료",
+      "change": "원본",
+      "into": "대상",
+      "pick_one": "하나 선택",
+      "mix": "혼합: {0}",
+      "unnamed": "재료",
+      "clear_mix": "혼합 지우기"
+    },
+    "options": {
+      "more": "옵션 더 보기",
+      "fewer": "옵션 접기",
+      "mask_surface": "바깥 면만",
+      "mask_solid": "찬 칸만",
+      "mask_air": "빈 칸만",
+      "mask_all": "모든 재료",
+      "mask_ground": "땅만",
+      "mask_blocks": "블록만",
+      "temporary_note": "변경 내용은 임시이며 다음 재시작 때 사라집니다(설정).",
+      "temporary_once": "임시: 이 변경은 다음 재시작 때 사라집니다",
+      "include_protected": "보호된 오브젝트도 이 변경에 포함"
+    },
+    "footer": {
+      "cancel": "취소",
+      "progress": "{0} · {1}",
+      "world_short": "세계 · G",
+      "world": "세계로 돌아가기 · G",
+      "apply_short": "적용 · Enter",
+      "apply": "변경하기 · Enter",
+      "back_short": "뒤로 · Esc",
+      "undo": "실행 취소",
+      "esc": {
+        "close_picker": "Esc · 선택기 닫기",
+        "close_tools": "Esc · 도구 닫기",
+        "fewer_options": "Esc · 옵션 접기",
+        "put_tool_away": "Esc · 도구 넣기",
+        "drop_preview": "Esc · 미리보기 버리기",
+        "close": "Esc · 닫기"
+      }
+    },
+    "direction": {
+      "look": "바라보는 면",
+      "up": "위",
+      "down": "아래",
+      "all": "모든 면"
+    },
+    "shapes": {
+      "wall_thickness": "벽 두께(칸)",
+      "fit_area": "표시한 영역에 맞추기",
+      "fit_area_note": "도형이 표시한 영역을 채웁니다. 영역 밖은 바뀌지 않습니다.",
+      "radius": "크기: 중심에서 칸 수",
+      "across": "지름 {0}칸.",
+      "height": "높이(칸)",
+      "thickness": "두께(칸)",
+      "place": "세계에 배치"
+    },
+    "ground": {
+      "brush": "브러시",
+      "whole_area": "전체 영역",
+      "level_row": "평탄화: 아래에서 몇 번째 칸 줄",
+      "move_cells": "땅을 움직일 칸 수",
+      "strength": "세기(%)",
+      "start": "지형 다듬기 시작",
+      "size": "브러시 크기(칸)",
+      "edge": {
+        "none": "단단한 가장자리",
+        "linear": "흐려지는 가장자리",
+        "smooth": "부드러운 가장자리"
+      },
+      "help": "왼쪽 클릭을 누르고 있으면 지형을 바꿉니다. Shift + 휠: 크기 · Alt + 휠: 세기. 한 번 그을 때마다 실행 취소 1단계입니다."
+    },
+    "copy": {
+      "heading": "내 복사본",
+      "turn": "90° 회전",
+      "mirror_east_west": "동서 대칭",
+      "mirror_north_south": "남북 대칭",
+      "upside_down": "위아래 뒤집기",
+      "merge": "기존 블록 유지",
+      "include_air": "빈 공간도 복사",
+      "include_props": "오브젝트도 복사",
+      "copies": "복사 개수",
+      "move_cells": "이동할 칸 수",
+      "place": "세계에 복사본 배치",
+      "copying": "표시한 영역을 복사하는 중입니다. Ctrl+V로 복사본을 배치합니다."
+    },
+    "area": {
+      "pages": {
+        "mark": "영역 표시",
+        "resize": "크기 조정/이동"
+      },
+      "size": "{0} × {1} × {2}칸 · 총 {3:N0}칸",
+      "metres": "{0:0.#} × {1:0.#} × {2:0.#}미터",
+      "clear": "영역 해제",
+      "how": "한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭하거나, 아래 버튼을 사용하세요.",
+      "corner1": "조준한 곳에 모서리 1",
+      "corner2": "조준한 곳에 모서리 2",
+      "resize_heading": "늘리기, 줄이기, 이동",
+      "cells": "칸",
+      "all_sides_note": "영역을 이동하려면 한 면을 고르세요. 모든 면을 고르면 늘리거나 줄이기만 합니다.",
+      "grow": "늘리기",
+      "shrink": "줄이기",
+      "move": "영역 이동"
+    },
+    "history": {
+      "intro": "이 서버에서 한 변경 내용입니다. 서버가 재시작되면 사라집니다.",
+      "undo": "실행 취소",
+      "redo": "다시 실행",
+      "empty": "아직 없습니다. 변경 내용이 여기에 표시됩니다.",
+      "undone": "취소됨",
+      "applied": "적용됨",
+      "redo_to_here": "여기까지 다시 실행",
+      "undo_to_here": "여기까지 실행 취소",
+      "edit": "편집"
+    },
+    "picker": {
+      "caption_change": "바꿀 재료",
+      "caption_material": "재료",
+      "title": "재료 선택",
+      "search": "재료 찾기",
+      "recent_empty": "선택한 재료가 여기에 표시됩니다.",
+      "loading": "재료를 불러오는 중입니다.",
+      "none_found": "재료를 찾지 못했습니다. 다른 검색어를 입력해 보세요.",
+      "air_tile": "공기 · 비어 있음",
+      "air_note": "{0} · 빈 공간을 남깁니다. 바꾸기는 원본 칸의 재료만 없앱니다.",
+      "pick_change": "바꿀 재료를 고르세요.",
+      "pick": "재료를 고르세요. Shift + 클릭으로 혼합에 추가합니다.",
+      "done": "완료",
+      "water": "물",
+      "air": "공기 (비어 있음)",
+      "air_search": "빈",
+      "tabs": {
+        "recent": "최근",
+        "all": "전체",
+        "ground": "땅",
+        "blocks": "블록"
+      }
+    },
+    "slots": {
+      "not_ready": "이 빌드에서는 아직 사용할 수 없는 도구입니다.",
+      "props": "소품",
+      "chests": "상자",
+      "zones": "구역",
+      "tuning": "도구 조정"
+    },
+    "water": {
+      "only_fill": "물은 채우기와 바꾸기에서만 쓸 수 있습니다. 재료를 고르세요.",
+      "no_mask": "물은 혼합할 수 없습니다. 바꾸기는 고른 재료의 칸을, 채우기와 배수는 빈 칸을 사용합니다.",
+      "no_permission": "물 권한이 없습니다.",
+      "not_checked": "물 사용 가능 여부를 확인할 수 없습니다. {0}",
+      "not_checked_refused": "물 사용 가능 여부를 확인할 수 없습니다. {0} 미리보기할 때 서버가 물 변경을 확인합니다.",
+      "server_cant": "이 서버는 물을 바꿀 수 없습니다.",
+      "unchecked": "물 사용 가능 여부를 아직 확인하지 않았습니다. 서버가 미리보기마다 확인합니다. ",
+      "note": "채우기는 표시한 영역의 빈 공간을 물로 채우고, 바꾸기는 고른 재료를 물로 바꿉니다. 브러시가 아닙니다. 물은 영역 밖으로 흐를 수 있고, 배수한 물이 다시 흘러들 수 있습니다."
+    },
+    "enter": {
+      "pick_tool": "도구를 고르세요.",
+      "group_cant": "이 서버에서 내 그룹은 이 도구를 사용할 수 없습니다.",
+      "corners": "왼쪽 클릭: 모서리 1 · 오른쪽 클릭: 모서리 2",
+      "brush": "땅에 대고 왼쪽 클릭 유지",
+      "paste": "놓을 곳을 왼쪽 클릭 · Enter로 배치",
+      "aimed": "조준한 곳을 왼쪽 클릭 · Enter로 적용",
+      "mark_area": "먼저 영역을 표시하세요. 한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭합니다.",
+      "the_material": "해당 재료",
+      "pick_material": "재료를 고르세요.",
+      "pick_from": "바꿀 대상을 고르세요. 원본 칸을 누른 뒤 재료를 고릅니다.",
+      "cells": "{0} {1:N0}칸",
+      "replace": "{0} · {1} → {2}",
+      "drain": "{0:N0}칸에서 물 배수",
+      "with": "{0} · {1} 사용"
+    },
+    "messages": {
+      "start": "도구를 고르면 변경하기 전에 미리 볼 수 있습니다.",
+      "preview_timeout": "미리보기 시간이 너무 오래 걸렸습니다. 다시 시도하세요.",
+      "no_server": "서버에 연결할 수 없습니다. 다시 시도하세요.",
+      "preparing": "미리보기 준비 중",
+      "waiting": "서버 응답 대기 중",
+      "preview_ready": "미리보기 준비됨. Enter로 적용하고 Esc로 버립니다.",
+      "preview_too_big": "미리보기 전체를 표시할 수 없습니다. 더 작게 선택해 보세요.",
+      "brush_armed": "땅에 대고 왼쪽 클릭을 누르고 있으면 지형을 바꿉니다. 한 번 그을 때마다 실행 취소 1단계입니다.",
+      "tool_armed": "클릭하면 변경 내용을 미리 봅니다. 다시 클릭하거나 Enter를 누르면 적용합니다."
+    },
+    "strip": {
+      "size": "{0} · 크기 {1}",
+      "height": " · 높이 {0}",
+      "click_hint": "클릭하면 미리보기, 다시 클릭하거나 Enter를 누르면 적용",
+      "marked_area": "{0} · 표시한 영역",
+      "settings_key": "G · 도구 설정",
+      "tools_key": "Tab · 도구 선택",
+      "brush_settings": "{0} · 도구 설정",
+      "brush_help": "G 또는 Tab으로 세계로 돌아갑니다. Shift + 휠로 크기, Alt + 휠로 세기를 바꿉니다.",
+      "brush_size": "크기(칸)",
+      "brush_strength": "세기",
+      "ground_material": "땅 원래 재료 사용"
+    },
+    "fragments": {
+      "name": "떠 있는 조각 지우기",
+      "option": "떠 있는 조각만 지우기",
+      "help": "표시한 영역에서 떨어져 나온 거의 빈 조각을 없애고, 빈 칸에 남은 땅 재료를 초기화합니다. 형태는 그대로 유지됩니다."
+    },
+    "curve": {
+      "how_first": "곡선이 지나갈 곳을 한 점씩 왼쪽 클릭하거나, 누른 채 쓸어서 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮깁니다.",
+      "how": "왼쪽 클릭으로 점 추가, 누른 채 쓸어서 그리기. 오른쪽 클릭은 가장 가까운 점 이동, Shift + 왼쪽 클릭은 마지막 점 제거입니다.",
+      "shape_heading": "형태",
+      "round": "둥근 관",
+      "flat": "평평한 길 또는 벽",
+      "width": "너비(칸)",
+      "height": "높이(칸)",
+      "radius": "반지름(칸)",
+      "points_heading": "점",
+      "no_points": "아직 점이 없습니다. G로 세계로 돌아가 그리세요. 고리는 점이 3개 이상 필요합니다.",
+      "one_more": "고리를 닫으려면 점을 1개 더 추가하세요.",
+      "more": "고리를 닫으려면 점을 {0}개 더 추가하세요.",
+      "open_loop": "고리 열기",
+      "close_loop": "고리 닫기",
+      "undo": "마지막 점 제거",
+      "clear": "처음부터 다시",
+      "status": "{0} · {1} · {2:N0}칸",
+      "state_loop": "고리",
+      "state_open": "열림",
+      "metres_flat": "너비 {0:0.##} m, 높이 {1:0.##} m",
+      "metres_round": "지름 {0:0.##} m"
+    },
+    "pick_tool": "도구 선택",
+    "help": {
+      "not_saved": "팁 표시 설정을 저장할 수 없습니다.",
+      "world_tools": "세계 도구",
+      "first_use": "Tab을 누른 채 도구를 가리킨 뒤 놓으세요. Tab을 짧게 누르면 클릭으로 사용합니다. 1–8 키는 도구 카드를, G는 설정을 엽니다.",
+      "got_it": "확인"
+    },
+    "ring": {
+      "how": "도구 쪽으로 움직인 뒤 Tab을 놓으세요.",
+      "kind_brush": "브러시",
+      "kind_area": "전체 영역",
+      "kind_aimed": "조준 위치",
+      "kind_action": "동작",
+      "uses_area": "표시한 영역 사용",
+      "where_you_aim": "조준한 곳에 작동",
+      "ready": "준비됨"
+    },
+    "why": {
+      "not_available": "여기서는 Kiln Shaper를 사용할 수 없습니다.",
+      "group_cant_use": "이 서버에서 내 그룹은 {0} 도구를 사용할 수 없습니다."
+    },
+    "blueprints": {
+      "crucible_unreachable": "Crucible에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
+      "not_saved": "설계도를 저장할 수 없습니다.",
+      "unnamed": "설계도",
+      "place_tool": "{0} 배치",
+      "place_how": "{0}을(를) 놓을 곳을 왼쪽 클릭한 뒤 Enter로 배치하세요.",
+      "pages": {
+        "browse": "둘러보기",
+        "find": "찾기 및 추가",
+        "save": "설계도 저장"
+      },
+      "tabs": {
+        "all": "전체",
+        "mine": "내 설계도",
+        "server": "이 서버",
+        "crucible": "Crucible"
+      },
+      "tab_count": "{0} ({1:N0})",
+      "search": "설계도, 태그, 제작자 찾기",
+      "code_hint": "Crucible 코드: KS-XXXX-XXXX",
+      "code_add": "코드로 추가",
+      "code_not_ready": "코드 가져오기가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.",
+      "code_bad": "KS-XXXX-XXXX 형식의 Crucible 코드를 사용하세요.",
+      "previous": "이전",
+      "next": "다음",
+      "back_to_cards": "설계도 카드로 돌아가기",
+      "shares": "내 공유 및 태그 필터",
+      "page": "{1}페이지 중 {0}페이지",
+      "looking": "Crucible에서 찾는 중…",
+      "no_match": "검색 결과가 없습니다.",
+      "server_empty": "이 서버에는 아직 설계도가 없습니다.",
+      "crucible_empty": "Crucible에 아직 아무것도 없거나 연결할 수 없습니다.",
+      "empty": "아직 설계도가 없습니다. 위의 설계도 저장을 사용하거나, 서버 사본은 //bp save <name>을 사용하세요.",
+      "pick": "설계도를 고르면 여기에 표시됩니다. 배치는 붙여넣기처럼 조준한 곳에 사본을 놓습니다.",
+      "unavailable": "{0} · 사용 불가",
+      "by": "{0} · 제작: {1}",
+      "confirm_remove": "이 서버 보관함에서 {0}을(를) 제거할까요? 되돌릴 수 없습니다.",
+      "confirm_add": "{0}을(를) 이 서버 보관함에 추가할까요? 이름이 같은 설계도는 교체됩니다.",
+      "yes": "예, 진행",
+      "no": "그대로 두기",
+      "why": {
+        "loading": "설계도를 불러오는 중입니다. 잠시 기다리세요.",
+        "no_import": "내 그룹은 저장된 설계도를 이 서버로 가져올 수 없습니다.",
+        "no_code": "이 설계도에는 Crucible 코드가 없습니다.",
+        "library_not_ready": "서버 보관함 도구가 준비되지 않았습니다.",
+        "not_ready": "설계도 도구가 준비되지 않았습니다. 잠시 후 다시 시도하세요."
+      },
+      "no_picture": "미리보기를 사용할 수 없습니다. 이 설계도를 배치하거나 저장할 수는 있습니다.",
+      "copied": "{0} 복사됨. 친구가 Crucible 코드로 사용할 수 있습니다.",
+      "source": {
+        "pc": "이 PC",
+        "server_copy": "내 서버 사본",
+        "server_library": "서버 보관함",
+        "crucible": "Crucible"
+      },
+      "size_unknown": "크기 정보 없음",
+      "size": "{0} × {1} × {2}칸",
+      "props_none": "소품 없음",
+      "props_one": "소품 1개",
+      "props": "소품 {0:N0}개",
+      "actions": {
+        "place": "배치",
+        "share": "공유",
+        "data_pack": "데이터 팩",
+        "save_to_pc": "이 PC에 저장",
+        "add_to_library": "서버 보관함에 추가",
+        "remove": "제거",
+        "copy_code": "코드 복사"
+      }
+    },
+    "save": {
+      "unavailable": "이 서버에서는 설계도를 저장할 수 없습니다.",
+      "bad_name": "글자, 숫자, 공백, 대시, 밑줄로 된 짧은 이름을 사용하세요.",
+      "no_area": "먼저 영역을 표시하거나 클립보드를 선택하세요.",
+      "saving": "이 PC에 설계도 저장 중…",
+      "name": "설계도 이름",
+      "from_area": "표시한 영역",
+      "from_clipboard": "클립보드",
+      "replaces": "이름이 같은 개인 설계도는 교체됩니다."
+    },
+    "pages": {
+      "props": {
+        "choose": "소품 선택",
+        "position": "위치",
+        "move": "이동 및 복사",
+        "hammer": "망치"
+      },
+      "chests": {
+        "look": "외형",
+        "loot": "전리품",
+        "lock": "잠금·다시 채우기",
+        "saved": "저장된 상자"
+      },
+      "zones": {
+        "rules": "구역 규칙",
+        "world": "세계 구역",
+        "altars": "불꽃 제단"
+      },
+      "tuning": {
+        "tools": "도구",
+        "hammer": "망치 건축물"
+      },
+      "settings": {
+        "display": "표시",
+        "saving": "저장 및 실행 취소",
+        "kept": "유지 영역"
+      }
+    },
+    "job": {
+      "waiting": "시작 대기 중",
+      "cancelling": "중지하고 되돌리는 중"
+    },
+    "world_tools_menu": "세계 도구…",
+    "catalog_ready": "재료 준비됨"
+  },
+  "toasts": {
+    "mode_on": "셰이퍼 모드 켜짐: 클릭으로 세계를 변형합니다",
+    "mode_off": "셰이퍼 모드 꺼짐: 클릭이 다시 게임 조작으로 돌아갑니다",
+    "escape": {
+      "nothing": "되돌아갈 단계가 없습니다",
+      "tool_put_away": "도구를 넣었습니다",
+      "preview_dropped": "미리보기를 버렸습니다",
+      "panel_closed": "패널을 닫았습니다",
+      "selection_cleared": "선택을 해제했습니다",
+      "picker_closed": "재료 선택기를 닫았습니다",
+      "ring_closed": "도구 링을 닫았습니다",
+      "options_closed": "추가 옵션을 닫았습니다"
+    },
+    "aim_first": "먼저 지점을 조준하세요.",
+    "preview_ready_keys": "Enter로 적용하고 Esc로 버립니다.",
+    "feature_missing": "여기서는 게임이 이 작업을 할 수 없습니다. 이 기능을 담당하는 Kiln Shaper 구성 요소가 없습니다.",
+    "not_on_server": "이 서버에 Kiln Shaper가 없거나 아직 응답하지 않았습니다.",
+    "kiln_too_old": "셰이퍼 모드에서 클릭을 쓰려면 더 새로운 Kiln이 필요합니다. /sh 명령어는 계속 사용할 수 있습니다.",
+    "mouse_taken": "셰이퍼 모드가 마우스를 사용할 수 없습니다: {0}",
+    "no_server": "서버에 연결할 수 없습니다.",
+    "select_first": "먼저 영역을 선택하세요.",
+    "getting_preview": "미리보기를 가져오는 중... Enter로 적용하고 Esc로 버립니다.",
+    "preview_not_ready": "미리보기가 아직 준비되지 않았습니다.",
+    "select_first_corners": "먼저 영역을 선택하세요. 왼쪽 클릭과 오른쪽 클릭으로 모서리를 정합니다.",
+    "brush_ready": "{0} 브러시 준비됨",
+    "tool_ready": "{0} 준비됨",
+    "area_tool_selected": "{0} 선택됨 · 표시한 영역 사용"
+  },
+  "tools": {
+    "fill": {
+      "name": "채우기·바꾸기",
+      "summary": "표시한 영역을 채우거나, 바꾸거나, 비웁니다.",
+      "variants": {
+        "set": "채우기",
+        "replace": "바꾸기",
+        "walls": "벽",
+        "floor": "바닥",
+        "excavate": "비우기",
+        "drain": "배수",
+        "ceiling": "천장",
+        "outline": "외곽선",
+        "hollow": "속 비우기",
+        "overlay": "윗면 덮기",
+        "tapestry": "색 바꾸기"
+      }
+    },
+    "shapes": {
+      "name": "도형",
+      "summary": "조준한 곳에 공, 기둥, 아치, 방을 배치합니다.",
+      "variants": {
+        "sphere": "구",
+        "hollowsphere": "속 빈 구",
+        "ellipsoid": "타원체",
+        "cyl": "원기둥",
+        "cone": "원뿔",
+        "pyramid": "피라미드",
+        "arch": "아치",
+        "line": "굵은 선",
+        "box_solid": "속 찬 상자",
+        "box_walls": "사면 벽",
+        "box_floor": "상자 바닥",
+        "round_solid": "원형 방",
+        "round_walls": "원형 벽",
+        "round_floor": "원형 바닥"
+      }
+    },
+    "ground": {
+      "name": "땅",
+      "summary": "땅을 올리거나, 파거나, 다듬거나, 칠합니다.",
+      "variants": {
+        "add": "올리기",
+        "dig": "파기",
+        "smooth": "다듬기",
+        "flatten": "평탄화",
+        "paint": "칠하기",
+        "replace": "재료 교체",
+        "area_smooth": "영역 다듬기",
+        "area_flatten": "영역 평탄화",
+        "area_raise": "영역 올리기",
+        "area_lower": "영역 내리기"
+      },
+      "brush_summary": "{0} · 크기 {1:0.#} · 세기 {2:0}% · {3}",
+      "brush_edge": {
+        "none": "단단한 가장자리",
+        "linear": "흐려지는 가장자리",
+        "smooth": "부드러운 가장자리"
+      }
+    },
+    "props": {
+      "name": "소품",
+      "summary": "가구, 조명, 장식을 배치합니다."
+    },
+    "blueprints": {
+      "name": "설계도",
+      "caption": "내 것 · 이 서버 · Crucible",
+      "summary": "저장된 건축물을 배치합니다. 내 것, 이 서버, Crucible에서 고를 수 있습니다."
+    },
+    "copy": {
+      "name": "복사·붙여넣기",
+      "summary": "표시한 영역을 복사하고 사본을 배치합니다.",
+      "variants": {
+        "copy": "복사",
+        "cut": "잘라내기",
+        "paste": "붙여넣기",
+        "stack": "반복 쌓기",
+        "move": "이동"
+      }
+    },
+    "area": {
+      "name": "영역",
+      "summary": "표시한 영역의 모양이나 크기를 바꿉니다.",
+      "variants": {
+        "curve": "곡선",
+        "cuboid": "상자",
+        "sphere": "구",
+        "ellipsoid": "타원체",
+        "cylinder": "원기둥",
+        "polygon": "외곽선"
+      },
+      "refusals": {
+        "empty": "선택 영역이 비어 있습니다.",
+        "not_ready": "{0} 선택은 아직 준비되지 않았습니다.",
+        "broken": "선택 영역이 제대로 이어지지 않습니다.",
+        "too_big": "이 {0}은(는) 한 번에 바꿀 수 있는 양({1:N0}칸)보다 훨씬 큽니다. 더 작게 만드세요."
+      }
+    },
+    "curve": {
+      "too_big": "이 곡선은 한 번에 바꿀 수 있는 양({0:N0}칸)보다 훨씬 커집니다. 더 가늘거나 짧게 만드세요.",
+      "describe": {
+        "point": "점 1개",
+        "points": "점 {0}개",
+        "loop": ", 고리",
+        "open": ", 열림",
+        "part": ", {0}",
+        "cell": ", 1칸",
+        "cells": ", {0:N0}칸"
+      },
+      "thickness": {
+        "round": "둥근 관, 반지름 {0:0.##}칸({1:0.##} m)",
+        "flat": "평평함, 너비 {0:0.##}칸 높이 {1:0.##}칸({2:0.##} × {3:0.##} m)"
+      },
+      "none_yet": "아직 곡선이 없습니다. 셰이퍼 모드나 셰이퍼 지팡이로 왼쪽 클릭하면 점이 추가되고(누른 채 쓸면 그려짐), //curve add를 입력해도 됩니다. 다음 곡선: {0}.",
+      "status": "곡선: {0}.",
+      "said_status": "{0} 곡선: {1}.",
+      "nothing_to_clear": "지울 곡선이 없습니다.",
+      "cleared": "곡선을 지웠습니다. 왼쪽 클릭으로 새 점을 추가합니다.",
+      "no_curve": "먼저 점을 몇 개 놓으세요.",
+      "loop_needs_three": "고리는 점이 3개 이상 필요합니다.",
+      "already_loop": "곡선이 이미 고리입니다.",
+      "already_open": "곡선이 이미 열려 있습니다.",
+      "closed": "곡선을 닫아 고리로 만들었습니다.",
+      "opened": "고리를 열었습니다.",
+      "bad_steps": "단계 수를 정수(1~64)로 입력하세요.",
+      "bad_action": "할 동작을 입력하세요: add, undo, move, close, open, round, flat, thicker, thinner, clear (또는 radius=, width=, height=).",
+      "bad_points": "이 점들을 x,y,z 칸 좌표로 읽을 수 없습니다.",
+      "next_curve": "다음 곡선: {0}. 왼쪽 클릭으로 점을 추가합니다.",
+      "now": "이제 곡선: {0}.",
+      "bad_point": "점을 정수 세 개로 입력하세요: x y z.",
+      "no_position": "세계 안에 서 있거나, 점을 x y z로 입력하세요.",
+      "no_points": "추가할 점이 없습니다.",
+      "already_there": "이 점은 이미 곡선에 있습니다.",
+      "max_points": "곡선에는 점을 최대 {0}개까지 넣을 수 있습니다.",
+      "point_too_far": "점이 너무 멉니다. 곡선이 너무 커집니다.",
+      "swept_one": "쓸어 그린 경로를 따라 점 1개를 추가했습니다.",
+      "swept": "쓸어 그린 경로를 따라 점 {0}개를 추가했습니다.",
+      "added": "점 {0}을(를) {1}에 추가했습니다.",
+      "nothing_to_undo": "제거할 곡선 점이 없습니다.",
+      "removed_all": "마지막 점을 제거했습니다. 남은 점이 없습니다.",
+      "removed": "마지막 점을 제거했습니다.",
+      "bad_move": "옮길 위치를 정수 세 개로 입력하세요: x y z.",
+      "no_move_position": "점을 놓을 곳에 서 있거나, x y z로 입력하세요.",
+      "moved": "점 {0}을(를) {1}(으)로 옮겼습니다.",
+      "bad_size": "점의 두께를 백분율로 입력하세요. 예: size=150 또는 size=+10.",
+      "size_too_big": "곡선이 너무 커집니다.",
+      "sized": "이제 점 {0}의 두께는 곡선의 {1}%입니다.",
+      "bad_point_number": "1부터 {0}까지의 점을 고르세요.",
+      "bad_radius": "반지름은 {0:0.#}~{1:0}칸입니다.",
+      "bad_width": "너비는 {0:0}~{1:0}칸입니다.",
+      "bad_height": "높이는 {0:0}~{1:0}칸입니다.",
+      "click_hint": "조준한 곳에 점 추가, 누른 채 쓸면 그리기",
+      "hints": {
+        "add_point": "점 추가",
+        "move_point": "점 이동",
+        "undo_point": "점 취소",
+        "thickness": "두께"
+      },
+      "label": "곡선 · {0}{1} · {2:N0}칸",
+      "label_loop": " · 고리",
+      "add_first": "먼저 점을 추가하세요. 곡선이 지나갈 곳을 왼쪽 클릭합니다."
+    },
+    "history": {
+      "name": "기록",
+      "summary": "실행 취소, 다시 실행, 이전 변경으로 돌아가기.",
+      "variants": {
+        "undo": "실행 취소",
+        "redo": "다시 실행"
+      }
+    },
+    "chests": {
+      "name": "전리품 상자",
+      "summary": "전리품 상자를 설정합니다."
+    },
+    "zones": {
+      "name": "구역",
+      "summary": "고유한 건축 규칙이 있는 구역을 표시합니다."
+    },
+    "tuning": {
+      "name": "도구 조정",
+      "summary": "이 서버의 도구와 블록을 조정합니다."
+    },
+    "settings": {
+      "name": "설정",
+      "caption": "Kiln Shaper",
+      "summary": "미리보기 세부 수준, 저장, 유지 영역."
+    },
+    "world_admin": "세계 관리"
+  },
+  "tuning": {
+    "choose_tier": "서버 또는 그룹을 고르세요.",
+    "loading": "도구 설정 불러오는 중…",
+    "no_server": "서버에 연결할 수 없습니다. 도구 설정을 새로고침하여 다시 시도하세요.",
+    "no_access": "도구 조정 권한은 관리자에게 요청하세요.",
+    "shapes": {
+      "intro": "더 큰 조각은 건축 망치에서 별도 항목으로 나옵니다. 그림을 고르면 크기를 볼 수 있습니다.",
+      "entry": "{0} ×{1} — 건축 망치에서 이 항목을 고르세요.",
+      "unavailable": "더 큰 망치 조각을 아직 불러오는 중이거나 이 게임 버전에서는 사용할 수 없습니다.",
+      "why_not": {
+        "scale": "2~4 사이의 크기를 고르세요.",
+        "no_size": "이 도형에는 아직 크기가 없습니다.",
+        "too_long": "한 변이 16미터보다 길어집니다.",
+        "too_big": "도형이 너무 커서 배치 전에 표시할 수 없습니다."
+      }
+    },
+    "preview_value": "값 미리보기",
+    "preview_switch": "그룹 스위치 미리보기",
+    "heading": "{0} · {1}",
+    "keys": "Enter로 미리보기를 저장하고 Esc로 버립니다. 도구 조정은 실행 취소할 수 없습니다.",
+    "own_value": "이 그룹 고유 값 사용",
+    "own_value_note": "그룹 스위치는 따로 저장하세요. 끄면 서버 값을 사용하며, 아래 값은 나중을 위해 저장된 채로 남습니다.",
+    "rule_off": "Kiln 서버 규칙에서 이 항목이 꺼져 있습니다. 여기서 켜기로 저장해도 그 규칙을 무시할 수 없습니다.",
+    "multiplier": "크기 배율",
+    "limit": "Kiln 서버 한도는 ×{0:0.##}입니다. 이보다 높게 저장한 값은 이 크기로 제한됩니다.",
+    "active_group": "이 그룹의 현재 값: {0}",
+    "active_server": "서버의 현재 값: {0}",
+    "fields": {
+      "dig_radius": "곡괭이 크기 및 피해량",
+      "rake_radius": "갈퀴 세기",
+      "overgrowth_radius": "과성장 세기",
+      "decay_radius": "부패 세기",
+      "mine_any_material": "모든 재료 채굴",
+      "build_in_shroud": "장막 안에서 건축"
+    },
+    "fields_short": {
+      "dig_radius": "곡괭이",
+      "rake_radius": "갈퀴",
+      "overgrowth_radius": "과성장",
+      "decay_radius": "부패",
+      "mine_any_material": "채굴",
+      "build_in_shroud": "장막"
+    },
+    "tiers": {
+      "server": "서버",
+      "admin": "관리자",
+      "trusted": "신뢰",
+      "builder": "건축가",
+      "limited": "제한"
+    },
+    "tier_words": {
+      "server": "서버",
+      "admin": "관리자",
+      "trusted": "신뢰 그룹",
+      "builder": "건축가",
+      "limited": "제한 그룹"
+    },
+    "ops": {
+      "bad_tier": "버튼에서 그룹을 고르세요.",
+      "ready": "도구 설정이 준비되었습니다. 상한은 여전히 Kiln 서버 규칙이 정합니다.",
+      "bad_field": "패널에서 그룹과 설정을 고르세요.",
+      "bad_switch": "1(켜기) 또는 0(끄기)를 입력하세요.",
+      "bad_size": "1~4 사이의 크기를 고르세요.",
+      "preview": "{0} 도구 설정을 바꿀 준비가 되었습니다. 이 변경은 실행 취소할 수 없습니다.",
+      "marker": "도구 설정",
+      "confirm": "{0} 도구 설정을 바꾸며 실행 취소할 수 없습니다. 적용하려면 {1} 명령을 실행하세요",
+      "saved": "도구 설정을 저장했으며 플레이어에게 1초 안에 전달됩니다.",
+      "not_saved": "도구 설정을 저장할 수 없습니다: {0}",
+      "settings_not_ready": "서버 설정이 아직 준비되지 않았습니다."
+    }
+  },
+  "units": {
+    "shape": {
+      "cuboid": "상자",
+      "ellipsoid": "구",
+      "cylinder": "원기둥",
+      "polygon": "외곽선",
+      "curve": "곡선",
+      "unknown": "알 수 없음"
+    },
+    "shape_word": {
+      "cuboid": "상자",
+      "ellipsoid": "구",
+      "cylinder": "원기둥",
+      "polygon": "외곽선",
+      "curve": "곡선",
+      "unknown": "알 수 없는 도형"
+    },
+    "cells": "{0:N0}칸"
+  },
+  "errors": {
+    "no_selection": "먼저 영역을 선택하세요. 모서리 두 개를 지정하면 됩니다(셰이퍼 모드에서 왼쪽·오른쪽 클릭, 또는 /sh pos1, /sh pos2).",
+    "canceled_nothing_changed": "취소했습니다. 아무것도 바뀌지 않았습니다.",
+    "canceled": "취소했습니다.",
+    "something_went_wrong": "문제가 발생했습니다. 자세한 내용은 서버 로그에 있습니다.",
+    "action_failed": "{0}에 실패했습니다. 자세한 내용은 서버 로그에 있습니다.",
+    "water_still_finishing": "이전 물 변경이 아직 끝나지 않았습니다. 잠시 후 다시 시도하세요.",
+    "unknown_action": "\"{0}\"(이)라는 셰이퍼 동작은 없습니다. /sh help를 입력해 보세요.",
+    "tab_not_allowed": "소속 그룹은 {0}({1} 탭)을(를) 사용할 수 없습니다.",
+    "no_permission": "{0}을(를) 사용할 권한이 없습니다.",
+    "no_preview": "{0}에는 미리보기가 없습니다. 아무것도 바뀌지 않았습니다.",
+    "no_props": "소속 그룹은 소품을 놓거나 옮기거나 제거할 수 없습니다.",
+    "no_import": "소속 그룹은 서버로 설계도를 가져올 수 없습니다.",
+    "no_refund": "소품을 아이템으로 돌려받을 수 없습니다.",
+    "include_protected_admins_only": "불꽃 제단 같은 보호 대상은 관리자만 포함할 수 있습니다.",
+    "too_many_cells": "{0:N0}칸입니다. 한 번에 최대 {1:N0}칸까지 바꿀 수 있습니다.",
+    "still_running": "이전 변경이 아직 진행 중입니다. 끝날 때까지 기다리거나 취소하세요.",
+    "too_fast_one": "너무 빠릅니다. {0}초 후 다시 시도하세요.",
+    "too_fast_other": "너무 빠릅니다. {0}초 후 다시 시도하세요.",
+    "too_many_shapes_one": "새 도형을 너무 빠르게 많이 만들었습니다. {0}초 후 다시 시도하세요.",
+    "too_many_shapes_other": "새 도형을 너무 빠르게 많이 만들었습니다. {0}초 후 다시 시도하세요.",
+    "preview": {
+      "replaced": "더 새로운 미리보기로 대체되었습니다.",
+      "stopped": "미리보기를 중지했습니다.",
+      "failed": "미리보기를 만들 수 없습니다. 다시 시도하세요."
+    },
+    "tabs": {
+      "select": "선택",
+      "shape": "도형",
+      "brush": "브러시",
+      "clipboard": "클립보드",
+      "schematics": "설계도",
+      "props": "소품",
+      "chests": "상자",
+      "zones": "구역",
+      "tuning": "도구 조정",
+      "history": "기록",
+      "settings": "설정"
+    },
+    "no_library": "이 서버에는 설계도 보관함이 없습니다.",
+    "protocol_mismatch": "이 서버의 Kiln Shaper는 사용자의 것과 버전이 다릅니다. 여기서 사용하려면 서버와 게임 양쪽의 Kiln Shaper를 업데이트하세요.",
+    "world": {
+      "unavailable": "지금은 이 서버에서 월드를 편집할 수 없습니다.",
+      "not_running": "월드가 아직 실행되지 않았습니다.",
+      "kiln_too_old": "이 서버의 Kiln은 Kiln Shaper를 쓰기에 너무 오래되었습니다({0} 필요).",
+      "kiln_or_newer": "Kiln {0} 이상",
+      "a_newer_kiln": "더 새로운 Kiln"
+    },
+    "bases": {
+      "a_base": "기지",
+      "no_player": "월드에 있는 플레이어만 기지를 편집할 수 있습니다.",
+      "rights_unknown": "이 서버는 누가 기지에서 건축할 수 있는지 확인할 수 없습니다.",
+      "cant_build_in": "{0}에서는 건축할 수 없습니다.",
+      "reaches_into": "변경 범위가 {0}에 닿습니다. 기지 안에서는 Kiln Shaper를 사용할 수 없습니다.",
+      "keep_inside": "변경 범위를 건축 권한이 있는 기지 안으로 맞추세요."
+    },
+    "protected": {
+      "unchecked": "셰이퍼가 확인할 수 없는 대상",
+      "flame_altar": "불꽃 제단",
+      "chest_with_items": "아이템이 든 {0}",
+      "and_more": "{0} 외 {1}개",
+      "in_the_way_admin": "{0}이(가) 범위 안에 있습니다. Kiln Shaper는 이를 건드리지 않습니다. 그래도 바꾸려면 \"보호된 오브젝트도 이 변경에 포함\"을 체크하세요.",
+      "in_the_way": "{0}이(가) 범위 안에 있습니다. Kiln Shaper는 이를 건드리지 않습니다. 선택 영역을 옮기세요."
+    },
+    "grant": {
+      "no_access": "이 서버에서는 Kiln Shaper를 사용할 수 없습니다. 관리자에게 권한을 요청하세요."
+    },
+    "select_first": "먼저 영역을 선택하세요.",
+    "not_ready": "{0}은(는) 아직 준비되지 않았습니다.",
+    "not_ready_later": "{0}은(는) 아직 준비되지 않았습니다. 이후 버전의 Kiln Shaper에서 제공됩니다.",
+    "blueprint": {
+      "bad_size": "설계도 크기는 모든 축에서 양수여야 하며 칸 데이터와 맞아야 합니다.",
+      "header_too_large": "설계도 헤더가 너무 큽니다.",
+      "not_supported": "지원되는 Kiln 설계도가 아닙니다.",
+      "header_incomplete": "설계도 헤더가 너무 크거나 불완전합니다.",
+      "header_not_object": "설계도 헤더는 객체여야 합니다.",
+      "unsupported_format": "설계도 헤더의 형식이 지원되지 않습니다.",
+      "three_dimensions": "설계도에는 3차원 크기가 필요합니다.",
+      "bad_cell_size": "칸 크기가 올바르지 않습니다.",
+      "cells_too_large": "설계도 칸 데이터가 너무 크거나 불완전합니다.",
+      "header_invalid": "설계도 헤더가 불완전하거나 올바르지 않습니다.",
+      "anchor": "기준점에는 숫자 세 개가 필요합니다.",
+      "prop_position": "소품 위치에는 숫자 세 개가 필요합니다.",
+      "prop_position_finite": "소품 위치는 유한한 값이어야 합니다.",
+      "prop_rotation": "소품 회전에는 숫자 네 개가 필요합니다.",
+      "props_list": "소품은 목록이어야 합니다.",
+      "prop_size": "소품 크기는 0보다 커야 하며 설계도 안의 소품에 속해야 합니다.",
+      "tags": "태그는 비어 있으면 안 되고 개수는 음수일 수 없습니다.",
+      "thumbnail": "포함된 썸네일은 512 KiB 이하의 PNG여야 합니다.",
+      "cells_incomplete": "설계도 칸 데이터가 불완전합니다.",
+      "fewer_cells": "설계도의 칸 수가 크기보다 적습니다.",
+      "more_cells": "설계도의 칸 수가 크기보다 많습니다."
+    },
+    "data_pack": {
+      "name": "구조물 이름은 영문자, 숫자, 대시, 밑줄, 마침표로 1–64자여야 하며 마침표로 시작할 수 없습니다('comment' 불가).",
+      "new_folder": "내보낼 데이터 팩을 둘 새 폴더를 선택하세요.",
+      "parent_folder": "내보내려면 상위 폴더가 필요합니다.",
+      "placement": "알 수 없는 배치 방식입니다.",
+      "turn": "0, 90, 180, 270도 중 하나로 회전하세요.",
+      "once": "월드당 한 번만 생기는 구조물은 위치가 필요하며 반복할 수 없습니다.",
+      "event_name": "이벤트 이름을 1–128자로 정하세요.",
+      "event_only": "이벤트 이름은 이벤트 시 배치에만 적용됩니다.",
+      "position": "위치는 유한한 숫자여야 합니다.",
+      "display_name": "표시 이름은 비워 둘 수 없습니다.",
+      "temporary": "임시 구조물은 반복해야 하며 게임의 저장 규칙을 사용할 수 없습니다."
+    }
+  },
+  "chat": {
+    "sh": {
+      "players_only": "월드에 있는 플레이어만 Kiln Shaper를 사용할 수 있습니다.",
+      "canceling": "변경을 취소하는 중입니다.",
+      "nothing_running": "진행 중인 작업이 없습니다.",
+      "working": "작업 중...",
+      "not_an_action": "\"{0}\"은(는) 셰이퍼 동작이 아닙니다. /sh help를 입력해 보세요.",
+      "too_many_words": "셰이퍼 동작 하나에 단어가 너무 많습니다."
+    },
+    "grant": {
+      "admin": "Kiln Shaper의 모든 기능을 사용할 수 있습니다.",
+      "own_bases": "건축 권한이 있는 기지 안에서 Kiln Shaper를 사용할 수 있습니다.",
+      "bases": "Kiln Shaper를 사용할 수 있으며, 건축 권한이 있는 기지 안에서도 사용할 수 있습니다.",
+      "outside_bases": "기지 밖에서 Kiln Shaper를 사용할 수 있습니다."
+    },
+    "help": {
+      "bad_page": "도움말 페이지는 1 이상의 정수여야 합니다.",
+      "groups_title": "그룹",
+      "group_entry": "{0}: {1}/sh help {2}",
+      "how": "동작 하나만 보려면 /sh help <동작>을 입력하세요. 더 보려면 /sh help <그룹> <페이지>를 입력하세요.",
+      "group_not_allowed": "소속 그룹은 이 동작들을 사용할 수 없습니다.",
+      "water_usage": "/sh set water | /sh fill water [반경] [깊이]",
+      "group_empty": "이 그룹에는 아직 준비된 동작이 없습니다.",
+      "action_not_allowed": "소속 그룹은 이 동작을 사용할 수 없습니다.",
+      "unknown_topic": "아직 준비되지 않았거나 알 수 없는 도움말 주제입니다. 그룹 목록은 /sh help를 입력하세요.",
+      "page_count_one": "이 도움말 주제는 {0}페이지입니다. 1페이지부터 시작하세요.",
+      "page_count_other": "이 도움말 주제는 {0}페이지입니다. 1페이지부터 시작하세요.",
+      "next_topic": "다음: /sh help {0} {1}",
+      "next_page": "다음: /sh help page={0}",
+      "page": "Kiln Shaper 도움말 - {0} ({1}/{2}): {3}{4} 모든 /sh 동작은 //action 형태로도 쓸 수 있습니다.",
+      "no_actions": "표시할 동작이 없습니다.",
+      "curve": "곡선 선택은 직접 찍은 점들을 지나며 휘어집니다. //sel curve(평평한 길이나 벽은 //sel curve flat)를 입력한 다음, 지나갈 곳을 한 점씩 왼쪽 클릭하거나 버튼을 누른 채 쓸어 자유롭게 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮기고, Shift + 왼쪽 클릭은 마지막 점을 지우며, Shift + 오른쪽 클릭(또는 첫 점 클릭)은 곡선을 닫아 고리로 만듭니다. Shift + 휠로 두께를, Alt + 휠로 조준한 점 주변의 크기를 조절합니다. 입력 명령: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. 채우기, 바꾸기, 잘라내기, 복사, 벽, 설계도 저장 모두 곡선 선택에서 작동합니다.",
+      "brush": "//brush는 셰이퍼 브러시를 (한 번) 지급하고 동작을 설정합니다. 바꾸고 싶은 항목만 입력하거나, //brush만 입력해 현재 설정을 확인하세요. 크기는 칸 단위 반경입니다(0 이상, 서버가 정하지 않으면 제한 없음). 세기는 0~1 또는 백분율입니다(0.5 또는 50%). 가장자리: edge=firm, fading 또는 soft. 평탄화는 y=행을 지정하면 그 높이로 맞춥니다(y=none: 각 획을 시작한 높이). 브러시를 들고 왼쪽 클릭하면 조준한 곳을 다듬습니다. Shift, Alt, Q와 마우스 휠로 크기, 세기, 높이를 바꿉니다. 누른 채 그은 한 획이 실행 취소 한 단계입니다(Ctrl+Z 실행 취소, Ctrl+Y 다시 실행). at=x,y,z를 붙이면 그 위치에 한 번 즉시 적용합니다.",
+      "groups": {
+        "select": "선택",
+        "fill": "채우기와 도형",
+        "brushes": "브러시",
+        "clipboard": "클립보드",
+        "blueprints": "설계도",
+        "props": "소품",
+        "zones": "구역",
+        "history": "기록",
+        "chests": "상자",
+        "tuning": "도구 조정",
+        "settings": "설정"
+      },
+      "water": {
+        "set": "/sh set water는 선택 영역을 물로 채웁니다. 물은 흐르므로 영역 밖으로 퍼질 수 있습니다.",
+        "set_air": "/sh set air는 물을 건드리지 않습니다. 물을 빼려면 /sh drain을 사용하세요.",
+        "fill": "/sh fill water [반경] [깊이]는 주변의 구덩이를 발 높이까지 물로 채웁니다. 반경은 칸 단위입니다(생략하면 8).",
+        "drain": "선택 영역에서 물을 빼거나, 반경을 지정하면 주변 원형 영역에서 물을 뺍니다(반경은 칸 단위이며, 최대값은 그룹의 물 높이 설정으로 정해집니다). 호수와 강의 물은 다시 흘러들 수 있습니다. /sh undo는 그 사이 다시 차지 않은 물을 되돌립니다."
+      },
+      "objects": {
+        "set": "/sh set air는 영역 안의 오브젝트도 제거합니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템. 남기려면 props=no를 붙이세요. 아이템이 든 상자나 제작대는 confirm을 붙이지 않으면 남습니다. 붙이면 아이템도 함께 사라지며, 실행 취소하면 아이템이 돌아옵니다.",
+        "excavate": "전부 지우기(기본값)는 영역 안의 오브젝트도 제거합니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템. ground나 blocks, 그리고 props=no는 오브젝트를 남깁니다. 아이템이 든 상자나 제작대는 confirm을 붙이지 않으면 남습니다. 붙이면 아이템도 함께 사라지며, 실행 취소하면 아이템이 돌아옵니다.",
+        "cut": "오브젝트도 함께 옮겨집니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템이 각자의 위치, 방향, 크기를 유지합니다. 남겨 두려면 props=no를 붙이세요. 아이템이 든 상자나 제작대는 confirm을 붙이지 않으면 남습니다. 붙이면 빈 채로 옮겨지며, 실행 취소하면 아이템이 돌아옵니다.",
+        "copy": "오브젝트도 함께 복사됩니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템이 각자의 위치, 방향, 크기를 유지합니다. 빼려면 props=no를 붙이세요. 상자는 빈 채로 복사됩니다.",
+        "prop_move": "소품 목록뿐 아니라 모든 오브젝트에 작동합니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템. 불꽃 제단과 특수 설정이 있는 오브젝트는 제자리에 남습니다. 아이템이 든 상자나 제작대는 confirm을 붙이지 않으면 남습니다. 붙이면 아이템도 함께 사라지며, 실행 취소하면 아이템이 돌아옵니다.",
+        "prop_duplicate": "소품 목록뿐 아니라 모든 오브젝트에 작동합니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템이 각자의 크기를 유지합니다. 상자는 빈 채로 복사됩니다.",
+        "prop_place": "또는 소품 도구를 든 채 오브젝트를 조준하고 E(더 놓기)를 누르세요. 그 종류와 크기가 배치 도구에 들어갑니다.",
+        "hands": "또는 직접: 셰이퍼 모드에서 소품 도구를 든 채 오브젝트를 조준하고 F로 집거나 C로 복사한 다음, 새 소품처럼 내려놓으세요(왼쪽 클릭 후 Enter). Esc를 누르면 제자리로 돌아갑니다."
+      }
+    }
+  },
+  "water": {
+    "needs_game_build": "이 서버의 게임 빌드에서는 물을 편집할 수 없습니다.",
+    "no_permission": "물을 다룰 권한이 없습니다.",
+    "unavailable_now": "지금은 물을 편집할 수 없습니다. 잠시 후 다시 시도하세요.",
+    "preview_out_of_date": "물 미리보기가 오래되었습니다. 다시 미리보기 하세요.",
+    "choose_area": "영역을 선택한 뒤 다시 시도하세요.",
+    "nothing_to_drain": "그곳에는 뺄 물이 없습니다.",
+    "no_open_space": "그곳에는 물이 들어갈 빈 공간이 없습니다.",
+    "too_many_columns": "물 기둥 {0:N0}개입니다. 물 편집 한 번에 최대 {1:N0}개까지 바꿀 수 있습니다. 더 작은 영역을 선택하세요.",
+    "over_limit": "{0:N0}칸입니다. 한 번에 최대 {1:N0}칸까지 바꿀 수 있습니다.",
+    "too_tall": "높이가 {0:N0}칸입니다. 물은 한 번에 최대 {1:N0}칸 높이까지 바꿀 수 있습니다. 더 작은 영역을 선택하세요.",
+    "preview_cant_undo": "이 서버에서는 실행 취소할 수 없습니다.",
+    "preview_nothing_yet": "아직 아무것도 바뀌지 않았습니다.",
+    "confirm_undo_off": "{0} 이 서버는 실행 취소가 꺼져 있어 되돌릴 수 없습니다. 진행하려면: {1}",
+    "no_water_drained": "그곳에는 뺄 물이 없었습니다.",
+    "no_room": "그곳에는 물이 더 들어갈 자리가 없었습니다. 이미 물이 가득하거나 막혀 있습니다.",
+    "canceled_after": "기둥 {1:N0}개 중 {0:N0}개를 처리한 뒤 취소했습니다: {2}. {3}",
+    "refused_before": "{0} 그 전에 {1}. {2}",
+    "refused_nothing": "{0} 아무것도 바뀌지 않았습니다.",
+    "drained": "{1}에서 {0}을(를) 뺐습니다. 호수와 강의 물은 다시 흘러들 수 있습니다. {2}",
+    "poured": "물: {1}에 {0}. 물은 흐르므로 일부가 영역 밖으로 퍼질 수 있습니다. {2}",
+    "temporary": "임시 변경입니다. 재시작하면 사라지지만, 게임이 원래 물을 저장하는 기지와 유지 구역 안에서는 남습니다.",
+    "pos_not_a_cell": "pos=는 칸 좌표여야 합니다: x,y,z.",
+    "where_are_you": "Kiln Shaper가 지금 플레이어의 위치를 알 수 없습니다. 잠시 후 다시 시도하세요.",
+    "past_edge": "월드 경계를 벗어났습니다.",
+    "radius_from_1": "반경은 1 이상의 정수여야 합니다.",
+    "back": {
+      "undo_off": "이 서버는 실행 취소가 꺼져 있습니다.",
+      "drain": "//undo는 그 사이 다시 차지 않은 물을 되돌립니다.",
+      "pour": "//undo는 아직 남아 있는 물을 거둬들입니다."
+    },
+    "what": {
+      "drained": "{1}에서 {0}을(를) 뺐습니다",
+      "poured": "{1}에 {0}을(를) 부었습니다"
+    },
+    "would": {
+      "drain": "배수하면 {0}의 물을 비웁니다.",
+      "fill_cells_one": "물이 {1}에서 빈 칸을 최대 {0:N0}칸 채웁니다.",
+      "fill_cells_other": "물이 {1}에서 빈 칸을 최대 {0:N0}칸 채웁니다.",
+      "fill": "물이 {0}을(를) 채웁니다."
+    },
+    "label": {
+      "water": "물: {0}",
+      "drain": "물 배수: {0}",
+      "replace": "물로 바꾸기: {0:N0}칸"
+    },
+    "words": {
+      "no_water": "물 없음",
+      "less_than_a_cell": "물 1칸 미만",
+      "volume_one": "물 약 {0:N0}칸",
+      "volume_other": "물 약 {0:N0}칸",
+      "columns_one": "기둥 {0:N0}개",
+      "columns_other": "기둥 {0:N0}개"
+    },
+    "reasons": {
+      "in_base": "변경 범위가 기지에 닿습니다. Kiln Shaper는 그곳의 물을 바꿀 수 없습니다.",
+      "base_cant_build": "변경 범위가 건축 권한이 없는 기지에 닿습니다.",
+      "protected_zone": "보호 구역 안입니다.",
+      "checks_unavailable": "서버가 지금 기지와 보호 구역을 확인할 수 없어 그곳의 물을 그대로 두었습니다.",
+      "not_loaded": "월드의 그 부분이 아직 로드되지 않았습니다. 더 가까이 가서 다시 시도하세요.",
+      "not_ready": "서버의 물이 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.",
+      "busy": "서버가 지금 물을 처리하느라 바쁩니다. 잠시 후 다시 시도하세요.",
+      "no_room": "게임에 지금 물을 더 넣을 여유가 없습니다.",
+      "flowed_away": "일부 물이 그동안 흘러가거나 빠져나갔거나 복원되지 못했습니다.",
+      "server_stopped": "물 변경 중에 서버가 멈췄습니다.",
+      "another_mod": "다른 모드가 이 물 편집을 막았습니다.",
+      "refused_part": "게임이 물 변경의 일부를 거부했습니다."
+    },
+    "set": {
+      "no_mask": "물은 선택 영역의 모든 빈 칸을 채웁니다. 마스크는 사용할 수 없습니다.",
+      "no_open_space": "선택 영역에 물이 들어갈 빈 공간이 없습니다. 모두 땅이나 블록입니다."
+    },
+    "fill": {
+      "depth_range": "깊이는 1에서 {0} 사이의 정수여야 합니다.",
+      "depth_from_1": "깊이는 1 이상의 정수여야 합니다.",
+      "too_far": "범위가 너무 넓어 한 번에 살펴볼 수 없습니다. 반경이나 깊이를 줄이세요.",
+      "unreadable_loaded": "월드의 그 부분을 읽을 수 없습니다(로드되어 있나요?). 아무것도 바뀌지 않았습니다.",
+      "unreadable": "월드의 그 부분을 읽을 수 없습니다. 아무것도 바뀌지 않았습니다.",
+      "inside_solid": "단단한 것 안에 서 있습니다. 구덩이 가장자리의 트인 곳에서, 물이 차오를 높이에 서세요.",
+      "too_many_cells": "{0:N0}칸보다 많이 채우게 됩니다. 반경이나 깊이를 줄이세요.",
+      "no_hole": "이곳 아래에는 채울 구덩이가 없습니다. 구덩이 가장자리에서, 물이 차오를 높이에 서세요."
+    },
+    "drain": {
+      "radius_range": "반경은 1에서 {0} 사이의 정수여야 합니다.",
+      "too_short": "물은 한 번에 최대 {0}칸 높이까지 바꿀 수 있어 원형 영역에는 부족합니다. 대신 배수할 영역을 선택하세요.",
+      "no_selection": "먼저 영역을 선택하거나 주변 반경을 지정하세요: /sh drain 6",
+      "too_many_cells": "한 번에 바꿀 수 있는 최대치인 {0:N0}칸을 넘습니다. 반경을 줄이세요."
+    },
+    "replace": {
+      "cant_combine": "이 서버는 땅 편집과 물 편집을 함께 할 수 없습니다.",
+      "unreadable": "영역 일부를 읽을 수 없습니다. 아무것도 바뀌지 않았습니다.",
+      "nothing": "바꾸기를 해도 여기서는 바뀌는 것이 없습니다.",
+      "changed_meantime": "바꾸기를 해도 여기서는 바뀌는 것이 없습니다. 그 사이 해당 칸이 바뀌었습니다.",
+      "that_material": "해당 재료",
+      "would": "바꾸기를 하면 {1} {0:N0}칸이 물로 바뀝니다.",
+      "confirm_undo_off": "이 서버는 실행 취소가 꺼져 있습니다. 진행하려면: {0}",
+      "ground_refused": "월드가 땅 변경의 일부를 거부했습니다.",
+      "couldnt_finish": "변경을 끝낼 수 없었습니다.",
+      "canceled": "취소했습니다.",
+      "terrain_back": "지형을 원래대로 되돌렸습니다.",
+      "terrain_not_back": "일부 지형을 되돌리지 못했습니다.",
+      "poured_stays": "{0}을(를) 부었으며 그대로 남습니다. {1}",
+      "none_poured": "물을 붓지 않았습니다.",
+      "done": "{1} {0:N0}칸을 물로 바꿨습니다({2} 부음). 물은 흐르므로 일부가 영역 밖으로 퍼질 수 있습니다. {3}"
+    },
+    "status": {
+      "works": "이 서버에서는 물 편집이 작동합니다."
+    }
+  },
+  "commands": {
+    "description": "Kiln Shaper: /sh {0}",
+    "nodes": {
+      "use": "Kiln Shaper 사용",
+      "bases": "건축 권한이 있는 기지 안에서 편집",
+      "props": "Kiln Shaper로 소품 놓기, 옮기기, 제거",
+      "props_refund": "Kiln Shaper로 놓은 소품을 해체하면 아이템을 돌려받음",
+      "schematics_import": "서버로 설계도 가져오기",
+      "share": "Crucible 코드로 Crucible에 설계도 공유",
+      "chests": "전리품 상자 설정",
+      "zones": "Architect 구역 설정",
+      "tuning": "도구 및 블록 조정 변경",
+      "water_fill": "Kiln Shaper로 물 추가(//set water, //fill water)",
+      "water_drain": "Kiln Shaper로 물 빼기(//drain)",
+      "admin": "Kiln Shaper 관리자: 모든 기지, 보호 대상, 관리자 한도"
+    },
+    "sh_usage": "<동작> [단어]",
+    "sh_description": "Kiln Shaper: 월드를 선택하고 다듬습니다. /sh help로 동작 목록을 볼 수 있습니다."
+  },
+  "ops": {
+    "altar": {
+      "name": "Architect 제단",
+      "usage": "altar uncounted=on hidden=on noTeleport=on (불꽃 제단을 조준)"
+    },
+    "arch": {
+      "name": "아치",
+      "usage": "arch <재료 또는 혼합> [반경] [높이] [thickness=<칸>]",
+      "doesnt_fit": "이 크기로는 아치를 만들 수 없습니다."
+    },
+    "brush": {
+      "name": "브러시 획(샘플 하나)",
+      "usage": "brush [add|dig|smooth|paint|flatten|replace] [크기] [세기 0-1] [재료] [edge=firm|fading|soft] [mask=…] [from=재료] [y=높이] [at=x,y,z]",
+      "release_needs_stroke": "브러시를 놓으려면 획이 필요합니다.",
+      "stroke_finished": "브러시 획을 마쳤습니다.",
+      "aim_at_spot": "브러시를 칠할 곳을 조준하세요.",
+      "size_limit": "소속 그룹은 크기 {0}까지의 브러시를 사용할 수 있습니다.",
+      "kept": "브러시 설정을 유지했습니다.",
+      "set": "브러시 설정: {0}.",
+      "yours": "현재 브러시: {0}.",
+      "item_on_its_way": "셰이퍼 브러시가 가방으로 지급되는 중입니다.",
+      "item_given": "셰이퍼 브러시가 가방에 들어 있습니다.",
+      "item_given_hold": "셰이퍼 브러시가 가방에 들어 있습니다. 손에 들고 다듬으세요.",
+      "bag_full": "가방이 가득 차서 브러시를 받을 수 없습니다. 설정은 저장했습니다.",
+      "give_failed": "{0} 설정은 저장했습니다.",
+      "hold_to_shape": "셰이퍼 브러시를 손에 들고 다듬으세요.",
+      "outside_world": "브러시 위치가 월드의 칸 범위를 벗어났습니다.",
+      "bad_ray": "브러시 조준은 점과 방향이어야 합니다: ray=x,y,z,dx,dy,dz.",
+      "bad_lift": "브러시 높이는 -{0}에서 {0} 사이의 정수여야 합니다.",
+      "aim_unknown": "서버가 지금 조준한 곳을 알 수 없습니다. 조금 더 가까이 조준한 뒤 다시 시도하세요.",
+      "bad_at": "브러시 위치는 정수 칸 좌표 세 개여야 합니다: at=x,y,z.",
+      "preview_needs_spot": "브러시 미리보기를 보려면 한 지점을 조준하거나 영역을 선택하세요.",
+      "too_big_for_one_dab": "브러시가 너무 커서 한 번에 다듬을 수 없습니다. 크기를 줄이세요.",
+      "too_far": "너무 멀어서 브러시를 쓸 수 없습니다.",
+      "nothing_hit": "땅을 조준해 브러시를 쓰세요.",
+      "bad_kind": "브러시 종류로 올리기, 파기, 다듬기, 칠하기, 평탄화, 바꾸기 중 하나를 고르세요.",
+      "bad_edge": "브러시 가장자리를 고르세요: firm, fading 또는 soft.",
+      "bad_from": "바꾸기 브러시가 바꿀 재료를 고르세요.",
+      "needs_from": "from=재료 형식으로 바꿀 재료를 고르세요.",
+      "unknown_key": "//brush는 \"{0}=\"을(를) 알 수 없습니다. //brush [도구] [크기] [세기] [재료] [edge=…] [mask=…] [from=…] [y=…] 형식으로 입력하세요.",
+      "one_tool": "브러시 도구를 하나만 고르세요: add, dig, smooth, paint, flatten 또는 replace.",
+      "strength_once": "세기는 한 번만 입력하세요: 0.5 또는 50%.",
+      "too_many_numbers": "숫자가 하나 너무 많습니다. //brush [도구] [크기] [세기] [재료] 형식으로 입력하세요.",
+      "unknown_word": "\"{0}\"은(는) 브러시 도구, 크기, 세기, 가장자리, 재료 중 어느 것도 아닙니다. //brush [도구] [크기] [세기] [재료] 형식으로 입력하세요.",
+      "strength_range": "세기는 0~1 또는 0%~100%로 입력하세요(0.5와 50%는 같습니다).",
+      "label": {
+        "add": "올리기",
+        "dig": "파기",
+        "smooth": "다듬기",
+        "flatten": "평탄화",
+        "paint": "칠하기",
+        "replace": "재료 바꾸기"
+      },
+      "kind": {
+        "add": "올리기",
+        "dig": "파기",
+        "smooth": "다듬기",
+        "paint": "칠하기",
+        "flatten": "평탄화",
+        "replace": "바꾸기"
+      },
+      "kind_name": {
+        "add": "올리기",
+        "dig": "파기",
+        "smooth": "다듬기",
+        "paint": "칠하기",
+        "flatten": "평탄화",
+        "replace": "바꾸기"
+      },
+      "describe": {
+        "size": "크기 {0:0.##}",
+        "strength": "세기 {0:0%}",
+        "edge": {
+          "firm": "단단한 가장자리",
+          "fading": "흐려지는 가장자리",
+          "soft": "부드러운 가장자리"
+        },
+        "replacing": "{0} 바꾸기",
+        "only": "{0}만",
+        "levels_to": "y={0}(으)로 평탄화",
+        "mix": "{0} 혼합",
+        "and": "{0} 및 {1}"
+      },
+      "status": "{0} · {1:0.##}",
+      "click_hint": "왼쪽 클릭을 누른 채 다듬기, 획 하나가 실행 취소 한 단계",
+      "draft_name": "브러시: {0}"
+    },
+    "ceiling": {
+      "name": "천장",
+      "usage": "ceiling <재료 또는 혼합>"
+    },
+    "chest": {
+      "name": "전리품 상자",
+      "usage": "chest action=place|apply|edit|clear [chest=<상자>] [x=<미터> y=<미터> z=<미터>] loot=<선택> [look=<선택>]"
+    },
+    "chest_catalog": {
+      "name": "전리품 상자",
+      "usage": "chest-catalog [chest=<상자>]"
+    },
+    "chest_get": {
+      "name": "전리품 상자",
+      "usage": "chest-get [chest=<상자>]"
+    },
+    "chest_jump": {
+      "name": "전리품 상자",
+      "usage": "chest-jump [chest=<상자>]"
+    },
+    "chest_list": {
+      "name": "전리품 상자",
+      "usage": "chest-list [chest=<상자>]"
+    },
+    "cone": {
+      "name": "원뿔",
+      "usage": "cone <재료 또는 혼합> [반경] [높이]",
+      "doesnt_fit": "이 크기로는 원뿔을 만들 수 없습니다."
+    },
+    "contract": {
+      "name": "선택 영역 줄이기",
+      "usage": "contract <칸> [up|down|north|south|east|west|all]"
+    },
+    "copy": {
+      "name": "복사",
+      "usage": "copy [props=no]"
+    },
+    "curve": {
+      "name": "곡선",
+      "usage": "curve [add|undo|move|close|open|round|flat|thicker|thinner|clear] [x y z] [radius=] [width=] [height=] [size=] [point=]"
+    },
+    "cut": {
+      "name": "잘라내기",
+      "usage": "cut [props=no] [confirm]"
+    },
+    "cyl": {
+      "name": "원기둥",
+      "usage": "cyl <재료 또는 혼합> [반경] [높이]",
+      "doesnt_fit": "이 크기로는 원기둥을 만들 수 없습니다."
+    },
+    "drain": {
+      "name": "물 빼기",
+      "usage": "drain [반경]"
+    },
+    "ellipsoid": {
+      "name": "타원체",
+      "usage": "ellipsoid <재료 또는 혼합> [반경] [높이]",
+      "doesnt_fit": "이 크기로는 타원체를 만들 수 없습니다."
+    },
+    "excavate": {
+      "name": "파내기",
+      "usage": "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]",
+      "bad_filter": "ground, blocks, all 중 무엇을 파낼지 고르세요."
+    },
+    "expand": {
+      "name": "선택 영역 늘리기",
+      "usage": "expand <칸> [up|down|north|south|east|west|all]"
+    },
+    "fill": {
+      "name": "구덩이 채우기",
+      "usage": "fill <재료> <반경> [깊이]",
+      "pick_material": "재료를 고르세요.",
+      "say_radius": "채울 범위를 지정하세요: //fill <재료> <반경> [깊이]",
+      "pos_not_a_cell": "pos=는 칸 좌표여야 합니다: x,y,z.",
+      "where_are_you": "Kiln Shaper가 지금 플레이어의 위치를 알 수 없습니다. 잠시 후 다시 시도하세요.",
+      "not_air": "공기가 아닌 재료로 채우세요.",
+      "past_edge": "월드 경계를 벗어났습니다.",
+      "too_far": "채우기 범위가 너무 넓어 한 번에 살펴볼 수 없습니다. 반경이나 깊이를 줄이세요.",
+      "unreadable_loaded": "월드의 그 부분을 읽을 수 없습니다(로드되어 있나요?). 아무것도 바뀌지 않았습니다.",
+      "unreadable": "월드의 그 부분을 읽을 수 없습니다. 아무것도 바뀌지 않았습니다.",
+      "inside_solid": "단단한 것 안에 서 있습니다. 구덩이 가장자리의 트인 곳에서, 채우고 싶은 높이에 서세요.",
+      "too_many_cells": "{0:N0}칸보다 많이 채우게 됩니다. 한 번에 최대 {0:N0}칸까지 바꿀 수 있으니 반경이나 깊이를 줄이세요.",
+      "no_hole": "이곳 아래에는 채울 구덩이가 없습니다. 구덩이 가장자리에서, 채우고 싶은 높이에 서세요.",
+      "would_one": "구덩이 채우기로 {0:N0}칸을 채웁니다.",
+      "would_other": "구덩이 채우기로 {0:N0}칸을 채웁니다.",
+      "filled_one": "{0:N0}칸을 채웠습니다.",
+      "filled_other": "{0:N0}칸을 채웠습니다.",
+      "undo_takes_back": "//undo로 되돌릴 수 있습니다."
+    },
+    "flatten": {
+      "name": "땅 평탄화",
+      "usage": "flatten [바닥 위 높이(칸)] [y=<칸 높이>] [strength=0.01-1]"
+    },
+    "flip": {
+      "name": "대칭",
+      "usage": "flip [east-west|north-south|up-down]",
+      "bad_axis": "대칭할 방향으로 east-west, north-south, up-down 중 하나를 고르세요."
+    },
+    "floor": {
+      "name": "바닥",
+      "usage": "floor <재료 또는 혼합>"
+    },
+    "help": {
+      "name": "도움말",
+      "usage": "help [그룹|동작] [페이지]"
+    },
+    "history": {
+      "name": "기록",
+      "usage": "history [offset=<n>] [limit=<n>]",
+      "none": "실행 취소할 변경이 없습니다.",
+      "can_undo_one": "변경 {0}개를 실행 취소할 수 있습니다.",
+      "can_undo_other": "변경 {0}개를 실행 취소할 수 있습니다.",
+      "can_redo": "{0}개를 다시 실행할 수 있습니다.",
+      "gone_after_restart": "서버를 재시작하면 기록이 사라집니다."
+    },
+    "hollow": {
+      "name": "속 비우기",
+      "usage": "hollow [벽 두께(칸)]"
+    },
+    "hollowsphere": {
+      "name": "속 빈 구",
+      "usage": "hollowsphere <재료 또는 혼합> [반경] [thickness=<칸>]",
+      "doesnt_fit": "이 크기로는 속 빈 구를 만들 수 없습니다."
+    },
+    "kept": {
+      "name": "유지 구역",
+      "usage": "kept [offset=<n>] [limit=<n>]",
+      "none": "Kiln Shaper의 유지 편집이 기지 밖에 보관 중인 구역이 없습니다.",
+      "areas_one": "Kiln Shaper의 유지 편집이 기지 밖에 구역 {0}개를 보관 중입니다. 구역마다 월드 목록에 불꽃 제단이 하나씩 더 표시됩니다.",
+      "areas_other": "Kiln Shaper의 유지 편집이 기지 밖에 구역 {0}개를 보관 중입니다. 구역마다 월드 목록에 불꽃 제단이 하나씩 더 표시됩니다.",
+      "yours": "그중 {0}개가 내 구역입니다.",
+      "release_hint": "더 필요 없는 구역은 해제하세요(/sh release <번호>)."
+    },
+    "line": {
+      "name": "굵은 선",
+      "usage": "line <재료 또는 혼합> [thickness=<칸>]",
+      "doesnt_fit": "이 크기로는 굵은 선을 만들 수 없습니다."
+    },
+    "lower": {
+      "name": "땅 내리기",
+      "usage": "lower [칸]"
+    },
+    "masonry": {
+      "name": "석조",
+      "usage": "masonry <재료 또는 혼합> [solid|walls|floor|round|roundwalls|roundfloor] [anchor=x,y,z]",
+      "bad_anchor": "기준점은 10,4,-3 같은 칸 좌표입니다.",
+      "bad_kind": "\"{0}\"은(는) 석조 모양이 아닙니다."
+    },
+    "move": {
+      "name": "이동",
+      "usage": "move <칸> [방향] [props=no] [confirm]"
+    },
+    "outline": {
+      "name": "외곽선",
+      "usage": "outline <재료 또는 혼합>"
+    },
+    "overlay": {
+      "name": "윗면 덮기",
+      "usage": "overlay <재료 또는 혼합>"
+    },
+    "panel_catalog": {
+      "name": "재료",
+      "usage": "panel.catalog"
+    },
+    "paste": {
+      "name": "붙여넣기",
+      "usage": "paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"
+    },
+    "pos1": {
+      "name": "모서리 1",
+      "usage": "pos1 [x y z]"
+    },
+    "pos2": {
+      "name": "모서리 2",
+      "usage": "pos2 [x y z]"
+    },
+    "prop_delete": {
+      "name": "소품 제거",
+      "usage": "prop-delete [선택 영역 또는 조준한 소품] [confirm]"
+    },
+    "prop_duplicate": {
+      "name": "소품 복사",
+      "usage": "prop-duplicate [선택 영역 또는 조준한 소품]"
+    },
+    "prop_move": {
+      "name": "소품 이동",
+      "usage": "prop-move [선택 영역 또는 조준한 소품] [confirm]"
+    },
+    "prop_place": {
+      "name": "소품 놓기",
+      "usage": "prop-place [선택 영역 또는 조준한 소품]"
+    },
+    "prop_rotate": {
+      "name": "소품 회전",
+      "usage": "prop-rotate [선택 영역 또는 조준한 소품] [confirm]"
+    },
+    "props_hammer": {
+      "name": "망치 재료",
+      "usage": "props-hammer [재료]"
+    },
+    "props_held": {
+      "name": "되돌려 놓기",
+      "usage": "props-held drop=<토큰>"
+    },
+    "props_list": {
+      "name": "소품",
+      "usage": "props-list"
+    },
+    "props_materials": {
+      "name": "망치 재료 목록",
+      "usage": "props-materials"
+    },
+    "props_select": {
+      "name": "소품",
+      "usage": "props-select"
+    },
+    "props_walls": {
+      "name": "소품",
+      "usage": "props-walls [look.x look.y look.z]"
+    },
+    "pyramid": {
+      "name": "피라미드",
+      "usage": "pyramid <재료 또는 혼합> [반경] [높이]",
+      "doesnt_fit": "이 크기로는 피라미드를 만들 수 없습니다."
+    },
+    "raise": {
+      "name": "땅 올리기",
+      "usage": "raise [칸] [material=...]"
+    },
+    "redo": {
+      "name": "다시 실행",
+      "usage": "redo [단계 수|to=<변경>]"
+    },
+    "release": {
+      "name": "구역 해제",
+      "usage": "release <구역 번호|selection>",
+      "which": "해제할 구역을 지정하세요. /sh kept에 나오는 번호를 입력하면 됩니다.",
+      "selection_admins_only": "선택 영역은 관리자만 해제할 수 있습니다. 내 구역 중 하나를 번호로 고르세요.",
+      "no_such_area": "{0}번 구역은 없습니다. /sh kept로 목록을 확인하세요.",
+      "not_yours": "다른 사람의 편집이 이 구역을 유지하고 있습니다. 관리자에게 해제를 요청하세요.",
+      "confirm": "이 저장된 구역을 해제할까요? 다음 재시작 때 그곳의 땅이 게임이 처음 만든 상태로 돌아갑니다.",
+      "marker": "저장된 구역 해제",
+      "done": "해제했습니다. 기지에 포함되지 않는 한, 다음 재시작 때 그곳의 땅이 게임이 처음 만든 상태로 돌아갑니다. 그곳에서 파거나 지은 것도 더 이상 유지되지 않습니다."
+    },
+    "replace": {
+      "name": "바꾸기",
+      "usage": "replace <바꿀 재료> <재료 또는 혼합>"
+    },
+    "rotate": {
+      "name": "회전",
+      "usage": "rotate <90|180|270>",
+      "bad_turn": "90, 180, 270도 중 하나로 회전하세요."
+    },
+    "schem": {
+      "name": "설계도",
+      "usage": "blueprint list|save <이름>|load <이름 또는 코드>|paste <이름>|pull <이름> [library]",
+      "bad_name": "설계도에 짧은 이름을 붙이세요. 공백 대신 _를 쓰세요.",
+      "bad_action": "blueprint list, save, load, paste, pull 중 하나를 고르세요.",
+      "other_block_size": "이 설계도는 다른 블록 크기를 사용합니다.",
+      "unavailable": "이 서버에서는 아직 설계도를 사용할 수 없습니다.",
+      "not_found": "{0}(이)라는 설계도를 찾을 수 없습니다. blueprint list를 입력해 보세요.",
+      "too_big": "설계도 하나에 담기에는 너무 큽니다. 설계도에는 최대 {0:N0}칸까지 담을 수 있습니다. 더 작은 부분을 저장하거나 복사와 붙여넣기를 사용하세요.",
+      "object_outside": "설계도 범위 밖에 오브젝트가 있습니다. 다른 파일을 선택하세요.",
+      "too_large_to_keep": "설계도가 너무 커서 보관할 수 없습니다. 더 작게 선택하세요.",
+      "saved_replaced": "'{0}'을(를) 저장했습니다(이전 설계도를 대체함).",
+      "saved": "'{0}'을(를) 저장했습니다({1:N0}칸, 오브젝트 {2:N0}개).",
+      "pull_preview": "{0}을(를) 내 PC로 복사합니다.",
+      "pulling": "설계도를 내 PC로 복사하는 중...",
+      "save_no_preview": "설계도 저장은 월드를 바꾸지 않습니다. 바로 저장하세요.",
+      "none": "아직 설계도가 없습니다. blueprint save <이름>을 사용하세요.",
+      "list": "설계도: {0}.",
+      "fetch_preview": "공유된 설계도를 가져옵니다. 먼저 불러온 다음 붙여넣기를 미리보기 하세요.",
+      "fetching": "공유된 설계도를 가져오는 중...",
+      "ready_to_load": "{0}을(를) 불러올 준비가 되었습니다. paste로 배치하세요.",
+      "loaded": "{0}을(를) 불러왔습니다. paste로 배치하세요."
+    },
+    "sel": {
+      "name": "선택",
+      "usage": "sel [clear|box|sphere|cylinder|outline|curve [round|flat]]",
+      "cleared": "선택을 해제했습니다.",
+      "pick_shape": "도형을 고르세요: box, sphere, cylinder, outline 또는 curve. 또는 clear를 입력하세요.",
+      "shape_not_ready": "{0} 선택은 아직 준비되지 않았습니다.",
+      "next_shape": "새 선택은 {0}(으)로 만들어집니다. 모서리 두 개를 지정하세요.",
+      "pick_section": "round(관) 또는 flat(길이나 벽)을 고르세요.",
+      "curve": "곡선: {0}.",
+      "curve_mode": "곡선 모드({0}): 왼쪽 클릭으로 조준한 곳에 점을 추가하거나, 누른 채 쓸어 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮깁니다. 나머지 기능은 //curve에 있습니다."
+    },
+    "set": {
+      "name": "채우기",
+      "usage": "set <재료 또는 혼합> [mask=...] [props=no] [confirm]"
+    },
+    "share_library": {
+      "name": "서버에 저장된 설계도",
+      "usage": "share.library list|save|delete|pull <이름> [confirm]"
+    },
+    "share_pull": {
+      "name": "서버 설계도를 내 PC에 저장",
+      "usage": "share.pull"
+    },
+    "share_transfer": {
+      "name": "저장된 설계도 보내기",
+      "usage": "share.transfer"
+    },
+    "shift": {
+      "name": "선택 영역 이동",
+      "usage": "shift <칸> [up|down|north|south|east|west]"
+    },
+    "smooth": {
+      "name": "다듬기",
+      "usage": "smooth [세기 0.01-1] [material=...] [fragments=yes]",
+      "bad_fragments": "떠 있는 조각만 지우려면 fragments=yes를, 다듬으려면 fragments=no를 사용하세요."
+    },
+    "sphere": {
+      "name": "구",
+      "usage": "sphere <재료 또는 혼합> [반경]",
+      "doesnt_fit": "이 크기로는 구를 만들 수 없습니다."
+    },
+    "stack": {
+      "name": "반복 쌓기",
+      "usage": "stack <횟수> [방향] [props=no]"
+    },
+    "tapestry": {
+      "name": "색 바꾸기",
+      "usage": "tapestry <재료 또는 혼합> [from=<재료>]",
+      "not_air": "색 바꾸기에는 공기가 아닌 재료가 필요합니다."
+    },
+    "tuning": {
+      "name": "도구 설정 변경",
+      "usage": "tuning tier=<그룹> field=<설정> [part=value|override] value=<값> [confirm]"
+    },
+    "tuning_get": {
+      "name": "도구 설정",
+      "usage": "tuning.get [tier=server|admin|trusted|builder|limited]"
+    },
+    "undo": {
+      "name": "실행 취소",
+      "usage": "undo [단계 수|to=<변경>]"
+    },
+    "walls": {
+      "name": "벽",
+      "usage": "walls <재료 또는 혼합>"
+    },
+    "wand": {
+      "name": "셰이퍼 지팡이",
+      "usage": "wand [mode|off]",
+      "already_have": "가방에 이미 셰이퍼 지팡이가 있습니다. 손에 들면 셰이퍼를 사용할 수 있습니다.",
+      "given": "셰이퍼 지팡이가 가방에 들어 있습니다. 손에 들고 왼쪽 클릭으로 모서리 1, 오른쪽 클릭으로 모서리 2를 지정하고, Shift와 마우스 휠로 선택 영역을 늘리거나 줄이세요.",
+      "mode_off": "셰이퍼 모드를 껐습니다.",
+      "mode_on": "셰이퍼 모드를 켰습니다. 왼쪽 클릭으로 모서리 1, 오른쪽 클릭으로 모서리 2를 지정합니다. 끝내려면 셰이퍼 키(T)를 누르세요."
+    },
+    "water_fill": {
+      "name": "물",
+      "usage": "fill water [반경] [깊이]"
+    },
+    "water_replace": {
+      "name": "물로 바꾸기",
+      "usage": "replace <바꿀 재료> water"
+    },
+    "water_set": {
+      "name": "물",
+      "usage": "set water"
+    },
+    "water_status": {
+      "name": "물",
+      "usage": "water.status"
+    },
+    "zone": {
+      "name": "구역",
+      "usage": "zone action=set|edit|remove key=<이름> source=selection|altar noBuilding=on noGlider=on groups=admin;builders"
+    },
+    "zone_jump": {
+      "name": "구역으로 이동",
+      "usage": "zone.jump key=<구역 이름>"
+    },
+    "zone_list": {
+      "name": "구역 목록",
+      "usage": "zone.list page=<페이지>"
+    },
+    "zone_position": {
+      "name": "부활 대체 지점",
+      "usage": "zone.position"
+    },
+    "items": {
+      "shaper_wand": {
+        "name": "셰이퍼 지팡이",
+        "description": "Kiln Shaper의 측량 막대입니다. 손에 들고 왼쪽 클릭으로 모서리 1, 오른쪽 클릭으로 모서리 2를 지정하며, Shift와 마우스 휠로 선택 영역을 늘리거나 줄입니다.",
+        "source": "/sh wand 입력"
+      },
+      "shaper_brush": {
+        "name": "셰이퍼 브러시",
+        "description": "손에 들고 왼쪽 클릭으로 땅을 다듬습니다. Shift, Alt, Q와 마우스 휠로 크기, 세기, 높이를 바꾸고, //brush로 도구를 고릅니다.",
+        "source": "//brush 입력"
+      },
+      "not_available": "이 서버에서는 {0}을(를) 사용할 수 없습니다.",
+      "items_unavailable": "지금은 이 서버에서 아이템을 지급할 수 없습니다.",
+      "bag_full": "가방이 가득 찼습니다. {0}을(를) 넣을 자리를 만든 뒤 다시 시도하세요.",
+      "not_given": "{0}을(를) 지급할 수 없습니다.",
+      "not_given_because": "{0}을(를) 지급할 수 없습니다: {1}"
+    },
+    "held": {
+      "wand_input": "Kiln Shaper 지팡이",
+      "brush_input": "Kiln Shaper 브러시",
+      "size_one": "{0} × {1} × {2}칸",
+      "size_other": "{0} × {1} × {2}칸",
+      "settings_not_loaded": "Kiln Shaper 설정 파일을 불러오지 못했습니다.",
+      "corner1": "모서리 1",
+      "corner2": "모서리 2",
+      "grow": "늘리기",
+      "shaper_mode": "셰이퍼 모드",
+      "one_corner": "모서리 하나 지정됨",
+      "nothing_selected": "선택 없음",
+      "curve_points_one": "곡선 · 점 {0}개",
+      "curve_points_other": "곡선 · 점 {0}개",
+      "tool_nothing_yet": "{0}: 아직 없음",
+      "server_unreachable": "서버에 연결할 수 없습니다.",
+      "wand_hud": {
+        "selected": "셰이퍼 지팡이 · {0} · 왼쪽/오른쪽 클릭: 모서리 이동 · Shift+휠: 늘리기/줄이기",
+        "corner1_set": "셰이퍼 지팡이 · 모서리 하나 지정됨 · 오른쪽 클릭: 모서리 2",
+        "corner2_set": "셰이퍼 지팡이 · 모서리 하나 지정됨 · 왼쪽 클릭: 모서리 1",
+        "nothing": "셰이퍼 지팡이 · 선택 없음 · 왼쪽 클릭: 모서리 1 · 오른쪽 클릭: 모서리 2"
+      },
+      "brush": {
+        "shape": "모양",
+        "size": "크기",
+        "strength": "세기",
+        "height": "높이",
+        "undo": "실행 취소",
+        "redo": "다시 실행"
+      }
+    },
+    "materials": {
+      "unknown_did_you_mean": "\"{0}\"은(는) Kiln Shaper가 아는 재료가 아닙니다. {1}을(를) 찾으셨나요?",
+      "unknown": "\"{0}\"은(는) Kiln Shaper가 아는 재료가 아닙니다. 명령 뒤에 Tab을 눌러 이름 목록을 보세요.",
+      "no_water": "물은 /sh set water, /sh fill water, /sh replace <재료> water, /sh drain으로만 따로 다룹니다. 여기서는 섞거나 사용할 수 없습니다.",
+      "pick": "재료를 고르세요.",
+      "pick_from": "바꿀 재료를 고르세요.",
+      "mix_too_many": "혼합에는 재료를 최대 {0}개까지 넣을 수 있습니다.",
+      "bad_weight": "\"{0}\"은(는) 비율이 붙은 재료 형식(예: 12:3)이 아닙니다.",
+      "bad_mask": "\"{0}\"은(는) Kiln Shaper가 칸을 고르는 기준으로 쓸 수 없습니다."
+    },
+    "numbers": {
+      "whole_from": "{0}은(는) {1} 이상의 정수여야 합니다.",
+      "whole_range": "{0}은(는) {1}에서 {2} 사이의 정수여야 합니다.",
+      "number_from": "{0}은(는) {1} 이상의 숫자여야 합니다.",
+      "number_range": "{0}은(는) {1}에서 {2} 사이의 숫자여야 합니다.",
+      "thickness": "두께",
+      "strength": "세기",
+      "size": "크기",
+      "height": "높이",
+      "cells": "칸 수"
+    },
+    "objects": {
+      "guarded_kept_one": "불꽃 제단 또는 보호 대상 {0:N0}개를 제자리에 두었습니다.",
+      "guarded_kept_other": "불꽃 제단 또는 보호 대상 {0:N0}개를 제자리에 두었습니다.",
+      "guarded_left_out_one": "불꽃 제단 또는 보호 대상 {0:N0}개를 제외했습니다.",
+      "guarded_left_out_other": "불꽃 제단 또는 보호 대상 {0:N0}개를 제외했습니다.",
+      "no_props_change": "오브젝트는 그대로 두었습니다. 여기서는 오브젝트를 바꿀 수 없습니다.",
+      "no_props_place": "오브젝트는 제외했습니다. 여기서는 오브젝트를 놓을 수 없습니다.",
+      "temporary_keeps": "오브젝트는 그대로 두었습니다. 임시 편집은 오브젝트를 제거하지 않습니다.",
+      "special_kept_one": "특수 설정이 있는 오브젝트 {0:N0}개를 제자리에 두었습니다. 포함하려면 설정을 지우세요.",
+      "special_kept_other": "특수 설정이 있는 오브젝트 {0:N0}개를 제자리에 두었습니다. 포함하려면 설정을 지우세요.",
+      "uneven_kept_one": "고르지 않게 늘어난 오브젝트 {0:N0}개를 제자리에 두었습니다. 셰이퍼는 그 모양을 다시 놓을 수 없습니다.",
+      "uneven_kept_other": "고르지 않게 늘어난 오브젝트 {0:N0}개를 제자리에 두었습니다. 셰이퍼는 그 모양을 다시 놓을 수 없습니다.",
+      "uneven_left_out_one": "고르지 않게 늘어난 오브젝트 {0:N0}개를 제외했습니다. 셰이퍼는 그 모양을 놓을 수 없습니다.",
+      "uneven_left_out_other": "고르지 않게 늘어난 오브젝트 {0:N0}개를 제외했습니다. 셰이퍼는 그 모양을 놓을 수 없습니다.",
+      "resized_kept_one": "크기가 바뀐 오브젝트 {0:N0}개를 제자리에 두었습니다. 이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "resized_kept_other": "크기가 바뀐 오브젝트 {0:N0}개를 제자리에 두었습니다. 이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "resized_left_out_one": "크기가 바뀐 오브젝트 {0:N0}개를 제외했습니다. 이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "resized_left_out_other": "크기가 바뀐 오브젝트 {0:N0}개를 제외했습니다. 이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "emptied_one": "수납함 {0:N0}개를 제거하면 안에 든 아이템도 사라집니다. 실행 취소하면 아이템이 돌아옵니다.",
+      "emptied_other": "수납함 {0:N0}개를 제거하면 안에 든 아이템도 사라집니다. 실행 취소하면 아이템이 돌아옵니다.",
+      "copied_empty": "수납함은 빈 채로 복사됩니다. 아이템은 원본에 남습니다.",
+      "undo_unstretched_one": "고르지 않게 늘어난 오브젝트 {0:N0}개는 실행 취소하면 늘어나지 않은 모양으로 돌아옵니다.",
+      "undo_unstretched_other": "고르지 않게 늘어난 오브젝트 {0:N0}개는 실행 취소하면 늘어나지 않은 모양으로 돌아옵니다.",
+      "undo_normal_size_one": "크기가 바뀐 오브젝트 {0:N0}개는 실행 취소하면 기본 크기로 돌아옵니다. 이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "undo_normal_size_other": "크기가 바뀐 오브젝트 {0:N0}개는 실행 취소하면 기본 크기로 돌아옵니다. 이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "full_kept_one": "아이템이 든 수납함 {0:N0}개를 제자리에 두었습니다. 제거하면 안의 아이템이 사라집니다.",
+      "full_kept_other": "아이템이 든 수납함 {0:N0}개를 제자리에 두었습니다. 제거하면 안의 아이템이 사라집니다.",
+      "unchecked_kept_one": "오브젝트 {0:N0}개를 제자리에 두었습니다. 셰이퍼가 지금 아이템이 들었는지 확인할 수 없습니다.",
+      "unchecked_kept_other": "오브젝트 {0:N0}개를 제자리에 두었습니다. 셰이퍼가 지금 아이템이 들었는지 확인할 수 없습니다.",
+      "remove_anyway_one": "그래도 제거하려면: {0}",
+      "remove_anyway_other": "그래도 제거하려면: {0}",
+      "got_items": "그 사이 수납함에 아이템이 들어가서, 제거하면 아이템이 사라집니다.",
+      "cant_check_items": "셰이퍼가 지금 오브젝트에 아이템이 들었는지 확인할 수 없습니다.",
+      "go_ahead": "그래도 진행하려면: {0}",
+      "over_limit": "오브젝트 {0:N0}개를 바꾸게 됩니다. 편집 한 번의 한도는 {1:N0}개입니다. 오브젝트를 그대로 두려면 props=no를 붙이세요.",
+      "count_one": "오브젝트 {0:N0}개",
+      "count_other": "오브젝트 {0:N0}개",
+      "unreadable": "이곳의 오브젝트를 읽을 수 없습니다. 잠시 후 다시 시도하거나, 땅과 블록만 바꾸려면 props=no를 붙이세요.",
+      "remove_failed": "오브젝트 하나를 제거할 수 없습니다.",
+      "removal_failed": "오브젝트를 제거할 수 없습니다.",
+      "stayed_one": "그 사이 바뀐 {0}은(는) 제자리에 두었습니다.",
+      "stayed_other": "그 사이 바뀐 {0}은(는) 제자리에 두었습니다."
+    },
+    "kernel": {
+      "nothing_to_change": "{0}(으)로 여기서 바뀌는 것이 없습니다.",
+      "would": "{0}: {1} 예정입니다.",
+      "would_in_parts": "{0}: {1} 예정입니다. 너무 커서 칸 단위로 보여 줄 수 없으며, {2:N0}개 부분으로 나눠 진행합니다.",
+      "did": "{0}: {1}.",
+      "cant": "{0}은(는) 여기서 할 수 없습니다: {1}",
+      "why": {
+        "ground_material": "땅 재료를 고르세요.",
+        "same_kind": "같은 종류(땅 또는 건축)의 재료를 고르세요.",
+        "protected": "영역 안에 보호 대상이 있습니다.",
+        "settings": "이 설정은 여기서 작동하지 않습니다."
+      },
+      "canceled": "취소했습니다.",
+      "put_back": "모두 원래대로 되돌렸습니다.",
+      "changes_remain": "일부 변경이 남아 있습니다. 실행 취소로 되돌리세요.",
+      "select_first": "먼저 영역을 선택하세요.",
+      "stopped_partway": "중간에 멈췄습니다: {0:N0}칸 변경, {1} 제거. 실행 취소하면 되돌릴 수 있습니다.",
+      "stopped_partway_because": "중간에 멈췄습니다({0}): {1:N0}칸 변경, {2} 제거. 실행 취소하면 되돌릴 수 있습니다.",
+      "label_one": "{0}: {1:N0}칸, {2}",
+      "label_other": "{0}: {1:N0}칸, {2}",
+      "label_objects": "{0}: {1}",
+      "what": {
+        "change": "{0} 변경",
+        "changed": "{0} 변경됨",
+        "remove": "{0} 제거",
+        "removed": "{0} 제거됨",
+        "change_and_remove": "{0} 변경 및 {1} 제거",
+        "changed_and_removed": "{0} 변경 및 {1} 제거됨"
+      },
+      "counts": {
+        "added": "{0:N0}칸 추가",
+        "removed": "{0:N0}칸 제거",
+        "repainted": "{0:N0}칸 다시 칠함",
+        "cells_one": "{0:N0}칸",
+        "cells_other": "{0:N0}칸",
+        "with_parts": "{0}({1})"
+      },
+      "too_big_in_one_piece": "{0}은(는) 이렇게 큰 영역을 한 번에 처리할 수 없습니다. 더 작게 선택하거나 여러 부분으로 나누세요.",
+      "stream": {
+        "unreadable": "영역 일부를 읽을 수 없음",
+        "settings": "이 설정은 여기서 작동하지 않음",
+        "not_in_parts": "이 변경은 나눠서 진행할 수 없음"
+      }
+    },
+    "cells": {
+      "unreadable_loaded": "월드의 그 부분을 읽을 수 없습니다(로드되어 있나요?). 아무것도 바뀌지 않았습니다.",
+      "unreadable": "월드의 그 부분을 읽을 수 없습니다. 아무것도 바뀌지 않았습니다.",
+      "part_unreadable": "그곳의 월드 일부를 읽을 수 없습니다(로드되어 있나요?).",
+      "objects_unchanged": "오브젝트를 바꿀 수 없습니다.",
+      "refused_part": "월드가 이곳에서 변경의 일부를 거부했습니다(보호 구역).",
+      "unloaded": "영역 일부가 언로드됨",
+      "unloaded_nothing_changed": "영역 일부가 언로드되었습니다. 아무것도 바뀌지 않았습니다.",
+      "refused": "월드가 이곳에서 변경을 거부했습니다(보호 구역)."
+    },
+    "clipboard": {
+      "copied": "{0:N0}칸과 오브젝트 {1:N0}개를 복사했습니다.",
+      "empty": "먼저 선택 영역을 복사하거나 저장된 설계도를 불러오세요.",
+      "too_big": "너무 커서 한 번에 담을 수 없습니다. 더 작게 선택하세요.",
+      "yes_or_no": "{0}에는 yes 또는 no를 사용하세요.",
+      "int": {
+        "turn": "회전은 {0}에서 {1} 사이의 정수로 정하세요.",
+        "copies": "복사 횟수는 {0}에서 {1} 사이의 정수로 정하세요.",
+        "distance": "거리는 {0}에서 {1}칸 사이의 정수로 정하세요.",
+        "east_west": "동서 방향 이동량은 {0}에서 {1}칸 사이의 정수로 정하세요.",
+        "up_down": "상하 방향 이동량은 {0}에서 {1}칸 사이의 정수로 정하세요.",
+        "north_south": "남북 방향 이동량은 {0}에서 {1}칸 사이의 정수로 정하세요."
+      },
+      "bad_point": "올바른 붙여넣기 지점을 고르세요.",
+      "no_point": "먼저 월드에서 붙여넣기 지점을 고르세요.",
+      "bad_direction": "방향으로 east, west, north, south, up, down 중 하나를 고르세요.",
+      "bad_angle": "오브젝트의 회전 각도가 올바르지 않습니다.",
+      "preview_expired": "미리보기가 만료되었거나 바뀌었습니다. 설계도를 다시 미리보기 하세요.",
+      "bad_action": "복사, 잘라내기, 붙여넣기, 회전, 대칭, 반복 쌓기, 이동 중 하나를 고르세요.",
+      "temporary_objects": "오브젝트는 월드에 계속 남습니다. 임시를 끄거나 오브젝트를 제외하세요.",
+      "ready_to_turn": "복사한 설계도를 회전할 준비가 되었습니다.",
+      "turned": "{0}: 복사한 설계도가 준비되었습니다.",
+      "ready_to_copy": "이 선택 영역을 복사할 준비가 되었습니다.",
+      "would": "{0}: {1:N0}칸과 오브젝트 {2:N0}개를 바꿀 예정입니다.",
+      "nothing_needed": "바꿀 것이 없었습니다.",
+      "did": "{0}: {1:N0}칸과 오브젝트 {2:N0}개를 바꿨습니다.",
+      "place_failed": "오브젝트 하나를 놓을 수 없습니다.",
+      "object_changed": "오브젝트가 바뀌었습니다. 다시 선택하세요.",
+      "stopped_partway": "중간에 멈췄습니다: {0:N0}칸 변경, {1} 이동 또는 배치. 실행 취소하면 되돌릴 수 있습니다.",
+      "stopped_partway_because": "중간에 멈췄습니다({0}): {1:N0}칸 변경, {2} 이동 또는 배치. 실행 취소하면 되돌릴 수 있습니다.",
+      "unplaceable": "오브젝트 중 하나는 이 서버에 놓을 수 없습니다. props=no로 오브젝트를 제외하세요.",
+      "no_sizes": "이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다. 오브젝트를 제외하세요.",
+      "outside_checked": "오브젝트가 확인된 영역 밖으로 나갑니다. 다시 미리보기 하세요.",
+      "special_settings": "오브젝트에 특수 설정이 있습니다. 먼저 설정을 지우거나 오브젝트를 제외하세요.",
+      "container_changed": "미리보기 이후 수납함이 바뀌었습니다. 다시 미리보기 하세요.",
+      "mirror_note": "고르지 않은 오브젝트는 반대 방향을 보도록 돌아갑니다. 모양 자체는 대칭할 수 없습니다.",
+      "too_far": "범위가 너무 멉니다. 더 가까운 지점이나 더 작은 영역을 고르세요.",
+      "unreadable_blueprint": "저장된 설계도를 읽을 수 없습니다. 다른 설계도를 고르세요."
+    },
+    "words": {
+      "size_one": "{0} × {1} × {2}칸({3:0.##} × {4:0.##} × {5:0.##} m), 총 {6:N0}칸",
+      "size_other": "{0} × {1} × {2}칸({3:0.##} × {4:0.##} × {5:0.##} m), 총 {6:N0}칸",
+      "selection": "선택: {0}, {1}.",
+      "nothing_selected": "선택된 것이 없습니다.",
+      "over_limit": "한 번에 바꿀 수 있는 양({0:N0}칸)보다 많습니다.",
+      "shape": {
+        "box": "상자",
+        "sphere": "구",
+        "cylinder": "원기둥",
+        "outline": "외곽선",
+        "curve": "곡선",
+        "unknown": "알 수 없음"
+      },
+      "shape_name": {
+        "box": "상자",
+        "sphere": "구",
+        "cylinder": "원기둥",
+        "outline": "외곽선",
+        "curve": "곡선",
+        "unknown": "알 수 없음"
+      },
+      "face": {
+        "west": "west",
+        "east": "east",
+        "down": "down",
+        "up": "up",
+        "north": "north",
+        "south": "south"
+      }
+    },
+    "job": {
+      "not_undoable": "너무 커서 실행 취소 기록에 남길 수 없었습니다.",
+      "stopped_partway": "중간에 멈췄습니다: {0:N0}칸 변경. 실행 취소하면 되돌릴 수 있습니다.",
+      "stopped_partway_because": "중간에 멈췄습니다({0}): {1:N0}칸 변경. 실행 취소하면 되돌릴 수 있습니다.",
+      "canceled_put_back": "취소했습니다. 바뀐 것은 모두 원래대로 돌아왔습니다.",
+      "canceled_not_all_put_back": "취소했습니다. 바뀐 것 중 일부는 되돌리지 못했습니다.",
+      "world_refused": "월드가 변경을 거부했습니다."
+    },
+    "pos": {
+      "bad_cell": "모서리를 정수 세 개로 지정하세요: x y z.",
+      "no_position": "월드 안에 서 있거나, 모서리를 x y z로 지정하세요.",
+      "set": "모서리 {0}을(를) {1}에 지정했습니다."
+    },
+    "resize": {
+      "bad_cells": "칸 수를 정수로 지정하세요.",
+      "which_way_or_all": "방향을 지정하세요: up, down, north, south, east, west 또는 all.",
+      "which_way_bad": "방향을 지정하세요: up, down, north, south, east, west.",
+      "one_way": "방향을 하나만 지정하세요: up, down, north, south, east 또는 west.",
+      "which_way": "방향을 지정하세요: up, down, north, south, east 또는 west.",
+      "past_edge": "월드 경계를 벗어납니다.",
+      "grew_one": "선택 영역을 {1} 방향으로 {0}칸 늘렸습니다.",
+      "grew_other": "선택 영역을 {1} 방향으로 {0}칸 늘렸습니다.",
+      "grew_all_one": "선택 영역을 모든 방향으로 {0}칸 늘렸습니다.",
+      "grew_all_other": "선택 영역을 모든 방향으로 {0}칸 늘렸습니다.",
+      "shrank_one": "선택 영역을 {1} 방향으로 {0}칸 줄였습니다.",
+      "shrank_other": "선택 영역을 {1} 방향으로 {0}칸 줄였습니다.",
+      "shrank_all_one": "선택 영역을 모든 방향으로 {0}칸 줄였습니다.",
+      "shrank_all_other": "선택 영역을 모든 방향으로 {0}칸 줄였습니다.",
+      "moved_one": "선택 영역을 {1} 방향으로 {0}칸 옮겼습니다.",
+      "moved_other": "선택 영역을 {1} 방향으로 {0}칸 옮겼습니다.",
+      "moved_all_one": "선택 영역을 모든 방향으로 {0}칸 옮겼습니다.",
+      "moved_all_other": "선택 영역을 모든 방향으로 {0}칸 옮겼습니다."
+    },
+    "history_step": {
+      "pick": "기록에서 변경을 고르세요.",
+      "redo_gone": "이 변경은 더 이상 다시 실행할 수 없습니다.",
+      "undo_gone": "이 변경은 더 이상 기록에 없습니다.",
+      "bad_steps": "단계 수를 1에서 {0} 사이의 정수로 지정하세요.",
+      "nothing_to_undo": "실행 취소할 것이 없습니다.",
+      "nothing_to_redo": "다시 실행할 것이 없습니다.",
+      "changes": "변경 {0}개",
+      "undo_preview_one": "{0}을(를) 실행 취소하면 약 {1:N0}칸이 바뀝니다.",
+      "undo_preview_other": "{0}을(를) 실행 취소하면 약 {1:N0}칸이 바뀝니다.",
+      "redo_preview_one": "{0}을(를) 다시 실행하면 약 {1:N0}칸이 바뀝니다.",
+      "redo_preview_other": "{0}을(를) 다시 실행하면 약 {1:N0}칸이 바뀝니다.",
+      "cells_back_one": "{0:N0}칸 원래대로",
+      "cells_back_other": "{0:N0}칸 원래대로",
+      "cells_again_one": "{0:N0}칸 다시 변경",
+      "cells_again_other": "{0:N0}칸 다시 변경",
+      "water_back": "{0} 원래대로",
+      "water_again": "{0} 다시 변경",
+      "and": "{0}, {1}",
+      "undid": "{0}을(를) 실행 취소했습니다.",
+      "redid": "{0}을(를) 다시 실행했습니다.",
+      "undid_parts": "{0}을(를) 실행 취소했습니다: {1}.",
+      "redid_parts": "{0}을(를) 다시 실행했습니다: {1}.",
+      "kept_one": "그 사이 누군가 바꾼 {0:N0}칸은 그대로 두었습니다.",
+      "kept_other": "그 사이 누군가 바꾼 {0:N0}칸은 그대로 두었습니다.",
+      "stopped_after": "{1}개 중 {0}개를 처리한 뒤 멈췄습니다."
+    }
+  },
+  "share": {
+    "permission": "서버에 저장된 설계도 관리",
+    "not_in_library": "이 설계도는 서버 보관함에 없습니다.",
+    "not_in_copies": "이 설계도는 내 서버 사본에 없습니다.",
+    "pictures": {
+      "wait": "설계도 그림을 더 불러오기 전에 잠시 기다리세요.",
+      "done": "설계도 그림입니다."
+    },
+    "library": {
+      "listed": "서버에 저장된 설계도입니다.",
+      "pulling": "이 서버 설계도를 내 PC로 복사하는 중…",
+      "bad_action": "서버 보관함 작업으로 list, save, delete, pull 중 하나를 고르세요.",
+      "wait": "서버 보관함을 다시 바꾸기 전에 잠시 기다리세요.",
+      "bad_name": "설계도 이름에는 경로가 아닌 글자, 숫자, 대시, 밑줄만 사용하세요.",
+      "confirm_remove": "서버 보관함에서 {0}을(를) 제거할까요? 아직 아무것도 바뀌지 않았습니다.",
+      "confirm_replace": "서버 보관함의 {0}을(를) 대체할까요? 아직 아무것도 바뀌지 않았습니다.",
+      "confirm_command": "다음을 입력하세요: /sh share.library {0} {1} confirm",
+      "confirm_choose": "계속하려면 확인을 선택하세요.",
+      "send_first": "먼저 이 설계도를 서버에 저장하거나 보내세요.",
+      "folder_link": "서버 설계도 폴더는 링크일 수 없습니다.",
+      "file_link": "저장된 설계도는 링크일 수 없습니다.",
+      "bad_builder": "제작자 이름이 올바르지 않습니다.",
+      "saved": "설계도를 서버 보관함에 저장했습니다.",
+      "removed": "설계도를 서버 보관함에서 제거했습니다.",
+      "save_failed": "서버가 이 설계도를 저장하지 못했습니다. 디스크가 가득 찼거나 설계도 폴더가 읽기 전용일 수 있습니다.",
+      "remove_failed": "서버가 이 설계도를 제거하지 못했습니다."
+    },
+    "pull": {
+      "too_many": "설계도 다운로드 요청이 너무 많습니다. 잠시 기다리세요.",
+      "copies": "내 서버 사본입니다.",
+      "resuming": "설계도 다운로드를 재개하는 중…",
+      "wait": "다른 설계도를 다운로드하기 전에 잠시 기다리세요.",
+      "damaged": "이 서버 설계도가 손상되어 복사할 수 없습니다. 서버 관리자에게 다시 저장해 달라고 요청하세요.",
+      "downloading": "설계도를 다운로드하는 중…",
+      "choose_library": "이 설계도를 다운로드하려면 서버 보관함을 고르세요.",
+      "ended": "설계도 다운로드가 끝났습니다.",
+      "bad_action": "설계도 다운로드 작업을 고르세요.",
+      "busy": "이미 설계도 다운로드가 진행 중입니다. 기다리거나 먼저 취소하세요.",
+      "gone": "설계도 다운로드가 종료되었습니다. 다시 시도하세요.",
+      "checking": "서버가 아직 이 설계도를 확인하고 있습니다. 잠시 기다리세요.",
+      "order": "설계도 페이지를 순서대로 다운로드하세요.",
+      "too_fast": "다운로드가 너무 빠르게 진행되고 있습니다. 잠시 후 다시 시도하세요."
+    },
+    "transfer": {
+      "canceled": "설계도 전송을 취소했습니다.",
+      "sent_replaced": "설계도를 서버로 보냈으며, 같은 이름의 내 사본을 대체했습니다. 아직 배치하지 않았습니다.",
+      "sent": "설계도를 서버로 보냈습니다. 아직 배치하지 않았습니다.",
+      "sending": "설계도를 보내는 중…",
+      "short_name": "제어 문자가 없는 더 짧은 설계도 이름을 정하세요.",
+      "cannot_keep": "서버가 이 설계도를 보관할 수 없습니다. 더 작은 설계도로 시도하세요.",
+      "bad_action": "설계도 전송 작업을 고르세요.",
+      "page_size": "설계도 페이지가 너무 크거나 비어 있습니다.",
+      "page_invalid": "설계도 페이지가 올바르지 않습니다.",
+      "page_missing": "설계도 페이지 하나가 빠졌습니다.",
+      "page_large": "설계도 페이지 하나가 너무 큽니다.",
+      "a_page_invalid": "설계도 페이지 하나가 올바르지 않습니다.",
+      "a_page_size": "설계도 페이지 하나가 너무 크거나 비어 있습니다.",
+      "checksum": "설계도 전송 크기 또는 체크섬이 올바르지 않습니다.",
+      "header_order": "설계도 헤더를 순서대로 보내세요.",
+      "header_first": "설계도 헤더를 먼저 확인해야 합니다.",
+      "order": "설계도 페이지를 순서대로 보내세요.",
+      "incomplete": "설계도 전송이 완료되지 않았습니다.",
+      "changed": "전송 중에 설계도가 바뀌었습니다. 다시 시도하세요.",
+      "busy": "이미 설계도 전송이 진행 중입니다. 기다리거나 먼저 취소하세요.",
+      "ended": "설계도 전송이 종료되었습니다. 다시 시도하세요.",
+      "too_fast": "설계도 전송이 너무 빠르게 진행되고 있습니다. 잠시 후 다시 시도하세요."
+    },
+    "files": {
+      "not_kiln": "Kiln 설계도 파일이 아닙니다.",
+      "incomplete": "설계도 파일이 너무 크거나 불완전합니다.",
+      "bytes": "설계도 파일에 빠지거나 남는 바이트가 있습니다.",
+      "over_limit": "이 설계도는 {0:N0}칸입니다. 내 한도는 {1:N0}칸입니다.",
+      "size_or_objects": "설계도가 지원되지 않는 크기나 올바르지 않은 오브젝트 수를 사용합니다.",
+      "cell_format": "설계도가 지원되지 않는 칸 형식을 사용합니다.",
+      "anchor": "설계도 기준점이 올바르지 않습니다.",
+      "object_list": "설계도 오브젝트 목록이 올바르지 않습니다.",
+      "object": "설계도 오브젝트 하나가 올바르지 않습니다.",
+      "header": "설계도 헤더가 올바르지 않습니다.",
+      "object_place": "설계도 오브젝트의 위치나 회전이 올바르지 않습니다.",
+      "object_turn": "설계도 오브젝트의 회전이 올바르지 않습니다.",
+      "fewer_cells": "설계도의 칸 수가 표시된 크기보다 적습니다.",
+      "extra_cells": "설계도에 남는 칸 데이터가 있습니다.",
+      "too_large": "설계도 파일이 너무 커서 한 번에 읽을 수 없습니다.",
+      "picture_incomplete": "설계도 그림이 불완전합니다.",
+      "picture_invalid": "설계도 그림이 올바르지 않거나 너무 큽니다.",
+      "bad_saved_name": "저장된 설계도 이름이 올바르지 않습니다.",
+      "folder_link": "설계도 폴더는 링크일 수 없습니다.",
+      "saved_link": "저장된 설계도는 링크일 수 없습니다.",
+      "key_link": "Crucible 키 파일은 링크일 수 없습니다."
+    },
+    "crucible": {
+      "not_a_code": "Crucible 코드가 아닙니다. Crucible 코드는 KS-7H2K-9M3P 같은 형태입니다.",
+      "state": {
+        "public": "Crucible에 공개됨",
+        "link": "코드가 있는 사람만",
+        "hidden": "Kiln 팀이 신고를 검토하는 동안 숨겨짐",
+        "removed": "Kiln 팀이 내림"
+      },
+      "sign_in_again": "Kiln Launcher에서 다시 로그인하세요.",
+      "name_and_tags": "짧은 이름과 설계도 태그를 최대 8개까지 정하세요.",
+      "picture_too_large": "설계도 그림이 너무 큽니다.",
+      "shared_signed_in": "Crucible에 공유했습니다. 이 Crucible 코드가 있으면 누구나 열 수 있습니다. 모두에게 보여 주려면 Crucible 페이지를 열고 List it for everyone을 선택하세요.",
+      "shared_anonymous": "Crucible에 공유했습니다. 이 Crucible 코드가 있으면 누구나 열 수 있습니다. 모두에게 공개되지는 않았습니다. 공개하려면 Crucible의 Blueprints 페이지에서 로그인한 뒤 그곳에서 파일을 공유하세요.",
+      "key_lost": "삭제 키를 저장하지 못해 이 게임에서는 제거할 수 없습니다.",
+      "key_not_saved": "삭제 키를 저장하지 못해 아무것도 공유하지 않았습니다. Kiln 설정 폴더에 쓸 수 있는지 확인하세요.",
+      "only_this_game": "공유한 게임에서만 여기서 제거할 수 있습니다. 로그인한 상태로 공유했다면 Crucible 페이지에서 제거하세요.",
+      "tag_or_search": "설계도 태그를 고르거나 검색어를 줄이세요.",
+      "sign_in_to_see": "공유한 항목을 보려면 Kiln Launcher에서 로그인하세요.",
+      "too_many": "Crucible이 설계도를 너무 많이 보냈습니다.",
+      "bad_size": "Crucible이 올바르지 않은 설계도 크기를 보냈습니다.",
+      "bad_text": "Crucible이 올바르지 않은 텍스트를 보냈습니다.",
+      "too_large": "Crucible에서 받은 설계도가 너무 큽니다.",
+      "too_slow": "Crucible의 응답이 너무 늦습니다. 연결을 확인하고 다시 시도하세요.",
+      "unreachable": "Crucible에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
+      "under_review": "Kiln 팀이 신고를 검토하는 동안에는 모두에게 공개할 수 없습니다.",
+      "quota": "Crucible 공간이 가득 찼습니다(20 GB). 더 이상 공유하지 않는 건축물을 제거해 공간을 확보하세요.",
+      "slow_down": "Crucible이 다른 건축물을 받느라 바쁩니다. 1분 후 다시 시도하세요.",
+      "not_found": "이 Crucible 코드에 해당하는 설계도가 없습니다. 코드를 확인하세요. Kiln 팀이 신고를 검토하는 동안 설계도가 숨겨졌을 수도 있습니다.",
+      "gone": "이 설계도는 Crucible에서 제거되었습니다.",
+      "forbidden": "이 계정은 지금 Crucible에 공유할 수 없습니다.",
+      "too_big": "이 설계도는 Crucible에 공유하기에 너무 큽니다(최대 8 MB).",
+      "unreadable": "Crucible이 이 설계도를 읽지 못했습니다.",
+      "refused": "Crucible이 이 설계도를 받지 않습니다.",
+      "too_many_requests": "Crucible에 요청이 너무 많습니다. 잠시 기다린 뒤 다시 시도하세요.",
+      "busy": "Crucible이 바쁘거나 중단되었습니다. 몇 분 후 다시 시도하세요.",
+      "failed": "Crucible이 지금은 처리할 수 없습니다. 나중에 다시 시도하세요."
+    },
+    "panel": {
+      "start": "저장된 설계도를 고르거나, Crucible을 둘러보거나, Crucible 코드를 입력하세요.",
+      "canceled": "설계도 작업을 취소했습니다. 아무것도 배치하지 않았습니다.",
+      "wait": "현재 설계도 작업이 끝날 때까지 기다리세요.",
+      "failed": "설계도 작업을 끝내지 못했습니다. 다시 시도하세요.",
+      "server_not_ready": "서버가 준비되지 않았습니다. 잠시 후 다시 시도하세요.",
+      "server_slow": "서버의 응답이 너무 늦습니다. 다시 시도하세요.",
+      "checking": "설계도를 확인하는 중…",
+      "ready": "설계도가 준비되었습니다. 배치할 곳을 고른 다음 미리보기를 확인하세요.",
+      "not_personal": "개인 보관함에서 설계도를 고르세요.",
+      "sending": "설계도를 보내는 중… {1:N0}바이트 중 {0:N0}바이트",
+      "fetching": "Crucible에서 설계도를 가져오는 중…",
+      "code_saved_replaced": "{0}을(를) 저장했으며, 같은 이름의 사본을 대체했습니다. 사용하려면 설계도 목록을 새로 고치세요.",
+      "code_saved": "{0}을(를) 보관함에 저장했습니다. 사용하려면 설계도 목록을 새로 고치세요.",
+      "pick_pull": "내 PC로 복사할 저장된 설계도를 고르세요.",
+      "no_share": "이 서버에서는 설계도를 공유할 수 없습니다.",
+      "press_share": "“{0}”을(를) 공유하려면 Crucible에 공유를 누르세요.",
+      "pick_share": "먼저 공유할 설계도를 고르세요.",
+      "sharing": "Crucible에 공유하는 중…",
+      "share_stopped": "Crucible이 응답하기 전에 공유가 중단되었습니다. 다시 시도하세요.",
+      "list_how": "Crucible 페이지에서 로그인한 뒤 이 파일을 고르세요: {0}. 그림을 요청하면: {1}",
+      "nothing_to_remove": "제거할 것이 없습니다.",
+      "removing": "Crucible에서 제거하는 중…",
+      "removed": "Crucible에서 제거했습니다. 코드 {0}은(는) 더 이상 작동하지 않지만, 다른 사람이 저장한 사본은 계속 사용할 수 있습니다.",
+      "already_gone": "{0}은(는) 이미 Crucible에서 사라졌습니다.",
+      "remove_stopped": "Crucible이 응답하기 전에 제거가 중단되었습니다. 다시 시도하세요.",
+      "finding_own": "공유한 항목을 찾는 중…",
+      "none_from_game": "아직 이 게임에서 공유한 항목이 없습니다.",
+      "from_game": "이 게임에서 공유한 항목입니다. 코드를 복사하거나 공유를 제거하세요.",
+      "none_from_account": "아직 내 Crucible 계정에서 공유한 항목이 없습니다.",
+      "none_found": "Crucible에서 설계도를 찾지 못했습니다.",
+      "pick_found": "보관함에 저장할 설계도를 고르세요."
+    },
+    "tools": {
+      "title": "저장된 설계도",
+      "share": "Crucible에 공유",
+      "share_how": "Crucible 코드를 바로 받습니다. 코드를 받은 사람은 누구나 이 건축물을 열 수 있으며, Crucible에 모두에게 공개되지는 않습니다. 로그인이 필요 없습니다.",
+      "share_as_is": "파일은 저장된 이름, 설명, 제작자 정보를 그대로 담아 공유됩니다. 직접 만들었거나 공유해도 되는 건축물만 공유하세요.",
+      "list": "모두에게 공개",
+      "list_how": "Crucible에서 모두에게 공개하려면 Crucible의 Blueprints 페이지에서 로그인한 뒤 그곳에서 파일을 공유하세요.",
+      "file": "설계도 파일: {0}",
+      "copy_path": "파일 경로 복사",
+      "picture_file": "그림 파일: {0}",
+      "copy_picture": "그림 경로 복사",
+      "open_blueprints": "Crucible의 Blueprints 페이지 열기",
+      "shared": "Crucible에 공유됨",
+      "code": "Crucible 코드: {0}",
+      "copy_code": "Crucible 코드 복사",
+      "open_page": "Crucible 페이지 열기",
+      "remove": "Crucible에서 제거",
+      "export": "데이터 팩용으로 내보내기",
+      "once": "월드당 한 번",
+      "on_request": "요청 시",
+      "on_event": "이벤트 발생 시",
+      "build_request": "건축 요청",
+      "other_event": "기타 이벤트(모드 제작자용)",
+      "exact_event": "정확한 이벤트 이름 사용",
+      "event_name": "이벤트 이름",
+      "exact_name": "정확한 이름",
+      "mod_raises": "모드가 이 이벤트를 발생시켜야 합니다. 셰이퍼는 게임 이벤트를 추측하지 않습니다.",
+      "place_at": "이 지점에 배치(미터)",
+      "height": "높이",
+      "keep_blocks": "기존 블록 유지",
+      "place_again": "요청할 때마다 다시 배치",
+      "creates": "{0} 아래에 새 폴더를 만듭니다. 그 안의 structures 및 content 폴더를 데이터 팩에 추가하세요. 이 월드에는 아무것도 배치하지 않습니다.",
+      "write": "데이터 팩 파일 만들기",
+      "saved_in": "데이터 팩 파일을 {0}에 저장했습니다"
+    },
+    "gallery": {
+      "mine": "내가 공유한 항목",
+      "copies": "내 서버 사본",
+      "find": "설계도 찾기",
+      "all": "모든 설계도",
+      "search": "검색 / 새로 고침",
+      "from_game": "이 게임에서 공유한 항목(링크 전용):",
+      "unnamed": "설계도",
+      "card": "오브젝트 {0:N0}개 · {1} · 다운로드 {2:N0}회 · {3}",
+      "save": "내 보관함에 저장",
+      "hidden": "Kiln 팀이 신고를 검토하는 동안 숨겨졌습니다. 그때까지 저장할 수 없습니다.",
+      "removed": "Kiln 팀이 이 설계도를 내렸습니다. 코드는 더 이상 작동하지 않습니다.",
+      "first": "첫 페이지",
+      "next": "다음 페이지"
+    },
+    "server": {
+      "library_about": "이 서버용으로 저장된 설계도입니다. 이 보관함을 관리할 수 있는 사람은 서버가 정합니다.",
+      "copies_about": "이번 접속 중에 복사하거나 보낸 설계도입니다. 나간 뒤에도 보관하려면 내 PC에 저장하세요.",
+      "refresh": "새로 고침",
+      "bytes": "{0:N0}바이트",
+      "copy": "내 서버 사본",
+      "download": "내 PC에 저장",
+      "remove": "서버 보관함에서 제거",
+      "confirm_remove": "서버 보관함에서 {0}을(를) 제거할까요? 되돌릴 수 없습니다.",
+      "confirm_replace": "서버 보관함의 {0}을(를) 대체할까요? 되돌릴 수 없습니다.",
+      "confirm": "확인",
+      "keep": "유지",
+      "pending": "아직 아무것도 바뀌지 않았습니다. 계속하려면 확인을 선택하세요.",
+      "replaced": "서버 보관함의 설계도를 대체했습니다.",
+      "bad_list": "서버가 올바르지 않은 설계도 목록을 보냈습니다.",
+      "none": "아직 저장된 설계도가 없습니다.",
+      "choose": "설계도를 고르세요.",
+      "bad_name": "이름에는 글자, 숫자, 공백, 대시, 밑줄만 사용하세요(최대 64자).",
+      "bad_pull": "서버 설계도가 너무 크거나 올바르지 않습니다.",
+      "out_of_order": "서버 설계도 페이지의 순서가 맞지 않습니다.",
+      "saving": "설계도를 내 PC에 저장하는 중… {1:N0}바이트 중 {0:N0}바이트",
+      "changed": "다운로드 중에 서버 설계도가 바뀌었습니다.",
+      "saved_replaced": "설계도를 내 PC에 저장했으며, 같은 이름의 사본을 대체했습니다. 보려면 설계도 목록을 새로 고치세요.",
+      "saved": "설계도를 내 PC에 저장했습니다. 보려면 설계도 목록을 새로 고치세요."
+    }
+  },
+  "props": {
+    "refusals": {
+      "temporary": "소품은 월드에 계속 남습니다. 소품을 편집하기 전에 임시를 끄세요.",
+      "smaller_area": "먼저 더 작은 영역을 선택하세요.",
+      "preview_expired": "미리보기가 만료되었거나 바뀌었습니다. 소품을 다시 미리보기 하세요.",
+      "over_limit": "소품 {0:N0}개를 바꾸게 됩니다. 편집 한 번의 한도는 {1:N0}개입니다.",
+      "no_plan": "소품을 고른 뒤 다시 미리보기 하세요.",
+      "prop_gone": "이 소품은 더 이상 사용할 수 없습니다. 다른 소품을 고르세요.",
+      "held_changed": "집어 든 뒤 오브젝트가 바뀌었습니다. 되돌려 놓고 다시 집으세요.",
+      "selection_changed": "선택한 소품이 바뀌었습니다. 다시 선택하세요.",
+      "container_changed": "미리보기 이후 수납함이 바뀌었습니다. 소품을 다시 미리보기 하세요.",
+      "altar": "불꽃 제단은 소품으로 편집할 수 없습니다.",
+      "not_a_prop": "이 오브젝트는 소품으로 편집할 수 없습니다.",
+      "pick_prop": "먼저 사용할 수 있는 소품을 고르세요.",
+      "bad_size": "올바른 크기를 고르세요.",
+      "aim_prop": "먼저 소품을 조준하세요.",
+      "prop_not_there": "이 소품은 더 이상 그곳에 없습니다.",
+      "select_again": "먼저 소품을 다시 선택하세요.",
+      "nothing_chosen": "먼저 영역을 선택하거나 소품을 조준하세요.",
+      "none_editable": "선택 영역에 편집할 수 있는 소품이 없습니다.",
+      "nothing_to_change": "바꿀 것이 없습니다.",
+      "unsafe": "이 소품 중 하나는 안전하게 편집할 수 없습니다.",
+      "stretched": "고르지 않게 늘어난 소품은 이동, 회전, 복사할 수 없습니다.",
+      "scaled": "이 서버에서는 크기가 바뀐 소품을 이동, 회전, 복사할 수 없습니다.",
+      "bad_position": "먼저 올바른 위치를 고르세요.",
+      "bad_turn": "올바른 회전 각도를 고르세요.",
+      "outside_world": "월드 안의 지점을 고르세요.",
+      "size_range": "크기를 기본 크기의 {0:0.##}배에서 {1:0}배 사이로 고르세요.",
+      "size_unavailable": "이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "no_move_in_place": "이 Kiln은 아직 오브젝트를 제자리에서 옮길 수 없습니다.",
+      "protection_unavailable": "지금은 영역 보호 기능을 사용할 수 없습니다.",
+      "area_protected": "이 영역에서는 소품을 바꿀 수 없습니다.",
+      "no_aim": "서버가 아직 조준 정보를 받지 못했습니다.",
+      "aim_nearby": "먼저 가까운 소품을 조준하세요.",
+      "no_position": "아직 위치 정보를 사용할 수 없습니다."
+    },
+    "preview_name": "소품 {0}개",
+    "plain_chest_copies": "복사본은 일반 상자입니다.",
+    "ready": "준비됨: 소품 {0}개.",
+    "done": "{0}: 소품 {1}개.",
+    "selected": "소품 {0}개를 선택했습니다.",
+    "failed": {
+      "move": "오브젝트를 옮길 수 없습니다.",
+      "place": "소품 하나를 놓을 수 없습니다.",
+      "remove": "소품 하나를 제거할 수 없습니다.",
+      "partly": "일부 소품이 바뀌었습니다. 실행 취소로 되돌리세요."
+    },
+    "hold_warning": "이 서버에서 고정 설정을 확인할 수 없어, 이 소품들의 고정 설정은 함께 옮겨지지 않습니다.",
+    "identity": {
+      "cant_check_chest": "이 서버는 지금 이 상자의 설정을 확인할 수 없습니다. 나중에 다시 옮기거나 회전해 보세요.",
+      "loot_chest_remove": "설정된 전리품 상자입니다. 제거하기 전에 상자 탭에서 설정을 지우세요.",
+      "loot_chest_move": "설정된 전리품 상자입니다. 상자 탭에서 옮기거나, 먼저 설정을 지우세요.",
+      "altar": "이 제단에는 특수 설정이 있습니다. 바꾸기 전에 설정을 지우세요.",
+      "hidden": "이 소품은 일부 플레이어에게 숨겨져 있습니다. 바꾸기 전에 그 설정을 지우세요."
+    },
+    "list_ready": "소품이 준비되었습니다.",
+    "walls_nearby": "근처에 보이지 않는 벽이 있습니다.",
+    "hands": {
+      "ready_copy": "여기에 {0}의 복사본을 놓을 준비가 되었습니다.",
+      "ready_put": "여기에 {0}을(를) 내려놓을 준비가 되었습니다.",
+      "copied": "{0}을(를) 복사했습니다.",
+      "moved": "{0}을(를) 옮겼습니다.",
+      "moved_fresh": "옮겼습니다. 안에 든 것도 설정도 없어서 새로 내려놓았습니다.",
+      "aim_object": "먼저 오브젝트를 조준하세요.",
+      "object_gone": "이 오브젝트는 더 이상 그곳에 없습니다.",
+      "pick_again": "오브젝트를 다시 집으세요.",
+      "cant_pick_up": "이 오브젝트는 집을 수 없습니다.",
+      "cant_copy": "이 오브젝트는 복사할 수 없습니다.",
+      "cant_place_kind": "이 종류의 오브젝트는 놓을 수 없습니다.",
+      "stretched_put": "이 오브젝트는 고르지 않게 늘어나 있어 셰이퍼가 다시 내려놓을 수 없습니다.",
+      "stretched_copy": "이 오브젝트는 고르지 않게 늘어나 있어 셰이퍼가 복사할 수 없습니다.",
+      "resized": "이 오브젝트는 크기가 다르며, 이 서버는 오브젝트를 다른 크기로 놓을 수 없습니다.",
+      "cant_change_here": "여기서는 오브젝트를 바꿀 수 없습니다.",
+      "cant_place_here": "여기서는 오브젝트를 놓을 수 없습니다.",
+      "cant_check_settings": "이 서버는 지금 이 오브젝트의 설정을 확인할 수 없어 제자리에 둡니다. 나중에 다시 시도하세요.",
+      "loot_chest": "설정된 전리품 상자이며, 옮기면 설정이 따라가지 않습니다. Kiln은 아직 제자리에서 옮기기를 지원하지 않습니다. 상자 탭에서 옮기거나 먼저 설정을 지우세요.",
+      "altar": "이 제단에는 옮기면 따라가지 않는 특수 설정이 있습니다. 집기 전에 설정을 지우세요.",
+      "hidden": "이 오브젝트는 일부 플레이어에게 숨겨져 있으며, 옮기면 이 설정이 따라가지 않습니다. 집기 전에 그 설정을 지우세요.",
+      "cant_check_items": "셰이퍼가 지금 이 오브젝트에 아이템이 들었는지 확인할 수 없어 제자리에 둡니다. 그래도 옮기려면(안의 물건을 잃을 수 있음) 다음을 입력하세요: {0}",
+      "has_items": "이 {0}에는 아이템이 들어 있고, Kiln은 아직 제자리에서 옮기기를 지원하지 않아 집으면 아이템을 잃게 됩니다. 먼저 비우거나, 다음을 입력해 옮기세요(빈 채로 내려놓으며, 실행 취소하면 아이템이 돌아옵니다): {1}",
+      "typed_move_how": "{0} (dx, dy, dz에 옮길 거리를 미터 단위로 지정)",
+      "brief": {
+        "not_allowed": "허용되지 않음",
+        "has_settings": "설정 있음",
+        "cant_check": "확인 불가",
+        "has_items": "아이템 있음",
+        "protected": "보호됨",
+        "stretched": "늘어남",
+        "resized": "크기 바뀜"
+      },
+      "kind": {
+        "altar_pick_up": "불꽃 제단은 집을 수 없습니다.",
+        "altar_copy": "불꽃 제단은 복사할 수 없습니다.",
+        "altar_place": "불꽃 제단은 놓을 수 없습니다.",
+        "blocked_pick_up": "이 서버에서 보호되는 오브젝트라 집을 수 없습니다.",
+        "blocked_copy": "이 서버에서 보호되는 오브젝트라 복사할 수 없습니다.",
+        "blocked_place": "이 서버에서 보호되는 오브젝트라 놓을 수 없습니다.",
+        "unknown_pick_up": "셰이퍼가 모르는 종류의 오브젝트라 집을 수 없습니다.",
+        "unknown_copy": "셰이퍼가 모르는 종류의 오브젝트라 복사할 수 없습니다.",
+        "unknown_place": "셰이퍼가 모르는 종류의 오브젝트라 놓을 수 없습니다."
+      },
+      "copy_plain_chest": "복사본은 일반 상자입니다.",
+      "copy_empty": "복사본은 비어 있으며, 아이템은 원본에 남습니다.",
+      "object_too_far": "오브젝트가 너무 멉니다. 먼저 더 가까이 가세요.",
+      "spot_too_far": "그 지점이 너무 멉니다. 먼저 더 가까이 가세요.",
+      "empty": "손에 든 것이 없습니다.",
+      "put_back_stays": "되돌려 놓았습니다. 원래 있던 곳에 그대로 있습니다.",
+      "put_back": "되돌려 놓았습니다.",
+      "copying": "{0} 복사 중: 복사본을 놓을 곳을 조준하고, 왼쪽 클릭으로 그 자리에서 확인한 뒤 Enter로 놓으세요. Esc를 누르면 멈춥니다.",
+      "holding": "{0}을(를) 들고 있습니다: 놓을 곳을 조준하고, 왼쪽 클릭으로 그 자리에서 확인한 뒤 Enter로 내려놓으세요. Esc를 누르면 되돌려 놓습니다.",
+      "placing_more": "{0}을(를) 더 놓는 중입니다. 왼쪽 클릭으로 확인하고 Enter로 놓으세요.",
+      "placing_more_size": "{0}을(를) 기본 크기의 {1:0.##}배로 더 놓는 중입니다. 왼쪽 클릭으로 확인하고 Enter로 놓으세요.",
+      "put_back_named": "되돌려 놓았습니다. {0}은(는) 원래 있던 곳에 그대로 있습니다.",
+      "put_back_mode_ended": "되돌려 놓았습니다. 셰이퍼 모드가 끝났습니다. {0}은(는) 원래 있던 곳에 그대로 있습니다.",
+      "put_back_chose_other": "되돌려 놓았습니다. 다른 것을 골랐습니다. {0}은(는) 원래 있던 곳에 그대로 있습니다.",
+      "put_back_switched": "되돌려 놓았습니다. 아이템을 바꿔 들었습니다. {0}은(는) 원래 있던 곳에 그대로 있습니다.",
+      "busy": "먼저 내려놓거나(왼쪽 클릭 후 Enter), Esc를 눌러 되돌려 놓으세요.",
+      "still_copying": "계속 복사 중: 다음 위치를 조준하거나, Esc를 눌러 멈추세요."
+    },
+    "hammer": {
+      "unavailable": "지금은 망치 재료를 사용할 수 없습니다.",
+      "pick_material": "먼저 재료를 고르세요.",
+      "too_fast": "너무 빠릅니다. 망치 재료를 바꾸기 전에 잠시 기다리세요.",
+      "failed": "망치 재료를 바꿀 수 없습니다.",
+      "pick_picture": "그림에서 재료를 고르세요.",
+      "ready": "망치 재료가 준비되었습니다.",
+      "own_again": "망치가 다시 원래 재료를 사용합니다.",
+      "changed": "망치 재료를 바꿨습니다.",
+      "loading": "망치 재료를 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.",
+      "materials_ready": "망치 재료가 준비되었습니다."
+    },
+    "tool": {
+      "name": "소품",
+      "free_hammer": "망치 자유 배치",
+      "copying": "{0} 복사 중",
+      "moving": "{0} 이동 중",
+      "click_held": "왼쪽 클릭: 그 자리에서 확인 · Enter: 내려놓기 · Esc: 되돌려 놓기",
+      "click_hammer": "평소처럼 망치 사용 · 휠: 거리 · Q + 휠: 높이",
+      "click": "왼쪽 클릭: 소품 미리보기 · 오른쪽 클릭: 소품 선택"
+    },
+    "hints": {
+      "copy_here": "여기에 {0} 복사",
+      "put_here": "여기에 {0} 놓기",
+      "keep_copying": "계속 복사",
+      "place_it": "놓기",
+      "put_down": "내려놓기",
+      "place": "배치",
+      "pick_up": "{0} 집기",
+      "pick_up_button": "집기",
+      "cant_pick_up": "{0}을(를) 집을 수 없음",
+      "cant_pick_up_why": "{0}을(를) 집을 수 없음: {1}",
+      "copy": "복사",
+      "place_more": "더 놓기"
+    },
+    "keys": {
+      "pick_up": "셰이퍼 소품: 조준한 오브젝트 집기(소품 도구를 든 상태)",
+      "copy": "셰이퍼 소품: 조준한 오브젝트 복사(소품 도구를 든 상태)",
+      "place_more": "셰이퍼 소품: 조준한 오브젝트 더 놓기(소품 도구를 든 상태)"
+    },
+    "categories": {
+      "all": "전체",
+      "walls": "보이지 않는 벽",
+      "furniture": "가구",
+      "nature": "자연",
+      "storage": "보관",
+      "lights": "조명",
+      "decorations": "장식"
+    },
+    "panel": {
+      "title": "소품",
+      "start": "그림에서 소품을 고르세요.",
+      "no_server": "서버에 연결할 수 없습니다. 소품 새로 고침으로 다시 시도하세요.",
+      "loading": "소품을 불러오는 중…",
+      "no_access": "관리자에게 소품 권한을 요청하세요.",
+      "why": {
+        "aim": "먼저 월드의 한 지점을 조준하세요. G를 누르면 월드로 돌아갑니다.",
+        "prop": "먼저 그림에서 소품을 고르세요."
+      },
+      "preview": "소품 미리보기",
+      "preview_spot": "위치 미리보기",
+      "copying": "복사 중: {0}",
+      "moving": "이동 중: {0}",
+      "selected": "선택됨: {0}",
+      "selected_none": "선택됨: 아직 소품 없음",
+      "how": "왼쪽 클릭으로 월드에서 미리보기, Enter로 놓습니다. Esc를 누르면 미리보기를 취소합니다.",
+      "choose": "소품 고르기",
+      "kept_note": "소품은 월드에 계속 남습니다. 해체해도 아무것도 돌려받지 않습니다.",
+      "search": "소품 검색",
+      "previous": "이전 소품",
+      "more": "더 많은 소품",
+      "refresh": "소품 새로 고침",
+      "total": "소품 {0}개",
+      "kept_short": "소품은 월드에 남으며 해체해도 아무것도 돌려받지 않습니다. {0}",
+      "pictures_loading": "소품 그림을 불러오는 중…",
+      "no_match": "일치하는 소품이 없습니다. 다른 검색어나 분류를 시도하거나 소품 새로 고침을 누르세요.",
+      "placement": "배치",
+      "size": "크기: 기본 크기의 {0:0.##}배(원래 오브젝트 기준).",
+      "usual_size": "기본 크기",
+      "distance": "거리(미터)",
+      "height": "위아래(미터)",
+      "snap": {
+        "air": "공중",
+        "grid": "격자에 맞춤",
+        "surface": "표면에 맞춤"
+      },
+      "turn_freely": "자유 회전",
+      "yaw": "좌우 회전(도)",
+      "pitch": "앞뒤 기울기(도)",
+      "roll": "옆 기울기(도)",
+      "show_walls": "벽 외곽선 항상 표시",
+      "walls_note": "셰이퍼 모드 밖의 보이지 않는 벽도 포함합니다. 외곽선은 표시일 뿐 정확한 충돌 경계가 아닙니다.",
+      "free_hammer": "공중에 건축",
+      "refund": "아이템 돌려받기",
+      "change_heading": "월드에 이미 있는 소품 바꾸기",
+      "select_area": "영역 안의 소품 선택",
+      "select_aimed": "조준한 소품 선택",
+      "selected_count": "소품 {0}개 선택됨",
+      "select_first": "먼저 오브젝트를 선택하거나 영역을 표시하세요. 아래 미리보기는 표시한 영역 안의 소품에도 쓸 수 있습니다.",
+      "affects_selected": "아래 미리보기는 선택한 소품에 적용됩니다.",
+      "preview_move": "이동 미리보기",
+      "preview_turn": "회전 미리보기",
+      "preview_copy": "복사 미리보기",
+      "preview_removal": "제거 미리보기",
+      "move_x": "동서 이동(미터)",
+      "move_y": "상하 이동(미터)",
+      "move_z": "남북 이동(미터)",
+      "hammer": "망치 재료",
+      "load_materials": "망치 재료 불러오기",
+      "own_material": "망치 원래 재료 사용",
+      "search_materials": "망치 재료 검색",
+      "hands": {
+        "copying": "복사 중",
+        "holding": "손에 든 것",
+        "copy_how": "복사본을 놓을 곳을 조준하고 왼쪽 클릭으로 그 자리에서 확인하세요. Enter로 놓습니다. 클릭할 때 Shift를 누르고 있으면 계속 복사합니다.",
+        "put_how": "놓을 곳을 조준하고 왼쪽 클릭으로 그 자리에서 확인하세요. Enter로 내려놓습니다. 그때까지는 제자리에 있습니다. 아래의 격자, 표면 맞춤, 높이, 회전은 새 소품과 똑같이 작동합니다.",
+        "keep_copying": "하나 놓은 뒤에도 계속 복사",
+        "stop_copying": "복사 중지 · Esc",
+        "put_back": "되돌려 놓기 · Esc",
+        "aimed": "조준한 오브젝트",
+        "aim_how": "오브젝트를 조준한 뒤 집기{0}, 복사{1}, 더 놓기{2} 중에서 선택하세요."
+      }
+    }
+  },
+  "chests": {
+    "refusals": {
+      "whole_numbers": "상자 설정에는 정수를 입력하세요.",
+      "rarity_or_own": "희귀도를 일반부터 전설 중에서 고르거나, 아이템 고유 희귀도를 고르세요.",
+      "gear_level": "장비 레벨을 0에서 255 사이로 고르세요. 0이면 아이템 고유 레벨을 사용합니다.",
+      "stacks": "채울 때마다 최대 120묶음까지 고르세요. 0이면 모든 묶음입니다.",
+      "rarity": "희귀도를 일반부터 전설 중에서 고르세요.",
+      "refill": "다시 채우기 대기 시간을 최대 30일까지 고르세요. 0이면 한 번만 채웁니다.",
+      "lock_amount": "잠금을 여는 데 필요한 아이템 수를 1에서 65,535 사이로 고르세요.",
+      "lock_mode": "잠금을 한 번만 지불할지, 다시 채울 때마다 지불할지 고르세요.",
+      "lock_hint": "잠금 힌트는 200자 이하의 한 줄로 작성하세요.",
+      "not_set_up": "이 상자는 아직 설정되지 않았습니다. 담을 내용을 고르세요.",
+      "loot_gone": "목록에서 전리품을 고르세요. 패널을 연 뒤 목록이 바뀌었을 수 있습니다.",
+      "locks_unavailable": "지금은 이 서버에서 상자 잠금을 사용할 수 없습니다.",
+      "lock_item_gone": "목록에서 잠금 아이템을 고르세요. 그 아이템은 더 이상 사용할 수 없습니다.",
+      "nothing_to_apply": "이 설정을 적용하기 전에 전리품을 고르거나 잠금을 추가하세요.",
+      "outside_grid": "월드 건축 격자 안의 장소를 고르세요.",
+      "pick_action": "배치, 조준한 상자에 적용, 편집, 지우기 중 하나를 고르세요.",
+      "aim_place": "먼저 월드 건축 격자 안의 장소를 조준하세요.",
+      "temporary": "전리품 상자는 전리품과 잠금을 저장하려면 유지되어야 합니다. 먼저 임시를 끄세요.",
+      "aim_chest": "먼저 월드 건축 격자 안의 상자를 조준하세요.",
+      "aim_changed": "조준한 상자가 바뀌었습니다. 적용하기 전에 다시 미리보기 하세요.",
+      "no_chest_aimed": "조준한 곳에 상자가 없습니다. 더 가까이 가서 상자 자체를 조준하세요.",
+      "look_gone": "목록에서 상자 외형을 고르세요. 그 외형은 더 이상 사용할 수 없을 수 있습니다.",
+      "preview_changed": "상자나 설정이 바뀌었습니다. 적용하기 전에 다시 미리보기 하세요.",
+      "search_too_long": "검색어는 128자 이하로 입력하세요.",
+      "pick_kind": "상자 외형, 전리품, 잠금 아이템 중 하나를 고르세요.",
+      "bad_page": "올바른 상자 페이지를 고르세요.",
+      "row_too_big": "상자 선택 항목 하나의 내용이 너무 많아 표시할 수 없습니다. 관리자에게 확인을 요청하세요."
+    },
+    "history": {
+      "changed_since": "그 사이 상자의 전리품 설정이 바뀌어 그대로 두었습니다.",
+      "gone": "상자가 사라져 전리품 설정을 되돌리지 못했습니다.",
+      "busy": "상자가 사용 중이어서(누군가 지불 중이거나 전리품을 추가하는 중) 전리품 설정을 그대로 두었습니다.",
+      "not_saved": "게임이 그 상자를 저장하지 않아 전리품 설정을 되돌리지 못했습니다.",
+      "unavailable": "지금은 전리품 상자를 사용할 수 없어 상자의 전리품 설정을 그대로 두었습니다.",
+      "unreadable": "상자의 이전 전리품 설정을 다시 읽을 수 없습니다."
+    },
+    "feedback": {
+      "not_a_chest": "서버가 아직 사용할 수 없는 상자입니다. 상자를 조준하고 다시 시도하세요.",
+      "not_persistent": "게임이 그 상자에 이 설정을 저장할 수 없습니다. 다른 상자를 시도하세요.",
+      "no_policy": "그 상자는 전리품이 설정되지 않았습니다. 이미 지워졌을 수 있습니다.",
+      "no_lock": "그 상자에는 잠금이 없습니다.",
+      "busy": "잠시 기다리세요. 누군가 그 상자를 열고 있거나 아직 전리품을 추가하는 중입니다. 잠시 후 다시 시도하세요.",
+      "failed": "상자를 바꿀 수 없습니다. 잠시 후 다시 시도하세요."
+    },
+    "unavailable": "지금은 이 서버에서 전리품 상자를 사용할 수 없습니다.",
+    "missing": "그 상자는 더 이상 여기 없습니다. 상자 목록을 새로 고친 뒤 다시 시도하세요.",
+    "ready_place": "이 상자를 배치할 준비가 되었습니다.",
+    "ready_change": "이 상자를 바꿀 준비가 되었습니다.",
+    "labels": {
+      "change": "전리품 상자 변경",
+      "clear": "전리품 상자 지우기",
+      "place": "전리품 상자 배치"
+    },
+    "undo_off": "이 서버는 실행 취소가 꺼져 있습니다.",
+    "undo_clear": "실행 취소하면 설정이 돌아옵니다.",
+    "undo_change": "실행 취소하면 이전 설정이 돌아옵니다.",
+    "cleared": "전리품 설정을 지웠습니다. 상자와 내용물은 그대로 남습니다.",
+    "applied": "상자 설정을 적용했습니다. 외형과 내용물은 그대로 남습니다.",
+    "place_failed": "그곳에 상자를 배치할 수 없습니다. 다른 곳을 시도하세요.",
+    "placed": "전리품 상자를 배치했습니다.",
+    "list_refreshed": "전리품 상자 목록을 새로 고쳤습니다.",
+    "loaded": "상자 설정을 불러왔습니다.",
+    "choices_refreshed": "선택 항목을 새로 고쳤습니다.",
+    "jump": {
+      "not_yours": "건축 권한이 있는 곳의 상자로만 이동할 수 있습니다.",
+      "ready": "상자로 이동할 준비가 되었습니다.",
+      "done": "상자로 이동했습니다.",
+      "failed": "그 상자로 이동할 수 없습니다. 옆에 안전한 자리가 없을 수 있습니다."
+    },
+    "presets": {
+      "supplies": "건축 자재",
+      "provisions": "음식과 물약",
+      "weapons": "무기",
+      "equipment": "방어구"
+    },
+    "panel": {
+      "title": "전리품 상자",
+      "start": "상자 외형과 담을 내용을 고르세요.",
+      "loading_all": "상자 외형, 전리품, 저장된 상자를 불러오는 중…",
+      "no_access": "관리자에게 전리품 상자 권한을 요청하세요.",
+      "why": {
+        "action": "먼저 상자 작업을 고르세요.",
+        "aim": "먼저 상자나 월드의 한 지점을 조준하세요. G를 누르면 월드로 돌아갑니다.",
+        "saved": "먼저 저장된 상자에서 상자를 고르세요.",
+        "loot": "먼저 전리품 페이지에서 상자에 담을 내용을 고르세요.",
+        "look": "먼저 외형 페이지에서 상자 외형을 고르세요.",
+        "temporary": "전리품 상자는 유지되어야 합니다. 배치하기 전에 설정에서 임시를 끄세요."
+      },
+      "loading": "불러오는 중…",
+      "no_server": "서버에 연결할 수 없습니다. 새로 고침으로 다시 시도하세요.",
+      "unnamed": "상자",
+      "unreadable": "상자 목록을 읽을 수 없습니다. 새로 고친 뒤 다시 시도하세요.",
+      "preview_new": "새 상자 미리보기",
+      "use_aimed": "조준한 상자 사용",
+      "preview_selected": "선택한 상자 미리보기",
+      "enter_applies": "Enter로 미리보기를 적용하고, Esc로 취소합니다. 선택을 바꿔도 기존 미리보기는 바뀌지 않습니다.",
+      "look": "상자 외형",
+      "search_looks": "상자 외형 검색",
+      "keep_loot": "이 상자의 기존 전리품 유지",
+      "lock_only": "전리품 없음: 잠금만",
+      "loot": "전리품",
+      "search_loot": "전리품 검색",
+      "gear_level": "장비 레벨(0이면 아이템 고유 레벨)",
+      "stacks": "채울 때마다 묶음 수(0이면 전부)",
+      "rarest": "최고 희귀도",
+      "own_rarity": "아이템 고유 희귀도",
+      "chosen": "선택됨",
+      "choose": "선택",
+      "lock": "잠금",
+      "ask_item": "여는 데 아이템 요구",
+      "no_lock_yet": "아래에서 아이템을 고르기 전까지는 잠금이 없습니다.",
+      "no_lock": "잠금 없음",
+      "lock_item": "선택한 잠금 아이템",
+      "item_needed": "여는 데 필요한 아이템",
+      "search_items": "여는 데 필요한 아이템 검색",
+      "items_needed": "필요한 아이템 수",
+      "pay_once": "한 번 지불: 계속 열림",
+      "pay_each": "다시 채울 때마다 지불",
+      "write_hint": "잠금 힌트 작성(선택 사항)",
+      "hint": "잠금 힌트",
+      "hint_note": "한 줄, 최대 200자. 기본 아이템 힌트를 쓰려면 스위치를 끈 채로 두세요.",
+      "existing": "기존 전리품 상자",
+      "refresh": "상자 새로 고침",
+      "none_saved": "아직 저장된 전리품 상자가 없습니다. 외형과 전리품을 고른 뒤 새 상자 미리보기로 만드세요.",
+      "edit": "편집",
+      "jump": "이동",
+      "clear": "전리품 설정 지우기",
+      "row_locked": "{0} — 잠김",
+      "row_open": "{0} — 열림",
+      "row_waiting": "{0} — 모드 대기 중",
+      "row_detail": "{0}회 채움 · {1:0.#}, {2:0.#}, {3:0.#}",
+      "clear_note": "지우기는 상자와 안의 모든 것을 그대로 둡니다. 상자 설정은 별도 파일이 아니라 월드와 함께 저장됩니다.",
+      "undo_note": "실행 취소는 배치한 상자와 상자 전리품 설정의 모든 변경을 되돌립니다.",
+      "refill": "다시 채우기",
+      "fill_once": "한 번만 채우기",
+      "wait_minutes": "대기 시간(분)",
+      "wait_hours": "대기 시간(시간)",
+      "minutes": "분(최대 하루)",
+      "hours": "시간(최대 30일)",
+      "no_matches": "일치하는 항목이 없습니다. 다른 검색어를 시도하거나 선택 항목 새로 고침을 누르세요.",
+      "refresh_choices": "선택 항목 새로 고침",
+      "previous": "이전",
+      "next": "다음",
+      "page": "{0}페이지 · 선택 항목 {1}개"
+    },
+    "rarity": {
+      "common": "일반",
+      "uncommon": "고급",
+      "rare": "희귀",
+      "epic": "영웅",
+      "legendary": "전설"
+    },
+    "refill": {
+      "once": "한 번 채우고 다시 채우지 않습니다.",
+      "every_day": "매일 다시 채웁니다.",
+      "every_hour": "매시간 다시 채웁니다.",
+      "every_minute": "매분 다시 채웁니다.",
+      "every_second": "매초 다시 채웁니다.",
+      "every": "{0}마다 다시 채웁니다.",
+      "day_one": "{0}일",
+      "day_other": "{0}일",
+      "hour_one": "{0}시간",
+      "hour_other": "{0}시간",
+      "minute_one": "{0}분",
+      "minute_other": "{0}분",
+      "second_one": "{0}초",
+      "second_other": "{0}초"
+    }
+  },
+  "zones": {
+    "unavailable": "이 월드에서는 아직 구역을 사용할 수 없습니다.",
+    "gone": "그 구역은 사라졌습니다. 구역 목록을 새로 고치세요.",
+    "rule_unavailable": "그 규칙 중 하나는 이 월드에서 아직 사용할 수 없습니다.",
+    "altar_gone": "그 구역의 불꽃 제단이 더 이상 여기 없습니다.",
+    "refusals": {
+      "no_area": "먼저 영역을 선택하세요.",
+      "wrong_shape": "구역은 상자, 구, 원기둥이어야 합니다. 먼저 선택을 바꾸세요.",
+      "oval": "이 선택은 타원형입니다. 구역은 둥근 구나 원기둥이어야 하니, 둥근 면의 크기를 같게 맞추세요.",
+      "too_thin": "원형 선택의 폭을 2칸 이상으로 만드세요.",
+      "pick_action": "구역 작업으로 create, edit, remove 중 하나를 고르세요.",
+      "confirm_reserved": "confirm은 변경 확인용 예약어입니다. 다른 구역 이름을 정하세요.",
+      "bad_key": "구역 이름을 1–100자로 정하세요.",
+      "no_selection": "먼저 상자, 구, 원기둥 중 하나를 선택하세요.",
+      "aim_altar": "먼저 가까운 불꽃 제단을 조준하세요.",
+      "pick_source": "구역의 기준으로 선택 영역이나 조준한 불꽃 제단을 고르세요.",
+      "long_name": "구역 이름은 한 줄, 100자 이하로 정하세요.",
+      "preview_changed": "미리보기가 없거나 바뀌었습니다. 적용하기 전에 구역을 다시 미리보기 하세요.",
+      "on_or_off": "그 스위치에는 on 또는 off를 고르세요.",
+      "groups": "서버의 그룹 목록에서 예외 그룹을 고르세요.",
+      "fallback": "대체 지점에는 미터 단위 좌표 세 개가 필요합니다: x,y,z."
+    },
+    "area": "{0:0.#} × {1:0.#} × {2:0.#} m",
+    "confirm": {
+      "create": "{0}({1}, {2})을(를) 만듭니다. 되돌릴 수 없습니다. 진행하려면: {3}",
+      "edit": "{0}({1}, {2})을(를) 바꿉니다. 되돌릴 수 없습니다. 진행하려면: {3}",
+      "remove": "{0}({1}, {2})을(를) 제거합니다. 되돌릴 수 없습니다. 진행하려면: {3}"
+    },
+    "preview_remove": "이 구역을 제거할까요? 확인하려면 Enter를 누르세요. 아직 아무것도 바뀌지 않았습니다.",
+    "preview": "구역 미리보기입니다. 저장하려면 Enter를 누르세요.",
+    "removed": "구역을 제거했습니다. 되돌릴 수 없습니다.",
+    "saved_note": "구역을 저장했습니다. 다시 바꾸려면 편집하거나 제거하세요.",
+    "altar_at": "{0:0.#}, {1:0.#}, {2:0.#}의 불꽃 제단",
+    "altar_at_away": "{0:0.#}, {1:0.#}, {2:0.#}의 불꽃 제단({3:0} m 거리)",
+    "altars": {
+      "unavailable": "이 월드에서는 아직 Architect 제단을 사용할 수 없습니다.",
+      "pick_action": "제단 작업으로 change 또는 restore를 고르세요.",
+      "hiding_unavailable": "이 월드에서는 아직 불꽃 제단 숨기기를 사용할 수 없습니다.",
+      "uncounted_unavailable": "이 월드에서는 아직 불꽃 제단을 개수에서 제외할 수 없습니다.",
+      "choices": {
+        "restore": "원래 설정으로 복원",
+        "uncounted": "기지 개수에서 제외",
+        "counted": "기지로 계산",
+        "hidden": "다른 플레이어에게 숨기기",
+        "shown": "다른 플레이어에게 표시",
+        "no_teleport": "빠른 이동 막기",
+        "teleport": "빠른 이동 허용",
+        "list": "{0}, {1}, {2}"
+      },
+      "confirm": "{0}을(를) 바꿉니다: {1}. 되돌릴 수 없습니다. 진행하려면: {2}",
+      "preview": "제단 미리보기입니다. 확인하려면 Enter를 누르세요. {0}",
+      "preview_changed": "조준한 제단이나 스위치가 바뀌었습니다. 다시 미리보기 하세요.",
+      "saved_room": "제단을 저장했습니다. {0}"
+    },
+    "jump": {
+      "no_preview": "이동에는 미리보기가 없습니다. 아무것도 바뀌지 않았습니다.",
+      "missing": "그 구역이 여기 없습니다. 목록을 새로 고치세요.",
+      "done": "구역으로 이동했습니다.",
+      "failed": "그곳으로 이동할 수 없습니다."
+    },
+    "write": {
+      "unavailable": "여기서는 구역을 사용할 수 없습니다.",
+      "altars_unavailable": "여기서는 Architect 제단을 사용할 수 없습니다.",
+      "saved": "구역을 저장했습니다.",
+      "removed": "구역을 제거했습니다.",
+      "altar_saved": "제단을 저장했습니다.",
+      "altar_restored": "제단을 복원했습니다.",
+      "too_many": "이 월드에는 구역을 더 만들 자리가 없습니다. 먼저 쓰지 않는 구역을 제거하세요.",
+      "zone_failed": "구역을 바꿀 수 없습니다. 잠시 후 다시 시도하세요.",
+      "zone_invalid": "구역 설정을 저장할 수 없습니다. 영역과 스위치를 확인한 뒤 다시 미리보기 하세요.",
+      "altar_not_found": "그 제단에는 복원할 특수 설정이 없습니다.",
+      "not_an_altar": "그 불꽃 제단은 더 이상 여기 없습니다. 다시 조준하세요.",
+      "altar_part_unavailable": "제단 설정 중 하나를 여기서 사용할 수 없거나, 개수에서 제외할 제단 자리가 더 없습니다.",
+      "altar_failed": "제단을 바꿀 수 없습니다. 잠시 후 다시 시도하세요.",
+      "altar_invalid": "제단 설정을 저장할 수 없습니다. 스위치를 확인한 뒤 다시 미리보기 하세요."
+    },
+    "reason": {
+      "inactive": "이 구역은 지금 활성화되어 있지 않습니다.",
+      "waiting": "일부 규칙을 아직 사용할 수 없습니다."
+    },
+    "list": {
+      "too_large": "일부 항목이 너무 커서 표시할 수 없습니다. 서버 관리자에게 이름이나 그룹 목록을 줄여 달라고 요청하세요.",
+      "done": "구역 목록입니다. {0}"
+    },
+    "fallback_chosen": "대체 지점을 정했습니다. 저장하려면 구역을 미리보기 하세요.",
+    "no_position": "아직 위치를 알 수 없습니다.",
+    "overlap": "가장 작은 구역이 우선합니다. 크기가 같으면 가장 최근 구역이 우선합니다.",
+    "no_undo": "구역 변경은 실행 취소할 수 없습니다. 대신 구역을 편집하거나 제거하세요. 제단 변경도 실행 취소할 수 없으니 스위치를 다시 돌려 놓으세요.",
+    "room": {
+      "unknown": "남은 자리: 알 수 없음",
+      "one": "제단 {0}개를 더 개수에서 제외할 수 있습니다.",
+      "other": "제단 {0}개를 더 개수에서 제외할 수 있습니다."
+    },
+    "rules": {
+      "none": "제한 없음",
+      "no_building": "건축 금지",
+      "no_terraforming": "땅 변경 금지",
+      "no_glider": "활공 금지",
+      "no_respawn": "부활 금지",
+      "visitors_only": "방문만 가능"
+    },
+    "notices": {
+      "no_building_here": "여기서는 건축하거나 해체할 수 없습니다.",
+      "no_building_in": "{0}에서는 건축하거나 해체할 수 없습니다.",
+      "no_terraforming_here": "여기서는 땅을 바꿀 수 없습니다.",
+      "no_terraforming_in": "{0}에서는 땅을 바꿀 수 없습니다.",
+      "no_glider_here": "여기서는 활공할 수 없습니다.",
+      "no_glider_in": "{0}에서는 활공할 수 없습니다.",
+      "respawn_stuck": "안전한 대체 지점이 설정되지 않아 부활 위치를 옮길 수 없습니다.",
+      "respawn_moved_here": "부활 위치가 이곳 밖으로 옮겨졌습니다.",
+      "respawn_moved_out": "부활 위치가 {0} 밖으로 옮겨졌습니다.",
+      "visitors_here": "여기는 방문할 수 있지만 물건을 가져갈 수는 없습니다.",
+      "visitors_in": "{0}에는 방문할 수 있지만 물건을 가져갈 수는 없습니다.",
+      "no_fast_travel": "그 불꽃 제단으로는 빠른 이동을 할 수 없습니다."
+    },
+    "here": "현재 위치: {0} · {1}",
+    "label": "{0} · {1}",
+    "panel": {
+      "title": "구역",
+      "start": "구역 목록을 새로 고쳐 이 월드의 규칙과 그룹을 확인하세요.",
+      "new_name": "새 영역",
+      "timeout": "구역 목록을 받지 못했습니다. 새로 고침을 눌러 보세요.",
+      "no_server": "서버에 연결할 수 없습니다. 구역 새로 고침으로 다시 시도하세요.",
+      "loading": "구역과 사용 가능한 규칙을 불러오는 중…",
+      "changed": "구역 목록이 바뀌었습니다. 다시 새로 고치세요.",
+      "unreadable": "구역 목록을 읽을 수 없습니다. Kiln Shaper를 업데이트하거나 새로 고치세요.",
+      "no_access": "관리자에게 구역 권한을 요청하세요.",
+      "preview_changes": "구역 변경 미리보기",
+      "preview_new": "새 구역 미리보기",
+      "preview_removal": "제거 미리보기",
+      "preview_altar": "제단 변경 미리보기",
+      "preview_normal_altar": "일반 제단 미리보기",
+      "refresh": "구역 새로 고침",
+      "new": "새 구역",
+      "in_world": "이 월드의 구역",
+      "none": "아직 구역이 없습니다. 영역을 보호하려면 새 구역을 고르세요.",
+      "other_mod_name": "{0} · 다른 모드",
+      "jump": "이동",
+      "rules_inactive": "{0} · 비활성",
+      "rules_waiting": "{0} · 일부 규칙 대기 중",
+      "other_mod": "이 구역은 다른 모드의 것입니다. 해당 모드에서 바꾸세요.",
+      "pages": {
+        "area": "영역 및 이름",
+        "rules": "규칙",
+        "groups": "허용 그룹"
+      },
+      "enter_saves": "Enter로 미리보기를 저장하고, Esc로 취소합니다. 선택을 바꾸면 이전 미리보기는 취소됩니다.",
+      "edit": "{0} 편집",
+      "create": "구역 만들기",
+      "name": "구역 이름",
+      "keep_area": "이 구역의 영역 유지",
+      "use_selection": "현재 선택 사용",
+      "follow_altar": "조준한 불꽃 제단 따르기",
+      "shapes_note": "선택은 상자, 둥근 구, 둥근 원기둥이 될 수 있습니다. 타원형과 외곽선 선택은 구역이 될 수 없습니다.",
+      "rules": {
+        "no_building": "건축 및 해체 금지",
+        "no_terraforming": "땅 변경 금지",
+        "no_glider": "활공 금지",
+        "no_respawn": "이곳에서 부활 금지",
+        "visitors_only": "방문자는 물건을 가져갈 수 없음"
+      },
+      "checking_rule": "이 규칙을 확인하는 중…",
+      "rule_unavailable": "이 규칙은 이 서버에서 사용할 수 없습니다.",
+      "checking_rules": "규칙을 확인하는 중…",
+      "some_unavailable": "일부 규칙은 이 서버에서 사용할 수 없어 스위치가 비활성화되었습니다.",
+      "groups": "이 규칙을 무시할 수 있는 그룹",
+      "host_allowed": "호스트는 항상 허용됩니다. 여기서 다른 그룹을 고르세요.",
+      "loading_groups": "그룹을 불러오는 중…",
+      "no_groups": "고를 권한 그룹이 없습니다. 호스트는 여전히 허용됩니다.",
+      "respawn_note": "부활은 먼저 플레이어가 마지막으로 허용된 지점을 사용합니다. 그런 지점이 없으면 대체 지점을 사용합니다.",
+      "no_fallback": "대체 지점이 정해지지 않았습니다. 이곳에서의 첫 부활은 옮겨지지 않을 수 있습니다.",
+      "fallback": "대체 지점: {0}",
+      "use_position": "내가 서 있는 곳 사용",
+      "clear_fallback": "대체 지점 지우기",
+      "altar": {
+        "title": "Architect 불꽃 제단",
+        "aim": "불꽃 제단을 조준하세요. 이 스위치는 제단의 현재 설정을 대체하며, 구역 규칙 페이지의 예외 그룹을 사용합니다.",
+        "host_only": "허용 그룹: 호스트만",
+        "groups": "허용 그룹: 호스트, {0}",
+        "uncounted": "기지 개수에서 제외",
+        "hidden": "다른 플레이어에게 숨기기",
+        "no_teleport": "빠른 이동 끄기",
+        "hiding_note": "제단을 숨겨도, 이미 본 플레이어에게는 범위를 벗어나거나 다시 접속할 때까지 계속 보입니다."
+      }
+    }
+  }
+}

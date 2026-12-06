@@ -36,10 +36,11 @@ internal sealed class KilnChestBackend : IChestBackend
                 .OrderBy(t => t.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray() : [];
             var loot = new List<ChestLootChoice>();
             // These are Shaper policy, not a new Kiln mechanism. Resolve against the running item catalog: no baked game ids.
-            AddPreset("supplies", "Building supplies", ItemCategory.Materials, false, 2, 8);
-            AddPreset("provisions", "Food and potions", ItemCategory.Consumables, false, 1, 3);
-            AddPreset("weapons", "Weapons", ItemCategory.Weapons, true, 1, 1);
-            AddPreset("equipment", "Armor", ItemCategory.Equipment, true, 1, 1);
+            // Their names here are English; the picker says them in the asking player's language (ChestPresets.NameIn).
+            AddPreset("supplies", ShaperLocale.In(ShaperLocale.English, "chests.presets.supplies"), ItemCategory.Materials, false, 2, 8);
+            AddPreset("provisions", ShaperLocale.In(ShaperLocale.English, "chests.presets.provisions"), ItemCategory.Consumables, false, 1, 3);
+            AddPreset("weapons", ShaperLocale.In(ShaperLocale.English, "chests.presets.weapons"), ItemCategory.Weapons, true, 1, 1);
+            AddPreset("equipment", ShaperLocale.In(ShaperLocale.English, "chests.presets.equipment"), ItemCategory.Equipment, true, 1, 1);
             foreach (var mod in Blocks.Report().OrderBy(m => m.Key, StringComparer.Ordinal))
                 foreach (var name in mod.Value.Blocks)
                     if (Blocks.Find(name, mod.Key) is LootTableHandle table)

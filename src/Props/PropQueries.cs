@@ -78,7 +78,7 @@ public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(pro
             .Set("total", choices.Count).Set("categories", JsonSerializer.Serialize(Props.Catalogue.Categories))
             .Set("cellSize", context.World.CellSize).Set("originX", context.World.Origin.X).Set("originY", context.World.Origin.Y).Set("originZ", context.World.Origin.Z);
         for (int i = 0; i < rows.Length; i++) data.Set("p" + i, PropChoiceWire.Encode(rows[i]));
-        return Task.FromResult(OperationOutcome.Done("Props ready.", data: data));
+        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.list_ready"), data: data));
     }
 }
 public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(props)
@@ -92,11 +92,11 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
         {
             var hit = PropEditOperation.Position(context.Args, "x", "y", "z", true);
             if (context.Services?.Players.TryGetAim(context.Caller.Player, out var eye, out var direction) != true)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, "Your aim isn't available on the server yet."));
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "props.refusals.no_aim")));
             var along = new Vector3((float)(hit.X - eye.X), (float)(hit.Y - eye.Y), (float)(hit.Z - eye.Z));
             if (along.LengthSquared() > 64 * 64 || direction.LengthSquared() < 1e-6f ||
                 Vector3.Dot(Vector3.Normalize(direction), Vector3.Normalize(along)) < .95f)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, "Aim at a nearby prop first."));
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "props.refusals.aim_nearby")));
             var a = context.World.CellOf(new(hit.X - 2, hit.Y - 2, hit.Z - 2));
             var b = context.World.CellOf(new(hit.X + 2, hit.Y + 2, hit.Z + 2));
             selected = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
@@ -106,13 +106,13 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
         else if (context.Selection is { } selection)
         {
             if (context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.TooLarge, "Select a smaller area first."));
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(context.Language, "props.refusals.smaller_area")));
             selected = Props.Query(selection.Bounds).Where(p => selection.Contains(context.World.CellOf(p.Position)) &&
                 (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.ResolveObject(p.Template) is not null).ToArray();
         }
-        else return Task.FromResult(OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area or aim at a prop first."));
+        else return Task.FromResult(OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(context.Language, "props.refusals.nothing_chosen")));
         if (!context.PreviewOnly) context.State.Extra["props.selection"] = selected;
-        return Task.FromResult(OperationOutcome.Done($"Selected {selected.Length} prop(s).", data: new ShaperArgs().Set("kind", Id).Set("count", selected.Length)));
+        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.selected", selected.Length), data: new ShaperArgs().Set("kind", Id).Set("count", selected.Length)));
     }
     internal static double DistanceSquared(WorldPosition a, WorldPosition b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z);
 }
@@ -130,7 +130,7 @@ public sealed class NearbyWallsOperation : PropReadOperation
     public override string Usage => "props-walls [look.x look.y look.z]";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
-        if (!players.TryGetPosition(context.Caller.Player, out var pos)) return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, "Your position isn't available yet."));
+        if (!players.TryGetPosition(context.Caller.Player, out var pos)) return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "props.refusals.no_position")));
         var a = context.World.CellOf(new(pos.X - 32, pos.Y - 32, pos.Z - 32));
         var b = context.World.CellOf(new(pos.X + 32, pos.Y + 32, pos.Z + 32));
         var walls = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
@@ -155,6 +155,6 @@ public sealed class NearbyWallsOperation : PropReadOperation
             }
             catch (ArgumentException) { }
         }
-        return Task.FromResult(OperationOutcome.Done("Invisible walls nearby.", data: data));
+        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.walls_nearby"), data: data));
     }
 }

@@ -388,8 +388,13 @@ public sealed class CrucibleShareTests
                 Assert.DoesNotMatch(new Regex("gallery|schematic|share code|frostdev\\.io to get|approved", RegexOptions.IgnoreCase), text);
             }
         }
-        Assert.Contains("\"Share on Crucible", File.ReadAllText(RepoFile("src/Share/SharePanelActions.Drawing.cs")));
-        Assert.Contains("Crucible code", File.ReadAllText(RepoFile("src/Share/SharePanelActions.Drawing.cs")));
+        // the sharing words themselves are in en.json (share.*): the same rule there
+        var english = JsonLocale.Parse(File.ReadAllText(RepoFile("locales/en.json")));
+        foreach (var text in english.Where(p => p.Key.StartsWith("share.", StringComparison.Ordinal)).Select(p => p.Value))
+            Assert.DoesNotMatch(new Regex("gallery|schematic|share code|frostdev\\.io to get|approved", RegexOptions.IgnoreCase), text);
+        Assert.Equal("Share on Crucible", english["share.tools.share"]);
+        Assert.Contains("Crucible code", english["share.tools.code"]);
+        Assert.Contains("share.tools.share", File.ReadAllText(RepoFile("src/Share/SharePanelActions.Drawing.cs")));
         Assert.Contains("Crucible codes", File.ReadAllText(RepoFile("src/Server/ShaperPolicy.cs")));
     }
 }

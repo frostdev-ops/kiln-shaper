@@ -32,21 +32,23 @@ public static class ShaperNodes
     /// <summary>Everything: any base, "include protected", the admin limits group.</summary>
     public const string Admin = "shaper.admin";
 
-    /// <summary>Every node with its description, for registration.</summary>
-    public static IReadOnlyList<(string Node, string Description)> All { get; } =
+    /// <summary>Every node with its description, for registration. Kiln keeps one description per node for everyone (admins
+    /// read them in its permission lists): the server's own language (en-us on a dedicated server; the host's on a hosted
+    /// game).</summary>
+    public static IReadOnlyList<(string Node, string Description)> All =>
     [
-        (Use, "use Kiln Shaper"),
-        (Bases, "edit inside bases the player may build in"),
-        (Props, "place, move and remove props with Kiln Shaper"),
-        (PropsRefund, "props placed with Kiln Shaper give their item back when dismantled"),
-        (SchematicsImport, "import blueprints into the server"),
-        (Share, "share blueprints on Crucible with Crucible codes"),
-        (Chests, "set up loot chests"),
-        (Zones, "set up Architect zones"),
-        (Tuning, "change tool and block tuning"),
-        (WaterFill, "add water with Kiln Shaper (//set water, //fill water)"),
-        (WaterDrain, "drain water with Kiln Shaper (//drain)"),
-        (Admin, "Kiln Shaper admin: any base, protected objects, the admin limits"),
+        (Use, ShaperLocale.Get("commands.nodes.use")),
+        (Bases, ShaperLocale.Get("commands.nodes.bases")),
+        (Props, ShaperLocale.Get("commands.nodes.props")),
+        (PropsRefund, ShaperLocale.Get("commands.nodes.props_refund")),
+        (SchematicsImport, ShaperLocale.Get("commands.nodes.schematics_import")),
+        (Share, ShaperLocale.Get("commands.nodes.share")),
+        (Chests, ShaperLocale.Get("commands.nodes.chests")),
+        (Zones, ShaperLocale.Get("commands.nodes.zones")),
+        (Tuning, ShaperLocale.Get("commands.nodes.tuning")),
+        (WaterFill, ShaperLocale.Get("commands.nodes.water_fill")),
+        (WaterDrain, ShaperLocale.Get("commands.nodes.water_drain")),
+        (Admin, ShaperLocale.Get("commands.nodes.admin")),
     ];
 }
 
@@ -90,14 +92,17 @@ public sealed class ShaperPolicy(IPermissionSource permissions, Func<ShaperServe
         return s.Find("builder")!;
     }
 
-    /// <summary>What the player may do.</summary>
-    public ShaperGrant GrantFor(EntityId player)
+    /// <summary>What the player may do (its text in English).</summary>
+    public ShaperGrant GrantFor(EntityId player) => GrantFor(player, ShaperLocale.English);
+
+    /// <summary>What the player may do, its text in <paramref name="language"/> (the player's).</summary>
+    public ShaperGrant GrantFor(EntityId player, string? language)
     {
         var s = Settings;
         bool admin = Permissions.Has(player, ShaperNodes.Admin);
         bool use = admin || Permissions.Has(player, ShaperNodes.Use);
         if (!use)
-            return ShaperGrant.None with { Text = "You can't use Kiln Shaper on this server. Ask an admin for access." };
+            return ShaperGrant.None with { Text = ShaperLocale.In(language, "errors.grant.no_access") };
         var g = GroupFor(player);
         var tabs = admin ? ShaperTabs.All : g.TabFlags();
         // A tab whose own node the player lacks is not theirs either.
@@ -112,10 +117,10 @@ public sealed class ShaperPolicy(IPermissionSource permissions, Func<ShaperServe
         bool import = !g.NoSchematicImport && (admin || Permissions.Has(player, ShaperNodes.SchematicsImport));
         bool share = admin || Permissions.Has(player, ShaperNodes.Share);
         bool ownOnly = !admin && g.OwnBasesOnly;
-        string text = admin ? "You can use every part of Kiln Shaper."
-            : ownOnly ? "You can use Kiln Shaper inside bases you may build in."
-            : bases ? "You can use Kiln Shaper, also in bases you may build in."
-            : "You can use Kiln Shaper outside bases.";
+        string text = admin ? ShaperLocale.In(language, "chat.grant.admin")
+            : ownOnly ? ShaperLocale.In(language, "chat.grant.own_bases")
+            : bases ? ShaperLocale.In(language, "chat.grant.bases")
+            : ShaperLocale.In(language, "chat.grant.outside_bases");
         return new ShaperGrant(true, admin, g.Name, tabs, g.MaxSelectionCells, admin ? 0 : g.OperationsPerMinute,
             admin ? 0 : g.BrushStrokesPerSecond, ownOnly, bases, props, import, share, s.TemporaryByDefault, s.HistoryEntries,
             text) { PropsRefund = admin || Permissions.Has(player, ShaperNodes.PropsRefund) };

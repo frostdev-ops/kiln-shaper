@@ -34,14 +34,17 @@ public static class KernelArgs
     /// <see cref="Tools.ShaperMaterials"/>.</summary>
     public static Func<string, string?>? MaterialSuggest { get; set; }
 
-    /// <summary>The refusal for a material word nobody knows, with the closest name when there is one.</summary>
-    public static string UnknownMaterial(string word)
+    /// <summary>The refusal for a material word nobody knows, with the closest name when there is one (English).</summary>
+    public static string UnknownMaterial(string word) => UnknownMaterial(word, ShaperLocale.English);
+
+    /// <summary>The refusal for a material word nobody knows, with the closest name when there is one, in
+    /// <paramref name="language"/> (the player's).</summary>
+    public static string UnknownMaterial(string word, string? language)
     {
         word = word.Trim();
-        string head = $"\"{word}\" isn't a material Kiln Shaper knows.";
         return MaterialSuggest?.Invoke(word) is { Length: > 0 } close
-            ? $"{head} Did you mean {close}?"
-            : $"{head} Press Tab after the command to see the names.";
+            ? ShaperLocale.In(language, "ops.materials.unknown_did_you_mean", word, close)
+            : ShaperLocale.In(language, "ops.materials.unknown", word);
     }
 
     /// <summary>The word for water, typed or sent as <c>material=water</c>.</summary>
@@ -50,7 +53,10 @@ public static class KernelArgs
     /// <summary>What a pattern with water in it answers. Water is not a voxel material: <c>set water</c> and
     /// <c>fill water</c> hand over to the water operations (s4-water, Kiln.Water) before any pattern is read, so water
     /// reaching <see cref="Pattern"/> is a mix or another action's material.</summary>
-    public const string NoWater = "Water works on its own, with /sh set water, /sh fill water, /sh replace <material> water and /sh drain. It can't be mixed or used here.";
+    public static string NoWater => NoWaterIn(ShaperLocale.English);
+
+    /// <summary><see cref="NoWater"/> in <paramref name="language"/> (the player's).</summary>
+    public static string NoWaterIn(string? language) => ShaperLocale.In(language, "ops.materials.no_water");
 
     /// <summary>Whether a word names water.</summary>
     public static bool IsWater(string word) => word.Trim().Equals(WaterWord, StringComparison.OrdinalIgnoreCase);
@@ -77,32 +83,32 @@ public static class KernelArgs
         string? text = ctx.Args.Get(Ids.Pattern) ?? ctx.Args.Get(Ids.Material) ?? (index >= 0 ? ctx.Args.Positional(index) : null);
         if (string.IsNullOrWhiteSpace(text))
         {
-            error = "Pick a material.";
+            error = ShaperLocale.In(ctx.Language, "ops.materials.pick");
             return null;
         }
         var parts = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)
         {
-            error = "Pick a material.";
+            error = ShaperLocale.In(ctx.Language, "ops.materials.pick");
             return null;
         }
         if (parts.Any(p => IsWater(p.Split(':')[0])))
         {
-            error = NoWater;
+            error = NoWaterIn(ctx.Language);
             return null;
         }
         if (parts.Length == 1 && !parts[0].Contains(':'))
         {
             if (!TryMaterial(parts[0], out byte m))
             {
-                error = UnknownMaterial(parts[0]);
+                error = UnknownMaterial(parts[0], ctx.Language);
                 return null;
             }
             return new SinglePattern(Cell(m));
         }
         if (parts.Length > 64)
         {
-            error = "A mix holds at most 64 materials.";
+            error = ShaperLocale.In(ctx.Language, "ops.materials.mix_too_many", 64);
             return null;
         }
         var cells = new List<WeightedCell>();
@@ -114,7 +120,7 @@ public static class KernelArgs
             if (!TryMaterial(name, out byte m) ||
                 (colon >= 0 && (!int.TryParse(p[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out weight) || weight <= 0 || weight > 1000)))
             {
-                error = $"\"{p}\" isn't a material with a weight (like 12:3).";
+                error = ShaperLocale.In(ctx.Language, "ops.materials.bad_weight", p);
                 return null;
             }
             cells.Add(new WeightedCell(Cell(m), weight));
@@ -123,7 +129,7 @@ public static class KernelArgs
     }
 
     /// <summary>The mask a request names (<c>mask=</c>), else every cell.</summary>
-    public static CellMask? Mask(OperationContext ctx, out string? error) => Mask(ctx.Args.Get(Ids.Mask), out error);
+    public static CellMask? Mask(OperationContext ctx, out string? error) => Mask(ctx.Args.Get(Ids.Mask), out error, ctx.Language);
 
     /// <summary>review (s8-1218): whether the request's mask looks at a cell's neighbours (<c>surface</c>: a face next to air),
     /// not only at the cell. A run in parts (<see cref="KernelStream"/>) would see, at a part's edge, the part written just
@@ -135,8 +141,9 @@ public static class KernelArgs
         !string.IsNullOrWhiteSpace(text) && text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Any(w => w.Equals("surface", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Parses a mask (see the class summary); null with <paramref name="error"/> when a word is unknown.</summary>
-    public static CellMask? Mask(string? text, out string? error)
+    /// <summary>Parses a mask (see the class summary); null with <paramref name="error"/> (in <paramref name="language"/>,
+    /// the player's) when a word is unknown.</summary>
+    public static CellMask? Mask(string? text, out string? error, string? language = null)
     {
         error = null;
         if (string.IsNullOrWhiteSpace(text)) return CellMask.All;
@@ -155,7 +162,7 @@ public static class KernelArgs
             }
             if (!TryMaterial(raw, out byte m))
             {
-                error = $"\"{raw}\" isn't something Kiln Shaper can pick cells by.";
+                error = ShaperLocale.In(language, "ops.materials.bad_mask", raw);
                 return null;
             }
             what = Or(what, m == 0 ? CellMask.Air : CellMask.Materials([m]).And(CellMask.Solid));
@@ -167,13 +174,14 @@ public static class KernelArgs
         return mask;
     }
 
-    /// <summary>Cells of these materials (comma-separated ids or names; <c>air</c>/0: empty cells).</summary>
-    public static CellMask? Materials(string? text, out string? error)
+    /// <summary>Cells of these materials (comma-separated ids or names; <c>air</c>/0: empty cells); the error in
+    /// <paramref name="language"/> (the player's).</summary>
+    public static CellMask? Materials(string? text, out string? error, string? language = null)
     {
         error = null;
         if (string.IsNullOrWhiteSpace(text))
         {
-            error = "Pick the material to change.";
+            error = ShaperLocale.In(language, "ops.materials.pick_from");
             return null;
         }
         CellMask? any = null;
@@ -181,7 +189,7 @@ public static class KernelArgs
         {
             if (!TryMaterial(raw, out byte m))
             {
-                error = UnknownMaterial(raw);
+                error = UnknownMaterial(raw, language);
                 return null;
             }
             any = Or(any, m == 0 ? CellMask.Air : CellMask.Materials([m]).And(CellMask.Solid));
@@ -199,8 +207,8 @@ public static class KernelArgs
         error = null;
         if (OperationArgs.Count(ctx.Args, key, index, fallback, min, max, out value)) return true;
         error = max >= NoMax
-            ? string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a whole number from {min} up.")
-            : string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a whole number from {min} to {max}.");
+            ? ShaperLocale.In(ctx.Language, "ops.numbers.whole_from", Plain(key, ctx.Language), min)
+            : ShaperLocale.In(ctx.Language, "ops.numbers.whole_range", Plain(key, ctx.Language), min, max);
         return false;
     }
 
@@ -214,8 +222,8 @@ public static class KernelArgs
         if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value) && value >= min && value <= max)
             return true;
         error = max >= NoMax
-            ? string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a number from {min} up.")
-            : string.Create(CultureInfo.InvariantCulture, $"{Plain(key)} must be a number from {min} to {max}.");
+            ? ShaperLocale.In(ctx.Language, "ops.numbers.number_from", Plain(key, ctx.Language), min)
+            : ShaperLocale.In(ctx.Language, "ops.numbers.number_range", Plain(key, ctx.Language), min, max);
         return false;
     }
 
@@ -225,13 +233,14 @@ public static class KernelArgs
 
     private static CellMask Or(CellMask? a, CellMask b) => a is null ? b : a.Or(b);
 
-    private static string Plain(string key) => key switch
+    // A setting's name starting a sentence; a key without a text of its own is its typed word, capitalised (a keyword).
+    private static string Plain(string key, string? language) => key switch
     {
-        Ids.Thickness => "Thickness",
-        Ids.Strength => "Strength",
-        Ids.Radius or Ids.Size => "Size",
-        Ids.Height => "Height",
-        Ids.Cells => "Cells",
+        Ids.Thickness => ShaperLocale.In(language, "ops.numbers.thickness"),
+        Ids.Strength => ShaperLocale.In(language, "ops.numbers.strength"),
+        Ids.Radius or Ids.Size => ShaperLocale.In(language, "ops.numbers.size"),
+        Ids.Height => ShaperLocale.In(language, "ops.numbers.height"),
+        Ids.Cells => ShaperLocale.In(language, "ops.numbers.cells"),
         _ => char.ToUpperInvariant(key[0]) + key[1..],
     };
 }

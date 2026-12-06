@@ -20,27 +20,41 @@ public enum JobKind
 /// <summary>One choice inside a job: <paramref name="Op"/> is the operation id (or "brush"/"sel"), <paramref name="Value"/>
 /// the brush kind, the area's shape or the masonry kind, <paramref name="Group"/> splits a job into switchable lists
 /// (Ground: brush or whole area). <paramref name="Tab"/> overrides the job's tab for the grant check.</summary>
-public sealed record JobVariant(string Id, string Label, string Op, JobKind Kind, string Icon, string? Value = null,
+public sealed record JobVariant(string Id, string LabelKey, string Op, JobKind Kind, string Icon, string? Value = null,
     string Group = "", ShaperTabs Tab = ShaperTabs.None)
 {
+    /// <summary>The tile's name in the game's language (<see cref="LabelKey"/>), or <see cref="Text"/> when it has one.</summary>
+    public string Label => Text ?? ShaperLocale.Get(LabelKey); // text-keys: tools.*.variants.*
+
+    /// <summary>A name of its own instead of <see cref="LabelKey"/> (a bare operation's draft).</summary>
+    public string? Text { get; init; }
+
     public bool NeedsMaterial => Op is "set" or "replace" or "walls" or "outline" or "floor" or "ceiling" or "overlay" or "tapestry" or "raise"
         or "sphere" or "hollowsphere" or "ellipsoid" or "cyl" or "cone" or "pyramid" or "arch" or "line" or "masonry"
         || Op == "brush" && Value is "add" or "paint" or "replace";
 }
 
 /// <summary>One sector of the ring (or a World tools entry). The outer band shows every variant;
-/// <paramref name="Main"/> only limits the card's first row of tiles.</summary>
-public sealed record ShaperJob(string Id, int Number, string Title, string Caption, string Description, ShaperTabs Tab,
+/// <paramref name="Main"/> only limits the card's first row of tiles.
+/// The words come from <c>tools.&lt;Id&gt;.name</c> and <c>.summary</c>; the caption from <paramref name="CaptionKey"/>, else the
+/// title.</summary>
+public sealed record ShaperJob(string Id, int Number, string? CaptionKey, ShaperTabs Tab,
     string Icon, IReadOnlyList<JobVariant> Variants, int Main = ShaperJobs.MainVariants, float Width = 488)
 {
+    /// <summary>The job's name ("Fill &amp; replace").</summary>
+    public string Title => ShaperLocale.Get("tools." + Id + ".name"); // text-keys: tools.*.name
+    /// <summary>The ring's centre caption when the job has no kind line.</summary>
+    public string Caption => CaptionKey is null ? Title : ShaperLocale.Get(CaptionKey); // text-keys: tools.*.caption, tools.world_admin
+    /// <summary>What the job does, in one sentence.</summary>
+    public string Description => ShaperLocale.Get("tools." + Id + ".summary"); // text-keys: tools.*.summary
     public IReadOnlyList<JobVariant> Group(string group) => Variants.Where(v => v.Group == group).ToArray();
     public IReadOnlyList<JobVariant> Fan => Variants;
     public int FanCount => Variants.Count;
     /// <summary>"Uses the marked area" / "Works where you aim" (the ring's centre caption).</summary>
     public string KindLine => Variants.FirstOrDefault()?.Kind switch
     {
-        JobKind.Area => "Uses the marked area",
-        JobKind.Aimed or JobKind.Brush => "Works where you aim",
+        JobKind.Area => ShaperLocale.Get("panel.ring.uses_area"),
+        JobKind.Aimed or JobKind.Brush => ShaperLocale.Get("panel.ring.where_you_aim"),
         _ => Caption,
     };
 }
@@ -51,59 +65,61 @@ public static class ShaperJobs
 {
     public const int MainVariants = 5;
 
-    private static JobVariant V(string job, string id, string label, string op, JobKind kind, string icon, string? value = null, string group = "", ShaperTabs tab = ShaperTabs.None) =>
-        new($"{job}.{id}", label, op, kind, icon, value, group, tab);
+    // The label's key is tools.<job>.variants.<id> (a dot in the id is an underscore there), unless labelKey says another.
+    private static JobVariant V(string job, string id, string op, JobKind kind, string icon, string? value = null, string group = "", ShaperTabs tab = ShaperTabs.None,
+        string? labelKey = null) =>
+        new($"{job}.{id}", labelKey ?? $"tools.{job}.variants.{id.Replace('.', '_')}", op, kind, icon, value, group, tab);
 
     public static IReadOnlyList<ShaperJob> Ring { get; } = Tabbed(
     [
-        new("fill", 1, "Fill & replace", "Fill & replace", "Fill, swap or empty the marked area.", ShaperTabs.Shape, "fill",
+        new("fill", 1, null, ShaperTabs.Shape, "fill",
         [
-            V("fill", "set", "Fill", "set", JobKind.Area, "op.set"), V("fill", "replace", "Replace", "replace", JobKind.Area, "op.replace"),
-            V("fill", "walls", "Walls", "walls", JobKind.Area, "op.walls"), V("fill", "floor", "Floor", "floor", JobKind.Area, "op.floor"),
-            V("fill", "excavate", "Clear", "excavate", JobKind.Area, "op.excavate"), V("fill", "drain", "Drain", "drain", JobKind.Area, "op.drain"),
-            V("fill", "ceiling", "Ceiling", "ceiling", JobKind.Area, "op.ceiling"),
-            V("fill", "outline", "Outline", "outline", JobKind.Area, "op.outline"), V("fill", "hollow", "Hollow out", "hollow", JobKind.Area, "op.hollow"),
-            V("fill", "overlay", "Top layer", "overlay", JobKind.Area, "op.overlay"), V("fill", "tapestry", "Recolour", "tapestry", JobKind.Area, "op.tapestry"),
+            V("fill", "set", "set", JobKind.Area, "op.set"), V("fill", "replace", "replace", JobKind.Area, "op.replace"),
+            V("fill", "walls", "walls", JobKind.Area, "op.walls"), V("fill", "floor", "floor", JobKind.Area, "op.floor"),
+            V("fill", "excavate", "excavate", JobKind.Area, "op.excavate"), V("fill", "drain", "drain", JobKind.Area, "op.drain"),
+            V("fill", "ceiling", "ceiling", JobKind.Area, "op.ceiling"),
+            V("fill", "outline", "outline", JobKind.Area, "op.outline"), V("fill", "hollow", "hollow", JobKind.Area, "op.hollow"),
+            V("fill", "overlay", "overlay", JobKind.Area, "op.overlay"), V("fill", "tapestry", "tapestry", JobKind.Area, "op.tapestry"),
         ]),
-        new("shapes", 2, "Shapes", "Shapes", "Place a ball, column, arch or room where you aim.", ShaperTabs.Shape, "shapes",
-            ShapeChoices.All.Select(s => V("shapes", s.Masonry is { } m ? "masonry." + m : s.Id, s.Name, s.Id, JobKind.Aimed, "shape." + (s.Masonry?.ToString() ?? s.Id), s.Masonry?.ToString())).ToArray()),
-        new("ground", 3, "Ground", "Ground", "Raise, dig, smooth or paint the ground.", ShaperTabs.Brush, "ground",
+        new("shapes", 2, null, ShaperTabs.Shape, "shapes",
+            ShapeChoices.All.Select(s => V("shapes", s.Masonry is { } m ? "masonry." + m : s.Id, s.Id, JobKind.Aimed, "shape." + (s.Masonry?.ToString() ?? s.Id), s.Masonry?.ToString(), labelKey: s.NameKey)).ToArray()),
+        new("ground", 3, null, ShaperTabs.Brush, "ground",
         [
-            V("ground", "add", "Raise", "brush", JobKind.Brush, "brush.add", "add"), V("ground", "dig", "Dig", "brush", JobKind.Brush, "brush.dig", "dig"),
-            V("ground", "smooth", "Smooth", "brush", JobKind.Brush, "brush.smooth", "smooth"), V("ground", "flatten", "Level", "brush", JobKind.Brush, "brush.flatten", "flatten"),
-            V("ground", "paint", "Paint", "brush", JobKind.Brush, "brush.paint", "paint"), V("ground", "replace", "Swap material", "brush", JobKind.Brush, "brush.replace", "replace"),
-            V("ground", "area.smooth", "Smooth area", "smooth", JobKind.Area, "brush.smooth", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.flatten", "Level area", "flatten", JobKind.Area, "brush.flatten", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.raise", "Raise area", "raise", JobKind.Area, "brush.add", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.lower", "Lower area", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "add", "brush", JobKind.Brush, "brush.add", "add"), V("ground", "dig", "brush", JobKind.Brush, "brush.dig", "dig"),
+            V("ground", "smooth", "brush", JobKind.Brush, "brush.smooth", "smooth"), V("ground", "flatten", "brush", JobKind.Brush, "brush.flatten", "flatten"),
+            V("ground", "paint", "brush", JobKind.Brush, "brush.paint", "paint"), V("ground", "replace", "brush", JobKind.Brush, "brush.replace", "replace"),
+            V("ground", "area.smooth", "smooth", JobKind.Area, "brush.smooth", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.flatten", "flatten", JobKind.Area, "brush.flatten", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.raise", "raise", JobKind.Area, "brush.add", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.lower", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape),
         ]),
-        new("props", 4, "Props", "Props", "Place furniture, lights and decorations.", ShaperTabs.Props, "props", []),
-        new("blueprints", 5, "Blueprints", "Yours · This server · Crucible", "Place a saved build: yours, this server's or Crucible's.", ShaperTabs.Schematics, "blueprints", [], Width: 900),
-        new("copy", 6, "Copy & paste", "Copy & paste", "Copy the marked area and place copies.", ShaperTabs.Clipboard, "copy",
+        new("props", 4, null, ShaperTabs.Props, "props", []),
+        new("blueprints", 5, "tools.blueprints.caption", ShaperTabs.Schematics, "blueprints", [], Width: 900),
+        new("copy", 6, null, ShaperTabs.Clipboard, "copy",
         [
-            V("copy", "copy", "Copy", "copy", JobKind.Action, "op.copy"), V("copy", "cut", "Cut", "cut", JobKind.Area, "op.cut"),
-            V("copy", "paste", "Paste", "paste", JobKind.Aimed, "op.paste"), V("copy", "stack", "Repeat", "stack", JobKind.Area, "op.stack"),
-            V("copy", "move", "Move", "move", JobKind.Area, "op.move"),
+            V("copy", "copy", "copy", JobKind.Action, "op.copy"), V("copy", "cut", "cut", JobKind.Area, "op.cut"),
+            V("copy", "paste", "paste", JobKind.Aimed, "op.paste"), V("copy", "stack", "stack", JobKind.Area, "op.stack"),
+            V("copy", "move", "move", JobKind.Area, "op.move"),
         ], Main: 3),
-        new("area", 7, "Area", "Area", "Change the marked area's shape or size.", ShaperTabs.Select, "area",
+        new("area", 7, null, ShaperTabs.Select, "area",
         [
-            V("area", "cuboid", "Box", "sel", JobKind.Action, "sel.cuboid", "cuboid"), V("area", "sphere", "Ball", "sel", JobKind.Action, "sel.sphere", "sphere"),
-            V("area", "ellipsoid", "Oval", "sel", JobKind.Action, "sel.ellipsoid", "ellipsoid"), V("area", "cylinder", "Round column", "sel", JobKind.Action, "sel.cylinder", "cylinder"),
-            V("area", "polygon", "Outline", "sel", JobKind.Action, "sel.polygon", "polygon"),
-            V("area", "curve", "Curve", "sel", JobKind.Action, "sel.curve", "curve"),
+            V("area", "cuboid", "sel", JobKind.Action, "sel.cuboid", "cuboid"), V("area", "sphere", "sel", JobKind.Action, "sel.sphere", "sphere"),
+            V("area", "ellipsoid", "sel", JobKind.Action, "sel.ellipsoid", "ellipsoid"), V("area", "cylinder", "sel", JobKind.Action, "sel.cylinder", "cylinder"),
+            V("area", "polygon", "sel", JobKind.Action, "sel.polygon", "polygon"),
+            V("area", "curve", "sel", JobKind.Action, "sel.curve", "curve"),
         ]),
-        new("history", 8, "History", "History", "Undo, redo or go back to an earlier change.", ShaperTabs.History, "history",
+        new("history", 8, null, ShaperTabs.History, "history",
         [
-            V("history", "undo", "Undo", "undo", JobKind.Action, "op.undo"), V("history", "redo", "Redo", "redo", JobKind.Action, "op.redo"),
+            V("history", "undo", "undo", JobKind.Action, "op.undo"), V("history", "redo", "redo", JobKind.Action, "op.redo"),
         ], Main: 2),
     ]);
 
     public static IReadOnlyList<ShaperJob> Pills { get; } = Tabbed(
     [
-        new("chests", 0, "Loot chests", "World admin", "Set up loot chests.", ShaperTabs.Chests, "chests", [], Width: 640),
-        new("zones", 0, "Zones", "World admin", "Mark zones with their own building rules.", ShaperTabs.Zones, "zones", [], Width: 640),
-        new("tuning", 0, "Tool tuning", "World admin", "Tune tools and blocks for this server.", ShaperTabs.Tuning, "tuning", [], Width: 640),
-        new("settings", 0, "Settings", "Kiln Shaper", "Preview detail, saving and kept areas.", ShaperTabs.Settings, "settings", [], Width: 940),
+        new("chests", 0, "tools.world_admin", ShaperTabs.Chests, "chests", [], Width: 640),
+        new("zones", 0, "tools.world_admin", ShaperTabs.Zones, "zones", [], Width: 640),
+        new("tuning", 0, "tools.world_admin", ShaperTabs.Tuning, "tuning", [], Width: 640),
+        new("settings", 0, "tools.settings.caption", ShaperTabs.Settings, "settings", [], Width: 940),
     ]);
 
     public static ShaperJob? ByNumber(int number) => number is >= 1 and <= 8 ? Ring[number - 1] : null;
@@ -114,8 +130,8 @@ public static class ShaperJobs
     public static IEnumerable<ShaperJob> VisiblePills(ShaperGrant grant) => Pills.Where(p => Allowed(p, grant));
     /// <summary>The plain reason a job is greyed out.</summary>
     public static string Why(ShaperJob job, ShaperGrant grant) =>
-        !grant.CanUse ? (string.IsNullOrWhiteSpace(grant.Text) ? "Kiln Shaper isn't available to you here." : grant.Text)
-        : Allowed(job, grant) ? "" : "Your group can't use " + job.Title.ToLowerInvariant() + " on this server.";
+        !grant.CanUse ? (string.IsNullOrWhiteSpace(grant.Text) ? ShaperLocale.Get("panel.why.not_available") : grant.Text)
+        : Allowed(job, grant) ? "" : ShaperLocale.Get("panel.why.group_cant_use", job.Title.ToLowerInvariant());
 
     /// <summary>A variant without its own tab uses its job's.</summary>
     private static ShaperJob[] Tabbed(ShaperJob[] jobs) =>

@@ -51,20 +51,21 @@ public sealed class HammerMaterialOperation : IShaperOperation
     public OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
         refusal = !context.Args.TryGetLong("material", out var id) || id is < 0 or > 255
-            ? OperationOutcome.Refused(RefusalCode.BadArguments, "Choose a material from the pictures.") : null;
+            ? OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "props.hammer.pick_picture")) : null;
         return OperationFootprint.None;
     }
     public Task<OperationOutcome> RunAsync(OperationContext context)
     {
-        if (context.PreviewOnly) return Task.FromResult(OperationOutcome.Done("Hammer material ready."));
+        if (context.PreviewOnly) return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.hammer.ready")));
         int material = context.Args.GetInt("material");
         if (material == 0)
         {
             materials.Clear(context.Caller.Player);
-            return Task.FromResult(OperationOutcome.Done("The hammer uses its own material again."));
+            return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.hammer.own_again")));
         }
         var result = materials.Set(context.Caller.Player, material);
-        return Task.FromResult(result.Ok ? OperationOutcome.Done("Hammer material changed.") : OperationOutcome.Refused(RefusalCode.WorldRefused, result.Text));
+        return Task.FromResult(result.Ok ? OperationOutcome.Done(ShaperLocale.In(context.Language, "props.hammer.changed"))
+            : OperationOutcome.Refused(RefusalCode.WorldRefused, result.TextIn(context.Language)));
     }
 }
 
@@ -82,13 +83,13 @@ public sealed class PropMaterialsOperation : IShaperOperation
     public async Task<OperationOutcome> RunAsync(OperationContext context)
     {
         var catalog = await Content.LoadVoxelMaterialsAsync(cancellationToken: context.Cancel);
-        if (!catalog.Available) return OperationOutcome.Refused(RefusalCode.Unavailable, "Hammer materials are still loading. Try again shortly.");
+        if (!catalog.Available) return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "props.hammer.loading"));
         var choices = catalog.Select(m => new PropHammerMaterial(m.CellId, m.DisplayName,
             (m.PlacingItems.Count > 0 ? m.PlacingItems[0] : m.LootItem).Value)).ToArray();
         int offset = Math.Clamp(context.Args.GetInt("offset"), 0, choices.Length);
         var rows = choices.Skip(offset).Take(16).ToArray();
         var data = new ShaperArgs().Set("kind", Id).Set("next", offset + rows.Length < choices.Length ? offset + rows.Length : -1);
         for (int i = 0; i < rows.Length; i++) data.Set("m" + i, JsonSerializer.Serialize(rows[i]));
-        return OperationOutcome.Done("Hammer materials ready.", data: data);
+        return OperationOutcome.Done(ShaperLocale.In(context.Language, "props.hammer.materials_ready"), data: data);
     }
 }

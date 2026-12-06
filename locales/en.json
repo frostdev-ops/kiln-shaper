@@ -1,0 +1,3067 @@
+// Kiln Shaper's English texts: the source every translation follows. Keys by area (locales/README.md, not shipped).
+// Placeholders: {0} {1} in order, {name} by name; keep every one in a translation. Key names on the left stay English.
+{
+  "badge": {
+    // Shaper mode's badge at the top of the screen: {0} is the tool in use (or badge.select)
+    "mode": "Shaper mode · {0}",
+    "select": "Select",
+    // after the mode key's cap: "[T] to leave"
+    "leave": "to leave"
+  },
+  "hints": {
+    // the hint row at the bottom of the screen in Shaper mode; the key names before them (Tab, G, Esc, 1–8) are not texts
+    "corner1": "Corner 1",
+    "corner2": "Corner 2",
+    "shape": "Shape",
+    "place": "Place",
+    "tools": "Tools",
+    "settings": "Settings",
+    "make_change": "Make change",
+    "picker": {
+      "release": "Release to pick",
+      "pick": "Pick tool",
+      "cards": "Tool cards",
+      "close": "Close tools"
+    },
+    "status": {
+      "waiting": "Waiting for the server",
+      "no_access": "You can't use Kiln Shaper on this server",
+      "nothing": "Nothing selected",
+      "one_corner": "One corner set",
+      // {0} the selection's shape ("Box"), {1} {2} {3} its size in cells
+      "size": "{0} {1} × {2} × {3} cells",
+      // {0} metres from the camera to the aim point in the air
+      "aim": "aim {0:0} m",
+      "temporary": "Temporary"
+    },
+    "escape": {
+      // what the next Esc will do (the glance card)
+      "put_tool_away": "Put tool away",
+      "drop_preview": "Drop preview",
+      "close_panel": "Close panel",
+      "clear_selection": "Clear selection",
+      "short": {
+        // the hint row's one or two words for the next Esc, after the Esc key cap
+        "put_away": "Put away",
+        "drop": "Drop",
+        "close": "Close",
+        "clear": "Clear"
+      }
+    }
+  },
+  "panel": {
+    // the mode key's name in the game's key bindings
+    "mode_key": "Shaper mode: select and shape the world",
+    // a button that asks the server again
+    "refresh": "Refresh",
+    "settings": {
+      "file_not_loaded": "Kiln Shaper's settings file isn't loaded.",
+      // followed by Kiln's reason
+      "preview_not_saved": "The preview setting could not be saved.",
+      // the Settings card
+      "preview_heading": "Preview and outlines",
+      "preview_detail": "Preview detail",
+      "preview_detail_note": "Lower detail helps when your game cannot draw see-through faces.",
+      "tips_heading": "Tips",
+      "tips": "Show control reminders",
+      "saving_heading": "Saving your changes",
+      "kept": "Kept",
+      "temporary": "Temporary",
+      "temporary_note": "Your changes go at the next server restart.",
+      "kept_note": "Your changes stay after a restart.",
+      "default_note": "This is the default for your next edits. It doesn't change edits you already made.",
+      "undo_heading": "Undo",
+      "undo_note": "The server keeps your newest {0:N0} undo steps. They are lost at a restart, even for kept changes.",
+      "kept_heading": "Kept areas",
+      "kept_refresh": "Refresh kept areas",
+      "release": "Release it · Enter",
+      "kept_altars": "Your kept areas add {0:N0} extra Flame Altars to the world's list. These are save areas, not usable altars.",
+      "release_note": "Releasing an area stops keeping it saved. Preview it first; Enter confirms. This has no undo.",
+      "kept_loading": "Loading kept areas…",
+      "kept_none": "No kept areas loaded. Refresh to check the server.",
+      // {0} the area's number, {1} how many parts it has
+      "kept_row": "Saved area {0} · {1:N0} parts",
+      "release_preview": "Preview releasing this area",
+      "keep_selection": "Keep selection visible",
+      "keep_selection_note": "After leaving Shaper mode, the outline stays a little dimmer. Clearing the selection removes it.",
+      "hologram": "Brush hologram",
+      "hologram_note": "While you hold the Shaper Brush, a see-through shape shows what it would change: blue for ground it adds or repaints, red for ground it takes away.",
+      // followed by the reason
+      "not_saved": "The setting could not be saved.",
+      "saved": "Setting saved."
+    },
+    "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
+    "card": {
+      // the card's header; Tab and G are key caps
+      "all_tools": "All tools · Tab",
+      "world_short": "G · World",
+      "world": "G · Back to the world",
+      // the last tile when a job has more tiles than fit
+      "fewer": "Fewer",
+      "more": "More"
+    },
+    "context": {
+      // {0} {1} {2} the marked area's size in cells, {3} panel.context.metres or nothing
+      "area": "Area {0} × {1} × {2} cells{3}",
+      "metres": " · {0:0.#} × {1:0.#} × {2:0.#} m",
+      // clears the marked area
+      "clear": "Clear",
+      "no_area": "No area marked yet: left click one corner, right click the opposite corner.",
+      // after what Enter will do
+      "preview_ready": "  ◆ Preview ready",
+      "preview_building": "  · Building the preview…"
+    },
+    "material": {
+      // the material slots: Replace changes one material into another
+      "change_into": "Change → Into",
+      "heading": "Material",
+      "change": "Change",
+      "into": "Into",
+      "pick_one": "Pick one",
+      // {0} the mixed materials, "Stone ×2 · Clay ×1"
+      "mix": "Mix: {0}",
+      "unnamed": "Material",
+      "clear_mix": "Clear mix"
+    },
+    "options": {
+      "more": "More options",
+      "fewer": "Fewer options",
+      "mask_surface": "Outside faces only",
+      "mask_solid": "Filled cells only",
+      "mask_air": "Empty cells only",
+      "mask_all": "Every material",
+      "mask_ground": "Ground only",
+      "mask_blocks": "Blocks only",
+      "temporary_note": "Your changes are temporary: they go at the next restart (Settings).",
+      "temporary_once": "Temporary: this change goes at the next restart",
+      "include_protected": "Include protected objects in this change"
+    },
+    "footer": {
+      "cancel": "Cancel",
+      // {0} what the job is doing, {1} how far, in percent
+      "progress": "{0} · {1}",
+      // the card's footer buttons; G, Enter and Esc are key caps
+      "world_short": "World · G",
+      "world": "Back to world · G",
+      "apply_short": "Apply · Enter",
+      "apply": "Make change · Enter",
+      "back_short": "Back · Esc",
+      "undo": "Undo",
+      "esc": {
+        // the footer's Esc button: what the next Esc does (Esc is the key cap)
+        "close_picker": "Esc · Close picker",
+        "close_tools": "Esc · Close tools",
+        "fewer_options": "Esc · Fewer options",
+        "put_tool_away": "Esc · Put tool away",
+        "drop_preview": "Esc · Drop preview",
+        "close": "Esc · Close"
+      }
+    },
+    "direction": {
+      "look": "Side you look at",
+      "up": "Up",
+      "down": "Down",
+      "all": "All sides"
+    },
+    "shapes": {
+      "wall_thickness": "Wall thickness in cells",
+      "fit_area": "Fit the marked area",
+      "fit_area_note": "The shape fills your marked area. Nothing changes outside it.",
+      "radius": "Size: cells from the middle",
+      "across": "{0} cells across.",
+      "height": "Height in cells",
+      "thickness": "Thickness in cells",
+      "place": "Place it in the world"
+    },
+    "ground": {
+      "brush": "Brush",
+      "whole_area": "Whole area",
+      "level_row": "Level: cell row from the bottom",
+      "move_cells": "Cells to move the ground",
+      "strength": "Strength (%)",
+      "start": "Start shaping",
+      "size": "Brush size in cells",
+      "edge": {
+        "none": "Firm edge",
+        "linear": "Fading edge",
+        "smooth": "Soft edge"
+      },
+      "help": "Hold left click to shape. Shift + wheel: size · Alt + wheel: strength. Each stroke is one undo step."
+    },
+    "copy": {
+      "heading": "Your copy",
+      "turn": "Turn 90°",
+      "mirror_east_west": "Mirror east–west",
+      "mirror_north_south": "Mirror north–south",
+      "upside_down": "Upside down",
+      "merge": "Keep existing blocks",
+      "include_air": "Copy empty space too",
+      "include_props": "Copy objects too",
+      "copies": "Copies",
+      "move_cells": "Move by cells",
+      "place": "Place a copy in the world",
+      "copying": "Copying the marked area. Ctrl+V places a copy."
+    },
+    "area": {
+      "pages": {
+        "mark": "Mark area",
+        "resize": "Resize or move"
+      },
+      // {0} {1} {2} the size in cells, {3} how many cells it holds
+      "size": "{0} × {1} × {2} cells · {3:N0} cells",
+      "metres": "{0:0.#} × {1:0.#} × {2:0.#} metres",
+      "clear": "Clear the area",
+      "how": "Left click one corner, right click the opposite corner, or use the buttons below.",
+      "corner1": "Corner 1 where I aim",
+      "corner2": "Corner 2 where I aim",
+      "resize_heading": "Grow, shrink or move",
+      "cells": "Cells",
+      "all_sides_note": "Choose one side to move the area. All sides only grows or shrinks it.",
+      "grow": "Grow",
+      "shrink": "Shrink",
+      "move": "Move the area"
+    },
+    "history": {
+      "intro": "Your changes on this server. They are lost when the server restarts.",
+      "undo": "Undo",
+      "redo": "Redo",
+      "empty": "Nothing yet. Your changes show here.",
+      "undone": "Undone",
+      "applied": "Applied",
+      "redo_to_here": "Redo up to here",
+      "undo_to_here": "Undo back to here",
+      // a change without a name of its own
+      "edit": "Edit"
+    },
+    "picker": {
+      // the material picker
+      "caption_change": "WHAT TO CHANGE",
+      "caption_material": "MATERIAL",
+      "title": "Choose a material",
+      "search": "Find a material",
+      "recent_empty": "Materials you pick show here.",
+      "loading": "Materials are loading.",
+      "none_found": "No materials found. Try another search.",
+      "air_tile": "Air · empty",
+      // {0} panel.picker.air
+      "air_note": "{0} · leaves empty space. Replace removes only the material in Change.",
+      "pick_change": "Pick the material to change.",
+      "pick": "Pick a material. Shift + click adds it to a mix.",
+      "done": "Done",
+      "water": "Water",
+      "air": "Air (empty)",
+      // a word a search for the Air tile matches (besides panel.picker.air)
+      "air_search": "empty",
+      "tabs": {
+        "recent": "Recent",
+        "all": "All",
+        "ground": "Ground",
+        "blocks": "Blocks"
+      }
+    },
+    "slots": {
+      // a tab this build doesn't have
+      "not_ready": "These tools are not ready in this build.",
+      "props": "Props",
+      "chests": "Chests",
+      "zones": "Zones",
+      "tuning": "Tuning"
+    },
+    "water": {
+      // water in the material picker and Drain
+      "only_fill": "Water works with Fill and Replace only. Pick a material.",
+      "no_mask": "Water can't be mixed. Replace uses the chosen material's cells; Fill and Drain use the open cells.",
+      "no_permission": "You don't have permission for water.",
+      // {0} the server's reason
+      "not_checked": "Water availability could not be checked. {0}",
+      // {0} the server's reason
+      "not_checked_refused": "Water availability could not be checked. {0} The server will check your water change when you preview it.",
+      "server_cant": "This server can't change water.",
+      // ends with a space: panel.water.note follows
+      "unchecked": "Water availability hasn't been checked yet. The server checks each preview. ",
+      "note": "Water fills open space in the marked area with Fill, or takes the place of the chosen material with Replace. Not a brush. It can flow beyond the area, and drained water can flow back."
+    },
+    "enter": {
+      // the card's line about what Enter will do, or why not yet
+      "pick_tool": "Pick a tool.",
+      "group_cant": "Your group can't use this tool on this server.",
+      "corners": "Left click: corner 1 · Right click: corner 2",
+      "brush": "Hold left click on the ground",
+      "paste": "Left click where it goes · Enter places it",
+      "aimed": "Left click where you aim · Enter makes it",
+      "mark_area": "Mark an area first: left click one corner, right click the opposite corner.",
+      // a material the picker can't name
+      "the_material": "the material",
+      "pick_material": "Pick a material.",
+      "pick_from": "Pick what to change: the Change slot, then a material.",
+      // {0} the tool (Fill), {1} the cells it changes
+      "cells": "{0} {1:N0} cells",
+      // {0} panel.enter.cells, {1} the material to change, {2} what it becomes
+      "replace": "{0} · {1} becomes {2}",
+      "drain": "Drain water from {0:N0} cells",
+      // {0} panel.enter.cells, {1} the material
+      "with": "{0} · with {1}"
+    },
+    "messages": {
+      // the card's message line
+      "start": "Pick a tool to see it before making a change.",
+      "preview_timeout": "The preview took too long. Please try again.",
+      "no_server": "The server could not be reached. Please try again.",
+      "preparing": "Preparing your preview",
+      "waiting": "Waiting for the server",
+      "preview_ready": "Preview ready. Enter makes the change; Esc drops it.",
+      "preview_too_big": "The whole preview could not be shown. Try a smaller selection.",
+      "brush_armed": "Hold left click on the ground to shape it. Each stroke is one undo step.",
+      "tool_armed": "Click to see your change. Click again or press Enter to make it."
+    },
+    "strip": {
+      // the tool strip: {0} the tool, {1} its size in cells
+      "size": "{0} · size {1}",
+      // after panel.strip.size: {0} the height in cells
+      "height": " · height {0}",
+      "click_hint": "click to preview; click again or Enter to make the change",
+      // the tool strip's title for a tool that uses the marked area; {0} the tool
+      "marked_area": "{0} · marked area",
+      // G and Tab are key caps
+      "settings_key": "G · Tool settings",
+      "tools_key": "Tab · Pick tools",
+      // {0} the brush's name
+      "brush_settings": "{0} · Tool settings",
+      "brush_help": "G or Tab returns to the world. Shift + wheel changes size; Alt + wheel changes strength.",
+      "brush_size": "Size in cells",
+      "brush_strength": "Strength",
+      "ground_material": "Use the ground's own material"
+    },
+    "fragments": {
+      // Smooth area's repair option
+      "name": "Clear floating bits",
+      "option": "Clear floating bits only",
+      "help": "Removes detached near-empty bits and resets leftover ground material on the empty cells in the marked area. The shape stays as it is."
+    },
+    "curve": {
+      // the Area card with the curve
+      "how_first": "Left click where the curve should go, point by point, or hold and sweep to draw it. Right click moves the nearest point.",
+      "how": "Left click adds a point; hold and sweep to draw. Right click moves the nearest point. Shift + left click removes the last one.",
+      "shape_heading": "Shape",
+      "round": "Round tube",
+      "flat": "Flat road or wall",
+      "width": "Width (cells)",
+      "height": "Height (cells)",
+      "radius": "Radius (cells)",
+      "points_heading": "Points",
+      "no_points": "No points yet. G returns to the world so you can draw. A loop needs at least 3 points.",
+      "one_more": "Add 1 more point to close a loop.",
+      "more": "Add {0} more points to close a loop.",
+      "open_loop": "Open the loop",
+      "close_loop": "Close the loop",
+      "undo": "Remove the last point",
+      "clear": "Start over",
+      // {0} the points (tools.curve.describe.point/points), {1} panel.curve.state_loop or _open, {2} the cells
+      "status": "{0} · {1} · {2:N0} cells",
+      "state_loop": "a loop",
+      "state_open": "open",
+      "metres_flat": "{0:0.##} m wide and {1:0.##} m tall",
+      "metres_round": "{0:0.##} m across"
+    },
+    "pick_tool": "Pick a tool",
+    "help": {
+      // followed by the reason
+      "not_saved": "Your tips choice could not be saved.",
+      "world_tools": "WORLD TOOLS",
+      "first_use": "Hold Tab, point at a tool, then release. Tap Tab to use clicks. Keys 1–8 open tool cards; G opens settings.",
+      "got_it": "Got it"
+    },
+    "ring": {
+      // the tool ring (hold Tab)
+      "how": "Move towards a tool, then let go of Tab.",
+      // under a tool on the ring: how it works
+      "kind_brush": "Brush",
+      "kind_area": "Whole area",
+      "kind_aimed": "At aim",
+      "kind_action": "Action",
+      // the ring's centre caption for a job
+      "uses_area": "Uses the marked area",
+      "where_you_aim": "Works where you aim",
+      // over the tool on the ring that is in hand
+      "ready": "READY"
+    },
+    "why": {
+      // why a tool is greyed out
+      "not_available": "Kiln Shaper isn't available to you here.",
+      // {0} the job's name, in lower case
+      "group_cant_use": "Your group can't use {0} on this server."
+    },
+    "blueprints": {
+      // the Blueprints card; Crucible is the name of the sharing gallery
+      "crucible_unreachable": "Crucible couldn't be reached. Try again in a moment.",
+      "not_saved": "The blueprint could not be saved.",
+      // a blueprint without a name, inside a sentence
+      "unnamed": "blueprint",
+      // the tool's name while placing a blueprint; {0} its name
+      "place_tool": "Place {0}",
+      // {0} the blueprint's name
+      "place_how": "Left click where {0} goes, then Enter places it.",
+      "pages": {
+        "browse": "Browse",
+        "find": "Find & add",
+        "save": "Save Blueprint"
+      },
+      "tabs": {
+        "all": "All",
+        "mine": "Mine",
+        "server": "This server",
+        "crucible": "Crucible"
+      },
+      // {0} the tab, {1} how many blueprints it has
+      "tab_count": "{0} ({1:N0})",
+      "search": "Find a blueprint, tag or builder",
+      // KS-XXXX-XXXX shows how a code looks: keep it
+      "code_hint": "Crucible code: KS-XXXX-XXXX",
+      "code_add": "Add from code",
+      "code_not_ready": "Code imports are not ready. Try again in a moment.",
+      "code_bad": "Use a Crucible code like KS-XXXX-XXXX.",
+      "previous": "Previous",
+      "next": "Next",
+      "back_to_cards": "Back to blueprint cards",
+      "shares": "Your shares & tag filters",
+      "page": "Page {0} of {1}",
+      "looking": "Looking on Crucible…",
+      "no_match": "Nothing matches that search.",
+      "server_empty": "This server has no blueprints yet.",
+      "crucible_empty": "Nothing on Crucible yet, or it's out of reach.",
+      // //bp save <name> is a command: keep it
+      "empty": "No blueprints yet. Use Save Blueprint above, or //bp save <name> for a server copy.",
+      "pick": "Pick a blueprint to see it here. Place it puts a copy where you aim, like Paste.",
+      // {0} the action (Place it)
+      "unavailable": "{0} · unavailable",
+      // {0} where it is from (On this PC), {1} who made it
+      "by": "{0} · by {1}",
+      "confirm_remove": "Remove {0} from this server's library? This can't be undone.",
+      "confirm_add": "Add {0} to this server's library? One with the same name is replaced.",
+      "yes": "Yes, do it",
+      "no": "Keep it as it is",
+      "why": {
+        // why a blueprint action is greyed out
+        "loading": "Loading a blueprint. Wait a moment.",
+        "no_import": "Your group cannot bring saved blueprints into this server.",
+        "no_code": "This blueprint has no Crucible code.",
+        "library_not_ready": "The server library tools are not ready.",
+        "not_ready": "The blueprint tools are not ready. Try again in a moment."
+      },
+      "no_picture": "Preview not available. You can still place or save this blueprint.",
+      // {0} the code
+      "copied": "Copied {0}. Friends can use it under Crucible code.",
+      "source": {
+        // where a blueprint is from
+        "pc": "On this PC",
+        "server_copy": "Your server copy",
+        "server_library": "Server library",
+        "crucible": "Crucible"
+      },
+      "size_unknown": "Size not loaded",
+      "size": "{0} × {1} × {2} cells",
+      "props_none": "no props",
+      "props_one": "1 prop",
+      "props": "{0:N0} props",
+      "actions": {
+        "place": "Place it",
+        "share": "Share",
+        "data_pack": "Data pack",
+        "save_to_pc": "Save to this PC",
+        "add_to_library": "Add to server library",
+        "remove": "Remove",
+        "copy_code": "Copy code"
+      }
+    },
+    "save": {
+      // saving a blueprint
+      "unavailable": "Blueprint saving isn't available on this server.",
+      "bad_name": "Use a short name with letters, numbers, spaces, dashes or underscores.",
+      "no_area": "Mark an area first, or choose the clipboard.",
+      "saving": "Saving Blueprint to this PC…",
+      "name": "Blueprint name",
+      "from_area": "Marked area",
+      "from_clipboard": "Clipboard",
+      "replaces": "A personal Blueprint with the same name is replaced."
+    },
+    "pages": {
+      "props": {
+        // the page buttons of the Props, Loot chests, Zones, Tool tuning and Settings cards
+        "choose": "Choose prop",
+        "position": "Position",
+        "move": "Move & copy",
+        "hammer": "Hammer"
+      },
+      "chests": {
+        "look": "Look",
+        "loot": "Loot",
+        "lock": "Lock & refill",
+        "saved": "Saved chests"
+      },
+      "zones": {
+        "rules": "Zone rules",
+        "world": "World zones",
+        "altars": "Flame Altars"
+      },
+      "tuning": {
+        "tools": "Tools",
+        "hammer": "Hammer pieces"
+      },
+      "settings": {
+        "display": "Display",
+        "saving": "Saving & undo",
+        "kept": "Kept areas"
+      }
+    },
+    "job": {
+      // a running change's progress line
+      "waiting": "Waiting to start",
+      "cancelling": "Stopping and putting it back"
+    },
+    // the narrow card's menu of the admin pills
+    "world_tools_menu": "World tools…",
+    // the server's answer when the panel asks for the material list
+    "catalog_ready": "Materials ready"
+  },
+  "toasts": {
+    // T (or the player's key) turns Shaper mode on and off
+    "mode_on": "Shaper mode on: clicks shape the world",
+    "mode_off": "Shaper mode off: clicks are the game's again",
+    "escape": {
+      // what Esc just did, a short toast
+      "nothing": "Nothing to step back from",
+      "tool_put_away": "Tool put away",
+      "preview_dropped": "Preview dropped",
+      "panel_closed": "Panel closed",
+      "selection_cleared": "Selection cleared",
+      "picker_closed": "Material picker closed",
+      "ring_closed": "Tool ring closed",
+      "options_closed": "More options closed"
+    },
+    "aim_first": "Aim at a spot first.",
+    // after the server's preview answer
+    "preview_ready_keys": "Enter makes the change; Esc drops it.",
+    "feature_missing": "Your game can't do that here: the part of Kiln Shaper that does it is missing.",
+    "not_on_server": "Kiln Shaper isn't on this server, or it hasn't answered yet.",
+    // /sh is a command: keep it
+    "kiln_too_old": "Shaper mode needs a newer Kiln for clicks; /sh commands still work.",
+    // {0} Kiln's reason, in the game's words
+    "mouse_taken": "Shaper mode couldn't take the mouse: {0}",
+    "no_server": "The server can't be reached.",
+    "select_first": "Select an area first.",
+    "getting_preview": "Getting a preview... Enter makes the change, Esc drops it.",
+    "preview_not_ready": "The preview isn't ready yet.",
+    "select_first_corners": "Select an area first: left click and right click set the corners.",
+    // {0} the brush's name (Raise)
+    "brush_ready": "{0} brush ready",
+    // {0} the tool's name
+    "tool_ready": "{0} ready",
+    // {0} the tool's name
+    "area_tool_selected": "{0} selected · uses the marked area"
+  },
+  "tools": {
+    "fill": {
+      // a job: its name on the ring and its card; .summary says what it does; .variants are its tiles
+      "name": "Fill & replace",
+      "summary": "Fill, swap or empty the marked area.",
+      "variants": {
+        "set": "Fill",
+        "replace": "Replace",
+        "walls": "Walls",
+        "floor": "Floor",
+        "excavate": "Clear",
+        "drain": "Drain",
+        "ceiling": "Ceiling",
+        "outline": "Outline",
+        "hollow": "Hollow out",
+        "overlay": "Top layer",
+        "tapestry": "Recolour"
+      }
+    },
+    "shapes": {
+      "name": "Shapes",
+      "summary": "Place a ball, column, arch or room where you aim.",
+      "variants": {
+        // the Shapes tiles
+        "sphere": "Ball",
+        "hollowsphere": "Hollow ball",
+        "ellipsoid": "Oval",
+        "cyl": "Round column",
+        "cone": "Cone",
+        "pyramid": "Pyramid",
+        "arch": "Arch",
+        "line": "Thick line",
+        "box_solid": "Solid box",
+        "box_walls": "Four walls",
+        "box_floor": "Box floor",
+        "round_solid": "Round room",
+        "round_walls": "Round walls",
+        "round_floor": "Round floor"
+      }
+    },
+    "ground": {
+      "name": "Ground",
+      "summary": "Raise, dig, smooth or paint the ground.",
+      "variants": {
+        // the Ground tool's brushes (also the brush's name in the hint row)
+        "add": "Raise",
+        "dig": "Dig",
+        "smooth": "Smooth",
+        "flatten": "Level",
+        "paint": "Paint",
+        "replace": "Swap material",
+        "area_smooth": "Smooth area",
+        "area_flatten": "Level area",
+        "area_raise": "Raise area",
+        "area_lower": "Lower area"
+      },
+      // the brush's settings in one line: {0} the brush (Raise), {1} its size in cells, {2} strength in percent, {3} its edge (tools.ground.brush_edge)
+      "brush_summary": "{0} · size {1:0.#} · strength {2:0}% · {3}",
+      "brush_edge": {
+        "none": "firm edge",
+        "linear": "fading edge",
+        "smooth": "soft edge"
+      }
+    },
+    "props": {
+      "name": "Props",
+      "summary": "Place furniture, lights and decorations."
+    },
+    "blueprints": {
+      "name": "Blueprints",
+      "caption": "Yours · This server · Crucible",
+      "summary": "Place a saved build: yours, this server's or Crucible's."
+    },
+    "copy": {
+      "name": "Copy & paste",
+      "summary": "Copy the marked area and place copies.",
+      "variants": {
+        "copy": "Copy",
+        "cut": "Cut",
+        "paste": "Paste",
+        "stack": "Repeat",
+        "move": "Move"
+      }
+    },
+    "area": {
+      "name": "Area",
+      "summary": "Change the marked area's shape or size.",
+      "variants": {
+        "curve": "Curve",
+        "cuboid": "Box",
+        "sphere": "Ball",
+        "ellipsoid": "Oval",
+        "cylinder": "Round column",
+        "polygon": "Outline"
+      },
+      "refusals": {
+        // the server's answers about an area that can't be used
+        "empty": "That selection is empty.",
+        // {0} the shape (units.shape)
+        "not_ready": "{0} selections aren't ready yet.",
+        "broken": "That selection doesn't fit together.",
+        // {0} the shape (units.shape_word), {1} the most cells this player may change
+        "too_big": "That {0} spans far more than you can change at once ({1:N0} cells). Make it smaller."
+      }
+    },
+    "curve": {
+      // {0} the most cells this player may change
+      "too_big": "That curve would be far bigger than you can change at once ({0:N0} cells). Make it thinner or shorter.",
+      "describe": {
+        // a curve in a few words, put together: "5 points, open, round, radius 2 cells (1 m), 1,234 cells"
+        "point": "1 point",
+        "points": "{0} points",
+        "loop": ", a loop",
+        "open": ", open",
+        // {0} the thickness (tools.curve.thickness)
+        "part": ", {0}",
+        "cell": ", 1 cell",
+        "cells": ", {0:N0} cells"
+      },
+      "thickness": {
+        // {0} cells, {1} metres
+        "round": "round, radius {0:0.##} cells ({1:0.##} m)",
+        // {0} {1} cells, {2} {3} metres
+        "flat": "flat, {0:0.##} wide and {1:0.##} tall ({2:0.##} × {3:0.##} m)"
+      },
+      // the server's answers to //curve; //curve add is a command: keep it. {0} the thickness (tools.curve.thickness)
+      "none_yet": "No curve yet. Left click adds points in Shaper mode or with the wand (hold and sweep to draw one), or type //curve add. Next curve: {0}.",
+      // {0} the curve in a few words (tools.curve.describe)
+      "status": "Curve: {0}.",
+      // {0} what just happened, {1} the curve in a few words
+      "said_status": "{0} Curve: {1}.",
+      "nothing_to_clear": "There's no curve to clear.",
+      "cleared": "Curve cleared. Left click adds new points.",
+      "no_curve": "Place some points first.",
+      "loop_needs_three": "A loop needs at least three points.",
+      "already_loop": "The curve is already a loop.",
+      "already_open": "The curve is already open.",
+      "closed": "Closed the curve into a loop.",
+      "opened": "Opened the loop.",
+      "bad_steps": "Give how many steps as a whole number (1 to 64).",
+      // the words are what players type after //curve: keep them
+      "bad_action": "Say what to do: add, undo, move, close, open, round, flat, thicker, thinner or clear (or give radius=, width=, height=).",
+      "bad_points": "Those points don't read as x,y,z cells.",
+      // {0} the thickness (tools.curve.thickness)
+      "next_curve": "Next curve: {0}. Left click adds points.",
+      // {0} the thickness (tools.curve.thickness)
+      "now": "The curve is now {0}.",
+      "bad_point": "Give the point as three whole numbers: x y z.",
+      "no_position": "Stand in the world, or give the point as x y z.",
+      "no_points": "There are no points to add.",
+      "already_there": "That point is already on the curve.",
+      "max_points": "A curve holds at most {0} points.",
+      "point_too_far": "That point is too far: the curve would be too big.",
+      "swept_one": "Added 1 point along your sweep.",
+      "swept": "Added {0} points along your sweep.",
+      // {0} the point's number, {1} its cell (x, y, z)
+      "added": "Point {0} added at {1}.",
+      "nothing_to_undo": "There's no curve point to remove.",
+      "removed_all": "Removed the last point. No points are left.",
+      "removed": "Removed the last point.",
+      "bad_move": "Give where to move it as three whole numbers: x y z.",
+      "no_move_position": "Stand where the point should go, or give it as x y z.",
+      // {0} the point's number, {1} its new cell
+      "moved": "Moved point {0} to {1}.",
+      // size= is typed: keep it
+      "bad_size": "Give the thickness at a point as a percentage, like size=150 or size=+10.",
+      "size_too_big": "That would make the curve too big.",
+      "sized": "Point {0} is now {1}% as thick as the curve.",
+      "bad_point_number": "Pick a point from 1 to {0}.",
+      "bad_radius": "The radius goes from {0:0.#} to {1:0} cells.",
+      "bad_width": "The width goes from {0:0} to {1:0} cells.",
+      "bad_height": "The height goes from {0:0} to {1:0} cells.",
+      // the curve tool's click, after its name in the tool strip
+      "click_hint": "add a point where you aim, or hold and sweep to draw",
+      "hints": {
+        // the hint row while the curve tool is in hand
+        "add_point": "Add point",
+        "move_point": "Move point",
+        "undo_point": "Undo point",
+        "thickness": "Thickness"
+      },
+      // the label over a curve in the world: {0} its points (tools.curve.describe.point/points), {1} tools.curve.label_loop or nothing, {2} its cells
+      "label": "Curve · {0}{1} · {2:N0} cells",
+      "label_loop": " · loop",
+      "add_first": "Add a point first: left click where the curve should go."
+    },
+    "history": {
+      "name": "History",
+      "summary": "Undo, redo or go back to an earlier change.",
+      "variants": {
+        "undo": "Undo",
+        "redo": "Redo"
+      }
+    },
+    "chests": {
+      "name": "Loot chests",
+      "summary": "Set up loot chests."
+    },
+    "zones": {
+      "name": "Zones",
+      "summary": "Mark zones with their own building rules."
+    },
+    "tuning": {
+      "name": "Tool tuning",
+      "summary": "Tune tools and blocks for this server."
+    },
+    "settings": {
+      "name": "Settings",
+      "caption": "Kiln Shaper",
+      "summary": "Preview detail, saving and kept areas."
+    },
+    // the caption of the admin pills (Loot chests, Zones, Tool tuning)
+    "world_admin": "World admin"
+  },
+  "tuning": {
+    // the Tool tuning tab (World admin)
+    "choose_tier": "Choose the server or a group.",
+    "loading": "Loading tool settings…",
+    "no_server": "The server could not be reached. Refresh tool settings to try again.",
+    "no_access": "Ask an admin for access to tool tuning.",
+    "shapes": {
+      "intro": "Bigger pieces are separate entries in the building hammer. Pick a picture to see its sizes.",
+      // {0} the game's name of the hammer piece, {1} how many times bigger (2 to 4)
+      "entry": "{0} ×{1} — choose this entry in the building hammer.",
+      "unavailable": "Bigger hammer pieces are still loading or unavailable on this game version.",
+      "why_not": {
+        "scale": "Choose a size from two to four.",
+        "no_size": "This shape has no size yet.",
+        "too_long": "A side would be bigger than 16 metres.",
+        "too_big": "This shape would be too big to show before placing."
+      }
+    },
+    "preview_value": "Preview value",
+    "preview_switch": "Preview group switch",
+    // {0} the group (tuning.tier_words), {1} the setting (tuning.fields)
+    "heading": "{0} · {1}",
+    "keys": "Enter saves the preview; Esc drops it. Tool tuning has no undo.",
+    "own_value": "Use this group's own value",
+    "own_value_note": "Save the group switch separately. Off uses the server value; the value below stays stored for later.",
+    "rule_off": "Kiln's server rules have this switched off. Saving On here cannot override that rule.",
+    "multiplier": "Size multiplier",
+    "limit": "Kiln's server limit is ×{0:0.##}. Higher saved values are limited to that size.",
+    "active_group": "This group's active value: {0}",
+    "active_server": "Server's active value: {0}",
+    "fields": {
+      "dig_radius": "Pickaxe size and damage",
+      "rake_radius": "Rake strength",
+      "overgrowth_radius": "Overgrowth strength",
+      "decay_radius": "Decay strength",
+      "mine_any_material": "Mine any material",
+      "build_in_shroud": "Build in the shroud"
+    },
+    "fields_short": {
+      // the same settings in one word, on their chips
+      "dig_radius": "Pickaxe",
+      "rake_radius": "Rake",
+      "overgrowth_radius": "Overgrowth",
+      "decay_radius": "Decay",
+      "mine_any_material": "Mining",
+      "build_in_shroud": "Shroud"
+    },
+    "tiers": {
+      // the server and the player groups, on their chips
+      "server": "Server",
+      "admin": "Admin",
+      "trusted": "Trusted",
+      "builder": "Builder",
+      "limited": "Limited"
+    },
+    "tier_words": {
+      // the same inside a line ("Ready to change admin tool settings")
+      "server": "server",
+      "admin": "admin",
+      "trusted": "trusted",
+      "builder": "builder",
+      "limited": "limited"
+    },
+    "ops": {
+      // the server's answers about tool tuning
+      "bad_tier": "Choose a group from the buttons.",
+      "ready": "Tool settings ready. Kiln's server rules still set the upper limits.",
+      "bad_field": "Choose a group and a setting from the panel.",
+      "bad_switch": "Choose on or off.",
+      "bad_size": "Choose a size from one to four.",
+      // {0} the group (tuning.tier_words)
+      "preview": "Ready to change {0} tool settings. This change has no undo.",
+      // the preview marker's name in the world
+      "marker": "Tool settings",
+      // {0} the group (tuning.tier_words), {1} the command to type (stays as it is)
+      "confirm": "This changes {0} tool settings and has no undo. To apply, run {1}",
+      // the client also looks for this answer to refresh the tab: keep it one sentence
+      "saved": "Tool settings saved. Players receive them within a second.",
+      // {0} why (Kiln's words, or tuning.ops.settings_not_ready)
+      "not_saved": "Tool settings could not be saved: {0}",
+      "settings_not_ready": "The server settings are not ready yet."
+    }
+  },
+  "units": {
+    "shape": {
+      // an area's shape, as a name (the hint row: "Box 6 × 4 × 10 cells")
+      "cuboid": "Box",
+      "ellipsoid": "Sphere",
+      "cylinder": "Cylinder",
+      "polygon": "Outline",
+      "curve": "Curve",
+      "unknown": "Unknown"
+    },
+    "shape_word": {
+      // the same shapes inside a sentence ("That box spans far more ...")
+      "cuboid": "box",
+      "ellipsoid": "sphere",
+      "cylinder": "cylinder",
+      "polygon": "outline",
+      "curve": "curve",
+      "unknown": "unknown"
+    },
+    // a count of cells
+    "cells": "{0:N0} cells"
+  },
+  "errors": {
+    // the server's answers when it refuses a request; /sh pos1 and /sh pos2 are commands: keep them as they are
+    "no_selection": "Select an area first: set two corners (left and right click in Shaper mode, or /sh pos1 and /sh pos2).",
+    "canceled_nothing_changed": "Canceled. Nothing was changed.",
+    "canceled": "Canceled.",
+    "something_went_wrong": "Something went wrong. The server's log has the details.",
+    // {0} the action's name (ops.*.name)
+    "action_failed": "{0} failed. The server's log has the details.",
+    "water_still_finishing": "A previous water change is still finishing. Try again in a moment.",
+    // {0} the word the player typed; /sh help is a command: keep it
+    "unknown_action": "There's no Shaper action called \"{0}\". Try /sh help.",
+    // {0} the action's name (ops.*.name), {1} its panel tab (errors.tabs.*)
+    "tab_not_allowed": "Your group can't use {0} (the {1} tab).",
+    // {0} the action's name
+    "no_permission": "You don't have permission to use {0}.",
+    // {0} the action's name
+    "no_preview": "{0} has no preview. Nothing was changed.",
+    "no_props": "Your group can't place, move or remove props.",
+    "no_import": "Your group can't bring blueprints into the server.",
+    "no_refund": "You can't get props back as items.",
+    "include_protected_admins_only": "Only admins can include protected things like Flame Altars.",
+    // {0} cells in the change, {1} the most the player may change at once
+    "too_many_cells": "That's {0:N0} cells. You can change up to {1:N0} at once.",
+    "still_running": "Your last change is still running. Wait for it, or cancel it.",
+    // {0} seconds to wait
+    "too_fast_one": "Too fast. Try again in {0} second.",
+    "too_fast_other": "Too fast. Try again in {0} seconds.",
+    "too_many_shapes_one": "Too many new shapes too fast. Try again in {0} second.",
+    "too_many_shapes_other": "Too many new shapes too fast. Try again in {0} seconds.",
+    "preview": {
+      "replaced": "A newer preview replaced this one.",
+      "stopped": "Preview stopped.",
+      "failed": "The preview couldn't be made. Try again."
+    },
+    // the panel's tabs, inside errors.tab_not_allowed
+    "tabs": {
+      "select": "Select",
+      "shape": "Shape",
+      "brush": "Brush",
+      "clipboard": "Clipboard",
+      "schematics": "Blueprints",
+      "props": "Props",
+      "chests": "Chests",
+      "zones": "Zones",
+      "tuning": "Tuning",
+      "history": "History",
+      "settings": "Settings"
+    },
+    "no_library": "This server has no blueprint library.",
+    // a player whose Kiln Shaper speaks another protocol version than the server's
+    "protocol_mismatch": "Kiln Shaper on this server is a different version from yours. Update Kiln Shaper on both the server and your game to use it here.",
+    "world": {
+      "unavailable": "World editing isn't available on this server right now.",
+      "not_running": "The world isn't running yet.",
+      // {0} errors.world.kiln_or_newer or errors.world.a_newer_kiln
+      "kiln_too_old": "This server's Kiln is too old for Kiln Shaper (it needs {0}).",
+      // {0} a Kiln version ("32.23")
+      "kiln_or_newer": "Kiln {0} or newer",
+      "a_newer_kiln": "a newer Kiln"
+    },
+    "bases": {
+      // a base without a name, inside a sentence
+      "a_base": "a base",
+      "no_player": "Only a player in the world can edit bases.",
+      "rights_unknown": "This server can't tell who may build in its bases.",
+      // {0} the base's name, or errors.bases.a_base
+      "cant_build_in": "You can't build in {0}.",
+      // {0} the base's name, or errors.bases.a_base
+      "reaches_into": "That reaches into {0}. You can't use Kiln Shaper inside bases.",
+      "keep_inside": "Keep the change inside a base you may build in."
+    },
+    "protected": {
+      // names of protected objects inside a sentence ("{0} is in the way")
+      "unchecked": "something Shaper can't check",
+      "flame_altar": "Flame Altar",
+      // {0} the chest's name from the game
+      "chest_with_items": "{0} with items in it",
+      // {0} one protected object's name, {1} how many more
+      "and_more": "{0} and {1} more",
+      // {0} what is in the way; "include protected" is the panel's switch: use its words
+      "in_the_way_admin": "{0} is in the way. Kiln Shaper leaves it alone; tick \"include protected\" to change it anyway.",
+      "in_the_way": "{0} is in the way. Kiln Shaper leaves it alone; move the selection."
+    },
+    "grant": {
+      "no_access": "You can't use Kiln Shaper on this server. Ask an admin for access."
+    },
+    "select_first": "Select an area first.",
+    // {0} the action's name (ops.*.name)
+    "not_ready": "{0} isn't ready yet.",
+    // {0} the action's name
+    "not_ready_later": "{0} isn't ready yet. It comes in a later version of Kiln Shaper.",
+    // a blueprint file that can't be read or saved
+    "blueprint": {
+      "bad_size": "A blueprint's size must be positive on every axis and fit its cell data.",
+      "header_too_large": "The blueprint header is too large.",
+      "not_supported": "This is not a supported Kiln blueprint.",
+      "header_incomplete": "The blueprint header is too large or incomplete.",
+      "header_not_object": "The blueprint header must be an object.",
+      "unsupported_format": "The blueprint header has an unsupported format.",
+      "three_dimensions": "A blueprint needs three dimensions.",
+      "bad_cell_size": "Invalid cell size.",
+      "cells_too_large": "The blueprint cell data is too large or incomplete.",
+      "header_invalid": "The blueprint header is incomplete or invalid.",
+      "anchor": "The anchor needs three numbers.",
+      "prop_position": "A prop needs a three-number position.",
+      "prop_position_finite": "A prop position must be finite.",
+      "prop_rotation": "A prop rotation needs four numbers.",
+      "props_list": "Props must be a list.",
+      "prop_size": "A prop size must be above 0 and belong to a prop in the blueprint.",
+      "tags": "Tags must not be blank and counts must not be negative.",
+      "thumbnail": "An embedded thumbnail must be a PNG of at most 512 KiB.",
+      "cells_incomplete": "The blueprint cell data is incomplete.",
+      "fewer_cells": "The blueprint has fewer cells than its dimensions.",
+      "more_cells": "The blueprint has more cells than its dimensions."
+    },
+    // exporting a blueprint as a Kiln data pack (structure); kiln.schematic and 'comment' are not texts
+    "data_pack": {
+      "name": "Use a structure name with 1–64 letters, digits, dashes, underscores or dots, starting without a dot (not 'comment').",
+      "new_folder": "Choose a new folder for the exported data pack.",
+      "parent_folder": "The export needs a parent folder.",
+      "placement": "Unknown placement choice.",
+      "turn": "Turn by 0, 90, 180 or 270 degrees.",
+      "once": "Once-per-world structures need a position and cannot repeat.",
+      "event_name": "Choose an event name of 1–128 characters.",
+      "event_only": "An event name only applies to placement on an event.",
+      "position": "The position must contain finite numbers.",
+      "display_name": "The display name cannot be blank.",
+      "temporary": "Temporary structures must repeat and cannot use the game's saving rule."
+    }
+  },
+  "chat": {
+    // the /sh command (its words after /sh are commands players type: keep them)
+    "sh": {
+      "players_only": "Only a player in the world can use Kiln Shaper.",
+      "canceling": "Canceling your change.",
+      "nothing_running": "Nothing of yours is running.",
+      "working": "Working on it...",
+      // {0} the word the player typed
+      "not_an_action": "\"{0}\" isn't a Shaper action. Try /sh help.",
+      "too_many_words": "That's too many words for one Shaper action."
+    },
+    "grant": {
+      // what a player may do, said when they join
+      "admin": "You can use every part of Kiln Shaper.",
+      "own_bases": "You can use Kiln Shaper inside bases you may build in.",
+      "bases": "You can use Kiln Shaper, also in bases you may build in.",
+      "outside_bases": "You can use Kiln Shaper outside bases."
+    },
+    // /sh help: commands (/sh ..., //...) and their keywords stay as they are
+    "help": {
+      "bad_page": "The help page must be a whole number starting at 1.",
+      // the title of the first help page
+      "groups_title": "Groups",
+      // {0} the group's name (chat.help.groups.*), {1} a few of its commands or nothing, {2} the group's key players type
+      "group_entry": "{0}: {1}/sh help {2}",
+      "how": "For one action: /sh help <action>. Use /sh help <group> <page> for more.",
+      "group_not_allowed": "Your group can't use those actions.",
+      "water_usage": "/sh set water | /sh fill water [radius] [depth]",
+      "group_empty": "No actions in this group are ready yet.",
+      "action_not_allowed": "Your group can't use that action.",
+      "unknown_topic": "That help topic isn't ready or isn't known. Try /sh help for the groups.",
+      "page_count_one": "That help topic has {0} page. Start at page 1.",
+      "page_count_other": "That help topic has {0} pages. Start at page 1.",
+      // {0} the topic as typed, {1} the next page
+      "next_topic": "Next: /sh help {0} {1}.",
+      // {0} the next page
+      "next_page": "Next: /sh help page={0}.",
+      // {0} the topic, {1} this page, {2} pages, {3} the page's lines, {4} chat.help.next_* (with a space before it) or nothing
+      "page": "Kiln Shaper help - {0} ({1}/{2}): {3}{4} Every /sh action also works as //action.",
+      "no_actions": "There are no actions to show.",
+      "curve": "A Curve selection bends through points you place: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it freehand. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and Blueprint save all work on it.",
+      "brush": "//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to apply one dab there at once.",
+      // the help groups (after "/sh help", players type the key on the left)
+      "groups": {
+        "select": "Select",
+        "fill": "Fill and shape",
+        "brushes": "Brushes",
+        "clipboard": "Clipboard",
+        "blueprints": "Blueprints",
+        "props": "Props",
+        "zones": "Zones",
+        "history": "History",
+        "chests": "Chests",
+        "tuning": "Tuning",
+        "settings": "Settings"
+      },
+      "water": {
+        "set": "/sh set water fills the selection with water. Water flows, so it can spread past the area.",
+        "set_air": "/sh set air leaves water alone: use /sh drain.",
+        "fill": "/sh fill water [radius] [depth] fills the hole around you with water, up to your feet. The radius is in cells (8 if you leave it out).",
+        "drain": "Takes the water out of your selection, or with a radius, out of the round area around you (radius in cells; your group's water height sets the largest). Lakes and rivers can flow back. /sh undo puts back what hasn't been refilled since."
+      },
+      // what an edit does with objects (furniture, props, chests...) in the area
+      "objects": {
+        "set": "/sh set air also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Add props=no to keep them. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
+        "excavate": "Clearing all (the default) also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. ground or blocks leave them, and so does props=no. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
+        "cut": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them. A chest or station with items stays unless you add confirm: it comes along empty, and undo brings its items back.",
+        "copy": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them out. Chests are copied empty.",
+        "prop_move": "Works on every object, not only the Props list: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Flame Altars and objects with special settings stay where they are. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
+        "prop_duplicate": "Works on every object, not only the Props list: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own size. Chests are copied empty.",
+        "prop_place": "Or aim at an object with the Props tool out and press E (place more): its kind and size go into the placement tool.",
+        "hands": "Or by hand: in Shaper mode with the Props tool out, aim at an object and press F to pick it up or C to copy it, then put it down like a new prop (left click, then Enter); Esc puts it back."
+      }
+    }
+  },
+  "water": {
+    "needs_game_build": "Water editing isn't available on this server's game build.",
+    "no_permission": "You don't have permission for water.",
+    "unavailable_now": "Water editing isn't available right now. Try again in a moment.",
+    "preview_out_of_date": "That water preview is out of date. Preview it again.",
+    "choose_area": "Choose the area and try again.",
+    "nothing_to_drain": "There's nothing to drain there.",
+    "no_open_space": "There's no open space for water there.",
+    // {0} columns (0.5 m squares) of water asked for, {1} the most one water edit may change
+    "too_many_columns": "That's {0:N0} columns of water. You can change up to {1:N0} in one water edit. Choose a smaller area.",
+    // {0} cells in the selection, {1} the most the player may change at once
+    "over_limit": "That's {0:N0} cells. You can change up to {1:N0} at once.",
+    // {0} the area's height in cells, {1} the tallest water edit allowed
+    "too_tall": "That's {0:N0} cells tall. You can change water up to {1:N0} cells tall in one edit. Choose a smaller area.",
+    // after water.would.* in a preview
+    "preview_cant_undo": "It can't be undone on this server.",
+    "preview_nothing_yet": "Nothing has changed yet.",
+    // {0} water.would.*, {1} the command to type to go ahead (keep as is)
+    "confirm_undo_off": "{0} Undo is off on this server, so it can't be undone. To do it: {1}",
+    "no_water_drained": "There was no water to drain there.",
+    "no_room": "There was no room for more water there: it's already full of water or solid.",
+    // {0} columns done, {1} columns planned, {2} water.what.*, {3} water.back.*
+    "canceled_after": "Canceled after {0:N0} of {1:N0} columns: {2}. {3}",
+    // {0} why it stopped (water.reasons.*), {1} water.what.*, {2} water.back.*
+    "refused_before": "{0} Before that, {1}. {2}",
+    // {0} why it stopped (water.reasons.*)
+    "refused_nothing": "{0} Nothing was changed.",
+    // {0} water.words.volume_*, {1} water.words.columns_*, {2} water.back.*
+    "drained": "Drained {0} from {1}. Lakes and rivers can flow back in. {2}",
+    "poured": "Water: {0} in {1}. Water flows, so some may spread past the area. {2}",
+    // follows a water edit's sentence when edits are temporary
+    "temporary": "It's temporary: gone after a restart, except inside bases and kept areas, where the game saves water anyway.",
+    "pos_not_a_cell": "pos= must be a cell: x,y,z.",
+    "where_are_you": "Kiln Shaper can't tell where you are right now. Try again in a moment.",
+    "past_edge": "That's past the edge of the world.",
+    "radius_from_1": "The radius must be a whole number from 1 up.",
+    // the end of a water edit's sentence: how to take it back
+    "back": {
+      "undo_off": "Undo is off on this server.",
+      "drain": "//undo puts back what hasn't been refilled since.",
+      "pour": "//undo takes back what's still there."
+    },
+    // inside water.canceled_after / water.refused_before: {0} water.words.volume_*, {1} water.words.columns_*
+    "what": {
+      "drained": "drained {0} from {1}",
+      "poured": "{0} went into {1}"
+    },
+    // what a water edit would do, in a preview or before confirm; {0} water.words.columns_* (fill_cells: {0} cells, {1} columns)
+    "would": {
+      "drain": "Drain would clear the water in {0}.",
+      "fill_cells_one": "Water would fill up to {0:N0} empty cell in {1}.",
+      "fill_cells_other": "Water would fill up to {0:N0} empty cells in {1}.",
+      "fill": "Water would fill {0}."
+    },
+    // undo history names; {0} water.words.columns_* (replace: {0} cells)
+    "label": {
+      "water": "Water: {0}",
+      "drain": "Drain water: {0}",
+      "replace": "Replace with water: {0:N0} cells"
+    },
+    "words": {
+      "no_water": "no water",
+      "less_than_a_cell": "less than a cell of water",
+      // {0} whole cells of water
+      "volume_one": "about {0:N0} cell of water",
+      "volume_other": "about {0:N0} cells of water",
+      // {0} columns: 0.5 m squares of ground
+      "columns_one": "{0:N0} column",
+      "columns_other": "{0:N0} columns"
+    },
+    // why the game stopped a water edit, in plain words
+    "reasons": {
+      "in_base": "That reaches into a base. Kiln Shaper can't change water there.",
+      "base_cant_build": "That reaches into a base you can't build in.",
+      "protected_zone": "That's inside a protected area.",
+      "checks_unavailable": "The server couldn't check bases and protected areas just now, so it left that water alone.",
+      "not_loaded": "That part of the world isn't loaded yet. Go closer and try again.",
+      "not_ready": "The server's water isn't ready yet. Try again in a moment.",
+      "busy": "The server is busy with water right now. Try again in a moment.",
+      "no_room": "The game has no room for more water right now.",
+      "flowed_away": "Some water had flowed or drained away since, or could not be restored.",
+      "server_stopped": "The server stopped during the water change.",
+      "another_mod": "Another mod stopped this water edit.",
+      "refused_part": "The game refused part of the water change."
+    },
+    "set": {
+      "no_mask": "Water fills every open cell in the selection. It can't use a mask.",
+      "no_open_space": "There's no open space for water in the selection: it's all ground or blocks."
+    },
+    "fill": {
+      // {0} the deepest allowed, in cells
+      "depth_range": "The depth must be a whole number from 1 to {0}.",
+      "depth_from_1": "The depth must be a whole number from 1 up.",
+      "too_far": "That reaches too far to look at in one piece. Use a smaller radius or depth.",
+      "unreadable_loaded": "That part of the world couldn't be read (is it loaded?). Nothing was changed.",
+      "unreadable": "That part of the world couldn't be read. Nothing was changed.",
+      "inside_solid": "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want the water to reach.",
+      // {0} the most cells the player may change at once
+      "too_many_cells": "That would fill more than {0:N0} cells. Use a smaller radius or depth.",
+      "no_hole": "There's no hole below you to fill here. Stand at the edge of the hole, at the height you want the water to reach."
+    },
+    "drain": {
+      // {0} the largest radius allowed
+      "radius_range": "The radius must be a whole number from 1 to {0}.",
+      // {0} the tallest water edit allowed, in cells
+      "too_short": "You can change water up to {0} cells tall in one edit, too little for a round area. Select an area to drain instead.",
+      "no_selection": "Select an area first, or give a radius around you: /sh drain 6.",
+      // {0} the most cells the player may change at once
+      "too_many_cells": "That's more than {0:N0} cells, as much as you can change at once. Use a smaller radius."
+    },
+    "replace": {
+      "cant_combine": "This server can't combine ground and water edits.",
+      "unreadable": "Part of the area couldn't be read. Nothing was changed.",
+      "nothing": "Replace would change nothing here.",
+      "changed_meantime": "Replace would change nothing here: those cells changed in the meantime.",
+      // a material inside a sentence when the player named none
+      "that_material": "that material",
+      // {0} cells, {1} the material's name
+      "would": "Replace would turn {0:N0} cells of {1} into water.",
+      // after water.replace.would; {0} the command to type to go ahead (keep as is)
+      "confirm_undo_off": "Undo is off on this server. To do it: {0}",
+      "ground_refused": "The world refused part of the ground change.",
+      "couldnt_finish": "The change couldn't finish.",
+      "canceled": "Canceled.",
+      "terrain_back": "The terrain is back as it was.",
+      "terrain_not_back": "Some terrain couldn't be put back.",
+      // {0} water.words.volume_*, {1} water.back.*
+      "poured_stays": "{0} was poured and stays. {1}",
+      "none_poured": "No water was poured.",
+      // {0} cells, {1} the material's name, {2} water.words.volume_*, {3} water.back.*
+      "done": "Replaced {0:N0} cells of {1} with water ({2} poured). Water flows, so some may spread past the area. {3}"
+    },
+    "status": {
+      "works": "Water editing works on this server."
+    }
+  },
+  "commands": {
+    // Kiln's command list: {0} the command as typed ("set <material or mix>"): keep it as is
+    "description": "Kiln Shaper: /sh {0}",
+    // permission nodes (shaper.use, ...): what each lets a player do, in Kiln's permission lists; //commands stay as they are
+    "nodes": {
+      "use": "use Kiln Shaper",
+      "bases": "edit inside bases the player may build in",
+      "props": "place, move and remove props with Kiln Shaper",
+      "props_refund": "props placed with Kiln Shaper give their item back when dismantled",
+      "schematics_import": "import blueprints into the server",
+      "share": "share blueprints on Crucible with Crucible codes",
+      "chests": "set up loot chests",
+      "zones": "set up Architect zones",
+      "tuning": "change tool and block tuning",
+      "water_fill": "add water with Kiln Shaper (//set water, //fill water)",
+      "water_drain": "drain water with Kiln Shaper (//drain)",
+      "admin": "Kiln Shaper admin: any base, protected objects, the admin limits"
+    },
+    // the /sh command in Kiln's command list: its words, and what it does
+    "sh_usage": "<action> [words]",
+    "sh_description": "Kiln Shaper: select and shape the world. /sh help lists the actions."
+  },
+  "ops": {
+    // ops.<id>: one Shaper action (an id's dashes and dots are underscores): "name" is what players call it, "usage" its
+    // line in /sh help. In a usage, the action and its keywords (set, props=no, confirm, up|down) are typed as they are:
+    // translate only the words in <angle brackets> and plain descriptions.
+    "altar": {
+      "name": "Architect altar",
+      "usage": "altar uncounted=on hidden=on noTeleport=on (aim at a Flame Altar)"
+    },
+    "arch": {
+      "name": "Arch",
+      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>]",
+      "doesnt_fit": "That arch doesn't fit these sizes."
+    },
+    "brush": {
+      "name": "Brush stroke (one sample)",
+      "usage": "brush [add|dig|smooth|paint|flatten|replace] [size] [strength 0-1] [material] [edge=firm|fading|soft] [mask=…] [from=material] [y=level] [at=x,y,z]",
+      "release_needs_stroke": "A brush release needs its stroke.",
+      "stroke_finished": "Brush stroke finished.",
+      "aim_at_spot": "Aim at a spot to brush.",
+      // {0} the largest brush size the group may use
+      "size_limit": "Your group can use brushes up to size {0}.",
+      "kept": "Brush settings kept.",
+      // {0} the brush's settings (ops.brush.kind.*, ops.brush.describe.*)
+      "set": "Brush set: {0}.",
+      "yours": "Your brush: {0}.",
+      // follow ops.brush.set
+      "item_on_its_way": "A Shaper Brush is on its way to your bag.",
+      "item_given": "A Shaper Brush is in your bag.",
+      "item_given_hold": "A Shaper Brush is in your bag. Hold it to shape.",
+      "bag_full": "Your bag is full, so there's no brush to hold. Settings saved.",
+      // {0} why the brush couldn't be given
+      "give_failed": "{0} Settings saved.",
+      "hold_to_shape": "Hold your Shaper Brush to shape.",
+      "outside_world": "That brush spot is outside the world's cell range.",
+      // ray=x,y,z,dx,dy,dz is typed as is
+      "bad_ray": "The brush aim must be a point and a direction: ray=x,y,z,dx,dy,dz.",
+      // {0} the most cells a brush may be lifted or lowered
+      "bad_lift": "The brush height must be a whole number from -{0} to {0}.",
+      "aim_unknown": "The server can't tell where you're aiming right now. Aim a little closer and try again.",
+      // at=x,y,z is typed as is
+      "bad_at": "The brush spot must be three whole cell coordinates: at=x,y,z.",
+      "preview_needs_spot": "Aim at a spot, or select an area to see the brush preview.",
+      "too_big_for_one_dab": "That brush is too big to shape in one piece. Use a smaller size.",
+      "too_far": "That's too far away to brush.",
+      "nothing_hit": "Aim at the ground to brush.",
+      "bad_kind": "Pick Add, Dig, Smooth, Paint, Flatten or Replace for the brush.",
+      // firm, fading and soft are typed as they are
+      "bad_edge": "Pick a brush edge: firm, fading or soft.",
+      "bad_from": "Pick a material the Replace brush should change.",
+      // from=material is typed as is
+      "needs_from": "Pick the material to replace with from=material.",
+      // {0} the setting the player typed; the //brush line is typed as is
+      "unknown_key": "//brush doesn't know \"{0}=\". Type //brush [tool] [size] [strength] [material] [edge=…] [mask=…] [from=…] [y=…].",
+      // the tools are typed as they are
+      "one_tool": "Pick one brush tool: add, dig, smooth, paint, flatten or replace.",
+      "strength_once": "Type the strength once: 0.5 or 50%.",
+      "too_many_numbers": "That's one number too many. Type //brush [tool] [size] [strength] [material].",
+      // {0} the word the player typed
+      "unknown_word": "\"{0}\" isn't a brush tool, size, strength, edge or material. Type //brush [tool] [size] [strength] [material].",
+      "strength_range": "Type the strength as 0 to 1 or as 0% to 100% (0.5 and 50% are the same).",
+      "label": {
+        // the brush's name in replies, progress and its undo entry
+        "add": "Raise",
+        "dig": "Dig",
+        "smooth": "Smooth",
+        "flatten": "Level",
+        "paint": "Paint",
+        "replace": "Swap material"
+      },
+      "kind": {
+        // brush tools inside a sentence ("Your brush: smooth, size 6, ...")
+        "add": "add",
+        "dig": "dig",
+        "smooth": "smooth",
+        "paint": "paint",
+        "flatten": "flatten",
+        "replace": "replace"
+      },
+      "kind_name": {
+        // brush tools as a name ("Smooth · 6")
+        "add": "Add",
+        "dig": "Dig",
+        "smooth": "Smooth",
+        "paint": "Paint",
+        "flatten": "Flatten",
+        "replace": "Replace"
+      },
+      "describe": {
+        // {0} the brush's size
+        "size": "size {0:0.##}",
+        // {0} the strength (0.5 shows as 50%)
+        "strength": "strength {0:0%}",
+        "edge": {
+          "firm": "firm edge",
+          "fading": "fading edge",
+          "soft": "soft edge"
+        },
+        // {0} a material
+        "replacing": "replacing {0}",
+        // {0} what the brush only changes (typed words: ground, blocks, a material)
+        "only": "only {0}",
+        // {0} a height in cells
+        "levels_to": "levels to y={0}",
+        // {0} materials joined by ops.brush.describe.and
+        "mix": "a mix of {0}",
+        // joins two words: {0} and {1}
+        "and": "{0} and {1}"
+      },
+      // the hint chip: {0} ops.brush.kind_name.*, {1} the size
+      "status": "{0} · {1:0.##}",
+      "click_hint": "hold left click to shape; each stroke is one undo step",
+      // a brush picked from a command, in the panel: {0} ops.brush.kind_name.*
+      "draft_name": "Brush: {0}"
+    },
+    "ceiling": {
+      "name": "Ceiling",
+      "usage": "ceiling <material or mix>"
+    },
+    "chest": {
+      "name": "Loot chests",
+      "usage": "chest action=place|apply|edit|clear [chest=<chest>] [x=<metres> y=<metres> z=<metres>] loot=<choice> [look=<choice>]"
+    },
+    "chest_catalog": {
+      "name": "Loot chests",
+      "usage": "chest-catalog [chest=<chest>]"
+    },
+    "chest_get": {
+      "name": "Loot chests",
+      "usage": "chest-get [chest=<chest>]"
+    },
+    "chest_jump": {
+      "name": "Loot chests",
+      "usage": "chest-jump [chest=<chest>]"
+    },
+    "chest_list": {
+      "name": "Loot chests",
+      "usage": "chest-list [chest=<chest>]"
+    },
+    "cone": {
+      "name": "Cone",
+      "usage": "cone <material or mix> [radius] [height]",
+      "doesnt_fit": "That cone doesn't fit these sizes."
+    },
+    "contract": {
+      "name": "Shrink selection",
+      "usage": "contract <cells> [up|down|north|south|east|west|all]"
+    },
+    "copy": {
+      "name": "Copy",
+      "usage": "copy [props=no]"
+    },
+    "curve": {
+      "name": "Curve",
+      "usage": "curve [add|undo|move|close|open|round|flat|thicker|thinner|clear] [x y z] [radius=] [width=] [height=] [size=] [point=]"
+    },
+    "cut": {
+      "name": "Cut",
+      "usage": "cut [props=no] [confirm]"
+    },
+    "cyl": {
+      "name": "Round column",
+      "usage": "cyl <material or mix> [radius] [height]",
+      "doesnt_fit": "That round column doesn't fit these sizes."
+    },
+    "drain": {
+      "name": "Drain water",
+      "usage": "drain [radius]"
+    },
+    "ellipsoid": {
+      "name": "Oval",
+      "usage": "ellipsoid <material or mix> [radius] [height]",
+      "doesnt_fit": "That oval doesn't fit these sizes."
+    },
+    "excavate": {
+      "name": "Dig out",
+      "usage": "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]",
+      // ground, blocks and all are typed as they are
+      "bad_filter": "Dig out ground, blocks or all."
+    },
+    "expand": {
+      "name": "Grow selection",
+      "usage": "expand <cells> [up|down|north|south|east|west|all]"
+    },
+    "fill": {
+      "name": "Fill hole",
+      "usage": "fill <material> <radius> [depth]",
+      "pick_material": "Pick a material.",
+      // the command is typed as is: translate only the words in <angle brackets>
+      "say_radius": "Say how far to fill: //fill <material> <radius> [depth].",
+      "pos_not_a_cell": "pos= must be a cell: x,y,z.",
+      "where_are_you": "Kiln Shaper can't tell where you are right now. Try again in a moment.",
+      "not_air": "Fill with a material, not air.",
+      "past_edge": "That's past the edge of the world.",
+      "too_far": "That fill reaches too far to look at in one piece. Use a smaller radius or depth.",
+      "unreadable_loaded": "That part of the world couldn't be read (is it loaded?). Nothing was changed.",
+      "unreadable": "That part of the world couldn't be read. Nothing was changed.",
+      "inside_solid": "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want it filled to.",
+      // {0} the most cells the player may change at once
+      "too_many_cells": "That would fill more than {0:N0} cells. You can change up to {0:N0} cells at once: use a smaller radius or depth.",
+      "no_hole": "There's no hole below you to fill here. Stand at the edge of the hole, at the height you want it filled to.",
+      // a preview: {0} cells
+      "would_one": "Fill hole would fill {0:N0} cell.",
+      "would_other": "Fill hole would fill {0:N0} cells.",
+      // {0} cells filled
+      "filled_one": "Filled {0:N0} cell.",
+      "filled_other": "Filled {0:N0} cells.",
+      // after ops.fill.filled_*
+      "undo_takes_back": "//undo takes it back."
+    },
+    "flatten": {
+      "name": "Level ground",
+      "usage": "flatten [height in cells above the bottom] [y=<cell height>] [strength=0.01-1]"
+    },
+    "flip": {
+      "name": "Mirror",
+      "usage": "flip [east-west|north-south|up-down]",
+      "bad_axis": "Choose east-west, north-south or up-down to mirror."
+    },
+    "floor": {
+      "name": "Floor",
+      "usage": "floor <material or mix>"
+    },
+    "help": {
+      "name": "Help",
+      "usage": "help [group|action] [page]"
+    },
+    "history": {
+      "name": "History",
+      "usage": "history [offset=<n>] [limit=<n>]",
+      "none": "You have no changes to undo.",
+      "can_undo_one": "You can undo {0} change.",
+      "can_undo_other": "You can undo {0} changes.",
+      // {0} how many changes
+      "can_redo": "{0} can be redone.",
+      "gone_after_restart": "The history is gone after a server restart."
+    },
+    "hollow": {
+      "name": "Hollow out",
+      "usage": "hollow [wall thickness in cells]"
+    },
+    "hollowsphere": {
+      "name": "Hollow ball",
+      "usage": "hollowsphere <material or mix> [radius] [thickness=<cells>]",
+      "doesnt_fit": "That hollow ball doesn't fit these sizes."
+    },
+    "kept": {
+      "name": "Kept areas",
+      "usage": "kept [offset=<n>] [limit=<n>]",
+      // /sh kept: the areas kept edits hold outside bases; {0} how many
+      "none": "Kiln Shaper's kept edits hold no areas outside bases.",
+      "areas_one": "Kiln Shaper's kept edits hold {0} area outside bases; each shows as one extra Flame Altar in the world list.",
+      "areas_other": "Kiln Shaper's kept edits hold {0} areas outside bases; each shows as one extra Flame Altar in the world list.",
+      // {0} how many of the areas are the player's own
+      "yours": "{0} of them are yours.",
+      "release_hint": "Release an area you no longer need (/sh release <number>)."
+    },
+    "line": {
+      "name": "Thick line",
+      "usage": "line <material or mix> [thickness=<cells>]",
+      "doesnt_fit": "That thick line doesn't fit these sizes."
+    },
+    "lower": {
+      "name": "Lower ground",
+      "usage": "lower [cells]"
+    },
+    "masonry": {
+      "name": "Masonry",
+      "usage": "masonry <material or mix> [solid|walls|floor|round|roundwalls|roundfloor] [anchor=x,y,z]",
+      "bad_anchor": "The anchor is a cell like 10,4,-3.",
+      // {0} the word the player typed
+      "bad_kind": "\"{0}\" isn't a masonry shape."
+    },
+    "move": {
+      "name": "Move",
+      "usage": "move <cells> [direction] [props=no] [confirm]"
+    },
+    "outline": {
+      "name": "Outline",
+      "usage": "outline <material or mix>"
+    },
+    "overlay": {
+      "name": "Cover the top",
+      "usage": "overlay <material or mix>"
+    },
+    "panel_catalog": {
+      "name": "Materials",
+      "usage": "panel.catalog"
+    },
+    "paste": {
+      "name": "Paste",
+      "usage": "paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"
+    },
+    "pos1": {
+      "name": "Corner 1",
+      "usage": "pos1 [x y z]"
+    },
+    "pos2": {
+      "name": "Corner 2",
+      "usage": "pos2 [x y z]"
+    },
+    "prop_delete": {
+      "name": "Remove props",
+      "usage": "prop-delete [selection or aimed prop] [confirm]"
+    },
+    "prop_duplicate": {
+      "name": "Copy props",
+      "usage": "prop-duplicate [selection or aimed prop]"
+    },
+    "prop_move": {
+      "name": "Move props",
+      "usage": "prop-move [selection or aimed prop] [confirm]"
+    },
+    "prop_place": {
+      "name": "Place prop",
+      "usage": "prop-place [selection or aimed prop]"
+    },
+    "prop_rotate": {
+      "name": "Turn props",
+      "usage": "prop-rotate [selection or aimed prop] [confirm]"
+    },
+    "props_hammer": {
+      "name": "Hammer material",
+      "usage": "props-hammer [material]"
+    },
+    "props_held": {
+      "name": "Put back",
+      "usage": "props-held drop=<token>"
+    },
+    "props_list": {
+      "name": "Props",
+      "usage": "props-list"
+    },
+    "props_materials": {
+      "name": "Hammer materials",
+      "usage": "props-materials"
+    },
+    "props_select": {
+      "name": "Props",
+      "usage": "props-select"
+    },
+    "props_walls": {
+      "name": "Props",
+      "usage": "props-walls [look.x look.y look.z]"
+    },
+    "pyramid": {
+      "name": "Pyramid",
+      "usage": "pyramid <material or mix> [radius] [height]",
+      "doesnt_fit": "That pyramid doesn't fit these sizes."
+    },
+    "raise": {
+      "name": "Raise ground",
+      "usage": "raise [cells] [material=...]"
+    },
+    "redo": {
+      "name": "Redo",
+      "usage": "redo [steps|to=<change>]"
+    },
+    "release": {
+      "name": "Release area",
+      "usage": "release <area number|selection>",
+      "which": "Say which area: its number from /sh kept.",
+      "selection_admins_only": "Only admins can release a selection. Pick one of your areas by number.",
+      // {0} the number the player gave
+      "no_such_area": "There is no area {0}. /sh kept lists them.",
+      "not_yours": "Someone else's edits keep that area. Ask an admin to release it.",
+      "confirm": "Release this saved area? The ground there goes back to how the game made it at the next restart.",
+      // a label on the area in the world
+      "marker": "Release saved area",
+      "done": "Released. The ground there goes back to how the game made it at the next restart, unless a base covers it. Digging and building there is no longer kept either."
+    },
+    "replace": {
+      "name": "Replace",
+      "usage": "replace <from material> <material or mix>"
+    },
+    "rotate": {
+      "name": "Turn",
+      "usage": "rotate <90|180|270>",
+      "bad_turn": "Turn by 90, 180 or 270 degrees."
+    },
+    "schem": {
+      "name": "Blueprint",
+      "usage": "blueprint list|save <name>|load <name or code>|paste <name>|pull <name> [library]",
+      // _ is typed as is
+      "bad_name": "Give the blueprint a short name, with _ for spaces.",
+      // the words after "blueprint" are typed as they are
+      "bad_action": "Choose blueprint list, save, load, paste or pull.",
+      "other_block_size": "That blueprint uses a different block size.",
+      "unavailable": "Blueprints aren't available on this server yet.",
+      // {0} the name the player typed; "blueprint list" is typed as is
+      "not_found": "Couldn't find a blueprint called {0}. Try blueprint list.",
+      // {0} the most cells one blueprint holds
+      "too_big": "That's too big for one blueprint: a blueprint holds up to {0:N0} cells. Save a smaller part, or use copy and paste.",
+      "object_outside": "An object is outside that blueprint. Choose another file.",
+      "too_large_to_keep": "That blueprint is too large to keep. Select less.",
+      // {0} the blueprint's name
+      "saved_replaced": "Saved '{0}' (replaced your earlier one).",
+      // {0} the blueprint's name, {1} cells, {2} objects
+      "saved": "Saved '{0}' ({1:N0} cells, {2:N0} objects).",
+      // {0} the blueprint's name
+      "pull_preview": "This copies {0} to your PC.",
+      "pulling": "Copying the blueprint to your PC...",
+      "save_no_preview": "Saving a Blueprint makes no world change. Save it directly.",
+      // "blueprint save <name>" is typed as is
+      "none": "No blueprints yet. Use blueprint save <name>.",
+      // {0} the blueprints' names, joined by ", "
+      "list": "Blueprints: {0}.",
+      "fetch_preview": "This will fetch a shared blueprint. Load it first, then preview its paste.",
+      "fetching": "Fetching the shared blueprint...",
+      // {0} the blueprint's name; "paste" is typed as is
+      "ready_to_load": "Ready to load {0}. Use paste to place it.",
+      "loaded": "Loaded {0}. Use paste to place it."
+    },
+    "sel": {
+      "name": "Selection",
+      "usage": "sel [clear|box|sphere|cylinder|outline|curve [round|flat]]",
+      "cleared": "Selection cleared.",
+      // box, sphere, cylinder, outline, curve and clear are words players type: keep them
+      "pick_shape": "Pick a shape: box, sphere, cylinder, outline or curve. Or say clear.",
+      // {0} ops.words.shape_name.*
+      "shape_not_ready": "{0} selections aren't ready yet.",
+      // {0} ops.words.shape.*
+      "next_shape": "New selections will be a {0}. Set two corners.",
+      // round and flat are words players type: keep them
+      "pick_section": "Pick round (a tube) or flat (a road or wall).",
+      // {0} the curve described (points, thickness, size)
+      "curve": "Curve: {0}.",
+      // {0} the curve's thickness
+      "curve_mode": "Curve mode ({0}): left click adds a point where you aim, or hold and sweep to draw. Right click moves the nearest point. //curve has the rest."
+    },
+    "set": {
+      "name": "Fill",
+      "usage": "set <material or mix> [mask=...] [props=no] [confirm]"
+    },
+    "share_library": {
+      "name": "Server saved blueprints",
+      "usage": "share.library list|save|delete|pull <name> [confirm]"
+    },
+    "share_pull": {
+      "name": "Save a server blueprint to your PC",
+      "usage": "share.pull"
+    },
+    "share_transfer": {
+      "name": "Send a saved blueprint",
+      "usage": "share.transfer"
+    },
+    "shift": {
+      "name": "Move selection",
+      "usage": "shift <cells> [up|down|north|south|east|west]"
+    },
+    "smooth": {
+      "name": "Smooth",
+      "usage": "smooth [strength 0.01-1] [material=...] [fragments=yes]",
+      // fragments=yes and fragments=no are typed as they are
+      "bad_fragments": "Use fragments=yes to remove only floating fragments, or fragments=no to smooth."
+    },
+    "sphere": {
+      "name": "Ball",
+      "usage": "sphere <material or mix> [radius]",
+      "doesnt_fit": "That ball doesn't fit these sizes."
+    },
+    "stack": {
+      "name": "Repeat",
+      "usage": "stack <count> [direction] [props=no]"
+    },
+    "tapestry": {
+      "name": "Recolour",
+      "usage": "tapestry <material or mix> [from=<material>]",
+      "not_air": "Recolour needs a material, not air."
+    },
+    "tuning": {
+      "name": "Change tool settings",
+      "usage": "tuning tier=<group> field=<setting> [part=value|override] value=<value> [confirm]"
+    },
+    "tuning_get": {
+      "name": "Tool settings",
+      "usage": "tuning.get [tier=server|admin|trusted|builder|limited]"
+    },
+    "undo": {
+      "name": "Undo",
+      "usage": "undo [steps|to=<change>]"
+    },
+    "walls": {
+      "name": "Walls",
+      "usage": "walls <material or mix>"
+    },
+    "wand": {
+      "name": "Shaper Wand",
+      "usage": "wand [mode|off]",
+      "already_have": "You already have a Shaper Wand in your bag. Hold it to use Shaper.",
+      "given": "A Shaper Wand is in your bag. Hold it: left click sets corner 1, right click corner 2, Shift and the mouse wheel grow or shrink the selection.",
+      "mode_off": "Shaper mode is off.",
+      // T is a key on the keyboard: keep it
+      "mode_on": "Shaper mode is on. Left click sets corner 1, right click corner 2; press your Shaper key (T) to stop."
+    },
+    "water_fill": {
+      "name": "Water",
+      "usage": "fill water [radius] [depth]"
+    },
+    "water_replace": {
+      "name": "Replace with water",
+      "usage": "replace <from material> water"
+    },
+    "water_set": {
+      "name": "Water",
+      "usage": "set water"
+    },
+    "water_status": {
+      "name": "Water",
+      "usage": "water.status"
+    },
+    "zone": {
+      "name": "Zone",
+      "usage": "zone action=set|edit|remove key=<name> source=selection|altar noBuilding=on noGlider=on groups=admin;builders"
+    },
+    "zone_jump": {
+      "name": "Jump to zone",
+      "usage": "zone.jump key=<zone name>"
+    },
+    "zone_list": {
+      "name": "Zone list",
+      "usage": "zone.list page=<page>"
+    },
+    "zone_position": {
+      "name": "Respawn fallback point",
+      "usage": "zone.position"
+    },
+    // Kiln Shaper's own items (their name, tooltip and where to get them) and giving one
+    "items": {
+      "shaper_wand": {
+        "name": "Shaper Wand",
+        "description": "Kiln Shaper's surveying rod. Hold it: left click sets corner 1, right click sets corner 2, and Shift with the mouse wheel grows or shrinks the selection.",
+        "source": "Type /sh wand"
+      },
+      "shaper_brush": {
+        "name": "Shaper Brush",
+        "description": "Hold it and left click to shape the ground; Shift, Alt or Q with the mouse wheel change its size, strength and height, and //brush picks the tool.",
+        "source": "Type //brush"
+      },
+      // {0} the item's name (ops.items.*.name)
+      "not_available": "The {0} isn't available on this server.",
+      "items_unavailable": "Items can't be given on this server right now.",
+      // {0} the item's name
+      "bag_full": "Your bag is full. Make room for the {0} and try again.",
+      // {0} the item's name
+      "not_given": "The {0} couldn't be given.",
+      // {0} the item's name, {1} the game's reason
+      "not_given_because": "The {0} couldn't be given: {1}"
+    },
+    // the Shaper Wand and Brush in the hand: hints, status and the line at the top
+    "held": {
+      // what Kiln calls the wand and the brush when they hold the mouse
+      "wand_input": "Kiln Shaper wand",
+      "brush_input": "Kiln Shaper brush",
+      // {0} {1} {2} a selection's size in cells
+      "size_one": "{0} × {1} × {2} cell",
+      "size_other": "{0} × {1} × {2} cells",
+      "settings_not_loaded": "Kiln Shaper's settings file isn't loaded.",
+      "corner1": "Corner 1",
+      "corner2": "Corner 2",
+      "grow": "Grow",
+      "shaper_mode": "Shaper mode",
+      "one_corner": "One corner set",
+      "nothing_selected": "Nothing selected",
+      // {0} points on the curve
+      "curve_points_one": "Curve · {0} point",
+      "curve_points_other": "Curve · {0} points",
+      // {0} the tool's name
+      "tool_nothing_yet": "{0}: nothing yet",
+      "server_unreachable": "The server can't be reached.",
+      // the wand's line at the top of the screen (Shift is a key cap: keep it)
+      "wand_hud": {
+        // {0} the selection's size (ops.held.size_*)
+        "selected": "Shaper Wand · {0} · Left/right click: move a corner · Shift+wheel: grow or shrink",
+        "corner1_set": "Shaper Wand · one corner set · Right click: corner 2",
+        "corner2_set": "Shaper Wand · one corner set · Left click: corner 1",
+        "nothing": "Shaper Wand · nothing selected · Left click: corner 1 · Right click: corner 2"
+      },
+      "brush": {
+        "shape": "Shape",
+        "size": "Size",
+        "strength": "Strength",
+        "height": "Height",
+        "undo": "Undo",
+        "redo": "Redo"
+      }
+    },
+    "materials": {
+      // {0} the word the player typed; {1} the closest material name (typed as is)
+      "unknown_did_you_mean": "\"{0}\" isn't a material Kiln Shaper knows. Did you mean {1}?",
+      // {0} the word the player typed; Tab is the key
+      "unknown": "\"{0}\" isn't a material Kiln Shaper knows. Press Tab after the command to see the names.",
+      // the commands stay as they are
+      "no_water": "Water works on its own, with /sh set water, /sh fill water, /sh replace <material> water and /sh drain. It can't be mixed or used here.",
+      "pick": "Pick a material.",
+      "pick_from": "Pick the material to change.",
+      // {0} the most materials in a mix
+      "mix_too_many": "A mix holds at most {0} materials.",
+      // {0} what the player typed; 12:3 is typed as is
+      "bad_weight": "\"{0}\" isn't a material with a weight (like 12:3).",
+      // {0} what the player typed
+      "bad_mask": "\"{0}\" isn't something Kiln Shaper can pick cells by."
+    },
+    "numbers": {
+      // {0} a setting's name (ops.numbers.size), {1} the smallest value
+      "whole_from": "{0} must be a whole number from {1} up.",
+      // {0} a setting's name, {1} {2} the smallest and largest values
+      "whole_range": "{0} must be a whole number from {1} to {2}.",
+      "number_from": "{0} must be a number from {1} up.",
+      "number_range": "{0} must be a number from {1} to {2}.",
+      // settings' names starting a sentence
+      "thickness": "Thickness",
+      "strength": "Strength",
+      "size": "Size",
+      "height": "Height",
+      "cells": "Cells"
+    },
+    "objects": {
+      // notes that follow a reply; {0} how many objects
+      "guarded_kept_one": "{0:N0} Flame Altar or protected object was left in place.",
+      "guarded_kept_other": "{0:N0} Flame Altars or protected objects were left in place.",
+      "guarded_left_out_one": "{0:N0} Flame Altar or protected object was left out.",
+      "guarded_left_out_other": "{0:N0} Flame Altars or protected objects were left out.",
+      "no_props_change": "Objects stayed where they are: you can't change objects here.",
+      "no_props_place": "Objects were left out: you can't place objects here.",
+      "temporary_keeps": "Objects stayed where they are: a temporary edit doesn't remove them.",
+      "special_kept_one": "{0:N0} object with special settings stayed where it is; clear its settings to include it.",
+      "special_kept_other": "{0:N0} objects with special settings stayed where they are; clear their settings to include them.",
+      "uneven_kept_one": "{0:N0} object stretched unevenly stayed where it is: Shaper can't place that shape again.",
+      "uneven_kept_other": "{0:N0} objects stretched unevenly stayed where they are: Shaper can't place that shape again.",
+      "uneven_left_out_one": "{0:N0} object stretched unevenly was left out: Shaper can't place that shape.",
+      "uneven_left_out_other": "{0:N0} objects stretched unevenly were left out: Shaper can't place that shape.",
+      "resized_kept_one": "{0:N0} resized object stayed where it is: this server can't place objects at a different size.",
+      "resized_kept_other": "{0:N0} resized objects stayed where they are: this server can't place objects at a different size.",
+      "resized_left_out_one": "{0:N0} resized object was left out: this server can't place objects at a different size.",
+      "resized_left_out_other": "{0:N0} resized objects were left out: this server can't place objects at a different size.",
+      "emptied_one": "Removing {0:N0} container takes the items in it too; Undo brings the items back.",
+      "emptied_other": "Removing {0:N0} containers takes the items in them too; Undo brings the items back.",
+      "copied_empty": "Containers are copied empty; their items stay in the originals.",
+      "undo_unstretched_one": "{0:N0} object stretched unevenly comes back unstretched if you undo.",
+      "undo_unstretched_other": "{0:N0} objects stretched unevenly come back unstretched if you undo.",
+      "undo_normal_size_one": "{0:N0} resized object comes back at the normal size if you undo: this server can't place objects at a different size.",
+      "undo_normal_size_other": "{0:N0} resized objects come back at the normal size if you undo: this server can't place objects at a different size.",
+      "full_kept_one": "{0:N0} container with items stayed where it is: removing it destroys its items.",
+      "full_kept_other": "{0:N0} containers with items stayed where they are: removing them destroys their items.",
+      "unchecked_kept_one": "{0:N0} object stayed where it is: Shaper can't check it for items right now.",
+      "unchecked_kept_other": "{0:N0} objects stayed where they are: Shaper can't check them for items right now.",
+      // {0} the command to type (as is)
+      "remove_anyway_one": "To remove it anyway: {0}",
+      "remove_anyway_other": "To remove them anyway: {0}",
+      "got_items": "A container got items in the meantime, and removing it would destroy them.",
+      "cant_check_items": "Shaper can't check an object for items right now.",
+      // {0} the command to type (as is)
+      "go_ahead": "To go ahead anyway: {0}",
+      // {0} objects this edit would change, {1} the group's limit; props=no is typed as is
+      "over_limit": "This would change {0:N0} objects; your limit is {1:N0} per edit. Add props=no to leave objects alone.",
+      // a number of objects inside a sentence
+      "count_one": "{0:N0} object",
+      "count_other": "{0:N0} objects",
+      // props=no is typed as is
+      "unreadable": "The objects here couldn't be read. Try again shortly, or add props=no to change only the ground and blocks.",
+      "remove_failed": "An object couldn't be removed.",
+      "removal_failed": "The objects couldn't be removed.",
+      // follows a reply; {0} ops.objects.count_one
+      "stayed_one": "{0} changed in the meantime and stayed where it is.",
+      // follows a reply; {0} ops.objects.count_other
+      "stayed_other": "{0} changed in the meantime and stayed where they are."
+    },
+    "kernel": {
+      // {0} the action's name (ops.<id>.name)
+      "nothing_to_change": "{0} would change nothing here.",
+      // a preview: {0} the action's name, {1} ops.kernel.what.change*/remove
+      "would": "{0} would {1}.",
+      // {0} the action's name, {1} ops.kernel.what.change*/remove, {2} how many parts
+      "would_in_parts": "{0} would {1}. That's too big to show cell by cell; it goes in {2:N0} parts.",
+      // done: {0} the action's name, {1} ops.kernel.what.changed*/removed
+      "did": "{0}: {1}.",
+      // {0} the action's name, {1} ops.kernel.why.*
+      "cant": "{0} can't do that here: {1}",
+      "why": {
+        "ground_material": "pick a ground material.",
+        "same_kind": "pick a material of the same kind (ground or building).",
+        "protected": "the area has a protected object in it.",
+        "settings": "those settings don't work here."
+      },
+      "canceled": "Canceled.",
+      // follows a failure
+      "put_back": "Everything was put back.",
+      // follows a failure
+      "changes_remain": "Some changes remain; use Undo to put them back.",
+      "select_first": "Select an area first.",
+      // {0} cells changed, {1} ops.objects.count_*
+      "stopped_partway": "Stopped partway: {0:N0} cells changed and {1} removed. Undo takes them back.",
+      // {0} why it stopped (the world's words), {1} cells changed, {2} ops.objects.count_*
+      "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed and {2} removed. Undo takes them back.",
+      // an undo entry's name: {0} the action's name, {1} cells, {2} ops.objects.count_*
+      "label_one": "{0}: {1:N0} cell, {2}",
+      "label_other": "{0}: {1:N0} cells, {2}",
+      // an undo entry's name: {0} the action's name, {1} ops.objects.count_*
+      "label_objects": "{0}: {1}",
+      "what": {
+        // {0} ops.kernel.counts.*
+        "change": "change {0}",
+        "changed": "changed {0}",
+        // {0} ops.objects.count_*
+        "remove": "remove {0}",
+        "removed": "removed {0}",
+        // {0} ops.kernel.counts.*, {1} ops.objects.count_*
+        "change_and_remove": "change {0} and remove {1}",
+        "changed_and_removed": "changed {0} and removed {1}"
+      },
+      "counts": {
+        "added": "{0:N0} added",
+        "removed": "{0:N0} removed",
+        "repainted": "{0:N0} repainted",
+        "cells_one": "{0:N0} cell",
+        "cells_other": "{0:N0} cells",
+        // {0} ops.kernel.counts.cells_*, {1} the parts (ops.kernel.counts.added, ...) joined by ", "
+        "with_parts": "{0} ({1})"
+      },
+      // {0} the action's name
+      "too_big_in_one_piece": "{0} can't work on an area this big in one piece. Select less, or split it in parts.",
+      "stream": {
+        // why a big change stopped partway, inside "Stopped partway (...)"
+        "unreadable": "part of the area couldn't be read",
+        "settings": "those settings don't work here",
+        "not_in_parts": "this change can't go in parts"
+      }
+    },
+    "cells": {
+      "unreadable_loaded": "That part of the world couldn't be read (is it loaded?). Nothing was changed.",
+      "unreadable": "That part of the world couldn't be read. Nothing was changed.",
+      "part_unreadable": "Part of the world there couldn't be read (is it loaded?).",
+      "objects_unchanged": "The objects couldn't be changed.",
+      "refused_part": "The world refused part of the change here (a protected area).",
+      // why a change stopped partway, inside "Stopped partway (...)"
+      "unloaded": "part of the area unloaded",
+      "unloaded_nothing_changed": "Part of the area unloaded. Nothing was changed.",
+      "refused": "The world refused the change here (a protected area)."
+    },
+    "clipboard": {
+      // {0} cells, {1} objects
+      "copied": "Copied {0:N0} cells and {1:N0} objects.",
+      "empty": "Copy a selection or load a saved blueprint first.",
+      "too_big": "That's too big to hold in one piece. Select less.",
+      // {0} the setting typed (merge, air, props); yes and no are typed as is
+      "yes_or_no": "Use yes or no for {0}.",
+      "int": {
+        // {0} {1} the smallest and largest numbers
+        "turn": "Choose a turn between {0} and {1} whole cells.",
+        "copies": "Choose copies between {0} and {1} whole cells.",
+        "distance": "Choose a distance between {0} and {1} whole cells.",
+        "east_west": "Choose an east-west offset between {0} and {1} whole cells.",
+        "up_down": "Choose an up-down offset between {0} and {1} whole cells.",
+        "north_south": "Choose a north-south offset between {0} and {1} whole cells."
+      },
+      "bad_point": "Choose a valid paste point.",
+      "no_point": "Choose a paste point in the world first.",
+      "bad_direction": "Choose east, west, north, south, up or down.",
+      "bad_angle": "An object has an invalid turn angle.",
+      "preview_expired": "That preview expired or changed. Preview the blueprint again.",
+      "bad_action": "Choose copy, cut, paste, turn, mirror, stack or move.",
+      "temporary_objects": "Objects are kept in the world. Turn off Temporary or leave objects out.",
+      "ready_to_turn": "Ready to turn the copied blueprint.",
+      // {0} the action's name (Turn, Mirror)
+      "turned": "{0}: the copied blueprint is ready.",
+      "ready_to_copy": "Ready to copy this selection.",
+      // a preview: {0} the action's name, {1} cells, {2} objects
+      "would": "{0} would change {1:N0} cells and {2:N0} objects.",
+      "nothing_needed": "Nothing needed changing.",
+      // done: {0} the action's name, {1} cells, {2} objects
+      "did": "{0}: changed {1:N0} cells and {2:N0} objects.",
+      "place_failed": "An object couldn't be placed.",
+      "object_changed": "An object changed. Select it again.",
+      // {0} cells changed, {1} ops.objects.count_*
+      "stopped_partway": "Stopped partway: {0:N0} cells changed and {1} moved or placed. Undo takes them back.",
+      // {0} why it stopped (the world's words), {1} cells changed, {2} ops.objects.count_*
+      "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed and {2} moved or placed. Undo takes them back.",
+      // props=no is typed as is
+      "unplaceable": "One of the objects can't be placed on this server. Leave objects out with props=no.",
+      "no_sizes": "This server can't place objects at a different size. Leave objects out.",
+      "outside_checked": "An object reaches outside the checked area. Preview again.",
+      "special_settings": "An object has special settings. Clear them first, or leave objects out.",
+      "container_changed": "A container changed since the preview. Preview again.",
+      // follows a reply
+      "mirror_note": "Uneven objects turn to face the other way; their shape can't be mirrored.",
+      "too_far": "That reaches too far. Choose a closer point or a smaller area.",
+      "unreadable_blueprint": "That saved blueprint couldn't be read. Choose another."
+    },
+    "words": {
+      // a box's size: {0} {1} {2} cells along x, y, z; {3} {4} {5} the same in metres; {6} all its cells
+      "size_one": "{0} × {1} × {2} cells ({3:0.##} × {4:0.##} × {5:0.##} m), {6:N0} cell",
+      "size_other": "{0} × {1} × {2} cells ({3:0.##} × {4:0.##} × {5:0.##} m), {6:N0} cells",
+      // {0} ops.words.shape.*, {1} ops.words.size_*
+      "selection": "Selection: {0}, {1}.",
+      "nothing_selected": "Nothing selected.",
+      // {0} the most cells the player may change at once; follows another sentence
+      "over_limit": "That's more than you can change at once ({0:N0} cells).",
+      // selection shapes inside a sentence
+      "shape": {
+        "box": "box",
+        "sphere": "sphere",
+        "cylinder": "cylinder",
+        "outline": "outline",
+        "curve": "curve",
+        "unknown": "unknown"
+      },
+      // selection shapes starting a sentence
+      "shape_name": {
+        "box": "Box",
+        "sphere": "Sphere",
+        "cylinder": "Cylinder",
+        "outline": "Outline",
+        "curve": "Curve",
+        "unknown": "Unknown"
+      },
+      // directions inside a sentence ("3 cells west"); players type the English words: those stay
+      "face": {
+        "west": "west",
+        "east": "east",
+        "down": "down",
+        "up": "up",
+        "north": "north",
+        "south": "south"
+      }
+    },
+    "job": {
+      // follows the sentence saying what a change did
+      "not_undoable": "It was too big to keep in your undo history.",
+      // {0} cells changed
+      "stopped_partway": "Stopped partway: {0:N0} cells changed. Undo takes them back.",
+      // {0} why it stopped (the world's words), {1} cells changed
+      "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed. Undo takes them back.",
+      "canceled_put_back": "Canceled. Everything it changed is back as it was.",
+      "canceled_not_all_put_back": "Canceled. Some of what it changed could not be put back.",
+      "world_refused": "The world refused the change."
+    },
+    // pos1 and pos2: the two corners of a selection
+    "pos": {
+      "bad_cell": "Give the corner as three whole numbers: x y z.",
+      "no_position": "Stand in the world, or give the corner as x y z.",
+      // {0} the corner (1 or 2), {1} its cell "x, y, z"
+      "set": "Corner {0} set at {1}."
+    },
+    // expand, contract and shift: growing, shrinking and moving the selection
+    "resize": {
+      "bad_cells": "Give how many cells as a whole number.",
+      // the directions and "all" are words players type: keep them
+      "which_way_or_all": "Say which way: up, down, north, south, east, west or all.",
+      "which_way_bad": "Say which way: up, down, north, south, east, west.",
+      "one_way": "Say one way: up, down, north, south, east or west.",
+      "which_way": "Say which way: up, down, north, south, east or west.",
+      "past_edge": "That goes past the edge of the world.",
+      // {0} cells, {1} a direction (ops.words.face.*)
+      "grew_one": "Grew the selection {0} cell {1}.",
+      "grew_other": "Grew the selection {0} cells {1}.",
+      // {0} cells; {1} is empty here
+      "grew_all_one": "Grew the selection {0} cell on all sides.",
+      "grew_all_other": "Grew the selection {0} cells on all sides.",
+      "shrank_one": "Shrank the selection {0} cell {1}.",
+      "shrank_other": "Shrank the selection {0} cells {1}.",
+      "shrank_all_one": "Shrank the selection {0} cell on all sides.",
+      "shrank_all_other": "Shrank the selection {0} cells on all sides.",
+      "moved_one": "Moved the selection {0} cell {1}.",
+      "moved_other": "Moved the selection {0} cells {1}.",
+      "moved_all_one": "Moved the selection {0} cell on all sides.",
+      "moved_all_other": "Moved the selection {0} cells on all sides."
+    },
+    // undo and redo
+    "history_step": {
+      "pick": "Pick a change from your history.",
+      "redo_gone": "That change can't be redone any more.",
+      "undo_gone": "That change isn't in your history any more.",
+      // {0} the most steps at once
+      "bad_steps": "Give how many steps as a whole number from 1 to {0}.",
+      "nothing_to_undo": "Nothing to undo.",
+      "nothing_to_redo": "Nothing to redo.",
+      // {0} how many changes (2 or more), inside the sentences below
+      "changes": "{0} changes",
+      // {0} the change's name or ops.history_step.changes, {1} cells
+      "undo_preview_one": "Undoing {0} would change about {1:N0} cell.",
+      "undo_preview_other": "Undoing {0} would change about {1:N0} cells.",
+      "redo_preview_one": "Redoing {0} would change about {1:N0} cell.",
+      "redo_preview_other": "Redoing {0} would change about {1:N0} cells.",
+      // {0} cells; a part of ops.history_step.undid_parts
+      "cells_back_one": "{0:N0} cell back as they were",
+      "cells_back_other": "{0:N0} cells back as they were",
+      // {0} cells; a part of ops.history_step.redid_parts
+      "cells_again_one": "{0:N0} cell changed again",
+      "cells_again_other": "{0:N0} cells changed again",
+      // {0} an amount of water (water.*)
+      "water_back": "{0} back as they were",
+      "water_again": "{0} changed again",
+      // two of the parts above
+      "and": "{0} and {1}",
+      // {0} the change's name or ops.history_step.changes
+      "undid": "Undid {0}.",
+      "redid": "Redid {0}.",
+      // {0} the change's name or ops.history_step.changes, {1} what went back
+      "undid_parts": "Undid {0}: {1}.",
+      "redid_parts": "Redid {0}: {1}.",
+      "kept_one": "{0:N0} cell was left alone because someone changed them since.",
+      "kept_other": "{0:N0} cells were left alone because someone changed them since.",
+      // {0} steps done, {1} steps asked for
+      "stopped_after": "Stopped after {0} of {1}."
+    }
+  },
+  // Blueprints: the server library, copying blueprints between the PC and the server, and Crucible (the sharing gallery)
+  "share": {
+    "permission": "Manage the server's saved blueprints",
+    "not_in_library": "That blueprint is not in the server library.",
+    "not_in_copies": "That blueprint is not in your server copies.",
+    "pictures": {
+      "wait": "Wait a moment before loading more blueprint pictures.",
+      "done": "Blueprint picture."
+    },
+    // the server library; /sh share.library and confirm are typed as they are
+    "library": {
+      "listed": "Server saved blueprints.",
+      "pulling": "Copying this server blueprint to your PC…",
+      "bad_action": "Choose list, save, delete or pull for the server library.",
+      "wait": "Wait a moment before changing the server library again.",
+      "bad_name": "Use a blueprint name with letters, numbers, dashes or underscores, not a path.",
+      // {0} the blueprint's name
+      "confirm_remove": "Remove {0} in the server library? Nothing has changed.",
+      "confirm_replace": "Replace {0} in the server library? Nothing has changed.",
+      // {0} delete or save, {1} the blueprint's name: typed as they are
+      "confirm_command": "Run /sh share.library {0} {1} confirm",
+      "confirm_choose": "Choose Confirm to continue.",
+      "send_first": "Save or send this blueprint to the server first.",
+      "folder_link": "The server blueprint folder cannot be a link.",
+      "file_link": "A saved blueprint cannot be a link.",
+      "bad_builder": "The builder name is invalid.",
+      "saved": "Blueprint saved in the server library.",
+      "removed": "Blueprint removed from the server library.",
+      "save_failed": "The server could not save this blueprint. Its disk may be full, or its blueprint folder may be read-only.",
+      "remove_failed": "The server could not remove this blueprint."
+    },
+    // copying a blueprint from the server to the PC
+    "pull": {
+      "too_many": "Too many blueprint download requests. Wait a moment.",
+      "copies": "Your server copies.",
+      "resuming": "Resuming blueprint download…",
+      "wait": "Wait a moment before downloading another blueprint.",
+      "damaged": "That server blueprint is damaged and cannot be copied. Ask the server's admin to save it again.",
+      "downloading": "Downloading blueprint…",
+      "choose_library": "Choose the server library to download that blueprint.",
+      "ended": "Blueprint download ended.",
+      "bad_action": "Choose a blueprint download action.",
+      "busy": "A blueprint download is already running. Wait or cancel it first.",
+      "gone": "The blueprint download ended. Try again.",
+      "checking": "The server is still checking this blueprint. Wait a moment.",
+      "order": "Download the blueprint pages in order.",
+      "too_fast": "The download is going too quickly. Wait a moment and try again."
+    },
+    // sending a blueprint from the PC to the server
+    "transfer": {
+      "canceled": "Blueprint transfer canceled.",
+      "sent_replaced": "Blueprint sent to the server, replacing your copy with the same name. It has not been placed.",
+      "sent": "Blueprint sent to the server. It has not been placed.",
+      "sending": "Sending blueprint…",
+      "short_name": "Choose a shorter blueprint name without control characters.",
+      "cannot_keep": "The server cannot keep this blueprint. Try a smaller one.",
+      "bad_action": "Choose a blueprint transfer action.",
+      "page_size": "The blueprint page is too large or empty.",
+      "page_invalid": "The blueprint page is invalid.",
+      "page_missing": "A blueprint page is missing.",
+      "page_large": "A blueprint page is too large.",
+      "a_page_invalid": "A blueprint page is invalid.",
+      "a_page_size": "A blueprint page is too large or empty.",
+      "checksum": "The blueprint transfer size or checksum is invalid.",
+      "header_order": "Send the blueprint header in order.",
+      "header_first": "The blueprint header must be checked first.",
+      "order": "Send the blueprint pages in order.",
+      "incomplete": "The blueprint transfer is incomplete.",
+      "changed": "The blueprint changed during its transfer. Try again.",
+      "busy": "A blueprint transfer is already running. Wait or cancel it first.",
+      "ended": "The blueprint transfer ended. Try again.",
+      "too_fast": "Blueprint transfer is going too quickly. Wait a moment and try again."
+    },
+    // a blueprint file that can't be read
+    "files": {
+      "not_kiln": "This is not a Kiln blueprint file.",
+      "incomplete": "The blueprint file is too large or incomplete.",
+      "bytes": "The blueprint file has missing or extra bytes.",
+      // {0} the blueprint's cells, {1} the most the player may use
+      "over_limit": "This blueprint has {0:N0} cells. Your limit is {1:N0} cells.",
+      "size_or_objects": "The blueprint uses an unsupported size or an invalid object count.",
+      "cell_format": "The blueprint uses an unsupported cell format.",
+      "anchor": "The blueprint anchor is invalid.",
+      "object_list": "The blueprint object list is invalid.",
+      "object": "A blueprint object is invalid.",
+      "header": "The blueprint header is invalid.",
+      "object_place": "A blueprint object's position or turn is invalid.",
+      "object_turn": "A blueprint object's turn is invalid.",
+      "fewer_cells": "The blueprint has fewer cells than its size says.",
+      "extra_cells": "The blueprint has extra cell data.",
+      "too_large": "The blueprint file is too large to read at once.",
+      "picture_incomplete": "The blueprint picture is incomplete.",
+      "picture_invalid": "The blueprint picture is invalid or too large.",
+      "bad_saved_name": "The saved blueprint name is invalid.",
+      "folder_link": "The blueprint folder cannot be a link.",
+      "saved_link": "The saved blueprint cannot be a link.",
+      "key_link": "The Crucible key file cannot be a link."
+    },
+    // Crucible, the sharing gallery; KS-7H2K-9M3P shows how a code looks: keep it
+    "crucible": {
+      "not_a_code": "That isn't a Crucible code. Crucible codes look like KS-7H2K-9M3P.",
+      // who can open one of your shares
+      "state": {
+        "public": "Listed on Crucible",
+        "link": "Only people with the code",
+        "hidden": "Hidden while the Kiln team looks at reports",
+        "removed": "Taken down by the Kiln team"
+      },
+      "sign_in_again": "Sign in again in the Kiln Launcher.",
+      "name_and_tags": "Choose a short name and up to eight blueprint tags.",
+      "picture_too_large": "The blueprint picture is too large.",
+      "shared_signed_in": "Shared on Crucible. Anyone with this Crucible code can open it. To show it to everyone, open its Crucible page and choose List it for everyone.",
+      "shared_anonymous": "Shared on Crucible. Anyone with this Crucible code can open it. It isn't listed for everyone: to list it, sign in on Crucible's Blueprints page and share the file there.",
+      // added after shared_anonymous
+      "key_lost": "The remove key couldn't be saved, so it can't be removed from this game.",
+      "key_not_saved": "The remove key couldn't be saved, so nothing was shared. Check that Kiln's settings folder can be written.",
+      "only_this_game": "Only the game that shared it can remove it here. If you shared it while signed in, remove it on its Crucible page.",
+      "tag_or_search": "Choose a blueprint tag or a shorter search.",
+      "sign_in_to_see": "Sign in in the Kiln Launcher to see what you shared.",
+      "too_many": "Crucible sent too many blueprints.",
+      "bad_size": "Crucible sent an invalid blueprint size.",
+      "bad_text": "Crucible sent invalid text.",
+      "too_large": "The blueprint from Crucible is too large.",
+      "too_slow": "Crucible took too long to answer. Check your connection and try again.",
+      "unreachable": "Crucible can't be reached. Check your connection and try again.",
+      "under_review": "It can't be listed for everyone while the Kiln team looks at reports about it.",
+      "quota": "Your Crucible space is full (20 GB). Remove builds you no longer share to make room.",
+      "slow_down": "Crucible is busy taking other builds. Try again in a minute.",
+      "not_found": "No blueprint has this Crucible code. Check the code; a blueprint can also be hidden while the Kiln team looks at reports.",
+      "gone": "This blueprint was removed from Crucible.",
+      "forbidden": "This account can't share on Crucible right now.",
+      "too_big": "This blueprint is too big to share on Crucible (8 MB at most).",
+      "unreadable": "Crucible could not read this blueprint.",
+      "refused": "Crucible doesn't take this blueprint.",
+      "too_many_requests": "Too many requests to Crucible. Wait a little, then try again.",
+      "busy": "Crucible is busy or down. Try again in a few minutes.",
+      "failed": "Crucible could not do that right now. Try again later."
+    },
+    // the sharing panel's status line
+    "panel": {
+      "start": "Choose a saved blueprint, look on Crucible, or enter a Crucible code.",
+      "canceled": "Blueprint task canceled. Nothing was placed.",
+      "wait": "Wait for the current blueprint task to finish.",
+      "failed": "The blueprint task could not finish. Try again.",
+      "server_not_ready": "The server is not ready. Try again in a moment.",
+      "server_slow": "The server took too long to answer. Try again.",
+      "checking": "Checking blueprint…",
+      "ready": "Blueprint ready. Choose where to place it, then see its preview.",
+      "not_personal": "Choose a blueprint from your personal library.",
+      // {0} bytes sent so far, {1} all the bytes
+      "sending": "Sending blueprint… {0:N0} of {1:N0} bytes",
+      "fetching": "Getting the blueprint from Crucible…",
+      // {0} the Crucible code
+      "code_saved_replaced": "Saved {0}, replacing the copy with the same name. Refresh your blueprints to use it.",
+      "code_saved": "Saved {0} to your library. Refresh your blueprints to use it.",
+      "pick_pull": "Choose a saved blueprint to copy to your PC.",
+      "no_share": "You cannot share blueprints on this server.",
+      // {0} the blueprint's name
+      "press_share": "Press Share on Crucible to share “{0}”.",
+      "pick_share": "Choose a blueprint to share first.",
+      "sharing": "Sharing on Crucible…",
+      "share_stopped": "Sharing stopped before Crucible answered. Try again.",
+      // {0} the blueprint file, {1} its picture file
+      "list_how": "On Crucible's page, sign in and choose this file: {0}. Picture, if it asks: {1}",
+      "nothing_to_remove": "Nothing to remove.",
+      "removing": "Removing it from Crucible…",
+      // {0} the Crucible code
+      "removed": "Removed from Crucible. The code {0} no longer works; copies people saved keep working for them.",
+      "already_gone": "{0} was already gone from Crucible.",
+      "remove_stopped": "Removing stopped before Crucible answered. Try again.",
+      "finding_own": "Finding what you shared…",
+      "none_from_game": "Nothing shared from this game yet.",
+      "from_game": "Shared from this game: copy a code or remove a share.",
+      "none_from_account": "Nothing shared from your Crucible account yet.",
+      "none_found": "No blueprints found on Crucible.",
+      "pick_found": "Choose a blueprint to save it in your library."
+    },
+    // the saved blueprint window: sharing and data-pack export; /structure event shaper.build stays as it is
+    "tools": {
+      "title": "Saved blueprint",
+      "share": "Share on Crucible",
+      "share_how": "You get a Crucible code at once. Anyone you give it to can open the build; it isn't listed on Crucible for everyone. No sign-in needed.",
+      "share_as_is": "The file is shared as it is, with the name, description and builder saved in it. Only share builds you made or may share.",
+      "list": "List it for everyone",
+      "list_how": "To list it on Crucible for everyone, sign in on Crucible's Blueprints page and share its file there.",
+      // {0} a file's path
+      "file": "Blueprint file: {0}",
+      "copy_path": "Copy file path",
+      "picture_file": "Picture file: {0}",
+      "copy_picture": "Copy picture path",
+      "open_blueprints": "Open Crucible's Blueprints page",
+      "shared": "Shared on Crucible",
+      // {0} the Crucible code
+      "code": "Crucible code: {0}",
+      "copy_code": "Copy Crucible code",
+      "open_page": "Open its Crucible page",
+      "remove": "Remove from Crucible",
+      "export": "Export for a data pack",
+      // when a data pack places the building
+      "once": "Once per world",
+      "on_request": "On request",
+      "on_event": "On an event",
+      "build_request": "Build request",
+      "other_event": "Other event (for mod makers)",
+      "exact_event": "Use an exact event name",
+      "event_name": "Event name",
+      "exact_name": "Exact name",
+      "mod_raises": "A mod has to raise this event. Shaper does not guess game events.",
+      "place_at": "Place at this point (metres)",
+      // the up-down coordinate; X and Z stay letters
+      "height": "Height",
+      "keep_blocks": "Keep existing blocks",
+      "place_again": "Place again at each request",
+      // {0} a folder
+      "creates": "Creates a new folder under {0}. Add its structures and content folders to your data pack. Nothing is placed in this world.",
+      "write": "Create data-pack files",
+      "saved_in": "Data-pack files saved in {0}"
+    },
+    // looking on Crucible
+    "gallery": {
+      "mine": "Shared by you",
+      "copies": "Your server copies",
+      "find": "Find a blueprint",
+      "all": "All blueprints",
+      "search": "Search / refresh",
+      "from_game": "Shared from this game (link only):",
+      // a share without a name
+      "unnamed": "Blueprint",
+      // {0} objects, {1} the builder, {2} downloads, {3} who can open it, or its tags
+      "card": "{0:N0} objects · {1} · {2:N0} downloads · {3}",
+      "save": "Save to your library",
+      "hidden": "Hidden while the Kiln team looks at reports about it. It can't be saved until then.",
+      "removed": "The Kiln team took this blueprint down. Its code no longer works.",
+      "first": "First page",
+      "next": "Next page"
+    },
+    // the server library and your server copies, in the sharing panel
+    "server": {
+      "library_about": "Blueprints saved for this server. The server chooses who may manage this library.",
+      "copies_about": "Blueprints you copied or sent during this visit. Save them to your PC to keep them after you leave.",
+      "refresh": "Refresh",
+      // {0} the file's size
+      "bytes": "{0:N0} bytes",
+      "copy": "Your server copy",
+      "download": "Save to your PC",
+      "remove": "Remove from server library",
+      // {0} the blueprint's name
+      "confirm_remove": "Remove {0} in the server library? This cannot be undone.",
+      "confirm_replace": "Replace {0} in the server library? This cannot be undone.",
+      "confirm": "Confirm",
+      "keep": "Keep it",
+      "pending": "Nothing has changed. Choose Confirm to continue.",
+      "replaced": "Blueprint replaced in the server library.",
+      "bad_list": "The server sent an invalid blueprint list.",
+      "none": "No saved blueprints here yet.",
+      "choose": "Choose a blueprint.",
+      "bad_name": "Use a name with letters, numbers, spaces, dashes or underscores (up to 64 characters).",
+      "bad_pull": "The server blueprint is too large or invalid.",
+      "out_of_order": "The server blueprint pages are out of order.",
+      // {0} bytes saved so far, {1} all the bytes
+      "saving": "Saving blueprint to your PC… {0:N0} of {1:N0} bytes",
+      "changed": "The server blueprint changed while downloading.",
+      "saved_replaced": "Blueprint saved to your PC, replacing the copy with the same name. Refresh your blueprints to see it.",
+      "saved": "Blueprint saved to your PC. Refresh your blueprints to see it."
+    }
+  },
+  "props": {
+    "refusals": {
+      "temporary": "Props are kept in the world. Turn off Temporary before editing props.",
+      "smaller_area": "Select a smaller area first.",
+      "preview_expired": "That preview expired or changed. Preview the props again.",
+      // {0} props this would change, {1} the player's limit
+      "over_limit": "This would change {0:N0} props; your limit is {1:N0} per edit.",
+      "no_plan": "Choose the props and preview again.",
+      "prop_gone": "That prop is no longer available. Choose another.",
+      "held_changed": "That object changed since you picked it up. Put it back and pick it up again.",
+      "selection_changed": "A selected prop changed. Select it again.",
+      "container_changed": "A container changed since the preview. Preview the props again.",
+      "altar": "Flame Altars can't be edited as props.",
+      "not_a_prop": "This object can't be edited as a prop.",
+      "pick_prop": "Choose an available prop first.",
+      "bad_size": "Choose a valid size.",
+      "aim_prop": "Aim at a prop first.",
+      "prop_not_there": "That prop is no longer there.",
+      "select_again": "Select the props again first.",
+      "nothing_chosen": "Select an area or aim at a prop first.",
+      "none_editable": "There are no editable props in that selection.",
+      // followed by what stayed and why
+      "nothing_to_change": "Nothing to change.",
+      "unsafe": "One of these props isn't safe to edit.",
+      "stretched": "A prop stretched unevenly can't be moved, turned or copied.",
+      "scaled": "Scaled props can't be moved, turned or copied on this server.",
+      "bad_position": "Choose a valid position first.",
+      "bad_turn": "Choose a valid turn angle.",
+      "outside_world": "Choose a point inside the world.",
+      // {0} the smallest size, {1} the largest
+      "size_range": "Choose a size from {0:0.##} to {1:0} times the usual size.",
+      "size_unavailable": "This server can't place objects at a different size.",
+      "no_move_in_place": "This Kiln can't move objects in place yet.",
+      "protection_unavailable": "Area protection isn't available right now.",
+      "area_protected": "This area doesn't allow changing props.",
+      "no_aim": "Your aim isn't available on the server yet.",
+      "aim_nearby": "Aim at a nearby prop first.",
+      "no_position": "Your position isn't available yet."
+    },
+    // the preview's name for several props; {0} how many
+    "preview_name": "{0} props",
+    "plain_chest_copies": "Copies are plain chests.",
+    // {0} how many props
+    "ready": "Ready: {0} prop(s).",
+    // {0} the tool's name (ops.*.name), {1} how many props changed
+    "done": "{0}: {1} prop(s).",
+    "selected": "Selected {0} prop(s).",
+    "failed": {
+      "move": "The object couldn't be moved.",
+      "place": "A prop couldn't be placed.",
+      "remove": "A prop couldn't be removed.",
+      "partly": "Some props changed; use Undo to put them back."
+    },
+    "hold_warning": "Couldn't check for holds on this server, so a hold on these props won't follow them.",
+    "identity": {
+      "cant_check_chest": "This server can't check this chest's settings right now. Try moving or turning it again later.",
+      "loot_chest_remove": "This is a set-up loot chest. Clear it from the Chests tab before removing it.",
+      "loot_chest_move": "This is a set-up loot chest. Move it from the Chests tab, or clear it first.",
+      "altar": "This altar has special settings. Clear them before changing it.",
+      "hidden": "This prop is hidden from some players. Clear that setting before changing it."
+    },
+    "list_ready": "Props ready.",
+    "walls_nearby": "Invisible walls nearby.",
+    // {0} the object's name
+    "hands": {
+      "ready_copy": "Ready to place a copy of {0} here.",
+      "ready_put": "Ready to put {0} down here.",
+      "copied": "Copied {0}.",
+      "moved": "Moved {0}.",
+      "moved_fresh": "Moved. It was put down fresh; it had nothing inside and no settings.",
+      "aim_object": "Aim at an object first.",
+      "object_gone": "That object is no longer there.",
+      "pick_again": "Pick the object up again.",
+      "cant_pick_up": "This object can't be picked up.",
+      "cant_copy": "This object can't be copied.",
+      "cant_place_kind": "This kind of object can't be placed.",
+      "stretched_put": "This object is stretched unevenly, so Shaper can't put it down again.",
+      "stretched_copy": "This object is stretched unevenly, so Shaper can't copy it.",
+      "resized": "This object has a different size, and this server can't place objects at a different size.",
+      "cant_change_here": "You can't change objects here.",
+      "cant_place_here": "You can't place objects here.",
+      "cant_check_settings": "This server can't check this object's settings right now, so it stays where it is. Try again later.",
+      "loot_chest": "This is a set-up loot chest, and its settings wouldn't follow it: Kiln can't move things in place yet. Move it from the Chests tab, or clear its settings first.",
+      "altar": "This altar has special settings that wouldn't follow it. Clear them before picking it up.",
+      "hidden": "This object is hidden from some players, and that wouldn't follow it. Clear that setting before picking it up.",
+      // {0} the command to type (keep it as it is)
+      "cant_check_items": "Shaper can't check this object for items right now, so it stays where it is. To move it anyway (anything inside may be lost), type: {0}",
+      // {0} the object's name, {1} the command to type (keep it as it is)
+      "has_items": "This {0} has items in it, and Kiln can't move things in place yet, so picking it up would lose them. Empty it first, or move it by typing this (it is put down empty; Undo brings the items back): {1}",
+      // {0} the command (keep it as it is)
+      "typed_move_how": "{0} (set dx, dy and dz to how far to move it, in metres)",
+      // short reasons in the hint row, after "Can't pick up <object>:"
+      "brief": {
+        "not_allowed": "not allowed",
+        "has_settings": "has settings",
+        "cant_check": "can't check",
+        "has_items": "has items",
+        "protected": "protected",
+        "stretched": "stretched",
+        "resized": "resized"
+      },
+      "kind": {
+        "altar_pick_up": "Flame Altars can't be picked up.",
+        "altar_copy": "Flame Altars can't be copied.",
+        "altar_place": "Flame Altars can't be placed.",
+        "blocked_pick_up": "This object is protected on this server, so it can't be picked up.",
+        "blocked_copy": "This object is protected on this server, so it can't be copied.",
+        "blocked_place": "This object is protected on this server, so it can't be placed.",
+        "unknown_pick_up": "Shaper doesn't know this kind of object, so it can't be picked up.",
+        "unknown_copy": "Shaper doesn't know this kind of object, so it can't be copied.",
+        "unknown_place": "Shaper doesn't know this kind of object, so it can't be placed."
+      },
+      "copy_plain_chest": "The copy is a plain chest.",
+      "copy_empty": "The copy is empty; the items stay in the original.",
+      "object_too_far": "That object is too far from you. Move closer first.",
+      "spot_too_far": "That spot is too far from you. Move closer first.",
+      "empty": "Nothing is in your hands.",
+      "put_back_stays": "Put back. It stays where it was.",
+      "put_back": "Put back.",
+      // {0} the object's name
+      "copying": "Copying {0}: aim where the copy goes, left click to see it there, Enter to place it. Esc stops.",
+      "holding": "Holding {0}: aim where it goes, left click to see it there, Enter to put it down. Esc puts it back.",
+      "placing_more": "Placing more {0}. Left click to see one, Enter to place it.",
+      // {0} the object's name, {1} its size (times the usual)
+      "placing_more_size": "Placing more {0} at {1:0.##} times the usual size. Left click to see one, Enter to place it.",
+      "put_back_named": "Put back. {0} stays where it was.",
+      "put_back_mode_ended": "Put back: Shaper mode ended. {0} stays where it was.",
+      "put_back_chose_other": "Put back: you chose something else. {0} stays where it was.",
+      "put_back_switched": "Put back: you switched items. {0} stays where it was.",
+      "busy": "Put it down first (left click, then Enter), or press Esc to put it back.",
+      // after the server's answer
+      "still_copying": "Still copying: aim for the next one, or press Esc to stop."
+    },
+    "hammer": {
+      "unavailable": "Hammer materials aren't available right now.",
+      "pick_material": "Choose a material first.",
+      "too_fast": "Too fast. Wait a moment before changing the hammer material.",
+      "failed": "The hammer material couldn't be changed.",
+      "pick_picture": "Choose a material from the pictures.",
+      "ready": "Hammer material ready.",
+      "own_again": "The hammer uses its own material again.",
+      "changed": "Hammer material changed.",
+      "loading": "Hammer materials are still loading. Try again shortly.",
+      "materials_ready": "Hammer materials ready."
+    },
+    "tool": {
+      "name": "Props",
+      "free_hammer": "Free hammer placement",
+      // {0} the object's name
+      "copying": "Copying {0}",
+      "moving": "Moving {0}",
+      "click_held": "Left click: see it there · Enter: put it down · Esc: put it back",
+      "click_hammer": "Use the hammer as usual · Wheel: distance · Q + wheel: height",
+      "click": "Left click: preview prop · Right click: select prop"
+    },
+    // hint row; {0} the object's name
+    "hints": {
+      "copy_here": "Copy {0} here",
+      "put_here": "Put {0} here",
+      "keep_copying": "Keep copying",
+      "place_it": "Place it",
+      "put_down": "Put it down",
+      "place": "Place",
+      "pick_up": "Pick up {0}",
+      "pick_up_button": "Pick up",
+      "cant_pick_up": "Can't pick up {0}",
+      // {0} the object's name, {1} a short reason (props.hands.brief.*)
+      "cant_pick_up_why": "Can't pick up {0}: {1}",
+      "copy": "Copy",
+      "place_more": "Place more"
+    },
+    // Kiln's Keys page
+    "keys": {
+      "pick_up": "Shaper Props: pick up the object you aim at (Props tool out)",
+      "copy": "Shaper Props: copy the object you aim at (Props tool out)",
+      "place_more": "Shaper Props: place more of the object you aim at (Props tool out)"
+    },
+    "categories": {
+      "all": "All",
+      "walls": "Invisible walls",
+      "furniture": "Furniture",
+      "nature": "Nature",
+      "storage": "Storage",
+      "lights": "Lights",
+      "decorations": "Decorations"
+    },
+    "panel": {
+      "title": "Props",
+      "start": "Choose a prop from the pictures.",
+      "no_server": "The server could not be reached. Refresh props to try again.",
+      "loading": "Loading props…",
+      "no_access": "Ask an admin for access to props.",
+      "why": {
+        "aim": "Aim at a place in the world first. G returns to the world.",
+        "prop": "Choose a prop from the pictures first."
+      },
+      "preview": "Preview prop",
+      "preview_spot": "Preview the spot",
+      // {0} the object's name
+      "copying": "Copying: {0}",
+      "moving": "Moving: {0}",
+      "selected": "Selected: {0}",
+      "selected_none": "Selected: no prop yet",
+      "how": "Left click previews in the world; Enter places it. Esc drops the preview.",
+      "choose": "Choose a prop",
+      "kept_note": "Props are kept in the world. They give nothing back when taken apart.",
+      "search": "Search props",
+      "previous": "Previous props",
+      "more": "More props",
+      "refresh": "Refresh props",
+      "total": "{0} props",
+      // {0} the tab's status line
+      "kept_short": "Props stay in the world and give nothing back when taken apart. {0}",
+      "pictures_loading": "The prop pictures are loading…",
+      "no_match": "No props match. Try another search, category, or Refresh props.",
+      "placement": "Placement",
+      // {0} the size (times the usual)
+      "size": "Size: {0:0.##} times the usual size (from the object it came from).",
+      "usual_size": "Usual size",
+      "distance": "Distance (metres)",
+      "height": "Up or down (metres)",
+      "snap": {
+        "air": "In the air",
+        "grid": "On the grid",
+        "surface": "On a surface"
+      },
+      "turn_freely": "Turn freely",
+      "yaw": "Turn left or right (degrees)",
+      "pitch": "Tilt forward or back (degrees)",
+      "roll": "Tilt sideways (degrees)",
+      "show_walls": "Always show wall outlines",
+      "walls_note": "Includes invisible walls outside Shaper mode. Outlines are markers, not exact collision edges.",
+      "free_hammer": "Build in the air",
+      "refund": "Return its item",
+      "change_heading": "Change props already in the world",
+      "select_area": "Select props in area",
+      "select_aimed": "Select aimed prop",
+      "selected_count": "{0} props selected",
+      "select_first": "Select an object or mark an area first. The previews below can also use props in your marked area.",
+      "affects_selected": "The previews below affect the selected props.",
+      "preview_move": "Preview move",
+      "preview_turn": "Preview turn",
+      "preview_copy": "Preview copy",
+      "preview_removal": "Preview removal",
+      "move_x": "Move east or west (metres)",
+      "move_y": "Move up or down (metres)",
+      "move_z": "Move north or south (metres)",
+      "hammer": "Hammer material",
+      "load_materials": "Load hammer materials",
+      "own_material": "Use the hammer's own material",
+      "search_materials": "Search hammer materials",
+      "hands": {
+        "copying": "Copying",
+        "holding": "In your hands",
+        "copy_how": "Aim where the copy goes and left click to see it there; Enter places it. Hold Shift on the click to keep copying.",
+        "put_how": "Aim where it goes and left click to see it there; Enter puts it down. It stays where it is until then. The grid, surface snap, lift and turning below work as for a new prop.",
+        "keep_copying": "Keep copying after each one",
+        "stop_copying": "Stop copying · Esc",
+        "put_back": "Put it back · Esc",
+        "aimed": "Object you aim at",
+        // {0} {1} {2} the keys (" · F") or nothing when a key is unbound
+        "aim_how": "Aim at an object to pick it up{0}, copy it{1} or place more of it{2}."
+      }
+    }
+  },
+  "chests": {
+    "refusals": {
+      "whole_numbers": "Choose whole numbers for the chest settings.",
+      "rarity_or_own": "Choose a rarity from Common to Legendary, or the item's own.",
+      "gear_level": "Choose a gear level from 0 to 255. Zero uses the item's own level.",
+      "stacks": "Choose up to 120 stacks per fill. Zero means all stacks.",
+      "rarity": "Choose a rarity from Common to Legendary.",
+      "refill": "Choose a refill wait up to 30 days. Zero fills only once.",
+      "lock_amount": "Choose between 1 and 65,535 items to open the lock.",
+      "lock_mode": "Choose a lock paid once or paid after each refill.",
+      "lock_hint": "Keep the lock hint to one line of up to 200 characters.",
+      "not_set_up": "This chest is not set up yet. Choose what it should hold.",
+      "loot_gone": "Choose loot from the list. It may have changed since you opened the panel.",
+      "locks_unavailable": "Chest locks are not available on this server right now.",
+      "lock_item_gone": "Choose a lock item from the list. That item is no longer available.",
+      "nothing_to_apply": "Choose loot or add a lock before applying these settings.",
+      "outside_grid": "Choose a place inside the world's building grid.",
+      "pick_action": "Choose Place, Apply to aimed chest, Edit, or Clear.",
+      "aim_place": "Aim at a place inside the world's building grid first.",
+      "temporary": "Loot chests need to be kept so their loot and lock can be saved. Turn off Temporary first.",
+      "aim_chest": "Aim at a chest inside the world's building grid first.",
+      "aim_changed": "The aimed chest changed. Preview it again before applying.",
+      "no_chest_aimed": "No chest was found at your aim. Move closer and aim at the chest itself.",
+      "look_gone": "Choose a chest look from the list. That look may no longer be available.",
+      "preview_changed": "The chest or its settings changed. Preview it again before applying.",
+      "search_too_long": "Keep the search to 128 characters.",
+      "pick_kind": "Choose chest looks, loot, or lock items.",
+      "bad_page": "Choose a valid page of chests.",
+      "row_too_big": "One chest choice has too much detail to show. Ask an admin to check it."
+    },
+    // why an undo or redo left a chest's loot settings alone (added after the undo's sentence)
+    "history": {
+      "changed_since": "The chest's loot settings changed since, so they were left alone.",
+      "gone": "The chest is gone, so its loot settings weren't put back.",
+      "busy": "The chest was busy (someone paying or loot being added), so its loot settings were left alone.",
+      "not_saved": "The game doesn't save that chest, so its loot settings weren't put back.",
+      "unavailable": "Loot chests aren't available right now, so the chest's loot settings were left alone.",
+      "unreadable": "The chest's earlier loot settings couldn't be read back."
+    },
+    "feedback": {
+      "not_a_chest": "That is not a chest the server can use yet. Aim at a chest and try again.",
+      "not_persistent": "The game cannot save these settings with that chest. Try another chest.",
+      "no_policy": "That chest is not set up for loot. It may have been cleared already.",
+      "no_lock": "That chest has no lock.",
+      "busy": "Please wait: someone is opening that chest, or its loot is still being added. Try again in a moment.",
+      "failed": "The chest could not be changed. Try again in a moment."
+    },
+    "unavailable": "Loot chests are not available on this server right now.",
+    "missing": "That chest is no longer here. Refresh the chest list and try again.",
+    "ready_place": "Ready to place this chest.",
+    "ready_change": "Ready to change this chest.",
+    // history (undo) names of a chest change
+    "labels": {
+      "change": "Change loot chest",
+      "clear": "Clear loot chest",
+      "place": "Place loot chest"
+    },
+    // after chests.cleared / chests.applied
+    "undo_off": "Undo is off on this server.",
+    "undo_clear": "Undo puts the settings back.",
+    "undo_change": "Undo puts the earlier settings back.",
+    "cleared": "Loot settings cleared. The chest and its contents stay.",
+    "applied": "Chest settings applied. Its look and contents stay.",
+    "place_failed": "The chest could not be placed there. Try another place.",
+    "placed": "Loot chest placed.",
+    "list_refreshed": "Loot chests refreshed.",
+    "loaded": "Chest settings loaded.",
+    "choices_refreshed": "Choices refreshed.",
+    "jump": {
+      "not_yours": "You can only jump to chests in places where you may build.",
+      "ready": "Ready to jump to the chest.",
+      "done": "Jumped to the chest.",
+      "failed": "You could not be moved to that chest. There may be no safe place beside it."
+    },
+    // Shaper's own loot presets in the Loot picker
+    "presets": {
+      "supplies": "Building supplies",
+      "provisions": "Food and potions",
+      "weapons": "Weapons",
+      "equipment": "Armor"
+    },
+    "panel": {
+      "title": "Loot chests",
+      "start": "Choose a chest look and what it should hold.",
+      "loading_all": "Loading chest looks, loot and saved chests…",
+      "no_access": "Ask an admin for access to loot chests.",
+      "why": {
+        "action": "Choose a chest action first.",
+        "aim": "Aim at a chest or a place in the world first. G returns to the world.",
+        "saved": "Choose a chest from Saved chests first.",
+        "loot": "Choose what the chest should hold on the Loot page first.",
+        "look": "Choose a chest look on the Look page first.",
+        "temporary": "Loot chests need to be kept. Turn off Temporary in Settings before placing one."
+      },
+      "loading": "Loading…",
+      "no_server": "The server could not be reached. Refresh to try again.",
+      // a chest's name when the server sent none
+      "unnamed": "Chest",
+      "unreadable": "The chest list could not be read. Refresh it and try again.",
+      "preview_new": "Preview new chest",
+      "use_aimed": "Use aimed chest",
+      "preview_selected": "Preview selected chest",
+      "enter_applies": "Enter applies the preview; Esc drops it. Changing a choice does not change an existing preview.",
+      "look": "Chest look",
+      "search_looks": "Search chest look",
+      "keep_loot": "Keep this chest's existing loot",
+      "lock_only": "No loot: lock only",
+      "loot": "Loot",
+      "search_loot": "Search loot",
+      "gear_level": "Gear level (0 uses the item's own)",
+      "stacks": "Stacks per fill (0 means all)",
+      "rarest": "Rarest loot",
+      "own_rarity": "The item's own rarity",
+      "chosen": "Chosen",
+      "choose": "Choose",
+      "lock": "Lock",
+      "ask_item": "Ask for an item to open",
+      "no_lock_yet": "There is no lock until you choose an item below.",
+      "no_lock": "No lock",
+      "lock_item": "Selected lock item",
+      "item_needed": "Item needed to open",
+      "search_items": "Search item needed to open",
+      "items_needed": "Items needed",
+      "pay_once": "Pay once: stays open",
+      "pay_each": "Pay after each refill",
+      "write_hint": "Write an optional lock hint",
+      "hint": "Lock hint",
+      "hint_note": "One line, up to 200 characters. Leave the switch off for the usual item hint.",
+      "existing": "Existing loot chests",
+      "refresh": "Refresh chests",
+      "none_saved": "No saved loot chests yet. Make one with Look and Loot, then Preview new chest.",
+      "edit": "Edit",
+      "jump": "Jump to",
+      "clear": "Clear loot settings",
+      // {0} the chest's name
+      "row_locked": "{0} — locked",
+      "row_open": "{0} — open",
+      // {0} chests.panel.row_locked or row_open
+      "row_waiting": "{0} — waiting for its mod",
+      // {0} times filled, {1} {2} {3} where it is (metres)
+      "row_detail": "{0} fills · {1:0.#}, {2:0.#}, {3:0.#}",
+      "clear_note": "Clear keeps the chest and everything inside it. Chest settings are saved with the world, not in a separate file.",
+      "undo_note": "Undo takes back a chest you placed, and any change to a chest's loot settings.",
+      "refill": "Refill",
+      "fill_once": "Fill only once",
+      "wait_minutes": "Wait in minutes",
+      "wait_hours": "Wait in hours",
+      "minutes": "Minutes (up to a day)",
+      "hours": "Hours (up to 30 days)",
+      "no_matches": "No matches. Try another search or Refresh choices.",
+      "refresh_choices": "Refresh choices",
+      "previous": "Previous",
+      "next": "Next",
+      // {0} the page, {1} how many choices in all
+      "page": "Page {0} · {1} choices"
+    },
+    "rarity": {
+      "common": "Common",
+      "uncommon": "Uncommon",
+      "rare": "Rare",
+      "epic": "Epic",
+      "legendary": "Legendary"
+    },
+    "refill": {
+      "once": "Fills once and never refills.",
+      "every_day": "Refills every day.",
+      "every_hour": "Refills every hour.",
+      "every_minute": "Refills every minute.",
+      "every_second": "Refills every second.",
+      // {0} the wait: chests.refill.<unit>_one / _other, joined with spaces ("2 hours 30 minutes")
+      "every": "Refills every {0}.",
+      "day_one": "{0} day",
+      "day_other": "{0} days",
+      "hour_one": "{0} hour",
+      "hour_other": "{0} hours",
+      "minute_one": "{0} minute",
+      "minute_other": "{0} minutes",
+      "second_one": "{0} second",
+      "second_other": "{0} seconds"
+    }
+  },
+  "zones": {
+    "unavailable": "Zones aren't available in this world yet.",
+    "gone": "That zone is gone. Refresh the zone list.",
+    "rule_unavailable": "One of those rules isn't available in this world yet.",
+    "altar_gone": "That zone's Flame Altar is no longer here.",
+    "refusals": {
+      "no_area": "Select an area first.",
+      "wrong_shape": "Zones need a box, a ball or a round column. Change the selection first.",
+      "oval": "This selection is oval. Zones need a round ball or column; make its round sides the same size.",
+      "too_thin": "Make the round selection at least two cells wide.",
+      "pick_action": "Choose create, edit or remove for the zone.",
+      "confirm_reserved": "The word confirm is reserved for confirming changes. Choose another zone name.",
+      "bad_key": "Give the zone a name of 1 to 100 letters.",
+      "no_selection": "Select a box, a ball or a round column first.",
+      "aim_altar": "Aim at a nearby Flame Altar first.",
+      "pick_source": "Choose the selection or the aimed Flame Altar for the zone.",
+      "long_name": "Keep the zone's name to 100 letters on one line.",
+      "preview_changed": "That preview is missing or has changed. Preview the zone again before applying it.",
+      "on_or_off": "Choose on or off for that switch.",
+      "groups": "Choose exemption groups from the server's group list.",
+      // the typed command keeps its words: x,y,z
+      "fallback": "The fallback needs three positions in metres: x,y,z."
+    },
+    // {0} {1} {2} a zone's width, height and depth in metres
+    "area": "{0:0.#} × {1:0.#} × {2:0.#} m",
+    // {0} the zone's or altar's name, {1} its rules (zones.rules.*), {2} its size (zones.area), {3} the command to type (keep it as it is)
+    "confirm": {
+      "create": "This creates {0} ({1}, {2}). It can't be undone. To do it: {3}",
+      "edit": "This changes {0} ({1}, {2}). It can't be undone. To do it: {3}",
+      "remove": "This removes {0} ({1}, {2}). It can't be undone. To do it: {3}"
+    },
+    "preview_remove": "Remove this zone? Press Enter to confirm. Nothing has changed yet.",
+    "preview": "Zone preview. Press Enter to save it.",
+    "removed": "Zone removed. This can't be undone.",
+    "saved_note": "Zone saved. Edit or remove it to change it again.",
+    // {0} {1} {2} where the altar is (metres)
+    "altar_at": "Flame Altar at {0:0.#}, {1:0.#}, {2:0.#}",
+    // {0} {1} {2} where the altar is, {3} how far from the player (metres)
+    "altar_at_away": "Flame Altar at {0:0.#}, {1:0.#}, {2:0.#} ({3:0} m away)",
+    "altars": {
+      "unavailable": "Architect altars aren't available in this world yet.",
+      "pick_action": "Choose change or restore for the altar.",
+      "hiding_unavailable": "Hiding Flame Altars isn't available in this world yet.",
+      "uncounted_unavailable": "Leaving Flame Altars out of the count isn't available in this world yet.",
+      "choices": {
+        "restore": "restore its normal choices",
+        "uncounted": "leave it out of the base count",
+        "counted": "count it as a base",
+        "hidden": "hide it from other players",
+        "shown": "show it to other players",
+        "no_teleport": "stop fast travel to it",
+        "teleport": "allow fast travel to it",
+        // the three choices above
+        "list": "{0}, {1}, {2}"
+      },
+      // {0} the altar (zones.altar_at…), {1} what changes (zones.altars.choices.*), {2} the command to type (keep it as it is)
+      "confirm": "This changes {0}: {1}. It can't be undone. To do it: {2}",
+      // {0} zones.room.*
+      "preview": "Altar preview. Press Enter to confirm. {0}",
+      "preview_changed": "The aimed altar or its switches changed. Preview it again.",
+      // {0} zones.room.*
+      "saved_room": "Altar saved. {0}"
+    },
+    "jump": {
+      "no_preview": "Jump has no preview. Nothing was changed.",
+      "missing": "That zone isn't here. Refresh the list.",
+      "done": "Moved to the zone.",
+      "failed": "You couldn't be moved there."
+    },
+    "write": {
+      "unavailable": "Zones aren't available here.",
+      "altars_unavailable": "Architect altars aren't available here.",
+      "saved": "Zone saved.",
+      "removed": "Zone removed.",
+      "altar_saved": "Altar saved.",
+      "altar_restored": "Altar restored.",
+      "too_many": "This world has no room for another zone. Remove an unused zone first.",
+      "zone_failed": "The zone couldn't be changed. Try again shortly.",
+      "zone_invalid": "Those zone choices couldn't be saved. Check the area and switches, then preview again.",
+      "altar_not_found": "That altar has no special settings to restore.",
+      "not_an_altar": "That Flame Altar is no longer here. Aim at it again.",
+      "altar_part_unavailable": "One of those altar choices isn't available here, or there is no room to leave another altar out of the count.",
+      "altar_failed": "The altar couldn't be changed. Try again shortly.",
+      "altar_invalid": "Those altar choices couldn't be saved. Check the switches, then preview again."
+    },
+    "reason": {
+      "inactive": "This zone isn't active right now.",
+      "waiting": "Some rules aren't available yet."
+    },
+    "list": {
+      "too_large": "Some entries are too large to show. Ask the server admin to shorten their names or group lists.",
+      // {0} zones.overlap
+      "done": "Zones. {0}"
+    },
+    "fallback_chosen": "Fallback point chosen. Preview the zone to save it.",
+    "no_position": "Your position isn't known yet.",
+    "overlap": "Smallest zone wins. If two are the same size, the newest wins.",
+    "no_undo": "Zone changes can't be undone. Edit or remove the zone instead. Altar changes can't be undone either; change the switches back.",
+    "room": {
+      "unknown": "Room left: unknown",
+      "one": "{0} more altar can be left out of the count.",
+      "other": "{0} more altars can be left out of the count."
+    },
+    // a zone's rules in a few words, joined with " · "
+    "rules": {
+      "none": "No restrictions",
+      "no_building": "No building",
+      "no_terraforming": "No ground changes",
+      "no_glider": "No gliding",
+      "no_respawn": "No respawning",
+      "visitors_only": "Visit without taking"
+    },
+    // what a player stopped by a zone reads; {0} the zone's name
+    "notices": {
+      "no_building_here": "You can't build or dismantle here.",
+      "no_building_in": "You can't build or dismantle in {0}.",
+      "no_terraforming_here": "You can't change the ground here.",
+      "no_terraforming_in": "You can't change the ground in {0}.",
+      "no_glider_here": "Gliding is not allowed here.",
+      "no_glider_in": "Gliding is not allowed in {0}.",
+      "respawn_stuck": "Your respawn couldn't be moved: no safe fallback is set.",
+      "respawn_moved_here": "Your respawn was moved away from here.",
+      "respawn_moved_out": "Your respawn was moved outside {0}.",
+      "visitors_here": "You can visit here, but can't take things.",
+      "visitors_in": "You can visit in {0}, but can't take things.",
+      "no_fast_travel": "You can't fast travel to that Flame Altar."
+    },
+    // the label on a zone in the world: {0} its name, {1} its rules (zones.rules.*)
+    "here": "Here: {0} · {1}",
+    "label": "{0} · {1}",
+    "panel": {
+      "title": "Zones",
+      "start": "Refresh the zone list to see this world's rules and groups.",
+      // the name a new zone starts with
+      "new_name": "New area",
+      "timeout": "The zone list didn't arrive. Try Refresh.",
+      "no_server": "The server could not be reached. Refresh zones to try again.",
+      "loading": "Loading zones and available rules…",
+      "changed": "The zone list changed. Refresh it again.",
+      "unreadable": "The zone list couldn't be read. Update Kiln Shaper or refresh it.",
+      "no_access": "Ask an admin for access to zones.",
+      "preview_changes": "Preview zone changes",
+      "preview_new": "Preview new zone",
+      "preview_removal": "Preview removal",
+      "preview_altar": "Preview altar changes",
+      "preview_normal_altar": "Preview normal altar",
+      "refresh": "Refresh zones",
+      "new": "New zone",
+      "in_world": "Zones in this world",
+      "none": "No zones yet. Choose New zone to protect an area.",
+      // {0} the zone's name
+      "other_mod_name": "{0} · another mod",
+      "jump": "Jump to",
+      // {0} the zone's rules (zones.rules.*)
+      "rules_inactive": "{0} · not active",
+      "rules_waiting": "{0} · some rules are waiting",
+      "other_mod": "This zone belongs to another mod. Change it through that mod.",
+      "pages": {
+        "area": "Area & name",
+        "rules": "Rules",
+        "groups": "Allowed groups"
+      },
+      "enter_saves": "Enter saves the preview; Esc drops it. Changing a choice drops an older preview.",
+      // {0} the zone's name
+      "edit": "Edit {0}",
+      "create": "Create a zone",
+      "name": "Zone name",
+      "keep_area": "Keep this zone's area",
+      "use_selection": "Use current selection",
+      "follow_altar": "Follow aimed Flame Altar",
+      "shapes_note": "Selections can be boxes, round balls or round columns. Oval and outline selections aren't zones.",
+      "rules": {
+        "no_building": "No building or dismantling",
+        "no_terraforming": "No ground changes",
+        "no_glider": "No gliding",
+        "no_respawn": "No respawning here",
+        "visitors_only": "Visitors can't take things"
+      },
+      "checking_rule": "Checking this rule…",
+      "rule_unavailable": "This rule is unavailable on this server.",
+      "checking_rules": "Checking rules…",
+      "some_unavailable": "Some rules are unavailable on this server; their switches are disabled.",
+      "groups": "Groups allowed to ignore these rules",
+      "host_allowed": "The host is always allowed. Pick any other groups here.",
+      "loading_groups": "Loading groups…",
+      "no_groups": "No permission groups to choose. The host is still allowed.",
+      "respawn_note": "Respawn uses the player's last allowed point first. A fallback is used when there isn't one.",
+      "no_fallback": "No fallback chosen. A first respawn here may not be moved.",
+      // {0} the point, x,y,z in metres
+      "fallback": "Fallback: {0}",
+      "use_position": "Use where I'm standing",
+      "clear_fallback": "Clear fallback",
+      "altar": {
+        "title": "Architect Flame Altar",
+        "aim": "Aim at a Flame Altar. These switches replace its current choices; they use the exempt groups on the Zone rules page.",
+        "host_only": "Allowed groups: host only",
+        // {0} the groups, joined with ", "
+        "groups": "Allowed groups: host, {0}",
+        "uncounted": "Exclude from base count",
+        "hidden": "Hide from other players",
+        "no_teleport": "Disable fast travel",
+        "hiding_note": "Hiding an altar doesn't remove it from players who have already seen it until they leave its range or join again."
+      }
+    }
+  }
+}

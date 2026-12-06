@@ -15,7 +15,7 @@ namespace KilnShaper.Ops;
 /// any thread.</summary>
 public sealed class KernelPlan : IDisposable
 {
-    private const ulong Mark = 1UL << 40, BeforeBlock = 1UL << 32, AfterBlock = 1UL << 33;
+    private const ulong Mark = 1UL << 40, BeforeBlock = 1UL << 32, AfterBlock = 1UL << 33, Visible = 1UL << 34;
     private ulong[] cells;
     private readonly bool pooled;
 
@@ -41,8 +41,11 @@ public sealed class KernelPlan : IDisposable
     /// <summary>Cells that lose matter.</summary>
     public int Removed { get; private set; }
 
-    /// <summary>Cells that change material.</summary>
+    /// <summary>Occupied cells that change material.</summary>
     public int Repainted { get; private set; }
+
+    /// <summary>Visible changes, excluding material-only writes on cells empty before and after.</summary>
+    public int VisibleCount => Added + Removed + Repainted;
 
     /// <summary>The kernel's changes, clipped to <paramref name="bounds"/>; raw-identical changes are dropped (writing them
     /// does nothing) and the first proposal for a cell wins. <paramref name="pooled"/>: the arrays come from a small shared
@@ -106,7 +109,7 @@ public sealed class KernelPlan : IDisposable
     /// (<see cref="PlannedCell.Kind"/>, worked out once here so the preview's neighbour checks only read bits).</summary>
     internal static ulong Pack(CoreCell before, CoreCell after) =>
         before.Raw | (ulong)after.Raw << 16 | (before.BlockOccupied ? BeforeBlock : 0) | (after.BlockOccupied ? AfterBlock : 0) | Mark |
-        (ulong)new PlannedCell(before, after).Kind << KindShift;
+        (ulong)new PlannedCell(before, after).Kind << KindShift | (new PlannedCell(before, after).Visible ? Visible : 0);
 
     private const int KindShift = 41;
 
@@ -116,12 +119,15 @@ public sealed class KernelPlan : IDisposable
 
     internal static PreviewKind KindOf(ulong e) => (PreviewKind)((e >> KindShift) & 3);
 
+    internal static bool VisibleOf(ulong e) => (e & Visible) != 0;
+
     /// <summary>The raw entries, one per cell of <see cref="Box"/> (x fastest, then y, then z).</summary>
     internal ReadOnlySpan<ulong> Entries => cells.AsSpan(0, (int)Math.Min(cells.LongLength, Box.Count));
 
     private void Tally(ulong e)
     {
         Count++;
+        if (!VisibleOf(e)) return;
         switch (KindOf(e))
         {
             case PreviewKind.Added: Added++; break;

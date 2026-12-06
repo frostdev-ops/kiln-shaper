@@ -10,7 +10,7 @@ public interface IServerSchematicInbox
 {
     /// <summary>Keeps validated schematic bytes for <paramref name="player"/> under <paramref name="name"/> (replacing an
     /// entry of the same name, case-insensitive). False when the name is not allowed or the bytes alone are over the
-    /// per-player budget; older entries make room otherwise.</summary>
+    /// server's available budget; only the uploader's older entries make room otherwise.</summary>
     bool Accept(EntityId player, string name, byte[] validated);
 
     /// <summary>A player's schematic by name.</summary>
@@ -27,9 +27,9 @@ public interface IServerSchematicInbox
 }
 
 /// <summary>The default inbox: in memory, at most <see cref="MaxPerPlayer"/> schematics and <see cref="MaxBytesPerPlayer"/>
-/// bytes per player, and at most the server-wide budget (<c>schematicMemoryMiB</c>) for everyone together. The oldest go
-/// first: a player's own when they are over their share, anyone's when the server is full. Only an item larger than a
-/// budget on its own is refused.</summary>
+/// bytes per player, except that one larger schematic is kept on its own. The server-wide budget
+/// (<c>schematicMemoryMiB</c>) is shared: an upload drops only that player's oldest entries, never another player's.
+/// An item that cannot fit even after dropping the uploader's older entries is refused without changing the inbox.</summary>
 public sealed class MemorySchematicInbox : IServerSchematicInbox
 {
     /// <summary>Default schematics kept per player.</summary>
@@ -47,9 +47,9 @@ public sealed class MemorySchematicInbox : IServerSchematicInbox
     private readonly object gate = new();
     private readonly Dictionary<uint, List<Entry>> players = [];
     private readonly Func<long> maxTotal;
-    private long sequence, total;
+    private long total;
 
-    private sealed record Entry(string Name, byte[] Bytes, long Order);
+    private sealed record Entry(string Name, byte[] Bytes);
 
     /// <summary>Builds an inbox; <paramref name="maxBytesTotal"/> is read on every upload (the server setting).</summary>
     public MemorySchematicInbox(int maxPerPlayer = DefaultMaxPerPlayer, long maxBytesPerPlayer = DefaultMaxBytesPerPlayer,
@@ -84,30 +84,23 @@ public sealed class MemorySchematicInbox : IServerSchematicInbox
     {
         ArgumentNullException.ThrowIfNull(validated);
         long cap = MaxBytesTotal;
-        if (player.IsNone || !ValidName(name) || validated.Length == 0 || validated.Length > MaxBytesPerPlayer || validated.Length > cap)
+        // 32.23 port: a Blueprint over the player's share is kept (their older ones go); only one over the whole server's
+        // budget is refused, so the share is no size cap on one Blueprint.
+        if (player.IsNone || !ValidName(name) || validated.Length == 0 || validated.Length > cap)
             return false;
         lock (gate)
         {
-            if (!players.TryGetValue(player.Value, out var list)) players[player.Value] = list = [];
+            players.TryGetValue(player.Value, out var list);
+            long own = list?.Sum(e => (long)e.Bytes.Length) ?? 0;
+            // Check before replacing anything: a refusal must preserve this player's old entry too.
+            if (total - own + validated.Length > cap) return false;
+            if (list is null) players[player.Value] = list = [];
             RemoveWhere(list, e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            list.Insert(0, new Entry(name, validated, ++sequence));
+            list.Insert(0, new Entry(name, validated));
             total += validated.Length;
-            // The player's own share first, then the server's budget (anyone's oldest).
-            while (list.Count > MaxPerPlayer || list.Sum(e => (long)e.Bytes.Length) > MaxBytesPerPlayer) Drop(list, list.Count - 1);
-            while (total > cap)
-            {
-                List<Entry>? oldestList = null;
-                int oldestAt = -1;
-                foreach (var l in players.Values)
-                    if (l.Count > 0 && (oldestList is null || l[^1].Order < oldestList[oldestAt].Order))
-                    {
-                        oldestList = l;
-                        oldestAt = l.Count - 1;
-                    }
-                if (oldestList is null) break;
-                Drop(oldestList, oldestAt);
-            }
-            foreach (var key in players.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToArray()) players.Remove(key);
+            // Only this player's oldest entries can make room, including for a blueprint over their usual share.
+            while (list.Count > MaxPerPlayer || (list.Count > 1 &&
+                (list.Sum(e => (long)e.Bytes.Length) > MaxBytesPerPlayer || total > cap))) Drop(list, list.Count - 1);
             return true;
         }
     }

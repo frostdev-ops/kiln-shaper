@@ -132,32 +132,32 @@ public static class ShaperHud
         if (picking)
         {
             var pickingHints = new List<ShaperHint>();
-            if (pickerHeld) pickingHints.Add(ShaperHint.Press("Tab", "Release to pick"));
-            pickingHints.Add(ShaperHint.Left("Pick tool"));
-            pickingHints.Add(ShaperHint.Press("1–8", "Tool cards"));
-            pickingHints.Add(ShaperHint.Press("Esc", "Close tools"));
+            if (pickerHeld) pickingHints.Add(ShaperHint.Press("Tab", ShaperLocale.Get("hints.picker.release")));
+            pickingHints.Add(ShaperHint.Left(ShaperLocale.Get("hints.picker.pick")));
+            pickingHints.Add(ShaperHint.Press("1–8", ShaperLocale.Get("hints.picker.cards")));
+            pickingHints.Add(ShaperHint.Press("Esc", ShaperLocale.Get("hints.picker.close")));
             return new(pickingHints, Priority: ShaperHints.ModePriority);
         }
-        if (!connected) return new([], "Waiting for the server", ShaperHints.ModePriority);
-        if (!canUse) return new([], "You can't use Kiln Shaper on this server", ShaperHints.ModePriority);
+        if (!connected) return new([], ShaperLocale.Get("hints.status.waiting"), ShaperHints.ModePriority);
+        if (!canUse) return new([], ShaperLocale.Get("hints.status.no_access"), ShaperHints.ModePriority);
         var hints = new List<ShaperHint>();
         if (tool?.Hints is { Count: > 0 } own) hints.AddRange(own);
-        else if (tool is not null) hints.Add(ShaperHint.Left(tool.RepeatPerSecond > 0 ? "Shape" : "Place"));
+        else if (tool is not null) hints.Add(ShaperHint.Left(tool.RepeatPerSecond > 0 ? ShaperLocale.Get("hints.shape") : ShaperLocale.Get("hints.place")));
         else
         {
-            hints.Add(ShaperHint.Left("Corner 1"));
-            hints.Add(ShaperHint.Right("Corner 2"));
+            hints.Add(ShaperHint.Left(ShaperLocale.Get("hints.corner1")));
+            hints.Add(ShaperHint.Right(ShaperLocale.Get("hints.corner2")));
         }
-        hints.Add(ShaperHint.Press("Tab", "Tools"));
-        hints.Add(ShaperHint.Press("G", "Settings"));
-        if (confirm) hints.Add(ShaperHint.Press("Enter", "Make change"));
+        hints.Add(ShaperHint.Press("Tab", ShaperLocale.Get("hints.tools")));
+        hints.Add(ShaperHint.Press("G", ShaperLocale.Get("hints.settings")));
+        if (confirm) hints.Add(ShaperHint.Press("Enter", ShaperLocale.Get("hints.make_change")));
         if (ShaperEscape.Short(esc) is { } next) hints.Add(ShaperHint.Press("Esc", next));
         string what = selection.Selection is { } w
-            ? string.Create(CultureInfo.InvariantCulture, $"{SelectionFactory.Describe(w.Shape)} {w.Bounds.SizeX} × {w.Bounds.SizeY} × {w.Bounds.SizeZ} cells")
-            : selection.Pos1 is not null || selection.Pos2 is not null ? "One corner set" : "Nothing selected";
+            ? ShaperLocale.Get("hints.status.size", SelectionFactory.ShapeName(w.Shape), w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ)
+            : selection.Pos1 is not null || selection.Pos2 is not null ? ShaperLocale.Get("hints.status.one_corner") : ShaperLocale.Get("hints.status.nothing");
         if ((tool?.Name ?? areaTool) is { } name) what = name + " · " + what;
-        if (airMetres is { } a) what += string.Create(CultureInfo.InvariantCulture, $" · aim {a:0} m");
-        if (temporary) what += " · Temporary";
+        if (airMetres is { } a) what += " · " + ShaperLocale.Get("hints.status.aim", a);
+        if (temporary) what += " · " + ShaperLocale.Get("hints.status.temporary");
         return new(hints, what, ShaperHints.ModePriority);
     }
 }

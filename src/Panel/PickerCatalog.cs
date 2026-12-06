@@ -28,20 +28,24 @@ public static class PanelNumbers
 }
 
 /// <summary>Labels are deliberately independent of enum/debug names; the value remains M2's operation parameter.</summary>
-public sealed record ShapeChoice(string Id, string Name, GenerateKind? Shape = null, MasonryKind? Masonry = null);
+public sealed record ShapeChoice(string Id, string NameKey, GenerateKind? Shape = null, MasonryKind? Masonry = null)
+{
+    /// <summary>The shape's name in the game's language.</summary>
+    public string Name => ShaperLocale.Get(NameKey); // text-keys: tools.shapes.variants.*
+}
 public static class ShapeChoices
 {
     public static IReadOnlyList<ShapeChoice> All { get; } =
     [
-        new("sphere", "Ball", GenerateKind.Sphere), new("hollowsphere", "Hollow ball", GenerateKind.HollowSphere),
-        new("ellipsoid", "Oval", GenerateKind.Ellipsoid), new("cyl", "Round column", GenerateKind.Cylinder),
-        new("cone", "Cone", GenerateKind.Cone), new("pyramid", "Pyramid", GenerateKind.Pyramid),
-        new("arch", "Arch", GenerateKind.Arch), new("line", "Thick line", GenerateKind.Line),
-        new("masonry", "Solid box", Masonry: MasonryKind.BoxSolid),
-        new("masonry", "Four walls", Masonry: MasonryKind.BoxWalls),
-        new("masonry", "Box floor", Masonry: MasonryKind.BoxFloor),
-        new("masonry", "Round room", Masonry: MasonryKind.RoundSolid),
-        new("masonry", "Round walls", Masonry: MasonryKind.RoundWalls),
-        new("masonry", "Round floor", Masonry: MasonryKind.RoundFloor)
+        new("sphere", "tools.shapes.variants.sphere", GenerateKind.Sphere), new("hollowsphere", "tools.shapes.variants.hollowsphere", GenerateKind.HollowSphere),
+        new("ellipsoid", "tools.shapes.variants.ellipsoid", GenerateKind.Ellipsoid), new("cyl", "tools.shapes.variants.cyl", GenerateKind.Cylinder),
+        new("cone", "tools.shapes.variants.cone", GenerateKind.Cone), new("pyramid", "tools.shapes.variants.pyramid", GenerateKind.Pyramid),
+        new("arch", "tools.shapes.variants.arch", GenerateKind.Arch), new("line", "tools.shapes.variants.line", GenerateKind.Line),
+        new("masonry", "tools.shapes.variants.box_solid", Masonry: MasonryKind.BoxSolid),
+        new("masonry", "tools.shapes.variants.box_walls", Masonry: MasonryKind.BoxWalls),
+        new("masonry", "tools.shapes.variants.box_floor", Masonry: MasonryKind.BoxFloor),
+        new("masonry", "tools.shapes.variants.round_solid", Masonry: MasonryKind.RoundSolid),
+        new("masonry", "tools.shapes.variants.round_walls", Masonry: MasonryKind.RoundWalls),
+        new("masonry", "tools.shapes.variants.round_floor", Masonry: MasonryKind.RoundFloor)
     ];
 }

@@ -33,7 +33,7 @@ public sealed partial class ShaperPanel
             try { HelpProgress.Flush(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Message = "Your tips choice could not be saved. " + e.Message;
+                Message = ShaperLocale.Get("panel.help.not_saved") + " " + e.Message;
                 retryHelpSaveAt = Clock() + 30_000;
             }
         }
@@ -71,7 +71,7 @@ public sealed partial class ShaperPanel
         float pad = k.U(12);
         PanelLayout.RegionAt(ui, k, "##chrome.navigation", new(b.X + pad, b.Y + pad, b.Width - 2 * pad, b.Height - 2 * pad), () =>
         {
-            ui.Text("WORLD TOOLS");
+            ui.Text(ShaperLocale.Get("panel.help.world_tools"));
             if (PanelTabContainer.Navigation(ui, k, job?.Id, session.Grant, vertical: true) is { } chosen) OpenJob(chosen);
             DrawFirstUseHelp(ui, k);
         });
@@ -85,9 +85,9 @@ public sealed partial class ShaperPanel
     private void DrawFirstUseHelp(UiDraw ui, UiKit k)
     {
         if (!showTips || HelpProgress is not { Visible: true }) return;
-        ui.SectionDivider("Pick a tool");
-        PanelLayout.Note(ui, "Hold Tab, point at a tool, then release. Tap Tab to use clicks. Keys 1–8 open tool cards; G opens settings.");
-        if (PanelLayout.Button(ui, k, "Got it##help.dismiss")) HelpProgress.Complete();
+        ui.SectionDivider(ShaperLocale.Get("panel.pick_tool"));
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.help.first_use"));
+        if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.help.got_it") + "##help.dismiss")) HelpProgress.Complete();
     }
 
     private void DrawHome(UiDraw ui, UiKit k)
@@ -96,7 +96,7 @@ public sealed partial class ShaperPanel
         PanelLayout.Region(ui, k, "##chrome.home", area.Width, area.Height, () =>
         {
             ui.Text("KILN SHAPER");
-            if (PanelLayout.Button(ui, k, "Pick a tool##home.tools", UiButtonKind.Primary, compact: false)) Palette.Browse();
+            if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.pick_tool") + "##home.tools", UiButtonKind.Primary, compact: false)) Palette.Browse();
             DrawCardNavigation(ui, k);
             DrawFirstUseHelp(ui, k);
             if (!session.Grant.CanUse) PanelLayout.Note(ui, session.Grant.Text);

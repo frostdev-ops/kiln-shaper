@@ -16,6 +16,9 @@ internal interface IShaperTransport
 
     void Hello(ShaperHello hello);
 
+    /// <summary>The player's game language (<see cref="ShaperLanguage"/>). Sent before each hello and when it changes.</summary>
+    void Language(string language) { }
+
     void Request(ShaperRequest request);
 
     void Cancel(uint id);
@@ -52,6 +55,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private volatile bool brushActive;
     private uint nextId;
     private uint helloSession = uint.MaxValue;
+    private readonly LanguageSaid languageSaid = new();
     private bool temporarySet;
     private bool pointerYielded;
     private volatile bool modeOn;
@@ -72,7 +76,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private readonly HashSet<uint> previewRequests = [];
     private const int MaxPreviewRequests = 256;
     // panel-fix: Shaper mode's badge and hints, and Esc
-    private volatile string badgeTool = "Select", modeKeyText = "T";
+    private volatile string badgeTool = ShaperLocale.Get("badge.select"), modeKeyText = "T";
     private ModIcon? modIcon;
     private bool escapeOwned, enterOwned;
     private bool ConfirmationPending
@@ -106,6 +110,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal Action<string> Alert { get; init; } = t => Hud.Toast(t, ToastKind.Warning);
     /// <summary>Milliseconds, for the retries and the waiting toast (tests drive it).</summary>
     internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
+    /// <summary>The game's language as the player reads it (Kiln's <c>Game.Language</c>; tests set it).</summary>
+    internal Func<string> GameLanguage { get; init; } = () => Game.Language;
     /// <summary>Whether the play HUD shows now (null: drawn in the last quarter second). Tests set it.</summary>
     internal Func<bool>? HudVisible { get; init; }
     /// <summary>The panel, for the tests (Start finds the real one).</summary>
@@ -195,7 +201,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void Start()
     {
-        modeKey = KeyBindings.Register(ModeKeyId, "T", ToggleMode, "Shaper mode: select and shape the world", "Kiln Shaper");
+        modeKey = KeyBindings.Register(ModeKeyId, "T", ToggleMode, ShaperLocale.Get("panel.mode_key"), "Kiln Shaper");
         try { modIcon = ModIcons.Of(context.Info.Id); }
         catch (Exception e) when (e is not OutOfMemoryException) { modIcon = null; }
         panel = MakePanel();
@@ -259,13 +265,25 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (GameClient.InGame && transport.CanSend && !GameClient.LocalPlayer.IsNone)
             {
                 helloSession = session;
+                SayLanguage(atHello: true);
                 transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
             }
         }
-        // The game input started or stopped reading the hand in this world: say hello again, so the server polls the hand
-        // exactly while this client doesn't read it (otherwise a client that stops reading waits for a word that never comes).
-        else if (handSaid.Changed(hands?.ReadsHand == true) && transport.CanSend)
-            transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
+        else
+        {
+            // The game input started or stopped reading the hand in this world: say hello again, so the server polls the hand
+            // exactly while this client doesn't read it (otherwise a client that stops reading waits for a word that never comes).
+            if (handSaid.Changed(hands?.ReadsHand == true) && transport.CanSend)
+                transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
+            // The player changed the game's language: the server's answers follow (looked at once a second).
+            if (transport.CanSend) SayLanguage(atHello: false);
+        }
+    }
+
+    /// <summary>Tells the server the player's game language: before a hello, and when it changed since (<see cref="LanguageSaid"/>).</summary>
+    internal void SayLanguage(bool atHello)
+    {
+        if (languageSaid.Next(Clock(), GameLanguage, atHello) is { } language) transport.Language(language);
     }
 
     private void TickPanel() => panel?.Tick();
@@ -319,7 +337,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private void ModeTick()
     {
         var next = NextEscape(out var tool);
-        if (panel is { } p) Safe(() => p.EscapeAhead(next));
+        if (panel is { } p) Safe(() => { p.EscapeAhead(next); p.ToolInUse(tool); });
         // Taking or freeing Esc means a new session: only while this one is live (a game menu ended it: TickMode takes the
         // input again when the screen closes) and none of its keys is down (a held Tab's release would reach nobody and
         // the ring would stay held). A later tick tries again.
@@ -363,12 +381,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public void OnReady()
     {
         helloSession = GameClient.ClientWorldSession;
+        SayLanguage(atHello: true);
         transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
     }
 
     private void Reset()
     {
         Connected = false;
+        languageSaid.Reset();
         EndMode();
         wandActive = false;
         brushActive = false;
@@ -438,10 +458,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (toastResults.Remove(r.Id)) Info(r.Text);
         bool wasWaiting = staged.HasPreview && !staged.Ready;
         staged.Answer(r.Id, r.Ok, r.Data);
-        if (wasWaiting && staged.Ready) Info(r.Text + " Enter makes the change; Esc drops it.");
+        if (wasWaiting && staged.Ready) Info(r.Text + " " + ShaperLocale.Get("toasts.preview_ready_keys"));
         if (r.Ok && ClientCommand.IsForward(r.Data, out var op, out var args) &&
             !ShaperFeatures.OfferCommand(features, op, args, (t, e) => Warn($"{t.Name} failed to run {op}", e)))
-            Toast("Your game can't do that here: the part of Kiln Shaper that does it is missing.");
+            Toast(ShaperLocale.Get("toasts.feature_missing"));
         Result?.Invoke(r);
     }
 
@@ -488,7 +508,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         if (!Connected)
         {
-            Toast("Kiln Shaper isn't on this server, or it hasn't answered yet.");
+            Toast(ShaperLocale.Get("toasts.not_on_server"));
             return;
         }
         if (!grant.CanUse)
@@ -531,7 +551,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         if (session is null)
         {
-            Toast("Shaper mode needs a newer Kiln for clicks; /sh commands still work.");
+            Toast(ShaperLocale.Get("toasts.kiln_too_old"));
             return true;
         }
         if (!session.Ok)
@@ -539,7 +559,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (retake) Suspend();
             else
             {
-                Toast($"Shaper mode couldn't take the mouse: {session.Reason}");
+                Toast(ShaperLocale.Get("toasts.mouse_taken", session.Reason));
                 ModeLost();
             }
             return false;
@@ -698,7 +718,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 uint id = Send(key.Op, key.Args());
                 if (id == 0)
                 {
-                    Toast("The server can't be reached.");
+                    Toast(ShaperLocale.Get("toasts.no_server"));
                     return;
                 }
                 modeRequests.Add(id);
@@ -707,13 +727,13 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             case HotkeyKind.Stage:
                 if (selection.Selection is null && key.Op != "paste")
                 {
-                    Toast("Select an area first.");
+                    Toast(ShaperLocale.Get("toasts.select_first"));
                     return;
                 }
                 long seed = Random.Shared.NextInt64();
                 if (!ShaperHotkeys.Stage(key, selection.Selection, Temporary, seed, Panel.ShaperPanelStaging.TryStage, staged, out bool viaPanel))
-                    Toast("The server can't be reached.");
-                else if (!viaPanel) Info("Getting a preview... Enter makes the change, Esc drops it.");
+                    Toast(ShaperLocale.Get("toasts.no_server"));
+                else if (!viaPanel) Info(ShaperLocale.Get("toasts.getting_preview"));
                 break;
         }
     }
@@ -721,7 +741,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private void ApplyStaged()
     {
         uint id = staged.Apply();
-        if (id == 0) Info("The preview isn't ready yet.");
+        if (id == 0) Info(ShaperLocale.Get("toasts.preview_not_ready"));
         else modeRequests.Add(id);
     }
 
@@ -776,7 +796,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>Shift+wheel with the wand: grow or shrink the selection on every face.</summary>
     private void WandGrow(int cells)
     {
-        if (selection.Selection is null) Toast("Select an area first: left click and right click set the corners.");
+        if (selection.Selection is null) Toast(ShaperLocale.Get("toasts.select_first_corners"));
         else Mode("expand", new ShaperArgs().Set("cells", cells).Set("face", "all"));
     }
 
@@ -784,7 +804,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         if (aim is not { } a)
         {
-            Toast("Aim at a spot first.");
+            Toast(ShaperLocale.Get("toasts.aim_first"));
             return;
         }
         Mode(op, new ShaperArgs().Set("pos", a.Cell));
@@ -794,7 +814,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         uint id = Send(op, args);
         if (id != 0) modeRequests.Add(id);
-        else Toast("The server can't be reached.");
+        else Toast(ShaperLocale.Get("toasts.no_server"));
     }
 
     // ---- drawing (render thread) ----

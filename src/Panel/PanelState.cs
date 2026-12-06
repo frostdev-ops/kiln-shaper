@@ -64,7 +64,7 @@ public sealed class JobView
     public void Start(uint id)
     {
         if (id == 0) throw new ArgumentOutOfRangeException(nameof(id));
-        Id = id; Fraction = 0; CanCancel = true; Text = "Waiting to start";
+        Id = id; Fraction = 0; CanCancel = true; Text = ShaperLocale.Get("panel.job.waiting");
     }
     public bool Update(uint id, long done, long total, string text, bool rollingBack = false)
     {
@@ -77,7 +77,7 @@ public sealed class JobView
     public bool Cancel()
     {
         if (!CanCancel) return false;
-        CanCancel = false; Text = "Stopping and putting it back";
+        CanCancel = false; Text = ShaperLocale.Get("panel.job.cancelling");
         return true;
     }
     public bool Complete(uint id)

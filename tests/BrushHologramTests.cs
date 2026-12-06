@@ -709,7 +709,8 @@ public sealed class BrushHologramTests
         int body = tab.IndexOf("private void DrawBrushHologram(", StringComparison.Ordinal);
         Assert.True(body >= 0);
         string method = tab[body..tab.IndexOf("\n    }\n", body, StringComparison.Ordinal)];
-        Assert.Contains("ui.Toggle(\"Brush hologram\"", method);
+        Assert.Contains("ui.Toggle(ShaperLocale.Get(\"panel.settings.hologram\")", method);
+        Assert.Equal("Brush hologram", ShaperLocale.Get("panel.settings.hologram"));
         Assert.Contains("PanelLayout.Note(ui, ", method);
     }
 

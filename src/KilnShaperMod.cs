@@ -14,10 +14,13 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
     private ShaperServer? server;
     private ShaperClient? client;
     private NetChannel? channel;
+    private IDisposable? texts;
 
     /// <inheritdoc />
     public override void OnLoad()
     {
+        // Every text a player reads: Kiln's mod texts (locales/<language>.json), through ShaperLocale (src/Texts/ShaperLocale.cs).
+        texts = ShaperLocale.Install(new KilnTextSource(Text, TextIn));
         // Sphere, cylinder and outline selections come from core (M2).
         Adapters.CoreSelection.Register();
         // s1-tools: the Shaper Wand item, on both halves (its look on the client, its id for the held check on the server).
@@ -39,6 +42,7 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
                 Request = s.OnRequest,
                 Cancel = s.OnCancel,
                 Chunk = (m, ctx) => { if (ctx.Direction == NetDirection.ToServer) s.OnChunk(m, ctx); },
+                Language = s.OnLanguage,
                 Welcome = c is null ? null : (m, _) => c.OnWelcome(m),
                 Selection = c is null ? null : (m, _) => c.OnSelection(m),
                 Progress = c is null ? null : (m, _) => c.OnProgress(m),
@@ -64,6 +68,12 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
     {
         if (GameClient.IsRemote) channel?.SendToServer(hello);
         else if (GameClient.IsHosting) Local((s, p) => s.LocalHello(p, hello));
+    }
+
+    void IShaperTransport.Language(string language)
+    {
+        if (GameClient.IsRemote) channel?.SendToServer(new ShaperLanguage(language));
+        else if (GameClient.IsHosting) Local((s, p) => s.LocalLanguage(p, language));
     }
 
     void IShaperTransport.Request(ShaperRequest request)
@@ -111,5 +121,7 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
         server = null;
         channel?.Dispose();
         channel = null;
+        texts?.Dispose();
+        texts = null;
     }
 }

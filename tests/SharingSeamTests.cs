@@ -28,10 +28,12 @@ public sealed class SharingSeamTests
         Assert.Equal(["Hall", "Bridge"], inbox.Names(Ada));
         Assert.True(inbox.Accept(Ada, "BRIDGE", [8, 8]));
         Assert.Equal(["BRIDGE", "Hall"], inbox.Names(Ada));
-        // Over the byte budget: older ones go; one alone over it is refused.
+        // Over the byte budget: older ones go. 32.23 port: one alone over the player's share is kept on its own (no size
+        // cap on one Blueprint); only the server's budget refuses.
+        Assert.True(inbox.Accept(Ada, "Huge", new byte[11]));
+        Assert.Equal(["Huge"], inbox.Names(Ada));
         Assert.True(inbox.Accept(Ada, "Big", new byte[9]));
         Assert.Equal(["Big"], inbox.Names(Ada));
-        Assert.False(inbox.Accept(Ada, "Huge", new byte[11]));
         Assert.False(inbox.Accept(Ada, "", [1]));
         Assert.False(inbox.Accept(Ada, "bad\nname", [1]));
         Assert.False(inbox.Accept(EntityId.None, "x", [1]));
@@ -42,17 +44,17 @@ public sealed class SharingSeamTests
     }
 
     [Fact]
-    public void The_inbox_has_a_server_wide_budget_and_drops_the_oldest_of_anyone()
+    public void The_inbox_has_a_server_wide_budget_and_drops_only_the_uploaders_oldest()
     {
         long budget = 10;
         var inbox = new MemorySchematicInbox(maxPerPlayer: 8, maxBytesPerPlayer: 8, maxBytesTotal: () => budget);
         Assert.True(inbox.Accept(Ada, "a1", new byte[4]));
         Assert.True(inbox.Accept(Bo, "b1", new byte[4]));
         Assert.Equal(8, inbox.BytesHeld);
-        // Full: Ada's older entry (the oldest of anyone) goes, Bo's stays.
+        // Full: only Bo's own older entry goes, even though Ada's is older.
         Assert.True(inbox.Accept(Bo, "b2", new byte[4]));
-        Assert.Empty(inbox.Names(Ada));
-        Assert.Equal(["b2", "b1"], inbox.Names(Bo));
+        Assert.Equal(["a1"], inbox.Names(Ada));
+        Assert.Equal(["b2"], inbox.Names(Bo));
         Assert.Equal(8, inbox.BytesHeld);
         // One alone over the budget is refused; the setting is read on every upload.
         budget = 6;
@@ -63,6 +65,46 @@ public sealed class SharingSeamTests
         Assert.Equal(6, inbox.BytesHeld);
         inbox.Forget(Bo);
         Assert.Equal(2, inbox.BytesHeld);
+    }
+
+    [Fact]
+    public void A_blueprint_over_the_players_share_replaces_only_their_older_entries()
+    {
+        var inbox = new MemorySchematicInbox(maxBytesPerPlayer: 8, maxBytesTotal: () => 20);
+        Assert.True(inbox.Accept(Ada, "a1", new byte[4]));
+        Assert.True(inbox.Accept(Bo, "b1", new byte[4]));
+        Assert.True(inbox.Accept(Bo, "b2", new byte[4]));
+        Assert.True(inbox.Accept(Bo, "huge", new byte[12]));
+        Assert.Equal(new[] { "a1" }, inbox.Names(Ada));
+        Assert.Equal(new[] { "huge" }, inbox.Names(Bo));
+        Assert.Equal(16, inbox.BytesHeld);
+        Assert.True(inbox.Accept(Bo, "HUGE", new byte[10]));
+        Assert.Equal(14, inbox.BytesHeld);
+        inbox.Forget(Bo);
+        Assert.Equal(4, inbox.BytesHeld);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(9)]
+    public void Uploads_make_room_only_in_the_uploaders_inbox_and_refusals_are_atomic(int size)
+    {
+        var inbox = new MemorySchematicInbox(maxBytesPerPlayer: 8, maxBytesTotal: () => 12);
+        Assert.True(inbox.Accept(Ada, "a1", new byte[4]));
+        Assert.True(inbox.Accept(Bo, "b1", new byte[4]));
+        Assert.True(inbox.Accept(Bo, "b2", new byte[4]));
+        Assert.Equal(new[] { "a1" }, inbox.Names(Ada));
+        Assert.Equal(new[] { "b2", "b1" }, inbox.Names(Bo));
+        Assert.Equal(12, inbox.BytesHeld);
+        // Replacing Bo's own entries can free eight bytes, never Ada's four.
+        Assert.Equal(size <= 8, inbox.Accept(Bo, "B1", new byte[size]));
+        Assert.Equal(new[] { "a1" }, inbox.Names(Ada));
+        Assert.Equal(size <= 8 ? new[] { "B1", "b2" } : new[] { "b2", "b1" }, inbox.Names(Bo));
+        Assert.Equal(12, inbox.BytesHeld);
+        inbox.Forget(Bo);
+        Assert.Equal(4, inbox.BytesHeld);
+        Assert.True(inbox.Remove(Ada, "a1"));
+        Assert.Equal(0, inbox.BytesHeld);
     }
 
     [Fact]

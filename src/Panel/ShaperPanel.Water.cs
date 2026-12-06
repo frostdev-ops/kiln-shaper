@@ -15,13 +15,13 @@ public sealed partial class ShaperPanel
     internal static readonly Color WaterColour = new(84, 160, 232, 170);
 
     /// <summary>Why a material tool other than Fill can't use Water.</summary>
-    internal const string WaterOnlyFill = "Water works with Fill and Replace only. Pick a material.";
+    internal static string WaterOnlyFill => ShaperLocale.Get("panel.water.only_fill");
 
     /// <summary>The More options line in place of the masks for Fill with Water and for Drain.</summary>
-    internal const string WaterNoMask = "Water can't be mixed. Replace uses the chosen material's cells; Fill and Drain use the open cells.";
+    internal static string WaterNoMask => ShaperLocale.Get("panel.water.no_mask");
 
     /// <summary>What the Water tile and Drain say to a player without the water nodes.</summary>
-    internal const string NoWaterPermission = WaterOps.WaterIds.NoPermission;
+    internal static string NoWaterPermission => ShaperLocale.Get("panel.water.no_permission");
 
     /// <summary>Why the Water tile is greyed, or null (also while the server hasn't answered: it checks every edit).</summary>
     internal string? WaterTileDenied { get { lock (gate) return WaterDenied(waterFill); } }
@@ -73,7 +73,7 @@ public sealed partial class ShaperPanel
     {
         if (r.Id != waterId || waterId == 0) return false;
         waterId = 0;
-        if (!r.Ok) { Message = "Water availability could not be checked. " + r.Text; return true; }
+        if (!r.Ok) { Message = ShaperLocale.Get("panel.water.not_checked", r.Text); return true; }
         waterKnown = true;
         waterOn = r.Data.GetBool("available");
         waterFill = r.Data.GetBool("fill", true);
@@ -88,7 +88,7 @@ public sealed partial class ShaperPanel
     {
         if (r.Id != waterId || waterId == 0) return false;
         waterId = 0;
-        Message = "Water availability could not be checked. " + r.Text + " The server will check your water change when you preview it.";
+        Message = ShaperLocale.Get("panel.water.not_checked_refused", r.Text);
         return true;
     }
 
@@ -99,7 +99,7 @@ public sealed partial class ShaperPanel
     /// Null while unknown.</summary>
     private string? WaterDenied(bool right) =>
         !waterKnown ? null
-        : !waterOn ? (waterWhy.Length > 0 ? waterWhy : "This server can't change water.")
+        : !waterOn ? (waterWhy.Length > 0 ? waterWhy : ShaperLocale.Get("panel.water.server_cant"))
         : right ? null : NoWaterPermission;
 
     /// <summary>The variant takes Water from the slot: a material tool while Water is picked.</summary>
@@ -116,13 +116,15 @@ public sealed partial class ShaperPanel
         return WaterDenied(v.Op == "drain" ? waterDrain : waterFill);
     }
 
-    /// <summary>The picker's Water tab (and the word a search matches).</summary>
+    /// <summary>The picker's Water tab and tile (an id; <see cref="WaterName"/> is its name).</summary>
     private const string WaterTab = "Water";
+
+    /// <summary>Water's name in the picker, its slot and tip (and a word a search matches).</summary>
+    internal static string WaterName => ShaperLocale.Get("panel.picker.water");
 
     /// <summary>What the picker says under a hovered Water tile.</summary>
     private string WaterNote() => WaterDenied(waterFill)
-        ?? (!waterKnown ? "Water availability hasn't been checked yet. The server checks each preview. " : "")
-            + "Water fills open space in the marked area with Fill, or takes the place of the chosen material with Replace. Not a brush. It can flow beyond the area, and drained water can flow back.";
+        ?? (!waterKnown ? ShaperLocale.Get("panel.water.unchecked") : "") + ShaperLocale.Get("panel.water.note");
 
     /// <summary>Water's picture: the drop glyph in water's colour (dimmed when the player can't use water here).</summary>
     private UiImage? WaterPicture() => WaterDenied(waterFill) is not null ? GlyphImage("water", 120, 128, 140) : GlyphImage("water", 120, 190, 245);

@@ -116,6 +116,20 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
         WorldFamilies.Any(f => name.StartsWith(f, StringComparison.OrdinalIgnoreCase)) ||
         (name.Length > 3 && name[0] is 'T' or 't' && name[1] is >= '1' and <= '9' && name[2] == '_');
 
+    /// <summary>A category's name in the game's language: the Props list's own categories (and "All") from the locale, any other as
+    /// it is. The English name stays the category's id (the server filters by it).</summary>
+    public static string CategoryWord(string category) => category switch
+    {
+        "All" => ShaperLocale.Get("props.categories.all"),
+        "Invisible walls" => ShaperLocale.Get("props.categories.walls"),
+        "Furniture" => ShaperLocale.Get("props.categories.furniture"),
+        "Nature" => ShaperLocale.Get("props.categories.nature"),
+        "Storage" => ShaperLocale.Get("props.categories.storage"),
+        "Lights" => ShaperLocale.Get("props.categories.lights"),
+        "Decorations" => ShaperLocale.Get("props.categories.decorations"),
+        _ => category,
+    };
+
     private static string CategoryOf(string name)
     {
         if (IsWall(name)) return "Invisible walls";

@@ -104,7 +104,7 @@ internal sealed class KernelStream
             catch (OperationCanceledException) { return null; }
             catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
             {
-                Stopped = "part of the area couldn't be read";
+                Stopped = ShaperLocale.In(ctx.Language, "ops.kernel.stream.unreadable");
                 return null;
             }
             SCellVolume? asked = null;
@@ -137,13 +137,13 @@ internal sealed class KernelStream
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException)
             {
                 Error = e;
-                Stopped = "those settings don't work here";
+                Stopped = ShaperLocale.In(ctx.Language, "ops.kernel.stream.settings");
                 return null;
             }
             if (plan is null)
             {
                 NotInParts = true;
-                Stopped = "this change can't go in parts";
+                Stopped = ShaperLocale.In(ctx.Language, "ops.kernel.stream.not_in_parts");
                 return null;
             }
             Parts++;

@@ -30,7 +30,10 @@ public sealed class BrushClientRuntime : IShaperClientFeature
         var parameters = args.Items.Where(p => !p.Key.StartsWith('#') && p.Key is not ("center" or "at" or BrushPreset.SetKey))
             .ToDictionary(p => p.Key, p => p.Value);
         string kind = args.Get(ShaperToolIds.Kind)!;
-        string name = "Brush: " + char.ToUpperInvariant(kind[0]) + kind[1..];
+        string tool = BrushPreset.Kinds.Contains(kind)
+            ? ShaperLocale.Get("ops.brush.kind_name." + kind) // text-keys: ops.brush.kind_name.*
+            : char.ToUpperInvariant(kind[0]) + kind[1..];
+        string name = ShaperLocale.Get("ops.brush.draft_name", tool);
         return ShaperPanelStaging.TryArmTool(new PanelDraft("brush", session.Temporary,
             unchecked((ulong)Random.Shared.NextInt64()), parameters), name, 10) || used;
     }

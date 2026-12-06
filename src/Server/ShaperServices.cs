@@ -64,6 +64,10 @@ public sealed class ShaperServices
 
     /// <summary>Undo entries renamed after they were made (a water edit that stopped partway, s4-water).</summary>
     public HistoryLabels HistoryLabels { get; } = new();
+
+    /// <summary>The language a player reads (what their client said; English when it never said one), for words a feature
+    /// sends outside a request (a zone's notice). The server half points it at its pipeline; English until then.</summary>
+    public Func<EntityId, string> LanguageOf { get; set; } = _ => ShaperLocale.English;
 }
 
 /// <summary>Where a player stands and looks, for commands typed without coordinates. The server's implementation reads

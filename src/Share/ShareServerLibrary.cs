@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 
 namespace KilnShaper.Share;
@@ -20,13 +21,13 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
     public static string PlainName(string name) => Regex.Replace(name.Trim(), "\\s+", "_").ToLowerInvariant();
     private string FilePath(string name)
     {
-        if (!SafeName(name)) throw new InvalidDataException("Use a blueprint name with letters, numbers, dashes or underscores, not a path.");
-        if (Directory.Exists(root) && (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("The server blueprint folder cannot be a link.");
+        if (!SafeName(name)) throw TextErrors.InvalidData(TextRef.Of("share.library.bad_name"), "Use a blueprint name with letters, numbers, dashes or underscores, not a path.");
+        if (Directory.Exists(root) && (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw TextErrors.InvalidData(TextRef.Of("share.library.folder_link"), "The server blueprint folder cannot be a link.");
         return Path.Combine(root, name.ToLowerInvariant() + ".kschem");
     }
     private static void NoLink(string path)
     {
-        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("A saved blueprint cannot be a link.");
+        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw TextErrors.InvalidData(TextRef.Of("share.library.file_link"), "A saved blueprint cannot be a link.");
     }
     internal bool Contains(string name)
     {
@@ -129,14 +130,14 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
             try
             {
                 string path = FilePath(name); ShareFiles.Validate(bytes); NoLink(path); NoLink(path + ".json");
-                if (authorName.Length > 100 || authorName.Any(char.IsControl)) throw new InvalidDataException("The builder name is invalid.");
+                if (authorName.Length > 100 || authorName.Any(char.IsControl)) throw TextErrors.InvalidData(TextRef.Of("share.library.bad_builder"), "The builder name is invalid.");
                 Directory.CreateDirectory(root); temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; metaTemp = temp + ".json";
                 File.WriteAllBytes(temp, bytes);
                 File.WriteAllBytes(metaTemp, JsonSerializer.SerializeToUtf8Bytes(new { author = authorName, saved = DateTimeOffset.UtcNow }));
                 cached = null; nameCache = null; File.Move(temp, path, true); File.Move(metaTemp, path + ".json", true);
-                return new(true, "Blueprint saved in the server library.");
+                return LibraryResult.Said(true, TextRef.Of("share.library.saved"));
             }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return new(false, e is InvalidDataException ? e.Message : "The server could not save this blueprint. Its disk may be full, or its blueprint folder may be read-only."); }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return Failed(e, TextRef.Of("share.library.save_failed")); }
             finally { if (temp is not null && File.Exists(temp)) File.Delete(temp); if (metaTemp is not null && File.Exists(metaTemp)) File.Delete(metaTemp); }
         }
     }
@@ -147,10 +148,15 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
             try
             {
                 string path = FilePath(name); NoLink(path); NoLink(path + ".json");
-                if (!File.Exists(path)) return new(false, "That blueprint is not in the server library.");
-                cached = null; nameCache = null; File.Delete(path); File.Delete(path + ".json"); return new(true, "Blueprint removed from the server library.");
+                if (!File.Exists(path)) return LibraryResult.Said(false, TextRef.Of("share.not_in_library"));
+                cached = null; nameCache = null; File.Delete(path); File.Delete(path + ".json"); return LibraryResult.Said(true, TextRef.Of("share.library.removed"));
             }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return new(false, e is InvalidDataException ? e.Message : "The server could not remove this blueprint."); }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { return Failed(e, TextRef.Of("share.library.remove_failed")); }
         }
     }
+    /// <summary>A refused change: a bad file's own words (in the player's language when it has a key), else
+    /// <paramref name="otherwise"/>.</summary>
+    private static LibraryResult Failed(Exception e, TextRef otherwise) =>
+        e is InvalidDataException ? TextErrors.TextOf(e) is { } words ? LibraryResult.Said(false, words) : new(false, e.Message)
+            : LibraryResult.Said(false, otherwise);
 }

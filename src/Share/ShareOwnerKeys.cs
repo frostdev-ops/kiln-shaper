@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Share;
 
@@ -83,7 +84,7 @@ public sealed class FileShareOwnerKeys : MemoryShareOwnerKeys
     {
         string? folder = Path.GetDirectoryName(path);
         if (folder is not null) Directory.CreateDirectory(folder);
-        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("The Crucible key file cannot be a link.");
+        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw TextErrors.IO(TextRef.Of("share.files.key_link"), "The Crucible key file cannot be a link.");
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;

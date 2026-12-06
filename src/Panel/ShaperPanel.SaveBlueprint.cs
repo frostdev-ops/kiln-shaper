@@ -14,18 +14,18 @@ public sealed partial class ShaperPanel
     internal bool SaveBlueprint(string name, bool fromSelection)
     {
         if (ShaperSchematicActions.Current is not { CanSave: true } actions)
-        { Message = "Blueprint saving isn't available on this server."; return false; }
+        { Message = ShaperLocale.Get("panel.save.unavailable"); return false; }
         if (!ShareServerLibrary.SafeName(ShareServerLibrary.PlainName(name)))
-        { Message = "Use a short name with letters, numbers, spaces, dashes or underscores."; return false; }
+        { Message = ShaperLocale.Get("panel.save.bad_name"); return false; }
         if (fromSelection && session.Selection.Selection is null)
-        { Message = "Mark an area first, or choose the clipboard."; return false; }
+        { Message = ShaperLocale.Get("panel.save.no_area"); return false; }
         actions.SaveBlueprint(name, fromSelection);
         if (actions is SharePanelActions share)
         {
             blueprintSaveTask = share.Completion;
             _ = RefreshSavedBlueprint(share.Completion, actions);
         }
-        blueprintStatus = "Saving Blueprint to this PC…";
+        blueprintStatus = ShaperLocale.Get("panel.save.saving");
         return true;
     }
 
@@ -43,16 +43,16 @@ public sealed partial class ShaperPanel
     private void DrawSaveBlueprint(UiDraw ui)
     {
         if (ShaperSchematicActions.Current is not { CanSave: true } actions) return;
-        if (Chip(ui, "blueprint.save.open", "Save Blueprint", blueprintSaveOpen)) blueprintSaveOpen = !blueprintSaveOpen;
+        if (Chip(ui, "blueprint.save.open", ShaperLocale.Get("panel.blueprints.pages.save"), blueprintSaveOpen)) blueprintSaveOpen = !blueprintSaveOpen;
         if (!blueprintSaveOpen) return;
-        ui.TextBox("Blueprint name", ref blueprintSaveName, "my_build", maxBytes: 64);
+        ui.TextBox(ShaperLocale.Get("panel.save.name"), ref blueprintSaveName, "my_build", maxBytes: 64);
         bool selection = session.Selection.Selection is not null;
         if (!selection) blueprintSaveSelection = false;
-        if (Chip(ui, "blueprint.save.selection", "Marked area", blueprintSaveSelection, disabled: !selection)) blueprintSaveSelection = true;
-        if (Chip(ui, "blueprint.save.clipboard", "Clipboard", !blueprintSaveSelection, beside: true)) blueprintSaveSelection = false;
-        if (Chip(ui, "blueprint.save.pc", "Save to this PC", disabled: blueprintSaveTask is { IsCompleted: false }))
+        if (Chip(ui, "blueprint.save.selection", ShaperLocale.Get("panel.save.from_area"), blueprintSaveSelection, disabled: !selection)) blueprintSaveSelection = true;
+        if (Chip(ui, "blueprint.save.clipboard", ShaperLocale.Get("panel.save.from_clipboard"), !blueprintSaveSelection, beside: true)) blueprintSaveSelection = false;
+        if (Chip(ui, "blueprint.save.pc", ShaperLocale.Get("panel.blueprints.actions.save_to_pc"), disabled: blueprintSaveTask is { IsCompleted: false }))
             SaveBlueprint(blueprintSaveName, blueprintSaveSelection);
-        PanelLayout.Note(ui, "A personal Blueprint with the same name is replaced.");
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.save.replaces"));
         PanelLayout.Note(ui, actions.Status);
     }
 }

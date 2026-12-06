@@ -426,3 +426,34 @@ public static class WireCells
         new(checked((int)r.VarInt()), checked((int)r.VarInt()), checked((int)r.VarInt()), checked((int)r.VarInt()),
             checked((int)r.VarInt()), checked((int)r.VarInt()));
 }
+
+/// <summary>Client to server: the game language the player reads (<see cref="Game.Language"/> on the client: "ko-kr",
+/// "de-de"), so the server answers them in it (a dedicated server's own <see cref="Game.Language"/> is always "en-us").
+/// Sent before <see cref="ShaperHello"/> and again when the player changes the game's language.</summary>
+/// <remarks>Added after protocol version 2 without changing it (<see cref="ShaperProtocol"/>'s remarks): registered last, so
+/// its id is new. A server without it drops the message (Kiln ignores an id a channel has no type for); a client without it
+/// never sends one, and the server reads that player's texts in English.</remarks>
+/// <param name="Language">The language tag (at most <see cref="MaxBytes"/> UTF-8 bytes).</param>
+public sealed record ShaperLanguage(string Language) : INetMessage<ShaperLanguage>
+{
+    /// <summary>The longest tag the decoder accepts, in UTF-8 bytes.</summary>
+    public const int MaxBytes = 32;
+
+    private static readonly System.Text.RegularExpressions.Regex Tag =
+        new("^[a-z]{2,3}(-[a-z0-9]{2,8})*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <inheritdoc />
+    public void Encode(NetWriter w) => w.String(Language);
+
+    /// <inheritdoc />
+    public static ShaperLanguage Decode(ref NetReader r) => new(r.String(MaxBytes));
+
+    /// <summary>The language as Kiln's lookup reads it (<see cref="ModLocale.Normalize"/>: "ko_KR" is "ko-kr"), or null when
+    /// it is empty or not a language tag (letters, then dash-separated letters and digits; at most <see cref="MaxBytes"/>).</summary>
+    public static string? TryNormalize(string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language)) return null;
+        var tag = ModLocale.Normalize(language);
+        return tag.Length <= MaxBytes && Tag.IsMatch(tag) ? tag : null;
+    }
+}

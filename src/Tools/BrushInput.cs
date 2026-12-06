@@ -18,7 +18,7 @@ public static class BrushInput
     /// <paramref name="holdActions"/> also holds the game's attack and aim, whatever they are bound to (where Kiln can).</summary>
     public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd) => new()
     {
-        DisplayName = "Kiln Shaper brush",
+        DisplayName = ShaperLocale.Get("ops.held.brush_input"),
         Pointer = true,
         Wheel = false,
         Hotbar = false,
@@ -42,8 +42,9 @@ public static class BrushInput
 
     /// <summary>The brush's hint row: left click shapes; Shift, Alt and Q with the wheel; the tool and size as the status.</summary>
     public static ShaperHintRow Hints(BrushPreset preset) =>
-        new([ShaperHint.Left("Shape"), ShaperHint.Wheel("Size", "Shift"), ShaperHint.Wheel("Strength", "Alt"), ShaperHint.Wheel("Height", "Q"),
-            ShaperHint.Press("Ctrl+Z", "Undo"), ShaperHint.Press("Ctrl+Y", "Redo")],
+        new([ShaperHint.Left(ShaperLocale.Get("ops.held.brush.shape")), ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.size"), "Shift"),
+            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.strength"), "Alt"), ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.height"), "Q"),
+            ShaperHint.Press("Ctrl+Z", ShaperLocale.Get("ops.held.brush.undo")), ShaperHint.Press("Ctrl+Y", ShaperLocale.Get("ops.held.brush.redo"))],
             Status: preset.Status, Priority: ShaperHints.ItemPriority);
 }
 
@@ -204,9 +205,9 @@ internal sealed class BrushController : IDisposable
         session.Result += SyncAnswered;
         session.Refusal += SyncRefused;
         gate = new BrushDabGate(session, this.clock, Refused);
-        tool = new BrushDabTool(gate, new PanelDraft("brush", Parameters: Settings(preset)), "Shaper Brush");
+        tool = new BrushDabTool(gate, new PanelDraft("brush", Parameters: Settings(preset)), ShaperLocale.Get("ops.items.shaper_brush.name"));
         clicks = new ShaperClickRouter(() => Active ? tool : null, _ => { }, say);
-        input = new HeldInput("Shaper Brush", inputs ?? KilnToolInput.Instance, hold => BrushInput.Options(hold, OnKey, OnEnd), OnListen, log,
+        input = new HeldInput(ShaperBrushItem.Item.DisplayName, inputs ?? KilnToolInput.Instance, hold => BrushInput.Options(hold, OnKey, OnEnd), OnListen, log,
             this.clock);
     }
 
@@ -310,7 +311,7 @@ internal sealed class BrushController : IDisposable
             if (!Active || !session.Connected) return;
             uint id = session.Send(op);
             if (id != 0) historyRequests.Add(id);
-            else say("The server can't be reached.");
+            else say(ShaperLocale.Get("ops.held.server_unreachable"));
         });
     }
 

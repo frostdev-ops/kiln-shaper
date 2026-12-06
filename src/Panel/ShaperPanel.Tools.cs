@@ -46,8 +46,8 @@ public sealed partial class ShaperPanel
                 ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs => pendingBrushDabs.Add(dabs))
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
             if (close) Close();
-            Message = draft.Operation == "brush" ? "Hold left click on the ground to shape it. Each stroke is one undo step."
-                : "Click to see your change. Click again or press Enter to make it.";
+            Message = draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
+                : ShaperLocale.Get("panel.messages.tool_armed");
             return true;
         }
     }
@@ -80,10 +80,9 @@ public sealed partial class ShaperPanel
         private uint previewId;
         private int offsetY;
         public string Name => name;
-        public string Summary => draft.Operation == "paste" ? Name : Name + " · size " +
-            (draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
-            (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? " · height " + (draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
-        public string ClickHint => "click to preview; click again or Enter to make the change";
+        public string Summary => draft.Operation == "paste" ? Name : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
+            (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? ShaperLocale.Get("panel.strip.height", draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
+        public string ClickHint => ShaperLocale.Get("panel.strip.click_hint");
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         public void Primary(ShaperToolClick click)
         {

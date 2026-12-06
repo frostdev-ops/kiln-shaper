@@ -22,6 +22,7 @@ public sealed class NoSizeLimitTests
     private static readonly EntityId Root = new(5), Builder = new(81);
     private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
     private readonly FakePermissions perms = new();
+    private readonly FakeLocator locator = new();
     private readonly ShaperServerSettings settings = new();
     private readonly ShaperServices services;
     private readonly RequestPipeline pipe;
@@ -30,7 +31,7 @@ public sealed class NoSizeLimitTests
     public NoSizeLimitTests()
     {
         var registry = new OperationRegistry();
-        services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        services = new ShaperServices(world, new FakeGuard(), locator, () => settings, registry);
         registry.Discover(services);
         ShaperStubs.RegisterMissing(registry);
         CoreSelection.Register();
@@ -315,10 +316,42 @@ public sealed class NoSizeLimitTests
     }
 
     [Fact]
-    public void Blueprints_over_what_Kiln_s_files_take_get_plain_words()
+    public void Only_a_blueprint_one_array_cant_hold_gets_plain_words()
     {
-        Assert.Equal(1L << 22, SchemOperation.KilnSchematicCells);
-        Assert.DoesNotContain("Kiln.", SchemOperation.TooBigForKiln);
-        Assert.Contains("4,194,304", SchemOperation.TooBigForKiln);
+        // 32.23 port: Kiln's own 4,194,304-cell blueprint cap is gone; one .NET array is the only bound.
+        Assert.DoesNotContain("Kiln", SchemOperation.TooBigForOneBlueprint);
+        Assert.DoesNotContain("4,194,304", SchemOperation.TooBigForOneBlueprint);
+        Assert.Contains(Array.MaxLength.ToString("N0", System.Globalization.CultureInfo.InvariantCulture), SchemOperation.TooBigForOneBlueprint);
+        Assert.Null(typeof(SchemOperation).GetField("KilnSchematicCells"));
+    }
+
+    [Fact]
+    public async Task A_blueprint_over_4194304_cells_saves_and_loads()
+    {
+        // 32.23 port: a long, thin, one-cell-high wall of 2,049 x 1 x 2,048 = 4,196,352 cells, past Kiln's old blueprint cap.
+        world.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        world.Cells[new(2048, 0, 2047)] = Voxel.Of(9);
+        await Select(Root, 0, 0, 0, 2048, 0, 2047);
+        var saved = await Run(Root, "schem", RequestFlags.None, "save", "long_wall");
+        Assert.True(saved.Ok, saved.Text);
+        Assert.Contains("4,196,352 cells", saved.Text);
+        Assert.True(services.Schematics.TryGet(Root, Assert.Single(services.Schematics.Names(Root)), out var bytes));
+        using (var input = new MemoryStream(bytes))
+        {
+            var header = SchematicHeaders.Read(input);
+            Assert.Equal(4_196_352L, header.CellCount);
+        }
+        ShareFiles.Validate(bytes);
+        using (var input = new MemoryStream(bytes))
+        {
+            var schematic = Schematic.Read(input);
+            Assert.Equal((2049, 1, 2048), (schematic.SizeX, schematic.SizeY, schematic.SizeZ));
+            Assert.Equal(Voxel.Of(5), schematic.Cells[0]);
+            Assert.Equal(Voxel.Of(9), schematic.Cells[^1]);
+        }
+        locator.Positions[Root.Value] = default; // a load puts the blueprint in hand at the player
+        var loaded = await Run(Root, "schem", RequestFlags.None, "load", "long_wall");
+        Assert.True(loaded.Ok, loaded.Text);
+        Assert.DoesNotContain("4,194,304", loaded.Text);
     }
 }

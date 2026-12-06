@@ -35,7 +35,7 @@ public abstract class PatternKernelOperation : KernelOperation
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
         if (pattern is null || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         var kernel = Kernel;
@@ -185,7 +185,7 @@ public sealed class ReplaceOperation : KernelOperation
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
         if (from is null || pattern is null || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         var targets = ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
@@ -212,7 +212,7 @@ public sealed class HollowOperation : KernelOperation
         var mask = KernelArgs.Int(ctx, Ids.Thickness, 0, 1, 1, 64, out int thickness, out var error) ? KernelArgs.Mask(ctx, out error) : null;
         if (mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Hollow(v, s, mask, thickness)) { Slices = true, Streams = true };

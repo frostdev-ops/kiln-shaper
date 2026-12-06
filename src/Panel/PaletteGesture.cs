@@ -64,21 +64,28 @@ public static class PaletteGeometry
         return -1;
     }
 
-    /// <summary>The hover for a pointer offset. The open job stays selected outside the ring, including the gutter and
-    /// the outer band's gaps. Inside the ring the direction chooses a job.</summary>
+    /// <summary>The hover for a pointer offset. Only a pointer really over a wedge chooses: the ring's band, or a tool
+    /// of the band outside it. The centre disc is a dead zone, as in Kiln's own wheel, so a hold released there cancels;
+    /// a pointer far past the tools (the screen's edge, another monitor) chooses nothing either. The open job stays
+    /// selected outside the ring, including the gutter and the outer band's gaps.</summary>
     public static PaletteHover Resolve(float dx, float dy, int openSector, Func<int, int> fanCount)
     {
-        bool outside = dx * dx + dy * dy > OuterRadius * OuterRadius;
+        float distance = dx * dx + dy * dy;
+        if (!float.IsFinite(distance) || distance < InnerRadius * InnerRadius) return PaletteHover.None;
+        bool outside = distance > OuterRadius * OuterRadius;
         // Keep the job while crossing the gutter or the gaps between its tools. Return to the ring to change jobs.
         if (outside && openSector >= 0) return Outside(openSector);
         int sector = SectorAt(dx, dy);
         if (sector < 0) return PaletteHover.None;
-        return outside ? Outside(sector) : new(sector, -1);
+        if (!outside) return new(sector, -1);
+        // A fast flick straight onto a tool still picks it (final hit regions); anywhere else outside is nobody's choice.
+        int tile = TileAt(dx, dy, sector, fanCount(sector));
+        return tile >= 0 ? new(sector, tile) : PaletteHover.None;
 
         PaletteHover Outside(int parent)
         {
             int count = fanCount(parent), tile = TileAt(dx, dy, parent, count);
-            return new(parent, tile) { ToolGap = count > 0 && tile < 0 };
+            return new(parent, tile) { ToolGap = tile < 0 };
         }
     }
 }
@@ -109,6 +116,8 @@ public sealed class PaletteGesture
     public const long TapMs = 300;
     private long openedAt;
     public PaletteMode Mode { get; private set; }
+    /// <summary>Counts the ring's openings, so the pointer gate (<see cref="RingPointer"/>) knows a new one began.</summary>
+    public int Opening { get; private set; }
     public PaletteHover Hover { get; private set; } = PaletteHover.None;
     public bool Open => Mode != PaletteMode.Closed;
 
@@ -116,14 +125,14 @@ public sealed class PaletteGesture
     {
         switch (Mode)
         {
-            case PaletteMode.Closed: Mode = PaletteMode.Held; openedAt = now; Hover = PaletteHover.None; return new(PaletteOutcome.Opened);
+            case PaletteMode.Closed: Mode = PaletteMode.Held; openedAt = now; Hover = PaletteHover.None; Opening++; return new(PaletteOutcome.Opened);
             case PaletteMode.Browsing: Reset(); return new(PaletteOutcome.Close);
             default: return new(PaletteOutcome.None);
         }
     }
 
     /// <summary>Opens the ring for clicks (the card's tool button).</summary>
-    public void Browse() { Mode = PaletteMode.Browsing; Hover = PaletteHover.None; }
+    public void Browse() { if (Mode == PaletteMode.Closed) Opening++; Mode = PaletteMode.Browsing; Hover = PaletteHover.None; }
 
     public void Move(PaletteHover hover) { if (Mode != PaletteMode.Closed) Hover = hover; }
 
@@ -157,6 +166,32 @@ public sealed class PaletteGesture
     private void Reset() { Mode = PaletteMode.Closed; Hover = PaletteHover.None; }
 }
 
+/// <summary>The mouse pointer as the ring may use it. Where the pointer happens to be as the ring opens is nobody's choice:
+/// the game keeps the cursor wherever it last put it for mouse look (with two monitors that can be the game window's edge),
+/// and neither Shaper nor Kiln moves the system cursor (Kiln's wheel doesn't either). So the ring ignores that first spot
+/// until the pointer moves away from it or clicks; only then does it steer the highlight. Pixels of the overlay.</summary>
+public sealed class RingPointer
+{
+    /// <summary>How far (pixels) the pointer must move from where it was when the ring opened.</summary>
+    public const float MovePixels = 3;
+    private int opening = -1;
+    private System.Numerics.Vector2? start;
+    private bool moved;
+
+    /// <summary>The pointer to steer with, or null while it still rests where it was when ring opening
+    /// <paramref name="ringOpening"/> began. A click (<paramref name="pressed"/>) is a real use of the pointer.</summary>
+    public System.Numerics.Vector2? Follow(int ringOpening, System.Numerics.Vector2? pointer, bool pressed = false)
+    {
+        if (ringOpening != opening) { opening = ringOpening; start = null; moved = false; }
+        if (pointer is not { } p || !float.IsFinite(p.X) || !float.IsFinite(p.Y)) return null;
+        if (moved) return p;
+        if (start is not { } s) { start = p; if (!pressed) return null; }
+        else if (!pressed && System.Numerics.Vector2.DistanceSquared(p, s) <= MovePixels * MovePixels) return null;
+        moved = true;
+        return p;
+    }
+}
+
 /// <summary>The preview builds by itself about <see cref="DelayMs"/> after the last change; each change restarts the wait,
 /// so only the newest choice is sent (the server also keeps only the newest auto preview).</summary>
 public sealed class PreviewDebounce
@@ -183,23 +218,23 @@ public static class PanelEscape
     /// <summary>The footer's Esc button: what the next Esc does (panel-fix).</summary>
     public static string Label(PanelBack step) => step switch
     {
-        PanelBack.CloseFlyout => "Esc · Close picker",
-        PanelBack.ClosePalette => "Esc · Close tools",
-        PanelBack.CloseMore => "Esc · Fewer options",
-        PanelBack.Disarm => "Esc · Put tool away",
-        PanelBack.DropPreview => "Esc · Drop preview",
-        _ => "Esc · Close",
+        PanelBack.CloseFlyout => ShaperLocale.Get("panel.footer.esc.close_picker"),
+        PanelBack.ClosePalette => ShaperLocale.Get("panel.footer.esc.close_tools"),
+        PanelBack.CloseMore => ShaperLocale.Get("panel.footer.esc.fewer_options"),
+        PanelBack.Disarm => ShaperLocale.Get("panel.footer.esc.put_tool_away"),
+        PanelBack.DropPreview => ShaperLocale.Get("panel.footer.esc.drop_preview"),
+        _ => ShaperLocale.Get("panel.footer.esc.close"),
     };
 
     /// <summary>The toast after Esc did <paramref name="step"/> (panel-fix); <paramref name="panelCloses"/>: closing the ring
     /// closed the panel too (no job behind it).</summary>
     public static string Done(PanelBack step, bool panelCloses = false) => step switch
     {
-        PanelBack.CloseFlyout => "Material picker closed",
-        PanelBack.ClosePalette => panelCloses ? "Panel closed" : "Tool ring closed",
-        PanelBack.CloseMore => "More options closed",
-        PanelBack.Disarm => "Tool put away",
-        PanelBack.DropPreview => "Preview dropped",
-        _ => "Panel closed",
+        PanelBack.CloseFlyout => ShaperLocale.Get("toasts.escape.picker_closed"),
+        PanelBack.ClosePalette => panelCloses ? ShaperLocale.Get("toasts.escape.panel_closed") : ShaperLocale.Get("toasts.escape.ring_closed"),
+        PanelBack.CloseMore => ShaperLocale.Get("toasts.escape.options_closed"),
+        PanelBack.Disarm => ShaperLocale.Get("toasts.escape.tool_put_away"),
+        PanelBack.DropPreview => ShaperLocale.Get("toasts.escape.preview_dropped"),
+        _ => ShaperLocale.Get("toasts.escape.panel_closed"),
     };
 }

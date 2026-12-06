@@ -26,42 +26,43 @@ public sealed class ZoneOperation : ShaperOperation
     private sealed record Plan(string Action, string Key, RuleZone Zone, ZoneEntry? Before);
     private Plan Prepare(OperationContext c)
     {
-        if (!zones.Available) throw new ZoneUnavailable("Zones aren't available in this world yet.");
+        string language = c.Language;
+        if (!zones.Available) throw new ZoneUnavailable(ShaperLocale.In(language, "zones.unavailable"));
         string action = ZoneCommand.Action(c.Args);
-        if (action is not ("set" or "edit" or "remove")) throw new ArgumentException("Choose create, edit or remove for the zone.");
+        if (action is not ("set" or "edit" or "remove")) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.pick_action"));
         string key = c.Args.NamedOr("key", 1) ?? "";
-        if (key.Equals("confirm", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The word confirm is reserved for confirming changes. Choose another zone name.");
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 100 || key.Any(char.IsControl)) throw new ArgumentException("Give the zone a name of 1 to 100 letters.");
+        if (key.Equals("confirm", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.confirm_reserved"));
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 100 || key.Any(char.IsControl)) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.bad_key"));
         var before = zones.Get(key);
-        if (action is "edit" or "remove" && before is null) throw new ArgumentException("That zone is gone. Refresh the zone list.");
+        if (action is "edit" or "remove" && before is null) throw new ArgumentException(ShaperLocale.In(language, "zones.gone"));
         if (action == "remove") return new(action, key, before!.Zone with { Min = before.Min, Max = before.Max }, before);
         string source = c.Args.GetString("source", action == "edit" ? "existing" : "selection");
         var geometry = source switch
         {
-            "existing" when before is not null => Resolve(before.Zone),
-            "selection" => c.Selection is { } s ? ZoneGeometry.FromSelection(s, c.World) : throw new ArgumentException("Select a box, a ball or a round column first."),
-            "altar" => ZoneGeometry.FromAltar(zones.AimedAltar(c.Caller.Player) ?? throw new ArgumentException("Aim at a nearby Flame Altar first.")),
-            _ => throw new ArgumentException("Choose the selection or the aimed Flame Altar for the zone."),
+            "existing" when before is not null => Resolve(before.Zone, language),
+            "selection" => c.Selection is { } s ? ZoneGeometry.FromSelection(s, c.World, language) : throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.no_selection")),
+            "altar" => ZoneGeometry.FromAltar(zones.AimedAltar(c.Caller.Player) ?? throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.aim_altar"))),
+            _ => throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.pick_source")),
         };
         var basis = action == "edit" ? before!.Zone : new RuleZone();
-        var rules = ZoneArguments.Rules(c.Args, basis.Rules);
-        if ((rules & ~zones.AvailableRules) != 0) throw new ZoneUnavailable("One of those rules isn't available in this world yet.");
-        var exempt = ZoneArguments.Exemptions(c.Args, basis.Exempt, zones.Groups);
-        var fallback = ZoneArguments.Fallback(c.Args, basis.RespawnFallback);
+        var rules = ZoneArguments.Rules(c.Args, basis.Rules, language);
+        if ((rules & ~zones.AvailableRules) != 0) throw new ZoneUnavailable(ShaperLocale.In(language, "zones.rule_unavailable"));
+        var exempt = ZoneArguments.Exemptions(c.Args, basis.Exempt, zones.Groups, language);
+        var fallback = ZoneArguments.Fallback(c.Args, basis.RespawnFallback, language);
         string name = c.Args.GetString("name", string.IsNullOrEmpty(basis.Name) ? key : basis.Name);
-        if (name.Length > 100 || name.Any(char.IsControl)) throw new ArgumentException("Keep the zone's name to 100 letters on one line.");
+        if (name.Length > 100 || name.Any(char.IsControl)) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.long_name"));
         var zone = basis with
         {
             Shape = geometry.Shape, Center = geometry.Center, Radius = geometry.Radius, Min = geometry.Min, Max = geometry.Max,
             Altar = geometry.Altar, Name = name, Rules = rules, Exempt = exempt, RespawnFallback = fallback,
-            Persistent = action == "edit" && !c.Args.Has("persistent") ? basis.Persistent : ZoneArguments.Switch(c.Args, "persistent", true),
+            Persistent = action == "edit" && !c.Args.Has("persistent") ? basis.Persistent : ZoneArguments.Switch(c.Args, "persistent", true, language),
         };
         return new(action, key, zone, before);
     }
-    private RuleZone Resolve(RuleZone zone)
+    private RuleZone Resolve(RuleZone zone, string? language)
     {
         if (zone.Altar.IsNone) return zone;
-        var live = ZoneGeometry.FromAltar(zones.Base(zone.Altar) ?? throw new ArgumentException("That zone's Flame Altar is no longer here."));
+        var live = ZoneGeometry.FromAltar(zones.Base(zone.Altar) ?? throw new ArgumentException(ShaperLocale.In(language, "zones.altar_gone")));
         return zone with { Min = live.Min, Max = live.Max, Center = live.Center };
     }
     public override OperationFootprint Footprint(OperationContext c, out OperationOutcome? refusal)
@@ -91,22 +92,25 @@ public sealed class ZoneOperation : ShaperOperation
             if (!c.PreviewOnly && c.Caller.FromCommand && !ZoneCommand.Confirmed(c))
             {
                 var (min, max) = ZoneGeometry.Bounds(p.Zone);
-                string area = FormattableString.Invariant($"{max.X - min.X:0.#} × {max.Y - min.Y:0.#} × {max.Z - min.Z:0.#} m");
-                string action = p.Action == "remove" ? "removes" : p.Action == "edit" ? "changes" : "creates";
+                string area = ShaperLocale.In(c.Language, "zones.area", max.X - min.X, max.Y - min.Y, max.Z - min.Z);
                 string target = p.Zone.Altar.IsNone ? p.Zone.Name : ZoneArguments.AltarLabel(p.Zone.Center, c);
-                return Done($"This {action} {target} ({ZonesText.Rules(p.Zone.Rules)}, {area}). It can't be undone. To do it: {ZoneCommand.ConfirmationLine(c)}");
+                string rules = ZonesText.RulesIn(c.Language, p.Zone.Rules), line = ZoneCommand.ConfirmationLine(c);
+                return Done(p.Action == "remove" ? ShaperLocale.In(c.Language, "zones.confirm.remove", target, rules, area, line)
+                    : p.Action == "edit" ? ShaperLocale.In(c.Language, "zones.confirm.edit", target, rules, area, line)
+                    : ShaperLocale.In(c.Language, "zones.confirm.create", target, rules, area, line));
             }
             if (c.PreviewOnly)
             {
                 var data = ZoneGeometry.Marker(p.Zone, c.World).Set("key", p.Key).Set("name", p.Zone.Altar.IsNone ? p.Zone.Name : ZoneArguments.AltarLabel(p.Zone.Center, c))
                     .Set(ShaperPreviewKeys.Token, ZoneConfirmation.Issue(c, fingerprint));
-                return Done(p.Action == "remove" ? "Remove this zone? Press Enter to confirm. Nothing has changed yet." : "Zone preview. Press Enter to save it.", data);
+                return Done(p.Action == "remove" ? ShaperLocale.In(c.Language, "zones.preview_remove") : ShaperLocale.In(c.Language, "zones.preview"), data);
             }
-            if (!ZoneConfirmation.Accept(c, fingerprint, p.Action == "remove" && !ZoneCommand.Confirmed(c))) return No(RefusalCode.BadArguments, "That preview is missing or has changed. Preview the zone again before applying it.");
+            if (!ZoneConfirmation.Accept(c, fingerprint, p.Action == "remove" && !ZoneCommand.Confirmed(c))) return No(RefusalCode.BadArguments, ShaperLocale.In(c.Language, "zones.refusals.preview_changed"));
             c.Cancel.ThrowIfCancellationRequested();
             var r = p.Action == "remove" ? zones.Remove(p.Key) : zones.Set(p.Key, p.Zone);
             if (r.Ok) ZoneConfirmation.Consume(c);
-            return r.Ok ? Done(p.Action == "remove" ? "Zone removed. This can't be undone." : "Zone saved. Edit or remove it to change it again.", new ShaperArgs().Set("key", p.Key)) : No(RefusalCode.WorldRefused, r.Text);
+            return r.Ok ? Done(p.Action == "remove" ? ShaperLocale.In(c.Language, "zones.removed") : ShaperLocale.In(c.Language, "zones.saved_note"), new ShaperArgs().Set("key", p.Key))
+                : No(RefusalCode.WorldRefused, r.TextIn(c.Language));
         }
         catch (ArgumentException e) { return No(RefusalCode.BadArguments, e.Message); }
         catch (ZoneUnavailable e) { return No(RefusalCode.Unavailable, e.Message); }
@@ -129,18 +133,19 @@ public sealed class ArchitectAltarOperation : ShaperOperation
     private sealed record Plan(string Action, EntityId Altar, WorldPosition Center, WorldPosition Min, WorldPosition Max, AltarClass Value, AltarClass? Before);
     private Plan Prepare(OperationContext c)
     {
-        if (!zones.AltarsAvailable) throw new ZoneUnavailable("Architect altars aren't available in this world yet.");
+        string language = c.Language;
+        if (!zones.AltarsAvailable) throw new ZoneUnavailable(ShaperLocale.In(language, "zones.altars.unavailable"));
         string action = ZoneCommand.Action(c.Args);
-        if (action is not ("set" or "remove")) throw new ArgumentException("Choose change or restore for the altar.");
-        var b = zones.AimedAltar(c.Caller.Player) ?? throw new ArgumentException("Aim at a nearby Flame Altar first.");
+        if (action is not ("set" or "remove")) throw new ArgumentException(ShaperLocale.In(language, "zones.altars.pick_action"));
+        var b = zones.AimedAltar(c.Caller.Player) ?? throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.aim_altar"));
         var geometry = ZoneGeometry.FromAltar(b); var before = zones.ClassOf(b.Altar); var basis = before ?? new AltarClass();
-        var cls = basis with { Uncounted = ZoneArguments.Switch(c.Args, "uncounted", basis.Uncounted),
-            Hidden = ZoneArguments.Switch(c.Args, "hidden", basis.Hidden), NoTeleport = ZoneArguments.Switch(c.Args, "noTeleport", basis.NoTeleport),
-            Exempt = ZoneArguments.Exemptions(c.Args, basis.Exempt, zones.Groups) };
+        var cls = basis with { Uncounted = ZoneArguments.Switch(c.Args, "uncounted", basis.Uncounted, language),
+            Hidden = ZoneArguments.Switch(c.Args, "hidden", basis.Hidden, language), NoTeleport = ZoneArguments.Switch(c.Args, "noTeleport", basis.NoTeleport, language),
+            Exempt = ZoneArguments.Exemptions(c.Args, basis.Exempt, zones.Groups, language) };
         if (action != "remove")
         {
-            if (cls.Hidden && !zones.HiddenAvailable) throw new ZoneUnavailable("Hiding Flame Altars isn't available in this world yet.");
-            if (cls.Uncounted && !zones.UncountedAvailable) throw new ZoneUnavailable("Leaving Flame Altars out of the count isn't available in this world yet.");
+            if (cls.Hidden && !zones.HiddenAvailable) throw new ZoneUnavailable(ShaperLocale.In(language, "zones.altars.hiding_unavailable"));
+            if (cls.Uncounted && !zones.UncountedAvailable) throw new ZoneUnavailable(ShaperLocale.In(language, "zones.altars.uncounted_unavailable"));
         }
         return new(action, b.Altar, b.Center, geometry.Min, geometry.Max, cls, before);
     }
@@ -158,26 +163,26 @@ public sealed class ArchitectAltarOperation : ShaperOperation
             var p = Prepare(c); string fingerprint = ZoneConfirmation.Fingerprint(new { p.Action, p.Altar, p.Center, p.Value, p.Before });
             if (!c.PreviewOnly && c.Caller.FromCommand && !ZoneCommand.Confirmed(c))
             {
-                string choices = p.Action == "remove" ? "restore its normal choices" : string.Join(", ", new[]
-                {
-                    p.Value.Uncounted ? "leave it out of the base count" : "count it as a base",
-                    p.Value.Hidden ? "hide it from other players" : "show it to other players",
-                    p.Value.NoTeleport ? "stop fast travel to it" : "allow fast travel to it",
-                });
-                return Done($"This changes {ZoneArguments.AltarLabel(p.Center, c)}: {choices}. It can't be undone. To do it: {ZoneCommand.ConfirmationLine(c)}");
+                string language = c.Language;
+                string choices = p.Action == "remove" ? ShaperLocale.In(language, "zones.altars.choices.restore") : ShaperLocale.In(language, "zones.altars.choices.list",
+                    p.Value.Uncounted ? ShaperLocale.In(language, "zones.altars.choices.uncounted") : ShaperLocale.In(language, "zones.altars.choices.counted"),
+                    p.Value.Hidden ? ShaperLocale.In(language, "zones.altars.choices.hidden") : ShaperLocale.In(language, "zones.altars.choices.shown"),
+                    p.Value.NoTeleport ? ShaperLocale.In(language, "zones.altars.choices.no_teleport") : ShaperLocale.In(language, "zones.altars.choices.teleport"));
+                return Done(ShaperLocale.In(language, "zones.altars.confirm", ZoneArguments.AltarLabel(p.Center, c), choices, ZoneCommand.ConfirmationLine(c)));
             }
             var data = new ShaperArgs().Set("altar", p.Altar.Value).Set("room", room?.RemainingRoom?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
             if (c.PreviewOnly)
             {
                 data.Set("preview", "point").Set("name", ZoneArguments.AltarLabel(p.Center, c)).Set("x", p.Center.X).Set("y", p.Center.Y).Set("z", p.Center.Z)
                     .Set(ShaperPreviewKeys.Token, ZoneConfirmation.Issue(c, fingerprint));
-                return Done("Altar preview. Press Enter to confirm. " + ZonesText.Room(room?.RemainingRoom, room?.RoomReason), data);
+                return Done(ShaperLocale.In(c.Language, "zones.altars.preview", ZonesText.RoomIn(c.Language, room?.RemainingRoom, room?.RoomReason)), data);
             }
-            if (!ZoneConfirmation.Accept(c, fingerprint, false)) return No(RefusalCode.BadArguments, "The aimed altar or its switches changed. Preview it again.");
+            if (!ZoneConfirmation.Accept(c, fingerprint, false)) return No(RefusalCode.BadArguments, ShaperLocale.In(c.Language, "zones.altars.preview_changed"));
             c.Cancel.ThrowIfCancellationRequested();
             var r = p.Action == "remove" ? zones.RemoveAltar(p.Altar) : zones.SetAltar(p.Altar, p.Value);
             if (r.Ok) ZoneConfirmation.Consume(c);
-            return r.Ok ? Done("Altar saved. " + ZonesText.Room(room?.RemainingRoom, room?.RoomReason), data) : No(RefusalCode.WorldRefused, r.Text);
+            return r.Ok ? Done(ShaperLocale.In(c.Language, "zones.altars.saved_room", ZonesText.RoomIn(c.Language, room?.RemainingRoom, room?.RoomReason)), data)
+                : No(RefusalCode.WorldRefused, r.TextIn(c.Language));
         }
         catch (ArgumentException e) { return No(RefusalCode.BadArguments, e.Message); }
         catch (ZoneUnavailable e) { return No(RefusalCode.Unavailable, e.Message); }
@@ -197,46 +202,45 @@ public sealed class ZoneJumpOperation : ShaperOperation
     public override string Usage => "zone.jump key=<zone name>";
     public override async Task<OperationOutcome> RunAsync(OperationContext c)
     {
-        if (c.PreviewOnly) return OperationOutcome.Refused(RefusalCode.NoPreview, "Jump has no preview. Nothing was changed.");
-        if (!zones.Available) return OperationOutcome.Refused(RefusalCode.Unavailable, "Zones aren't available in this world yet.");
-        if (zones.Get(c.Args.NamedOr("key", 0) ?? "") is not { Active: true } z) return OperationOutcome.Refused(RefusalCode.BadArguments, "That zone isn't here. Refresh the list.");
+        if (c.PreviewOnly) return OperationOutcome.Refused(RefusalCode.NoPreview, ShaperLocale.In(c.Language, "zones.jump.no_preview"));
+        if (!zones.Available) return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(c.Language, "zones.unavailable"));
+        if (zones.Get(c.Args.NamedOr("key", 0) ?? "") is not { Active: true } z) return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(c.Language, "zones.jump.missing"));
         c.Cancel.ThrowIfCancellationRequested();
         var r = await zones.Jump(c.Caller.Player, ZoneGeometry.Mid(z.Min, z.Max));
-        return r.Ok ? OperationOutcome.Done(r.Text) : OperationOutcome.Refused(RefusalCode.WorldRefused, r.Text);
+        return r.Ok ? OperationOutcome.Done(r.TextIn(c.Language)) : OperationOutcome.Refused(RefusalCode.WorldRefused, r.TextIn(c.Language));
     }
 }
 
 internal sealed class ZoneUnavailable(string text) : Exception(text);
 internal static class ZoneArguments
 {
-    public static string AltarLabel(WorldPosition p, OperationContext c)
-    {
-        string label = FormattableString.Invariant($"Flame Altar at {p.X:0.#}, {p.Y:0.#}, {p.Z:0.#}");
-        return c.Services?.Players.TryGetPosition(c.Caller.Player, out var player) == true
-            ? label + FormattableString.Invariant($" ({player.DistanceTo(p):0} m away)") : label;
-    }
-    public static bool Switch(ShaperArgs a, string key, bool fallback) => (a.Get(key) ?? a.Get(key.ToLowerInvariant()))?.ToLowerInvariant() switch
-    { null => fallback, "1" or "true" or "on" or "yes" => true, "0" or "false" or "off" or "no" => false, _ => throw new ArgumentException("Choose on or off for that switch.") };
-    public static ZoneRules Rules(ShaperArgs a, ZoneRules basis)
+    /// <summary>An altar's name for the asking player, in their language: where it is, and how far from them.</summary>
+    public static string AltarLabel(WorldPosition p, OperationContext c) =>
+        c.Services?.Players.TryGetPosition(c.Caller.Player, out var player) == true
+            ? ShaperLocale.In(c.Language, "zones.altar_at_away", p.X, p.Y, p.Z, player.DistanceTo(p))
+            : ShaperLocale.In(c.Language, "zones.altar_at", p.X, p.Y, p.Z);
+    public static bool Switch(ShaperArgs a, string key, bool fallback, string? language = null) => (a.Get(key) ?? a.Get(key.ToLowerInvariant()))?.ToLowerInvariant() switch
+    { null => fallback, "1" or "true" or "on" or "yes" => true, "0" or "false" or "off" or "no" => false, _ => throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.on_or_off")) };
+    public static ZoneRules Rules(ShaperArgs a, ZoneRules basis, string? language = null)
     {
         foreach (var (key, bit) in new[] { ("noBuilding", ZoneRules.NoBuilding), ("noTerraforming", ZoneRules.NoTerraforming),
             ("noGlider", ZoneRules.NoGlider), ("noRespawn", ZoneRules.NoRespawn), ("visitorsOnly", ZoneRules.VisitorsOnly) })
-            basis = Switch(a, key, (basis & bit) != 0) ? basis | bit : basis & ~bit;
+            basis = Switch(a, key, (basis & bit) != 0, language) ? basis | bit : basis & ~bit;
         return basis;
     }
-    public static RuleExemptions Exemptions(ShaperArgs a, RuleExemptions basis, IReadOnlyList<string> known)
+    public static RuleExemptions Exemptions(ShaperArgs a, RuleExemptions basis, IReadOnlyList<string> known, string? language = null)
     {
         if (!a.Has("groups")) return basis;
         string[] groups = a.GetString("groups").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (groups.Length > 64 || groups.Any(g => !known.Contains(g, StringComparer.OrdinalIgnoreCase))) throw new ArgumentException("Choose exemption groups from the server's group list.");
+        if (groups.Length > 64 || groups.Any(g => !known.Contains(g, StringComparer.OrdinalIgnoreCase))) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.groups"));
         return basis with { Groups = groups };
     }
-    public static WorldPosition? Fallback(ShaperArgs a, WorldPosition? basis)
+    public static WorldPosition? Fallback(ShaperArgs a, WorldPosition? basis, string? language = null)
     {
         if (!a.Has("fallback")) return basis;
         var s = a.GetString("fallback"); if (s.Length == 0 || s == "none") return null;
         var p = s.Split(',', StringSplitOptions.TrimEntries);
-        if (p.Length != 3 || !Number(p[0], out double x) || !Number(p[1], out double y) || !Number(p[2], out double z)) throw new ArgumentException("The fallback needs three positions in metres: x,y,z.");
+        if (p.Length != 3 || !Number(p[0], out double x) || !Number(p[1], out double y) || !Number(p[2], out double z)) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.fallback"));
         return new(x, y, z);
     }
     private static bool Number(string s, out double v) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && double.IsFinite(v) && Math.Abs(v) < 1e9;

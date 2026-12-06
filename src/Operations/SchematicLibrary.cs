@@ -13,6 +13,9 @@ public interface IServerSchematicLibrary
     /// <summary>Why not, in plain words.</summary>
     string WhyUnavailable { get; }
 
+    /// <summary>Why not, in <paramref name="language"/> (a player's). Defaults to <see cref="WhyUnavailable"/>.</summary>
+    string WhyUnavailableIn(string? language) => WhyUnavailable;
+
     /// <summary>A page of the library, by name.</summary>
     SchematicPage List(int offset, int limit);
 
@@ -48,8 +51,16 @@ public sealed record SchematicPage(IReadOnlyList<SchematicListing> Items, int To
 
 /// <summary>What a library change did.</summary>
 /// <param name="Ok">It happened.</param>
-/// <param name="Text">A plain sentence for the player.</param>
-public sealed record LibraryResult(bool Ok, string Text);
+/// <param name="Text">A plain sentence for the player, in English.</param>
+/// <param name="Words">The same sentence as a key, for <see cref="TextIn"/>; null when <paramref name="Text"/> is all there is.</param>
+public sealed record LibraryResult(bool Ok, string Text, Core.Texts.TextRef? Words = null)
+{
+    /// <summary>A result whose words are <paramref name="words"/> (English in <see cref="Text"/>).</summary>
+    public static LibraryResult Said(bool ok, Core.Texts.TextRef words) => new(ok, ShaperLocale.ResolveIn(ShaperLocale.English, words), words);
+
+    /// <summary>The sentence in <paramref name="language"/> (a player's).</summary>
+    public string TextIn(string? language) => Words is { } words ? ShaperLocale.ResolveIn(language, words) : Text;
+}
 
 /// <summary>The library while no lane provides one: empty, and every change is refused in plain words.</summary>
 public sealed class UnavailableSchematicLibrary : IServerSchematicLibrary
@@ -61,7 +72,10 @@ public sealed class UnavailableSchematicLibrary : IServerSchematicLibrary
     public bool Available => false;
 
     /// <inheritdoc/>
-    public string WhyUnavailable => "This server has no blueprint library.";
+    public string WhyUnavailable => WhyUnavailableIn(ShaperLocale.English);
+
+    /// <inheritdoc/>
+    public string WhyUnavailableIn(string? language) => ShaperLocale.In(language, "errors.no_library");
 
     /// <inheritdoc/>
     public SchematicPage List(int offset, int limit) => SchematicPage.Empty;
@@ -74,8 +88,8 @@ public sealed class UnavailableSchematicLibrary : IServerSchematicLibrary
     }
 
     /// <inheritdoc/>
-    public LibraryResult Save(string name, byte[] bytes, string authorName) => new(false, WhyUnavailable);
+    public LibraryResult Save(string name, byte[] bytes, string authorName) => LibraryResult.Said(false, Core.Texts.TextRef.Of("errors.no_library"));
 
     /// <inheritdoc/>
-    public LibraryResult Delete(string name) => new(false, WhyUnavailable);
+    public LibraryResult Delete(string name) => LibraryResult.Said(false, Core.Texts.TextRef.Of("errors.no_library"));
 }

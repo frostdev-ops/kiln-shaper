@@ -9,16 +9,15 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
 {
     public bool Available => Build.Available && Build.TransactionsAvailable && Build.JobsAvailable && Build.Grid is not null;
 
-    public string WhyUnavailable
+    public string WhyUnavailable => WhyUnavailableIn(ShaperLocale.English);
+
+    public string WhyUnavailableIn(string? language)
     {
-        get
-        {
-            if (!Build.Available) return "World editing isn't available on this server right now.";
-            if (Build.Grid is null) return "The world isn't running yet.";
-            if (!Build.TransactionsAvailable || !Build.JobsAvailable)
-                return $"This server's Kiln is too old for Kiln Shaper (it needs {ShaperKilnVersion.OrNewer}).";
-            return "";
-        }
+        if (!Build.Available) return ShaperLocale.In(language, "errors.world.unavailable");
+        if (Build.Grid is null) return ShaperLocale.In(language, "errors.world.not_running");
+        if (!Build.TransactionsAvailable || !Build.JobsAvailable)
+            return ShaperLocale.In(language, "errors.world.kiln_too_old", ShaperKilnVersion.OrNewerIn(language));
+        return "";
     }
 
     public double CellSize => Build.Available ? Build.Grid?.CellSize ?? 0.5 : 0.5;

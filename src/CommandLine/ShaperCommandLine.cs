@@ -16,8 +16,9 @@ public static class ShaperCommandLine
 
     /// <summary>Parses <paramref name="words"/> (the action first, unless <paramref name="op"/> names it: the <c>//</c>
     /// form). <paramref name="temporaryByDefault"/> is the server's Kept/Temporary default. Null with
-    /// <paramref name="error"/> in plain words when the line is not a Shaper command.</summary>
-    public static Parsed? Parse(IReadOnlyList<string> words, string? op, bool temporaryByDefault, out string error)
+    /// <paramref name="error"/> in plain words, in <paramref name="language"/> (the typing player's; null: English), when the
+    /// line is not a Shaper command.</summary>
+    public static Parsed? Parse(IReadOnlyList<string> words, string? op, bool temporaryByDefault, out string error, string? language = null)
     {
         error = "";
         int start = 0;
@@ -31,7 +32,7 @@ public static class ShaperCommandLine
         if (op is "blueprint" or "bp") op = "schem";
         if (!OperationRegistry.IsValidId(op))
         {
-            error = $"\"{op}\" isn't a Shaper action. Try /sh help.";
+            error = ShaperLocale.In(language, "chat.sh.not_an_action", op);
             return null;
         }
         var args = new ShaperArgs();
@@ -65,7 +66,7 @@ public static class ShaperCommandLine
             }
             if (positional >= Protocol.ShaperProtocol.MaxArgs - 8)
             {
-                error = "That's too many words for one Shaper action.";
+                error = ShaperLocale.In(language, "chat.sh.too_many_words");
                 return null;
             }
             args.Set(ShaperArgs.PositionalKey(positional++), w);

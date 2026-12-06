@@ -21,7 +21,7 @@ public sealed class ZonesFixesTests
     {
         var r = (RuleZoneResult)Activator.CreateInstance(typeof(RuleZoneResult), BindingFlags.Instance | BindingFlags.NonPublic,
             null, ["hub", status, "rules.no_glider: engine details"], null)!;
-        var result = KilnZonesWorld.WriteZone(() => r, "saved");
+        var result = KilnZonesWorld.WriteZone(() => r, KilnShaper.Core.Texts.TextRef.Of("zones.write.saved"));
         Assert.False(result.Ok); Assert.DoesNotContain("rules.", result.Text); Assert.DoesNotContain("engine", result.Text);
     }
     [Theory] [InlineData(AltarClassStatus.PartUnavailable)] [InlineData(AltarClassStatus.NotAnAltar)] [InlineData(AltarClassStatus.NotFound)]
@@ -29,7 +29,7 @@ public sealed class ZonesFixesTests
     {
         var r = (AltarClassResult)Activator.CreateInstance(typeof(AltarClassResult), BindingFlags.Instance | BindingFlags.NonPublic,
             null, [new EntityId(44), status, "rules.altar_classes.hidden: engine details"], null)!;
-        var result = KilnZonesWorld.WriteAltar(() => r, "saved");
+        var result = KilnZonesWorld.WriteAltar(() => r, KilnShaper.Core.Texts.TextRef.Of("zones.write.altar_saved"));
         Assert.False(result.Ok); Assert.DoesNotContain("rules.", result.Text); Assert.DoesNotContain("engine", result.Text);
     }
     [Theory] [InlineData(false)] [InlineData(true)]
@@ -43,7 +43,7 @@ public sealed class ZonesFixesTests
     }
     [Fact] public void Adapter_does_not_expose_Kiln_argument_exception_messages()
     {
-        var result = KilnZonesWorld.WriteZone(() => throw new ArgumentException("RuleZone.Min invalid (Parameter 'zone')"), "saved");
+        var result = KilnZonesWorld.WriteZone(() => throw new ArgumentException("RuleZone.Min invalid (Parameter 'zone')"), KilnShaper.Core.Texts.TextRef.Of("zones.write.saved"));
         Assert.False(result.Ok); Assert.DoesNotContain("RuleZone", result.Text); Assert.DoesNotContain("Parameter", result.Text);
     }
     [Theory] [InlineData("hidden")] [InlineData("uncounted")]

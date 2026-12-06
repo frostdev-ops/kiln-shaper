@@ -92,35 +92,35 @@ public enum EscapeStep
 public static class ShaperEscape
 {
     /// <summary>Esc pressed with nothing left to peel, before Shaper let Esc go back to the game (a tick later).</summary>
-    public const string Nothing = "Nothing to step back from";
+    public static string Nothing => ShaperLocale.Get("toasts.escape.nothing");
 
     /// <summary>What Esc just did ("Preview dropped").</summary>
     public static string? Done(EscapeStep step) => step switch
     {
-        EscapeStep.Disarm => "Tool put away",
-        EscapeStep.DropPreview => "Preview dropped",
-        EscapeStep.ClosePanel => "Panel closed",
-        EscapeStep.ClearSelection => "Selection cleared",
+        EscapeStep.Disarm => ShaperLocale.Get("toasts.escape.tool_put_away"),
+        EscapeStep.DropPreview => ShaperLocale.Get("toasts.escape.preview_dropped"),
+        EscapeStep.ClosePanel => ShaperLocale.Get("toasts.escape.panel_closed"),
+        EscapeStep.ClearSelection => ShaperLocale.Get("toasts.escape.selection_cleared"),
         _ => null,
     };
 
     /// <summary>What the next Esc will do ("Drop preview").</summary>
     public static string? Next(EscapeStep step) => step switch
     {
-        EscapeStep.Disarm => "Put tool away",
-        EscapeStep.DropPreview => "Drop preview",
-        EscapeStep.ClosePanel => "Close panel",
-        EscapeStep.ClearSelection => "Clear selection",
+        EscapeStep.Disarm => ShaperLocale.Get("hints.escape.put_tool_away"),
+        EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.drop_preview"),
+        EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.close_panel"),
+        EscapeStep.ClearSelection => ShaperLocale.Get("hints.escape.clear_selection"),
         _ => null,
     };
 
     /// <summary>The hint row's one word for the next Esc ("Drop").</summary>
     public static string? Short(EscapeStep step) => step switch
     {
-        EscapeStep.Disarm => "Put away",
-        EscapeStep.DropPreview => "Drop",
-        EscapeStep.ClosePanel => "Close",
-        EscapeStep.ClearSelection => "Clear",
+        EscapeStep.Disarm => ShaperLocale.Get("hints.escape.short.put_away"),
+        EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.short.drop"),
+        EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.short.close"),
+        EscapeStep.ClearSelection => ShaperLocale.Get("hints.escape.short.clear"),
         _ => null,
     };
 }
@@ -183,7 +183,7 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
         }
         if (click is not { } c)
         {
-            say("Aim at a spot first.");
+            say(ShaperLocale.Get("toasts.aim_first"));
             return;
         }
         if (button == ShaperInput.Right)

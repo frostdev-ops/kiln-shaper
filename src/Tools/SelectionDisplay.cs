@@ -37,9 +37,10 @@ public static class SelectionDisplay
         _ => new Color(c.R, c.G, c.B, 0),
     };
 
-    /// <summary>"12 × 4 × 9 cells".</summary>
-    public static string Label(CellBox b) =>
-        string.Create(CultureInfo.InvariantCulture, $"{b.SizeX} × {b.SizeY} × {b.SizeZ} cell{(b.Count == 1 ? "" : "s")}");
+    /// <summary>"12 × 4 × 9 cells", in the game's language (client).</summary>
+    public static string Label(CellBox b) => b.Count == 1
+        ? ShaperLocale.Get("ops.held.size_one", b.SizeX, b.SizeY, b.SizeZ)
+        : ShaperLocale.Get("ops.held.size_other", b.SizeX, b.SizeY, b.SizeZ);
 
     /// <summary>Saves the player's choice in the client settings file. False with <paramref name="error"/> in plain words when it
     /// could not be saved.</summary>
@@ -47,7 +48,7 @@ public static class SelectionDisplay
     {
         if (config is null)
         {
-            error = "Kiln Shaper's settings file isn't loaded.";
+            error = ShaperLocale.Get("ops.held.settings_not_loaded");
             return false;
         }
         return config.TrySet(SettingKey, keepShown, out error);

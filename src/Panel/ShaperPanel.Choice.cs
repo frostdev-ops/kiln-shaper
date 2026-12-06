@@ -188,8 +188,8 @@ public sealed partial class ShaperPanel
         if (runAction)
         {
             if (kind is JobKind.Aimed or JobKind.Brush && armedTool is not null)
-                EscapeToast(v.Label + (kind == JobKind.Brush ? " brush ready" : " ready"));
-            else if (kind == JobKind.Area) EscapeToast(AreaToolLabel(v) + " selected · uses the marked area");
+                EscapeToast(kind == JobKind.Brush ? ShaperLocale.Get("toasts.brush_ready", v.Label) : ShaperLocale.Get("toasts.tool_ready", v.Label));
+            else if (kind == JobKind.Area) EscapeToast(ShaperLocale.Get("toasts.area_tool_selected", AreaToolLabel(v)));
         }
         return true;
     }
@@ -198,7 +198,7 @@ public sealed partial class ShaperPanel
     {
         switch (v.Op)
         {
-            case "copy": RequestFromUi("copy"); Message = "Copying the marked area. Ctrl+V places a copy."; break;
+            case "copy": RequestFromUi("copy"); Message = ShaperLocale.Get("panel.copy.copying"); break;
             case "sel": RequestFromUi("sel", new ShaperArgs().Set("shape", v.Value ?? "cuboid")); break;
             case "undo" or "redo": Stage(new(v.Op, session.Temporary)); break;
         }
@@ -319,35 +319,35 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>The card's second context row: what Enter will do, or why not yet.</summary>
-    internal PanelEnterLine EnterLine() { lock (gate) return VariantOf(job) is { } v ? EnterLineFor(v) : new("", "Pick a tool.", false); }
+    internal PanelEnterLine EnterLine() { lock (gate) return VariantOf(job) is { } v ? EnterLineFor(v) : new("", ShaperLocale.Get("panel.enter.pick_tool"), false); }
 
     private PanelEnterLine EnterLineFor(JobVariant v)
     {
-        if (!ShaperJobs.Allowed(v, session.Grant)) return new("", "Your group can't use this tool on this server.", false);
+        if (!ShaperJobs.Allowed(v, session.Grant)) return new("", ShaperLocale.Get("panel.enter.group_cant"), false);
         if (WaterBlocked(v) is { } blocked) return new("", blocked, false);
         if (!toolRequested && armedTool is null && !HasPreview && KindOf(v) is JobKind.Aimed or JobKind.Brush)
-            return new("Left click: corner 1 · Right click: corner 2", "", true);
+            return new(ShaperLocale.Get("panel.enter.corners"), "", true);
         switch (KindOf(v))
         {
-            case JobKind.Brush: return new("Hold left click on the ground", "", true);
-            case JobKind.Aimed: return new(v.Op == "paste" ? "Left click where it goes · Enter places it" : "Left click where you aim · Enter makes it", "", true);
+            case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
+            case JobKind.Aimed: return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste") : ShaperLocale.Get("panel.enter.aimed"), "", true);
             case JobKind.Action or JobKind.View: return new(v.Label, "", true);
         }
         var s = session.Selection;
-        if (s.Selection is null) return new("", "Mark an area first: left click one corner, right click the opposite corner.", false);
-        string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? "the material" : "";
+        if (s.Selection is null) return new("", ShaperLocale.Get("panel.enter.mark_area"), false);
+        string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
         if (WaterBlocked(v) is { } why) return new("", why, false);
-        if (v.NeedsMaterial && material == 0 && !water && !air) return new("", "Pick a material.", false);
-        if (v.Op == "replace" && fromMaterial is null) return new("", "Pick what to change: the Change slot, then a material.", false);
-        string label = v.Op == "excavate" ? "Clear" : AreaToolLabel(v);
-        string cells = $"{label} {s.Cells:N0} cells";
-        string into = air ? AirName : water ? "Water" : Name(material);
+        if (v.NeedsMaterial && material == 0 && !water && !air) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
+        if (v.Op == "replace" && fromMaterial is null) return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
+        string label = v.Op == "excavate" ? ShaperLocale.Get("tools.fill.variants.excavate") : AreaToolLabel(v);
+        string cells = ShaperLocale.Get("panel.enter.cells", label, s.Cells);
+        string into = air ? AirName : water ? WaterName : Name(material);
         return v.Op switch
         {
-            "replace" => new($"{cells} · {Name(fromMaterial)} becomes {into}", "", true),
+            "replace" => new(ShaperLocale.Get("panel.enter.replace", cells, Name(fromMaterial), into), "", true),
             "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" => new(cells, "", true),
-            "drain" => new($"Drain water from {s.Cells:N0} cells", "", true),
-            _ => new($"{cells} · with {into}", "", true),
+            "drain" => new(ShaperLocale.Get("panel.enter.drain", s.Cells), "", true),
+            _ => new(ShaperLocale.Get("panel.enter.with", cells, into), "", true),
         };
     }
 
@@ -357,7 +357,7 @@ public sealed partial class ShaperPanel
 
     /// <summary>The draft for a bare operation name ("replace", "brush"): its first variant in the ring.</summary>
     private PanelDraft BuildDraft(string op) => MakeDraft(ShaperJobs.Ring.SelectMany(j => j.Variants).FirstOrDefault(v => v.Op == op)
-        ?? new JobVariant(op, PlainOperation(op), op, JobKind.Area, "more"));
+        ?? new JobVariant(op, "", op, JobKind.Area, "more") { Text = PlainOperation(op) });
 
     private PanelDraft MakeDraft(JobVariant v)
     {

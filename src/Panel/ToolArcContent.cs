@@ -16,7 +16,7 @@ internal sealed class ToolArcContent
         const float icon = 26, gap = 3, pad = 4, textWidth = 104;
         float NameFont(string text, float size) => size * Math.Min(1, textWidth / Math.Max(.001f, measure(text, size).Width));
         float nameSize = NameFont(name, 14), captionSize = NameFont(caption, 10);
-        var ready = measure("READY", 9);
+        var ready = measure(ShaperLocale.Get("panel.ring.ready"), 9);
         var title = measure(name, nameSize);
         var sub = measure(caption, captionSize);
         float width = Math.Max(icon, Math.Max(ready.Width, Math.Max(title.Width, sub.Width))) + 2 * pad;

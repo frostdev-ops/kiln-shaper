@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json;
 using KilnShaper.Core.Schematics;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Share;
 
@@ -17,53 +18,53 @@ public static class ShareFiles
     public static byte[] Prefix(byte[] file)
     {
         if (file.Length < 20 || !file.AsSpan(0, 8).SequenceEqual("KSCHEM\r\n"u8) || BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(8)) != 1)
-            throw new InvalidDataException("This is not a Kiln blueprint file.");
+            throw TextErrors.InvalidData(TextRef.Of("share.files.not_kiln"), "This is not a Kiln blueprint file.");
         uint json = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12));
-        if (json == 0 || json > MaxHeaderBytes || json + 20L > file.Length) throw new InvalidDataException("The blueprint header is too large or incomplete.");
+        if (json == 0 || json > MaxHeaderBytes || json + 20L > file.Length) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.header_incomplete"), "The blueprint header is too large or incomplete.");
         return file[..((int)json + 20)];
     }
 
     public static SchematicHeader Header(byte[] prefix, int fileLength, long maxCells = 0)
     {
         if (fileLength is < 20 or > MaxFileBytes || Prefix(prefix).Length != prefix.Length)
-            throw new InvalidDataException("The blueprint file is too large or incomplete.");
+            throw TextErrors.InvalidData(TextRef.Of("share.files.incomplete"), "The blueprint file is too large or incomplete.");
         using var raw = new MemoryStream(prefix, false);
         using var nonSeeking = new HeaderStream(raw);
         var header = SchematicHeaders.Read(nonSeeking);
-        if ((long)prefix.Length + header.PackedLength != fileLength) throw new InvalidDataException("The blueprint file has missing or extra bytes.");
-        if (maxCells > 0 && header.CellCount > maxCells) throw new InvalidDataException($"This blueprint has {header.CellCount:N0} cells. Your limit is {maxCells:N0} cells.");
-        if (header.CellSize != .5 || header.PropCount < 0) throw new InvalidDataException("The blueprint uses an unsupported size or an invalid object count.");
+        if ((long)prefix.Length + header.PackedLength != fileLength) throw TextErrors.InvalidData(TextRef.Of("share.files.bytes"), "The blueprint file has missing or extra bytes.");
+        if (maxCells > 0 && header.CellCount > maxCells) throw TextErrors.InvalidData(TextRef.Of("share.files.over_limit", header.CellCount, maxCells), "This blueprint has {0:N0} cells. Your limit is {1:N0} cells.");
+        if (header.CellSize != .5 || header.PropCount < 0) throw TextErrors.InvalidData(TextRef.Of("share.files.size_or_objects"), "The blueprint uses an unsupported size or an invalid object count.");
         try
         {
             using var json = JsonDocument.Parse(prefix.AsMemory(16, prefix.Length - 20)); var root = json.RootElement;
             if (root.GetProperty("cellOrder").GetString() != "x,y,z" || root.GetProperty("cellEncoding").GetString() != "u16le material|fill<<8, deflate")
-                throw new InvalidDataException("The blueprint uses an unsupported cell format.");
+                throw TextErrors.InvalidData(TextRef.Of("share.files.cell_format"), "The blueprint uses an unsupported cell format.");
             var anchor = root.GetProperty("anchor");
-            if (anchor.GetArrayLength() != 3 || anchor.EnumerateArray().Any(v => !v.TryGetInt32(out _))) throw new InvalidDataException("The blueprint anchor is invalid.");
+            if (anchor.GetArrayLength() != 3 || anchor.EnumerateArray().Any(v => !v.TryGetInt32(out _))) throw TextErrors.InvalidData(TextRef.Of("share.files.anchor"), "The blueprint anchor is invalid.");
             var props = root.GetProperty("props");
-            if (props.GetArrayLength() != header.PropCount) throw new InvalidDataException("The blueprint object list is invalid.");
+            if (props.GetArrayLength() != header.PropCount) throw TextErrors.InvalidData(TextRef.Of("share.files.object_list"), "The blueprint object list is invalid.");
             foreach (var prop in props.EnumerateArray())
             {
-                if (!Guid.TryParse(prop.GetProperty("template").GetString(), out _)) throw new InvalidDataException("A blueprint object is invalid.");
+                if (!Guid.TryParse(prop.GetProperty("template").GetString(), out _)) throw TextErrors.InvalidData(TextRef.Of("share.files.object"), "A blueprint object is invalid.");
                 Numbers(prop.GetProperty("pos"), 3, false); Numbers(prop.GetProperty("rot"), 4, true);
             }
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
-        { throw new InvalidDataException("The blueprint header is invalid.", e); }
+        { throw TextErrors.InvalidData(TextRef.Of("share.files.header"), "The blueprint header is invalid.", e); }
         return header;
     }
 
     private static void Numbers(JsonElement values, int count, bool nonzero)
     {
-        if (values.GetArrayLength() != count) throw new InvalidDataException("A blueprint object's position or turn is invalid.");
+        if (values.GetArrayLength() != count) throw TextErrors.InvalidData(TextRef.Of("share.files.object_place"), "A blueprint object's position or turn is invalid.");
         double sum = 0;
         foreach (var v in values.EnumerateArray())
         {
             double n = v.GetDouble();
-            if (!double.IsFinite(n) || Math.Abs(n) > 1e9) throw new InvalidDataException("A blueprint object's position or turn is invalid.");
+            if (!double.IsFinite(n) || Math.Abs(n) > 1e9) throw TextErrors.InvalidData(TextRef.Of("share.files.object_place"), "A blueprint object's position or turn is invalid.");
             sum += n * n;
         }
-        if (nonzero && sum == 0) throw new InvalidDataException("A blueprint object's turn is invalid.");
+        if (nonzero && sum == 0) throw TextErrors.InvalidData(TextRef.Of("share.files.object_turn"), "A blueprint object's turn is invalid.");
     }
 
     public static SchematicHeader Validate(byte[] file, long maxCells = 0)
@@ -76,17 +77,17 @@ public static class ShareFiles
         while (remaining > 0)
         {
             int got = deflate.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
-            if (got == 0) throw new InvalidDataException("The blueprint has fewer cells than its size says.");
+            if (got == 0) throw TextErrors.InvalidData(TextRef.Of("share.files.fewer_cells"), "The blueprint has fewer cells than its size says.");
             remaining -= got;
         }
-        if (deflate.ReadByte() != -1 || packed.Position != packed.Length) throw new InvalidDataException("The blueprint has extra cell data.");
+        if (deflate.ReadByte() != -1 || packed.Position != packed.Length) throw TextErrors.InvalidData(TextRef.Of("share.files.extra_cells"), "The blueprint has extra cell data.");
         return header;
     }
 
     public static byte[] Read(string path)
     {
         using var stream = File.OpenRead(path);
-        if (stream.Length > MaxFileBytes) throw new InvalidDataException("The blueprint file is too large to read at once.");
+        if (stream.Length > MaxFileBytes) throw TextErrors.InvalidData(TextRef.Of("share.files.too_large"), "The blueprint file is too large to read at once.");
         var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes); Validate(bytes); return bytes;
     }
 

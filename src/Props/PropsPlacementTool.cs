@@ -18,10 +18,10 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     /// <summary>The keys Shaper registers (Kiln's Keys page may change them).</summary>
     public static string DefaultKey(PropHandKey key) => key switch { PropHandKey.PickUp => "F", PropHandKey.Copy => "C", _ => "E" };
 
-    public string Name => model.Held is { } held ? (held.Copy ? "Copying " : "Moving ") + held.Name
-        : model.Tool.FreeHammer ? "Free hammer placement" : model.Tool.Template?.DisplayName ?? "Props";
-    public string ClickHint => model.Held is not null ? "Left click: see it there · Enter: put it down · Esc: put it back"
-        : model.Tool.FreeHammer ? "Use the hammer as usual · Wheel: distance · Q + wheel: height" : "Left click: preview prop · Right click: select prop";
+    public string Name => model.Held is { } held ? held.Copy ? ShaperLocale.Get("props.tool.copying", held.Name) : ShaperLocale.Get("props.tool.moving", held.Name)
+        : model.Tool.FreeHammer ? ShaperLocale.Get("props.tool.free_hammer") : model.Tool.Template?.DisplayName ?? ShaperLocale.Get("props.tool.name");
+    public string ClickHint => model.Held is not null ? ShaperLocale.Get("props.tool.click_held")
+        : model.Tool.FreeHammer ? ShaperLocale.Get("props.tool.click_hammer") : ShaperLocale.Get("props.tool.click");
     public double RepeatPerSecond => 0;
     public void Primary(ShaperToolClick click)
     {
@@ -71,21 +71,21 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         keyName ??= DefaultKey;
         if (model.Held is { } held)
         {
-            var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? "Copy " + Short(held.Name) + " here" : "Put " + Short(held.Name) + " here") };
-            if (held.Copy) holding.Add(ShaperHint.Left("Keep copying", "Shift"));
-            if (held.Staged) holding.Add(ShaperHint.Press("Enter", held.Copy ? "Place it" : "Put it down"));
+            var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? ShaperLocale.Get("props.hints.copy_here", Short(held.Name)) : ShaperLocale.Get("props.hints.put_here", Short(held.Name))) };
+            if (held.Copy) holding.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
+            if (held.Staged) holding.Add(ShaperHint.Press("Enter", held.Copy ? ShaperLocale.Get("props.hints.place_it") : ShaperLocale.Get("props.hints.put_down")));
             return holding;
         }
         var hints = new List<ShaperHint>();
-        if (model.Tool.Template is not null || model.Tool.FreeHammer) hints.Add(ShaperHint.Left("Place"));
+        if (model.Tool.Template is not null || model.Tool.FreeHammer) hints.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.place")));
         if (model.Snapshot.Look is { } look)
         {
             string name = Short(look.Name);
             if (keyName(PropHandKey.PickUp) is { } pick)
-                hints.Add(ShaperHint.Press(pick, look.CanMove ? "Pick up " + name
-                    : "Can't pick up " + name + (look.MoveBrief is { } why ? ": " + why : "")));
-            if (look.CanCopy && keyName(PropHandKey.Copy) is { } copy) hints.Add(ShaperHint.Press(copy, "Copy"));
-            if (look.CanPlace && keyName(PropHandKey.PlaceMore) is { } more) hints.Add(ShaperHint.Press(more, "Place more"));
+                hints.Add(ShaperHint.Press(pick, look.CanMove ? ShaperLocale.Get("props.hints.pick_up", name)
+                    : look.MoveBrief is { } why ? ShaperLocale.Get("props.hints.cant_pick_up_why", name, why) : ShaperLocale.Get("props.hints.cant_pick_up", name)));
+            if (look.CanCopy && keyName(PropHandKey.Copy) is { } copy) hints.Add(ShaperHint.Press(copy, ShaperLocale.Get("props.hints.copy")));
+            if (look.CanPlace && keyName(PropHandKey.PlaceMore) is { } more) hints.Add(ShaperHint.Press(more, ShaperLocale.Get("props.hints.place_more")));
         }
         return hints.Count == 0 ? null : hints;
     }

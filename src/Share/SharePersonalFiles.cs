@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json;
 using KilnShaper.Core.Schematics;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Share;
 
@@ -10,11 +11,11 @@ public static class SharePersonalFiles
     public static string Save(string directory, string name, byte[] bytes, CancellationToken cancel)
     {
         ShareFiles.Validate(bytes); cancel.ThrowIfCancellationRequested();
-        if (!ShareServerLibrary.SafeName(name)) throw new InvalidDataException("The saved blueprint name is invalid.");
+        if (!ShareServerLibrary.SafeName(name)) throw TextErrors.InvalidData(TextRef.Of("share.files.bad_saved_name"), "The saved blueprint name is invalid.");
         Directory.CreateDirectory(directory);
-        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("The blueprint folder cannot be a link.");
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw TextErrors.InvalidData(TextRef.Of("share.files.folder_link"), "The blueprint folder cannot be a link.");
         string path = Path.Combine(directory, name + ".kschem");
-        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("The saved blueprint cannot be a link.");
+        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw TextErrors.InvalidData(TextRef.Of("share.files.saved_link"), "The saved blueprint cannot be a link.");
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { File.WriteAllBytes(temp, bytes); cancel.ThrowIfCancellationRequested(); File.Move(temp, path, true); return path; }
         finally { if (File.Exists(temp)) File.Delete(temp); }

@@ -62,7 +62,13 @@ public static class PropGeometry
     public static void Validate(WorldPosition point)
     {
         static bool Valid(double n) => double.IsFinite(n) && n > -2147483648d && n < 2147483648d;
-        if (!Valid(point.X) || !Valid(point.Y) || !Valid(point.Z)) throw new ArgumentOutOfRangeException(nameof(point), "Choose a point inside the world.");
+        if (!Valid(point.X) || !Valid(point.Y) || !Valid(point.Z))
+        {
+            // Its words for a player in their language (OperationText.Error): the message keeps .NET's "(Parameter 'point')".
+            var e = new ArgumentOutOfRangeException(nameof(point), "Choose a point inside the world.");
+            e.Data[Core.Texts.TextErrors.DataKey] = Core.Texts.TextRef.Of("props.refusals.outside_world");
+            throw e;
+        }
     }
 
     public static WorldPosition AirTarget(WorldPosition camera, Vector3 forward, double distance)

@@ -12,6 +12,7 @@ public sealed partial class ShaperPanel : IShaperPanel
 {
     private readonly object gate = new();
     private readonly IShaperSession session;
+    private ShaperGrant lastGrant;
     private readonly ConcurrentQueue<Action> incoming = new();
     private readonly PreviewRenderer renderer;
     private readonly IDisposable stagingLease;
@@ -36,7 +37,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     void IShaperPanel.Apply() => Apply();
     public PanelState State { get; } = new();
     public JobView Job { get; } = new();
-    public string Message { get; private set; } = "Pick a tool to see it before making a change.";
+    public string Message { get; private set; } = ShaperLocale.Get("panel.messages.start");
     public MaterialPicker Materials { get; private set; } = new([]);
     public PanelHistory History { get; } = new();
     public Color PatternColour { get; set; } = new(130, 200, 140, 180);
@@ -45,6 +46,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     public ShaperPanel(IShaperSession session, IPreviewFaceBackend backend)
     {
         this.session = session;
+        lastGrant = session.Grant;
         renderer = new(backend);
         stagingLease = ShaperPanelStaging.Attach(Stage, ArmTool);
         session.Preview += ReceivePreview; session.Result += ReceiveResult; session.Progress += ReceiveProgress;
@@ -78,7 +80,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 if (!dabs.Pending) pendingBrushDabs.Remove(dabs);
             }
             if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > 25_000)
-            { Drop(); Message = "The preview took too long. Please try again."; }
+            { Drop(); Message = ShaperLocale.Get("panel.messages.preview_timeout"); }
             if (debounce.Due(Clock())) AutoPreview();
             TickBlueprints();
             if (!started) return;
@@ -153,11 +155,11 @@ public sealed partial class ShaperPanel : IShaperPanel
             Drop();
             frozenSelection = (selectionOverride ?? session.Selection.Selection) is { } s ? s with { Polygon = s.Polygon.ToArray() } : null;
             uint id = SendDraft(draft, RequestFlags.Preview, auto);
-            if (id == 0) { Message = "The server could not be reached. Please try again."; return false; }
+            if (id == 0) { Message = ShaperLocale.Get("panel.messages.no_server"); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
             previewSucceeded = surfaceReceived = historyPreview = false;
-            Message = "Preparing your preview";
+            Message = ShaperLocale.Get("panel.messages.preparing");
             return true;
         }
     }
@@ -194,8 +196,8 @@ public sealed partial class ShaperPanel : IShaperPanel
             }
             if (State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
-            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); Message = "The server could not be reached. Please try again."; return false; }
-            Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = "Waiting for the server";
+            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); Message = ShaperLocale.Get("panel.messages.no_server"); return false; }
+            Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
     }
@@ -233,13 +235,13 @@ public sealed partial class ShaperPanel : IShaperPanel
                 new(origin.X + ((long)b.X + b.SizeX) * cellSize, origin.Y + ((long)b.Y + b.SizeY) * cellSize, origin.Z + ((long)b.Z + b.SizeZ) * cellSize), PatternColour);
         }
         else if (!surfaceReceived && Marker is null && !historyPreview) return;
-        if (State.Ready(State.PreviewId)) Message = historyPreview ? Message + " Enter makes the change; Esc drops it." : "Preview ready. Enter makes the change; Esc drops it.";
+        if (State.Ready(State.PreviewId)) Message = historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys") : ShaperLocale.Get("panel.messages.preview_ready");
     }
     private void ReceivePreview(ShaperPreview p) => incoming.Enqueue(() =>
     {
         if (State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || p.Id != State.PreviewId) return;
         if (renderer.Add(p)) { surfaceReceived = true; TryReady(); }
-        else { Drop(); Message = "The whole preview could not be shown. Try a smaller selection."; }
+        else { Drop(); Message = ShaperLocale.Get("panel.messages.preview_too_big"); }
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
@@ -283,8 +285,12 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
     {
+        bool rightsChanged = (lastGrant with { Text = g.Text }) != g;
+        lastGrant = g;
         if (!session.Connected) { ResetWorld(); return; }
-        Drop();
+        // A language-only welcome must not discard the staged edit. Still refresh permission nodes below:
+        // water rights can change without changing any field in the grant.
+        if (rightsChanged) Drop();
         if (!g.CanUse || armedTab != ShaperTabs.None && (g.Tabs & armedTab) == 0) Disarm();
         if (!g.CanUse) { Close(); return; }
         if (started) RequestCatalog();
@@ -337,10 +343,16 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             error = "";
             return Config.Find("kiln-shaper-client") is not { } config || config.TrySet("fallbackFaceBudget", saved, out error);
-        }, "The preview setting could not be saved. ");
+        }, ShaperLocale.Get("panel.settings.preview_not_saved"));
     }
     public static string PlainOperation(string op) => op switch
-    { "set" => "Fill", "cyl" => "Round column", "excavate" => "Clear", "tapestry" => "Recolour", "paste" => "Paste", "hollow" => "Hollow out", _ => op.Length == 0 ? "Edit" : char.ToUpperInvariant(op[0]) + op[1..] };
+    {
+        "set" => ShaperLocale.Get("tools.fill.variants.set"), "cyl" => ShaperLocale.Get("tools.shapes.variants.cyl"),
+        "excavate" => ShaperLocale.Get("tools.fill.variants.excavate"), "tapestry" => ShaperLocale.Get("tools.fill.variants.tapestry"),
+        "paste" => ShaperLocale.Get("tools.copy.variants.paste"), "hollow" => ShaperLocale.Get("tools.fill.variants.hollow"),
+        // another operation: its id, capitalised (the words players type)
+        _ => op.Length == 0 ? ShaperLocale.Get("panel.history.edit") : char.ToUpperInvariant(op[0]) + op[1..],
+    };
     public void Dispose()
     {
         lock (gate)

@@ -25,7 +25,7 @@ public static class ShaperWandItem
     public const string ModelGuid = "4453540d-dea5-53af-97f9-ce88613d6554";
 
     /// <summary>The item's shared machinery (id, bag check, give; <see cref="ShaperItem"/>).</summary>
-    public static ShaperItem Item { get; } = new(BlockName, "Shaper Wand");
+    public static ShaperItem Item { get; } = new(BlockName, ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_wand.name"));
 
     /// <summary>The item's game id once <see cref="Define"/> made it; null where blocks are not available.</summary>
     public static ItemId? Id => Item.Id;
@@ -38,9 +38,11 @@ public static class ShaperWandItem
     /// <summary>The block.</summary>
     public static WandBlock Block() => new()
     {
-        Name = "Shaper Wand",
-        Description = "Kiln Shaper's surveying rod. Hold it: left click sets corner 1, right click sets corner 2, and Shift with the mouse wheel grows or shrinks the selection.",
-        Source = "Type /sh wand",
+        // A wand block has one text per field (no per-language Texts, Kiln 32.23) and every player gets the same
+        // definition: English from en.json.
+        Name = ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_wand.name"),
+        Description = ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_wand.description"),
+        Source = ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_wand.source"),
         Visual = new VisualBlock { Like = LikeItem, Icon = IconPath, Tint = "#c9a04a" },
         Primary = ShaperItem.HarmlessAttack(),
     };
@@ -63,12 +65,17 @@ public static class ShaperWandItem
     [ServerOnly]
     public static bool InBag(EntityId player) => Item.InBag(player);
 
-    /// <summary>Gives one wand to <paramref name="player"/>. Tick thread. Null when given, else why not in plain words.</summary>
+    /// <summary>Gives one wand to <paramref name="player"/>. Tick thread. Null when given, else why not in English.</summary>
     [ServerOnly]
-    public static async Task<string?> Give(EntityId player)
+    public static Task<string?> Give(EntityId player) => Give(player, ShaperLocale.English);
+
+    /// <summary>Gives one wand to <paramref name="player"/>. Tick thread. Null when given, else why not in
+    /// <paramref name="language"/> (the player's).</summary>
+    [ServerOnly]
+    public static async Task<string?> Give(EntityId player, string? language)
     {
         if (GiveOverride is { } give) return await give(player);
-        var r = await Item.Give(player);
+        var r = await Item.Give(player, language);
         return r.Given ? null : r.Text;
     }
 }

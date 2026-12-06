@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Share;
 
@@ -55,10 +56,10 @@ public static class SharePng
         byte[] row = new byte[1 + width * channels];
         for (int y = 0; y < height; y++)
         {
-            try { zlib.ReadExactly(row); } catch (EndOfStreamException e) { throw new InvalidDataException("The blueprint picture is incomplete.", e); }
+            try { zlib.ReadExactly(row); } catch (EndOfStreamException e) { throw TextErrors.InvalidData(TextRef.Of("share.files.picture_incomplete"), "The blueprint picture is incomplete.", e); }
             if (row[0] > 4) Bad();
         }
         if (zlib.ReadByte() != -1) Bad();
     }
-    private static void Bad() => throw new InvalidDataException("The blueprint picture is invalid or too large.");
+    private static void Bad() => throw TextErrors.InvalidData(TextRef.Of("share.files.picture_invalid"), "The blueprint picture is invalid or too large.");
 }

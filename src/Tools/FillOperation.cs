@@ -54,30 +54,30 @@ public sealed class FillHoleOperation : ShaperOperation
     {
         refusal = null;
         var pattern = KernelArgs.Pattern(ctx, 0, out var error);
-        if (pattern is null) return Refuse(RefusalCode.BadArguments, error ?? "Pick a material.", out refusal);
+        if (pattern is null) return Refuse(RefusalCode.BadArguments, error ?? ShaperLocale.In(ctx.Language, "ops.fill.pick_material"), out refusal);
         if (ctx.Args.NamedOr(Ids.Radius, 1) is null)
-            return Refuse(RefusalCode.BadArguments, "Say how far to fill: //fill <material> <radius> [depth].", out refusal);
+            return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.say_radius"), out refusal);
         if (!KernelArgs.Int(ctx, Ids.Radius, 1, 1, 1, MaxRadius, out int radius, out error) ||
             !KernelArgs.Int(ctx, DepthKey, 2, radius, 1, MaxDepth, out int depth, out error))
             return Refuse(RefusalCode.BadArguments, error!, out refusal);
         CellPos start;
         if (ctx.Args.Get("pos") is { } pinned)
         {
-            if (!ShaperArgs.TryParseCell(pinned, out start)) return Refuse(RefusalCode.BadArguments, "pos= must be a cell: x,y,z.", out refusal);
+            if (!ShaperArgs.TryParseCell(pinned, out start)) return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.pos_not_a_cell"), out refusal);
         }
         else if (ctx.Services?.Players is { } players && players.TryGetPosition(ctx.Caller.Player, out var feet))
             // a quarter cell up: standing exactly on the ground is the air cell above it
             start = ctx.World.CellOf(new WorldPosition(feet.X, feet.Y + ctx.World.CellSize / 4, feet.Z));
-        else return Refuse(RefusalCode.Unavailable, "Kiln Shaper can't tell where you are right now. Try again in a moment.", out refusal);
+        else return Refuse(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.fill.where_are_you"), out refusal);
         if (FloodFill.IsAirOnly(pattern, start.ToCore()))
-            return Refuse(RefusalCode.BadArguments, "Fill with a material, not air.", out refusal);
+            return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.not_air"), out refusal);
         CellBox box;
         try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
-        catch (OverflowException) { return Refuse(RefusalCode.BadArguments, "That's past the edge of the world.", out refusal); }
+        catch (OverflowException) { return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.past_edge"), out refusal); }
         // s8-1218: no size limit of Shaper's own; the fill plans its whole box at once, which one array must hold (and, on
         // a world without direct cells, one Kiln.Build job must take).
         if ((!ctx.World.DirectCells && box.Count > KernelOperation.ReadLimit) || box.Count > Array.MaxLength)
-            return Refuse(RefusalCode.TooLarge, "That fill reaches too far to look at in one piece. Use a smaller radius or depth.", out refusal);
+            return Refuse(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_far"), out refusal);
         return new Setup(start, radius, depth, pattern, box);
     }
 
@@ -101,10 +101,10 @@ public sealed class FillHoleOperation : ShaperOperation
         try { voxels = await CellIo.ReadAsync(ctx, s.Box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
-            return OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed.");
+            return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.fill.unreadable_loaded"));
         }
         if (voxels.Length != s.Box.Count)
-            return OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed.");
+            return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.fill.unreadable"));
         ctx.Cancel.ThrowIfCancellationRequested();
         // Block occupancy (Kiln.Build's BlockAt) is a tick-thread read; the flood and the plan run off the tick (perf-mod).
         KilnShaper.Core.CellVolume? asked = null;
@@ -125,25 +125,25 @@ public sealed class FillHoleOperation : ShaperOperation
         using var owned = plan;
         if (flood.StartBlocked)
             return OperationOutcome.Refused(RefusalCode.BadArguments,
-                "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want it filled to.");
+                ShaperLocale.In(ctx.Language, "ops.fill.inside_solid"));
         if (flood.TooMany)
-            return OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"That would fill more than {max:N0} cells. You can change up to {max:N0} cells at once: use a smaller radius or depth."));
+            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_many_cells", max));
         if (plan.Count == 0)
             return OperationOutcome.Refused(RefusalCode.Nothing,
-                "There's no hole below you to fill here. Stand at the edge of the hole, at the height you want it filled to.");
+                ShaperLocale.In(ctx.Language, "ops.fill.no_hole"));
         var data = plan.Data();
         if (ctx.PreviewOnly)
         {
             data.Set("faces", await KernelOperation.SendPreview(ctx, plan));
-            return OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
-                $"Fill hole would fill {plan.Count:N0} cell{(plan.Count == 1 ? "" : "s")}."), data: data);
+            return OperationOutcome.Done(plan.Count == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.would_one", plan.Count)
+                : ShaperLocale.In(ctx.Language, "ops.fill.would_other", plan.Count), data: data);
         }
         var job = await KernelOperation.Apply(ctx, plan);
-        string filled = string.Create(CultureInfo.InvariantCulture, $"Filled {job.CellsChanged:N0} cell{(job.CellsChanged == 1 ? "" : "s")}.");
+        string filled = job.CellsChanged == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.filled_one", job.CellsChanged)
+            : ShaperLocale.In(ctx.Language, "ops.fill.filled_other", job.CellsChanged);
         if (job.Succeeded && !job.NotUndoable)
-            return OperationOutcome.Done(filled + " //undo takes it back.", job.CellsChanged, job.JournalId, data);
-        var outcome = OperationOutcome.FromJob(job, filled);
+            return OperationOutcome.Done(filled + " " + ShaperLocale.In(ctx.Language, "ops.fill.undo_takes_back"), job.CellsChanged, job.JournalId, data);
+        var outcome = OperationOutcome.FromJob(job, filled, ctx.Language);
         return outcome.Ok ? outcome with { Data = data } : outcome;
     }
 }

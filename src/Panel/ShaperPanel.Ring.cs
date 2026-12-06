@@ -24,27 +24,54 @@ public sealed partial class ShaperPanel
     /// <summary>The ring's pointer and clicks, read in the card window's draw (the only place with the free pointer).</summary>
     private void RingInput(UiDraw ui)
     {
-        var layout = new ShaperUiLayout(ui.Width, ui.Height, Client.ShaperHints.Scale(ui.Width, ui.Height));
-        ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
         bool held = ui.ButtonHeld(UiMouseButton.Left), pressed = held && !leftWasHeld;
         leftWasHeld = held;
-        if (!Palette.Open || ringUnit <= 0) return;
-        if (PadInput.Available && PadInput.Read(0) is { Connected: true } pad)
+        if (Palette.Open && PadInput.Available && PadInput.Read(0) is { Connected: true } pad)
         {
             var stick = pad.LeftStick;
-            if (stick.LengthSquared() > .25f) { padSteering = true; PalettePointer(stick.X * 200, -stick.Y * 200); }
+            // The stick's direction, on the middle of the band (a half tilt must not stop in the centre's dead zone).
+            if (stick.LengthSquared() > .25f)
+            {
+                padSteering = true;
+                var at = Vector2.Normalize(new(stick.X, -stick.Y)) * ((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2);
+                PalettePointer(at.X, at.Y);
+            }
             bool a = pad.IsDown(PadButtons.A);
             if (a && !padAWas && padSteering) { Handle(Palette.Click(Palette.Hover)); padAWas = a; return; }
             padAWas = a;
         }
-        if (ui.Pointer is not { } p) return;
-        if (Vector2.DistanceSquared(p, lastPointer) > 4) padSteering = false;
-        lastPointer = p;
-        if (layout.Strip.Contains(p.X, p.Y)) { if (pressed) OpenToolSettings(); return; }
-        if (!padSteering) PalettePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
-        if (!pressed) return;
-        if (Palette.Hover.Tile >= 0 || layout.Ring.Contains(p.X, p.Y)) Handle(Palette.Click(Palette.Hover));
+        RingPointerInput(ui.Width, ui.Height, ui.Pointer, pressed);
     }
+
+    /// <summary>The mouse over the ring: <paramref name="pointer"/> in the overlay's pixels (Kiln's <c>UiDraw.Pointer</c>,
+    /// the game's picture from its top left), the ring centred on that picture (<paramref name="width"/> ×
+    /// <paramref name="height"/>), never on the desktop. The pointer steers only once it moved after the ring opened.</summary>
+    internal void RingPointerInput(float width, float height, Vector2? pointer, bool pressed)
+    {
+        lock (gate)
+        {
+            var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height));
+            ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
+            if (!Palette.Open || ringUnit <= 0 || pointer is not { } raw) return;
+            if (Vector2.DistanceSquared(raw, lastPointer) > 4) padSteering = false;
+            lastPointer = raw;
+            if (ringPointer.Follow(Palette.Opening, raw, pressed) is not { } p)
+            {
+                if (!padSteering) pointedSector = -1;
+                return;
+            }
+            if (layout.Strip.Contains(p.X, p.Y))
+            {
+                if (!padSteering) { Palette.Move(PaletteHover.None); pointedSector = -1; }
+                if (pressed) OpenToolSettings();
+                return;
+            }
+            if (!padSteering) PalettePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
+            if (!pressed) return;
+            if (Palette.Hover.Tile >= 0 || layout.Ring.Contains(p.X, p.Y)) Handle(Palette.Click(Palette.Hover));
+        }
+    }
+    private readonly RingPointer ringPointer = new();
 
     private (float Width, float Height, float Scale) paletteViewport;
     partial void DrawPaletteChrome(UiDraw ui);
@@ -130,8 +157,8 @@ public sealed partial class ShaperPanel
         int sector = Palette.Hover.Sector >= 0 ? Palette.Hover.Sector : pointedSector;
         var j = sector >= 0 ? ShaperJobs.Ring[sector] : null;
         long now = Clock();
-        string caption = j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER", title = j?.Title ?? "Pick a tool";
-        string description = j is null ? "Move towards a tool, then let go of Tab." : ShaperJobs.Allowed(j, grant) ? j.Description : ShaperJobs.Why(j, grant);
+        string caption = j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER", title = j?.Title ?? ShaperLocale.Get("panel.pick_tool");
+        string description = j is null ? ShaperLocale.Get("panel.ring.how") : ShaperJobs.Allowed(j, grant) ? j.Description : ShaperJobs.Why(j, grant);
         foreach (var t in centreCaption.Sample(caption, now)) d.Text(ringX, ringY - 52 * u, t.Text, RingInk(Caption, t.Alpha), 12 * u, TextAlign.Center);
         foreach (var t in centreTitle.Sample(title, now)) d.Text(ringX, ringY - 32 * u, t.Text, RingInk(Ink, t.Alpha), 22 * u, TextAlign.Center);
         foreach (var t in centreDescription.Sample(description, now))
@@ -173,7 +200,7 @@ public sealed partial class ShaperPanel
                 var v = j.Fan[i];
                 bool allowed = ShaperJobs.Allowed(v, session.Grant);
                 var ink = RingInk(PanelMotion.Mix(allowed ? Ink : Muted, DarkInk, focus), alpha);
-                string caption = v.Kind == JobKind.Brush ? "Brush" : v.Kind == JobKind.Area ? "Whole area" : v.Kind == JobKind.Aimed ? "At aim" : "Action";
+                string caption = v.Kind == JobKind.Brush ? ShaperLocale.Get("panel.ring.kind_brush") : v.Kind == JobKind.Area ? ShaperLocale.Get("panel.ring.kind_area") : v.Kind == JobKind.Aimed ? ShaperLocale.Get("panel.ring.kind_aimed") : ShaperLocale.Get("panel.ring.kind_action");
                 var content = ToolArcContent.Layout(arc, v.Label, caption, (text, size) =>
                 {
                     var measured = d.MeasureText(text, size * u);
@@ -187,7 +214,7 @@ public sealed partial class ShaperPanel
                     d.Text(ringX + bounds.X * u, ringY + bounds.Y * u, text, color, size * u);
                 Text(content.Name, v.Label, content.NameSize, ink);
                 Text(content.Caption, caption, content.CaptionSize, ink);
-                if (IsPicked(v)) Text(content.Ready, "READY", content.ReadySize, RingInk(Gold, alpha * ready));
+                if (IsPicked(v)) Text(content.Ready, ShaperLocale.Get("panel.ring.ready"), content.ReadySize, RingInk(Gold, alpha * ready));
             }
         }
     }

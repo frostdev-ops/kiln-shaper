@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Kiln;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
@@ -22,19 +23,19 @@ public sealed class ShareLibraryOperation(ShaperServices services) : ShaperOpera
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
         string action = Action(context.Args);
-        if (!services.Library.Available) return No(RefusalCode.Unavailable, services.Library.WhyUnavailable);
+        if (!services.Library.Available) return No(RefusalCode.Unavailable, services.Library.WhyUnavailableIn(context.Language));
         if (action == "pull") return context.Caller.FromCommand
-            ? Task.FromResult(ClientCommand.Forward(context, "Copying this server blueprint to your PC…"))
+            ? Task.FromResult(ClientCommand.Forward(context, ShaperLocale.In(context.Language, "share.library.pulling")))
             : SharePullOperation.Run(services, context, library: true);
         if (action == "list")
         {
             int offset = Math.Max(0, context.Args.GetInt("offset")); var page = services.Library.List(offset, 12);
-            return Done("Server saved blueprints.", Listing(page, offset));
+            return Done(ShaperLocale.In(context.Language, "share.library.listed"), Listing(page, offset));
         }
-        if (action is not ("save" or "delete")) return No(RefusalCode.BadArguments, "Choose list, save, delete or pull for the server library.");
-        if (!ShareRequestBudget.Take(context, "library.changes", 8, 2)) return No(RefusalCode.RateLimited, "Wait a moment before changing the server library again.");
+        if (action is not ("save" or "delete")) return No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.bad_action"));
+        if (!ShareRequestBudget.Take(context, "library.changes", 8, 2)) return No(RefusalCode.RateLimited, ShaperLocale.In(context.Language, "share.library.wait"));
         string given = context.Args.NamedOr("name", 1) ?? "", name = ShareServerLibrary.PlainName(given);
-        if (!ShareServerLibrary.SafeName(name)) return No(RefusalCode.BadArguments, "Use a blueprint name with letters, numbers, dashes or underscores, not a path.");
+        if (!ShareServerLibrary.SafeName(name)) return No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.bad_name"));
         bool exists = services.Library is ShareServerLibrary files ? files.Contains(name) : services.Library.TryLoad(name, out _);
         // A building named "confirm" is a target, not consent. Only an unconsumed command word confirms.
         bool confirmed = context.Caller.FromCommand
@@ -43,23 +44,25 @@ public sealed class ShareLibraryOperation(ShaperServices services) : ShaperOpera
             : context.Args.GetBool("confirm");
         if ((action == "delete" || exists) && !confirmed)
         {
-            string change = action == "delete" ? "Remove" : "Replace";
-            return Done($"{change} {name} in the server library? Nothing has changed. " + (context.Caller.FromCommand
-                ? $"Run /sh share.library {action} {name} confirm" : "Choose Confirm to continue."), new ShaperArgs().Set("confirm", true).Set("action", action).Set("name", name));
+            string ask = action == "delete" ? ShaperLocale.In(context.Language, "share.library.confirm_remove", name)
+                : ShaperLocale.In(context.Language, "share.library.confirm_replace", name);
+            return Done(ask + " " + (context.Caller.FromCommand
+                ? ShaperLocale.In(context.Language, "share.library.confirm_command", action, name)
+                : ShaperLocale.In(context.Language, "share.library.confirm_choose")), new ShaperArgs().Set("confirm", true).Set("action", action).Set("name", name));
         }
         if (action == "save")
         {
             // A server copy called "My House" is typed as my_house; the library always stores the plain name.
             string? copy = services.Schematics.TryGet(context.Caller.Player, given, out _) ? given
                 : services.Schematics.Names(context.Caller.Player).FirstOrDefault(n => ShareServerLibrary.PlainName(n) == name);
-            if (copy is null || !services.Schematics.TryGet(context.Caller.Player, copy, out var bytes)) return No(RefusalCode.BadArguments, "Save or send this blueprint to the server first.");
+            if (copy is null || !services.Schematics.TryGet(context.Caller.Player, copy, out var bytes)) return No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.send_first"));
             try { ShareFiles.Validate(bytes, context.Grant.MaxCells); }
-            catch (InvalidDataException e) { return No(RefusalCode.BadArguments, e.Message); }
+            catch (InvalidDataException e) { return No(RefusalCode.BadArguments, OperationText.Error(context.Language, e)); }
             var result = services.Library.Save(name, bytes, context.Caller.Name);
-            return result.Ok ? Done(result.Text, new ShaperArgs().Set("replaced", exists)) : No(RefusalCode.BadArguments, result.Text);
+            return result.Ok ? Done(result.TextIn(context.Language), new ShaperArgs().Set("replaced", exists)) : No(RefusalCode.BadArguments, result.TextIn(context.Language));
         }
         var deleted = services.Library.Delete(name);
-        return deleted.Ok ? Done(deleted.Text) : No(RefusalCode.BadArguments, deleted.Text);
+        return deleted.Ok ? Done(deleted.TextIn(context.Language)) : No(RefusalCode.BadArguments, deleted.TextIn(context.Language));
     }
     internal static ShaperArgs Listing(SchematicPage page, int offset)
     {
@@ -95,32 +98,32 @@ public sealed class SharePullStore(Func<long>? clock = null) : IDisposable
         Sweep();
         if (entries.TryGetValue(player, out var old) && old.Token == token) { old.Touched = Now; return; }
         if (token.Length is < 1 or > 64 || bytes.Length is < 20 or > ShareFiles.MaxFileBytes || entries.ContainsKey(player) || entries.Count >= ShareTransferStore.MaxActive)
-            throw new InvalidDataException("A blueprint download is already running. Wait or cancel it first.");
+            throw TextErrors.InvalidData(TextRef.Of("share.pull.busy"), "A blueprint download is already running. Wait or cancel it first.");
         entries.Add(player, new(token, bytes.ToArray()) { Touched = Now, Ready = ready });
     }
     internal void Validated(uint player, string token)
     {
-        if (!Contains(player, token)) throw new InvalidDataException("The blueprint download ended. Try again.");
+        if (!Contains(player, token)) throw TextErrors.InvalidData(TextRef.Of("share.pull.gone"), "The blueprint download ended. Try again.");
         entries[player].Ready = true;
     }
     public bool Contains(uint player, string token) { Sweep(); return entries.TryGetValue(player, out var entry) && entry.Token == token; }
     public ShaperArgs Info(uint player, string token)
     {
         Sweep();
-        if (!entries.TryGetValue(player, out var entry) || entry.Token != token) throw new InvalidDataException("The blueprint download ended. Try again.");
-        if (!entry.Ready) throw new InvalidDataException("The server is still checking this blueprint. Wait a moment.");
+        if (!entries.TryGetValue(player, out var entry) || entry.Token != token) throw TextErrors.InvalidData(TextRef.Of("share.pull.gone"), "The blueprint download ended. Try again.");
+        if (!entry.Ready) throw TextErrors.InvalidData(TextRef.Of("share.pull.checking"), "The server is still checking this blueprint. Wait a moment.");
         entry.Touched = Now;
         return new ShaperArgs().Set("length", entry.Bytes.Length).Set("sha256", Convert.ToHexString(SHA256.HashData(entry.Bytes))).Set("offset", entry.Offset);
     }
     public ShaperArgs Page(uint player, string token, int offset)
     {
         Sweep();
-        if (!entries.TryGetValue(player, out var entry) || entry.Token != token) throw new InvalidDataException("The blueprint download ended. Try again.");
-        if (!entry.Ready) throw new InvalidDataException("The server is still checking this blueprint. Wait a moment.");
-        if (offset < 0 || offset >= entry.Bytes.Length || offset != entry.Offset && offset != entry.LastOffset) throw new InvalidDataException("Download the blueprint pages in order.");
+        if (!entries.TryGetValue(player, out var entry) || entry.Token != token) throw TextErrors.InvalidData(TextRef.Of("share.pull.gone"), "The blueprint download ended. Try again.");
+        if (!entry.Ready) throw TextErrors.InvalidData(TextRef.Of("share.pull.checking"), "The server is still checking this blueprint. Wait a moment.");
+        if (offset < 0 || offset >= entry.Bytes.Length || offset != entry.Offset && offset != entry.LastOffset) throw TextErrors.InvalidData(TextRef.Of("share.pull.order"), "Download the blueprint pages in order.");
         int length = Math.Min(ShareTransferPages.PageBytes, entry.Bytes.Length - offset); long window = Now / 1000;
         if (entry.Window != window) { entry.Window = window; entry.Sent = 0; }
-        if (length > ShareTransferStore.BytesPerSecond - entry.Sent) throw new InvalidDataException("The download is going too quickly. Wait a moment and try again.");
+        if (length > ShareTransferStore.BytesPerSecond - entry.Sent) throw TextErrors.InvalidData(TextRef.Of("share.pull.too_fast"), "The download is going too quickly. Wait a moment and try again.");
         entry.Sent += length; entry.Touched = Now; entry.LastOffset = offset; entry.Offset = offset + length;
         return ShareTransferPages.Encode(new(offset, entry.Bytes[offset..entry.Offset])).Set("next", entry.Offset == entry.Bytes.Length ? -1 : entry.Offset);
     }
@@ -154,7 +157,7 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
     public override Task<OperationOutcome> RunAsync(OperationContext context) => Run(services, context, library: false);
     internal static async Task<OperationOutcome> Run(ShaperServices services, OperationContext context, bool library)
     {
-        if (!ShareRequestBudget.Take(context, "pull.requests")) return OperationOutcome.Refused(RefusalCode.RateLimited, "Too many blueprint download requests. Wait a moment.");
+        if (!ShareRequestBudget.Take(context, "pull.requests")) return OperationOutcome.Refused(RefusalCode.RateLimited, ShaperLocale.In(context.Language, "share.pull.too_many"));
         var store = ShareServerState.Pulls(services); uint player = context.Caller.Player.Value; string token = context.Args.GetString("token");
         try
         {
@@ -164,12 +167,12 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
             {
                 var names = services.Schematics.Names(context.Caller.Player); int offset = Math.Max(0, context.Args.GetInt("offset"));
                 var rows = names.Skip(offset).Take(12).Select(name => new SchematicListing(name, context.Caller.Name, 0, DateTimeOffset.UnixEpoch)).ToArray();
-                return OperationOutcome.Done("Your server copies.", data: ShareLibraryOperation.Listing(new(rows, names.Count), offset));
+                return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.copies"), data: ShareLibraryOperation.Listing(new(rows, names.Count), offset));
             }
             if (action == "begin")
             {
-                if (store.Contains(player, token)) return OperationOutcome.Done("Resuming blueprint download…", data: store.Info(player, token));
-                if (!ShareRequestBudget.Take(context, "pull.starts", 2, 1)) return OperationOutcome.Refused(RefusalCode.RateLimited, "Wait a moment before downloading another blueprint.");
+                if (store.Contains(player, token)) return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.resuming"), data: store.Info(player, token));
+                if (!ShareRequestBudget.Take(context, "pull.starts", 2, 1)) return OperationOutcome.Refused(RefusalCode.RateLimited, ShaperLocale.In(context.Language, "share.pull.wait"));
                 string name = context.Args.NamedOr("name", 1) ?? ""; byte[] bytes;
                 if (library)
                 {
@@ -177,16 +180,16 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
                     name = ShareServerLibrary.PlainName(name); var shelf = services.Library; bool found = false; byte[] loaded = [];
                     found = await Task.Run(() => shelf.TryLoad(name, out loaded), context.Cancel); await context.NextTick();
                     context.Cancel.ThrowIfCancellationRequested();
-                    if (!found) throw new InvalidDataException(shelf is ShareServerLibrary files && files.Contains(name)
-                        ? "That server blueprint is damaged and cannot be copied. Ask the server's admin to save it again."
-                        : "That blueprint is not in the server library.");
+                    if (!found) throw shelf is ShareServerLibrary files && files.Contains(name)
+                        ? TextErrors.InvalidData(TextRef.Of("share.pull.damaged"), "That server blueprint is damaged and cannot be copied. Ask the server's admin to save it again.")
+                        : TextErrors.InvalidData(TextRef.Of("share.not_in_library"), "That blueprint is not in the server library.");
                     store.Begin(player, token, loaded);
-                    return OperationOutcome.Done("Downloading blueprint…", data: store.Info(player, token));
+                    return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.downloading"), data: store.Info(player, token));
                 }
                 else
                 {
-                    if (context.Args.GetBool("library")) throw new InvalidDataException("Choose the server library to download that blueprint.");
-                    if (!services.Schematics.TryGet(context.Caller.Player, name, out bytes)) throw new InvalidDataException("That blueprint is not in your server copies.");
+                    if (context.Args.GetBool("library")) throw TextErrors.InvalidData(TextRef.Of("share.pull.choose_library"), "Choose the server library to download that blueprint.");
+                    if (!services.Schematics.TryGet(context.Caller.Player, name, out bytes)) throw TextErrors.InvalidData(TextRef.Of("share.not_in_copies"), "That blueprint is not in your server copies.");
                 }
                 store.Begin(player, token, bytes, ready: false);
                 try
@@ -194,7 +197,7 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
                     // Reserve the bounded slot before leaving the tick; pages remain unavailable until checked.
                     await Task.Run(() => ShareFiles.Validate(bytes), context.Cancel); await context.NextTick();
                     context.Cancel.ThrowIfCancellationRequested(); store.Validated(player, token);
-                    return OperationOutcome.Done("Downloading blueprint…", data: store.Info(player, token));
+                    return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.downloading"), data: store.Info(player, token));
                 }
                 catch
                 {
@@ -203,10 +206,10 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
                     throw;
                 }
             }
-            if (action == "part") return OperationOutcome.Done("Downloading blueprint…", data: store.Page(player, token, context.Args.GetInt("offset", -1)));
-            if (action == "drop") { if (store.Contains(player, token)) store.Drop(player); return OperationOutcome.Done("Blueprint download ended."); }
-            throw new InvalidDataException("Choose a blueprint download action.");
+            if (action == "part") return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.downloading"), data: store.Page(player, token, context.Args.GetInt("offset", -1)));
+            if (action == "drop") { if (store.Contains(player, token)) store.Drop(player); return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.ended")); }
+            throw TextErrors.InvalidData(TextRef.Of("share.pull.bad_action"), "Choose a blueprint download action.");
         }
-        catch (InvalidDataException e) { return OperationOutcome.Refused(RefusalCode.BadArguments, e.Message); }
+        catch (InvalidDataException e) { return OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Error(context.Language, e)); }
     }
 }

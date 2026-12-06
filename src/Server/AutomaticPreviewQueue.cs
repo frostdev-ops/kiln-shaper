@@ -7,7 +7,9 @@ namespace KilnShaper.Server;
 /// superseded before starting do no work. Computation starts at most three times a second, on the server tick. perf-mod: a
 /// newer request also cancels the running one (its token), which stops at its next check and answers as replaced; so
 /// does the queue closing (the player left, the server stopped). A preview changes nothing, so stopping one is always safe.</summary>
-internal sealed class AutomaticPreviewQueue(Func<Task> nextTick) : IDisposable
+/// <param name="nextTick">Waits for the next server tick.</param>
+/// <param name="language">The player's language now, for the queue's own answers (null: English).</param>
+internal sealed class AutomaticPreviewQueue(Func<Task> nextTick, Func<string?>? language = null) : IDisposable
 {
     private sealed record Pending(Func<CancellationToken, Task<OperationOutcome>> Run, TaskCompletionSource<OperationOutcome> Answer)
     {
@@ -19,7 +21,7 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick) : IDisposable
     private Pending? pending, running;
     private bool draining, disposed;
     private long nextStart;
-    private static OperationOutcome Replaced() => OperationOutcome.Refused(RefusalCode.Busy, "A newer preview replaced this one.");
+    private OperationOutcome Replaced() => OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language?.Invoke(), "errors.preview.replaced"));
 
     public Task<OperationOutcome> Submit(Func<CancellationToken, Task<OperationOutcome>> run)
     {
@@ -81,7 +83,8 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick) : IDisposable
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             var outcome = OperationOutcome.Refused(RefusalCode.Failed,
-                e is OperationCanceledException ? "Preview stopped." : "The preview couldn't be made. Try again.");
+                e is OperationCanceledException ? ShaperLocale.In(language?.Invoke(), "errors.preview.stopped")
+                    : ShaperLocale.In(language?.Invoke(), "errors.preview.failed"));
             lock (gate)
             {
                 running = null;

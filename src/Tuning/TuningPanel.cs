@@ -29,11 +29,11 @@ public sealed class TuningPanelModel : IDisposable
     public bool Allowed => session.Connected && session.Grant.CanUse && (session.Grant.Tabs & ShaperTabs.Tuning) != 0;
     public ShaperArgs? Values { get { lock (gate) return values; } }
     public string Tier { get { lock (gate) return tier; } }
-    public string Message { get; private set; } = "Choose the server or a group.";
+    public string Message { get; private set; } = ShaperLocale.Get("tuning.choose_tier");
     public void Refresh(string selected)
     {
         int version;
-        lock (gate) { if (disposed || !Allowed) return; tier = selected; values = null; pending = 0; Message = "Loading tool settings…"; version = ++generation; }
+        lock (gate) { if (disposed || !Allowed) return; tier = selected; values = null; pending = 0; Message = ShaperLocale.Get("tuning.loading"); version = ++generation; }
         post(() =>
         {
             lock (gate)
@@ -41,7 +41,7 @@ public sealed class TuningPanelModel : IDisposable
                 if (!disposed && Allowed && version == generation)
                 {
                     pending = session.Send("tuning.get", new ShaperArgs().Set("tier", selected));
-                    if (pending == 0) Message = "The server could not be reached. Refresh tool settings to try again.";
+                    if (pending == 0) Message = ShaperLocale.Get("tuning.no_server");
                 }
             }
         });
@@ -62,9 +62,13 @@ public sealed class TuningPanelModel : IDisposable
                 pending = 0; Message = result.Text;
                 if (result.Ok && result.Data.GetString("tier") == tier) values = result.Data;
             }
-            else if (result.Op == "tuning" && result.Ok && result.Text.StartsWith("Tool settings saved", StringComparison.Ordinal)) Refresh(tier);
+            else if (result.Op == "tuning" && result.Ok && (result.Data.GetBool("tuning.saved") || Saved(result.Text))) Refresh(tier);
         }
     }
+    // Older servers have no tuning.saved marker: accept their translated or English "saved" answer as before.
+    private static bool Saved(string text) =>
+        text.StartsWith(ShaperLocale.Get("tuning.ops.saved"), StringComparison.Ordinal) ||
+        text.StartsWith(ShaperLocale.In(ShaperLocale.English, "tuning.ops.saved"), StringComparison.Ordinal);
     private void Refusal(ShaperRefusal refusal) { lock (gate) if (refusal.Id == pending) { pending = 0; Message = refusal.Text; } }
     private void Grant(ShaperGrant _)
     {
@@ -91,7 +95,7 @@ public sealed class TuningClientRuntime : IShaperClientFeature
 public sealed class TuningPanelTab : IShaperPanelTab
 {
     public ShaperTabs Tab => ShaperTabs.Tuning;
-    public string Title => "Tool tuning";
+    public string Title => ShaperLocale.Get("tools.tuning.name");
     private int page;
     public int Order => 90;
     private IShaperSession? previousSession;
@@ -103,32 +107,32 @@ public sealed class TuningPanelTab : IShaperPanelTab
         if (context.Container is not PanelTabContainer frame) return;
         var ui = frame.Draw; var kit = frame.Kit; var model = TuningClientRuntime.Get(context.Session);
         bool compact = PanelChromeLayout.Compact(frame.Area.Height, kit.Scale);
-        if (!model.Allowed) { PanelLayout.Note(ui, "Ask an admin for access to tool tuning."); return; }
+        if (!model.Allowed) { PanelLayout.Note(ui, ShaperLocale.Get("tuning.no_access")); return; }
         if (!ReferenceEquals(previousSession, context.Session)) { previousSession = context.Session; model.Refresh("server"); }
         TabCardControls.Pages(ui, kit, "tuning.pages", TabCardControls.TuningPages, ref page);
         if (page == 1)
         {
-            PanelLayout.Note(ui, "Bigger pieces are separate entries in the building hammer. Pick a picture to see its sizes.");
+            PanelLayout.Note(ui, ShaperLocale.Get("tuning.shapes.intro"));
             DrawShapes(ui);
             return;
         }
         var values = model.Values;
         bool group = model.Tier != "server";
         if (values is not null) Adopt(values);
-        if (PanelLayout.Button(ui, kit, "Preview value##tuning.value", UiButtonKind.Primary, disabled: values is null))
+        if (PanelLayout.Button(ui, kit, ShaperLocale.Get("tuning.preview_value") + "##tuning.value", UiButtonKind.Primary, disabled: values is null))
             frame.Preview(model.Draft(field, "value", candidate));
-        if (group && PanelLayout.Button(ui, kit, "Preview group switch##tuning.override", disabled: values is null, beside: true))
+        if (group && PanelLayout.Button(ui, kit, ShaperLocale.Get("tuning.preview_switch") + "##tuning.override", disabled: values is null, beside: true))
             frame.Preview(model.Draft(field, "override", own ? "1" : "0"));
-        if (!compact) PanelLayout.Note(ui, model.Tier + " · " + Label(field));
+        if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.heading", TierWord(model.Tier), Label(field)));
         // Short chips replace eleven full-width list rows. At narrow widths these are single choice menus.
         int tierIndex = Math.Max(0, TuningFields.Tiers.ToList().IndexOf(model.Tier));
-        string[] tiers = TuningFields.Tiers.Select(t => char.ToUpperInvariant(t[0]) + t[1..]).ToArray();
+        string[] tiers = TuningFields.Tiers.Select(TierName).ToArray();
         bool changedTier;
         if (compact) { ui.NextItemWidth(kit.U(160)); changedTier = ui.Combo("##tuning.tier", ref tierIndex, tiers); }
         else changedTier = TabCardControls.Pages(ui, kit, "tuning.tier", tiers, ref tierIndex);
         if (changedTier) model.Refresh(TuningFields.Tiers[tierIndex]);
         int fieldIndex = Math.Max(0, TuningFields.All.ToList().IndexOf(field));
-        string[] fields = ["Pickaxe", "Rake", "Overgrowth", "Decay", "Mining", "Shroud"];
+        string[] fields = TuningFields.All.Select(ShortLabel).ToArray();
         bool changedField;
         if (compact)
         {
@@ -137,35 +141,35 @@ public sealed class TuningPanelTab : IShaperPanelTab
         }
         else changedField = TabCardControls.Pages(ui, kit, "tuning.field", fields, ref fieldIndex);
         if (changedField) field = TuningFields.All[fieldIndex];
-        if (PanelLayout.Button(ui, kit, "Refresh##tuning.refresh", beside: compact)) model.Refresh(model.Tier);
+        if (PanelLayout.Button(ui, kit, ShaperLocale.Get("panel.refresh") + "##tuning.refresh", beside: compact)) model.Refresh(model.Tier);
         values = model.Values;
         if (values is null) { PanelLayout.Note(ui, model.Message); return; }
         Adopt(values);
         group = model.Tier != "server";
         if (!compact) ui.SectionDivider(Label(field));
-        if (!compact) PanelLayout.Note(ui, "Enter saves the preview; Esc drops it. Tool tuning has no undo.");
+        if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.keys"));
         if (group)
         {
-            ui.Toggle("Use this group's own value", ref own);
-            if (!compact) PanelLayout.Note(ui, "Save the group switch separately. Off uses the server value; the value below stays stored for later.");
+            ui.Toggle(ShaperLocale.Get("tuning.own_value"), ref own);
+            if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.own_value_note"));
         }
         if (field is "mineAnyMaterial" or "buildInShroud")
         {
             bool on = candidate.Equals("true", StringComparison.OrdinalIgnoreCase) || candidate == "1";
             if (ui.Toggle(Label(field), ref on)) candidate = on ? "1" : "0";
             if (!values.GetBool(field == "mineAnyMaterial" ? "mineAllowed" : "shroudAllowed"))
-                PanelLayout.Note(ui, "Kiln's server rules have this switched off. Saving On here cannot override that rule.");
+                PanelLayout.Note(ui, ShaperLocale.Get("tuning.rule_off"));
         }
         else
         {
             float n = float.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : 1;
-            TabCardControls.Number(ui, kit, "tuning.value", "Size multiplier", ref n, 1, 4, .25f, "×%.2f");
+            TabCardControls.Number(ui, kit, "tuning.value", ShaperLocale.Get("tuning.multiplier"), ref n, 1, 4, .25f, "×%.2f");
             n = Math.Clamp(MathF.Round(n * 4) / 4, 1, 4);
             candidate = n.ToString(CultureInfo.InvariantCulture);
-            PanelLayout.Note(ui, $"Kiln's server limit is ×{values.GetDouble("max", 4):0.##}. Higher saved values are limited to that size.");
+            PanelLayout.Note(ui, ShaperLocale.Get("tuning.limit", values.GetDouble("max", 4)));
         }
-        if (compact) PanelLayout.Note(ui, "Enter saves the preview; Esc drops it. Tool tuning has no undo.");
-        PanelLayout.Note(ui, (group ? "This group's active value: " : "Server's active value: ") + values.GetString(field + ".effective"));
+        if (compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.keys"));
+        PanelLayout.Note(ui, group ? ShaperLocale.Get("tuning.active_group", values.GetString(field + ".effective")) : ShaperLocale.Get("tuning.active_server", values.GetString(field + ".effective")));
         PanelLayout.Note(ui, model.Message);
     }
     private void Adopt(ShaperArgs values)
@@ -189,17 +193,35 @@ public sealed class TuningPanelTab : IShaperPanelTab
         }
         if (shapes.FirstOrDefault(s => s.Id == selectedShape) is { } selected)
             foreach (var d in ScaledShapes.Definitions.Where(d => d.Of == selected.Id))
-                ui.TextWrapped(selected.WhyNotScale(d.Scale) is { } why ? $"×{d.Scale}: {why}" : $"{selected.DisplayName} ×{d.Scale} — choose this entry in the building hammer.");
-        if (!WorldTables.ScaledShapesAvailable) ui.TextWrapped("Bigger hammer pieces are still loading or unavailable on this game version.");
+                ui.TextWrapped(selected.WhyNotScale(d.Scale) is { } why ? $"×{d.Scale}: {why}" : ShaperLocale.Get("tuning.shapes.entry", selected.DisplayName, d.Scale));
+        if (!WorldTables.ScaledShapesAvailable) ui.TextWrapped(ShaperLocale.Get("tuning.shapes.unavailable"));
     }
     public static string Label(string f) => f switch
     {
-        "digRadius" => "Pickaxe size and damage",
-        "rakeRadius" => "Rake strength",
-        "overgrowthRadius" => "Overgrowth strength",
-        "decayRadius" => "Decay strength",
-        "mineAnyMaterial" => "Mine any material",
-        "buildInShroud" => "Build in the shroud",
+        "digRadius" => ShaperLocale.Get("tuning.fields.dig_radius"),
+        "rakeRadius" => ShaperLocale.Get("tuning.fields.rake_radius"),
+        "overgrowthRadius" => ShaperLocale.Get("tuning.fields.overgrowth_radius"),
+        "decayRadius" => ShaperLocale.Get("tuning.fields.decay_radius"),
+        "mineAnyMaterial" => ShaperLocale.Get("tuning.fields.mine_any_material"),
+        "buildInShroud" => ShaperLocale.Get("tuning.fields.build_in_shroud"),
         _ => f,
     };
+
+    /// <summary>A setting's one word on its chip ("Pickaxe").</summary>
+    private static string ShortLabel(string f) => f switch
+    {
+        "digRadius" => ShaperLocale.Get("tuning.fields_short.dig_radius"),
+        "rakeRadius" => ShaperLocale.Get("tuning.fields_short.rake_radius"),
+        "overgrowthRadius" => ShaperLocale.Get("tuning.fields_short.overgrowth_radius"),
+        "decayRadius" => ShaperLocale.Get("tuning.fields_short.decay_radius"),
+        "mineAnyMaterial" => ShaperLocale.Get("tuning.fields_short.mine_any_material"),
+        "buildInShroud" => ShaperLocale.Get("tuning.fields_short.build_in_shroud"),
+        _ => f,
+    };
+
+    /// <summary>A group's name on its chip ("Admin"); the tier word itself is what /sh tuning takes.</summary>
+    private static string TierName(string tier) => ShaperLocale.Get("tuning.tiers." + tier); // text-keys: tuning.tiers.*
+
+    /// <summary>A group's name inside a line ("admin").</summary>
+    internal static string TierWord(string tier) => ShaperLocale.Get("tuning.tier_words." + tier); // text-keys: tuning.tier_words.*
 }

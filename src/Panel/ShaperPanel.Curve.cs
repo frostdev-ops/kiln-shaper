@@ -18,41 +18,41 @@ public sealed partial class ShaperPanel
         var held = s.Selection is { Shape: SelectionShape.Curve, Curve: { } c } ? c : null;
         var look = CurveLook.Of(held, curveSliders.Section);
         if (held is null)
-            PanelLayout.Note(ui, "Left click where the curve should go, point by point, or hold and sweep to draw it. Right click moves the nearest point.");
+            PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.how_first"));
         else
         {
             PanelLayout.Note(ui, CurveLook.Status(held, s.Cells));
-            PanelLayout.Note(ui, "Left click adds a point; hold and sweep to draw. Right click moves the nearest point. Shift + left click removes the last one.");
+            PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.how"));
         }
-        ui.SectionDivider("Shape");
-        if (Chip(ui, "curve.round", "Round tube", !look.Flat)) { curveSliders.Section = "round"; RequestFromUi("curve", new ShaperArgs().Set("#0", "round")); }
-        if (Chip(ui, "curve.flat", "Flat road or wall", look.Flat, beside: true)) { curveSliders.Section = "flat"; RequestFromUi("curve", new ShaperArgs().Set("#0", "flat")); }
+        ui.SectionDivider(ShaperLocale.Get("panel.curve.shape_heading"));
+        if (Chip(ui, "curve.round", ShaperLocale.Get("panel.curve.round"), !look.Flat)) { curveSliders.Section = "round"; RequestFromUi("curve", new ShaperArgs().Set("#0", "round")); }
+        if (Chip(ui, "curve.flat", ShaperLocale.Get("panel.curve.flat"), look.Flat, beside: true)) { curveSliders.Section = "flat"; RequestFromUi("curve", new ShaperArgs().Set("#0", "flat")); }
         long now = Environment.TickCount64;
         curveSliders.Adopt(look, now);
         if (look.Flat)
         {
             float w = (float)curveSliders.Width, h = (float)curveSliders.Height;
-            if (TabCardControls.Number(ui, k, "curve.width", "Width (cells)", ref w, (float)CoreCurve.MinWidth, (float)CoreCurve.MaxWidth, 1, "%.0f"))
+            if (TabCardControls.Number(ui, k, "curve.width", ShaperLocale.Get("panel.curve.width"), ref w, (float)CoreCurve.MinWidth, (float)CoreCurve.MaxWidth, 1, "%.0f"))
                 curveSliders.Change("width", MathF.Round(w), now);
-            if (TabCardControls.Number(ui, k, "curve.height", "Height (cells)", ref h, (float)CoreCurve.MinHeight, (float)CoreCurve.MaxHeight, 1, "%.0f"))
+            if (TabCardControls.Number(ui, k, "curve.height", ShaperLocale.Get("panel.curve.height"), ref h, (float)CoreCurve.MinHeight, (float)CoreCurve.MaxHeight, 1, "%.0f"))
                 curveSliders.Change("height", MathF.Round(h), now);
         }
         else
         {
             float r = (float)curveSliders.Radius;
-            if (TabCardControls.Number(ui, k, "curve.radius", "Radius (cells)", ref r, (float)CoreCurve.MinRadius, (float)CoreCurve.MaxRadius, 0.5f, "%.1f"))
+            if (TabCardControls.Number(ui, k, "curve.radius", ShaperLocale.Get("panel.curve.radius"), ref r, (float)CoreCurve.MinRadius, (float)CoreCurve.MaxRadius, 0.5f, "%.1f"))
                 curveSliders.Change("radius", MathF.Round(r * 2) / 2, now);
         }
         if (cellSize > 0) PanelLayout.Note(ui, CurveLook.Metres(look.Flat, curveSliders.Radius, curveSliders.Width, curveSliders.Height, cellSize));
         if (curveSliders.Due(now) is { } send) RequestFromUi("curve", send);
-        ui.SectionDivider("Points");
+        ui.SectionDivider(ShaperLocale.Get("panel.curve.points_heading"));
         int points = held?.Points.Count ?? 0;
         bool closed = held?.Closed == true;
-        if (points < 3) PanelLayout.Note(ui, points == 0 ? "No points yet. G returns to the world so you can draw. A loop needs at least 3 points." : $"Add {3 - points} more point{(points == 2 ? "" : "s")} to close a loop.");
-        if (Chip(ui, "curve.loop", closed ? "Open the loop" : "Close the loop", closed, disabled: points < 3))
+        if (points < 3) PanelLayout.Note(ui, points == 0 ? ShaperLocale.Get("panel.curve.no_points") : points == 2 ? ShaperLocale.Get("panel.curve.one_more") : ShaperLocale.Get("panel.curve.more", 3 - points));
+        if (Chip(ui, "curve.loop", closed ? ShaperLocale.Get("panel.curve.open_loop") : ShaperLocale.Get("panel.curve.close_loop"), closed, disabled: points < 3))
             RequestFromUi("curve", new ShaperArgs().Set("#0", closed ? "open" : "close"));
-        if (Chip(ui, "curve.undo", "Remove the last point", disabled: points == 0, beside: true)) RequestFromUi("curve", new ShaperArgs().Set("#0", "undo"));
-        if (Chip(ui, "curve.clear", "Start over", disabled: points == 0, beside: true)) { Drop(); RequestFromUi("curve", new ShaperArgs().Set("#0", "clear")); }
+        if (Chip(ui, "curve.undo", ShaperLocale.Get("panel.curve.undo"), disabled: points == 0, beside: true)) RequestFromUi("curve", new ShaperArgs().Set("#0", "undo"));
+        if (Chip(ui, "curve.clear", ShaperLocale.Get("panel.curve.clear"), disabled: points == 0, beside: true)) { Drop(); RequestFromUi("curve", new ShaperArgs().Set("#0", "clear")); }
     }
 }
 
@@ -67,13 +67,14 @@ public readonly record struct CurveLook(bool Flat, double Radius, double Width, 
         : new(picked == "flat", CoreCurve.DefaultRadius, CoreCurve.DefaultWidth, CoreCurve.DefaultHeight);
 
     /// <summary>"5 points · open loop · 1,234 cells".</summary>
-    public static string Status(CurveWire held, long cells) => string.Create(CultureInfo.InvariantCulture,
-        $"{held.Points.Count} point{(held.Points.Count == 1 ? "" : "s")} · {(held.Closed ? "a loop" : "open")} · {cells:N0} cells");
+    public static string Status(CurveWire held, long cells) => ShaperLocale.Get("panel.curve.status",
+        held.Points.Count == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", held.Points.Count),
+        held.Closed ? ShaperLocale.Get("panel.curve.state_loop") : ShaperLocale.Get("panel.curve.state_open"), cells);
 
     /// <summary>"1.5 m across" for a round curve, "3 m wide and 0.5 m tall" for a flat one.</summary>
     public static string Metres(bool flat, double radius, double width, double height, double cellSize) => flat
-        ? string.Create(CultureInfo.InvariantCulture, $"{width * cellSize:0.##} m wide and {height * cellSize:0.##} m tall")
-        : string.Create(CultureInfo.InvariantCulture, $"{radius * 2 * cellSize:0.##} m across");
+        ? ShaperLocale.Get("panel.curve.metres_flat", width * cellSize, height * cellSize)
+        : ShaperLocale.Get("panel.curve.metres_round", radius * 2 * cellSize);
 }
 
 /// <summary>The Curve part's sliders: they follow the held curve until the player drags one, then send the new value at

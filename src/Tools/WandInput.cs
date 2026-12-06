@@ -18,7 +18,7 @@ public static class WandInput
     /// bound to (where Kiln can).</summary>
     public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd) => new()
     {
-        DisplayName = "Kiln Shaper wand",
+        DisplayName = ShaperLocale.Get("ops.held.wand_input"),
         Pointer = true,
         Wheel = false,
         Hotbar = false,
@@ -55,10 +55,10 @@ public static class WandInput
     public static string HudLine(ShaperSelectionState s)
     {
         if (s.Selection is { } w)
-            return $"Shaper Wand · {SelectionDisplay.Label(w.Bounds)} · Left/right click: move a corner · Shift+wheel: grow or shrink";
-        if (s.Pos1 is not null && s.Pos2 is null) return "Shaper Wand · one corner set · Right click: corner 2";
-        if (s.Pos2 is not null && s.Pos1 is null) return "Shaper Wand · one corner set · Left click: corner 1";
-        return "Shaper Wand · nothing selected · Left click: corner 1 · Right click: corner 2";
+            return ShaperLocale.Get("ops.held.wand_hud.selected", SelectionDisplay.Label(w.Bounds));
+        if (s.Pos1 is not null && s.Pos2 is null) return ShaperLocale.Get("ops.held.wand_hud.corner1_set");
+        if (s.Pos2 is not null && s.Pos1 is null) return ShaperLocale.Get("ops.held.wand_hud.corner2_set");
+        return ShaperLocale.Get("ops.held.wand_hud.nothing");
     }
 
     /// <summary>The wand's hint row (panel-fix, <see cref="KilnShaper.Client.ShaperHints"/>): Corner 1 and Corner 2 on the
@@ -66,11 +66,15 @@ public static class WandInput
     /// selected", "6 × 4 × 10 cells").</summary>
     public static KilnShaper.Client.ShaperHintRow Hints(ShaperSelectionState s, string modeKey)
     {
-        var hints = new List<KilnShaper.Client.ShaperHint> { KilnShaper.Client.ShaperHint.Left("Corner 1"), KilnShaper.Client.ShaperHint.Right("Corner 2") };
-        if (s.Selection is not null) hints.Add(KilnShaper.Client.ShaperHint.Wheel("Grow", "Shift"));
-        hints.Add(KilnShaper.Client.ShaperHint.Press(string.IsNullOrWhiteSpace(modeKey) ? "T" : modeKey, "Shaper mode"));
+        var hints = new List<KilnShaper.Client.ShaperHint>
+        {
+            KilnShaper.Client.ShaperHint.Left(ShaperLocale.Get("ops.held.corner1")),
+            KilnShaper.Client.ShaperHint.Right(ShaperLocale.Get("ops.held.corner2")),
+        };
+        if (s.Selection is not null) hints.Add(KilnShaper.Client.ShaperHint.Wheel(ShaperLocale.Get("ops.held.grow"), "Shift"));
+        hints.Add(KilnShaper.Client.ShaperHint.Press(string.IsNullOrWhiteSpace(modeKey) ? "T" : modeKey, ShaperLocale.Get("ops.held.shaper_mode")));
         string status = s.Selection is { } w ? SelectionDisplay.Label(w.Bounds)
-            : s.Pos1 is not null || s.Pos2 is not null ? "One corner set" : "Nothing selected";
+            : s.Pos1 is not null || s.Pos2 is not null ? ShaperLocale.Get("ops.held.one_corner") : ShaperLocale.Get("ops.held.nothing_selected");
         return new(hints, status, KilnShaper.Client.ShaperHints.WandPriority);
     }
     /// <summary>s7-curve: the wand's hint row while a feature's tool has it (curve points): the tool's words, then the mode
@@ -80,10 +84,10 @@ public static class WandInput
         var hints = new List<KilnShaper.Client.ShaperHint>();
         if (tool.Hints is { Count: > 0 } own) hints.AddRange(own);
         else hints.Add(KilnShaper.Client.ShaperHint.Left(tool.Name));
-        hints.Add(KilnShaper.Client.ShaperHint.Press(string.IsNullOrWhiteSpace(modeKey) ? "T" : modeKey, "Shaper mode"));
+        hints.Add(KilnShaper.Client.ShaperHint.Press(string.IsNullOrWhiteSpace(modeKey) ? "T" : modeKey, ShaperLocale.Get("ops.held.shaper_mode")));
         string status = s.Selection is { Shape: SelectionShape.Curve, Curve: { } c }
-            ? $"Curve · {c.Points.Count} point{(c.Points.Count == 1 ? "" : "s")}"
-            : s.Selection is { } w ? SelectionDisplay.Label(w.Bounds) : $"{tool.Name}: nothing yet";
+            ? c.Points.Count == 1 ? ShaperLocale.Get("ops.held.curve_points_one", c.Points.Count) : ShaperLocale.Get("ops.held.curve_points_other", c.Points.Count)
+            : s.Selection is { } w ? SelectionDisplay.Label(w.Bounds) : ShaperLocale.Get("ops.held.tool_nothing_yet", tool.Name);
         return new(hints, status, KilnShaper.Client.ShaperHints.WandPriority);
     }
 }
@@ -143,7 +147,7 @@ internal sealed class WandController : IDisposable
         this.hints = hints;
         this.showHud = showHud;
         this.board = board ?? KilnShaper.Client.ShaperHints.Board;
-        input = new HeldInput("Shaper Wand", inputs ?? KilnToolInput.Instance, hold => WandInput.Options(hold, OnKey, OnEnd), OnListen, log);
+        input = new HeldInput(ShaperWandItem.Item.DisplayName, inputs ?? KilnToolInput.Instance, hold => WandInput.Options(hold, OnKey, OnEnd), OnListen, log);
     }
 
     /// <summary>The wand's row is on the hint board.</summary>

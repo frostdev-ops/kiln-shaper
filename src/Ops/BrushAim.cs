@@ -33,7 +33,10 @@ public static class BrushAim
     public const int MaxLift = 256;
 
     /// <summary>The answer when the ray meets nothing within reach.</summary>
-    public const string NothingHit = "Aim at the ground to brush.";
+    public static string NothingHit => NothingHitIn(ShaperLocale.English);
+
+    /// <summary><see cref="NothingHit"/> in <paramref name="language"/> (the player's).</summary>
+    public static string NothingHitIn(string? language) => ShaperLocale.In(language, "ops.brush.nothing_hit");
 
     /// <summary>Result data of a brush dab or preview: the centre cell it landed on, "x,y,z" in whole cells (not metres; the
     /// cell's middle in metres is <c>ShaperGrid.CenterOf</c>), lift included.</summary>

@@ -59,16 +59,16 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
         // Crucible never puts 0 or 1 in a code (nor I, L, O, U, which the shared parser already refuses)
         return compact.Length == 10 && !compact.AsSpan(2).ContainsAny('0', '1') && SchematicShareCodes.TryNormalize(compact, out canonical);
     }
-    public static string Code(string text) => TryCode(text, out var code) ? code : throw new InvalidDataException("That isn't a Crucible code. Crucible codes look like KS-7H2K-9M3P.");
+    public static string Code(string text) => TryCode(text, out var code) ? code : throw new InvalidDataException(ShaperLocale.Get("share.crucible.not_a_code"));
     /// <summary>A blueprint's page on Crucible.</summary>
     public static string PageOf(string code) => BlueprintsPage + "/" + Code(code);
     /// <summary>Who can open one of your shares, in plain words (null when Crucible didn't say).</summary>
     public static string? StateText(string? state) => state switch
     {
-        "public" => "Listed on Crucible",
-        "link" => "Only people with the code",
-        "hidden" => "Hidden while the Kiln team looks at reports",
-        "removed" => "Taken down by the Kiln team",
+        "public" => ShaperLocale.Get("share.crucible.state.public"),
+        "link" => ShaperLocale.Get("share.crucible.state.link"),
+        "hidden" => ShaperLocale.Get("share.crucible.state.hidden"),
+        "removed" => ShaperLocale.Get("share.crucible.state.removed"),
         _ => null,
     };
 
@@ -77,7 +77,7 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     {
         string? key = await (sessions ?? new UnavailableShareSessionProvider()).GetSessionAsync(cancel).ConfigureAwait(false);
         if (key is not null && (key.Length != 43 || key.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')))
-            throw new ShareGalleryException("Sign in again in the Kiln Launcher.");
+            throw new ShareGalleryException(ShaperLocale.Get("share.crucible.sign_in_again"));
         return key;
     }
     public async Task<byte[]> FetchAsync(string code, CancellationToken cancel)
@@ -96,20 +96,20 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     public async Task<ShareReceipt> ShareAsync(byte[] bytes, string name, IReadOnlyList<string> tags, byte[] thumbnail, CancellationToken cancel)
     {
         ShareFiles.Validate(bytes);
-        if (name.Trim().Length is < 1 or > 100 || tags.Count > 8 || tags.Any(t => !AllowedTags.Contains(t))) throw new InvalidDataException("Choose a short name and up to eight blueprint tags.");
-        if (thumbnail.Length > 512 << 10) throw new InvalidDataException("The blueprint picture is too large.");
+        if (name.Trim().Length is < 1 or > 100 || tags.Count > 8 || tags.Any(t => !AllowedTags.Contains(t))) throw new InvalidDataException(ShaperLocale.Get("share.crucible.name_and_tags"));
+        if (thumbnail.Length > 512 << 10) throw new InvalidDataException(ShaperLocale.Get("share.crucible.picture_too_large"));
         var body = JsonSerializer.SerializeToUtf8Bytes(new { name = name.Trim(), description = "", tags, file = Convert.ToBase64String(bytes), thumbnail = Convert.ToBase64String(thumbnail) });
         string? session = await Session(cancel).ConfigureAwait(false);
         var time = UploadTimeout(body.Length);
         if (session is not null)
         {
             string code = ReadCode(await ReadAsync(HttpMethod.Post, Api, body, new("Bearer", session), 512 << 10, cancel, time).ConfigureAwait(false));
-            return new(code, "Shared on Crucible. Anyone with this Crucible code can open it. To show it to everyone, open its Crucible page and choose List it for everyone.");
+            return new(code, ShaperLocale.Get("share.crucible.shared_signed_in"));
         }
         string key;
         try { key = owners.Begin(name.Trim()); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { throw new ShareGalleryException("The remove key couldn't be saved, so nothing was shared. Check that Kiln's settings folder can be written."); }
+        { throw new ShareGalleryException(ShaperLocale.Get("share.crucible.key_not_saved")); }
         string made;
         try { made = ReadCode(await ReadAsync(HttpMethod.Post, AnonymousApi, body, new("CrucibleOwner", key), 512 << 10, cancel, time).ConfigureAwait(false)); }
         catch (ShareGalleryException e) when (NoShareMade(e))
@@ -118,11 +118,11 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
             try { owners.Forget(key); } catch (Exception f) when (f is IOException or UnauthorizedAccessException) { }
             throw;
         }
-        const string Words = "Shared on Crucible. Anyone with this Crucible code can open it. It isn't listed for everyone: to list it, sign in on Crucible's Blueprints page and share the file there.";
+        string words = ShaperLocale.Get("share.crucible.shared_anonymous");
         try { owners.Bind(key, made); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { return new(made, Words + " The remove key couldn't be saved, so it can't be removed from this game.", Anonymous: true); }
-        return new(made, Words, Anonymous: true);
+        { return new(made, words + " " + ShaperLocale.Get("share.crucible.key_lost"), Anonymous: true); }
+        return new(made, words, Anonymous: true);
     }
     /// <summary>True when Crucible's answer means it made no share: a 4xx, or its own 503 "unavailable". A 502, 504 or
     /// other 5xx, a timeout or a lost connection may have come after Crucible made it, so its key stays.</summary>
@@ -138,7 +138,7 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
         string? key = owners.KeyFor(code);
         string? session = key is null ? await Session(cancel).ConfigureAwait(false) : null;
         if (key is null && session is null)
-            throw new ShareGalleryException("Only the game that shared it can remove it here. If you shared it while signed in, remove it on its Crucible page.");
+            throw new ShareGalleryException(ShaperLocale.Get("share.crucible.only_this_game"));
         bool removed = true;
         try
         {
@@ -157,7 +157,7 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     public async Task<ShareGalleryPage> BrowseAsync(string search, string? tag, int offset, CancellationToken cancel)
     {
         if (search.Length > 200 || offset < 0 || offset % PageSize != 0 || offset / PageSize >= LastPage || tag is not null && !AllowedTags.Contains(tag))
-            throw new InvalidDataException("Choose a blueprint tag or a shorter search.");
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.tag_or_search"));
         int page = offset / PageSize + 1;
         string query = "?q=" + Uri.EscapeDataString(search) + "&sort=new&page=" + page + (tag is null ? "" : "&tags=" + tag);
         return ParsePage(await ReadAsync(HttpMethod.Get, Api + query, null, null, 512 << 10, cancel).ConfigureAwait(false), PageSize, page);
@@ -165,7 +165,7 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     /// <summary>The signed-in account's shares (newest 100, all states).</summary>
     public async Task<ShareGalleryPage> OwnAsync(CancellationToken cancel)
     {
-        string key = await Session(cancel).ConfigureAwait(false) ?? throw new ShareGalleryException("Sign in in the Kiln Launcher to see what you shared.");
+        string key = await Session(cancel).ConfigureAwait(false) ?? throw new ShareGalleryException(ShaperLocale.Get("share.crucible.sign_in_to_see"));
         return ParsePage(await ReadAsync(HttpMethod.Get, Api + "/me", null, new("Bearer", key), 512 << 10, cancel).ConfigureAwait(false), 100, null);
     }
     private static string ReadCode(byte[] response)
@@ -176,18 +176,18 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     private static ShareGalleryPage ParsePage(byte[] bytes, int max, int? page)
     {
         using var json = JsonDocument.Parse(bytes); var root = json.RootElement; var items = root.GetProperty("blueprints");
-        if (items.GetArrayLength() > max) throw new InvalidDataException("Crucible sent too many blueprints.");
+        if (items.GetArrayLength() > max) throw new InvalidDataException(ShaperLocale.Get("share.crucible.too_many"));
         var rows = new List<ShareGalleryEntry>();
         foreach (var item in items.EnumerateArray())
         {
             var size = item.GetProperty("size");
-            if (size.GetArrayLength() != 3) throw new InvalidDataException("Crucible sent an invalid blueprint size.");
+            if (size.GetArrayLength() != 3) throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_size"));
             var dimensions = new SchematicSize(size[0].GetInt32(), size[1].GetInt32(), size[2].GetInt32());
             int props = item.GetProperty("propCount").GetInt32();
             // s8-1218: no size cap, only a well-formed size (positive axes, a count whose two-byte cells fit a long, as a file's
             // header must) and object count.
             if (dimensions.X <= 0 || dimensions.Y <= 0 || dimensions.Z <= 0 || (long)dimensions.X * dimensions.Y > long.MaxValue / 2 / dimensions.Z || props < 0)
-                throw new InvalidDataException("Crucible sent an invalid blueprint size.");
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_size"));
             rows.Add(new(Code(Text(item.GetProperty("code"), 20)), Text(item.GetProperty("name"), 100), Text(item.GetProperty("author").GetProperty("name"), 100),
                 dimensions, props, item.GetProperty("tags").EnumerateArray().Take(8).Select(t => Text(t, 40)).ToArray(),
                 Math.Max(0, item.GetProperty("downloads").GetInt64()), item.TryGetProperty("state", out var state) ? Text(state, 20) : null));
@@ -199,7 +199,7 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     private static string Text(JsonElement element, int max)
     {
         string text = element.GetString() ?? "";
-        if (text.Length > max || text.Any(char.IsControl)) throw new InvalidDataException("Crucible sent invalid text.");
+        if (text.Length > max || text.Any(char.IsControl)) throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_text"));
         return text;
     }
     private async Task<byte[]> ReadAsync(HttpMethod method, string url, byte[]? body, AuthenticationHeaderValue? auth, int max, CancellationToken cancel, TimeSpan? time = null)
@@ -216,13 +216,13 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
                 var (said, error) = await SaidAsync(response, timeout.Token).ConfigureAwait(false);
                 throw new ShareGalleryException(Known(error) ?? said ?? Plain(response.StatusCode), response.StatusCode, error);
             }
-            if (response.Content.Headers.ContentLength > max) throw new InvalidDataException("The blueprint from Crucible is too large.");
-            return await BoundedAsync(response, max, timeout.Token).ConfigureAwait(false) ?? throw new InvalidDataException("The blueprint from Crucible is too large.");
+            if (response.Content.Headers.ContentLength > max) throw new InvalidDataException(ShaperLocale.Get("share.crucible.too_large"));
+            return await BoundedAsync(response, max, timeout.Token).ConfigureAwait(false) ?? throw new InvalidDataException(ShaperLocale.Get("share.crucible.too_large"));
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
-        { throw new ShareGalleryException("Crucible took too long to answer. Check your connection and try again."); }
+        { throw new ShareGalleryException(ShaperLocale.Get("share.crucible.too_slow")); }
         catch (HttpRequestException)
-        { throw new ShareGalleryException("Crucible can't be reached. Check your connection and try again."); }
+        { throw new ShareGalleryException(ShaperLocale.Get("share.crucible.unreachable")); }
     }
     private static async Task<byte[]?> BoundedAsync(HttpResponseMessage response, int max, CancellationToken cancel)
     {
@@ -253,23 +253,23 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     /// <summary>Crucible's newer refusals, in this game's words (its own text may talk about the website).</summary>
     private static string? Known(string? error) => error switch
     {
-        "under-review" => "It can't be listed for everyone while the Kiln team looks at reports about it.",
-        "quota" => "Your Crucible space is full (20 GB). Remove builds you no longer share to make room.",
-        "slow-down" => "Crucible is busy taking other builds. Try again in a minute.",
+        "under-review" => ShaperLocale.Get("share.crucible.under_review"),
+        "quota" => ShaperLocale.Get("share.crucible.quota"),
+        "slow-down" => ShaperLocale.Get("share.crucible.slow_down"),
         _ => null,
     };
     private static string Plain(HttpStatusCode status) => status switch
     {
         HttpStatusCode.Conflict => Known("under-review")!,
-        HttpStatusCode.NotFound => "No blueprint has this Crucible code. Check the code; a blueprint can also be hidden while the Kiln team looks at reports.",
-        HttpStatusCode.Gone => "This blueprint was removed from Crucible.",
-        HttpStatusCode.Unauthorized => "Sign in again in the Kiln Launcher.",
-        HttpStatusCode.Forbidden => "This account can't share on Crucible right now.",
-        HttpStatusCode.RequestEntityTooLarge => "This blueprint is too big to share on Crucible (8 MB at most).",
-        HttpStatusCode.UnprocessableEntity => "Crucible could not read this blueprint.",
-        HttpStatusCode.UnavailableForLegalReasons => "Crucible doesn't take this blueprint.",
-        HttpStatusCode.TooManyRequests => "Too many requests to Crucible. Wait a little, then try again.",
-        HttpStatusCode.ServiceUnavailable => "Crucible is busy or down. Try again in a few minutes.",
-        _ => "Crucible could not do that right now. Try again later.",
+        HttpStatusCode.NotFound => ShaperLocale.Get("share.crucible.not_found"),
+        HttpStatusCode.Gone => ShaperLocale.Get("share.crucible.gone"),
+        HttpStatusCode.Unauthorized => ShaperLocale.Get("share.crucible.sign_in_again"),
+        HttpStatusCode.Forbidden => ShaperLocale.Get("share.crucible.forbidden"),
+        HttpStatusCode.RequestEntityTooLarge => ShaperLocale.Get("share.crucible.too_big"),
+        HttpStatusCode.UnprocessableEntity => ShaperLocale.Get("share.crucible.unreadable"),
+        HttpStatusCode.UnavailableForLegalReasons => ShaperLocale.Get("share.crucible.refused"),
+        HttpStatusCode.TooManyRequests => ShaperLocale.Get("share.crucible.too_many_requests"),
+        HttpStatusCode.ServiceUnavailable => ShaperLocale.Get("share.crucible.busy"),
+        _ => ShaperLocale.Get("share.crucible.failed"),
     };
 }

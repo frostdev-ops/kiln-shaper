@@ -2,6 +2,7 @@ using System.Numerics;
 using Kiln;
 using KilnShaper.Core.Clipboard;
 using KilnShaper.Core.Schematics;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
@@ -35,7 +36,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     private static string Name(ShaperArgs args)
     {
         string name = NameWord(args).Replace('_', ' ').Trim().ToLowerInvariant();
-        if (!MemorySchematicInbox.ValidName(name)) throw new ArgumentException("Give the blueprint a short name, with _ for spaces.");
+        if (!MemorySchematicInbox.ValidName(name)) throw new TextArgumentException(TextRef.Of("ops.schem.bad_name"));
         return name;
     }
     public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
@@ -50,11 +51,11 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 if (action is "load" or "pull") _ = Name(ctx.Args);
                 refusal = null; return OperationFootprint.None;
             }
-            if (action is not ("save" or "paste")) throw new ArgumentException("Choose blueprint list, save, load, paste or pull.");
+            if (action is not ("save" or "paste")) throw new TextArgumentException(TextRef.Of("ops.schem.bad_action"));
             _ = Name(ctx.Args);
             return base.Footprint(ctx, out refusal);
         }
-        catch (ArgumentException e) { refusal = Refusal(e); return OperationFootprint.None; }
+        catch (ArgumentException e) { refusal = Refusal(e, ctx.Language); return OperationFootprint.None; }
     }
     private sealed record LoadedOffset(SCellPos Value);
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<OperationContext, LoadedOffset> offsets = new();
@@ -77,7 +78,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         var bytes = Bytes(ctx, name);
         if (DecodeCache.TryGet(bytes, out var cached))
         {
-            if (Math.Abs(cached.CellSize - ctx.World.CellSize) > 1e-9) throw new ArgumentException("That blueprint uses a different block size.");
+            if (Math.Abs(cached.CellSize - ctx.World.CellSize) > 1e-9) throw new TextArgumentException(TextRef.Of("ops.schem.other_block_size"));
             return cached;
         }
         var entry = Decode(bytes, ctx.World.CellSize);
@@ -136,9 +137,9 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     private byte[] Bytes(OperationContext ctx, string name)
     {
         if (files.TryGetValue(ctx, out var known) && !ReferenceEquals(known, Missing)) return known;
-        var services = ctx.Services ?? throw new ArgumentException("Blueprints aren't available on this server yet.");
+        var services = ctx.Services ?? throw new TextArgumentException(TextRef.Of("ops.schem.unavailable"));
         return (known is null ? InboxBytes(ctx, name) ?? LibraryBytes(services.Library, name) : null)
-            ?? throw new ArgumentException($"Couldn't find a blueprint called {name.Replace(' ', '_')}. Try blueprint list.");
+            ?? throw new TextArgumentException(TextRef.Of("ops.schem.not_found", name.Replace(' ', '_')));
     }
     /// <summary>The player's inbox (session memory). Tick thread.</summary>
     private static byte[]? InboxBytes(OperationContext ctx, string name)
@@ -163,10 +164,10 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         {
             using var stream = new MemoryStream(bytes, writable: false);
             var header = SchematicHeaders.Read(stream);
-            // A size Kiln's blueprint files can't hold, or one array can't, stops here, before decoding any cells.
-            if (header.CellCount > KilnSchematicCells) throw new ArgumentException(TooBigForKiln);
+            // A size one array can't hold stops here, before decoding any cells (Kiln 32.23 has no cell cap of its own).
+            if (header.CellCount > Array.MaxLength) throw new TextArgumentException(TextRef.Of("ops.schem.too_big", Array.MaxLength));
             ClipboardArgs.CheckBox(new(0, 0, 0, header.Size.X, header.Size.Y, header.Size.Z));
-            if (Math.Abs(header.CellSize - worldCellSize) > 1e-9) throw new ArgumentException("That blueprint uses a different block size.");
+            if (Math.Abs(header.CellSize - worldCellSize) > 1e-9) throw new TextArgumentException(TextRef.Of("ops.schem.other_block_size"));
             stream.Position = 0;
             var schematic = Schematic.Read(stream);
             var offset = FileOffset(schematic);
@@ -192,18 +193,19 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             foreach (var p in props)
                 if (p.Position.X < 0 || p.Position.Y < 0 || p.Position.Z < 0 ||
                     p.Position.X > schematic.SizeX || p.Position.Y > schematic.SizeY || p.Position.Z > schematic.SizeZ)
-                    throw new ArgumentException("An object is outside that blueprint. Choose another file.");
+                    throw new TextArgumentException(TextRef.Of("ops.schem.object_outside"));
             return new DecodeCache.Entry(clipboard, new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ), props, offset, header.CellSize);
         }
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or System.Text.Json.JsonException or FormatException or OverflowException)
         { throw new InvalidDataException("That blueprint couldn't be read.", e); }
     }
-    /// <summary>s8-1218: the most cells Kiln's blueprint file format holds (Kiln.Build's <see cref="Schematic"/>: 4,194,304
-    /// cells). Shaper has no limit of its own; a bigger Blueprint needs Kiln's format to grow (KILN-ASKS).</summary>
-    public const long KilnSchematicCells = 1L << 22;
+    /// <summary>The words for a Blueprint whose cells or file can't fit in one .NET array (<see cref="Array.MaxLength"/>
+    /// cells, about 2 GB of file). Since Kiln 0.2.0-dev.32.23 Kiln.Build's <see cref="Schematic"/> has no cell cap of its
+    /// own (it was 4,194,304 cells), and Shaper has none either: this is the only size a Blueprint refuses.</summary>
+    public static string TooBigForOneBlueprint => TooBigForOneBlueprintIn(ShaperLocale.English);
 
-    /// <summary>The words for a Blueprint over <see cref="KilnSchematicCells"/>.</summary>
-    public const string TooBigForKiln = "Blueprints hold up to 4,194,304 cells for now: that's the most Kiln's blueprint files take. Save a smaller part, or use copy and paste.";
+    /// <summary><see cref="TooBigForOneBlueprint"/> in <paramref name="language"/> (the player's).</summary>
+    public static string TooBigForOneBlueprintIn(string? language) => ShaperLocale.In(language, "ops.schem.too_big", Array.MaxLength);
 
     /// <summary>How far, in cells, a blueprint's saved copy offset may put it beyond the player's own cell. A file is
     /// untrusted: an offset further out (a crafted or odd file) is ignored and the paste starts at the player, as for old
@@ -219,7 +221,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     {
         string name = Name(ctx.Args);
         var bounds = clipboard.Bounds;
-        if (bounds.Count > KilnSchematicCells) return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForKiln);
+        if (bounds.Count > Array.MaxLength) return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language));
         // Kiln's on-disk format has no occupancy bit. Drop stale material on air, but preserve unpainted blocks.
         var cells = clipboard.Cells.ToArray().Select(c => c.IsAir ? Voxel.Air : new Voxel(c.Raw)).ToArray();
         var objects = clipboard.Props.ToArray().Select(p => new SchematicProp(p.Template, "", p.Position * (float)ctx.World.CellSize,
@@ -233,17 +235,25 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         var thumbnailCells = clipboard.Cells.ToArray().Select(c => c.IsAir ? (ushort)0 : (ushort)(c.Raw | (c.Fill == 0 ? 0xff00 : 0))).ToArray();
         var thumbnail = SchematicThumbnails.Render(new(bounds.SizeX, bounds.SizeY, bounds.SizeZ), thumbnailCells, new Dictionary<byte, ThumbnailColor>(),
             clipboard.Props.ToArray().Select(p => new ThumbnailProp(p.Position.X, p.Position.Y, p.Position.Z)).ToArray());
-        using var input = new MemoryStream(schematic.ToBytes());
-        using var output = new MemoryStream();
-        SchematicHeaders.Write(input, output, new ShaperMetadata
+        byte[] file;
+        try
         {
-            Author = ctx.Caller.Name, Created = DateTimeOffset.UtcNow, CellCount = bounds.Count,
-            PropCount = objects.Length, ThumbnailPng = thumbnail.Png, PropScales = sizes.Count > 0 ? sizes : null,
-        });
+            using var input = new MemoryStream(schematic.ToBytes());
+            using var output = new MemoryStream();
+            SchematicHeaders.Write(input, output, new ShaperMetadata
+            {
+                Author = ctx.Caller.Name, Created = DateTimeOffset.UtcNow, CellCount = bounds.Count,
+                PropCount = objects.Length, ThumbnailPng = thumbnail.Png, PropScales = sizes.Count > 0 ? sizes : null,
+            });
+            file = output.ToArray();
+        }
+        // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.
+        catch (IOException) { return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language)); }
         string? earlier = ctx.Services?.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
-        if (ctx.Services?.Schematics.Accept(ctx.Caller.Player, earlier ?? name, output.ToArray()) != true)
-            return OperationOutcome.Refused(RefusalCode.TooLarge, "That blueprint is too large to keep. Select less.");
-        return OperationOutcome.Done($"Saved '{name.Replace(' ', '_')}'" + (earlier is not null ? " (replaced your earlier one)." : $" ({bounds.Count:N0} cells, {objects.Length:N0} objects).") + note,
+        if (ctx.Services?.Schematics.Accept(ctx.Caller.Player, earlier ?? name, file) != true)
+            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.schem.too_large_to_keep"));
+        return OperationOutcome.Done((earlier is not null ? ShaperLocale.In(ctx.Language, "ops.schem.saved_replaced", name.Replace(' ', '_'))
+                : ShaperLocale.In(ctx.Language, "ops.schem.saved", name.Replace(' ', '_'), bounds.Count, objects.Length)) + note,
             data: new ShaperArgs().Set("saved.name", earlier ?? name));
     }
     /// <summary><c>schem pull &lt;name&gt; [library]</c>: the player's client copies a blueprint to the PC (the share
@@ -255,10 +265,10 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         bool library = ctx.Args.GetBool("library") || string.Equals(ctx.Args.Positional(2), "library", StringComparison.OrdinalIgnoreCase);
         string name = library ? typed
             : ctx.Services?.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(typed)) ?? Name(ctx.Args);
-        if (ctx.PreviewOnly) return OperationOutcome.Done($"This copies {SchemNames.Word(name)} to your PC.");
+        if (ctx.PreviewOnly) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.schem.pull_preview", SchemNames.Word(name)));
         var data = new ShaperArgs().Set(ShaperArgs.PositionalKey(0), "pull").Set(ShaperArgs.PositionalKey(1), name)
             .Set("library", library ? "1" : "0").Set(ClientCommand.Key, "schem");
-        return OperationOutcome.Done("Copying the blueprint to your PC...", data: data);
+        return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.schem.pulling"), data: data);
     }
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
@@ -266,7 +276,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         try
         {
             if (action == "save" && ctx.Args.GetBool("clipboard"))
-                return ctx.PreviewOnly ? OperationOutcome.Refused(RefusalCode.NoPreview, "Saving a Blueprint makes no world change. Save it directly.")
+                return ctx.PreviewOnly ? OperationOutcome.Refused(RefusalCode.NoPreview, ShaperLocale.In(ctx.Language, "ops.schem.save_no_preview"))
                     : Captured(ctx, ClipboardStore.Get(ctx), "");
             if (action == "list")
             {
@@ -275,12 +285,12 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 var rows = names.Skip(offset).Take(limit).ToArray();
                 var data = ResultPages.Mark(new ShaperArgs().Set("count", rows.Length).Set("total", names.Count), offset, rows.Length, names.Count);
                 for (int i = 0; i < rows.Length; i++) data.Set($"name.{i}", rows[i]);
-                return OperationOutcome.Done(rows.Length == 0 ? "No blueprints yet. Use blueprint save <name>." : "Blueprints: " + string.Join(", ", rows) + ".", data: data);
+                return OperationOutcome.Done(rows.Length == 0 ? ShaperLocale.In(ctx.Language, "ops.schem.none") : ShaperLocale.In(ctx.Language, "ops.schem.list", string.Join(", ", rows)), data: data);
             }
             if (action == "load")
             {
                 if (SchematicShareCodes.TryDecode(NameWord(ctx.Args), out _))
-                    return ctx.PreviewOnly ? OperationOutcome.Done("This will fetch a shared blueprint. Load it first, then preview its paste.") : ClientCommand.Forward(ctx, "Fetching the shared blueprint...");
+                    return ctx.PreviewOnly ? OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.schem.fetch_preview")) : ClientCommand.Forward(ctx, ShaperLocale.In(ctx.Language, "ops.schem.fetching"));
                 var entry = Load(ctx, Name(ctx.Args));
                 var offset = entry.Offset;
                 bool include = ClipboardArgs.Props(ctx, out string note);
@@ -291,13 +301,15 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                     ClipboardStore.Put(ctx, clipboard, offset);
                 }
                 var at = ClipboardArgs.Target(ctx, offset);
-                return OperationOutcome.Done($"{(ctx.PreviewOnly ? "Ready to load" : "Loaded")} {Name(ctx.Args).Replace(' ', '_')}. Use paste to place it." + note,
-                    data: ctx.PreviewOnly ? PreviewMarkers.Box(new CellBox(at.X, at.Y, at.Z, entry.Size.SizeX, entry.Size.SizeY, entry.Size.SizeZ), ctx.World, "Blueprint") : null);
+                return OperationOutcome.Done((ctx.PreviewOnly ? ShaperLocale.In(ctx.Language, "ops.schem.ready_to_load", Name(ctx.Args).Replace(' ', '_'))
+                        : ShaperLocale.In(ctx.Language, "ops.schem.loaded", Name(ctx.Args).Replace(' ', '_'))) + note,
+                    data: ctx.PreviewOnly ? PreviewMarkers.Box(new CellBox(at.X, at.Y, at.Z, entry.Size.SizeX, entry.Size.SizeY, entry.Size.SizeZ), ctx.World,
+                        OperationText.Name(this, ctx.Language)) : null);
             }
             if (action == "pull") return Pull(ctx);
             return await base.RunAsync(ctx);
         }
-        catch (Exception e) when (e is ArgumentException or InvalidDataException or OverflowException) { return Refusal(e); }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or OverflowException) { return Refusal(e, ctx.Language); }
     }
 }
 

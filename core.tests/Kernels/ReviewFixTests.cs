@@ -21,7 +21,8 @@ public class ReviewFixTests
         var v = One(Cell.Of(1, 4));
         var change = Assert.Single(BrushOperations.Stroke(v, CellMask.All, Dirt, At(BrushKind.Dig, 0.1)));
         Assert.Equal(Cell.Of(1, 3), change.After);
-        Assert.Equal(Cell.Air, Assert.Single(BrushOperations.Stroke(One(Cell.Of(1, 1)), CellMask.All, Dirt, At(BrushKind.Dig, 0.1))).After);
+        // The emptied cell keeps its material at fill 0 (its neighbours lie beyond the snapshot, so it may touch ground).
+        Assert.Equal(new Cell(1), Assert.Single(BrushOperations.Stroke(One(Cell.Of(1, 1)), CellMask.All, Dirt, At(BrushKind.Dig, 0.1))).After);
     }
 
     [Fact]
@@ -32,7 +33,7 @@ public class ReviewFixTests
         var cell = Cell.Of(1, 200);
         for (int i = 0; i < 100 && cell.Fill < 255; i++) cell = BrushOperations.Stroke(One(cell), CellMask.All, Dirt, At(BrushKind.Flatten, 0.05, flattenY: 0)).Single().After;
         Assert.Equal(Cell.Of(1, 255), cell);
-        Assert.Equal(Cell.Air, Assert.Single(BrushOperations.Stroke(One(Cell.Of(1, 1)), CellMask.All, Dirt, At(BrushKind.Flatten, 0.1, flattenY: -1))).After);
+        Assert.Equal(new Cell(1), Assert.Single(BrushOperations.Stroke(One(Cell.Of(1, 1)), CellMask.All, Dirt, At(BrushKind.Flatten, 0.1, flattenY: -1))).After);
     }
 
     [Fact]

@@ -92,51 +92,60 @@ public static class WaterSpans
     }
 }
 
-/// <summary>Kiln.Water's reasons in players' words.</summary>
+/// <summary>Kiln.Water's reasons in players' words (<c>water.reasons.*</c>, <c>water.words.*</c> in locales/en.json). The
+/// overloads without a language are English. Kiln's own English reasons are matched here, not shown: they are not texts.</summary>
 public static class WaterWords
 {
-    /// <summary>The plain words for one of Kiln's water reasons. Unknown reasons get a general sentence (the server log
-    /// keeps Kiln's own words).</summary>
-    public static string Plain(string kilnReason)
+    /// <summary>The plain words for one of Kiln's water reasons, in English.</summary>
+    public static string Plain(string kilnReason) => Plain(ShaperLocale.English, kilnReason);
+
+    /// <summary>The plain words for one of Kiln's water reasons, in <paramref name="language"/> (a player's). Unknown reasons
+    /// get a general sentence (the server log keeps Kiln's own words).</summary>
+    public static string Plain(string? language, string kilnReason)
     {
         string r = kilnReason.Trim();
         if (r.Length == 0) return "";
         bool Has(string s) => r.Contains(s, StringComparison.OrdinalIgnoreCase);
-        if (Has("pass InBases") || Has("inside a base")) return "That reaches into a base. Kiln Shaper can't change water there.";
-        if (Has("may not edit that base")) return "That reaches into a base you can't build in.";
-        if (Has("protected zone")) return "That's inside a protected area.";
+        if (Has("pass InBases") || Has("inside a base")) return ShaperLocale.In(language, "water.reasons.in_base");
+        if (Has("may not edit that base")) return ShaperLocale.In(language, "water.reasons.base_cant_build");
+        if (Has("protected zone")) return ShaperLocale.In(language, "water.reasons.protected_zone");
         if (Has("mapping is unavailable") || Has("checks are unavailable"))
-            return "The server couldn't check bases and protected areas just now, so it left that water alone.";
-        if (Has("outside the voxel grid") || Has("outside the water area") || Has("outside the grid")) return "That's past the edge of the world.";
-        if (Has("water is off")) return ShaperKilnVersion.WaterNeeds;
-        if (Has("isn't loaded") || Has("aren't loaded") || Has("not loaded")) return "That part of the world isn't loaded yet. Go closer and try again.";
-        if (Has("not ready yet")) return "The server's water isn't ready yet. Try again in a moment.";
-        if (Has("budget is spent")) return "The server is busy with water right now. Try again in a moment.";
-        if (Has("ran out of room")) return "The game has no room for more water right now.";
-        if (Has("server stopped") || Has("mod unloaded")) return "The server stopped during the water change.";
+            return ShaperLocale.In(language, "water.reasons.checks_unavailable");
+        if (Has("outside the voxel grid") || Has("outside the water area") || Has("outside the grid")) return ShaperLocale.In(language, "water.past_edge");
+        if (Has("water is off")) return ShaperKilnVersion.WaterNeedsIn(language);
+        if (Has("isn't loaded") || Has("aren't loaded") || Has("not loaded")) return ShaperLocale.In(language, "water.reasons.not_loaded");
+        if (Has("not ready yet")) return ShaperLocale.In(language, "water.reasons.not_ready");
+        if (Has("budget is spent")) return ShaperLocale.In(language, "water.reasons.busy");
+        if (Has("ran out of room")) return ShaperLocale.In(language, "water.reasons.no_room");
+        if (Has("server stopped") || Has("mod unloaded")) return ShaperLocale.In(language, "water.reasons.server_stopped");
         // Kiln.Water's only "canceled" is a Build.Editing veto: another mod said no. Shaper's own cancel is said elsewhere.
-        if (Has("canceled")) return "Another mod stopped this water edit.";
-        // A Kiln that still caps the height (before kw-nolimits) says how tall it takes: pass that on.
-        if (Has("cells tall")) return KilnSentence(r);
-        return "The game refused part of the water change.";
+        if (Has("canceled")) return ShaperLocale.In(language, "water.reasons.another_mod");
+        // A Kiln that still caps the height (before kw-nolimits) says how tall it takes: pass that on (Kiln's own words).
+        if (Has("cells tall")) return KilnSentence(language, r);
+        return ShaperLocale.In(language, "water.reasons.refused_part");
     }
 
     /// <summary>Kiln's own words as a sentence, without the technical notes in brackets.</summary>
-    private static string KilnSentence(string reason)
+    private static string KilnSentence(string? language, string reason)
     {
         int note = reason.IndexOf(" (", StringComparison.Ordinal);
         string text = (note > 0 ? reason[..note] : reason).Trim().TrimEnd('.');
-        return text.Length == 0 ? "The game refused part of the water change." : char.ToUpperInvariant(text[0]) + text[1..] + ".";
+        return text.Length == 0 ? ShaperLocale.In(language, "water.reasons.refused_part") : char.ToUpperInvariant(text[0]) + text[1..] + ".";
     }
 
+    /// <summary>Kiln's undo reason as a sentence, in English.</summary>
+    public static string Sentence(string kilnReason) => Sentence(ShaperLocale.English, kilnReason);
+
     /// <summary>Kiln's undo reason as a sentence: Kiln's own plain words ("some water had flowed or drained away since"),
-    /// each technical part turned into players' words.</summary>
-    public static string Sentence(string kilnReason)
+    /// each technical part turned into players' words in <paramref name="language"/>.</summary>
+    public static string Sentence(string? language, string kilnReason)
     {
         // "N cells changed since and were left alone": the undo reply already counts those cells.
         var parts = kilnReason.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(p => !p.Contains("cells changed since", StringComparison.OrdinalIgnoreCase))
-            .Select(p => IsPlain(p) ? Capital(p) : Plain(p)).Where(p => p.Length > 0).Distinct().ToArray();
+            .Select(p => p.Equals("some water had flowed or drained away since, or could not be restored", StringComparison.OrdinalIgnoreCase)
+                ? ShaperLocale.In(language, "water.reasons.flowed_away")
+                : IsPlain(p) ? Capital(p) : Plain(language, p)).Where(p => p.Length > 0).Distinct().ToArray();
         return string.Join(" ", parts.Select(p => p.EndsWith('.') ? p : p + "."));
     }
 
@@ -147,11 +156,22 @@ public static class WaterWords
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
-    /// <summary>"about 412 cells of water" (whole cells; "less than a cell" below one).</summary>
-    public static string Volume(double cells) => cells <= 0 ? "no water"
-        : cells < 1 ? "less than a cell of water"
-        : string.Create(CultureInfo.InvariantCulture, $"about {Math.Round(cells):N0} cell{(Math.Round(cells) == 1 ? "" : "s")} of water");
+    /// <summary>"about 412 cells of water" (whole cells; "less than a cell" below one), in English.</summary>
+    public static string Volume(double cells) => Volume(ShaperLocale.English, cells);
 
-    /// <summary>"412 columns".</summary>
-    public static string Columns(int n) => string.Create(CultureInfo.InvariantCulture, $"{n:N0} column{(n == 1 ? "" : "s")}");
+    /// <summary>"about 412 cells of water" (whole cells; "less than a cell" below one), in <paramref name="language"/>.</summary>
+    public static string Volume(string? language, double cells)
+    {
+        if (cells <= 0) return ShaperLocale.In(language, "water.words.no_water");
+        if (cells < 1) return ShaperLocale.In(language, "water.words.less_than_a_cell");
+        double n = Math.Round(cells);
+        return n == 1 ? ShaperLocale.In(language, "water.words.volume_one", n) : ShaperLocale.In(language, "water.words.volume_other", n);
+    }
+
+    /// <summary>"412 columns", in English.</summary>
+    public static string Columns(int n) => Columns(ShaperLocale.English, n);
+
+    /// <summary>"412 columns", in <paramref name="language"/>.</summary>
+    public static string Columns(string? language, int n) =>
+        n == 1 ? ShaperLocale.In(language, "water.words.columns_one", n) : ShaperLocale.In(language, "water.words.columns_other", n);
 }

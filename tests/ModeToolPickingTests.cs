@@ -578,6 +578,75 @@ public sealed class ModeToolPickingTests
         Assert.NotNull(props.ArmedTool);
     });
 
+    /// <summary>The Props runtime with its model's sends run at once (the real one posts them to Kiln's client thread).</summary>
+    private static PropsClientRuntime PropsWithImmediateSends(Rig r)
+    {
+        var models = (System.Runtime.CompilerServices.ConditionalWeakTable<IShaperSession, PropsClientModel>)typeof(PropsClientModels)
+            .GetField("models", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        models.AddOrUpdate(r.Client, new PropsClientModel(r.Client, action => action()));
+        var props = new PropsClientRuntime(null!, r.Client, () => r.Client.ModeOn);
+        r.Features.Add(props);
+        return props;
+    }
+
+    /// <summary>The crosshair is on a wooden chair (the server named it in its nearby-walls answer).</summary>
+    private static void AimAtChair(Rig r, PropsClientRuntime props)
+    {
+        props.Model.SendWalls(new(4.8, 2.2, 3), 5);
+        var walls = r.Transport.Sent[^1];
+        Assert.Equal("props-walls", walls.Op);
+        var chair = new PropLook(10, "Wooden chair", PropsCatalogueTests.Chair, new(5, 2, 3), System.Numerics.Quaternion.Identity, 1, 123);
+        r.Client.OnResult(new(walls.Id, walls.Op, true, 0, 0, "", new ShaperArgs().Set(PropLook.Key, chair.Encode())));
+        Assert.NotNull(props.Model.Snapshot.Look);
+    }
+
+    [Fact]
+    public void Copying_a_prop_while_Raise_is_armed_gives_the_mouse_to_the_prop_alone() => Run(r =>
+    {
+        using var props = PropsWithImmediateSends(r);
+        Assert.True(r.Panel.Choose("ground", "ground.add"));
+        Assert.Equal("Raise", r.Panel.ArmedTool?.Name);
+        AimAtChair(r, props);
+        int sent = r.Transport.Sent.Count;
+        Assert.Null(props.Model.PickUp(copy: true)); // C: copy the chair
+        r.Tick();
+        Assert.Null(r.Panel.ArmedTool);              // Raise is not left armed underneath
+        Assert.Same(props.ArmedTool, ShaperClickRouter.Armed(r.Panel, r.Features, null));
+        Assert.Equal("Shaper mode · Copying Wooden chair", r.Badge);
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Copy Wooden chair here");
+        Assert.Equal("Copying Wooden chair", r.Panel.StripText().Title);
+        r.Click();
+        Assert.DoesNotContain(r.Transport.Sent.Skip(sent), q => q.Op == "brush"); // a left click raises no ground
+        // And back: picking Raise puts the copy back and Raise has the clicks again.
+        Assert.True(r.Panel.Choose("ground", "ground.add"));
+        Assert.Null(props.Model.Held);
+        Assert.Null(props.ArmedTool);
+        r.Tick();
+        Assert.Equal("Raise", r.Panel.StripText().Title);
+        r.Click();
+        Assert.Equal("brush", r.Transport.Sent[^1].Op);
+    });
+
+    [Fact]
+    public void Picking_a_prop_picture_or_place_more_puts_the_panels_brush_away() => Run(r =>
+    {
+        using var props = PropsWithImmediateSends(r);
+        Assert.True(r.Panel.OpenJob("ground"));      // the Ground card arms Raise
+        Assert.NotNull(r.Panel.ArmedTool);
+        props.Model.Edit(t => t with { Template = PropsCatalogueTests.Chair }); // as the Props tab's picture click commits
+        Assert.Null(r.Panel.ArmedTool);
+        Assert.True(r.Panel.Choose("ground", "ground.dig"));
+        Assert.Null(props.ArmedTool);
+        AimAtChair(r, props);
+        Assert.Null(props.Model.PlaceMore());       // E: place more of the aimed chair
+        Assert.Null(r.Panel.ArmedTool);
+        Assert.Same(props.ArmedTool, ShaperClickRouter.Armed(r.Panel, r.Features, null));
+        // Settings that don't choose a new prop leave the tools alone.
+        Assert.True(r.Panel.Choose("ground", "ground.add"));
+        props.Model.Tool = props.Model.Tool with { Distance = 9 };
+        Assert.Equal("Raise", r.Panel.ArmedTool?.Name);
+    });
+
     [Fact]
     public void A_curve_command_takes_over_from_the_panels_brush_and_does_not_return_after_an_area_pick() => Run(r =>
     {

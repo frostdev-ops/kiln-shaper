@@ -31,7 +31,7 @@ public abstract class GenerateOperation : KernelOperation
         refusal = null;
         if (ctx.Selection is not { } sel)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area first.");
+            refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.kernel.select_first"));
             return null;
         }
         var pattern = KernelArgs.Pattern(ctx, 0, out var error);
@@ -44,14 +44,14 @@ public abstract class GenerateOperation : KernelOperation
         if (error is null) KernelArgs.Int(ctx, Ids.Thickness, -1, 1, 1, KernelArgs.NoMax, out thickness, out error);
         if (pattern is null || mask is null || error is not null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         Generation shape;
         try { shape = Shape(ctx, sel.Bounds, sized, radius, height, thickness); }
         catch (Exception e) when (e is ArgumentException or OverflowException)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, $"That {DisplayName.ToLowerInvariant()} doesn't fit these sizes.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops." + OperationText.KeyOf(Id) + ".doesnt_fit")); // text-keys: ops.*.doesnt_fit
             return null;
         }
         return new KernelCall((v, s) => ShapeOperations.Generate(v, s, mask, pattern, shape)) { Slices = true, Streams = true };

@@ -74,14 +74,26 @@ public sealed class RequestPipeline
         return s;
     }
 
+    /// <summary>Keeps the game language <paramref name="player"/>'s client said (<see cref="ShaperLanguage"/>), for the
+    /// texts the server sends them. True when it changed; a tag that isn't one (<see cref="ShaperLanguage.TryNormalize"/>)
+    /// changes nothing.</summary>
+    public bool SetLanguage(EntityId player, string? language)
+    {
+        if (ShaperLanguage.TryNormalize(language) is not { } tag) return false;
+        var state = StateOf(player);
+        if (state.Language == tag) return false;
+        state.Language = tag;
+        return true;
+    }
+
     /// <summary>The player's state, if they have one.</summary>
     public bool TryGetState(EntityId player, out PlayerShaperState state) => states.TryGetValue(player.Value, out state!);
 
     /// <summary>What the player may do now; also sets their rate limits from it.</summary>
     public ShaperGrant Grant(EntityId player)
     {
-        var grant = Policy.GrantFor(player);
         var s = StateOf(player);
+        var grant = Policy.GrantFor(player, s.Language);
         int perMinute = grant.CanUse ? grant.OpsPerMinute : 0;
         s.Ops.Configure(perMinute <= 0 ? 0 : Math.Max(1, (int)Math.Ceiling(perMinute / 6.0)), perMinute / 60.0);
         int strokes = grant.CanUse ? grant.StrokesPerSecond : 0;
@@ -107,13 +119,13 @@ public sealed class RequestPipeline
             }
             if (!automatic) return SubmitCore(caller, request);
             if (!automaticPreviews.TryGetValue(caller.Player.Value, out var queue))
-                automaticPreviews[caller.Player.Value] = queue = new(nextTick ?? YieldTick);
+                automaticPreviews[caller.Player.Value] = queue = new(nextTick ?? YieldTick, () => LanguageOf(caller.Player));
             return queue.Submit(superseded => SubmitCore(caller, request, automatic: true, superseded));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Services.Log($"Shaper request '{request.Op}' from {caller.Name} failed: {e}");
-            return Task.FromResult(OperationOutcome.Refused(RefusalCode.Failed, "Something went wrong. The server's log has the details."));
+            return Task.FromResult(OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(LanguageOf(caller.Player), "errors.something_went_wrong")));
         }
     }
 
@@ -123,15 +135,19 @@ public sealed class RequestPipeline
         CancellationToken superseded = default)
     {
         var player = caller.Player;
-        if (retiring.ContainsKey(player.Value))
-            return No(RefusalCode.Busy, "A previous water change is still finishing. Try again in a moment.");
+        if (retiring.TryGetValue(player.Value, out var leaving))
+        {
+            string said = TryGetState(player, out var joined) ? joined.Language ?? ShaperLocale.English : leaving.Language ?? ShaperLocale.English;
+            return No(RefusalCode.Busy, ShaperLocale.In(said, "errors.water_still_finishing"));
+        }
         var state = StateOf(player);
+        string language = state.Language ?? ShaperLocale.English;
         // A client that said hello with another protocol version can't read what the answer may carry (a curve, since 2):
         // nothing runs for it, and it hears what to do. 0 is a player whose client never said hello (a typed command).
         if (state.Protocol != 0 && state.Protocol != ShaperProtocol.Version)
-            return No(RefusalCode.ProtocolMismatch, ShaperProtocol.MismatchText);
+            return No(RefusalCode.ProtocolMismatch, ShaperProtocol.MismatchIn(language));
         if (!Services.Registry.TryGet(request.Op, out var op))
-            return No(RefusalCode.UnknownOperation, $"There's no Shaper action called \"{request.Op}\". Try /sh help.");
+            return No(RefusalCode.UnknownOperation, ShaperLocale.In(language, "errors.unknown_action", request.Op));
         // One hop: an operation may name another that answers this request (set water -> water.set).
         if (op.HandOff(request) is { } other && !other.Equals(op.Id, StringComparison.OrdinalIgnoreCase) &&
             Services.Registry.TryGet(other, out var next))
@@ -140,20 +156,20 @@ public sealed class RequestPipeline
         var grant = Grant(player);
         if (!grant.CanUse && (traits & OperationTraits.Public) == 0) return No(RefusalCode.NoPermission, grant.Text);
         if (op.Tab != ShaperTabs.None && (grant.Tabs & op.Tab) == 0 && (traits & OperationTraits.Public) == 0)
-            return No(RefusalCode.TabNotAllowed, $"Your group can't use {op.DisplayName} (the {TabName(op.Tab)} tab).");
+            return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "errors.tab_not_allowed", OperationText.Name(op, language), TabName(op.Tab, language)));
         if (op.PermissionNode is { } node && !grant.Admin && !Policy.Permissions.Has(player, node))
-            return No(RefusalCode.NoPermission, $"You don't have permission to use {op.DisplayName}.");
+            return No(RefusalCode.NoPermission, ShaperLocale.In(language, "errors.no_permission", OperationText.Name(op, language)));
         var flags = request.Flags;
         if ((flags & RequestFlags.Preview) != 0 && !op.SupportsPreview)
-            return No(RefusalCode.NoPreview, $"{op.DisplayName} has no preview. Nothing was changed.");
+            return No(RefusalCode.NoPreview, ShaperLocale.In(language, "errors.no_preview", OperationText.Name(op, language)));
         if ((traits & OperationTraits.Props) != 0 && !grant.Props)
-            return No(RefusalCode.NoProps, "Your group can't place, move or remove props.");
+            return No(RefusalCode.NoProps, ShaperLocale.In(language, "errors.no_props"));
         if ((traits & OperationTraits.Import) != 0 && !grant.Import)
-            return No(RefusalCode.NoImport, "Your group can't bring blueprints into the server.");
+            return No(RefusalCode.NoImport, ShaperLocale.In(language, "errors.no_import"));
         if ((flags & RequestFlags.Refund) != 0 && !grant.Admin && !Policy.Permissions.Has(player, ShaperNodes.PropsRefund))
-            return No(RefusalCode.NoPermission, "You can't get props back as items.");
+            return No(RefusalCode.NoPermission, ShaperLocale.In(language, "errors.no_refund"));
         if ((flags & RequestFlags.IncludeProtected) != 0 && !grant.Admin)
-            return No(RefusalCode.NoPermission, "Only admins can include protected things like Flame Altars.");
+            return No(RefusalCode.NoPermission, ShaperLocale.In(language, "errors.include_protected_admins_only"));
 
         ISelection? selection = state.Selection;
         if (request.Selection is { } wire)
@@ -163,15 +179,15 @@ public sealed class RequestPipeline
             if (state.Selection is { } held && wire.Equals(held.ToWire())) selection = held;
             else
             {
-                selection = SelectionFactory.TryCreate(wire, out var why, out bool spread);
+                selection = SelectionFactory.TryCreate(wire, out var why, out bool spread, language);
                 if (selection is null) return No(spread ? RefusalCode.TooLarge : RefusalCode.BadArguments, why);
             }
             // s7-curve review, box-cap: a whole shape from the client gets the box cap (in TryCreate) and the same size check
             // as //curve, before anything counts its cells.
-            if (SelectionLimits.TooBig(selection, grant) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
+            if (SelectionLimits.TooBig(selection, grant, language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         }
         if ((traits & OperationTraits.NeedsSelection) != 0 && selection is null)
-            return No(RefusalCode.NoSelection, "Select an area first: set two corners (left and right click in Shaper mode, or /sh pos1 and /sh pos2).");
+            return No(RefusalCode.NoSelection, ShaperLocale.In(language, "errors.no_selection"));
 
         // perf-mod: an automatic preview also stops when a newer one replaces it.
         var cts = superseded.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(superseded) : new CancellationTokenSource();
@@ -205,17 +221,17 @@ public sealed class RequestPipeline
             if ((edits || footprint.Box is not null) && !Services.World.Available)
             {
                 cts.Dispose();
-                return No(RefusalCode.Unavailable, Services.World.WhyUnavailable);
+                return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
             }
             if (grant.MaxCells > 0 && footprint.Cells > grant.MaxCells)
             {
                 cts.Dispose();
-                return No(RefusalCode.TooLarge, $"That's {Num(footprint.Cells)} cells. You can change up to {Num(grant.MaxCells)} at once.");
+                return No(RefusalCode.TooLarge, ShaperLocale.In(language, "errors.too_many_cells", footprint.Cells, grant.MaxCells));
             }
             if (state.Job is not null && (edits && !preview || op.Id is "undo" or "redo" or "history"))
             {
                 cts.Dispose();
-                return No(RefusalCode.Busy, "Your last change is still running. Wait for it, or cancel it.");
+                return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
             }
             if (!(automatic && preview) && !TakeRate(state, traits, preview, out var rate))
             {
@@ -227,7 +243,7 @@ public sealed class RequestPipeline
             var baseAreas = new List<CellBox>();
             if (footprint.Box is { IsEmpty: false } box && (edits || preview))
             {
-                var touched = Services.Guard.BasesTouching(player, box);
+                var touched = Services.Guard.BasesTouching(player, box, language);
                 foreach (var t in touched)
                 {
                     baseAreas.Add(t.Area);
@@ -235,39 +251,39 @@ public sealed class RequestPipeline
                     if (!grant.Bases)
                     {
                         cts.Dispose();
-                        return No(RefusalCode.Base, $"That reaches into {t.Name}. You can't use Kiln Shaper inside bases.");
+                        return No(RefusalCode.Base, ShaperLocale.In(language, "errors.bases.reaches_into", t.Name));
                     }
                     if (!t.MayBuild)
                     {
                         cts.Dispose();
-                        return No(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? $"You can't build in {t.Name}." : t.Reason);
+                        return No(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", t.Name) : t.Reason);
                     }
                 }
                 if (!grant.Admin && grant.OwnBasesOnly && !Covered(box, touched.Where(t => t.MayBuild).Select(t => t.Area).ToList()))
                 {
                     cts.Dispose();
-                    return No(RefusalCode.OutsideOwnBases, "Keep the change inside a base you may build in.");
+                    return No(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
                 }
                 inBases = touched.Count > 0;
                 bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
                 if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
                 {
-                    var prot = Services.Guard.ProtectedIn(box).Where(p => p.Entity.IsNone ||
+                    var prot = Services.Guard.ProtectedIn(box, language).Where(p => p.Entity.IsNone ||
                         footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity)).ToArray();
                     if (prot.Length > 0)
                     {
                         cts.Dispose();
-                        string what = prot[0].Name + (prot.Length > 1 ? $" and {prot.Length - 1} more" : "");
+                        string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", prot[0].Name, prot.Length - 1) : prot[0].Name;
                         return No(RefusalCode.Protected, grant.Admin
-                            ? $"{what} is in the way. Kiln Shaper leaves it alone; tick \"include protected\" to change it anyway."
-                            : $"{what} is in the way. Kiln Shaper leaves it alone; move the selection.");
+                            ? ShaperLocale.In(language, "errors.protected.in_the_way_admin", what)
+                            : ShaperLocale.In(language, "errors.protected.in_the_way", what));
                     }
                 }
             }
 
             bool temporary = (flags & RequestFlags.Temporary) != 0;
             ctx.Edit = new EditSettings(caller.HistoryOwner, player, temporary, inBases,
-                grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, op.DisplayName);
+                grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, OperationText.Name(op, language));
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
             // Kiln's undo/redo can wait in its global queue before selecting an entry, then run over several ticks.
@@ -299,7 +315,8 @@ public sealed class RequestPipeline
         long now = clockMs();
         if (state.Reads.TryTake(now)) return null;
         double seconds = Math.Max(1, Math.Ceiling(state.Reads.WaitMs(now) / 1000.0));
-        return $"Too many new shapes too fast. Try again in {seconds.ToString(CultureInfo.InvariantCulture)} second{(seconds == 1 ? "" : "s")}.";
+        return seconds == 1 ? ShaperLocale.In(state.Language, "errors.too_many_shapes_one", seconds)
+            : ShaperLocale.In(state.Language, "errors.too_many_shapes_other", seconds);
     }
 
     /// <summary>Waits for an operation's warm-up (<see cref="IShaperWarmUp"/>; the await comes back on the tick), then goes on
@@ -315,7 +332,7 @@ public sealed class RequestPipeline
         if (warming.Cancel.IsCancellationRequested || !states.TryGetValue(player.Value, out var now) || !ReferenceEquals(now, state))
         {
             warming.Cancel.Dispose();
-            return OperationOutcome.Refused(RefusalCode.Failed, "Canceled. Nothing was changed.");
+            return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(state.Language, "errors.canceled_nothing_changed"));
         }
         return await then();
     }
@@ -329,12 +346,12 @@ public sealed class RequestPipeline
         if (job is not null) state.Job = job;
         OperationOutcome outcome;
         try { outcome = await op.RunAsync(ctx); }
-        catch (OperationCanceledException) { FinishBrushQuietly(state); outcome = OperationOutcome.Refused(RefusalCode.Failed, "Canceled."); }
+        catch (OperationCanceledException) { FinishBrushQuietly(state); outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.canceled")); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             FinishBrushQuietly(state);
             Services.Log($"Shaper {op.Id} from {caller.Name} failed: {e}");
-            outcome = OperationOutcome.Refused(RefusalCode.Failed, $"{op.DisplayName} failed. The server's log has the details.");
+            outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.action_failed", OperationText.Name(op, ctx.Language)));
         }
         finally
         {
@@ -443,7 +460,7 @@ public sealed class RequestPipeline
             : state.Ops;
         if (bucket is null || bucket.TryTake(now)) return true;
         double seconds = Math.Max(1, Math.Ceiling(bucket.WaitMs(now) / 1000.0));
-        why = $"Too fast. Try again in {seconds.ToString(CultureInfo.InvariantCulture)} second{(seconds == 1 ? "" : "s")}.";
+        why = seconds == 1 ? ShaperLocale.In(state.Language, "errors.too_fast_one", seconds) : ShaperLocale.In(state.Language, "errors.too_fast_other", seconds);
         return false;
     }
 
@@ -479,22 +496,18 @@ public sealed class RequestPipeline
 
     private static Task<OperationOutcome> No(RefusalCode code, string text) => Task.FromResult(OperationOutcome.Refused(code, text));
 
-    private static string Num(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
+    /// <summary>A tab's name for players, in English.</summary>
+    public static string TabName(ShaperTabs tab) => TabName(tab, ShaperLocale.English);
 
-    /// <summary>A tab's name for players.</summary>
-    public static string TabName(ShaperTabs tab) => tab switch
+    /// <summary>A tab's name for players, in <paramref name="language"/> (<c>errors.tabs.*</c>).</summary>
+    public static string TabName(ShaperTabs tab, string? language) => tab switch
     {
-        ShaperTabs.Select => "Select",
-        ShaperTabs.Shape => "Shape",
-        ShaperTabs.Brush => "Brush",
-        ShaperTabs.Clipboard => "Clipboard",
-        ShaperTabs.Schematics => "Blueprints",
-        ShaperTabs.Props => "Props",
-        ShaperTabs.Chests => "Chests",
-        ShaperTabs.Zones => "Zones",
-        ShaperTabs.Tuning => "Tuning",
-        ShaperTabs.History => "History",
-        ShaperTabs.Settings => "Settings",
+        ShaperTabs.Select or ShaperTabs.Shape or ShaperTabs.Brush or ShaperTabs.Clipboard or ShaperTabs.Schematics or ShaperTabs.Props
+            or ShaperTabs.Chests or ShaperTabs.Zones or ShaperTabs.Tuning or ShaperTabs.History or ShaperTabs.Settings =>
+            ShaperLocale.In(language, "errors.tabs." + tab.ToString().ToLowerInvariant()), // text-keys: errors.tabs.*
         _ => tab.ToString(),
     };
+
+    /// <summary>The language a player reads (their client's; English when it never said one).</summary>
+    private string LanguageOf(EntityId player) => TryGetState(player, out var s) ? s.Language ?? ShaperLocale.English : ShaperLocale.English;
 }

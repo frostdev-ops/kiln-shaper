@@ -11,10 +11,11 @@ public static class ZoneGeometry
 {
     /// <summary>Boxes use outer cell edges; round shapes pass through the extreme selected cell centres, matching core.
     /// Kiln has spheres and circular cylinders, not ellipsoids or polygon zones: never silently replace those by boxes.</summary>
-    public static RuleZone FromSelection(ISelection selection, IShaperWorld grid)
+    /// <remarks>A refusal's words are in <paramref name="language"/> (a player's; null: English).</remarks>
+    public static RuleZone FromSelection(ISelection selection, IShaperWorld grid, string? language = null)
     {
         var b = selection.Bounds;
-        if (b.IsEmpty) throw new ArgumentException("Select an area first.");
+        if (b.IsEmpty) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.no_area"));
         var min = grid.CornerOf(b.Min);
         var max = new WorldPosition(min.X + b.SizeX * grid.CellSize, min.Y + b.SizeY * grid.CellSize, min.Z + b.SizeZ * grid.CellSize);
         var center = Mid(min, max);
@@ -22,12 +23,12 @@ public static class ZoneGeometry
         if (selection.Shape == SelectionShape.Cuboid) return z;
         // s7-curve: a curve isn't a round column, however square its box.
         if (selection.Shape is SelectionShape.PolygonPrism or SelectionShape.Curve)
-            throw new ArgumentException("Zones need a box, a ball or a round column. Change the selection first.");
+            throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.wrong_shape"));
         if (b.SizeX != b.SizeZ || (selection.Shape == SelectionShape.Ellipsoid && b.SizeX != b.SizeY))
-            throw new ArgumentException("This selection is oval. Zones need a round ball or column; make its round sides the same size.");
+            throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.oval"));
         double radius = (b.SizeX - 1) * grid.CellSize / 2;
         if (selection.Shape == SelectionShape.Ellipsoid) radius *= selection.ToWire().RadiusScale;
-        if (!(radius > 0) || !double.IsFinite(radius)) throw new ArgumentException("Make the round selection at least two cells wide.");
+        if (!(radius > 0) || !double.IsFinite(radius)) throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.too_thin"));
         return z with { Shape = selection.Shape == SelectionShape.Ellipsoid ? ZoneShape.Sphere : ZoneShape.Cylinder, Radius = radius };
     }
     public static RuleZone FromAltar(PlayerBase b) => new()
@@ -104,27 +105,52 @@ public static class ZoneGeometry
     }
 }
 
+/// <summary>The zones' words: the client's in the game's language (<see cref="ShaperLocale.Get"/>), the server's in a player's
+/// (the <c>In</c> methods and <c>language</c> parameters).</summary>
 public static class ZonesText
 {
-    public const string Overlap = "Smallest zone wins. If two are the same size, the newest wins.";
-    public const string NoUndo = "Zone changes can't be undone. Edit or remove the zone instead. Altar changes can't be undone either; change the switches back.";
-    public static string Room(int? remaining, string? reason = null) => remaining is not { } n ? "Room left: unknown" :
-        n == 0 && !string.IsNullOrWhiteSpace(reason) ? reason : n == 1 ? "1 more altar can be left out of the count." : $"{n} more altars can be left out of the count.";
-    public static string Rules(ZoneRules rules) => rules == ZoneRules.None ? "No restrictions" : string.Join(" · ", new[]
+    /// <summary>Which zone's rules apply where zones overlap, in the game's language.</summary>
+    public static string Overlap => ShaperLocale.Get("zones.overlap");
+
+    /// <summary><see cref="Overlap"/> in <paramref name="language"/>.</summary>
+    public static string OverlapIn(string? language) => ShaperLocale.In(language, "zones.overlap");
+
+    /// <summary>That zone changes have no undo, in the game's language.</summary>
+    public static string NoUndo => ShaperLocale.Get("zones.no_undo");
+
+    /// <summary>How many more altars can be left out of the base count, in the game's language.</summary>
+    public static string Room(int? remaining, string? reason = null) => remaining is not { } n ? ShaperLocale.Get("zones.room.unknown") :
+        n == 0 && !string.IsNullOrWhiteSpace(reason) ? reason : n == 1 ? ShaperLocale.Get("zones.room.one", n) : ShaperLocale.Get("zones.room.other", n);
+
+    /// <summary><see cref="Room"/> in <paramref name="language"/>.</summary>
+    public static string RoomIn(string? language, int? remaining, string? reason = null) => remaining is not { } n ? ShaperLocale.In(language, "zones.room.unknown") :
+        n == 0 && !string.IsNullOrWhiteSpace(reason) ? reason : n == 1 ? ShaperLocale.In(language, "zones.room.one", n) : ShaperLocale.In(language, "zones.room.other", n);
+
+    /// <summary>A zone's rules in a few words ("No building · No gliding"), in the game's language.</summary>
+    public static string Rules(ZoneRules rules) => RulesWith(rules, key => ShaperLocale.Get(key)); // text-keys: zones.rules.*
+
+    /// <summary><see cref="Rules"/> in <paramref name="language"/>.</summary>
+    public static string RulesIn(string? language, ZoneRules rules) => RulesWith(rules, key => ShaperLocale.In(language, key)); // text-keys: zones.rules.*
+
+    private static string RulesWith(ZoneRules rules, Func<string, string> text) => rules == ZoneRules.None ? text("zones.rules.none") : string.Join(" · ", new[]
     {
-        (ZoneRules.NoBuilding, "No building"), (ZoneRules.NoTerraforming, "No ground changes"), (ZoneRules.NoGlider, "No gliding"),
-        (ZoneRules.NoRespawn, "No respawning"), (ZoneRules.VisitorsOnly, "Visit without taking"),
-    }.Where(x => (rules & x.Item1) != 0).Select(x => x.Item2));
-    public static string Refusal(ZoneRules rule, string name, bool moved)
+        (ZoneRules.NoBuilding, "zones.rules.no_building"), (ZoneRules.NoTerraforming, "zones.rules.no_terraforming"), (ZoneRules.NoGlider, "zones.rules.no_glider"),
+        (ZoneRules.NoRespawn, "zones.rules.no_respawn"), (ZoneRules.VisitorsOnly, "zones.rules.visitors_only"),
+    }.Where(x => (rules & x.Item1) != 0).Select(x => text(x.Item2)));
+
+    /// <summary>The notice a player gets when a zone's <paramref name="rule"/> stops them, in <paramref name="language"/> (theirs;
+    /// null: English).</summary>
+    public static string Refusal(ZoneRules rule, string name, bool moved, string? language = null)
     {
         // Names are untrusted player data; keep notices short and single-line.
         name = new string(name.Where(c => !char.IsControl(c)).Take(60).ToArray());
-        string where = string.IsNullOrWhiteSpace(name) ? "here" : "in " + name;
-        if ((rule & ZoneRules.NoBuilding) != 0) return $"You can't build or dismantle {where}.";
-        if ((rule & ZoneRules.NoTerraforming) != 0) return $"You can't change the ground {where}.";
-        if ((rule & ZoneRules.NoGlider) != 0) return $"Gliding is not allowed {where}.";
-        if ((rule & ZoneRules.NoRespawn) != 0) return moved ? string.IsNullOrWhiteSpace(name) ? $"Your respawn was moved away from {where}." : $"Your respawn was moved outside {name}." : "Your respawn couldn't be moved: no safe fallback is set.";
-        return $"You can visit {where}, but can't take things.";
+        bool here = string.IsNullOrWhiteSpace(name);
+        if ((rule & ZoneRules.NoBuilding) != 0) return here ? ShaperLocale.In(language, "zones.notices.no_building_here") : ShaperLocale.In(language, "zones.notices.no_building_in", name);
+        if ((rule & ZoneRules.NoTerraforming) != 0) return here ? ShaperLocale.In(language, "zones.notices.no_terraforming_here") : ShaperLocale.In(language, "zones.notices.no_terraforming_in", name);
+        if ((rule & ZoneRules.NoGlider) != 0) return here ? ShaperLocale.In(language, "zones.notices.no_glider_here") : ShaperLocale.In(language, "zones.notices.no_glider_in", name);
+        if ((rule & ZoneRules.NoRespawn) != 0) return !moved ? ShaperLocale.In(language, "zones.notices.respawn_stuck")
+            : here ? ShaperLocale.In(language, "zones.notices.respawn_moved_here") : ShaperLocale.In(language, "zones.notices.respawn_moved_out", name);
+        return here ? ShaperLocale.In(language, "zones.notices.visitors_here") : ShaperLocale.In(language, "zones.notices.visitors_in", name);
     }
     public static Color Colour(ZoneRules r) => (r & ZoneRules.NoBuilding) != 0 ? new(245, 95, 90) :
         (r & ZoneRules.NoTerraforming) != 0 ? new(240, 170, 70) : (r & ZoneRules.NoRespawn) != 0 ? new(195, 125, 235) :

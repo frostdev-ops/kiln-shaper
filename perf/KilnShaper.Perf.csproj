@@ -19,7 +19,7 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Kiln.TestKit" Version="0.2.0-dev.32.18" />
+    <PackageReference Include="Kiln.TestKit" Version="0.2.0-dev.32.23" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../KilnShaper.csproj" />

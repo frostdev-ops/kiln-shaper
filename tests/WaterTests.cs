@@ -313,10 +313,9 @@ public sealed class WaterTests
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "KilnShaper.csproj"))) dir = dir.Parent;
         Assert.NotNull(dir);
         string project = File.ReadAllText(Path.Combine(dir!.FullName, "KilnShaper.csproj"));
-        // s8-1218: 1.2.0 needs 32.18 when built with the 32.18 adapters; a build on the 32.17 SDK runs on 32.17 and says so.
-        bool sdk3217 = project.Contains("<Project Sdk=\"Kiln.Sdk/0.2.0-dev.32.17\">");
-        Assert.Equal(sdk3217 ? "0.2.0-dev.32.17" : "0.2.0-dev.32.18", ShaperKilnVersion.Minimum);
-        Assert.Contains("<ShaperMinKiln Condition=\"'$(ShaperKiln3218)' == 'true'\">0.2.0-dev.32.18</ShaperMinKiln>", project);
+        // 1.4.0 ships as a .kiln package (Context.Files, Kiln 32.23): one minimum, 32.23.
+        Assert.Equal("0.2.0-dev.32.23", ShaperKilnVersion.Minimum);
+        Assert.Contains("<ShaperMinKiln>0.2.0-dev.32.23</ShaperMinKiln>", project);
         Assert.Contains("<KilnDependency Include=\"kiln\" Version=\"&gt;=$(ShaperMinKiln)\" />", project);
         Assert.Equal(1, project.Split("<KilnDependency Include=\"kiln\"").Length - 1);
         foreach (var built in Directory.EnumerateFiles(Path.Combine(dir.FullName, "bin"), "kiln.mod.json", SearchOption.AllDirectories))

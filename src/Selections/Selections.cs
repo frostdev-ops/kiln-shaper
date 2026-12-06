@@ -256,29 +256,41 @@ public static class SelectionFactory
 
     /// <summary>Builds the selection, or null with a plain reason when the shape is not available or the wire is bad.
     /// Building never counts cells. s8-1218: no shape is too spread any more (<paramref name="tooLarge"/> is always false).</summary>
-    public static ISelection? TryCreate(SelectionWire wire, out string reason, out bool tooLarge)
+    public static ISelection? TryCreate(SelectionWire wire, out string reason, out bool tooLarge, string? language = null)
     {
         reason = "";
         tooLarge = false;
-        if (wire.Bounds.IsEmpty) { reason = "That selection is empty."; return null; }
-        if (!Supports(wire.Shape)) { reason = $"{Describe(wire.Shape)} selections aren't ready yet."; return null; }
+        if (wire.Bounds.IsEmpty) { reason = ShaperLocale.In(language, "tools.area.refusals.empty"); return null; }
+        if (!Supports(wire.Shape)) { reason = ShaperLocale.In(language, "tools.area.refusals.not_ready", ShapeNameIn(language, wire.Shape)); return null; }
         try { return builders[(int)wire.Shape]!(wire); }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException)
         {
-            reason = "That selection doesn't fit together.";
+            reason = ShaperLocale.In(language, "tools.area.refusals.broken");
             return null;
         }
     }
 
-    /// <summary>A shape in plain words.</summary>
-    public static string Describe(SelectionShape shape) => shape switch
+    /// <summary>A shape in plain words, in English (the server's older sentences; <see cref="ShapeName"/> and
+    /// <see cref="ShapeNameIn"/> say it in a language).</summary>
+    public static string Describe(SelectionShape shape) => ShapeNameIn(ShaperLocale.English, shape);
+
+    /// <summary>A shape's name in the game's language ("Box"), for the client's UI.</summary>
+    public static string ShapeName(SelectionShape shape) => ShaperLocale.Get("units.shape." + ShapeId(shape)); // text-keys: units.shape.*
+
+    /// <summary>A shape's name in <paramref name="language"/> ("Box"), for a sentence the server sends a player.</summary>
+    public static string ShapeNameIn(string? language, SelectionShape shape) => ShaperLocale.In(language, "units.shape." + ShapeId(shape)); // text-keys: units.shape.*
+
+    /// <summary>A shape's name inside a sentence ("box"), in <paramref name="language"/>.</summary>
+    public static string ShapeWordIn(string? language, SelectionShape shape) => ShaperLocale.In(language, "units.shape_word." + ShapeId(shape)); // text-keys: units.shape_word.*
+
+    private static string ShapeId(SelectionShape shape) => shape switch
     {
-        SelectionShape.Cuboid => "Box",
-        SelectionShape.Ellipsoid => "Sphere",
-        SelectionShape.Cylinder => "Cylinder",
-        SelectionShape.PolygonPrism => "Outline",
-        SelectionShape.Curve => "Curve",
-        _ => "Unknown",
+        SelectionShape.Cuboid => "cuboid",
+        SelectionShape.Ellipsoid => "ellipsoid",
+        SelectionShape.Cylinder => "cylinder",
+        SelectionShape.PolygonPrism => "polygon",
+        SelectionShape.Curve => "curve",
+        _ => "unknown",
     };
 }
 
@@ -294,14 +306,13 @@ public static class SelectionLimits
     /// <summary>Why <paramref name="selection"/> is far too big for <paramref name="grant"/> to hold, or null: a curve whose
     /// estimate, or another shape whose cell tests, are over <see cref="SizeHeadroom"/> times the group's selection limit.
     /// Known before any cell is counted.</summary>
-    public static string? TooBig(ISelection? selection, ShaperGrant grant)
+    public static string? TooBig(ISelection? selection, ShaperGrant grant, string? language = null)
     {
-        if (CurveSelections.TooBig(selection, grant) is { } curve) return curve;
+        if (CurveSelections.TooBig(selection, grant, language) is { } curve) return curve;
         long max = grant.MaxCells;
         if (max <= 0 || selection is not CoreSelection { Core: { Kind: not (CoreKind.Cuboid or CoreKind.Curve) } core } ||
             core.ScanCells <= max * SizeHeadroom)
             return null;
-        return string.Create(CultureInfo.InvariantCulture,
-            $"That {SelectionFactory.Describe(selection.Shape).ToLowerInvariant()} spans far more than you can change at once ({max:N0} cells). Make it smaller.");
+        return ShaperLocale.In(language, "tools.area.refusals.too_big", SelectionFactory.ShapeWordIn(language, selection.Shape), max);
     }
 }

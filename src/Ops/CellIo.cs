@@ -371,7 +371,7 @@ public static class CellIo
                     if (pace.ThisTick == 1 && ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
                     ObjectCall r;
                     try { r = objects!.Calls[i](group.Options); }
-                    catch (Exception e) when (e is not OutOfMemoryException) { r = ObjectCall.Fail("The objects couldn't be changed."); }
+                    catch (Exception e) when (e is not OutOfMemoryException) { r = ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.cells.objects_unchanged")); }
                     done++;
                     if (r.Failure is not null) { objects!.Failure = r.Failure; break; }
                     if (r.Done) objects!.Done++;
@@ -425,7 +425,7 @@ public static class CellIo
                         {
                             // Nothing of that call was written, and the set can't step past it: a cut or move goes back whole;
                             // otherwise the rest goes chunk by chunk, so only the refused chunks stay as they were.
-                            if (objects is { AllOrNothing: true }) { objects.Failure = "The world refused part of the change here (a protected area)."; break; }
+                            if (objects is { AllOrNothing: true }) { objects.Failure = ShaperLocale.In(ctx.Language, "ops.cells.refused_part"); break; }
                             fallBack = true;
                             break;
                         }
@@ -433,12 +433,12 @@ public static class CellIo
                         if (stalled)
                         {
                             // The next block's tiles went away (the player moved off): ask for the area again, as the read did, once.
-                            if (reloaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
+                            if (reloaded) { notLoaded = true; stop = ShaperLocale.In(ctx.Language, "ops.cells.unloaded"); break; }
                             reloaded = true;
                             bool loaded = true;
                             foreach (var part in KilnParts(plan.Box))
                                 if (!await world.LoadAsync(part)) { loaded = false; break; }
-                            if (!loaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
+                            if (!loaded) { notLoaded = true; stop = ShaperLocale.In(ctx.Language, "ops.cells.unloaded"); break; }
                             continue;
                         }
                         await ctx.NextTick();
@@ -460,12 +460,12 @@ public static class CellIo
                         var chunk = chunks[next++];
                         written++;
                         var r = Write(world, chunk, group.Options, onWritten);
-                        if (r.Refusal == CellWriteRefusal.NotLoaded) { notLoaded = true; stop = "part of the area unloaded"; break; }
+                        if (r.Refusal == CellWriteRefusal.NotLoaded) { notLoaded = true; stop = ShaperLocale.In(ctx.Language, "ops.cells.unloaded"); break; }
                         if (r.Refusal == CellWriteRefusal.Refused)
                         {
                             refused += chunk.Cells;
                             // review: a cut or move goes whole or not at all; a refused part would leave what it moved gone.
-                            if (objects is { AllOrNothing: true }) { objects.Failure = "The world refused part of the change here (a protected area)."; break; }
+                            if (objects is { AllOrNothing: true }) { objects.Failure = ShaperLocale.In(ctx.Language, "ops.cells.refused_part"); break; }
                         }
                         changed += r.CellsChanged;
                         done += chunk.Cells;
@@ -528,9 +528,9 @@ public static class CellIo
         bool complete = !canceled && !notLoaded;
         long did = changed + (objects?.Done ?? 0);
         if (!complete && did == 0)
-            return new JobOutcome(false, canceled, true, journal, 0, notLoaded ? "Part of the area unloaded. Nothing was changed." : "") { Partial = true };
+            return new JobOutcome(false, canceled, true, journal, 0, notLoaded ? ShaperLocale.In(ctx.Language, "ops.cells.unloaded_nothing_changed") : "") { Partial = true };
         if (complete && did == 0 && refused > 0)
-            return new JobOutcome(false, false, true, journal, 0, "The world refused the change here (a protected area).");
+            return new JobOutcome(false, false, true, journal, 0, ShaperLocale.In(ctx.Language, "ops.cells.refused"));
         return new JobOutcome(complete, canceled, false, journal, changed, stop) { Partial = !complete };
     }
 

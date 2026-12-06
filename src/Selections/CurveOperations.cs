@@ -46,23 +46,23 @@ public static class CurveSelections
     public static CoreCurve? Of(ISelection? selection) => (selection as CoreSelection)?.Core.CurveShape;
 
     /// <summary>"curve, 5 points, open, round 2 cells thick (1 m), 1,234 cells" style words for players.</summary>
-    public static string Describe(CoreCurve c, long cells, double cellSize = 0.5)
+    public static string Describe(CoreCurve c, long cells, double cellSize = 0.5, string? language = null)
     {
         var sb = new StringBuilder();
-        sb.Append(CultureInfo.InvariantCulture, $"{c.Points.Count} point{(c.Points.Count == 1 ? "" : "s")}");
-        if (c.Points.Count >= 3) sb.Append(c.Closed ? ", a loop" : ", open");
-        sb.Append(", ").Append(Thickness(c, cellSize));
-        sb.Append(CultureInfo.InvariantCulture, $", {cells:N0} cell{(cells == 1 ? "" : "s")}");
+        sb.Append(c.Points.Count == 1 ? ShaperLocale.In(language, "tools.curve.describe.point") : ShaperLocale.In(language, "tools.curve.describe.points", c.Points.Count));
+        if (c.Points.Count >= 3) sb.Append(c.Closed ? ShaperLocale.In(language, "tools.curve.describe.loop") : ShaperLocale.In(language, "tools.curve.describe.open"));
+        sb.Append(ShaperLocale.In(language, "tools.curve.describe.part", Thickness(c, cellSize, language)));
+        sb.Append(cells == 1 ? ShaperLocale.In(language, "tools.curve.describe.cell") : ShaperLocale.In(language, "tools.curve.describe.cells", cells));
         return sb.ToString();
     }
 
     /// <summary>"round, 2 cells across (1 m)" or "flat, 6 wide and 1 tall (3 × 0.5 m)".</summary>
-    public static string Thickness(CoreCurve c, double cellSize = 0.5) => Thickness(CurveSettings.Of(c), cellSize);
+    public static string Thickness(CoreCurve c, double cellSize = 0.5, string? language = null) => Thickness(CurveSettings.Of(c), cellSize, language);
 
     /// <summary>The same words for settings.</summary>
-    public static string Thickness(CurveSettings s, double cellSize = 0.5) => s.Section == CoreCurveSection.Round
-        ? string.Create(CultureInfo.InvariantCulture, $"round, radius {N(s.Radius)} cells ({N(s.Radius * cellSize)} m)")
-        : string.Create(CultureInfo.InvariantCulture, $"flat, {N(s.Width)} wide and {N(s.Height)} tall ({N(s.Width * cellSize)} × {N(s.Height * cellSize)} m)");
+    public static string Thickness(CurveSettings s, double cellSize = 0.5, string? language = null) => s.Section == CoreCurveSection.Round
+        ? ShaperLocale.In(language, "tools.curve.thickness.round", s.Radius, s.Radius * cellSize)
+        : ShaperLocale.In(language, "tools.curve.thickness.flat", s.Width, s.Height, s.Width * cellSize, s.Height * cellSize);
 
     /// <summary>A section word ("round", "tube", "flat", "road", "wall").</summary>
     public static CoreCurveSection? Section(string? word) => word?.Trim().ToLowerInvariant() switch
@@ -124,12 +124,11 @@ public static class CurveSelections
     /// <summary>Why <paramref name="selection"/> is a curve far too big for <paramref name="grant"/> to hold (its upper bound,
     /// ends included, over <see cref="CurveOperation.SizeHeadroom"/> times the group's selection limit), or null. Known before
     /// any cell is counted.</summary>
-    public static string? TooBig(ISelection? selection, ShaperGrant grant)
+    public static string? TooBig(ISelection? selection, ShaperGrant grant, string? language = null)
     {
         long max = grant.MaxCells;
         if (max <= 0 || Of(selection) is not { } curve || curve.UpperCells <= (double)max * CurveOperation.SizeHeadroom) return null;
-        return string.Create(CultureInfo.InvariantCulture,
-            $"That curve would be far bigger than you can change at once ({max:N0} cells). Make it thinner or shorter.");
+        return ShaperLocale.In(language, "tools.curve.too_big", max);
     }
 
     internal static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
@@ -187,35 +186,35 @@ public sealed class CurveOperation : ShaperOperation
             settings = settings with { Section = sectionWord };
             word = "section";
         }
-        if (!Thickness(ctx.Args, ref settings, out string? bad)) return No(RefusalCode.BadArguments, bad!);
+        if (!Thickness(ctx.Args, ref settings, ctx.Language, out string? bad)) return No(RefusalCode.BadArguments, bad!);
         bool thicknessGiven = ctx.Args.Has("radius") || ctx.Args.Has("width") || ctx.Args.Has("height");
         switch (word)
         {
             case null when !thicknessGiven && !ctx.Args.Has("size") && !ctx.Args.Has(CurveSelections.PointsKey):
                 return held is null
-                    ? Done($"No curve yet. Left click adds points in Shaper mode or with the wand (hold and sweep to draw one), or type //curve add. Next curve: {CurveSelections.Thickness(settings, ctx.World.CellSize)}.")
-                    : SelOperation.Counted(ctx, state.Selection!, s => OperationOutcome.Done($"Curve: {CurveSelections.Describe(held, s.CellCount, ctx.World.CellSize)}."));
+                    ? Done(ShaperLocale.In(ctx.Language, "tools.curve.none_yet", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language)))
+                    : SelOperation.Counted(ctx, state.Selection!, s => OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.status", CurveSelections.Describe(held, s.CellCount, ctx.World.CellSize, ctx.Language))));
             case null or "add" or "point" or "section":
                 break;
             case "undo" or "back" or "remove":
                 return Undo(ctx, held, settings);
             case "clear" or "none" or "reset":
-                if (held is null) return Done("There's no curve to clear.");
+                if (held is null) return Done(ShaperLocale.In(ctx.Language, "tools.curve.nothing_to_clear"));
                 settings.Keep(state);
                 state.ClearSelection();
                 state.Shape = SelectionShape.Curve;
-                return Done("Curve cleared. Left click adds new points.");
+                return Done(ShaperLocale.In(ctx.Language, "tools.curve.cleared"));
             case "close" or "loop" or "open" or "toggle":
-                if (held is null) return No(RefusalCode.NoSelection, "Place some points first.");
+                if (held is null) return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "tools.curve.no_curve"));
                 bool close = word switch { "open" => false, "toggle" => !held.Closed, _ => true };
-                if (close && held.Points.Select(p => p.Cell).Distinct().Count() < 3) return No(RefusalCode.BadArguments, "A loop needs at least three points.");
-                if (close == held.Closed) return Done(close ? "The curve is already a loop." : "The curve is already open.");
-                return Apply(ctx, held.With(closed: close), close ? "Closed the curve into a loop." : "Opened the loop.");
+                if (close && held.Points.Select(p => p.Cell).Distinct().Count() < 3) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.loop_needs_three"));
+                if (close == held.Closed) return Done(close ? ShaperLocale.In(ctx.Language, "tools.curve.already_loop") : ShaperLocale.In(ctx.Language, "tools.curve.already_open"));
+                return Apply(ctx, held.With(closed: close), close ? ShaperLocale.In(ctx.Language, "tools.curve.closed") : ShaperLocale.In(ctx.Language, "tools.curve.opened"));
             case "move":
                 return Move(ctx, held);
             case "thicker" or "thinner" or "wider" or "narrower":
             {
-                if (!OperationArgs.Count(ctx.Args, "steps", 1, 1, 1, 64, out int steps)) return No(RefusalCode.BadArguments, "Give how many steps as a whole number (1 to 64).");
+                if (!OperationArgs.Count(ctx.Args, "steps", 1, 1, 1, 64, out int steps)) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_steps"));
                 if (word is "thinner" or "narrower") steps = -steps;
                 settings = settings.Section == CoreCurveSection.Round
                     ? settings with { Radius = Math.Clamp(settings.Radius + 0.5 * steps, CoreCurve.MinRadius, CoreCurve.MaxRadius) }
@@ -224,19 +223,19 @@ public sealed class CurveOperation : ShaperOperation
                 break;
             }
             default:
-                return No(RefusalCode.BadArguments, "Say what to do: add, undo, move, close, open, round, flat, thicker, thinner or clear (or give radius=, width=, height=).");
+                return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_action"));
         }
 
         // add (with points or a cell), or settings alone (section, thickness, taper)
         state.Shape = SelectionShape.Curve;
-        if (!CurveSelections.TryPoints(ctx.Args, out var sweep)) return No(RefusalCode.BadArguments, "Those points don't read as x,y,z cells.");
+        if (!CurveSelections.TryPoints(ctx.Args, out var sweep)) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_points"));
         bool adding = word is "add" or "point" || sweep is not null;
         if (!adding)
         {
             if (held is null)
             {
                 settings.Keep(state);
-                return Done($"Next curve: {CurveSelections.Thickness(settings, ctx.World.CellSize)}. Left click adds points.");
+                return Done(ShaperLocale.In(ctx.Language, "tools.curve.next_curve", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language)));
             }
             var changed = held.With(section: settings.Section, radius: settings.Radius, width: settings.Width, height: settings.Height);
             if (ctx.Args.Has("size"))
@@ -244,7 +243,7 @@ public sealed class CurveOperation : ShaperOperation
                 if (!Size(ctx, changed, out changed, out string sizeText)) return No(RefusalCode.BadArguments, sizeText);
                 return Apply(ctx, changed, sizeText);
             }
-            return Apply(ctx, changed, $"The curve is now {CurveSelections.Thickness(changed, ctx.World.CellSize)}.");
+            return Apply(ctx, changed, ShaperLocale.In(ctx.Language, "tools.curve.now", CurveSelections.Thickness(changed, ctx.World.CellSize, ctx.Language)));
         }
 
         var added = new List<CellPos>();
@@ -252,17 +251,17 @@ public sealed class CurveOperation : ShaperOperation
         else
         {
             var cell = CellAfter(ctx.Args, 1, out bool badCell);
-            if (badCell) return No(RefusalCode.BadArguments, "Give the point as three whole numbers: x y z.");
+            if (badCell) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_point"));
             if (cell is null)
             {
-                if (!ctx.World.Available) return No(RefusalCode.Unavailable, ctx.World.WhyUnavailable);
+                if (!ctx.World.Available) return No(RefusalCode.Unavailable, ctx.World.WhyUnavailableIn(ctx.Language));
                 if (ctx.Services?.Players is not { } players || !players.TryGetPosition(ctx.Caller.Player, out var where))
-                    return No(RefusalCode.BadArguments, "Stand in the world, or give the point as x y z.");
+                    return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.no_position"));
                 cell = ctx.World.CellOf(where);
             }
             added.Add(cell.Value);
         }
-        if (added.Count == 0) return No(RefusalCode.BadArguments, "There are no points to add.");
+        if (added.Count == 0) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.no_points"));
         var points = held?.Points.ToList() ?? [];
         bool closes = false;
         if (sweep is null && held is { Closed: false } && points.Count >= 3 && Chebyshev(added[0], points[0].Cell.ToKiln()) <= 1)
@@ -271,9 +270,9 @@ public sealed class CurveOperation : ShaperOperation
         {
             foreach (var c in added)
                 if (points.Count == 0 || points[^1].Cell.ToKiln() != c) points.Add(new CoreCurvePoint(c.ToCore()));
-            if (held is not null && points.Count == held.Points.Count) return Done("That point is already on the curve.");
+            if (held is not null && points.Count == held.Points.Count) return Done(ShaperLocale.In(ctx.Language, "tools.curve.already_there"));
         }
-        if (points.Count > CoreCurve.MaxPoints) return No(RefusalCode.TooLarge, $"A curve holds at most {CoreCurve.MaxPoints} points.");
+        if (points.Count > CoreCurve.MaxPoints) return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.max_points", CoreCurve.MaxPoints));
         CoreCurve made;
         try
         {
@@ -284,43 +283,43 @@ public sealed class CurveOperation : ShaperOperation
         }
         catch (Exception e) when (e is ArgumentException or OverflowException)
         {
-            return No(RefusalCode.TooLarge, "That point is too far: the curve would be too big.");
+            return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.point_too_far"));
         }
         if (ctx.Args.Has("size") && !Size(ctx, made, out made, out string taper)) return No(RefusalCode.BadArguments, taper);
-        string text = closes ? "Closed the curve into a loop."
-            : sweep is not null ? $"Added {added.Count} point{(added.Count == 1 ? "" : "s")} along your sweep."
-            : $"Point {made.Points.Count} added at {ShaperText.Cell(added[0])}.";
+        string text = closes ? ShaperLocale.In(ctx.Language, "tools.curve.closed")
+            : sweep is not null ? added.Count == 1 ? ShaperLocale.In(ctx.Language, "tools.curve.swept_one") : ShaperLocale.In(ctx.Language, "tools.curve.swept", added.Count)
+            : ShaperLocale.In(ctx.Language, "tools.curve.added", made.Points.Count, ShaperText.Cell(added[0]));
         return Apply(ctx, made, text);
     }
 
     private Task<OperationOutcome> Undo(OperationContext ctx, CoreCurve? held, CurveSettings settings)
     {
-        if (held is null) return No(RefusalCode.NoSelection, "There's no curve point to remove.");
+        if (held is null) return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "tools.curve.nothing_to_undo"));
         if (held.Points.Count == 1)
         {
             settings.Keep(ctx.State);
             ctx.State.ClearSelection();
             ctx.State.Shape = SelectionShape.Curve;
-            return Done("Removed the last point. No points are left.");
+            return Done(ShaperLocale.In(ctx.Language, "tools.curve.removed_all"));
         }
-        return Apply(ctx, held.With(points: held.Points.Take(held.Points.Count - 1)), "Removed the last point.");
+        return Apply(ctx, held.With(points: held.Points.Take(held.Points.Count - 1)), ShaperLocale.In(ctx.Language, "tools.curve.removed"));
     }
 
     private Task<OperationOutcome> Move(OperationContext ctx, CoreCurve? held)
     {
-        if (held is null) return No(RefusalCode.NoSelection, "Place some points first.");
+        if (held is null) return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "tools.curve.no_curve"));
         var cell = CellAfter(ctx.Args, 1, out bool badCell);
-        if (badCell) return No(RefusalCode.BadArguments, "Give where to move it as three whole numbers: x y z.");
+        if (badCell) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_move"));
         if (cell is null)
         {
             if (ctx.Services?.Players is not { } players || !players.TryGetPosition(ctx.Caller.Player, out var where))
-                return No(RefusalCode.BadArguments, "Stand where the point should go, or give it as x y z.");
+                return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.no_move_position"));
             cell = ctx.World.CellOf(where);
         }
-        if (!PointIndex(ctx.Args, held, cell.Value, out int index, out string? why)) return No(RefusalCode.BadArguments, why!);
+        if (!PointIndex(ctx.Args, held, cell.Value, ctx.Language, out int index, out string? why)) return No(RefusalCode.BadArguments, why!);
         var points = held.Points.ToArray();
         points[index] = points[index] with { Cell = cell.Value.ToCore() };
-        return Apply(ctx, held.With(points: points), $"Moved point {index + 1} to {ShaperText.Cell(cell.Value)}.");
+        return Apply(ctx, held.With(points: points), ShaperLocale.In(ctx.Language, "tools.curve.moved", index + 1, ShaperText.Cell(cell.Value)));
     }
 
     // size=150 or size=+10: the named point, the one nearest pos=, or the last.
@@ -331,26 +330,26 @@ public sealed class CurveOperation : ShaperOperation
         bool relative = raw.StartsWith('+') || raw.StartsWith('-');
         if (!int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value))
         {
-            text = "Give the thickness at a point as a percentage, like size=150 or size=+10.";
+            text = ShaperLocale.In(ctx.Language, "tools.curve.bad_size");
             return false;
         }
         var near = ctx.Args.GetCell("pos");
-        if (!PointIndex(ctx.Args, curve, near, out int index, out string? why)) { text = why!; return false; }
+        if (!PointIndex(ctx.Args, curve, near, ctx.Language, out int index, out string? why)) { text = why!; return false; }
         var points = curve.Points.ToArray();
         int size = Math.Clamp(relative ? points[index].Size + value : value, CoreCurvePoint.MinSize, CoreCurvePoint.MaxSize);
         points[index] = points[index] with { Size = size };
         try { changed = curve.With(points: points); }
         catch (Exception e) when (e is ArgumentException or OverflowException)
         {
-            text = "That would make the curve too big.";
+            text = ShaperLocale.In(ctx.Language, "tools.curve.size_too_big");
             return false;
         }
-        text = string.Create(CultureInfo.InvariantCulture, $"Point {index + 1} is now {size}% as thick as the curve.");
+        text = ShaperLocale.In(ctx.Language, "tools.curve.sized", index + 1, size);
         return true;
     }
 
     // point=n (from 1), else the point nearest the cell, else the last point.
-    private static bool PointIndex(ShaperArgs args, CoreCurve curve, CellPos? near, out int index, out string? why)
+    private static bool PointIndex(ShaperArgs args, CoreCurve curve, CellPos? near, string? language, out int index, out string? why)
     {
         why = null;
         index = curve.Points.Count - 1;
@@ -358,7 +357,7 @@ public sealed class CurveOperation : ShaperOperation
         {
             if (!int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1 || n > curve.Points.Count)
             {
-                why = $"Pick a point from 1 to {curve.Points.Count}.";
+                why = ShaperLocale.In(language, "tools.curve.bad_point_number", curve.Points.Count);
                 return false;
             }
             index = n - 1;
@@ -368,12 +367,12 @@ public sealed class CurveOperation : ShaperOperation
     }
 
     // radius=, width=, height= in cells.
-    private static bool Thickness(ShaperArgs args, ref CurveSettings s, out string? bad)
+    private static bool Thickness(ShaperArgs args, ref CurveSettings s, string? language, out string? bad)
     {
         bad = null;
-        if (!Number(args, "radius", CoreCurve.MinRadius, CoreCurve.MaxRadius, s.Radius, out double r)) { bad = $"The radius goes from {CoreCurve.MinRadius:0.#} to {CoreCurve.MaxRadius:0} cells."; return false; }
-        if (!Number(args, "width", CoreCurve.MinWidth, CoreCurve.MaxWidth, s.Width, out double w)) { bad = $"The width goes from {CoreCurve.MinWidth:0} to {CoreCurve.MaxWidth:0} cells."; return false; }
-        if (!Number(args, "height", CoreCurve.MinHeight, CoreCurve.MaxHeight, s.Height, out double h)) { bad = $"The height goes from {CoreCurve.MinHeight:0} to {CoreCurve.MaxHeight:0} cells."; return false; }
+        if (!Number(args, "radius", CoreCurve.MinRadius, CoreCurve.MaxRadius, s.Radius, out double r)) { bad = ShaperLocale.In(language, "tools.curve.bad_radius", CoreCurve.MinRadius, CoreCurve.MaxRadius); return false; }
+        if (!Number(args, "width", CoreCurve.MinWidth, CoreCurve.MaxWidth, s.Width, out double w)) { bad = ShaperLocale.In(language, "tools.curve.bad_width", CoreCurve.MinWidth, CoreCurve.MaxWidth); return false; }
+        if (!Number(args, "height", CoreCurve.MinHeight, CoreCurve.MaxHeight, s.Height, out double h)) { bad = ShaperLocale.In(language, "tools.curve.bad_height", CoreCurve.MinHeight, CoreCurve.MaxHeight); return false; }
         // Radii go in half cells; widths and heights in whole cells.
         s = s with { Radius = Math.Round(r * 2) / 2, Width = Math.Round(w), Height = Math.Round(h) };
         return true;
@@ -410,13 +409,13 @@ public sealed class CurveOperation : ShaperOperation
     private static Task<OperationOutcome> Apply(OperationContext ctx, CoreCurve curve, string said)
     {
         var selection = CoreSelection.FromCurve(curve);
-        if (CurveSelections.TooBig(selection, ctx.Grant) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
+        if (CurveSelections.TooBig(selection, ctx.Grant, ctx.Language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         // perf-mod: the player's selection at once (a sweep's next point builds on it), its cells counted off the tick.
         ctx.State.SetSelection(selection);
         ctx.State.Shape = SelectionShape.Curve;
         CurveSettings.Of(curve).Keep(ctx.State);
         return SelOperation.Counted(ctx, selection, s =>
-            OperationOutcome.Done($"{said} Curve: {CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize)}.{ShaperText.OverLimit(s, ctx.Grant)}"));
+            OperationOutcome.Done(ShaperLocale.In(ctx.Language, "tools.curve.said_status", said, CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
     }
 
     private static int Chebyshev(CellPos a, CellPos b) =>

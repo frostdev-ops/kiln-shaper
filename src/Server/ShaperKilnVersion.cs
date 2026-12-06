@@ -27,9 +27,17 @@ public static class ShaperKilnVersion
     }
 
     /// <summary>"Kiln 32.17 or newer" (or "a newer Kiln" when the version is unknown).</summary>
-    public static string OrNewer => Minimum.Length > 0 ? $"Kiln {Short(Minimum)} or newer" : "a newer Kiln";
+    public static string OrNewer => OrNewerIn(ShaperLocale.English);
+
+    /// <summary><see cref="OrNewer"/> in <paramref name="language"/> (a player's).</summary>
+    public static string OrNewerIn(string? language) => Minimum.Length > 0
+        ? ShaperLocale.In(language, "errors.world.kiln_or_newer", Short(Minimum))
+        : ShaperLocale.In(language, "errors.world.a_newer_kiln");
 
     /// <summary>What a water request answers when the server can't edit water. The manifest already needs a Kiln with
     /// Kiln.Water, so this means Kiln can't reach the game's water on this server's game build.</summary>
-    public static string WaterNeeds => "Water editing isn't available on this server's game build.";
+    public static string WaterNeeds => WaterNeedsIn(ShaperLocale.English);
+
+    /// <summary><see cref="WaterNeeds"/> in <paramref name="language"/> (a player's).</summary>
+    public static string WaterNeedsIn(string? language) => ShaperLocale.In(language, "water.needs_game_build");
 }

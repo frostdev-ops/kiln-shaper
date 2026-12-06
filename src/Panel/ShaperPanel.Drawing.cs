@@ -77,7 +77,7 @@ public sealed partial class ShaperPanel
             if (ui.KeyPressed(UiKey.GamepadLB, claim: true)) Wheel(-1, KeyMods.Ctrl);
             if (ui.KeyPressed(UiKey.GamepadRB, claim: true)) Wheel(1, KeyMods.Ctrl);
             if (!ui.HasLayout || !UiWidgets.Available)
-            { ui.TextWrapped("The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln."); return; }
+            { ui.TextWrapped(ShaperLocale.Get("panel.needs_kiln_controls")); return; }
             var k = kit.Begin(ui);
             PlaceCard(ui);
             CompactCard = PanelChromeLayout.Compact(k.ContentArea.Height, k.Scale);
@@ -114,13 +114,13 @@ public sealed partial class ShaperPanel
         var (clicked, item) = k.Hit("##card.tools", x, y, x + side, y + side);
         k.Tile(x, y, x + side, y + side, Palette.Open, item);
         if (GlyphImage(job!.Icon, 255, 251, 236) is { } icon) PanelLayout.Picture(ui, k, icon, x + k.U(8), y + k.U(8), side - k.U(16));
-        if (item.Hovered) k.Tip(x, y + side + k.U(4), "All tools · Tab", right);
+        if (item.Hovered) k.Tip(x, y + side + k.U(4), ShaperLocale.Get("panel.card.all_tools"), right);
         if (clicked) { if (Palette.Open) Palette.Escape(); else Palette.Browse(); }
         float tx = x + side + k.U(14), keyWidth = k.U(CompactCard ? 100 : 170);
         string title = armedTool is not null && VariantOf(job) is null ? armedTool.Name : VariantOf(job)?.Label ?? job.Title;
         if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, 12);
         k.Text(tx, y + k.U(CompactCard ? 4 : 18), k.Fit(title, GameTextStyle.UiSubsection, 22, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, 22);
-        k.Text(right, y + k.U(8), CompactCard ? "G · World" : "G · Back to the world", GameTextStyle.UiSecondary, 14, null, TextAlign.Right);
+        k.Text(right, y + k.U(8), CompactCard ? ShaperLocale.Get("panel.card.world_short") : ShaperLocale.Get("panel.card.world"), GameTextStyle.UiSecondary, 14, null, TextAlign.Right);
         PanelLayout.Block(ui, k, x, y, right, y + side + k.U(4));
     }
 
@@ -186,7 +186,7 @@ public sealed partial class ShaperPanel
             byte ink = allowed ? (byte)236 : (byte)128;
             var picture = more ? GlyphImage("more", 255, 251, ink) : VariantPicture(v!, allowed ? (byte)255 : (byte)128, allowed ? (byte)251 : (byte)132, ink).Image;
             if (picture is not null) PanelLayout.Picture(ui, k, picture, x + k.U(9), y + k.U(5), side - k.U(18));
-            string name = more ? (moreVariants ? "Fewer" : "More") : v!.Label;
+            string name = more ? (moreVariants ? ShaperLocale.Get("panel.card.fewer") : ShaperLocale.Get("panel.card.more")) : v!.Label;
             k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, 14, side + gap), GameTextStyle.UiControl, 14, null, TextAlign.Center);
             if (item.Hovered && !allowed) k.Tip(x, y - k.U(24), waterDenied ?? ShaperJobs.Why(job, session.Grant), c.ScreenX + c.AvailWidth);
             if (!clicked) continue;
@@ -205,16 +205,16 @@ public sealed partial class ShaperPanel
         {
             if (s.Selection is { } sel)
             {
-                string metres = cellSize > 0 ? $" · {sel.Bounds.SizeX * cellSize:0.#} × {sel.Bounds.SizeY * cellSize:0.#} × {sel.Bounds.SizeZ * cellSize:0.#} m" : "";
-                PanelLayout.Note(ui, $"Area {sel.Bounds.SizeX} × {sel.Bounds.SizeY} × {sel.Bounds.SizeZ} cells{metres}");
-                if (Chip(ui, "area.clear", "Clear", beside: true)) { Drop(); debounce.Cancel(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
+                string metres = cellSize > 0 ? ShaperLocale.Get("panel.context.metres", sel.Bounds.SizeX * cellSize, sel.Bounds.SizeY * cellSize, sel.Bounds.SizeZ * cellSize) : "";
+                PanelLayout.Note(ui, ShaperLocale.Get("panel.context.area", sel.Bounds.SizeX, sel.Bounds.SizeY, sel.Bounds.SizeZ, metres));
+                if (Chip(ui, "area.clear", ShaperLocale.Get("panel.context.clear"), beside: true)) { Drop(); debounce.Cancel(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
             }
-            else PanelLayout.Note(ui, "No area marked yet: left click one corner, right click the opposite corner.");
+            else PanelLayout.Note(ui, ShaperLocale.Get("panel.context.no_area"));
         }
         var line = EnterLineFor(v);
         if (!line.Ready) { PanelLayout.Note(ui, line.Reason); return; }
-        string state = State.Phase == PreviewPhase.Ready ? "  ◆ Preview ready"
-            : State.Phase == PreviewPhase.Loading || debounce.Pending ? "  · Building the preview…" : "";
+        string state = State.Phase == PreviewPhase.Ready ? ShaperLocale.Get("panel.context.preview_ready")
+            : State.Phase == PreviewPhase.Loading || debounce.Pending ? ShaperLocale.Get("panel.context.preview_building") : "";
         PanelLayout.Note(ui, (KindOf(v) == JobKind.Area ? "Enter · " : "") + line.Text + state);
     }
 
@@ -223,16 +223,16 @@ public sealed partial class ShaperPanel
     {
         bool swap = v.Op is "replace" or "tapestry" || v.Op == "brush" && v.Value == "replace";
         if (!v.NeedsMaterial && !swap) return;
-        ui.SectionDivider(swap ? "Change → Into" : "Material");
+        ui.SectionDivider(swap ? ShaperLocale.Get("panel.material.change_into") : ShaperLocale.Get("panel.material.heading"));
         var c = ui.Cursor;
         float x = c.ScreenX, y = c.ScreenY, side = k.U(64), gap = k.U(12);
         if (swap)
         {
-            MaterialSlot(k, "slot.from", x, y, side, fromMaterial is { } f ? (byte)f : (byte)0, "Change", true);
+            MaterialSlot(k, "slot.from", x, y, side, fromMaterial is { } f ? (byte)f : (byte)0, ShaperLocale.Get("panel.material.change"), true);
             k.Text(x + side + gap, y + side / 2 - k.U(12), "→", GameTextStyle.UiSubsection, 22);
             x += side + gap * 3;
         }
-        MaterialSlot(k, "slot.into", x, y, side, material, swap ? "Into" : air ? AirName : water ? "Water" : Materials.Choices.FirstOrDefault(m => m.Material == material)?.Name ?? "Pick one", false, water, air);
+        MaterialSlot(k, "slot.into", x, y, side, material, swap ? ShaperLocale.Get("panel.material.into") : air ? AirName : water ? WaterName : Materials.Choices.FirstOrDefault(m => m.Material == material)?.Name ?? ShaperLocale.Get("panel.material.pick_one"), false, water, air);
         float rx = x + side + gap * 2, small = k.U(40);
         foreach (var m in recent.Where(m => m != material || water || air).Take(4))
         {
@@ -246,8 +246,8 @@ public sealed partial class ShaperPanel
         }
         PanelLayout.Block(ui, k, c.ScreenX, y, c.ScreenX + c.AvailWidth, y + side + k.U(20));
         if (mix.Count == 0) return;
-        PanelLayout.Note(ui, "Mix: " + string.Join(" · ", mix.OrderBy(x => x.Key).Select(x => $"{Materials.Choices.FirstOrDefault(m => m.Material == x.Key)?.Name ?? "Material"} ×{x.Value}")));
-        if (Chip(ui, "mix.clear", "Clear mix", beside: true)) { mix.Clear(); OptionsChanged(); }
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.material.mix", string.Join(" · ", mix.OrderBy(x => x.Key).Select(x => $"{Materials.Choices.FirstOrDefault(m => m.Material == x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}"))));
+        if (Chip(ui, "mix.clear", ShaperLocale.Get("panel.material.clear_mix"), beside: true)) { mix.Clear(); OptionsChanged(); }
     }
 
     private void MaterialSlot(UiKit k, string id, float x, float y, float side, byte value, string caption, bool from, bool isWater = false, bool isAir = false)
@@ -256,7 +256,7 @@ public sealed partial class ShaperPanel
         var (clicked, item) = k.Hit("##" + id, x, y, x + side, y + side);
         k.ItemSlot(x, y, x + side, y + side, isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && fromSlot == from, item);
         k.Text(x + side / 2, y + side + k.U(2), k.Fit(caption, GameTextStyle.UiControl, 14, side + k.U(40)), GameTextStyle.UiControl, 14, null, TextAlign.Center);
-        if (item.Hovered && (isWater || isAir || choice is not null)) k.Tip(x, y - k.U(24), isAir ? AirName : isWater ? "Water" : choice!.Name, x + k.U(420));
+        if (item.Hovered && (isWater || isAir || choice is not null)) k.Tip(x, y - k.U(24), isAir ? AirName : isWater ? WaterName : choice!.Name, x + k.U(420));
         if (clicked) OpenFlyout(from);
     }
 
@@ -269,23 +269,23 @@ public sealed partial class ShaperPanel
     /// <summary>The More options fold: masks, a one-off temporary change, protected objects (admins).</summary>
     private void DrawMoreOptions(UiDraw ui)
     {
-        if (Chip(ui, "more", moreOpen ? "Fewer options" : "More options", moreOpen)) moreOpen = !moreOpen;
+        if (Chip(ui, "more", moreOpen ? ShaperLocale.Get("panel.options.fewer") : ShaperLocale.Get("panel.options.more"), moreOpen)) moreOpen = !moreOpen;
         if (!moreOpen) return;
         bool changed = false;
         if (VariantOf(job) is { } current && WaterTool(current)) PanelLayout.Note(ui, WaterNoMask);
         else
         {
-            changed = ui.Toggle("Outside faces only", ref maskSurface) | ui.Toggle("Filled cells only", ref maskSolid) | ui.Toggle("Empty cells only", ref maskAir);
+            changed = ui.Toggle(ShaperLocale.Get("panel.options.mask_surface"), ref maskSurface) | ui.Toggle(ShaperLocale.Get("panel.options.mask_solid"), ref maskSolid) | ui.Toggle(ShaperLocale.Get("panel.options.mask_air"), ref maskAir);
             string[] categories = ["All", "Ground", "Blocks"];
             for (int i = 0; i < categories.Length; i++)
             {
-                if (Chip(ui, "mask." + categories[i], categories[i] == "All" ? "Every material" : categories[i] + " only", maskCategory == categories[i], beside: i > 0))
+                if (Chip(ui, "mask." + categories[i], categories[i] == "All" ? ShaperLocale.Get("panel.options.mask_all") : categories[i] == "Ground" ? ShaperLocale.Get("panel.options.mask_ground") : ShaperLocale.Get("panel.options.mask_blocks"), maskCategory == categories[i], beside: i > 0))
                 { maskCategory = categories[i]; changed = true; }
             }
         }
-        if (temporary) PanelLayout.Note(ui, "Your changes are temporary: they go at the next restart (Settings).");
-        else changed |= ui.Toggle("Temporary: this change goes at the next restart", ref temporaryOnce);
-        if (session.Grant.Admin) changed |= ui.Toggle("Include protected objects in this change", ref includeProtected);
+        if (temporary) PanelLayout.Note(ui, ShaperLocale.Get("panel.options.temporary_note"));
+        else changed |= ui.Toggle(ShaperLocale.Get("panel.options.temporary_once"), ref temporaryOnce);
+        if (session.Grant.Admin) changed |= ui.Toggle(ShaperLocale.Get("panel.options.include_protected"), ref includeProtected);
         if (changed) OptionsChanged();
     }
 
@@ -295,8 +295,8 @@ public sealed partial class ShaperPanel
     {
         if (Job.Active)
         {
-            if (PanelLayout.Button(ui, k, "Cancel##shaper.cancel", compact: false, disabled: !Job.CanCancel)) CancelJob();
-            ui.Meter("##shaper.progress", Job.Fraction, $"{Job.Text} · {Job.Fraction:P0}");
+            if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.footer.cancel") + "##shaper.cancel", compact: false, disabled: !Job.CanCancel)) CancelJob();
+            ui.Meter("##shaper.progress", Job.Fraction, ShaperLocale.Get("panel.footer.progress", Job.Text, Job.Fraction.ToString("P0", CultureInfo.CurrentCulture)));
             PanelLayout.Note(ui, Message);
             return;
         }
@@ -304,11 +304,11 @@ public sealed partial class ShaperPanel
         bool compact = CompactCard;
         int clicked = PanelButtonRow.Draw(ui, k,
         [
-            new(toWorld ? (compact ? "World · G##footer.world" : "Back to world · G##footer.world")
-                : (compact ? "Apply · Enter##footer.apply" : "Make change · Enter##footer.apply"), UiButtonKind.Primary, Compact: compact,
+            new(toWorld ? (compact ? ShaperLocale.Get("panel.footer.world_short") : ShaperLocale.Get("panel.footer.world")) + "##footer.world"
+                : (compact ? ShaperLocale.Get("panel.footer.apply_short") : ShaperLocale.Get("panel.footer.apply")) + "##footer.apply", UiButtonKind.Primary, Compact: compact,
                 Disabled: !toWorld && State.Phase != PreviewPhase.Ready),
-            new((compact ? "Back · Esc" : EscapeLabel()) + "##footer.esc", Compact: compact),
-            new("Undo##footer.undo"),
+            new((compact ? ShaperLocale.Get("panel.footer.back_short") : EscapeLabel()) + "##footer.esc", Compact: compact),
+            new(ShaperLocale.Get("panel.footer.undo") + "##footer.undo"),
         ]);
         switch (clicked)
         {
@@ -344,8 +344,8 @@ public sealed partial class ShaperPanel
     private void DrawDirections(UiDraw ui, bool allSides)
     {
         (string Id, string Label)[] choices = allSides
-            ? [("look", "Side you look at"), ("up", "Up"), ("down", "Down"), ("all", "All sides")]
-            : [("look", "Side you look at"), ("up", "Up"), ("down", "Down")];
+            ? [("look", ShaperLocale.Get("panel.direction.look")), ("up", ShaperLocale.Get("panel.direction.up")), ("down", ShaperLocale.Get("panel.direction.down")), ("all", ShaperLocale.Get("panel.direction.all"))]
+            : [("look", ShaperLocale.Get("panel.direction.look")), ("up", ShaperLocale.Get("panel.direction.up")), ("down", ShaperLocale.Get("panel.direction.down"))];
         if (!allSides && direction == "all") direction = "look";
         if (CompactCard)
         {
@@ -367,7 +367,7 @@ public sealed partial class ShaperPanel
         DrawContext(ui, v);
         if (WaterTool(v)) PanelLayout.Note(ui, WaterNote());
         DrawMaterialSlot(ui, k, v);
-        if (v.Op == "hollow") Number(ui, "Wall thickness in cells", ref thickness, 1, 32);
+        if (v.Op == "hollow") Number(ui, ShaperLocale.Get("panel.shapes.wall_thickness"), ref thickness, 1, 32);
         DrawMoreOptions(ui);
     }
 
@@ -375,26 +375,26 @@ public sealed partial class ShaperPanel
     {
         var v = VariantOf(job)!;
         DrawVariantTiles(ui, k);
-        if (ui.Toggle("Fit the marked area", ref useSelectionSize)) Choose(job!, v, close: false);
-        if (useSelectionSize) { DrawContext(ui, v); PanelLayout.Note(ui, "The shape fills your marked area. Nothing changes outside it."); }
+        if (ui.Toggle(ShaperLocale.Get("panel.shapes.fit_area"), ref useSelectionSize)) Choose(job!, v, close: false);
+        if (useSelectionSize) { DrawContext(ui, v); PanelLayout.Note(ui, ShaperLocale.Get("panel.shapes.fit_area_note")); }
         else
         {
-            Number(ui, "Size: cells from the middle", ref radius, 1, 128);
-            PanelLayout.Note(ui, $"{2 * radius + 1} cells across.");
-            if (v.Op is "cyl" or "cone" or "pyramid" or "arch" or "ellipsoid" or "masonry") Number(ui, "Height in cells", ref height, 1, 256);
+            Number(ui, ShaperLocale.Get("panel.shapes.radius"), ref radius, 1, 128);
+            PanelLayout.Note(ui, ShaperLocale.Get("panel.shapes.across", 2 * radius + 1));
+            if (v.Op is "cyl" or "cone" or "pyramid" or "arch" or "ellipsoid" or "masonry") Number(ui, ShaperLocale.Get("panel.shapes.height"), ref height, 1, 256);
         }
-        if (v.Op is "hollowsphere" or "arch" or "line") Number(ui, "Thickness in cells", ref thickness, 1, 32);
+        if (v.Op is "hollowsphere" or "arch" or "line") Number(ui, ShaperLocale.Get("panel.shapes.thickness"), ref thickness, 1, 32);
         DrawMaterialSlot(ui, k, v);
         DrawMoreOptions(ui);
-        if (!useSelectionSize && ui.ActionButton("Place it in the world", UiButtonKind.Primary)) Arm(MakeDraft(v), v.Label, 0, close: true);
+        if (!useSelectionSize && ui.ActionButton(ShaperLocale.Get("panel.shapes.place"), UiButtonKind.Primary)) Arm(MakeDraft(v), v.Label, 0, close: true);
     }
 
     private void DrawGround(UiDraw ui, UiKit k)
     {
         var v = VariantOf(job)!;
         bool whole = v.Group == "area";
-        if (Chip(ui, "ground.brush", "Brush", !whole)) SwitchGroup("");
-        if (Chip(ui, "ground.area", "Whole area", whole, disabled: !job!.Group("area").Any(x => ShaperJobs.Allowed(x, session.Grant)), beside: true)) SwitchGroup("area");
+        if (Chip(ui, "ground.brush", ShaperLocale.Get("panel.ground.brush"), !whole)) SwitchGroup("");
+        if (Chip(ui, "ground.area", ShaperLocale.Get("panel.ground.whole_area"), whole, disabled: !job!.Group("area").Any(x => ShaperJobs.Allowed(x, session.Grant)), beside: true)) SwitchGroup("area");
         DrawVariantTiles(ui, k);
         v = VariantOf(job)!;
         if (v.Group == "area")
@@ -406,26 +406,26 @@ public sealed partial class ShaperPanel
                 PanelLayout.Note(ui, FragmentRepairHelp);
             }
             DrawContext(ui, v);
-            if (v.Op == "flatten") Number(ui, "Level: cell row from the bottom", ref height, 1, 256);
-            if (v.Op is "raise" or "lower") Number(ui, "Cells to move the ground", ref amount, 1, 256);
+            if (v.Op == "flatten") Number(ui, ShaperLocale.Get("panel.ground.level_row"), ref height, 1, 256);
+            if (v.Op is "raise" or "lower") Number(ui, ShaperLocale.Get("panel.ground.move_cells"), ref amount, 1, 256);
             if (!FragmentRepair(v))
             {
-                if (v.Op is "smooth" or "flatten") Number(ui, "Strength (%)", ref strength, 1, 100);
+                if (v.Op is "smooth" or "flatten") Number(ui, ShaperLocale.Get("panel.ground.strength"), ref strength, 1, 100);
                 DrawMaterialSlot(ui, k, v);
             }
             DrawMoreOptions(ui);
             return;
         }
-        if (CompactCard && ui.ActionButton("Start shaping", UiButtonKind.Primary)) StartShaping(MakeDraft(v), v.Label);
-        Number(ui, "Brush size in cells", ref radius, 0, Math.Max(64, radius));
-        Number(ui, "Strength (%)", ref strength, 0, 100);
-        (string Id, string Label)[] edges = [("none", "Firm edge"), ("linear", "Fading edge"), ("smooth", "Soft edge")];
+        if (CompactCard && ui.ActionButton(ShaperLocale.Get("panel.ground.start"), UiButtonKind.Primary)) StartShaping(MakeDraft(v), v.Label);
+        Number(ui, ShaperLocale.Get("panel.ground.size"), ref radius, 0, Math.Max(64, radius));
+        Number(ui, ShaperLocale.Get("panel.ground.strength"), ref strength, 0, 100);
+        (string Id, string Label)[] edges = [("none", ShaperLocale.Get("panel.ground.edge.none")), ("linear", ShaperLocale.Get("panel.ground.edge.linear")), ("smooth", ShaperLocale.Get("panel.ground.edge.smooth"))];
         for (int i = 0; i < edges.Length; i++)
             if (Chip(ui, "edge." + edges[i].Id, edges[i].Label, brushFalloff == edges[i].Id, beside: i > 0)) { brushFalloff = edges[i].Id; OptionsChanged(); }
         DrawMaterialSlot(ui, k, v);
         DrawMoreOptions(ui);
-        PanelLayout.Note(ui, "Hold left click to shape. Shift + wheel: size · Alt + wheel: strength. Each stroke is one undo step.");
-        if (!CompactCard && ui.ActionButton("Start shaping", UiButtonKind.Primary)) StartShaping(MakeDraft(v), v.Label);
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.ground.help"));
+        if (!CompactCard && ui.ActionButton(ShaperLocale.Get("panel.ground.start"), UiButtonKind.Primary)) StartShaping(MakeDraft(v), v.Label);
     }
 
     private void SwitchGroup(string group)
@@ -442,24 +442,24 @@ public sealed partial class ShaperPanel
         var v = VariantOf(job)!;
         DrawVariantTiles(ui, k);
         DrawContext(ui, v);
-        ui.SectionDivider("Your copy");
-        if (Chip(ui, "copy.turn", "Turn 90°")) { Drop(); RequestFromUi("rotate", new ShaperArgs().Set("degrees", 90)); }
-        if (Chip(ui, "copy.mirror", "Mirror east–west", beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "east-west")); }
-        if (Chip(ui, "copy.mirror2", "Mirror north–south", beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "north-south")); }
-        if (Chip(ui, "copy.flip", "Upside down", beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "up-down")); }
-        bool changed = ui.Toggle("Keep existing blocks", ref merge) | ui.Toggle("Copy empty space too", ref includeAir) | ui.Toggle("Copy objects too", ref includeProps);
+        ui.SectionDivider(ShaperLocale.Get("panel.copy.heading"));
+        if (Chip(ui, "copy.turn", ShaperLocale.Get("panel.copy.turn"))) { Drop(); RequestFromUi("rotate", new ShaperArgs().Set("degrees", 90)); }
+        if (Chip(ui, "copy.mirror", ShaperLocale.Get("panel.copy.mirror_east_west"), beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "east-west")); }
+        if (Chip(ui, "copy.mirror2", ShaperLocale.Get("panel.copy.mirror_north_south"), beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "north-south")); }
+        if (Chip(ui, "copy.flip", ShaperLocale.Get("panel.copy.upside_down"), beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "up-down")); }
+        bool changed = ui.Toggle(ShaperLocale.Get("panel.copy.merge"), ref merge) | ui.Toggle(ShaperLocale.Get("panel.copy.include_air"), ref includeAir) | ui.Toggle(ShaperLocale.Get("panel.copy.include_props"), ref includeProps);
         if (changed) OptionsChanged();
-        if (v.Op == "stack") { Number(ui, "Copies", ref repeats, 1, 64); DrawDirections(ui, false); }
-        if (v.Op == "move") { Number(ui, "Move by cells", ref amount, 1, 256); DrawDirections(ui, false); }
+        if (v.Op == "stack") { Number(ui, ShaperLocale.Get("panel.copy.copies"), ref repeats, 1, 64); DrawDirections(ui, false); }
+        if (v.Op == "move") { Number(ui, ShaperLocale.Get("panel.copy.move_cells"), ref amount, 1, 256); DrawDirections(ui, false); }
         DrawMoreOptions(ui);
         var paste = job!.Variants.First(x => x.Op == "paste");
-        if (ui.ActionButton("Place a copy in the world", UiButtonKind.Primary, new() { Disabled = !ShaperJobs.Allowed(paste, session.Grant) }))
+        if (ui.ActionButton(ShaperLocale.Get("panel.copy.place"), UiButtonKind.Primary, new() { Disabled = !ShaperJobs.Allowed(paste, session.Grant) }))
             Choose(job, paste, close: true);
     }
 
     private void DrawArea(UiDraw ui, UiKit k)
     {
-        if (CompactCard) TabCardControls.Pages(ui, k, "area.pages", ["Mark area", "Resize or move"], ref areaPage);
+        if (CompactCard) TabCardControls.Pages(ui, k, "area.pages", [ShaperLocale.Get("panel.area.pages.mark"), ShaperLocale.Get("panel.area.pages.resize")], ref areaPage);
         if (!CompactCard || areaPage == 0)
         {
             DrawVariantTiles(ui, k);
@@ -468,44 +468,44 @@ public sealed partial class ShaperPanel
             if (curve) DrawCurveArea(ui, k);
             else if (s.Selection is { } sel)
             {
-                PanelLayout.Note(ui, $"{sel.Bounds.SizeX} × {sel.Bounds.SizeY} × {sel.Bounds.SizeZ} cells · {s.Cells:N0} cells");
-                if (cellSize > 0) PanelLayout.Note(ui, $"{sel.Bounds.SizeX * cellSize:0.#} × {sel.Bounds.SizeY * cellSize:0.#} × {sel.Bounds.SizeZ * cellSize:0.#} metres");
-                if (Chip(ui, "area.clear", "Clear the area")) { Drop(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
+                PanelLayout.Note(ui, ShaperLocale.Get("panel.area.size", sel.Bounds.SizeX, sel.Bounds.SizeY, sel.Bounds.SizeZ, s.Cells));
+                if (cellSize > 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.area.metres", sel.Bounds.SizeX * cellSize, sel.Bounds.SizeY * cellSize, sel.Bounds.SizeZ * cellSize));
+                if (Chip(ui, "area.clear", ShaperLocale.Get("panel.area.clear"))) { Drop(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
             }
-            else PanelLayout.Note(ui, "Left click one corner, right click the opposite corner, or use the buttons below.");
+            else PanelLayout.Note(ui, ShaperLocale.Get("panel.area.how"));
             if (!curve)
             {
-                if (Chip(ui, "corner1", "Corner 1 where I aim")) RequestFromUi("pos1");
-                if (Chip(ui, "corner2", "Corner 2 where I aim", beside: true)) RequestFromUi("pos2");
+                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.corner1"))) RequestFromUi("pos1");
+                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.corner2"), beside: true)) RequestFromUi("pos2");
             }
         }
         if (CompactCard && areaPage == 0) return;
         if (CompactCard) DrawAreaResizeActions(ui);
-        else ui.SectionDivider("Grow, shrink or move");
-        Number(ui, "Cells", ref amount, 1, 256);
+        else ui.SectionDivider(ShaperLocale.Get("panel.area.resize_heading"));
+        Number(ui, ShaperLocale.Get("panel.area.cells"), ref amount, 1, 256);
         DrawDirections(ui, true);
-        if (direction == "all") PanelLayout.Note(ui, "Choose one side to move the area. All sides only grows or shrinks it.");
+        if (direction == "all") PanelLayout.Note(ui, ShaperLocale.Get("panel.area.all_sides_note"));
         if (!CompactCard) DrawAreaResizeActions(ui);
     }
 
     private void DrawAreaResizeActions(UiDraw ui)
     {
-        if (Chip(ui, "grow", "Grow")) { Drop(); RequestFromUi("expand", new ShaperArgs().Set("cells", amount).Set("face", Direction(true))); }
-        if (Chip(ui, "shrink", "Shrink", beside: true)) { Drop(); RequestFromUi("contract", new ShaperArgs().Set("cells", amount).Set("face", Direction(true))); }
-        if (Chip(ui, "shift", "Move the area", disabled: direction == "all", beside: true)) { Drop(); RequestFromUi("shift", new ShaperArgs().Set("cells", amount).Set("face", Direction(false))); }
+        if (Chip(ui, "grow", ShaperLocale.Get("panel.area.grow"))) { Drop(); RequestFromUi("expand", new ShaperArgs().Set("cells", amount).Set("face", Direction(true))); }
+        if (Chip(ui, "shrink", ShaperLocale.Get("panel.area.shrink"), beside: true)) { Drop(); RequestFromUi("contract", new ShaperArgs().Set("cells", amount).Set("face", Direction(true))); }
+        if (Chip(ui, "shift", ShaperLocale.Get("panel.area.move"), disabled: direction == "all", beside: true)) { Drop(); RequestFromUi("shift", new ShaperArgs().Set("cells", amount).Set("face", Direction(false))); }
     }
 
     private void DrawHistory(UiDraw ui)
     {
-        PanelLayout.Note(ui, "Your changes on this server. They are lost when the server restarts.");
-        if (Chip(ui, "history.undo", "Undo")) Stage(new("undo", session.Temporary));
-        if (Chip(ui, "history.redo", "Redo", beside: true)) Stage(new("redo", session.Temporary));
-        if (Chip(ui, "history.read", "Refresh", beside: true)) RefreshHistory();
-        if (History.Entries.Count == 0) { PanelLayout.Note(ui, "Nothing yet. Your changes show here."); return; }
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.history.intro"));
+        if (Chip(ui, "history.undo", ShaperLocale.Get("panel.history.undo"))) Stage(new("undo", session.Temporary));
+        if (Chip(ui, "history.redo", ShaperLocale.Get("panel.history.redo"), beside: true)) Stage(new("redo", session.Temporary));
+        if (Chip(ui, "history.read", ShaperLocale.Get("panel.refresh"), beside: true)) RefreshHistory();
+        if (History.Entries.Count == 0) { PanelLayout.Note(ui, ShaperLocale.Get("panel.history.empty")); return; }
         foreach (var h in History.Entries.Take(40))
         {
-            ui.ListRow("##history." + h.Id, new UiRowContent { Title = h.Name, Subtitle = $"{h.Cells:N0} cells", Badge = h.Undone ? "Undone" : "Applied" });
-            if (Chip(ui, "jump." + h.Id, h.Undone ? "Redo up to here" : "Undo back to here"))
+            ui.ListRow("##history." + h.Id, new UiRowContent { Title = h.Name, Subtitle = ShaperLocale.Get("units.cells", h.Cells), Badge = h.Undone ? ShaperLocale.Get("panel.history.undone") : ShaperLocale.Get("panel.history.applied") });
+            if (Chip(ui, "jump." + h.Id, h.Undone ? ShaperLocale.Get("panel.history.redo_to_here") : ShaperLocale.Get("panel.history.undo_to_here")))
                 Stage(new(h.Undone ? "redo" : "undo", session.Temporary, Parameters: new Dictionary<string, string> { ["to"] = h.Id.ToString(CultureInfo.InvariantCulture) }));
         }
     }
@@ -537,15 +537,15 @@ public sealed partial class ShaperPanel
                 flyout.MoveTo(b.X / ui.Width, b.Y / ui.Height, 0, 0);
             }
             var c = ui.Cursor;
-            k.Text(c.ScreenX, c.ScreenY, fromSlot ? "WHAT TO CHANGE" : "MATERIAL", GameTextStyle.UiCaption, 12);
-            k.Text(c.ScreenX, c.ScreenY + k.U(16), "Choose a material", GameTextStyle.UiSubsection, 22);
+            k.Text(c.ScreenX, c.ScreenY, fromSlot ? ShaperLocale.Get("panel.picker.caption_change") : ShaperLocale.Get("panel.picker.caption_material"), GameTextStyle.UiCaption, 12);
+            k.Text(c.ScreenX, c.ScreenY + k.U(16), ShaperLocale.Get("panel.picker.title"), GameTextStyle.UiSubsection, 22);
             PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(42));
-            ui.SearchField("##shaper.material.search", ref materialSearch, "Find a material");
+            ui.SearchField("##shaper.material.search", ref materialSearch, ShaperLocale.Get("panel.picker.search"));
             var tabs = new List<string> { "Recent" };
             tabs.AddRange(Materials.Categories);
             if (!fromSlot) tabs.Add(WaterTab);                     // Water fills; it is never what Replace changes
             flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Count - 1);
-            ui.TabStrip("##shaper.material.tabs", tabs, ref flyoutCategory);
+            ui.TabStrip("##shaper.material.tabs", tabs.Select(CategoryName).ToList(), ref flyoutCategory);
             string term = materialSearch.Trim();
             bool waterTab = !fromSlot && flyoutCategory == tabs.Count - 1;
             IReadOnlyList<MaterialChoice> list = flyoutCategory == 0
@@ -561,7 +561,7 @@ public sealed partial class ShaperPanel
             var grid = ui.Cursor;
             float gap = k.U(10), side = Math.Min(k.U(96), (grid.AvailWidth - 3 * gap) / 4);
             if (count == 0)
-                PanelLayout.Note(ui, flyoutCategory == 0 ? "Materials you pick show here." : Materials.Choices.Count == 0 ? "Materials are loading." : "No materials found. Try another search.");
+                PanelLayout.Note(ui, flyoutCategory == 0 ? ShaperLocale.Get("panel.picker.recent_empty") : Materials.Choices.Count == 0 ? ShaperLocale.Get("panel.picker.loading") : ShaperLocale.Get("panel.picker.none_found"));
             byte current = fromSlot ? (byte)(fromMaterial ?? 0) : water || air ? (byte)0 : material;
             if (showWater)
             {
@@ -579,7 +579,7 @@ public sealed partial class ShaperPanel
                 var (clicked, item) = k.Hit("##material.air", x, y, x + side, y + side);
                 k.Tile(x, y, x + side, y + side, air, item);
                 if (AirPicture() is { } empty) PanelLayout.Picture(ui, k, empty, x + side * .2f, y + side * .06f, side * .6f);
-                k.Text(x + side / 2, y + side - k.U(22), "Air · empty", GameTextStyle.UiControl, 13, null, TextAlign.Center);
+                k.Text(x + side / 2, y + side - k.U(22), ShaperLocale.Get("panel.picker.air_tile"), GameTextStyle.UiControl, 13, null, TextAlign.Center);
                 hoveredAir = item.Hovered;
                 if (clicked) PickAir();
             }
@@ -598,10 +598,10 @@ public sealed partial class ShaperPanel
                 PanelLayout.Block(ui, k, grid.ScreenX, grid.ScreenY, grid.ScreenX + Math.Min(grid.AvailWidth, 4 * (side + gap) - gap),
                     grid.ScreenY + (count + 3) / 4 * (side + gap) - gap);
             var named = hovered ?? Materials.Choices.FirstOrDefault(x => x.Material == current);
-            PanelLayout.Note(ui, hoveredAir ? AirName + " · leaves empty space. Replace removes only the material in Change."
-                : hoveredWater ? WaterNote() : named?.Name ?? (air && !fromSlot ? AirName : water && !fromSlot ? "Water"
-                : fromSlot ? "Pick the material to change." : "Pick a material. Shift + click adds it to a mix."));
-            if (PanelLayout.Button(ui, k, "Done##flyout.done")) flyoutOpen = false;
+            PanelLayout.Note(ui, hoveredAir ? ShaperLocale.Get("panel.picker.air_note", AirName)
+                : hoveredWater ? WaterNote() : named?.Name ?? (air && !fromSlot ? AirName : water && !fromSlot ? WaterName
+                : fromSlot ? ShaperLocale.Get("panel.picker.pick_change") : ShaperLocale.Get("panel.picker.pick")));
+            if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.picker.done") + "##flyout.done")) flyoutOpen = false;
             PanelLayout.End(ui);
         }
     }
@@ -689,14 +689,14 @@ public sealed partial class ShaperPanel
 }
 
 /// <summary>A tab that isn't built in this build: the card says so instead of hiding the job.</summary>
-public abstract class EmptyPanelSlot(ShaperTabs tab, string title) : IShaperPanelTab
+public abstract class EmptyPanelSlot(ShaperTabs tab, string titleKey) : IShaperPanelTab
 {
     public ShaperTabs Tab => tab;
-    public string Title => title;
+    public string Title => ShaperLocale.Get(titleKey); // text-keys: panel.slots.*
     public int Order => ShaperPanelTabs.Order(tab);
-    public void Build(ShaperPanelContext context) { if (context.Container is PanelTabContainer c) PanelLayout.Note(c.Draw, "These tools are not ready in this build."); }
+    public void Build(ShaperPanelContext context) { if (context.Container is PanelTabContainer c) PanelLayout.Note(c.Draw, ShaperLocale.Get("panel.slots.not_ready")); }
 }
-public sealed class PropsPanelSlot() : EmptyPanelSlot(ShaperTabs.Props, "Props");
-public sealed class ChestsPanelSlot() : EmptyPanelSlot(ShaperTabs.Chests, "Chests");
-public sealed class ZonesPanelSlot() : EmptyPanelSlot(ShaperTabs.Zones, "Zones");
-public sealed class TuningPanelSlot() : EmptyPanelSlot(ShaperTabs.Tuning, "Tuning");
+public sealed class PropsPanelSlot() : EmptyPanelSlot(ShaperTabs.Props, "panel.slots.props");
+public sealed class ChestsPanelSlot() : EmptyPanelSlot(ShaperTabs.Chests, "panel.slots.chests");
+public sealed class ZonesPanelSlot() : EmptyPanelSlot(ShaperTabs.Zones, "panel.slots.zones");
+public sealed class TuningPanelSlot() : EmptyPanelSlot(ShaperTabs.Tuning, "panel.slots.tuning");

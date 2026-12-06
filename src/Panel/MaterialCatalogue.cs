@@ -60,6 +60,6 @@ public sealed class PanelCatalogueOperation(ShaperServices services) : IShaperOp
         // The operation object is per server lifecycle. An empty early registry is retried on the next reading.
         if (materials is not { Count: > 0 }) materials = MaterialCatalogue.FromItems(Items.All, Build.MaterialOf);
         var data = MaterialCatalogue.Page(materials, context.Args.GetInt("offset"), context.World.CellSize, context.World.Origin, services.Kept.Count);
-        return Task.FromResult(OperationOutcome.Done("Materials ready", data: data));
+        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "panel.catalog_ready"), data: data));
     }
 }

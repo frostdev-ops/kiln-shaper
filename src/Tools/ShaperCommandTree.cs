@@ -130,7 +130,7 @@ public sealed class ShaperCommandTree : IDisposable
         if (registered.Remove(id, out var old)) old.Dispose();
         try
         {
-            registered[id] = Commands.Register(root, CommandPermission.Everyone, $"Kiln Shaper: /sh {op.Usage}");
+            registered[id] = Commands.Register(root, CommandPermission.Everyone, Description(op));
             return true;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException)
@@ -140,10 +140,15 @@ public sealed class ShaperCommandTree : IDisposable
         }
     }
 
+    /// <summary>What Kiln's command list says about an operation's command: "Kiln Shaper: /sh set &lt;material or mix&gt;".
+    /// Registered once for everyone, so no player's language applies: the host's game language (a dedicated server's is
+    /// en-us). The usage stays as typed (op.Usage, English keywords).</summary>
+    public static string Description(IShaperOperation op) => ShaperLocale.Get("commands.description", op.Usage);
+
     /// <summary>The tree for <paramref name="name"/> (<c>/set</c>). Every node runs <paramref name="handler"/>.</summary>
     public static LiteralNode Build(string name, IShaperOperation op, CommandSuggestions suggestions, CommandHandler handler)
     {
-        var root = Commands.Literal(name).Describe($"Kiln Shaper: /sh {op.Usage}").Executes(handler);
+        var root = Commands.Literal(name).Describe(Description(op)).Executes(handler);
         if (op.Id.Equals(SchematicOp, StringComparison.OrdinalIgnoreCase))
         {
             foreach (var verb in SchematicVerbs)

@@ -11,7 +11,9 @@ namespace KilnShaper.Protocol;
 /// it; the client shows the same words (<see cref="ClientGrant"/>). The channel's own version is <see cref="ChannelVersion"/>
 /// and never changes: a client on another channel version would not reach the channel at all and would hear nothing. So
 /// <see cref="ShaperHello"/>, <see cref="ShaperWelcome"/> and <see cref="ShaperRefusal"/> keep their layout and ids for
-/// good. Append new messages at the end of <see cref="Open"/>; changing a message's fields bumps <see cref="Version"/>.
+/// good. Append new messages at the end of <see cref="Open"/>; changing a message's fields bumps <see cref="Version"/>. A
+/// message a peer may lack and do without (<see cref="ShaperLanguage"/>) is appended with no bump: Kiln drops a message
+/// whose id the receiving channel has no type for, so an older peer ignores it.
 /// </remarks>
 public static class ShaperProtocol
 {
@@ -26,9 +28,13 @@ public static class ShaperProtocol
     /// server and is told to update (see the remarks above).</summary>
     public const string ChannelVersion = "1";
 
-    /// <summary>What a player hears when the client and the server speak different protocol versions.</summary>
-    public const string MismatchText =
-        "Kiln Shaper on this server is a different version from yours. Update Kiln Shaper on both the server and your game to use it here.";
+    /// <summary>What a player hears when the client and the server speak different protocol versions, in English
+    /// (<c>errors.protocol_mismatch</c>; the server says it in the player's language with <see cref="MismatchIn"/>, a client
+    /// in its own in <see cref="ClientGrant"/>).</summary>
+    public static string MismatchText => MismatchIn(ShaperLocale.English);
+
+    /// <summary><see cref="MismatchText"/> in <paramref name="language"/> (a player's, on the server).</summary>
+    public static string MismatchIn(string? language) => ShaperLocale.In(language, "errors.protocol_mismatch");
 
     /// <summary>The grant a client works with after <paramref name="welcome"/>: the server's, or none with
     /// <see cref="MismatchText"/> when the server speaks another protocol version (an older server says it in its own words,
@@ -36,7 +42,7 @@ public static class ShaperProtocol
     public static ShaperGrant ClientGrant(ShaperWelcome welcome)
     {
         ArgumentNullException.ThrowIfNull(welcome);
-        return welcome.Protocol == Version ? welcome.Grant : ShaperGrant.None with { Text = MismatchText };
+        return welcome.Protocol == Version ? welcome.Grant : ShaperGrant.None with { Text = ShaperLocale.Get("errors.protocol_mismatch") };
     }
 
     /// <summary>The largest message either side sends (Kiln's default channel limit).</summary>
@@ -77,7 +83,9 @@ public static class ShaperProtocol
             .Register<ShaperCancel>(handlers.Cancel, NetDirection.ToServer)
             .Register<ShaperSelectionState>(handlers.Selection, NetDirection.ToClient)
             .Register<ShaperPreviewPage>(handlers.Preview, NetDirection.ToClient)
-            .Register<ShaperChunk>(handlers.Chunk, NetDirection.Both);
+            .Register<ShaperChunk>(handlers.Chunk, NetDirection.Both)
+            // Appended without a version bump (ShaperLanguage's remarks): an older peer has no type for this id and drops it.
+            .Register<ShaperLanguage>(handlers.Language, NetDirection.ToServer);
     }
 }
 
@@ -113,4 +121,7 @@ public sealed class ShaperHandlers
 
     /// <summary>Either side: one part of a large payload (an uploaded schematic, a clipboard).</summary>
     public Action<ShaperChunk, NetContext>? Chunk { get; init; }
+
+    /// <summary>Server: the game language a client's player reads.</summary>
+    public Action<ShaperLanguage, NetContext>? Language { get; init; }
 }

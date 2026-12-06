@@ -3,6 +3,7 @@ using System.Numerics;
 using Kiln;
 using KilnShaper.Adapters;
 using KilnShaper.Core.Clipboard;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
@@ -32,7 +33,7 @@ public sealed class ClipboardStore(long maxBytes = long.MaxValue)
         return true;
     }
     internal static CellClipboard Get(OperationContext ctx) =>
-        (ctx.State.Clipboard as ClipboardStore)?.Value ?? throw new ArgumentException("Copy a selection or load a saved blueprint first.");
+        (ctx.State.Clipboard as ClipboardStore)?.Value ?? throw new TextArgumentException(TextRef.Of("ops.clipboard.empty"));
     internal static SCellPos? OffsetOf(OperationContext ctx) => (ctx.State.Clipboard as ClipboardStore)?.Offset;
     internal static void Put(OperationContext ctx, CellClipboard value, SCellPos? offset = null)
     {
@@ -42,10 +43,21 @@ public sealed class ClipboardStore(long maxBytes = long.MaxValue)
     }
 }
 
-internal sealed class ClipboardLimitException : ArgumentException
+/// <summary>A bad argument whose words for the player are a key (<see cref="Text"/>), made words in the asking player's
+/// language where the refusal is answered (<see cref="Words"/>); its <see cref="Exception.Message"/> is the English, for
+/// logs.</summary>
+internal class TextArgumentException(TextRef text) : ArgumentException(ShaperLocale.ResolveIn(ShaperLocale.English, text))
 {
-    public ClipboardLimitException() : base("That's too big to hold in one piece. Select less.") { }
+    /// <summary>The refusal's key and values.</summary>
+    public TextRef Text { get; } = text;
+
+    /// <summary>What a player reads for <paramref name="e"/>: its key's words in <paramref name="language"/>, else core's text
+    /// on it (<see cref="Core.Texts.TextErrors"/>), else its message (another exception's words, as before).</summary>
+    public static string Words(Exception e, string? language) =>
+        e is TextArgumentException t ? ShaperLocale.ResolveIn(language, t.Text) : Operations.OperationText.Error(language, e);
 }
+
+internal sealed class ClipboardLimitException() : TextArgumentException(TextRef.Of("ops.clipboard.too_big"));
 
 internal static class ClipboardArgs
 {
@@ -61,14 +73,16 @@ internal static class ClipboardArgs
         {
             "1" or "true" or "yes" or "on" => true,
             "0" or "false" or "no" or "off" => false,
-            _ => throw new ArgumentException($"Use yes or no for {key}."),
+            _ => throw new TextArgumentException(TextRef.Of("ops.clipboard.yes_or_no", key)),
         };
     }
+    /// <summary>A whole number from <paramref name="word"/>; out of range, the refusal <c>ops.clipboard.int.&lt;label&gt;</c>
+    /// (<paramref name="label"/>: turn, copies, distance, east_west, up_down, north_south).</summary>
     public static int Int(string? word, int fallback, int min, int max, string label)
     {
         if (word is null) return fallback;
         if (!int.TryParse(word, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) || value < min || value > max)
-            throw new ArgumentException($"Choose {label} between {min} and {max} whole cells.");
+            throw new TextArgumentException(TextRef.Of("ops.clipboard.int." + label, min, max)); // text-keys: ops.clipboard.int.*
         return value;
     }
     public static SPasteMode Mode(ShaperArgs args) =>
@@ -79,7 +93,7 @@ internal static class ClipboardArgs
     public static bool Props(OperationContext ctx, out string note)
     {
         bool wanted = !ctx.Args.Items.Any(p => p.Key.StartsWith('#') && p.Value.Equals("noprops", StringComparison.OrdinalIgnoreCase)) && Bool(ctx.Args, "props", true);
-        note = wanted && !ctx.Grant.Props ? " Objects were left out: you can't place objects here." : "";
+        note = wanted && !ctx.Grant.Props ? " " + ShaperLocale.In(ctx.Language, "ops.objects.no_props_place") : "";
         return wanted && ctx.Grant.Props;
     }
     /// <summary>Paste point. Explicit at/pos (cells) or x/y/z (metres) place the low corner; a bare paste puts a copied
@@ -90,19 +104,19 @@ internal static class ClipboardArgs
         if ((ctx.Args.Get("at") ?? ctx.Args.Get("pos")) is { } word)
         {
             // at/pos, used by the armed panel tool, are cell coordinates; x/y/z are world metres.
-            if (!ShaperArgs.TryParseCell(word, out result)) throw new ArgumentException("Choose a valid paste point.");
+            if (!ShaperArgs.TryParseCell(word, out result)) throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_point"));
         }
         else if (ctx.Args.Has("x") || ctx.Args.Has("y") || ctx.Args.Has("z"))
         {
             if (!ctx.Args.Has("x") || !ctx.Args.Has("y") || !ctx.Args.Has("z") ||
                 !ctx.Args.TryGetDouble("x", out var x) || !ctx.Args.TryGetDouble("y", out var y) || !ctx.Args.TryGetDouble("z", out var z) ||
                 !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z) || Math.Max(Math.Abs(x), Math.Max(Math.Abs(y), Math.Abs(z))) > 1e8)
-                throw new ArgumentException("Choose a valid paste point.");
+                throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_point"));
             result = ctx.World.CellOf(new(x, y, z));
         }
         else if (ctx.Services?.Players.TryGetPosition(ctx.Caller.Player, out var p) == true)
             result = (ctx.World.CellOf(p).ToCore() + (copyOffset ?? default)).ToKiln();
-        else throw new ArgumentException("Choose a paste point in the world first.");
+        else throw new TextArgumentException(TextRef.Of("ops.clipboard.no_point"));
         return (result.ToCore() + Offset(ctx.Args)).ToKiln();
     }
     /// <summary>Low corner of <paramref name="box"/> from the player's cell, or null when the player can't be found.</summary>
@@ -125,16 +139,16 @@ internal static class ClipboardArgs
         _ => new(o.X, checked(1 - size.SizeY - o.Y), o.Z),
     };
     public static SCellPos Offset(ShaperArgs args) => new(
-        Int(args.Get("dx"), 0, -MaxOffset, MaxOffset, "an east-west offset"),
-        Int(args.Get("dy") ?? args.Get("offsetY"), 0, -MaxOffset, MaxOffset, "an up-down offset"),
-        Int(args.Get("dz"), 0, -MaxOffset, MaxOffset, "a north-south offset"));
+        Int(args.Get("dx"), 0, -MaxOffset, MaxOffset, "east_west"),
+        Int(args.Get("dy") ?? args.Get("offsetY"), 0, -MaxOffset, MaxOffset, "up_down"),
+        Int(args.Get("dz"), 0, -MaxOffset, MaxOffset, "north_south"));
     public static SCellPos Direction(OperationContext ctx)
     {
         string? word = ctx.Args.Get("direction") ?? ctx.Args.Get("face") ?? AreaObjects.Word(ctx.Args.Positional(1));
         ShaperFace face;
         if (word is not null)
         {
-            if (!ShaperFaces.TryParse(word, out face)) throw new ArgumentException("Choose east, west, north, south, up or down.");
+            if (!ShaperFaces.TryParse(word, out face)) throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_direction"));
         }
         else if (ctx.Services?.Players.TryGetAim(ctx.Caller.Player, out _, out var d) == true) face = ShaperFaces.FromDirection(d.X, d.Y, d.Z);
         else face = ShaperFace.East;
@@ -171,7 +185,7 @@ internal static class ClipboardProps
     public static Quaternion Rotation(PropRecord p) => Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll((float)p.Yaw, (float)p.Pitch, (float)p.Roll));
     internal static (double Yaw, double Pitch, double Roll) Angles(Quaternion rotation)
     {
-        if (!float.IsFinite(rotation.LengthSquared()) || rotation.LengthSquared() < 1e-10) throw new ArgumentException("An object has an invalid turn angle.");
+        if (!float.IsFinite(rotation.LengthSquared()) || rotation.LengthSquared() < 1e-10) throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_angle"));
         var m = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(rotation));
         double pitch = Math.Asin(Math.Clamp(-m.M32, -1, 1));
         return Math.Abs(Math.Cos(pitch)) > 1e-6

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Core.Schematics;
 
@@ -38,13 +39,13 @@ public static class SchematicDataPacks
     {
         ArgumentNullException.ThrowIfNull(rule);
         if (name is null || name == "comment" || !Regex.IsMatch(name, "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\\z", RegexOptions.CultureInvariant))
-            throw new ArgumentException("Use a structure name with 1–64 letters, digits, dashes, underscores or dots, starting without a dot (not 'comment').");
+            throw TextErrors.Argument(TextRef.Of("errors.data_pack.name"), "Use a structure name with 1–64 letters, digits, dashes, underscores or dots, starting without a dot (not 'comment').");
         Validate(rule);
         // Inspect the complete framing; the cells remain byte-for-byte what Kiln wrote.
         ValidateSchematic(schematic);
         string full = Path.GetFullPath(directory);
-        if (Directory.Exists(full) || File.Exists(full)) throw new IOException("Choose a new folder for the exported data pack.");
-        string parent = Path.GetDirectoryName(full) ?? throw new ArgumentException("The export needs a parent folder.");
+        if (Directory.Exists(full) || File.Exists(full)) throw TextErrors.IO(TextRef.Of("errors.data_pack.new_folder"), "Choose a new folder for the exported data pack.");
+        string parent = Path.GetDirectoryName(full) ?? throw TextErrors.Argument(TextRef.Of("errors.data_pack.parent_folder"), "The export needs a parent folder.");
         Directory.CreateDirectory(parent);
         string staging = Path.Combine(parent, ".shaper-export-" + Guid.NewGuid().ToString("N"));
         try
@@ -72,26 +73,26 @@ public static class SchematicDataPacks
         while (remaining > 0)
         {
             int got = deflate.Read(buffer[..(int)Math.Min(remaining, buffer.Length)]);
-            if (got == 0) throw new InvalidDataException("The blueprint has fewer cells than its dimensions.");
+            if (got == 0) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.fewer_cells"), "The blueprint has fewer cells than its dimensions.");
             remaining -= got;
         }
-        if (deflate.ReadByte() != -1) throw new InvalidDataException("The blueprint has more cells than its dimensions.");
+        if (deflate.ReadByte() != -1) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.more_cells"), "The blueprint has more cells than its dimensions.");
     }
 
     private static void Validate(StructureExportRule rule)
     {
         if (!Enum.IsDefined(rule.Trigger) || !Enum.IsDefined(rule.Mode) || (rule.Flags & ~(StructureBuildFlags)31) != 0)
-            throw new ArgumentException("Unknown placement choice.");
-        if (rule.RotationDegrees is not (0 or 90 or 180 or 270)) throw new ArgumentException("Turn by 0, 90, 180 or 270 degrees.");
-        if (rule.Trigger == StructureTrigger.Once && (rule.At is null || rule.Repeat)) throw new ArgumentException("Once-per-world structures need a position and cannot repeat.");
+            throw TextErrors.Argument(TextRef.Of("errors.data_pack.placement"), "Unknown placement choice.");
+        if (rule.RotationDegrees is not (0 or 90 or 180 or 270)) throw TextErrors.Argument(TextRef.Of("errors.data_pack.turn"), "Turn by 0, 90, 180 or 270 degrees.");
+        if (rule.Trigger == StructureTrigger.Once && (rule.At is null || rule.Repeat)) throw TextErrors.Argument(TextRef.Of("errors.data_pack.once"), "Once-per-world structures need a position and cannot repeat.");
         if (rule.Trigger == StructureTrigger.Event && (string.IsNullOrWhiteSpace(rule.Event) || rule.Event.Trim().Length > 128))
-            throw new ArgumentException("Choose an event name of 1–128 characters.");
-        if (rule.Trigger != StructureTrigger.Event && rule.Event is not null) throw new ArgumentException("An event name only applies to placement on an event.");
+            throw TextErrors.Argument(TextRef.Of("errors.data_pack.event_name"), "Choose an event name of 1–128 characters.");
+        if (rule.Trigger != StructureTrigger.Event && rule.Event is not null) throw TextErrors.Argument(TextRef.Of("errors.data_pack.event_only"), "An event name only applies to placement on an event.");
         if (rule.At is { } at && (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z)))
-            throw new ArgumentException("The position must contain finite numbers.");
-        if (rule.DisplayName is not null && string.IsNullOrWhiteSpace(rule.DisplayName)) throw new ArgumentException("The display name cannot be blank.");
+            throw TextErrors.Argument(TextRef.Of("errors.data_pack.position"), "The position must contain finite numbers.");
+        if (rule.DisplayName is not null && string.IsNullOrWhiteSpace(rule.DisplayName)) throw TextErrors.Argument(TextRef.Of("errors.data_pack.display_name"), "The display name cannot be blank.");
         if (rule.Flags.HasFlag(StructureBuildFlags.Transient) && (!rule.Repeat || rule.Flags.HasFlag(StructureBuildFlags.GameSave)))
-            throw new ArgumentException("Temporary structures must repeat and cannot use the game's saving rule.");
+            throw TextErrors.Argument(TextRef.Of("errors.data_pack.temporary"), "Temporary structures must repeat and cannot use the game's saving rule.");
     }
 
     private static JsonObject RuleJson(string name, StructureExportRule rule)

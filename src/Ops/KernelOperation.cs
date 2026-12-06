@@ -61,6 +61,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <summary>Reads the request's arguments; null with <paramref name="refusal"/> stops it before anything is read.</summary>
     protected abstract KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal);
 
+    /// <summary>Ordinary edits report visible changes; a repair can report its invisible fixes too.</summary>
+    protected virtual long CountShown(OperationContext ctx, long changed, long visible) => visible;
+
     /// <summary>Whether this request empties the whole selection (<c>//set air</c>, Clear everything), so its objects go
     /// too. Only asked of a kernel built with objects.</summary>
     protected virtual bool EmptiesArea(OperationContext ctx) => false;
@@ -90,8 +93,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         try { pick = warmed.TryGetValue(context, out var read) ? read : AreaObjects.Pick(context, objects, AreaObjectUse.Remove); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException or InvalidOperationException)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.Unavailable,
-                "The objects here couldn't be read. Try again shortly, or add props=no to change only the ground and blocks.");
+            refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "ops.objects.unreadable"));
             return OperationFootprint.None;
         }
         if (AreaObjects.OverLimit(context, pick.Taken.Length) is { } tooMany)
@@ -103,6 +105,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         return pick.Taken.Length == 0 ? footprint
             : footprint with { Box = ClipboardProps.Envelope(context, s.Bounds, pick.Taken.Select(p => p.Position)) };
     }
+
+    /// <summary>The name a player reads for this change (replies, progress, its undo entry), in <paramref name="language"/>.</summary>
+    protected virtual string NameIn(string? language) => OperationText.Name(this, language);
 
     /// <inheritdoc/>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
@@ -116,21 +121,23 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         using var owned = plan;
         var pick = picks.TryGetValue(ctx, out var picked) ? picked : AreaObjectPick.None;
         picks.Remove(ctx);
-        var data = plan.Data();
+        long shown = CountShown(ctx, plan.Count, plan.VisibleCount);
+        var data = plan.Data().Set("cells", shown);
+        string name = NameIn(ctx.Language);
         if (plan.Count == 0 && pick.Taken.Length == 0)
-            return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} would change nothing here." + pick.Note);
-        string counts = Counts(plan.Count, plan.Added, plan.Removed, plan.Repainted);
+            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note);
+        string counts = Counts(ctx.Language, shown, plan.Added, plan.Removed, plan.Repainted);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
         {
             var markers = ProposedSurface.ObjectMarkers(pick.Taken.Select(p => ctx.World.CellOf(p.Position)));
             data.Set("faces", await SendPreview(ctx, plan, removedObjects: markers));
-            return OperationOutcome.Done($"{DisplayName} would {What(plan.Count, counts, pick.Taken.Length)}." + pick.Note, data: data);
+            return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would", name, What(ctx.Language, shown, counts, pick.Taken.Length)) + pick.Note, data: data);
         }
         if (pick.Taken.Length == 0)
         {
             var done = await Apply(ctx, plan);
-            var result = OperationOutcome.FromJob(done, $"{DisplayName}: changed {counts}." + pick.Note);
+            var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, 0, done: true)) + pick.Note, ctx.Language);
             return result.Ok ? result with { Data = data } : result;
         }
         return await WithObjects(ctx, plan, pick, counts, data);
@@ -144,10 +151,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var stream = new KernelStream(ctx, call, CoreOf(selection), selection.Bounds, Border);
         var first = await stream.Next();
         if (stream.NotInParts) return null;
+        string name = NameIn(ctx.Language);
         if (stream.Error is { } error)
-            return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} can't do that here: {Plain(error)}");
+            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(error, ctx.Language)));
         if (first is null && stream.Stopped is not null)
-            return OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed.");
+            return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.unreadable_loaded"));
         ctx.Cancel.ThrowIfCancellationRequested();
         var pick = picks.TryGetValue(ctx, out var picked) ? picked : AreaObjectPick.None;
         picks.Remove(ctx);
@@ -157,25 +165,26 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             for (var part = await stream.Next(); part is not null; part = await stream.Next()) part.Dispose();
             ctx.Cancel.ThrowIfCancellationRequested();
             if (stream.Error is { } later)
-                return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} can't do that here: {Plain(later)}");
+                return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(later, ctx.Language)));
             if (stream.Stopped is not null)
-                return OperationOutcome.Refused(RefusalCode.Unavailable, "Part of the world there couldn't be read (is it loaded?).");
+                return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.part_unreadable"));
         }
         if (stream.Count == 0 && pick.Taken.Length == 0 && (ctx.PreviewOnly || first is null))
-            return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} would change nothing here." + pick.Note);
-        var data = PartsData(stream);
+            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note);
+        var data = PartsData(ctx, stream);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
         {
             data.Set("faces", 0);
-            string preview = string.Create(CultureInfo.InvariantCulture,
-                $"{DisplayName} would {What(stream.Count, Counts(stream.Count, stream.Added, stream.Removed, stream.Repainted), pick.Taken.Length)}. That's too big to show cell by cell; it goes in {stream.Total:N0} parts.");
+            string preview = ShaperLocale.In(ctx.Language, "ops.kernel.would_in_parts", name,
+                What(ctx.Language, CountShown(ctx, stream), Counts(ctx.Language, CountShown(ctx, stream), stream.Added, stream.Removed, stream.Repainted), pick.Taken.Length), stream.Total);
             return OperationOutcome.Done(preview + pick.Note, data: data);
         }
         if (pick.Taken.Length > 0) return await WithObjectsPaced(ctx, owned, pick, "", data, stream);
         var done = Stopped(await CellIo.WriteAsync(ctx, owned, more: stream.Next), stream);
-        var result = OperationOutcome.FromJob(done, $"{DisplayName}: changed {Counts(stream.Count, stream.Added, stream.Removed, stream.Repainted)}." + pick.Note);
-        return result.Ok ? result with { Data = PartsData(stream) } : result;
+        var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name,
+            What(ctx.Language, CountShown(ctx, stream), Counts(ctx.Language, CountShown(ctx, stream), stream.Added, stream.Removed, stream.Repainted), 0, done: true)) + pick.Note, ctx.Language);
+        return result.Ok ? result with { Data = PartsData(ctx, stream) } : result;
     }
 
     /// <summary>s8-1218: a run in parts that stopped before its last part (one couldn't be read) is partial: what was written
@@ -183,7 +192,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     private static JobOutcome Stopped(JobOutcome done, KernelStream stream) =>
         stream.Stopped is { } why && done.Succeeded ? done with { Succeeded = false, Reason = why, Partial = true } : done;
 
-    private static ShaperArgs PartsData(KernelStream stream) => new ShaperArgs().Set("cells", stream.Count).Set("added", stream.Added)
+    private long CountShown(OperationContext ctx, KernelStream stream) =>
+        CountShown(ctx, stream.Count, stream.Added + stream.Removed + stream.Repainted);
+
+    private ShaperArgs PartsData(OperationContext ctx, KernelStream stream) => new ShaperArgs().Set("cells", CountShown(ctx, stream)).Set("added", stream.Added)
         .Set("removed", stream.Removed).Set("repainted", stream.Repainted).Set("parts", stream.Total);
 
     /// <summary>Cells and objects as one Kiln.Build job: one undo entry, named for what it did.</summary>
@@ -199,10 +211,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         foreach (var p in still)
             if (world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
                 return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text);
-        string note = pick.Note + (still.Length < pick.Taken.Length
-            ? $" {AreaObjects.Objects(pick.Taken.Length - still.Length)} changed in the meantime and stayed where {(pick.Taken.Length - still.Length == 1 ? "it is" : "they are")}." : "");
+        string name = NameIn(ctx.Language);
+        string note = pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Length);
         if (still.Length == 0 && plan.Count == 0)
-            return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} would change nothing here." + note);
+            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + note);
         // With no cells to change, the job covers the objects' cells (it writes none of them) so they share its entry.
         var box = plan.Count > 0 ? plan.Box : CellsOf(still.Select(p => ctx.World.CellOf(p.Position)));
         // Start once, then join the removals through that job's own transaction before yielding to the tick.
@@ -210,6 +222,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         using var cancel = ctx.Cancel.Register(job.Cancel);
         int removed = 0, holds = 0, unreadable = 0;
         string? failure = null;
+        bool canceled = false;
         try
         {
             var options = job.Options;
@@ -220,34 +233,38 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 var r = world.TryRemove(p.Entity, options, keepFilled: !confirmed);
                 if (r == PropRemoval.HoldsItems) holds++;
                 else if (r == PropRemoval.ItemsUnreadable) unreadable++;
-                else if (r != PropRemoval.Removed) { failure = "An object couldn't be removed."; break; }
+                else if (r != PropRemoval.Removed) { failure = ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"); break; }
                 else removed++;
             }
         }
-        catch (Exception e) when (e is not OutOfMemoryException) { failure = e is OperationCanceledException ? "Canceled." : "The objects couldn't be removed."; }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            canceled = e is OperationCanceledException;
+            failure = canceled ? ShaperLocale.In(ctx.Language, "ops.kernel.canceled") : ShaperLocale.In(ctx.Language, "ops.objects.removal_failed");
+        }
         if (failure is not null) job.Cancel();
         int tick = 0;
         while (!job.Completed.IsCompleted)
         {
             if (tick++ % OperationContext.ProgressEveryTicks == 0)
-                ctx.Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, DisplayName);
+                ctx.Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, name);
             await ctx.NextTick();
         }
         var result = await job.Completed;
-        ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, DisplayName);
+        ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, name);
         note += AreaObjects.ItemsNote(ctx, holds, unreadable);
-        var outcome = OperationOutcome.FromJob(result, $"{DisplayName}: {What(plan.Count, counts, removed, done: true)}." + note);
+        var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, removed, done: true)) + note, ctx.Language);
         if (failure is not null)
             return outcome with
             {
                 Ok = false, Code = RefusalCode.WorldRefused,
-                Text = failure == "Canceled." && result.RollbackComplete ? "Canceled. Nothing was changed."
-                    : failure + (result.RollbackComplete ? " Everything was put back." : " Some changes remain; use Undo to put them back."),
+                Text = canceled && result.RollbackComplete ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed")
+                    : failure + " " + (result.RollbackComplete ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")),
             };
         if (!outcome.Ok) return outcome;
         // Kiln named the entry when the job began; name it for what it did.
         if (result.Succeeded && !result.NotUndoable)
-            ctx.Services?.HistoryLabels.Rename(result.JournalId, HistoryLabel(DisplayName, result.CellsChanged, removed));
+            ctx.Services?.HistoryLabels.Rename(result.JournalId, HistoryLabel(ctx.Language, name, result.CellsChanged, removed));
         return outcome with { Data = data.Set("props", removed) };
     }
 
@@ -272,8 +289,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text);
             still.Add(p);
         }
+        string name = NameIn(ctx.Language);
         if (still.Count == 0 && plan.Count == 0 && stream is null)
-            return OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} would change nothing here." + pick.Note + Stayed(pick.Taken.Length - still.Count));
+            return OperationOutcome.Refused(RefusalCode.BadArguments,
+                ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Count));
         int holds = 0, unreadable = 0;
         var edit = new EditObjects(still.Select(p => (Func<BuildOptions, ObjectCall>)(options =>
         {
@@ -284,39 +303,45 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 case PropRemoval.Removed: return ObjectCall.Ok;
                 case PropRemoval.HoldsItems: holds++; return ObjectCall.Skip;
                 case PropRemoval.ItemsUnreadable: unreadable++; return ObjectCall.Skip;
-                default: return ObjectCall.Fail("An object couldn't be removed.");
+                default: return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"));
             }
         })).ToArray());
-        var result = await CellIo.WriteAsync(ctx, plan, DisplayName, edit, stream is null ? null : stream.Next);
+        var result = await CellIo.WriteAsync(ctx, plan, name, edit, stream is null ? null : stream.Next);
         if (edit.Failure is { } failure)
             return OperationOutcome.Refused(RefusalCode.WorldRefused,
-                failure + (edit.PutBack ? " Everything was put back." : " Some changes remain; use Undo to put them back."));
-        long cells = plan.Count;
+                failure + " " + (edit.PutBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")));
+        long cells = CountShown(ctx, plan.Count, plan.VisibleCount);
         if (stream is not null)
         {
             result = Stopped(result, stream);
-            counts = Counts(stream.Count, stream.Added, stream.Removed, stream.Repainted);
-            cells = stream.Count;
-            data = PartsData(stream); // every part's counts, not the first part's
+            counts = Counts(ctx.Language, CountShown(ctx, stream), stream.Added, stream.Removed, stream.Repainted);
+            cells = CountShown(ctx, stream);
+            data = PartsData(ctx, stream); // every part's counts, not the first part's
         }
         int removed = edit.Done;
-        string note = pick.Note + Stayed(pick.Taken.Length - still.Count + edit.Skipped - holds - unreadable) + AreaObjects.ItemsNote(ctx, holds, unreadable);
+        string note = pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Count + edit.Skipped - holds - unreadable) + AreaObjects.ItemsNote(ctx, holds, unreadable);
         OperationOutcome outcome;
         if (result.Partial)
             outcome = result.CellsChanged + removed == 0
-                ? OperationOutcome.Refused(RefusalCode.Failed, result.Canceled ? "Canceled. Nothing was changed." : $"{result.Reason}")
-                : OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
-                    $"Stopped partway{(result.Canceled || string.IsNullOrWhiteSpace(result.Reason) ? "" : " (" + result.Reason.TrimEnd('.') + ")")}: {result.CellsChanged:N0} cells changed and {AreaObjects.Objects(removed)} removed. Undo takes them back."),
-                    result.CellsChanged, result.JournalId);
-        else outcome = OperationOutcome.FromJob(result, $"{DisplayName}: {What(cells, counts, removed, done: true)}." + note);
+                ? OperationOutcome.Refused(RefusalCode.Failed, result.Canceled ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : $"{result.Reason}")
+                : OperationOutcome.Done(StoppedPartway(ctx.Language, result, AreaObjects.Objects(ctx.Language, removed)), result.CellsChanged, result.JournalId);
+        else outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, cells, counts, removed, done: true)) + note, ctx.Language);
         if (!outcome.Ok) return outcome;
         if (result.JournalId != 0 && !result.NotUndoable)
-            ctx.Services?.HistoryLabels.Rename(result.JournalId, HistoryLabel(DisplayName, result.CellsChanged, removed));
+            ctx.Services?.HistoryLabels.Rename(result.JournalId, HistoryLabel(ctx.Language, name, result.CellsChanged, removed));
         return outcome with { Data = data.Set("props", removed) };
     }
 
-    private static string Stayed(int n) => n <= 0 ? ""
-        : $" {AreaObjects.Objects(n)} changed in the meantime and stayed where {(n == 1 ? "it is" : "they are")}.";
+    /// <summary>"Stopped partway (why): 1,234 cells changed and 3 objects removed. Undo takes them back." for a partial
+    /// edit with objects; <paramref name="objects"/> is <see cref="AreaObjects.Objects"/> in the same language.</summary>
+    public static string StoppedPartway(string? language, JobOutcome result, string objects) =>
+        result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
+            ? ShaperLocale.In(language, "ops.kernel.stopped_partway", result.CellsChanged, objects)
+            : ShaperLocale.In(language, "ops.kernel.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged, objects);
+
+    private static string Stayed(string? language, int n) => n <= 0 ? ""
+        : " " + (n == 1 ? ShaperLocale.In(language, "ops.objects.stayed_one", AreaObjects.Objects(language, n))
+            : ShaperLocale.In(language, "ops.objects.stayed_other", AreaObjects.Objects(language, n)));
 
     private static CellBox CellsOf(IEnumerable<CellPos> cells)
     {
@@ -329,16 +354,23 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         return new CellBox(minX, minY, minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1);
     }
 
-    /// <summary>An undo entry's name for cells and objects: "Fill: 51,200 cells, 37 objects".</summary>
-    public static string HistoryLabel(string name, long cells, int objectsRemoved) =>
-        cells > 0 ? string.Create(CultureInfo.InvariantCulture, $"{name}: {cells:N0} cell{(cells == 1 ? "" : "s")}, {AreaObjects.Objects(objectsRemoved)}")
-            : $"{name}: {AreaObjects.Objects(objectsRemoved)}";
+    /// <summary>An undo entry's name for cells and objects, in <paramref name="language"/> (the player's): "Fill: 51,200
+    /// cells, 37 objects".</summary>
+    public static string HistoryLabel(string? language, string name, long cells, int objectsRemoved) =>
+        cells == 1 ? ShaperLocale.In(language, "ops.kernel.label_one", name, cells, AreaObjects.Objects(language, objectsRemoved))
+        : cells > 0 ? ShaperLocale.In(language, "ops.kernel.label_other", name, cells, AreaObjects.Objects(language, objectsRemoved))
+        : ShaperLocale.In(language, "ops.kernel.label_objects", name, AreaObjects.Objects(language, objectsRemoved));
 
-    private static string What(long cells, string counts, int objectsRemoved, bool done = false)
+    // What a change does or did: "change 12 cells", "remove 3 objects", "changed 12 cells and removed 3 objects".
+    private static string What(string? language, long cells, string counts, int objectsRemoved, bool done = false)
     {
-        if (objectsRemoved == 0) return (done ? "changed " : "change ") + counts;
-        string remove = (done ? "removed " : "remove ") + AreaObjects.Objects(objectsRemoved);
-        return cells == 0 ? remove : (done ? "changed " : "change ") + counts + " and " + remove;
+        if (objectsRemoved == 0)
+            return done ? ShaperLocale.In(language, "ops.kernel.what.changed", counts) : ShaperLocale.In(language, "ops.kernel.what.change", counts);
+        string objects = AreaObjects.Objects(language, objectsRemoved);
+        if (cells == 0)
+            return done ? ShaperLocale.In(language, "ops.kernel.what.removed", objects) : ShaperLocale.In(language, "ops.kernel.what.remove", objects);
+        return done ? ShaperLocale.In(language, "ops.kernel.what.changed_and_removed", counts, objects)
+            : ShaperLocale.In(language, "ops.kernel.what.change_and_remove", counts, objects);
     }
 
     /// <summary>Reads and runs the kernel: the plan both the preview and the apply use. The read and the per-cell
@@ -346,23 +378,23 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// (perf-mod, Kiln's task pool). The caller owns the plan (dispose it when done).</summary>
     public async Task<(KernelPlan? Plan, OperationOutcome? Refusal)> Plan(OperationContext ctx)
     {
-        if (ctx.Selection is not { } selection) return (null, OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area first."));
+        if (ctx.Selection is not { } selection) return (null, OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.kernel.select_first")));
         var call = Prepare(ctx, out var refusal);
-        if (call is null) return (null, refusal ?? OperationOutcome.Refused(RefusalCode.BadArguments, Usage));
+        if (call is null) return (null, refusal ?? OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Usage(this, ctx.Language)));
         var bounds = selection.Bounds;
         var readBox = Grow(bounds, Border);
         // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this). A world without direct
         // cells reads the whole box in one Kiln.Build call, which takes up to ReadLimit; one array holds up to Array.MaxLength.
         if ((!ctx.World.DirectCells && readBox.Count > ReadLimit) || readBox.Count > Array.MaxLength)
-            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(DisplayName)));
+            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx.Language), ctx.Language)));
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
-            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed."));
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.unreadable_loaded")));
         }
         if (voxels.Length != readBox.Count)
-            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed."));
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.unreadable")));
         ctx.Cancel.ThrowIfCancellationRequested();
         // Block occupancy (Kiln.Build's BlockAt) is a tick-thread read, and only a world that needs it is asked.
         SCellVolume? asked = null;
@@ -379,7 +411,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException)
         {
-            return (null, OperationOutcome.Refused(RefusalCode.BadArguments, $"{DisplayName} can't do that here: {Plain(e)}"));
+            return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
+                ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx.Language), Plain(e, ctx.Language))));
         }
     }
 
@@ -401,15 +434,15 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// alone (compare and write).</summary>
     public static Task<JobOutcome> Apply(OperationContext ctx, KernelPlan plan) => CellIo.WriteAsync(ctx, plan);
 
-    /// <summary>"1,234 cells (1,000 added, 234 repainted)".</summary>
-    public static string Counts(long cells, long added, long removed, long repainted)
+    /// <summary>"1,234 cells (1,000 added, 234 repainted)", in <paramref name="language"/> (the player's).</summary>
+    public static string Counts(string? language, long cells, long added, long removed, long repainted)
     {
         var parts = new List<string>();
-        if (added > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{added:N0} added"));
-        if (removed > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{removed:N0} removed"));
-        if (repainted > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{repainted:N0} repainted"));
-        return string.Create(CultureInfo.InvariantCulture, $"{cells:N0} cell{(cells == 1 ? "" : "s")}") +
-               (parts.Count > 1 ? $" ({string.Join(", ", parts)})" : "");
+        if (added > 0) parts.Add(ShaperLocale.In(language, "ops.kernel.counts.added", added));
+        if (removed > 0) parts.Add(ShaperLocale.In(language, "ops.kernel.counts.removed", removed));
+        if (repainted > 0) parts.Add(ShaperLocale.In(language, "ops.kernel.counts.repainted", repainted));
+        string total = cells == 1 ? ShaperLocale.In(language, "ops.kernel.counts.cells_one", cells) : ShaperLocale.In(language, "ops.kernel.counts.cells_other", cells);
+        return parts.Count > 1 ? ShaperLocale.In(language, "ops.kernel.counts.with_parts", total, string.Join(", ", parts)) : total;
     }
 
     /// <summary>The cells read as core's volume. A building material with paint is a block; with zero paint it is asked
@@ -444,16 +477,18 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <summary>Core's selection for a Shaper selection.</summary>
     public static CoreSel CoreOf(ISelection s) => s is CoreSelection c ? c.Core : CoreSel.Cuboid(s.Bounds.ToCore());
 
-    private static string Plain(Exception e) => e switch
+    // Core's exception messages (developer English) are matched, never shown: the player reads these words instead.
+    private static string Plain(Exception e, string? language) => e switch
     {
-        ArgumentException a when a.Message.Contains("terrain pattern", StringComparison.Ordinal) => "pick a ground material.",
-        ArgumentException a when a.Message.Contains("material class", StringComparison.Ordinal) => "pick a material of the same kind (ground or building).",
-        InvalidOperationException i when i.Message.Contains("protected", StringComparison.Ordinal) => "the area has a protected object in it.",
-        _ => "those settings don't work here.",
+        ArgumentException a when a.Message.Contains("terrain pattern", StringComparison.Ordinal) => ShaperLocale.In(language, "ops.kernel.why.ground_material"),
+        ArgumentException a when a.Message.Contains("material class", StringComparison.Ordinal) => ShaperLocale.In(language, "ops.kernel.why.same_kind"),
+        InvalidOperationException i when i.Message.Contains("protected", StringComparison.Ordinal) => ShaperLocale.In(language, "ops.kernel.why.protected"),
+        _ => ShaperLocale.In(language, "ops.kernel.why.settings"),
     };
 
-    /// <summary>s8-1218: the words for a change bigger than this world, or one array, can take in one piece.</summary>
-    public static string TooBigInOnePiece(string name) => $"{name} can't work on an area this big in one piece. Select less, or split it in parts.";
+    /// <summary>s8-1218: the words for a change bigger than this world, or one array, can take in one piece, in
+    /// <paramref name="language"/> (the player's).</summary>
+    public static string TooBigInOnePiece(string name, string? language) => ShaperLocale.In(language, "ops.kernel.too_big_in_one_piece", name);
 
     private static CellBox Grow(CellBox b, int n) =>
         n <= 0 ? b : new CellBox(checked(b.X - n), checked(b.Y - n), checked(b.Z - n), checked(b.SizeX + 2 * n), checked(b.SizeY + 2 * n),

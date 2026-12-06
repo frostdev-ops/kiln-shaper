@@ -14,7 +14,8 @@ public sealed record ZonesCatalogPage(int Page, bool More, IReadOnlyList<ZoneEnt
 public static class ZonesCatalog
 {
     public const int PageSize = 16;
-    public static ShaperArgs Build(IZonesWorld world, int page, IAltarRoomSource? room = null)
+    /// <summary>One page of the zone list; its words in <paramref name="language"/> (the asking player's; null: English).</summary>
+    public static ShaperArgs Build(IZonesWorld world, int page, IAltarRoomSource? room = null, string? language = null)
     {
         var all = world.Available ? world.All : [];
         var groups = world.Groups;
@@ -25,7 +26,7 @@ public static class ZonesCatalog
         int i = 0, omitted = 0;
         foreach (var zone in all.Skip(page * PageSize).Take(PageSize))
         {
-            string json = JsonSerializer.Serialize(zone);
+            string json = JsonSerializer.Serialize(zone with { Reason = ZoneReasons.In(language, zone.Reason) });
             if (Encoding.UTF8.GetByteCount(json) > ShaperProtocol.MaxText) { omitted++; continue; }
             data.Set("zones.row." + i++, json);
         }
@@ -35,7 +36,7 @@ public static class ZonesCatalog
             if (Encoding.UTF8.GetByteCount(group) > ShaperProtocol.MaxText) { omitted++; continue; }
             data.Set("zones.group." + i++, group);
         }
-        data.Set("zones.note", !world.Available ? "Zones aren't available in this world yet." : omitted > 0 ? "Some entries are too large to show. Ask the server admin to shorten their names or group lists." : "");
+        data.Set("zones.note", !world.Available ? ShaperLocale.In(language, "zones.unavailable") : omitted > 0 ? ShaperLocale.In(language, "zones.list.too_large") : "");
         return data;
     }
     public static ZonesCatalogPage Read(ShaperArgs data)
@@ -71,7 +72,8 @@ public sealed class ZonesListOperation : ShaperOperation
     public override OperationTraits Traits => OperationTraits.Read;
     public override string PermissionNode => ShaperNodes.Zones;
     public override string Usage => "zone.list page=<page>";
-    public override Task<OperationOutcome> RunAsync(OperationContext c) => Done("Zones. " + ZonesText.Overlap, ZonesCatalog.Build(zones, c.Args.GetInt("page")));
+    public override Task<OperationOutcome> RunAsync(OperationContext c) =>
+        Done(ShaperLocale.In(c.Language, "zones.list.done", ZonesText.OverlapIn(c.Language)), ZonesCatalog.Build(zones, c.Args.GetInt("page"), language: c.Language));
 }
 
 /// <summary>For the visual 'use where I'm standing' fallback button. The server supplies metres, never screen coordinates.</summary>
@@ -84,6 +86,24 @@ public sealed class ZonesPositionOperation : ShaperOperation
     public override string PermissionNode => ShaperNodes.Zones;
     public override string Usage => "zone.position";
     public override Task<OperationOutcome> RunAsync(OperationContext c) => c.Services?.Players.TryGetPosition(c.Caller.Player, out var p) == true
-        ? Done("Fallback point chosen. Preview the zone to save it.", new ShaperArgs().Set("zones.fallback", FormattableString.Invariant($"{p.X:R},{p.Y:R},{p.Z:R}")))
-        : No(RefusalCode.Unavailable, "Your position isn't known yet.");
+        ? Done(ShaperLocale.In(c.Language, "zones.fallback_chosen"), new ShaperArgs().Set("zones.fallback", FormattableString.Invariant($"{p.X:R},{p.Y:R},{p.Z:R}")))
+        : No(RefusalCode.Unavailable, ShaperLocale.In(c.Language, "zones.no_position"));
+}
+
+/// <summary>Why a zone isn't doing all it says (<see cref="ZoneEntry.Reason"/>): Shaper's own two reasons, in English as the
+/// adapter keeps them and in a player's language for the zone list.</summary>
+public static class ZoneReasons
+{
+    /// <summary>The zone isn't active.</summary>
+    public static string Inactive => ShaperLocale.In(ShaperLocale.English, "zones.reason.inactive");
+
+    /// <summary>Some of its rules aren't installed yet.</summary>
+    public static string Waiting => ShaperLocale.In(ShaperLocale.English, "zones.reason.waiting");
+
+    /// <summary><paramref name="reason"/> in <paramref name="language"/> when it is one of Shaper's own, else as it is.</summary>
+    public static string In(string? language, string reason) =>
+        reason.Length == 0 ? reason
+        : reason == Inactive ? ShaperLocale.In(language, "zones.reason.inactive")
+        : reason == Waiting ? ShaperLocale.In(language, "zones.reason.waiting")
+        : reason;
 }

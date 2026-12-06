@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Adapters;
 using KilnShaper.Core.Clipboard;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
@@ -55,7 +56,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     protected virtual OperationOutcome Captured(OperationContext ctx, CellClipboard clipboard, string note)
     {
         ClipboardStore.Put(ctx, clipboard, ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds));
-        return OperationOutcome.Done($"Copied {clipboard.Bounds.Count:N0} cells and {clipboard.Props.Length:N0} objects." + note);
+        return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.copied", clipboard.Bounds.Count, clipboard.Props.Length) + note);
     }
 
     public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
@@ -70,7 +71,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     saved.Expires < Environment.TickCount64 || saved.Seed != ctx.Request.Seed ||
                     saved.Flags != (ctx.Request.Flags & ~RequestFlags.Preview) || saved.Selection != SelectionKey(ctx) ||
                     !saved.Args.SequenceEqual(Arguments(ctx.Args)))
-                    throw new ArgumentException("That preview expired or changed. Preview the blueprint again.");
+                    throw new TextArgumentException(TextRef.Of("ops.clipboard.preview_expired"));
                 prepared = saved.Work;
                 // Rights may have changed since preview. Never let a frozen plan bypass a revoked prop right.
                 if (!ctx.Grant.Props && (prepared.Edit?.PropsToPlace.Count > 0 || prepared.Edit?.PropsToRemove.Count > 0))
@@ -84,7 +85,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException or KilnUnavailableException or InvalidOperationException)
         {
-            refusal = Refusal(e); return OperationFootprint.None;
+            refusal = Refusal(e, ctx.Language); return OperationFootprint.None;
         }
     }
 
@@ -129,8 +130,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             sourceProps = clipboard.Props.ToArray();
             if (action == "rotate")
             {
-                int degrees = ClipboardArgs.Int(ctx.Args.NamedOr("degrees", 0), 90, -3600, 3600, "a turn");
-                if (degrees % 90 != 0) throw new ArgumentException("Turn by 90, 180 or 270 degrees.");
+                int degrees = ClipboardArgs.Int(ctx.Args.NamedOr("degrees", 0), 90, -3600, 3600, "turn");
+                if (degrees % 90 != 0) throw new TextArgumentException(TextRef.Of("ops.rotate.bad_turn"));
                 offset = ClipboardArgs.Turned(offset, clipboard.Bounds, degrees);
                 // perf-mod: the cells turn off the tick in RunAsync; here only the turned size matters.
                 transform = c => c.Rotate(degrees);
@@ -144,7 +145,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 var mirror = axis switch
                 {
                     "east-west" or "x" => MirrorAxis.EastWest, "north-south" or "z" => MirrorAxis.NorthSouth,
-                    "up-down" or "y" => MirrorAxis.UpDown, _ => throw new ArgumentException("Choose east-west, north-south or up-down to mirror."),
+                    "up-down" or "y" => MirrorAxis.UpDown, _ => throw new TextArgumentException(TextRef.Of("ops.flip.bad_axis")),
                 };
                 offset = ClipboardArgs.Mirrored(offset, clipboard.Bounds, mirror);
                 transform = c => c.Mirror(mirror);
@@ -155,23 +156,22 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         else if (action is "copy" or "cut" or "stack" or "move" or "save")
         {
-            if (ctx.Selection is not { } selection) throw new ArgumentException("Select an area first.");
+            if (ctx.Selection is not { } selection) throw new TextArgumentException(TextRef.Of("ops.kernel.select_first"));
             readBox = selection.Bounds;
             ClipboardArgs.CheckBox(readBox);
-            if (action == "save" && readBox.Count > SchemOperation.KilnSchematicCells) throw new ArgumentException(SchemOperation.TooBigForKiln);
             var pick = warmed.TryGetValue(ctx, out var read) ? read : AreaObjects.Pick(ctx, Props, action is "cut" or "move" ? AreaObjectUse.Move : AreaObjectUse.Copy);
             originals = pick.Taken;
             note += pick.Note;
             if (action is "stack" or "move")
             {
-                count = ClipboardArgs.Int(AreaObjects.Word(ctx.Args.NamedOr(action == "stack" ? "count" : "cells", 0)), 1, 1, ClipboardArgs.MaxOffset, action == "stack" ? "copies" : "a distance");
+                count = ClipboardArgs.Int(AreaObjects.Word(ctx.Args.NamedOr(action == "stack" ? "count" : "cells", 0)), 1, 1, ClipboardArgs.MaxOffset, action == "stack" ? "copies" : "distance");
                 var d = ClipboardArgs.Direction(ctx); var b = readBox;
                 step = action == "stack" ? new(d.X * b.SizeX, d.Y * b.SizeY, d.Z * b.SizeZ) : d * count + ClipboardArgs.Offset(ctx.Args);
                 var last = b.ToCore().Offset(action == "stack" ? step * count : step).ToKiln();
                 readBox = ClipboardArgs.Union(readBox, last);
             }
         }
-        else throw new ArgumentException("Choose copy, cut, paste, turn, mirror, stack or move.");
+        else throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_action"));
         ClipboardArgs.CheckBox(readBox);
         CellBox footprint = readBox;
         if (sourceProps.Length > 0 && includeProps)
@@ -197,7 +197,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             }
         }
         if ((ctx.Request.Flags & RequestFlags.Temporary) != 0 && (originals.Length > 0 || sourceProps.Length > 0) && action is not ("copy" or "save" or "rotate" or "flip"))
-            throw new ArgumentException("Objects are kept in the world. Turn off Temporary or leave objects out.");
+            throw new TextArgumentException(TextRef.Of("ops.clipboard.temporary_objects"));
         ClipboardArgs.CheckBox(readBox);
         if (action is "cut") offset = ClipboardArgs.CopyOffset(ctx, readBox);
         return new(action, readBox, footprint, clipboard, originals, step, count, air, mode, note, offset) { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length };
@@ -227,19 +227,19 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         {
             if (w.Action is "rotate" or "flip")
             {
-                if (ctx.PreviewOnly) return OperationOutcome.Done("Ready to turn the copied blueprint.", data: PreviewMarkers.Box(w.ReadBox, ctx.World, DisplayName));
+                if (ctx.PreviewOnly) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.ready_to_turn"), data: PreviewMarkers.Box(w.ReadBox, ctx.World, OperationText.Name(this, ctx.Language)));
                 var source = w.Clipboard!;
                 var turned = w.Transform is { } t ? await ctx.OffTick("shaper.turn", _ => t(source)) : source;
                 ClipboardStore.Put(ctx, turned, w.Offset);
                 if (w.Action == "flip" && ctx.Args.NamedOr("axis", 0) is null)
                     ctx.State.Extra["m11.mirror.next"] = !(ctx.State.Extra.GetValueOrDefault("m11.mirror.next") is true);
-                return OperationOutcome.Done($"{DisplayName}: the copied blueprint is ready." + w.Note + MirrorNote(turned));
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.turned", OperationText.Name(this, ctx.Language)) + w.Note + MirrorNote(turned, ctx.Language));
             }
             if (w.Edit is null)
             {
                 var raw = await CellIo.ReadAsync(ctx, w.ReadBox);
                 ctx.Cancel.ThrowIfCancellationRequested();
-                if (raw.LongLength != w.ReadBox.Count) return OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed.");
+                if (raw.LongLength != w.ReadBox.Count) return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.unreadable"));
                 // Tick: occupancy asks (when the world needs them), prop records and the selection; off the tick (perf-mod):
                 // the volume, core's plan and the dense plan.
                 KilnShaper.Core.CellVolume? asked = null;
@@ -276,7 +276,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             }
             ctx.Cancel.ThrowIfCancellationRequested();
             if (w.Action is "copy" or "save")
-                return ctx.PreviewOnly ? OperationOutcome.Done("Ready to copy this selection.", data: PreviewMarkers.Box(w.ReadBox, ctx.World, DisplayName)) : Captured(ctx, w.Captured!, w.Note);
+                return ctx.PreviewOnly ? OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.ready_to_copy"), data: PreviewMarkers.Box(w.ReadBox, ctx.World, OperationText.Name(this, ctx.Language))) : Captured(ctx, w.Captured!, w.Note);
             if (await ValidateProps(ctx, w) is { } denied) return OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
             var plan = w.Plan!;
             var data = plan.Data().Set("props", w.Edit!.PropsToPlace.Count + w.Edit.PropsToRemove.Count);
@@ -290,25 +290,25 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     ctx.Request.Seed, SelectionKey(ctx), Environment.TickCount64 + 30_000, w);
                 data.Set("faces", sent).Set("preview.token", token);
                 // M3 binds preview.token from marker results, including cell-only surface previews.
-                PreviewMarkers.Box(w.Footprint, ctx.World, DisplayName, data);
-                return OperationOutcome.Done($"{DisplayName} would change {plan.Count:N0} cells and {data.GetInt("props"):N0} objects." + w.Note + MirrorNote(w.Clipboard), data: data);
+                PreviewMarkers.Box(w.Footprint, ctx.World, OperationText.Name(this, ctx.Language), data);
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.would", OperationText.Name(this, ctx.Language), plan.Count, data.GetInt("props")) + w.Note + MirrorNote(w.Clipboard, ctx.Language), data: data);
             }
             if (ctx.Args.Has("preview.token")) ctx.State.Extra.Remove(PreviewKey);
             if (plan.Count == 0 && data.GetInt("props") == 0)
             {
                 if (w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
-                return OperationOutcome.Done("Nothing needed changing." + w.Note, data: data);
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.nothing_needed") + w.Note, data: data);
             }
             // perf-mod: without props, each changed game chunk is written once in one transaction, paced per tick. A cut or
             // move canceled halfway, or refused in part, is put back (review): half of it would leave the area half moved.
             if (data.GetInt("props") == 0)
             {
                 var whole = w.Action is "cut" or "move" ? new EditObjects([]) { PutBackOnCancel = true, AllOrNothing = true } : null;
-                var written = await CellIo.WriteAsync(ctx, plan, DisplayName, whole);
+                var written = await CellIo.WriteAsync(ctx, plan, OperationText.Name(this, ctx.Language), whole);
                 if (whole?.Failure is { } refusedPart)
-                    return OperationOutcome.Refused(RefusalCode.WorldRefused,
-                        refusedPart + (whole.PutBack ? " Everything was put back." : " Some changes remain; use Undo to put them back."));
-                var done = OperationOutcome.FromJob(written, $"{DisplayName}: changed {written.CellsChanged:N0} cells and 0 objects." + w.Note + MirrorNote(w.Clipboard));
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, refusedPart + " " + PutBack(whole.PutBack, ctx.Language));
+                var done = OperationOutcome.FromJob(written, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), written.CellsChanged, 0)
+                    + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
                 if (done.Ok && written.Succeeded && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
                 return done.Ok ? done with { Data = data } : done;
             }
@@ -319,6 +319,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var job = ctx.World.StartJob(plan.Count > 0 ? plan.Box : new CellBox(w.ReadBox.X, w.ReadBox.Y, w.ReadBox.Z, 1, 1, 1), plan.Edit, ctx.Edit);
             using var cancel = ctx.Cancel.Register(job.Cancel);
             string? propFailure = null, goAhead = "";
+            bool canceled = false;
             try
             {
                 if (data.GetInt("props") > 0)
@@ -330,7 +331,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                         ctx.Cancel.ThrowIfCancellationRequested();
                         var template = Props.Catalogue.ResolveObject(p.Template)!;
                         if (Props.Place(template, ClipboardProps.Position(ctx, p), ClipboardProps.Rotation(p), uint.MaxValue, options, PropScales.ToPlace(p.Scale)).IsNone)
-                        { propFailure = "An object couldn't be placed."; break; }
+                        { propFailure = ShaperLocale.In(ctx.Language, "ops.clipboard.place_failed"); break; }
                     }
                     if (propFailure is null)
                         foreach (var p in w.Edit.PropsToRemove)
@@ -339,31 +340,36 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                             // object; a cut or move goes whole, so that stops it.
                             var r = Props.TryRemove(new(checked((uint)p.SourceId)), options, keepFilled);
                             if (r == PropRemoval.Removed) continue;
-                            propFailure = r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable ? AreaObjects.KeptFailure(r) : "An object couldn't be removed.";
+                            propFailure = r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable ? AreaObjects.KeptFailure(r, ctx.Language) : ShaperLocale.In(ctx.Language, "ops.objects.remove_failed");
                             if (r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable) goAhead = AreaObjects.GoAheadLine(ctx);
                             break;
                         }
                 }
             }
-            catch (Exception e) when (e is not OutOfMemoryException) { propFailure = e is OperationCanceledException ? "Canceled." : "The objects couldn't be changed."; }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                canceled = e is OperationCanceledException;
+                propFailure = canceled ? ShaperLocale.In(ctx.Language, "ops.kernel.canceled") : ShaperLocale.In(ctx.Language, "ops.cells.objects_unchanged");
+            }
             if (propFailure is not null) job.Cancel();
             int tick = 0;
             while (!job.Completed.IsCompleted)
             {
-                if (tick++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, DisplayName);
+                if (tick++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, OperationText.Name(this, ctx.Language));
                 await ctx.NextTick();
             }
             var result = await job.Completed;
             await ctx.NextTick();
-            ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, DisplayName);
-            var outcome = OperationOutcome.FromJob(result, $"{DisplayName}: changed {result.CellsChanged:N0} cells and {data.GetInt("props"):N0} objects." + w.Note + MirrorNote(w.Clipboard));
-            if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = propFailure == "Canceled." && result.RollbackComplete ? "Canceled. Nothing was changed."
-                : propFailure + (result.RollbackComplete ? " Everything was put back." : " Some changes remain; use Undo to put them back.") + goAhead };
+            ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, OperationText.Name(this, ctx.Language));
+            var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), result.CellsChanged, data.GetInt("props"))
+                + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
+            if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = canceled && result.RollbackComplete
+                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + PutBack(result.RollbackComplete, ctx.Language) + goAhead };
             if (outcome.Ok && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
             return outcome with { Data = data };
         }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException or KilnUnavailableException or NotSupportedException or TimeoutException or BuildException)
-        { return Refusal(e); }
+        { return Refusal(e, ctx.Language); }
     }
 
     /// <summary>perf-mod: objects placed, then objects removed, then the cells, on one transaction (one undo entry), at
@@ -382,7 +388,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var at = ClipboardProps.Position(ctx, p);
             var turn = ClipboardProps.Rotation(p);
             var size = PropScales.ToPlace(p.Scale);
-            calls.Add(options => Props.Place(template, at, turn, uint.MaxValue, options, size).IsNone ? ObjectCall.Fail("An object couldn't be placed.") : ObjectCall.Ok);
+            calls.Add(options => Props.Place(template, at, turn, uint.MaxValue, options, size).IsNone ? ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.clipboard.place_failed")) : ObjectCall.Ok);
         }
         string goAhead = "";
         foreach (var p in w.Edit.PropsToRemove)
@@ -392,27 +398,29 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             calls.Add(options =>
             {
                 if (was is not null && (Props.Get(entity) != was || !confirmed && Props.ItemsInside(entity) is not 0))
-                    return ObjectCall.Fail("An object changed. Select it again.");
+                    return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.clipboard.object_changed"));
                 // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object; a
                 // cut or move goes whole, so that stops it.
                 var r = Props.TryRemove(entity, options, keepFilled: !confirmed);
                 if (r == PropRemoval.Removed) return ObjectCall.Ok;
-                if (r is not (PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable)) return ObjectCall.Fail("An object couldn't be removed.");
+                if (r is not (PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable)) return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"));
                 goAhead = AreaObjects.GoAheadLine(ctx);
-                return ObjectCall.Fail(AreaObjects.KeptFailure(r));
+                return ObjectCall.Fail(AreaObjects.KeptFailure(r, ctx.Language));
             });
         }
         var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move" };
-        var result = await CellIo.WriteAsync(ctx, plan, DisplayName, edit);
+        string name = OperationText.Name(this, ctx.Language);
+        var result = await CellIo.WriteAsync(ctx, plan, name, edit);
         if (edit.Failure is { } failure)
-            return OperationOutcome.Refused(RefusalCode.WorldRefused,
-                failure + (edit.PutBack ? " Everything was put back." : " Some changes remain; use Undo to put them back.") + goAhead);
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + PutBack(edit.PutBack, ctx.Language) + goAhead);
         // review: objects placed before the cancel came count too, even with no cell written yet.
         var outcome = result.Partial && (result.CellsChanged > 0 || edit.Done > 0)
-            ? OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
-                $"Stopped partway{(result.Canceled || string.IsNullOrWhiteSpace(result.Reason) ? "" : " (" + result.Reason.TrimEnd('.') + ")")}: {result.CellsChanged:N0} cells changed and {AreaObjects.Objects(edit.Done)} moved or placed. Undo takes them back."),
+            ? OperationOutcome.Done(result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
+                    ? ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway", result.CellsChanged, AreaObjects.Objects(ctx.Language, edit.Done))
+                    : ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged,
+                        AreaObjects.Objects(ctx.Language, edit.Done)),
                 result.CellsChanged, result.JournalId)
-            : OperationOutcome.FromJob(result, $"{DisplayName}: changed {result.CellsChanged:N0} cells and {edit.Done:N0} objects." + w.Note + MirrorNote(w.Clipboard));
+            : OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", name, result.CellsChanged, edit.Done) + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
         if (outcome.Ok && result.Succeeded && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
         return outcome.Ok ? outcome with { Data = data } : outcome;
     }
@@ -426,10 +434,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         foreach (var p in w.Edit.PropsToPlace)
         {
             await pace.Step();
-            if (Props.Catalogue.ResolveObject(p.Template) is null) return "One of the objects can't be placed on this server. Leave objects out with props=no.";
+            if (Props.Catalogue.ResolveObject(p.Template) is null) return ShaperLocale.In(ctx.Language, "ops.clipboard.unplaceable");
             if (!PropScales.IsNormal(p.Scale) && !Props.ScaleAvailable)
-                return "This server can't place objects at a different size. Leave objects out.";
-            if (!w.Footprint.Contains(ctx.World.CellOf(ClipboardProps.Position(ctx, p)))) return "An object reaches outside the checked area. Preview again.";
+                return ShaperLocale.In(ctx.Language, "ops.clipboard.no_sizes");
+            if (!w.Footprint.Contains(ctx.World.CellOf(ClipboardProps.Position(ctx, p)))) return ShaperLocale.In(ctx.Language, "ops.clipboard.outside_checked");
             if (Props.MayChange(ctx.Caller.Player, ClipboardProps.Position(ctx, p), false) is { Ok: false } denied) return denied.Text;
         }
         bool confirmed = AreaObjects.Confirmed(ctx);
@@ -438,10 +446,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         {
             if (!removed.Contains(p.Entity.Value)) continue;
             await pace.Step();
-            if (Props.Get(p.Entity) != p) return "An object changed. Select it again.";
-            if (Props.IdentityState(p.Entity) != PropIdentityState.None) return "An object has special settings. Clear them first, or leave objects out.";
+            if (Props.Get(p.Entity) != p) return ShaperLocale.In(ctx.Language, "ops.clipboard.object_changed");
+            if (Props.IdentityState(p.Entity) != PropIdentityState.None) return ShaperLocale.In(ctx.Language, "ops.clipboard.special_settings");
             // Items put in a container after the preview (or while the area was read) would be destroyed with it.
-            if (!confirmed && Props.ItemsInside(p.Entity) is not 0) return "A container changed since the preview. Preview again.";
+            if (!confirmed && Props.ItemsInside(p.Entity) is not 0) return ShaperLocale.In(ctx.Language, "ops.clipboard.container_changed");
             if (Props.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied) return denied.Text;
         }
         return null;
@@ -454,14 +462,19 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         "paste" => w.Clipboard?.Props.Length ?? w.SourceProps,
         _ => 0,
     };
-    private static string MirrorNote(CellClipboard? c) => c?.HasMirroredAsymmetricProps == true ? " Uneven objects turn to face the other way; their shape can't be mirrored." : "";
-    protected static OperationOutcome Refusal(Exception e) => e switch
+    private static string MirrorNote(CellClipboard? c, string? language) =>
+        c?.HasMirroredAsymmetricProps == true ? " " + ShaperLocale.In(language, "ops.clipboard.mirror_note") : "";
+    // After a failure: whether everything was put back.
+    private static string PutBack(bool putBack, string? language) =>
+        putBack ? ShaperLocale.In(language, "ops.kernel.put_back") : ShaperLocale.In(language, "ops.kernel.changes_remain");
+    /// <summary>The refusal for what stopped a clipboard action, in <paramref name="language"/> (the player's).</summary>
+    protected static OperationOutcome Refusal(Exception e, string? language) => e switch
     {
-        ClipboardLimitException => OperationOutcome.Refused(RefusalCode.TooLarge, e.Message),
-        ArgumentException => OperationOutcome.Refused(RefusalCode.BadArguments, e.Message),
-        OverflowException => OperationOutcome.Refused(RefusalCode.BadArguments, "That reaches too far. Choose a closer point or a smaller area."),
-        InvalidDataException => OperationOutcome.Refused(RefusalCode.BadArguments, "That saved blueprint couldn't be read. Choose another."),
-        _ => OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed."),
+        ClipboardLimitException => OperationOutcome.Refused(RefusalCode.TooLarge, TextArgumentException.Words(e, language)),
+        ArgumentException => OperationOutcome.Refused(RefusalCode.BadArguments, TextArgumentException.Words(e, language)),
+        OverflowException => OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.clipboard.too_far")),
+        InvalidDataException => OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.clipboard.unreadable_blueprint")),
+        _ => OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(language, "ops.cells.unreadable")),
     };
     private static KeyValuePair<string, string>[] Arguments(ShaperArgs args) => args.Items.Where(p => p.Key != "preview.token").OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
     private static string SelectionKey(OperationContext ctx) => ctx.Request.Selection?.ToString() ?? $"held:{ctx.State.Revision}";

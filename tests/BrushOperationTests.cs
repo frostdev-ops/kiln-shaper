@@ -72,18 +72,22 @@ public sealed class BrushOperationTests
         Assert.Single(world.Jobs);
         Assert.True(apply.JournalId > 0);
         Assert.Equal(KilnShaper.Client.ShaperToolText.BrushName(tool), world.Jobs[0].Settings.Label);
-        Assert.Equal(preview.Data!.GetInt("cells"), world.Written.Count);
+        var visible = world.Written.Where(c => before.GetValueOrDefault(c.Key).Fill != 0 || c.Value.Fill != 0).Select(c => c.Key).ToHashSet();
+        Assert.Equal(preview.Data!.GetInt("cells"), visible.Count);
+        Assert.Equal(apply.Data!.GetInt("cells"), visible.Count);
         Assert.All(faces, f =>
         {
-            Assert.Contains(f.Cell, world.Written.Keys);
+            Assert.Contains(f.Cell, visible);
             var after = world.Written[f.Cell];
-            Assert.Equal(after.Fill == 0 ? before.GetValueOrDefault(f.Cell).Material : after.Material, f.Material);
+            // A removed cell shows what was there; any other visible change shows what will be.
+            var old = before.GetValueOrDefault(f.Cell);
+            Assert.Equal(after.Fill == 0 && old.Fill != 0 ? old.Material : after.Material, f.Material);
         });
         Assert.All(world.Written.Keys, p => Assert.True(p.X * p.X + p.Y * p.Y + p.Z * p.Z <= 9));
-        // Every changed cell exposed to its colour's outside appears in the surface.
+        // Every visible change exposed to its colour's outside appears in the surface.
         CellPos[] sides = [new(-1, 0, 0), new(1, 0, 0), new(0, -1, 0), new(0, 1, 0), new(0, 0, -1), new(0, 0, 1)];
-        foreach (var p in world.Written.Keys)
-            if (sides.Any(d => !world.Written.ContainsKey(new(p.X + d.X, p.Y + d.Y, p.Z + d.Z))))
+        foreach (var p in visible)
+            if (sides.Any(d => !visible.Contains(new(p.X + d.X, p.Y + d.Y, p.Z + d.Z))))
                 Assert.Contains(faces, f => f.Cell == p);
     }
 

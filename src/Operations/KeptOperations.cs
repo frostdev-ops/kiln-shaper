@@ -47,10 +47,10 @@ public sealed class KeptOperation(ShaperServices services) : ShaperOperation
                 .Set($"area.{i}.mine", Mine(a, ctx.Caller));
         }
         string text = all.Count == 0
-            ? "Kiln Shaper's kept edits hold no areas outside bases."
-            : $"Kiln Shaper's kept edits hold {all.Count} area{(all.Count == 1 ? "" : "s")} outside bases; each shows as one extra Flame Altar in the world list."
-              + (ctx.Grant.Admin ? "" : $" {visible.Count} of them are yours.")
-              + " Release an area you no longer need (/sh release <number>).";
+            ? ShaperLocale.In(ctx.Language, "ops.kept.none")
+            : (all.Count == 1 ? ShaperLocale.In(ctx.Language, "ops.kept.areas_one", all.Count) : ShaperLocale.In(ctx.Language, "ops.kept.areas_other", all.Count))
+              + (ctx.Grant.Admin ? "" : " " + ShaperLocale.In(ctx.Language, "ops.kept.yours", visible.Count))
+              + " " + ShaperLocale.In(ctx.Language, "ops.kept.release_hint");
         return Done(text, data);
     }
 
@@ -88,38 +88,37 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
-        if (!ctx.World.Available) return No(RefusalCode.Unavailable, ctx.World.WhyUnavailable);
+        if (!ctx.World.Available) return No(RefusalCode.Unavailable, ctx.World.WhyUnavailableIn(ctx.Language));
         string? what = ctx.Args.NamedOr("area", 0);
-        if (what is null) return No(RefusalCode.BadArguments, "Say which area: its number from /sh kept.");
+        if (what is null) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.release.which"));
         CellBox box;
         if (what.Equals("selection", StringComparison.OrdinalIgnoreCase) || what.Equals("here", StringComparison.OrdinalIgnoreCase))
         {
-            if (!ctx.Grant.Admin) return No(RefusalCode.NoPermission, "Only admins can release a selection. Pick one of your areas by number.");
-            if (ctx.State.Selection is not { } sel) return No(RefusalCode.NoSelection, "Select an area first.");
+            if (!ctx.Grant.Admin) return No(RefusalCode.NoPermission, ShaperLocale.In(ctx.Language, "ops.release.selection_admins_only"));
+            if (ctx.State.Selection is not { } sel) return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "errors.select_first"));
             box = sel.Bounds;
         }
         else
         {
             if (!int.TryParse(what, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1)
-                return No(RefusalCode.BadArguments, "Say which area: its number from /sh kept.");
+                return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.release.which"));
             var all = services.Kept.Areas();
-            if (n > all.Count) return No(RefusalCode.BadArguments, $"There is no area {n}. /sh kept lists them.");
+            if (n > all.Count) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.release.no_such_area", n));
             var area = all[n - 1];
             if (!ctx.Grant.Admin && !KeptOperation.Mine(area, ctx.Caller))
-                return No(RefusalCode.NoPermission, "Someone else's edits keep that area. Ask an admin to release it.");
+                return No(RefusalCode.NoPermission, ShaperLocale.In(ctx.Language, "ops.release.not_yours"));
             box = area.Bounds;
         }
         if (ctx.PreviewOnly)
-            return Done("Release this saved area? The ground there goes back to how the game made it at the next restart.",
-                PreviewMarkers.Box(box, ctx.World, "Release saved area"));
+            return Done(ShaperLocale.In(ctx.Language, "ops.release.confirm"),
+                PreviewMarkers.Box(box, ctx.World, ShaperLocale.In(ctx.Language, "ops.release.marker")));
         // review (s8-1218, no size limit): Build.Release takes a box Kiln.Build's calls take (4,194,304 cells, 4,096 a side);
         // a selection, or a kept area recorded from a big edit, goes in such parts.
         long chunks = 0;
         foreach (var part in KilnShaper.Ops.CellIo.KilnParts(box)) chunks += ctx.World.Release(part);
         services.Kept.Forget(box);
         services.Log($"Kiln Shaper: {ctx.Caller.Name} released kept area {box} ({chunks} chunks).");
-        return Done("Released. The ground there goes back to how the game made it at the next restart, unless a base covers it. "
-                    + "Digging and building there is no longer kept either.",
+        return Done(ShaperLocale.In(ctx.Language, "ops.release.done"),
             new ShaperArgs().Set("chunks", chunks));
     }
 }

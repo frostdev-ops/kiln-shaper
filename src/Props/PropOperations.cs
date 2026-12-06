@@ -4,6 +4,7 @@ using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
+using KilnShaper.Core.Texts;
 using KilnShaper.Server;
 
 namespace KilnShaper.Props;
@@ -32,13 +33,14 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     public OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
         plans.Remove(context);
+        string language = context.Language;
         try
         {
             if ((context.Request.Flags & RequestFlags.Temporary) != 0)
-                throw new ArgumentException("Props are kept in the world. Turn off Temporary before editing props.");
+                throw new ArgumentException(ShaperLocale.In(language, "props.refusals.temporary"));
             if (context.Selection is { } selection && context.Grant.MaxCells > 0 && selection.CellCount > context.Grant.MaxCells)
             {
-                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, "Select a smaller area first.");
+                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(language, "props.refusals.smaller_area"));
                 return OperationFootprint.None;
             }
             Plan plan;
@@ -47,13 +49,13 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 if (context.State.Extra.GetValueOrDefault("props.preview") is not SavedPlan saved || saved.Token != token || saved.Operation != Id ||
                     saved.Expires < Environment.TickCount64 || saved.Flags != (context.Request.Flags & ~RequestFlags.Preview) ||
                     !saved.Arguments.SequenceEqual(Arguments(context.Args)))
-                    throw new ArgumentException("That preview expired or changed. Preview the props again.");
+                    throw new ArgumentException(ShaperLocale.In(language, "props.refusals.preview_expired"));
                 plan = saved.Plan;
             }
             else plan = CreatePlan(context);
             if (PropLimits.Over(context, plan.Changes.Length, out int limit))
             {
-                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, FormattableString.Invariant($"This would change {plan.Changes.Length:N0} props; your limit is {limit:N0} per edit."));
+                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(language, "props.refusals.over_limit", plan.Changes.Length, limit));
                 return OperationFootprint.None;
             }
             if (Denied(context, plan) is { } denied)
@@ -67,15 +69,16 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         }
         catch (ArgumentException e)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, e.Message);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Error(language, e));
             return OperationFootprint.None;
         }
     }
 
     public Task<OperationOutcome> RunAsync(OperationContext context)
     {
+        string language = context.Language;
         if (!plans.TryGetValue(context, out var plan))
-            return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, "Choose the props and preview again."));
+            return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.no_plan")));
         plans.Remove(context);
         if (context.PreviewOnly)
         {
@@ -96,16 +99,16 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 .Set("sizeX", singlePlace ? plan.Changes[0].Scale : hi.X - lo.X).Set("sizeY", singlePlace ? plan.Changes[0].Scale : hi.Y - lo.Y)
                 .Set("sizeZ", singlePlace ? plan.Changes[0].Scale : hi.Z - lo.Z)
                 .Set("yaw", Angle("yaw")).Set("pitch", Angle("pitch")).Set("roll", Angle("roll"))
-                .Set("name", plan.Held?.Name ?? (singlePlace ? plan.Changes[0].Template!.DisplayName : $"{plan.Changes.Length} props"));
+                .Set("name", plan.Held?.Name ?? (singlePlace ? plan.Changes[0].Template!.DisplayName : ShaperLocale.In(language, "props.preview_name", plan.Changes.Length)));
             if (plan.Held is { } held)
             {
                 data.Set("held", held.Token);
-                string ready = Id == "prop-duplicate" ? $"Ready to place a copy of {held.Name} here." : $"Ready to put {held.Name} down here.";
+                string ready = Id == "prop-duplicate" ? ShaperLocale.In(language, "props.hands.ready_copy", held.Name) : ShaperLocale.In(language, "props.hands.ready_put", held.Name);
                 return Task.FromResult(OperationOutcome.Done(ready + plan.Note, data: data));
             }
-            string warning = Id == "prop-duplicate" && plan.Changes.Any(change => change.PlainChestCopy) ? " Copies are plain chests." : "";
+            string warning = Id == "prop-duplicate" && plan.Changes.Any(change => change.PlainChestCopy) ? " " + ShaperLocale.In(language, "props.plain_chest_copies") : "";
             if (warning.Length > 0) data.Set("name", data.GetString("name") + "." + warning);
-            return Task.FromResult(OperationOutcome.Done($"Ready: {plan.Changes.Length} prop(s)." + warning + plan.Note + HoldWarning(), data: data));
+            return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(language, "props.ready", plan.Changes.Length) + warning + plan.Note + HoldWarning(language), data: data));
         }
         context.Cancel.ThrowIfCancellationRequested();
         context.State.Extra.Remove("props.preview");
@@ -115,13 +118,13 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         foreach (var change in plan.Changes)
         {
             if (change.Template is { } t && (Id == "prop-place" ? ResolvePlaceable(t.Id.ToString()) : Props.Catalogue.ResolveObject(t.Id)) is null)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, "That prop is no longer available. Choose another."));
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.prop_gone")));
             if (change.Before is { } before && Props.Get(before.Entity) != before)
                 return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, plan.Held is not null
-                    ? "That object changed since you picked it up. Put it back and pick it up again." : "A selected prop changed. Select it again."));
+                    ? ShaperLocale.In(language, "props.refusals.held_changed") : ShaperLocale.In(language, "props.refusals.selection_changed")));
             // Items put in a container after the preview would be destroyed with it: that needs a fresh look (or confirm).
             if (change.Remove && !confirmed && change.Before is { } container && Props.ItemsInside(container.Entity) is not 0)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, "A container changed since the preview. Preview the props again."));
+                return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(language, "props.refusals.container_changed")));
         }
         if (Denied(context, plan) is { } denied)
             return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, denied));
@@ -135,7 +138,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             {
                 // prop-hands: the same entity moves (Build.SetPropTransform, once a Kiln has it): items, settings and holds stay.
                 var moved = Props.MoveInPlace(moving.Entity, change.Position, change.Rotation, PropScales.ToPlace(change.Scale), group.Options);
-                if (!moved.Ok) return FinishFailure(moved.Text.Length > 0 ? moved.Text : "The object couldn't be moved.");
+                if (!moved.Ok) return FinishFailure(moved.Text.Length > 0 ? moved.TextIn(language) : ShaperLocale.In(language, "props.failed.move"));
                 lastPlaced = moving.Entity;
                 changed++;
                 continue;
@@ -143,7 +146,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             if (change.Template is { } template)
             {
                 placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
-                if (placed == EntityId.None) return FinishFailure("A prop couldn't be placed.");
+                if (placed == EntityId.None) return FinishFailure(ShaperLocale.In(language, "props.failed.place"));
                 lastPlaced = placed;
             }
             if (change.Remove && change.Before is { } old)
@@ -158,10 +161,10 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                     if (placed != EntityId.None && !Props.Remove(placed, group.Options))
                     {
                         changed++;
-                        return FinishFailure("A prop couldn't be removed.");
+                        return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
                     }
-                    if (!kept) return FinishFailure("A prop couldn't be removed.");
-                    if (plan.Held is not null) return FinishFailure("That object changed since you picked it up. Put it back and pick it up again.");
+                    if (!kept) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                    if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
                     if (removal == PropRemoval.HoldsItems) holds++;
                     else unreadable++;
                     continue;
@@ -173,18 +176,19 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         if (plan.Held is { } put)
         {
             var source = plan.Changes[0].Before!;
-            string text = Id == "prop-duplicate" ? $"Copied {put.Name}." : put.Fresh ? PropHands.MovedFresh : $"Moved {put.Name}.";
+            string text = Id == "prop-duplicate" ? ShaperLocale.In(language, "props.hands.copied", put.Name)
+                : put.Fresh ? ShaperLocale.In(language, "props.hands.moved_fresh") : ShaperLocale.In(language, "props.hands.moved", put.Name);
             var answer = new ShaperArgs().Set("kind", "prop-held").Set("held", put.Token).Set("entity", (long)source.Entity.Value)
                 .Set("placed", (long)lastPlaced.Value);
             return Task.FromResult(OperationOutcome.Done(text + plan.Note, journal: group.Commit(), data: answer));
         }
-        return Task.FromResult(OperationOutcome.Done($"{DisplayName}: {changed} prop(s)." + plan.Note + itemsNote + HoldWarning(), journal: group.Commit()));
+        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + itemsNote + HoldWarning(language), journal: group.Commit()));
 
         Task<OperationOutcome> FinishFailure(string text)
         {
             long journal = group.Commit();
             return Task.FromResult(new OperationOutcome(false, RefusalCode.WorldRefused,
-                (changed == 0 ? text : text + " Some props changed; use Undo to put them back.") + plan.Note + HoldWarning(), JournalId: journal));
+                (changed == 0 ? text : text + " " + ShaperLocale.In(language, "props.failed.partly")) + plan.Note + HoldWarning(language), JournalId: journal));
         }
     }
 
@@ -192,62 +196,63 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     {
         foreach (var change in plan.Changes)
         {
-            if (change.Remove && change.Before is { } original && IdentityReason(original) is { } identity)
+            if (change.Remove && change.Before is { } original && IdentityReason(original, context.Language) is { } identity)
                 return identity;
             if ((change.Remove || change.InPlace) && change.Before is { } before && Props.MayChange(context.Caller.Player, before.Position, true) is { Ok: false } remove)
-                return remove.Text;
+                return remove.TextIn(context.Language);
             if (change.Template is not null && Props.MayChange(context.Caller.Player, change.Position, false) is { Ok: false } place)
-                return place.Text;
+                return place.TextIn(context.Language);
         }
         return null;
     }
 
     /// <summary>Why a prop with settings tied to it can't be moved, turned or removed (they don't follow it to a new spot,
     /// and a removed one comes back without them), or null.</summary>
-    private string? IdentityReason(PlacedProp original)
+    private string? IdentityReason(PlacedProp original, string? language)
     {
         if (Id is "prop-move" or "prop-rotate")
         {
             bool chestLike = original.TemplateName.Contains("Storage", StringComparison.OrdinalIgnoreCase) ||
                 original.TemplateName.Contains("Chest", StringComparison.OrdinalIgnoreCase) && !original.TemplateName.Contains("Chestplate", StringComparison.OrdinalIgnoreCase);
             if (chestLike && !Props.LootChestsAvailable)
-                return "This server can't check this chest's settings right now. Try moving or turning it again later.";
+                return ShaperLocale.In(language, "props.identity.cant_check_chest");
         }
         var identityState = Props.IdentityState(original.Entity);
         if ((identityState & PropIdentityState.LootChest) != 0)
-            return Id == "prop-delete" ? "This is a set-up loot chest. Clear it from the Chests tab before removing it."
-                : "This is a set-up loot chest. Move it from the Chests tab, or clear it first.";
+            return Id == "prop-delete" ? ShaperLocale.In(language, "props.identity.loot_chest_remove")
+                : ShaperLocale.In(language, "props.identity.loot_chest_move");
         if ((identityState & PropIdentityState.AltarClass) != 0)
-            return "This altar has special settings. Clear them before changing it.";
+            return ShaperLocale.In(language, "props.identity.altar");
         if ((identityState & PropIdentityState.NetworkHold) != 0)
-            return "This prop is hidden from some players. Clear that setting before changing it.";
+            return ShaperLocale.In(language, "props.identity.hidden");
         return null;
     }
 
     /// <summary>The one-object answer when the only object chosen stays: the exact reason beats a count.</summary>
-    private string? SingleReason(PlacedProp prop)
+    private string? SingleReason(PlacedProp prop, string? language)
     {
-        if ((prop.Flags & PropFlags.Altar) != 0) return "Flame Altars can't be edited as props.";
-        if (Props.Catalogue.ResolveObject(prop.Template) is null) return "This object can't be edited as a prop.";
-        return Use == AreaObjectUse.Copy ? null : IdentityReason(prop);
+        if ((prop.Flags & PropFlags.Altar) != 0) return ShaperLocale.In(language, "props.refusals.altar");
+        if (Props.Catalogue.ResolveObject(prop.Template) is null) return ShaperLocale.In(language, "props.refusals.not_a_prop");
+        return Use == AreaObjectUse.Copy ? null : IdentityReason(prop, language);
     }
 
     private Plan CreatePlan(OperationContext c)
     {
         var args = c.Args;
+        string language = c.Language;
         bool refund = (c.Request.Flags & RequestFlags.Refund) != 0; // Permission checked by M1's pipeline, not a client-supplied item id.
         var changes = new List<Change>();
         string note = "";
         if (Id == "prop-place")
         {
-            var template = ResolvePlaceable(args.GetString("template")) ?? throw new ArgumentException("Choose an available prop first.");
+            var template = ResolvePlaceable(args.GetString("template")) ?? throw new ArgumentException(ShaperLocale.In(language, "props.refusals.pick_prop"));
             var pos = Position(args, "x", "y", "z", required: true);
             // prop-hands: Place more sends the size it read from an object; bounded here, the server's call.
             float size = 1;
             if (args.Has("scale"))
             {
-                if (!args.TryGetDouble("scale", out double asked)) throw new ArgumentException("Choose a valid size.");
-                if (PropScales.Requested(asked, Props.ScaleAvailable) is { } why) throw new ArgumentException(why);
+                if (!args.TryGetDouble("scale", out double asked)) throw new ArgumentException(ShaperLocale.In(language, "props.refusals.bad_size"));
+                if (PropScales.Requested(asked, Props.ScaleAvailable, language) is { } why) throw new ArgumentException(why);
                 size = PropScales.IsNormal((float)asked) ? 1 : (float)asked;
             }
             changes.Add(new(null, template, pos, Rotation(args), refund ? template.ItemId : uint.MaxValue, false, Scale: size));
@@ -259,34 +264,34 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             IReadOnlyList<PlacedProp> found;
             if (args.Has("entity"))
             {
-                if (!args.TryGetLong("entity", out var id) || id <= 0 || id > uint.MaxValue) throw new ArgumentException("Aim at a prop first.");
-                var prop = Props.Get(new((uint)id)) ?? throw new ArgumentException("That prop is no longer there.");
+                if (!args.TryGetLong("entity", out var id) || id <= 0 || id > uint.MaxValue) throw new ArgumentException(ShaperLocale.In(language, "props.refusals.aim_prop"));
+                var prop = Props.Get(new((uint)id)) ?? throw new ArgumentException(ShaperLocale.In(language, "props.refusals.prop_not_there"));
                 found = [prop];
             }
             else if (args.GetBool("picked"))
             {
-                if (c.State.Extra.GetValueOrDefault("props.selection") is not PlacedProp[] picked) throw new ArgumentException("Select the props again first.");
-                found = picked.Select(p => Props.Get(p.Entity) == p ? p : throw new ArgumentException("A selected prop changed. Select it again.")).ToArray();
+                if (c.State.Extra.GetValueOrDefault("props.selection") is not PlacedProp[] picked) throw new ArgumentException(ShaperLocale.In(language, "props.refusals.select_again"));
+                found = picked.Select(p => Props.Get(p.Entity) == p ? p : throw new ArgumentException(ShaperLocale.In(language, "props.refusals.selection_changed"))).ToArray();
             }
             else if (c.Selection is { } selection)
                 found = Props.Query(selection.Bounds).Where(p => selection.Contains(c.World.CellOf(p.Position))).ToArray();
             else if (c.State.Extra.GetValueOrDefault("props.selection") is PlacedProp[] saved)
-                found = saved.Select(p => Props.Get(p.Entity) == p ? p : throw new ArgumentException("A selected prop changed. Select it again.")).ToArray();
-            else throw new ArgumentException("Select an area or aim at a prop first.");
+                found = saved.Select(p => Props.Get(p.Entity) == p ? p : throw new ArgumentException(ShaperLocale.In(language, "props.refusals.selection_changed"))).ToArray();
+            else throw new ArgumentException(ShaperLocale.In(language, "props.refusals.nothing_chosen"));
             var pick = AreaObjects.Classify(c, Props, Use, found);
             note = pick.Note;
             if (pick.Taken.Length == 0)
             {
-                if (found.Count == 1 && SingleReason(found[0]) is { } why) throw new ArgumentException(why);
-                throw new ArgumentException(note.Length == 0 ? "There are no editable props in that selection." : "Nothing to change." + note);
+                if (found.Count == 1 && SingleReason(found[0], language) is { } why) throw new ArgumentException(why);
+                throw new ArgumentException(note.Length == 0 ? ShaperLocale.In(language, "props.refusals.none_editable") : ShaperLocale.In(language, "props.refusals.nothing_to_change") + note);
             }
             var delta = Position(args, "dx", "dy", "dz", false);
             var turn = Rotation(args);
             foreach (var prop in pick.Taken)
             {
-                var template = Props.Catalogue.ResolveObject(prop.Template) ?? throw new ArgumentException("One of these props isn't safe to edit.");
+                var template = Props.Catalogue.ResolveObject(prop.Template) ?? throw new ArgumentException(ShaperLocale.In(language, "props.refusals.unsafe"));
                 float scale = Id == "prop-delete" ? 1 : PropScales.Keep(prop.Scale, Props.ScaleAvailable,
-                    "A prop stretched unevenly can't be moved, turned or copied.", "Scaled props can't be moved, turned or copied on this server.");
+                    ShaperLocale.In(language, "props.refusals.stretched"), ShaperLocale.In(language, "props.refusals.scaled"));
                 var target = Id is "prop-move" or "prop-duplicate" ?
                     new WorldPosition(prop.Position.X + delta.X, prop.Position.Y + delta.Y, prop.Position.Z + delta.Z) : prop.Position;
                 PropGeometry.Validate(target);
@@ -329,28 +334,29 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     private Plan HeldPlan(OperationContext c, bool refund)
     {
         var args = c.Args;
+        string language = c.Language;
         bool copy = Id == "prop-duplicate";
-        if (!args.TryGetLong("entity", out var id) || id <= 0 || id > uint.MaxValue) throw new ArgumentException("Aim at an object first.");
-        var prop = Props.Get(new((uint)id)) ?? throw new ArgumentException("That object is no longer there.");
+        if (!args.TryGetLong("entity", out var id) || id <= 0 || id > uint.MaxValue) throw new ArgumentException(ShaperLocale.In(language, "props.hands.aim_object"));
+        var prop = Props.Get(new((uint)id)) ?? throw new ArgumentException(ShaperLocale.In(language, "props.hands.object_gone"));
         string token = args.GetString("held");
-        if (token.Length > 64) throw new ArgumentException("Pick the object up again.");
+        if (token.Length > 64) throw new ArgumentException(ShaperLocale.In(language, "props.hands.pick_again"));
         var target = Position(args, "x", "y", "z", required: true);
         if ((copy ? PropHands.CopyRefusal(c, Props, prop, out _) : PropHands.MoveRefusal(c, Props, prop, target, out _)) is { } why)
             throw new ArgumentException(why);
-        if ((PropHands.OutOfReach(c, prop.Position, "That object") ?? PropHands.OutOfReach(c, target, "That spot")) is { } far)
+        if ((PropHands.OutOfReach(c, prop.Position, false) ?? PropHands.OutOfReach(c, target, true)) is { } far)
             throw new ArgumentException(far);
-        var template = Props.Catalogue.ResolveObject(prop.Template) ?? throw new ArgumentException("This object can't be picked up.");
+        var template = Props.Catalogue.ResolveObject(prop.Template) ?? throw new ArgumentException(ShaperLocale.In(language, "props.hands.cant_pick_up"));
         var rotation = Quaternion.Normalize(Rotation(args) * prop.Rotation);
         bool inPlace = !copy && Props.MoveInPlaceAvailable;
         float scale = inPlace ? PropScales.Uniform(prop.Scale) is { } own && !PropScales.IsNormal(own) ? own : 1
-            : PropScales.Keep(prop.Scale, Props.ScaleAvailable, "This object is stretched unevenly, so Shaper can't put it down again.",
-                "This object has a different size, and this server can't place objects at a different size.");
+            : PropScales.Keep(prop.Scale, Props.ScaleAvailable, ShaperLocale.In(language, "props.hands.stretched_put"),
+                ShaperLocale.In(language, "props.hands.resized"));
         // A move keeps its refund exactly; a copy is a new creative placement (its refund needs the refund node).
         uint item = copy ? (refund ? template.ItemId : uint.MaxValue) : prop.ItemId is 0 or uint.MaxValue ? uint.MaxValue : prop.ItemId;
         var change = new Change(prop, template, target, rotation, item, Remove: !copy && !inPlace,
             PlainChestCopy: copy && (Props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0, Scale: scale) { InPlace = inPlace };
         // s8-1218: Kiln 32.18's undo puts the object back at the size it had, so a move needs no size note.
-        string note = copy ? PropHands.CopyNote(Props, prop) : "";
+        string note = copy ? PropHands.CopyNote(Props, prop, language) : "";
         return new([change], FootprintOf(c, [change]), note) { Held = new(token, Props.NameOf(prop), !copy && !inPlace) };
     }
 
@@ -373,7 +379,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     {
         if ((required && (!args.Has(x) || !args.Has(y) || !args.Has(z))) ||
             !args.TryGetDouble(x, out double px) || !args.TryGetDouble(y, out double py) || !args.TryGetDouble(z, out double pz))
-            throw new ArgumentException("Choose a valid position first.");
+            throw TextErrors.Argument(TextRef.Of("props.refusals.bad_position"), "Choose a valid position first.");
         var p = new WorldPosition(px, py, pz);
         PropGeometry.Validate(p);
         return p;
@@ -381,7 +387,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     internal static Quaternion Rotation(ShaperArgs args)
     {
         if (!args.TryGetDouble("yaw", out double yaw) || !args.TryGetDouble("pitch", out double pitch) || !args.TryGetDouble("roll", out double roll))
-            throw new ArgumentException("Choose a valid turn angle.");
+            throw TextErrors.Argument(TextRef.Of("props.refusals.bad_turn"), "Choose a valid turn angle.");
         return PropGeometry.Rotation(yaw, pitch, roll, args.GetBool("free"));
     }
     /// <param name="Scale">The size the prop is placed at (1: the template's own).</param>
@@ -392,8 +398,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         public bool InPlace { get; init; }
     }
     private static KeyValuePair<string, string>[] Arguments(ShaperArgs args) => args.Items.Where(p => p.Key != "preview.token").OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
-    private string HoldWarning() => Id is "prop-move" or "prop-rotate" && !Props.NetworkHoldsAvailable
-        ? " Couldn't check for holds on this server, so a hold on these props won't follow them." : "";
+    private string HoldWarning(string? language) => Id is "prop-move" or "prop-rotate" && !Props.NetworkHoldsAvailable
+        ? " " + ShaperLocale.In(language, "props.hold_warning") : "";
     /// <param name="Note">What stayed and why, in plain words (empty, or starting with a space).</param>
     private sealed record Plan(Change[] Changes, OperationFootprint Footprint, string Note)
     {

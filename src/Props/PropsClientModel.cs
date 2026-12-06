@@ -16,8 +16,15 @@ public sealed record PropsToolSettings(PropTemplate? Template = null, double Dis
 }
 public sealed record PropsClientSnapshot(PropTemplate[] Choices, string[] Categories, PropHammerMaterial[] Materials,
     PropWallOutline[] Walls, WorldPosition? Target, Vector3 Normal, int Next = -1, int Offset = 0, int Total = 0,
-    int Selected = 0, double CellSize = .5, WorldPosition Origin = default, string Status = "Choose a prop from the pictures.",
-    PropLook? Look = null);
+    int Selected = 0, double CellSize = .5, WorldPosition Origin = default, string Status = "",
+    PropLook? Look = null)
+{
+    /// <summary>Nothing loaded or said yet (the tab then loads the props): <see cref="Status"/> is empty.</summary>
+    public bool Fresh => Status.Length == 0;
+
+    /// <summary>What the tab says: <see cref="Status"/>, or the first hint before anything was loaded (the game's language).</summary>
+    public string Shown => Fresh ? ShaperLocale.Get("props.panel.start") : Status;
+}
 
 /// <summary>One client's intent and immutable snapshots. Runtime ticks/results run on the client thread; the tab reads
 /// snapshots on render. Sends are always marshaled to the client thread (tests may inject an immediate dispatcher).</summary>
@@ -42,11 +49,28 @@ public sealed class PropsClientModel : IDisposable
         session.Result += OnResult;
         session.Refusal += OnRefusal;
     }
-    public PropsToolSettings Tool { get { lock (gate) return tool; } set { lock (gate) tool = value; } }
+    public PropsToolSettings Tool
+    {
+        get { lock (gate) return tool; }
+        set { bool chosen; lock (gate) { chosen = Chosen(tool, value); tool = value; } if (chosen) ToolChosen?.Invoke(); }
+    }
 
     /// <summary>prop-hands: changes the settings in one step from what they are now (the panel applies only what it changed
     /// this frame, so a key press on the client thread, such as a pick-up, isn't overwritten by a frame's stale copy).</summary>
-    public void Edit(Func<PropsToolSettings, PropsToolSettings> change) { lock (gate) tool = change(tool); }
+    public void Edit(Func<PropsToolSettings, PropsToolSettings> change)
+    {
+        bool chosen;
+        lock (gate) { var was = tool; tool = change(tool); chosen = Chosen(was, tool); }
+        if (chosen) ToolChosen?.Invoke();
+    }
+
+    /// <summary>The player took a Props tool in hand: a prop picked from the pictures, the free hammer switched on, or an
+    /// object picked up, copied or eyedropped (Place more). The Props tool then has the mouse alone; the runtime puts every
+    /// other tool away (the panel's brush or shape included). Raised outside the model's lock, on the caller's thread.</summary>
+    public event Action? ToolChosen;
+
+    private static bool Chosen(PropsToolSettings was, PropsToolSettings now) =>
+        now.Template is { } t && t.Id != was.Template?.Id || now.FreeHammer && !was.FreeHammer;
 
     /// <summary>prop-hands: <paramref name="now"/> with the fields that <paramref name="edited"/> changed from <paramref name="was"/>.</summary>
     public static PropsToolSettings Merge(PropsToolSettings now, PropsToolSettings was, PropsToolSettings edited) => now with
@@ -107,16 +131,16 @@ public sealed class PropsClientModel : IDisposable
         {
             if (disposed) return null;
             if (held is not null) return Say(BusyWords);
-            if (state.Look is not { } look) return Say("Aim at an object first.");
+            if (state.Look is not { } look) return Say(ShaperLocale.Get("props.hands.aim_object"));
             if ((copy ? look.Copy : look.Move) is { } why) return Say(why);
-            if (look.Template is not { } template) return Say(copy ? "This object can't be copied." : "This object can't be picked up.");
+            if (look.Template is not { } template) return Say(copy ? ShaperLocale.Get("props.hands.cant_copy") : ShaperLocale.Get("props.hands.cant_pick_up"));
             before = tool;
             held = new(look.Entity, look.Name, template, look.Rotation, look.Size, copy, Guid.NewGuid().ToString("N")[..16]);
             tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false };
-            Say(copy ? $"Copying {look.Name}: aim where the copy goes, left click to see it there, Enter to place it. Esc stops."
-                : $"Holding {look.Name}: aim where it goes, left click to see it there, Enter to put it down. Esc puts it back.");
-            return null;
+            Say(copy ? ShaperLocale.Get("props.hands.copying", look.Name) : ShaperLocale.Get("props.hands.holding", look.Name));
         }
+        ToolChosen?.Invoke();
+        return null;
     }
 
     /// <summary>prop-hands: loads the aimed object's kind and size into the placement tool (an eyedropper). Returns why not, or null.</summary>
@@ -126,15 +150,15 @@ public sealed class PropsClientModel : IDisposable
         {
             if (disposed) return null;
             if (held is not null) return Say(BusyWords);
-            if (state.Look is not { } look) return Say("Aim at an object first.");
+            if (state.Look is not { } look) return Say(ShaperLocale.Get("props.hands.aim_object"));
             if (look.Place is { } why) return Say(why);
-            if (look.Template is not { } template) return Say("This kind of object can't be placed.");
+            if (look.Template is not { } template) return Say(ShaperLocale.Get("props.hands.cant_place_kind"));
             tool = tool with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false };
-            Say(PropScales.IsNormal(look.Size) ? $"Placing more {look.Name}. Left click to see one, Enter to place it."
-                : string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                    $"Placing more {look.Name} at {look.Size:0.##} times the usual size. Left click to see one, Enter to place it."));
-            return null;
+            Say(PropScales.IsNormal(look.Size) ? ShaperLocale.Get("props.hands.placing_more", look.Name)
+                : ShaperLocale.Get("props.hands.placing_more_size", look.Name, look.Size));
         }
+        ToolChosen?.Invoke();
+        return null;
     }
 
     /// <summary>prop-hands: puts the held object back: it stays where it was (it never moved), the server forgets a staged
@@ -150,7 +174,7 @@ public sealed class PropsClientModel : IDisposable
             held = null;
             if (restore && before is { } b) tool = Restored(tool, b);
             before = null;
-            Say(words ?? $"Put back. {was.Name} stays where it was.");
+            Say(words ?? ShaperLocale.Get("props.hands.put_back_named", was.Name));
         }
         if (was.Staged) Send("props-held", new ShaperArgs().Set("drop", was.Token));
         return true;
@@ -176,7 +200,7 @@ public sealed class PropsClientModel : IDisposable
         }
     }
 
-    private const string BusyWords = "Put it down first (left click, then Enter), or press Esc to put it back.";
+    private static string BusyWords => ShaperLocale.Get("props.hands.busy");
     private string Say(string text) { state = state with { Status = text }; return text; }
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
     {
@@ -201,7 +225,7 @@ public sealed class PropsClientModel : IDisposable
             var args = new ShaperArgs().Set("search", search).Set("offset", offset);
             if (category != "All") args.Set("category", category);
             uint id = session.Send("props-list", args);
-            lock (gate) { listRequest = id; state = state with { Status = id == 0 ? "The server could not be reached. Refresh props to try again." : "Loading props…" }; }
+            lock (gate) { listRequest = id; state = state with { Status = id == 0 ? ShaperLocale.Get("props.panel.no_server") : ShaperLocale.Get("props.panel.loading") }; }
         });
     }
     public void LoadMaterials(int offset = 0) => dispatch(() =>
@@ -285,7 +309,7 @@ public sealed class PropsClientModel : IDisposable
                 if (before is { } b) tool = Restored(tool, b);
                 before = null;
             }
-            state = state with { Status = result.Text + (keep ? " Still copying: aim for the next one, or press Esc to stop." : "") };
+            state = state with { Status = keep ? result.Text + " " + ShaperLocale.Get("props.hands.still_copying") : result.Text };
         }
         else if (result.Op == "props-select" && result.Id == selectionRequest && selectionRequest != 0)
             state = state with { Selected = data.GetInt("count"), Status = result.Text };

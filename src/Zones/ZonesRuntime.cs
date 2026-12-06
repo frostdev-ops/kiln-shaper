@@ -69,12 +69,14 @@ public sealed class ZonesServerRuntime : IShaperServerFeature
         // Available starts the saved policy books even before a hosted world is loaded.
         _ = RuleZones.Available; _ = AltarClasses.Available;
         ZonesNoticeChannel.Acquire();
+        // Each notice in the language of the player it stops (their client's; English for an older client).
+        string languageOf(EntityId player) => services.LanguageOf(player);
         subscriptions.Add(Events.On<RuleZoneRefusedEvent>(e =>
-        { if (e.Zone.Owner == "kiln-shaper") Say(e.Player, ZonesText.Refusal(e.Rule, e.Zone.DisplayName, e.MovedTo is not null)); }));
+        { if (e.Zone.Owner == "kiln-shaper") Say(e.Player, ZonesText.Refusal(e.Rule, e.Zone.DisplayName, e.MovedTo is not null, languageOf(e.Player))); }));
         subscriptions.Add(Events.On<PlayerRuleZoneChangedEvent>(e =>
-        { if ((e.Rules & ZoneRules.NoGlider) != 0 && e.To is { Owner: "kiln-shaper" } z) Say(e.Player, ZonesText.Refusal(ZoneRules.NoGlider, z.DisplayName, false)); }));
+        { if ((e.Rules & ZoneRules.NoGlider) != 0 && e.To is { Owner: "kiln-shaper" } z) Say(e.Player, ZonesText.Refusal(ZoneRules.NoGlider, z.DisplayName, false, languageOf(e.Player))); }));
         subscriptions.Add(Events.On<AltarTeleportRefusedEvent>(e =>
-        { if (e.Altar.Owner == "kiln-shaper") Say(e.Player, "You can't fast travel to that Flame Altar."); }));
+        { if (e.Altar.Owner == "kiln-shaper") Say(e.Player, ShaperLocale.In(languageOf(e.Player), "zones.notices.no_fast_travel")); }));
         subscriptions.Add(Events.On<PlayerLeftEvent>(e => throttle.Forget(e.Player.Entity)));
         subscriptions.Add(Events.On<ServerStoppingEvent>(_ => throttle.Clear()));
     }
@@ -140,7 +142,7 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
             var plan = ZonesDrawing.Plan(model.Zones, session.Grant.Admin, modeActive(), frame.Camera.Position);
             ZonesDrawing.Draw(frame.World, plan);
             var winner = ZoneGeometry.Winner(model.Zones, frame.Camera.Position);
-            if (plan.Count > 0 && winner is { } z) frame.World.Label(ZoneGeometry.Mid(z.Min, z.Max), "Here: " + z.DisplayName + " · " + ZonesText.Rules(z.Zone.Rules), ZonesText.Colour(z.Zone.Rules));
+            if (plan.Count > 0 && winner is { } z) frame.World.Label(ZoneGeometry.Mid(z.Min, z.Max), ShaperLocale.Get("zones.here", z.DisplayName, ZonesText.Rules(z.Zone.Rules)), ZonesText.Colour(z.Zone.Rules));
         }
     }
     public void Dispose()
@@ -184,7 +186,7 @@ public static class ZonesDrawing
                         draw.Line(P(i), P(i + 1), colour);
                     }
             }
-            draw.Label(center, z.DisplayName + " · " + ZonesText.Rules(z.Zone.Rules), colour);
+            draw.Label(center, ShaperLocale.Get("zones.label", z.DisplayName, ZonesText.Rules(z.Zone.Rules)), colour);
         }
     }
 }

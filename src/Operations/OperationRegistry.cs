@@ -123,13 +123,13 @@ public sealed class StubOperation(string id, string displayName, ShaperTabs tab,
     /// <inheritdoc/>
     public OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
-        refusal = OperationOutcome.Refused(RefusalCode.NotReady, $"{DisplayName} isn't ready yet. It comes in a later version of Kiln Shaper.");
+        refusal = OperationOutcome.Refused(RefusalCode.NotReady, ShaperLocale.In(context.Language, "errors.not_ready_later", OperationText.Name(this, context.Language)));
         return OperationFootprint.None;
     }
 
     /// <inheritdoc/>
     public Task<OperationOutcome> RunAsync(OperationContext context) =>
-        Task.FromResult(OperationOutcome.Refused(RefusalCode.NotReady, $"{DisplayName} isn't ready yet."));
+        Task.FromResult(OperationOutcome.Refused(RefusalCode.NotReady, ShaperLocale.In(context.Language, "errors.not_ready", OperationText.Name(this, context.Language))));
 }
 
 /// <summary>The SPEC §4 commands still to come (stubs until then). The fill, terrain and shape kernels are in src/Ops.</summary>

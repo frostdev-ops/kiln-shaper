@@ -20,7 +20,7 @@ public static class ShaperBrushItem
     public const string IconPath = "icons/shaper-brush.png";
 
     /// <summary>The item's shared machinery (id, bag check, give).</summary>
-    public static ShaperItem Item { get; } = new(BlockName, "Shaper Brush");
+    public static ShaperItem Item { get; } = new(BlockName, ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_brush.name"));
 
     /// <summary>The item's game id once defined; null where blocks are not available.</summary>
     public static ItemId? Id => Item.Id;
@@ -28,9 +28,11 @@ public static class ShaperBrushItem
     /// <summary>The block.</summary>
     public static WandBlock Block() => new()
     {
-        Name = "Shaper Brush",
-        Description = "Hold it and left click to shape the ground; Shift, Alt or Q with the mouse wheel change its size, strength and height, and //brush picks the tool.",
-        Source = "Type //brush",
+        // A wand block has one text per field (no per-language Texts, Kiln 32.23) and every player gets the same
+        // definition: English from en.json.
+        Name = ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_brush.name"),
+        Description = ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_brush.description"),
+        Source = ShaperLocale.In(ShaperLocale.English, "ops.items.shaper_brush.source"),
         Visual = new VisualBlock { Like = LikeItem, Icon = IconPath, Tint = "#e07a3a" },
         Primary = ShaperItem.HarmlessAttack(),
     };

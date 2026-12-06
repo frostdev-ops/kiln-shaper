@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Kiln;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
@@ -26,7 +27,7 @@ public sealed class ShareServerRuntime : IShaperServerFeature
     {
         this.context = context;
         services.Library = new ShareServerLibrary(Path.Combine(context.DataDirectory, "schematics"));
-        Permissions.Register(ShareLibraryOperation.Permission, PermissionLevel.Admin, "Manage the server's saved blueprints");
+        Permissions.Register(ShareLibraryOperation.Permission, PermissionLevel.Admin, ShaperLocale.Get("share.permission"));
         store = ShareServerState.For(services); pulls = ShareServerState.Pulls(services);
         left = Events.On<PlayerLeftEvent>(e => { store.Drop(e.Player.Entity.Value); pulls.Drop(e.Player.Entity.Value); });
         stopping = Events.On<ServerStoppingEvent>(_ => { store.Dispose(); pulls.Dispose(); });
@@ -59,7 +60,7 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
             else
             {
                 var transfer = store.Get(player, token);
-                if (action == "drop") { store.Drop(player); return OperationOutcome.Done("Blueprint transfer canceled."); }
+                if (action == "drop") { store.Drop(player); return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.transfer.canceled")); }
                 if (action is "header" or "file")
                 {
                     var page = ShareTransferPages.Decode(args); store.Charge(player, token, page.Bytes.Length);
@@ -68,29 +69,29 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
                 else if (action == "finish")
                 {
                     string name = args.GetString("name");
-                    if (!MemorySchematicInbox.ValidName(name)) throw new InvalidDataException("Choose a shorter blueprint name without control characters.");
+                    if (!MemorySchematicInbox.ValidName(name)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.short_name"), "Choose a shorter blueprint name without control characters.");
                     byte[] bytes = transfer.Snapshot();
                     await Task.Run(() => ShareFiles.Validate(bytes, context.Grant.MaxCells), context.Cancel);
                     await context.NextTick();
                     // A disconnect, world stop, timeout or newer transfer invalidates this completion.
-                    if (!ReferenceEquals(store.Get(player, token), transfer)) throw new InvalidDataException("The blueprint transfer ended. Try again.");
+                    if (!ReferenceEquals(store.Get(player, token), transfer)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.ended"), "The blueprint transfer ended. Try again.");
                     context.Cancel.ThrowIfCancellationRequested();
                     bool replaced = services.Schematics.TryGet(context.Caller.Player, name, out _);
-                    if (!services.Schematics.Accept(context.Caller.Player, name, bytes)) throw new InvalidDataException("The server cannot keep this blueprint. Try a smaller one.");
+                    if (!services.Schematics.Accept(context.Caller.Player, name, bytes)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.cannot_keep"), "The server cannot keep this blueprint. Try a smaller one.");
                     store.Drop(player);
-                    return OperationOutcome.Done(replaced ? "Blueprint sent to the server, replacing your copy with the same name. It has not been placed."
-                        : "Blueprint sent to the server. It has not been placed.", data: new ShaperArgs().Set("name", name).Set("replaced", replaced));
+                    return OperationOutcome.Done(replaced ? ShaperLocale.In(context.Language, "share.transfer.sent_replaced")
+                        : ShaperLocale.In(context.Language, "share.transfer.sent"), data: new ShaperArgs().Set("name", name).Set("replaced", replaced));
                 }
-                else throw new InvalidDataException("Choose a blueprint transfer action.");
+                else throw TextErrors.InvalidData(TextRef.Of("share.transfer.bad_action"), "Choose a blueprint transfer action.");
             }
             var active = store.Get(player, token);
-            return OperationOutcome.Done("Sending blueprint…", data: new ShaperArgs().Set("header.offset", active.HeaderOffset).Set("file.offset", active.FileOffset).Set("header.ready", active.HeaderReady));
+            return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.transfer.sending"), data: new ShaperArgs().Set("header.offset", active.HeaderOffset).Set("file.offset", active.FileOffset).Set("header.ready", active.HeaderReady));
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException or ObjectDisposedException)
         {
             // A stale token must not cancel a newer transfer owned by the same player.
             try { store.Get(player, token); store.Drop(player); } catch (InvalidDataException) { }
-            return OperationOutcome.Refused(RefusalCode.BadArguments, e.Message);
+            return OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Error(context.Language, e));
         }
     }
 }

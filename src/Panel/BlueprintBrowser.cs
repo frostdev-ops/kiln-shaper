@@ -22,10 +22,10 @@ public sealed record BlueprintCard(string Key, BlueprintSource Source, string Na
     public string PictureKey { get; init; } = "";
     public string Badge => Source switch
     {
-        BlueprintSource.ThisPc => "On this PC",
-        BlueprintSource.ServerCopy => "Your server copy",
-        BlueprintSource.ServerLibrary => "Server library",
-        _ => "Crucible",
+        BlueprintSource.ThisPc => ShaperLocale.Get("panel.blueprints.source.pc"),
+        BlueprintSource.ServerCopy => ShaperLocale.Get("panel.blueprints.source.server_copy"),
+        BlueprintSource.ServerLibrary => ShaperLocale.Get("panel.blueprints.source.server_library"),
+        _ => ShaperLocale.Get("panel.blueprints.source.crucible"),
     };
 }
 
@@ -71,15 +71,15 @@ public sealed class BlueprintBrowser
     {
         var source = serverLibrary ? BlueprintSource.ServerLibrary : BlueprintSource.ServerCopy;
         var cards = rows.Select(r => new BlueprintCard((serverLibrary ? "lib:" : "copy:") + r.Name, source, r.Name.Replace('_', ' '), r.Author,
-            "Size not loaded", "", [], r.SavedMs) { ServerName = r.Name }).OrderByDescending(c => c.Newest).ToArray();
+            ShaperLocale.Get("panel.blueprints.size_unknown"), "", [], r.SavedMs) { ServerName = r.Name }).OrderByDescending(c => c.Newest).ToArray();
         if (serverLibrary) library = cards; else copies = cards;
     }
 
     public void SetGallery(IEnumerable<ShareGalleryEntry> entries) => gallery = entries.Select(e => new BlueprintCard("code:" + e.Code, BlueprintSource.Gallery,
         e.Name, e.Author, SizeText(e.Size), PropsText(e.PropCount), e.Tags, 0) { Code = e.Code }).ToArray();
 
-    public static string SizeText(SchematicSize size) => $"{size.X} × {size.Y} × {size.Z} cells";
-    private static string PropsText(int props) => props switch { <= 0 => "no props", 1 => "1 prop", _ => $"{props:N0} props" };
+    public static string SizeText(SchematicSize size) => ShaperLocale.Get("panel.blueprints.size", size.X, size.Y, size.Z);
+    private static string PropsText(int props) => props switch { <= 0 => ShaperLocale.Get("panel.blueprints.props_none"), 1 => ShaperLocale.Get("panel.blueprints.props_one"), _ => ShaperLocale.Get("panel.blueprints.props", props) };
 
     private bool Matches(BlueprintCard c) => Search.Length == 0 || c.Source == BlueprintSource.Gallery ||
         c.Name.Contains(Search, StringComparison.CurrentCultureIgnoreCase) || c.Author.Contains(Search, StringComparison.CurrentCultureIgnoreCase) ||
@@ -112,12 +112,12 @@ public sealed class BlueprintBrowser
 
     public static string Label(BlueprintAction action) => action switch
     {
-        BlueprintAction.Place => "Place it",
-        BlueprintAction.Share => "Share",
-        BlueprintAction.DataPack => "Data pack",
-        BlueprintAction.SaveToPc => "Save to this PC",
-        BlueprintAction.AddToServerLibrary => "Add to server library",
-        BlueprintAction.Remove => "Remove",
-        _ => "Copy code",
+        BlueprintAction.Place => ShaperLocale.Get("panel.blueprints.actions.place"),
+        BlueprintAction.Share => ShaperLocale.Get("panel.blueprints.actions.share"),
+        BlueprintAction.DataPack => ShaperLocale.Get("panel.blueprints.actions.data_pack"),
+        BlueprintAction.SaveToPc => ShaperLocale.Get("panel.blueprints.actions.save_to_pc"),
+        BlueprintAction.AddToServerLibrary => ShaperLocale.Get("panel.blueprints.actions.add_to_library"),
+        BlueprintAction.Remove => ShaperLocale.Get("panel.blueprints.actions.remove"),
+        _ => ShaperLocale.Get("panel.blueprints.actions.copy_code"),
     };
 }

@@ -15,7 +15,7 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
         var jobs = ShaperJobs.VisiblePills(grant).ToArray();
         if (compact && !vertical)
         {
-            string[] labels = ["World tools…", .. jobs.Select(j => j.Title)];
+            string[] labels = [ShaperLocale.Get("panel.world_tools_menu"), .. jobs.Select(j => j.Title)];
             int selected = Array.FindIndex(jobs, j => j.Id == current) + 1;
             ui.NextItemWidth(Math.Max(1, ui.Cursor.AvailWidth - 2));
             return ui.Combo("##card.world-tools", ref selected, labels) && selected > 0 ? jobs[selected - 1].Id : null;

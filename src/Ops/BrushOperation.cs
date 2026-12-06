@@ -64,19 +64,19 @@ public sealed class BrushOperation : ShaperOperation
         {
             long stroke = BrushStrokeHistory.StrokeOf(ctx.Request);
             return Task.FromResult(ctx.PreviewOnly || stroke == 0
-                ? OperationOutcome.Refused(RefusalCode.BadArguments, "A brush release needs its stroke.")
-                : OperationOutcome.Done("Brush stroke finished.", journal: BrushStrokeHistory.Finish(ctx.State, stroke)));
+                ? OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.release_needs_stroke"))
+                : OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.stroke_finished"), journal: BrushStrokeHistory.Finish(ctx.State, stroke)));
         }
         if (IsSetUp(ctx)) return SetUp(ctx);
         var settings = BrushSettings.Read(ctx, out var refusal);
         if (settings is null) return Task.FromResult(refusal!);
         if (!TryTarget(ctx, settings, out var box, out int? flattenY, out refusal)) return Task.FromResult(refusal!);
         if (flattenY is { } level) settings = settings with { FlattenY = level };
-        if (box is null) return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, "Aim at a spot to brush."));
+        if (box is null) return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.aim_at_spot")));
         var b = box.Value;
         var target = new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, new CuboidSelection(b),
             p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick)
-        { Edit = ctx.Edit with { Label = settings.Label } };
+        { Edit = ctx.Edit with { Label = settings.LabelIn(ctx.Language) } };
         var center = new CellPos(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
         return Landed(new BrushKernel(settings, center).RunAsync(target), center, settings.Radius);
     }
@@ -98,7 +98,7 @@ public sealed class BrushOperation : ShaperOperation
     private static async Task<OperationOutcome> SetUp(OperationContext ctx)
     {
         var current = ctx.State.Extra.TryGetValue(BrushPreset.StateKey, out var kept) && kept is BrushPreset p ? p : BrushPreset.Default;
-        if (!BrushPreset.TryTyped(ctx.Args, out var typed, out string? error)) return OperationOutcome.Refused(RefusalCode.BadArguments, error!);
+        if (!BrushPreset.TryTyped(ctx.Args, out var typed, out string? error, ctx.Language)) return OperationOutcome.Refused(RefusalCode.BadArguments, error!);
         var merged = current.Merge(typed);
         var check = new OperationContext(ctx.Caller, ctx.Request with { Args = merged }, ctx.State, ctx.World, ctx.Grant, null,
             null, null, ctx.Cancel, ctx.Services, ctx.NextTick);
@@ -110,7 +110,7 @@ public sealed class BrushOperation : ShaperOperation
         {
             long largest = 0;
             while ((2 * largest + 3) * (2 * largest + 3) * (2 * largest + 3) <= ctx.Grant.MaxCells && largest < BrushPreset.MaxSize) largest++;
-            return OperationOutcome.Refused(RefusalCode.TooLarge, $"Your group can use brushes up to size {largest}.");
+            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.brush.size_limit", largest));
         }
         string? mask = merged.Get(Ids.Mask);
         var preset = new BrushPreset(settings.Kind.ToString().ToLowerInvariant(), settings.Radius, settings.Strength, settings.Falloff,
@@ -118,26 +118,27 @@ public sealed class BrushOperation : ShaperOperation
             settings.FlattenY);
         ctx.State.Extra[BrushPreset.StateKey] = preset;
         string set = ctx.Args.Get(BrushPreset.SetKey) ?? "";
-        if (set == BrushPreset.Sync) return OperationOutcome.Done("Brush settings kept.");
+        if (set == BrushPreset.Sync) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.kept"));
         bool panel = set.Length > 0 && !ctx.Caller.FromCommand;
         bool typedAny = typed.Count > 0 || panel;
-        string text = (typedAny ? "Brush set: " : "Your brush: ") + preset.Describe() + ".";
-        if (Tools.ShaperBrushItem.Id is not null && ctx.State.GivingItem) text += " A Shaper Brush is on its way to your bag.";
+        string text = typedAny ? ShaperLocale.In(ctx.Language, "ops.brush.set", preset.Describe(ctx.Language))
+            : ShaperLocale.In(ctx.Language, "ops.brush.yours", preset.Describe(ctx.Language));
+        if (Tools.ShaperBrushItem.Id is not null && ctx.State.GivingItem) text += " " + ShaperLocale.In(ctx.Language, "ops.brush.item_on_its_way");
         else if (Tools.ShaperBrushItem.Id is not null && !Tools.ShaperBrushItem.Item.InBag(ctx.Caller.Player))
         {
             // Set-ups don't wait for each other (no change slot): the first one gives, a second one meanwhile doesn't.
             ctx.State.GivingItem = true;
             Tools.GiveResult given;
-            try { given = await Tools.ShaperBrushItem.Item.Give(ctx.Caller.Player); }
+            try { given = await Tools.ShaperBrushItem.Item.Give(ctx.Caller.Player, ctx.Language); }
             finally { ctx.State.GivingItem = false; }
             text += given.Outcome switch
             {
-                Tools.GiveOutcome.Given => " A Shaper Brush is in your bag." + (panel ? " Hold it to shape." : ""),
-                Tools.GiveOutcome.BagFull => " Your bag is full, so there's no brush to hold. Settings saved.",
-                _ => " " + given.Text + " Settings saved.",
+                Tools.GiveOutcome.Given => " " + (panel ? ShaperLocale.In(ctx.Language, "ops.brush.item_given_hold") : ShaperLocale.In(ctx.Language, "ops.brush.item_given")),
+                Tools.GiveOutcome.BagFull => " " + ShaperLocale.In(ctx.Language, "ops.brush.bag_full"),
+                _ => " " + ShaperLocale.In(ctx.Language, "ops.brush.give_failed", given.Text),
             };
         }
-        else if (panel && Tools.ShaperBrushItem.Id is not null) text += " Hold your Shaper Brush to shape.";
+        else if (panel && Tools.ShaperBrushItem.Id is not null) text += " " + ShaperLocale.In(ctx.Language, "ops.brush.hold_to_shape");
         var data = preset.Write(new ShaperArgs());
         if (panel) data.Set(BrushPreset.SetKey, "1"); // the panel armed Shaper mode's brush itself
         data.Set(ClientCommand.Key, "brush");
@@ -184,11 +185,11 @@ public sealed class BrushOperation : ShaperOperation
             // (about 2.1 billion cells: size 640 or so). Bigger never works, and past about size 1,000,000 the box's cell count
             // wraps a long (a group's limit was waved through), so it is refused here, before any box math.
             if (Math.Pow(2.0 * extent + 3, 3) > Array.MaxLength)
-            { refusal = OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneDab); return false; }
+            { refusal = OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneDabIn(ctx.Language)); return false; }
             // Include the read border and exclusive end in this check, before the pipeline approves the footprint.
             if ((long)center.X - extent - 1 < int.MinValue || (long)center.Y - extent - 1 < int.MinValue || (long)center.Z - extent - 1 < int.MinValue ||
                 (long)center.X + extent + 2 > int.MaxValue || (long)center.Y + extent + 2 > int.MaxValue || (long)center.Z + extent + 2 > int.MaxValue)
-            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That brush spot is outside the world's cell range."); return false; }
+            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.outside_world")); return false; }
             box = new CellBox(center.X - extent, center.Y - extent, center.Z - extent, extent * 2 + 1, extent * 2 + 1, extent * 2 + 1);
         }
         targets.AddOrUpdate(ctx, new Target(box, flattenY));
@@ -205,35 +206,35 @@ public sealed class BrushOperation : ShaperOperation
         if (ctx.Args.Get(BrushAim.RayKey) is { } rayText)
         {
             if (!BrushAim.TryParseRay(rayText, out var origin, out var direction))
-            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "The brush aim must be a point and a direction: ray=x,y,z,dx,dy,dz."); return false; }
+            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.bad_ray")); return false; }
             int lift = 0;
             if (ctx.Args.Get(BrushAim.LiftKey) is { } liftText &&
                 (!int.TryParse(liftText, NumberStyles.Integer, CultureInfo.InvariantCulture, out lift) || Math.Abs(lift) > BrushAim.MaxLift))
-            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, $"The brush height must be a whole number from -{BrushAim.MaxLift} to {BrushAim.MaxLift}."); return false; }
+            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.bad_lift", BrushAim.MaxLift)); return false; }
             // The view ray starts at the player's camera, a few metres from where the server has them.
             if (!WithinReach(ctx, origin, MaxRayOffsetMetres, out refusal, rayOrigin: true)) return false;
             double reach = BrushAim.ReachMetres;
             var answer = ctx.World.CastRay(origin, new WorldPosition(origin.X + direction.X * reach, origin.Y + direction.Y * reach, origin.Z + direction.Z * reach));
             if (answer.Known && answer.Hit is null)
-            { refusal = OperationOutcome.Refused(RefusalCode.Nothing, BrushAim.NothingHit); return false; }
+            { refusal = OperationOutcome.Refused(RefusalCode.Nothing, BrushAim.NothingHitIn(ctx.Language)); return false; }
             if (answer.Hit is { } hit)
             {
                 var (solid, outside) = BrushAim.Landing(ctx.World, origin, direction, hit);
                 var c = BrushAim.Centre(settings.Kind, solid, outside);
                 long y = (long)c.Y + lift;
                 if (y < int.MinValue || y > int.MaxValue)
-                { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That brush spot is outside the world's cell range."); return false; }
+                { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.outside_world")); return false; }
                 center = new CellPos(c.X, (int)y, c.Z);
                 return true;
             }
             // The server can't follow the ray here now: the crosshair's own ground cell, when the client had one.
             if (at is null)
-            { refusal = OperationOutcome.Refused(RefusalCode.Unavailable, "The server can't tell where you're aiming right now. Aim a little closer and try again."); return false; }
+            { refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.brush.aim_unknown")); return false; }
         }
         if (at is not null)
         {
             if (!ShaperArgs.TryParseCell(at, out var cell))
-            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "The brush spot must be three whole cell coordinates: at=x,y,z."); return false; }
+            { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.bad_at")); return false; }
             center = cell;
         }
         else if (ctx.Args.Positional(0) is not null) return true;
@@ -243,18 +244,24 @@ public sealed class BrushOperation : ShaperOperation
             center = new CellPos(checked(b.X + (b.SizeX - 1) / 2), checked(b.Y + (b.SizeY - 1) / 2), checked(b.Z + (b.SizeZ - 1) / 2));
         }
         else
-        { refusal = OperationOutcome.Refused(RefusalCode.NoSelection, "Aim at a spot, or select an area to see the brush preview."); return false; }
+        { refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.brush.preview_needs_spot")); return false; }
         return true;
     }
 
     /// <summary>review (s8-1218): the answer for a size whose dab can't be worked on in one piece (one array's worth of cells).</summary>
-    public const string TooBigForOneDab = "That brush is too big to shape in one piece. Use a smaller size.";
+    public static string TooBigForOneDab => TooBigForOneDabIn(ShaperLocale.English);
+
+    /// <summary><see cref="TooBigForOneDab"/> in <paramref name="language"/> (the player's).</summary>
+    public static string TooBigForOneDabIn(string? language) => ShaperLocale.In(language, "ops.brush.too_big_for_one_dab");
 
     /// <summary>How far a dab's view ray may start from where the server has the player (the camera behind or above them).</summary>
     public const double MaxRayOffsetMetres = 8;
 
     /// <summary>The answer for a spot past the group's brush reach.</summary>
-    public const string TooFar = "That's too far away to brush.";
+    public static string TooFar => TooFarIn(ShaperLocale.English);
+
+    /// <summary><see cref="TooFar"/> in <paramref name="language"/> (the player's).</summary>
+    public static string TooFarIn(string? language) => ShaperLocale.In(language, "ops.brush.too_far");
 
     /// <summary>Whether <paramref name="point"/> (a cell's low corner, or a ray's start) is within the caller's group's brush reach
     /// of where they stand, plus <paramref name="extra"/> metres (the brush's size; for a ray's start, the camera's offset
@@ -276,7 +283,7 @@ public sealed class BrushOperation : ShaperOperation
             dx += half; dy += half; dz += half;
         }
         if (dx * dx + dy * dy + dz * dz <= limit * limit) return true;
-        refusal = OperationOutcome.Refused(RefusalCode.BadArguments, TooFar);
+        refusal = OperationOutcome.Refused(RefusalCode.BadArguments, TooFarIn(ctx.Language));
         return false;
     }
 
@@ -285,6 +292,7 @@ public sealed class BrushOperation : ShaperOperation
     {
         public override string Id => "brush";
         public override string DisplayName => settings.Label;
+        protected override string NameIn(string? language) => settings.LabelIn(language);
         public override string Usage => "brush";
         protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
         {
@@ -323,6 +331,11 @@ internal sealed record BrushSettings(BrushKind Kind, double Radius, double Stren
 {
     public string Label => Client.ShaperToolText.BrushName(Kind.ToString().ToLowerInvariant());
 
+    /// <summary>The brush's name for a player (replies, progress, the undo entry), in <paramref name="language"/>: the
+    /// server's words for <see cref="Label"/>.</summary>
+    public string LabelIn(string? language) =>
+        ShaperLocale.In(language, "ops.brush.label." + Kind.ToString().ToLowerInvariant()); // text-keys: ops.brush.label.*
+
     public static BrushSettings? Read(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -335,13 +348,13 @@ internal sealed record BrushSettings(BrushKind Kind, double Radius, double Stren
         };
         string sizeKey = ctx.Args.Has(Ids.Radius) ? Ids.Radius : Ids.Size;
         double radius = 4, strength = 1;
-        if (kind is null) error = "Pick Add, Dig, Smooth, Paint, Flatten or Replace for the brush.";
+        if (kind is null) error = ShaperLocale.In(ctx.Language, "ops.brush.bad_kind");
         else if (!KernelArgs.Number(ctx, sizeKey, 1, 4, 0, BrushPreset.MaxSize, out radius, out error)) { }
         else if (!KernelArgs.Number(ctx, Ids.Strength, 2, 1, 0, 1, out strength, out error)) { }
         // Players type edge=firm|fading|soft; falloff=none|linear|smooth is the request key (and a hidden alias).
         string falloff = (ctx.Args.Get("falloff") ?? BrushPreset.EdgeToFalloff(ctx.Args.Get("edge")) ?? "none").ToLowerInvariant();
         if (ctx.Args.Get("falloff") is null && ctx.Args.Get("edge") is { } edge && BrushPreset.EdgeToFalloff(edge) is null) falloff = edge;
-        if (error is null && falloff is not ("none" or "linear" or "smooth")) error = "Pick a brush edge: firm, fading or soft.";
+        if (error is null && falloff is not ("none" or "linear" or "smooth")) error = ShaperLocale.In(ctx.Language, "ops.brush.bad_edge");
         ICellPattern? pattern = null;
         string? text = ctx.Args.Get(Ids.Pattern) ?? ctx.Args.Get(Ids.Material) ?? ctx.Args.Positional(3);
         if (error is null && text is not null)
@@ -354,9 +367,9 @@ internal sealed record BrushSettings(BrushKind Kind, double Radius, double Stren
         if (error is null && ctx.Args.Get(Ids.From) is { } fromText)
         {
             if (KernelArgs.TryMaterial(fromText, out byte m)) from = m;
-            else error = "Pick a material the Replace brush should change.";
+            else error = ShaperLocale.In(ctx.Language, "ops.brush.bad_from");
         }
-        if (error is null && kind == BrushKind.Replace && from is null) error = "Pick the material to replace with from=material.";
+        if (error is null && kind == BrushKind.Replace && from is null) error = ShaperLocale.In(ctx.Language, "ops.brush.needs_from");
         int? flattenY = null;
         if (error is null && ctx.Args.Has("y"))
         {

@@ -28,11 +28,11 @@ public static class ScaledShapes
 
     public static string? WhyNot(int x, int y, int z, int scale)
     {
-        if (scale is < 2 or > 4) return "Choose a size from two to four.";
-        if (x <= 0 || y <= 0 || z <= 0) return "This shape has no size yet.";
+        if (scale is < 2 or > 4) return ShaperLocale.Get("tuning.shapes.why_not.scale");
+        if (x <= 0 || y <= 0 || z <= 0) return ShaperLocale.Get("tuning.shapes.why_not.no_size");
         long sx = (long)x * scale, sy = (long)y * scale, sz = (long)z * scale;
-        if (sx > 32 || sy > 32 || sz > 32) return "A side would be bigger than 16 metres.";
-        if (sx * sy * sz > ScaledShapeBlock.MaxPreviewCells) return "This shape would be too big to show before placing.";
+        if (sx > 32 || sy > 32 || sz > 32) return ShaperLocale.Get("tuning.shapes.why_not.too_long");
+        if (sx * sy * sz > ScaledShapeBlock.MaxPreviewCells) return ShaperLocale.Get("tuning.shapes.why_not.too_big");
         return null;
     }
 }

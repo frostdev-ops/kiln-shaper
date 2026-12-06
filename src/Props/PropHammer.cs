@@ -1,13 +1,22 @@
 using System.Numerics;
 using Kiln;
+using KilnShaper.Core.Texts;
 using KilnShaper.Server;
 
 namespace KilnShaper.Props;
 
-public sealed record PropActionResult(bool Ok, string Text)
+/// <summary>What a prop action did: <paramref name="Text"/> in English, and <paramref name="Words"/> (the same text as a key) to say
+/// it in a player's language (<see cref="TextIn"/>); a result without words says its <paramref name="Text"/>.</summary>
+public sealed record PropActionResult(bool Ok, string Text, TextRef? Words = null)
 {
     public static PropActionResult Done() => new(true, "");
     public static PropActionResult Refused(string text) => new(false, text);
+
+    /// <summary>A refusal whose words come from the locale.</summary>
+    public static PropActionResult Refused(TextRef words) => new(false, ShaperLocale.ResolveIn(ShaperLocale.English, words), words);
+
+    /// <summary>The result's text in <paramref name="language"/> (a player's).</summary>
+    public string TextIn(string? language) => Words is { } words ? ShaperLocale.ResolveIn(language, words) : Text;
 }
 
 public interface IPropCursorHost { bool Available { get; } IPropCursorSession Begin(); }
@@ -60,13 +69,13 @@ public sealed class PropHammerMaterials(IPropHammerMaterialHost host, Func<DateT
     private bool disposed;
     public PropActionResult Set(EntityId player, int material)
     {
-        if (disposed || !host.Available) return PropActionResult.Refused("Hammer materials aren't available right now.");
-        if (player == EntityId.None || material is < 1 or > 255) return PropActionResult.Refused("Choose a material first.");
+        if (disposed || !host.Available) return PropActionResult.Refused(TextRef.Of("props.hammer.unavailable"));
+        if (player == EntityId.None || material is < 1 or > 255) return PropActionResult.Refused(TextRef.Of("props.hammer.pick_material"));
         if (!renewals.TryGetValue(player, out var rate))
         {
             rate = new TokenBucket(); rate.Configure(4, 2); renewals[player] = rate;
         }
-        if (!rate.TryTake(clock().ToUnixTimeMilliseconds())) return PropActionResult.Refused("Too fast. Wait a moment before changing the hammer material.");
+        if (!rate.TryTake(clock().ToUnixTimeMilliseconds())) return PropActionResult.Refused(TextRef.Of("props.hammer.too_fast"));
         var result = host.Set(player, material);
         if (result.Ok) leases[player] = clock() + TimeSpan.FromSeconds(3);
         return result;
@@ -87,7 +96,7 @@ public sealed class PropHammerMaterials(IPropHammerMaterialHost host, Func<DateT
 internal sealed class KilnPropCursorHost : IPropCursorHost
 {
     public bool Available => BuildCursor.Available;
-    public IPropCursorSession Begin() => new Session(BuildCursor.Begin(new BuildCursorOptions { DisplayName = "Free hammer placement" }));
+    public IPropCursorSession Begin() => new Session(BuildCursor.Begin(new BuildCursorOptions { DisplayName = ShaperLocale.Get("props.tool.free_hammer") }));
     private sealed class Session(BuildCursorSession session) : IPropCursorSession
     {
         public bool Active => session.Active;
@@ -102,9 +111,9 @@ internal sealed class KilnPropHammerMaterialHost : IPropHammerMaterialHost
     public bool Available => HammerMaterials.Available;
     public PropActionResult Set(EntityId player, int material)
     {
-        if (!HammerMaterials.Available) return PropActionResult.Refused("Hammer materials aren't available right now.");
+        if (!HammerMaterials.Available) return PropActionResult.Refused(TextRef.Of("props.hammer.unavailable"));
         var result = HammerMaterials.Set(player, material);
-        return result.Ok ? PropActionResult.Done() : PropActionResult.Refused(result.Reason ?? "The hammer material couldn't be changed.");
+        return result.Ok ? PropActionResult.Done() : result.Reason is { } reason ? PropActionResult.Refused(reason) : PropActionResult.Refused(TextRef.Of("props.hammer.failed"));
     }
     public void Clear(EntityId player) { if (HammerMaterials.Available) HammerMaterials.Clear(player); }
 }

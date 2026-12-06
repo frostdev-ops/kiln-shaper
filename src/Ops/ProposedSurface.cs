@@ -12,6 +12,9 @@ namespace KilnShaper.Ops;
 /// <param name="After">The cell to write.</param>
 public readonly record struct PlannedCell(CoreCell Before, CoreCell After)
 {
+    /// <summary>Empty-to-empty material changes are writes, not visible changes.</summary>
+    public bool Visible => !Before.IsAir || !After.IsAir;
+
     /// <summary>Added (air to matter), removed (matter to air) or repainted (matter to other matter).</summary>
     public PreviewKind Kind => Before.IsAir && !After.IsAir ? PreviewKind.Added
         : !Before.IsAir && After.IsAir ? PreviewKind.Removed
@@ -45,12 +48,13 @@ public static class ProposedSurface
         // Stable order (z, y, x), so thinning and pages are the same on every run.
         foreach (var (p, c) in plan.OrderBy(x => x.Key.Z).ThenBy(x => x.Key.Y).ThenBy(x => x.Key.X))
         {
+            if (!c.Visible) continue;
             var kind = c.Kind;
             var shown = kind == PreviewKind.Removed ? c.Before : c.After;
             for (int d = 0; d < 6; d++)
             {
                 var n = new CellPos(p.X + Offsets[d].X, p.Y + Offsets[d].Y, p.Z + Offsets[d].Z);
-                if (plan.TryGetValue(n, out var nc) && nc.Kind == kind) continue;
+                if (plan.TryGetValue(n, out var nc) && nc.Visible && nc.Kind == kind) continue;
                 if (!result.TryGetValue(kind, out var list)) result[kind] = list = [];
                 list.Add(new BuildSurfaceFace(p, (BuildFaceDirection)d, shown.Material, KindOf(shown)));
             }
@@ -219,7 +223,7 @@ public static class ProposedSurface
                 for (int x = 0; x < b.SizeX; x++)
                 {
                     ulong e = cells[(int)(row + x)];
-                    if (e == 0) continue;
+                    if (!KernelPlan.VisibleOf(e)) continue;
                     var kind = KernelPlan.KindOf(e);
                     var shown = kind == PreviewKind.Removed ? KernelPlan.BeforeOf(e) : KernelPlan.AfterOf(e);
                     for (int d = 0; d < 6; d++)
@@ -228,7 +232,7 @@ public static class ProposedSurface
                         if ((uint)nx < (uint)b.SizeX && (uint)ny < (uint)b.SizeY && (uint)nz < (uint)b.SizeZ)
                         {
                             ulong n = cells[(int)(nz * sxy + ny * sx + nx)];
-                            if (n != 0 && KernelPlan.KindOf(n) == kind) continue;
+                            if (KernelPlan.VisibleOf(n) && KernelPlan.KindOf(n) == kind) continue;
                         }
                         if (picker is null) counts[(int)kind]++;
                         else picker.Face((int)kind, new BuildSurfaceFace(new CellPos(b.X + x, b.Y + y, b.Z + z), (BuildFaceDirection)d,

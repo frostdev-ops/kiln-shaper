@@ -129,7 +129,7 @@ public sealed class BrushHologram : IShaperClientFeature
     {
         if (config is null)
         {
-            error = "Kiln Shaper's settings file isn't loaded.";
+            error = ShaperLocale.Get("panel.settings.file_not_loaded");
             return false;
         }
         return config.TrySet(SettingKey, show, out error);

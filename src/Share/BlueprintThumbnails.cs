@@ -1,4 +1,5 @@
 using KilnShaper.Core.Schematics;
+using KilnShaper.Core.Texts;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
@@ -12,18 +13,18 @@ internal static class BlueprintThumbnails
     public static async Task<OperationOutcome> Read(ShaperServices services, OperationContext context, bool library)
     {
         if (!ShareRequestBudget.Take(context, "pictures", 12, 4))
-            return OperationOutcome.Refused(RefusalCode.RateLimited, "Wait a moment before loading more blueprint pictures.");
+            return OperationOutcome.Refused(RefusalCode.RateLimited, ShaperLocale.In(context.Language, "share.pictures.wait"));
         string name = context.Args.GetString("name");
         byte[]? copy = null;
         if (!library && !services.Schematics.TryGet(context.Caller.Player, name, out copy))
-            throw new InvalidDataException("That blueprint is not in your server copies.");
+            throw TextErrors.InvalidData(TextRef.Of("share.not_in_copies"), "That blueprint is not in your server copies.");
         var data = await context.OffTick("shaper.blueprint.picture", _ =>
         {
             byte[] bytes;
             if (library)
             {
                 if (!services.Library.TryLoad(ShareServerLibrary.PlainName(name), out bytes))
-                    throw new InvalidDataException("That blueprint is not in the server library.");
+                    throw TextErrors.InvalidData(TextRef.Of("share.not_in_library"), "That blueprint is not in the server library.");
             }
             else bytes = copy!;
             var header = ShareFiles.Validate(bytes);
@@ -34,6 +35,6 @@ internal static class BlueprintThumbnails
             return result.Set("sizeX", header.Size.X).Set("sizeY", header.Size.Y).Set("sizeZ", header.Size.Z)
                 .Set("props", header.PropCount).Set("bytes", bytes.Length);
         });
-        return OperationOutcome.Done("Blueprint picture.", data: data);
+        return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pictures.done"), data: data);
     }
 }

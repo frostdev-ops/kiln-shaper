@@ -6,11 +6,13 @@ namespace KilnShaper.Panel;
 /// feedback), not another window or motion system. Pure grid/number geometry is also used by the layout evidence.</summary>
 internal static class TabCardControls
 {
-    internal static readonly string[] PropsPages = ["Choose prop", "Position", "Move & copy", "Hammer"];
-    internal static readonly string[] ChestPages = ["Look", "Loot", "Lock & refill", "Saved chests"];
-    internal static readonly string[] ZonePages = ["Zone rules", "World zones", "Flame Altars"];
-    internal static readonly string[] TuningPages = ["Tools", "Hammer pieces"];
-    internal static readonly string[] SettingsPages = ["Display", "Saving & undo", "Kept areas"];
+    internal static string[] PropsPages =>
+        [ShaperLocale.Get("panel.pages.props.choose"), ShaperLocale.Get("panel.pages.props.position"), ShaperLocale.Get("panel.pages.props.move"), ShaperLocale.Get("panel.pages.props.hammer")];
+    internal static string[] ChestPages =>
+        [ShaperLocale.Get("panel.pages.chests.look"), ShaperLocale.Get("panel.pages.chests.loot"), ShaperLocale.Get("panel.pages.chests.lock"), ShaperLocale.Get("panel.pages.chests.saved")];
+    internal static string[] ZonePages => [ShaperLocale.Get("panel.pages.zones.rules"), ShaperLocale.Get("panel.pages.zones.world"), ShaperLocale.Get("panel.pages.zones.altars")];
+    internal static string[] TuningPages => [ShaperLocale.Get("panel.pages.tuning.tools"), ShaperLocale.Get("panel.pages.tuning.hammer")];
+    internal static string[] SettingsPages => [ShaperLocale.Get("panel.pages.settings.display"), ShaperLocale.Get("panel.pages.settings.saving"), ShaperLocale.Get("panel.pages.settings.kept")];
 
     public static bool Pages(UiDraw ui, UiKit kit, string id, IReadOnlyList<string> labels, ref int selected)
     {

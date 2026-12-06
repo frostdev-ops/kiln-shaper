@@ -8,7 +8,9 @@ namespace KilnShaper.Server;
 [ServerOnly]
 internal sealed class KilnWorldGuard : IWorldGuard
 {
-    public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box)
+    public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) => BasesTouching(player, box, ShaperLocale.English);
+
+    public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box, string? language)
     {
         var result = new List<TouchedBase>();
         // No world to edit without Kiln.Build: the pipeline refuses before it asks.
@@ -20,15 +22,15 @@ internal sealed class KilnWorldGuard : IWorldGuard
             {
                 var area = BoxOf(b.Min, b.Max);
                 if (!Selections.BoxMath.Overlaps(area, box)) continue;
-                string name = string.IsNullOrWhiteSpace(b.Name) ? "a base" : b.Name!;
-                if (who is null) { result.Add(new(name, area, false, "Only a player in the world can edit bases.")); continue; }
+                string name = string.IsNullOrWhiteSpace(b.Name) ? ShaperLocale.In(language, "errors.bases.a_base") : b.Name!;
+                if (who is null) { result.Add(new(name, area, false, ShaperLocale.In(language, "errors.bases.no_player"))); continue; }
                 if (!Bases.MayBuildAvailable)
                 {
-                    result.Add(new(name, area, false, "This server can't tell who may build in its bases."));
+                    result.Add(new(name, area, false, ShaperLocale.In(language, "errors.bases.rights_unknown")));
                     continue;
                 }
                 var check = Bases.MayBuild(who, b);
-                result.Add(new(name, area, check.Allowed, check.Allowed ? "" : $"You can't build in {name}."));
+                result.Add(new(name, area, check.Allowed, check.Allowed ? "" : ShaperLocale.In(language, "errors.bases.cant_build_in", name)));
             }
             return result;
         }
@@ -40,31 +42,33 @@ internal sealed class KilnWorldGuard : IWorldGuard
             var max = new WorldPosition(b.Center.X + b.Half.X, b.Center.Y + b.Half.Y, b.Center.Z + b.Half.Z);
             var area = BoxOf(min, max);
             if (Selections.BoxMath.Overlaps(area, box))
-                result.Add(new("a base", area, false, "This server can't tell who may build in its bases."));
+                result.Add(new(ShaperLocale.In(language, "errors.bases.a_base"), area, false, ShaperLocale.In(language, "errors.bases.rights_unknown")));
         }
         return result;
     }
 
-    public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box)
+    public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box) => ProtectedIn(box, ShaperLocale.English);
+
+    public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language)
     {
         var result = new List<GuardedObject>();
-        if (!Build.Available) return [new GuardedObject(EntityId.None, "something Shaper can't check", default)];
+        if (!Build.Available) return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), default)];
         var altars = new HashSet<uint>(Build.Bases.Select(b => b.Altar.Value));
         IReadOnlyList<PlacedProp> props;
         try { props = Build.Props(box, PropFilter.All); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException)
         {
             // Props cannot be read: count the selection as holding something protected (fail closed).
-            return [new GuardedObject(EntityId.None, "something Shaper can't check", Build.CornerOf(box.Min))];
+            return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), Build.CornerOf(box.Min))];
         }
         foreach (var p in props)
         {
             if (altars.Contains(p.Entity.Value) || p.TemplateName.Contains("Altar", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add(new(p.Entity, "Flame Altar", p.Position));
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position));
                 continue;
             }
-            if (IsOccupiedChest(p)) result.Add(new(p.Entity, $"{p.DisplayName} with items in it", p.Position));
+            if (IsOccupiedChest(p)) result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.chest_with_items", p.DisplayName), p.Position));
         }
         return result;
     }

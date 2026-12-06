@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/frostdev-ops/kiln-shaper?include_prereleases&sort=date&style=for-the-badge&label=release&labelColor=1a120e&color=ff6a1a"></a>
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/frostdev-ops/kiln-shaper/total?style=for-the-badge&label=downloads&labelColor=1a120e&color=e5530a"></a>
-  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.18 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.18%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
+  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.23 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.23%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
   <br>
   <a href="https://discord.gg/7pjr8SMTfU"><img alt="Discord" src="https://img.shields.io/discord/1568454645683195976?style=for-the-badge&logo=discord&logoColor=white&label=discord&labelColor=1a120e&color=5865F2"></a>
   <a href="https://ko-fi.com/frostdev_ops"><img alt="Support Kiln on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support%20Kiln-f9c74f?style=for-the-badge&logo=kofi&logoColor=white&labelColor=1a120e"></a>
@@ -124,8 +124,9 @@ goes away at the next restart: good for trying things out or for an event.</td>
 
 ## Get started in 5 steps
 
-1. **Install.** Get the [Kiln launcher](https://frostdev.io/kiln/download), then drop the Kiln Shaper zip from
-   [Releases](https://github.com/frostdev-ops/kiln-shaper/releases) on it. On a server, install it on the server too.
+1. **Install.** Get the [Kiln launcher](https://frostdev.io/kiln/download), then drop the `kiln-shaper-<version>.kiln`
+   file from [Releases](https://github.com/frostdev-ops/kiln-shaper/releases) on it. On a server, install it on the
+   server too.
 2. **Turn on Shaper mode.** Press <kbd>T</kbd> in your world, or type `//wand` for a **Shaper Wand** that marks areas.
 3. **Mark an area.** Left click one corner, right click the opposite corner. Shift and the wheel grow or shrink it.
 4. **Pick a tool.** Hold <kbd>Tab</kbd>, move towards **Fill & replace**, and let go on **Fill**. Pick a material in
@@ -133,6 +134,13 @@ goes away at the next restart: good for trying things out or for an event.</td>
 5. **Make the change.** Press <kbd>Enter</kbd>. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it. <kbd>T</kbd> leaves Shaper mode.
 
 Prefer typing? `//set stone` does the same as steps 4 and 5. `/sh help` lists everything.
+
+**Installing the `.kiln`.** Since 1.4.0 Kiln Shaper is one file, `kiln-shaper-<version>.kiln` (the Nexus zip holds just
+that file). Double-click it, drag it onto the Kiln launcher, or pick it with **Add mods**. Without the launcher, copy it
+into `kiln/mods/` on the server or in your game. To update, install the new `.kiln` the same way, or replace the old
+file: don't keep two versions side by side. If you copied 1.3.x or earlier in by hand, delete its `kiln-shaper` folder
+from `kiln/mods/` (a folder wins over a `.kiln` with the same id). Your settings and saved Blueprints live outside the
+mod and are kept.
 
 <table>
 <tr><td width="50%"><img src="docs/readme/guide-1-wand.webp" alt="Step 1: type /sh wand for a Shaper Wand, or press T for Shaper mode"></td><td width="50%"><img src="docs/readme/guide-2-mark-an-area.webp" alt="Step 2: left click corner 1, right click the opposite corner; Shift and the wheel grow or shrink the area"></td></tr>
@@ -244,10 +252,13 @@ protected things (admins), `-r` props give their item back when taken apart.
 **Remove floating terrain fragments without smoothing:** select the affected spot and the air above it, open
 **Ground → Whole area → Smooth area**, and turn on **Clear floating bits only**. Preview and apply it as usual;
 **Undo** takes it back. Commands also work: `//smooth fragments=yes` or `/sh smooth fragments=yes`.
-This only clears detached components whose cells all have fill 1–40. It leaves connected ground, buildings and
-material-only air unchanged, and keeps anything that reaches the edge of the read area because its support is unknown.
+This only clears detached components whose cells all have fill 1–40, and resets the material left on empty cells: an
+empty cell right above ground takes that ground's material (as the game leaves it), and a material on an empty cell that
+touches nothing is cleared. It changes no fill of connected ground, leaves buildings unchanged, and keeps anything that
+reaches the edge of the read area because its support is unknown.
 No material or strength is needed. Dig, Smooth and Level brushes, plus the area Smooth and Level tools, also
-clear these fragments from their result. Raise preserves low-fill cells so weak dabs can build terrain up gradually.
+clear these fragments from their result, and leave the cells they empty as the game does: fill 0, keeping the
+ground's material where it still touches ground (the empty cell right above ground carries that ground's material). Raise preserves low-fill cells so weak dabs can build terrain up gradually.
 
 | Group | Commands |
 |---|---|
@@ -268,7 +279,7 @@ clear these fragments from their result. Raise preserves low-fill cells so weak 
 
 ## For server owners
 
-**Install** Kiln 0.2.0-dev.32.18 or newer and Kiln Shaper on the server and in every player's game. A player who joins
+**Install** Kiln 0.2.0-dev.32.23 or newer and Kiln Shaper on the server and in every player's game. A player who joins
 without it is told what's missing, and the launcher offers the server's mods. A host has every part of Shaper.
 
 **Who may use it.** The host and Kiln admins can use everything. Give other players the nodes in
@@ -386,8 +397,6 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
   (in parts of 4,194,304 cells, the most Kiln takes at a time, all in one undo step) and can stall or crash a server or
   a game. Smoothing, flattening, raising and lowering look at their whole area at once, and so does any edit that only
   changes the surface (`mask=surface`), so they stop at about two billion cells. Clearing takes objects a few dozen a server tick, in the same undo step as the ground.
-- **Blueprints hold up to 4,194,304 cells** for now: that's the most Kiln's Blueprint files take. Save a bigger area in
-  parts, or use copy and paste, which has no limit.
 - **A chest with items needs `confirm`** to be cleared, cut or moved. Undo brings it back with its items and loot
   settings, but Shaper still asks first until a running game shows that the game doesn't also drop them on the ground.
   Without `confirm`, a chest that gets items after you typed the command stays where it is.
@@ -461,14 +470,14 @@ groups follow each action's tab. Nothing lists the actions by hand.
 ## Build from source
 
 You need the .NET 10 SDK. Kiln's packages come from Kiln's public SDK feed, set in `nuget.config`
-(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.18/sdk/feed/index.json`); everything else from nuget.org. Run every
-command from the repo's root or the named folder: the Kiln SDK writes the zip relative to where you are.
+(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.23/sdk/feed/index.json`); everything else from nuget.org. Run every
+command from the repo's root or the named folder.
 
 ```sh
 dotnet build -c Release                                            # the mod (0 warnings: warnings are errors)
 (cd tests && dotnet test --blame-hang --blame-hang-timeout 60s)    # mod tests with Kiln.TestKit, one at a time
 (cd core.tests && dotnet test)                                     # the game-free core's tests
-dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ # dist/kiln-shaper-<version>.zip for the launcher
+dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ # dist/kiln-shaper-<version>.kiln and its release .zip
 ```
 
 The mod tests run one at a time on purpose (`tests/AssemblyInfo.cs`): they load the mod through Kiln's real loader,
@@ -536,7 +545,8 @@ Write the test first: kernels against fixed cell arrays, actions against the fak
 | `BuildCursor`, `HammerMaterials`, `ScaledShapes` | Free hammer placement, hammer material, the bigger pieces |
 | `LootChests`, `RuleZones`, `AltarClasses`, `Rules` | Loot chests, zones, Architect altars, tool tuning |
 
-Shaper 1.2.0 needs Kiln 0.2.0-dev.32.18. `BuildPatchSet`, `Build.ApplyPatches`, `Build.ReadInto`, `Build.TryRemoveProp`,
+Shaper 1.4.0 needs Kiln 0.2.0-dev.32.23 (mod API 0.2.47): it ships as a `.kiln` package, and Kiln's Blueprint files
+no longer have a cell cap. Shaper 1.2.0 needed Kiln 0.2.0-dev.32.18. `BuildPatchSet`, `Build.ApplyPatches`, `Build.ReadInto`, `Build.TryRemoveProp`,
 `BuildOptions.KeepFilledContainers` and `TemplateInfo.Family` are new in that release; `Kiln.Water`,
 `BuildOptions.Scale`, `LootChests.SetPolicy`, `Arg.Suggest` and `GameInput.HeldItem` came in 0.2.0-dev.32.17; the rest
 has been in Kiln since 0.2.0-dev.32.16. See the

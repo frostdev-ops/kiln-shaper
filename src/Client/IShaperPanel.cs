@@ -64,6 +64,10 @@ public interface IShaperPanel : IDisposable
     /// shows it.</summary>
     void EscapeAhead(EscapeStep step) { }
 
+    /// <summary>The tool Shaper mode's clicks go to now (the panel's own, a feature's such as Props, or null for Select),
+    /// told every tick while the mode is on, so the panel's tool strip names the tool that is really active.</summary>
+    void ToolInUse(IShaperTool? tool) { }
+
     /// <summary>The tool in use for the mode badge ("Fill &amp; replace", "Ball"), or null for Select (panel-fix).</summary>
     string? ToolName => null;
 

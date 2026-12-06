@@ -37,7 +37,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     private readonly Dictionary<string, UiImage?> images = [];
     private Dictionary<string, byte[]> pictures = [];
     private ShareGalleryPage page = new([], null, []);
-    private string status = "Choose a saved blueprint, look on Crucible, or enter a Crucible code.";
+    private string status = ShaperLocale.Get("share.panel.start");
     private bool disposed, wasConnected;
     private Task completion = Task.CompletedTask;
     public Task Completion { get { lock (gate) return completion; } }
@@ -59,20 +59,22 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     private void Result(ShaperResult result) => answers.Enqueue(result);
     private void Refusal(ShaperRefusal refusal) => answers.Enqueue(refusal);
     private void Say(string text) { lock (gate) if (!disposed) status = text; }
-    private void Run(Func<CancellationToken, Task> action, string canceled = "Blueprint task canceled. Nothing was placed.")
+    /// <summary>An exception's words for this player: a blueprint file's text in the game's language, else its message.</summary>
+    internal static string Words(Exception e) => Core.Texts.TextErrors.TextOf(e) is { } text ? ShaperLocale.Resolve(text) : e.Message;
+    private void Run(Func<CancellationToken, Task> action, string? canceled = null)
     {
         lock (gate)
         {
             if (disposed) return;
-            if (!completion.IsCompleted) { status = "Wait for the current blueprint task to finish."; return; }
+            if (!completion.IsCompleted) { status = ShaperLocale.Get("share.panel.wait"); return; }
             working?.Dispose(); working = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); var token = working.Token;
             completion = Task.Run(async () =>
             {
                 try { await action(token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { Say(canceled); }
+                catch (OperationCanceledException) { Say(canceled ?? ShaperLocale.Get("share.panel.canceled")); }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ShareGalleryException or HttpRequestException or JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException)
                 {
-                    Say(e is InvalidDataException or ShareGalleryException ? e.Message : "The blueprint task could not finish. Try again.");
+                    Say(e is InvalidDataException or ShareGalleryException ? Words(e) : ShaperLocale.Get("share.panel.failed"));
                 }
             }, CancellationToken.None);
         }
@@ -105,32 +107,32 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         {
             if (cancel.IsCancellationRequested || !session.Connected || disposed) { source.TrySetCanceled(); return; }
             id = session.Send(op, args, selection: selection);
-            if (id == 0) source.TrySetException(new ShareGalleryException("The server is not ready. Try again in a moment."));
+            if (id == 0) source.TrySetException(new ShareGalleryException(ShaperLocale.Get("share.panel.server_not_ready")));
             else pending.Add(id, source);
         });
         try { return await source.Task.WaitAsync(TimeSpan.FromSeconds(30), cancel).ConfigureAwait(false); }
-        catch (TimeoutException) { throw new ShareGalleryException("The server took too long to answer. Try again."); }
+        catch (TimeoutException) { throw new ShareGalleryException(ShaperLocale.Get("share.panel.server_slow")); }
         finally { tickQueue.Enqueue(() => { if (id != 0) pending.Remove(id); }); }
     }
     public void Load(SchematicLibraryEntry entry)
     {
-        if (!session.Grant.Import) { Say("Your group cannot bring saved blueprints into this server."); return; }
+        if (!session.Grant.Import) { Say(ShaperLocale.Get("panel.blueprints.why.no_import")); return; }
         long max = session.Grant.MaxCells;
         Run(async cancel =>
         {
-            Say("Checking blueprint…"); byte[] bytes = ReadPersonal(entry); ShareFiles.Validate(bytes, max);
+            Say(ShaperLocale.Get("share.panel.checking")); byte[] bytes = ReadPersonal(entry); ShareFiles.Validate(bytes, max);
             string name = "personal-" + Convert.ToHexString(SHA256.HashData(bytes))[..16].ToLowerInvariant();
             await UploadAsync(name, bytes, cancel).ConfigureAwait(false);
             await SendAsync("schem", new ShaperArgs().Set("action", "load").Set("name", name).Set("#0", "load").Set("#1", name), cancel).ConfigureAwait(false);
             Interlocked.Increment(ref loadsDone);
-            Say("Blueprint ready. Choose where to place it, then see its preview.");
+            Say(ShaperLocale.Get("share.panel.ready"));
         });
     }
     private byte[] ReadPersonal(SchematicLibraryEntry entry)
     {
         string path = Path.GetFullPath(entry.Path);
         if (!string.Equals(Path.GetDirectoryName(path), personalDirectory, StringComparison.Ordinal) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("Choose a blueprint from your personal library.");
+            throw new InvalidDataException(ShaperLocale.Get("share.panel.not_personal"));
         return ShareFiles.Read(path);
     }
     private async Task UploadAsync(string name, byte[] bytes, CancellationToken cancel)
@@ -143,7 +145,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             foreach (var (kind, data) in new[] { ("header", prefix), ("file", bytes) })
                 foreach (var part in ShareTransferPages.Split(data))
                 {
-                    Say($"Sending blueprint… {part.Offset:N0} of {data.Length:N0} bytes");
+                    Say(ShaperLocale.Get("share.panel.sending", part.Offset, data.Length));
                     await SendAsync("share.transfer", ShareTransferPages.Encode(part).Set("action", kind).Set("token", token), cancel).ConfigureAwait(false);
                 }
             await SendAsync("share.transfer", new ShaperArgs().Set("action", "finish").Set("name", name).Set("token", token), cancel).ConfigureAwait(false);
@@ -157,14 +159,13 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     public void ImportCode(string canonicalCode)
     {
         string code;
-        try { code = ShareGalleryClient.Code(canonicalCode); } catch (InvalidDataException e) { Say(e.Message); return; }
+        try { code = ShareGalleryClient.Code(canonicalCode); } catch (InvalidDataException e) { Say(Words(e)); return; }
         Run(async cancel =>
         {
-            Say("Getting the blueprint from Crucible…"); byte[] bytes = await gallery.FetchAsync(code, cancel).ConfigureAwait(false);
+            Say(ShaperLocale.Get("share.panel.fetching")); byte[] bytes = await gallery.FetchAsync(code, cancel).ConfigureAwait(false);
             bool replaced = File.Exists(Path.Combine(personalDirectory, code + ".kschem"));
             SharePersonalFiles.Save(personalDirectory, code, bytes, cancel);
-            Say(replaced ? $"Saved {code}, replacing the copy with the same name. Refresh your blueprints to use it."
-                : $"Saved {code} to your library. Refresh your blueprints to use it.");
+            Say(replaced ? ShaperLocale.Get("share.panel.code_saved_replaced", code) : ShaperLocale.Get("share.panel.code_saved", code));
         });
     }
     public bool TryCommand(string op, ShaperArgs args)
@@ -172,7 +173,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         string action = args.NamedOr("action", 0) ?? "", name = args.NamedOr("name", 1) ?? "";
         if (action == "pull" && op is "share.library" or "schem")
         {
-            if (string.IsNullOrWhiteSpace(name)) { Say("Choose a saved blueprint to copy to your PC."); return true; }
+            if (string.IsNullOrWhiteSpace(name)) { Say(ShaperLocale.Get("share.panel.pick_pull")); return true; }
             Pull(name, op == "share.library" || args.GetBool("library")); return true;
         }
         if (op != "schem" || action != "load") return false;
@@ -183,26 +184,26 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     /// PC until the player presses Share on Crucible (<see cref="ConfirmShare"/>).</summary>
     public void Share(SchematicLibraryEntry entry)
     {
-        if (!session.Grant.Share) { Say("You cannot share blueprints on this server."); return; }
+        if (!session.Grant.Share) { Say(ShaperLocale.Get("share.panel.no_share")); return; }
         lock (gate) { if (disposed) return; shareEntry = entry; uploadPath = entry.Path; thumbnailPath = ""; toolsWanted = true; toolMode = "share"; }
-        Say($"Press Share on Crucible to share “{entry.Name}”.");
+        Say(ShaperLocale.Get("share.panel.press_share", entry.Name));
     }
     /// <summary>Shares the chosen build on Crucible. Its Crucible code works at once for anyone who has it. Without a
     /// sign-in the share is link only and this game keeps its owner key, so <see cref="RemoveShared"/> can take it back.</summary>
     public void ConfirmShare()
     {
         SchematicLibraryEntry? entry; lock (gate) entry = shareEntry;
-        if (entry is null) { Say("Choose a blueprint to share first."); return; }
-        if (!session.Grant.Share) { Say("You cannot share blueprints on this server."); return; }
+        if (entry is null) { Say(ShaperLocale.Get("share.panel.pick_share")); return; }
+        if (!session.Grant.Share) { Say(ShaperLocale.Get("share.panel.no_share")); return; }
         Run(async cancel =>
         {
-            Say("Sharing on Crucible…");
+            Say(ShaperLocale.Get("share.panel.sharing"));
             byte[] bytes = ReadPersonal(entry);
             var tags = entry.Tags.Where(ShareGalleryClient.AllowedTags.Contains).Distinct().Take(8).ToArray();
             var receipt = await gallery.ShareAsync(bytes, entry.Name, tags, SharePersonalFiles.Thumbnail(bytes), cancel).ConfigureAwait(false);
             lock (gate) { sharedCode = receipt.Code; toolsWanted = true; toolMode = "receipt"; }
             Say(receipt.Code + " · " + receipt.Message);
-        }, "Sharing stopped before Crucible answered. Try again.");
+        }, ShaperLocale.Get("share.panel.share_stopped"));
     }
     /// <summary>To list the build for everyone: a signed-in player shares its file on Crucible's Blueprints page. This
     /// opens that page and saves a picture next to the file for the form (the page reads the picture saved in the
@@ -210,14 +211,14 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     public void ListOnCrucible()
     {
         SchematicLibraryEntry? entry; lock (gate) entry = shareEntry;
-        if (entry is null) { Say("Choose a blueprint to share first."); return; }
+        if (entry is null) { Say(ShaperLocale.Get("share.panel.pick_share")); return; }
         Run(async cancel =>
         {
             byte[] bytes = ReadPersonal(entry);
             string folder = Path.Combine(exportDirectory, "share-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
             string picture = Path.Combine(folder, "preview.png"); File.WriteAllBytes(picture, SharePersonalFiles.Thumbnail(bytes));
             lock (gate) { uploadPath = entry.Path; thumbnailPath = picture; }
-            Say("On Crucible's page, sign in and choose this file: " + entry.Path + ". Picture, if it asks: " + picture);
+            Say(ShaperLocale.Get("share.panel.list_how", entry.Path, picture));
             await desktop.OpenUrlAsync(ShareGalleryClient.SharePage).WaitAsync(cancel).ConfigureAwait(false);
         });
     }
@@ -225,7 +226,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     public void RemoveShared()
     {
         string code; lock (gate) code = sharedCode;
-        if (code.Length == 0) { Say("Nothing to remove."); return; }
+        if (code.Length == 0) { Say(ShaperLocale.Get("share.panel.nothing_to_remove")); return; }
         RemoveCode(code);
     }
     /// <summary>Takes a share back off Crucible: one in <see cref="SavedShares"/>, or the signed-in account's. One that
@@ -234,12 +235,11 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     {
         Run(async cancel =>
         {
-            Say("Removing it from Crucible…");
+            Say(ShaperLocale.Get("share.panel.removing"));
             bool removed = await gallery.RemoveAsync(code, cancel).ConfigureAwait(false);
             lock (gate) { if (sharedCode == code) { sharedCode = ""; if (toolMode == "receipt") toolMode = ""; } }
-            Say(removed ? $"Removed from Crucible. The code {code} no longer works; copies people saved keep working for them."
-                : $"{code} was already gone from Crucible.");
-        }, "Removing stopped before Crucible answered. Try again.");
+            Say(removed ? ShaperLocale.Get("share.panel.removed", code) : ShaperLocale.Get("share.panel.already_gone", code));
+        }, ShaperLocale.Get("share.panel.remove_stopped"));
     }
     /// <summary>This game's signed-out shares, newest first, each removable with <see cref="RemoveCode"/>.</summary>
     public IReadOnlyList<ShareOwnerKey> SavedShares => gallery.SavedShares;
@@ -255,14 +255,14 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     {
         Run(async cancel =>
         {
-            Say(own ? "Finding what you shared…" : "Looking on Crucible…");
+            Say(own ? ShaperLocale.Get("share.panel.finding_own") : ShaperLocale.Get("panel.blueprints.looking"));
             bool account = !own || await gallery.CanShareAsync(cancel).ConfigureAwait(false);
             var found = !account ? new ShareGalleryPage([], null, []) : own ? await gallery.OwnAsync(cancel).ConfigureAwait(false)
                 : await gallery.BrowseAsync(search, tag, offset, cancel).ConfigureAwait(false);
             lock (gate) { page = found; pictures = []; }
-            Say(!account ? (gallery.SavedShares.Count == 0 ? "Nothing shared from this game yet." : "Shared from this game: copy a code or remove a share.")
-                : found.Items.Count == 0 ? (own ? "Nothing shared from your Crucible account yet." : "No blueprints found on Crucible.")
-                : "Choose a blueprint to save it in your library.");
+            Say(!account ? (gallery.SavedShares.Count == 0 ? ShaperLocale.Get("share.panel.none_from_game") : ShaperLocale.Get("share.panel.from_game"))
+                : found.Items.Count == 0 ? (own ? ShaperLocale.Get("share.panel.none_from_account") : ShaperLocale.Get("share.panel.none_found"))
+                : ShaperLocale.Get("share.panel.pick_found"));
             using var slots = new SemaphoreSlim(4);
             // a hidden share has no public picture or file until the Kiln team is done with it; a taken-down one has none
             await Task.WhenAll(found.Items.Where(entry => entry.State is not ("hidden" or "removed")).Select(async entry =>

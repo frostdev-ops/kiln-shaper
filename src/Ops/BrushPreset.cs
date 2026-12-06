@@ -135,7 +135,7 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
 
     /// <summary>The values a <c>//brush</c> typed, as request keys (an empty material or mask clears it). Positional words go
     /// by what they are: a tool, an edge word, a number (size, then strength; "50%" is a strength), else a material.</summary>
-    public static bool TryTyped(ShaperArgs args, out ShaperArgs typed, out string? error)
+    public static bool TryTyped(ShaperArgs args, out ShaperArgs typed, out string? error, string? language = null)
     {
         typed = new ShaperArgs();
         error = null;
@@ -144,7 +144,7 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
             string value = raw.Trim();
             if (!key.StartsWith('#') && !SetUpKeys.Contains(key))
             {
-                error = $"//brush doesn't know \"{key}=\". Type //brush [tool] [size] [strength] [material] [edge=…] [mask=…] [from=…] [y=…].";
+                error = ShaperLocale.In(language, "ops.brush.unknown_key", key);
                 return false;
             }
             switch (key)
@@ -158,7 +158,7 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
                 case Ids.Mask: typed.Set(Ids.Mask, Clears(value) || value.Equals("all", StringComparison.OrdinalIgnoreCase) ? "" : value); break;
                 case "falloff": typed.Set("falloff", value.ToLowerInvariant()); break;
                 case "edge":
-                    if (EdgeToFalloff(value) is not { } falloff) { error = "Pick a brush edge: firm, fading or soft."; return false; }
+                    if (EdgeToFalloff(value) is not { } falloff) { error = ShaperLocale.In(language, "ops.brush.bad_edge"); return false; }
                     typed.Set("falloff", falloff);
                     break;
             }
@@ -170,12 +170,12 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
             if (Kinds.Contains(lower))
             {
                 if (!typed.Has(Ids.Kind)) typed.Set(Ids.Kind, lower);
-                else if (typed.Get(Ids.Kind) != lower) { error = "Pick one brush tool: add, dig, smooth, paint, flatten or replace."; return false; }
+                else if (typed.Get(Ids.Kind) != lower) { error = ShaperLocale.In(language, "ops.brush.one_tool"); return false; }
             }
             else if (EdgeToFalloff(lower) is { } falloff) typed.Set("falloff", falloff);
             else if (Percent(word) is { } p)
             {
-                if (strength) { error = "Type the strength once: 0.5 or 50%."; return false; }
+                if (strength) { error = ShaperLocale.In(language, "ops.brush.strength_once"); return false; }
                 typed.Set(Ids.Strength, p);
                 strength = true;
             }
@@ -183,16 +183,16 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
             {
                 if (!size) { typed.Set(Ids.Radius, word); size = true; }
                 else if (!strength) { typed.Set(Ids.Strength, word); strength = true; }
-                else if (typed.Has(Ids.Strength) && args.Has(Ids.Strength)) { error = "Type the strength once: 0.5 or 50%."; return false; }
-                else { error = "That's one number too many. Type //brush [tool] [size] [strength] [material]."; return false; }
+                else if (typed.Has(Ids.Strength) && args.Has(Ids.Strength)) { error = ShaperLocale.In(language, "ops.brush.strength_once"); return false; }
+                else { error = ShaperLocale.In(language, "ops.brush.too_many_numbers"); return false; }
             }
             else if (!typed.Has(Ids.Pattern)) typed.Set(Ids.Pattern, Clears(word) ? "" : word);
-            else { error = $"\"{word}\" isn't a brush tool, size, strength, edge or material. Type //brush [tool] [size] [strength] [material]."; return false; }
+            else { error = ShaperLocale.In(language, "ops.brush.unknown_word", word); return false; }
         }
         // Strength comes as 0 to 1 or as a percentage; "50" alone is neither.
         if (typed.Get(Ids.Strength) is { } given && double.TryParse(given, NumberStyles.Float, CultureInfo.InvariantCulture, out double st) &&
             double.IsFinite(st) && (st < 0 || st > 1))
-        { error = "Type the strength as 0 to 1 or as 0% to 100% (0.5 and 50% are the same)."; return false; }
+        { error = ShaperLocale.In(language, "ops.brush.strength_range"); return false; }
         return true;
     }
 
@@ -218,32 +218,37 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
         return args;
     }
 
-    /// <summary>"smooth, size 6, strength 50%, soft edge" (plus the material, replace's source and the mask when set).</summary>
-    public string Describe()
+    /// <summary>"smooth, size 6, strength 50%, soft edge" (plus the material, replace's source and the mask when set), in
+    /// <paramref name="language"/> (the player's).</summary>
+    public string Describe(string? language)
     {
         var parts = new List<string>
         {
-            Kind,
-            "size " + Size.ToString("0.##", CultureInfo.InvariantCulture),
-            "strength " + Strength.ToString("0%", CultureInfo.InvariantCulture),
-            EdgeWord(Falloff) + " edge",
+            ShaperLocale.In(language, "ops.brush.kind." + Kind), // text-keys: ops.brush.kind.*
+            ShaperLocale.In(language, "ops.brush.describe.size", Size),
+            ShaperLocale.In(language, "ops.brush.describe.strength", Strength),
+            ShaperLocale.In(language, "ops.brush.describe.edge." + EdgeWord(Falloff)), // text-keys: ops.brush.describe.edge.*
         };
-        if (Pattern is { } pattern) parts.Add(MaterialText(pattern));
-        if (Kind == "replace" && From is { } from) parts.Add("replacing " + MaterialText(from));
-        if (Mask is { } mask) parts.Add("only " + mask.Replace(",", " and ", StringComparison.Ordinal));
-        if (Kind == "flatten" && Y is { } y) parts.Add("levels to y=" + y.ToString(CultureInfo.InvariantCulture));
+        if (Pattern is { } pattern) parts.Add(MaterialText(pattern, language));
+        if (Kind == "replace" && From is { } from) parts.Add(ShaperLocale.In(language, "ops.brush.describe.replacing", MaterialText(from, language)));
+        if (Mask is { } mask) parts.Add(ShaperLocale.In(language, "ops.brush.describe.only", And(mask.Split(','), language)));
+        if (Kind == "flatten" && Y is { } y) parts.Add(ShaperLocale.In(language, "ops.brush.describe.levels_to", y));
         return string.Join(", ", parts);
     }
 
-    /// <summary>The hint chip: "Smooth · 6".</summary>
-    public string Status => char.ToUpperInvariant(Kind[0]) + Kind[1..] + " · " + Size.ToString("0.##", CultureInfo.InvariantCulture);
+    /// <summary>The hint chip: "Smooth · 6", in the game's language (the client's).</summary>
+    public string Status => ShaperLocale.Get("ops.brush.status", ShaperLocale.Get("ops.brush.kind_name." + Kind), Size); // text-keys: ops.brush.kind_name.*
 
-    private static string MaterialText(string pattern)
+    private static string MaterialText(string pattern, string? language)
     {
         var names = pattern.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(p => p.Split(':')[0])
             .Select(p => byte.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte m) ? KernelArgs.MaterialName(m) : p)
             .Distinct().ToArray();
-        return names.Length <= 1 ? names.FirstOrDefault() ?? pattern : "a mix of " + string.Join(" and ", names);
+        return names.Length <= 1 ? names.FirstOrDefault() ?? pattern : ShaperLocale.In(language, "ops.brush.describe.mix", And(names, language));
     }
+
+    // "a and b and c" (materials and mask words are what players type: not texts).
+    private static string And(IEnumerable<string> words, string? language) =>
+        words.Aggregate((a, b) => ShaperLocale.In(language, "ops.brush.describe.and", a, b));
 }

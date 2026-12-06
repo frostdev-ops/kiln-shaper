@@ -55,7 +55,7 @@ public interface IPropWorld
     /// <summary>prop-hands: moves the object in place (see <see cref="MoveInPlaceAvailable"/>) at its own size
     /// (<paramref name="scale"/>: null keeps it). The answer says why not in plain words.</summary>
     PropActionResult MoveInPlace(EntityId entity, WorldPosition position, Quaternion rotation, float? scale, BuildOptions options) =>
-        PropActionResult.Refused("This Kiln can't move objects in place yet.");
+        PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.no_move_in_place"));
 
     /// <summary>prop-hands: what players call the object (Kiln's never-empty <see cref="PlacedProp.DisplayName"/>).</summary>
     string NameOf(PlacedProp prop) => prop.DisplayName;
@@ -122,9 +122,9 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     }
     public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal)
     {
-        if (!Gameplay.Available) return PropActionResult.Refused("Area protection isn't available right now.");
+        if (!Gameplay.Available) return PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.protection_unavailable"));
         return Gameplay.IsDenied(player, position, removal ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build, out _)
-            ? PropActionResult.Refused("This area doesn't allow changing props.") : PropActionResult.Done();
+            ? PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.area_protected")) : PropActionResult.Done();
     }
     public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
         Build.Available && MayChange(options.Actor, position, false).Ok ? Build.PlaceProp(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale)) : EntityId.None;

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Core.Schematics;
 
@@ -16,7 +17,7 @@ public readonly record struct SchematicSize(int X, int Y, int Z)
         // whose cell data (two bytes a cell) fits (checked before multiplying, so malicious dimensions cannot overflow Int64;
         // review: the data check counts Count * 2 bytes, which wrapped for a count over long.MaxValue / 2).
         if (X <= 0 || Y <= 0 || Z <= 0 || (long)X * Y > long.MaxValue / 2 / Z)
-            throw new ArgumentException("A blueprint's size must be positive on every axis and fit its cell data.");
+            throw TextErrors.Argument(TextRef.Of("errors.blueprint.bad_size"), "A blueprint's size must be positive on every axis and fit its cell data.");
     }
 }
 
@@ -74,7 +75,7 @@ public static class SchematicHeaders
             .Select(p => KeyValuePair.Create(p.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)JsonValue.Create(p.Value)))));
         if (root["shaper"] is null) root["shaper"] = shaper;
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(root);
-        if (json.Length > MaxHeaderBytes) throw new ArgumentException("The blueprint header is too large.");
+        if (json.Length > MaxHeaderBytes) throw TextErrors.Argument(TextRef.Of("errors.blueprint.header_too_large"), "The blueprint header is too large.");
         output.Write("KSCHEM\r\n"u8);
         WriteUInt(output, 1);
         WriteUInt(output, (uint)json.Length);
@@ -114,33 +115,33 @@ public static class SchematicHeaders
             Span<byte> prefix = stackalloc byte[16];
             input.ReadExactly(prefix);
             if (!prefix[..8].SequenceEqual("KSCHEM\r\n"u8) || BinaryPrimitives.ReadUInt32LittleEndian(prefix[8..]) != 1)
-                throw new InvalidDataException("This is not a supported Kiln blueprint.");
+                throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.not_supported"), "This is not a supported Kiln blueprint.");
             uint length = BinaryPrimitives.ReadUInt32LittleEndian(prefix[12..]);
             if (length > MaxHeaderBytes || (input.CanSeek && length > input.Length - input.Position))
-                throw new InvalidDataException("The blueprint header is too large or incomplete.");
+                throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.header_incomplete"), "The blueprint header is too large or incomplete.");
             byte[] json = new byte[(int)length];
             input.ReadExactly(json);
-            var root = JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException("The blueprint header must be an object.");
+            var root = JsonNode.Parse(json) as JsonObject ?? throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.header_not_object"), "The blueprint header must be an object.");
             if ((string?)root["format"] != "kiln.schematic" || (int?)root["version"] != 1)
-                throw new InvalidDataException("The blueprint header has an unsupported format.");
+                throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.unsupported_format"), "The blueprint header has an unsupported format.");
             var dims = root["size"]!.AsArray();
-            if (dims.Count != 3) throw new InvalidDataException("A blueprint needs three dimensions.");
+            if (dims.Count != 3) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.three_dimensions"), "A blueprint needs three dimensions.");
             var size = new SchematicSize((int)dims[0]!, (int)dims[1]!, (int)dims[2]!);
             size.Validate();
             double cellSize = (double?)root["cellSize"] ?? .5;
-            if (!double.IsFinite(cellSize) || cellSize <= 0) throw new InvalidDataException("Invalid cell size.");
+            if (!double.IsFinite(cellSize) || cellSize <= 0) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.bad_cell_size"), "Invalid cell size.");
             int props = KilnReadableExtras(root);
             ShaperMetadata? metadata = root["shaper"] is null ? null : ReadMetadata(root["shaper"]!.AsObject(), props);
             Span<byte> packed = stackalloc byte[4];
             input.ReadExactly(packed);
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(packed);
             if (input.CanSeek && count > input.Length - input.Position)
-                throw new InvalidDataException("The blueprint cell data is too large or incomplete.");
+                throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.cells_too_large"), "The blueprint cell data is too large or incomplete.");
             return (root, new((string?)root["name"] ?? "", (string?)root["author"] ?? "", size, cellSize, props, count, metadata));
         }
         catch (Exception ex) when (ex is EndOfStreamException or JsonException or InvalidOperationException or ArgumentException or FormatException or OverflowException or NullReferenceException)
         {
-            throw new InvalidDataException("The blueprint header is incomplete or invalid.", ex);
+            throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.header_invalid"), "The blueprint header is incomplete or invalid.", ex);
         }
     }
 
@@ -151,7 +152,7 @@ public static class SchematicHeaders
         _ = (string?)root["description"];
         if (root["anchor"]?.AsArray() is { } anchor)
         {
-            if (anchor.Count != 3) throw new InvalidDataException("The anchor needs three numbers.");
+            if (anchor.Count != 3) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.anchor"), "The anchor needs three numbers.");
             _ = (int)anchor[0]!; _ = (int)anchor[1]!; _ = (int)anchor[2]!;
         }
         int count = 0;
@@ -161,17 +162,17 @@ public static class SchematicHeaders
                 _ = Guid.Parse((string)prop["template"]!);
                 _ = (string?)prop["name"];
                 var pos = prop["pos"]!.AsArray();
-                if (pos.Count < 3) throw new InvalidDataException("A prop needs a three-number position.");
-                for (int i = 0; i < 3; i++) if (!double.IsFinite((double)pos[i]!)) throw new InvalidDataException("A prop position must be finite.");
+                if (pos.Count < 3) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.prop_position"), "A prop needs a three-number position.");
+                for (int i = 0; i < 3; i++) if (!double.IsFinite((double)pos[i]!)) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.prop_position_finite"), "A prop position must be finite.");
                 if (prop["rot"]?.AsArray() is { } rot)
                 {
-                    if (rot.Count < 4) throw new InvalidDataException("A prop rotation needs four numbers.");
+                    if (rot.Count < 4) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.prop_rotation"), "A prop rotation needs four numbers.");
                     for (int i = 0; i < 4; i++) _ = (double)rot[i]!;
                 }
                 _ = (uint?)prop["item"];
                 count++;
             }
-        else if (root["props"] is not null) throw new InvalidDataException("Props must be a list.");
+        else if (root["props"] is not null) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.props_list"), "Props must be a list.");
         return count;
     }
 
@@ -209,11 +210,11 @@ public static class SchematicHeaders
         if (metadata.PropScales is { } scales)
             foreach (var (index, scale) in scales)
                 if (index < 0 || index >= propCount || !float.IsFinite(scale) || !(scale > 0))
-                    throw new ArgumentException("A prop size must be above 0 and belong to a prop in the blueprint.");
+                    throw TextErrors.Argument(TextRef.Of("errors.blueprint.prop_size"), "A prop size must be above 0 and belong to a prop in the blueprint.");
         if (metadata.Tags is null || metadata.Tags.Any(t => string.IsNullOrWhiteSpace(t)) || metadata.CellCount < 0 || metadata.PropCount < 0)
-            throw new ArgumentException("Tags must not be blank and counts must not be negative.");
+            throw TextErrors.Argument(TextRef.Of("errors.blueprint.tags"), "Tags must not be blank and counts must not be negative.");
         if (metadata.ThumbnailPng is { } png && (png.Length > MaxThumbnailBytes || !png.AsSpan().StartsWith(PngSignature)))
-            throw new ArgumentException("An embedded thumbnail must be a PNG of at most 512 KiB.");
+            throw TextErrors.Argument(TextRef.Of("errors.blueprint.thumbnail"), "An embedded thumbnail must be a PNG of at most 512 KiB.");
     }
 
     private static void WriteUInt(Stream output, uint value)
@@ -227,7 +228,7 @@ public static class SchematicHeaders
         while (length > 0)
         {
             int read = input.Read(buffer, 0, (int)Math.Min(length, (uint)buffer.Length));
-            if (read == 0) throw new InvalidDataException("The blueprint cell data is incomplete.");
+            if (read == 0) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.cells_incomplete"), "The blueprint cell data is incomplete.");
             output.Write(buffer, 0, read); length -= (uint)read;
         }
     }

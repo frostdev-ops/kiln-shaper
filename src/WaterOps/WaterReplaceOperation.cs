@@ -42,10 +42,10 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
 
     public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
     {
-        refusal = !services.Water.Available ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeeds)
-            : !ctx.World.DirectCells ? OperationOutcome.Refused(RefusalCode.Unavailable, "This server can't combine ground and water edits.")
+        refusal = !services.Water.Available ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeedsIn(ctx.Language))
+            : !ctx.World.DirectCells ? OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.replace.cant_combine"))
             : ctx.Selection is { } s && Limits(ctx).WaterMaxHeight is > 0 and var height && s.Bounds.SizeY > height
-                ? OperationOutcome.Refused(RefusalCode.TooLarge, $"That's {s.Bounds.SizeY:N0} cells tall. You can change water up to {height:N0} cells tall in one edit. Choose a smaller area.")
+                ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_tall", s.Bounds.SizeY, height))
                 : null;
         return refusal is not null ? OperationFootprint.None : base.Footprint(ctx, out refusal);
     }
@@ -86,7 +86,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             {
                 for (var part = await scan.Next(); part is not null; part = await scan.Next())
                     using (part) await Count(part);
-                if (scan.Stopped is not null) return OperationOutcome.Refused(RefusalCode.Unavailable, "Part of the area couldn't be read. Nothing was changed.");
+                if (scan.Stopped is not null) return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.replace.unreadable"));
             }
             else
             {
@@ -95,16 +95,17 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 await Count(whole);
             }
             ctx.Cancel.ThrowIfCancellationRequested();
-            if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, "Replace would change nothing here.");
+            if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
             if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
-            string material = ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0) ?? "that material";
+            string material = ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
             if (byte.TryParse(material, out byte id)) material = KernelArgs.MaterialName(id);
-            string label = string.Create(CultureInfo.InvariantCulture, $"Replace with water: {matched:N0} cells");
+            string label = ShaperLocale.In(ctx.Language, "water.label.replace", matched);
             bool undoOff = ctx.Grant.HistoryEntries <= 0;
             if (ctx.PreviewOnly)
             {
                 for (int i = 0; i < pages.Count; i++) ctx.Preview(pages[i] with { Page = i, Pages = pages.Count });
-                return OperationOutcome.Done($"Replace would turn {matched:N0} cells of {material} into water. Nothing has changed yet.",
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "water.replace.would", matched, material) + " "
+                    + ShaperLocale.In(ctx.Language, "water.preview_nothing_yet"),
                     data: new ShaperArgs().Set("cells", matched).Set("faces", faces));
             }
             if (undoOff && ctx.Caller.FromCommand && !ctx.Args.GetBool("confirm") && !ctx.Args.Items.Any(p => p.Key.StartsWith('#') && p.Value.Equals("confirm", StringComparison.OrdinalIgnoreCase)))
@@ -112,7 +113,8 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 string words = string.Join(' ', ctx.Args.Items.Select(p => p.Key.StartsWith('#') ? p.Value : p.Key + "=" + p.Value));
                 string flags = ctx.Edit.Temporary ? "-t" : "-k";
                 if (ctx.Edit.IncludeProtected) flags += " -p";
-                return OperationOutcome.Done($"Replace would turn {matched:N0} cells of {material} into water. Undo is off on this server. To do it: /sh replace {words} {flags} confirm");
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "water.replace.would", matched, material) + " "
+                    + ShaperLocale.In(ctx.Language, "water.replace.confirm_undo_off", $"/sh replace {words} {flags} confirm"));
             }
             return await ApplyWater(ctx, whole, streamed ? Stream() : null, label, material, undoOff);
         }
@@ -121,7 +123,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
 
     private OperationOutcome? ColumnLimit(OperationContext ctx, int columns) =>
         Limits(ctx).WaterColumnsPerEdit is > 0 and var limit && columns > limit
-            ? OperationOutcome.Refused(RefusalCode.TooLarge, $"That's {columns:N0} columns of water. You can change up to {limit:N0} in one water edit. Choose a smaller area.") : null;
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_many_columns", columns, limit)) : null;
 
     private async Task<OperationOutcome> ApplyWater(OperationContext ctx, KernelPlan? whole, KernelStream? stream, string label, string material, bool undoOff)
     {
@@ -143,7 +145,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 transaction: group, onWritten: cut.Add);
             cutting = false;
             canceled = ctx.Cancel.IsCancellationRequested;
-            if (!done.Succeeded || stream?.Stopped is not null) failure = "The world refused part of the ground change.";
+            if (!done.Succeeded || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
             if (!canceled && failure.Length == 0 && ColumnLimit(ctx, cut.Columns) is { } limit) failure = limit.Text;
             if (!canceled && failure.Length == 0 && cut.Count > 0)
             {
@@ -164,14 +166,14 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 using var water = services.Water.Begin(settings);
                 pass = await WaterOperation.Pour(ctx, water, pour, cut.Columns, label);
                 canceled = pass.Canceled || ctx.Cancel.IsCancellationRequested;
-                if (pass.Why is { Length: > 0 }) failure = WaterWords.Plain(pass.Why);
+                if (pass.Why is { Length: > 0 }) failure = WaterWords.Plain(ctx.Language, pass.Why);
             }
         }
         catch (OperationCanceledException) { canceled = true; }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             services.Log($"Kiln Shaper water.replace: {e.Message}");
-            failure = "The change couldn't finish.";
+            failure = ShaperLocale.In(ctx.Language, "water.replace.couldnt_finish");
             // Only a cell writer's fault can hide unobserved partial native writes. A failed water Begin (or planning
             // the pour) has a fully observed cut, which can be restored even when undo history is disabled.
             cutFault = cutting;
@@ -193,18 +195,19 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             }
         }
         ctx.Progress(ShaperJobState.Done, cut.Count, cut.Count, label);
-        string back = undoOff ? "Undo is off on this server." : "//undo takes back what's still there.";
+        string lang = ctx.Language;
+        string back = undoOff ? ShaperLocale.In(lang, "water.back.undo_off") : ShaperLocale.In(lang, "water.back.pour");
         if (canceled || failure.Length > 0)
         {
-            string ground = restored ? "The terrain is back as it was." : "Some terrain couldn't be put back.";
-            string water = pass.Added > 0 ? $" {WaterWords.Volume(pass.Added)} was poured and stays. {back}" : restored ? " No water was poured." : $" {back}";
+            string ground = restored ? ShaperLocale.In(lang, "water.replace.terrain_back") : ShaperLocale.In(lang, "water.replace.terrain_not_back");
+            string water = pass.Added > 0 ? " " + ShaperLocale.In(lang, "water.replace.poured_stays", WaterWords.Volume(lang, pass.Added), back)
+                : restored ? " " + ShaperLocale.In(lang, "water.replace.none_poured") : " " + back;
             return new(false, canceled ? RefusalCode.Failed : RefusalCode.WorldRefused,
-                (canceled ? "Canceled." : failure) + " " + ground + water, 0, journal);
+                (canceled ? ShaperLocale.In(lang, "water.replace.canceled") : failure) + " " + ground + water, 0, journal);
         }
-        if (cut.Count == 0) return OperationOutcome.Refused(RefusalCode.Nothing, "Replace would change nothing here: those cells changed in the meantime.");
-        return OperationOutcome.Done(string.Create(CultureInfo.InvariantCulture,
-            $"Replaced {cut.Count:N0} cells of {material} with water ({WaterWords.Volume(pass.Added)} poured). Water flows, so some may spread past the area. {back}")
-            + (ctx.Edit.Temporary ? " It's temporary: gone after a restart, except inside bases and kept areas, where the game saves water anyway." : ""),
+        if (cut.Count == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(lang, "water.replace.changed_meantime"));
+        return OperationOutcome.Done(ShaperLocale.In(lang, "water.replace.done", cut.Count, material, WaterWords.Volume(lang, pass.Added), back)
+            + (ctx.Edit.Temporary ? " " + ShaperLocale.In(lang, "water.temporary") : ""),
             cut.Count, journal, new ShaperArgs().Set("cells", cut.Count).Set("water", Math.Round(pass.Added, 2)).Set("columns", cut.Columns));
     }
 

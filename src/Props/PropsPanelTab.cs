@@ -14,13 +14,13 @@ public sealed class PropsPanelTab : IShaperPanelTab
     private int page;
     private uint materialWorld;
     public ShaperTabs Tab => ShaperTabs.Props;
-    public string Title => "Props";
+    public string Title => ShaperLocale.Get("props.panel.title");
     public int Order => ShaperPanelTabs.Order(Tab);
     public void Build(ShaperPanelContext context)
     {
         if (context.Container is not PanelTabContainer container) return;
         if (!context.Session.Connected || !context.Session.Grant.CanUse || !context.Session.Grant.Props || (context.Session.Grant.Tabs & ShaperTabs.Props) == 0)
-        { PanelLayout.Note(container.Draw, "Ask an admin for access to props."); return; }
+        { PanelLayout.Note(container.Draw, ShaperLocale.Get("props.panel.no_access")); return; }
         var ui = container.Draw;
         var kit = container.Kit;
         bool compact = PanelChromeLayout.Compact(container.Area.Height, kit.Scale);
@@ -28,26 +28,26 @@ public sealed class PropsPanelTab : IShaperPanelTab
         model.SeenTab(); // prop-hands: the tab being shown counts as the Props tool being out (the hands-on keys work)
         var state = model.Snapshot;
         var tool = model.Tool;
-        if (state.Status == "Choose a prop from the pictures.") model.Load(search, category);
+        if (state.Fresh) model.Load(search, category);
         var frameTool = tool;
         TabCardControls.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page);
         // The active action comes before the catalogue and details, not after several screens of controls.
         if (page is 0 or 1)
         {
-            string? why = state.Target is null ? "Aim at a place in the world first. G returns to the world."
-                : model.Held is null && tool.Template is null ? "Choose a prop from the pictures first." : null;
-            if (PanelLayout.Button(ui, kit, model.Held is null ? "Preview prop##props.preview" : "Preview the spot##props.preview",
+            string? why = state.Target is null ? ShaperLocale.Get("props.panel.why.aim")
+                : model.Held is null && tool.Template is null ? ShaperLocale.Get("props.panel.why.prop") : null;
+            if (PanelLayout.Button(ui, kit, (model.Held is null ? ShaperLocale.Get("props.panel.preview") : ShaperLocale.Get("props.panel.preview_spot")) + "##props.preview",
                 UiButtonKind.Primary, disabled: why is not null))
             {
                 if (model.Held is not null && state.Target is { } spot && model.HeldDraft(spot, false, context.Session.Temporary) is { } put) container.Preview(put);
                 else Stage("prop-place", tool.Template);
             }
             if (!compact || page != 0 || model.Held is not null)
-                PanelLayout.Note(ui, model.Held is { } held ? (held.Copy ? "Copying: " : "Moving: ") + held.Name
-                    : "Selected: " + (tool.Template?.DisplayName ?? "no prop yet"));
-            if (!compact || why is not null) PanelLayout.Note(ui, why ?? "Left click previews in the world; Enter places it. Esc drops the preview.");
+                PanelLayout.Note(ui, model.Held is { } held ? held.Copy ? ShaperLocale.Get("props.panel.copying", held.Name) : ShaperLocale.Get("props.panel.moving", held.Name)
+                    : tool.Template is { } chosen ? ShaperLocale.Get("props.panel.selected", chosen.DisplayName) : ShaperLocale.Get("props.panel.selected_none"));
+            if (!compact || why is not null) PanelLayout.Note(ui, why ?? ShaperLocale.Get("props.panel.how"));
         }
-        if (!compact || page != 0 || state.Choices.Length == 0) PanelLayout.Note(ui, state.Status);
+        if (!compact || page != 0 || state.Choices.Length == 0) PanelLayout.Note(ui, state.Shown);
         var grid = TabCardControls.Grid(ui.Cursor.AvailWidth, kit.Scale);
         float side = grid.Side, gap = grid.Gap, rowHeight = grid.RowHeight;
         int columns = grid.Columns;
@@ -59,14 +59,14 @@ public sealed class PropsPanelTab : IShaperPanelTab
         {
             if (!compact)
             {
-                ui.SectionDivider("Choose a prop");
-                PanelLayout.Note(ui, "Props are kept in the world. They give nothing back when taken apart.");
+                ui.SectionDivider(ShaperLocale.Get("props.panel.choose"));
+                PanelLayout.Note(ui, ShaperLocale.Get("props.panel.kept_note"));
             }
             if (compact) ui.NextItemWidth(ui.Cursor.AvailWidth * .55f);
-            if (ui.SearchField("##props.find", ref search, "Search props")) model.Load(search, category);
+            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"))) model.Load(search, category);
             if (compact) ui.SameLine(0, kit.U(8));
             int categoryIndex = Math.Max(0, Array.IndexOf(state.Categories, category));
-            if (TabCardControls.Pages(ui, kit, "props.categories", state.Categories, ref categoryIndex))
+            if (TabCardControls.Pages(ui, kit, "props.categories", state.Categories.Select(PropCatalogue.CategoryWord).ToArray(), ref categoryIndex))
             { category = state.Categories[categoryIndex]; model.Load(search, category); }
             float x = ui.Cursor.ScreenX, y = ui.Cursor.ScreenY;
             for (int i = 0; i < state.Choices.Length; i++)
@@ -85,41 +85,42 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 }
             }
             Grid(x, y, state.Choices.Length);
-            if (PanelLayout.Button(ui, kit, "Previous props##props.previous", disabled: state.Offset == 0))
+            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.previous") + "##props.previous", disabled: state.Offset == 0))
                 model.Load(search, category, Math.Max(0, state.Offset - PropChoiceWire.PageSize));
-            if (PanelLayout.Button(ui, kit, "More props##props.more", disabled: state.Next < 0, beside: true)) model.Load(search, category, state.Next);
-            if (PanelLayout.Button(ui, kit, "Refresh props##props.refresh", beside: true)) model.Load(search, category, state.Offset);
-            PanelLayout.Note(ui, $"{state.Total} props");
-            if (compact) PanelLayout.Note(ui, "Props stay in the world and give nothing back when taken apart. " + state.Status);
-            if (state.Choices.Length == 0) PanelLayout.Note(ui, state.Status.StartsWith("Loading", StringComparison.Ordinal)
-                ? "The prop pictures are loading…" : "No props match. Try another search, category, or Refresh props.");
+            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.more") + "##props.more", disabled: state.Next < 0, beside: true)) model.Load(search, category, state.Next);
+            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.refresh") + "##props.refresh", beside: true)) model.Load(search, category, state.Offset);
+            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.total", state.Total));
+            if (compact) PanelLayout.Note(ui, ShaperLocale.Get("props.panel.kept_short", state.Shown));
+            if (state.Choices.Length == 0) PanelLayout.Note(ui, state.Status == ShaperLocale.Get("props.panel.loading")
+                ? ShaperLocale.Get("props.panel.pictures_loading") : ShaperLocale.Get("props.panel.no_match"));
         }
         if (page == 1)
         {
-            ui.SectionDivider(model.Held is { } holding ? (holding.Copy ? "Copying " : "Moving ") + holding.Name : tool.Template?.DisplayName ?? "Placement");
+            ui.SectionDivider(model.Held is { } holding ? holding.Copy ? ShaperLocale.Get("props.tool.copying", holding.Name) : ShaperLocale.Get("props.tool.moving", holding.Name)
+                : tool.Template?.DisplayName ?? ShaperLocale.Get("props.panel.placement"));
             if (!PropScales.IsNormal(tool.Scale))
             {
-                PanelLayout.Note(ui, string.Create(CultureInfo.InvariantCulture, $"Size: {tool.Scale:0.##} times the usual size (from the object it came from)."));
-                if (model.Held is null && PanelLayout.Button(ui, kit, "Usual size##props.size.usual")) tool = tool with { Scale = 1 };
+                PanelLayout.Note(ui, ShaperLocale.Get("props.panel.size", tool.Scale));
+                if (model.Held is null && PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.usual_size") + "##props.size.usual")) tool = tool with { Scale = 1 };
             }
             float distance = (float)tool.Distance, height = (float)tool.Height;
-            Number(ui, kit, "Distance", ref distance, 2, 64, .5f);
-            Number(ui, kit, "Up or down", ref height, -64, 64, .5f);
-            string[] snaps = ["In the air", "On the grid", "On a surface"];
+            Number(ui, kit, "Distance", ShaperLocale.Get("props.panel.distance"), ref distance, 2, 64, .5f);
+            Number(ui, kit, "Up or down", ShaperLocale.Get("props.panel.height"), ref height, -64, 64, .5f);
+            string[] snaps = [ShaperLocale.Get("props.panel.snap.air"), ShaperLocale.Get("props.panel.snap.grid"), ShaperLocale.Get("props.panel.snap.surface")];
             int snap = (int)tool.Snap;
             TabCardControls.Pages(ui, kit, "props.snap", snaps, ref snap);
             bool free = tool.FreeRotation;
-            ui.Toggle("Turn freely", ref free);
+            ui.Toggle(ShaperLocale.Get("props.panel.turn_freely") + "##props.free", ref free);
             float yaw = (float)tool.Yaw, pitch = (float)tool.Pitch, roll = (float)tool.Roll;
-            Number(ui, kit, "Turn left or right", ref yaw, -180, 180, free ? 1 : 15);
-            Number(ui, kit, "Tilt forward or back", ref pitch, -180, 180, free ? 1 : 15);
-            Number(ui, kit, "Tilt sideways", ref roll, -180, 180, free ? 1 : 15);
+            Number(ui, kit, "Turn left or right", ShaperLocale.Get("props.panel.yaw"), ref yaw, -180, 180, free ? 1 : 15);
+            Number(ui, kit, "Tilt forward or back", ShaperLocale.Get("props.panel.pitch"), ref pitch, -180, 180, free ? 1 : 15);
+            Number(ui, kit, "Tilt sideways", ShaperLocale.Get("props.panel.roll"), ref roll, -180, 180, free ? 1 : 15);
             bool alwaysWalls = tool.AlwaysShowWalls, freeHammer = tool.FreeHammer;
-            ui.Toggle("Always show wall outlines", ref alwaysWalls);
-            PanelLayout.Note(ui, "Includes invisible walls outside Shaper mode. Outlines are markers, not exact collision edges.");
-            ui.Toggle("Build in the air", ref freeHammer);
+            ui.Toggle(ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref alwaysWalls);
+            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.walls_note"));
+            ui.Toggle(ShaperLocale.Get("props.panel.free_hammer") + "##props.freeHammer", ref freeHammer);
             bool refund = tool.Refund;
-            if (context.Session.Grant.Admin || context.Session.Grant.PropsRefund) ui.Toggle("Return its item", ref refund);
+            if (context.Session.Grant.Admin || context.Session.Grant.PropsRefund) ui.Toggle(ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
             else refund = false;
             tool = tool with
             {
@@ -138,19 +139,20 @@ public sealed class PropsPanelTab : IShaperPanelTab
         }
         if (page == 2)
         {
-            ui.SectionDivider("Change props already in the world");
-            if (PanelLayout.Button(ui, kit, "Select props in area##props.select.area")) model.Send("props-select");
-            if (PanelLayout.Button(ui, kit, "Select aimed prop##props.select.aim", beside: true))
+            ui.SectionDivider(ShaperLocale.Get("props.panel.change_heading"));
+            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.select_area") + "##props.select.area")) model.Send("props-select");
+            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.select_aimed") + "##props.select.aim", beside: true))
             {
                 if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.Position is { } p)
                     model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", p.X).Set("y", p.Y).Set("z", p.Z));
             }
-            PanelLayout.Note(ui, $"{state.Selected} props selected");
-            PanelLayout.Note(ui, state.Selected == 0 ? "Select an object or mark an area first. The previews below can also use props in your marked area." : "The previews below affect the selected props.");
+            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.selected_count", state.Selected));
+            PanelLayout.Note(ui, state.Selected == 0 ? ShaperLocale.Get("props.panel.select_first") : ShaperLocale.Get("props.panel.affects_selected"));
             switch (PanelButtonRow.Draw(ui, kit,
             [
-                new("Preview move##props.move"), new("Preview turn##props.turn"), new("Preview copy##props.copy"),
-            new("Preview removal##props.delete", UiButtonKind.Destructive),
+                new(ShaperLocale.Get("props.panel.preview_move") + "##props.move"), new(ShaperLocale.Get("props.panel.preview_turn") + "##props.turn"),
+                new(ShaperLocale.Get("props.panel.preview_copy") + "##props.copy"),
+            new(ShaperLocale.Get("props.panel.preview_removal") + "##props.delete", UiButtonKind.Destructive),
         ]))
             {
                 case 0: Stage("prop-move"); break;
@@ -159,18 +161,18 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 case 3: Stage("prop-delete"); break;
             }
             Hands();
-            Number(ui, kit, "Move east or west", ref dx, -64, 64, .5f);
-            Number(ui, kit, "Move up or down", ref dy, -64, 64, .5f);
-            Number(ui, kit, "Move north or south", ref dz, -64, 64, .5f);
+            Number(ui, kit, "Move east or west", ShaperLocale.Get("props.panel.move_x"), ref dx, -64, 64, .5f);
+            Number(ui, kit, "Move up or down", ShaperLocale.Get("props.panel.move_y"), ref dy, -64, 64, .5f);
+            Number(ui, kit, "Move north or south", ShaperLocale.Get("props.panel.move_z"), ref dz, -64, 64, .5f);
         }
         if (page == 3)
         {
-            ui.SectionDivider("Hammer material");
+            ui.SectionDivider(ShaperLocale.Get("props.panel.hammer"));
             if (!materialsRequested || materialWorld != Kiln.Client.ClientWorldSession)
             { materialsRequested = true; materialWorld = Kiln.Client.ClientWorldSession; model.LoadMaterials(); }
-            if (state.Materials.Length == 0 && ui.ActionButton("Load hammer materials", UiButtonKind.Secondary)) model.LoadMaterials();
-            if (ui.ActionButton("Use the hammer's own material", UiButtonKind.Secondary)) { tool = tool with { Material = 0 }; Commit(); }
-            ui.SearchField("##props.material.find", ref materialSearch, "Search hammer materials");
+            if (state.Materials.Length == 0 && ui.ActionButton(ShaperLocale.Get("props.panel.load_materials") + "##props.materials.load", UiButtonKind.Secondary)) model.LoadMaterials();
+            if (ui.ActionButton(ShaperLocale.Get("props.panel.own_material") + "##props.materials.own", UiButtonKind.Secondary)) { tool = tool with { Material = 0 }; Commit(); }
+            ui.SearchField("##props.material.find", ref materialSearch, ShaperLocale.Get("props.panel.search_materials"));
             DrawMaterials();
         }
 
@@ -205,32 +207,30 @@ public sealed class PropsPanelTab : IShaperPanelTab
             string Key(PropHandKey key) => model.KeyName(key) is { } k ? " · " + k : "";
             if (model.Held is { } held)
             {
-                ui.SectionDivider(held.Copy ? "Copying" : "In your hands");
+                ui.SectionDivider(held.Copy ? ShaperLocale.Get("props.panel.hands.copying") : ShaperLocale.Get("props.panel.hands.holding"));
                 Named(held.Template.ItemId, held.Name);
-                PanelLayout.Note(ui, held.Copy
-                    ? "Aim where the copy goes and left click to see it there; Enter places it. Hold Shift on the click to keep copying."
-                    : "Aim where it goes and left click to see it there; Enter puts it down. It stays where it is until then. The grid, surface snap, lift and turning below work as for a new prop.");
+                PanelLayout.Note(ui, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how") : ShaperLocale.Get("props.panel.hands.put_how"));
                 if (held.Copy)
                 {
                     bool keep = tool.KeepCopying;
-                    ui.Toggle("Keep copying after each one", ref keep);
+                    ui.Toggle(ShaperLocale.Get("props.panel.hands.keep_copying") + "##props.hands.keep", ref keep);
                     if (keep != tool.KeepCopying) model.Edit(t => t with { KeepCopying = keep });
                 }
-                if (PanelLayout.Button(ui, kit, (held.Copy ? "Stop copying" : "Put it back") + " · Esc##props.hands.back")) model.PutBack();
+                if (PanelLayout.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying") : ShaperLocale.Get("props.panel.hands.put_back")) + "##props.hands.back")) model.PutBack();
                 return;
             }
-            ui.SectionDivider("Object you aim at");
+            ui.SectionDivider(ShaperLocale.Get("props.panel.hands.aimed"));
             if (state.Look is not { } look)
             {
-                PanelLayout.Note(ui, $"Aim at an object to pick it up{Key(PropHandKey.PickUp)}, copy it{Key(PropHandKey.Copy)} or place more of it{Key(PropHandKey.PlaceMore)}.");
+                PanelLayout.Note(ui, ShaperLocale.Get("props.panel.hands.aim_how", Key(PropHandKey.PickUp), Key(PropHandKey.Copy), Key(PropHandKey.PlaceMore)));
                 return;
             }
             Named(look.Icon, look.Name);
             switch (PanelButtonRow.Draw(ui, kit,
             [
-                new("Pick up" + Key(PropHandKey.PickUp) + "##props.hands.pick", Disabled: !look.CanMove),
-                new("Copy" + Key(PropHandKey.Copy) + "##props.hands.copy", Disabled: !look.CanCopy),
-                new("Place more" + Key(PropHandKey.PlaceMore) + "##props.hands.more", Disabled: !look.CanPlace),
+                new(ShaperLocale.Get("props.hints.pick_up_button") + Key(PropHandKey.PickUp) + "##props.hands.pick", Disabled: !look.CanMove),
+                new(ShaperLocale.Get("props.hints.copy") + Key(PropHandKey.Copy) + "##props.hands.copy", Disabled: !look.CanCopy),
+                new(ShaperLocale.Get("props.hints.place_more") + Key(PropHandKey.PlaceMore) + "##props.hands.more", Disabled: !look.CanPlace),
             ]))
             {
                 case 0: model.PickUp(copy: false); break;
@@ -277,8 +277,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
     }
 
     /// <summary>− slider +, the slider as wide as the region leaves (at most 300 units) so the + stays inside the card.</summary>
-    private static void Number(UiDraw ui, UiKit kit, string name, ref float value, float min, float max, float step)
+    private static void Number(UiDraw ui, UiKit kit, string id, string label, ref float value, float min, float max, float step)
     {
-        TabCardControls.Number(ui, kit, "props." + name, name + (name.StartsWith("Turn", StringComparison.Ordinal) || name.StartsWith("Tilt", StringComparison.Ordinal) ? " (degrees)" : " (metres)"), ref value, min, max, step);
+        TabCardControls.Number(ui, kit, "props." + id, label, ref value, min, max, step);
     }
 }

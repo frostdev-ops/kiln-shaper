@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0
+
+Needs Kiln 0.2.0-dev.32.23 or newer. Update both the server and every player's game.
+
+- **Kiln Shaper speaks Korean (한국어).** Shaper's menus, hints and messages follow the game's language, and a server
+  answers each player in their own language. The Korean texts are machine-drafted; corrections are welcome. Other
+  languages need only one more file in `locales/`.
+- **Kiln Shaper now ships as a single `.kiln` file.** Install or update it in one step: double-click it, drag it onto
+  the Kiln launcher, or copy it into `kiln/mods/`. Your settings and saved blueprints are kept. If you copied an older
+  Shaper in by hand, delete its `kiln-shaper` folder, or the old folder is used instead of the new file.
+- **Blueprints and copies can now be larger than about 4 million cells (needs Kiln 32.23).** `//bp save` and loading
+  a blueprint no longer stop at 4,194,304 cells; only an area too big to hold in one piece (about 2 billion cells) is
+  refused. A big blueprint can use more than your usual share of the server's blueprint memory: only your own older
+  blueprints make room for it, and the server owner's memory setting still applies.
+- **The Tab tool ring waits for you to move the mouse**, follows the pointer inside the game picture, and cancels when you let go in the centre or outside the tools.
+- **Choosing or copying a prop puts the other tool away**, so clicks work on the prop alone and the tool strip shows what you are really using.
+- **Dig, Smooth and Level now leave the material on empty ground cells as the game does**, without showing those invisible changes as blue repaints; this may help with dark patches on smoothed soil.
+- **Clear floating bits only also repairs leftover material on empty ground cells**, without reshaping connected ground or changing building blocks.
+
 ## 1.3.3: clean building blocks
 
 Needs Kiln 0.2.0-dev.32.18 or newer. Update the server (in single player, your game is the server).

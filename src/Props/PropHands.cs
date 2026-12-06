@@ -138,87 +138,85 @@ internal static class PropHands
     /// <summary>How far from the crosshair's hit the aimed object's own point may be.</summary>
     public const double LookMetres = 2;
 
-    /// <summary>The words for "moved by placing a fresh one" (owner-approved wording, work-49 12-04).</summary>
-    public const string MovedFresh = "Moved. It was put down fresh; it had nothing inside and no settings.";
-
     /// <summary>Why <paramref name="prop"/> can't be picked up (null: it can). <paramref name="target"/>: the spot it goes to,
     /// for the exact typed command; null for the aimed-object answer.</summary>
     public static string? MoveRefusal(OperationContext ctx, IPropWorld props, PlacedProp prop, WorldPosition? target, out string? brief)
     {
-        if (Kind(props, prop, "picked up", out brief) is { } kind) return kind;
-        if (!ctx.Grant.Props) { brief = "not allowed"; return "You can't change objects here."; }
+        string language = ctx.Language;
+        if (Kind(props, prop, HandVerb.PickUp, language, out brief) is { } kind) return kind;
+        if (!ctx.Grant.Props) { brief = ShaperLocale.In(language, "props.hands.brief.not_allowed"); return ShaperLocale.In(language, "props.hands.cant_change_here"); }
         if (props.MoveInPlaceAvailable) return null; // In place: its items, settings and holds stay with it.
-        if (Size(props, prop, "Shaper can't put it down again", out brief) is { } size) return size;
-        brief = "has settings";
+        if (Size(props, prop, false, language, out brief) is { } size) return size;
+        brief = ShaperLocale.In(language, "props.hands.brief.has_settings");
         bool chestLike = prop.TemplateName.Contains("Storage", StringComparison.OrdinalIgnoreCase) ||
             prop.TemplateName.Contains("Chest", StringComparison.OrdinalIgnoreCase) && !prop.TemplateName.Contains("Chestplate", StringComparison.OrdinalIgnoreCase);
         if (chestLike && !props.LootChestsAvailable || !props.NetworkHoldsAvailable)
         {
-            brief = "can't check";
-            return "This server can't check this object's settings right now, so it stays where it is. Try again later.";
+            brief = ShaperLocale.In(language, "props.hands.brief.cant_check");
+            return ShaperLocale.In(language, "props.hands.cant_check_settings");
         }
         var identity = props.IdentityState(prop.Entity);
         if ((identity & PropIdentityState.LootChest) != 0)
-            return "This is a set-up loot chest, and its settings wouldn't follow it: Kiln can't move things in place yet. Move it from the Chests tab, or clear its settings first.";
+            return ShaperLocale.In(language, "props.hands.loot_chest");
         if ((identity & PropIdentityState.AltarClass) != 0)
-            return "This altar has special settings that wouldn't follow it. Clear them before picking it up.";
+            return ShaperLocale.In(language, "props.hands.altar");
         if ((identity & PropIdentityState.NetworkHold) != 0)
-            return "This object is hidden from some players, and that wouldn't follow it. Clear that setting before picking it up.";
+            return ShaperLocale.In(language, "props.hands.hidden");
         switch (props.ItemsInside(prop.Entity))
         {
             case null:
-                brief = "can't check";
-                return "Shaper can't check this object for items right now, so it stays where it is. To move it anyway (anything inside may be lost), type: " +
-                    TypedMove(prop, target);
+                brief = ShaperLocale.In(language, "props.hands.brief.cant_check");
+                return ShaperLocale.In(language, "props.hands.cant_check_items", TypedMove(prop, target, language));
             case > 0:
-                brief = "has items";
-                return $"This {props.NameOf(prop)} has items in it, and Kiln can't move things in place yet, so picking it up would lose them. Empty it first, or move it by typing this (it is put down empty; Undo brings the items back): " +
-                    TypedMove(prop, target);
+                brief = ShaperLocale.In(language, "props.hands.brief.has_items");
+                return ShaperLocale.In(language, "props.hands.has_items", props.NameOf(prop), TypedMove(prop, target, language));
         }
         // The area edits' rule has the last word: whatever it leaves, a pick-up leaves too.
         var pick = AreaObjects.Classify(ctx, props, AreaObjectUse.Move, [prop]);
         if (pick.Taken.Length == 1) { brief = null; return null; }
-        brief = "protected";
-        return "This object can't be picked up." + pick.Note;
+        brief = ShaperLocale.In(language, "props.hands.brief.protected");
+        return ShaperLocale.In(language, "props.hands.cant_pick_up") + pick.Note;
     }
 
     /// <summary>Why <paramref name="prop"/> can't be copied (null: it can).</summary>
     public static string? CopyRefusal(OperationContext ctx, IPropWorld props, PlacedProp prop, out string? brief)
     {
-        if (Kind(props, prop, "copied", out brief) is { } kind) return kind;
-        if (!ctx.Grant.Props) { brief = "not allowed"; return "You can't place objects here."; }
-        if (Size(props, prop, "Shaper can't copy it", out brief) is { } size) return size;
+        string language = ctx.Language;
+        if (Kind(props, prop, HandVerb.Copy, language, out brief) is { } kind) return kind;
+        if (!ctx.Grant.Props) { brief = ShaperLocale.In(language, "props.hands.brief.not_allowed"); return ShaperLocale.In(language, "props.hands.cant_place_here"); }
+        if (Size(props, prop, true, language, out brief) is { } size) return size;
         var pick = AreaObjects.Classify(ctx, props, AreaObjectUse.Copy, [prop]);
         if (pick.Taken.Length == 1) { brief = null; return null; }
-        brief = "protected";
-        return "This object can't be copied." + pick.Note;
+        brief = ShaperLocale.In(language, "props.hands.brief.protected");
+        return ShaperLocale.In(language, "props.hands.cant_copy") + pick.Note;
     }
 
     /// <summary>Why Place more can't use <paramref name="prop"/>'s kind (null: it can).</summary>
     public static string? PlaceRefusal(OperationContext ctx, IPropWorld props, PlacedProp prop) =>
-        Kind(props, prop, "placed", out _) ?? (ctx.Grant.Props ? null : "You can't place objects here.");
+        Kind(props, prop, HandVerb.Place, ctx.Language, out _) ?? (ctx.Grant.Props ? null : ShaperLocale.In(ctx.Language, "props.hands.cant_place_here"));
 
     /// <summary>The size a copy or Place more uses: the object's own, else the usual size where Shaper can't place it.</summary>
     public static float PlaceSize(IPropWorld props, PlacedProp prop) =>
         PropScales.Uniform(prop.Scale) is { } size && (PropScales.IsNormal(size) || props.ScaleAvailable) ? (PropScales.IsNormal(size) ? 1 : size) : 1;
 
     /// <summary>What a copy leaves behind, in plain words (empty, or starting with a space).</summary>
-    public static string CopyNote(IPropWorld props, PlacedProp prop)
+    public static string CopyNote(IPropWorld props, PlacedProp prop, string? language)
     {
         string note = "";
-        if ((props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0) note += " The copy is a plain chest.";
-        if (props.ItemsInside(prop.Entity) > 0) note += " The copy is empty; the items stay in the original.";
+        if ((props.IdentityState(prop.Entity) & PropIdentityState.LootChest) != 0) note += " " + ShaperLocale.In(language, "props.hands.copy_plain_chest");
+        if (props.ItemsInside(prop.Entity) > 0) note += " " + ShaperLocale.In(language, "props.hands.copy_empty");
         return note;
     }
 
     /// <summary>Why <paramref name="point"/> is out of the player's reach (null: fine). No limit for admins, a caller with no
     /// player, or a player the server can't place (as the brush's reach).</summary>
-    public static string? OutOfReach(OperationContext ctx, WorldPosition point, string what)
+    public static string? OutOfReach(OperationContext ctx, WorldPosition point, bool spot)
     {
         if (ctx.Grant.Admin || ctx.Caller.Player.IsNone || ctx.Services is not { } services ||
             !services.Players.TryGetPosition(ctx.Caller.Player, out var me)) return null;
         double dx = point.X - me.X, dy = point.Y - me.Y, dz = point.Z - me.Z;
-        return dx * dx + dy * dy + dz * dz <= ReachMetres * ReachMetres ? null : $"{what} is too far from you. Move closer first.";
+        return dx * dx + dy * dy + dz * dz <= ReachMetres * ReachMetres ? null
+            : spot ? ShaperLocale.In(ctx.Language, "props.hands.spot_too_far") : ShaperLocale.In(ctx.Language, "props.hands.object_too_far");
     }
 
     /// <summary>Whether <paramref name="hit"/> is a nearby point on the player's aim ray (the server's own view of their aim),
@@ -252,31 +250,54 @@ internal static class PropHands
     }
 
     /// <summary>The exact command that moves <paramref name="prop"/> to <paramref name="target"/> anyway (losing its items).</summary>
-    public static string TypedMove(PlacedProp prop, WorldPosition? target)
+    public static string TypedMove(PlacedProp prop, WorldPosition? target, string? language = null)
     {
         static string M(double v) => Math.Round(v, 3).ToString("0.###", CultureInfo.InvariantCulture);
         var to = target ?? prop.Position;
         string line = $"/sh prop-move entity={prop.Entity.Value.ToString(CultureInfo.InvariantCulture)} dx={M(to.X - prop.Position.X)} dy={M(to.Y - prop.Position.Y)} dz={M(to.Z - prop.Position.Z)} confirm";
-        return target is null ? line + " (set dx, dy and dz to how far to move it, in metres)" : line;
+        return target is null ? ShaperLocale.In(language, "props.hands.typed_move_how", line) : line;
     }
 
-    private static string? Kind(IPropWorld props, PlacedProp prop, string done, out string? brief)
+    /// <summary>What a hand does with an object, for the sentences that say it can't.</summary>
+    private enum HandVerb { PickUp, Copy, Place }
+
+    private static string? Kind(IPropWorld props, PlacedProp prop, HandVerb verb, string? language, out string? brief)
     {
         brief = null;
-        if ((prop.Flags & PropFlags.Altar) != 0) return $"Flame Altars can't be {done}.";
+        if ((prop.Flags & PropFlags.Altar) != 0) return verb switch
+        {
+            HandVerb.PickUp => ShaperLocale.In(language, "props.hands.kind.altar_pick_up"),
+            HandVerb.Copy => ShaperLocale.In(language, "props.hands.kind.altar_copy"),
+            _ => ShaperLocale.In(language, "props.hands.kind.altar_place"),
+        };
         if (props.Catalogue.ResolveObject(prop.Template) is not null) return null;
-        brief = "protected";
-        return props.Catalogue.IsBlocked(prop.Template) ? $"This object is protected on this server, so it can't be {done}."
-            : $"Shaper doesn't know this kind of object, so it can't be {done}.";
+        brief = ShaperLocale.In(language, "props.hands.brief.protected");
+        return props.Catalogue.IsBlocked(prop.Template)
+            ? verb switch
+            {
+                HandVerb.PickUp => ShaperLocale.In(language, "props.hands.kind.blocked_pick_up"),
+                HandVerb.Copy => ShaperLocale.In(language, "props.hands.kind.blocked_copy"),
+                _ => ShaperLocale.In(language, "props.hands.kind.blocked_place"),
+            }
+            : verb switch
+            {
+                HandVerb.PickUp => ShaperLocale.In(language, "props.hands.kind.unknown_pick_up"),
+                HandVerb.Copy => ShaperLocale.In(language, "props.hands.kind.unknown_copy"),
+                _ => ShaperLocale.In(language, "props.hands.kind.unknown_place"),
+            };
     }
 
-    private static string? Size(IPropWorld props, PlacedProp prop, string cant, out string? brief)
+    private static string? Size(IPropWorld props, PlacedProp prop, bool copy, string? language, out string? brief)
     {
         brief = null;
-        if (PropScales.Uniform(prop.Scale) is not { } size) { brief = "stretched"; return $"This object is stretched unevenly, so {cant}."; }
+        if (PropScales.Uniform(prop.Scale) is not { } size)
+        {
+            brief = ShaperLocale.In(language, "props.hands.brief.stretched");
+            return copy ? ShaperLocale.In(language, "props.hands.stretched_copy") : ShaperLocale.In(language, "props.hands.stretched_put");
+        }
         if (PropScales.IsNormal(size) || props.ScaleAvailable) return null;
-        brief = "resized";
-        return "This object has a different size, and this server can't place objects at a different size.";
+        brief = ShaperLocale.In(language, "props.hands.brief.resized");
+        return ShaperLocale.In(language, "props.hands.resized");
     }
 
     private static bool Visible(IPropWorld props, PlacedProp p) =>
@@ -299,9 +320,10 @@ public sealed class PutBackPropOperation : IShaperOperation
     public OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
         refusal = context.Args.GetString("drop") is { Length: > 0 and <= 64 } ? null
-            : OperationOutcome.Refused(RefusalCode.BadArguments, "Nothing is in your hands.");
+            : OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "props.hands.empty"));
         return OperationFootprint.None;
     }
     public Task<OperationOutcome> RunAsync(OperationContext context) => Task.FromResult(OperationOutcome.Done(
-        PropEditOperation.ForgetHeld(context.State, context.Args.GetString("drop")) ? "Put back. It stays where it was." : "Put back."));
+        PropEditOperation.ForgetHeld(context.State, context.Args.GetString("drop")) ? ShaperLocale.In(context.Language, "props.hands.put_back_stays")
+            : ShaperLocale.In(context.Language, "props.hands.put_back")));
 }

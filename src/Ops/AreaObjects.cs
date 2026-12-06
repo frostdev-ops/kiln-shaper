@@ -117,14 +117,15 @@ internal static class AreaObjects
             candidates.Add(p);
         }
         bool changes = use != AreaObjectUse.Copy;
+        string l = ctx.Language;
         string note = guarded == 0 ? "" : changes
-            ? Sentence(guarded, " Flame Altar or protected object was left in place.", " Flame Altars or protected objects were left in place.")
-            : Sentence(guarded, " Flame Altar or protected object was left out.", " Flame Altars or protected objects were left out.");
+            ? Sentence(guarded, ShaperLocale.In(l, "ops.objects.guarded_kept_one", guarded), ShaperLocale.In(l, "ops.objects.guarded_kept_other", guarded))
+            : Sentence(guarded, ShaperLocale.In(l, "ops.objects.guarded_left_out_one", guarded), ShaperLocale.In(l, "ops.objects.guarded_left_out_other", guarded));
         if (candidates.Count == 0) return new([], note);
         if (!ctx.Grant.Props)
-            return new([], changes ? " Objects stayed where they are: you can't change objects here." : " Objects were left out: you can't place objects here.");
+            return new([], " " + (changes ? ShaperLocale.In(l, "ops.objects.no_props_change") : ShaperLocale.In(l, "ops.objects.no_props_place")));
         if (use == AreaObjectUse.Remove && (ctx.Request.Flags & RequestFlags.Temporary) != 0)
-            return new([], note + " Objects stayed where they are: a temporary edit doesn't remove them.");
+            return new([], note + " " + ShaperLocale.In(l, "ops.objects.temporary_keeps"));
 
         bool confirmed = Confirmed(ctx);
         int special = 0, uneven = 0, sized = 0, full = 0, unknown = 0, emptied = 0, copiedFull = 0, lostStretch = 0, lostSize = 0;
@@ -157,31 +158,25 @@ internal static class AreaObjects
         }
 
         if (special > 0)
-            note += Sentence(special, " object with special settings stayed where it is; clear its settings to include it.",
-                " objects with special settings stayed where they are; clear their settings to include them.");
+            note += Sentence(special, ShaperLocale.In(l, "ops.objects.special_kept_one", special), ShaperLocale.In(l, "ops.objects.special_kept_other", special));
         if (uneven > 0)
             note += changes
-                ? Sentence(uneven, " object stretched unevenly stayed where it is: Shaper can't place that shape again.",
-                    " objects stretched unevenly stayed where they are: Shaper can't place that shape again.")
-                : Sentence(uneven, " object stretched unevenly was left out: Shaper can't place that shape.",
-                    " objects stretched unevenly were left out: Shaper can't place that shape.");
+                ? Sentence(uneven, ShaperLocale.In(l, "ops.objects.uneven_kept_one", uneven), ShaperLocale.In(l, "ops.objects.uneven_kept_other", uneven))
+                : Sentence(uneven, ShaperLocale.In(l, "ops.objects.uneven_left_out_one", uneven), ShaperLocale.In(l, "ops.objects.uneven_left_out_other", uneven));
         if (sized > 0)
             note += changes
-                ? Sentence(sized, " resized object stayed where it is: this server can't place objects at a different size.",
-                    " resized objects stayed where they are: this server can't place objects at a different size.")
-                : Sentence(sized, " resized object was left out: this server can't place objects at a different size.",
-                    " resized objects were left out: this server can't place objects at a different size.");
+                ? Sentence(sized, ShaperLocale.In(l, "ops.objects.resized_kept_one", sized), ShaperLocale.In(l, "ops.objects.resized_kept_other", sized))
+                : Sentence(sized, ShaperLocale.In(l, "ops.objects.resized_left_out_one", sized), ShaperLocale.In(l, "ops.objects.resized_left_out_other", sized));
         note += ItemsNote(ctx, full, unknown);
         if (emptied > 0)
-            note += emptied == 1 ? " Removing 1 container takes the items in it too; Undo brings the items back."
-                : string.Create(CultureInfo.InvariantCulture, $" Removing {emptied:N0} containers takes the items in them too; Undo brings the items back.");
-        if (copiedFull > 0) note += " Containers are copied empty; their items stay in the originals.";
+            note += Sentence(emptied, ShaperLocale.In(l, "ops.objects.emptied_one", emptied), ShaperLocale.In(l, "ops.objects.emptied_other", emptied));
+        if (copiedFull > 0) note += " " + ShaperLocale.In(l, "ops.objects.copied_empty");
         if (lostStretch > 0)
-            note += Sentence(lostStretch, " object stretched unevenly comes back unstretched if you undo.",
-                " objects stretched unevenly come back unstretched if you undo.");
+            note += Sentence(lostStretch, ShaperLocale.In(l, "ops.objects.undo_unstretched_one", lostStretch),
+                ShaperLocale.In(l, "ops.objects.undo_unstretched_other", lostStretch));
         if (lostSize > 0)
-            note += Sentence(lostSize, " resized object comes back at the normal size if you undo: this server can't place objects at a different size.",
-                " resized objects come back at the normal size if you undo: this server can't place objects at a different size.");
+            note += Sentence(lostSize, ShaperLocale.In(l, "ops.objects.undo_normal_size_one", lostSize),
+                ShaperLocale.In(l, "ops.objects.undo_normal_size_other", lostSize));
         return new(taken.ToArray(), note);
     }
 
@@ -190,37 +185,37 @@ internal static class AreaObjects
     /// the removal (<see cref="PropRemoval.HoldsItems"/>, <see cref="PropRemoval.ItemsUnreadable"/>).</summary>
     public static string ItemsNote(OperationContext ctx, int full, int unknown)
     {
-        string note = "";
+        string note = "", l = ctx.Language;
         if (full > 0)
-            note += Sentence(full, " container with items stayed where it is: removing it destroys its items.",
-                " containers with items stayed where they are: removing them destroys their items.");
+            note += Sentence(full, ShaperLocale.In(l, "ops.objects.full_kept_one", full), ShaperLocale.In(l, "ops.objects.full_kept_other", full));
         if (unknown > 0)
-            note += Sentence(unknown, " object stayed where it is: Shaper can't check it for items right now.",
-                " objects stayed where they are: Shaper can't check them for items right now.");
-        if (full + unknown > 0) note += $" To remove {(full + unknown == 1 ? "it" : "them")} anyway: {ConfirmLine(ctx)}";
+            note += Sentence(unknown, ShaperLocale.In(l, "ops.objects.unchecked_kept_one", unknown), ShaperLocale.In(l, "ops.objects.unchecked_kept_other", unknown));
+        if (full + unknown > 0)
+            note += " " + (full + unknown == 1 ? ShaperLocale.In(l, "ops.objects.remove_anyway_one", ConfirmLine(ctx))
+                : ShaperLocale.In(l, "ops.objects.remove_anyway_other", ConfirmLine(ctx)));
         return note;
     }
 
     /// <summary>A cut or move goes whole or not at all: the words when Kiln 32.18 kept one of its objects at the removal
     /// (<paramref name="kept"/>), before the put-back's words; <see cref="GoAheadLine"/> follows them.</summary>
-    public static string KeptFailure(PropRemoval kept) => kept == PropRemoval.HoldsItems
-        ? "A container got items in the meantime, and removing it would destroy them."
-        : "Shaper can't check an object for items right now.";
+    public static string KeptFailure(PropRemoval kept, string? language) => kept == PropRemoval.HoldsItems
+        ? ShaperLocale.In(language, "ops.objects.got_items")
+        : ShaperLocale.In(language, "ops.objects.cant_check_items");
 
     /// <summary>The command that goes ahead with what the items check stopped.</summary>
-    public static string GoAheadLine(OperationContext ctx) => " To go ahead anyway: " + ConfirmLine(ctx);
+    public static string GoAheadLine(OperationContext ctx) => " " + ShaperLocale.In(ctx.Language, "ops.objects.go_ahead", ConfirmLine(ctx));
 
     /// <summary>The most objects one edit may change for the caller's group (0: no limit), or a refusal past it.</summary>
     public static OperationOutcome? OverLimit(OperationContext ctx, int count)
     {
         return PropLimits.Over(ctx, count, out int limit)
-            ? OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"This would change {count:N0} objects; your limit is {limit:N0} per edit. Add props=no to leave objects alone."))
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.objects.over_limit", count, limit))
             : null;
     }
 
-    /// <summary>"1 object" or "3 objects".</summary>
-    public static string Objects(int n) => n == 1 ? "1 object" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} objects");
+    /// <summary>"1 object" or "3 objects", in <paramref name="language"/> (the player's).</summary>
+    public static string Objects(string? language, int n) =>
+        n == 1 ? ShaperLocale.In(language, "ops.objects.count_one", n) : ShaperLocale.In(language, "ops.objects.count_other", n);
 
     /// <summary>The command to type to go ahead: the same words, the same switches and <c>confirm</c>.</summary>
     public static string ConfirmLine(OperationContext ctx)
@@ -236,6 +231,6 @@ internal static class AreaObjects
     private static bool IsConfirmWord(KeyValuePair<string, string> p) =>
         p.Key.StartsWith('#') && p.Value.Equals("confirm", StringComparison.OrdinalIgnoreCase);
 
-    private static string Sentence(int n, string one, string many) =>
-        n == 1 ? " 1" + one : string.Create(CultureInfo.InvariantCulture, $" {n:N0}") + many;
+    // A sentence that follows another: the one-object text or the many-objects text (both already in the player's language).
+    private static string Sentence(int n, string one, string many) => " " + (n == 1 ? one : many);
 }

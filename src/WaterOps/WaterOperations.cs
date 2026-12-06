@@ -38,8 +38,9 @@ public static class WaterIds
     /// <see cref="Fill"/>).</summary>
     public static IReadOnlyList<string> MaterialOps { get; } = ["set", "fill"];
 
-    /// <summary>What help and the panel say to a player without the water nodes.</summary>
-    public const string NoPermission = "You don't have permission for water.";
+    /// <summary>What help and the panel say to a player without the water nodes, in <paramref name="language"/>
+    /// (<c>water.no_permission</c>).</summary>
+    public static string NoPermissionIn(string? language) => ShaperLocale.In(language, "water.no_permission");
 
     /// <summary>Take water away: <c>//drain</c>.</summary>
     public const string DrainNode = "shaper.water.drain";
@@ -112,8 +113,8 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// <summary>True when it takes water away.</summary>
     protected abstract bool Drains { get; }
 
-    /// <summary>The history label: "Water: 412 columns".</summary>
-    protected abstract string Label(int columns);
+    /// <summary>The history label in <paramref name="language"/> (the player's): "Water: 412 columns".</summary>
+    protected abstract string Label(string? language, int columns);
 
     /// <summary>The area, before the checks. <paramref name="frozen"/> is the start a preview pinned.</summary>
     protected abstract Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal);
@@ -128,7 +129,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         targets.Remove(ctx);
         if (!Services.Water.Available)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeeds);
+            refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperKilnVersion.WaterNeedsIn(ctx.Language));
             return OperationFootprint.None;
         }
         CellPos? frozen = null;
@@ -137,7 +138,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             if (ctx.State.Extra.GetValueOrDefault(PreviewKey) is not WaterPreview saved || saved.Token != token || saved.Operation != Id ||
                 saved.Fingerprint != Fingerprint(ctx) || saved.Expires < Environment.TickCount64)
             {
-                refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That water preview is out of date. Preview it again.");
+                refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.preview_out_of_date"));
                 return OperationFootprint.None;
             }
             frozen = saved.Start;
@@ -150,37 +151,37 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// <inheritdoc/>
     public sealed override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
-        if (!targets.TryGetValue(ctx, out var target)) return OperationOutcome.Refused(RefusalCode.BadArguments, "Choose the area and try again.");
+        if (!targets.TryGetValue(ctx, out var target)) return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.choose_area"));
         targets.Remove(ctx);
         var (work, refusal) = await Plan(ctx, target);
         if (work is null) return refusal!;
         int columns = WaterSpans.Columns(work.Spans);
         if (columns == 0)
-            return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? "There's nothing to drain there." : "There's no open space for water there.");
+            return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? ShaperLocale.In(ctx.Language, "water.nothing_to_drain") : ShaperLocale.In(ctx.Language, "water.no_open_space"));
         // Kiln.Water has no caps of its own: the player's tier limits how much one water edit may change (0: no limit).
         int limit = Limits(ctx).WaterColumnsPerEdit;
         if (limit > 0 && columns > limit)
-            return OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"That's {columns:N0} columns of water. You can change up to {limit:N0} in one water edit. Choose a smaller area."));
+            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_many_columns", columns, limit));
         bool undoOff = ctx.Grant.HistoryEntries <= 0;
-        string would = Would(columns, work.Cells);
+        string would = Would(ctx.Language, columns, work.Cells);
         if (ctx.PreviewOnly)
         {
             string token = Guid.NewGuid().ToString("N");
             ctx.State.Extra[PreviewKey] = new WaterPreview(token, Id, Fingerprint(ctx), target.Start, Environment.TickCount64 + PreviewLifetimeMs);
-            var data = PreviewMarkers.Box(WaterSpans.Bounds(work.Spans), ctx.World, DisplayName).Set(Keys.Token, token).Set("columns", columns);
+            var data = PreviewMarkers.Box(WaterSpans.Bounds(work.Spans), ctx.World, OperationText.Name(this, ctx.Language)).Set(Keys.Token, token).Set("columns", columns);
             if (work.Cells >= 0) data.Set("cells", work.Cells);
-            return OperationOutcome.Done(would + (undoOff ? " It can't be undone on this server." : " Nothing has changed yet."), data: data);
+            return OperationOutcome.Done(would + " " + (undoOff ? ShaperLocale.In(ctx.Language, "water.preview_cant_undo")
+                : ShaperLocale.In(ctx.Language, "water.preview_nothing_yet")), data: data);
         }
         if (undoOff && ctx.Caller.FromCommand && !Confirmed(ctx))
-            return OperationOutcome.Done($"{would} Undo is off on this server, so it can't be undone. To do it: {ConfirmationLine(ctx)}");
+            return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "water.confirm_undo_off", would, ConfirmationLine(ctx)));
         if (ctx.Args.Has(Keys.Token)) ctx.State.Extra.Remove(PreviewKey);
         return await Apply(ctx, work.Spans, columns, undoOff);
     }
 
     private async Task<OperationOutcome> Apply(OperationContext ctx, IReadOnlyList<CellBox> spans, int columns, bool undoOff)
     {
-        string label = Label(columns);
+        string label = Label(ctx.Language, columns);
         bool admin = ctx.Grant.Admin;
         var player = ctx.Caller.Player;
         var guard = Services.Guard;
@@ -201,9 +202,9 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             if (!await drain.Scan(Services.Water.HasWater, ctx.NextTick, ctx.Cancel))
             {
                 ctx.Progress(ShaperJobState.Done, 0, columns, label);
-                return OperationOutcome.Refused(RefusalCode.Failed, "Canceled. Nothing was changed.");
+                return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed"));
             }
-            if (!drain.AnyWater) return OperationOutcome.Refused(RefusalCode.Nothing, "There was no water to drain there.");
+            if (!drain.AnyWater) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.no_water_drained"));
         }
         var pour = Drains ? null : DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep, bottomUp: true);
         var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, admin || ctx.Grant.Bases,
@@ -214,7 +215,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         {
             Services.Log($"Kiln Shaper {Id}: the water edit couldn't start: {e.Message}");
             return OperationOutcome.Refused(RefusalCode.Unavailable, Services.Water.Available
-                ? "Water editing isn't available right now. Try again in a moment." : ShaperKilnVersion.WaterNeeds);
+                ? ShaperLocale.In(ctx.Language, "water.unavailable_now") : ShaperKilnVersion.WaterNeedsIn(ctx.Language));
         }
         Pass pass;
         long journal;
@@ -225,29 +226,34 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         }
         var (added, removed, done, why, canceled) = pass;
         // Kiln named the entry for the planned columns when it began; name it for the columns done.
-        if (done != columns) Services.HistoryLabels.Rename(journal, Label(done));
+        if (done != columns) Services.HistoryLabels.Rename(journal, Label(ctx.Language, done));
         ctx.Progress(ShaperJobState.Done, done, columns, label);
         double volume = Drains ? removed : added;
         long cells = (long)Math.Ceiling(volume);
-        string back = undoOff ? "Undo is off on this server." : Drains ? "//undo puts back what hasn't been refilled since." : "//undo takes back what's still there.";
-        string what = Drains ? $"drained {WaterWords.Volume(volume)} from {WaterWords.Columns(done)}" : $"{WaterWords.Volume(volume)} went into {WaterWords.Columns(done)}";
+        string lang = ctx.Language;
+        string back = undoOff ? ShaperLocale.In(lang, "water.back.undo_off") : Drains ? ShaperLocale.In(lang, "water.back.drain")
+            : ShaperLocale.In(lang, "water.back.pour");
+        string what = Drains ? ShaperLocale.In(lang, "water.what.drained", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done))
+            : ShaperLocale.In(lang, "water.what.poured", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done));
         if (canceled)
-            return OperationOutcome.Refused(RefusalCode.Failed, volume > 0 ? $"Canceled after {done:N0} of {columns:N0} columns: {what}. {back}" : "Canceled. Nothing was changed.");
+            return OperationOutcome.Refused(RefusalCode.Failed, volume > 0 ? ShaperLocale.In(lang, "water.canceled_after", done, columns, what, back)
+                : ShaperLocale.In(lang, "errors.canceled_nothing_changed"));
         if (why.Length > 0)
         {
             Services.Log($"Kiln Shaper {Id} for {ctx.Caller.Name}: Kiln.Water stopped: {why}");
-            string plain = WaterWords.Plain(why);
-            return OperationOutcome.Refused(RefusalCode.WorldRefused, volume > 0 ? $"{plain} Before that, {what}. {back}" : $"{plain} Nothing was changed.");
+            string plain = WaterWords.Plain(lang, why);
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, volume > 0 ? ShaperLocale.In(lang, "water.refused_before", plain, what, back)
+                : ShaperLocale.In(lang, "water.refused_nothing", plain));
         }
         if (volume <= 0)
-            return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? "There was no water to drain there."
-                : "There was no room for more water there: it's already full of water or solid.");
+            return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? ShaperLocale.In(lang, "water.no_water_drained")
+                : ShaperLocale.In(lang, "water.no_room"));
         var data = new ShaperArgs().Set("columns", done).Set("water", Math.Round(volume, 2));
         string text = Drains
-            ? $"Drained {WaterWords.Volume(volume)} from {WaterWords.Columns(done)}. Lakes and rivers can flow back in. {back}"
-            : $"Water: {WaterWords.Volume(volume)} in {WaterWords.Columns(done)}. Water flows, so some may spread past the area. {back}";
+            ? ShaperLocale.In(lang, "water.drained", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back)
+            : ShaperLocale.In(lang, "water.poured", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back);
         if (ctx.Edit.Temporary)
-            text += " It's temporary: gone after a restart, except inside bases and kept areas, where the game saves water anyway.";
+            text += " " + ShaperLocale.In(lang, "water.temporary");
         return OperationOutcome.Done(text, cells, journal, data);
     }
 
@@ -331,8 +337,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// span per row) with the request pipeline's own words; null when it fits.</summary>
     protected static OperationOutcome? OverLimit(OperationContext ctx, Selections.ISelection s) =>
         ctx.Grant.MaxCells > 0 && s.CellCount > ctx.Grant.MaxCells
-            ? OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"That's {s.CellCount:N0} cells. You can change up to {ctx.Grant.MaxCells:N0} at once."))
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.over_limit", s.CellCount, ctx.Grant.MaxCells))
             : null;
 
     /// <summary>The refusal for an area taller than the tier's <c>WaterMaxHeight</c> (0: no limit), or null.</summary>
@@ -340,17 +345,17 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     {
         int limit = Limits(ctx).WaterMaxHeight;
         return limit > 0 && cells > limit
-            ? OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"That's {cells:N0} cells tall. You can change water up to {limit:N0} cells tall in one edit. Choose a smaller area."))
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_tall", cells, limit))
             : null;
     }
 
-    /// <summary>What it would do, for previews and the confirmation.</summary>
-    protected virtual string Would(int columns, long cells) => Drains
-        ? $"Drain would clear the water in {WaterWords.Columns(columns)}."
+    /// <summary>What it would do, for previews and the confirmation, in <paramref name="language"/>.</summary>
+    protected virtual string Would(string? language, int columns, long cells) => Drains
+        ? ShaperLocale.In(language, "water.would.drain", WaterWords.Columns(language, columns))
         : cells >= 0
-            ? string.Create(CultureInfo.InvariantCulture, $"Water would fill up to {cells:N0} empty cell{(cells == 1 ? "" : "s")} in {WaterWords.Columns(columns)}.")
-            : $"Water would fill {WaterWords.Columns(columns)}.";
+            ? cells == 1 ? ShaperLocale.In(language, "water.would.fill_cells_one", cells, WaterWords.Columns(language, columns))
+                : ShaperLocale.In(language, "water.would.fill_cells_other", cells, WaterWords.Columns(language, columns))
+            : ShaperLocale.In(language, "water.would.fill", WaterWords.Columns(language, columns));
 
     /// <summary>The request without its token and confirmation, and the selection it uses: what a preview binds.</summary>
     private string Fingerprint(OperationContext ctx)
@@ -411,13 +416,13 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         if (ctx.Args.Get("pos") is { } pinned)
         {
             if (ShaperArgs.TryParseCell(pinned, out var cell)) return cell;
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "pos= must be a cell: x,y,z.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.pos_not_a_cell"));
             return null;
         }
         if (ctx.Services?.Players is { } players && players.TryGetPosition(ctx.Caller.Player, out var feet))
             // a quarter cell up: standing exactly on the ground is the air cell above it
             return ctx.World.CellOf(new WorldPosition(feet.X, feet.Y + ctx.World.CellSize / 4, feet.Z));
-        refusal = OperationOutcome.Refused(RefusalCode.Unavailable, "Kiln Shaper can't tell where you are right now. Try again in a moment.");
+        refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.where_are_you"));
         return null;
     }
 }
@@ -449,7 +454,7 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
     protected override bool Drains => false;
 
     /// <inheritdoc/>
-    protected override string Label(int columns) => "Water: " + WaterWords.Columns(columns);
+    protected override string Label(string? language, int columns) => ShaperLocale.In(language, "water.label.water", WaterWords.Columns(language, columns));
 
     /// <inheritdoc/>
     protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
@@ -458,7 +463,7 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
         if (ctx.Selection is not { } s) return null;
         if (ctx.Args.Has(Ids.Mask))
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "Water fills every open cell in the selection. It can't use a mask.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.set.no_mask"));
             return null;
         }
         if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
@@ -491,7 +496,7 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
             if (!cuboid && !s.Contains(new CellPos(box.X + i % box.SizeX, box.Y + i / box.SizeX % box.SizeY, box.Z + i / (box.SizeX * box.SizeY)))) continue;
             open++;
         }
-        if (open == 0) return (null, OperationOutcome.Refused(RefusalCode.Nothing, "There's no open space for water in the selection: it's all ground or blocks."));
+        if (open == 0) return (null, OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.set.no_open_space")));
         return (new Work(spans, open), null);
     }
 }
@@ -523,14 +528,14 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
     protected override bool Drains => false;
 
     /// <inheritdoc/>
-    protected override string Label(int columns) => "Water: " + WaterWords.Columns(columns);
+    protected override string Label(string? language, int columns) => ShaperLocale.In(language, "water.label.water", WaterWords.Columns(language, columns));
 
     /// <inheritdoc/>
     protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
     {
         if (!Number(ctx, Ids.Radius, 0, DefaultRadius, 1, MaxRadius, out int radius, out _))
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "The radius must be a whole number from 1 up.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.radius_from_1"));
             return null;
         }
         // The depth is the water's height: the tier's WaterMaxHeight bounds it (0: only the read limit below does).
@@ -538,7 +543,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
         if (!Number(ctx, FillHoleOperation.DepthKey, 1, Math.Min(radius, maxDepth), 1, maxDepth, out int depth, out _))
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, height > 0
-                ? $"The depth must be a whole number from 1 to {height}." : "The depth must be a whole number from 1 up.");
+                ? ShaperLocale.In(ctx.Language, "water.fill.depth_range", height) : ShaperLocale.In(ctx.Language, "water.fill.depth_from_1"));
             return null;
         }
         if (StartOf(ctx, frozen, out refusal) is not { } start) return null;
@@ -546,12 +551,12 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
         try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
         catch (OverflowException)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That's past the edge of the world.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.past_edge"));
             return null;
         }
         if (box.Count > Array.MaxLength)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, "That reaches too far to look at in one piece. Use a smaller radius or depth.");
+            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far"));
             return null;
         }
         return new Target(box, 0, start, null) { Radius = radius, Depth = depth };
@@ -565,10 +570,10 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
         try { voxels = await CellIo.ReadAsync(ctx, target.Box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
-            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read (is it loaded?). Nothing was changed."));
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.fill.unreadable_loaded")));
         }
         if (voxels.Length != target.Box.Count)
-            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, "That part of the world couldn't be read. Nothing was changed."));
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.fill.unreadable")));
         await ctx.NextTick();
         ctx.Cancel.ThrowIfCancellationRequested();
         var volume = KernelOperation.Volume(target.Box, voxels, KernelOperation.Asks(ctx.World));
@@ -576,13 +581,12 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
         var flood = FloodFill.Run(volume, start.ToCore(), target.Radius, target.Depth, new SinglePattern(CoreCell.Of(1)), max);
         if (flood.StartBlocked)
             return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
-                "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want the water to reach."));
+                ShaperLocale.In(ctx.Language, "water.fill.inside_solid")));
         if (flood.TooMany)
-            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"That would fill more than {max:N0} cells. Use a smaller radius or depth.")));
+            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_many_cells", max)));
         if (flood.Changes.Count == 0)
             return (null, OperationOutcome.Refused(RefusalCode.Nothing,
-                "There's no hole below you to fill here. Stand at the edge of the hole, at the height you want the water to reach."));
+                ShaperLocale.In(ctx.Language, "water.fill.no_hole")));
         return (new Work(WaterSpans.OfCells(flood.Changes.Select(c => c.Position.ToKiln())), flood.Changes.Count), null);
     }
 }
@@ -609,7 +613,7 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
     protected override bool Drains => true;
 
     /// <inheritdoc/>
-    protected override string Label(int columns) => "Drain water: " + WaterWords.Columns(columns);
+    protected override string Label(string? language, int columns) => ShaperLocale.In(language, "water.label.drain", WaterWords.Columns(language, columns));
 
     /// <inheritdoc/>
     protected override Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal)
@@ -620,16 +624,16 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
         if (!Number(ctx, Ids.Radius, 0, 0, 1, maxRadius, out int radius, out bool given))
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments,
-                height <= 0 ? "The radius must be a whole number from 1 up."
-                : maxRadius >= 1 ? $"The radius must be a whole number from 1 to {maxRadius}."
-                : $"You can change water up to {height} cells tall in one edit, too little for a round area. Select an area to drain instead.");
+                height <= 0 ? ShaperLocale.In(ctx.Language, "water.radius_from_1")
+                : maxRadius >= 1 ? ShaperLocale.In(ctx.Language, "water.drain.radius_range", maxRadius)
+                : ShaperLocale.In(ctx.Language, "water.drain.too_short", height));
             return null;
         }
         if (!given)
         {
             if (ctx.Selection is not { } s)
             {
-                refusal = OperationOutcome.Refused(RefusalCode.NoSelection, "Select an area first, or give a radius around you: /sh drain 6.");
+                refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "water.drain.no_selection"));
                 return null;
             }
             if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
@@ -642,8 +646,7 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
         double inside = 2.0 * Math.Floor(radius / Math.Sqrt(2)) + 1;
         if (max > 0 && inside * inside * (2.0 * radius + 1) > max)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, string.Create(CultureInfo.InvariantCulture,
-                $"That's more than {max:N0} cells, as much as you can change at once. Use a smaller radius."));
+            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.drain.too_many_cells", max));
             return null;
         }
         if (StartOf(ctx, frozen, out refusal) is not { } start) return null;
@@ -651,7 +654,7 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
         try { disc = WaterSpans.Disc(start, radius); }
         catch (OverflowException)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, "That's past the edge of the world.");
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.past_edge"));
             return null;
         }
         long cells = disc.Sum(d => d.Count);
@@ -682,7 +685,7 @@ public sealed class WaterStatusOperation(ShaperServices services) : ShaperOperat
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
         bool on = services.Water.Available;
-        string text = on ? "Water editing works on this server." : ShaperKilnVersion.WaterNeeds;
+        string text = on ? ShaperLocale.In(ctx.Language, "water.status.works") : ShaperKilnVersion.WaterNeedsIn(ctx.Language);
         // The panel greys the Water tile and Drain for a player without the node (the server still checks every edit).
         return Done(text, new ShaperArgs().Set("available", on).Set("text", text)
             .Set("fill", ctx.Has(WaterIds.FillNode)).Set("drain", ctx.Has(WaterIds.DrainNode)));

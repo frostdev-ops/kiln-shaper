@@ -62,6 +62,11 @@ public sealed class PlayerShaperState
     /// <summary>The protocol the player's client said hello with (0: no hello, a command-only player).</summary>
     public int Protocol { get; set; }
 
+    /// <summary>The game language the player's client said (<see cref="ShaperLanguage"/>, a normalized tag such as
+    /// <c>"ko-kr"</c>); null when it never said one (an older client, a typed command only): English. What the server
+    /// sends this player is in this language (<c>ShaperLocale.In</c>).</summary>
+    public string? Language { get; set; }
+
     /// <summary>Corner 1.</summary>
     public CellPos? Pos1 { get; private set; }
 

@@ -168,12 +168,58 @@ public static class EditOperations
     /// <summary>Removes only detached components of near-empty terrain. Connected terrain, buildings, material-only air
     /// and components whose support extends beyond the read snapshot are unchanged. Does not smooth the surface.</summary>
     public static List<CellChange> ClearFragments(CellVolume volume, Selection selection, CellMask mask) =>
-        ComputeTerrain(volume, selection, mask, (_, c) => c);
+        ComputeTerrain(volume, selection, mask, (_, c) => c, emptyCells: false);
+
+    /// <summary>The shape-preserving ground repair (Smooth area, fragments=yes): <see cref="ClearFragments"/>, plus the
+    /// material left on empty terrain cells (fill 0) reset the way the game leaves it: an empty cell right above ground
+    /// carries that ground's material; an empty cell with a material that touches nothing (no matter in its 26 neighbours,
+    /// all of them read) becomes plain air. Other empty cells, buildings, connected terrain and components whose support
+    /// extends beyond the read snapshot are unchanged. No fill changes except the removed fragments. Neighbours are judged
+    /// after the fragments go, so an empty cell never takes a removed fragment's material.</summary>
+    public static List<CellChange> RepairGround(CellVolume volume, Selection selection, CellMask mask)
+    {
+        ArgumentNullException.ThrowIfNull(volume); ArgumentNullException.ThrowIfNull(selection); ArgumentNullException.ThrowIfNull(mask);
+        var fragments = new TerrainFragments(volume.Bounds, p => volume[p]);
+        // The repaired neighbour, null beyond the snapshot (unknown).
+        Cell? Repaired(CellPos p, CellPos offset)
+        {
+            if (!p.TryOffset(offset, out var q) || !volume.Bounds.Contains(q)) return null;
+            var c = volume[q];
+            return TerrainFragments.NearEmpty(c) && selection.Contains(q) && mask.Matches(volume, q, c) && fragments.Detached(q) ? Cell.Air : c;
+        }
+        return Compute(volume, selection, mask, (p, c) =>
+        {
+            if (TerrainFragments.NearEmpty(c)) return fragments.Detached(p) ? Cell.Air : c;
+            return c.Fill == 0 && c.Material < 128 ? EmptyCellMaterial(p, c, Repaired) : c;
+        }, mayChangeAll: false);
+    }
+
+    /// <summary>One empty terrain cell (fill 0, material 0–127) of <see cref="RepairGround"/>: the material of the
+    /// terrain right below it, plain air when it touches nothing, else unchanged. Never adds fill.</summary>
+    internal static Cell EmptyCellMaterial(CellPos p, Cell c, Func<CellPos, CellPos, Cell?> repaired)
+    {
+        if (repaired(p, Face.Down.Offset()) is { Class: MaterialClass.Terrain } below) return new Cell(below.Material);
+        if (c.Material == 0) return c;
+        foreach (var offset in AllNeighbours)
+            if (repaired(p, offset) is not { IsAir: true }) return c;
+        return Cell.Air;
+    }
+
+    private static readonly CellPos[] AllNeighbours =
+        (from z in Enumerable.Range(-1, 3)
+         from y in Enumerable.Range(-1, 3)
+         from x in Enumerable.Range(-1, 3)
+         where x != 0 || y != 0 || z != 0
+         select new CellPos(x, y, z)).ToArray();
 
     /// <summary>Density edits remove detached fill 1–40 components from their proposed result. Neighbours see the whole
-    /// selection's proposed values, even when Compute visits only one slab. Masks and zero-strength soft edges stay put.</summary>
+    /// selection's proposed values, even when Compute visits only one slab. Masks and zero-strength soft edges stay put.
+    /// With <paramref name="emptyCells"/>, a cell the edit empties keeps its material at fill 0, as the game and Kiln leave
+    /// it, and an empty cell the edit empties or whose cell below it changes gets <see cref="EmptyCellMaterial"/> of the
+    /// result (right above ground: the ground's material; touching nothing: plain air), so <see cref="RepairGround"/>
+    /// finds nothing to change there afterwards.</summary>
     internal static List<CellChange> ComputeTerrain(CellVolume volume, Selection selection, CellMask mask,
-        Func<CellPos, Cell, Cell> transform, Func<CellPos, bool>? active = null)
+        Func<CellPos, Cell, Cell> transform, Func<CellPos, bool>? active = null, bool emptyCells = true)
     {
         ArgumentNullException.ThrowIfNull(volume);
         bool Target(CellPos p, Cell c) => selection.Contains(p) && mask.Matches(volume, p, c) && (active?.Invoke(p) ?? true);
@@ -183,11 +229,24 @@ public static class EditOperations
             return Target(p, c) ? transform(p, c) : c;
         }
         var fragments = new TerrainFragments(volume.Bounds, Proposed);
+        // The result at a neighbour (fill and class only matter there), null beyond the snapshot (unknown).
+        Cell? Result(CellPos p, CellPos offset)
+        {
+            if (!p.TryOffset(offset, out var q) || !volume.Bounds.Contains(q)) return null;
+            var c = volume[q];
+            if (!Target(q, c)) return c;
+            var after = transform(q, c);
+            return TerrainFragments.NearEmpty(after) && fragments.Detached(q) ? Cell.Air : after;
+        }
+        var down = Face.Down.Offset();
         return Compute(volume, selection, mask, (p, c) =>
         {
             if (!(active?.Invoke(p) ?? true)) return c;
             var after = transform(p, c);
-            return TerrainFragments.NearEmpty(after) && fragments.Detached(p) ? Cell.Air : after;
+            if (TerrainFragments.NearEmpty(after) && fragments.Detached(p)) after = Cell.Air;
+            if (!emptyCells || after.Fill != 0 || after.Material >= 128) return after;
+            if (after == c && (Result(p, down) is not { } below || below == volume[p + down])) return after;
+            return EmptyCellMaterial(p, c.Class == MaterialClass.Terrain ? new Cell(c.Material) : after, Result);
         }, mayChangeAll: false);
     }
 

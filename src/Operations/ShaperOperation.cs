@@ -55,25 +55,52 @@ public abstract class ShaperOperation : IShaperOperation
         Task.FromResult(OperationOutcome.Refused(code, text));
 }
 
-/// <summary>Words players read about selections and cells.</summary>
+/// <summary>Words players read about selections and cells, in a player's language (<c>ops.words.*</c> in locales/en.json). The
+/// overloads without a language are English (callers not yet moved onto a player's language).</summary>
 public static class ShaperText
 {
     /// <summary>"4 × 3 × 2 cells (2 × 1.5 × 1 m), 24 cells".</summary>
-    public static string Size(CellBox box, long cells, double cellSize = 0.5)
+    public static string Size(CellBox box, long cells, double cellSize = 0.5) => Size(ShaperLocale.English, box, cells, cellSize);
+
+    /// <summary>"4 × 3 × 2 cells (2 × 1.5 × 1 m), 24 cells", in <paramref name="language"/>.</summary>
+    public static string Size(string? language, CellBox box, long cells, double cellSize = 0.5)
     {
         var (mx, my, mz) = box.Metres(cellSize);
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{box.SizeX} × {box.SizeY} × {box.SizeZ} cells ({M(mx)} × {M(my)} × {M(mz)} m), {cells:N0} cell{(cells == 1 ? "" : "s")}");
+        return cells == 1
+            ? ShaperLocale.In(language, "ops.words.size_one", box.SizeX, box.SizeY, box.SizeZ, mx, my, mz, cells)
+            : ShaperLocale.In(language, "ops.words.size_other", box.SizeX, box.SizeY, box.SizeZ, mx, my, mz, cells);
     }
 
     /// <summary>"Selection: box, 4 × 3 × 2 cells (...)" or "Nothing selected.".</summary>
-    public static string Selection(ISelection? s, double cellSize = 0.5) =>
-        s is null ? "Nothing selected." : $"Selection: {SelectionFactory.Describe(s.Shape).ToLowerInvariant()}, {Size(s.Bounds, s.CellCount, cellSize)}.";
+    public static string Selection(ISelection? s, double cellSize = 0.5) => Selection(ShaperLocale.English, s, cellSize);
+
+    /// <summary>"Selection: box, 4 × 3 × 2 cells (...)" or "Nothing selected.", in <paramref name="language"/>.</summary>
+    public static string Selection(string? language, ISelection? s, double cellSize = 0.5) =>
+        s is null ? ShaperLocale.In(language, "ops.words.nothing_selected")
+            : ShaperLocale.In(language, "ops.words.selection", Shape(language, s.Shape), Size(language, s.Bounds, s.CellCount, cellSize));
+
+    /// <summary>A selection shape as a word inside a sentence ("box", "sphere").</summary>
+    public static string Shape(string? language, SelectionShape shape) =>
+        ShaperLocale.In(language, "ops.words.shape." + ShapeKey(shape)); // text-keys: ops.words.shape.*
+
+    /// <summary>A selection shape as a name that starts a sentence ("Box", "Sphere").</summary>
+    public static string ShapeName(string? language, SelectionShape shape) =>
+        ShaperLocale.In(language, "ops.words.shape_name." + ShapeKey(shape)); // text-keys: ops.words.shape_name.*
+
+    private static string ShapeKey(SelectionShape shape) => shape switch
+    {
+        SelectionShape.Cuboid => "box",
+        SelectionShape.Ellipsoid => "sphere",
+        SelectionShape.Cylinder => "cylinder",
+        SelectionShape.PolygonPrism => "outline",
+        SelectionShape.Curve => "curve",
+        _ => "unknown",
+    };
 
     /// <summary>"x, y, z".</summary>
     public static string Cell(CellPos c) => string.Create(CultureInfo.InvariantCulture, $"{c.X}, {c.Y}, {c.Z}");
 
-    /// <summary>A face's name for players.</summary>
+    /// <summary>A face's keyword, as players type it and the protocol carries it (<c>face=west</c>): not a text.</summary>
     public static string Face(ShaperFace f) => f switch
     {
         ShaperFace.West => "west",
@@ -84,13 +111,52 @@ public static class ShaperText
         _ => "south",
     };
 
-    /// <summary>A warning when <paramref name="s"/> is larger than the grant allows at once, else "".</summary>
-    public static string OverLimit(ISelection? s, ShaperGrant grant) =>
-        s is not null && grant.MaxCells > 0 && s.CellCount > grant.MaxCells
-            ? string.Create(CultureInfo.InvariantCulture, $" That's more than you can change at once ({grant.MaxCells:N0} cells).")
-            : "";
+    /// <summary>A face's name for players inside a sentence, in <paramref name="language"/> ("west").</summary>
+    public static string FaceWord(string? language, ShaperFace f) =>
+        ShaperLocale.In(language, "ops.words.face." + Face(f)); // text-keys: ops.words.face.*
 
-    private static string M(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+    /// <summary>A warning when <paramref name="s"/> is larger than the grant allows at once, else "".</summary>
+    public static string OverLimit(ISelection? s, ShaperGrant grant) => OverLimit(ShaperLocale.English, s, grant);
+
+    /// <summary>A warning when <paramref name="s"/> is larger than the grant allows at once, else "", in
+    /// <paramref name="language"/>.</summary>
+    public static string OverLimit(string? language, ISelection? s, ShaperGrant grant) =>
+        s is not null && grant.MaxCells > 0 && s.CellCount > grant.MaxCells
+            ? " " + ShaperLocale.In(language, "ops.words.over_limit", grant.MaxCells)
+            : "";
+}
+
+/// <summary>An operation's name and usage for players, in their language: <c>ops.&lt;id&gt;.name</c> and
+/// <c>ops.&lt;id&gt;.usage</c> in locales/en.json (an id's dashes and dots are underscores in the key). The key speaks for the
+/// operation only while its English is the operation's own <see cref="IShaperOperation.DisplayName"/> /
+/// <see cref="IShaperOperation.Usage"/>: an operation en.json doesn't know (or knows by older words) keeps its own English.</summary>
+public static class OperationText
+{
+    /// <summary>The key part of an operation id (<c>prop-move</c>: <c>prop_move</c>).</summary>
+    public static string KeyOf(string id) => id.Replace('-', '_').Replace('.', '_');
+
+    /// <summary>The operation's name ("Fill", "Corner 1") in <paramref name="language"/>.</summary>
+    public static string Name(IShaperOperation op, string? language)
+    {
+        string key = "ops." + KeyOf(op.Id) + ".name";
+        return ShaperLocale.In(ShaperLocale.English, key) == op.DisplayName // text-keys: ops.*.name
+            ? ShaperLocale.In(language, key) // text-keys: ops.*.name
+            : op.DisplayName;
+    }
+
+    /// <summary>The operation's one-line usage for <c>/sh help</c> ("set &lt;material&gt;") in <paramref name="language"/>.</summary>
+    public static string Usage(IShaperOperation op, string? language)
+    {
+        string key = "ops." + KeyOf(op.Id) + ".usage";
+        return ShaperLocale.In(ShaperLocale.English, key) == op.Usage // text-keys: ops.*.usage
+            ? ShaperLocale.In(language, key) // text-keys: ops.*.usage
+            : op.Usage;
+    }
+
+    /// <summary>An exception's words for a player in <paramref name="language"/>: the text core put on it
+    /// (<see cref="Core.Texts.TextErrors"/>) in that language, any other exception's message as it is.</summary>
+    public static string Error(string? language, Exception e) =>
+        Core.Texts.TextErrors.TextOf(e) is { } text ? ShaperLocale.ResolveIn(language, text) : e.Message;
 }
 
 /// <summary>Reading cells, counts and directions from a request's arguments.</summary>

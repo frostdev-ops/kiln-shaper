@@ -2,9 +2,9 @@ namespace KilnShaper.Panel;
 
 public sealed partial class ShaperPanel
 {
-    internal const string FragmentRepairName = "Clear floating bits";
-    internal const string FragmentRepairOption = "Clear floating bits only";
-    internal const string FragmentRepairHelp = "Removes detached near-empty bits in the marked area and leaves the shape as it is.";
+    internal static string FragmentRepairName => ShaperLocale.Get("panel.fragments.name");
+    internal static string FragmentRepairOption => ShaperLocale.Get("panel.fragments.option");
+    internal static string FragmentRepairHelp => ShaperLocale.Get("panel.fragments.help");
     private bool fragmentsOnly;
 
     private bool FragmentRepair(JobVariant v) => fragmentsOnly && v.Op == "smooth" && v.Kind == JobKind.Area;
