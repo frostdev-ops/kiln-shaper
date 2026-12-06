@@ -99,7 +99,12 @@ public sealed class KernelTests
         var after = new Dictionary<CellPos, Voxel>(world.Cells);
         var before = new Dictionary<CellPos, Voxel>(after);
         foreach (var (p, (b, _)) in r.Applied) before[p] = b;
-        bool Occupied(Dictionary<CellPos, Voxel> cells, CellPos p) => BlockAt(p, cells);
+        // Explicit occupancy answers describe the original fixture (including stale material on air), not a block
+        // just written there. A written building stays occupied even when its paint byte is zero.
+        bool Occupied(Dictionary<CellPos, Voxel> cells, CellPos p) =>
+            ReferenceEquals(cells, after) && r.Applied.TryGetValue(p, out var change)
+                ? change.After.IsBuilding || change.After.Fill != 0
+                : BlockAt(p, cells);
         PreviewKind KindOf(CellPos p) =>
             !Occupied(before, p) && Occupied(after, p) ? PreviewKind.Added
             : Occupied(before, p) && !Occupied(after, p) ? PreviewKind.Removed
@@ -144,6 +149,58 @@ public sealed class KernelTests
         await Select(0, -4, 0, 9, 4, 9);
         PreviewMatchesApply(await PreviewThenApply("hollow", 1, "2"));
         PreviewMatchesApply(await PreviewThenApply("overlay", 1, $"{Stone}"));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Building_fill_writes_unpainted_blocks_and_can_clean_an_existing_wall(bool direct, bool patches)
+    {
+        world.DirectCells = direct;
+        world.PatchCells = patches;
+        world.OccupancyFromVoxel = true; // Kiln.Build: a building material is occupied even with paint 0.
+        await Select(30, 1, 30, 33, 20, 89); // The reported 4 x 20 x 60 wall, away from the fixture.
+        const byte refinedStone = 128;
+        var fresh = await PreviewThenApply("set", 1, $"material={refinedStone}");
+        PreviewMatchesApply(fresh);
+        Assert.Equal(4800, fresh.Applied.Count);
+        Assert.All(fresh.Applied.Values, c => Assert.Equal(Voxel.Of(refinedStone, 0), c.After));
+        var box = new CellBox(30, 1, 30, 4, 20, 60);
+        var readback = KernelOperation.Volume(box, world.Read(box));
+        Assert.All(readback.Cells.ToArray(), c => Assert.Equal(Core.MaterialClass.Block, c.Class));
+
+        // An old Shaper wall has the correct material but paint 255. Refilling must clear that paint,
+        // rather than treating equal material ids as a no-op. Do not touch cells outside the selection.
+        foreach (var p in fresh.Applied.Keys) world.Cells[p] = Voxel.Of(refinedStone, 255);
+        var repaired = await PreviewThenApply("set", 1, $"material={refinedStone}");
+        PreviewMatchesApply(repaired);
+        Assert.Equal(4800, repaired.Applied.Count);
+        Assert.All(repaired.Applied.Values, c => Assert.Equal(Voxel.Of(refinedStone, 0), c.After));
+        Assert.Equal(Voxel.Of(Dirt), world.Cells[new CellPos(0, -1, 0)]);
+    }
+
+    [Fact]
+    public async Task Mixed_fill_uses_full_terrain_and_unpainted_buildings()
+    {
+        await Select(30, 1, 30, 33, 20, 89);
+        var r = await PreviewThenApply("set", 77, "pattern=128:1,143:1,5:1,air:1");
+        PreviewMatchesApply(r);
+        Assert.Equal(new byte[] { 5, 128, 143 }, r.Applied.Values.Select(c => c.After.Material).Distinct().Order().ToArray());
+        Assert.All(r.Applied.Values, c => Assert.Equal(c.After.IsBuilding ? (byte)0 : (byte)255, c.After.Fill));
+    }
+
+    [Fact]
+    public void Material_cells_keep_air_and_terrain_fill_separate_from_building_paint()
+    {
+        Assert.Equal(Core.Cell.Air, KernelArgs.Cell(0));
+        for (int material = 1; material <= 255; material++)
+        {
+            var cell = KernelArgs.Cell((byte)material);
+            Assert.Equal((byte)material, cell.Material);
+            Assert.False(cell.IsAir);
+            Assert.Equal(material < 128 ? (byte)255 : (byte)0, cell.Fill);
+        }
     }
 
     [Fact]

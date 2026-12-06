@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.3: clean building blocks
+
+Needs Kiln 0.2.0-dev.32.18 or newer. Update the server (in single player, your game is the server).
+
+- **Building blocks come out clean.** Fill, Walls, shapes, curves, Replace and brushes placed building materials (refined
+  stone, bricks, planks ...) with the game's full weathered look: moss, broken blocks and rubble. They now come out
+  clean, like blocks placed with the hammer. To clean a wall you already made, fill or Set it again with the same
+  material. Recolour still keeps a block's existing look.
+
 ## 1.3.2: the tool ring stays open while you hold Tab
 
 Needs Kiln 0.2.0-dev.32.18 or newer. Update every player's game (the server can stay on 1.3.1).

@@ -219,8 +219,9 @@ public static class KernelArgs
         return false;
     }
 
-    /// <summary>An occupied cell of a material (air for 0).</summary>
-    public static CoreCell Cell(byte material) => material == 0 ? CoreCell.Air : CoreCell.Of(material);
+    /// <summary>An occupied cell of a material (air for 0): full terrain, or an unpainted building block.
+    /// A building's high byte is paint, not solidity; 255 decorates it instead of making it more solid.</summary>
+    public static CoreCell Cell(byte material) => material == 0 ? CoreCell.Air : CoreCell.Of(material, material >= 128 ? (byte)0 : (byte)255);
 
     private static CellMask Or(CellMask? a, CellMask b) => a is null ? b : a.Or(b);
 

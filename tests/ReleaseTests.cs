@@ -2,29 +2,29 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed; hotfix-101: 1.0.1; 1.1.0: perf, curves, objects, hands-on props; s8-1218: 1.2.0 on Kiln 32.18 (Ctrl evade hold, bulk writes, filled containers kept, template families, no size limit); 1.2.1: top-down drain; 1.3.0: whole-stroke undo, tool picks; 1.3.1: floating-bit cleanup; 1.3.2: Tab hold.</summary>
+/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed; hotfix-101: 1.0.1; 1.1.0: perf, curves, objects, hands-on props; s8-1218: 1.2.0 on Kiln 32.18 (Ctrl evade hold, bulk writes, filled containers kept, template families, no size limit); 1.2.1: top-down drain; 1.3.0: whole-stroke undo, tool picks; 1.3.1: floating-bit cleanup; 1.3.2: Tab hold; 1.3.3: building paint 0.</summary>
 public sealed class ReleaseTests
 {
     private static string Root => TuningTests.FindRoot();
 
     [Fact]
-    public void Shaper_is_version_1_3_2_and_needs_Kiln_32_18()
+    public void Shaper_is_version_1_3_3_and_needs_Kiln_32_18()
     {
         string project = File.ReadAllText(Path.Combine(Root, "KilnShaper.csproj"));
-        Assert.Contains("<Version>1.3.2</Version>", project);
+        Assert.Contains("<Version>1.3.3</Version>", project);
         // With the 32.18 adapters (any SDK newer than 32.17) the manifest needs Kiln 32.18; until the 32.18 feed is
         // published the build is on the 32.17 SDK, runs on 32.17 and says so (the tests load it in Kiln.TestKit 32.17).
         Assert.Contains("<ShaperMinKiln Condition=\"'$(ShaperKiln3218)' == 'true'\">0.2.0-dev.32.18</ShaperMinKiln>", project);
         string minimum = project.Contains("<Project Sdk=\"Kiln.Sdk/0.2.0-dev.32.17\">") ? "0.2.0-dev.32.17" : "0.2.0-dev.32.18";
-        Assert.Equal(new Version(1, 3, 2, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
+        Assert.Equal(new Version(1, 3, 3, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
         foreach (var built in Directory.EnumerateFiles(Path.Combine(Root, "bin"), "kiln.mod.json", SearchOption.AllDirectories))
         {
             string manifest = File.ReadAllText(built);
-            Assert.Contains("\"version\": \"1.3.2\"", manifest);
+            Assert.Contains("\"version\": \"1.3.3\"", manifest);
             Assert.Contains($"\"kiln\": \">={minimum}\"", manifest);
         }
         // The newest released entry (an "## Unreleased" section for what is merged but not shipped may sit above it).
-        Assert.StartsWith("## 1.3.2", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md"))
+        Assert.StartsWith("## 1.3.3", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md"))
             .First(l => l.StartsWith("## ", StringComparison.Ordinal) && !l.StartsWith("## Unreleased", StringComparison.Ordinal)));
     }
 
