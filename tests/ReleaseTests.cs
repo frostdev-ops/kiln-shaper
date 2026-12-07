@@ -2,27 +2,27 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed; hotfix-101: 1.0.1; 1.1.0: perf, curves, objects, hands-on props; s8-1218: 1.2.0 on Kiln 32.18 (Ctrl evade hold, bulk writes, filled containers kept, template families, no size limit); 1.2.1: top-down drain; 1.3.0: whole-stroke undo, tool picks; 1.3.1: floating-bit cleanup; 1.3.2: Tab hold; 1.3.3: building paint 0; 1.4.0: Kiln 32.23, shipped as one .kiln package.</summary>
+/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed; hotfix-101: 1.0.1; 1.1.0: perf, curves, objects, hands-on props; s8-1218: 1.2.0 on Kiln 32.18 (Ctrl evade hold, bulk writes, filled containers kept, template families, no size limit); 1.2.1: top-down drain; 1.3.0: whole-stroke undo, tool picks; 1.3.1: floating-bit cleanup; 1.3.2: Tab hold; 1.3.3: building paint 0; 1.4.0: Kiln 32.23, shipped as one .kiln package; 1.4.1: the tool window stays where the player put it (Nexus 484).</summary>
 public sealed class ReleaseTests
 {
     private static string Root => TuningTests.FindRoot();
 
     [Fact]
-    public void Shaper_is_version_1_4_0_and_needs_Kiln_32_23()
+    public void Shaper_is_version_1_4_1_and_needs_Kiln_32_23()
     {
         string project = File.ReadAllText(Path.Combine(Root, "KilnShaper.csproj"));
-        Assert.Contains("<Version>1.4.0</Version>", project);
-        // 1.4.0 ships as a .kiln package and reads its own files through Context.Files: Kiln 0.2.0-dev.32.23 or newer.
+        Assert.Contains("<Version>1.4.1</Version>", project);
+        // 1.4.0 ships as a .kiln package and reads its own files through Context.Files: Kiln 0.2.0-dev.32.23 or newer (1.4.1 too).
         Assert.Contains("<ShaperMinKiln>0.2.0-dev.32.23</ShaperMinKiln>", project);
-        Assert.Equal(new Version(1, 4, 0, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
+        Assert.Equal(new Version(1, 4, 1, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
         foreach (var built in Directory.EnumerateFiles(Path.Combine(Root, "bin"), "kiln.mod.json", SearchOption.AllDirectories))
         {
             string manifest = File.ReadAllText(built);
-            Assert.Contains("\"version\": \"1.4.0\"", manifest);
+            Assert.Contains("\"version\": \"1.4.1\"", manifest);
             Assert.Contains("\"kiln\": \">=0.2.0-dev.32.23\"", manifest);
         }
         // The newest released entry (an "## Unreleased" section for what is merged but not shipped may sit above it).
-        Assert.StartsWith("## 1.4.0", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md"))
+        Assert.StartsWith("## 1.4.1", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md"))
             .First(l => l.StartsWith("## ", StringComparison.Ordinal) && !l.StartsWith("## Unreleased", StringComparison.Ordinal)));
     }
 

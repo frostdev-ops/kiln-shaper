@@ -20,7 +20,7 @@ public sealed partial class ShaperPanel
         {
             // Options are immutable. Re-create reading surfaces when the player raises/lowers their opacity setting.
             card?.Dispose(); flyout?.Dispose(); paletteWindow?.Dispose(); card = flyout = paletteWindow = null;
-            placed = flyoutPlaced = false; paletteViewport = default;
+            paletteViewport = default;  // where they were stays: Kiln remembers it
         }
         chromeAlpha = alpha;
         HelpProgress ??= new(ReadHelp, WriteHelp);
@@ -52,12 +52,31 @@ public sealed partial class ShaperPanel
 
     private static string HelpFile => Path.Combine(Config.Directory, "kiln-shaper", "ui-help.json");
     private static string? ReadHelp() => File.Exists(HelpFile) ? File.ReadAllText(HelpFile) : null;
-    private static void WriteHelp(string json)
+    private static void WriteHelp(string json) => WriteFile(HelpFile, json);
+    private static void WriteFile(string path, string text)
     {
-        string path = HelpFile;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path + ".tmp", json);
+        File.WriteAllText(path + ".tmp", text);
         File.Move(path + ".tmp", path, overwrite: true);
+    }
+
+    // Which windows the player placed (PanelPlacedFile): read when the windows are made, written on the tick when it changes.
+    private string? placedText;
+    private long retryPlacedAt;
+    private static string PlacedFile => Path.Combine(Config.Directory, "kiln-shaper", "ui-windows.txt");
+    private static string ReadPlaced()
+    {
+        try { return File.Exists(PlacedFile) ? File.ReadAllText(PlacedFile) : ""; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    private void SavePlaced()
+    {
+        if (placedText is null || cardPlace is null || flyoutPlace is null || Clock() < retryPlacedAt) return;
+        string now = PanelPlacedFile.Text(!cardPlace.Following, !flyoutPlace.Following);
+        if (now == placedText) return;
+        try { WriteFile(PlacedFile, now); placedText = now; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { retryPlacedAt = Clock() + 30_000; }
     }
 
     partial void DrawPaletteChrome(UiDraw ui)

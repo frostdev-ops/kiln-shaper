@@ -25,6 +25,18 @@ internal static class PanelChromeLayout
         return (Place(left + fw + gap, cw, ch), Place(left, fw, Math.Min(520 * u, maxHeight)));
     }
 
+    /// <summary>The material picker beside a card wherever the player put it: on its left as the default layout has it, else
+    /// on its right, else on the roomier side kept on screen.</summary>
+    internal static ShaperRect FlyoutBeside(ShaperRect card, float width, float height, float scale)
+    {
+        float u = Unit(scale), gap = 24;
+        float w = Math.Min(476 * u, Math.Max(1, width)), h = Math.Min(520 * u, Math.Max(1, height));
+        float left = card.X - gap - w, right = card.Right + gap;
+        float x = left >= 0 ? left : right + w <= width ? right : card.X >= width - card.Right ? 0 : width - w;
+        float y = Math.Clamp(card.Y + (card.Height - h) / 2, 0, Math.Max(0, height - h));
+        return new(Math.Clamp(x, 0, Math.Max(0, width - w)), y, w, h);
+    }
+
     internal static ShaperRect Navigation(float width, float height, float scale)
     {
         // Reserve the largest possible ring envelope, so a game-scale change cannot put it over these buttons.

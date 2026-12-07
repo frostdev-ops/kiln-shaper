@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.1: the tool window stays where you put it
+
+Needs Kiln 0.2.0-dev.32.23 or newer, as 1.4.0. Update every player's game. The server can stay on 1.4.0, unless it is
+set to turn away players whose mod versions differ from its own: then update it too.
+
+- **The tool window now stays where you put it and keeps its size** when you close and reopen it or switch tools, and
+  after you restart the game. The same goes for the material picker. Until you move or resize them, Shaper still places
+  them for you. If you change your resolution or UI size and a window would end up off the screen, it is moved back
+  onto the screen instead of being reset. Thanks to McConnen for the report.
+
 ## 1.4.0
 
 Needs Kiln 0.2.0-dev.32.23 or newer. Update both the server and every player's game.

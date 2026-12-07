@@ -22,7 +22,7 @@ public sealed partial class ShaperPanel
             SyncArmedSettings();
             Palette.Escape();
             if (job is null && armedTool is null) { OpenJob("area"); return; }
-            OpenPanel(); placed = false;
+            OpenPanel();
         }
     }
 

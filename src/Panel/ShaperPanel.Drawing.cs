@@ -13,8 +13,8 @@ public sealed partial class ShaperPanel
     private readonly UiKit kit = new(), flyoutKit = new();
     private readonly PanelPictureCache<UiImage> art = new(96);
     private readonly Dictionary<string, byte[]?> artPng = [];
-    private bool placed, flyoutPlaced;
-    private string? placedFor;
+    private PanelPlacement? cardPlace, flyoutPlace;
+    private ShaperRect? cardDrawn;
     private int flyoutCategory;
     private const float CanvasWidth = 1920, CanvasHeight = 1080;
     private static readonly string[] FillOps = ["set", "replace", "walls", "floor", "ceiling", "outline", "hollow", "overlay", "tapestry", "excavate"];
@@ -55,14 +55,27 @@ public sealed partial class ShaperPanel
     private bool CompactCard;
     private int areaPage;
 
+    /// <summary>The card stays where the player put it, at their size (Nexus 484): Shaper lays it out only until the player
+    /// moves or resizes it, and after that only pulls it back on screen when the display changes (PanelPlacement).</summary>
     private void PlaceCard(UiDraw ui)
     {
-        string key = $"{job?.Id}:{ui.Width}:{ui.Height}:{ui.Scale}:{flyoutOpen}";
-        if (card is null || placed && placedFor == key) return;
-        placed = true; placedFor = key; flyoutPlaced = false;
-        var b = PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, flyoutOpen).Card;
-        card.Resize(b.Width / Math.Max(.01f, ui.Scale), b.Height / Math.Max(.01f, ui.Scale));
-        card.MoveTo(b.X / ui.Width, b.Y / ui.Height, 0, 0);
+        if (card is null || cardPlace is null || PanelPlacement.Drawn(card.Placement, ui.Width, ui.Height, ui.Scale) is not { } drawn) return;
+        cardDrawn = drawn;
+        var wanted = PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, flyoutOpen).Card;
+        if (cardPlace.Decide(drawn, wanted, ui.Width, ui.Height, ui.Scale, ui.WindowMovedByUser || ui.WindowResizedByUser) is { } r)
+            PanelPlacement.Give(card, r, ui.Width, ui.Height, ui.Scale);
+    }
+
+    /// <summary>The material picker: Shaper's layout beside the card while Shaper still lays the card out, else beside the
+    /// card wherever the player put it; once the player moves or resizes the picker, where they put it.</summary>
+    private void PlaceFlyout(UiDraw ui)
+    {
+        if (flyout is null || flyoutPlace is null || PanelPlacement.Drawn(flyout.Placement, ui.Width, ui.Height, ui.Scale) is not { } drawn) return;
+        var wanted = cardPlace is { Following: false } && cardDrawn is { } c
+            ? PanelChromeLayout.FlyoutBeside(c, ui.Width, ui.Height, ui.Scale)
+            : PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, true).Flyout;
+        if (flyoutPlace.Decide(drawn, wanted, ui.Width, ui.Height, ui.Scale, ui.WindowMovedByUser || ui.WindowResizedByUser) is { } r)
+            PanelPlacement.Give(flyout, r, ui.Width, ui.Height, ui.Scale);
     }
 
     private void DrawCard(UiDraw ui)
@@ -262,7 +275,7 @@ public sealed partial class ShaperPanel
 
     private void OpenFlyout(bool from)
     {
-        fromSlot = from; flyoutOpen = true; flyoutPlaced = false;
+        fromSlot = from; flyoutOpen = true;
         flyoutCategory = recent.Count > 0 ? 0 : 1;
     }
 
@@ -529,13 +542,7 @@ public sealed partial class ShaperPanel
             // since both windows see the same key in the same frame.
             if (!ui.HasLayout || !UiWidgets.Available) return;
             var k = flyoutKit.Begin(ui);
-            if (!flyoutPlaced && flyout is not null)
-            {
-                flyoutPlaced = true;
-                var b = PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, true).Flyout;
-                flyout.Resize(b.Width / Math.Max(.01f, ui.Scale), b.Height / Math.Max(.01f, ui.Scale));
-                flyout.MoveTo(b.X / ui.Width, b.Y / ui.Height, 0, 0);
-            }
+            PlaceFlyout(ui);
             var c = ui.Cursor;
             k.Text(c.ScreenX, c.ScreenY, fromSlot ? ShaperLocale.Get("panel.picker.caption_change") : ShaperLocale.Get("panel.picker.caption_material"), GameTextStyle.UiCaption, 12);
             k.Text(c.ScreenX, c.ScreenY + k.U(16), ShaperLocale.Get("panel.picker.title"), GameTextStyle.UiSubsection, 22);

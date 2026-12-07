@@ -92,17 +92,24 @@ public sealed partial class ShaperPanel : IShaperPanel
             {
                 // A window, not a full screen: the world stays sharp and visible around the card (no backdrop), and the ring
                 // is drawn under it on the render frame. Shaper handles Esc, Tab and Enter itself (DrawCard).
-                card = Ui.Window("Kiln Shaper", DrawCard, PanelChrome.Window(CardWidth, 520, "kiln-shaper.card", Ui.Themes.Player));
-                flyout = Ui.Window("Choose a material", DrawFlyout, PanelChrome.Window(476, 520, "kiln-shaper.materials", Ui.Themes.Player));
+                // Kiln remembers both where the player leaves them (Nexus 484); the options are only their first place.
+                var cardSpot = PanelChrome.CardSpot(CardWidth, CardHeight);
+                var flyoutSpot = PanelChrome.FlyoutSpot(CardWidth, CardHeight);
+                placedText ??= ReadPlaced();
+                cardPlace ??= new(cardSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Card));
+                flyoutPlace ??= new(flyoutSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Materials));
+                card = Ui.Window("Kiln Shaper", DrawCard, PanelChrome.Window(cardSpot, "kiln-shaper.card", Ui.Themes.Player));
+                flyout = Ui.Window("Choose a material", DrawFlyout, PanelChrome.Window(flyoutSpot, "kiln-shaper.materials", Ui.Themes.Player));
                 // Only an input surface. Ring art is drawn on the render layer; no welcome card covers game banners.
                 paletteWindow = Ui.Window("Shaper tools", DrawPaletteInput, new UiWindowOptions { Interactive = true, Backdrop = false,
                     TitleBar = false, ClassicLook = true, BackgroundAlpha = 0, StartOpen = false, Width = 1920, Height = 1080 });
             }
             bool cardOpen = State.Open && !Palette.Open;
-            if (card is not null && card.Open != cardOpen) { card.Open = cardOpen; if (cardOpen) placed = false; }
+            if (card is not null && card.Open != cardOpen) card.Open = cardOpen;
             if (paletteWindow is not null) paletteWindow.Open = State.Open && Palette.Open;
-            if (flyout is not null && flyout.Open != (State.Open && flyoutOpen)) { flyout.Open = State.Open && flyoutOpen; flyoutPlaced = false; }
+            if (flyout is not null && flyout.Open != (State.Open && flyoutOpen)) flyout.Open = State.Open && flyoutOpen;
             screenWasOpen = card?.Open == true;
+            SavePlaced();
         }
     }
     private void Frame(RenderFrameEvent frame)
