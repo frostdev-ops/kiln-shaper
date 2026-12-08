@@ -80,14 +80,44 @@ public sealed class ShaperCommandTree : IDisposable
         return n;
     }
 
-    /// <summary>Registers <c>//id</c> as a typed tree when the action takes materials, takes objects along
-    /// (<see cref="OptionWords"/>) or is <c>schem</c>. False: register it plainly.</summary>
-    public bool TryRegister(string id)
+    /// <summary>Outcome of attempting to register a typed <c>//</c> command tree.</summary>
+    internal enum RegistrationOutcome
     {
-        if (!services.Registry.TryGet(IsSchematicName(id) ? SchematicOp : id, out var op)) return false;
-        if (!IsSchematicName(id) && op.Id is not (BrushOp or SelOp or CurveOp) && MaterialWords(op.Usage) == 0 && OptionWords(op.Usage).Count == 0) return false;
-        return Register(op, id);
+        /// <summary>The action uses no typed tree (or tree building failed); caller may register it plainly.</summary>
+        NotApplicable,
+        /// <summary>The typed tree command registered.</summary>
+        Registered,
+        /// <summary>Command registration itself failed (taken, invalid, or unavailable); caller must not retry plainly.</summary>
+        Failed,
     }
+
+    /// <summary>Registers <c>//id</c> as a typed tree when the action takes materials, takes objects along
+    /// (<see cref="OptionWords"/>) or is <c>schem</c>. False: register it plainly (or registration failed).</summary>
+    public bool TryRegister(string id) => TryRegisterDetailed(id, shAvailable: true, out _) == RegistrationOutcome.Registered;
+
+    /// <summary>Registers <c>//id</c> as a typed tree when applicable, distinguishing plain-fallback from command failure.</summary>
+    internal RegistrationOutcome TryRegisterDetailed(string id, bool shAvailable, out string? doublePrefixUnavailableReason)
+    {
+        doublePrefixUnavailableReason = null;
+        if (!services.Registry.TryGet(IsSchematicName(id) ? SchematicOp : id, out var op)) return RegistrationOutcome.NotApplicable;
+        if (!IsSchematicName(id) && op.Id is not (BrushOp or SelOp or CurveOp) && MaterialWords(op.Usage) == 0 && OptionWords(op.Usage).Count == 0)
+            return RegistrationOutcome.NotApplicable;
+        return Register(op, id, shAvailable, out doublePrefixUnavailableReason);
+    }
+
+    /// <summary>True when at least one of <paramref name="names"/> already exists in Kiln's command registry.</summary>
+    internal static bool IsCommandConflict(params string[] names)
+    {
+        foreach (string name in names)
+            if (Commands.Find(name) is not null)
+                return true;
+        return false;
+    }
+
+    /// <summary>True when <paramref name="e"/> reports that Kiln's <c>//</c> prefix capability is off.</summary>
+    internal static bool IsDoublePrefixUnavailable(KilnUnavailableException e) =>
+        e.Capability.Equals("chat.double_prefix", StringComparison.OrdinalIgnoreCase) ||
+        !Commands.DoubledPrefixAvailable;
 
     /// <summary>The words Tab offers after an area edit's first words, from its usage: for an action that takes objects
     /// along (its usage has <c>[props=no]</c>), each optional word that is typed as it is (<c>props=no</c>,
@@ -117,26 +147,44 @@ public sealed class ShaperCommandTree : IDisposable
         return words;
     }
 
-    private bool Register(IShaperOperation op, string? command = null)
+    private RegistrationOutcome Register(IShaperOperation op, string? command, bool shAvailable, out string? doublePrefixUnavailableReason)
     {
+        doublePrefixUnavailableReason = null;
         string id = command ?? op.Id;
+        string name = "/" + id;
         LiteralNode root;
-        try { root = Build("/" + id, op, suggestions, c => run(c, op.Id)); }
+        try { root = Build(name, op, suggestions, c => run(c, op.Id)); }
         catch (ArgumentException e)
         {
             warn($"Kiln Shaper: //{id} couldn't get Tab completion ({e.Message}).");
-            return false;
+            return RegistrationOutcome.NotApplicable;
         }
-        if (registered.Remove(id, out var old)) old.Dispose();
+        string description = Description(op);
+        string fallback = shAvailable ? $"; /sh {id} still works." : ".";
         try
         {
-            registered[id] = Commands.Register(root, CommandPermission.Everyone, Description(op));
-            return true;
+            var next = Commands.Register(root, CommandPermission.Everyone, description);
+            if (registered.Remove(id, out var old)) old.Dispose();
+            registered[id] = next;
+            return RegistrationOutcome.Registered;
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException)
+        catch (KilnUnavailableException e)
         {
-            warn($"Kiln Shaper: //{id} is taken or can't be typed here ({e.Message}); /sh {id} still works.");
-            return false;
+            if (IsDoublePrefixUnavailable(e))
+                doublePrefixUnavailableReason = e.Message;
+            else
+                warn($"Kiln Shaper: //{id} is unavailable ({e.Message}){fallback}");
+            return RegistrationOutcome.Failed;
+        }
+        catch (InvalidOperationException e) when (IsCommandConflict(name))
+        {
+            warn($"Kiln Shaper: //{id} is taken or can't be typed here ({e.Message}){fallback}");
+            return RegistrationOutcome.Failed;
+        }
+        catch (ArgumentException e)
+        {
+            warn($"Kiln Shaper: //{id} could not be registered ({e.Message}){fallback}");
+            return RegistrationOutcome.Failed;
         }
     }
 

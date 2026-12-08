@@ -447,13 +447,15 @@ Ask the server owner.
 
 1. **Check `kiln.log` for startup and command registration.** Look for `Kiln Shaper loaded.` and the startup command
    summary line `Kiln Shaper commands: <N> registered (<M> // commands; /sh fallback available).`. If the `//` count is
-   `0` or `Kiln Shaper loaded.` is missing, Shaper did not load or double-slash commands could not register.
-2. **Try `/sh wand` instead.** Every Shaper action has a `/sh` fallback: type `/sh wand` for the wand item, or
-   `/sh wand mode` to turn Shaper mode on directly.
+   `0`, a `Kiln Shaper: //wand is taken` (or unavailable) warning appears, or `Kiln Shaper loaded.` is missing, Shaper
+   did not load or `//wand` could not register.
+2. **Try `/sh wand` instead.** Every Shaper action has a `/sh` fallback: type `/sh wand` for the wand item,
+   `/sh wand mode` to turn Shaper mode on directly, or `/sh wand off` to turn it off.
 3. **Check for typing or prefix mistakes.** Typing `/wand` (single slash) or `// wand` (space after `//`) does not
-   match `//wand` and passes through silently in chat by default.
-4. **Check for conflicting chat or command mods.** Another chat-hooking mod or external loader can swallow `//` lines
-   before Kiln sees them. Test with other chat/command mods disabled or check `kiln.log` for hook warnings.
+   match `//wand` and goes through to chat as ordinary text by default instead of running a command.
+4. **Check for conflicting chat or command mods.** Another Kiln mod can claim `//wand` (`Kiln Shaper: //wand is taken`
+   in `kiln.log`), or another chat-hooking mod or external loader can swallow `//` lines before Kiln sees them. Test
+   with other chat/command mods disabled or check `kiln.log` for warnings.
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 

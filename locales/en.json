@@ -1091,7 +1091,7 @@
       "no_actions": "There are no actions to show.",
       "curve": "A Curve selection bends through points you place: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it freehand. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and Blueprint save all work on it.",
       "brush": "//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to apply one dab there at once.",
-      "wand": "//wand gives you a Shaper Wand (left click: corner 1, right click: corner 2, Shift+wheel: grow or shrink). You can also use /sh wand [mode|off] as an alternate, or //wand mode / /sh wand mode to toggle Shaper mode directly.",
+      "wand": "//wand gives you a Shaper Wand (left click: corner 1, right click: corner 2, Shift+wheel: grow or shrink). You can also use /sh wand [mode|off] as an alternate, or //wand mode / /sh wand mode to turn Shaper mode on directly (use off to turn it off).",
       // the help groups (after "/sh help", players type the key on the left)
       "groups": {
         "select": "Select",
@@ -1284,7 +1284,7 @@
     "sh_usage": "<action> [words]",
     "sh_description": "Kiln Shaper: select and shape the world. /sh help lists the actions.",
     // Kiln's command list entry for //wand (keep /sh wand [mode|off] as is)
-    "wand_description": "Kiln Shaper: get a Shaper Wand or toggle Shaper mode (alternate: /sh wand [mode|off])."
+    "wand_description": "Kiln Shaper: get a Shaper Wand or turn Shaper mode on or off (alternate: /sh wand [mode|off])."
   },
   "ops": {
     // ops.<id>: one Shaper action (an id's dashes and dots are underscores): "name" is what players call it, "usage" its
