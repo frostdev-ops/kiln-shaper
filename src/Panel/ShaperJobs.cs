@@ -29,7 +29,7 @@ public sealed record JobVariant(string Id, string LabelKey, string Op, JobKind K
     /// <summary>A name of its own instead of <see cref="LabelKey"/> (a bare operation's draft).</summary>
     public string? Text { get; init; }
 
-    public bool NeedsMaterial => Op is "set" or "replace" or "walls" or "outline" or "floor" or "ceiling" or "overlay" or "tapestry" or "raise"
+    public bool NeedsMaterial => Op is "set" or "replace" or "walls" or "outline" or "floor" or "ceiling" or "overlay" or "path" or "tapestry" or "raise"
         or "sphere" or "hollowsphere" or "ellipsoid" or "cyl" or "cone" or "pyramid" or "arch" or "line" or "masonry"
         || Op == "brush" && Value is "add" or "paint" or "replace";
 }
@@ -79,7 +79,8 @@ public static class ShaperJobs
             V("fill", "excavate", "excavate", JobKind.Area, "op.excavate"), V("fill", "drain", "drain", JobKind.Area, "op.drain"),
             V("fill", "ceiling", "ceiling", JobKind.Area, "op.ceiling"),
             V("fill", "outline", "outline", JobKind.Area, "op.outline"), V("fill", "hollow", "hollow", JobKind.Area, "op.hollow"),
-            V("fill", "overlay", "overlay", JobKind.Area, "op.overlay"), V("fill", "tapestry", "tapestry", JobKind.Area, "op.tapestry"),
+            V("fill", "overlay", "overlay", JobKind.Area, "op.overlay"), V("fill", "path", "path", JobKind.Area, "op.path"),
+            V("fill", "tapestry", "tapestry", JobKind.Area, "op.tapestry"),
         ]),
         new("shapes", 2, null, ShaperTabs.Shape, "shapes",
             ShapeChoices.All.Select(s => V("shapes", s.Masonry is { } m ? "masonry." + m : s.Id, s.Id, JobKind.Aimed, "shape." + (s.Masonry?.ToString() ?? s.Id), s.Masonry?.ToString(), labelKey: s.NameKey)).ToArray()),

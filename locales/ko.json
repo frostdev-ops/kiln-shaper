@@ -257,6 +257,7 @@
       "paste": "놓을 곳을 왼쪽 클릭 · Enter로 배치",
       "aimed": "조준한 곳을 왼쪽 클릭 · Enter로 적용",
       "mark_area": "먼저 영역을 표시하세요. 한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭합니다.",
+      "need_curve": "먼저 곡선 지점을 찍으세요(영역 → 곡선 또는 /sh curve add).",
       "the_material": "해당 재료",
       "pick_material": "재료를 고르세요.",
       "pick_from": "바꿀 대상을 고르세요. 원본 칸을 누른 뒤 재료를 고릅니다.",
@@ -315,7 +316,16 @@
       "state_loop": "고리",
       "state_open": "열림",
       "metres_flat": "너비 {0:0.##} m, 높이 {1:0.##} m",
-      "metres_round": "지름 {0:0.##} m"
+      "metres_round": "지름 {0:0.##} m",
+      "path_heading": "지형 따라 길 만들기",
+      "path_note": "곡선 너비에 맞춰 표시한 지점 사이의 언덕과 골짜기를 따라가는 길을 만듭니다.",
+      "make_path": "지형을 따라 길 만들기"
+    },
+    "path": {
+      "note": "곡선 표시 지점 사이의 지면 높이를 따라갑니다. 너비는 영역 → 곡선에서 바꿀 수 있습니다.",
+      "edit_curve": "경로 지점 편집",
+      "depth": "길 깊이(칸)",
+      "clear_above": "위쪽 비우기(칸)"
     },
     "pick_tool": "도구 선택",
     "help": {
@@ -496,6 +506,7 @@
         "outline": "외곽선",
         "hollow": "속 비우기",
         "overlay": "윗면 덮기",
+        "path": "길 만들기",
         "tapestry": "색 바꾸기"
       }
     },
@@ -1311,6 +1322,12 @@
     "overlay": {
       "name": "윗면 덮기",
       "usage": "overlay <재료 또는 혼합>"
+    },
+    "path": {
+      "name": "길 만들기",
+      "usage": "path <재료 또는 혼합> [width=1-128] [depth=1-16] [clear=0-32] [search=1-64] [mask=...]",
+      "need_curve": "먼저 곡선 표시 지점을 찍으세요(영역 → 곡선 또는 /sh sel curve flat 후 /sh curve add).",
+      "not_air": "길 만들기에는 공기가 아닌 고체 재료가 필요합니다."
     },
     "panel_catalog": {
       "name": "재료",

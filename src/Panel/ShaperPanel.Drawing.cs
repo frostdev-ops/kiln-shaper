@@ -379,6 +379,13 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         DrawContext(ui, v);
         if (WaterTool(v)) PanelLayout.Note(ui, WaterNote());
+        if (v.Op == "path")
+        {
+            PanelLayout.Note(ui, ShaperLocale.Get("panel.path.note"));
+            if (Chip(ui, "path.edit_curve", ShaperLocale.Get("panel.path.edit_curve"))) Choose("area", "area.curve");
+            Number(ui, ShaperLocale.Get("panel.path.depth"), ref pathDepth, Core.Ops.PathOperations.MinDepth, Core.Ops.PathOperations.MaxDepth);
+            Number(ui, ShaperLocale.Get("panel.path.clear_above"), ref pathClear, 0, Core.Ops.PathOperations.MaxClearAbove);
+        }
         DrawMaterialSlot(ui, k, v);
         if (v.Op == "hollow") Number(ui, ShaperLocale.Get("panel.shapes.wall_thickness"), ref thickness, 1, 32);
         DrawMoreOptions(ui);

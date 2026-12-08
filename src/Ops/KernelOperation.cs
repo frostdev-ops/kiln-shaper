@@ -68,14 +68,31 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// too. Only asked of a kernel built with objects.</summary>
     protected virtual bool EmptiesArea(OperationContext ctx) => false;
 
+    /// <summary>The selection this operation acts on; <see cref="OperationContext.Selection"/> by default. Aimed
+    /// operations without a player selection can compute their own.</summary>
+    protected virtual ISelection? EffectiveSelection(OperationContext ctx) => ctx.Selection;
+
+    /// <summary>The box the kernel reads and may edit; the selection's bounds by default. Operations that project
+    /// vertically from a selection (such as <see cref="PathOperation"/>) widen it so pipeline checks and reads cover
+    /// every cell they can touch.</summary>
+    protected virtual CellBox PlanBounds(OperationContext ctx, ISelection selection) => selection.Bounds;
+
+    /// <summary>Cell count reported to policy checks; the selection's cell count by default.</summary>
+    protected virtual long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds) =>
+        bounds == selection.Bounds ? selection.CellCount : bounds.Count;
+
+    private static OperationContext WithSelection(OperationContext ctx, ISelection sel) => ReferenceEquals(sel, ctx.Selection) ? ctx
+        : new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, sel,
+            p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick) { Edit = ctx.Edit };
+
     /// <summary>perf-mod: an area-emptying request reads its objects (each one's settings and contents) over ticks before
     /// its footprint (<see cref="AreaObjects.PickAsync"/>), so thousands of objects never go in one tick.</summary>
     public virtual Task? WarmUp(OperationContext ctx)
     {
-        if (objects is null || ctx.Selection is null || !EmptiesArea(ctx) || Prepare(ctx, out _) is null) return null;
-        return Read(ctx, objects);
+        if (objects is null || EffectiveSelection(ctx) is not { } sel || !EmptiesArea(ctx) || Prepare(ctx, out _) is null) return null;
+        return Read(WithSelection(ctx, sel), objects);
 
-        async Task Read(OperationContext c, IPropWorld world) => warmed.AddOrUpdate(c, await AreaObjects.PickAsync(c, world, AreaObjectUse.Remove));
+        async Task Read(OperationContext c, IPropWorld world) => warmed.AddOrUpdate(ctx, await AreaObjects.PickAsync(c, world, AreaObjectUse.Remove));
     }
 
     /// <inheritdoc/>
@@ -85,12 +102,22 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     {
         refusal = null;
         picks.Remove(context);
-        if (context.Selection is not { } s) return OperationFootprint.None;
         if (Prepare(context, out refusal) is null) return OperationFootprint.None;
-        var footprint = OperationFootprint.Of(s);
+        if (EffectiveSelection(context) is not { } s) return OperationFootprint.None;
+        CellBox bounds;
+        try { bounds = PlanBounds(context, s); }
+        catch (OverflowException)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "ops.kernel.cant", NameIn(context.Language), ShaperLocale.In(context.Language, "ops.kernel.why.settings")));
+            return OperationFootprint.None;
+        }
+        var footprint = bounds == s.Bounds
+            ? OperationFootprint.Of(s)
+            : new OperationFootprint(bounds, FootprintCells(context, s, bounds));
         if (objects is null || !EmptiesArea(context)) return footprint;
+        var scoped = WithSelection(context, s);
         AreaObjectPick pick;
-        try { pick = warmed.TryGetValue(context, out var read) ? read : AreaObjects.Pick(context, objects, AreaObjectUse.Remove); }
+        try { pick = warmed.TryGetValue(context, out var read) ? read : AreaObjects.Pick(scoped, objects, AreaObjectUse.Remove); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException or InvalidOperationException)
         {
             refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "ops.objects.unreadable"));
@@ -103,7 +130,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         picks.AddOrUpdate(context, pick);
         return pick.Taken.Length == 0 ? footprint
-            : footprint with { Box = ClipboardProps.Envelope(context, s.Bounds, pick.Taken.Select(p => p.Position)) };
+            : footprint with { Box = ClipboardProps.Envelope(context, bounds, pick.Taken.Select(p => p.Position)) };
     }
 
     /// <summary>The name a player reads for this change (replies, progress, its undo entry), in <paramref name="language"/>.</summary>
@@ -113,12 +140,14 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
         // s8-1218: a very big run of a kernel that allows it goes in parts (bounded memory); null: it can't after all.
-        if (ctx.Selection is { } big && Prepare(ctx, out _) is { } call && KernelStream.Wanted(ctx, call, big.Bounds) &&
-            await RunInParts(ctx, call, big) is { } inParts)
+        if (EffectiveSelection(ctx) is { } big && Prepare(ctx, out _) is { } call && KernelStream.Wanted(ctx, call, PlanBounds(ctx, big)) &&
+            PlanBounds(ctx, big) == big.Bounds && await RunInParts(ctx, call, big) is { } inParts)
             return inParts;
         var (plan, refusal) = await Plan(ctx);
         if (plan is null) return refusal!;
         using var owned = plan;
+        if (ctx.Grant.MaxCells > 0 && plan.Count > ctx.Grant.MaxCells)
+            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "errors.too_many_cells", plan.Count, ctx.Grant.MaxCells));
         var pick = picks.TryGetValue(ctx, out var picked) ? picked : AreaObjectPick.None;
         picks.Remove(ctx);
         long shown = CountShown(ctx, plan.Count, plan.VisibleCount);
@@ -497,11 +526,20 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// (perf-mod, Kiln's task pool). The caller owns the plan (dispose it when done).</summary>
     public async Task<(KernelPlan? Plan, OperationOutcome? Refusal)> Plan(OperationContext ctx)
     {
-        if (ctx.Selection is not { } selection) return (null, OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.kernel.select_first")));
         var call = Prepare(ctx, out var refusal);
         if (call is null) return (null, refusal ?? OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Usage(this, ctx.Language)));
-        var bounds = selection.Bounds;
-        var readBox = Grow(bounds, Border);
+        if (EffectiveSelection(ctx) is not { } selection) return (null, OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.kernel.select_first")));
+        CellBox bounds, readBox;
+        try
+        {
+            bounds = PlanBounds(ctx, selection);
+            readBox = Grow(bounds, Border);
+        }
+        catch (OverflowException)
+        {
+            return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
+                ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx.Language), ShaperLocale.In(ctx.Language, "ops.kernel.why.settings"))));
+        }
         // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this). A world without direct
         // cells reads the whole box in one Kiln.Build call, which takes up to ReadLimit; one array holds up to Array.MaxLength.
         if ((!ctx.World.DirectCells && readBox.Count > ReadLimit) || readBox.Count > Array.MaxLength)

@@ -53,6 +53,10 @@ public sealed partial class ShaperPanel
             RequestFromUi("curve", new ShaperArgs().Set("#0", closed ? "open" : "close"));
         if (Chip(ui, "curve.undo", ShaperLocale.Get("panel.curve.undo"), disabled: points == 0, beside: true)) RequestFromUi("curve", new ShaperArgs().Set("#0", "undo"));
         if (Chip(ui, "curve.clear", ShaperLocale.Get("panel.curve.clear"), disabled: points == 0, beside: true)) { Drop(); RequestFromUi("curve", new ShaperArgs().Set("#0", "clear")); }
+        ui.SectionDivider(ShaperLocale.Get("panel.curve.path_heading"));
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.path_note"));
+        if (Chip(ui, "curve.make_path", ShaperLocale.Get("panel.curve.make_path"), disabled: points == 0))
+            Choose("fill", "fill.path");
     }
 }
 
