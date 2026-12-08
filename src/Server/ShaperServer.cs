@@ -63,10 +63,11 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             Permissions.Register(node, PermissionLevel.Admin, description);
         int found = Registry.Discover(Services, failed: (t, e) => context.Log.Warn($"Kiln Shaper: operation {t.Name} failed to load: {e.Message}"));
         int stubs = ShaperStubs.RegisterMissing(Registry);
-        RegisterCommands();
+        var (commandCount, doubledCount) = RegisterCommands();
         Registry.Added += op => RegisterDoubled(op.Id);
         features = ShaperFeatures.StartServer(context, Services, (t, e) => context.Log.Warn($"Kiln Shaper: {t.Name} failed to start: {e.Message}"));
         context.Log.Info($"Kiln Shaper server: {found} actions, " + (stubs > 0 ? $"{stubs} still to come, " : "") + $"{features.Count} features.");
+        context.Log.Info(FormatCommandLog(commandCount, doubledCount, Chat.Available, Commands.DoubledPrefixAvailable));
     }
 
     // ---- channel ----
@@ -164,9 +165,9 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     // ---- commands ----
 
-    private void RegisterCommands()
+    private (int Total, int Doubled) RegisterCommands()
     {
-        if (!Chat.Available) return;
+        if (!Chat.Available) return (0, 0);
         // s1-tools: // commands that take materials or schematic names get typed trees with Tab completion.
         if (Commands.DoubledPrefixAvailable)
         {
@@ -178,9 +179,22 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         // dedicated server; the host's on a hosted game).
         commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, ShaperLocale.Get("commands.sh_usage"),
             ShaperLocale.Get("commands.sh_description"), "shaper"));
-        foreach (var op in Registry.All) RegisterDoubled(op.Id);
-        RegisterDoubled("blueprint");
-        RegisterDoubled("bp");
+        int doubled = 0;
+        foreach (var op in Registry.All)
+            if (RegisterDoubled(op.Id)) doubled++;
+        if (RegisterDoubled("blueprint")) doubled++;
+        if (RegisterDoubled("bp")) doubled++;
+        return (1 + doubled, doubled);
+    }
+
+    /// <summary>Formats the startup command-registration INFO log line.</summary>
+    internal static string FormatCommandLog(int total, int doubled, bool chatAvailable, bool doubledAvailable)
+    {
+        if (!chatAvailable)
+            return "Kiln Shaper commands: 0 registered (0 // commands; chat unavailable, /sh fallback unavailable).";
+        if (!doubledAvailable)
+            return $"Kiln Shaper commands: {total} registered ({doubled} // commands, double-prefix unavailable; /sh fallback available).";
+        return $"Kiln Shaper commands: {total} registered ({doubled} // commands; /sh fallback available).";
     }
 
     /// <summary>Whether Tab offers <c>water</c> to a player: an admin, or <c>shaper.water.fill</c> (read at each keystroke, so a
@@ -188,16 +202,25 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private bool CanPourWater(EntityId player) => !player.IsNone &&
         (Pipeline.Policy.Permissions.Has(player, ShaperNodes.Admin) || Pipeline.Policy.Permissions.Has(player, ShaperNodes.WaterFill));
 
-    private void RegisterDoubled(string id)
+    private bool RegisterDoubled(string id)
     {
-        if (id.Contains('.') || !commandNames.Add(id) || !Chat.Available || !Commands.DoubledPrefixAvailable) return;
-        if (trees?.TryRegister(id) == true) return;
+        if (id.Contains('.') || !commandNames.Add(id) || !Chat.Available || !Commands.DoubledPrefixAvailable) return false;
+        if (trees?.TryRegister(id) == true) return true;
         try
         {
-            commands.Add(Commands.Register("/" + id, c => RunCommand(c, id), CommandPermission.Everyone, null,
-                ShaperLocale.Get("commands.description", id))); // one description for everyone: the server's language, as above
+            string? usage = id == "wand" ? "[mode|off]" : null;
+            string description = id == "wand"
+                ? ShaperLocale.Get("commands.wand_description")
+                : ShaperLocale.Get("commands.description", id);
+            commands.Add(Commands.Register("/" + id, c => RunCommand(c, id), CommandPermission.Everyone, usage,
+                description)); // one description for everyone: the server's language, as above
+            return true;
         }
-        catch (ArgumentException e) { context.Log.Warn($"Kiln Shaper: //{id} is taken ({e.Message}); /sh {id} still works."); }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException)
+        {
+            context.Log.Warn($"Kiln Shaper: //{id} is taken ({e.Message}); /sh {id} still works.");
+            return false;
+        }
     }
 
     private void RunCommand(CommandContext c, string? op)

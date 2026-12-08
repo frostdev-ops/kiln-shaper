@@ -934,6 +934,7 @@
       "no_actions": "표시할 동작이 없습니다.",
       "curve": "곡선 선택은 직접 찍은 점들을 지나며 휘어집니다. //sel curve(평평한 길이나 벽은 //sel curve flat)를 입력한 다음, 지나갈 곳을 한 점씩 왼쪽 클릭하거나 버튼을 누른 채 쓸어 자유롭게 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮기고, Shift + 왼쪽 클릭은 마지막 점을 지우며, Shift + 오른쪽 클릭(또는 첫 점 클릭)은 곡선을 닫아 고리로 만듭니다. Shift + 휠로 두께를, Alt + 휠로 조준한 점 주변의 크기를 조절합니다. 입력 명령: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. 채우기, 바꾸기, 잘라내기, 복사, 벽, 설계도 저장 모두 곡선 선택에서 작동합니다.",
       "brush": "//brush는 셰이퍼 브러시를 (한 번) 지급하고 동작을 설정합니다. 바꾸고 싶은 항목만 입력하거나, //brush만 입력해 현재 설정을 확인하세요. 크기는 칸 단위 반경입니다(0 이상, 서버가 정하지 않으면 제한 없음). 세기는 0~1 또는 백분율입니다(0.5 또는 50%). 가장자리: edge=firm, fading 또는 soft. 평탄화는 y=행을 지정하면 그 높이로 맞춥니다(y=none: 각 획을 시작한 높이). 브러시를 들고 왼쪽 클릭하면 조준한 곳을 다듬습니다. Shift, Alt, Q와 마우스 휠로 크기, 세기, 높이를 바꿉니다. 누른 채 그은 한 획이 실행 취소 한 단계입니다(Ctrl+Z 실행 취소, Ctrl+Y 다시 실행). at=x,y,z를 붙이면 그 위치에 한 번 즉시 적용합니다.",
+      "wand": "//wand는 셰이퍼 지팡이를 지급합니다(왼쪽 클릭: 모서리 1, 오른쪽 클릭: 모서리 2, Shift+휠: 선택 영역 조절). 대체 명령으로 /sh wand [mode|off]를 사용할 수 있으며, //wand mode 또는 /sh wand mode로 셰이퍼 모드를 바로 전환할 수 있습니다.",
       "groups": {
         "select": "선택",
         "fill": "채우기와 도형",
@@ -1092,7 +1093,8 @@
       "admin": "Kiln Shaper 관리자: 모든 기지, 보호 대상, 관리자 한도"
     },
     "sh_usage": "<동작> [단어]",
-    "sh_description": "Kiln Shaper: 월드를 선택하고 다듬습니다. /sh help로 동작 목록을 볼 수 있습니다."
+    "sh_description": "Kiln Shaper: 월드를 선택하고 다듬습니다. /sh help로 동작 목록을 볼 수 있습니다.",
+    "wand_description": "Kiln Shaper: 셰이퍼 지팡이를 받거나 셰이퍼 모드를 전환합니다(대체 명령: /sh wand [mode|off])."
   },
   "ops": {
     "altar": {

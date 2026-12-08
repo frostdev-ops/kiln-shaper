@@ -441,6 +441,20 @@ give nothing back unless you allow it.
 **The panel says my group can't use something.** The server's tier for you leaves that tab out, or you lack its node.
 Ask the server owner.
 
+## Troubleshooting
+
+### `//wand` does nothing
+
+1. **Check `kiln.log` for startup and command registration.** Look for `Kiln Shaper loaded.` and the startup command
+   summary line `Kiln Shaper commands: <N> registered (<M> // commands; /sh fallback available).`. If the `//` count is
+   `0` or `Kiln Shaper loaded.` is missing, Shaper did not load or double-slash commands could not register.
+2. **Try `/sh wand` instead.** Every Shaper action has a `/sh` fallback: type `/sh wand` for the wand item, or
+   `/sh wand mode` to turn Shaper mode on directly.
+3. **Check for typing or prefix mistakes.** Typing `/wand` (single slash) or `// wand` (space after `//`) does not
+   match `//wand` and passes through silently in chat by default.
+4. **Check for conflicting chat or command mods.** Another chat-hooking mod or external loader can swallow `//` lines
+   before Kiln sees them. Test with other chat/command mods disabled or check `kiln.log` for hook warnings.
+
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
 ## How it works
