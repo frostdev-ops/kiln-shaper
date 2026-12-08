@@ -121,15 +121,27 @@ public static class ShareExports
         var props = includeProps ? SchemOperation.ReadProps(schematic, header.Shaper?.PropScales) : [];
         var propNames = includeProps ? schematic.Props.Select(p => p.Name ?? "").ToArray() : [];
         var clipboard = SchemOperation.ToClipboard(schematic, props);
-        var offset = new SCellPos(checked(-schematic.Anchor.X), checked(-schematic.Anchor.Y), checked(-schematic.Anchor.Z));
+        SCellPos delta = default;
         if (!includeTerrain)
         {
-            if (!clipboard.TryWithoutTerrain(out var filtered, out var delta))
+            if (!clipboard.TryWithoutTerrain(out var filtered, out delta))
                 throw TextErrors.InvalidData(TextRef.Of("ops.schem.nothing_without_terrain"), "Nothing to save: no building blocks or objects remain without terrain.");
             clipboard = filtered!;
-            offset = new SCellPos(checked(offset.X + delta.X), checked(offset.Y + delta.Y), checked(offset.Z + delta.Z));
         }
-        return SchemOperation.BuildSchematicBytes(clipboard, schematic.Name ?? "", schematic.Author ?? "",
+        SCellPos offset;
+        try
+        {
+            offset = new SCellPos(
+                checked(-schematic.Anchor.X + delta.X),
+                checked(-schematic.Anchor.Y + delta.Y),
+                checked(-schematic.Anchor.Z + delta.Z));
+        }
+        catch (OverflowException ex)
+        {
+            throw TextErrors.InvalidData(TextRef.Of("share.files.anchor"), "The blueprint anchor is invalid.", ex);
+        }
+        string author = !string.IsNullOrEmpty(schematic.Author) ? schematic.Author : header.Shaper?.Author ?? "";
+        return SchemOperation.BuildSchematicBytes(clipboard, schematic.Name ?? "", author,
             schematic.CellSize, offset, schematic.Description, header.Shaper?.Tags, header.Shaper?.Created,
             propNames, preserveItemIds: true);
     }

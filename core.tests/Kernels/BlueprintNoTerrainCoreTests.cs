@@ -101,4 +101,31 @@ public sealed class BlueprintNoTerrainCoreTests
         Assert.Equal(copied.Included.ToArray(), filtered!.Included.ToArray());
         Assert.True(filtered.HasMirroredAsymmetricProps);
     }
+
+    [Fact]
+    public void TryWithoutTerrain_handles_low_side_and_boundary_props_and_ignores_excluded_blocks()
+    {
+        var box = new CellBox(0, 0, 0, 5, 5, 5);
+        var cells = new Cell[box.Count];
+        cells[box.Index(4, 4, 4)] = Cell.Of(140, 255);
+        var lowProp = new PropRecord(Template, new(1.25f, 2.5f, 0.75f));
+        var mirroredEdgeProp = new PropRecord(Template, new(5.0f, 3.5f, 2.5f)); // e.g. Mirror(EastWest) of X=0
+        var clip = new CellClipboard(5, 5, 5, cells, [lowProp, mirroredEdgeProp]);
+
+        Assert.True(clip.TryWithoutTerrain(out var filtered, out var offset));
+        Assert.Equal(new CellPos(1, 2, 0), offset);
+        Assert.Equal(new CellBox(0, 0, 0, 4, 3, 5), filtered!.Bounds);
+        Assert.Equal(new Vector3(0.25f, 0.5f, 0.75f), filtered.Props[0].Position);
+        Assert.Equal(new Vector3(4.0f, 1.5f, 2.5f), filtered.Props[1].Position);
+
+        var excludedCells = new Cell[8];
+        var included = new bool[8];
+        excludedCells[0] = Cell.Of(140, 255); // block outside selection mask
+        excludedCells[7] = Cell.Of(1, 255);
+        included[7] = true;
+        var excludedOnly = new CellClipboard(2, 2, 2, excludedCells, default, included);
+        Assert.False(excludedOnly.TryWithoutTerrain(out var none, out var noneOffset));
+        Assert.Null(none);
+        Assert.Equal(default, noneOffset);
+    }
 }

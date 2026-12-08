@@ -397,6 +397,23 @@ public sealed class BlueprintNoTerrainTests
             Assert.Equal(new Vector3(0.25f, 0.25f, 0.25f), schem.Props[0].Offset);
         }
 
+        // Keep terrain, exclude props
+        byte[] noProps = ShareExports.FilterSchematic(original, includeTerrain: true, includeProps: false);
+        using (var ms = new MemoryStream(noProps))
+        {
+            var header = SchematicHeaders.Read(ms);
+            Assert.Equal(new SchematicSize(2, 2, 2), header.Size);
+            Assert.Equal(0, header.PropCount);
+            Assert.Null(header.Shaper?.PropScales);
+            Assert.NotNull(header.Shaper?.ThumbnailPng);
+            ms.Position = 0;
+            var schem = Schematic.Read(ms);
+            Assert.Equal(new CellPos(-2, -3, -4), schem.Anchor);
+            Assert.Equal(Voxel.Of(1, 255), schem.Cells[0]);
+            Assert.Equal(Voxel.Of(140, 200), schem.Cells[7]);
+            Assert.Empty(schem.Props);
+        }
+
         // Export to data pack with terrain=false, props=false
         string dir = Path.Combine(AppContext.BaseDirectory, "export-noterrain-" + Guid.NewGuid().ToString("N"));
         try
@@ -415,6 +432,244 @@ public sealed class BlueprintNoTerrainTests
         var err = Assert.Throws<InvalidDataException>(() => ShareExports.FilterSchematic(terrainOnly, includeTerrain: false, includeProps: true));
         Assert.Equal("Nothing to save: no building blocks or objects remain without terrain.", OperationText.Error("en", err));
         Assert.Equal(ShaperLocale.In("ko-kr", "ops.schem.nothing_without_terrain"), OperationText.Error("ko-kr", err));
+        Assert.Equal("Nothing to save: no building blocks or objects remain without terrain.", SharePanelActions.Words(err));
+    }
+
+    [Fact]
+    public async Task Save_load_and_paste_named_noprops_keep_props_while_explicit_flag_excludes_props()
+    {
+        var f = FixtureWithProps(out var props);
+        await f.Select(0, 0, 0, 2, 1, 1);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(1, 255);
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(140, 255);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(1.25, 0.25, 0.25));
+
+        var savedNamed = await f.Run("schem", "save", "noprops");
+        Assert.True(savedNamed.Ok, savedNamed.Text);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "noprops", out var namedBytes));
+        using (var ms = new MemoryStream(namedBytes)) Assert.Equal(1, SchematicHeaders.Read(ms).PropCount);
+
+        var savedNoTerrainNamed = await f.Run("schem", "save", "noprops", "terrain=no");
+        Assert.True(savedNoTerrainNamed.Ok, savedNoTerrainNamed.Text);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "noprops", out var noTerrainBytes));
+        using (var ms = new MemoryStream(noTerrainBytes))
+        {
+            var h = SchematicHeaders.Read(ms);
+            Assert.Equal(new SchematicSize(2, 1, 1), h.Size);
+            Assert.Equal(1, h.PropCount);
+        }
+
+        Assert.True((await f.Run("schem", "load", "noprops")).Ok);
+        Assert.True((await f.Run("paste", "at=20,0,20")).Ok);
+        Assert.Single(props.Placements);
+
+        props.Placements.Clear();
+        Assert.True((await f.Run("schem", "paste", "noprops", "at=30,0,30")).Ok);
+        Assert.Single(props.Placements);
+
+        var savedFlagged = await f.Run("schem", "save", "noprops", "noprops");
+        Assert.True(savedFlagged.Ok, savedFlagged.Text);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "noprops", out var strippedBytes));
+        using (var ms = new MemoryStream(strippedBytes)) Assert.Equal(0, SchematicHeaders.Read(ms).PropCount);
+
+        var savedExplicit = await f.Run("schem", "save", "action=save", "name=explicit_flags", "noterrain", "noprops");
+        Assert.True(savedExplicit.Ok, savedExplicit.Text);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "explicit flags", out var explicitBytes));
+        using (var ms = new MemoryStream(explicitBytes))
+        {
+            var h = SchematicHeaders.Read(ms);
+            Assert.Equal(new SchematicSize(1, 1, 1), h.Size);
+            Assert.Equal(0, h.PropCount);
+        }
+
+        Assert.True((await f.Run("copy", "noprops")).Ok);
+        var copyClip = ((ClipboardStore)f.Pipe.StateOf(ClipboardFixture.Player).Clipboard!).Value!;
+        Assert.Empty(copyClip.Props.ToArray());
+    }
+
+    [Theory]
+    [InlineData("noterrain")]
+    [InlineData("noprops")]
+    public async Task Panel_SaveBlueprint_named_noterrain_or_noprops_keeps_terrain_and_props_when_toggles_enabled(string name)
+    {
+        var f = FixtureWithProps(out var props);
+        await f.Select(0, 0, 0, 1, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(1, 255);
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(140, 255);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(0.75, 0.25, 0.25));
+
+        var session = new PanelSessionTests.Session();
+        session.Selection = session.Selection with { Selection = f.Pipe.StateOf(ClipboardFixture.Player).Selection!.ToWire() };
+        string root = Path.Combine(Path.GetTempPath(), "save-panel-names-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var http = new HttpClient(new ShareTests.FakeHttp(_ => throw new InvalidOperationException()));
+            using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new DummyDesktop());
+            actions.SaveBlueprintWithOptions(name, fromSelection: true, includeTerrain: true, includeProps: true);
+
+            var watch = Stopwatch.StartNew();
+            while (session.Sent.Count == 0 && watch.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                actions.Tick();
+                await Task.Delay(1, TestContext.Current.CancellationToken);
+            }
+            var req = Assert.Single(session.Sent);
+            var outcome = await f.Pipe.Submit(new(ClipboardFixture.Player, "builder", FromCommand: false),
+                new(1, req.Op, req.Selection, req.Args, req.Flags, 77));
+            Assert.True(outcome.Ok, outcome.Text);
+            Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, name, out var bytes));
+            using var ms = new MemoryStream(bytes);
+            var h = SchematicHeaders.Read(ms);
+            Assert.Equal(new SchematicSize(2, 1, 1), h.Size);
+            Assert.Equal(1, h.PropCount);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task Duplicate_casing_and_invalid_terrain_flags_resolve_predictably()
+    {
+        var f = FixtureWithProps(out var props);
+        await f.Select(0, 0, 0, 1, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(1, 255);
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(140, 255);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(0.75, 0.25, 0.25));
+
+        var badOrder = await f.Run("schem", "save", "bad_order", "noterrain", "terrain=maybe");
+        Assert.False(badOrder.Ok);
+        Assert.Equal(RefusalCode.BadArguments, badOrder.Code);
+        Assert.Equal("Use yes or no for terrain.", badOrder.Text);
+
+        var noName = await f.Run("schem", "save", "terrain=no");
+        Assert.False(noName.Ok);
+        Assert.Equal(RefusalCode.BadArguments, noName.Code);
+        Assert.Equal(ShaperLocale.In("en", "ops.schem.bad_name"), noName.Text);
+
+        Assert.True((await f.Run("schem", "save", "dup_no", "terrain=yes", "terrain=no")).Ok);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "dup no", out var dupNoBytes));
+        using (var ms = new MemoryStream(dupNoBytes)) Assert.Equal(new SchematicSize(1, 1, 1), SchematicHeaders.Read(ms).Size);
+
+        Assert.True((await f.Run("schem", "save", "dup_yes", "terrain=no", "terrain=yes")).Ok);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "dup yes", out var dupYesBytes));
+        using (var ms = new MemoryStream(dupYesBytes)) Assert.Equal(new SchematicSize(2, 1, 1), SchematicHeaders.Read(ms).Size);
+
+        Assert.True((await f.Run("schem", "save", "case_flags", "TERRAIN=NO", "PROPS=NO")).Ok);
+        Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "case flags", out var caseBytes));
+        using (var ms = new MemoryStream(caseBytes))
+        {
+            var h = SchematicHeaders.Read(ms);
+            Assert.Equal(new SchematicSize(1, 1, 1), h.Size);
+            Assert.Equal(0, h.PropCount);
+        }
+    }
+
+    [Fact]
+    public async Task ShareExports_FilterSchematic_preserves_shaper_author_handles_overflow_anchor_and_roundtrips_paste()
+    {
+        var cells = new Voxel[8];
+        cells[0] = Voxel.Of(1, 255);
+        cells[7] = Voxel.Of(140, 200);
+        var prop = new SchematicProp(PropsCatalogueTests.ChairId, "chair", new(0.75f, 0.75f, 0.75f), Quaternion.Identity, 55);
+        byte[] raw = new Schematic(2, 2, 2, cells, [prop], new CellPos(1, 1, 1), 0.5) { Name = "hut", Author = "" }.ToBytes();
+        using var metaIn = new MemoryStream(raw);
+        using var metaOut = new MemoryStream();
+        SchematicHeaders.Write(metaIn, metaOut, new ShaperMetadata { Author = "Ada" });
+        byte[] withShaperAuthor = metaOut.ToArray();
+
+        byte[] filtered = ShareExports.FilterSchematic(withShaperAuthor, includeTerrain: false, includeProps: true);
+        using (var ms = new MemoryStream(filtered))
+        {
+            var h = SchematicHeaders.Read(ms);
+            Assert.Equal("Ada", h.Author);
+            Assert.Equal("Ada", h.Shaper?.Author);
+        }
+
+        // Export to data pack, then load and paste the exported .kschem back into a world via SchemOperation
+        string dir = Path.Combine(Path.GetTempPath(), "export-roundtrip-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var exported = ShareExports.Export(dir, withShaperAuthor, new StructureExportRule { Trigger = StructureTrigger.Command }, includeTerrain: false, includeProps: true);
+            byte[] exportedBytes = File.ReadAllBytes(exported.SchematicPath);
+            var f = FixtureWithProps(out var props);
+            f.Services.Schematics.Accept(ClipboardFixture.Player, "exported", exportedBytes);
+            Assert.True((await f.Run("schem", "load", "exported")).Ok);
+            var pasted = await f.Run("paste", "at=10,10,10");
+            Assert.True(pasted.Ok, pasted.Text);
+            Assert.Equal(Voxel.Of(140, 200), f.World.Cells[new(10, 10, 10)]);
+            Assert.Single(props.Placements);
+            Assert.Equal(new WorldPosition(5.25, 5.25, 5.25), props.Placements[0].Position);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+
+        byte[] minAnchor = new Schematic(1, 1, 1, [Voxel.Of(140, 255)], [], new CellPos(int.MinValue, 0, 0), 0.5).ToBytes();
+        var anchorErr = Assert.Throws<InvalidDataException>(() => ShareExports.FilterSchematic(minAnchor, includeTerrain: false, includeProps: true));
+        Assert.Equal("The blueprint anchor is invalid.", SharePanelActions.Words(anchorErr));
+    }
+
+    [Theory]
+    [InlineData("//bp save test_bp terrain=no")]
+    [InlineData("//blueprint save test_bp terrain=no")]
+    [InlineData("//schem save test_bp terrain=no")]
+    [InlineData("/sh bp save test_bp terrain=no")]
+    [InlineData("/sh blueprint save test_bp terrain=no")]
+    [InlineData("/sh schem save test_bp terrain=no")]
+    public void Command_aliases_dispatch_save_with_terrain_no_through_KilnHarness(string line)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<KilnShaperMod>();
+        kiln.Step();
+        Assert.True(mod.IsLoaded, mod.Error ?? kiln.DumpLogs());
+        kiln.WritePermissions("""{ "players": { "7656119": { "name": "Ada", "nodes": ["shaper.use"] } } }""");
+        var ada = kiln.Players.Join("Ada", 7656119);
+        kiln.Step();
+
+        var result = kiln.RunCommand(ada, line);
+        // Without a selection, the command reaches SchemOperation (NeedsSelection refusal), not UnknownOperation/BadArguments
+        Assert.False(result.Ok);
+        Assert.Contains("Select an area first", result.Text);
+    }
+
+    [Fact]
+    public async Task Panel_SaveBlueprint_surfaces_server_nothing_without_terrain_refusal_without_touching_files()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "save-refuse-noterrain-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var f = new ClipboardFixture();
+            await f.Select(0, 0, 0, 1, 1, 1);
+            f.World.Cells[new(0, 0, 0)] = Voxel.Of(1, 255); // terrain only
+
+            var session = new PanelSessionTests.Session();
+            session.Selection = session.Selection with { Selection = f.Pipe.StateOf(ClipboardFixture.Player).Selection!.ToWire() };
+            using var http = new HttpClient(new ShareTests.FakeHttp(_ => throw new InvalidOperationException()));
+            using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new DummyDesktop());
+            using var lease = ShaperSchematicActions.Register(actions);
+            using var panel = new ShaperPanel(session);
+
+            Assert.True(panel.SaveBlueprint("TerrainOnly", fromSelection: true, includeTerrain: false, includeProps: true));
+            var watch = Stopwatch.StartNew();
+            int seen = 0;
+            while (!actions.Completion.IsCompleted && watch.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                actions.Tick();
+                while (seen < session.Sent.Count)
+                {
+                    var req = session.Sent[seen++];
+                    var outcome = await f.Pipe.Submit(new(ClipboardFixture.Player, "builder", FromCommand: false),
+                        new(req.Id, req.Op, req.Selection, req.Args, req.Flags, 77));
+                    Assert.False(outcome.Ok);
+                    session.Refuse(req.Id, outcome.Code, outcome.Text);
+                }
+                await Task.Delay(1, TestContext.Current.CancellationToken);
+            }
+            await actions.Completion;
+            actions.Tick();
+            panel.Tick();
+
+            Assert.Equal("Nothing to save: no building blocks or objects remain without terrain.", actions.Status);
+            Assert.False(File.Exists(Path.Combine(root, "terrainonly.kschem")));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [Fact]

@@ -92,16 +92,29 @@ internal static class ClipboardArgs
         !args.Items.Any(p => p.Key.StartsWith('#') && p.Value.Equals("noair", StringComparison.OrdinalIgnoreCase)) && Bool(args, "air", fallback);
     public static bool Props(OperationContext ctx, out string note)
     {
-        bool wanted = !ctx.Args.Items.Any(p => p.Key.StartsWith('#') && p.Value.Equals("noprops", StringComparison.OrdinalIgnoreCase)) && Bool(ctx.Args, "props", true);
+        bool wanted = Bool(ctx.Args, "props", true) &&
+            !HasFlagWord(ctx.Args, "noprops", skipSchemSlots: IsSchematicOp(ctx.Request.Op));
         note = wanted && !ctx.Grant.Props ? " " + ShaperLocale.In(ctx.Language, "ops.objects.no_props_place") : "";
         return wanted && ctx.Grant.Props;
     }
     /// <summary>Whether terrain cells are kept when saving a blueprint: <c>terrain=yes</c> by default, false for
     /// <c>terrain=no</c> or an unconsumed <c>noterrain</c> word (never treating the blueprint's own name as a flag).</summary>
     public static bool Terrain(ShaperArgs args) =>
-        !args.Items.Any(p => p.Key.StartsWith('#') && p.Key != "#0" && (p.Key != "#1" || args.Get("name") is not null) &&
-            p.Value.Equals("noterrain", StringComparison.OrdinalIgnoreCase)) &&
-        Bool(args, "terrain", true);
+        Bool(args, "terrain", true) && !HasFlagWord(args, "noterrain", skipSchemSlots: true);
+
+    internal static bool IsSchematicOp(string op) =>
+        op.Equals("schem", StringComparison.OrdinalIgnoreCase) ||
+        op.Equals("blueprint", StringComparison.OrdinalIgnoreCase) ||
+        op.Equals("bp", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool HasFlagWord(ShaperArgs args, string word, bool skipSchemSlots = false) =>
+        args.Items.Any(p => p.Key.StartsWith('#') &&
+            (!skipSchemSlots || IsUnconsumedSchemWord(args, p)) &&
+            p.Value.Equals(word, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsUnconsumedSchemWord(ShaperArgs args, KeyValuePair<string, string> p) =>
+        (p.Key != "#0" || (args.Get("action") is { } action && !p.Value.Equals(action, StringComparison.OrdinalIgnoreCase))) &&
+        (p.Key != "#1" || (args.Get("name") is { } name && !p.Value.Equals(name, StringComparison.OrdinalIgnoreCase)));
     /// <summary>Paste point. Explicit at/pos (cells) or x/y/z (metres) place the low corner; a bare paste puts a copied
     /// clipboard back at its copy offset from the player's cell (WorldEdit), or its low corner at the player's cell.</summary>
     public static CellPos Target(OperationContext ctx, SCellPos? copyOffset = null)
