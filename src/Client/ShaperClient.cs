@@ -439,12 +439,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         GameClient.Post(() => brush?.SyncNow());
         if (!temporarySet)
         {
-            Temporary = w.Grant.TemporaryDefault;
+            Temporary = grant.TemporaryDefault;
             temporarySet = true;
         }
-        if (!w.Grant.CanUse) SetMode(false);
+        if (!grant.CanUse) SetMode(false);
         SyncModeKey();
-        GrantChanged?.Invoke(w.Grant);
+        GrantChanged?.Invoke(grant);
     }
 
     public void OnSelection(ShaperSelectionState s)

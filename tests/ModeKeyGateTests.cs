@@ -253,4 +253,60 @@ public sealed class ModeKeyGateTests
             Assert.False(modeKey.Enabled);
         });
     }
+
+    [Fact]
+    public void Revoking_use_permission_mid_session_exits_mode_and_disables_T()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            var hands = new FakeHands { Held = true };
+            var (client, _, _, _) = MakeClient("revoke-perm");
+            using var _ = client;
+            using var modeKey = KeyBindings.Register(ShaperClient.ModeKeyId + ".test8", "T", () => client.ToggleMode(), "test", "Kiln Shaper");
+            client.TestHands = hands;
+            client.TestModeKey = modeKey;
+            client.OnWelcome(new ShaperWelcome(ShaperProtocol.Version, FullGrant, 0.5));
+            client.TickHands();
+            client.TickMode();
+
+            modeKey.OnPress!();
+            Assert.True(client.ModeOn);
+            Assert.True(modeKey.Enabled);
+
+            // Server revokes shaper.use mid-session: exits mode and disables T even though wand is still held.
+            client.OnWelcome(new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with { Text = "Revoked" }, 0.5));
+            Assert.False(client.ModeOn);
+            Assert.False(modeKey.Enabled);
+
+            modeKey.OnPress!();
+            Assert.False(client.ModeOn);
+        });
+    }
+
+    [Fact]
+    public void Protocol_mismatched_welcome_exits_mode_even_if_wire_grant_allows_use()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            var hands = new FakeHands { Held = true };
+            var (client, _, _, _) = MakeClient("proto-mismatch");
+            using var _ = client;
+            using var modeKey = KeyBindings.Register(ShaperClient.ModeKeyId + ".test9", "T", () => client.ToggleMode(), "test", "Kiln Shaper");
+            client.TestHands = hands;
+            client.TestModeKey = modeKey;
+            client.OnWelcome(new ShaperWelcome(ShaperProtocol.Version, FullGrant, 0.5));
+            client.TickHands();
+            client.TickMode();
+
+            modeKey.OnPress!();
+            Assert.True(client.ModeOn);
+
+            // A newer/older server protocol version sends CanUse=true, which ShaperProtocol.ClientGrant rejects -> mode must exit.
+            client.OnWelcome(new ShaperWelcome(ShaperProtocol.Version + 1, FullGrant, 0.5));
+            Assert.False(client.ModeOn);
+            Assert.False(modeKey.Enabled);
+        });
+    }
 }
