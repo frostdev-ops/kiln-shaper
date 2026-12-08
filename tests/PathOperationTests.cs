@@ -84,6 +84,7 @@ public sealed class PathOperationTests
     {
         public readonly FakeWorld World = new();
         public readonly FakePermissions Perms = new();
+        public readonly FakeGuard Guard = new();
         public readonly TestBank Bank = new();
         public readonly ShaperServerSettings Settings = new();
         public readonly ShaperServices Services;
@@ -99,7 +100,7 @@ public sealed class PathOperationTests
             var registry = new OperationRegistry();
             var locator = new FakeLocator();
             locator.Positions[Ada.Value] = new WorldPosition(0, 5, 0);
-            Services = new ShaperServices(World, new FakeGuard(), locator, () => Settings, registry) { Materials = Bank };
+            Services = new ShaperServices(World, Guard, locator, () => Settings, registry) { Materials = Bank };
             registry.Discover(Services);
             ShaperStubs.RegisterMissing(registry);
             Pipe = new RequestPipeline(Services, new ShaperPolicy(Perms, () => Settings), new FakeReplies());
@@ -251,5 +252,26 @@ public sealed class PathOperationTests
         Assert.Equal("path", draft.Operation);
         Assert.Equal(Road.ToString(), draft.Parameters![ShaperToolIds.Material]);
         Assert.True(draft.Parameters.Count + 6 <= ShaperProtocol.MaxArgs);
+    }
+
+    [Fact]
+    public async Task Path_command_protects_altars_within_vertical_SearchBounds_below_markers_and_refunds_partial_failure()
+    {
+        var rig = new Rig(survival: true);
+        rig.FillHill(-2, 10, -2, 2, (_, _) => 4);
+        // Elevated curve markers sit at y=16, while the ground and a protected Flame Altar sit below at y=4.
+        await rig.MakeCurve(width: 3, (0, 16, 0), (8, 16, 0));
+        rig.Guard.Protected.Add((new CellBox(4, 4, 0, 1, 1, 1), new GuardedObject(new EntityId(77), "Flame Altar", new WorldPosition(2, 2, 0))));
+
+        var blocked = await rig.Run("path", RequestFlags.None, Road.ToString(), "search=20");
+        Assert.False(blocked.Ok);
+        Assert.Equal(RefusalCode.Protected, blocked.Code);
+
+        // Even with clearing, protection refuses if an altar lies inside clearAbove search bounds too!
+        rig.Guard.Protected.Clear();
+        rig.Guard.Protected.Add((new CellBox(4, 8, 0, 1, 1, 1), new GuardedObject(new EntityId(78), "Flame Altar", new WorldPosition(2, 4, 0))));
+        var clearBlocked = await rig.Run("path", RequestFlags.None, Road.ToString(), "search=20", "clear=5");
+        Assert.False(clearBlocked.Ok);
+        Assert.Equal(RefusalCode.Protected, clearBlocked.Code);
     }
 }
