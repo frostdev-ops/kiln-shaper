@@ -89,25 +89,35 @@ public static class EditOperations
     {
         if (c.Class == MaterialClass.Block || strength == 0) return c;
         int sum = c.Class == MaterialClass.Terrain ? c.Fill : 0;
-        int solidFaces = 0;
+        int solidFaces = 0, solidFacesInBrick = 0;
+        int bx = p.X >> 3, by = p.Y >> 3, bz = p.Z >> 3;
         foreach (var d in Faces.Neighbors)
         {
             var n = volume.GetOrAir(p, d);
             if (n.Class == MaterialClass.Terrain)
             {
                 sum += n.Fill;
-                if (n.Fill >= 128) solidFaces++;
+                if (n.Fill >= 128)
+                {
+                    solidFaces++;
+                    if (p.TryOffset(d, out var np) && (np.X >> 3) == bx && (np.Y >> 3) == by && (np.Z >> 3) == bz)
+                        solidFacesInBrick++;
+                }
             }
         }
         int oldFill = c.IsAir ? 0 : c.Fill;
         double target = sum / 7.0;
         if (oldFill == 0)
         {
-            int roundedTarget = (int)Math.Round(target, MidpointRounding.AwayFromZero);
-            if (roundedTarget < 64 && solidFaces <= 1) return c;
+            if (solidFaces <= 1 || strength < 0.01) return c;
             if ((int)Math.Round(target * strength, MidpointRounding.AwayFromZero) <= 0) return c;
         }
+        else if (oldFill < 128 && (solidFaces <= 1 || solidFacesInBrick == 0))
+        {
+            target = 0;
+        }
         byte fill = Approach(oldFill, target, strength);
+        if (oldFill == 0 && fill < 128 && solidFacesInBrick == 0) return c;
         if (fill == 0) return c.IsAir ? c : Cell.Air;
         byte material = c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material;
         return Cell.Of(material, fill);
@@ -125,6 +135,7 @@ public static class EditOperations
     {
         if (c.Class == MaterialClass.Block || strength == 0) return c;
         int oldFill = c.IsAir ? 0 : c.Fill, target = p.Y <= targetY ? 255 : 0;
+        if (oldFill == 0 && (target == 0 || strength < 0.01)) return c;
         byte fill = Approach(oldFill, target, strength);
         if (fill == 0) return c.IsAir ? c : Cell.Air;
         return Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, fill);
