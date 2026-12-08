@@ -249,6 +249,11 @@ public sealed class KernelTests
         for (int z = 0; z <= 4; z++)
             if (!world.Cells.GetValueOrDefault(new CellPos(x, 0, z)).IsBuilding)
                 world.Cells[new CellPos(x, 0, z)] = Voxel.Of(Dirt, 0);
+        if (op == "smooth")
+        {
+            world.Cells[new CellPos(1, 0, 1)] = Voxel.Of(Dirt, 255);
+            world.Cells[new CellPos(1, 1, 1)] = Voxel.Of(Stone, 0);
+        }
         await Select(0, -2, 0, 4, 3, 4);
         var before = world.Cells.Where(c => c.Value.Raw != 0).ToDictionary();
         string[] words = op == "brush" ? [word, "size=3", "strength=1", "at=1,-1,1"] : [word];

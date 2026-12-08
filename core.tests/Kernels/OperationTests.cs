@@ -74,11 +74,12 @@ public class OperationTests
     [Fact]
     public void SmoothUsesOriginalSevenPointNeighborhoodAndNeverChangesBuildingPaint()
     {
-        var v = new CellVolume(new(0, 0, 0, 3, 1, 1), [Cell.Air, Cell.Of(1), Cell.Of(143, 0)]);
+        var v = new CellVolume(new(0, 0, 0, 4, 1, 1), [Cell.Of(1), Cell.Air, Cell.Of(1), Cell.Of(143, 0)]);
         var changes = EditOperations.Smooth(v, Selection.Cuboid(v.Bounds), CellMask.All, Stone);
-        Exact(changes, new CellPos(0, 0, 0), new(1, 0, 0));
-        Assert.Equal(Cell.Of(7, 36), changes.Single(c => c.Position.X == 0).After);
-        Assert.Equal(Cell.Of(1, 36), changes.Single(c => c.Position.X == 1).After);
+        Exact(changes, new CellPos(0, 0, 0), new(1, 0, 0), new(2, 0, 0));
+        Assert.Equal(Cell.Of(1, 36), changes.Single(c => c.Position.X == 0).After);
+        Assert.Equal(Cell.Of(7, 73), changes.Single(c => c.Position.X == 1).After);
+        Assert.Equal(Cell.Of(1, 36), changes.Single(c => c.Position.X == 2).After);
     }
 
     [Fact]

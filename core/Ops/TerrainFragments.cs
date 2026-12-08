@@ -1,13 +1,12 @@
 namespace KilnShaper.Core.Ops;
 
-/// <summary>Finds detached near-empty terrain in a proposed result, not the old snapshot. A component of fill 1–40 is
-/// kept if it touches denser terrain, a building, or the read boundary (its support is unknown). Edges and corners count
-/// as connected too, conservatively preserving thin surface features.
-/// This is a fill classification, not a limit on component or edit size.</summary>
+/// <summary>Finds sub-isosurface terrain (fill 1–127) in a proposed result that should be cleared: detached components
+/// anywhere in air, and multi-cell clouds hanging off denser terrain without directly touching visible terrain (fill 128+),
+/// a building, or the read boundary. Components connected to a building or the read boundary (unknown support) stay.</summary>
 internal sealed class TerrainFragments(CellBox bounds, Func<CellPos, Cell> read)
 {
-    internal const byte NearEmptyFill = 40;
-    private enum State : byte { Visiting, Supported, Detached }
+    internal const byte SubIsosurfaceFill = 127;
+    private enum State : byte { Visiting, Keep, Drop }
     private readonly Dictionary<CellPos, State> states = new();
     private static readonly CellPos[] neighbors =
         (from z in Enumerable.Range(-1, 3)
@@ -16,33 +15,43 @@ internal sealed class TerrainFragments(CellBox bounds, Func<CellPos, Cell> read)
          where x != 0 || y != 0 || z != 0
          select new CellPos(x, y, z)).ToArray();
 
-    internal static bool NearEmpty(Cell cell) => cell.Class == MaterialClass.Terrain && cell.Fill <= NearEmptyFill;
+    internal static bool NearEmpty(Cell cell) => cell.Class == MaterialClass.Terrain && cell.Fill <= SubIsosurfaceFill;
 
     internal bool Detached(CellPos position)
     {
-        if (states.TryGetValue(position, out var known)) return known == State.Detached;
+        if (states.TryGetValue(position, out var known)) return known == State.Drop;
         var component = new List<CellPos> { position };
+        var direct = new List<bool> { false };
         states.Add(position, State.Visiting);
-        bool supported = false;
+        bool externalSupport = false;
         for (int i = 0; i < component.Count; i++)
         {
+            bool touchesSurface = false;
             foreach (var offset in neighbors)
             {
                 if (!component[i].TryOffset(offset, out var neighbor) || !bounds.Contains(neighbor))
                 {
-                    supported = true;
+                    externalSupport = true;
+                    touchesSurface = true;
                     continue;
                 }
                 var cell = read(neighbor);
                 if (cell.IsAir) continue;
-                if (!NearEmpty(cell)) { supported = true; continue; }
+                if (!NearEmpty(cell))
+                {
+                    touchesSurface = true;
+                    if (cell.Class == MaterialClass.Block) externalSupport = true;
+                    continue;
+                }
                 if (states.ContainsKey(neighbor)) continue;
                 states.Add(neighbor, State.Visiting);
                 component.Add(neighbor);
+                direct.Add(false);
             }
+            direct[i] = touchesSurface;
         }
-        var result = supported ? State.Supported : State.Detached;
-        foreach (var p in component) states[p] = result;
-        return !supported;
+        for (int i = 0; i < component.Count; i++)
+            states[component[i]] = externalSupport || direct[i] ? State.Keep : State.Drop;
+        return states[position] == State.Drop;
     }
 }
