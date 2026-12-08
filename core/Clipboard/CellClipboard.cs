@@ -73,6 +73,63 @@ public sealed class CellClipboard
     }
     /// <summary>The same cells without props, sharing this clipboard's (immutable) cell arrays instead of copying them.</summary>
     public CellClipboard WithoutProps() => props.Length == 0 ? this : new(Bounds, cells, included, [], false);
+
+    /// <summary>Returns a tightly bounded copy with every terrain cell omitted as air, or false when no building blocks
+    /// and no props remain. <paramref name="offset"/> is the local low-corner shift from this clipboard's bounds.</summary>
+    public bool TryWithoutTerrain(out CellClipboard? filtered, out CellPos offset)
+    {
+        int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
+        int maxX = -1, maxY = -1, maxZ = -1;
+        for (int z = 0; z < Bounds.SizeZ; z++)
+        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int x = 0; x < Bounds.SizeX; x++)
+        {
+            int i = Bounds.Index(x, y, z);
+            var cell = cells[i];
+            if (!included[i] || cell.IsAir || cell.Class == MaterialClass.Terrain) continue;
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+        }
+        if (Bounds.SizeX > 0 && Bounds.SizeY > 0 && Bounds.SizeZ > 0)
+            foreach (var p in props)
+            {
+                int ax = Math.Clamp((int)Math.Floor(p.Position.X), 0, Bounds.SizeX - 1);
+                int ay = Math.Clamp((int)Math.Floor(p.Position.Y), 0, Bounds.SizeY - 1);
+                int az = Math.Clamp((int)Math.Floor(p.Position.Z), 0, Bounds.SizeZ - 1);
+                if (ax < minX) minX = ax; if (ax > maxX) maxX = ax;
+                if (ay < minY) minY = ay; if (ay > maxY) maxY = ay;
+                if (az < minZ) minZ = az; if (az > maxZ) maxZ = az;
+            }
+        if (maxX < minX)
+        {
+            filtered = null;
+            offset = default;
+            return false;
+        }
+        offset = new CellPos(minX, minY, minZ);
+        int sizeX = maxX - minX + 1, sizeY = maxY - minY + 1, sizeZ = maxZ - minZ + 1;
+        var outBounds = new CellBox(0, 0, 0, sizeX, sizeY, sizeZ);
+        int count = (int)outBounds.Count;
+        var outCells = new Cell[count];
+        var outIncluded = new bool[count];
+        int dst = 0;
+        for (int z = 0; z < sizeZ; z++)
+        for (int y = 0; y < sizeY; y++)
+        for (int x = 0; x < sizeX; x++, dst++)
+        {
+            int src = Bounds.Index(minX + x, minY + y, minZ + z);
+            outIncluded[dst] = included[src];
+            var cell = cells[src];
+            outCells[dst] = included[src] && cell.Class == MaterialClass.Block ? cell : Cell.Air;
+        }
+        var shift = new Vector3(minX, minY, minZ);
+        var outProps = new PropRecord[props.Length];
+        for (int i = 0; i < props.Length; i++)
+            outProps[i] = props[i] with { Position = props[i].Position - shift };
+        filtered = new CellClipboard(outBounds, outCells, outIncluded, outProps, mirrored);
+        return true;
+    }
     private CellClipboard(CellBox bounds, Cell[] cells, bool[] included, PropRecord[] props, bool mirrored)
     { Bounds = bounds; this.cells = cells; this.included = included; this.props = props; this.mirrored = mirrored; }
     internal static void ValidateProp(PropRecord p)

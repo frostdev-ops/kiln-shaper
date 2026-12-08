@@ -96,6 +96,12 @@ internal static class ClipboardArgs
         note = wanted && !ctx.Grant.Props ? " " + ShaperLocale.In(ctx.Language, "ops.objects.no_props_place") : "";
         return wanted && ctx.Grant.Props;
     }
+    /// <summary>Whether terrain cells are kept when saving a blueprint: <c>terrain=yes</c> by default, false for
+    /// <c>terrain=no</c> or an unconsumed <c>noterrain</c> word (never treating the blueprint's own name as a flag).</summary>
+    public static bool Terrain(ShaperArgs args) =>
+        !args.Items.Any(p => p.Key.StartsWith('#') && p.Key != "#0" && (p.Key != "#1" || args.Get("name") is not null) &&
+            p.Value.Equals("noterrain", StringComparison.OrdinalIgnoreCase)) &&
+        Bool(args, "terrain", true);
     /// <summary>Paste point. Explicit at/pos (cells) or x/y/z (metres) place the low corner; a bare paste puts a copied
     /// clipboard back at its copy offset from the player's cell (WorldEdit), or its low corner at the player's cell.</summary>
     public static CellPos Target(OperationContext ctx, SCellPos? copyOffset = null)

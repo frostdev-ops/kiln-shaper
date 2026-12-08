@@ -128,6 +128,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
             entries.AddRange(matching.Select(o => "/sh " + OperationText.Usage(o, language)));
             // s4-water: water rides on set and fill (Kiln.Water), so it has no actions of its own to list.
             if (group.Key == "fill" && entries.Count > 0 && fillWater) entries.Insert(Math.Min(3, entries.Count), ShaperLocale.In(language, "chat.help.water_usage"));
+            if (group.Key == "blueprints" && entries.Count > 0) entries.Add(ShaperLocale.In(language, "chat.help.blueprints"));
             if (entries.Count == 0) entries.Add(ShaperLocale.In(language, "chat.help.group_empty"));
         }
         else if (operations.FirstOrDefault(o => o.Id == topic) is { } action)
@@ -144,6 +145,8 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
                 entries.Add(ShaperLocale.In(language, "chat.help.brush"));
             if (action.Id == "wand")
                 entries.Add(ShaperLocale.In(language, "chat.help.wand"));
+            if (action.Id == "schem")
+                entries.Add(ShaperLocale.In(language, "chat.help.blueprints"));
         }
         else return No(RefusalCode.BadArguments, ShaperLocale.In(language, "chat.help.unknown_topic"));
         var pages = Pack(entries, language);

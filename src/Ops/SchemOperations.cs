@@ -21,7 +21,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     public override string Id => "schem";
     public override string DisplayName => "Blueprint";
     public override ShaperTabs Tab => ShaperTabs.Schematics;
-    public override string Usage => "blueprint list|save <name>|load <name or code>|paste <name>|pull <name> [library]";
+    public override string Usage => "blueprint list|save <name> [terrain=no] [props=no]|load <name or code>|paste <name>|pull <name> [library]";
     public override OperationTraits Traits => OperationTraits.Read;
     public override OperationTraits TraitsFor(ShaperRequest request) => ActionFor(request.Args) switch
     {
@@ -45,7 +45,14 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         {
             string action = ActionFor(ctx.Args);
             if (action == "save" && ctx.Args.GetBool("clipboard"))
-            { _ = Name(ctx.Args); _ = ClipboardStore.Get(ctx); refusal = null; return OperationFootprint.None; }
+            {
+                _ = Name(ctx.Args);
+                _ = ClipboardArgs.Terrain(ctx.Args);
+                _ = AreaObjects.Wanted(ctx);
+                _ = ClipboardStore.Get(ctx);
+                refusal = null;
+                return OperationFootprint.None;
+            }
             if (action is "list" or "load" or "pull")
             {
                 if (action is "load" or "pull") _ = Name(ctx.Args);
@@ -53,6 +60,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             }
             if (action is not ("save" or "paste")) throw new TextArgumentException(TextRef.Of("ops.schem.bad_action"));
             _ = Name(ctx.Args);
+            if (action == "save") _ = ClipboardArgs.Terrain(ctx.Args);
             return base.Footprint(ctx, out refusal);
         }
         catch (ArgumentException e) { refusal = Refusal(e, ctx.Language); return OperationFootprint.None; }
@@ -173,22 +181,11 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             var offset = FileOffset(schematic);
             // s6-adopt: Kiln's prop entries have no size; Shaper's header block keeps each scaled prop's, by its place in the list.
             var sizes = header.Shaper?.PropScales;
-            var props = schematic.Props.Select((p, i) =>
-            {
-                var angles = ClipboardProps.Angles(p.Rotation);
-                return new PropRecord(p.Template, p.Offset / (float)schematic.CellSize, angles.Yaw, angles.Pitch, angles.Roll, IsAsymmetric: true, ItemId: p.ItemId,
-                    Scale: sizes?.GetValueOrDefault(i, 1f) ?? 1f);
-            }).ToArray();
+            var props = ReadProps(schematic, sizes);
             ClipboardArgs.CheckBox(new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ));
             // perf-mod: the cells are mapped when first needed (off the tick for a paste): one pass, one array, handed to
             // the clipboard without another copy.
-            var clipboard = new Lazy<CellClipboard>(() =>
-            {
-                var source = schematic.Cells;
-                var cells = new CoreCell[source.Length];
-                for (int i = 0; i < cells.Length; i++) cells[i] = new CoreCell(source[i].Raw, source[i].IsBuilding);
-                return CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
-            }, LazyThreadSafetyMode.ExecutionAndPublication);
+            var clipboard = new Lazy<CellClipboard>(() => ToClipboard(schematic, props), LazyThreadSafetyMode.ExecutionAndPublication);
             // A malicious file must not use far-away prop anchors to reach outside its checked paste footprint.
             foreach (var p in props)
                 if (p.Position.X < 0 || p.Position.Y < 0 || p.Position.Z < 0 ||
@@ -217,35 +214,78 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         long x = -(long)schematic.Anchor.X, y = -(long)schematic.Anchor.Y, z = -(long)schematic.Anchor.Z;
         return Near(x, schematic.SizeX) && Near(y, schematic.SizeY) && Near(z, schematic.SizeZ) ? new((int)x, (int)y, (int)z) : default;
     }
-    protected override OperationOutcome Captured(OperationContext ctx, CellClipboard clipboard, string note)
+    internal static PropRecord[] ReadProps(Schematic schematic, IReadOnlyDictionary<int, float>? sizes) =>
+        schematic.Props.Select((p, i) =>
+        {
+            var angles = ClipboardProps.Angles(p.Rotation);
+            return new PropRecord(p.Template, p.Offset / (float)schematic.CellSize, angles.Yaw, angles.Pitch, angles.Roll, IsAsymmetric: true, ItemId: p.ItemId,
+                Scale: sizes?.GetValueOrDefault(i, 1f) ?? 1f);
+        }).ToArray();
+
+    internal static CellClipboard ToClipboard(Schematic schematic, PropRecord[] props)
     {
-        string name = Name(ctx.Args);
+        var source = schematic.Cells;
+        var cells = new CoreCell[source.Length];
+        for (int i = 0; i < cells.Length; i++) cells[i] = new CoreCell(source[i].Raw, source[i].IsBuilding);
+        return CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
+    }
+
+    internal static byte[] BuildSchematicBytes(CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset,
+        string? description = null, IReadOnlyList<string>? tags = null, DateTimeOffset? created = null,
+        IReadOnlyList<string>? propNames = null, bool preserveItemIds = false)
+    {
         var bounds = clipboard.Bounds;
-        if (bounds.Count > Array.MaxLength) return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language));
         // Kiln's on-disk format has no occupancy bit. Drop stale material on air, but preserve unpainted blocks.
         var cells = clipboard.Cells.ToArray().Select(c => c.IsAir ? Voxel.Air : new Voxel(c.Raw)).ToArray();
-        var objects = clipboard.Props.ToArray().Select(p => new SchematicProp(p.Template, "", p.Position * (float)ctx.World.CellSize,
-            ClipboardProps.Rotation(p), 0)).ToArray();
+        var objects = clipboard.Props.ToArray().Select((p, i) => new SchematicProp(p.Template, propNames is not null && i < propNames.Count ? propNames[i] : "",
+            p.Position * (float)cellSize, ClipboardProps.Rotation(p), preserveItemIds ? p.ItemId : 0)).ToArray();
         // s6-adopt: the size of each scaled prop, by its place in the list (Kiln's prop entries have none)
         var sizes = clipboard.Props.ToArray().Select((p, i) => (p, i)).Where(x => !PropScales.IsNormal(x.p.Scale))
             .ToDictionary(x => x.i, x => x.p.Scale);
-        var offset = (ctx.Args.GetBool("clipboard") ? ClipboardStore.OffsetOf(ctx) : ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds)) ?? default;
-        var schematic = new Schematic(bounds.SizeX, bounds.SizeY, bounds.SizeZ, cells, objects, new CellPos(checked(-offset.X), checked(-offset.Y), checked(-offset.Z)), ctx.World.CellSize)
-        { Name = name, Author = ctx.Caller.Name };
+        var schematic = new Schematic(bounds.SizeX, bounds.SizeY, bounds.SizeZ, cells, objects,
+            new CellPos(checked(-offset.X), checked(-offset.Y), checked(-offset.Z)), cellSize)
+        { Name = name, Author = author, Description = description ?? "" };
         var thumbnailCells = clipboard.Cells.ToArray().Select(c => c.IsAir ? (ushort)0 : (ushort)(c.Raw | (c.Fill == 0 ? 0xff00 : 0))).ToArray();
         var thumbnail = SchematicThumbnails.Render(new(bounds.SizeX, bounds.SizeY, bounds.SizeZ), thumbnailCells, new Dictionary<byte, ThumbnailColor>(),
             clipboard.Props.ToArray().Select(p => new ThumbnailProp(p.Position.X, p.Position.Y, p.Position.Z)).ToArray());
+        using var input = new MemoryStream(schematic.ToBytes());
+        using var output = new MemoryStream();
+        SchematicHeaders.Write(input, output, new ShaperMetadata
+        {
+            Tags = tags ?? [], Author = author, Created = created ?? DateTimeOffset.UtcNow, CellCount = bounds.Count,
+            PropCount = objects.Length, ThumbnailPng = thumbnail.Png, PropScales = sizes.Count > 0 ? sizes : null,
+        });
+        return output.ToArray();
+    }
+
+    protected override OperationOutcome Captured(OperationContext ctx, CellClipboard clipboard, string note)
+    {
+        string name = Name(ctx.Args);
+        bool includeTerrain = ClipboardArgs.Terrain(ctx.Args);
+        if (ctx.Args.GetBool("clipboard"))
+        {
+            bool wantProps = AreaObjects.Wanted(ctx);
+            if (!wantProps) clipboard = clipboard.WithoutProps();
+            else if (!ctx.Grant.Props && clipboard.Props.Length > 0)
+            {
+                clipboard = clipboard.WithoutProps();
+                note += " " + ShaperLocale.In(ctx.Language, "ops.objects.no_props_place");
+            }
+        }
+        var offset = (ctx.Args.GetBool("clipboard") ? ClipboardStore.OffsetOf(ctx) : ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds)) ?? default;
+        if (!includeTerrain)
+        {
+            if (!clipboard.TryWithoutTerrain(out var filtered, out var delta))
+                return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "ops.schem.nothing_without_terrain"));
+            clipboard = filtered!;
+            offset = new SCellPos(checked(offset.X + delta.X), checked(offset.Y + delta.Y), checked(offset.Z + delta.Z));
+        }
+        var bounds = clipboard.Bounds;
+        if (bounds.Count > Array.MaxLength) return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language));
         byte[] file;
         try
         {
-            using var input = new MemoryStream(schematic.ToBytes());
-            using var output = new MemoryStream();
-            SchematicHeaders.Write(input, output, new ShaperMetadata
-            {
-                Author = ctx.Caller.Name, Created = DateTimeOffset.UtcNow, CellCount = bounds.Count,
-                PropCount = objects.Length, ThumbnailPng = thumbnail.Png, PropScales = sizes.Count > 0 ? sizes : null,
-            });
-            file = output.ToArray();
+            file = BuildSchematicBytes(clipboard, name, ctx.Caller.Name, ctx.World.CellSize, offset);
         }
         // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.
         catch (IOException) { return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language)); }
@@ -253,7 +293,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         if (ctx.Services?.Schematics.Accept(ctx.Caller.Player, earlier ?? name, file) != true)
             return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.schem.too_large_to_keep"));
         return OperationOutcome.Done((earlier is not null ? ShaperLocale.In(ctx.Language, "ops.schem.saved_replaced", name.Replace(' ', '_'))
-                : ShaperLocale.In(ctx.Language, "ops.schem.saved", name.Replace(' ', '_'), bounds.Count, objects.Length)) + note,
+                : ShaperLocale.In(ctx.Language, "ops.schem.saved", name.Replace(' ', '_'), bounds.Count, clipboard.Props.Length)) + note,
             data: new ShaperArgs().Set("saved.name", earlier ?? name));
     }
     /// <summary><c>schem pull &lt;name&gt; [library]</c>: the player's client copies a blueprint to the PC (the share

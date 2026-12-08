@@ -33,6 +33,7 @@ public sealed class ShaperCommandTree : IDisposable
     public static IReadOnlyList<string> BrushEdges { get; } = [.. Ops.BrushPreset.Edges.Select(e => "edge=" + e)];
 
     private static readonly string[] SchematicVerbs = ["load", "paste", "pull"];
+    private static readonly string[] SchematicSaveOptions = ["terrain=no", "terrain=yes", "props=no", "noprops", "noterrain"];
 
     /// <summary>s7-curve: <c>//sel</c> and <c>//curve</c> get Tab completion for their words.</summary>
     public const string SelOp = "sel", CurveOp = "curve";
@@ -204,6 +205,10 @@ public sealed class ShaperCommandTree : IDisposable
                     .Then(Commands.Argument("name", Suggesting((typed, source) => suggestions.Blueprints(typed, source.Player)))
                         .Executes(handler).Then(Rest("more", handler)))
                     .Then(Rest("words", handler)));
+            var saveName = Commands.Argument("name", Arg.Word()).Executes(handler);
+            if (Options(SchematicSaveOptions, handler) is { } saveOptions) saveName.Then(saveOptions);
+            root.Then(Commands.Literal("save").Executes(handler).Then(saveName.Then(Rest("more", handler))).Then(Rest("words", handler)));
+            root.Then(Commands.Literal("list").Executes(handler).Then(Rest("words", handler)));
         }
         else if (op.Id.Equals(BrushOp, StringComparison.OrdinalIgnoreCase))
         {
@@ -247,9 +252,11 @@ public sealed class ShaperCommandTree : IDisposable
 
     /// <summary>Tab's <see cref="OptionWords"/> for an action that takes objects along, for the next three words (after a
     /// count and a direction, say); null for other actions. Any word still parses.</summary>
-    private static ArgumentNode? Options(IShaperOperation op, CommandHandler handler)
+    private static ArgumentNode? Options(IShaperOperation op, CommandHandler handler) =>
+        Options(OptionWords(op.Usage), handler);
+
+    private static ArgumentNode? Options(IReadOnlyList<string> words, CommandHandler handler)
     {
-        var words = OptionWords(op.Usage);
         if (words.Count == 0) return null;
         ArgumentNode? next = null;
         for (int depth = 3; depth >= 1; depth--)

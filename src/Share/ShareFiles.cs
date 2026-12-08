@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json;
+using Kiln;
 using KilnShaper.Core.Schematics;
 using KilnShaper.Core.Texts;
+using KilnShaper.Ops;
+using SCellPos = KilnShaper.Core.CellPos;
 
 namespace KilnShaper.Share;
 
@@ -109,9 +112,34 @@ public static class ShareFiles
 
 public static class ShareExports
 {
+    public static byte[] FilterSchematic(byte[] bytes, bool includeTerrain, bool includeProps)
+    {
+        var header = ShareFiles.Validate(bytes);
+        if (includeTerrain && includeProps) return bytes;
+        using var stream = new MemoryStream(bytes, writable: false);
+        var schematic = Schematic.Read(stream);
+        var props = includeProps ? SchemOperation.ReadProps(schematic, header.Shaper?.PropScales) : [];
+        var propNames = includeProps ? schematic.Props.Select(p => p.Name ?? "").ToArray() : [];
+        var clipboard = SchemOperation.ToClipboard(schematic, props);
+        var offset = new SCellPos(checked(-schematic.Anchor.X), checked(-schematic.Anchor.Y), checked(-schematic.Anchor.Z));
+        if (!includeTerrain)
+        {
+            if (!clipboard.TryWithoutTerrain(out var filtered, out var delta))
+                throw TextErrors.InvalidData(TextRef.Of("ops.schem.nothing_without_terrain"), "Nothing to save: no building blocks or objects remain without terrain.");
+            clipboard = filtered!;
+            offset = new SCellPos(checked(offset.X + delta.X), checked(offset.Y + delta.Y), checked(offset.Z + delta.Z));
+        }
+        return SchemOperation.BuildSchematicBytes(clipboard, schematic.Name ?? "", schematic.Author ?? "",
+            schematic.CellSize, offset, schematic.Description, header.Shaper?.Tags, header.Shaper?.Created,
+            propNames, preserveItemIds: true);
+    }
+
     public static StructureExportResult Export(string directory, byte[] bytes, StructureExportRule rule)
     {
         ShareFiles.Validate(bytes);
         return SchematicDataPacks.Export(directory, "building", bytes, rule);
     }
+
+    public static StructureExportResult Export(string directory, byte[] bytes, StructureExportRule rule, bool includeTerrain, bool includeProps) =>
+        Export(directory, FilterSchematic(bytes, includeTerrain, includeProps), rule);
 }

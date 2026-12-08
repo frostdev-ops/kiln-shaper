@@ -511,6 +511,8 @@
       "name": "Blueprint name",
       "from_area": "Marked area",
       "from_clipboard": "Clipboard",
+      "include_terrain": "Include terrain",
+      "include_props": "Include objects",
       "replaces": "A personal Blueprint with the same name is replaced."
     },
     "pages": {
@@ -1092,6 +1094,7 @@
       "curve": "A Curve selection bends through points you place: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it freehand. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and Blueprint save all work on it.",
       "brush": "//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to apply one dab there at once.",
       "wand": "//wand gives you a Shaper Wand (left click: corner 1, right click: corner 2, Shift+wheel: grow or shrink). You can also use /sh wand [mode|off] as an alternate, or //wand mode / /sh wand mode to turn Shaper mode on directly (use off to turn it off).",
+      "blueprints": "Add terrain=no to save building blocks without terrain (terrain=yes keeps terrain, the default), or props=no to leave objects out.",
       // the help groups (after "/sh help", players type the key on the left)
       "groups": {
         "select": "Select",
@@ -1681,7 +1684,7 @@
     },
     "schem": {
       "name": "Blueprint",
-      "usage": "blueprint list|save <name>|load <name or code>|paste <name>|pull <name> [library]",
+      "usage": "blueprint list|save <name> [terrain=no] [props=no]|load <name or code>|paste <name>|pull <name> [library]",
       // _ is typed as is
       "bad_name": "Give the blueprint a short name, with _ for spaces.",
       // the words after "blueprint" are typed as they are
@@ -1698,6 +1701,7 @@
       "saved_replaced": "Saved '{0}' (replaced your earlier one).",
       // {0} the blueprint's name, {1} cells, {2} objects
       "saved": "Saved '{0}' ({1:N0} cells, {2:N0} objects).",
+      "nothing_without_terrain": "Nothing to save: no building blocks or objects remain without terrain.",
       // {0} the blueprint's name
       "pull_preview": "This copies {0} to your PC.",
       "pulling": "Copying the blueprint to your PC...",
@@ -2074,7 +2078,7 @@
       "copied": "Copied {0:N0} cells and {1:N0} objects.",
       "empty": "Copy a selection or load a saved blueprint first.",
       "too_big": "That's too big to hold in one piece. Select less.",
-      // {0} the setting typed (merge, air, props); yes and no are typed as is
+      // {0} the setting typed (merge, air, props, terrain); yes and no are typed as is
       "yes_or_no": "Use yes or no for {0}.",
       "int": {
         // {0} {1} the smallest and largest numbers
@@ -2449,6 +2453,8 @@
       // the up-down coordinate; X and Z stay letters
       "height": "Height",
       "keep_blocks": "Keep existing blocks",
+      "include_terrain": "Include terrain",
+      "include_props": "Include objects",
       "place_again": "Place again at each request",
       // {0} a folder
       "creates": "Creates a new folder under {0}. Add its structures and content folders to your data pack. Nothing is placed in this world.",

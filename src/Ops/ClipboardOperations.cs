@@ -28,12 +28,15 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     public virtual Task? WarmUp(OperationContext ctx)
     {
         string action;
-        try { action = ActionFor(ctx.Args); }
+        try
+        {
+            action = ActionFor(ctx.Args);
+            // A frozen preview (preview.token) runs what it showed: no new pick.
+            if (action is not ("copy" or "cut" or "stack" or "move" or "save") || ctx.Selection is null || !AreaObjects.Wanted(ctx) || !ctx.Grant.Props ||
+                ctx.Args.Has("preview.token"))
+                return null;
+        }
         catch (ArgumentException) { return null; }
-        // A frozen preview (preview.token) runs what it showed: no new pick.
-        if (action is not ("copy" or "cut" or "stack" or "move" or "save") || ctx.Selection is null || !AreaObjects.Wanted(ctx) || !ctx.Grant.Props ||
-            ctx.Args.Has("preview.token"))
-            return null;
         return Read(ctx, action is "cut" or "move" ? AreaObjectUse.Move : AreaObjectUse.Copy);
 
         async Task Read(OperationContext c, AreaObjectUse use) => warmed.AddOrUpdate(c, await AreaObjects.PickAsync(c, Props, use));
