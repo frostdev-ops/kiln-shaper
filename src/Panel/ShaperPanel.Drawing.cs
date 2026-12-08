@@ -379,6 +379,31 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         DrawContext(ui, v);
         if (WaterTool(v)) PanelLayout.Note(ui, WaterNote());
+        if (v.Op == "clearcube")
+        {
+            PanelLayout.Note(ui, ShaperLocale.Get("panel.clearcube.note"));
+            (int Cells, string Key)[] presets =
+            [
+                (8, "panel.clearcube.preset_small"),
+                (16, "panel.clearcube.preset_medium"),
+                (32, "panel.clearcube.preset_large"),
+                (48, "panel.clearcube.preset_huge"),
+            ];
+            for (int i = 0; i < presets.Length; i++)
+            {
+                var (cells, key) = presets[i];
+                if (Chip(ui, "clearcube.size." + cells, ShaperLocale.Get(key), clearSize == cells, beside: i > 0)) // text-keys: panel.clearcube.preset_*
+                { clearSize = cells; OptionsChanged(); }
+            }
+            Number(ui, ShaperLocale.Get("panel.clearcube.size"), ref clearSize, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize, step: 2);
+            if (cellSize > 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.clearcube.metres", clearSize, clearSize * cellSize));
+            if (Chip(ui, "clearcube.anchor.bottom", ShaperLocale.Get("panel.clearcube.anchor_bottom"), clearAnchor == "bottom")) { clearAnchor = "bottom"; OptionsChanged(); }
+            if (Chip(ui, "clearcube.anchor.center", ShaperLocale.Get("panel.clearcube.anchor_center"), clearAnchor == "center", beside: true)) { clearAnchor = "center"; OptionsChanged(); }
+            if (ui.Toggle(ShaperLocale.Get("panel.clearcube.props"), ref includeProps)) OptionsChanged();
+            DrawMoreOptions(ui);
+            if (ui.ActionButton(ShaperLocale.Get("panel.clearcube.arm"), UiButtonKind.Primary)) Arm(MakeDraft(v), v.Label, 0, close: true);
+            return;
+        }
         if (v.Op == "path")
         {
             PanelLayout.Note(ui, ShaperLocale.Get("panel.path.note"));

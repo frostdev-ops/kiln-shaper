@@ -291,6 +291,7 @@
       "brush": "Hold left click on the ground",
       "paste": "Left click where it goes · Enter places it",
       "aimed": "Left click where you aim · Enter makes it",
+      "clearcube": "Click in the world to preview the clear cube; click again or press Enter to clear.",
       "mark_area": "Mark an area first: left click one corner, right click the opposite corner.",
       "need_curve": "Place Curve points first (Area → Curve, or /sh curve add).",
       // a material the picker can't name
@@ -323,6 +324,8 @@
       // after panel.strip.size: {0} the height in cells
       "height": " · height {0}",
       "click_hint": "click to preview; click again or Enter to make the change",
+      // {0} tool name ("Clear cube"), {1} cube edge in cells
+      "clearcube": "{0} · {1} × {1} × {1}",
       // the tool strip's title for a tool that uses the marked area; {0} the tool
       "marked_area": "{0} · marked area",
       // G and Tab are key caps
@@ -374,6 +377,20 @@
       "edit_curve": "Edit path points",
       "depth": "Path depth (cells)",
       "clear_above": "Clear above (cells)"
+    },
+    "clearcube": {
+      "note": "Point and clear a cube in one step—no corners needed. Click once to preview, click again or press Enter to clear. Shift + wheel resizes; Undo takes it back.",
+      "preset_small": "Small 4 m",
+      "preset_medium": "Medium 8 m",
+      "preset_large": "Large 16 m",
+      "preset_huge": "Huge 24 m",
+      "size": "Cube edge (cells)",
+      // {0} edge in cells, {1} edge in metres
+      "metres": "{0} × {0} × {0} cells ({1:0.#} m cube)",
+      "anchor_bottom": "From aim up",
+      "anchor_center": "Centered",
+      "props": "Also clear loose objects",
+      "arm": "Aim & clear"
     },
     "pick_tool": "Pick a tool",
     "help": {
@@ -582,6 +599,7 @@
         "walls": "Walls",
         "floor": "Floor",
         "excavate": "Clear",
+        "clearcube": "Clear cube",
         "drain": "Drain",
         "ceiling": "Ceiling",
         "outline": "Outline",
@@ -1095,6 +1113,7 @@
       // what an edit does with objects (furniture, props, chests...) in the area
       "objects": {
         "set": "/sh set air also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Add props=no to keep them. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
+        "clearcube": "Clears terrain, blocks and loose objects inside the cube (props=no keeps objects; protected objects and filled chests stay safe unless confirm is added).",
         "excavate": "Clearing all (the default) also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. ground or blocks leave them, and so does props=no. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
         "cut": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them. A chest or station with items stays unless you add confirm: it comes along empty, and undo brings its items back.",
         "copy": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them out. Chests are copied empty.",
@@ -1380,6 +1399,14 @@
     "ceiling": {
       "name": "Ceiling",
       "usage": "ceiling <material or mix>"
+    },
+    "clearcube": {
+      "name": "Clear cube",
+      "usage": "clearcube [size 2-64] [height=2-64] [anchor=bottom|center] [at=x,y,z] [props=no] [confirm]",
+      "bad_anchor": "Use anchor=bottom (clears upward from aim) or anchor=center.",
+      "bad_at": "Use at=x,y,z with whole cell coordinates.",
+      "where_are_you": "Couldn't tell where you are standing. Pass at=x,y,z or aim in Shaper mode.",
+      "outside_world": "That cube reaches past the edge of the cell grid."
     },
     "chest": {
       "name": "Loot chests",

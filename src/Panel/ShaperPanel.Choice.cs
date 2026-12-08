@@ -26,6 +26,8 @@ public sealed partial class ShaperPanel
     private string direction = "look";
     private int radius = 4, thickness = 1, repeats = 2, height = 8, amount = 1, strength = 100;
     private int pathDepth = Core.Ops.PathOperations.DefaultDepth, pathClear;
+    private int clearSize = Ops.ClearCubeOperation.DefaultSize;
+    private string clearAnchor = "bottom";
     private int? fromMaterial;
     private bool useSelectionSize;
     private byte material;
@@ -331,7 +333,10 @@ public sealed partial class ShaperPanel
         switch (KindOf(v))
         {
             case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
-            case JobKind.Aimed: return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste") : ShaperLocale.Get("panel.enter.aimed"), "", true);
+            case JobKind.Aimed:
+                return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste")
+                    : v.Op == "clearcube" ? ShaperLocale.Get("panel.enter.clearcube")
+                    : ShaperLocale.Get("panel.enter.aimed"), "", true);
             case JobKind.Action or JobKind.View: return new(v.Label, "", true);
         }
         var s = session.Selection;
@@ -365,6 +370,16 @@ public sealed partial class ShaperPanel
     private PanelDraft MakeDraft(JobVariant v)
     {
         static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
+        if (v.Op == "clearcube")
+        {
+            var clearParams = new Dictionary<string, string>
+            {
+                [ShaperToolIds.Size] = N(clearSize),
+                ["anchor"] = clearAnchor,
+                [ShaperToolIds.Props] = includeProps ? "1" : "0",
+            };
+            return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), clearParams, includeProtected);
+        }
         var p = new Dictionary<string, string>
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),

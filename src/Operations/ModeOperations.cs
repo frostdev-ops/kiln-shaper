@@ -75,7 +75,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
     private static readonly HelpGroup[] Groups =
     [
         new("select", ShaperTabs.Select, ["pos1", "pos2", "sel", "curve", "wand", "expand", "contract", "shift"]),
-        new("fill", ShaperTabs.Shape, ["set", "replace", "fill", "path", "drain", "sphere", "cyl", "walls", "outline"]),
+        new("fill", ShaperTabs.Shape, ["set", "replace", "fill", "clearcube", "path", "drain", "sphere", "cyl", "walls", "outline"]),
         new("brushes", ShaperTabs.Brush, ["brush"]),
         new("clipboard", ShaperTabs.Clipboard, ["copy", "paste", "cut", "rotate", "flip", "stack", "move"]),
         new("blueprints", ShaperTabs.Schematics, ["schem"]),
@@ -175,6 +175,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
     internal static string? ObjectHelp(string id, string? language = null) => id switch
     {
         "set" => ShaperLocale.In(language, "chat.help.objects.set"),
+        "clearcube" => ShaperLocale.In(language, "chat.help.objects.clearcube"),
         "excavate" => ShaperLocale.In(language, "chat.help.objects.excavate"),
         "cut" or "move" => ShaperLocale.In(language, "chat.help.objects.cut"),
         "copy" or "paste" or "stack" => ShaperLocale.In(language, "chat.help.objects.copy"),

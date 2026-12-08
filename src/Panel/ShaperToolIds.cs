@@ -11,7 +11,7 @@ public static class ShaperToolIds
         Thickness = "thickness", Strength = "strength", Kind = "kind", Count = "count", Cells = "cells", Direction = "direction",
         Merge = "merge", Air = "air", Props = "props", Mask = "mask", Pattern = "pattern";
     public static IReadOnlyList<string> ShapeTools { get; } =
-        ["set", "replace", "walls", "outline", "floor", "ceiling", "hollow", "overlay", "excavate", "path", "smooth", "flatten", "raise", "lower", "tapestry",
+        ["set", "replace", "walls", "outline", "floor", "ceiling", "hollow", "overlay", "excavate", "clearcube", "path", "smooth", "flatten", "raise", "lower", "tapestry",
          "sphere", "hollowsphere", "ellipsoid", "cyl", "cone", "pyramid", "arch", "line", "masonry"];
     public static IReadOnlyList<string> CommonParameters { get; } =
         [Material, From, Radius, Size, Height, Thickness, Strength, Kind, Count, Cells, Direction, Merge, Air, Props];

@@ -76,7 +76,8 @@ public static class ShaperJobs
         [
             V("fill", "set", "set", JobKind.Area, "op.set"), V("fill", "replace", "replace", JobKind.Area, "op.replace"),
             V("fill", "walls", "walls", JobKind.Area, "op.walls"), V("fill", "floor", "floor", JobKind.Area, "op.floor"),
-            V("fill", "excavate", "excavate", JobKind.Area, "op.excavate"), V("fill", "drain", "drain", JobKind.Area, "op.drain"),
+            V("fill", "excavate", "excavate", JobKind.Area, "op.excavate"), V("fill", "clearcube", "clearcube", JobKind.Aimed, "op.clearcube"),
+            V("fill", "drain", "drain", JobKind.Area, "op.drain"),
             V("fill", "ceiling", "ceiling", JobKind.Area, "op.ceiling"),
             V("fill", "outline", "outline", JobKind.Area, "op.outline"), V("fill", "hollow", "hollow", JobKind.Area, "op.hollow"),
             V("fill", "overlay", "overlay", JobKind.Area, "op.overlay"), V("fill", "path", "path", JobKind.Area, "op.path"),

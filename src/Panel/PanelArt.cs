@@ -163,6 +163,7 @@ public static class PanelArt
             ["water"] = [P(12, 3, 16.76f, 11.75f), Circle(12, 14.5f, 5.5f, -30, 210), P(7.24f, 11.75f, 12, 3), Circle(12, 14.5f, 3, 100, 160)],
             ["op.drain"] = [P(3, 6, 6, 4, 9, 6, 12, 8, 15, 6, 18, 4, 21, 6), P(12, 11, 12, 21), P(8.5f, 17.5f, 12, 21, 15.5f, 17.5f)],
             ["op.path"] = [P(4, 20, 7, 13, 10, 9, 13, 4), P(11, 20, 14, 14, 17, 10, 20, 4), P(9, 17, 10.5f, 14), P(12.5f, 11, 14, 8), P(15.5f, 6, 16.5f, 4)],
+            ["op.clearcube"] = [P(12, 3, 20, 7.5f, 20, 16.5f, 12, 21, 4, 16.5f, 4, 7.5f, 12, 3), P(8.5f, 9, 15.5f, 16), P(15.5f, 9, 8.5f, 16)],
             ["brush.add"] = raise, ["brush.dig"] = dig, ["brush.smooth"] = smooth, ["brush.flatten"] = level,
             ["brush.paint"] = paint, ["brush.replace"] = swap,
             ["op.copy"] = [Rect(8, 8, 20, 20), P(4, 16, 4, 4, 16, 4)],
