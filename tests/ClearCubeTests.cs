@@ -2,6 +2,7 @@ using Kiln;
 using KilnShaper.Client;
 using KilnShaper.CommandLine;
 using KilnShaper.Operations;
+using KilnShaper.Ops;
 using KilnShaper.Panel;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
@@ -24,6 +25,7 @@ public sealed class ClearCubeTests
         public readonly FakeGuard Guard = new();
         public readonly FakeLocator Locator = new();
         public readonly ShaperServerSettings Settings = new();
+        public readonly ShaperPolicy Policy;
         public readonly ShaperServices Services;
         public readonly RequestPipeline Pipe;
 
@@ -38,7 +40,8 @@ public sealed class ClearCubeTests
             Services = new ShaperServices(World, Guard, Locator, () => Settings, registry);
             registry.Discover(Services);
             ShaperStubs.RegisterMissing(registry);
-            Pipe = new RequestPipeline(Services, new ShaperPolicy(Perms, () => Settings), new FakeReplies());
+            Policy = new ShaperPolicy(Perms, () => Settings);
+            Pipe = new RequestPipeline(Services, Policy, new FakeReplies());
             Perms.Grant(Nova, ShaperNodes.Use);
         }
 
@@ -182,5 +185,92 @@ public sealed class ClearCubeTests
         panel.ArmedTool.Primary(new ShaperToolClick(new CellPos(10, 4, 10), false, KeyMods.None, false));
         Assert.Equal(3, session.Sent.Count);
         Assert.Equal("10,6,10", session.Sent[2].Args.Get("at"));
+
+        // Ready preview can also be applied via panel.Apply() (Enter key path).
+        session.Surface(session.Sent[2].Id, 6);
+        session.Answer(session.Sent[2].Id);
+        panel.Tick();
+        Assert.Equal(PreviewPhase.Ready, panel.State.Phase);
+        Assert.True(panel.Apply());
+        Assert.Equal(4, session.Sent.Count);
+        Assert.Equal("clearcube", session.Sent[3].Op);
+        Assert.False(session.Sent[3].Flags.HasFlag(RequestFlags.Preview));
+    }
+
+    [Fact]
+    public async Task Moving_player_without_at_keeps_consistent_cube_across_WarmUp_Footprint_and_Run()
+    {
+        var rig = new Rig();
+        rig.FillSolid(new CellBox(-4, 0, -4, 16, 8, 16), Dirt);
+        rig.Locator.Positions[Nova.Value] = new WorldPosition(0, 0, 0); // cell (0,0,0) -> cube [-2,0,-2]..[1,3,1]
+
+        Assert.True(rig.Services.Registry.TryGet("clearcube", out var op));
+        var args = ShaperCommandLine.Parse(["4"], "clearcube", false, out _)!.Args;
+        var ctx = new OperationContext(
+            new(Nova, "nova", 0, true),
+            new(1, "clearcube", null, args, RequestFlags.None),
+            new PlayerShaperState(Nova),
+            rig.World,
+            rig.Policy.GrantFor(Nova),
+            null,
+            null,
+            null,
+            default,
+            rig.Services);
+
+        var footprint = op.Footprint(ctx, out var refusal);
+        Assert.Null(refusal);
+        Assert.Equal(new CellBox(-2, 0, -2, 4, 4, 4), footprint.Box);
+
+        // Player sprints away right after Footprint / WarmUp before RunAsync executes!
+        rig.Locator.Positions[Nova.Value] = new WorldPosition(4, 0, 4); // cell (8,0,8) -> shifted cube [6,0,6]..[9,3,9]
+        var outcome = await op.RunAsync(ctx);
+        Assert.True(outcome.Ok, outcome.Text);
+        // Must clear the cube authorized at Footprint (around 0,0,0), NOT the post-move position around (8,0,8)!
+        Assert.True(rig.World.Cells[new CellPos(0, 1, 0)].IsAir);
+        Assert.Equal(Dirt, rig.World.Cells[new CellPos(8, 1, 8)].Material);
+    }
+
+    [Fact]
+    public async Task ClearCube_respects_props_no_and_protects_occupied_chests_unless_confirmed()
+    {
+        var props = new PropsBackendFake();
+        var rig = new Rig();
+        var reg = new OperationRegistry();
+        var services = new ShaperServices(rig.World, rig.Guard, rig.Locator, () => rig.Settings, reg);
+        reg.Register(new ClearCubeOperation(props));
+        rig.Perms.Grant(Nova, ShaperNodes.Props);
+        var pipe = new RequestPipeline(services, rig.Policy, new FakeReplies());
+
+        var box = new CellBox(-2, 0, -2, 4, 4, 4);
+        rig.FillSolid(box, Dirt);
+        var looseId = new EntityId(201);
+        var chestId = new EntityId(202);
+        props.Live[looseId] = PropsFixture.Chair(looseId, new WorldPosition(0, 0.5, 0));
+        props.Live[chestId] = PropsFixture.Chair(chestId, new WorldPosition(0.5, 0.5, 0.5)) with { TemplateName = "Prop_Chest" };
+        props.ItemsIn[chestId] = 3;
+
+        // With props=no, cells are cleared while props remain untouched.
+        var p1 = ShaperCommandLine.Parse(["4", "at=0,0,0", "props=no"], "clearcube", false, out _)!.Args;
+        var keepProps = await pipe.Submit(new(Nova, "nova", 0, true), new(1, "clearcube", null, p1, RequestFlags.None));
+        Assert.True(keepProps.Ok, keepProps.Text);
+        Assert.True(rig.World.Cells[new CellPos(0, 0, 0)].IsAir);
+        Assert.Contains(looseId, props.Live.Keys);
+        Assert.Contains(chestId, props.Live.Keys);
+
+        // Refill, then clear with props allowed -> loose prop removed, occupied chest still kept without confirm.
+        rig.FillSolid(box, Dirt);
+        var p2 = ShaperCommandLine.Parse(["4", "at=0,0,0"], "clearcube", false, out _)!.Args;
+        var defaultClear = await pipe.Submit(new(Nova, "nova", 0, true), new(2, "clearcube", null, p2, RequestFlags.None));
+        Assert.True(defaultClear.Ok, defaultClear.Text);
+        Assert.DoesNotContain(looseId, props.Live.Keys);
+        Assert.Contains(chestId, props.Live.Keys);
+
+        // With confirm, occupied chest is also removed.
+        rig.FillSolid(box, Dirt);
+        var p3 = ShaperCommandLine.Parse(["4", "at=0,0,0", "confirm"], "clearcube", false, out _)!.Args;
+        var confirmedClear = await pipe.Submit(new(Nova, "nova", 0, true), new(3, "clearcube", null, p3, RequestFlags.None));
+        Assert.True(confirmedClear.Ok, confirmedClear.Text);
+        Assert.DoesNotContain(chestId, props.Live.Keys);
     }
 }

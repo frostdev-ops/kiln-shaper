@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Core.Masks;
 using KilnShaper.Core.Ops;
@@ -58,53 +59,49 @@ public sealed class ClearCubeOperation : KernelOperation
         return new CellBox(minX, minY, minZ, size, height, size);
     }
 
+    private sealed record Target(CellBox Box, OperationOutcome? Refusal);
+
+    private readonly ConditionalWeakTable<OperationContext, Target> targets = new();
+
     private bool TryTarget(OperationContext ctx, out CellBox box, out OperationOutcome? refusal)
     {
-        box = default;
-        refusal = null;
+        var cached = targets.GetValue(ctx, ResolveTarget);
+        box = cached.Box;
+        refusal = cached.Refusal;
+        return refusal is null;
+    }
+
+    private static Target ResolveTarget(OperationContext ctx)
+    {
         if (!KernelArgs.Int(ctx, "size", 0, DefaultSize, MinSize, MaxSize, out int size, out var error) ||
             !KernelArgs.Int(ctx, "height", -1, size, MinSize, MaxSize, out int height, out error))
-        {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error!);
-            return false;
-        }
+            return new Target(default, OperationOutcome.Refused(RefusalCode.BadArguments, error!));
         string anchorWord = (ctx.Args.Get("anchor") ?? "bottom").Trim().ToLowerInvariant();
         bool centered;
         if (anchorWord == "bottom") centered = false;
         else if (anchorWord is "center" or "centre") centered = true;
         else
-        {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.clearcube.bad_anchor"));
-            return false;
-        }
+            return new Target(default, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.clearcube.bad_anchor")));
 
         CellPos anchorCell;
         string? atWord = ctx.Args.Get("at") ?? ctx.Args.Get("center");
         if (atWord is not null)
         {
             if (!ShaperArgs.TryParseCell(atWord, out anchorCell))
-            {
-                refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.clearcube.bad_at"));
-                return false;
-            }
+                return new Target(default, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.clearcube.bad_at")));
         }
         else if (ctx.Services?.Players is { } players && players.TryGetPosition(ctx.Caller.Player, out var feet))
         {
             anchorCell = ctx.World.CellOf(new WorldPosition(feet.X, feet.Y + ctx.World.CellSize / 4, feet.Z));
         }
         else
-        {
-            refusal = OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.clearcube.where_are_you"));
-            return false;
-        }
+            return new Target(default, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.clearcube.where_are_you")));
 
-        try { box = CubeBox(anchorCell, size, height, centered); }
+        try { return new Target(CubeBox(anchorCell, size, height, centered), null); }
         catch (OverflowException)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.clearcube.outside_world"));
-            return false;
+            return new Target(default, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.clearcube.outside_world")));
         }
-        return true;
     }
 
     /// <inheritdoc/>

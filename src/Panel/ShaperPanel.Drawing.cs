@@ -286,7 +286,7 @@ public sealed partial class ShaperPanel
         if (!moreOpen) return;
         bool changed = false;
         if (VariantOf(job) is { } current && WaterTool(current)) PanelLayout.Note(ui, WaterNoMask);
-        else
+        else if (VariantOf(job)?.Op != "clearcube")
         {
             changed = ui.Toggle(ShaperLocale.Get("panel.options.mask_surface"), ref maskSurface) | ui.Toggle(ShaperLocale.Get("panel.options.mask_solid"), ref maskSolid) | ui.Toggle(ShaperLocale.Get("panel.options.mask_air"), ref maskAir);
             string[] categories = ["All", "Ground", "Blocks"];
