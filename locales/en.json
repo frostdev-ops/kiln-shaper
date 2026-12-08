@@ -1002,7 +1002,8 @@
       // {0} formatted missing materials list
       "short": "Not enough materials (checked backpack and base Magic chests): {0}.",
       // {0} inventory error reason
-      "charge_failed": "Couldn't take the required materials ({0}). Nothing was changed."
+      "charge_failed": "Couldn't take the required materials ({0}). Nothing was changed.",
+      "world_changed": "the world changed beyond your paid material budget"
     },
     "select_first": "Select an area first.",
     // {0} the action's name (ops.*.name)
@@ -2202,6 +2203,7 @@
       "bad_steps": "Give how many steps as a whole number from 1 to {0}.",
       "nothing_to_undo": "Nothing to undo.",
       "nothing_to_redo": "Nothing to redo.",
+      "survival_disabled": "Undo and redo are disabled while survival material costs are active.",
       // {0} how many changes (2 or more), inside the sentences below
       "changes": "{0} changes",
       // {0} the change's name or ops.history_step.changes, {1} cells

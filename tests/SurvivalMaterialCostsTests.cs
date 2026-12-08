@@ -1,4 +1,5 @@
 using Kiln;
+using KilnHarness = Kiln.TestKit.KilnHarness;
 using KilnShaper.CommandLine;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
@@ -83,12 +84,34 @@ public sealed class SurvivalMaterialCostsTests
                     Deductions.Add(("chest", req.Item, left));
                 }
             }
-            var payment = new MaterialPayment(requirements, () =>
-            {
-                Rollback(taken);
-                return Task.FromResult(new MaterialRefundOutcome(true, taken.Sum(t => t.Count), 0));
-            });
+            var payment = new MaterialPayment(
+                requirements,
+                () =>
+                {
+                    Rollback(taken);
+                    return Task.FromResult(new MaterialRefundOutcome(true, taken.Sum(t => t.Count), 0));
+                },
+                excess => Task.FromResult(RefundExcess(taken, excess)));
             return Task.FromResult(MaterialChargeOutcome.Charged(payment));
+        }
+
+        private MaterialRefundOutcome RefundExcess(List<(string Source, ItemId Item, long Count)> taken, IReadOnlyDictionary<uint, long> excess)
+        {
+            var remaining = new Dictionary<uint, long>(excess);
+            long refunded = 0;
+            for (int i = taken.Count - 1; i >= 0; i--)
+            {
+                var (src, item, count) = taken[i];
+                long need = remaining.GetValueOrDefault(item.Value);
+                if (need <= 0) continue;
+                long give = Math.Min(need, count);
+                remaining[item.Value] = need - give;
+                if (src == "bag") Backpack[item] = Backpack.GetValueOrDefault(item) + give;
+                else MagicChests[item] = MagicChests.GetValueOrDefault(item) + give;
+                Refunds.Add((src, item, give));
+                refunded += give;
+            }
+            return new(true, refunded, 0);
         }
 
         private void Rollback(List<(string Source, ItemId Item, long Count)> taken)
@@ -431,5 +454,320 @@ public sealed class SurvivalMaterialCostsTests
         Assert.True(ok.Ok, ok.Text);
         Assert.Equal(36_000, ok.CellsChanged);
         Assert.Equal(0, rig.Bank.Backpack[StoneItem]);
+    }
+
+    [Fact]
+    public async Task Undo_and_redo_are_blocked_when_survival_costs_are_active_preventing_move_dupe()
+    {
+        var rig = new Rig(requireMaterials: true);
+        rig.World.CellHistory = new FakeCellHistory(rig.World);
+        for (int x = 0; x < 2; x++)
+        for (int z = 0; z < 2; z++)
+            rig.World.Cells[new CellPos(x, 0, z)] = new Voxel((ushort)(Stone | 0xFF00));
+
+        // //move is free (netDelta = 0) and moves 4 Stone Blocks 4 cells east (+X).
+        await rig.Select(Ada, 0, 0, 0, 1, 0, 1);
+        var moved = await rig.Run(Ada, "move", RequestFlags.None, "4", "east");
+        Assert.True(moved.Ok, moved.Text);
+
+        // Player mines the 4 moved blocks at destination into their backpack.
+        for (int x = 4; x <= 5; x++)
+        for (int z = 0; z < 2; z++)
+            rig.World.Cells.Remove(new CellPos(x, 0, z));
+        rig.Bank.Backpack[StoneItem] = 4;
+
+        // While survival costs apply, both preview and apply for //undo (and //redo) must be refused so //move + mine + //undo cannot dupe!
+        var undoPreview = await rig.Run(Ada, "undo", RequestFlags.Preview);
+        Assert.False(undoPreview.Ok);
+        var undo = await rig.Run(Ada, "undo", RequestFlags.None);
+        Assert.False(undo.Ok);
+        var redo = await rig.Run(Ada, "redo", RequestFlags.None);
+        Assert.False(redo.Ok);
+        Assert.Empty(rig.World.Undos);
+        Assert.False(rig.World.Cells.TryGetValue(new CellPos(0, 0, 0), out var restored) && restored.Material == Stone);
+
+        // Creative mode or AdminsBuildFree bypass still allows undo and redo cleanly.
+        rig.Settings.AdminsBuildFree = true;
+        var adminRig = rig;
+        await adminRig.Select(Admin, 10, 0, 10, 10, 0, 10);
+        Assert.True((await adminRig.Run(Admin, "set", RequestFlags.None, Stone.ToString())).Ok);
+        Assert.True((await adminRig.Run(Admin, "undo", RequestFlags.None)).Ok);
+        Assert.True((await adminRig.Run(Admin, "redo", RequestFlags.None)).Ok);
+    }
+
+    [Fact]
+    public async Task Streamed_multipart_edit_stops_before_exceeding_paid_budget_and_refunds_unused()
+    {
+        var rig = new Rig(requireMaterials: true);
+        rig.Settings.EditPartCells = 32_768; // 40x20x45 = 36,000 cells -> 2 parts (part 1: z=0..40 = 32,800; part 2: z=41..44 = 3,200)
+        // Pre-fill all of part 2 with Stone so Pass 1 only counts part 1 (32,800 Stone).
+        for (int z = 41; z <= 44; z++)
+        for (int y = 0; y < 20; y++)
+        for (int x = 0; x < 40; x++)
+            rig.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(Stone | 0xFF00));
+
+        await rig.Select(Ada, 0, 0, 0, 39, 19, 44);
+        rig.Bank.Backpack[StoneItem] = 32_800;
+
+        // Right as part 1 finishes writing (before part 2 is planned in Pass 2), someone clears part 2 back to Air!
+        int chunkWrites = 0;
+        rig.World.BeforeWrite = _ =>
+        {
+            if (++chunkWrites == 1)
+            {
+                for (int z = 41; z <= 44; z++)
+                for (int y = 0; y < 20; y++)
+                for (int x = 0; x < 40; x++)
+                    rig.World.Cells.Remove(new CellPos(x, y, z));
+            }
+        };
+
+        var res = await rig.Run(Ada, "set", RequestFlags.None, Stone.ToString());
+        // Part 2 would now exceed the paid 32,800-item budget -> must stop BEFORE writing part 2 (zero unpaid Stone placed)!
+        int stonePlaced = rig.World.Cells.Count(kv => kv.Value.Material == Stone);
+        Assert.True(stonePlaced <= 32_800, $"Expected at most 32,800 paid cells written, got {stonePlaced}.");
+        Assert.Equal(32_800 - stonePlaced, rig.Bank.Backpack[StoneItem]);
+        Assert.Contains("Stopped partway", res.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Partial_chunk_write_and_skipped_cells_refund_unused_materials()
+    {
+        var rig = new Rig(requireMaterials: true);
+        // Box spans two chunks along X: [0..31] (chunk 0) and [32..35] (chunk 1) -> 36 cells total
+        await rig.Select(Ada, 0, 0, 0, 35, 0, 0);
+        rig.Bank.Backpack[StoneItem] = 36;
+        // Refuse chunk 1 -> chunk 0 writes 32 Stone, chunk 1 is refused -> 4 unused Stone must be refunded!
+        rig.World.RefuseIn = new CellBox(32, 0, 0, 4, 1, 1);
+
+        var res = await rig.Run(Ada, "set", RequestFlags.None, Stone.ToString());
+        Assert.Equal(32, rig.World.Cells.Count(kv => kv.Value.Material == Stone));
+        Assert.Equal(4, rig.Bank.Backpack[StoneItem]);
+        Assert.Contains("returned", res.Text, StringComparison.OrdinalIgnoreCase);
+
+        // Concurrent compare-and-write modification skipping 2 cells in //set also refunds those 2 unused Stone items!
+        var rig2 = new Rig(requireMaterials: true);
+        await rig2.Select(Ada, 0, 0, 0, 3, 0, 0);
+        rig2.Bank.Backpack[StoneItem] = 4;
+        rig2.World.BeforeWrite = _ =>
+        {
+            rig2.World.Cells[new CellPos(0, 0, 0)] = new Voxel((ushort)(Dirt | 0xFF00));
+            rig2.World.Cells[new CellPos(1, 0, 0)] = new Voxel((ushort)(Dirt | 0xFF00));
+        };
+        var skipped = await rig2.Run(Ada, "set", RequestFlags.None, Stone.ToString());
+        Assert.True(skipped.Ok, skipped.Text);
+        Assert.Equal(2, skipped.CellsChanged);
+        Assert.Equal(2, rig2.Bank.Backpack[StoneItem]);
+
+        // Partial //paste failure (refused second chunk) refunds unused materials for the unwritten chunk!
+        var rig3 = new Rig(requireMaterials: true);
+        rig3.World.Cells[new CellPos(0, 0, 0)] = new Voxel((ushort)(Stone | 0xFF00));
+        rig3.World.Cells[new CellPos(1, 0, 0)] = new Voxel((ushort)(Stone | 0xFF00));
+        await rig3.Select(Ada, 0, 0, 0, 1, 0, 0);
+        Assert.True((await rig3.Run(Ada, "copy", RequestFlags.None)).Ok);
+        rig3.Bank.Backpack[StoneItem] = 2;
+        rig3.World.RefuseIn = new CellBox(32, 0, 0, 1, 1, 1); // refuses the second block at x=32 while x=31 succeeds
+        var pasted = await rig3.Run(Ada, "paste", RequestFlags.None, "at=31,0,0");
+        Assert.True(pasted.Ok, pasted.Text);
+        Assert.Equal(1, pasted.CellsChanged);
+        Assert.Equal(1, rig3.Bank.Backpack[StoneItem]);
+    }
+
+    private sealed class FakeKilnMaterialApi : IKilnMaterialApi
+    {
+        public bool ItemsAvailable { get; set; } = true;
+        public bool ItemStacksAvailable { get; set; } = true;
+        public bool BasesReadable { get; set; } = true;
+        public Func<EntityId, bool>? CreativeFn { get; set; }
+        public Func<EntityId, double?>? BuildCostFn { get; set; }
+        public Dictionary<uint, InventoryContents> Inventories { get; } = [];
+        public Func<EntityId, InventorySlot, int, Guid, CostReceipt>? OnTakeReceipt { get; set; }
+        public Func<CostReceipt, Guid, CostReceipt>? OnRefundReceipt { get; set; }
+        public Func<EntityId, ItemId, int, SlotId, ItemsResult>? OnGiveItems { get; set; }
+        public List<CostReceipt> RefundedReceipts { get; } = [];
+        public List<(EntityId Owner, ItemId Item, int Count, SlotId Slot)> GivenBack { get; } = [];
+        public Func<EntityId, BaseInfo?>? StandingFn { get; set; }
+        public List<BaseInfo> Bases { get; } = [];
+        public bool ThrowOnAllBases { get; set; }
+        public Func<EntityId, BaseInfo, bool?>? CanBuildFn { get; set; }
+        public Dictionary<BaseId, EntityId[]> Storage { get; } = [];
+
+        public bool CreativeIsOn(EntityId player) => CreativeFn?.Invoke(player) ?? false;
+        public double? TryBuildCost(EntityId player) => BuildCostFn?.Invoke(player);
+        public bool TryResolvePlacingItem(byte material, string language, out ItemId item, out string? displayName)
+        {
+            if (material == Stone) { item = StoneItem; displayName = "Rough Stone Block"; return true; }
+            item = default; displayName = null; return false;
+        }
+        public IEnumerable<ItemInfo> AllItems => [];
+        public ItemInfo? GetItem(ItemId item) => null;
+        public byte MaterialOfItem(uint itemId) => 0;
+        public InventoryContents? ReadItems(EntityId owner) => Inventories.GetValueOrDefault(owner.Value);
+        public Task<CostReceipt> TakeReceiptAsync(EntityId owner, InventorySlot slot, int count, Guid requestId) =>
+            Task.FromResult(OnTakeReceipt!(owner, slot, count, requestId));
+        public Task<CostReceipt> RefundReceiptAsync(CostReceipt receipt, Guid requestId)
+        {
+            RefundedReceipts.Add(receipt);
+            return Task.FromResult(OnRefundReceipt!(receipt, requestId));
+        }
+        public Task<ItemsResult> TakeItemsAsync(EntityId owner, ItemId item, int count, SlotId slot) =>
+            throw new NotSupportedException();
+        public Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId slot)
+        {
+            GivenBack.Add((owner, item, count, slot));
+            return Task.FromResult(OnGiveItems?.Invoke(owner, item, count, slot)
+                ?? new ItemsResult(ItemsStatus.Done, owner, item, count, count, [], "", 0, 1, false));
+        }
+        public BaseInfo? StandingBase(EntityId player) => StandingFn?.Invoke(player);
+        public IReadOnlyList<BaseInfo> AllBases => ThrowOnAllBases ? throw new InvalidOperationException("base box error") : Bases;
+        public bool? CanBuildInBase(EntityId player, BaseInfo @base) => CanBuildFn is null ? null : CanBuildFn(player, @base);
+        public IReadOnlyList<EntityId> BaseStorage(BaseId id) => Storage.GetValueOrDefault(id) ?? [];
+    }
+
+    [Fact]
+    public void KilnMaterialBank_Sources_preserves_standing_base_and_enforces_MayBuild_for_admins_and_fails_closed()
+    {
+        var world = new FakeWorld { Available = true };
+        var api = new FakeKilnMaterialApi();
+        var standingId = new BaseId(Guid.NewGuid());
+        var otherId = new BaseId(Guid.NewGuid());
+        var ownChest = new EntityId(101);
+        var otherChest = new EntityId(102);
+
+        var standingBase = new BaseInfo(standingId, 0, [new BaseAltar(new EntityId(500), standingId)], new(0, 0, 0), new(10, 10, 10), 1, 0, 1, 0);
+        var otherBase = new BaseInfo(otherId, 1, [new BaseAltar(new EntityId(501), otherId)], new(20, 0, 20), new(30, 10, 30), 1, 0, 1, 0);
+        api.Bases.Add(standingBase);
+        api.Bases.Add(otherBase);
+        api.Storage[standingId] = [ownChest];
+        api.Storage[otherId] = [otherChest];
+        api.StandingFn = p => p == Ada ? standingBase : null;
+        api.CanBuildFn = (_, b) => b.Id == standingId;
+
+        var bank = new KilnMaterialBank(world, null, api);
+
+        // Box overlaps otherBase (owned by someone else) AND player stands in standingBase -> even with admin=true, never drains otherChest!
+        var sourcesAdmin = bank.Sources(Ada, new CellBox(40, 0, 40, 10, 10, 10), admin: true);
+        Assert.Equal([Ada, ownChest], sourcesAdmin);
+
+        // If CanBuildInBase returns null (MayBuildAvailable == false / unknown rights), fail closed: only player bag!
+        api.CanBuildFn = (_, _) => null;
+        var sourcesUnknown = bank.Sources(Ada, new CellBox(0, 0, 0, 4, 4, 4), admin: false);
+        Assert.Equal([Ada], sourcesUnknown);
+
+        // Even if box overlap enumeration throws, standingBase is still preserved!
+        api.CanBuildFn = (_, b) => b.Id == standingId;
+        api.ThrowOnAllBases = true;
+        Assert.Equal([Ada, ownChest], bank.Sources(Ada, new CellBox(0, 0, 0, 4, 4, 4), admin: false));
+    }
+
+    [Fact]
+    public async Task KilnMaterialBank_ChargeExact_handles_multislot_rollback_uncertain_and_partial_excess_without_double_refund()
+    {
+        var world = new FakeWorld();
+        var api = new FakeKilnMaterialApi();
+        var bagSlot1 = new SlotId(1);
+        var bagSlot2 = new SlotId(2);
+        var chestOwner = new EntityId(105);
+        var chestSlot = new SlotId(3);
+        var ownId = new BaseId(Guid.NewGuid());
+        api.Bases.Add(new BaseInfo(ownId, 0, [], new(0, 0, 0), new(10, 10, 10), 1, 0, 1, 0));
+        api.Storage[ownId] = [chestOwner];
+        api.CanBuildFn = (_, _) => true;
+
+        var slot1 = new InventorySlot(bagSlot1, StoneItem, 5, EntityId.None, 0, null, InventoryCategory.Generic, 0, false, false, false, 0);
+        var slot2 = new InventorySlot(bagSlot2, StoneItem, 10, EntityId.None, 0, null, InventoryCategory.Generic, 0, false, false, false, 0);
+        var slot3 = new InventorySlot(chestSlot, StoneItem, 20, EntityId.None, 0, null, InventoryCategory.Generic, 0, false, false, false, 0);
+        api.Inventories[Ada.Value] = new InventoryContents(Ada, true, 1, 2, 2, [], [slot1, slot2]);
+        api.Inventories[chestOwner.Value] = new InventoryContents(chestOwner, true, 0, 1, 1, [], [slot3]);
+
+        // 1) Uncertain take on slot 2 refunds committed slot 1 and never tries to refund the uncertain slot 2 receipt!
+        int takeNum = 0;
+        var logs = new List<string>();
+        api.OnTakeReceipt = (_, s, count, reqId) =>
+        {
+            takeNum++;
+            if (takeNum == 1) return new CostReceipt(s.Item, count, count, true) { RequestId = reqId };
+            return new CostReceipt(s.Item, count, 0, false) { Uncertain = true, Reason = "timed out", RequestId = reqId };
+        };
+        api.OnRefundReceipt = (r, _) => new CostReceipt(r.Item, r.Taken, r.Taken, true);
+
+        var bank = new KilnMaterialBank(world, logs.Add, api);
+        var reqs = new[] { new MaterialRequirement(Stone, StoneItem, "Stone", 12) };
+        var uncertainOutcome = await bank.ChargeAsync(Ada, new CellBox(0, 0, 0, 2, 2, 2), false, reqs, "en");
+        Assert.False(uncertainOutcome.Ok);
+        Assert.Single(api.RefundedReceipts);
+        Assert.Equal(5, api.RefundedReceipts[0].Taken);
+        Assert.Contains(logs, l => l.Contains("uncertain", StringComparison.OrdinalIgnoreCase));
+
+        // 2) Full multi-slot charge (5 + 10 + 15 = 30), then partial refund of 20 -> refunds chest receipt (15) via ItemCosts.Refund
+        //    and remaining 5 via Items.Give on slot 2, NEVER double-refunding on a subsequent RefundAsync()!
+        api.RefundedReceipts.Clear();
+        api.GivenBack.Clear();
+        api.OnTakeReceipt = (_, s, count, reqId) => new CostReceipt(s.Item, count, count, true) { RequestId = reqId };
+        var req30 = new[] { new MaterialRequirement(Stone, StoneItem, "Stone", 30) };
+        var charged = await bank.ChargeAsync(Ada, new CellBox(0, 0, 0, 4, 4, 4), false, req30, "en");
+        Assert.True(charged.Ok);
+        charged.Payment.SetAccounting(new Dictionary<byte, long> { [Stone] = 30 }, 1.0, new Dictionary<byte, uint> { [Stone] = StoneItem.Value });
+
+        var partial = await charged.Payment.RefundExcessAsync(new Dictionary<uint, long> { [StoneItem.Value] = 20 });
+        Assert.True(partial.Complete);
+        Assert.Equal(20, partial.Refunded);
+        Assert.Single(api.RefundedReceipts);
+        Assert.Equal(15, api.RefundedReceipts[0].Taken);
+        var given = Assert.Single(api.GivenBack);
+        Assert.Equal((Ada, StoneItem, 5, bagSlot2), given);
+
+        // Second refund call must be an idempotent no-op!
+        var second = await charged.Payment.RefundAsync();
+        Assert.True(second.Complete);
+        Assert.Equal(0, second.Refunded);
+        Assert.Single(api.RefundedReceipts);
+    }
+
+    [Fact]
+    public async Task KilnMaterialBank_in_KilnHarness_charges_and_refunds_real_backpack_slots_via_Kiln_Items()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<KilnShaperMod>(); kiln.Step();
+        Assert.True(mod.IsLoaded, mod.Error ?? kiln.DumpLogs());
+        var item = kiln.Items.AddItem("stone-block", maxStack: 5);
+        var player = kiln.Players.Join("Ada", 7656119002);
+        kiln.Step();
+        var rig = new Rig(requireMaterials: true);
+        var bank = new KilnMaterialBank(rig.World);
+
+        kiln.Run(() => player.Inventory.Put(item, 7)); // splits into 2 backpack slots (5 + 2)
+        var req = new[] { new MaterialRequirement(Stone, item, "Stone", 6) };
+        Assert.True(kiln.Run(() => bank.CheckStock(player.Entity, default, false, req)).Ok);
+
+        Task<T> OnModTick<T>(Func<Task<T>> work)
+        {
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            kiln.Run(() => mod.Context.Scheduler.Post(async () =>
+            {
+                try { tcs.SetResult(await work()); }
+                catch (Exception e) { tcs.SetException(e); }
+            }));
+            while (!tcs.Task.IsCompleted) kiln.Step();
+            return tcs.Task;
+        }
+
+        var charged = await OnModTick(() => bank.ChargeAsync(player.Entity, default, false, req, "en"));
+        Assert.True(charged.Ok, charged.FailureReason);
+        Assert.Equal(1, player.Inventory.Count(item));
+
+        var refunded = await OnModTick(() => charged.Payment.RefundAsync());
+        Assert.True(refunded.Complete);
+        Assert.Equal(6, refunded.Refunded);
+        Assert.Equal(7, player.Inventory.Count(item));
+
+        // Partial excess refund also restores exact remainder to real Kiln.Items slots.
+        var charged2 = await OnModTick(() => bank.ChargeAsync(player.Entity, default, false, req, "en"));
+        Assert.True(charged2.Ok);
+        charged2.Payment.SetAccounting(new Dictionary<byte, long> { [Stone] = 6 }, 1.0, new Dictionary<byte, uint> { [Stone] = item.Value });
+        var partialReal = await OnModTick(() => charged2.Payment.RefundExcessAsync(new Dictionary<uint, long> { [item.Value] = 4 }));
+        Assert.True(partialReal.Complete);
+        Assert.Equal(4, partialReal.Refunded);
+        Assert.Equal(5, player.Inventory.Count(item));
     }
 }

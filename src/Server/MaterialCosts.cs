@@ -26,20 +26,36 @@ public sealed record MaterialRefundOutcome(bool Complete, long Refunded, long Un
 public sealed class MaterialPayment
 {
     private readonly Func<Task<MaterialRefundOutcome>>? refund;
-    private bool refunded;
+    private readonly Func<IReadOnlyDictionary<uint, long>, Task<MaterialRefundOutcome>>? refundPartial;
+    private bool settled;
 
     /// <summary>No items were charged.</summary>
     public static MaterialPayment Free { get; } = new([], null);
 
-    /// <summary>Creates a payment backed by <paramref name="refund"/>.</summary>
-    public MaterialPayment(IReadOnlyList<MaterialRequirement> requirements, Func<Task<MaterialRefundOutcome>>? refund)
+    /// <summary>Creates a payment backed by <paramref name="refund"/> (and optional partial refund).</summary>
+    public MaterialPayment(
+        IReadOnlyList<MaterialRequirement> requirements,
+        Func<Task<MaterialRefundOutcome>>? refund,
+        Func<IReadOnlyDictionary<uint, long>, Task<MaterialRefundOutcome>>? refundPartial = null)
     {
         Requirements = requirements;
         this.refund = refund;
+        this.refundPartial = refundPartial;
     }
 
     /// <summary>The requirements that were paid.</summary>
     public IReadOnlyList<MaterialRequirement> Requirements { get; }
+
+    internal IReadOnlyDictionary<byte, long>? ChargedCells { get; private set; }
+    internal double Multiplier { get; private set; } = 1.0;
+    internal IReadOnlyDictionary<byte, uint>? MaterialItems { get; private set; }
+
+    internal void SetAccounting(IReadOnlyDictionary<byte, long>? chargedCells, double multiplier, IReadOnlyDictionary<byte, uint>? materialItems)
+    {
+        ChargedCells = chargedCells;
+        Multiplier = multiplier;
+        MaterialItems = materialItems;
+    }
 
     /// <summary>Whether any items were actually deducted.</summary>
     public bool Paid => refund is not null && Requirements.Count > 0;
@@ -47,9 +63,23 @@ public sealed class MaterialPayment
     /// <summary>Refunds every deducted item at most once.</summary>
     public async Task<MaterialRefundOutcome> RefundAsync()
     {
-        if (refunded || refund is null) return new(true, 0, 0);
-        refunded = true;
+        if (settled || refund is null) return new(true, 0, 0);
+        settled = true;
         return await refund();
+    }
+
+    /// <summary>Refunds only the unused quantities per item id at most once, falling back to full refund when every
+    /// item is refunded in full.</summary>
+    internal async Task<MaterialRefundOutcome> RefundExcessAsync(IReadOnlyDictionary<uint, long> excessByItem)
+    {
+        if (settled || refund is null || excessByItem.Count == 0) return new(true, 0, 0);
+        if (Requirements.All(r => excessByItem.GetValueOrDefault(r.Item.Value) >= r.Required))
+            return await RefundAsync();
+        settled = true;
+        if (refundPartial is not null) return await refundPartial(excessByItem);
+        long unreturned = 0;
+        foreach (long n in excessByItem.Values) unreturned = unchecked(unreturned + Math.Max(0, n));
+        return new(false, 0, unreturned);
     }
 }
 
@@ -99,6 +129,9 @@ public sealed record MaterialEvaluation(bool Free, bool Ok, IReadOnlyList<Materi
     byte? UnplaceableMaterial = null, string? Error = null)
 {
     public static MaterialEvaluation FreeResult { get; } = new(true, true, [], []);
+    internal double Multiplier { get; init; } = 1.0;
+    internal IReadOnlyDictionary<byte, long>? ChargedCells { get; init; }
+    internal IReadOnlyDictionary<byte, uint>? MaterialItems { get; init; }
 }
 
 /// <summary>Central survival material check, preview summary, atomic deduction and rollback refund gate.</summary>
@@ -136,6 +169,8 @@ public static class MaterialCostGate
 
         var byItem = new Dictionary<uint, MaterialRequirement>();
         var ordered = new List<uint>();
+        var chargedCells = new Dictionary<byte, long>(positive.Count);
+        var materialItems = new Dictionary<byte, uint>(positive.Count);
         foreach (var (material, cells) in positive)
         {
             if (!bank.TryResolveItem(material, ctx.Language, out var item, out var name) || item.IsNone)
@@ -144,12 +179,12 @@ public static class MaterialCostGate
                 return new MaterialEvaluation(false, false, [], [], UnplaceableMaterial: material,
                     Error: ShaperLocale.In(ctx.Language, "errors.materials.unplaceable", label, material));
             }
-            double scaled = cells * multiplier;
-            long required = scaled >= long.MaxValue ? long.MaxValue : Math.Max(1L, (long)Math.Ceiling(scaled));
+            long required = ScaleCount(cells, multiplier);
+            chargedCells[material] = cells;
+            materialItems[material] = item.Value;
             if (byItem.TryGetValue(item.Value, out var existing))
             {
-                long sum = existing.Required > long.MaxValue - required ? long.MaxValue : existing.Required + required;
-                byItem[item.Value] = existing with { Required = sum };
+                byItem[item.Value] = existing with { Required = AddSaturated(existing.Required, required) };
             }
             else
             {
@@ -159,8 +194,21 @@ public static class MaterialCostGate
         }
         var requirements = ordered.Select(id => byItem[id]).ToArray();
         var stock = bank.CheckStock(ctx.Caller.Player, box, ctx.Grant.Admin, requirements);
-        return new MaterialEvaluation(false, stock.Ok, requirements, stock.Missing);
+        return new MaterialEvaluation(false, stock.Ok, requirements, stock.Missing)
+        {
+            Multiplier = multiplier,
+            ChargedCells = chargedCells,
+            MaterialItems = materialItems,
+        };
     }
+
+    private static long ScaleCount(long cells, double multiplier)
+    {
+        double scaled = cells * multiplier;
+        return scaled >= long.MaxValue ? long.MaxValue : Math.Max(1L, (long)Math.Ceiling(scaled));
+    }
+
+    private static long AddSaturated(long a, long b) => a > long.MaxValue - b ? long.MaxValue : a + b;
 
     /// <summary>Formats a preview cost or shortage note and writes <c>cost.*</c> fields into <paramref name="data"/>.</summary>
     public static string PreviewNote(OperationContext ctx, MaterialEvaluation evaluation, ShaperArgs data)
@@ -195,7 +243,11 @@ public static class MaterialCostGate
                 ShaperLocale.In(ctx.Language, "errors.materials.short", FormatMissing(ctx.Language, eval.Missing))));
 
         var charged = await ctx.Services!.Materials.ChargeAsync(ctx.Caller.Player, box, ctx.Grant.Admin, eval.Requirements, ctx.Language);
-        if (charged.Ok) return (charged.Payment, null);
+        if (charged.Ok)
+        {
+            charged.Payment.SetAccounting(eval.ChargedCells, eval.Multiplier, eval.MaterialItems);
+            return (charged.Payment, null);
+        }
         if (charged.Missing.Count > 0)
             return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials,
                 ShaperLocale.In(ctx.Language, "errors.materials.short", FormatMissing(ctx.Language, charged.Missing))));
@@ -205,11 +257,48 @@ public static class MaterialCostGate
 
     /// <summary>Refunds <paramref name="payment"/> when the edit changed zero cells or was rolled back completely, returning
     /// a player-facing note (or empty string when no refund ran).</summary>
-    public static async Task<string> RefundIfUnchangedAsync(OperationContext ctx, MaterialPayment payment, bool succeeded, long cellsChanged, bool rolledBack = false)
+    public static Task<string> RefundIfUnchangedAsync(OperationContext ctx, MaterialPayment payment, bool succeeded, long cellsChanged, bool rolledBack = false) =>
+        RefundUnusedAsync(ctx, payment, rolledBack, cellsChanged);
+
+    /// <summary>Refunds unused paid materials after a rolled-back, zero-change, skipped, or partially stopped edit.</summary>
+    public static async Task<string> RefundUnusedAsync(OperationContext ctx, MaterialPayment payment, bool rolledBack, long cellsChanged,
+        IReadOnlyDictionary<byte, long>? writtenCells = null)
     {
-        if (!payment.Paid || (!rolledBack && succeeded && cellsChanged > 0) || (!rolledBack && cellsChanged > 0))
-            return "";
-        var outcome = await payment.RefundAsync();
+        if (!payment.Paid) return "";
+        MaterialRefundOutcome outcome;
+        if (rolledBack || cellsChanged <= 0)
+        {
+            outcome = await payment.RefundAsync();
+        }
+        else
+        {
+            if (payment.ChargedCells is not { Count: > 0 } charged || payment.MaterialItems is not { } matToItem)
+                return "";
+            if (writtenCells is null)
+            {
+                if (charged.Count != 1) return "";
+                var single = charged.First();
+                writtenCells = new Dictionary<byte, long> { [single.Key] = Math.Min(single.Value, cellsChanged) };
+            }
+            var usedByItem = new Dictionary<uint, long>();
+            foreach (var (mat, planned) in charged)
+            {
+                if (!matToItem.TryGetValue(mat, out uint itemId)) continue;
+                long actual = writtenCells.TryGetValue(mat, out long w) ? Math.Min(planned, Math.Max(0L, w)) : 0L;
+                if (actual <= 0) continue;
+                long used = actual >= planned ? ScaleCount(planned, payment.Multiplier) : ScaleCount(actual, payment.Multiplier);
+                usedByItem[itemId] = AddSaturated(usedByItem.GetValueOrDefault(itemId), used);
+            }
+            var excessByItem = new Dictionary<uint, long>();
+            foreach (var req in payment.Requirements)
+            {
+                long used = Math.Min(req.Required, usedByItem.GetValueOrDefault(req.Item.Value));
+                long excess = req.Required - used;
+                if (excess > 0) excessByItem[req.Item.Value] = excess;
+            }
+            if (excessByItem.Count == 0) return "";
+            outcome = await payment.RefundExcessAsync(excessByItem);
+        }
         if (outcome.Complete)
             return outcome.Refunded > 0 ? " " + ShaperLocale.In(ctx.Language, "ops.cost.refunded") : "";
         ctx.Services?.Log($"Kiln Shaper: survival material refund for player {ctx.Caller.Player.Value} returned {outcome.Refunded} and could not return {outcome.Unreturned}.");
@@ -237,33 +326,137 @@ public static class MaterialCostGate
     }
 }
 
+/// <summary>Tracks per-material cells actually written via compare-and-write chunks so partial or skipped survival builds
+/// refund unused charged items cleanly without risking duplicates.</summary>
+internal sealed class MaterialWriteTracker
+{
+    public KernelPlan? CurrentPlan { get; set; }
+    public Dictionary<byte, long> Written { get; } = [];
+    public Action<CellIo.ChunkWrite> Handler => Observe;
+
+    public static MaterialWriteTracker? For(MaterialPayment payment, IShaperWorld world, KernelPlan plan) =>
+        payment.Paid && world.DirectCells ? new() { CurrentPlan = plan } : null;
+
+    public void Observe(CellIo.ChunkWrite chunk)
+    {
+        if (CurrentPlan is not { } plan) return;
+        var b = chunk.Box;
+        var mask = chunk.Mask;
+        int idx = 0;
+        for (int z = 0; z < b.SizeZ; z++)
+        for (int y = 0; y < b.SizeY; y++)
+        for (int x = 0; x < b.SizeX; x++, idx++)
+        {
+            if (idx >= mask.Length || !mask[idx]) continue;
+            if (!plan.TryGet(new CellPos(b.X + x, b.Y + y, b.Z + z), out var planned)) continue;
+            var before = planned.Before;
+            var after = planned.After;
+            if (!after.IsAir && after.Material != 0 && (before.IsAir || before.Material != after.Material))
+                Written[after.Material] = Written.GetValueOrDefault(after.Material) + 1;
+        }
+    }
+}
+
+/// <summary>Seam over static Kiln item, base and player rule APIs so <see cref="KilnMaterialBank"/> can be exercised
+/// against fake receipts and base membership in tests.</summary>
+internal interface IKilnMaterialApi
+{
+    bool ItemsAvailable { get; }
+    bool ItemStacksAvailable { get; }
+    bool BasesReadable { get; }
+    bool CreativeIsOn(EntityId player);
+    double? TryBuildCost(EntityId player);
+    bool TryResolvePlacingItem(byte material, string language, out ItemId item, out string? displayName);
+    IEnumerable<ItemInfo> AllItems { get; }
+    ItemInfo? GetItem(ItemId item);
+    byte MaterialOfItem(uint itemId);
+    InventoryContents? ReadItems(EntityId owner);
+    Task<CostReceipt> TakeReceiptAsync(EntityId owner, InventorySlot slot, int count, Guid requestId);
+    Task<CostReceipt> RefundReceiptAsync(CostReceipt receipt, Guid requestId);
+    Task<ItemsResult> TakeItemsAsync(EntityId owner, ItemId item, int count, SlotId slot);
+    Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId slot);
+    BaseInfo? StandingBase(EntityId player);
+    IReadOnlyList<BaseInfo> AllBases { get; }
+    bool? CanBuildInBase(EntityId player, BaseInfo @base);
+    IReadOnlyList<EntityId> BaseStorage(BaseId id);
+}
+
+internal sealed class LiveKilnMaterialApi : IKilnMaterialApi
+{
+    public static LiveKilnMaterialApi Instance { get; } = new();
+    public bool ItemsAvailable => Items.Available;
+    public bool ItemStacksAvailable => ItemCosts.StacksAvailable;
+    public bool BasesReadable => Bases.Available && Capabilities.Is(Bases.Capability);
+    public bool CreativeIsOn(EntityId player) => Creative.IsOn(player);
+    public double? TryBuildCost(EntityId player) => Rules.Available ? Rules.Of(player).BuildCost : null;
+    public bool TryResolvePlacingItem(byte material, string language, out ItemId item, out string? displayName)
+    {
+        item = default;
+        displayName = null;
+        if (!Content.Available || Content.TryGetVoxelMaterials(language) is not { Available: true } catalog ||
+            catalog.Get(material) is not { } vm || vm.PlacingItems.Count == 0 || vm.PlacingItems[0].IsNone)
+            return false;
+        item = vm.PlacingItems[0];
+        displayName = vm.DisplayName;
+        return true;
+    }
+    public IEnumerable<ItemInfo> AllItems => Items.All;
+    public ItemInfo? GetItem(ItemId item) => Items.Get(item);
+    public byte MaterialOfItem(uint itemId) => Build.Available ? Build.MaterialOf(itemId) : (byte)0;
+    public InventoryContents? ReadItems(EntityId owner) => Items.Available ? Items.Read(owner) : null;
+    public Task<CostReceipt> TakeReceiptAsync(EntityId owner, InventorySlot slot, int count, Guid requestId) =>
+        ItemCosts.StacksAvailable
+            ? ItemCosts.Take(ItemSelection.Of(EntityRef.Of(owner), slot), count, requestId)
+            : throw new KilnUnavailableException("items.costs.exact");
+    public Task<CostReceipt> RefundReceiptAsync(CostReceipt receipt, Guid requestId) =>
+        ItemCosts.StacksAvailable
+            ? ItemCosts.Refund(receipt, requestId)
+            : throw new KilnUnavailableException("items.costs.exact");
+    public Task<ItemsResult> TakeItemsAsync(EntityId owner, ItemId item, int count, SlotId slot) =>
+        Items.Available
+            ? Items.Take(owner, item, count, from: slot, exactSlot: true)
+            : throw new KilnUnavailableException("kiln.items");
+    public Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId slot) =>
+        Items.Available
+            ? Items.Give(owner, item, count, slot: slot)
+            : throw new KilnUnavailableException("kiln.items");
+    public BaseInfo? StandingBase(EntityId player) =>
+        Bases.Available && Capabilities.Is(Bases.Capability) ? Bases.Of(player) : null;
+    public IReadOnlyList<BaseInfo> AllBases =>
+        Bases.Available && Capabilities.Is(Bases.Capability) ? Bases.All : [];
+    public bool? CanBuildInBase(EntityId player, BaseInfo @base) =>
+        Bases.MayBuildAvailable && Players.Available && Players.Find(player) is { } who
+            ? Bases.MayBuild(who, @base).Allowed
+            : null;
+    public IReadOnlyList<EntityId> BaseStorage(BaseId id) =>
+        Bases.Available && Capabilities.Is(Bases.Capability) ? Bases.Storage(id) : [];
+}
+
 /// <summary>Live server implementation of <see cref="IMaterialBank"/> backed by Kiln.Items, Kiln.ItemCosts, Kiln.Blocks
 /// (<c>Bases.Storage</c> Magic chests), Kiln.Content (<c>TryGetVoxelMaterials</c>) and Kiln.Rules (<c>Creative</c> /
 /// <c>Rules.Of</c>). Tick thread.</summary>
 [ServerOnly]
-internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log = null) : IMaterialBank
+internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log = null, IKilnMaterialApi? api = null) : IMaterialBank
 {
+    private readonly IKilnMaterialApi api = api ?? LiveKilnMaterialApi.Instance;
     private Dictionary<byte, (ItemId Item, string Name)>? fallbackMap;
 
-    public bool Available => Items.Available;
+    public bool Available => api.ItemsAvailable;
 
     public double CostMultiplier(EntityId player)
     {
         if (player.IsNone) return 1.0;
         try
         {
-            if (Creative.IsOn(player)) return 0.0;
+            if (api.CreativeIsOn(player)) return 0.0;
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
-        if (Rules.Available)
+        try
         {
-            try
-            {
-                double cost = Rules.Of(player).BuildCost;
-                if (double.IsFinite(cost)) return cost <= 0 ? 0.0 : cost;
-            }
-            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
+            if (api.TryBuildCost(player) is { } cost && double.IsFinite(cost))
+                return cost <= 0 ? 0.0 : cost;
         }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
         return 1.0;
     }
 
@@ -275,52 +468,51 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         try
         {
             string lang = string.IsNullOrWhiteSpace(language) ? ShaperLocale.English : language;
-            if (Content.Available && Content.TryGetVoxelMaterials(lang) is { Available: true } catalog &&
-                catalog.Get(material) is { } vm && vm.PlacingItems.Count > 0)
+            if (api.TryResolvePlacingItem(material, lang, out var placing, out var display) && !placing.IsNone)
             {
-                var placing = vm.PlacingItems[0];
-                if (!placing.IsNone)
-                {
-                    item = placing;
-                    name = !string.IsNullOrWhiteSpace(vm.DisplayName) ? vm.DisplayName
-                        : (Items.Available ? Items.Get(placing)?.DisplayName : null) ?? KernelArgs.MaterialName(material);
-                    return true;
-                }
+                item = placing;
+                name = !string.IsNullOrWhiteSpace(display) ? display
+                    : (api.ItemsAvailable ? api.GetItem(placing)?.DisplayName : null) ?? KernelArgs.MaterialName(material);
+                return true;
             }
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
 
-        if (Build.Available && Items.Available)
+        if (api.ItemsAvailable)
         {
-            if (fallbackMap is not { Count: > 0 })
+            try
             {
-                var built = new Dictionary<byte, (ItemId, string)>();
-                foreach (var info in Items.All)
+                if (fallbackMap is not { Count: > 0 })
                 {
-                    byte mat = Build.MaterialOf(info.Id.Value);
-                    if (mat != 0 && !built.ContainsKey(mat))
-                        built[mat] = (info.Id, !string.IsNullOrWhiteSpace(info.DisplayName) ? info.DisplayName! : KernelArgs.MaterialName(mat));
+                    var built = new Dictionary<byte, (ItemId, string)>();
+                    foreach (var info in api.AllItems)
+                    {
+                        byte mat = api.MaterialOfItem(info.Id.Value);
+                        if (mat != 0 && !built.ContainsKey(mat))
+                            built[mat] = (info.Id, !string.IsNullOrWhiteSpace(info.DisplayName) ? info.DisplayName! : KernelArgs.MaterialName(mat));
+                    }
+                    fallbackMap = built;
                 }
-                fallbackMap = built;
+                if (fallbackMap.TryGetValue(material, out var found))
+                {
+                    item = found.Item;
+                    name = found.Name;
+                    return true;
+                }
             }
-            if (fallbackMap.TryGetValue(material, out var found))
-            {
-                item = found.Item;
-                name = found.Name;
-                return true;
-            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
         }
         return false;
     }
 
     public MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements)
     {
-        if (!Items.Available) return new(false, requirements.Select(r => new MaterialShortage(r.Material, r.Item, r.Name, r.Required, 0)).ToArray());
+        if (!api.ItemsAvailable) return new(false, requirements.Select(r => new MaterialShortage(r.Material, r.Item, r.Name, r.Required, 0)).ToArray());
         var counts = new Dictionary<uint, long>();
         foreach (var owner in Sources(player, box, admin))
         {
             InventoryContents? inv;
-            try { inv = Items.Read(owner); }
+            try { inv = api.ReadItems(owner); }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { continue; }
             if (inv is null) continue;
             foreach (var slot in inv.Slots)
@@ -340,13 +532,13 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
 
     public async Task<MaterialChargeOutcome> ChargeAsync(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements, string? language)
     {
-        if (!Items.Available) return MaterialChargeOutcome.Failed("items unavailable");
+        if (!api.ItemsAvailable) return MaterialChargeOutcome.Failed("items unavailable");
         var sources = Sources(player, box, admin);
         var inventories = new List<(EntityId Owner, InventoryContents Contents)>(sources.Count);
         foreach (var owner in sources)
         {
             InventoryContents? inv;
-            try { inv = Items.Read(owner); }
+            try { inv = api.ReadItems(owner); }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { continue; }
             if (inv is not null) inventories.Add((owner, inv));
         }
@@ -374,7 +566,7 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         }
         if (missing.Count > 0) return MaterialChargeOutcome.Short(missing);
 
-        if (ItemCosts.StacksAvailable)
+        if (api.ItemStacksAvailable)
             return await ChargeExactAsync(requirements, plan);
         return await ChargeFallbackAsync(requirements, plan);
     }
@@ -384,65 +576,119 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
 
     private async Task<MaterialChargeOutcome> ChargeExactAsync(IReadOnlyList<MaterialRequirement> requirements, List<PlannedTake> plan)
     {
-        var receipts = new List<CostReceipt>(plan.Count);
+        var taken = new List<(PlannedTake Step, CostReceipt Receipt)>(plan.Count);
         foreach (var step in plan)
         {
             CostReceipt receipt;
             try
             {
-                var selection = ItemSelection.Of(EntityRef.Of(step.Owner), step.Slot);
-                receipt = await ItemCosts.Take(selection, step.Count, Guid.NewGuid());
+                receipt = await api.TakeReceiptAsync(step.Owner, step.Slot, step.Count, Guid.NewGuid());
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
             {
-                await RefundReceiptsAsync(receipts);
+                await RefundReceiptsAsync(taken.Select(t => t.Receipt));
                 return MaterialChargeOutcome.Failed(e.Message);
             }
             if (receipt.Uncertain)
             {
                 log?.Invoke($"Kiln Shaper survival cost uncertain for item {step.Slot.Item} (owner {step.Owner.Value}): {receipt.Reason}");
-                await RefundReceiptsAsync(receipts);
+                await RefundReceiptsAsync(taken.Select(t => t.Receipt));
                 return MaterialChargeOutcome.Failed(string.IsNullOrWhiteSpace(receipt.Reason) ? "uncertain inventory change" : receipt.Reason);
             }
             if (!receipt.Committed || receipt.Taken < step.Count)
             {
-                if (receipt.Committed && receipt.Taken > 0) receipts.Add(receipt);
-                await RefundReceiptsAsync(receipts);
+                if (receipt.Committed && receipt.Taken > 0) taken.Add((step, receipt));
+                await RefundReceiptsAsync(taken.Select(t => t.Receipt));
                 string why = !string.IsNullOrWhiteSpace(receipt.Reason) ? receipt.Reason : receipt.Refusal.ToString();
                 return MaterialChargeOutcome.Failed(why);
             }
-            receipts.Add(receipt);
+            taken.Add((step, receipt));
         }
-        return MaterialChargeOutcome.Charged(new MaterialPayment(requirements, () => RefundReceiptsAsync(receipts)));
+        return MaterialChargeOutcome.Charged(new MaterialPayment(
+            requirements,
+            () => RefundReceiptsAsync(taken.Select(t => t.Receipt)),
+            excess => RefundExcessExactAsync(taken, excess)));
     }
 
-    private async Task<MaterialRefundOutcome> RefundReceiptsAsync(List<CostReceipt> receipts)
+    private async Task<(long Refunded, long Unreturned)> TryRefundReceiptAsync(CostReceipt r, string context)
     {
-        long refunded = 0, unreturned = 0;
-        for (int i = receipts.Count - 1; i >= 0; i--)
+        if (!r.Committed || r.Uncertain || r.Taken <= 0) return (0, 0);
+        if (!api.ItemStacksAvailable) return (0, r.Taken);
+        try
         {
-            var r = receipts[i];
-            if (!r.Committed || r.Uncertain || r.Taken <= 0) continue;
-            if (!ItemCosts.StacksAvailable)
+            var back = await api.RefundReceiptAsync(r, Guid.NewGuid());
+            if (back.Uncertain)
             {
-                unreturned += r.Taken;
+                log?.Invoke($"Kiln Shaper {context} uncertain for receipt {r.RequestId}: {back.Reason}");
+                return (0, r.Taken);
+            }
+            int got = back.Committed ? back.Taken : 0;
+            return (got, got < r.Taken ? r.Taken - got : 0);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            log?.Invoke($"Kiln Shaper {context} failed for receipt {r.RequestId}: {e.Message}");
+            return (0, r.Taken);
+        }
+    }
+
+    private async Task<(long Refunded, long Unreturned)> TryGiveBackAsync(EntityId owner, ItemId item, int count, SlotId slot, string context)
+    {
+        if (count <= 0) return (0, 0);
+        if (!api.ItemsAvailable) return (0, count);
+        try
+        {
+            var given = await api.GiveItemsAsync(owner, item, count, slot);
+            int got = given.Succeeded ? given.Done : 0;
+            return (got, got < count ? count - got : 0);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            log?.Invoke($"Kiln Shaper {context} failed for owner {owner.Value}: {e.Message}");
+            return (0, count);
+        }
+    }
+
+    private async Task<MaterialRefundOutcome> RefundReceiptsAsync(IEnumerable<CostReceipt> receipts)
+    {
+        var list = receipts as IList<CostReceipt> ?? receipts.ToList();
+        long refunded = 0, unreturned = 0;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            var (got, lost) = await TryRefundReceiptAsync(list[i], "survival refund");
+            refunded += got;
+            unreturned += lost;
+        }
+        return new(unreturned == 0, refunded, unreturned);
+    }
+
+    private async Task<MaterialRefundOutcome> RefundExcessExactAsync(List<(PlannedTake Step, CostReceipt Receipt)> taken,
+        IReadOnlyDictionary<uint, long> excessByItem)
+    {
+        var remaining = new Dictionary<uint, long>(excessByItem);
+        long refunded = 0, unreturned = 0;
+        for (int i = taken.Count - 1; i >= 0; i--)
+        {
+            var (step, r) = taken[i];
+            if (!r.Committed || r.Uncertain || r.Taken <= 0) continue;
+            long need = remaining.GetValueOrDefault(r.Item.Value);
+            if (need <= 0) continue;
+            if (r.Taken <= need)
+            {
+                remaining[r.Item.Value] = need - r.Taken;
+                var (got, lost) = await TryRefundReceiptAsync(r, "survival partial refund");
+                refunded += got;
+                unreturned += lost;
                 continue;
             }
-            try
-            {
-                var back = await ItemCosts.Refund(r, Guid.NewGuid());
-                int got = back.Committed ? back.Taken : 0;
-                refunded += got;
-                if (got < r.Taken) unreturned += r.Taken - got;
-                if (back.Uncertain)
-                    log?.Invoke($"Kiln Shaper survival refund uncertain for receipt {r.RequestId}: {back.Reason}");
-            }
-            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
-            {
-                unreturned += r.Taken;
-                log?.Invoke($"Kiln Shaper survival refund failed for receipt {r.RequestId}: {e.Message}");
-            }
+            int give = (int)need;
+            remaining[r.Item.Value] = 0;
+            var (given, missing) = await TryGiveBackAsync(step.Owner, step.Slot.Item, give, step.Slot.Slot, "survival partial give-back");
+            refunded += given;
+            unreturned += missing;
         }
+        foreach (long left in remaining.Values)
+            if (left > 0) unreturned += left;
         return new(unreturned == 0, refunded, unreturned);
     }
 
@@ -454,7 +700,7 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
             ItemsResult res;
             try
             {
-                res = await Items.Take(step.Owner, step.Slot.Item, step.Count, from: step.Slot.Slot, exactSlot: true);
+                res = await api.TakeItemsAsync(step.Owner, step.Slot.Item, step.Count, step.Slot.Slot);
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
             {
@@ -468,7 +714,10 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
                 return MaterialChargeOutcome.Failed(string.IsNullOrWhiteSpace(res.Message) ? res.Status.ToString() : res.Message);
             }
         }
-        return MaterialChargeOutcome.Charged(new MaterialPayment(requirements, () => RefundFallbackAsync(taken)));
+        return MaterialChargeOutcome.Charged(new MaterialPayment(
+            requirements,
+            () => RefundFallbackAsync(taken),
+            excess => RefundExcessFallbackAsync(taken, excess)));
     }
 
     private async Task<MaterialRefundOutcome> RefundFallbackAsync(List<FallbackTake> taken)
@@ -477,68 +726,79 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         for (int i = taken.Count - 1; i >= 0; i--)
         {
             var t = taken[i];
-            if (!Items.Available) { unreturned += t.Count; continue; }
-            try
-            {
-                var given = await Items.Give(t.Owner, t.Item, t.Count, slot: t.Slot);
-                int got = given.Succeeded ? given.Done : 0;
-                refunded += got;
-                if (got < t.Count) unreturned += t.Count - got;
-            }
-            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
-            {
-                unreturned += t.Count;
-                log?.Invoke($"Kiln Shaper survival fallback refund failed for owner {t.Owner.Value}: {e.Message}");
-            }
+            var (got, lost) = await TryGiveBackAsync(t.Owner, t.Item, t.Count, t.Slot, "survival fallback refund");
+            refunded += got;
+            unreturned += lost;
         }
         return new(unreturned == 0, refunded, unreturned);
     }
 
-    private List<EntityId> Sources(EntityId player, CellBox box, bool admin)
+    private async Task<MaterialRefundOutcome> RefundExcessFallbackAsync(List<FallbackTake> taken, IReadOnlyDictionary<uint, long> excessByItem)
     {
+        var remaining = new Dictionary<uint, long>(excessByItem);
+        long refunded = 0, unreturned = 0;
+        for (int i = taken.Count - 1; i >= 0; i--)
+        {
+            var t = taken[i];
+            long need = remaining.GetValueOrDefault(t.Item.Value);
+            if (need <= 0) continue;
+            int give = (int)Math.Min(need, t.Count);
+            remaining[t.Item.Value] = need - give;
+            var (got, lost) = await TryGiveBackAsync(t.Owner, t.Item, give, t.Slot, "survival partial fallback refund");
+            refunded += got;
+            unreturned += lost;
+        }
+        foreach (long left in remaining.Values)
+            if (left > 0) unreturned += left;
+        return new(unreturned == 0, refunded, unreturned);
+    }
+
+    /// <summary>Lists the player's inventory first, then Magic chests from bases they stand in or edit into, always checking
+    /// <see cref="Bases.MayBuild"/> (even when <paramref name="admin"/> is true) so one player never drains another player's
+    /// chests.</summary>
+    internal List<EntityId> Sources(EntityId player, CellBox box, bool admin)
+    {
+        _ = admin;
         var owners = new List<EntityId>();
         var seenOwners = new HashSet<uint>();
         if (!player.IsNone && seenOwners.Add(player.Value)) owners.Add(player);
-        if (!Bases.Available || !Capabilities.Is(Bases.Capability)) return owners;
+        if (!api.BasesReadable) return owners;
 
         var seenBases = new HashSet<BaseId>();
         var bases = new List<BaseInfo>();
-        try
+        if (!player.IsNone)
         {
-            if (!player.IsNone && Bases.Of(player) is { } standing && seenBases.Add(standing.Id))
-                bases.Add(standing);
-            if (!box.IsEmpty && world.Available)
+            try
             {
-                var min = world.CornerOf(box.Min);
-                var max = world.CornerOf(new CellPos(checked(box.X + box.SizeX), checked(box.Y + box.SizeY), checked(box.Z + box.SizeZ)));
-                foreach (var b in Bases.All)
+                if (api.StandingBase(player) is { } standing && seenBases.Add(standing.Id))
+                    bases.Add(standing);
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
+        }
+        if (!box.IsEmpty && world.Available)
+        {
+            try
+            {
+                foreach (var b in api.AllBases)
                 {
-                    if (b.Min.X <= max.X && b.Max.X >= min.X && b.Min.Y <= max.Y && b.Max.Y >= min.Y && b.Min.Z <= max.Z && b.Max.Z >= min.Z &&
-                        seenBases.Add(b.Id))
+                    if (seenBases.Contains(b.Id)) continue;
+                    var area = CellBox.FromCorners(world.CellOf(b.Min), world.CellOf(b.Max));
+                    if (Selections.BoxMath.Overlaps(area, box) && seenBases.Add(b.Id))
                         bases.Add(b);
                 }
             }
-        }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or OverflowException)
-        {
-            return owners;
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or OverflowException) { }
         }
 
-        var who = !admin && Players.Available ? Players.Find(player) : null;
+        // Fail closed if base build permissions cannot be verified so neither players nor admins-pay can spend another player's Magic chests.
         foreach (var b in bases)
         {
-            if (!admin)
-            {
-                // Fail closed if base build permissions cannot be verified so players cannot draw from another player's Magic chests.
-                if (!Bases.MayBuildAvailable || who is null) continue;
-                try
-                {
-                    if (!Bases.MayBuild(who, b).Allowed) continue;
-                }
-                catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { continue; }
-            }
+            bool? allowed;
+            try { allowed = api.CanBuildInBase(player, b); }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { continue; }
+            if (allowed != true) continue;
             IReadOnlyList<EntityId> chests;
-            try { chests = Bases.Storage(b.Id); }
+            try { chests = api.BaseStorage(b.Id); }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { continue; }
             foreach (var chest in chests)
                 if (!chest.IsNone && seenOwners.Add(chest.Value)) owners.Add(chest);

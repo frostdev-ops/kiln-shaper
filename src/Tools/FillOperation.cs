@@ -144,14 +144,15 @@ public sealed class FillHoleOperation : ShaperOperation
         }
         var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box);
         if (costRefusal is not null) return costRefusal;
+        var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
         JobOutcome job;
-        try { job = await KernelOperation.Apply(ctx, plan); }
+        try { job = await KernelOperation.Apply(ctx, plan, tracker?.Handler); }
         catch
         {
             await payment!.RefundAsync();
             throw;
         }
-        string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment!, job.Succeeded, job.CellsChanged, job.RollbackComplete);
+        string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, job.RollbackComplete, job.CellsChanged, tracker?.Written);
         string filled = job.CellsChanged == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.filled_one", job.CellsChanged)
             : ShaperLocale.In(ctx.Language, "ops.fill.filled_other", job.CellsChanged);
         if (job.Succeeded && !job.NotUndoable)

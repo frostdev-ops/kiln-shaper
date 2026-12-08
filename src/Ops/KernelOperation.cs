@@ -170,14 +170,15 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         if (costRefusal is not null) return costRefusal;
         if (pick.Taken.Length == 0)
         {
+            var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
             JobOutcome done;
-            try { done = await Apply(ctx, plan); }
+            try { done = await Apply(ctx, plan, tracker?.Handler); }
             catch
             {
                 await payment!.RefundAsync();
                 throw;
             }
-            string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment!, done.Succeeded, done.CellsChanged, done.RollbackComplete);
+            string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, done.RollbackComplete, done.CellsChanged, tracker?.Written);
             var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, 0, done: true)) + pick.Note, ctx.Language);
             if (refundNote.Length > 0) result = result with { Text = result.Text + refundNote };
             return result.Ok ? result with { Data = data } : result;
@@ -236,6 +237,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         KernelPlan writeFirst = owned;
         KernelPlan? secondOwned = null;
         var writeStream = stream;
+        Dictionary<byte, long>? remainingBudget = null;
+        bool budgetExceeded = false;
         if (materialCounts is not null)
         {
             bool multiPart = stream.Total > 1;
@@ -256,6 +259,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             var (charged, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, materialCounts, selection.Bounds);
             if (costRefusal is not null) return costRefusal;
             payment = charged!;
+            if (payment.Paid) remainingBudget = new Dictionary<byte, long>(materialCounts);
             if (multiPart)
             {
                 writeStream = new KernelStream(ctx, call, CoreOf(selection), selection.Bounds, Border);
@@ -267,36 +271,79 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 }
                 if (writeStream.Error is { } writeErr)
                 {
-                    string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                    string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: true, 0);
                     return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(writeErr, ctx.Language)) + refundNote);
                 }
                 if (secondOwned is null && writeStream.Stopped is not null)
                 {
-                    string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                    string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: true, 0);
                     return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.unreadable_loaded") + refundNote);
                 }
                 if (secondOwned is null && pick.Taken.Length == 0)
                 {
-                    string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                    string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: true, 0);
                     return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note + refundNote);
+                }
+                if (secondOwned is not null && remainingBudget is not null && !TryConsumeMaterialBudget(secondOwned, remainingBudget))
+                {
+                    secondOwned.Dispose();
+                    secondOwned = null;
+                    string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: true, 0);
+                    return OperationOutcome.Refused(RefusalCode.InsufficientMaterials,
+                        ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, ShaperLocale.In(ctx.Language, "errors.materials.world_changed")) + refundNote);
                 }
                 writeFirst = secondOwned ?? KernelPlan.Empty;
             }
+            else if (remainingBudget is not null && !TryConsumeMaterialBudget(writeFirst, remainingBudget))
+            {
+                string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: true, 0);
+                return OperationOutcome.Refused(RefusalCode.InsufficientMaterials,
+                    ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, ShaperLocale.In(ctx.Language, "errors.materials.world_changed")) + refundNote);
+            }
         }
         using var disposeSecond = secondOwned;
-        if (pick.Taken.Length > 0) return await WithObjectsPaced(ctx, writeFirst, pick, "", data, writeStream, payment);
+        var partTracker = MaterialWriteTracker.For(payment, ctx.World, writeFirst);
+        Task<KernelPlan?> NextPaidPart() => ReadPaidPartAsync(writeStream, remainingBudget, partTracker, () => budgetExceeded = true);
+        if (pick.Taken.Length > 0) return await WithObjectsPaced(ctx, writeFirst, pick, "", data, writeStream, payment, NextPaidPart, partTracker, () => budgetExceeded);
         JobOutcome done;
-        try { done = Stopped(await CellIo.WriteAsync(ctx, writeFirst, more: writeStream.Next), writeStream); }
+        try { done = Stopped(await CellIo.WriteAsync(ctx, writeFirst, more: NextPaidPart, onWritten: partTracker?.Handler), writeStream); }
         catch
         {
             await payment.RefundAsync();
             throw;
         }
-        string partRefundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, done.Succeeded, done.CellsChanged, done.RollbackComplete);
+        if (budgetExceeded && done.Succeeded)
+            done = done with { Succeeded = false, Partial = true, Reason = ShaperLocale.In(ctx.Language, "errors.materials.world_changed") };
+        string partRefundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, done.RollbackComplete, done.CellsChanged, partTracker?.Written);
         var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name,
             What(ctx.Language, CountShown(ctx, writeStream), Counts(ctx.Language, CountShown(ctx, writeStream), writeStream.Added, writeStream.Removed, writeStream.Repainted), 0, done: true)) + pick.Note, ctx.Language);
         if (partRefundNote.Length > 0) result = result with { Text = result.Text + partRefundNote };
         return result.Ok ? result with { Data = PartsData(ctx, writeStream) } : result;
+    }
+
+    private static bool TryConsumeMaterialBudget(KernelPlan part, Dictionary<byte, long> remaining)
+    {
+        var counts = part.MaterialCounts();
+        foreach (var (mat, need) in counts)
+            if (need > remaining.GetValueOrDefault(mat)) return false;
+        foreach (var (mat, need) in counts)
+            remaining[mat] = remaining.GetValueOrDefault(mat) - need;
+        return true;
+    }
+
+    private static async Task<KernelPlan?> ReadPaidPartAsync(KernelStream stream, Dictionary<byte, long>? remainingBudget,
+        MaterialWriteTracker? tracker, Action onBudgetExceeded)
+    {
+        var next = await stream.Next();
+        if (next is null) return null;
+        if (remainingBudget is not null && !TryConsumeMaterialBudget(next, remainingBudget))
+        {
+            next.Dispose();
+            onBudgetExceeded();
+            return null;
+        }
+        if (tracker is not null) tracker.CurrentPlan = next;
+        return next;
     }
 
     /// <summary>s8-1218: a run in parts that stopped before its last part (one couldn't be read) is partial: what was written
@@ -372,7 +419,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         var result = await job.Completed;
         ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, name);
-        string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, failure is null && result.Succeeded, result.CellsChanged, result.RollbackComplete);
+        string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, failure is not null || result.RollbackComplete, result.CellsChanged);
         note += AreaObjects.ItemsNote(ctx, holds, unreadable);
         var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, removed, done: true)) + note, ctx.Language);
         if (failure is not null)
@@ -396,7 +443,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <see cref="ShaperServerSettings.EditObjectsPerTick"/> a tick (a container that got items meanwhile stays), then the
     /// cells in chunks. A removal that fails puts everything back.</summary>
     private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data,
-        KernelStream? stream = null, MaterialPayment? payment = null)
+        KernelStream? stream = null, MaterialPayment? payment = null, Func<Task<KernelPlan?>>? nextPart = null,
+        MaterialWriteTracker? tracker = null, Func<bool>? budgetExceeded = null)
     {
         payment ??= MaterialPayment.Free;
         var world = objects!;
@@ -443,8 +491,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 default: return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"));
             }
         })).ToArray());
+        tracker ??= MaterialWriteTracker.For(payment, ctx.World, plan);
         JobOutcome result;
-        try { result = await CellIo.WriteAsync(ctx, plan, name, edit, stream is null ? null : stream.Next); }
+        try { result = await CellIo.WriteAsync(ctx, plan, name, edit, nextPart ?? (stream is null ? null : stream.Next), onWritten: tracker?.Handler); }
         catch
         {
             await payment.RefundAsync();
@@ -452,7 +501,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         if (edit.Failure is { } failure)
         {
-            string failRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, edit.PutBack);
+            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, 0);
             return OperationOutcome.Refused(RefusalCode.WorldRefused,
                 failure + " " + (edit.PutBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")) + failRefund);
         }
@@ -464,7 +513,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             cells = CountShown(ctx, stream);
             data = PartsData(ctx, stream); // every part's counts, not the first part's
         }
-        string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, result.Succeeded, result.CellsChanged, result.RollbackComplete);
+        if (budgetExceeded?.Invoke() == true && result.Succeeded)
+            result = result with { Succeeded = false, Partial = true, Reason = ShaperLocale.In(ctx.Language, "errors.materials.world_changed") };
+        string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, result.RollbackComplete, result.CellsChanged, tracker?.Written);
         int removed = edit.Done;
         string note = pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Count + edit.Skipped - holds - unreadable) + AreaObjects.ItemsNote(ctx, holds, unreadable);
         OperationOutcome outcome;
@@ -590,6 +641,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <summary>Writes a plan as one undo entry in the player's history: a cell someone changed since the read is left
     /// alone (compare and write).</summary>
     public static Task<JobOutcome> Apply(OperationContext ctx, KernelPlan plan) => CellIo.WriteAsync(ctx, plan);
+
+    internal static Task<JobOutcome> Apply(OperationContext ctx, KernelPlan plan, Action<CellIo.ChunkWrite>? onWritten) =>
+        CellIo.WriteAsync(ctx, plan, onWritten: onWritten);
 
     /// <summary>"1,234 cells (1,000 added, 234 repainted)", in <paramref name="language"/> (the player's).</summary>
     public static string Counts(string? language, long cells, long added, long removed, long repainted)

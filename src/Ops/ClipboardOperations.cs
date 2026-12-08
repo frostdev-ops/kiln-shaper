@@ -309,8 +309,9 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (data.GetInt("props") == 0)
             {
                 var whole = w.Action is "cut" or "move" ? new EditObjects([]) { PutBackOnCancel = true, AllOrNothing = true } : null;
+                var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
                 JobOutcome written;
-                try { written = await CellIo.WriteAsync(ctx, plan, OperationText.Name(this, ctx.Language), whole); }
+                try { written = await CellIo.WriteAsync(ctx, plan, OperationText.Name(this, ctx.Language), whole, onWritten: tracker?.Handler); }
                 catch
                 {
                     await payment!.RefundAsync();
@@ -318,10 +319,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 }
                 if (whole?.Failure is { } refusedPart)
                 {
-                    string failRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment!, false, 0, whole.PutBack);
+                    string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, whole.PutBack, 0);
                     return OperationOutcome.Refused(RefusalCode.WorldRefused, refusedPart + " " + PutBack(whole.PutBack, ctx.Language) + failRefund);
                 }
-                string cellRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment!, written.Succeeded, written.CellsChanged, written.RollbackComplete);
+                string cellRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, written.RollbackComplete, written.CellsChanged, tracker?.Written);
                 var done = OperationOutcome.FromJob(written, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), written.CellsChanged, 0)
                     + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
                 if (cellRefund.Length > 0) done = done with { Text = done.Text + cellRefund };
@@ -383,7 +384,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var result = await job.Completed;
             await ctx.NextTick();
             ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, OperationText.Name(this, ctx.Language));
-            string jobRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment!, propFailure is null && result.Succeeded, result.CellsChanged, result.RollbackComplete);
+            string jobRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, propFailure is not null || result.RollbackComplete, result.CellsChanged);
             var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), result.CellsChanged, data.GetInt("props"))
                 + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
             if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = (canceled && result.RollbackComplete
@@ -434,8 +435,9 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move" };
         string name = OperationText.Name(this, ctx.Language);
+        var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
         JobOutcome result;
-        try { result = await CellIo.WriteAsync(ctx, plan, name, edit); }
+        try { result = await CellIo.WriteAsync(ctx, plan, name, edit, onWritten: tracker?.Handler); }
         catch
         {
             await payment.RefundAsync();
@@ -443,10 +445,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         if (edit.Failure is { } failure)
         {
-            string failRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, edit.PutBack);
+            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, 0);
             return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + PutBack(edit.PutBack, ctx.Language) + goAhead + failRefund);
         }
-        string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, result.Succeeded, result.CellsChanged, result.RollbackComplete);
+        string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, result.RollbackComplete, result.CellsChanged, tracker?.Written);
         // review: objects placed before the cancel came count too, even with no cell written yet.
         var outcome = result.Partial && (result.CellsChanged > 0 || edit.Done > 0)
             ? OperationOutcome.Done(result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
