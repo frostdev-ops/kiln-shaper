@@ -84,7 +84,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         new("history", ShaperTabs.History, ["undo", "redo", "history"]),
         new("chests", ShaperTabs.Chests, ["chest"]),
         new("tuning", ShaperTabs.Tuning, ["tuning"]),
-        new("settings", ShaperTabs.Settings, ["kept", "release"]),
+        new("settings", ShaperTabs.Settings, ["kept", "release", "survival"]),
     ];
 
     /// <inheritdoc/>

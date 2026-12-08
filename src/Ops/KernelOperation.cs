@@ -130,17 +130,30 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
         {
+            string costNote = MaterialCostGate.IsActive(ctx)
+                ? MaterialCostGate.PreviewNote(ctx, MaterialCostGate.Evaluate(ctx, plan.MaterialCounts(), plan.Box), data)
+                : "";
             var markers = ProposedSurface.ObjectMarkers(pick.Taken.Select(p => ctx.World.CellOf(p.Position)));
             data.Set("faces", await SendPreview(ctx, plan, removedObjects: markers));
-            return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would", name, What(ctx.Language, shown, counts, pick.Taken.Length)) + pick.Note, data: data);
+            return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would", name, What(ctx.Language, shown, counts, pick.Taken.Length)) + pick.Note + costNote, data: data);
         }
+        var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box);
+        if (costRefusal is not null) return costRefusal;
         if (pick.Taken.Length == 0)
         {
-            var done = await Apply(ctx, plan);
+            JobOutcome done;
+            try { done = await Apply(ctx, plan); }
+            catch
+            {
+                await payment!.RefundAsync();
+                throw;
+            }
+            string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment!, done.Succeeded, done.CellsChanged, done.RollbackComplete);
             var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, 0, done: true)) + pick.Note, ctx.Language);
+            if (refundNote.Length > 0) result = result with { Text = result.Text + refundNote };
             return result.Ok ? result with { Data = data } : result;
         }
-        return await WithObjects(ctx, plan, pick, counts, data);
+        return await WithObjects(ctx, plan, pick, counts, data, payment!);
     }
 
     /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no
@@ -160,9 +173,16 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var pick = picks.TryGetValue(ctx, out var picked) ? picked : AreaObjectPick.None;
         picks.Remove(ctx);
         using var owned = first ?? KernelPlan.Empty;
+        bool survival = MaterialCostGate.IsActive(ctx);
+        Dictionary<byte, long>? materialCounts = survival ? new Dictionary<byte, long>() : null;
+        if (materialCounts is not null) owned.AddMaterialCounts(materialCounts);
         if (ctx.PreviewOnly)
         {
-            for (var part = await stream.Next(); part is not null; part = await stream.Next()) part.Dispose();
+            for (var part = await stream.Next(); part is not null; part = await stream.Next())
+            {
+                if (materialCounts is not null) part.AddMaterialCounts(materialCounts);
+                part.Dispose();
+            }
             ctx.Cancel.ThrowIfCancellationRequested();
             if (stream.Error is { } later)
                 return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(later, ctx.Language)));
@@ -175,16 +195,79 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
         {
+            string costNote = materialCounts is not null
+                ? MaterialCostGate.PreviewNote(ctx, MaterialCostGate.Evaluate(ctx, materialCounts, selection.Bounds), data)
+                : "";
             data.Set("faces", 0);
             string preview = ShaperLocale.In(ctx.Language, "ops.kernel.would_in_parts", name,
                 What(ctx.Language, CountShown(ctx, stream), Counts(ctx.Language, CountShown(ctx, stream), stream.Added, stream.Removed, stream.Repainted), pick.Taken.Length), stream.Total);
-            return OperationOutcome.Done(preview + pick.Note, data: data);
+            return OperationOutcome.Done(preview + pick.Note + costNote, data: data);
         }
-        if (pick.Taken.Length > 0) return await WithObjectsPaced(ctx, owned, pick, "", data, stream);
-        var done = Stopped(await CellIo.WriteAsync(ctx, owned, more: stream.Next), stream);
+        var payment = MaterialPayment.Free;
+        KernelPlan writeFirst = owned;
+        KernelPlan? secondOwned = null;
+        var writeStream = stream;
+        if (materialCounts is not null)
+        {
+            bool multiPart = stream.Total > 1;
+            if (multiPart)
+            {
+                for (var part = await stream.Next(); part is not null; part = await stream.Next())
+                {
+                    using (part) part.AddMaterialCounts(materialCounts);
+                }
+                ctx.Cancel.ThrowIfCancellationRequested();
+                if (stream.Error is { } later)
+                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(later, ctx.Language)));
+                if (stream.Stopped is not null)
+                    return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.part_unreadable"));
+                if (stream.Count == 0 && pick.Taken.Length == 0)
+                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note);
+            }
+            var (charged, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, materialCounts, selection.Bounds);
+            if (costRefusal is not null) return costRefusal;
+            payment = charged!;
+            if (multiPart)
+            {
+                writeStream = new KernelStream(ctx, call, CoreOf(selection), selection.Bounds, Border);
+                try { secondOwned = await writeStream.Next(); }
+                catch
+                {
+                    await payment.RefundAsync();
+                    throw;
+                }
+                if (writeStream.Error is { } writeErr)
+                {
+                    string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(writeErr, ctx.Language)) + refundNote);
+                }
+                if (secondOwned is null && writeStream.Stopped is not null)
+                {
+                    string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                    return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.unreadable_loaded") + refundNote);
+                }
+                if (secondOwned is null && pick.Taken.Length == 0)
+                {
+                    string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note + refundNote);
+                }
+                writeFirst = secondOwned ?? KernelPlan.Empty;
+            }
+        }
+        using var disposeSecond = secondOwned;
+        if (pick.Taken.Length > 0) return await WithObjectsPaced(ctx, writeFirst, pick, "", data, writeStream, payment);
+        JobOutcome done;
+        try { done = Stopped(await CellIo.WriteAsync(ctx, writeFirst, more: writeStream.Next), writeStream); }
+        catch
+        {
+            await payment.RefundAsync();
+            throw;
+        }
+        string partRefundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, done.Succeeded, done.CellsChanged, done.RollbackComplete);
         var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name,
-            What(ctx.Language, CountShown(ctx, stream), Counts(ctx.Language, CountShown(ctx, stream), stream.Added, stream.Removed, stream.Repainted), 0, done: true)) + pick.Note, ctx.Language);
-        return result.Ok ? result with { Data = PartsData(ctx, stream) } : result;
+            What(ctx.Language, CountShown(ctx, writeStream), Counts(ctx.Language, CountShown(ctx, writeStream), writeStream.Added, writeStream.Removed, writeStream.Repainted), 0, done: true)) + pick.Note, ctx.Language);
+        if (partRefundNote.Length > 0) result = result with { Text = result.Text + partRefundNote };
+        return result.Ok ? result with { Data = PartsData(ctx, writeStream) } : result;
     }
 
     /// <summary>s8-1218: a run in parts that stopped before its last part (one couldn't be read) is partial: what was written
@@ -199,9 +282,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         .Set("removed", stream.Removed).Set("repainted", stream.Repainted).Set("parts", stream.Total);
 
     /// <summary>Cells and objects as one Kiln.Build job: one undo entry, named for what it did.</summary>
-    private async Task<OperationOutcome> WithObjects(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data)
+    private async Task<OperationOutcome> WithObjects(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data,
+        MaterialPayment? payment = null)
     {
-        if (ctx.World.DirectCells) return await WithObjectsPaced(ctx, plan, pick, counts, data);
+        payment ??= MaterialPayment.Free;
+        if (ctx.World.DirectCells) return await WithObjectsPaced(ctx, plan, pick, counts, data, payment: payment);
         var world = objects!;
         // The world may have moved on since the footprint: an object that is gone or changed, or a container that got items
         // (removing it would destroy them), stays out of it.
@@ -210,11 +295,17 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             (confirmed || world.ItemsInside(p.Entity) is 0)).ToArray();
         foreach (var p in still)
             if (world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
-                return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text);
+            {
+                string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text + deniedRefund);
+            }
         string name = NameIn(ctx.Language);
         string note = pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Length);
         if (still.Length == 0 && plan.Count == 0)
-            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + note);
+        {
+            string emptyRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + note + emptyRefund);
+        }
         // With no cells to change, the job covers the objects' cells (it writes none of them) so they share its entry.
         var box = plan.Count > 0 ? plan.Box : CellsOf(still.Select(p => ctx.World.CellOf(p.Position)));
         // Start once, then join the removals through that job's own transaction before yielding to the tick.
@@ -252,15 +343,17 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         var result = await job.Completed;
         ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, name);
+        string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, failure is null && result.Succeeded, result.CellsChanged, result.RollbackComplete);
         note += AreaObjects.ItemsNote(ctx, holds, unreadable);
         var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, removed, done: true)) + note, ctx.Language);
         if (failure is not null)
             return outcome with
             {
                 Ok = false, Code = RefusalCode.WorldRefused,
-                Text = canceled && result.RollbackComplete ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed")
-                    : failure + " " + (result.RollbackComplete ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")),
+                Text = (canceled && result.RollbackComplete ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed")
+                    : failure + " " + (result.RollbackComplete ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain"))) + refundNote,
             };
+        if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
         if (!outcome.Ok) return outcome;
         // Kiln named the entry when the job began; name it for what it did.
         if (result.Succeeded && !result.NotUndoable)
@@ -274,25 +367,40 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <see cref="ShaperServerSettings.EditObjectsPerTick"/> a tick (a container that got items meanwhile stays), then the
     /// cells in chunks. A removal that fails puts everything back.</summary>
     private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data,
-        KernelStream? stream = null)
+        KernelStream? stream = null, MaterialPayment? payment = null)
     {
+        payment ??= MaterialPayment.Free;
         var world = objects!;
         bool confirmed = AreaObjects.Confirmed(ctx);
         var still = new List<PlacedProp>(pick.Taken.Length);
         var pace = new CellIo.Pacer(ctx, 4 * CellIo.ObjectsPerTick(ctx));
-        foreach (var p in pick.Taken)
+        try
         {
-            await pace.Step();
-            if (world.Get(p.Entity) != p || world.IdentityState(p.Entity) != PropIdentityState.None || !(confirmed || world.ItemsInside(p.Entity) is 0))
-                continue;
-            if (world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
-                return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text);
-            still.Add(p);
+            foreach (var p in pick.Taken)
+            {
+                await pace.Step();
+                if (world.Get(p.Entity) != p || world.IdentityState(p.Entity) != PropIdentityState.None || !(confirmed || world.ItemsInside(p.Entity) is 0))
+                    continue;
+                if (world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
+                {
+                    string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text + deniedRefund);
+                }
+                still.Add(p);
+            }
+        }
+        catch
+        {
+            await payment.RefundAsync();
+            throw;
         }
         string name = NameIn(ctx.Language);
         if (still.Count == 0 && plan.Count == 0 && stream is null)
+        {
+            string emptyRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
             return OperationOutcome.Refused(RefusalCode.BadArguments,
-                ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Count));
+                ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Count) + emptyRefund);
+        }
         int holds = 0, unreadable = 0;
         var edit = new EditObjects(still.Select(p => (Func<BuildOptions, ObjectCall>)(options =>
         {
@@ -306,10 +414,19 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 default: return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"));
             }
         })).ToArray());
-        var result = await CellIo.WriteAsync(ctx, plan, name, edit, stream is null ? null : stream.Next);
+        JobOutcome result;
+        try { result = await CellIo.WriteAsync(ctx, plan, name, edit, stream is null ? null : stream.Next); }
+        catch
+        {
+            await payment.RefundAsync();
+            throw;
+        }
         if (edit.Failure is { } failure)
+        {
+            string failRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, edit.PutBack);
             return OperationOutcome.Refused(RefusalCode.WorldRefused,
-                failure + " " + (edit.PutBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")));
+                failure + " " + (edit.PutBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")) + failRefund);
+        }
         long cells = CountShown(ctx, plan.Count, plan.VisibleCount);
         if (stream is not null)
         {
@@ -318,6 +435,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             cells = CountShown(ctx, stream);
             data = PartsData(ctx, stream); // every part's counts, not the first part's
         }
+        string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, result.Succeeded, result.CellsChanged, result.RollbackComplete);
         int removed = edit.Done;
         string note = pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Count + edit.Skipped - holds - unreadable) + AreaObjects.ItemsNote(ctx, holds, unreadable);
         OperationOutcome outcome;
@@ -326,6 +444,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 ? OperationOutcome.Refused(RefusalCode.Failed, result.Canceled ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : $"{result.Reason}")
                 : OperationOutcome.Done(StoppedPartway(ctx.Language, result, AreaObjects.Objects(ctx.Language, removed)), result.CellsChanged, result.JournalId);
         else outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, cells, counts, removed, done: true)) + note, ctx.Language);
+        if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
         if (!outcome.Ok) return outcome;
         if (result.JournalId != 0 && !result.NotUndoable)
             ctx.Services?.HistoryLabels.Rename(result.JournalId, HistoryLabel(ctx.Language, name, result.CellsChanged, removed));

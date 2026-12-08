@@ -5,6 +5,7 @@ using KilnShaper.Core.Patterns;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
+using KilnShaper.Server;
 using Ids = KilnShaper.Panel.ShaperToolIds;
 
 namespace KilnShaper.Tools;
@@ -134,16 +135,29 @@ public sealed class FillHoleOperation : ShaperOperation
         var data = plan.Data();
         if (ctx.PreviewOnly)
         {
+            string costNote = MaterialCostGate.IsActive(ctx)
+                ? MaterialCostGate.PreviewNote(ctx, MaterialCostGate.Evaluate(ctx, plan.MaterialCounts(), plan.Box), data)
+                : "";
             data.Set("faces", await KernelOperation.SendPreview(ctx, plan));
-            return OperationOutcome.Done(plan.Count == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.would_one", plan.Count)
-                : ShaperLocale.In(ctx.Language, "ops.fill.would_other", plan.Count), data: data);
+            return OperationOutcome.Done((plan.Count == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.would_one", plan.Count)
+                : ShaperLocale.In(ctx.Language, "ops.fill.would_other", plan.Count)) + costNote, data: data);
         }
-        var job = await KernelOperation.Apply(ctx, plan);
+        var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box);
+        if (costRefusal is not null) return costRefusal;
+        JobOutcome job;
+        try { job = await KernelOperation.Apply(ctx, plan); }
+        catch
+        {
+            await payment!.RefundAsync();
+            throw;
+        }
+        string refundNote = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment!, job.Succeeded, job.CellsChanged, job.RollbackComplete);
         string filled = job.CellsChanged == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.filled_one", job.CellsChanged)
             : ShaperLocale.In(ctx.Language, "ops.fill.filled_other", job.CellsChanged);
         if (job.Succeeded && !job.NotUndoable)
-            return OperationOutcome.Done(filled + " " + ShaperLocale.In(ctx.Language, "ops.fill.undo_takes_back"), job.CellsChanged, job.JournalId, data);
+            return OperationOutcome.Done(filled + " " + ShaperLocale.In(ctx.Language, "ops.fill.undo_takes_back") + refundNote, job.CellsChanged, job.JournalId, data);
         var outcome = OperationOutcome.FromJob(job, filled, ctx.Language);
+        if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
         return outcome.Ok ? outcome with { Data = data } : outcome;
     }
 }

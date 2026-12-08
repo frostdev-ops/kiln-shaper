@@ -60,6 +60,8 @@
       "default_note": "다음 편집부터 적용되는 기본값입니다. 이미 한 편집은 바뀌지 않습니다.",
       "undo_heading": "실행 취소",
       "undo_note": "서버는 최근 실행 취소 단계를 {0:N0}개까지 보관합니다. 유지된 변경이라도 재시작하면 사라집니다.",
+      "survival_heading": "생존 재료 소모",
+      "survival_note": "이 월드에서는 건축 시 배낭과 연결된 기지의 마법 상자에서 재료를 소모합니다. 공기로 비우기는 무료이며, 크리에이티브 모드에서는 무료로 건축합니다.",
       "kept_heading": "유지 영역",
       "kept_refresh": "유지 영역 새로고침",
       "release": "해제 · Enter",
@@ -825,6 +827,12 @@
     "grant": {
       "no_access": "이 서버에서는 Kiln Shaper를 사용할 수 없습니다. 관리자에게 권한을 요청하세요."
     },
+    "materials": {
+      "unavailable": "생존 재료 소모가 켜져 있지만, 지금은 서버가 인벤토리를 읽을 수 없습니다.",
+      "unplaceable": "생존 모드에서는 건축 아이템이 없는 {0} (#{1})을(를) 배치할 수 없습니다.",
+      "short": "재료가 부족합니다(배낭과 기지 마법 상자 확인): {0}.",
+      "charge_failed": "필요한 재료를 차감할 수 없습니다({0}). 아무것도 바뀌지 않았습니다."
+    },
     "select_first": "먼저 영역을 선택하세요.",
     "not_ready": "{0}은(는) 아직 준비되지 않았습니다.",
     "not_ready_later": "{0}은(는) 아직 준비되지 않았습니다. 이후 버전의 Kiln Shaper에서 제공됩니다.",
@@ -1464,6 +1472,27 @@
     "stack": {
       "name": "반복 쌓기",
       "usage": "stack <횟수> [방향] [props=no]"
+    },
+    "cost": {
+      "item_count": "{0} ×{1:N0}",
+      "short_item": "{0} (필요 {1:N0}, 보유 {2:N0}, 부족 {3:N0})",
+      "more": "+{0:N0}개 더",
+      "preview_ready": "재료: {0} (배낭 / 마법 상자 보유).",
+      "preview_short": "부족한 재료: {0}.",
+      "refunded": "재료가 반환되었습니다.",
+      "refund_partial": "{0:N0}개 아이템을 반환하지 못했습니다(인벤토리 공간을 확인하세요)."
+    },
+    "survival": {
+      "name": "생존 재료",
+      "usage": "survival [status|on|off|admins-free|admins-pay]",
+      "usage_hint": "/sh {0} 형식으로 입력하세요.",
+      "admin_only": "생존 재료 소모 설정은 관리자만 변경할 수 있습니다.",
+      "not_saved": "생존 설정을 저장할 수 없습니다: {0}",
+      "status_off": "생존 재료 소모가 꺼져 있습니다(무료 건축).",
+      "status_on": "생존 재료 소모가 켜져 있습니다(배낭과 연결된 기지 마법 상자에서 차감, 비우기 무료, {0}).",
+      "admins_free": "관리자 무료",
+      "admins_pay": "관리자도 재료 소모",
+      "free_for_you": "현재는 무료로 건축할 수 있습니다(크리에이티브 모드 또는 관리자 면제)."
     },
     "tapestry": {
       "name": "색 바꾸기",

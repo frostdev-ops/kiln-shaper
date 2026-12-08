@@ -72,6 +72,8 @@
       "default_note": "This is the default for your next edits. It doesn't change edits you already made.",
       "undo_heading": "Undo",
       "undo_note": "The server keeps your newest {0:N0} undo steps. They are lost at a restart, even for kept changes.",
+      "survival_heading": "Survival material costs",
+      "survival_note": "This world uses materials from your backpack and linked base Magic chests when building. Clearing to air is free, and Creative mode builds free.",
       "kept_heading": "Kept areas",
       "kept_refresh": "Refresh kept areas",
       "release": "Release it · Enter",
@@ -964,6 +966,15 @@
     "grant": {
       "no_access": "You can't use Kiln Shaper on this server. Ask an admin for access."
     },
+    "materials": {
+      "unavailable": "Survival material costs are on, but this server can't read your inventory right now.",
+      // {0} material name, {1} cell material id
+      "unplaceable": "Can't place {0} (#{1}) in survival mode because it has no building item.",
+      // {0} formatted missing materials list
+      "short": "Not enough materials (checked backpack and base Magic chests): {0}.",
+      // {0} inventory error reason
+      "charge_failed": "Couldn't take the required materials ({0}). Nothing was changed."
+    },
     "select_first": "Select an area first.",
     // {0} the action's name (ops.*.name)
     "not_ready": "{0} isn't ready yet.",
@@ -1704,6 +1715,36 @@
     "stack": {
       "name": "Repeat",
       "usage": "stack <count> [direction] [props=no]"
+    },
+    "cost": {
+      // {0} item display name, {1} required count
+      "item_count": "{0} ×{1:N0}",
+      // {0} item display name, {1} required, {2} available, {3} missing
+      "short_item": "{0} (need {1:N0}, have {2:N0}, short {3:N0})",
+      // {0} number of additional items not listed
+      "more": "+{0:N0} more",
+      // {0} formatted list of required items
+      "preview_ready": "Materials: {0} (in bag / Magic chests).",
+      // {0} formatted list of missing items
+      "preview_short": "Missing materials: {0}.",
+      "refunded": "Materials were returned.",
+      // {0} count of items that could not be refunded
+      "refund_partial": "Couldn't return {0:N0} items (check your inventory space)."
+    },
+    "survival": {
+      "name": "Survival materials",
+      "usage": "survival [status|on|off|admins-free|admins-pay]",
+      // {0} command usage
+      "usage_hint": "Use /sh {0}.",
+      "admin_only": "Only admins can change survival material costs.",
+      // {0} error reason
+      "not_saved": "Survival setting could not be saved: {0}",
+      "status_off": "Survival material costs are off (free building).",
+      // {0} ops.survival.admins_free or ops.survival.admins_pay
+      "status_on": "Survival material costs are on (takes from backpack and linked base Magic chests; clearing is free; {0}).",
+      "admins_free": "admins build free",
+      "admins_pay": "admins pay too",
+      "free_for_you": "You currently build free (Creative mode or admin bypass)."
     },
     "tapestry": {
       "name": "Recolour",

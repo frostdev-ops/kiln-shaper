@@ -33,6 +33,18 @@ public sealed class ShaperServerSettings
     [Comment("Which limits a permissions.json group gets, as \"<group>=trusted\" (admin, trusted, builder or limited). First match wins; players in no listed group get builder.")]
     public List<string> Groups { get; set; } = [];
 
+    /// <summary>Survival mode: require and deduct terrain and building block items from the player's bag and base Magic
+    /// chests when placing or repainting voxel cells. Clearing to air costs nothing (and does not refund mined materials).
+    /// Default: off (free building).</summary>
+    [Comment("Survival mode: require and deduct terrain and building block items from the player's bag and base Magic chests when placing or repainting cells. Clearing to air costs nothing and does not refund mined blocks. Default: off.")]
+    public bool RequireMaterials { get; set; }
+
+    /// <summary>When <see cref="RequireMaterials"/> is on, players with <c>shaper.admin</c> build for free. Off by default
+    /// so a singleplayer or co-op host who enables survival mode also pays materials (Creative mode and free-build rules
+    /// always build for free).</summary>
+    [Comment("When requireMaterials is on, players with shaper.admin build for free. Off by default so a singleplayer or co-op host also pays materials (Creative mode always builds for free).")]
+    public bool AdminsBuildFree { get; set; }
+
     /// <summary>New edits are temporary unless the player switches them to kept.</summary>
     [Comment("Edits are temporary (gone at the next restart) unless the player switches them to kept. Default: kept.")]
     public bool TemporaryByDefault { get; set; }

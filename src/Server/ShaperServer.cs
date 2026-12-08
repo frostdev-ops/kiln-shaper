@@ -32,11 +32,18 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         this.context = context;
         this.settings = settings;
         Registry = new OperationRegistry();
-        Services = new ShaperServices(new KilnBuildWorld(), new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
-            new KeptAreas(), line => context.Log.Info(line)) { Water = new WaterOps.KilnWater(), Tasks = new KilnShaperTasks(context) };
+        var world = new KilnBuildWorld();
+        Services = new ShaperServices(world, new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
+            new KeptAreas(), line => context.Log.Info(line))
+        {
+            Water = new WaterOps.KilnWater(),
+            Tasks = new KilnShaperTasks(context),
+            Materials = new KilnMaterialBank(world, line => context.Log.Warn(line)),
+        };
         Pipeline = new RequestPipeline(Services, new ShaperPolicy(new KilnPermissionSource(), settings), this,
             nextTick: async () => await context.Scheduler.NextTick());
         Services.LanguageOf = LanguageOf;
+        Services.NotifyGrantsChanged = PermissionsChanged;
     }
 
     public OperationRegistry Registry { get; }

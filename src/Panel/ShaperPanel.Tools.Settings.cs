@@ -34,6 +34,11 @@ public sealed partial class ShaperPanel
                 PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.default_note"));
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.undo_heading"));
                 PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.undo_note", session.Grant.HistoryEntries));
+                if (session.Grant.RequireMaterials)
+                {
+                    ui.SectionDivider(ShaperLocale.Get("panel.settings.survival_heading"));
+                    PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.survival_note"));
+                }
                 break;
             case 2:
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.kept_heading"));

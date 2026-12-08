@@ -185,6 +185,51 @@ public sealed class KernelPlan : IDisposable
         return d;
     }
 
+    /// <summary>Counts cells that need a placed material per voxel material id (1..255): cells that become occupied with
+    /// a non-air material, or occupied cells repainted to a different material. Clearing to air and same-material density
+    /// adjustments count as 0. With <paramref name="netDelta"/> (for <c>//move</c>), cells removed of a material offset
+    /// cells placed of the same material.</summary>
+    public Dictionary<byte, long> MaterialCounts(bool netDelta = false)
+    {
+        var counts = new Dictionary<byte, long>();
+        AddMaterialCounts(counts, netDelta);
+        return counts;
+    }
+
+    /// <summary>Adds this plan's per-material cell counts into <paramref name="totals"/>.</summary>
+    public void AddMaterialCounts(Dictionary<byte, long> totals, bool netDelta = false)
+    {
+        ArgumentNullException.ThrowIfNull(totals);
+        var span = Entries;
+        if (!netDelta)
+        {
+            for (int i = 0; i < span.Length; i++)
+            {
+                ulong e = span[i];
+                if (e == 0) continue;
+                var before = BeforeOf(e);
+                var after = AfterOf(e);
+                if (!after.IsAir && after.Material != 0 && (before.IsAir || before.Material != after.Material))
+                    totals[after.Material] = totals.GetValueOrDefault(after.Material) + 1;
+            }
+            return;
+        }
+        var delta = new Dictionary<byte, long>();
+        for (int i = 0; i < span.Length; i++)
+        {
+            ulong e = span[i];
+            if (e == 0) continue;
+            var before = BeforeOf(e);
+            var after = AfterOf(e);
+            bool placed = !after.IsAir && after.Material != 0 && (before.IsAir || before.Material != after.Material);
+            bool removed = !before.IsAir && before.Material != 0 && (after.IsAir || after.Material != before.Material);
+            if (placed) delta[after.Material] = delta.GetValueOrDefault(after.Material) + 1;
+            if (removed) delta[before.Material] = delta.GetValueOrDefault(before.Material) - 1;
+        }
+        foreach (var (material, net) in delta)
+            if (net > 0) totals[material] = totals.GetValueOrDefault(material) + net;
+    }
+
     /// <summary>Gives a pooled plan's arrays back. The plan reads as empty afterwards.</summary>
     public void Dispose()
     {
