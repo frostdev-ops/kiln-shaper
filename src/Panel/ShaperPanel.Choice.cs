@@ -25,6 +25,9 @@ public sealed partial class ShaperPanel
     private bool modeOn, moreOpen, moreVariants, flyoutOpen, fromSlot, temporaryOnce;
     private string direction = "look";
     private int radius = 4, thickness = 1, repeats = 2, height = 8, amount = 1, strength = 100;
+    private int pathDepth = Core.Ops.PathOperations.DefaultDepth, pathClear;
+    private int clearSize = Ops.ClearCubeOperation.DefaultSize;
+    private string clearAnchor = "bottom";
     private int? fromMaterial;
     private bool useSelectionSize;
     private byte material;
@@ -330,14 +333,19 @@ public sealed partial class ShaperPanel
         switch (KindOf(v))
         {
             case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
-            case JobKind.Aimed: return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste") : ShaperLocale.Get("panel.enter.aimed"), "", true);
+            case JobKind.Aimed:
+                return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste")
+                    : v.Op == "clearcube" ? ShaperLocale.Get("panel.enter.clearcube")
+                    : ShaperLocale.Get("panel.enter.aimed"), "", true);
             case JobKind.Action or JobKind.View: return new(v.Label, "", true);
         }
         var s = session.Selection;
+        if (v.Op == "path" && s.Selection?.Shape != SelectionShape.Curve)
+            return new("", ShaperLocale.Get("panel.enter.need_curve"), false);
         if (s.Selection is null) return new("", ShaperLocale.Get("panel.enter.mark_area"), false);
         string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
         if (WaterBlocked(v) is { } why) return new("", why, false);
-        if (v.NeedsMaterial && material == 0 && !water && !air) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
+        if (v.NeedsMaterial && (material == 0 && !water && !air || v.Op == "path" && air)) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
         if (v.Op == "replace" && fromMaterial is null) return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
         string label = v.Op == "excavate" ? ShaperLocale.Get("tools.fill.variants.excavate") : AreaToolLabel(v);
         string cells = ShaperLocale.Get("panel.enter.cells", label, s.Cells);
@@ -362,6 +370,16 @@ public sealed partial class ShaperPanel
     private PanelDraft MakeDraft(JobVariant v)
     {
         static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
+        if (v.Op == "clearcube")
+        {
+            var clearParams = new Dictionary<string, string>
+            {
+                [ShaperToolIds.Size] = N(clearSize),
+                ["anchor"] = clearAnchor,
+                [ShaperToolIds.Props] = includeProps ? "1" : "0",
+            };
+            return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), clearParams, includeProtected);
+        }
         var p = new Dictionary<string, string>
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),
@@ -379,6 +397,15 @@ public sealed partial class ShaperPanel
         if (WaterFor(v)) p[ShaperToolIds.Material] = "water";
         else if (air) p[ShaperToolIds.Material] = "air";
         if (v.Op == "drain") { p.Remove(ShaperToolIds.Radius); p.Remove(ShaperToolIds.Size); }
+        if (v.Op == "path")
+        {
+            p.Remove(ShaperToolIds.Radius); p.Remove(ShaperToolIds.Size); p.Remove(ShaperToolIds.Height);
+            p.Remove(ShaperToolIds.Thickness); p.Remove(ShaperToolIds.Strength); p.Remove(ShaperToolIds.Count);
+            p.Remove(ShaperToolIds.Cells); p.Remove(ShaperToolIds.Direction); p.Remove(ShaperToolIds.Merge);
+            p.Remove(ShaperToolIds.Air); p.Remove(ShaperToolIds.Props);
+            p["depth"] = N(pathDepth);
+            if (pathClear > 0) p["clear"] = N(pathClear);
+        }
         if (!WaterTool(v) && (maskSurface || maskSolid || maskAir || maskCategory != "All"))
             p[ShaperToolIds.Mask] = string.Join(",", new[] { maskSurface ? "surface" : "", maskSolid ? "solid" : "", maskAir ? "air" : "", maskCategory == "All" ? "" : maskCategory.ToLowerInvariant() }.Where(x => x.Length > 0));
         if (!WaterTool(v) && mix.Count > 0) p[ShaperToolIds.Pattern] = string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));

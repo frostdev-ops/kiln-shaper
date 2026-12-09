@@ -58,6 +58,13 @@ public sealed class ShaperServices
     /// fake, water requests answer which Kiln they need.</summary>
     public WaterOps.IShaperWater Water { get; set; } = WaterOps.UnavailableWater.Instance;
 
+    /// <summary>Survival mode material bank (backpack and linked base Magic chests). The server sets Kiln's; tests may
+    /// inject a fake.</summary>
+    public IMaterialBank Materials { get; set; } = UnavailableMaterialBank.Instance;
+
+    /// <summary>Notifies connected clients when a server setting affecting grants changes.</summary>
+    public Action? NotifyGrantsChanged { get; set; }
+
     /// <summary>Where heavy planning runs (perf-mod): Kiln's task pool on a server, inline until the server sets it and in
     /// tests that don't.</summary>
     public IShaperTasks Tasks { get; set; } = InlineShaperTasks.Instance;

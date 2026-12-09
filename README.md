@@ -269,7 +269,7 @@ ground's material where it still touches ground (the empty cell right above grou
 | | Water: `//set water` (your area) · `//replace <from material> water` (only that material) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
 | **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
 | **Clipboard** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction] [confirm]` |
-| **Blueprints** | `//bp list` · `//bp save <name>` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
+| **Blueprints** | `//bp list` · `//bp save <name> [terrain=no] [props=no]` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
 | **Props** | `//prop-place` · `//prop-move [confirm]` · `//prop-rotate [confirm]` · `//prop-duplicate` · `//prop-delete [confirm]` · `//props-select` · `//props-walls`. Move, turn, copy and remove work on every object, trees and stations too. The Props card is the easy way, and <kbd>F</kbd> / <kbd>C</kbd> / <kbd>E</kbd> pick up, copy and place more by hand (Keys and mouse) |
 | **Zones** | `//zone action=set\|edit\|remove key=<name> source=selection\|altar noBuilding=on noTerraforming=on noGlider=on noRespawn=on visitorsOnly=on groups=<a;b>` · `//altar uncounted=on hidden=on noTeleport=on` (aim at a Flame Altar). Add `confirm` to apply |
 | **History** | `//undo [steps]` · `//redo [steps]` · `//history [offset=<n>]` · `/sh cancel` (stop a running change) |
@@ -408,8 +408,9 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
 - **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them:
   they aren't real altars. Settings lists them, and **Release** lets one go back to how the game made it.
 - **Saving a Blueprint:** use **Save Blueprint** in Blueprints or Copy & Paste, give it a name, choose **Marked area**
-  or **Clipboard**, then **Save to this PC**. A personal Blueprint with the same name is replaced. `//bp save <name>`
-  and the server-copy **Save to this PC** action still work too.
+  or **Clipboard**, toggle **Include terrain** or **Include objects** (unchecking **Include terrain** saves building blocks
+  only and trims empty terrain space), then **Save to this PC**. A personal Blueprint with the same name is replaced.
+  `//bp save <name> [terrain=no] [props=no]` and the server-copy **Save to this PC** action still work too.
 - **Controllers** can switch tools and step back in the card; the tool ring needs a mouse.
 - **Curves** hold up to 256 points. A round curve's radius goes from 0.5 to 64 cells; a flat one is 1 to 128 cells wide
   and tall, and `size=` sets a point's thickness from 10% to 400%. When your group has a selection limit, a curve far
@@ -440,6 +441,22 @@ give nothing back unless you allow it.
 
 **The panel says my group can't use something.** The server's tier for you leaves that tab out, or you lack its node.
 Ask the server owner.
+
+## Troubleshooting
+
+### `//wand` does nothing
+
+1. **Check `kiln.log` for startup and command registration.** Look for `Kiln Shaper loaded.` and the startup command
+   summary line `Kiln Shaper commands: <N> registered (<M> // commands; /sh fallback available).`. If the `//` count is
+   `0`, a `Kiln Shaper: //wand is taken` (or unavailable) warning appears, or `Kiln Shaper loaded.` is missing, Shaper
+   did not load or `//wand` could not register.
+2. **Try `/sh wand` instead.** Every Shaper action has a `/sh` fallback: type `/sh wand` for the wand item,
+   `/sh wand mode` to turn Shaper mode on directly, or `/sh wand off` to turn it off.
+3. **Check for typing or prefix mistakes.** Typing `/wand` (single slash) or `// wand` (space after `//`) does not
+   match `//wand` and goes through to chat as ordinary text by default instead of running a command.
+4. **Check for conflicting chat or command mods.** Another Kiln mod can claim `//wand` (`Kiln Shaper: //wand is taken`
+   in `kiln.log`), or another chat-hooking mod or external loader can swallow `//` lines before Kiln sees them. Test
+   with other chat/command mods disabled or check `kiln.log` for warnings.
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 

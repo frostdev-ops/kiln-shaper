@@ -19,9 +19,12 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private readonly ModContext context;
     private readonly Func<ShaperServerSettings> settings;
     private readonly Dictionary<uint, ChunkJoiner> uploads = [];
-    private readonly HashSet<string> commandNames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> commandNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CommandRegistration> commands = [];
     private Tools.ShaperCommandTree? trees;
+    private bool shRegistered;
+    private int doubledCount;
+    private bool doublePrefixUnavailable;
     private List<IShaperServerFeature> features = [];
     private NetChannel? channel;
     private uint nextCommandId;
@@ -32,11 +35,18 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         this.context = context;
         this.settings = settings;
         Registry = new OperationRegistry();
-        Services = new ShaperServices(new KilnBuildWorld(), new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
-            new KeptAreas(), line => context.Log.Info(line)) { Water = new WaterOps.KilnWater(), Tasks = new KilnShaperTasks(context) };
+        var world = new KilnBuildWorld();
+        Services = new ShaperServices(world, new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
+            new KeptAreas(), line => context.Log.Info(line))
+        {
+            Water = new WaterOps.KilnWater(),
+            Tasks = new KilnShaperTasks(context),
+            Materials = new KilnMaterialBank(world, line => context.Log.Warn(line)),
+        };
         Pipeline = new RequestPipeline(Services, new ShaperPolicy(new KilnPermissionSource(), settings), this,
             nextTick: async () => await context.Scheduler.NextTick());
         Services.LanguageOf = LanguageOf;
+        Services.NotifyGrantsChanged = PermissionsChanged;
     }
 
     public OperationRegistry Registry { get; }
@@ -44,6 +54,12 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     public ShaperServices Services { get; }
 
     public RequestPipeline Pipeline { get; }
+
+    /// <summary>Tests: overrides <see cref="Chat.Available"/> during command registration and logging.</summary>
+    internal Func<bool> IsChatAvailable { get; init; } = () => Chat.Available;
+
+    /// <summary>Tests: overrides <see cref="Commands.DoubledPrefixAvailable"/> during command registration and logging.</summary>
+    internal Func<bool> IsDoubledPrefixAvailable { get; init; } = () => Commands.DoubledPrefixAvailable;
 
     /// <summary>Delivers a message to the hosting game's own client half (on the client main thread), or null.</summary>
     public Action<object>? LocalClient { get; set; }
@@ -60,6 +76,10 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         Registry.Added += op => RegisterDoubled(op.Id);
         features = ShaperFeatures.StartServer(context, Services, (t, e) => context.Log.Warn($"Kiln Shaper: {t.Name} failed to start: {e.Message}"));
         context.Log.Info($"Kiln Shaper server: {found} actions, " + (stubs > 0 ? $"{stubs} still to come, " : "") + $"{features.Count} features.");
+        bool chatAvailable = IsChatAvailable();
+        int commandCount = (shRegistered ? 1 : 0) + doubledCount;
+        bool doubledAvailable = chatAvailable && IsDoubledPrefixAvailable() && !doublePrefixUnavailable;
+        context.Log.Info(FormatCommandLog(commandCount, doubledCount, chatAvailable, doubledAvailable, shRegistered));
     }
 
     // ---- channel ----
@@ -159,21 +179,85 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     private void RegisterCommands()
     {
-        if (!Chat.Available) return;
+        shRegistered = false;
+        doubledCount = 0;
+        doublePrefixUnavailable = false;
+        bool chatAvailable = IsChatAvailable();
+        bool doubledPrefixAvailable = IsDoubledPrefixAvailable();
+        if (!chatAvailable) return;
         // s1-tools: // commands that take materials or schematic names get typed trees with Tab completion.
-        if (Commands.DoubledPrefixAvailable)
+        if (doubledPrefixAvailable)
         {
             // Blueprint names to complete: the typing player's server copies and the server library (M11), cached by the library.
             Tools.ShaperCommandTree.SchematicNames ??= Ops.SchemNames.For;
             trees = new Tools.ShaperCommandTree(Services, CanPourWater, RunCommand, m => context.Log.Warn(m));
         }
+        shRegistered = RegisterShCommand();
+        if (!doubledPrefixAvailable) return;
+        foreach (var op in Registry.All)
+        {
+            if (doublePrefixUnavailable) break;
+            RegisterDoubled(op.Id);
+        }
+        if (!doublePrefixUnavailable) RegisterDoubled("blueprint");
+        if (!doublePrefixUnavailable) RegisterDoubled("bp");
+    }
+
+    private bool RegisterShCommand()
+    {
         // Kiln's command list has one description per command, not one per player: the server's own language (en-us on a
         // dedicated server; the host's on a hosted game).
-        commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, ShaperLocale.Get("commands.sh_usage"),
-            ShaperLocale.Get("commands.sh_description"), "shaper"));
-        foreach (var op in Registry.All) RegisterDoubled(op.Id);
-        RegisterDoubled("blueprint");
-        RegisterDoubled("bp");
+        string usage = ShaperLocale.Get("commands.sh_usage");
+        string description = ShaperLocale.Get("commands.sh_description");
+        try
+        {
+            commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, usage, description, "shaper"));
+            return true;
+        }
+        catch (InvalidOperationException e) when (Tools.ShaperCommandTree.IsCommandConflict("sh", "shaper"))
+        {
+            if (Commands.Find("sh") is null)
+            {
+                context.Log.Warn($"Kiln Shaper: /shaper is taken ({e.Message}); /sh still works.");
+                try
+                {
+                    commands.Add(Commands.Register("sh", c => RunCommand(c, null), CommandPermission.Everyone, usage, description));
+                    return true;
+                }
+                catch (InvalidOperationException retryEx) when (Tools.ShaperCommandTree.IsCommandConflict("sh"))
+                {
+                    context.Log.Warn($"Kiln Shaper: /sh is taken ({retryEx.Message}).");
+                    return false;
+                }
+                catch (Exception retryEx) when (retryEx is KilnUnavailableException or ArgumentException)
+                {
+                    context.Log.Warn($"Kiln Shaper: /sh is unavailable ({retryEx.Message}).");
+                    return false;
+                }
+            }
+            context.Log.Warn($"Kiln Shaper: /sh is taken ({e.Message}).");
+            return false;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or ArgumentException)
+        {
+            context.Log.Warn($"Kiln Shaper: /sh is unavailable ({e.Message}).");
+            return false;
+        }
+    }
+
+    /// <summary>Formats the startup command-registration INFO log line.</summary>
+    internal static string FormatCommandLog(int total, int doubled, bool chatAvailable, bool doubledAvailable) =>
+        FormatCommandLog(total, doubled, chatAvailable, doubledAvailable, shAvailable: chatAvailable && total > doubled);
+
+    /// <summary>Formats the startup command-registration INFO log line.</summary>
+    internal static string FormatCommandLog(int total, int doubled, bool chatAvailable, bool doubledAvailable, bool shAvailable)
+    {
+        if (!chatAvailable)
+            return "Kiln Shaper commands: 0 registered (0 // commands; chat unavailable, /sh fallback unavailable).";
+        string shStatus = shAvailable ? "/sh fallback available" : "/sh fallback unavailable";
+        if (!doubledAvailable)
+            return $"Kiln Shaper commands: {total} registered ({doubled} // commands, double-prefix unavailable; {shStatus}).";
+        return $"Kiln Shaper commands: {total} registered ({doubled} // commands; {shStatus}).";
     }
 
     /// <summary>Whether Tab offers <c>water</c> to a player: an admin, or <c>shaper.water.fill</c> (read at each keystroke, so a
@@ -181,16 +265,67 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private bool CanPourWater(EntityId player) => !player.IsNone &&
         (Pipeline.Policy.Permissions.Has(player, ShaperNodes.Admin) || Pipeline.Policy.Permissions.Has(player, ShaperNodes.WaterFill));
 
-    private void RegisterDoubled(string id)
+    internal bool RegisterDoubled(string id)
     {
-        if (id.Contains('.') || !commandNames.Add(id) || !Chat.Available || !Commands.DoubledPrefixAvailable) return;
-        if (trees?.TryRegister(id) == true) return;
+        if (id.Contains('.') || !IsChatAvailable() || !IsDoubledPrefixAvailable() || doublePrefixUnavailable || commandNames.Contains(id))
+            return false;
+        if (trees is not null)
+        {
+            var treeResult = trees.TryRegisterDetailed(id, shRegistered, out string? prefixReason);
+            if (treeResult == Tools.ShaperCommandTree.RegistrationOutcome.Registered)
+            {
+                commandNames.Add(id);
+                doubledCount++;
+                return true;
+            }
+            if (treeResult == Tools.ShaperCommandTree.RegistrationOutcome.Failed)
+            {
+                if (prefixReason is not null) MarkDoublePrefixUnavailable(prefixReason);
+                return false;
+            }
+        }
+        string name = "/" + id;
+        string? usage = id == "wand" ? "[mode|off]" : null;
+        string description = id == "wand"
+            ? ShaperLocale.Get("commands.wand_description")
+            : ShaperLocale.Get("commands.description", id);
+        string fallback = shRegistered ? $"; /sh {id} still works." : ".";
         try
         {
-            commands.Add(Commands.Register("/" + id, c => RunCommand(c, id), CommandPermission.Everyone, null,
-                ShaperLocale.Get("commands.description", id))); // one description for everyone: the server's language, as above
+            commands.Add(Commands.Register(name, c => RunCommand(c, id), CommandPermission.Everyone, usage,
+                description)); // one description for everyone: the server's language, as above
+            commandNames.Add(id);
+            doubledCount++;
+            return true;
         }
-        catch (ArgumentException e) { context.Log.Warn($"Kiln Shaper: //{id} is taken ({e.Message}); /sh {id} still works."); }
+        catch (KilnUnavailableException e)
+        {
+            if (Tools.ShaperCommandTree.IsDoublePrefixUnavailable(e))
+                MarkDoublePrefixUnavailable(e.Message);
+            else
+                context.Log.Warn($"Kiln Shaper: //{id} is unavailable ({e.Message}){fallback}");
+            return false;
+        }
+        catch (InvalidOperationException e) when (Tools.ShaperCommandTree.IsCommandConflict(name))
+        {
+            context.Log.Warn($"Kiln Shaper: //{id} is taken ({e.Message}){fallback}");
+            return false;
+        }
+        catch (ArgumentException e)
+        {
+            context.Log.Warn($"Kiln Shaper: //{id} could not be registered ({e.Message}){fallback}");
+            return false;
+        }
+    }
+
+    private void MarkDoublePrefixUnavailable(string? reason = null)
+    {
+        if (doublePrefixUnavailable) return;
+        doublePrefixUnavailable = true;
+        string suffix = shRegistered ? "; /sh fallback still works." : ".";
+        context.Log.Warn(string.IsNullOrWhiteSpace(reason)
+            ? $"Kiln Shaper: // commands are unavailable{suffix}"
+            : $"Kiln Shaper: // commands are unavailable ({reason}){suffix}");
     }
 
     private void RunCommand(CommandContext c, string? op)
@@ -334,8 +469,12 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         ShaperFeatures.Stop(features, (t, e) => context.Log.Warn($"Kiln Shaper: {t.Name} failed to stop: {e.Message}"));
         foreach (var c in commands) c.Dispose();
         commands.Clear();
+        commandNames.Clear();
         trees?.Dispose();
         trees = null;
+        shRegistered = false;
+        doubledCount = 0;
+        doublePrefixUnavailable = false;
         Pipeline.Clear();
     }
 }

@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json;
+using Kiln;
 using KilnShaper.Core.Schematics;
 using KilnShaper.Core.Texts;
+using KilnShaper.Ops;
+using SCellPos = KilnShaper.Core.CellPos;
 
 namespace KilnShaper.Share;
 
@@ -109,9 +112,46 @@ public static class ShareFiles
 
 public static class ShareExports
 {
+    public static byte[] FilterSchematic(byte[] bytes, bool includeTerrain, bool includeProps)
+    {
+        var header = ShareFiles.Validate(bytes);
+        if (includeTerrain && includeProps) return bytes;
+        using var stream = new MemoryStream(bytes, writable: false);
+        var schematic = Schematic.Read(stream);
+        var props = includeProps ? SchemOperation.ReadProps(schematic, header.Shaper?.PropScales) : [];
+        var propNames = includeProps ? schematic.Props.Select(p => p.Name ?? "").ToArray() : [];
+        var clipboard = SchemOperation.ToClipboard(schematic, props);
+        SCellPos delta = default;
+        if (!includeTerrain)
+        {
+            if (!clipboard.TryWithoutTerrain(out var filtered, out delta))
+                throw TextErrors.InvalidData(TextRef.Of("ops.schem.nothing_without_terrain"), "Nothing to save: no building blocks or objects remain without terrain.");
+            clipboard = filtered!;
+        }
+        SCellPos offset;
+        try
+        {
+            offset = new SCellPos(
+                checked(-schematic.Anchor.X + delta.X),
+                checked(-schematic.Anchor.Y + delta.Y),
+                checked(-schematic.Anchor.Z + delta.Z));
+        }
+        catch (OverflowException ex)
+        {
+            throw TextErrors.InvalidData(TextRef.Of("share.files.anchor"), "The blueprint anchor is invalid.", ex);
+        }
+        string author = !string.IsNullOrEmpty(schematic.Author) ? schematic.Author : header.Shaper?.Author ?? "";
+        return SchemOperation.BuildSchematicBytes(clipboard, schematic.Name ?? "", author,
+            schematic.CellSize, offset, schematic.Description, header.Shaper?.Tags, header.Shaper?.Created,
+            propNames, preserveItemIds: true);
+    }
+
     public static StructureExportResult Export(string directory, byte[] bytes, StructureExportRule rule)
     {
         ShareFiles.Validate(bytes);
         return SchematicDataPacks.Export(directory, "building", bytes, rule);
     }
+
+    public static StructureExportResult Export(string directory, byte[] bytes, StructureExportRule rule, bool includeTerrain, bool includeProps) =>
+        Export(directory, FilterSchematic(bytes, includeTerrain, includeProps), rule);
 }

@@ -322,7 +322,7 @@ public sealed class WandHeldServer : IShaperServerFeature
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
             off = true;
-            context.Log.Info($"Kiln Shaper: the Shaper Wand and Brush can't tell when they are held here ({e.Message}); /sh wand mode and the T key still work.");
+            context.Log.Info($"Kiln Shaper: the Shaper Wand and Brush can't tell when they are held here ({e.Message}); /sh wand mode still works.");
             return;
         }
         tracker.Update(now, WandHeldChannel.Send);

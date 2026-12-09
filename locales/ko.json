@@ -60,6 +60,8 @@
       "default_note": "다음 편집부터 적용되는 기본값입니다. 이미 한 편집은 바뀌지 않습니다.",
       "undo_heading": "실행 취소",
       "undo_note": "서버는 최근 실행 취소 단계를 {0:N0}개까지 보관합니다. 유지된 변경이라도 재시작하면 사라집니다.",
+      "survival_heading": "생존 재료 소모",
+      "survival_note": "이 월드에서는 건축 시 배낭과 연결된 기지의 마법 상자에서 재료를 소모합니다. 공기로 비우기는 무료이며, 크리에이티브 모드에서는 무료로 건축합니다.",
       "kept_heading": "유지 영역",
       "kept_refresh": "유지 영역 새로고침",
       "release": "해제 · Enter",
@@ -254,7 +256,9 @@
       "brush": "땅에 대고 왼쪽 클릭 유지",
       "paste": "놓을 곳을 왼쪽 클릭 · Enter로 배치",
       "aimed": "조준한 곳을 왼쪽 클릭 · Enter로 적용",
+      "clearcube": "월드를 클릭해 비울 큐브를 미리 보고, 한 번 더 클릭하거나 Enter를 눌러 비우세요.",
       "mark_area": "먼저 영역을 표시하세요. 한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭합니다.",
+      "need_curve": "먼저 곡선 지점을 찍으세요(영역 → 곡선 또는 /sh curve add).",
       "the_material": "해당 재료",
       "pick_material": "재료를 고르세요.",
       "pick_from": "바꿀 대상을 고르세요. 원본 칸을 누른 뒤 재료를 고릅니다.",
@@ -278,6 +282,7 @@
       "size": "{0} · 크기 {1}",
       "height": " · 높이 {0}",
       "click_hint": "클릭하면 미리보기, 다시 클릭하거나 Enter를 누르면 적용",
+      "clearcube": "{0} · {1} × {1} × {1}",
       "marked_area": "{0} · 표시한 영역",
       "settings_key": "G · 도구 설정",
       "tools_key": "Tab · 도구 선택",
@@ -313,7 +318,29 @@
       "state_loop": "고리",
       "state_open": "열림",
       "metres_flat": "너비 {0:0.##} m, 높이 {1:0.##} m",
-      "metres_round": "지름 {0:0.##} m"
+      "metres_round": "지름 {0:0.##} m",
+      "path_heading": "지형 따라 길 만들기",
+      "path_note": "곡선 너비에 맞춰 표시한 지점 사이의 언덕과 골짜기를 따라가는 길을 만듭니다.",
+      "make_path": "지형을 따라 길 만들기"
+    },
+    "path": {
+      "note": "곡선 표시 지점 사이의 지면 높이를 따라갑니다. 너비는 영역 → 곡선에서 바꿀 수 있습니다.",
+      "edit_curve": "경로 지점 편집",
+      "depth": "길 깊이(칸)",
+      "clear_above": "위쪽 비우기(칸)"
+    },
+    "clearcube": {
+      "note": "모서리 지정 없이 클릭 한 번으로 큰 큐브를 비웁니다. 한 번 클릭해 미리 보고, 다시 클릭하거나 Enter로 비우세요. Shift + 휠로 크기를 조절하며 실행 취소가 가능합니다.",
+      "preset_small": "소형 4 m",
+      "preset_medium": "중형 8 m",
+      "preset_large": "대형 16 m",
+      "preset_huge": "초대형 24 m",
+      "size": "큐브 한 변(칸)",
+      "metres": "{0} × {0} × {0}칸 ({1:0.#} m 큐브)",
+      "anchor_bottom": "조준점 위로",
+      "anchor_center": "중심 기준",
+      "props": "놓인 오브젝트도 함께 제거",
+      "arm": "조준해서 비우기"
     },
     "pick_tool": "도구 선택",
     "help": {
@@ -414,6 +441,8 @@
       "name": "설계도 이름",
       "from_area": "표시한 영역",
       "from_clipboard": "클립보드",
+      "include_terrain": "지형도 포함",
+      "include_props": "오브젝트도 포함",
       "replaces": "이름이 같은 개인 설계도는 교체됩니다."
     },
     "pages": {
@@ -489,11 +518,13 @@
         "walls": "벽",
         "floor": "바닥",
         "excavate": "비우기",
+        "clearcube": "큐브 비우기",
         "drain": "배수",
         "ceiling": "천장",
         "outline": "외곽선",
         "hollow": "속 비우기",
         "overlay": "윗면 덮기",
+        "path": "길 만들기",
         "tapestry": "색 바꾸기"
       }
     },
@@ -825,6 +856,13 @@
     "grant": {
       "no_access": "이 서버에서는 Kiln Shaper를 사용할 수 없습니다. 관리자에게 권한을 요청하세요."
     },
+    "materials": {
+      "unavailable": "생존 재료 소모가 켜져 있지만, 지금은 서버가 인벤토리를 읽을 수 없습니다.",
+      "unplaceable": "생존 모드에서는 건축 아이템이 없는 {0} (#{1})을(를) 배치할 수 없습니다.",
+      "short": "재료가 부족합니다(배낭과 기지 마법 상자 확인): {0}.",
+      "charge_failed": "필요한 재료를 차감할 수 없습니다({0}). 아무것도 바뀌지 않았습니다.",
+      "world_changed": "지불한 재료 예산을 넘어 월드가 변경되었습니다"
+    },
     "select_first": "먼저 영역을 선택하세요.",
     "not_ready": "{0}은(는) 아직 준비되지 않았습니다.",
     "not_ready_later": "{0}은(는) 아직 준비되지 않았습니다. 이후 버전의 Kiln Shaper에서 제공됩니다.",
@@ -898,6 +936,8 @@
       "no_actions": "표시할 동작이 없습니다.",
       "curve": "곡선 선택은 직접 찍은 점들을 지나며 휘어집니다. //sel curve(평평한 길이나 벽은 //sel curve flat)를 입력한 다음, 지나갈 곳을 한 점씩 왼쪽 클릭하거나 버튼을 누른 채 쓸어 자유롭게 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮기고, Shift + 왼쪽 클릭은 마지막 점을 지우며, Shift + 오른쪽 클릭(또는 첫 점 클릭)은 곡선을 닫아 고리로 만듭니다. Shift + 휠로 두께를, Alt + 휠로 조준한 점 주변의 크기를 조절합니다. 입력 명령: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. 채우기, 바꾸기, 잘라내기, 복사, 벽, 설계도 저장 모두 곡선 선택에서 작동합니다.",
       "brush": "//brush는 셰이퍼 브러시를 (한 번) 지급하고 동작을 설정합니다. 바꾸고 싶은 항목만 입력하거나, //brush만 입력해 현재 설정을 확인하세요. 크기는 칸 단위 반경입니다(0 이상, 서버가 정하지 않으면 제한 없음). 세기는 0~1 또는 백분율입니다(0.5 또는 50%). 가장자리: edge=firm, fading 또는 soft. 평탄화는 y=행을 지정하면 그 높이로 맞춥니다(y=none: 각 획을 시작한 높이). 브러시를 들고 왼쪽 클릭하면 조준한 곳을 다듬습니다. Shift, Alt, Q와 마우스 휠로 크기, 세기, 높이를 바꿉니다. 누른 채 그은 한 획이 실행 취소 한 단계입니다(Ctrl+Z 실행 취소, Ctrl+Y 다시 실행). at=x,y,z를 붙이면 그 위치에 한 번 즉시 적용합니다.",
+      "wand": "//wand는 셰이퍼 지팡이를 지급합니다(왼쪽 클릭: 모서리 1, 오른쪽 클릭: 모서리 2, Shift+휠: 늘리기/줄이기). 대체 명령으로 /sh wand [mode|off]를 사용할 수 있으며, //wand mode 또는 /sh wand mode로 셰이퍼 모드를 바로 켤 수 있습니다(끄려면 off 사용).",
+      "blueprints": "지형을 빼고 건축 블록만 저장하려면 terrain=no를 붙이세요(기본값인 terrain=yes는 지형 포함). 오브젝트를 빼려면 props=no를 붙이세요.",
       "groups": {
         "select": "선택",
         "fill": "채우기와 도형",
@@ -919,6 +959,7 @@
       },
       "objects": {
         "set": "/sh set air는 영역 안의 오브젝트도 제거합니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템. 남기려면 props=no를 붙이세요. 아이템이 든 상자나 제작대는 confirm을 붙이지 않으면 남습니다. 붙이면 아이템도 함께 사라지며, 실행 취소하면 아이템이 돌아옵니다.",
+        "clearcube": "큐브 안의 지형, 블록, 놓인 오브젝트를 함께 비웁니다(props=no로 오브젝트 유지, 보호 대상과 아이템이 든 상자는 confirm을 붙이지 않으면 안전하게 유지).",
         "excavate": "전부 지우기(기본값)는 영역 안의 오브젝트도 제거합니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템. ground나 blocks, 그리고 props=no는 오브젝트를 남깁니다. 아이템이 든 상자나 제작대는 confirm을 붙이지 않으면 남습니다. 붙이면 아이템도 함께 사라지며, 실행 취소하면 아이템이 돌아옵니다.",
         "cut": "오브젝트도 함께 옮겨집니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템이 각자의 위치, 방향, 크기를 유지합니다. 남겨 두려면 props=no를 붙이세요. 아이템이 든 상자나 제작대는 confirm을 붙이지 않으면 남습니다. 붙이면 빈 채로 옮겨지며, 실행 취소하면 아이템이 돌아옵니다.",
         "copy": "오브젝트도 함께 복사됩니다: 가구, 소품, 제작대, 상자, 나무, 덤불, 바위, 줍는 아이템이 각자의 위치, 방향, 크기를 유지합니다. 빼려면 props=no를 붙이세요. 상자는 빈 채로 복사됩니다.",
@@ -1055,7 +1096,8 @@
       "admin": "Kiln Shaper 관리자: 모든 기지, 보호 대상, 관리자 한도"
     },
     "sh_usage": "<동작> [단어]",
-    "sh_description": "Kiln Shaper: 월드를 선택하고 다듬습니다. /sh help로 동작 목록을 볼 수 있습니다."
+    "sh_description": "Kiln Shaper: 월드를 선택하고 다듬습니다. /sh help로 동작 목록을 볼 수 있습니다.",
+    "wand_description": "Kiln Shaper: 셰이퍼 지팡이를 받거나 셰이퍼 모드를 켜고 끕니다(대체 명령: /sh wand [mode|off])."
   },
   "ops": {
     "altar": {
@@ -1147,6 +1189,14 @@
     "ceiling": {
       "name": "천장",
       "usage": "ceiling <재료 또는 혼합>"
+    },
+    "clearcube": {
+      "name": "큐브 비우기",
+      "usage": "clearcube [크기 2-64] [height=2-64] [anchor=bottom|center] [at=x,y,z] [props=no] [confirm]",
+      "bad_anchor": "anchor=bottom(조준점 위로 비우기) 또는 anchor=center를 사용하세요.",
+      "bad_at": "at=x,y,z에 정수 칸 좌표를 입력하세요.",
+      "where_are_you": "현재 서 있는 위치를 확인할 수 없습니다. at=x,y,z를 지정하거나 셰이퍼 모드에서 조준하세요.",
+      "outside_world": "큐브가 칸 격자의 경계를 벗어납니다."
     },
     "chest": {
       "name": "전리품 상자",
@@ -1304,6 +1354,12 @@
       "name": "윗면 덮기",
       "usage": "overlay <재료 또는 혼합>"
     },
+    "path": {
+      "name": "길 만들기",
+      "usage": "path <재료 또는 혼합> [width=1-128] [depth=1-16] [clear=0-32] [search=1-64] [mask=...]",
+      "need_curve": "먼저 곡선 표시 지점을 찍으세요(영역 → 곡선 또는 /sh sel curve flat 후 /sh curve add).",
+      "not_air": "길 만들기에는 공기가 아닌 고체 재료가 필요합니다."
+    },
     "panel_catalog": {
       "name": "재료",
       "usage": "panel.catalog"
@@ -1399,7 +1455,7 @@
     },
     "schem": {
       "name": "설계도",
-      "usage": "blueprint list|save <이름>|load <이름 또는 코드>|paste <이름>|pull <이름> [library]",
+      "usage": "blueprint list|save <이름> [terrain=no] [props=no]|load <이름 또는 코드>|paste <이름>|pull <이름> [library]",
       "bad_name": "설계도에 짧은 이름을 붙이세요. 공백 대신 _를 쓰세요.",
       "bad_action": "blueprint list, save, load, paste, pull 중 하나를 고르세요.",
       "other_block_size": "이 설계도는 다른 블록 크기를 사용합니다.",
@@ -1410,6 +1466,7 @@
       "too_large_to_keep": "설계도가 너무 커서 보관할 수 없습니다. 더 작게 선택하세요.",
       "saved_replaced": "'{0}'을(를) 저장했습니다(이전 설계도를 대체함).",
       "saved": "'{0}'을(를) 저장했습니다({1:N0}칸, 오브젝트 {2:N0}개).",
+      "nothing_without_terrain": "저장할 내용이 없습니다: 지형을 제외하면 남는 건축 블록이나 오브젝트가 없습니다.",
       "pull_preview": "{0}을(를) 내 PC로 복사합니다.",
       "pulling": "설계도를 내 PC로 복사하는 중...",
       "save_no_preview": "설계도 저장은 월드를 바꾸지 않습니다. 바로 저장하세요.",
@@ -1464,6 +1521,27 @@
     "stack": {
       "name": "반복 쌓기",
       "usage": "stack <횟수> [방향] [props=no]"
+    },
+    "cost": {
+      "item_count": "{0} ×{1:N0}",
+      "short_item": "{0} (필요 {1:N0}, 보유 {2:N0}, 부족 {3:N0})",
+      "more": "+{0:N0}개 더",
+      "preview_ready": "재료: {0} (배낭 / 마법 상자 보유).",
+      "preview_short": "부족한 재료: {0}.",
+      "refunded": "재료가 반환되었습니다.",
+      "refund_partial": "{0:N0}개 아이템을 반환하지 못했습니다(인벤토리 공간을 확인하세요)."
+    },
+    "survival": {
+      "name": "생존 재료",
+      "usage": "survival [status|on|off|admins-free|admins-pay]",
+      "usage_hint": "/sh {0} 형식으로 입력하세요.",
+      "admin_only": "생존 재료 소모 설정은 관리자만 변경할 수 있습니다.",
+      "not_saved": "생존 설정을 저장할 수 없습니다: {0}",
+      "status_off": "생존 재료 소모가 꺼져 있습니다(무료 건축).",
+      "status_on": "생존 재료 소모가 켜져 있습니다(배낭과 연결된 기지 마법 상자에서 차감, 비우기 무료, {0}).",
+      "admins_free": "관리자 무료",
+      "admins_pay": "관리자도 재료 소모",
+      "free_for_you": "현재는 무료로 건축할 수 있습니다(크리에이티브 모드 또는 관리자 면제)."
     },
     "tapestry": {
       "name": "색 바꾸기",
@@ -1802,6 +1880,7 @@
       "bad_steps": "단계 수를 1에서 {0} 사이의 정수로 지정하세요.",
       "nothing_to_undo": "실행 취소할 것이 없습니다.",
       "nothing_to_redo": "다시 실행할 것이 없습니다.",
+      "survival_disabled": "생존 재료 소모가 켜져 있을 때는 실행 취소와 다시 실행을 사용할 수 없습니다.",
       "changes": "변경 {0}개",
       "undo_preview_one": "{0}을(를) 실행 취소하면 약 {1:N0}칸이 바뀝니다.",
       "undo_preview_other": "{0}을(를) 실행 취소하면 약 {1:N0}칸이 바뀝니다.",
@@ -2013,6 +2092,8 @@
       "place_at": "이 지점에 배치(미터)",
       "height": "높이",
       "keep_blocks": "기존 블록 유지",
+      "include_terrain": "지형도 포함",
+      "include_props": "오브젝트도 포함",
       "place_again": "요청할 때마다 다시 배치",
       "creates": "{0} 아래에 새 폴더를 만듭니다. 그 안의 structures 및 content 폴더를 데이터 팩에 추가하세요. 이 월드에는 아무것도 배치하지 않습니다.",
       "write": "데이터 팩 파일 만들기",

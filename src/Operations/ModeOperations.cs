@@ -75,7 +75,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
     private static readonly HelpGroup[] Groups =
     [
         new("select", ShaperTabs.Select, ["pos1", "pos2", "sel", "curve", "wand", "expand", "contract", "shift"]),
-        new("fill", ShaperTabs.Shape, ["set", "replace", "fill", "drain", "sphere", "cyl", "walls", "outline"]),
+        new("fill", ShaperTabs.Shape, ["set", "replace", "fill", "clearcube", "path", "drain", "sphere", "cyl", "walls", "outline"]),
         new("brushes", ShaperTabs.Brush, ["brush"]),
         new("clipboard", ShaperTabs.Clipboard, ["copy", "paste", "cut", "rotate", "flip", "stack", "move"]),
         new("blueprints", ShaperTabs.Schematics, ["schem"]),
@@ -84,7 +84,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         new("history", ShaperTabs.History, ["undo", "redo", "history"]),
         new("chests", ShaperTabs.Chests, ["chest"]),
         new("tuning", ShaperTabs.Tuning, ["tuning"]),
-        new("settings", ShaperTabs.Settings, ["kept", "release"]),
+        new("settings", ShaperTabs.Settings, ["kept", "release", "survival"]),
     ];
 
     /// <inheritdoc/>
@@ -128,6 +128,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
             entries.AddRange(matching.Select(o => "/sh " + OperationText.Usage(o, language)));
             // s4-water: water rides on set and fill (Kiln.Water), so it has no actions of its own to list.
             if (group.Key == "fill" && entries.Count > 0 && fillWater) entries.Insert(Math.Min(3, entries.Count), ShaperLocale.In(language, "chat.help.water_usage"));
+            if (group.Key == "blueprints" && entries.Count > 0) entries.Add(ShaperLocale.In(language, "chat.help.blueprints"));
             if (entries.Count == 0) entries.Add(ShaperLocale.In(language, "chat.help.group_empty"));
         }
         else if (operations.FirstOrDefault(o => o.Id == topic) is { } action)
@@ -142,6 +143,10 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
             if (action.Id is "curve" or "sel") entries.Add(ShaperLocale.In(language, "chat.help.curve"));
             if (action.Id == "brush")
                 entries.Add(ShaperLocale.In(language, "chat.help.brush"));
+            if (action.Id == "wand")
+                entries.Add(ShaperLocale.In(language, "chat.help.wand"));
+            if (action.Id == "schem")
+                entries.Add(ShaperLocale.In(language, "chat.help.blueprints"));
         }
         else return No(RefusalCode.BadArguments, ShaperLocale.In(language, "chat.help.unknown_topic"));
         var pages = Pack(entries, language);
@@ -175,6 +180,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
     internal static string? ObjectHelp(string id, string? language = null) => id switch
     {
         "set" => ShaperLocale.In(language, "chat.help.objects.set"),
+        "clearcube" => ShaperLocale.In(language, "chat.help.objects.clearcube"),
         "excavate" => ShaperLocale.In(language, "chat.help.objects.excavate"),
         "cut" or "move" => ShaperLocale.In(language, "chat.help.objects.cut"),
         "copy" or "paste" or "stack" => ShaperLocale.In(language, "chat.help.objects.copy"),

@@ -17,6 +17,8 @@ public interface ISchematicPanelActions
     /// <summary>The bridge can save the current selection or clipboard to this PC.</summary>
     bool CanSave => false;
     void SaveBlueprint(string name, bool fromSelection) { }
+    void SaveBlueprintWithOptions(string name, bool fromSelection, bool includeTerrain, bool includeProps) =>
+        SaveBlueprint(name, fromSelection);
 }
 
 /// <summary>M10 registers its client-scoped bridge once and disposes the returned lease on unload. Late registration is

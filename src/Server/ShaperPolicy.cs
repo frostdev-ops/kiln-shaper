@@ -123,6 +123,10 @@ public sealed class ShaperPolicy(IPermissionSource permissions, Func<ShaperServe
             : ShaperLocale.In(language, "chat.grant.outside_bases");
         return new ShaperGrant(true, admin, g.Name, tabs, g.MaxSelectionCells, admin ? 0 : g.OperationsPerMinute,
             admin ? 0 : g.BrushStrokesPerSecond, ownOnly, bases, props, import, share, s.TemporaryByDefault, s.HistoryEntries,
-            text) { PropsRefund = admin || Permissions.Has(player, ShaperNodes.PropsRefund) };
+            text)
+        {
+            PropsRefund = admin || Permissions.Has(player, ShaperNodes.PropsRefund),
+            RequireMaterials = s.RequireMaterials && !(s.AdminsBuildFree && admin),
+        };
     }
 }

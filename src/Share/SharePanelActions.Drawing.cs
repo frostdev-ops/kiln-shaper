@@ -13,7 +13,7 @@ public sealed partial class SharePanelActions
     private string toolMode = "", uploadPath = "", thumbnailPath = "", sharedCode = "";
     private SchematicLibraryEntry? exportEntry, shareEntry;
     private StructureTrigger trigger;
-    private bool customEvent, repeat, merge;
+    private bool customEvent, repeat, merge, exportTerrain = true, exportProps = true;
     private string eventName = "shaper.build";
     private float x, y, z;
     private int turns, source;
@@ -95,6 +95,8 @@ public sealed partial class SharePanelActions
                     if (Choose(ui, "export.turn." + turn, turn + "°", turns == turn, beside: turn != 0)) turns = turn;
                 }
                 ui.Toggle(ShaperLocale.Get("share.tools.keep_blocks"), ref merge);
+                ui.Toggle(ShaperLocale.Get("share.tools.include_terrain"), ref exportTerrain);
+                ui.Toggle(ShaperLocale.Get("share.tools.include_props"), ref exportProps);
                 if (trigger != StructureTrigger.Once) ui.Toggle(ShaperLocale.Get("share.tools.place_again"), ref repeat);
                 bool valid = trigger != StructureTrigger.Event || !customEvent || !string.IsNullOrWhiteSpace(eventName) && eventName.Trim().Length <= 128;
                 ui.TextWrapped(ShaperLocale.Get("share.tools.creates", exportDirectory));
@@ -102,9 +104,11 @@ public sealed partial class SharePanelActions
                 {
                     var rule = new StructureExportRule { Trigger = trigger, At = new(x, y, z), Event = trigger == StructureTrigger.Event ? customEvent ? eventName.Trim() : "shaper.build" : null,
                         Repeat = trigger != StructureTrigger.Once && repeat, RotationDegrees = turns, Mode = merge ? StructurePasteMode.Merge : StructurePasteMode.Replace, DisplayName = entry.Name };
+                    bool keepTerrain = exportTerrain, keepProps = exportProps;
                     Run(cancel =>
                     {
                         byte[] bytes = ReadPersonal(entry); cancel.ThrowIfCancellationRequested();
+                        bytes = ShareExports.FilterSchematic(bytes, keepTerrain, keepProps); cancel.ThrowIfCancellationRequested();
                         var destination = Path.Combine(exportDirectory, "building-" + Guid.NewGuid().ToString("N"));
                         var result = ShareExports.Export(destination, bytes, rule); Say(ShaperLocale.Get("share.tools.saved_in", Path.GetDirectoryName(Path.GetDirectoryName(result.SchematicPath))));
                         return Task.CompletedTask;

@@ -48,6 +48,8 @@ public enum RefusalCode : byte
     Nothing = 19,
     /// <summary>A preview was asked of an operation that has none (it never ran).</summary>
     NoPreview = 20,
+    /// <summary>Survival mode: the player lacks the required terrain or building block items, or the material has no item.</summary>
+    InsufficientMaterials = 21,
 }
 
 /// <summary>Switches a request carries.</summary>
@@ -147,7 +149,7 @@ public sealed record ShaperWelcome(int Protocol, ShaperGrant Grant, double CellS
     {
         w.VarInt(Protocol);
         Grant.Encode(w);
-        w.Double(CellSize).Position(Origin).Bool(Grant.PropsRefund);
+        w.Double(CellSize).Position(Origin).Bool(Grant.PropsRefund).Bool(Grant.RequireMaterials);
     }
 
     /// <inheritdoc />
@@ -158,7 +160,9 @@ public sealed record ShaperWelcome(int Protocol, ShaperGrant Grant, double CellS
         double cell = r.Double();
         if (!double.IsFinite(cell) || cell < 0 || cell > 64) throw new InvalidDataException("grid cell size");
         var origin = r.Position3();
-        grant = grant with { PropsRefund = r.Remaining > 0 && r.Bool() };
+        bool propsRefund = r.Remaining > 0 && r.Bool();
+        bool requireMaterials = r.Remaining > 0 && r.Bool();
+        grant = grant with { PropsRefund = propsRefund, RequireMaterials = requireMaterials };
         return new(protocol, grant, cell, origin);
     }
 }
@@ -187,6 +191,9 @@ public sealed record ShaperGrant(
 {
     /// <summary>May enable item refunds for props; the server still checks the node for each request.</summary>
     public bool PropsRefund { get; init; }
+
+    /// <summary>Survival mode material costs are active for this player on this server (Creative mode still overrides to free).</summary>
+    public bool RequireMaterials { get; init; }
 
     /// <summary>No rights: what a client assumes before the server answers.</summary>
     public static ShaperGrant None { get; } = new(false, false, "", ShaperTabs.None, 0, 0, 0, true, false, false, false,

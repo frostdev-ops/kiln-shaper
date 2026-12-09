@@ -80,7 +80,9 @@ public sealed partial class ShaperPanel
         private uint previewId;
         private int offsetY;
         public string Name => name;
-        public string Summary => draft.Operation == "paste" ? Name : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
+        public string Summary => draft.Operation == "paste" ? Name
+            : draft.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(draft.Parameters))
+            : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
             (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? ShaperLocale.Get("panel.strip.height", draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint");
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
@@ -110,11 +112,23 @@ public sealed partial class ShaperPanel
                     }
                     catch (OverflowException) { return; }
                 }
+                else if (draft.Operation == "clearcube")
+                {
+                    int size = ClearSize(parameters);
+                    bool centered = parameters.GetValueOrDefault("anchor") is "center" or "centre";
+                    try { footprint = new(SelectionShape.Cuboid, Ops.ClearCubeOperation.CubeBox(at, size, size, centered), 1, []); }
+                    catch (OverflowException) { return; }
+                }
                 if (panel.StageAt(draft with { Parameters = parameters }, footprint))
                 { last = at; previewId = panel.State.PreviewId; }
             }
         }
         public bool Secondary(ShaperToolClick click) { panel.Drop(); last = null; return true; }
+        private static int ClearSize(IReadOnlyDictionary<string, string>? parameters) =>
+            int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Size), NumberStyles.Integer, CultureInfo.InvariantCulture, out int s)
+                ? Math.Clamp(s, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize)
+                : Ops.ClearCubeOperation.DefaultSize;
+
         // A typed brush size may be fractional (2.5); the server reaches ceil(radius) cells, so the marker and wheel do too.
         private static int Radius(IReadOnlyDictionary<string, string> parameters) =>
             double.TryParse(parameters.GetValueOrDefault("radius", "4"), NumberStyles.Float, CultureInfo.InvariantCulture, out double r) &&
@@ -137,6 +151,14 @@ public sealed partial class ShaperPanel
                 }
                 if ((mods & KeyMods.Shift) == 0) return false;
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+                if (draft.Operation == "clearcube")
+                {
+                    int nextSize = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
+                    parameters[ShaperToolIds.Size] = nextSize.ToString(CultureInfo.InvariantCulture);
+                    draft = draft with { Parameters = parameters };
+                    panel.clearSize = nextSize; panel.Drop(); last = null;
+                    return true;
+                }
                 int current = Radius(parameters);
                 int next = PanelNumbers.Step(current, steps, 1, draft.Operation == "brush" ? 64 : 128);
                 parameters["radius"] = parameters["size"] = next.ToString(CultureInfo.InvariantCulture);

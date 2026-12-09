@@ -225,6 +225,187 @@ public sealed class Curve
         }
     }
 
+    /// <summary>The horizontal footprint width of this curve in cells (its flat width, or twice its round radius).</summary>
+    public double PathWidth => Section == CurveSection.Flat ? Width : Radius * 2;
+
+    /// <summary>The XZ bounding box swept by this curve at <paramref name="widthOverride"/> (or <see cref="PathWidth"/>),
+    /// keeping the curve's sampled Y span.</summary>
+    public CellBox HorizontalBounds(double? widthOverride = null)
+    {
+        double w = EffectiveWidth(widthOverride);
+        double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue;
+        double x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
+        for (int i = 0; i < px.Length; i++)
+        {
+            double hx = w * ps[i] / 2;
+            x0 = Math.Min(x0, px[i] - hx); x1 = Math.Max(x1, px[i] + hx);
+            y0 = Math.Min(y0, py[i]); y1 = Math.Max(y1, py[i]);
+            z0 = Math.Min(z0, pz[i] - hx); z1 = Math.Max(z1, pz[i] + hx);
+        }
+        long lx0 = (long)Math.Ceiling(x0 - Eps) + origin.X, ly0 = (long)Math.Floor(y0 + Eps) + origin.Y, lz0 = (long)Math.Ceiling(z0 - Eps) + origin.Z;
+        long lx1 = (long)Math.Floor(x1 + Eps) + origin.X, ly1 = (long)Math.Ceiling(y1 - Eps) + origin.Y, lz1 = (long)Math.Floor(z1 + Eps) + origin.Z;
+        if (lx1 < lx0) lx1 = lx0;
+        if (ly1 < ly0) ly1 = ly0;
+        if (lz1 < lz0) lz1 = lz0;
+        _ = checked((int)(lx1 + 1)); _ = checked((int)(ly1 + 1)); _ = checked((int)(lz1 + 1));
+        return new CellBox(checked((int)lx0), checked((int)ly0), checked((int)lz0),
+            checked((int)(lx1 - lx0 + 1)), checked((int)(ly1 - ly0 + 1)), checked((int)(lz1 - lz0 + 1)));
+    }
+
+    /// <summary>Tests whether column (<paramref name="x"/>, <paramref name="z"/>) lies inside the curve's horizontal
+    /// ribbon (ignoring Y), outputting the curve's interpolated reference elevation <paramref name="curveY"/>.</summary>
+    public bool TryHorizontalSample(int x, int z, out double curveY, double? widthOverride = null) =>
+        BuildHorizontalMap(widthOverride).TrySample(x, z, out curveY);
+
+    /// <summary>Builds a 2D XZ lookup index for fast column queries over this curve's horizontal footprint.</summary>
+    internal HorizontalMap BuildHorizontalMap(double? widthOverride = null) => new(this, EffectiveWidth(widthOverride));
+
+    private double EffectiveWidth(double? widthOverride)
+    {
+        if (widthOverride is not { } w) return PathWidth;
+        Check(w, MinWidth, MaxWidth, nameof(widthOverride));
+        return w;
+    }
+
+    private bool InsideHorizontal(int prim, double w, double x, double z, out double dist2, out double refY)
+    {
+        if (px.Length == 1) return JointHorizontal(0, -1, -1, w, x, z, out dist2, out refY);
+        if (prim < Segments) return SegmentHorizontal(prim, w, x, z, out dist2, out refY);
+        int j = JointSample(prim);
+        int prev = Closed && j == 0 ? Segments - 1 : j - 1;
+        return JointHorizontal(j, prev, j, w, x, z, out dist2, out refY);
+    }
+
+    private bool SegmentHorizontal(int k, double w, double x, double z, out double dist2, out double refY)
+    {
+        dist2 = 0; refY = 0;
+        double ax = px[k], ay = py[k], az = pz[k], dx = px[k + 1] - ax, dy = py[k + 1] - ay, dz = pz[k + 1] - az;
+        double h2 = dx * dx + dz * dz;
+        if (h2 < 1e-12)
+        {
+            double hw = w * Math.Max(ps[k], ps[k + 1]) / 2;
+            double d2 = Sq(x - ax) + Sq(z - az);
+            if (d2 >= hw * hw - Eps) return false;
+            dist2 = d2;
+            refY = origin.Y + ay + dy * 0.5;
+            return true;
+        }
+        double uh = ((x - ax) * dx + (z - az) * dz) / h2;
+        if (uh < -Eps || uh > 1 + Eps) return false;
+        uh = Clamp(uh, 0, 1);
+        double l = Math.Sqrt(h2), sx = -dz / l, sz = dx / l;
+        if (sx < -1e-12 || (Math.Abs(sx) <= 1e-12 && sz < 0)) { sx = -sx; sz = -sz; }
+        double side = (x - ax) * sx + (z - az) * sz;
+        double half = w * (ps[k] + (ps[k + 1] - ps[k]) * uh) / 2;
+        if (side < -half - Eps || side >= half - Eps) return false;
+        dist2 = side * side;
+        refY = origin.Y + ay + uh * dy;
+        return true;
+    }
+
+    private bool JointHorizontal(int j, int prev, int next, double w, double x, double z, out double dist2, out double refY)
+    {
+        dist2 = 0; refY = 0;
+        double wx = x - px[j], wz = z - pz[j];
+        double hw = w * ps[j] / 2;
+        double d2 = wx * wx + wz * wz;
+        if (d2 >= hw * hw - Eps) return false;
+        if (prev >= 0)
+        {
+            double hux = px[prev + 1] - px[prev], huz = pz[prev + 1] - pz[prev];
+            double hvx = px[next + 1] - px[next], hvz = pz[next + 1] - pz[next];
+            if (hux * hux + huz * huz >= 1e-12 && hvx * hvx + hvz * hvz >= 1e-12 &&
+                (wx * hux + wz * huz < -Eps || wx * hvx + wz * hvz > Eps))
+                return false;
+        }
+        dist2 = d2;
+        refY = origin.Y + py[j];
+        return true;
+    }
+
+    internal sealed class HorizontalMap
+    {
+        private readonly Curve curve;
+        private readonly double width;
+        private readonly int size, nx, nz;
+        private readonly int[] start, items;
+
+        public CellBox Bounds { get; }
+
+        public HorizontalMap(Curve curve, double width)
+        {
+            this.curve = curve;
+            this.width = width;
+            Bounds = curve.HorizontalBounds(width);
+            double extent = width * curve.ps.Max();
+            size = (int)Clamp(Math.Ceiling(extent), 4, 64);
+            while (true)
+            {
+                nx = (int)(((long)Bounds.SizeX + size - 1) / size);
+                nz = (int)(((long)Bounds.SizeZ + size - 1) / size);
+                if ((long)nx * nz <= MaxBuckets || size >= 1 << 30) break;
+                size *= 2;
+            }
+            int prims = curve.Primitives;
+            var ranges = new (int X0, int Z0, int X1, int Z1)[prims];
+            int buckets = nx * nz;
+            var counts = new int[buckets + 1];
+            double minLx = Bounds.X - curve.origin.X, minLz = Bounds.Z - curve.origin.Z;
+            int BucketAxis(double local, double minLocal, int n) =>
+                Math.Clamp((int)Math.Floor(Math.Floor(local - minLocal + Eps) / size), 0, n - 1);
+            for (int i = 0; i < prims; i++)
+            {
+                int a, b;
+                if (curve.px.Length == 1 || i >= curve.Segments) a = b = curve.JointSample(i);
+                else { a = i; b = i + 1; }
+                double hx = width * Math.Max(curve.ps[a], curve.ps[b]) / 2;
+                double x0 = Math.Min(curve.px[a], curve.px[b]) - hx, x1 = Math.Max(curve.px[a], curve.px[b]) + hx;
+                double z0 = Math.Min(curve.pz[a], curve.pz[b]) - hx, z1 = Math.Max(curve.pz[a], curve.pz[b]) + hx;
+                var r = ranges[i] = (BucketAxis(x0, minLx, nx), BucketAxis(z0, minLz, nz), BucketAxis(x1, minLx, nx), BucketAxis(z1, minLz, nz));
+                for (int bz = r.Z0; bz <= r.Z1; bz++)
+                for (int bx = r.X0; bx <= r.X1; bx++)
+                    counts[bz * nx + bx + 1]++;
+            }
+            for (int i = 0; i < buckets; i++) counts[i + 1] += counts[i];
+            items = new int[counts[buckets]];
+            var fill = (int[])counts.Clone();
+            for (int i = 0; i < prims; i++)
+            {
+                var r = ranges[i];
+                for (int bz = r.Z0; bz <= r.Z1; bz++)
+                for (int bx = r.X0; bx <= r.X1; bx++)
+                    items[fill[bz * nx + bx]++] = i;
+            }
+            start = counts;
+        }
+
+        public bool TrySample(int x, int z, out double curveY)
+        {
+            curveY = 0;
+            int lx = x - Bounds.X, lz = z - Bounds.Z;
+            if ((uint)lx >= (uint)Bounds.SizeX || (uint)lz >= (uint)Bounds.SizeZ) return false;
+            int b = (lz / size) * nx + lx / size;
+            int s = start[b], e = start[b + 1];
+            if (s == e) return false;
+            double ox = (double)x - curve.origin.X, oz = (double)z - curve.origin.Z;
+            bool found = false;
+            double bestD2 = double.MaxValue;
+            double bestY = 0;
+            for (int i = s; i < e; i++)
+            {
+                if (curve.InsideHorizontal(items[i], width, ox, oz, out double d2, out double ry) && (!found || d2 < bestD2))
+                {
+                    found = true;
+                    bestD2 = d2;
+                    bestY = ry;
+                }
+            }
+            if (!found) return false;
+            curveY = bestY;
+            return true;
+        }
+    }
+
     /// <summary>The first x at or after <paramref name="x"/> (below <paramref name="endX"/>) whose bucket in row (y, z) has
     /// any segment: cells before it are outside. For fast walks over a long curve's mostly empty box.</summary>
     internal int NextCandidateX(int x, int y, int z, int endX)

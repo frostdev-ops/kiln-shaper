@@ -118,6 +118,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal IShaperPanel? TestPanel { init => panel = value; }
     /// <summary>The Shaper Brush, for the tests (Start makes the real one).</summary>
     internal Tools.BrushController? TestBrush { get => brush; set => brush = value; }
+    /// <summary>The wand/brush hand source, for the tests (Start makes the real one).</summary>
+    internal Tools.IWandHeldSource? TestHands { get => hands; set => hands = value; }
+    /// <summary>The mode keybinding, for the tests (Start registers the real one).</summary>
+    internal KeyBinding? TestModeKey { get => modeKey; set => modeKey = value; }
     /// <summary>The client features, for the tests (Start finds the real ones).</summary>
     internal List<IShaperClientFeature> TestFeatures { init => features = value; }
     /// <summary>Runs work on Kiln's tick thread (null: the mod's <c>Scheduler.Post</c>; tests: the harness's tick).</summary>
@@ -145,7 +149,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     // ---- IShaperSession ----
 
-    public bool Connected { get; private set; }
+    private volatile bool connected;
+
+    public bool Connected { get => connected; private set => connected = value; }
 
     public ShaperGrant Grant => grant;
 
@@ -202,6 +208,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public void Start()
     {
         modeKey = KeyBindings.Register(ModeKeyId, "T", ToggleMode, ShaperLocale.Get("panel.mode_key"), "Kiln Shaper");
+        SyncModeKey();
         try { modIcon = ModIcons.Of(context.Info.Id); }
         catch (Exception e) when (e is not OutOfMemoryException) { modIcon = null; }
         panel = MakePanel();
@@ -213,7 +220,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to start", e); }
         features = ShaperFeatures.StartClient(context, this, () => modeOn, (t, e) => Warn($"{t.Name} failed to start", e));
-        var held = hands = Tools.WandHeld.Create();
+        var held = hands ??= Tools.WandHeld.Create();
         curveFeature = features.OfType<CurveClientFeature>().FirstOrDefault();
         wand = new Tools.WandController(held, () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
             () => wand?.Tool() is { } tool ? Tools.WandInput.ToolHints(tool, selection, modeKeyText) : Tools.WandInput.Hints(selection, modeKeyText),
@@ -251,6 +258,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         tickGuard.Run("mode", () =>
         {
             if (modeKey is { Key.IsNone: false } k) modeKeyText = k.Key.ToString();
+            SyncModeKey();
             TickMode();
         });
     }
@@ -288,7 +296,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private void TickPanel() => panel?.Tick();
 
-    private void TickHands()
+    internal void TickHands()
     {
         // s1-tools: the Shaper Wand in the hand (no mode needed) takes the clicks while Shaper mode is off.
         // s3-brush: the Shaper Brush in the hand dabs with no mode. The item that left the hand lets go of the mouse first.
@@ -297,6 +305,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             () => tickGuard.Run("brush", () => brush?.Tick()));
         wandActive = wand?.Held == true;
         brushActive = brush?.Held == true;
+        SyncModeKey();
     }
 
     private void TickPointer()
@@ -322,6 +331,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (Clock() - modeOffToastAt <= ModeOffToastMs) Say(ShaperModeText.Off);
             modeOffToastAt = -1;
         }
+        SyncModeKey();
         if (!modeOn) return;
         if (modeSuspended)
         {
@@ -396,6 +406,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         selection = Empty;
         temporarySet = false;
         previews.Clear();
+        SyncModeKey();
         GrantChanged?.Invoke(grant);
         SelectionChanged?.Invoke(selection);
     }
@@ -428,11 +439,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         GameClient.Post(() => brush?.SyncNow());
         if (!temporarySet)
         {
-            Temporary = w.Grant.TemporaryDefault;
+            Temporary = grant.TemporaryDefault;
             temporarySet = true;
         }
-        if (!w.Grant.CanUse) SetMode(false);
-        GrantChanged?.Invoke(w.Grant);
+        if (!grant.CanUse) SetMode(false);
+        SyncModeKey();
+        GrantChanged?.Invoke(grant);
     }
 
     public void OnSelection(ShaperSelectionState s)
@@ -487,7 +499,23 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     // ---- Shaper mode ----
 
-    private void ToggleMode() => SwitchMode(!modeOn);
+    /// <summary>Whether the mode hotkey (T) may fire and take the key from the game: always while Shaper mode is already
+    /// on (so T always leaves the mode); otherwise only while connected, permitted and holding the Shaper Wand (so T never
+    /// triggers or gets stolen during normal gameplay, without the wand, or while holding another item).</summary>
+    internal bool ModeKeyAllowed() => modeOn || (Connected && grant.CanUse && hands?.Held == true);
+
+    /// <summary>Keeps the mode key's <see cref="KeyBinding.Enabled"/> in sync with <see cref="ModeKeyAllowed"/> so Kiln's
+    /// input dispatcher lets T pass straight through to the game whenever the wand is not held and Shaper mode is off.</summary>
+    internal void SyncModeKey()
+    {
+        if (modeKey is { } key) key.Enabled = ModeKeyAllowed();
+    }
+
+    internal void ToggleMode()
+    {
+        if (!modeOn && !ModeKeyAllowed()) return;
+        SwitchMode(!modeOn);
+    }
 
     /// <summary>The player turns Shaper mode on or off (T, /sh mode): a short toast says what clicks do now.</summary>
     internal void SwitchMode(bool on)
@@ -518,6 +546,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         modeOn = true;
         modeOffToastAt = -1;
+        SyncModeKey();
         wand?.Stop();
         brush?.Stop();
         if (!BeginInput(retake: false)) return; // ModeLost told the panel
@@ -606,6 +635,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         input = null;
         aim = null;
         Hints.Hide(ModeHintOwner);
+        SyncModeKey();
         if (was && panel is { } p) Safe(() => p.ModeChanged(false));
     }
 

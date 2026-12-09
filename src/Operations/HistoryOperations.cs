@@ -37,6 +37,8 @@ public abstract class HistoryStepOperation : ShaperOperation
     {
         string language = ctx.Language;
         if (!ctx.World.Available) return OperationOutcome.Refused(RefusalCode.Unavailable, ctx.World.WhyUnavailableIn(language));
+        if (MaterialCostGate.IsActive(ctx))
+            return OperationOutcome.Refused(RefusalCode.InsufficientMaterials, ShaperLocale.In(language, "ops.history_step.survival_disabled"));
         string owner = ctx.State.HistoryOwner;
         var list = Forward ? ctx.World.RedoHistory(owner) : ctx.World.History(owner);
         int count;

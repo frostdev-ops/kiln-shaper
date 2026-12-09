@@ -71,7 +71,10 @@ public sealed partial class SharePanelActions
         });
     }
     public bool CanSave => Available && session.Connected && session.Grant.CanUse && (session.Grant.Tabs & ShaperTabs.Schematics) != 0;
-    public void SaveBlueprint(string name, bool fromSelection)
+    public void SaveBlueprint(string name, bool fromSelection) =>
+        SaveBlueprintWithOptions(name, fromSelection, includeTerrain: true, includeProps: true);
+
+    public void SaveBlueprintWithOptions(string name, bool fromSelection, bool includeTerrain, bool includeProps)
     {
         if (!CanSave) { Say(ShaperLocale.Get("panel.save.unavailable")); return; }
         string safe = ShareServerLibrary.PlainName(name);
@@ -81,8 +84,11 @@ public sealed partial class SharePanelActions
         if (selection is not null) selection = selection with { Polygon = selection.Polygon.ToArray() };
         Run(async cancel =>
         {
-            var saved = await SendAsync("schem", new ShaperArgs().Set("action", "save").Set("#0", "save").Set("name", safe).Set("#1", safe)
-                .Set("clipboard", !fromSelection), cancel, fromSelection ? selection : null).ConfigureAwait(false);
+            var args = new ShaperArgs().Set("action", "save").Set("#0", "save").Set("name", safe).Set("#1", safe)
+                .Set("clipboard", !fromSelection);
+            if (!includeTerrain) args.Set("terrain", "no");
+            if (!includeProps) args.Set("props", "no");
+            var saved = await SendAsync("schem", args, cancel, fromSelection ? selection : null).ConfigureAwait(false);
             // The inbox keeps spaces while disk names use underscores. A replacement also keeps its earlier stored spelling.
             await PullAsync(saved.GetString("saved.name", safe.Replace('_', ' ')), false, cancel).ConfigureAwait(false);
         });

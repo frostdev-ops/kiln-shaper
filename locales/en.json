@@ -72,6 +72,8 @@
       "default_note": "This is the default for your next edits. It doesn't change edits you already made.",
       "undo_heading": "Undo",
       "undo_note": "The server keeps your newest {0:N0} undo steps. They are lost at a restart, even for kept changes.",
+      "survival_heading": "Survival material costs",
+      "survival_note": "This world uses materials from your backpack and linked base Magic chests when building. Clearing to air is free, and Creative mode builds free.",
       "kept_heading": "Kept areas",
       "kept_refresh": "Refresh kept areas",
       "release": "Release it · Enter",
@@ -289,7 +291,9 @@
       "brush": "Hold left click on the ground",
       "paste": "Left click where it goes · Enter places it",
       "aimed": "Left click where you aim · Enter makes it",
+      "clearcube": "Click in the world to preview the clear cube; click again or press Enter to clear.",
       "mark_area": "Mark an area first: left click one corner, right click the opposite corner.",
+      "need_curve": "Place Curve points first (Area → Curve, or /sh curve add).",
       // a material the picker can't name
       "the_material": "the material",
       "pick_material": "Pick a material.",
@@ -320,6 +324,8 @@
       // after panel.strip.size: {0} the height in cells
       "height": " · height {0}",
       "click_hint": "click to preview; click again or Enter to make the change",
+      // {0} tool name ("Clear cube"), {1} cube edge in cells
+      "clearcube": "{0} · {1} × {1} × {1}",
       // the tool strip's title for a tool that uses the marked area; {0} the tool
       "marked_area": "{0} · marked area",
       // G and Tab are key caps
@@ -361,7 +367,30 @@
       "state_loop": "a loop",
       "state_open": "open",
       "metres_flat": "{0:0.##} m wide and {1:0.##} m tall",
-      "metres_round": "{0:0.##} m across"
+      "metres_round": "{0:0.##} m across",
+      "path_heading": "Follow-ground path",
+      "path_note": "Paint a path that hugs hills and valleys between your markers, using the curve's width.",
+      "make_path": "Make path along ground"
+    },
+    "path": {
+      "note": "Follows the ground height between your Curve markers. Change width on Area → Curve.",
+      "edit_curve": "Edit path points",
+      "depth": "Path depth (cells)",
+      "clear_above": "Clear above (cells)"
+    },
+    "clearcube": {
+      "note": "Point and clear a cube in one step—no corners needed. Click once to preview, click again or press Enter to clear. Shift + wheel resizes; Undo takes it back.",
+      "preset_small": "Small 4 m",
+      "preset_medium": "Medium 8 m",
+      "preset_large": "Large 16 m",
+      "preset_huge": "Huge 24 m",
+      "size": "Cube edge (cells)",
+      // {0} edge in cells, {1} edge in metres
+      "metres": "{0} × {0} × {0} cells ({1:0.#} m cube)",
+      "anchor_bottom": "From aim up",
+      "anchor_center": "Centered",
+      "props": "Also clear loose objects",
+      "arm": "Aim & clear"
     },
     "pick_tool": "Pick a tool",
     "help": {
@@ -482,6 +511,8 @@
       "name": "Blueprint name",
       "from_area": "Marked area",
       "from_clipboard": "Clipboard",
+      "include_terrain": "Include terrain",
+      "include_props": "Include objects",
       "replaces": "A personal Blueprint with the same name is replaced."
     },
     "pages": {
@@ -570,11 +601,13 @@
         "walls": "Walls",
         "floor": "Floor",
         "excavate": "Clear",
+        "clearcube": "Clear cube",
         "drain": "Drain",
         "ceiling": "Ceiling",
         "outline": "Outline",
         "hollow": "Hollow out",
         "overlay": "Top layer",
+        "path": "Make path",
         "tapestry": "Recolour"
       }
     },
@@ -964,6 +997,16 @@
     "grant": {
       "no_access": "You can't use Kiln Shaper on this server. Ask an admin for access."
     },
+    "materials": {
+      "unavailable": "Survival material costs are on, but this server can't read your inventory right now.",
+      // {0} material name, {1} cell material id
+      "unplaceable": "Can't place {0} (#{1}) in survival mode because it has no building item.",
+      // {0} formatted missing materials list
+      "short": "Not enough materials (checked backpack and base Magic chests): {0}.",
+      // {0} inventory error reason
+      "charge_failed": "Couldn't take the required materials ({0}). Nothing was changed.",
+      "world_changed": "the world changed beyond your paid material budget"
+    },
     "select_first": "Select an area first.",
     // {0} the action's name (ops.*.name)
     "not_ready": "{0} isn't ready yet.",
@@ -1050,6 +1093,8 @@
       "no_actions": "There are no actions to show.",
       "curve": "A Curve selection bends through points you place: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it freehand. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and Blueprint save all work on it.",
       "brush": "//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to apply one dab there at once.",
+      "wand": "//wand gives you a Shaper Wand (left click: corner 1, right click: corner 2, Shift+wheel: grow or shrink). You can also use /sh wand [mode|off] as an alternate, or //wand mode / /sh wand mode to turn Shaper mode on directly (use off to turn it off).",
+      "blueprints": "Add terrain=no to save building blocks without terrain (terrain=yes keeps terrain, the default), or props=no to leave objects out.",
       // the help groups (after "/sh help", players type the key on the left)
       "groups": {
         "select": "Select",
@@ -1073,6 +1118,7 @@
       // what an edit does with objects (furniture, props, chests...) in the area
       "objects": {
         "set": "/sh set air also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Add props=no to keep them. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
+        "clearcube": "Clears terrain, blocks and loose objects inside the cube (props=no keeps objects; protected objects and filled chests stay safe unless confirm is added).",
         "excavate": "Clearing all (the default) also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. ground or blocks leave them, and so does props=no. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
         "cut": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them. A chest or station with items stays unless you add confirm: it comes along empty, and undo brings its items back.",
         "copy": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them out. Chests are copied empty.",
@@ -1239,7 +1285,9 @@
     },
     // the /sh command in Kiln's command list: its words, and what it does
     "sh_usage": "<action> [words]",
-    "sh_description": "Kiln Shaper: select and shape the world. /sh help lists the actions."
+    "sh_description": "Kiln Shaper: select and shape the world. /sh help lists the actions.",
+    // Kiln's command list entry for //wand (keep /sh wand [mode|off] as is)
+    "wand_description": "Kiln Shaper: get a Shaper Wand or turn Shaper mode on or off (alternate: /sh wand [mode|off])."
   },
   "ops": {
     // ops.<id>: one Shaper action (an id's dashes and dots are underscores): "name" is what players call it, "usage" its
@@ -1358,6 +1406,14 @@
     "ceiling": {
       "name": "Ceiling",
       "usage": "ceiling <material or mix>"
+    },
+    "clearcube": {
+      "name": "Clear cube",
+      "usage": "clearcube [size 2-64] [height=2-64] [anchor=bottom|center] [at=x,y,z] [props=no] [confirm]",
+      "bad_anchor": "Use anchor=bottom (clears upward from aim) or anchor=center.",
+      "bad_at": "Use at=x,y,z with whole cell coordinates.",
+      "where_are_you": "Couldn't tell where you are standing. Pass at=x,y,z or aim in Shaper mode.",
+      "outside_world": "That cube reaches past the edge of the cell grid."
     },
     "chest": {
       "name": "Loot chests",
@@ -1525,6 +1581,12 @@
       "name": "Cover the top",
       "usage": "overlay <material or mix>"
     },
+    "path": {
+      "name": "Make path",
+      "usage": "path <material or mix> [width=1-128] [depth=1-16] [clear=0-32] [search=1-64] [mask=...]",
+      "need_curve": "Place Curve markers first (Area → Curve, or /sh sel curve flat and /sh curve add).",
+      "not_air": "Make path needs a solid material, not air."
+    },
     "panel_catalog": {
       "name": "Materials",
       "usage": "panel.catalog"
@@ -1622,7 +1684,7 @@
     },
     "schem": {
       "name": "Blueprint",
-      "usage": "blueprint list|save <name>|load <name or code>|paste <name>|pull <name> [library]",
+      "usage": "blueprint list|save <name> [terrain=no] [props=no]|load <name or code>|paste <name>|pull <name> [library]",
       // _ is typed as is
       "bad_name": "Give the blueprint a short name, with _ for spaces.",
       // the words after "blueprint" are typed as they are
@@ -1639,6 +1701,7 @@
       "saved_replaced": "Saved '{0}' (replaced your earlier one).",
       // {0} the blueprint's name, {1} cells, {2} objects
       "saved": "Saved '{0}' ({1:N0} cells, {2:N0} objects).",
+      "nothing_without_terrain": "Nothing to save: no building blocks or objects remain without terrain.",
       // {0} the blueprint's name
       "pull_preview": "This copies {0} to your PC.",
       "pulling": "Copying the blueprint to your PC...",
@@ -1704,6 +1767,36 @@
     "stack": {
       "name": "Repeat",
       "usage": "stack <count> [direction] [props=no]"
+    },
+    "cost": {
+      // {0} item display name, {1} required count
+      "item_count": "{0} ×{1:N0}",
+      // {0} item display name, {1} required, {2} available, {3} missing
+      "short_item": "{0} (need {1:N0}, have {2:N0}, short {3:N0})",
+      // {0} number of additional items not listed
+      "more": "+{0:N0} more",
+      // {0} formatted list of required items
+      "preview_ready": "Materials: {0} (in bag / Magic chests).",
+      // {0} formatted list of missing items
+      "preview_short": "Missing materials: {0}.",
+      "refunded": "Materials were returned.",
+      // {0} count of items that could not be refunded
+      "refund_partial": "Couldn't return {0:N0} items (check your inventory space)."
+    },
+    "survival": {
+      "name": "Survival materials",
+      "usage": "survival [status|on|off|admins-free|admins-pay]",
+      // {0} command usage
+      "usage_hint": "Use /sh {0}.",
+      "admin_only": "Only admins can change survival material costs.",
+      // {0} error reason
+      "not_saved": "Survival setting could not be saved: {0}",
+      "status_off": "Survival material costs are off (free building).",
+      // {0} ops.survival.admins_free or ops.survival.admins_pay
+      "status_on": "Survival material costs are on (takes from backpack and linked base Magic chests; clearing is free; {0}).",
+      "admins_free": "admins build free",
+      "admins_pay": "admins pay too",
+      "free_for_you": "You currently build free (Creative mode or admin bypass)."
     },
     "tapestry": {
       "name": "Recolour",
@@ -1985,7 +2078,7 @@
       "copied": "Copied {0:N0} cells and {1:N0} objects.",
       "empty": "Copy a selection or load a saved blueprint first.",
       "too_big": "That's too big to hold in one piece. Select less.",
-      // {0} the setting typed (merge, air, props); yes and no are typed as is
+      // {0} the setting typed (merge, air, props, terrain); yes and no are typed as is
       "yes_or_no": "Use yes or no for {0}.",
       "int": {
         // {0} {1} the smallest and largest numbers
@@ -2117,6 +2210,7 @@
       "bad_steps": "Give how many steps as a whole number from 1 to {0}.",
       "nothing_to_undo": "Nothing to undo.",
       "nothing_to_redo": "Nothing to redo.",
+      "survival_disabled": "Undo and redo are disabled while survival material costs are active.",
       // {0} how many changes (2 or more), inside the sentences below
       "changes": "{0} changes",
       // {0} the change's name or ops.history_step.changes, {1} cells
@@ -2359,6 +2453,8 @@
       // the up-down coordinate; X and Z stay letters
       "height": "Height",
       "keep_blocks": "Keep existing blocks",
+      "include_terrain": "Include terrain",
+      "include_props": "Include objects",
       "place_again": "Place again at each request",
       // {0} a folder
       "creates": "Creates a new folder under {0}. Add its structures and content folders to your data pack. Nothing is placed in this world.",

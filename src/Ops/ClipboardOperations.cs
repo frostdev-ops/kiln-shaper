@@ -28,12 +28,15 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     public virtual Task? WarmUp(OperationContext ctx)
     {
         string action;
-        try { action = ActionFor(ctx.Args); }
+        try
+        {
+            action = ActionFor(ctx.Args);
+            // A frozen preview (preview.token) runs what it showed: no new pick.
+            if (action is not ("copy" or "cut" or "stack" or "move" or "save") || ctx.Selection is null || !AreaObjects.Wanted(ctx) || !ctx.Grant.Props ||
+                ctx.Args.Has("preview.token"))
+                return null;
+        }
         catch (ArgumentException) { return null; }
-        // A frozen preview (preview.token) runs what it showed: no new pick.
-        if (action is not ("copy" or "cut" or "stack" or "move" or "save") || ctx.Selection is null || !AreaObjects.Wanted(ctx) || !ctx.Grant.Props ||
-            ctx.Args.Has("preview.token"))
-            return null;
         return Read(ctx, action is "cut" or "move" ? AreaObjectUse.Move : AreaObjectUse.Copy);
 
         async Task Read(OperationContext c, AreaObjectUse use) => warmed.AddOrUpdate(c, await AreaObjects.PickAsync(c, Props, use));
@@ -282,6 +285,9 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var data = plan.Data().Set("props", w.Edit!.PropsToPlace.Count + w.Edit.PropsToRemove.Count);
             if (ctx.PreviewOnly)
             {
+                string costNote = MaterialCostGate.IsActive(ctx)
+                    ? MaterialCostGate.PreviewNote(ctx, MaterialCostGate.Evaluate(ctx, plan.MaterialCounts(netDelta: w.Action == "move"), w.Footprint), data)
+                    : "";
                 // Objects that go (cut, move) show as red posts: they have no cells of their own.
                 var markers = ProposedSurface.ObjectMarkers(w.Edit.PropsToRemove.Select(p => ctx.World.CellOf(ClipboardProps.Position(ctx, p))));
                 int sent = await KernelOperation.SendPreview(ctx, plan, touched: w.Action == "paste", removedObjects: markers);
@@ -291,7 +297,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 data.Set("faces", sent).Set("preview.token", token);
                 // M3 binds preview.token from marker results, including cell-only surface previews.
                 PreviewMarkers.Box(w.Footprint, ctx.World, OperationText.Name(this, ctx.Language), data);
-                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.would", OperationText.Name(this, ctx.Language), plan.Count, data.GetInt("props")) + w.Note + MirrorNote(w.Clipboard, ctx.Language), data: data);
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.would", OperationText.Name(this, ctx.Language), plan.Count, data.GetInt("props")) + w.Note + MirrorNote(w.Clipboard, ctx.Language) + costNote, data: data);
             }
             if (ctx.Args.Has("preview.token")) ctx.State.Extra.Remove(PreviewKey);
             if (plan.Count == 0 && data.GetInt("props") == 0)
@@ -299,24 +305,44 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 if (w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
                 return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.nothing_needed") + w.Note, data: data);
             }
+            var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(netDelta: w.Action == "move"), w.Footprint);
+            if (costRefusal is not null) return costRefusal;
             // perf-mod: without props, each changed game chunk is written once in one transaction, paced per tick. A cut or
             // move canceled halfway, or refused in part, is put back (review): half of it would leave the area half moved.
             if (data.GetInt("props") == 0)
             {
                 var whole = w.Action is "cut" or "move" ? new EditObjects([]) { PutBackOnCancel = true, AllOrNothing = true } : null;
-                var written = await CellIo.WriteAsync(ctx, plan, OperationText.Name(this, ctx.Language), whole);
+                var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
+                JobOutcome written;
+                try { written = await CellIo.WriteAsync(ctx, plan, OperationText.Name(this, ctx.Language), whole, onWritten: tracker?.Handler); }
+                catch
+                {
+                    await payment!.RefundAsync();
+                    throw;
+                }
                 if (whole?.Failure is { } refusedPart)
-                    return OperationOutcome.Refused(RefusalCode.WorldRefused, refusedPart + " " + PutBack(whole.PutBack, ctx.Language));
+                {
+                    string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, whole.PutBack, 0);
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, refusedPart + " " + PutBack(whole.PutBack, ctx.Language) + failRefund);
+                }
+                string cellRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, written.RollbackComplete, written.CellsChanged, tracker?.Written);
                 var done = OperationOutcome.FromJob(written, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), written.CellsChanged, 0)
                     + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
+                if (cellRefund.Length > 0) done = done with { Text = done.Text + cellRefund };
                 if (done.Ok && written.Succeeded && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
                 return done.Ok ? done with { Data = data } : done;
             }
             // perf-mod: on a world with transactions, objects and cells go on one transaction, paced.
-            if (ctx.World.DirectCells) return await WithObjectsPaced(ctx, w, plan, data);
+            if (ctx.World.DirectCells) return await WithObjectsPaced(ctx, w, plan, data, payment!);
             // Start once, then join prop calls through that job's explicit transaction before yielding to the tick.
             // perf-mod: the job covers the changed cells' box, not the whole read box (a 4.19M-cell paste read box was 512 ticks).
-            var job = ctx.World.StartJob(plan.Count > 0 ? plan.Box : new CellBox(w.ReadBox.X, w.ReadBox.Y, w.ReadBox.Z, 1, 1, 1), plan.Edit, ctx.Edit);
+            IShaperJob job;
+            try { job = ctx.World.StartJob(plan.Count > 0 ? plan.Box : new CellBox(w.ReadBox.X, w.ReadBox.Y, w.ReadBox.Z, 1, 1, 1), plan.Edit, ctx.Edit); }
+            catch
+            {
+                await payment!.RefundAsync();
+                throw;
+            }
             using var cancel = ctx.Cancel.Register(job.Cancel);
             string? propFailure = null, goAhead = "";
             bool canceled = false;
@@ -361,10 +387,12 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var result = await job.Completed;
             await ctx.NextTick();
             ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, OperationText.Name(this, ctx.Language));
+            string jobRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, propFailure is not null || result.RollbackComplete, result.CellsChanged);
             var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), result.CellsChanged, data.GetInt("props"))
                 + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
-            if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = canceled && result.RollbackComplete
-                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + PutBack(result.RollbackComplete, ctx.Language) + goAhead };
+            if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = (canceled && result.RollbackComplete
+                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + PutBack(result.RollbackComplete, ctx.Language) + goAhead) + jobRefund };
+            if (jobRefund.Length > 0) outcome = outcome with { Text = outcome.Text + jobRefund };
             if (outcome.Ok && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
             return outcome with { Data = data };
         }
@@ -377,7 +405,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     /// before (it was checked before the first write, a few ticks earlier). A failed call, or a cancel while the objects
     /// go, puts everything back, as the job path did; a cancel during the cells keeps what was written, except for a cut or
     /// move, which goes back whole.</summary>
-    private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, Work w, KernelPlan plan, ShaperArgs data)
+    private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, Work w, KernelPlan plan, ShaperArgs data, MaterialPayment payment)
     {
         bool confirmed = AreaObjects.Confirmed(ctx);
         var originals = w.Originals.ToDictionary(p => (ulong)p.Entity.Value);
@@ -410,9 +438,20 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move" };
         string name = OperationText.Name(this, ctx.Language);
-        var result = await CellIo.WriteAsync(ctx, plan, name, edit);
+        var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
+        JobOutcome result;
+        try { result = await CellIo.WriteAsync(ctx, plan, name, edit, onWritten: tracker?.Handler); }
+        catch
+        {
+            await payment.RefundAsync();
+            throw;
+        }
         if (edit.Failure is { } failure)
-            return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + PutBack(edit.PutBack, ctx.Language) + goAhead);
+        {
+            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, 0);
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + PutBack(edit.PutBack, ctx.Language) + goAhead + failRefund);
+        }
+        string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, result.RollbackComplete, result.CellsChanged, tracker?.Written);
         // review: objects placed before the cancel came count too, even with no cell written yet.
         var outcome = result.Partial && (result.CellsChanged > 0 || edit.Done > 0)
             ? OperationOutcome.Done(result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
@@ -421,6 +460,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                         AreaObjects.Objects(ctx.Language, edit.Done)),
                 result.CellsChanged, result.JournalId)
             : OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", name, result.CellsChanged, edit.Done) + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
+        if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
         if (outcome.Ok && result.Succeeded && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
         return outcome.Ok ? outcome with { Data = data } : outcome;
     }

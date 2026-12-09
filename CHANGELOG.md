@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.0: survival costs, paths, clear cube, wand gate, smooth fix, and terrain=no blueprints
+
+Needs Kiln 0.2.0-dev.32.23 or newer, as 1.4.0 and 1.4.1. Update both the server and every player's game.
+
+- **Blueprint `terrain=no` / `noterrain` option.** Save and export building-only blueprints without terrain voxels via
+  `//bp save <name> terrain=no` (or `noterrain`) and matching toggles in the Blueprints panel and export UI (thanks
+  kasperfinn).
+- **Survival material costs.** Optional survival mode requires and deducts building materials from your bag and base
+  storage, hardened against undo duplication, overbuilding, and container access.
+- **Follow-ground path tool (`//path`).** Build curved terrain or block paths that follow the ground along a curve
+  selection.
+- **Point-and-clear Clear Cube tool (`//clearcube`).** Aim and clear a cube area around your target with a dedicated tool
+  and command.
+- **Wand-gated Shaper mode (`T`) & `//wand` diagnostics.** Pressing `T` now checks that you are holding the Shaper Wand
+  (with server-verified mode grants), startup logs report registered command counts cleanly, and docs/help clarify the
+  `/sh wand` fallback.
+- **Smoother terrain without ghost voxels.** The Smooth brush no longer inflates flat air across brick boundaries and
+  decays leftover sub-isosurface haze cleanly.
+
 ## 1.4.1: the tool window stays where you put it
 
 Needs Kiln 0.2.0-dev.32.23 or newer, as 1.4.0. Update every player's game. The server can stay on 1.4.0, unless it is

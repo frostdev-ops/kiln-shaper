@@ -44,10 +44,10 @@ public sealed record AreaObjectPick(PlacedProp[] Taken, string Note)
 /// </list></summary>
 internal static class AreaObjects
 {
-    /// <summary>Whether the request wants objects: not <c>props=no</c> and not the word <c>noprops</c>.</summary>
+    /// <summary>Whether the request wants objects: not <c>props=no</c> and not an unconsumed <c>noprops</c> word.</summary>
     public static bool Wanted(OperationContext ctx) =>
-        !ctx.Args.Items.Any(p => p.Key.StartsWith('#') && p.Value.Equals("noprops", StringComparison.OrdinalIgnoreCase)) &&
-        ClipboardArgs.Bool(ctx.Args, "props", true);
+        ClipboardArgs.Bool(ctx.Args, "props", true) &&
+        !ClipboardArgs.HasFlagWord(ctx.Args, "noprops", skipSchemSlots: ClipboardArgs.IsSchematicOp(ctx.Request.Op));
 
     /// <summary>A positional word, or null for the words <c>confirm</c> and <c>noprops</c> (they may come where an
     /// operation reads an optional count or direction: <c>/sh move confirm</c>).</summary>

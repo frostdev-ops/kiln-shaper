@@ -89,9 +89,35 @@ public static class EditOperations
     {
         if (c.Class == MaterialClass.Block || strength == 0) return c;
         int sum = c.Class == MaterialClass.Terrain ? c.Fill : 0;
-        foreach (var d in Faces.Neighbors) { var n = volume.GetOrAir(p, d); if (n.Class == MaterialClass.Terrain) sum += n.Fill; }
+        int solidFaces = 0, solidFacesInBrick = 0;
+        int bx = p.X >> 3, by = p.Y >> 3, bz = p.Z >> 3;
+        foreach (var d in Faces.Neighbors)
+        {
+            var n = volume.GetOrAir(p, d);
+            if (n.Class == MaterialClass.Terrain)
+            {
+                sum += n.Fill;
+                if (n.Fill >= 128)
+                {
+                    solidFaces++;
+                    if (p.TryOffset(d, out var np) && (np.X >> 3) == bx && (np.Y >> 3) == by && (np.Z >> 3) == bz)
+                        solidFacesInBrick++;
+                }
+            }
+        }
         int oldFill = c.IsAir ? 0 : c.Fill;
-        byte fill = Approach(oldFill, sum / 7.0, strength);
+        double target = sum / 7.0;
+        if (oldFill == 0)
+        {
+            if (solidFaces <= 1 || strength < 0.01) return c;
+            if ((int)Math.Round(target * strength, MidpointRounding.AwayFromZero) <= 0) return c;
+        }
+        else if (oldFill < 128 && (solidFaces <= 1 || solidFacesInBrick == 0))
+        {
+            target = 0;
+        }
+        byte fill = Approach(oldFill, target, strength);
+        if (oldFill == 0 && fill < 128 && solidFacesInBrick == 0) return c;
         if (fill == 0) return c.IsAir ? c : Cell.Air;
         byte material = c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material;
         return Cell.Of(material, fill);
@@ -109,6 +135,7 @@ public static class EditOperations
     {
         if (c.Class == MaterialClass.Block || strength == 0) return c;
         int oldFill = c.IsAir ? 0 : c.Fill, target = p.Y <= targetY ? 255 : 0;
+        if (oldFill == 0 && (target == 0 || strength < 0.01)) return c;
         byte fill = Approach(oldFill, target, strength);
         if (fill == 0) return c.IsAir ? c : Cell.Air;
         return Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, fill);
@@ -165,8 +192,9 @@ public static class EditOperations
             _ => Set(volume, selection, targets, pattern)
         };
     }
-    /// <summary>Removes only detached components of near-empty terrain. Connected terrain, buildings, material-only air
-    /// and components whose support extends beyond the read snapshot are unchanged. Does not smooth the surface.</summary>
+    /// <summary>Removes sub-isosurface terrain fragments (fill 1–127) that do not touch visible terrain (fill 128+),
+    /// buildings, or the read boundary. Connected terrain, buildings, material-only air and components whose support extends
+    /// beyond the read snapshot are unchanged. Does not smooth the surface.</summary>
     public static List<CellChange> ClearFragments(CellVolume volume, Selection selection, CellMask mask) =>
         ComputeTerrain(volume, selection, mask, (_, c) => c, emptyCells: false);
 
@@ -212,8 +240,9 @@ public static class EditOperations
          where x != 0 || y != 0 || z != 0
          select new CellPos(x, y, z)).ToArray();
 
-    /// <summary>Density edits remove detached fill 1–40 components from their proposed result. Neighbours see the whole
-    /// selection's proposed values, even when Compute visits only one slab. Masks and zero-strength soft edges stay put.
+    /// <summary>Density edits remove detached fill 1–127 components and multi-layer sub-isosurface fringes from their
+    /// proposed result. Neighbours see the whole selection's proposed values, even when Compute visits only one slab. Masks
+    /// and zero-strength soft edges stay put.
     /// With <paramref name="emptyCells"/>, a cell the edit empties keeps its material at fill 0, as the game and Kiln leave
     /// it, and an empty cell the edit empties or whose cell below it changes gets <see cref="EmptyCellMaterial"/> of the
     /// result (right above ground: the ground's material; touching nothing: plain air), so <see cref="RepairGround"/>
