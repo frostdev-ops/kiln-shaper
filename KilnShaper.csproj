@@ -8,7 +8,7 @@
   <PropertyGroup>
     <KilnModId>kiln-shaper</KilnModId>
     <KilnModName>Kiln Shaper</KilnModName>
-    <Version>1.4.1</Version>
+    <Version>1.5.0</Version>
     <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo.</Description>
     <Authors>Frostdev</Authors>
     <!-- The wand's picture is the mod's icon (kiln.mod.json "icon"): Kiln's menus show it, and Shaper mode's badge draws it
