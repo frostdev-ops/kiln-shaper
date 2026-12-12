@@ -132,7 +132,7 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
         }
         // Notices are for the affected player, not only editor users or people with Shaper mode on.
         while (notices.TryDequeue(out var notice))
-            if (Ui.Available) Hud.Toast(notice.Text, ToastKind.Warning);
+            if (Ui.Available) Hud.Toast(notice.Text, ToastKind.Warning, KilnShaper.Client.ShaperUiMotion.ReadSeconds(notice.Text));
     }
     private void Frame(RenderFrameEvent frame)
     {

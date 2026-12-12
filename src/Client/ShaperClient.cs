@@ -120,7 +120,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>Runs work on the client main thread (tests run it at once).</summary>
     internal Action<Action> Post { get; init; } = a => GameClient.Post(a);
     /// <summary>Warnings the player must see ("couldn't take the mouse"); tests record them.</summary>
-    internal Action<string> Alert { get; init; } = t => Hud.Toast(t, ToastKind.Warning);
+    internal Action<string> Alert { get; init; } = t => Hud.Toast(t, ToastKind.Warning, ShaperUiMotion.ReadSeconds(t));
     /// <summary>Milliseconds, for the retries and the waiting toast (tests drive it).</summary>
     internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
     /// <summary>The game's language as the player reads it (Kiln's <c>Game.Language</c>; tests set it).</summary>
@@ -488,7 +488,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             case "off": SwitchMode(false); break;
         }
         if (toastResults.Remove(r.Id)) Info(r.Text);
+        bool ourTurn = turnRequests.ContainsKey(r.Id);
         TurnAnswered(r.Id, r.Ok, r.Text);
+        if (!ourTurn && r.Ok && r.Data.Get(Ops.ClipboardOperation.TurnedKey) is not null) TurnedElsewhere();
         bool wasWaiting = staged.HasPreview && !staged.Ready;
         staged.Answer(r.Id, r.Ok, r.Data);
         if (wasWaiting && staged.Ready) Info(r.Text + " " + ShaperLocale.Get("toasts.preview_ready_keys"));
@@ -830,6 +832,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         SettleTurns();
     }
 
+    /// <summary>1.5.1: the clipboard turned or mirrored without R or M: <c>//rotate</c> or <c>//flip</c> typed in chat (the server
+    /// sends the command's answer here too) or the panel's chips. A paste preview on screen is built again just as after R
+    /// (Enter waits for it); the answer itself is already in chat or the panel, so nothing more is said when none shows.</summary>
+    private void TurnedElsewhere()
+    {
+        turnedSinceRebuild = true;
+        turnSaid = "";
+        SettleTurns();
+    }
+
     /// <summary>Every tick and after each answer: drops turns whose answer never came, then rebuilds (at once, or when the gap
     /// since the last rebuild has passed) once no turn is in flight.</summary>
     internal void SettleTurns()
@@ -865,7 +877,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         bool rebuilt = false;
         if (panel is { } p) Safe(() => rebuilt = p.ClipboardTurned());
-        if (!rebuilt) Info(said);
+        if (!rebuilt && !string.IsNullOrWhiteSpace(said)) Info(said);
     }
 
     private void ApplyStaged()
@@ -1106,7 +1118,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private static void Info(string text)
     {
-        if (!string.IsNullOrWhiteSpace(text)) Hud.Toast(text, ToastKind.Info);
+        if (!string.IsNullOrWhiteSpace(text)) Hud.Toast(text, ToastKind.Info, ShaperUiMotion.ReadSeconds(text));
     }
 
     private void Safe(Action a)

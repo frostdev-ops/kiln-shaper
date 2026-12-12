@@ -8,6 +8,11 @@ internal static class ShaperUiMotion
     public static float Progress(long now, long start, long duration) => Ease((float)((double)(now - start) / Math.Max(1, duration)));
     public static float ToastAlpha(long age, long show, long fade) => age < 0 || age > show ? 0 :
         Math.Min(Ease((float)age / TextMs), Ease((float)(show - age) / fade));
+    /// <summary>1.5.1: how long a message stays up, in seconds: long enough to read (about 14 characters a second after a
+    /// moment to notice it), never under <paramref name="least"/> and never over 15. A copy's answer with its notes ("2 large
+    /// game pieces were left out...") gets the time it needs; a short one keeps the usual time.</summary>
+    public static double ReadSeconds(string? text, double least = 4) =>
+        Math.Clamp(1.5 + (text?.Length ?? 0) / 14.0, least, Math.Max(least, 15));
     public static float NearestAngle(float current, float target) => current + ((target - current) % 360 + 540) % 360 - 180;
 }
 

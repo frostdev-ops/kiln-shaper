@@ -17,19 +17,25 @@ public static class ShaperModeText
 }
 
 /// <summary>Shaper's one toast (panel-fix): short, drawn under the mode badge, and a newer one replaces the older one (Kiln's
-/// toasts stack). Shown <see cref="ShowMs"/>, fading out over the last <see cref="FadeMs"/>. Any thread.</summary>
+/// toasts stack). Shown <see cref="ShowMs"/>, or longer for a long message (1.5.1: <see cref="ShowMsFor"/>), fading out
+/// over the last <see cref="FadeMs"/>. Any thread.</summary>
 public sealed class ShaperToastSlot
 {
     public const long ShowMs = 1800, FadeMs = ShaperUiMotion.TextMs;
     private readonly object gate = new();
     private string? text;
-    private long at;
+    private long at, show = ShowMs;
+
+    /// <summary>1.5.1: how long <paramref name="message"/> stays: <see cref="ShowMs"/>, or the time to read it (about 14
+    /// characters a second) when that is longer, at most 15 s.</summary>
+    public static long ShowMsFor(string message) => Math.Clamp(message.Length * 1000L / 14, ShowMs, 15_000);
 
     /// <summary>Shows <paramref name="message"/> from <paramref name="now"/> (ms), replacing the one showing. Blank: nothing.</summary>
     public void Show(string? message, long now)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
-        lock (gate) (text, at) = (message.Trim(), now);
+        message = message.Trim();
+        lock (gate) (text, at, show) = (message, now, ShowMsFor(message));
     }
 
     /// <summary>The toast showing at <paramref name="now"/> and its opacity (1, then fading to 0); null when none.</summary>
@@ -39,8 +45,8 @@ public sealed class ShaperToastSlot
         {
             if (text is null) return null;
             long age = now - at;
-            if (age < 0 || age > ShowMs) return null;
-            return (text, ShaperUiMotion.ToastAlpha(age, ShowMs, FadeMs));
+            if (age < 0 || age > show) return null;
+            return (text, ShaperUiMotion.ToastAlpha(age, show, FadeMs));
         }
     }
 }

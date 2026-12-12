@@ -42,6 +42,14 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         async Task Read(OperationContext c, AreaObjectUse use) => warmed.AddOrUpdate(c, await AreaObjects.PickAsync(c, Props, use));
     }
     private const string PreviewKey = "m11.clipboard.preview";
+
+    /// <summary>1.5.1: in the answer to a turn or mirror (R, M, the panel's chips, <c>//rotate</c> and <c>//flip</c> typed in
+    /// chat): the clipboard changed, so a paste preview on the player's screen is built again (a chat command's answer goes
+    /// to the client for it, <c>ShaperServer.ToClient</c>).</summary>
+    public const string TurnedKey = "clipboard.turned";
+
+    // The paste's source revision a preview was made from (a paste only; other operations don't read the clipboard).
+    private long ClipboardRevision(OperationContext ctx) => Id == "paste" ? (ctx.State.Clipboard as ClipboardStore)?.Revision ?? 0 : 0;
     public override ShaperTabs Tab => ShaperTabs.Clipboard;
     public override string Usage => Id switch
     {
@@ -75,6 +83,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     saved.Flags != (ctx.Request.Flags & ~RequestFlags.Preview) || saved.Selection != SelectionKey(ctx) ||
                     !saved.Args.SequenceEqual(Arguments(ctx.Args)))
                     throw new TextArgumentException(TextRef.Of("ops.clipboard.preview_expired"));
+                // 1.5.1: the clipboard turned (//rotate, //flip typed in chat, the panel's chips) or changed after the paste was
+                // previewed: the frozen plan would place the old one.
+                if (saved.ClipboardRevision != ClipboardRevision(ctx))
+                    throw new TextArgumentException(TextRef.Of("ops.clipboard.preview_clipboard_changed"));
                 prepared = saved.Work;
                 // Rights may have changed since preview. Never let a frozen plan bypass a revoked prop right.
                 if (!ctx.Grant.Props && (prepared.Edit?.PropsToPlace.Count > 0 || prepared.Edit?.PropsToRemove.Count > 0))
@@ -236,7 +248,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 ClipboardStore.Put(ctx, turned, w.Offset);
                 if (w.Action == "flip" && ctx.Args.NamedOr("axis", 0) is null)
                     ctx.State.Extra["m11.mirror.next"] = !(ctx.State.Extra.GetValueOrDefault("m11.mirror.next") is true);
-                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.turned", OperationText.Name(this, ctx.Language)) + w.Note + MirrorNote(turned, ctx.Language));
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.turned", OperationText.Name(this, ctx.Language)) + w.Note + MirrorNote(turned, ctx.Language),
+                    data: new ShaperArgs().Set(TurnedKey, 1));
             }
             if (w.Edit is null)
             {
@@ -293,7 +306,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 int sent = await KernelOperation.SendPreview(ctx, plan, touched: w.Action == "paste", removedObjects: markers);
                 string token = Guid.NewGuid().ToString("N");
                 ctx.State.Extra[PreviewKey] = new Saved(token, Id, Arguments(ctx.Args), ctx.Request.Flags & ~RequestFlags.Preview,
-                    ctx.Request.Seed, SelectionKey(ctx), Environment.TickCount64 + 30_000, w);
+                    ctx.Request.Seed, SelectionKey(ctx), Environment.TickCount64 + 30_000, w, ClipboardRevision(ctx));
                 data.Set("faces", sent).Set("preview.token", token);
                 // M3 binds preview.token from marker results, including cell-only surface previews.
                 PreviewMarkers.Box(w.Footprint, ctx.World, OperationText.Name(this, ctx.Language), data);
@@ -518,7 +531,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     };
     private static KeyValuePair<string, string>[] Arguments(ShaperArgs args) => args.Items.Where(p => p.Key != "preview.token").OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
     private static string SelectionKey(OperationContext ctx) => ctx.Request.Selection?.ToString() ?? $"held:{ctx.State.Revision}";
-    private sealed record Saved(string Token, string Op, KeyValuePair<string, string>[] Args, RequestFlags Flags, long Seed, string Selection, long Expires, Work Work);
+    private sealed record Saved(string Token, string Op, KeyValuePair<string, string>[] Args, RequestFlags Flags, long Seed, string Selection, long Expires, Work Work,
+        long ClipboardRevision);
     private sealed class Work(string action, CellBox readBox, CellBox footprint, CellClipboard? clipboard, PlacedProp[] originals,
         SCellPos step, int count, bool air, SPasteMode mode, string note, SCellPos? offset)
     {

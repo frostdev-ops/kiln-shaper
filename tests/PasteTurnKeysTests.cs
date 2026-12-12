@@ -165,6 +165,39 @@ public sealed class PasteTurnKeysTests
         Assert.Equal("turned-plan", transport.Requests[^1].Args.GetString("preview.token"));
     }, withPanel: false);
 
+    /// <summary>1.5.1: <c>//rotate</c> or <c>//flip</c> typed in chat: the server sends the command's answer to the client too
+    /// (<see cref="KilnShaper.Ops.ClipboardOperation.TurnedKey"/>), and a staged paste preview is built again as after R.</summary>
+    [Fact]
+    public void A_turn_typed_in_chat_previews_a_staged_paste_again() => Client((client, transport, _) =>
+    {
+        var first = StagedPaste(client, transport);
+        int sent = transport.Requests.Count;
+        client.OnResult(new(0x8000_0001u, "rotate", true, 0, 0, "Turn: the copied blueprint is ready.",
+            new ShaperArgs().Set(KilnShaper.Ops.ClipboardOperation.TurnedKey, 1)));
+        Assert.Equal(sent + 1, transport.Requests.Count);
+        var again = transport.Requests[^1];
+        Assert.Equal("paste", again.Op);
+        Assert.True((again.Flags & RequestFlags.Preview) != 0);
+        Assert.False(again.Args.Has("preview.token"));
+        Assert.Equal(first.Seed, again.Seed);
+        // The new preview, once ready, is what Enter places.
+        client.OnResult(new(again.Id, "paste", true, 0, 0, "Ready.", new ShaperArgs().Set("preview.token", "turned-plan")));
+        typeof(ShaperClient).GetMethod("ApplyStaged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(client, null);
+        Assert.Equal("turned-plan", transport.Requests[^1].Args.GetString("preview.token"));
+    }, withPanel: false);
+
+    [Fact]
+    public void A_turn_typed_in_chat_rebuilds_the_panel_paste_preview_and_an_answer_without_the_mark_does_not() => Client((client, transport, panel) =>
+    {
+        panel.Rebuilds = true;
+        client.OnResult(new(0x8000_0002u, "set", true, 0, 0, "Done.", ShaperArgs.Empty));
+        Assert.Equal(0, panel.Turned);
+        client.OnResult(new(0x8000_0003u, "flip", true, 0, 0, "Mirror: the copied blueprint is ready.",
+            new ShaperArgs().Set(KilnShaper.Ops.ClipboardOperation.TurnedKey, 1)));
+        Assert.Equal(1, panel.Turned);
+        Assert.False(client.ClipboardTurnPending);
+    });
+
     [Fact]
     public void The_stager_only_restages_a_paste()
     {

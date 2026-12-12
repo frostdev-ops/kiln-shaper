@@ -90,10 +90,14 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     // 2026-12-04): trees, bushes, plants and mushrooms (Scatter_Loot_*), rocks and ore (Loot_Node_*), loose pickups,
     // world chests, furniture and ruins (Props_*, Buildings_*, Dummy_Prop_*, dungeons_*), flower pots, stations and
     // crops (T1_ to T9_, Craftingstation_*). Not Scatter_VFX_* (weather and birds), spawn points, zones, labels or traps.
+    // 1.5.1: the game's own landmark pieces, plain models with a collider and nothing else (kfc dump of 12-11, 19
+    // templates): the crescent crown of every Elixir Well's entry tower (Elixir_Well_Prop), the statues and the lore
+    // monolith. Their names start with no family above, so a copy skipped them without a word (player report 12-11).
     private static readonly string[] WorldFamilies =
     [
         "Scatter_Loot_", "Loot_", "LootChest_", "LootPickup_", "Props_", "Buildings_", "Dummy_Prop_", "dungeons_",
         "Flower_Pot_", "Craftingstation_",
+        "Elixir_Well_Prop", "Ancient_Deco_", "Ancients_Deco_", "Desert_Deco_", "Underworld_Deco_", "Ancients_Lore_Monolith_",
     ];
 
     /// <summary>s8-1218 (main, 12-04): the game's families (Kiln 32.18 <c>TemplateInfo.Family</c>) that are clearly not a

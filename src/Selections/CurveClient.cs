@@ -24,7 +24,7 @@ public sealed class CurveClientFeature : IShaperClientFeature
 
     /// <summary>The mod's constructor (found by <see cref="ShaperFeatures.StartClient"/>).</summary>
     public CurveClientFeature(ModContext context, IShaperSession session, Func<bool> modeActive)
-        : this(session, modeActive, t => Hud.Toast(t, ToastKind.Info), t => Hud.Toast(t, ToastKind.Warning)) { }
+        : this(session, modeActive, t => Hud.Toast(t, ToastKind.Info, KilnShaper.Client.ShaperUiMotion.ReadSeconds(t)), t => Hud.Toast(t, ToastKind.Warning, KilnShaper.Client.ShaperUiMotion.ReadSeconds(t))) { }
 
     /// <summary>Tests: their own toasts.</summary>
     internal CurveClientFeature(IShaperSession session, Func<bool> modeActive, Action<string> info, Action<string> warn)

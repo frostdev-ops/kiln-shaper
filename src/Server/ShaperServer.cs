@@ -2,6 +2,7 @@ using Kiln;
 using GameClient = Kiln.Client;
 using KilnShaper.CommandLine;
 using KilnShaper.Operations;
+using KilnShaper.Ops;
 using KilnShaper.Protocol;
 
 namespace KilnShaper.Server;
@@ -60,6 +61,27 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     /// <summary>Tests: overrides <see cref="Commands.DoubledPrefixAvailable"/> during command registration and logging.</summary>
     internal Func<bool> IsDoubledPrefixAvailable { get; init; } = () => Commands.DoubledPrefixAvailable;
+
+    /// <summary>Tests: where <see cref="Answer"/> puts a long answer in the player's chat (<see cref="AlsoToChat"/>).</summary>
+    internal Action<EntityId, string> TellChat { get; init; } = (player, text) => { if (Chat.Available) Chat.Tell(player, text); };
+
+    /// <summary>1.5.1: a long answer of several sentences to a panel or Shaper-mode edit, copy or Blueprint save (a copy with
+    /// its notes on what was left out, a cut that names the command to go ahead) also goes to the player's chat, where it
+    /// stays to read; the toast fades. Never a preview's answer or a brush stroke's (they come often), a list or help page
+    /// the panel shows itself, or a short answer. A chat command's answer is already in chat.</summary>
+    internal static bool AlsoToChat(ShaperRequest request, OperationTraits traits, OperationOutcome outcome) =>
+        (request.Flags & RequestFlags.Preview) == 0 && (traits & OperationTraits.Brush) == 0 &&
+        (request.Op == "copy" || (traits & OperationTraits.Edits) != 0 || (request.Op == "schem" && (traits & OperationTraits.NeedsSelection) != 0)) &&
+        outcome.Text.Length >= ChatAnswerLength && outcome.Text.Trim().Contains(". ");
+
+    private static OperationTraits TraitsOf(IShaperOperation op, ShaperRequest request)
+    {
+        try { return op.TraitsFor(request); }
+        catch (ArgumentException) { return op.Traits; }
+    }
+
+    /// <summary>The shortest answer <see cref="AlsoToChat"/> puts in chat.</summary>
+    internal const int ChatAnswerLength = 100;
 
     /// <summary>Delivers a message to the hosting game's own client half (on the client main thread), or null.</summary>
     public Action<object>? LocalClient { get; set; }
@@ -158,6 +180,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             SendTo(caller.Player, new ShaperResult(request.Id, request.Op, true, outcome.CellsChanged, outcome.JournalId, outcome.Text,
                 outcome.Data ?? ShaperArgs.Empty));
         else SendTo(caller.Player, new ShaperRefusal(request.Id, request.Op, outcome.Code, outcome.Text));
+        if (Registry.TryGet(request.Op, out var op) && AlsoToChat(request, TraitsOf(op, request), outcome)) TellChat(caller.Player, outcome.Text);
     }
 
     /// <summary>Runs a request through the pipeline, keeping the kept-area list per world and saved.</summary>
@@ -384,7 +407,8 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     /// <summary>Whether a command's result has to reach the player's client half.</summary>
     internal static bool ToClient(OperationOutcome outcome) =>
-        outcome.Ok && (outcome.Data?.Get(WandOperation.ModeKey) is not null || outcome.Data?.Get(ClientCommand.Key) is not null);
+        outcome.Ok && (outcome.Data?.Get(WandOperation.ModeKey) is not null || outcome.Data?.Get(ClientCommand.Key) is not null ||
+            outcome.Data?.Get(ClipboardOperation.TurnedKey) is not null);
 
     // ---- events ----
 

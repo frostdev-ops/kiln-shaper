@@ -1971,6 +1971,10 @@
       "resized_kept_other": "{0:N0} resized objects stayed where they are: this server can't place objects at a different size.",
       "resized_left_out_one": "{0:N0} resized object was left out: this server can't place objects at a different size.",
       "resized_left_out_other": "{0:N0} resized objects were left out: this server can't place objects at a different size.",
+      // a copy: a large game piece (an Elixir Well tower's crown, a tall statue) whose model reaches into the area from the
+      // point it stands on outside it; Shaper takes an object by that point
+      "reach_left_out_one": "{0:N0} large game piece was left out: it reaches into the area, but the point it stands on is outside it (often far below). Select down to that point to copy it.",
+      "reach_left_out_other": "{0:N0} large game pieces were left out: they reach into the area, but the points they stand on are outside it (often far below). Select down to those points to copy them.",
       "emptied_one": "Removing {0:N0} container takes the items in it too; Undo brings the items back.",
       "emptied_other": "Removing {0:N0} containers takes the items in them too; Undo brings the items back.",
       "copied_empty": "Containers are copied empty; their items stay in the originals.",
@@ -2096,6 +2100,8 @@
       "bad_direction": "Choose east, west, north, south, up or down.",
       "bad_angle": "An object has an invalid turn angle.",
       "preview_expired": "That preview expired or changed. Preview the blueprint again.",
+      // 1.5.1: Enter on a paste preview after the clipboard turned (//rotate, //flip typed in chat)
+      "preview_clipboard_changed": "The clipboard turned or changed after this preview, so nothing was placed. Wait for the new preview, then place it.",
       "bad_action": "Choose copy, cut, paste, turn, mirror, stack or move.",
       "temporary_objects": "Objects are kept in the world. Turn off Temporary or leave objects out.",
       "ready_to_turn": "Ready to turn the copied blueprint.",

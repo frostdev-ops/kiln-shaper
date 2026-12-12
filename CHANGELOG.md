@@ -2,8 +2,8 @@
 
 ## 1.5.1: T tells you to hold the Shaper Wand, and R, M and Q + wheel move the paste preview
 
-Needs Kiln 0.2.0-dev.32.23 or newer, as 1.5.0. Update every player's game. The server can stay on 1.5.0, unless it is
-set to turn away players whose mod versions differ from its own: then update it too.
+Needs Kiln 0.2.0-dev.32.23 or newer, as 1.5.0. Update both the server and every player's game: the copy, chat and
+`//rotate` fixes below are the server's (a 1.5.1 game on a 1.5.0 server gets the rest).
 
 - **Pressing `T` without the Shaper Wand now says what to do.** Since 1.5.0, `T` turns Shaper mode on only while you hold
   the Shaper Wand, and without it the key did nothing at all. It now shows "Hold the Shaper Wand to use Shaper mode (type
@@ -17,6 +17,21 @@ set to turn away players whose mod versions differ from its own: then update it 
   placing the old one. `Q` + wheel moves the preview up or down instead of hiding it (a fast wheel asks the server a few
   times a second, so `Enter` waits for the last move). With no preview showing, `R` and `M` say that the copy was turned.
   Thanks to AlphaNovaLight for the report.
+- **A copy now takes the game's own landmark pieces, and says when one is out of reach.** Copying a Shroud Elixir Well's
+  entry tower brought the pillars and the spiked log but not the spiky crescent crown on top, without a word. The crown
+  (and the game's big statues and the lore monolith) is a game object whose name Shaper didn't count as an object, so
+  every area edit passed over it like the world's hidden logic. Copy, cut, move, Blueprint save and `//set air` now take
+  them like any other object. Shaper takes an object by the point it stands on, and the crown's point is 43 m below it,
+  near the well's floor: a copy of only the tower's top now says "1 large game piece was left out ... Select down to that
+  point to copy it". Thanks to the player who sent the screenshots.
+- **Long answers stay up longer and also go to chat.** A copy's answer with its notes (what was left out and why) faded
+  after 4 seconds, too soon to read. Messages now stay up for as long as they take to read (up to 15 seconds), and a long
+  answer of several sentences to a copy, Blueprint save or edit from Shaper mode or the panel is also put in your chat.
+  Short answers, previews and brush strokes stay out of chat.
+- **`//rotate` and `//flip` typed in chat now turn a paste preview you can see.** They turned the copy on the server, but
+  the preview on screen kept the old one, and `Enter` placed it unturned. The preview is now built again from the turned
+  copy, as after `R` or `M`; and if `Enter` reaches the server before the new preview, it places nothing and says "The
+  clipboard turned or changed after this preview".
 
 ## 1.5.0: survival costs, paths, clear cube, wand gate, smooth fix, and terrain=no blueprints
 

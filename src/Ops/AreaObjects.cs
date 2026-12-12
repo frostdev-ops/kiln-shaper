@@ -3,6 +3,7 @@ using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 
 namespace KilnShaper.Ops;
 
@@ -62,8 +63,32 @@ internal static class AreaObjects
     public static AreaObjectPick Pick(OperationContext ctx, IPropWorld world, AreaObjectUse use)
     {
         if (!Wanted(ctx) || ctx.Selection is not { } selection) return AreaObjectPick.None;
-        return Classify(ctx, world, use, world.Query(selection.Bounds).Where(p => selection.Contains(ctx.World.CellOf(p.Position))).ToArray());
+        var found = Find(ctx, world, selection, use, out int reaching);
+        return WithReach(ctx, Classify(ctx, world, use, found), reaching);
     }
+
+    /// <summary>The objects whose point is in the selection. A copy (copy, repeat, Blueprint save) also counts the
+    /// landmark pieces whose model reaches into it from a point outside it (<see cref="LandmarkReach"/>): it leaves them out
+    /// like every object outside the area, and says so, as nothing on screen shows the point they stand on.</summary>
+    private static PlacedProp[] Find(OperationContext ctx, IPropWorld world, ISelection selection, AreaObjectUse use, out int reaching)
+    {
+        reaching = 0;
+        if (use != AreaObjectUse.Copy || !ctx.Grant.Props)
+            return world.Query(selection.Bounds).Where(p => selection.Contains(ctx.World.CellOf(p.Position))).ToArray();
+        var inside = new List<PlacedProp>();
+        foreach (var p in world.Query(LandmarkReach.SearchBox(selection.Bounds, ctx.World.CellSize)))
+        {
+            if (selection.Contains(ctx.World.CellOf(p.Position))) inside.Add(p);
+            else if (Candidate(world, p) && LandmarkReach.ReachesInto(p, selection.Bounds, ctx.World)) reaching++;
+        }
+        return inside.ToArray();
+    }
+
+    private static AreaObjectPick WithReach(OperationContext ctx, AreaObjectPick pick, int reaching) => reaching == 0 ? pick : pick with
+    {
+        Note = pick.Note + Sentence(reaching, ShaperLocale.In(ctx.Language, "ops.objects.reach_left_out_one", reaching),
+            ShaperLocale.In(ctx.Language, "ops.objects.reach_left_out_other", reaching)),
+    };
 
     /// <summary>perf-mod: <see cref="Pick"/>, with each object's settings and contents read over ticks (at most four times
     /// <see cref="ShaperServerSettings.EditObjectsPerTick"/> objects a tick, within the edit's time), so an area with
@@ -71,7 +96,7 @@ internal static class AreaObjects
     public static async Task<AreaObjectPick> PickAsync(OperationContext ctx, IPropWorld world, AreaObjectUse use)
     {
         if (!Wanted(ctx) || ctx.Selection is not { } selection) return AreaObjectPick.None;
-        var found = world.Query(selection.Bounds).Where(p => selection.Contains(ctx.World.CellOf(p.Position))).ToArray();
+        var found = Find(ctx, world, selection, use, out int reaching);
         var identity = new Dictionary<EntityId, PropIdentityState>();
         var items = new Dictionary<EntityId, int?>();
         if (ctx.Grant.Props && !(use == AreaObjectUse.Remove && (ctx.Request.Flags & RequestFlags.Temporary) != 0))
@@ -85,8 +110,8 @@ internal static class AreaObjects
                 items[p.Entity] = world.ItemsInside(p.Entity);
             }
         }
-        return Classify(ctx, world, use, found,
-            e => identity.TryGetValue(e, out var s) ? s : world.IdentityState(e), e => items.TryGetValue(e, out var n) ? n : world.ItemsInside(e));
+        return WithReach(ctx, Classify(ctx, world, use, found,
+            e => identity.TryGetValue(e, out var s) ? s : world.IdentityState(e), e => items.TryGetValue(e, out var n) ? n : world.ItemsInside(e)), reaching);
     }
 
     /// <summary>Whether the rule looks at an object at all: not an altar, and a template the server knows to place.</summary>

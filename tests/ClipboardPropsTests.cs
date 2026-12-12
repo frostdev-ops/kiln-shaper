@@ -234,12 +234,41 @@ public sealed class ClipboardPropsTests
         Assert.NotNull(KilnShaper.Preview.PreviewMarker.Read(preview.Data!));
         string token = preview.Data!.GetString("preview.token");
         f.World.Cells[new(8, 0, 0)] = Voxel.Of(12);
-        await f.Run("rotate", "90");
         var result = await f.Run("paste", "at=8,0,0", "preview.token=" + token);
         Assert.True(result.Ok, result.Text);
         Assert.Equal(Voxel.Of(12), f.World.Cells[new(8, 0, 0)]);
         Assert.Equal(Voxel.Of(9), f.World.Cells[new(9, 0, 0)]);
         Assert.False((await f.Run("paste", "at=8,0,0", "preview.token=" + token)).Ok);
+    }
+
+    /// <summary>1.5.1: a turn or mirror after the paste preview (<c>//rotate</c> typed in chat, which the client's R tracking
+    /// never sees) makes the frozen plan stale: Enter is refused in words and places nothing, and the new preview places
+    /// the turned clipboard. The answer to the turn carries <see cref="ClipboardOperation.TurnedKey"/>, so a chat command's
+    /// answer goes to the client too, which builds the preview again.</summary>
+    [Theory]
+    [InlineData("rotate", "90")]
+    [InlineData("flip", "east-west")]
+    public async Task A_turn_after_the_paste_preview_refuses_the_old_plan(string op, string arg)
+    {
+        var f = new ClipboardFixture();
+        await f.Select(0, 0, 0, 1, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(9);
+        await f.Run("copy");
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
+        string token = preview.Data!.GetString("preview.token");
+        var turned = await f.Run(op, arg);
+        Assert.True(turned.Ok, turned.Text);
+        Assert.NotNull(turned.Data?.Get(ClipboardOperation.TurnedKey));
+        Assert.True(KilnShaper.Server.ShaperServer.ToClient(turned));
+        int jobs = f.World.Jobs.Count;
+        var stale = await f.Run("paste", "at=8,0,0", "preview.token=" + token);
+        Assert.False(stale.Ok);
+        Assert.Contains("turned or changed", stale.Text);
+        Assert.Equal(jobs, f.World.Jobs.Count);
+        // A preview made after the turn places it.
+        var again = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
+        Assert.True((await f.Run("paste", "at=8,0,0", "preview.token=" + again.Data!.GetString("preview.token"))).Ok);
     }
 
     [Fact]
