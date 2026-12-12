@@ -99,6 +99,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private bool modeSuspended;
     private long resumeAt, modeOffToastAt = -1, playHudSeenAt;
     private const long ResumeRetryMs = 250, ModeOffToastMs = 60_000, PlayHudFreshMs = 250;
+    // 1.5.1: when the wand reminder (T without the wand) last showed; one reminder stays up as long as Kiln shows a toast (4 s).
+    private long? modeKeyHintAt;
+    internal const long ModeKeyHintGapMs = 4_000;
     /// <summary>Begins Shaper mode's input (Kiln's tool input; null where there is none). Tests fake it.</summary>
     internal Func<ToolInputOptions, IModeInput?> BeginSession { get; init; } = ShaperInput.Begin;
     /// <summary>Whether Kiln can hold the game's evade during Shaper mode (client.game_input); tests replace it.</summary>
@@ -499,22 +502,47 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     // ---- Shaper mode ----
 
-    /// <summary>Whether the mode hotkey (T) may fire and take the key from the game: always while Shaper mode is already
-    /// on (so T always leaves the mode); otherwise only while connected, permitted and holding the Shaper Wand (so T never
-    /// triggers or gets stolen during normal gameplay, without the wand, or while holding another item).</summary>
+    /// <summary>Whether the mode hotkey (T) may turn Shaper mode on and take the key from the game: always while Shaper mode
+    /// is already on (so T always leaves the mode); otherwise only while connected, permitted and holding the Shaper Wand (so
+    /// T never switches the mode or gets stolen during normal gameplay, without the wand, or while holding another item).</summary>
     internal bool ModeKeyAllowed() => modeOn || (Connected && grant.CanUse && hands?.Held == true);
 
-    /// <summary>Keeps the mode key's <see cref="KeyBinding.Enabled"/> in sync with <see cref="ModeKeyAllowed"/> so Kiln's
-    /// input dispatcher lets T pass straight through to the game whenever the wand is not held and Shaper mode is off.</summary>
+    /// <summary>Keeps the mode key's <see cref="KeyBinding.Consume"/> in sync with <see cref="ModeKeyAllowed"/>: Kiln's input
+    /// dispatcher lets T pass straight through to the game whenever the wand is not held and Shaper mode is off. The binding
+    /// itself stays enabled (1.5.1), so a press without the wand still reaches <see cref="ToggleMode"/> and can say why nothing
+    /// happened (<see cref="HintWand"/>); a disabled binding never fires.</summary>
     internal void SyncModeKey()
     {
-        if (modeKey is { } key) key.Enabled = ModeKeyAllowed();
+        if (modeKey is { } key) key.Consume = ModeKeyAllowed();
     }
 
+    /// <summary>The mode key was pressed: with the wand in hand (or in Shaper mode) it switches the mode; without it, it only
+    /// reminds the player of the wand (<see cref="HintWand"/>) and the game keeps the key.</summary>
     internal void ToggleMode()
     {
-        if (!modeOn && !ModeKeyAllowed()) return;
+        if (!modeOn && !ModeKeyAllowed())
+        {
+            SyncModeKey(); // Kiln reads Consume as this returns: a wand put away since the last tick must not keep this T
+            HintWand();
+            return;
+        }
         SwitchMode(!modeOn);
+        // Kiln reads Consume after this handler returns: this very press is Shaper's (the one that leaves the mode must not
+        // reach the game as a T); the next client tick syncs it again.
+        if (modeKey is { } key) key.Consume = true;
+    }
+
+    /// <summary>The mode key's wand reminder: a short toast, at most once per <see cref="ModeKeyHintGapMs"/> (a key held down
+    /// repeats without pressing again, so one press is one toast at most). Only where the words are true: on a Shaper server
+    /// whose grant lets the player use Shaper. Anywhere else (not on a Shaper server, no permission) T stays silent and goes to
+    /// the game, as in 1.5.0.</summary>
+    internal void HintWand()
+    {
+        if (!Connected || !grant.CanUse) return;
+        long now = Clock();
+        if (modeKeyHintAt is { } at && now - at < ModeKeyHintGapMs) return;
+        modeKeyHintAt = now;
+        Toast(ShaperLocale.Get("toasts.mode_key_needs_wand"));
     }
 
     /// <summary>The player turns Shaper mode on or off (T, /sh mode): a short toast says what clicks do now.</summary>

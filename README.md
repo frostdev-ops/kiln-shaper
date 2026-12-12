@@ -31,8 +31,8 @@
 ## What you can do
 
 Kiln Shaper brings the tools players know from WorldEdit in Minecraft and Advanced Terrain Edit in Enshrouded, without
-patching the game: every change goes through Kiln, so it keeps working when Enshrouded updates. Press <kbd>T</kbd> in
-game and the world is yours to shape.
+patching the game: every change goes through Kiln, so it keeps working when Enshrouded updates. Take the Shaper Wand in
+hand, press <kbd>T</kbd>, and the world is yours to shape.
 
 ### Select, fill and shape
 
@@ -127,7 +127,8 @@ goes away at the next restart: good for trying things out or for an event.</td>
 1. **Install.** Get the [Kiln launcher](https://frostdev.io/kiln/download), then drop the `kiln-shaper-<version>.kiln`
    file from [Releases](https://github.com/frostdev-ops/kiln-shaper/releases) on it. On a server, install it on the
    server too.
-2. **Turn on Shaper mode.** Press <kbd>T</kbd> in your world, or type `//wand` for a **Shaper Wand** that marks areas.
+2. **Turn on Shaper mode.** Type `//wand` for a **Shaper Wand**, hold it, and press <kbd>T</kbd>. The wand also marks
+   areas on its own. Without the wand in your hand, <kbd>T</kbd> only shows a reminder and the game keeps the key.
 3. **Mark an area.** Left click one corner, right click the opposite corner. Shift and the wheel grow or shrink it.
 4. **Pick a tool.** Hold <kbd>Tab</kbd>, move towards **Fill & replace**, and let go on **Fill**. Pick a material in
    the card. The preview shows up by itself.
@@ -143,7 +144,7 @@ from `kiln/mods/` (a folder wins over a `.kiln` with the same id). Your settings
 mod and are kept.
 
 <table>
-<tr><td width="50%"><img src="docs/readme/guide-1-wand.webp" alt="Step 1: type /sh wand for a Shaper Wand, or press T for Shaper mode"></td><td width="50%"><img src="docs/readme/guide-2-mark-an-area.webp" alt="Step 2: left click corner 1, right click the opposite corner; Shift and the wheel grow or shrink the area"></td></tr>
+<tr><td width="50%"><img src="docs/readme/guide-1-wand.webp" alt="Step 1: type /sh wand for a Shaper Wand, hold it, then press T for Shaper mode"></td><td width="50%"><img src="docs/readme/guide-2-mark-an-area.webp" alt="Step 2: left click corner 1, right click the opposite corner; Shift and the wheel grow or shrink the area"></td></tr>
 <tr><td><img src="docs/readme/guide-3-pick-a-tool.webp" alt="Step 3: hold Tab for the tool ring, move towards a tool and let go"></td><td><img src="docs/readme/guide-4-preview-and-enter.webp" alt="Step 4: pick a material, the preview builds by itself, Enter makes the change and Esc steps back"></td></tr>
 <tr><td><img src="docs/readme/guide-5-undo.webp" alt="Step 5: Ctrl+Z undoes, Ctrl+Y redoes, //undo does the same from chat"></td><td><img src="docs/readme/guide-6-copy-paste-blueprint.webp" alt="Bonus: Ctrl+C copies, R and M turn or mirror, Ctrl+V pastes with a preview, Enter places it, //bp save keeps it as a Blueprint"></td></tr>
 </table>
@@ -443,6 +444,14 @@ give nothing back unless you allow it.
 Ask the server owner.
 
 ## Troubleshooting
+
+### <kbd>T</kbd> does nothing
+
+Shaper mode's key works only while you hold the **Shaper Wand** (and the server lets you use Shaper). Without it you see
+"Hold the Shaper Wand to use Shaper mode (type //wand to get one)" and the game gets the key. Type `//wand`, hold the wand
+(it goes to your bag), then press <kbd>T</kbd>. `/sh wand mode` turns Shaper mode on without the wand, and
+<kbd>T</kbd> always leaves it. If you see no reminder at all, you are not on a server that has Kiln Shaper, or it hasn't
+answered yet, or you lack the `shaper.use` permission; ask the server owner.
 
 ### `//wand` does nothing
 

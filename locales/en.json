@@ -558,6 +558,8 @@
     // T (or the player's key) turns Shaper mode on and off
     "mode_on": "Shaper mode on: clicks shape the world",
     "mode_off": "Shaper mode off: clicks are the game's again",
+    // T without the Shaper Wand in hand does nothing else: say how to get going (//wand is the chat command, keep it)
+    "mode_key_needs_wand": "Hold the Shaper Wand to use Shaper mode (type //wand to get one)",
     "escape": {
       // what Esc just did, a short toast
       "nothing": "Nothing to step back from",
