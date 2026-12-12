@@ -2100,8 +2100,8 @@
       "bad_direction": "Choose east, west, north, south, up or down.",
       "bad_angle": "An object has an invalid turn angle.",
       "preview_expired": "That preview expired or changed. Preview the blueprint again.",
-      // 1.5.1: Enter on a paste preview after the clipboard turned (//rotate, //flip typed in chat)
-      "preview_clipboard_changed": "The clipboard turned or changed after this preview, so nothing was placed. Wait for the new preview, then place it.",
+      // 1.5.1: Enter on a paste preview after the clipboard turned (//rotate, //flip typed in chat) or changed (a new copy, cut or Blueprint load)
+      "preview_clipboard_changed": "The clipboard turned or changed after this preview, so nothing was placed. Wait for the new preview, or preview the paste again.",
       "bad_action": "Choose copy, cut, paste, turn, mirror, stack or move.",
       "temporary_objects": "Objects are kept in the world. Turn off Temporary or leave objects out.",
       "ready_to_turn": "Ready to turn the copied blueprint.",

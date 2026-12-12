@@ -85,7 +85,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     throw new TextArgumentException(TextRef.Of("ops.clipboard.preview_expired"));
                 // 1.5.1: the clipboard turned (//rotate, //flip typed in chat, the panel's chips) or changed after the paste was
                 // previewed: the frozen plan would place the old one.
-                if (saved.ClipboardRevision != ClipboardRevision(ctx))
+                if (saved.Work.SourceRevision != ClipboardRevision(ctx))
                     throw new TextArgumentException(TextRef.Of("ops.clipboard.preview_clipboard_changed"));
                 prepared = saved.Work;
                 // Rights may have changed since preview. Never let a frozen plan bypass a revoked prop right.
@@ -215,7 +215,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             throw new TextArgumentException(TextRef.Of("ops.clipboard.temporary_objects"));
         ClipboardArgs.CheckBox(readBox);
         if (action is "cut") offset = ClipboardArgs.CopyOffset(ctx, readBox);
-        return new(action, readBox, footprint, clipboard, originals, step, count, air, mode, note, offset) { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length };
+        return new(action, readBox, footprint, clipboard, originals, step, count, air, mode, note, offset)
+        { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length, SourceRevision = ClipboardRevision(ctx) };
     }
 
     /// <summary>perf-mod: a paste source whose cells can wait: its size, props and copy offset now (for the footprint),
@@ -306,7 +307,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 int sent = await KernelOperation.SendPreview(ctx, plan, touched: w.Action == "paste", removedObjects: markers);
                 string token = Guid.NewGuid().ToString("N");
                 ctx.State.Extra[PreviewKey] = new Saved(token, Id, Arguments(ctx.Args), ctx.Request.Flags & ~RequestFlags.Preview,
-                    ctx.Request.Seed, SelectionKey(ctx), Environment.TickCount64 + 30_000, w, ClipboardRevision(ctx));
+                    ctx.Request.Seed, SelectionKey(ctx), Environment.TickCount64 + 30_000, w);
                 data.Set("faces", sent).Set("preview.token", token);
                 // M3 binds preview.token from marker results, including cell-only surface previews.
                 PreviewMarkers.Box(w.Footprint, ctx.World, OperationText.Name(this, ctx.Language), data);
@@ -531,8 +532,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     };
     private static KeyValuePair<string, string>[] Arguments(ShaperArgs args) => args.Items.Where(p => p.Key != "preview.token").OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
     private static string SelectionKey(OperationContext ctx) => ctx.Request.Selection?.ToString() ?? $"held:{ctx.State.Revision}";
-    private sealed record Saved(string Token, string Op, KeyValuePair<string, string>[] Args, RequestFlags Flags, long Seed, string Selection, long Expires, Work Work,
-        long ClipboardRevision);
+    private sealed record Saved(string Token, string Op, KeyValuePair<string, string>[] Args, RequestFlags Flags, long Seed, string Selection, long Expires, Work Work);
     private sealed class Work(string action, CellBox readBox, CellBox footprint, CellClipboard? clipboard, PlacedProp[] originals,
         SCellPos step, int count, bool air, SPasteMode mode, string note, SCellPos? offset)
     {
@@ -544,6 +544,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         public Func<CellClipboard>? Deferred { get; init; }
         /// <summary>The objects the source places (a deferred blueprint's, before its cells are made).</summary>
         public int SourceProps { get; init; }
+        /// <summary>1.5.1: the clipboard's revision when the plan was made (a paste only; 0 otherwise): a frozen preview plan is
+        /// refused once the clipboard has another one. Read with the clipboard, not when the preview is saved, which comes ticks
+        /// later: a turn in between would stamp the old plan with the new revision.</summary>
+        public long SourceRevision { get; init; }
         public PlacedProp[] Originals { get; } = originals;
         public SCellPos Step { get; } = step;
         public int Count { get; } = count;

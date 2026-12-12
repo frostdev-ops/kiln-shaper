@@ -460,7 +460,10 @@ public sealed class FakeReplies : IShaperReplies
     public List<(EntityId Player, ShaperSelectionState State)> Selections { get; } = [];
     public void Progress(EntityId player, ShaperProgress progress) => Progresses.Add((player, progress));
     public List<int> PreviewThreads { get; } = [];
-    public void Preview(EntityId player, ShaperPreviewPage page) { Previews.Add((player, page)); PreviewThreads.Add(Environment.CurrentManagedThreadId); }
+    /// <summary>Tests: runs when a preview page goes out, after the plan was made and before it is saved (what another request
+    /// could do in between).</summary>
+    public Action? DuringPreview { get; set; }
+    public void Preview(EntityId player, ShaperPreviewPage page) { Previews.Add((player, page)); PreviewThreads.Add(Environment.CurrentManagedThreadId); DuringPreview?.Invoke(); }
     public void Selection(EntityId player, ShaperSelectionState state) => Selections.Add((player, state));
 }
 

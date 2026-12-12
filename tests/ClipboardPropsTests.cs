@@ -233,6 +233,7 @@ public sealed class ClipboardPropsTests
         Assert.True(preview.Ok, preview.Text);
         Assert.NotNull(KilnShaper.Preview.PreviewMarker.Read(preview.Data!));
         string token = preview.Data!.GetString("preview.token");
+        // 1.5.1: only the world changes after the preview; a turn or a new copy would refuse the token (the tests below).
         f.World.Cells[new(8, 0, 0)] = Voxel.Of(12);
         var result = await f.Run("paste", "at=8,0,0", "preview.token=" + token);
         Assert.True(result.Ok, result.Text);
@@ -269,6 +270,52 @@ public sealed class ClipboardPropsTests
         // A preview made after the turn places it.
         var again = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
         Assert.True((await f.Run("paste", "at=8,0,0", "preview.token=" + again.Data!.GetString("preview.token"))).Ok);
+    }
+
+    /// <summary>1.5.1: a new copy after the paste preview changes the clipboard too: the old plan is refused in words that
+    /// also say to preview again (no new preview comes by itself), and a preview made after places the new copy.</summary>
+    [Fact]
+    public async Task A_new_copy_after_the_paste_preview_refuses_the_old_plan_and_a_new_preview_places_it()
+    {
+        var f = new ClipboardFixture();
+        await f.Select(0, 0, 0, 1, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(9);
+        await f.Run("copy");
+        string token = (await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0")).Data!.GetString("preview.token");
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(6);
+        await f.Run("copy");
+        var stale = await f.Run("paste", "at=8,0,0", "preview.token=" + token);
+        Assert.False(stale.Ok);
+        Assert.Contains("turned or changed", stale.Text);
+        Assert.Contains("preview the paste again", stale.Text);
+        Assert.Empty(f.World.Jobs);
+        var again = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
+        Assert.True((await f.Run("paste", "at=8,0,0", "preview.token=" + again.Data!.GetString("preview.token"))).Ok);
+        Assert.Equal(Voxel.Of(6), f.World.Cells[new(8, 0, 0)]);
+    }
+
+    /// <summary>1.5.1: a turn that lands while the preview is being made (after its plan was read, before it was saved) must not
+    /// stamp the old plan with the new clipboard: the preview's token is refused, not placed.</summary>
+    [Fact]
+    public async Task A_turn_while_the_paste_preview_is_made_still_refuses_that_preview()
+    {
+        var f = new ClipboardFixture();
+        await f.Select(0, 0, 0, 1, 0, 0);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        f.World.Cells[new(1, 0, 0)] = Voxel.Of(9);
+        await f.Run("copy");
+        f.Replies.DuringPreview = () =>
+        {
+            var store = (ClipboardStore)f.Pipe.StateOf(ClipboardFixture.Player).Clipboard!;
+            Assert.True(store.TrySet(store.Value!));   // what a //rotate does to the revision
+        };
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=8,0,0");
+        f.Replies.DuringPreview = null;
+        var stale = await f.Run("paste", "at=8,0,0", "preview.token=" + preview.Data!.GetString("preview.token"));
+        Assert.False(stale.Ok);
+        Assert.Contains("turned or changed", stale.Text);
+        Assert.Empty(f.World.Jobs);
     }
 
     [Fact]

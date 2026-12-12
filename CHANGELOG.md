@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.1: T tells you to hold the Shaper Wand, and R, M and Q + wheel move the paste preview
+## 1.5.1: copy takes the game's landmark pieces, T tells you to hold the Shaper Wand, and R, M and Q + wheel move the paste preview
 
 Needs Kiln 0.2.0-dev.32.23 or newer, as 1.5.0. Update both the server and every player's game: the copy, chat and
 `//rotate` fixes below are the server's (a 1.5.1 game on a 1.5.0 server gets the rest).
@@ -26,12 +26,14 @@ Needs Kiln 0.2.0-dev.32.23 or newer, as 1.5.0. Update both the server and every 
   point to copy it". Thanks to the player who sent the screenshots.
 - **Long answers stay up longer and also go to chat.** A copy's answer with its notes (what was left out and why) faded
   after 4 seconds, too soon to read. Messages now stay up for as long as they take to read (up to 15 seconds), and a long
-  answer of several sentences to a copy, Blueprint save or edit from Shaper mode or the panel is also put in your chat.
-  Short answers, previews and brush strokes stay out of chat.
+  answer of several sentences to a copy, Blueprint save or edit from Shaper mode or the panel is also put in your chat
+  (up to three in a row, then one every four seconds, so a repeating tool can't fill it). Short answers, previews and
+  brush strokes stay out of chat.
 - **`//rotate` and `//flip` typed in chat now turn a paste preview you can see.** They turned the copy on the server, but
   the preview on screen kept the old one, and `Enter` placed it unturned. The preview is now built again from the turned
   copy, as after `R` or `M`; and if `Enter` reaches the server before the new preview, it places nothing and says "The
-  clipboard turned or changed after this preview".
+  clipboard turned or changed after this preview". The same goes for a preview made before a new copy, cut or Blueprint
+  load: preview the paste again.
 
 ## 1.5.0: survival costs, paths, clear cube, wand gate, smooth fix, and terrain=no blueprints
 

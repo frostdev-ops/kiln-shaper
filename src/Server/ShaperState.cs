@@ -110,6 +110,10 @@ public sealed class PlayerShaperState
     /// <summary>Read-only requests (<see cref="Operations.OperationTraits.Read"/>) per minute.</summary>
     public TokenBucket Reads { get; } = new();
 
+    /// <summary>1.5.1: answers also put in this player's chat (<c>ShaperServer.AlsoToChat</c>): a short burst, then one every
+    /// few seconds, so a repeating tool or an admin with no limits can't fill the chat.</summary>
+    public TokenBucket ChatEcho { get; } = new();
+
     /// <summary>Values other lanes keep per player for the session (brush settings, the last paste offset), by key.</summary>
     public Dictionary<string, object> Extra { get; } = new(StringComparer.Ordinal);
 

@@ -1,10 +1,12 @@
 using System.Numerics;
 using Kiln;
+using KilnShaper.Adapters;
 using KilnShaper.Client;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Server;
 using Xunit;
 
@@ -97,6 +99,22 @@ public sealed class LandmarkCopyTests
     }
 
     [Fact]
+    public void A_round_area_is_reached_only_where_it_has_selected_cells()
+    {
+        CoreSelection.Register();
+        var world = new KilnShaper.Tests.Fakes.FakeWorld();
+        var box = new CellBox(0, 0, 0, 10, 10, 10);   // 5 m
+        var cuboid = SelectionFactory.TryCreate(new SelectionWire(SelectionShape.Cuboid, box, 1, []), out var why)!;
+        var sphere = SelectionFactory.TryCreate(new SelectionWire(SelectionShape.Ellipsoid, box, 1, []), out why)!;
+        // The crown's sideways reach (11.9 m) just touches the far corner of the box, which a sphere leaves out.
+        var corner = Piece(1, CrownId, "Elixir_Well_Prop", new(16.8, -40, 16.8));
+        Assert.True(LandmarkReach.ReachesInto(corner, cuboid, world));
+        Assert.False(LandmarkReach.ReachesInto(corner, sphere, world));
+        var middle = Piece(2, CrownId, "Elixir_Well_Prop", new(2.5, -40, 2.5));
+        Assert.True(LandmarkReach.ReachesInto(middle, sphere, world));
+    }
+
+    [Fact]
     public void Messages_stay_up_long_enough_to_read()
     {
         Assert.Equal(4, ShaperUiMotion.ReadSeconds("Copied 12 cells and 1 objects."));
@@ -121,5 +139,18 @@ public sealed class LandmarkCopyTests
         Assert.False(ShaperServer.AlsoToChat(Request("brush"), OperationTraits.Edits | OperationTraits.Brush, OperationOutcome.Done(notes)));
         Assert.False(ShaperServer.AlsoToChat(Request("help"), OperationTraits.Read, OperationOutcome.Done(notes)));
         Assert.False(ShaperServer.AlsoToChat(Request("copy"), OperationTraits.Read, OperationOutcome.Done("Copied 4,096 cells and 3 objects.")));
+    }
+
+    [Fact]
+    public void Answers_in_chat_are_a_short_burst_then_one_every_few_seconds_per_player()
+    {
+        var a = new PlayerShaperState(new EntityId(1));
+        var b = new PlayerShaperState(new EntityId(2));
+        for (int i = 0; i < ShaperServer.ChatEchoBurst; i++) Assert.True(ShaperServer.TakeChatEcho(a, 1_000 + i));
+        Assert.False(ShaperServer.TakeChatEcho(a, 1_100));
+        Assert.False(ShaperServer.TakeChatEcho(a, 4_000));
+        Assert.True(ShaperServer.TakeChatEcho(b, 1_100));                       // another player has their own
+        Assert.True(ShaperServer.TakeChatEcho(a, 1_000 + (long)(ShaperServer.ChatEchoSeconds * 1000) + 100));
+        Assert.False(ShaperServer.TakeChatEcho(a, 1_000 + (long)(ShaperServer.ChatEchoSeconds * 1000) + 200));
     }
 }

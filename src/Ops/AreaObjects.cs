@@ -79,7 +79,7 @@ internal static class AreaObjects
         foreach (var p in world.Query(LandmarkReach.SearchBox(selection.Bounds, ctx.World.CellSize)))
         {
             if (selection.Contains(ctx.World.CellOf(p.Position))) inside.Add(p);
-            else if (Candidate(world, p) && LandmarkReach.ReachesInto(p, selection.Bounds, ctx.World)) reaching++;
+            else if (LandmarkReach.Of(p.TemplateName) is not null && Candidate(world, p) && LandmarkReach.ReachesInto(p, selection, ctx.World)) reaching++;
         }
         return inside.ToArray();
     }

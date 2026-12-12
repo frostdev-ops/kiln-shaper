@@ -83,6 +83,21 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     /// <summary>The shortest answer <see cref="AlsoToChat"/> puts in chat.</summary>
     internal const int ChatAnswerLength = 100;
 
+    /// <summary>The most answers one player gets in chat in a burst, and the seconds each next one takes (the toast still shows
+    /// the rest): a repeating tool, or an admin whose requests have no rate limit, can't fill the chat.</summary>
+    internal const int ChatEchoBurst = 3;
+    internal const double ChatEchoSeconds = 4;
+
+    /// <summary>Whether <paramref name="state"/>'s player may get one more answer in chat at <paramref name="nowMs"/>.</summary>
+    internal static bool TakeChatEcho(PlayerShaperState state, long nowMs)
+    {
+        lock (state.ChatEcho)
+        {
+            state.ChatEcho.Configure(ChatEchoBurst, 1 / ChatEchoSeconds);
+            return state.ChatEcho.TryTake(nowMs);
+        }
+    }
+
     /// <summary>Delivers a message to the hosting game's own client half (on the client main thread), or null.</summary>
     public Action<object>? LocalClient { get; set; }
 
@@ -180,7 +195,9 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             SendTo(caller.Player, new ShaperResult(request.Id, request.Op, true, outcome.CellsChanged, outcome.JournalId, outcome.Text,
                 outcome.Data ?? ShaperArgs.Empty));
         else SendTo(caller.Player, new ShaperRefusal(request.Id, request.Op, outcome.Code, outcome.Text));
-        if (Registry.TryGet(request.Op, out var op) && AlsoToChat(request, TraitsOf(op, request), outcome)) TellChat(caller.Player, outcome.Text);
+        if (Registry.TryGet(request.Op, out var op) && AlsoToChat(request, TraitsOf(op, request), outcome) &&
+            Pipeline.TryGetState(caller.Player, out var state) && TakeChatEcho(state, Environment.TickCount64))
+            TellChat(caller.Player, outcome.Text);
     }
 
     /// <summary>Runs a request through the pipeline, keeping the kept-area list per world and saved.</summary>
