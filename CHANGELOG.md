@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.1: T tells you to hold the Shaper Wand
+
+Needs Kiln 0.2.0-dev.32.23 or newer, as 1.5.0. Update every player's game. The server can stay on 1.5.0, unless it is
+set to turn away players whose mod versions differ from its own: then update it too.
+
+- **Pressing `T` without the Shaper Wand now says what to do.** Since 1.5.0, `T` turns Shaper mode on only while you hold
+  the Shaper Wand, and without it the key did nothing at all. It now shows "Hold the Shaper Wand to use Shaper mode (type
+  //wand to get one)", once per press and at most every few seconds, and the game still gets the key. Nothing else
+  changes: with the wand in hand `T` works as in 1.5.0, `T` always leaves Shaper mode, and `/sh wand mode` still turns it
+  on without the wand. Thanks to AlphaNovaLight for the report.
+
 ## 1.5.0: survival costs, paths, clear cube, wand gate, smooth fix, and terrain=no blueprints
 
 Needs Kiln 0.2.0-dev.32.23 or newer, as 1.4.0 and 1.4.1. Update both the server and every player's game.
