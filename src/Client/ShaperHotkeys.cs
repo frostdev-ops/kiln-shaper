@@ -132,6 +132,18 @@ public sealed class HotkeyStager(Func<string, ShaperArgs, RequestFlags, Selectio
         Answer(id, ok);
     }
 
+    /// <summary>R or M turned or mirrored the clipboard: a staged paste preview shows the old clipboard, and its frozen plan
+    /// would place it unturned, so the same paste is previewed again (without the old token). False when no paste is staged
+    /// or the new preview couldn't be sent (then nothing stays staged).</summary>
+    public bool Restage()
+    {
+        if (staged is not { Op: "paste" } s) return false;
+        var args = new ShaperArgs();
+        foreach (var (key, value) in s.Args.Items)
+            if (key != "preview.token") args.Set(key, value);
+        return Stage(s.Op, args, s.Selection, s.Seed);
+    }
+
     /// <summary>Enter: sends the staged operation for real; returns its id (0: nothing ready).</summary>
     public uint Apply()
     {

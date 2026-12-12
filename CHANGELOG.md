@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.1: T tells you to hold the Shaper Wand
+## 1.5.1: T tells you to hold the Shaper Wand, and R, M and Q + wheel move the paste preview
 
 Needs Kiln 0.2.0-dev.32.23 or newer, as 1.5.0. Update every player's game. The server can stay on 1.5.0, unless it is
 set to turn away players whose mod versions differ from its own: then update it too.
@@ -10,6 +10,11 @@ set to turn away players whose mod versions differ from its own: then update it 
   //wand to get one)", once per press and at most every few seconds, and the game still gets the key. Nothing else
   changes: with the wand in hand `T` works as in 1.5.0, `T` always leaves Shaper mode, and `/sh wand mode` still turns it
   on without the wand. Thanks to AlphaNovaLight for the report.
+- **R, M and Q + wheel now change a paste preview you can see.** When you placed a blueprint from the Blueprints window
+  (or used Paste or Ctrl+V), the preview stayed as it was: `R` and `M` turned the copy only for the next paste, and
+  `Enter` still placed it unturned. Now the preview turns or mirrors right away and `Enter` places what you see. `Q` +
+  wheel moves the preview up or down at once instead of hiding it. With no preview showing, `R` and `M` say that the
+  copy was turned. Thanks to AlphaNovaLight for the report.
 
 ## 1.5.0: survival costs, paths, clear cube, wand gate, smooth fix, and terrain=no blueprints
 

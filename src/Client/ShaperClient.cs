@@ -71,6 +71,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private readonly ShaperClickRouter clicks;
     private readonly HotkeyStager staged;
     private readonly HashSet<uint> toastResults = [];
+    // R and M (turn, mirror the clipboard) waiting for the server: their answer rebuilds a paste preview on screen.
+    private readonly HashSet<uint> turnRequests = [];
     private readonly HintOnce groundHint = new(quietMs: 1500);
     // Previews (the brush hologram asks often and misses often) never raise the ground hint.
     private readonly HashSet<uint> previewRequests = [];
@@ -471,6 +473,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             case "off": SwitchMode(false); break;
         }
         if (toastResults.Remove(r.Id)) Info(r.Text);
+        if (turnRequests.Remove(r.Id) && r.Ok) ClipboardTurned(r.Text);
         bool wasWaiting = staged.HasPreview && !staged.Ready;
         staged.Answer(r.Id, r.Ok, r.Data);
         if (wasWaiting && staged.Ready) Info(r.Text + " " + ShaperLocale.Get("toasts.preview_ready_keys"));
@@ -484,6 +487,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         // Refusals of what Shaper mode itself asked (clicks, keys) show as a toast; the panel shows its own.
         toastResults.Remove(r.Id);
+        turnRequests.Remove(r.Id);
         bool preview = previewRequests.Remove(r.Id);
         bool wasStaged = staged.HasPreview;
         staged.Answer(r.Id, false);
@@ -781,6 +785,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 }
                 modeRequests.Add(id);
                 if (key.ToastResult) toastResults.Add(id);
+                if (key.Op is "rotate" or "flip") turnRequests.Add(id);
                 break;
             case HotkeyKind.Stage:
                 if (selection.Selection is null && key.Op != "paste")
@@ -794,6 +799,21 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 else if (!viaPanel) Info(ShaperLocale.Get("toasts.getting_preview"));
                 break;
         }
+    }
+
+    /// <summary>R or M turned or mirrored the clipboard: a paste preview on screen (a blueprint placed from Blueprints, Paste,
+    /// Ctrl+V) still shows the old clipboard and Enter would place it unturned, so it is previewed again from the turned one.
+    /// With no paste preview showing, the server's answer says the turn happened (the next click previews it turned).</summary>
+    private void ClipboardTurned(string said)
+    {
+        if (staged.Restage())
+        {
+            Info(ShaperLocale.Get("toasts.getting_preview"));
+            return;
+        }
+        bool rebuilt = false;
+        if (panel is { } p) Safe(() => rebuilt = p.ClipboardTurned());
+        if (!rebuilt) Info(said);
     }
 
     private void ApplyStaged()

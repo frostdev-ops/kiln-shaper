@@ -51,6 +51,19 @@ public sealed partial class ShaperPanel
             return true;
         }
     }
+    /// <summary>R or M turned or mirrored the clipboard on the server (<see cref="IShaperPanel.ClipboardTurned"/>): a paste
+    /// preview on screen was built from the old clipboard, and Enter would place that frozen plan unturned. The armed Paste
+    /// tool (a blueprint placed from Blueprints, or Paste) previews again at its spot; a staged Ctrl+V paste is staged again.</summary>
+    public bool ClipboardTurned()
+    {
+        lock (gate)
+        {
+            if (disposed || Job.Active || State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || State.Draft is not { Operation: "paste" } draft)
+                return false;
+            if (armedTool is PanelTool tool && tool.Restage()) return true;
+            return StageAt(draft, frozenSelection);
+        }
+    }
     /// <summary>Tells the player something with the panel closed (the game's toast).</summary>
     internal Action<string>? Say { get; set; }
     private uint brushSetUpId;
@@ -97,31 +110,50 @@ public sealed partial class ShaperPanel
                 bool ownPreview = previewId != 0 && panel.State.PreviewId == previewId;
                 if (ownPreview && last == at && panel.State.Phase == PreviewPhase.Loading) return;
                 if (ownPreview && last == at && panel.State.Phase == PreviewPhase.Ready) { panel.Apply(); return; }
-                var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
-                parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
-                SelectionWire? footprint = null;
-                if (draft.Operation == "brush" || ShapeChoices.All.Any(s => s.Id == draft.Operation))
-                {
-                    int radius = Math.Clamp(Radius(parameters), 1, BrushPreset.MaxSize);
-                    int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
-                    bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch";
-                    try
-                    {
-                        footprint = new(SelectionShape.Cuboid, new CellBox(checked(at.X - radius), checked(at.Y - (column ? 0 : radius)), checked(at.Z - radius),
-                            checked(2 * radius + 1), column ? height : checked(2 * radius + 1), checked(2 * radius + 1)), 1, []);
-                    }
-                    catch (OverflowException) { return; }
-                }
-                else if (draft.Operation == "clearcube")
-                {
-                    int size = ClearSize(parameters);
-                    bool centered = parameters.GetValueOrDefault("anchor") is "center" or "centre";
-                    try { footprint = new(SelectionShape.Cuboid, Ops.ClearCubeOperation.CubeBox(at, size, size, centered), 1, []); }
-                    catch (OverflowException) { return; }
-                }
-                if (panel.StageAt(draft with { Parameters = parameters }, footprint))
-                { last = at; previewId = panel.State.PreviewId; }
+                StageCell(at);
             }
+        }
+        /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="last"/>.</summary>
+        private bool OwnPreviewShown => last is not null && previewId != 0 && panel.State.PreviewId == previewId &&
+            panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
+        /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot, and stays
+        /// this tool's (a click there still applies it). False when it has no paste preview showing.</summary>
+        internal bool Restage()
+        {
+            lock (panel.gate)
+            {
+                if (panel.disposed || panel.Job.Active || draft.Operation != "paste" || !OwnPreviewShown) return false;
+                return StageCell(last!.Value);
+            }
+        }
+        /// <summary>Previews the tool at <paramref name="at"/> (the height offset already in it).</summary>
+        private bool StageCell(CellPos at)
+        {
+            var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+            parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
+            SelectionWire? footprint = null;
+            if (draft.Operation == "brush" || ShapeChoices.All.Any(s => s.Id == draft.Operation))
+            {
+                int radius = Math.Clamp(Radius(parameters), 1, BrushPreset.MaxSize);
+                int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
+                bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch";
+                try
+                {
+                    footprint = new(SelectionShape.Cuboid, new CellBox(checked(at.X - radius), checked(at.Y - (column ? 0 : radius)), checked(at.Z - radius),
+                        checked(2 * radius + 1), column ? height : checked(2 * radius + 1), checked(2 * radius + 1)), 1, []);
+                }
+                catch (OverflowException) { return false; }
+            }
+            else if (draft.Operation == "clearcube")
+            {
+                int size = ClearSize(parameters);
+                bool centered = parameters.GetValueOrDefault("anchor") is "center" or "centre";
+                try { footprint = new(SelectionShape.Cuboid, Ops.ClearCubeOperation.CubeBox(at, size, size, centered), 1, []); }
+                catch (OverflowException) { return false; }
+            }
+            if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
+            last = at; previewId = panel.State.PreviewId;
+            return true;
         }
         public bool Secondary(ShaperToolClick click) { panel.Drop(); last = null; return true; }
         private static int ClearSize(IReadOnlyDictionary<string, string>? parameters) =>
@@ -137,7 +169,21 @@ public sealed partial class ShaperPanel
         {
             lock (panel.gate)
             {
-                if (vertical) { offsetY = PanelNumbers.Step(offsetY, steps, -256, 256); panel.Drop(); last = null; return true; }
+                if (vertical)
+                {
+                    // Q+wheel: a preview on screen moves up or down with the height at once (a placed blueprint follows the
+                    // wheel as a paste does); with none, the next click lands higher or lower.
+                    int before = offsetY;
+                    offsetY = PanelNumbers.Step(offsetY, steps, -256, 256);
+                    if (offsetY == before) return true;
+                    if (OwnPreviewShown && !panel.Job.Active)
+                    {
+                        var at = last!.Value;
+                        try { if (StageCell(new(at.X, checked(at.Y + (offsetY - before)), at.Z))) return true; }
+                        catch (OverflowException) { }
+                    }
+                    panel.Drop(); last = null; return true;
+                }
                 if (draft.Operation == "brush" && (mods & KeyMods.Alt) != 0)
                 {
                     var brushParameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);

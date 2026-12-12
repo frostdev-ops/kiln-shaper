@@ -33,6 +33,10 @@ public interface IShaperPanel : IDisposable
     /// <summary>Whether a preview is staged (Esc drops it before anything else, after putting an armed tool away).</summary>
     bool HasPreview => false;
 
+    /// <summary>R or M turned or mirrored the clipboard on the server: a paste preview on screen (a placed blueprint, Paste,
+    /// Ctrl+V) is built again at the same spot from the turned clipboard. False when no paste preview was showing.</summary>
+    bool ClipboardTurned() => false;
+
     /// <summary>The tool the panel has armed (brush, shape stamp, paste), or null on the Select tool: while armed, Shaper
     /// mode's clicks go to it instead of setting corners. Read every click and tick.</summary>
     IShaperTool? ArmedTool => null;
