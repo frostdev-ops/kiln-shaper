@@ -71,8 +71,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private readonly ShaperClickRouter clicks;
     private readonly HotkeyStager staged;
     private readonly HashSet<uint> toastResults = [];
-    // R and M (turn, mirror the clipboard) waiting for the server: their answer rebuilds a paste preview on screen.
-    private readonly HashSet<uint> turnRequests = [];
+    // R and M (turn, mirror the clipboard) waiting for the server (id -> when sent): once the last one is answered, a paste
+    // preview on screen is built again from the turned clipboard. Until then Enter must not place the old plan.
+    private readonly Dictionary<uint, long> turnRequests = [];
+    private bool turnedSinceRebuild;
+    private string turnSaid = "";
+    private long? rebuildDue;
+    private long lastRebuildAt = long.MinValue;
+    // An answer that never comes must not hold Enter for ever; a burst of turns is one rebuild, and rebuilds keep this far apart
+    // (the server's previews are 3 a second).
+    internal const long TurnWaitMs = 10_000, RebuildGapMs = 350;
     private readonly HintOnce groundHint = new(quietMs: 1500);
     // Previews (the brush hologram asks often and misses often) never raise the ground hint.
     private readonly HashSet<uint> previewRequests = [];
@@ -163,6 +171,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public ShaperSelectionState Selection => selection;
 
     public bool Temporary { get; set; }
+
+    /// <inheritdoc/>
+    public bool ClipboardTurnPending => turnRequests.Count > 0 || rebuildDue is not null;
 
     /// <inheritdoc/>
     public CellPos? Aim => aim?.Cell;
@@ -257,6 +268,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         tickGuard.Run("hello", TickHello);
         tickGuard.Run("panel", TickPanel);
+        tickGuard.Run("turns", SettleTurns);
         tickGuard.Run("wand and brush", TickHands);
         tickGuard.Run("pointer", TickPointer);
         tickGuard.Run("held click", TickHeldClick);
@@ -411,6 +423,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         selection = Empty;
         temporarySet = false;
         previews.Clear();
+        turnRequests.Clear();
+        turnedSinceRebuild = false;
+        rebuildDue = null;
         SyncModeKey();
         GrantChanged?.Invoke(grant);
         SelectionChanged?.Invoke(selection);
@@ -473,7 +488,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             case "off": SwitchMode(false); break;
         }
         if (toastResults.Remove(r.Id)) Info(r.Text);
-        if (turnRequests.Remove(r.Id) && r.Ok) ClipboardTurned(r.Text);
+        TurnAnswered(r.Id, r.Ok, r.Text);
         bool wasWaiting = staged.HasPreview && !staged.Ready;
         staged.Answer(r.Id, r.Ok, r.Data);
         if (wasWaiting && staged.Ready) Info(r.Text + " " + ShaperLocale.Get("toasts.preview_ready_keys"));
@@ -487,7 +502,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         // Refusals of what Shaper mode itself asked (clicks, keys) show as a toast; the panel shows its own.
         toastResults.Remove(r.Id);
-        turnRequests.Remove(r.Id);
+        TurnAnswered(r.Id, false, r.Text);
         bool preview = previewRequests.Remove(r.Id);
         bool wasStaged = staged.HasPreview;
         staged.Answer(r.Id, false);
@@ -785,7 +800,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 }
                 modeRequests.Add(id);
                 if (key.ToastResult) toastResults.Add(id);
-                if (key.Op is "rotate" or "flip") turnRequests.Add(id);
+                if (key.Op is "rotate" or "flip") turnRequests[id] = Clock();
                 break;
             case HotkeyKind.Stage:
                 if (selection.Selection is null && key.Op != "paste")
@@ -801,14 +816,51 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
     }
 
+    /// <summary>The server answered a turn or mirror (R, M): once the last one in flight is answered, the clipboard is what it
+    /// will stay, and a paste preview on screen is built again from it. Several quick presses are one rebuild, and the answers
+    /// can come in any order; refused turns change nothing, so the preview stays as it was.</summary>
+    private void TurnAnswered(uint id, bool ok, string text)
+    {
+        if (!turnRequests.Remove(id)) return;
+        if (ok)
+        {
+            turnedSinceRebuild = true;
+            turnSaid = text;
+        }
+        SettleTurns();
+    }
+
+    /// <summary>Every tick and after each answer: drops turns whose answer never came, then rebuilds (at once, or when the gap
+    /// since the last rebuild has passed) once no turn is in flight.</summary>
+    internal void SettleTurns()
+    {
+        if (turnRequests.Count == 0 && rebuildDue is null && !turnedSinceRebuild) return;
+        long now = Clock();
+        foreach (var id in turnRequests.Where(t => now - t.Value > TurnWaitMs).Select(t => t.Key).ToList()) turnRequests.Remove(id);
+        if (turnRequests.Count > 0) return;
+        if (rebuildDue is null && turnedSinceRebuild) rebuildDue = Math.Max(now, lastRebuildAt + RebuildGapMs);
+        if (rebuildDue is not { } due || now < due) return;
+        rebuildDue = null;
+        turnedSinceRebuild = false;
+        lastRebuildAt = now;
+        ClipboardTurned(turnSaid);
+    }
+
     /// <summary>R or M turned or mirrored the clipboard: a paste preview on screen (a blueprint placed from Blueprints, Paste,
     /// Ctrl+V) still shows the old clipboard and Enter would place it unturned, so it is previewed again from the turned one.
     /// With no paste preview showing, the server's answer says the turn happened (the next click previews it turned).</summary>
     private void ClipboardTurned(string said)
     {
+        bool wasStaged = staged.IsPaste;
         if (staged.Restage())
         {
             Info(ShaperLocale.Get("toasts.getting_preview"));
+            return;
+        }
+        if (wasStaged)
+        {
+            // The new preview couldn't be asked for, and nothing stays staged.
+            Toast(ShaperLocale.Get("toasts.no_server"));
             return;
         }
         bool rebuilt = false;
@@ -818,6 +870,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private void ApplyStaged()
     {
+        // A turn is on its way: the staged paste still holds the old clipboard's plan, so Enter waits for the new preview.
+        if (staged.IsPaste && ClipboardTurnPending)
+        {
+            Info(ShaperLocale.Get("toasts.preview_not_ready"));
+            return;
+        }
         uint id = staged.Apply();
         if (id == 0) Info(ShaperLocale.Get("toasts.preview_not_ready"));
         else modeRequests.Add(id);

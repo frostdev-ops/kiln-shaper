@@ -64,6 +64,11 @@ public sealed partial class ShaperPanel
             return StageAt(draft, frozenSelection);
         }
     }
+    /// <summary>The preview on screen is out of date and Enter, a click or the Apply button must not place it: a paste preview
+    /// while R or M is turning the clipboard (<see cref="IShaperSession.ClipboardTurnPending"/>), or a preview Q+wheel has
+    /// moved whose rebuild is still waiting.</summary>
+    private bool PreviewStale() =>
+        State.Draft is { Operation: "paste" } && session.ClipboardTurnPending || armedTool is PanelTool { LiftPending: true };
     /// <summary>Tells the player something with the panel closed (the game's toast).</summary>
     internal Action<string>? Say { get; set; }
     private uint brushSetUpId;
@@ -92,6 +97,12 @@ public sealed partial class ShaperPanel
         private CellPos? last;
         private uint previewId;
         private int offsetY;
+        // The height offset the preview on screen was built with, and whether Q+wheel has moved past it (the rebuild waits).
+        private int shownOffset;
+        private bool liftPending;
+        private long? lastLiftAt;
+        /// <summary>Q+wheel asks the server for a moved preview at most this often (the server's previews are 3 a second).</summary>
+        internal const long LiftGapMs = 350;
         public string Name => name;
         public string Summary => draft.Operation == "paste" ? Name
             : draft.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(draft.Parameters))
@@ -116,15 +127,43 @@ public sealed partial class ShaperPanel
         /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="last"/>.</summary>
         private bool OwnPreviewShown => last is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
-        /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot, and stays
-        /// this tool's (a click there still applies it). False when it has no paste preview showing.</summary>
+        /// <summary>Q+wheel moved a preview on screen and its rebuild has not been asked for yet: what shows is out of date.</summary>
+        internal bool LiftPending => liftPending && OwnPreviewShown;
+        /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot (with a Q+wheel
+        /// lift still waiting, at the lifted spot), and stays this tool's (a click there still applies it). False when it has no
+        /// paste preview showing.</summary>
         internal bool Restage()
         {
             lock (panel.gate)
             {
                 if (panel.disposed || panel.Job.Active || draft.Operation != "paste" || !OwnPreviewShown) return false;
-                return StageCell(last!.Value);
+                return StageWanted();
             }
+        }
+        /// <summary>Previews the shown spot again with the height the wheel has now.</summary>
+        private bool StageWanted()
+        {
+            var at = last!.Value;
+            try { return StageCell(new(at.X, checked(at.Y + (offsetY - shownOffset)), at.Z)); }
+            catch (OverflowException) { return false; }
+        }
+        /// <summary>The panel's tick: a Q+wheel lift that had to wait is asked for now. Panel lock held.</summary>
+        internal void Tick()
+        {
+            if (!liftPending) return;
+            if (!OwnPreviewShown || panel.Job.Active) { liftPending = false; return; }
+            Lift();
+        }
+        /// <summary>Moves the preview on screen to the wheel's height: at once, or (a fast wheel) when the last move is
+        /// <see cref="LiftGapMs"/> old, so only the height the wheel stops at is asked of the server. A move the server refuses,
+        /// or one that can't be asked, puts the preview away. Panel lock held.</summary>
+        private void Lift()
+        {
+            long now = panel.Clock();
+            if (lastLiftAt is { } was && now - was < LiftGapMs) return;
+            liftPending = false;
+            lastLiftAt = now;
+            if (!StageWanted()) { panel.Drop(); last = null; }
         }
         /// <summary>Previews the tool at <paramref name="at"/> (the height offset already in it).</summary>
         private bool StageCell(CellPos at)
@@ -153,6 +192,7 @@ public sealed partial class ShaperPanel
             }
             if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
             last = at; previewId = panel.State.PreviewId;
+            shownOffset = offsetY; liftPending = false;
             return true;
         }
         public bool Secondary(ShaperToolClick click) { panel.Drop(); last = null; return true; }
@@ -171,17 +211,18 @@ public sealed partial class ShaperPanel
             {
                 if (vertical)
                 {
-                    // Q+wheel: a preview on screen moves up or down with the height at once (a placed blueprint follows the
-                    // wheel as a paste does); with none, the next click lands higher or lower.
+                    // Q+wheel: a preview on screen moves up or down with the height (a placed blueprint follows the wheel as a
+                    // paste does); with none, the next click lands higher or lower. The height stays within 256 cells either way.
                     int before = offsetY;
                     offsetY = PanelNumbers.Step(offsetY, steps, -256, 256);
                     if (offsetY == before) return true;
                     if (OwnPreviewShown && !panel.Job.Active)
                     {
-                        var at = last!.Value;
-                        try { if (StageCell(new(at.X, checked(at.Y + (offsetY - before)), at.Z))) return true; }
-                        catch (OverflowException) { }
+                        if (offsetY == shownOffset) liftPending = false; // back where the preview is
+                        else { liftPending = true; Lift(); }
+                        return true;
                     }
+                    liftPending = false;
                     panel.Drop(); last = null; return true;
                 }
                 if (draft.Operation == "brush" && (mods & KeyMods.Alt) != 0)

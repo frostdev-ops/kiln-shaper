@@ -94,6 +94,9 @@ public sealed class HotkeyStager(Func<string, ShaperArgs, RequestFlags, Selectio
     /// <summary>Whether a preview is staged (waiting or ready).</summary>
     public bool HasPreview => staged is not null;
 
+    /// <summary>Whether the staged preview is a paste (the one R and M change).</summary>
+    public bool IsPaste => staged is { Op: "paste" };
+
     /// <summary>Whether the staged preview came back fine (Enter applies it).</summary>
     public bool Ready => staged?.Ready == true;
 

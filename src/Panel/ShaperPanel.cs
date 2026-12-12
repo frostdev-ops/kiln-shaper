@@ -82,6 +82,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > 25_000)
             { Drop(); Message = ShaperLocale.Get("panel.messages.preview_timeout"); }
             if (debounce.Due(Clock())) AutoPreview();
+            if (armedTool is PanelTool lifting) lifting.Tick();
             TickBlueprints();
             if (!started) return;
             if (!Kiln.Client.InGame || !session.Connected)
@@ -200,6 +201,13 @@ public sealed partial class ShaperPanel : IShaperPanel
                 uint id = State.PreviewId;
                 incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
                 return true;
+            }
+            if (State.Phase == PreviewPhase.Ready && PreviewStale())
+            {
+                // R, M or Q+wheel changed what the preview should show: Enter waits for the new one, never places the old.
+                Message = ShaperLocale.Get("toasts.preview_not_ready");
+                Say?.Invoke(Message);
+                return false;
             }
             if (State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);

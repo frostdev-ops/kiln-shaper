@@ -37,6 +37,10 @@ public interface IShaperSession
     /// at once.</summary>
     void PostToTick(Action work) => work();
 
+    /// <summary>R or M (turn, mirror the clipboard) was sent and its answer, or the paste preview's rebuild from the turned
+    /// clipboard, has not come yet: a paste preview on screen still shows the old clipboard, so the panel must not apply it.</summary>
+    bool ClipboardTurnPending => false;
+
     /// <summary>s7-curve: the cell the player aims at now (Shaper mode, the wand or a brush in hand), null without one. The
     /// render thread writes it each frame.</summary>
     Kiln.CellPos? Aim => null;
