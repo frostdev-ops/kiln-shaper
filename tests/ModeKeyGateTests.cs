@@ -217,6 +217,16 @@ public sealed class ModeKeyGateTests
             modeKey.OnPress!();
             Assert.False(client.ModeOn);
             Assert.Empty(alerts);
+
+            // The usual player without permission has no wand in hand either: the key stays silent and the game keeps it.
+            hands.Held = false;
+            client.TickHands();
+            client.TickMode();
+            Assert.True(modeKey.Enabled); // silent because there is nothing to say, not because the binding is off
+            modeKey.OnPress!();
+            Assert.False(client.ModeOn);
+            Assert.Empty(alerts);
+            Assert.False(modeKey.Consume);
         });
     }
 
