@@ -1,6 +1,7 @@
 using System.Numerics;
 using Kiln;
 using Kiln.TestKit;
+using KilnShaper.Adapters;
 using KilnShaper.Client;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
@@ -374,8 +375,7 @@ public sealed class TerrainSampleTests
             ? new SampleMaterialInfo(false, null, default)
             : new SampleMaterialInfo(true, $"Mat{m}", new ItemId((uint)(100 + m))));
         rig.Permissions.Grant(Player, ShaperNodes.Use);
-        rig.Settings.Limits["default"].Tabs = ShaperTabs.All;
-        rig.Settings.Limits["default"].BrushReachMetres = 10;
+        rig.Settings.Builder.BrushReachMetres = 10;
         rig.Locator.Positions[Player.Value] = new WorldPosition(0, 0, 0);
         rig.World.Cells[new(4, 0, 0)] = Voxel.Of(12, 255);
         rig.World.Cells[new(40, 0, 0)] = Voxel.Of(15, 255);
@@ -425,7 +425,6 @@ public sealed class TerrainSampleTests
     {
         var rig = new ServerRig(admin: false);
         rig.Permissions.Grant(Player, ShaperNodes.Use);
-        rig.Settings.Limits["default"].Tabs = ShaperTabs.All;
         rig.Settings.RequireMaterials = true;
         rig.Settings.AdminsBuildFree = true;
         rig.Bank.Items[12] = (new ItemId(501), "Limestone");
@@ -484,7 +483,7 @@ public sealed class TerrainSampleTests
 
         // Has shaper.use but Brush tab disabled -> TabNotAllowed.
         server.Permissions.Grant(Player, ShaperNodes.Use);
-        server.Settings.Limits["default"].Tabs = ShaperTabs.Select | ShaperTabs.Shape;
+        server.Settings.Builder.Tabs = ["select", "shape"];
         var noBrush = await server.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(2, 0, 0)));
         Assert.False(noBrush.Ok);
         Assert.Equal(RefusalCode.TabNotAllowed, noBrush.Code);
@@ -996,7 +995,6 @@ public sealed class TerrainSampleTests
         if (survival)
         {
             rig.Permissions.Grant(Player, ShaperNodes.Use);
-            rig.Settings.Limits["default"].Tabs = ShaperTabs.All;
             rig.Settings.RequireMaterials = true;
             rig.Bank.Items[12] = (new ItemId(501), "Limestone");
             rig.Bank.Unlocks[12] = true;
