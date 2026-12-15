@@ -171,11 +171,7 @@ public static class MaterialCostGate
         double multiplier = bank.CostMultiplier(ctx.Caller.Player);
         if (multiplier <= 0) return MaterialEvaluation.FreeResult;
 
-        var byItem = new Dictionary<uint, MaterialRequirement>();
-        var ordered = new List<uint>();
-        var chargedCells = new Dictionary<byte, long>(positive.Count);
-        var materialItems = new Dictionary<byte, uint>(positive.Count);
-        var unlocks = bank.CheckUnlocks(ctx.Caller.Player, positive.Select(row => row.Material).ToArray());
+        var resolved = new List<(byte Material, long Cells, ItemId Item, string Name)>(positive.Count);
         foreach (var (material, cells) in positive)
         {
             if (!bank.TryResolveItem(material, ctx.Language, out var item, out var name) || item.IsNone)
@@ -184,9 +180,18 @@ public static class MaterialCostGate
                 return new MaterialEvaluation(false, false, [], [], UnplaceableMaterial: material,
                     Error: ShaperLocale.In(ctx.Language, "errors.materials.unplaceable", label, material));
             }
+            resolved.Add((material, cells, item, string.IsNullOrWhiteSpace(name) ? KernelArgs.MaterialName(material) : name));
+        }
+
+        var byItem = new Dictionary<uint, MaterialRequirement>();
+        var ordered = new List<uint>();
+        var chargedCells = new Dictionary<byte, long>(resolved.Count);
+        var materialItems = new Dictionary<byte, uint>(resolved.Count);
+        var unlocks = bank.CheckUnlocks(ctx.Caller.Player, resolved.Select(row => row.Material).ToArray());
+        foreach (var (material, cells, item, label) in resolved)
+        {
             if (!unlocks.TryGetValue(material, out bool? unlocked) || unlocked != true)
             {
-                string label = string.IsNullOrWhiteSpace(name) ? KernelArgs.MaterialName(material) : name;
                 return new MaterialEvaluation(false, false, [], [], Error: unlocked == false
                     ? ShaperLocale.In(ctx.Language, "errors.materials.locked", label, material)
                     : ShaperLocale.In(ctx.Language, "errors.materials.unknown_unlock", label, material));
@@ -201,7 +206,7 @@ public static class MaterialCostGate
             else
             {
                 ordered.Add(item.Value);
-                byItem[item.Value] = new MaterialRequirement(material, item, string.IsNullOrWhiteSpace(name) ? KernelArgs.MaterialName(material) : name, required);
+                byItem[item.Value] = new MaterialRequirement(material, item, label, required);
             }
         }
         var requirements = ordered.Select(id => byItem[id]).ToArray();

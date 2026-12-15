@@ -143,6 +143,14 @@ public sealed class LandmarkCopyTests
         Assert.False(SelectionOverlap.ReachesInto(new(new(-5, 2, 2), new(0, 3, 3)), cuboid, world));
         Assert.True(SelectionOverlap.ReachesInto(new(new(-1e21, 2, 2), new(1e21, 3, 3)), sphere, world));
         Assert.False(SelectionOverlap.ReachesInto(new(new(double.NaN, 2, 2), new(1, 3, 3)), sphere, world));
+        // Flat (zero-thickness) model bounds strictly inside the area still reach in, while face-touching and inverted boxes do not.
+        Assert.True(SelectionOverlap.ReachesInto(new(new(2, 2.5, 2), new(3, 2.5, 3)), cuboid, world));
+        Assert.True(SelectionOverlap.ReachesInto(new(new(2, 2.5, 2), new(3, 2.5, 3)), sphere, world));
+        Assert.False(SelectionOverlap.ReachesInto(new(new(2, 5, 2), new(3, 5, 3)), cuboid, world));
+        Assert.False(SelectionOverlap.ReachesInto(new(new(2, 0, 2), new(3, 0, 3)), cuboid, world));
+        Assert.True(SelectionOverlap.ReachesInto(new(new(4.9, 4.9, 4.9), new(5.5, 4.9, 5.5)), cuboid, world));
+        Assert.False(SelectionOverlap.ReachesInto(new(new(4.9, 4.9, 4.9), new(5.5, 4.9, 5.5)), sphere, world));
+        Assert.False(SelectionOverlap.ReachesInto(new(new(3, 2, 2), new(2, 3, 3)), cuboid, world));
     }
 
     [Fact]

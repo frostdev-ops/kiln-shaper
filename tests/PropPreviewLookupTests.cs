@@ -35,6 +35,22 @@ public class PropPreviewLookupTests
         Assert.False(Chair.TryPlace(default, default, Vector3.One, out _, out _));
         Assert.False(Chair.TryPlace(default, Quaternion.Identity, new(float.NaN), out _, out _));
         Assert.False((Chair with { Max = new(-4) }).TryPlace(default, Quaternion.Identity, new(3), out _, out _));
+        Assert.False(new PropModelBox(new(1, 2, 3), new(1, 2, 3), 1f).TryPlace(default, Quaternion.Identity, Vector3.One, out _, out _));
+    }
+
+    [Fact]
+    public void Flat_authored_model_box_places_around_exact_pivot_while_point_box_is_rejected()
+    {
+        // Real Hotfix 9 flat RenderModel bounds: Props_DesertTemple_Doorframe_02a has dy == 0.
+        var flat = new PropModelBox(new(-0.25f, 6f, 0.121f), new(0.25f, 6f, 0.36f), 1f);
+        var pivot = new WorldPosition(10, 2, -4);
+        Assert.True(flat.TryPlace(pivot, Quaternion.Identity, new(2), out var center, out var size));
+        Assert.Equal(10.0, center.X, 4);
+        Assert.Equal(14.0, center.Y, 4);
+        Assert.Equal(-4.0 + (0.121f + 0.36f), center.Z, 3);
+        Assert.Equal(1.0f, size.X, 4);
+        Assert.Equal(0.0f, size.Y, 4);
+        Assert.Equal(0.478f, size.Z, 3);
     }
 
     [Fact]
@@ -90,5 +106,56 @@ public class PropPreviewLookupTests
         Assert.Equal("Prop_Chair", marker.Template);
         Assert.Equal(1, Quaternion.Dot(turn, marker.Rotation), 5);
         Assert.Null(PreviewMarker.Read(data.Set("prop.qw", double.PositiveInfinity)));
+    }
+
+    [Fact]
+    public void Stock_scale_defaults_to_one_only_when_ScaleComponent_is_explicitly_absent()
+    {
+        Assert.Equal(0.3f, PropPreviewLookup.ReadStockScale(() => 0.3, () => throw new InvalidOperationException()));
+        Assert.Null(PropPreviewLookup.ReadStockScale(() => 0.0, () => { }));
+        Assert.Null(PropPreviewLookup.ReadStockScale(() => -1.5, () => { }));
+        Assert.Null(PropPreviewLookup.ReadStockScale(() => double.NaN, () => { }));
+        Assert.Null(PropPreviewLookup.ReadStockScale(() => double.PositiveInfinity, () => { }));
+
+        // Explicit absent component -> stock scale is 1.
+        Assert.Equal(1f, PropPreviewLookup.ReadStockScale(
+            () => throw new KeyNotFoundException("Prop_Chair.ScaleComponent.uniformScale"),
+            () => throw new KeyNotFoundException("Prop_Chair.ScaleComponent: no component ScaleComponent")));
+
+        // ScaleComponent exists (e.g. uniformScale renamed) or components unreadable -> unknown (null), never guessed as 1.
+        Assert.Null(PropPreviewLookup.ReadStockScale(
+            () => throw new KeyNotFoundException("Prop_Chair.ScaleComponent.uniformScale"),
+            () => { }));
+        Assert.Null(PropPreviewLookup.ReadStockScale(
+            () => throw new KeyNotFoundException("Prop_Chair.ScaleComponent.uniformScale"),
+            () => throw new KeyNotFoundException("Prop_Chair.ScaleComponent: the template's components are not readable")));
+    }
+
+    [Fact]
+    public void PropsClientModel_ReadPreviewState_returns_consistent_tool_and_held_across_pickup_and_putback()
+    {
+        var session = new TabUsabilityTests.Session();
+        using var model = new PropsClientModel(session, action => action());
+        var chair = PropsCatalogueTests.Chair;
+        var look = new PropLook(42, "Chair", chair, new(1, 2, 3), Quaternion.Identity, 1.5f, 0);
+        model.SendWalls(new WorldPosition(1, 2, 3), 99);
+        uint wallsId = session.Sent[^1].Id;
+        var wire = new ShaperArgs().Set(PropLook.Key, look.Encode());
+        session.Reply(wallsId, "props-walls", true, "", wire);
+
+        model.Tool = model.Tool with { Template = null, Yaw = 90, Scale = 1f, FreeHammer = true };
+        Assert.Null(model.PickUp(copy: false));
+        var (_, heldTool, held) = model.ReadPreviewState();
+        Assert.NotNull(held);
+        Assert.Equal(chair, heldTool.Template);
+        Assert.False(heldTool.FreeHammer);
+        Assert.Equal(0, heldTool.Yaw);
+        Assert.Equal(1.5f, heldTool.Scale);
+
+        Assert.True(model.PutBack());
+        var (_, restoredTool, after) = model.ReadPreviewState();
+        Assert.Null(after);
+        Assert.True(restoredTool.FreeHammer);
+        Assert.Equal(90, restoredTool.Yaw);
     }
 }

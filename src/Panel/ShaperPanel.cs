@@ -21,7 +21,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private int stageEpoch;
     private IDisposable? renderSubscription;
     private bool started, disposed, previewSucceeded, surfaceReceived, historyPreview, screenWasOpen;
-    private uint applyId, catalogId;
+    private uint applyId, catalogId, worldSession;
     private readonly Dictionary<string, string> previewBindings = [];
     public PreviewMarker? Marker { get; private set; }
     private SelectionWire? frozenSelection;
@@ -88,6 +88,12 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (!started) return;
             if (!Kiln.Client.InGame || !session.Connected)
             { ResetWorld(); return; }
+            uint currentWorld = Kiln.Client.ClientWorldSession;
+            if (currentWorld != worldSession)
+            {
+                worldSession = currentWorld;
+                propBounds.Clear();
+            }
             propBounds.Update(session, Marker?.Template, Environment.TickCount64);
             TickChrome();
             if (State.Open && !Palette.Open && screenWasOpen && card is { Open: false }) Close();
@@ -224,7 +230,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (State.Phase == PreviewPhase.Applying) return;
             stageEpoch++;
-            State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; previewBindings.Clear();
+            State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; propBounds.Clear(); previewBindings.Clear();
             previewSucceeded = surfaceReceived = historyPreview = false;
         }
     }
@@ -277,7 +283,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             previewSucceeded = true; TryReady(); return;
         }
         if (r.Id != applyId || applyId == 0) return;
-        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; previewBindings.Clear(); applyId = 0; Message = r.Text;
+        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text;
         if (r.Ok && r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
@@ -297,7 +303,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
         if (r.Id == State.PreviewId) { Drop(); Message = r.Text; }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; previewBindings.Clear(); applyId = 0; Message = r.Text; }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text; }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
@@ -320,7 +326,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Close(); Disarm();
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
-        applyId = catalogId = historyId = keptId = 0;
+        applyId = catalogId = historyId = keptId = worldSession = 0;
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
         propBounds.Clear();
         History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();

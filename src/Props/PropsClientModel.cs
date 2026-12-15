@@ -98,6 +98,12 @@ public sealed class PropsClientModel : IDisposable
     /// <summary>prop-hands: the object in the player's hands, or null.</summary>
     public PropHeld? Held { get { lock (gate) return held; } }
 
+    /// <summary>Atomic snapshot of snapshot, tool settings and held prop for consistent preview and frame rendering.</summary>
+    internal (PropsClientSnapshot Snapshot, PropsToolSettings Tool, PropHeld? Held) ReadPreviewState()
+    {
+        lock (gate) return (state, tool, held);
+    }
+
     /// <summary>prop-hands: the Props tab drew this frame (the tab counts as the Props tool being out).</summary>
     public void SeenTab() { lock (gate) tabSeen = Math.Max(1, Environment.TickCount64); }
 

@@ -21,7 +21,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     private volatile bool modeOn;
     private uint world;
     private long nextWalls, nextMaterial;
-    private bool materialSent, disposed;
+    private bool materialSent;
+    private volatile bool disposed;
     private volatile bool showWalls;
     public PropsClientModel Model { get; }
     public bool HammerActive => cursor.Active;
@@ -129,9 +130,9 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         long now = Environment.TickCount64;
         showWalls = permitted && alive && (mode || tool.AlwaysShowWalls);
         modeOn = mode;
-        var selected = Model.Tool;
+        var (_, selected, heldNow) = Model.ReadPreviewState();
         preview.Update(session, mode && target is not null && !selected.FreeHammer
-            ? Model.Held?.Template.Name ?? selected.Template?.Name : null, now);
+            ? heldNow?.Template.Name ?? selected.Template?.Name : null, now);
         if (showWalls && now >= nextWalls)
         {
             // prop-hands: the aimed object's name rides on this once-a-second request (no extra reads).
@@ -211,11 +212,9 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     private void OnFrame(RenderFrameEvent frame)
     {
         if (disposed || !frame.World.Ready) return;
-        var snapshot = Model.Snapshot;
+        var (snapshot, tool, held) = Model.ReadPreviewState();
         if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(frame.World, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
         if (!modeOn || snapshot.Target is not { } at) return;
-        var tool = Model.Tool;
-        var held = Model.Held;
         if (tool.FreeHammer || (held?.Template ?? tool.Template) is not { } template ||
             !double.IsFinite(tool.Yaw) || !double.IsFinite(tool.Pitch) || !double.IsFinite(tool.Roll)) return;
         var turn = held?.Turned(tool) ?? PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);

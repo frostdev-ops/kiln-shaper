@@ -3,7 +3,8 @@ using Kiln;
 namespace KilnShaper.Server;
 
 /// <summary>Resolve the material requirements used by the world's terrain and building registries.
-/// Item recipes can have different requirements. Only the requesting player's progression applies.</summary>
+/// Item recipes can have different requirements. Uses <see cref="KnowledgeMode.Player"/> so the requesting player's
+/// progression mode (shared world or personal) applies.</summary>
 [ServerOnly]
 internal static class MaterialUnlocks
 {
@@ -12,8 +13,10 @@ internal static class MaterialUnlocks
         if (player.IsNone || requested.Count == 0) return new Dictionary<byte, bool?>();
         try
         {
-            var registry = ReflectedResources.All("keen::TerraformingEfficiencyRegistryResource").SingleOrDefault();
-            if (registry is null) return new Dictionary<byte, bool?>();
+            if (!IsKnowledgeReady(Knowledge.Available, Knowledge.Status)) return new Dictionary<byte, bool?>();
+            if (!TryPickPart0(ReflectedResources.All("keen::TerraformingEfficiencyRegistryResource"), r => r.Part, out var registry) ||
+                registry is null)
+                return new Dictionary<byte, bool?>();
             var types = GameTypes.Find("keen::KnowledgeQueryDataType")?.EnumValues;
             var comparisons = GameTypes.Find("keen::CompareOperator")?.EnumValues;
             if (types is null || comparisons is null) return new Dictionary<byte, bool?>();
@@ -42,6 +45,23 @@ internal static class MaterialUnlocks
         {
             return new Dictionary<byte, bool?>();
         }
+    }
+
+    internal static bool IsKnowledgeReady(bool available, KnowledgeStatus? status) =>
+        available && status is { Applying: true };
+
+    internal static bool TryPickPart0<T>(IEnumerable<T> items, Func<T, uint> partOf, out T? chosen)
+    {
+        chosen = default;
+        bool found = false;
+        foreach (var item in items)
+        {
+            if (partOf(item) != 0) continue;
+            if (found) { chosen = default; return false; }
+            chosen = item;
+            found = true;
+        }
+        return found;
     }
 
     internal static void AddRows(Dictionary<byte, bool?> result, IReadOnlyCollection<byte> requested, bool building,

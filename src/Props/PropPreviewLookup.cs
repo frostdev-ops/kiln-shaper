@@ -16,17 +16,19 @@ internal readonly record struct PropModelBox(Vector3 Min, Vector3 Max, float? Te
             if (TemplateScale is not { } stock) return false;
             scale = new Vector3(stock);
         }
-        if (!Positive(scale) || !Positive(Max - Min) || !float.IsFinite(turn.LengthSquared()) || turn.LengthSquared() < 1e-8f)
+        if (!Positive(scale) || !HasExtent(Max - Min) || !float.IsFinite(turn.LengthSquared()) || turn.LengthSquared() < 1e-8f)
             return false;
         var extent = (Max - Min) * scale;
         var offset = Vector3.Transform((Min * .5f + Max * .5f) * scale, Quaternion.Normalize(turn));
-        if (!Positive(extent) || !float.IsFinite(offset.X) || !float.IsFinite(offset.Y) || !float.IsFinite(offset.Z))
+        if (!HasExtent(extent) || !float.IsFinite(offset.X) || !float.IsFinite(offset.Y) || !float.IsFinite(offset.Z))
             return false;
         center = new(pivot.X + offset.X, pivot.Y + offset.Y, pivot.Z + offset.Z);
         size = extent;
         return true;
 
         static bool Positive(Vector3 v) => v.X > 0 && v.Y > 0 && v.Z > 0 &&
+            float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+        static bool HasExtent(Vector3 v) => v.X >= 0 && v.Y >= 0 && v.Z >= 0 && (v.X > 0 || v.Y > 0 || v.Z > 0) &&
             float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     }
 }
@@ -39,7 +41,10 @@ internal sealed class PropPreviewLookup
     private readonly Func<string, PropModelBox?> measure;
     internal PropPreviewLookup(Func<string, PropModelBox?>? measure = null) => this.measure = measure ?? Measure;
 
-    public void Clear() => Interlocked.Exchange(ref current, null);
+    public void Clear()
+    {
+        if (Volatile.Read(ref current) is not null) Interlocked.Exchange(ref current, null);
+    }
 
     public void Update(IShaperSession session, string? key, long now)
     {
@@ -74,14 +79,37 @@ internal sealed class PropPreviewLookup
     private static PropModelBox? Measure(string name)
     {
         if (!Capabilities.Is("visuals.model_ref")) return null;
-        if (!Visuals.TryGetModelBounds(GameModelRef.Prop(name), out var min, out var max)) return null;
+        if (!GameModelRef.TryParse("prop:" + name, out var model) ||
+            !Visuals.TryGetModelBounds(model, out var min, out var max))
+            return null;
         float? stock = null;
-        if (Capabilities.Is("kiln.gamedata") && Content.Templates.Get(name) is { } template)
+        if (Capabilities.Is("kiln.gamedata") && Content.Templates.Get(name) is { } template &&
+            string.Equals(template.Name, name, StringComparison.Ordinal))
         {
-            try { stock = (float)template.GetNumber("ScaleComponent.uniformScale"); }
-            catch (KeyNotFoundException) { stock = 1; }
+            stock = ReadStockScale(
+                () => template.GetNumber("ScaleComponent.uniformScale"),
+                () => _ = template.GetJson("ScaleComponent"));
         }
         return new(min, max, stock);
+    }
+
+    internal static float? ReadStockScale(Func<double> readUniformScale, Action probeScaleComponent)
+    {
+        try
+        {
+            double raw = readUniformScale();
+            if (!double.IsFinite(raw) || raw <= 0) return null;
+            float value = (float)raw;
+            return float.IsFinite(value) && value > 0 ? value : null;
+        }
+        catch (KeyNotFoundException)
+        {
+            try { probeScaleComponent(); return null; }
+            catch (KeyNotFoundException e)
+            {
+                return e.Message.EndsWith(": no component ScaleComponent", StringComparison.Ordinal) ? 1f : null;
+            }
+        }
     }
 
     public static void Draw(WorldDraw draw, WorldPosition pivot, Quaternion turn, Vector3 scale, PropModelBox? model, Color color)

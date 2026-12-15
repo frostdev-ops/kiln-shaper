@@ -328,7 +328,34 @@ public sealed class SurvivalMaterialCostsTests
         var res = await rig.Run(Ada, "set", RequestFlags.None, UnplaceableOre.ToString());
         Assert.False(res.Ok);
         Assert.Equal(RefusalCode.InsufficientMaterials, res.Code);
+        Assert.Equal(0, rig.Bank.UnlockChecks);
+        Assert.Equal(0, rig.Bank.StockChecks);
         Assert.Equal(default, rig.World.Cells.GetValueOrDefault(new CellPos(0, 0, 0)));
+    }
+
+    [Fact]
+    public async Task Multi_material_edit_with_locked_material_refuses_before_stock_check_or_deduction()
+    {
+        var rig = new Rig(requireMaterials: true);
+        rig.World.Cells[new CellPos(0, 0, 0)] = new Voxel((ushort)(Stone | 0xFF00));
+        rig.World.Cells[new CellPos(1, 0, 0)] = new Voxel((ushort)(Wood | 0xFF00));
+        await rig.Select(Ada, 0, 0, 0, 1, 0, 0);
+        Assert.True((await rig.Run(Ada, "copy", RequestFlags.None)).Ok);
+
+        rig.Bank.Backpack[StoneItem] = 10;
+        rig.Bank.Backpack[WoodItem] = 10;
+        rig.Bank.UnlockState[(Ada.Value, Stone)] = true;
+        rig.Bank.UnlockState[(Ada.Value, Wood)] = false;
+
+        var denied = await rig.Run(Ada, "paste", RequestFlags.None, "at=5,0,0");
+        Assert.False(denied.Ok);
+        Assert.Equal(RefusalCode.InsufficientMaterials, denied.Code);
+        Assert.Contains("Rough Wood Block", denied.Text);
+        Assert.Contains("haven't unlocked", denied.Text);
+        Assert.Equal(0, rig.Bank.StockChecks);
+        Assert.Empty(rig.Bank.Deductions);
+        Assert.Equal(10, rig.Bank.Backpack[StoneItem]);
+        Assert.Equal(10, rig.Bank.Backpack[WoodItem]);
     }
 
     [Fact]
