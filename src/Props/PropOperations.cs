@@ -149,8 +149,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             {
                 placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
                 if (placed == EntityId.None) return FinishFailure(ShaperLocale.In(language, "props.failed.place"));
-                if (Id is "prop-duplicate" or "prop-place" &&
-                    PastedChestLoot.Applies(template.Name, context.Services?.Settings.AllowPastedChestLoot == true))
+                if (PastedChestLoot.Applies(template.Name, context.Services?.Settings.AllowPastedChestLoot == true))
                 {
                     var copy = Props.Get(placed);
                     var guard = Props.SuppressRandomLoot(placed);

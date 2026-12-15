@@ -420,6 +420,231 @@ public sealed class PropsClearTests
         else Assert.Empty(f.Props.TryRemovals);
     }
 
+    [Theory]
+    [InlineData("prop-move")]
+    [InlineData("prop-rotate")]
+    public async Task Pasted_loot_guards_non_in_place_prop_move_and_rotate_and_protects_original_on_failure(string id)
+    {
+        var f = TabArea();
+        var services = new ClipboardFixture().Services;
+        Task<OperationOutcome> RunWithSettings(ShaperArgs a)
+        {
+            var op = Tool(id, f.Props);
+            var baseCtx = f.Context(id, a, RequestFlags.None, null);
+            var ctx = new OperationContext(baseCtx.Caller, baseCtx.Request, baseCtx.State, f.World, baseCtx.Grant,
+                null, null, null, default, services: services) { Edit = baseCtx.Edit };
+            op.Footprint(ctx, out var refusal);
+            return refusal is not null ? Task.FromResult(refusal) : op.RunAsync(ctx);
+        }
+
+        f.Props.Live[new(35)] = Object(35, WorldChest, new(3, 2, 3));
+        var args = id == "prop-move"
+            ? new ShaperArgs().Set("entity", 35).Set("dx", 1)
+            : new ShaperArgs().Set("entity", 35).Set("yaw", 15);
+        var ok = await RunWithSettings(args);
+        Assert.True(ok.Ok, ok.Text);
+        var copy = Assert.Single(f.Props.GuardedChests);
+        Assert.NotEqual(new EntityId(35), copy);
+        Assert.Equal(WorldChest.Id, f.Props.Live[copy].Template);
+
+        // Opt-in server setting leaves moved/rotated chests unguarded.
+        f.Props.GuardedChests.Clear();
+        services.Settings.AllowPastedChestLoot = true;
+        var optIn = await RunWithSettings(new ShaperArgs().Set("entity", copy.Value).Set("dx", 1).Set("yaw", 15));
+        Assert.True(optIn.Ok, optIn.Text);
+        Assert.Empty(f.Props.GuardedChests);
+
+        // Guard failure withdraws the new copy and keeps the original untouched.
+        services.Settings.AllowPastedChestLoot = false;
+        var kept = f.Props.Live.Keys.Single(k => f.Props.Live[k].Template == WorldChest.Id);
+        f.Props.FailGuard = true;
+        var failed = await RunWithSettings(new ShaperArgs().Set("entity", kept.Value).Set("dx", 1).Set("yaw", 15));
+        Assert.False(failed.Ok);
+        Assert.True(f.Props.Live.ContainsKey(kept));
+        Assert.DoesNotContain(kept, f.Props.Removed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pasted_loot_guards_clipboard_move_by_default(bool direct)
+    {
+        var (f, props) = await Area();
+        f.World.DirectCells = direct;
+        var moved = await f.Run("move", "8", "east");
+        Assert.True(moved.Ok, moved.Text);
+        var id = Assert.Single(props.GuardedChests);
+        Assert.NotEqual(new EntityId(35), id);
+        Assert.Equal(WorldChest.Id, props.Live[id].Template);
+    }
+
+    [Fact]
+    public async Task Pasted_loot_non_direct_job_undoes_committed_entry_when_async_guard_fails()
+    {
+        var (f, props) = await Area();
+        f.World.DirectCells = false;
+        Assert.True((await f.Run("copy")).Ok);
+        var started = new TaskCompletionSource<EntityId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Services.Registry.Register(new PasteOperation(new AsyncGuardPropWorld(props, started, gate.Task)));
+        var task = f.Run("paste", "at=8,0,0");
+        var copy = await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(task.IsCompleted);
+        Assert.Equal(WorldChest.Id, props.Live[copy].Template);
+        gate.SetResult(false);
+        var result = await task;
+        Assert.False(result.Ok);
+        Assert.Equal([42L], f.World.UndoneEntries);
+        Assert.Contains("Everything was put back.", result.Text);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task Pasted_loot_direct_paste_without_journal_withdraws_failed_chest_and_reports_put_back_honestly(
+        bool hasPriorProp, bool filledBeforeFail, bool expectPutBack)
+    {
+        var props = Backend();
+        var f = WithObjects(props);
+        f.World.DirectCells = true;
+        f.World.CellHistory = new Fakes.FakeCellHistory(f.World);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        if (hasPriorProp) props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        props.Live[new(35)] = Object(35, WorldChest, new(.75, .25, .25));
+        Assert.True((await f.Run("copy")).Ok);
+
+        var started = new TaskCompletionSource<EntityId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Services.Registry.Register(new PasteOperation(new AsyncGuardPropWorld(props, started, gate.Task)));
+        var task = f.Run("paste", "at=8,0,0");
+        var copy = await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(task.IsCompleted);
+        if (filledBeforeFail) props.FilledAtRemoval[copy] = PropRemoval.HoldsItems;
+        gate.SetResult(false);
+
+        var result = await task;
+        Assert.False(result.Ok);
+        Assert.Equal(filledBeforeFail, props.Live.ContainsKey(copy));
+        Assert.Contains(expectPutBack ? "Everything was put back." : "Some changes remain", result.Text);
+    }
+
+    private sealed class AsyncGuardPropWorld(PropsBackendFake inner, TaskCompletionSource<EntityId> started, Task<bool> result) : IPropWorld
+    {
+        public PropCatalogue Catalogue => inner.Catalogue;
+        public bool ScaleAvailable => inner.ScaleAvailable;
+        public PlacedProp? Get(EntityId entity) => inner.Get(entity);
+        public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
+        public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);
+        public PropIdentityState IdentityState(EntityId entity) => inner.IdentityState(entity);
+        public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
+            inner.Place(template, position, rotation, usedItem, options, scale);
+        public bool Remove(EntityId entity, BuildOptions options) => inner.Remove(entity, options);
+        public PropRemoval TryRemove(EntityId entity, BuildOptions options, bool keepFilled) => inner.TryRemove(entity, options, keepFilled);
+        public int? ItemsInside(EntityId entity) => inner.ItemsInside(entity);
+        public Task<bool> SuppressRandomLoot(EntityId entity)
+        {
+            inner.GuardedChests.Add(entity);
+            started.TrySetResult(entity);
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task Pasted_loot_host_skips_custom_chests_cleans_failed_marks_tolerates_drift_switches_worlds_and_retries()
+    {
+        var host = new FakePastedChestHost();
+        var logs = new List<string>();
+        var loot = new PastedChestLoot(logs.Add, host);
+
+        // 1. Custom chest configured through the Chests tool is never marked, written, or removed on redo failure.
+        var custom = Object(10, WorldChest, new(1, 2, 3));
+        host.Props[custom.Entity] = custom;
+        host.CustomChests.Add(custom.Entity);
+        host.WriteResults.Enqueue(false);
+        Assert.True(await PastedChestLoot.SuppressAsync(host, custom.Entity));
+        Assert.Empty(host.Marks);
+        Assert.Empty(host.Writes);
+        loot.Redone(BuildEditKind.Redo, "kiln-shaper", [custom.Entity], allow: false);
+        Assert.Empty(host.Writes);
+        Assert.Empty(host.Removed);
+
+        // 2. Failed suppress removes the mark it just created so no stale mark stays behind.
+        var failed = Object(11, WorldChest, new(4, 2, 3));
+        host.Props[failed.Entity] = failed;
+        host.WriteResults.Enqueue(false);
+        Assert.False(await PastedChestLoot.SuppressAsync(host, failed.Entity));
+        Assert.False(host.Marks.ContainsKey(failed.Entity));
+
+        // 3. Mark.Matches tolerates sub-centimetre float drift while rejecting a nearby neighbour.
+        var mark = PastedChestLoot.Mark.Of(failed);
+        Assert.True(mark.Matches(failed with { Position = new(4.005, 2, 3) }));
+        Assert.False(mark.Matches(failed with { Position = new(4.25, 2, 3) }));
+        Assert.False(mark.Matches(failed with { Template = Furniture.Id }));
+
+        // 4. RestoreMatches retries a transient failure once, tolerates drift, then stops double-writing.
+        var savedA = Object(20, WorldChest, new(10.004, 2, 3));
+        host.WorldId = "world-a";
+        host.Matched = 1;
+        host.Props[savedA.Entity] = savedA;
+        host.Marks[savedA.Entity] = new PastedChestLoot.Mark(WorldChest.Id, 10, 2, 3);
+        host.WriteResults.Clear();
+        host.WriteResults.Enqueue(false);
+        host.WriteResults.Enqueue(true);
+        loot.RestoreMatches();
+        Assert.Single(host.Writes, savedA.Entity);
+        Assert.Single(logs);
+        loot.RestoreMatches();
+        Assert.Equal(2, host.Writes.Count(e => e == savedA.Entity));
+        loot.RestoreMatches(); // already restored; must not write a third time
+        Assert.Equal(2, host.Writes.Count(e => e == savedA.Entity));
+
+        // 5. Switching to another world with the exact same Matched count still restores the new world's chests.
+        var savedB = Object(21, WorldChest, new(20, 2, 3));
+        host.WorldId = "world-b";
+        host.Matched = 1;
+        host.Props.Clear();
+        host.Marks.Clear();
+        host.Props[savedB.Entity] = savedB;
+        host.Marks[savedB.Entity] = PastedChestLoot.Mark.Of(savedB);
+        host.WriteResults.Enqueue(true);
+        loot.RestoreMatches();
+        Assert.Single(host.Writes, savedB.Entity);
+    }
+
+    private sealed class FakePastedChestHost : IPastedChestHost
+    {
+        public bool WorldAvailable { get; set; } = true;
+        public bool BuildAvailable { get; set; } = true;
+        public bool EntityDataAvailable { get; set; } = true;
+        public bool WorldDataReady { get; set; } = true;
+        public bool SupportsTrackedWrites { get; set; } = true;
+        public string? WorldId { get; set; } = "world-1";
+        public int Matched { get; set; }
+        public Dictionary<EntityId, PlacedProp> Props { get; } = [];
+        public Dictionary<EntityId, PastedChestLoot.Mark> Marks { get; } = [];
+        public HashSet<EntityId> CustomChests { get; } = [];
+        public Queue<bool> WriteResults { get; } = new();
+        public List<EntityId> Writes { get; } = [];
+        public List<EntityId> Removed { get; } = [];
+        public IReadOnlyList<EntityId> MarkedEntities => Marks.Keys.ToList();
+        public bool HasCustomChestPolicy(EntityId entity) => CustomChests.Contains(entity);
+        public bool HasComponent(EntityId entity, string component) => Props.ContainsKey(entity);
+        public PlacedProp? GetProp(EntityId entity) => Props.GetValueOrDefault(entity);
+        public bool IsPersistent(EntityId entity) => true;
+        public bool IsNeverSaved(Guid template) => false;
+        public bool HasMark(EntityId entity) => Marks.ContainsKey(entity);
+        public bool TryGetMark(EntityId entity, out PastedChestLoot.Mark? mark) => Marks.TryGetValue(entity, out mark);
+        public void SetMark(EntityId entity, PastedChestLoot.Mark mark) => Marks[entity] = mark;
+        public bool RemoveMark(EntityId entity) => Marks.Remove(entity);
+        public Task<bool> WriteSpawnedLootVersionAsync(EntityId entity, uint version)
+        {
+            Writes.Add(entity);
+            return Task.FromResult(WriteResults.Count > 0 ? WriteResults.Dequeue() : true);
+        }
+        public bool RemoveUnchangedEmptyProp(EntityId entity) { Removed.Add(entity); return Props.Remove(entity); }
+    }
+
     [Fact]
     public async Task Copy_then_paste_round_trips_every_object_kind_with_its_position_turn_and_size()
     {
@@ -689,6 +914,7 @@ public sealed class PropsClearTests
     {
         private int asked;
         public PropCatalogue Catalogue => inner.Catalogue;
+        public bool ScaleAvailable => inner.ScaleAvailable;
         public PlacedProp? Get(EntityId entity) => inner.Get(entity);
         public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
         public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);
@@ -704,6 +930,7 @@ public sealed class PropsClearTests
     private sealed class CancelingRemoval(PropsBackendFake inner, Action cancel) : IPropWorld
     {
         public PropCatalogue Catalogue => inner.Catalogue;
+        public bool ScaleAvailable => inner.ScaleAvailable;
         public PlacedProp? Get(EntityId entity) => inner.Get(entity);
         public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
         public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);
@@ -717,6 +944,7 @@ public sealed class PropsClearTests
     private sealed class FailingRemoval(PropsBackendFake inner, EntityId fails) : IPropWorld
     {
         public PropCatalogue Catalogue => inner.Catalogue;
+        public bool ScaleAvailable => inner.ScaleAvailable;
         public PlacedProp? Get(EntityId entity) => inner.Get(entity);
         public IReadOnlyList<PlacedProp> Query(CellBox box) => inner.Query(box);
         public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => inner.MayChange(player, position, removal);

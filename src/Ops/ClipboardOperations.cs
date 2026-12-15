@@ -360,20 +360,20 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             using var cancel = ctx.Cancel.Register(job.Cancel);
             string? propFailure = null, goAhead = "";
             bool canceled = false;
+            List<(Task<bool> Guard, Func<BuildOptions, bool, bool>? Undo)>? guards = null;
             try
             {
                 if (data.GetInt("props") > 0)
                 {
                     bool keepFilled = !AreaObjects.Confirmed(ctx);
                     var options = job.Options;
-                    List<Task<bool>>? guards = null;
                     foreach (var p in w.Edit.PropsToPlace)
                     {
                         ctx.Cancel.ThrowIfCancellationRequested();
                         var template = Props.Catalogue.ResolveObject(p.Template)!;
                         var placed = PlaceCopy(ctx, w, template, ClipboardProps.Position(ctx, p), ClipboardProps.Rotation(p), options, PropScales.ToPlace(p.Scale));
                         if (placed.Failure is not null) { propFailure = placed.Failure; break; }
-                        if (placed.Confirmation is { } guard) (guards ??= []).Add(guard);
+                        if (placed.Confirmation is { } guard) (guards ??= []).Add((guard, placed.UndoUnconfirmed));
                     }
                     if (propFailure is null)
                         foreach (var p in w.Edit.PropsToRemove)
@@ -387,7 +387,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                             break;
                         }
                     // Join all of the job's prop calls before yielding. A refused guard cancels the entire job.
-                    if (guards is not null && propFailure is null && (await Task.WhenAll(guards)).Contains(false))
+                    if (guards is not null && propFailure is null && (await Task.WhenAll(guards.Select(g => g.Guard))).Contains(false))
                         propFailure = ShaperLocale.In(ctx.Language, "props.failed.empty_copy");
                 }
             }
@@ -404,13 +404,37 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 await ctx.NextTick();
             }
             var result = await job.Completed;
+            bool putBack = result.RollbackComplete;
+            if (propFailure is not null && !putBack)
+            {
+                // Awaiting async chest guards can let the job commit before Cancel() arrives; undo that entry.
+                if (result.JournalId != 0)
+                {
+                    try
+                    {
+                        var undo = await ctx.World.UndoEntry(result.JournalId);
+                        putBack = undo is { Complete: true };
+                    }
+                    catch (Exception e) when (e is not OutOfMemoryException)
+                    {
+                        ctx.Services?.Log($"Kiln Shaper: a refused edit couldn't be put back ({e.Message}).");
+                    }
+                }
+                else if (guards is not null && !canceled)
+                {
+                    var undoOpts = new BuildOptions { Actor = ctx.Edit.Actor, Flags = KilnBuildWorld.Flags(ctx.Edit), Journal = false };
+                    foreach (var (guard, undoUnconfirmed) in guards)
+                        if (undoUnconfirmed is not null && (!guard.IsCompletedSuccessfully || !guard.Result))
+                            undoUnconfirmed(undoOpts, true);
+                }
+            }
             await ctx.NextTick();
             ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, OperationText.Name(this, ctx.Language));
-            string jobRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, propFailure is not null || result.RollbackComplete, result.CellsChanged);
+            string jobRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, putBack, result.CellsChanged);
             var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), result.CellsChanged, data.GetInt("props"))
                 + w.Note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
-            if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = (canceled && result.RollbackComplete
-                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + PutBack(result.RollbackComplete, ctx.Language) + goAhead) + jobRefund };
+            if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = (canceled && putBack
+                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + PutBack(putBack, ctx.Language) + goAhead) + jobRefund };
             if (jobRefund.Length > 0) outcome = outcome with { Text = outcome.Text + jobRefund };
             if (outcome.Ok && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
             return outcome with { Data = data };
@@ -519,8 +543,16 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     {
         var id = Props.Place(template, at, turn, uint.MaxValue, options, size);
         if (id.IsNone) return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.clipboard.place_failed"));
-        if (w.Action is "paste" or "stack" && PastedChestLoot.Applies(template.Name, ctx.Services?.Settings.AllowPastedChestLoot == true))
-            return ObjectCall.Ok with { Confirmation = Props.SuppressRandomLoot(id) };
+        if (w.Action is "paste" or "stack" or "move" && PastedChestLoot.Applies(template.Name, ctx.Services?.Settings.AllowPastedChestLoot == true))
+        {
+            var copy = Props.Get(id);
+            return ObjectCall.Ok with
+            {
+                Confirmation = Props.SuppressRandomLoot(id),
+                UndoUnconfirmed = (undoOpts, delayed) => copy is not null && Props.Get(id) == copy
+                    && Props.TryRemove(id, undoOpts, keepFilled: delayed) == PropRemoval.Removed,
+            };
+        }
         return ObjectCall.Ok;
     }
 

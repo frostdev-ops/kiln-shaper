@@ -323,7 +323,7 @@ public static class CellIo
         string stop = "";
         bool notLoaded = false;
         var group = transaction is null ? BrushStrokeHistory.Begin(ctx) : new BorrowedGroup(transaction);
-        bool closed = false, objectsDone = calls == 0;
+        bool closed = false, objectsDone = calls == 0, unwithdrawnFailure = false;
         long journal = 0;
         Task<HistoryStep?>? putBack = null;
         long Close()
@@ -369,14 +369,39 @@ public static class CellIo
                     await pace.Step();
                     if (Stopped()) break;
                     if (pace.ThisTick == 1 && ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
-                    ObjectCall r;
+                    ObjectCall r = default;
+                    bool failedConfirmed = false;
                     try
                     {
                         r = objects!.Calls[i](group.Options);
-                        if (r.Confirmation is { } check && !await check)
-                            r = ObjectCall.Fail(ShaperLocale.In(ctx.Language, "props.failed.empty_copy"));
+                        if (r.Confirmation is { } check)
+                        {
+                            bool delayed = !check.IsCompleted;
+                            if (!await check)
+                            {
+                                failedConfirmed = true;
+                                if (r.UndoUnconfirmed is { } undoUnconfirmed && (!closed || journal == 0))
+                                {
+                                    var undoOpts = closed
+                                        ? new BuildOptions { Actor = group.Options.Actor, Flags = group.Options.Flags, Journal = false }
+                                        : group.Options;
+                                    if (!undoUnconfirmed(undoOpts, delayed)) unwithdrawnFailure = true;
+                                }
+                                r = ObjectCall.Fail(ShaperLocale.In(ctx.Language, "props.failed.empty_copy"));
+                            }
+                        }
                     }
-                    catch (Exception e) when (e is not OutOfMemoryException) { r = ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.cells.objects_unchanged")); }
+                    catch (Exception e) when (e is not OutOfMemoryException)
+                    {
+                        if (!failedConfirmed && r.UndoUnconfirmed is { } undoUnconfirmed && (!closed || journal == 0))
+                        {
+                            var undoOpts = closed
+                                ? new BuildOptions { Actor = group.Options.Actor, Flags = group.Options.Flags, Journal = false }
+                                : group.Options;
+                            if (!undoUnconfirmed(undoOpts, true)) unwithdrawnFailure = true;
+                        }
+                        r = ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.cells.objects_unchanged"));
+                    }
                     done++;
                     if (r.Failure is not null) { objects!.Failure = r.Failure; break; }
                     if (r.Done) objects!.Done++;
@@ -511,7 +536,7 @@ public static class CellIo
             {
                 ctx.Services?.Log($"Kiln Shaper: a canceled edit couldn't be put back ({e.Message}).");
             }
-            objects!.PutBack = journal == 0 || undo is { Complete: true };
+            objects!.PutBack = !unwithdrawnFailure && (journal != 0 ? undo is { Complete: true } : changed == 0 && objects.Done == 0);
             ctx.Progress(ShaperJobState.Done, done, total, label);
             return new JobOutcome(false, true, objects.PutBack, journal, 0, "");
         }
@@ -525,7 +550,7 @@ public static class CellIo
             {
                 ctx.Services?.Log($"Kiln Shaper: a refused edit couldn't be put back ({e.Message}).");
             }
-            objects.PutBack = journal == 0 || undo is { Complete: true };
+            objects.PutBack = !unwithdrawnFailure && (journal != 0 ? undo is { Complete: true } : changed == 0 && objects.Done == 0);
             ctx.Progress(ShaperJobState.Done, done, total, label);
             return new JobOutcome(false, false, objects.PutBack, journal, 0, failure);
         }
@@ -587,6 +612,8 @@ public readonly record struct ObjectCall(bool Done, string? Failure = null)
 {
     /// <summary>A placement whose tracked component write must succeed before we commit the transaction.</summary>
     internal Task<bool>? Confirmation { get; init; }
+    /// <summary>Withdraws an unconfirmed placement before commit (or when no undo entry exists).</summary>
+    internal Func<BuildOptions, bool, bool>? UndoUnconfirmed { get; init; }
     public static ObjectCall Ok => new(true);
     public static ObjectCall Skip => new(false);
     public static ObjectCall Fail(string why) => new(false, why);
