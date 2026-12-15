@@ -318,6 +318,108 @@ public sealed class PropsClearTests
         Assert.Empty(props.Removed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pasted_loot_only_marks_the_new_world_chest_by_default_even_if_the_client_requests_loot(bool direct)
+    {
+        var (f, props) = await Area();
+        f.World.DirectCells = direct;
+        Assert.True((await f.Run("copy")).Ok);
+        Assert.Empty(props.GuardedChests);
+        var result = await f.Run("paste", "at=8,0,0", "loot=yes");
+        Assert.True(result.Ok, result.Text);
+        var id = Assert.Single(props.GuardedChests);
+        Assert.NotEqual(new EntityId(35), id);
+        Assert.Equal(WorldChest.Id, props.Live[id].Template);
+        Assert.Equal(7, props.Placements.Count);
+        Assert.Empty(props.Removed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pasted_loot_a_failed_guard_refuses_the_paste(bool direct)
+    {
+        var (f, props) = await Area();
+        f.World.DirectCells = direct;
+        props.FailGuard = true;
+        Assert.True((await f.Run("copy")).Ok);
+        var result = await f.Run("paste", "at=8,0,0");
+        Assert.False(result.Ok);
+        Assert.Single(props.GuardedChests);
+        Assert.DoesNotContain(new EntityId(35), props.Removed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pasted_loot_is_opt_in_on_the_server_and_applies_to_blueprints_and_repeat(bool direct)
+    {
+        var (f, props) = await Area();
+        f.World.DirectCells = direct;
+        Assert.False(f.Settings.AllowPastedChestLoot);
+        Assert.True((await f.Run("schem", "save", "chest")).Ok);
+        Assert.True((await f.Run("schem", "load", "chest")).Ok);
+        Assert.True((await f.Run("paste", "at=8,0,0")).Ok);
+        Assert.Single(props.GuardedChests);
+        props.GuardedChests.Clear();
+        f.Settings.AllowPastedChestLoot = true;
+        Assert.True((await f.Run("paste", "at=16,0,0")).Ok);
+        Assert.Empty(props.GuardedChests);
+        f.Settings.AllowPastedChestLoot = false;
+        var repeated = await f.Run("stack", "2", "east");
+        Assert.True(repeated.Ok, repeated.Text);
+        Assert.Equal(2, props.GuardedChests.Distinct().Count());
+        Assert.All(props.GuardedChests, id => Assert.Equal(WorldChest.Id, props.Live[id].Template));
+    }
+
+    [Fact]
+    public void Pasted_loot_matches_only_the_original_placement_on_reload()
+    {
+        var original = Object(5, WorldChest, new(3, 2, 3));
+        var saved = PastedChestLoot.Mark.Of(original);
+        Assert.Equal(saved, PastedChestLoot.Mark.Of(original with { Entity = new(9) }));
+        Assert.NotEqual(saved, PastedChestLoot.Mark.Of(original with { Position = new(3.25, 2, 3) }));
+        Assert.NotEqual(saved, PastedChestLoot.Mark.Of(original with { Template = Furniture.Id }));
+        Assert.True(PastedChestLoot.Applies("lootchest_Random", false));
+        Assert.False(PastedChestLoot.Applies("Prop_StorageChest", false));
+        Assert.False(PastedChestLoot.Applies("LootChest_Random", true));
+    }
+
+    [Fact]
+    public async Task Pasted_loot_a_failed_copy_does_not_remove_the_original()
+    {
+        var f = TabArea();
+        f.Props.Live[new(35)] = Object(35, WorldChest, new(3, 2, 3));
+        f.Props.FailGuard = true;
+        var result = await RunTool(f, "prop-duplicate", new ShaperArgs().Set("entity", 35).Set("dx", 1));
+        Assert.False(result.Ok);
+        Assert.Equal(new EntityId(100), Assert.Single(f.Props.Removed));
+        Assert.True(f.Props.Live.ContainsKey(new(35)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Pasted_loot_keeps_a_filled_or_changed_copy_when_a_late_write_is_refused(bool filled)
+    {
+        var f = TabArea();
+        f.Props.Live[new(35)] = Object(35, WorldChest, new(3, 2, 3));
+        var gate = new TaskCompletionSource<bool>();
+        f.Props.PendingGuard = gate.Task;
+        var task = RunTool(f, "prop-duplicate", new ShaperArgs().Set("entity", 35).Set("dx", 1));
+        Assert.False(task.IsCompleted);
+        var copy = Assert.Single(f.Props.GuardedChests);
+        if (filled) f.Props.FilledAtRemoval[copy] = PropRemoval.HoldsItems;
+        else f.Props.Live[copy] = f.Props.Live[copy] with { Position = new(1, 2, 3) };
+        gate.SetResult(false);
+        Assert.False((await task).Ok);
+        Assert.Empty(f.Props.Removed);
+        if (filled) Assert.True(Assert.Single(f.Props.TryRemovals).KeepFilled);
+        else Assert.Empty(f.Props.TryRemovals);
+    }
+
     [Fact]
     public async Task Copy_then_paste_round_trips_every_object_kind_with_its_position_turn_and_size()
     {
@@ -773,6 +875,7 @@ public sealed class PropsClearTests
         Assert.True(result.Ok, result.Text);
         Assert.Contains("Containers are copied empty; their items stay in the originals.", result.Text);
         Assert.Equal(WorldChest.Id, Assert.Single(f.Props.PlacedTemplates));
+        Assert.Equal(new EntityId(100), Assert.Single(f.Props.GuardedChests));
         Assert.Empty(f.Props.Removed);
     }
 

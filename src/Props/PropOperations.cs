@@ -74,11 +74,11 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         }
     }
 
-    public Task<OperationOutcome> RunAsync(OperationContext context)
+    public async Task<OperationOutcome> RunAsync(OperationContext context)
     {
         string language = context.Language;
         if (!plans.TryGetValue(context, out var plan))
-            return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.no_plan")));
+            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.no_plan"));
         plans.Remove(context);
         if (context.PreviewOnly)
         {
@@ -104,11 +104,11 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             {
                 data.Set("held", held.Token);
                 string ready = Id == "prop-duplicate" ? ShaperLocale.In(language, "props.hands.ready_copy", held.Name) : ShaperLocale.In(language, "props.hands.ready_put", held.Name);
-                return Task.FromResult(OperationOutcome.Done(ready + plan.Note, data: data));
+                return OperationOutcome.Done(ready + plan.Note, data: data);
             }
             string warning = Id == "prop-duplicate" && plan.Changes.Any(change => change.PlainChestCopy) ? " " + ShaperLocale.In(language, "props.plain_chest_copies") : "";
             if (warning.Length > 0) data.Set("name", data.GetString("name") + "." + warning);
-            return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(language, "props.ready", plan.Changes.Length) + warning + plan.Note + HoldWarning(language), data: data));
+            return OperationOutcome.Done(ShaperLocale.In(language, "props.ready", plan.Changes.Length) + warning + plan.Note + HoldWarning(language), data: data);
         }
         context.Cancel.ThrowIfCancellationRequested();
         context.State.Extra.Remove("props.preview");
@@ -118,21 +118,23 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         foreach (var change in plan.Changes)
         {
             if (change.Template is { } t && (Id == "prop-place" ? ResolvePlaceable(t.Id.ToString()) : Props.Catalogue.ResolveObject(t.Id)) is null)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.prop_gone")));
+                return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.prop_gone"));
             if (change.Before is { } before && Props.Get(before.Entity) != before)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, plan.Held is not null
-                    ? ShaperLocale.In(language, "props.refusals.held_changed") : ShaperLocale.In(language, "props.refusals.selection_changed")));
+                return OperationOutcome.Refused(RefusalCode.WorldRefused, plan.Held is not null
+                    ? ShaperLocale.In(language, "props.refusals.held_changed") : ShaperLocale.In(language, "props.refusals.selection_changed"));
             // Items put in a container after the preview would be destroyed with it: that needs a fresh look (or confirm).
             if (change.Remove && !confirmed && change.Before is { } container && Props.ItemsInside(container.Entity) is not 0)
-                return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(language, "props.refusals.container_changed")));
+                return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(language, "props.refusals.container_changed"));
         }
         if (Denied(context, plan) is { } denied)
-            return Task.FromResult(OperationOutcome.Refused(RefusalCode.WorldRefused, denied));
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
         using var group = context.World.BeginGroup(context.Edit);
         int changed = 0, holds = 0, unreadable = 0;
         EntityId lastPlaced = EntityId.None;
         foreach (var change in plan.Changes)
         {
+            // Checking a pasted chest can span a tick. Honour a cancellation before touching another object.
+            if (context.Cancel.IsCancellationRequested) return FinishFailure(ShaperLocale.In(language, "ops.kernel.canceled"));
             EntityId placed = EntityId.None;
             if (change.InPlace && change.Before is { } moving)
             {
@@ -147,6 +149,20 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             {
                 placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
                 if (placed == EntityId.None) return FinishFailure(ShaperLocale.In(language, "props.failed.place"));
+                if (Id is "prop-duplicate" or "prop-place" &&
+                    PastedChestLoot.Applies(template.Name, context.Services?.Settings.AllowPastedChestLoot == true))
+                {
+                    var copy = Props.Get(placed);
+                    var guard = Props.SuppressRandomLoot(placed);
+                    bool delayed = !guard.IsCompleted;
+                    if (!await guard)
+                    {
+                        // Once the tick has advanced, protect both a replaced object and a newly filled inventory.
+                        if (copy is null || Props.Get(placed) != copy ||
+                            Props.TryRemove(placed, group.Options, keepFilled: delayed) != PropRemoval.Removed) changed++;
+                        return FinishFailure(ShaperLocale.In(language, "props.failed.empty_copy"));
+                    }
+                }
                 lastPlaced = placed;
             }
             if (change.Remove && change.Before is { } old)
@@ -180,15 +196,15 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 : put.Fresh ? ShaperLocale.In(language, "props.hands.moved_fresh") : ShaperLocale.In(language, "props.hands.moved", put.Name);
             var answer = new ShaperArgs().Set("kind", "prop-held").Set("held", put.Token).Set("entity", (long)source.Entity.Value)
                 .Set("placed", (long)lastPlaced.Value);
-            return Task.FromResult(OperationOutcome.Done(text + plan.Note, journal: group.Commit(), data: answer));
+            return OperationOutcome.Done(text + plan.Note, journal: group.Commit(), data: answer);
         }
-        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + itemsNote + HoldWarning(language), journal: group.Commit()));
+        return OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + itemsNote + HoldWarning(language), journal: group.Commit());
 
-        Task<OperationOutcome> FinishFailure(string text)
+        OperationOutcome FinishFailure(string text)
         {
             long journal = group.Commit();
-            return Task.FromResult(new OperationOutcome(false, RefusalCode.WorldRefused,
-                (changed == 0 ? text : text + " " + ShaperLocale.In(language, "props.failed.partly")) + plan.Note + HoldWarning(language), JournalId: journal));
+            return new OperationOutcome(false, RefusalCode.WorldRefused,
+                (changed == 0 ? text : text + " " + ShaperLocale.In(language, "props.failed.partly")) + plan.Note + HoldWarning(language), JournalId: journal);
         }
     }
 

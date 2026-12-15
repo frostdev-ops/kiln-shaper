@@ -370,7 +370,12 @@ public static class CellIo
                     if (Stopped()) break;
                     if (pace.ThisTick == 1 && ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
                     ObjectCall r;
-                    try { r = objects!.Calls[i](group.Options); }
+                    try
+                    {
+                        r = objects!.Calls[i](group.Options);
+                        if (r.Confirmation is { } check && !await check)
+                            r = ObjectCall.Fail(ShaperLocale.In(ctx.Language, "props.failed.empty_copy"));
+                    }
                     catch (Exception e) when (e is not OutOfMemoryException) { r = ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.cells.objects_unchanged")); }
                     done++;
                     if (r.Failure is not null) { objects!.Failure = r.Failure; break; }
@@ -580,6 +585,8 @@ public static class CellIo
 /// failed (with the words for the player; the edit stops and is put back).</summary>
 public readonly record struct ObjectCall(bool Done, string? Failure = null)
 {
+    /// <summary>A placement whose tracked component write must succeed before we commit the transaction.</summary>
+    internal Task<bool>? Confirmation { get; init; }
     public static ObjectCall Ok => new(true);
     public static ObjectCall Skip => new(false);
     public static ObjectCall Fail(string why) => new(false, why);

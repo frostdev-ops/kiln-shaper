@@ -33,6 +33,10 @@ public sealed class ShaperServerSettings
     [Comment("Which limits a permissions.json group gets, as \"<group>=trusted\" (admin, trusted, builder or limited). First match wins; players in no listed group get builder.")]
     public List<string> Groups { get; set; } = [];
 
+    /// <summary>Allow the game to roll fresh loot when someone opens a pasted world loot chest.</summary>
+    [Comment("Let the game roll fresh loot on first opening pasted world loot chests. Off by default. This never copies items from the original.")]
+    public bool AllowPastedChestLoot { get; set; }
+
     /// <summary>Survival mode: require and deduct terrain and building block items from the player's bag and base Magic
     /// chests when placing or repainting voxel cells. Clearing to air costs nothing (and does not refund mined materials).
     /// Default: off (free building).</summary>

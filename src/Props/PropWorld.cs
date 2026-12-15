@@ -34,6 +34,9 @@ public interface IPropWorld
     PropIdentityState IdentityState(EntityId entity);
     /// <param name="scale">The prop's absolute uniform size; null: the template's own (as every placement before 32.17).</param>
     EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null);
+    /// <summary>Mark a newly placed world loot chest as having already rolled. A backend without this support
+    /// must refuse the copy while the server forbids fresh loot.</summary>
+    Task<bool> SuppressRandomLoot(EntityId entity) => Task.FromResult(false);
     bool Remove(EntityId entity, BuildOptions options);
     /// <summary>s8-1218: removes the object as <see cref="Remove"/> does and says why not. With <paramref name="keepFilled"/>
     /// (the player didn't say <c>confirm</c>), Kiln 32.18 keeps an object that holds items, or whose items can't be read
@@ -128,6 +131,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     }
     public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
         Build.Available && MayChange(options.Actor, position, false).Ok ? Build.PlaceProp(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale)) : EntityId.None;
+    public Task<bool> SuppressRandomLoot(EntityId entity) => PastedChestLoot.Suppress(entity);
     public bool Remove(EntityId entity, BuildOptions options) => Build.Available && Build.Prop(entity) is { } prop &&
         MayChange(options.Actor, prop.Position, true).Ok && Build.RemoveProp(entity, ProtectedOptions(options));
     // keepFilled: s8-1218, Kiln 32.18's BuildOptions.KeepFilledContainers, for TryRemove only (PropWorld.Kiln3218.cs).

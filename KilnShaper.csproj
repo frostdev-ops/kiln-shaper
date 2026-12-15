@@ -60,18 +60,20 @@
   <!-- s6-adopt: Kiln keeps the size Shaper gives a prop (BuildOptions.Scale) across a restart only for a mod whose
        kiln.mod.json lists CurrentTransform under "writes". Kiln.Sdk adds that name only for World.SetTransformScale calls,
        so this target adds it to the built manifest; Kiln.Sdk's own KilnWrites runs next and keeps it (KILN-ASK: a way to
-       list a write by hand, or BuildOptions.Scale counted as one). -->
+       list a write by hand, or BuildOptions.Scale counted as one). The named field used by World.WriteField to mark a
+       pasted loot chest already opened also needs an explicit entry. -->
   <Target Name="ShaperTransformWrites" AfterTargets="KilnManifest" BeforeTargets="KilnWrites"
           Condition="'$(KilnManifest)' != 'false' and Exists('$(OutDir)kiln.mod.json')">
     <PropertyGroup>
       <_ShaperManifest>$([System.IO.File]::ReadAllText('$(OutDir)kiln.mod.json'))</_ShaperManifest>
       <_ShaperHasWrites>$(_ShaperManifest.Contains('"writes"'))</_ShaperHasWrites>
+      <_ShaperHasLoot>$(_ShaperManifest.Contains('"RandomLootContainer"'))</_ShaperHasLoot>
       <_ShaperHasTransform>$(_ShaperManifest.Contains('"CurrentTransform"'))</_ShaperHasTransform>
     </PropertyGroup>
-    <Error Condition="'$(_ShaperHasWrites)' == 'True' and '$(_ShaperHasTransform)' != 'True'"
-           Text="kiln.mod.json already has a &quot;writes&quot; list without CurrentTransform: add it there (Kiln Shaper's prop sizes need it)." />
+    <Error Condition="'$(_ShaperHasWrites)' == 'True' and ('$(_ShaperHasTransform)' != 'True' or '$(_ShaperHasLoot)' != 'True')"
+           Text="kiln.mod.json already has a &quot;writes&quot; list that must include CurrentTransform and RandomLootContainer." />
     <PropertyGroup Condition="'$(_ShaperHasWrites)' != 'True'">
-      <_ShaperManifest>$(_ShaperManifest.Insert($([MSBuild]::Add($(_ShaperManifest.IndexOf('{')), 1)), ' "writes": ["CurrentTransform"],'))</_ShaperManifest>
+      <_ShaperManifest>$(_ShaperManifest.Insert($([MSBuild]::Add($(_ShaperManifest.IndexOf('{')), 1)), ' "writes": ["CurrentTransform","RandomLootContainer"],'))</_ShaperManifest>
     </PropertyGroup>
     <WriteLinesToFile Condition="'$(_ShaperHasWrites)' != 'True'" File="$(OutDir)kiln.mod.json" Lines="$([MSBuild]::Escape($(_ShaperManifest)))"
                       Overwrite="true" WriteOnlyWhenDifferent="true" />

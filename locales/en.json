@@ -2605,6 +2605,7 @@
     "done": "{0}: {1} prop(s).",
     "selected": "Selected {0} prop(s).",
     "failed": {
+      "empty_copy": "Couldn't disable random loot on the copied chest. The server requires empty copies.",
       "move": "The object couldn't be moved.",
       "place": "A prop couldn't be placed.",
       "remove": "A prop couldn't be removed.",

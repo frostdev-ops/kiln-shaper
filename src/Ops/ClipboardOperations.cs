@@ -366,12 +366,14 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 {
                     bool keepFilled = !AreaObjects.Confirmed(ctx);
                     var options = job.Options;
+                    List<Task<bool>>? guards = null;
                     foreach (var p in w.Edit.PropsToPlace)
                     {
                         ctx.Cancel.ThrowIfCancellationRequested();
                         var template = Props.Catalogue.ResolveObject(p.Template)!;
-                        if (Props.Place(template, ClipboardProps.Position(ctx, p), ClipboardProps.Rotation(p), uint.MaxValue, options, PropScales.ToPlace(p.Scale)).IsNone)
-                        { propFailure = ShaperLocale.In(ctx.Language, "ops.clipboard.place_failed"); break; }
+                        var placed = PlaceCopy(ctx, w, template, ClipboardProps.Position(ctx, p), ClipboardProps.Rotation(p), options, PropScales.ToPlace(p.Scale));
+                        if (placed.Failure is not null) { propFailure = placed.Failure; break; }
+                        if (placed.Confirmation is { } guard) (guards ??= []).Add(guard);
                     }
                     if (propFailure is null)
                         foreach (var p in w.Edit.PropsToRemove)
@@ -384,6 +386,9 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                             if (r is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable) goAhead = AreaObjects.GoAheadLine(ctx);
                             break;
                         }
+                    // Join all of the job's prop calls before yielding. A refused guard cancels the entire job.
+                    if (guards is not null && propFailure is null && (await Task.WhenAll(guards)).Contains(false))
+                        propFailure = ShaperLocale.In(ctx.Language, "props.failed.empty_copy");
                 }
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -430,7 +435,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var at = ClipboardProps.Position(ctx, p);
             var turn = ClipboardProps.Rotation(p);
             var size = PropScales.ToPlace(p.Scale);
-            calls.Add(options => Props.Place(template, at, turn, uint.MaxValue, options, size).IsNone ? ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.clipboard.place_failed")) : ObjectCall.Ok);
+            calls.Add(options => PlaceCopy(ctx, w, template, at, turn, options, size));
         }
         string goAhead = "";
         foreach (var p in w.Edit.PropsToRemove)
@@ -509,6 +514,16 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         return null;
     }
     /// <summary>The objects the edit places or removes (a move counts once), for the group's <c>MaxPropsPerEdit</c>.</summary>
+    private ObjectCall PlaceCopy(OperationContext ctx, Work w, PropTemplate template, WorldPosition at,
+        System.Numerics.Quaternion turn, BuildOptions options, float? size)
+    {
+        var id = Props.Place(template, at, turn, uint.MaxValue, options, size);
+        if (id.IsNone) return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.clipboard.place_failed"));
+        if (w.Action is "paste" or "stack" && PastedChestLoot.Applies(template.Name, ctx.Services?.Settings.AllowPastedChestLoot == true))
+            return ObjectCall.Ok with { Confirmation = Props.SuppressRandomLoot(id) };
+        return ObjectCall.Ok;
+    }
+
     private static int ObjectChanges(Work w) => w.Action switch
     {
         "cut" or "move" => w.Originals.Length,

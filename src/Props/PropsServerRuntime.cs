@@ -13,7 +13,8 @@ public sealed class PropsServerRuntime : IShaperServerFeature
     private static readonly ConditionalWeakTable<ShaperServices, PropHammerMaterials> materials = new();
     private readonly ModContext context;
     private readonly PropHammerMaterials leases;
-    private readonly IDisposable left, stopping;
+    private readonly IDisposable left, stopping, redone;
+    private readonly PastedChestLoot chests;
     private bool disposed;
     internal static PropHammerMaterials MaterialsFor(ShaperServices services) =>
         materials.GetValue(services, _ => new(new KilnPropHammerMaterialHost(), () => DateTimeOffset.UtcNow));
@@ -24,16 +25,18 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         leases = MaterialsFor(services);
         context.Tick.Pre += OnTick;
         left = Events.On<PlayerLeftEvent>(e => leases.Leave(e.Player.Entity));
-        stopping = Events.On<ServerStoppingEvent>(_ => leases.Reset());
+        chests = new PastedChestLoot(services.Log);
+        redone = Events.On<BuildEditEvent>(e => chests.Redone(e, services.Settings.AllowPastedChestLoot));
+        stopping = Events.On<ServerStoppingEvent>(_ => { leases.Reset(); chests.Reset(); });
     }
-    private void OnTick(in TickInfo _) => leases.Sweep();
+    private void OnTick(in TickInfo _) { leases.Sweep(); chests.RestoreMatches(); }
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
         context.Tick.Pre -= OnTick;
         // Operations keep this services-scoped object too; a restarted feature must be able to renew it.
-        left.Dispose(); stopping.Dispose(); leases.Reset();
+        left.Dispose(); stopping.Dispose(); redone.Dispose(); leases.Reset(); chests.Reset();
     }
 }
 

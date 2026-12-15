@@ -364,6 +364,14 @@ internal sealed class PropsBackendFake : IPropWorld
     public int? ItemsInside(EntityId entity) => ItemsIn.TryGetValue(entity, out var n) ? n : 0;
     /// <summary>The template each placement asked for, in placement order.</summary>
     public readonly List<Guid> PlacedTemplates = [];
+    public readonly List<EntityId> GuardedChests = [];
+    public bool FailGuard { get; set; }
+    public Task<bool>? PendingGuard { get; set; }
+    public Task<bool> SuppressRandomLoot(EntityId entity)
+    {
+        GuardedChests.Add(entity);
+        return PendingGuard ?? Task.FromResult(!FailGuard);
+    }
     public readonly Dictionary<EntityId, PlacedProp> Live = [];
     public readonly List<(WorldPosition Position, uint Item, Quaternion Rotation)> Placements = [];
     public readonly List<EntityId> Removed = [];
