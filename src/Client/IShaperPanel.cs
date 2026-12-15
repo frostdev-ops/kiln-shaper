@@ -86,4 +86,13 @@ public interface IShaperPanel : IDisposable
 
     /// <summary>Open the current tool's settings, without holding Tab or choosing the tool again. G closes them again.</summary>
     void OpenToolSettings() { Toggle(); }
+
+    /// <summary>Whether the panel currently holds an active material mix that terrain sampling must not silently replace.</summary>
+    bool HasActiveMix => false;
+
+    /// <summary>Fingerprint of the panel's current tool, material and mix state so stale delayed terrain samples are dropped.</summary>
+    string? SampleContextToken => null;
+
+    /// <summary>Applies a validated sampled terrain material into Paint using the existing palette selection path.</summary>
+    TerrainSampleOutcome ApplyTerrainSample(TerrainSampleMatch sample) => TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
 }

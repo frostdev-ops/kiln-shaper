@@ -16,19 +16,33 @@ public static class BrushInput
     /// <summary>The tool-input options while the brush is held: the mouse buttons and Q (held for height). The hotbar and the
     /// plain wheel stay the game's; Shift, Alt and Q with the wheel come through a key listener (<see cref="WheelSteps"/>).
     /// <paramref name="holdActions"/> also holds the game's attack and aim, whatever they are bound to (where Kiln can).</summary>
-    public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd) => new()
+    public static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd) =>
+        Options(holdActions, onKey, onEnd, sampleKey: null);
+
+    internal static ToolInputOptions Options(bool holdActions, Action<KeyPress> onKey, Action<ToolInputEnd> onEnd, KeyChord? sampleKey)
     {
-        DisplayName = ShaperLocale.Get("ops.held.brush_input"),
-        Pointer = true,
-        Wheel = false,
-        Hotbar = false,
-        Keys = [ShaperInput.Q],
-        Chords = [new KeyChord(ShaperInput.Z, KeyMods.Ctrl), new KeyChord(ShaperInput.Y, KeyMods.Ctrl)],
-        // Ctrl is also the game's evade key; holding only the chord's Z/Y would still evade (as in Shaper mode).
-        HoldActions = holdActions ? [GameAction.PrimaryAttack, GameAction.SecondaryAttack, GameAction.Dodge] : [],
-        OnKey = onKey,
-        OnEnd = onEnd,
-    };
+        var chords = new List<KeyChord>
+        {
+            new(ShaperInput.Z, KeyMods.Ctrl),
+            new(ShaperInput.Y, KeyMods.Ctrl),
+        };
+        if (sampleKey is { IsNone: false } sk && sk.VirtualKey < 0x100 &&
+            sk.VirtualKey is not (ShaperInput.Left or ShaperInput.Right) && !chords.Contains(sk))
+            chords.Add(sk);
+        return new()
+        {
+            DisplayName = ShaperLocale.Get("ops.held.brush_input"),
+            Pointer = true,
+            Wheel = false,
+            Hotbar = false,
+            Keys = [ShaperInput.Q],
+            Chords = chords,
+            // Ctrl is also the game's evade key; holding only the chord's Z/Y would still evade (as in Shaper mode).
+            HoldActions = holdActions ? [GameAction.PrimaryAttack, GameAction.SecondaryAttack, GameAction.Dodge] : [],
+            OnKey = onKey,
+            OnEnd = onEnd,
+        };
+    }
 
     /// <summary>Up (+1) or down (-1) for a wheel notch the brush takes: with Q held (height), or with only Shift (size) or only
     /// Alt (strength). 0 for anything else (the game gets it).</summary>
@@ -41,11 +55,23 @@ public static class BrushInput
     }
 
     /// <summary>The brush's hint row: left click shapes; Shift, Alt and Q with the wheel; the tool and size as the status.</summary>
-    public static ShaperHintRow Hints(BrushPreset preset) =>
-        new([ShaperHint.Left(ShaperLocale.Get("ops.held.brush.shape")), ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.size"), "Shift"),
-            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.strength"), "Alt"), ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.height"), "Q"),
-            ShaperHint.Press("Ctrl+Z", ShaperLocale.Get("ops.held.brush.undo")), ShaperHint.Press("Ctrl+Y", ShaperLocale.Get("ops.held.brush.redo"))],
-            Status: preset.Status, Priority: ShaperHints.ItemPriority);
+    public static ShaperHintRow Hints(BrushPreset preset) => Hints(preset, sampleKey: null);
+
+    internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey)
+    {
+        var hints = new List<ShaperHint>
+        {
+            ShaperHint.Left(ShaperLocale.Get("ops.held.brush.shape")),
+            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.size"), "Shift"),
+            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.strength"), "Alt"),
+            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.height"), "Q"),
+            ShaperHint.Press("Ctrl+Z", ShaperLocale.Get("ops.held.brush.undo")),
+            ShaperHint.Press("Ctrl+Y", ShaperLocale.Get("ops.held.brush.redo")),
+        };
+        if (sampleKey is { IsNone: false } sk)
+            hints.Add(ShaperHint.Press(sk.ToString(), TerrainSampleText.HintLabel()));
+        return new(hints, Status: preset.Status, Priority: ShaperHints.ItemPriority);
+    }
 }
 
 /// <summary>The Shaper items in the hand, ticked together.</summary>
@@ -170,10 +196,15 @@ internal sealed class BrushController : IDisposable
     private readonly ShaperClickRouter clicks;
     private readonly HintOnce refusals = new(quietMs: 1500);
     private readonly HashSet<uint> historyRequests = [];
+    private readonly Func<KeyChord>? sampleKey;
+    private readonly Action<bool, bool>? onSampleKey;
+    private readonly Func<bool>? sampleBlocksPaint;
+    private readonly Action? onPaintStart;
     private BrushPreset preset;
+    private KeyChord activeSampleKey = KeyChord.None;
     private string? shownStatus;
     private bool published;
-    private volatile bool qDown;
+    private volatile bool qDown, sampleKeyDown;
 
     /// <param name="held">The brush is in the hand.</param>
     /// <param name="allowed">Connected, allowed to use Shaper, and Shaper mode off.</param>
@@ -189,7 +220,8 @@ internal sealed class BrushController : IDisposable
     /// <param name="clock">Milliseconds.</param>
     public BrushController(Func<bool> held, Func<bool> allowed, IShaperSession session, Func<ShaperToolClick?> aim, BrushPreset preset,
         Action<string> say, Action<BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
-        Action<Action>? post = null, Func<long>? clock = null)
+        Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
+        Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null)
     {
         this.held = held;
         this.allowed = allowed;
@@ -201,14 +233,19 @@ internal sealed class BrushController : IDisposable
         this.hints = hints ?? ShaperHints.Board;
         this.post = post ?? (a => GameClient.Post(a));
         this.clock = clock ?? (() => Environment.TickCount64);
+        this.sampleKey = sampleKey;
+        this.onSampleKey = onSampleKey;
+        this.sampleBlocksPaint = sampleBlocksPaint;
+        this.onPaintStart = onPaintStart;
+        activeSampleKey = sampleKey?.Invoke() ?? KeyChord.None;
         sync = new BrushSync(this.clock);
         session.Result += SyncAnswered;
         session.Refusal += SyncRefused;
         gate = new BrushDabGate(session, this.clock, Refused);
         tool = new BrushDabTool(gate, new PanelDraft("brush", Parameters: Settings(preset)), ShaperLocale.Get("ops.items.shaper_brush.name"));
         clicks = new ShaperClickRouter(() => Active ? tool : null, _ => { }, say);
-        input = new HeldInput(ShaperBrushItem.Item.DisplayName, inputs ?? KilnToolInput.Instance, hold => BrushInput.Options(hold, OnKey, OnEnd), OnListen, log,
-            this.clock);
+        input = new HeldInput(ShaperBrushItem.Item.DisplayName, inputs ?? KilnToolInput.Instance,
+            hold => BrushInput.Options(hold, OnKey, OnEnd, this.sampleKey is null ? null : activeSampleKey), OnListen, log, this.clock);
     }
 
     /// <summary>The brush is in the hand and may be used (the aim follows the crosshair).</summary>
@@ -219,6 +256,42 @@ internal sealed class BrushController : IDisposable
 
     /// <summary>What it does now, wheel changes included.</summary>
     public BrushPreset Preset => preset;
+
+    internal string SampleContextToken => $"{preset.Kind}|{preset.Pattern}|{preset.From}";
+
+    /// <summary>Stops an active held paint repeat without giving up the held brush.</summary>
+    internal void StopHold()
+    {
+        clicks.Stop();
+        Publish();
+    }
+
+    /// <summary>Applies a validated sampled terrain material into the held Shaper Brush as Paint, preserving active
+    /// material mixes rather than overwriting them silently.</summary>
+    internal TerrainSampleOutcome ApplySampledMaterial(TerrainSampleMatch sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        if (ShaperPanel.IsMixPattern(preset.Pattern))
+        {
+            var preserved = new SampledMaterialNotice(sample.Material, sample.Name,
+                TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: true);
+            return TerrainSampleOutcome.PreservedMix(preserved);
+        }
+        var next = preset with
+        {
+            Kind = "paint",
+            Pattern = sample.Material.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            From = null,
+        };
+        preset = next;
+        tool.Use(Settings(next));
+        sync.Changed(next);
+        if (Held) ShowHints();
+        Publish();
+        var notice = new SampledMaterialNotice(sample.Material, sample.Name,
+            TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: false);
+        return TerrainSampleOutcome.Ok(notice);
+    }
 
     private static Dictionary<string, string> Settings(BrushPreset p) =>
         p.Write(new ShaperArgs()).Items.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
@@ -265,17 +338,31 @@ internal sealed class BrushController : IDisposable
             Stop();
             return;
         }
+        if (sampleKey is not null && !sampleKeyDown)
+        {
+            var nextSample = sampleKey();
+            if (nextSample != activeSampleKey)
+            {
+                activeSampleKey = nextSample;
+                if (input.Active) input.Stop();
+            }
+        }
         input.Ensure();
         ShowHints();
-        if (clicks.Holding) clicks.Tick(clock(), input.IsDown(ShaperInput.Left), aim);
+        if (clicks.Holding)
+        {
+            if (sampleBlocksPaint?.Invoke() == true) clicks.Stop();
+            else clicks.Tick(clock(), input.IsDown(ShaperInput.Left), aim);
+        }
         Publish();
     }
 
     private void ShowHints()
     {
-        if (shownStatus == preset.Status) return;
-        hints.Show(BrushInput.HintOwner, BrushInput.Hints(preset));
-        shownStatus = preset.Status;
+        string key = sampleKey is null ? preset.Status : preset.Status + "|" + activeSampleKey;
+        if (shownStatus == key) return;
+        hints.Show(BrushInput.HintOwner, sampleKey is null ? BrushInput.Hints(preset) : BrushInput.Hints(preset, activeSampleKey));
+        shownStatus = key;
     }
 
     private void Publish()
@@ -289,6 +376,23 @@ internal sealed class BrushController : IDisposable
     private void OnKey(KeyPress k)
     {
         if (k.Code == ShaperInput.Q) { qDown = k.Down; return; }
+        if (sampleKey is not null)
+        {
+            var sample = activeSampleKey;
+            if (!k.Down && sampleKeyDown && !sample.IsNone && k.Code == sample.VirtualKey)
+            {
+                sampleKeyDown = false;
+                post(() => onSampleKey?.Invoke(false, false));
+                return;
+            }
+            if (k.Down && !k.Captured && !k.TextInput && !sample.IsNone && sample.VirtualKey < 0x100 && k.Chord == sample)
+            {
+                if (k.Repeat) { post(() => onSampleKey?.Invoke(true, true)); return; }
+                sampleKeyDown = true;
+                post(() => onSampleKey?.Invoke(true, false));
+                return;
+            }
+        }
         if (k.Down && !k.Repeat && !k.Captured && !k.TextInput &&
             ShaperHotkeys.Map(k.Code, k.Mods) is { Kind: HotkeyKind.Immediate, Op: "undo" or "redo" } key)
         {
@@ -317,7 +421,8 @@ internal sealed class BrushController : IDisposable
 
     private void Press()
     {
-        if (!Active) return;
+        if (!Active || sampleBlocksPaint?.Invoke() == true) return;
+        onPaintStart?.Invoke();
         clicks.Press(ShaperInput.Left, aim(), clock(), session.Grant.StrokesPerSecond);
         Publish();
     }
@@ -326,6 +431,12 @@ internal sealed class BrushController : IDisposable
     private bool OnListen(KeyPress k)
     {
         if (!k.Down || !input.Active) return false;
+        if (sampleKey is not null && !k.Captured && !k.TextInput && !activeSampleKey.IsNone &&
+            activeSampleKey.VirtualKey is >= 0x100 and <= 0x103 && k.Chord == activeSampleKey)
+        {
+            post(() => { onSampleKey?.Invoke(true, false); onSampleKey?.Invoke(false, false); });
+            return true;
+        }
         bool q = qDown;
         int steps = BrushInput.WheelSteps(k.VirtualKey, k.Mods, q, k.Captured || k.TextInput);
         if (steps == 0) return false;
@@ -351,6 +462,7 @@ internal sealed class BrushController : IDisposable
         input.Ended();
         clicks.Stop();
         qDown = false;
+        if (sampleKeyDown) { sampleKeyDown = false; onSampleKey?.Invoke(false, false); }
     });
 
     // A refused dab: the ground hint is the game's own (once per stroke); Busy never comes here; the rest once in a while.
@@ -367,6 +479,7 @@ internal sealed class BrushController : IDisposable
         input.Stop();
         clicks.Stop();
         qDown = false;
+        if (sampleKeyDown) { sampleKeyDown = false; onSampleKey?.Invoke(false, false); }
         if (shownStatus is not null) hints.Hide(BrushInput.HintOwner);
         shownStatus = null;
         if (published) HeldBrush.Set(false, false, preset, tool.Settings, tool.Lift, null, tool.Stroke);

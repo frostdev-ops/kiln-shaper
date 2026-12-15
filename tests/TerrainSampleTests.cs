@@ -1,0 +1,1190 @@
+using System.Numerics;
+using Kiln;
+using Kiln.TestKit;
+using KilnShaper.Client;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Panel;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using KilnShaper.Tools;
+using FakeWorld = KilnShaper.Tests.Fakes.FakeWorld;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>Terrain eyedropper sampling, target abstraction (#35 seam), hold/cancel safety, mix protection, rebinding,
+/// tool transitions, localization and grouped Paint stroke history verification.</summary>
+public sealed class TerrainSampleTests
+{
+    private static readonly EntityId Player = new(11);
+
+    private static readonly ShaperGrant AdminGrant = new(true, true, "admin", ShaperTabs.All, 4_000_000, 0, 10, false,
+        true, true, true, true, false, 64, "Ready");
+
+    private static readonly ShaperGrant NoBrushGrant = new(true, false, "builder", ShaperTabs.All & ~ShaperTabs.Brush, 100_000, 0, 10, false,
+        false, false, false, false, false, 64, "Ready");
+
+    private sealed class FakeBank : IMaterialBank
+    {
+        public bool Available { get; set; } = true;
+        public double Multiplier { get; set; } = 1.0;
+        public Dictionary<byte, (ItemId Item, string Name)> Items { get; } = [];
+        public Dictionary<byte, bool?> Unlocks { get; } = [];
+        public int StockChecks { get; private set; }
+        public int Charges { get; private set; }
+
+        public double CostMultiplier(EntityId player) => Multiplier;
+        public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials)
+        {
+            var result = new Dictionary<byte, bool?>();
+            foreach (var m in materials)
+                if (Unlocks.TryGetValue(m, out var state)) result[m] = state;
+            return result;
+        }
+        public bool TryResolveItem(byte material, string? language, out ItemId item, out string name)
+        {
+            if (Items.TryGetValue(material, out var found))
+            {
+                item = found.Item;
+                name = language is not null && language.StartsWith("ko", StringComparison.OrdinalIgnoreCase)
+                    ? found.Name + "(KR)" : found.Name;
+                return true;
+            }
+            item = default;
+            name = "";
+            return false;
+        }
+        public MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements)
+        {
+            StockChecks++;
+            return new(true, []);
+        }
+        public Task<MaterialChargeOutcome> ChargeAsync(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements, string? language)
+        {
+            Charges++;
+            return Task.FromResult(MaterialChargeOutcome.Charged(new MaterialPayment(requirements, () => Task.FromResult(new MaterialRefundOutcome(true, 0, 0)))));
+        }
+    }
+
+    private sealed class ServerRig
+    {
+        public FakeWorld World { get; } = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+        public ShaperServerSettings Settings { get; } = new();
+        public FakeGuard Guard { get; } = new();
+        public FakeLocator Locator { get; } = new();
+        public FakePermissions Permissions { get; } = new();
+        public FakeBank Bank { get; } = new();
+        public OperationRegistry Registry { get; } = new();
+        public RequestPipeline Pipe { get; }
+        private uint nextId;
+
+        public ServerRig(bool admin = true, Func<byte, string?, SampleMaterialInfo?>? resolveMaterial = null)
+        {
+            World.CellHistory = new FakeCellHistory(World);
+            var services = new ShaperServices(World, Guard, Locator, () => Settings, Registry) { Materials = Bank };
+            Registry.Discover(services);
+            if (resolveMaterial is not null)
+                Registry.Register(new BrushSampleOperation(resolveMaterial));
+            if (admin) Permissions.Grant(Player, ShaperNodes.Admin);
+            Pipe = new RequestPipeline(services, new ShaperPolicy(Permissions, () => Settings), new FakeReplies());
+            CoreSelection.Register();
+        }
+
+        public Task<OperationOutcome> Submit(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None) =>
+            Pipe.Submit(new ShaperCaller(Player, "builder"), new ShaperRequest(++nextId, op, null, args ?? new ShaperArgs(), flags, 7));
+
+        public Task<OperationOutcome> Run(string op, RequestFlags flags = RequestFlags.None, params string[] words)
+        {
+            var parsed = KilnShaper.CommandLine.ShaperCommandLine.Parse(words, op, false, out var error)!;
+            Assert.NotNull(parsed);
+            Assert.True(string.IsNullOrEmpty(error), error);
+            return Submit(parsed.Op, parsed.Args, flags | parsed.Flags);
+        }
+    }
+
+    private sealed class FakeModeInput(ToolInputOptions options) : IModeInput
+    {
+        public ToolInputOptions Options => options;
+        public bool Ok => true;
+        public string? Reason => null;
+        public bool Active { get; private set; } = true;
+        private readonly HashSet<uint> down = [];
+        public bool IsDown(uint code) => Active && down.Contains(code);
+        public void Press(uint code, KeyMods mods = KeyMods.None, bool repeat = false)
+        {
+            bool owned = code is ShaperInput.Left or ShaperInput.Right ? options.Pointer
+                : options.Keys.Contains(code) || options.Chords.Contains(new KeyChord(code, mods));
+            if (!Active || !owned) return;
+            down.Add(code);
+            options.OnKey!(new KeyPress(code, 0, mods, true, repeat, false, false));
+        }
+        public void Release(uint code)
+        {
+            if (!Active || !down.Remove(code)) return;
+            options.OnKey!(new KeyPress(code, 0, KeyMods.None, false, false, false, false));
+        }
+        public void Wheel(int delta, KeyMods mods = KeyMods.None)
+        {
+            if (!Active || !options.Wheel) return;
+            options.OnWheel!(new ToolInputWheel(delta, false, mods));
+        }
+        public void Dispose() { Active = false; options.OnEnd?.Invoke(ToolInputEnd.Closed); }
+    }
+
+    private sealed class FakeTransport : IShaperTransport
+    {
+        public bool CanSend { get; set; } = true;
+        public List<ShaperRequest> Sent { get; } = [];
+        public List<uint> Canceled { get; } = [];
+        public void Hello(ShaperHello hello) { }
+        public void Request(ShaperRequest request) => Sent.Add(request);
+        public void Cancel(uint id) => Canceled.Add(id);
+    }
+
+    private sealed class ClientRig : IDisposable
+    {
+        public FakeTransport Transport { get; } = new();
+        public List<FakeModeInput> Inputs { get; } = [];
+        public FakeModeInput Input => Inputs[^1];
+        public ShaperHintBoard Hints { get; } = new();
+        public List<string?> Toasts { get; } = [];
+        public List<IShaperClientFeature> Features { get; } = [];
+        public ShaperClient Client { get; }
+        public ShaperPanel Panel { get; }
+        public long Now = 1_000;
+
+        public ClientRig(ShaperGrant? grant = null, bool startMode = true)
+        {
+            var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "sample-tests");
+            Client = new ShaperClient(null!, Transport, config)
+            {
+                BeginSession = o =>
+                {
+                    var input = new FakeModeInput(o);
+                    Inputs.Add(input);
+                    return input;
+                },
+                EvadeHoldAvailable = () => true,
+                Post = a => a(),
+                Hints = Hints,
+                Say = Toasts.Add,
+                Alert = Toasts.Add,
+                Clock = () => Now,
+                TestFeatures = Features,
+            };
+            Client.OnWelcome(new(ShaperProtocol.Version, grant ?? AdminGrant, .5));
+            Panel = new ShaperPanel(Client) { Clock = () => Now };
+            Panel.SetMaterials([
+                new(9, "Stone", "Blocks", new(77), new(120, 124, 130, 255)),
+                new(12, "Limestone", "Ground", new(88), new(190, 180, 152, 255)),
+                new(15, "Clay", "Ground", new(99), new(176, 118, 84, 255)),
+            ]);
+            typeof(ShaperClient).GetField("panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(Client, Panel);
+            if (startMode) Client.SwitchMode(true);
+            SetTerrainTarget(new CellPos(4, 0, 0), new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX);
+        }
+
+        public void SetTerrainTarget(CellPos solid, WorldPosition origin, Vector3 dir)
+        {
+            Client.SetTarget(new ShaperTarget(solid, InAir: false,
+                Ray: new AimRay(origin, Vector3.Normalize(dir), Solid: solid, Outside: new(solid.X - 1, solid.Y, solid.Z)),
+                Kind: ShaperTargetKind.Terrain));
+        }
+
+        public void AnswerSample(uint id, byte material, string name, uint icon = 88, string category = "Ground", CellPos cell = default)
+        {
+            var data = new ShaperArgs()
+                .Set(BrushSampleKeys.Material, material)
+                .Set(BrushSampleKeys.Name, name)
+                .Set(BrushSampleKeys.Category, category)
+                .Set(BrushSampleKeys.Cell, cell);
+            if (icon > 0) data.Set(BrushSampleKeys.Icon, icon);
+            Client.OnResult(new ShaperResult(id, BrushSampleKeys.OperationId, true, 0, 0, $"Sampled {name} for Paint.", data));
+        }
+
+        public void RefuseSample(uint id, RefusalCode code, string text) =>
+            Client.OnRefusal(new ShaperRefusal(id, BrushSampleKeys.OperationId, code, text));
+
+        public void Tick() => Client.TickMode();
+
+        public void Dispose() => Client.Dispose();
+    }
+
+    private sealed class FakeFeatureTool : IShaperClientFeature, IShaperTool
+    {
+        public bool Active { get; set; }
+        public int DeselectCalls { get; private set; }
+        public IShaperTool? ArmedTool => Active ? this : null;
+        public string Name => "Props Hammer";
+        public string ClickHint => "place prop";
+        public void Primary(ShaperToolClick click) { }
+        public void Deselect() { DeselectCalls++; Active = false; }
+        public void Disarm() => Active = false;
+        public void Dispose() { }
+    }
+
+    private sealed class FakePlanViewSource : IShaperClientFeature, IShaperTargetSource
+    {
+        public bool Active { get; set; }
+        public bool DrawsOwnMarker { get; set; } = true;
+        public ShaperTarget? NextTarget { get; set; }
+        public int ReadCalls { get; private set; }
+        public ShaperTarget? Read(in ShaperTargetFrame frame)
+        {
+            ReadCalls++;
+            return NextTarget;
+        }
+        public void Dispose() { }
+    }
+
+    // ---- 1. Solid-side slope, stale-air rejection, building blocks & material boundaries ----
+
+    [Fact]
+    public async Task Server_samples_solid_side_of_a_terrain_slope_without_writing_or_creating_history()
+    {
+        var rig = new ServerRig();
+        // Solid slope cell at (4, 0, 0) with material 12; adjacent air cell (3, 0, 0) holds stale material byte 99 with Fill=0.
+        rig.World.Cells[new(3, 0, 0)] = Voxel.Of(99, 0);
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(12, 180);
+
+        var args = new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX));
+        var outcome = await rig.Submit(BrushSampleKeys.OperationId, args);
+
+        Assert.True(outcome.Ok, outcome.Text);
+        Assert.Equal(12, outcome.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("Ground", outcome.Data.Get(BrushSampleKeys.Category));
+        Assert.Equal("4,0,0", outcome.Data.Get(BrushSampleKeys.Cell));
+        Assert.Empty(rig.World.Written);
+        Assert.Empty(rig.World.History(ShaperCaller.OwnerOf(Player)));
+        Assert.Empty(rig.World.Loads);
+    }
+
+    [Fact]
+    public async Task Server_steps_past_isosurface_empty_entry_cell_on_slope_without_sampling_stale_air()
+    {
+        var rig = new ServerRig();
+        // Simulate a sloped isosurface hit whose ray reports hit at x=1.50 (entry cell 3,0,0) while cell (3,0,0) is
+        // still air with stale material byte 99 (Fill=0) and the real solid voxel sits immediately inward at (4,0,0).
+        rig.World.Cells[new(3, 0, 0)] = Voxel.Of(99, 0);
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(14, 160);
+        rig.World.Solid = c => c == new CellPos(3, 0, 0) || c == new CellPos(4, 0, 0);
+
+        var args = new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX));
+        var outcome = await rig.Submit(BrushSampleKeys.OperationId, args);
+
+        Assert.True(outcome.Ok, outcome.Text);
+        Assert.Equal(14, outcome.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("4,0,0", outcome.Data.Get(BrushSampleKeys.Cell));
+
+        // If no solid voxel exists behind the stale-air cell, sampling refuses cleanly instead of returning stale material 99.
+        rig.World.Cells.Remove(new(4, 0, 0));
+        var emptyOutcome = await rig.Submit(BrushSampleKeys.OperationId, args);
+        Assert.False(emptyOutcome.Ok);
+        Assert.Equal(RefusalCode.Nothing, emptyOutcome.Code);
+    }
+
+    [Fact]
+    public async Task Server_samples_front_material_at_boundary_between_two_materials_without_piercing()
+    {
+        var rig = new ServerRig();
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(12, 255);
+        rig.World.Cells[new(5, 0, 0)] = Voxel.Of(22, 255);
+
+        // From the west (-X -> +X): hits material 12 and stops without piercing into 22.
+        var westArgs = new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX));
+        var west = await rig.Submit(BrushSampleKeys.OperationId, westArgs);
+        Assert.True(west.Ok, west.Text);
+        Assert.Equal(12, west.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("4,0,0", west.Data.Get(BrushSampleKeys.Cell));
+
+        // From the east (+X -> -X): hits material 22 and stops without piercing into 12.
+        var eastArgs = new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(5.25, 0.25, 0.25), -Vector3.UnitX));
+        var east = await rig.Submit(BrushSampleKeys.OperationId, eastArgs);
+        Assert.True(east.Ok, east.Text);
+        Assert.Equal(22, east.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("5,0,0", east.Data.Get(BrushSampleKeys.Cell));
+    }
+
+    [Fact]
+    public async Task Server_samples_occupied_unpainted_building_block_and_rejects_unoccupied_stale_block()
+    {
+        var rig = new ServerRig();
+        rig.World.OccupancyFromVoxel = false;
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(140, 0);
+        rig.World.Blocks[new(4, 0, 0)] = true;
+        rig.World.Solid = c => c == new CellPos(4, 0, 0);
+
+        var args = new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX));
+        var occupied = await rig.Submit(BrushSampleKeys.OperationId, args);
+        Assert.True(occupied.Ok, occupied.Text);
+        Assert.Equal(140, occupied.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("Blocks", occupied.Data.Get(BrushSampleKeys.Category));
+
+        // Stale building byte on empty air (BlockOccupied == false) must be refused.
+        rig.World.Blocks[new(4, 0, 0)] = false;
+        var empty = await rig.Submit(BrushSampleKeys.OperationId, args);
+        Assert.False(empty.Ok);
+        Assert.Equal(RefusalCode.Nothing, empty.Code);
+    }
+
+    // ---- 2. Non-terrain prop / entity, unloaded terrain, invalid material & reach ----
+
+    [Fact]
+    public async Task Non_terrain_prop_hit_preserves_previous_selection_on_client_and_server()
+    {
+        var server = new ServerRig();
+        server.World.Cells[new(4, 0, 0)] = Voxel.Of(12, 255);
+        var serverRes = await server.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushSampleKeys.HitEntity, "1").Set("at", new CellPos(4, 0, 0)));
+        Assert.False(serverRes.Ok);
+        Assert.Equal(RefusalCode.Nothing, serverRes.Code);
+
+        // Crosshair hitting a prop/entity marks the target as Entity and never sends a sample request.
+        var crosshair = new CrosshairTargetSource(() => new(true, HasEntity: true, new WorldPosition(2.25, 0.25, 0.25), -Vector3.UnitX));
+        var frame = new ShaperTargetFrame(ShaperGrid.Default, new RenderCamera(new(0.25, 0.25, 0.25), Quaternion.Identity, MathF.PI / 3), 8, false, true, 1920, 1080);
+        var target = crosshair.Read(frame);
+        Assert.NotNull(target);
+        Assert.Equal(ShaperTargetKind.Entity, target!.Kind);
+        Assert.True(target.HitEntity);
+
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+            rig.Panel.Choose("ground", "ground.add");
+            rig.Client.SetTarget(target);
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+
+            Assert.Empty(rig.Transport.Sent);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+            Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
+            Assert.Contains(rig.Toasts, t => t is not null && t.Contains("not terrain", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
+    public async Task Unloaded_terrain_invalid_material_and_out_of_reach_refuse_cleanly_without_loading()
+    {
+        var rig = new ServerRig(admin: false, resolveMaterial: (m, _) => m == 200
+            ? new SampleMaterialInfo(false, null, default)
+            : new SampleMaterialInfo(true, $"Mat{m}", new ItemId((uint)(100 + m))));
+        rig.Permissions.Grant(Player, ShaperNodes.Use);
+        rig.Settings.Limits["default"].Tabs = ShaperTabs.All;
+        rig.Settings.Limits["default"].BrushReachMetres = 10;
+        rig.Locator.Positions[Player.Value] = new WorldPosition(0, 0, 0);
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(12, 255);
+        rig.World.Cells[new(40, 0, 0)] = Voxel.Of(15, 255);
+        rig.World.Cells[new(6, 0, 0)] = Voxel.Of(200, 255);
+
+        // 1. Ray reports unloaded -> must NOT fall back to at= and must NOT call LoadAsync.
+        rig.World.RaysKnown = false;
+        var unloadedRay = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new(0.25, 0.25, 0.25), Vector3.UnitX)).Set("at", new CellPos(4, 0, 0)));
+        Assert.False(unloadedRay.Ok);
+        Assert.Equal(RefusalCode.Unavailable, unloadedRay.Code);
+        Assert.Empty(rig.World.Loads);
+
+        // 2. Ray hits, but ReadInto reports tile not loaded -> Unavailable, no LoadAsync.
+        rig.World.RaysKnown = true;
+        rig.World.ReadIntoMisses = new CellBox(4, 0, 0, 1, 1, 1);
+        var unloadedCell = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new(0.25, 0.25, 0.25), Vector3.UnitX)));
+        Assert.False(unloadedCell.Ok);
+        Assert.Equal(RefusalCode.Unavailable, unloadedCell.Code);
+        Assert.Empty(rig.World.Loads);
+        rig.World.ReadIntoMisses = null;
+
+        // 3. Invalid material rejected by voxel catalog -> BadArguments.
+        var invalid = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set("at", new CellPos(6, 0, 0)));
+        Assert.False(invalid.Ok);
+        Assert.Equal(RefusalCode.BadArguments, invalid.Code);
+
+        // 4. Overhead plan-view camera 40 m above player sampling cell within 10 m reach -> allowed!
+        var planViewNear = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new(2.25, 40.0, 0.25), -Vector3.UnitY)));
+        Assert.True(planViewNear.Ok, planViewNear.Text);
+        Assert.Equal(12, planViewNear.Data!.GetInt(BrushSampleKeys.Material));
+
+        // 5. Overhead plan-view camera positioned directly over a distant cell at 20 m (> 10 m reach) -> refused!
+        var planViewFar = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new(20.25, 40.0, 0.25), -Vector3.UnitY)));
+        Assert.False(planViewFar.Ok);
+        Assert.Equal(RefusalCode.BadArguments, planViewFar.Code);
+    }
+
+    // ---- 3. Survival unlocks & authorization ----
+
+    [Fact]
+    public async Task Survival_mode_allows_unlocked_without_stock_and_rejects_locked_unknown_or_unplaceable()
+    {
+        var rig = new ServerRig(admin: false);
+        rig.Permissions.Grant(Player, ShaperNodes.Use);
+        rig.Settings.Limits["default"].Tabs = ShaperTabs.All;
+        rig.Settings.RequireMaterials = true;
+        rig.Settings.AdminsBuildFree = true;
+        rig.Bank.Items[12] = (new ItemId(501), "Limestone");
+        rig.Bank.Items[15] = (new ItemId(502), "Obsidian");
+        rig.Bank.Items[18] = (new ItemId(503), "Mystery Rock");
+        rig.Bank.Unlocks[12] = true;
+        rig.Bank.Unlocks[15] = false;
+        rig.Bank.Unlocks[18] = null;
+
+        rig.World.Cells[new(2, 0, 0)] = Voxel.Of(12, 255); // unlocked
+        rig.World.Cells[new(3, 0, 0)] = Voxel.Of(15, 255); // locked
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(18, 255); // unknown unlock
+        rig.World.Cells[new(5, 0, 0)] = Voxel.Of(21, 255); // unplaceable (no placing item)
+
+        // Unlocked survival material succeeds even without stock checks or deductions.
+        var ok = await rig.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(2, 0, 0)));
+        Assert.True(ok.Ok, ok.Text);
+        Assert.Equal(12, ok.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("Limestone", ok.Data.Get(BrushSampleKeys.Name));
+        Assert.Equal(501, ok.Data.GetInt(BrushSampleKeys.Icon));
+        Assert.Equal(0, rig.Bank.StockChecks);
+        Assert.Equal(0, rig.Bank.Charges);
+
+        // Locked survival material is refused cleanly.
+        var locked = await rig.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(3, 0, 0)));
+        Assert.False(locked.Ok);
+        Assert.Equal(RefusalCode.InsufficientMaterials, locked.Code);
+        Assert.Contains("unlocked", locked.Text, StringComparison.OrdinalIgnoreCase);
+
+        // Unknown unlock fails closed.
+        var unknown = await rig.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(4, 0, 0)));
+        Assert.False(unknown.Ok);
+        Assert.Equal(RefusalCode.InsufficientMaterials, unknown.Code);
+
+        // Unplaceable survival material is refused.
+        var unplaceable = await rig.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(5, 0, 0)));
+        Assert.False(unplaceable.Ok);
+        Assert.Equal(RefusalCode.InsufficientMaterials, unplaceable.Code);
+
+        // Admin with AdminsBuildFree bypasses survival lock checks.
+        rig.Permissions.Grant(Player, ShaperNodes.Admin);
+        var adminFree = await rig.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(3, 0, 0)));
+        Assert.True(adminFree.Ok, adminFree.Text);
+    }
+
+    [Fact]
+    public async Task Missing_authorization_rejects_sample_and_preserves_selection_on_server_and_client()
+    {
+        var server = new ServerRig(admin: false);
+        server.World.Cells[new(2, 0, 0)] = Voxel.Of(12, 255);
+
+        // No shaper.use -> NoPermission.
+        var noUse = await server.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(2, 0, 0)));
+        Assert.False(noUse.Ok);
+        Assert.Equal(RefusalCode.NoPermission, noUse.Code);
+
+        // Has shaper.use but Brush tab disabled -> TabNotAllowed.
+        server.Permissions.Grant(Player, ShaperNodes.Use);
+        server.Settings.Limits["default"].Tabs = ShaperTabs.Select | ShaperTabs.Shape;
+        var noBrush = await server.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(2, 0, 0)));
+        Assert.False(noBrush.Ok);
+        Assert.Equal(RefusalCode.TabNotAllowed, noBrush.Code);
+
+        // Client with Brush tab missing sends nothing and keeps prior selection intact.
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig(grant: NoBrushGrant);
+            rig.Panel.SetMaterial(9);
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            Assert.Empty(rig.Transport.Sent);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+            Assert.Null(rig.Panel.ArmedTool);
+        });
+    }
+
+    // ---- 4. Cancellation & stale delayed responses ----
+
+    [Fact]
+    public void Escape_cancels_pending_sample_without_disarming_and_drops_stale_delayed_reply()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+            rig.Panel.Choose("ground", "ground.add");
+            rig.Tick();
+
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            var sent = Assert.Single(rig.Transport.Sent);
+            Assert.Equal(BrushSampleKeys.OperationId, sent.Op);
+            Assert.True(rig.Client.TerrainSample.Pending);
+
+            rig.Tick();
+            Assert.Equal("Cancel sample", rig.Panel.GlanceEscape());
+
+            // Pressing Esc cancels the in-flight sample WITHOUT disarming Raise.
+            rig.Input.Press(ShaperInput.Escape);
+            rig.Input.Release(ShaperInput.Escape);
+            Assert.False(rig.Client.TerrainSample.Pending);
+            Assert.Contains(sent.Id, rig.Transport.Canceled);
+            Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
+            Assert.NotNull(rig.Panel.ArmedTool);
+
+            // Delayed response for the canceled request must be dropped completely.
+            rig.AnswerSample(sent.Id, 15, "Clay", 99);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+            Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
+            Assert.Null(rig.Client.TerrainSample.Slot.At(rig.Now));
+        });
+    }
+
+    [Fact]
+    public void Superseded_sample_manual_selection_change_tool_switch_and_mode_exit_drop_stale_replies()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+
+            // 1. Supersede: sample #1 then sample #2; delayed reply for #1 is ignored, #2 applies.
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            uint firstId = rig.Transport.Sent[^1].Id;
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            uint secondId = rig.Transport.Sent[^1].Id;
+            Assert.Contains(firstId, rig.Transport.Canceled);
+
+            rig.AnswerSample(firstId, 15, "Clay", 99);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial); // #1 dropped!
+            rig.AnswerSample(secondId, 12, "Limestone", 88);
+            Assert.Equal((byte)12, rig.Panel.CurrentMaterial); // #2 applied!
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+
+            // 2. Manual material change while sample is in flight invalidates the delayed reply.
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            uint manualId = rig.Transport.Sent[^1].Id;
+            rig.Panel.SetMaterial(9);
+            rig.AnswerSample(manualId, 15, "Clay", 99);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+
+            // 3. Tool switch while sample is in flight invalidates the delayed reply.
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            uint switchId = rig.Transport.Sent[^1].Id;
+            rig.Panel.Choose("shapes", "shapes.sphere");
+            rig.AnswerSample(switchId, 15, "Clay", 99);
+            Assert.Equal("shapes.sphere", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+
+            // 4. Leaving Shaper mode while sample is in flight cancels and drops the delayed reply.
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            uint modeOffId = rig.Transport.Sent[^1].Id;
+            rig.Client.SwitchMode(false);
+            Assert.Contains(modeOffId, rig.Transport.Canceled);
+            rig.AnswerSample(modeOffId, 15, "Clay", 99);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+        });
+    }
+
+    // ---- 5. Active material mix protection ----
+
+    [Fact]
+    public void Sampling_does_not_silently_replace_active_panel_or_external_brush_mix()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+            // Create an active mix through ShaperPanel's existing Shift+pick palette path.
+            var pickMethod = typeof(ShaperPanel).GetMethod("PickMaterial",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            pickMethod.Invoke(rig.Panel, [(byte)12, true]);
+            Assert.True(rig.Panel.HasActiveMix);
+            Assert.Equal(2, rig.Panel.CurrentMix.Count);
+
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            uint id = Assert.Single(rig.Transport.Sent).Id;
+            rig.AnswerSample(id, 15, "Clay", 99);
+
+            // Active mix and material are preserved untouched; notice shows swatch + localized name + mix kept.
+            Assert.True(rig.Panel.HasActiveMix);
+            Assert.Equal(2, rig.Panel.CurrentMix.Count);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+            Assert.NotNull(rig.Panel.PendingMixSample);
+            Assert.Equal((byte)15, rig.Panel.PendingMixSample!.Material);
+            Assert.True(rig.Panel.LastTerrainSample!.MixPreserved);
+            var banner = rig.Client.TerrainSample.Slot.At(rig.Now);
+            Assert.NotNull(banner);
+            Assert.True(banner!.Value.Notice.MixPreserved);
+            Assert.Contains("Clay", banner.Value.Notice.BannerText);
+
+            // Explicit opt-in replacement clears the mix and arms Paint with Clay.
+            var replaced = rig.Panel.ApplyPendingSampleReplacingMix();
+            Assert.True(replaced.Applied);
+            Assert.False(rig.Panel.HasActiveMix);
+            Assert.Equal((byte)15, rig.Panel.CurrentMaterial);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+
+            // External //brush with a weighted mix pattern also preserves its mix.
+            Assert.True(rig.Panel.ArmTool(new PanelDraft("brush", Parameters: new Dictionary<string, string>
+            {
+                ["kind"] = "paint",
+                ["pattern"] = "9:3,12:1",
+                ["radius"] = "4",
+                ["strength"] = "1",
+            })));
+            Assert.True(rig.Panel.HasActiveMix);
+            var extOutcome = rig.Panel.ApplyTerrainSample(new TerrainSampleMatch(15, "Clay", "Ground", new(99), default));
+            Assert.False(extOutcome.Applied);
+            Assert.True(extOutcome.MixPreserved);
+            var extTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            Assert.Equal("9:3,12:1", extTool.Settings["pattern"]);
+        });
+    }
+
+    // ---- 6. Read-only hold safety & release-before-next-paint ----
+
+    [Fact]
+    public void Holding_sample_never_dabs_stops_active_paint_and_requires_release_before_next_paint()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+            rig.Panel.Choose("ground", "ground.paint");
+            rig.Tick();
+
+            // Start a held Paint stroke first.
+            rig.Input.Press(ShaperInput.Left);
+            Assert.Equal("brush", Assert.Single(rig.Transport.Sent).Op);
+            rig.Client.OnResult(new ShaperResult(rig.Transport.Sent[0].Id, "brush", true, 1, 1, "Painted", new ShaperArgs()));
+
+            // Pressing and holding Sample stops the active paint stroke (sends stroke.end=1) and sends one sample request.
+            rig.Input.Press(ShaperInput.Middle);
+            Assert.Contains(rig.Transport.Sent, r => r.Op == "brush" && r.Args.Get(BrushAim.EndKey) == "1");
+            var sampleReq = Assert.Single(rig.Transport.Sent, r => r.Op == BrushSampleKeys.OperationId);
+
+            // Repeated key-downs while held do nothing.
+            rig.Input.Press(ShaperInput.Middle, repeat: true);
+            rig.Input.Press(ShaperInput.Middle, repeat: true);
+            Assert.Single(rig.Transport.Sent, r => r.Op == BrushSampleKeys.OperationId);
+
+            // Even after the server answers while sample is STILL held, Paint is armed with the new material but left click
+            // MUST remain blocked until the sample key is released.
+            rig.AnswerSample(sampleReq.Id, 12, "Limestone", 88);
+            Assert.Equal((byte)12, rig.Panel.CurrentMaterial);
+            Assert.True(rig.Client.TerrainSample.Holding);
+            int beforeBlockedClick = rig.Transport.Sent.Count;
+            rig.Input.Press(ShaperInput.Left);
+            rig.Input.Release(ShaperInput.Left);
+            Assert.Equal(beforeBlockedClick, rig.Transport.Sent.Count);
+
+            // Releasing the sample key unlocks the next Paint gesture.
+            rig.Input.Release(ShaperInput.Middle);
+            Assert.False(rig.Client.TerrainSample.Holding);
+            rig.Input.Press(ShaperInput.Left);
+            rig.Input.Release(ShaperInput.Left);
+            var nextDab = rig.Transport.Sent[^1];
+            Assert.Equal("brush", nextDab.Op);
+            Assert.Equal("paint", nextDab.Args.Get("kind"));
+            Assert.Equal("12", nextDab.Args.Get("material"));
+        });
+    }
+
+    [Fact]
+    public void Held_shaper_brush_item_samples_into_paint_protects_mix_and_blocks_paint_while_held()
+    {
+        var inputs = new BrushControllerTests.FakeInputs();
+        var session = new PanelSessionTests.Session();
+        var board = new ShaperHintBoard();
+        var saved = new List<BrushPreset>();
+        var toasts = new List<string?>();
+        long now = 1_000;
+        var sampleBinding = KeyChord.Parse("MouseMiddle");
+        var target = new ShaperTarget(new CellPos(4, 0, 0), false,
+            new AimRay(new(0.25, 0.25, 0.25), Vector3.UnitX, Solid: new(4, 0, 0), Outside: new(3, 0, 0)),
+            ShaperTargetKind.Terrain);
+
+        BrushController? controller = null;
+        var sample = new TerrainSampleController(
+            session,
+            () => target,
+            () => false,
+            () => controller?.Active == true,
+            () => controller?.SampleContextToken,
+            (match, _) => controller!.ApplySampledMaterial(match),
+            () => controller?.StopHold(),
+            toasts.Add,
+            clock: () => now);
+
+        controller = new BrushController(
+            () => true,
+            () => true,
+            session,
+            () => target.ToToolClick(),
+            new BrushPreset("dig", 6, 0.5, "smooth"),
+            t => toasts.Add(t),
+            saved.Add,
+            _ => { },
+            inputs,
+            board,
+            a => a(),
+            () => now,
+            sampleKey: () => sampleBinding,
+            onSampleKey: (down, repeat) => { if (down) sample.KeyDown(forHeldBrush: true, repeat); else sample.KeyUp(); },
+            sampleBlocksPaint: () => sample.BlocksPaint,
+            onPaintStart: () => { if (sample.Pending) sample.Cancel(showToast: false); });
+
+        using (controller)
+        {
+            controller.Tick();
+            Assert.Contains(KeyChord.Parse("MouseMiddle"), inputs.Begun[^1].Chords);
+            Assert.Contains(board.Top!.Hints, h => h.Key == "MouseMiddle");
+
+            // Hold sample key: sends brush.sample, blocks paint until released.
+            inputs.Key(ShaperInput.Middle, down: true);
+            var req = Assert.Single(session.Sent);
+            Assert.Equal(BrushSampleKeys.OperationId, req.Op);
+            inputs.Key(ShaperInput.Left, down: true);
+            Assert.Single(session.Sent); // left-click blocked while sample held
+
+            // Reply updates held brush to Paint with sampled material 12 while keeping size 6 / strength 0.5 / edge smooth.
+            sample.HandleResult(new ShaperResult(req.Id, BrushSampleKeys.OperationId, true, 0, 0, "Sampled Limestone.",
+                new ShaperArgs().Set(BrushSampleKeys.Material, 12).Set(BrushSampleKeys.Name, "Limestone").Set(BrushSampleKeys.Icon, 88)));
+            Assert.Equal("paint", controller.Preset.Kind);
+            Assert.Equal("12", controller.Preset.Pattern);
+            Assert.Equal(6, controller.Preset.Size);
+            Assert.Equal(0.5, controller.Preset.Strength);
+            Assert.Equal("smooth", controller.Preset.Falloff);
+
+            // Release sample -> next left click paints with material 12.
+            inputs.Key(ShaperInput.Middle, down: false);
+            inputs.Key(ShaperInput.Left, down: true);
+            inputs.Key(ShaperInput.Left, down: false);
+            Assert.Equal(2, session.Sent.Count);
+            Assert.Equal("brush", session.Sent[1].Op);
+            Assert.Equal("paint", session.Sent[1].Args.Get("kind"));
+            Assert.Equal("12", session.Sent[1].Args.Get("pattern"));
+
+            // Active mix on held brush is preserved rather than overwritten silently.
+            controller.Use(new BrushPreset("paint", 6, 0.5, "smooth", Pattern: "9:2,12:1"));
+            var mixOutcome = controller.ApplySampledMaterial(new TerrainSampleMatch(15, "Clay", "Ground", new(99), default));
+            Assert.False(mixOutcome.Applied);
+            Assert.True(mixOutcome.MixPreserved);
+            Assert.Equal("9:2,12:1", controller.Preset.Pattern);
+        }
+    }
+
+    // ---- 7. Rebinding ----
+
+    [Fact]
+    public void Rebinding_terrain_sample_supports_chords_mouse_buttons_wheel_and_none()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Client.Shortcuts.Register();
+            var binding = Assert.IsType<KeyBinding>(KeyBindings.Find("kiln-shaper.tool.sample"));
+            Assert.Equal(KeyChord.Parse("MouseMiddle"), binding.Key);
+            Assert.DoesNotContain("shortcuts.", binding.Description);
+
+            rig.Panel.Choose("ground", "ground.paint");
+            rig.Tick();
+            Assert.Contains(rig.Hints.Top!.Hints, h => h.Key == "MouseMiddle");
+
+            // 1. Rebind to Shift+F: modifier released before key still clears the hold latch cleanly.
+            Assert.True(KeyBindings.Rebind(binding.Id, "Shift+F"));
+            rig.Tick();
+            Assert.Contains(KeyChord.Parse("Shift+F"), rig.Input.Options.Chords);
+            Assert.DoesNotContain(ShaperInput.Middle, rig.Input.Options.Keys);
+            Assert.Contains(rig.Hints.Top!.Hints, h => h.Key == "Shift+F");
+
+            rig.Input.Press(0x46, KeyMods.Shift);
+            Assert.True(rig.Client.TerrainSample.Holding);
+            Assert.Single(rig.Transport.Sent, r => r.Op == BrushSampleKeys.OperationId);
+            rig.Input.Release(0x46); // released with Mods.None after Shift came up first
+            Assert.False(rig.Client.TerrainSample.Holding);
+
+            // 2. Rebind to Mouse4 (0x05).
+            Assert.True(KeyBindings.Rebind(binding.Id, "Mouse4"));
+            rig.Tick();
+            Assert.Contains(KeyChord.Parse("Mouse4"), rig.Input.Options.Chords);
+            rig.Input.Press(0x05);
+            Assert.True(rig.Client.TerrainSample.Holding);
+            rig.Input.Release(0x05);
+            Assert.False(rig.Client.TerrainSample.Holding);
+            Assert.Equal(2, rig.Transport.Sent.Count(r => r.Op == BrushSampleKeys.OperationId));
+
+            // 3. Rebind to Shift+WheelUp: wheel notch samples and releases in one tap.
+            Assert.True(KeyBindings.Rebind(binding.Id, "Shift+WheelUp"));
+            rig.Tick();
+            rig.Input.Wheel(1, KeyMods.Shift);
+            Assert.False(rig.Client.TerrainSample.Holding);
+            Assert.Equal(3, rig.Transport.Sent.Count(r => r.Op == BrushSampleKeys.OperationId));
+
+            // 4. Rebind to None: hidden from brush hints and no key taken.
+            Assert.True(KeyBindings.Rebind(binding.Id, "None"));
+            rig.Tick();
+            Assert.DoesNotContain(rig.Hints.Top!.Hints, h => h.Label == TerrainSampleText.HintLabel());
+        });
+    }
+
+    // ---- 8. Transitions across tools ----
+
+    [Fact]
+    public void Sampling_transitions_cleanly_across_select_brushes_shapes_fill_water_air_and_feature_tools()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            var feature = new FakeFeatureTool();
+            rig.Features.Add(feature);
+
+            void SampleMaterial(byte mat, string name, uint icon)
+            {
+                rig.Input.Press(ShaperInput.Middle);
+                rig.Input.Release(ShaperInput.Middle);
+                var req = rig.Transport.Sent[^1];
+                Assert.Equal(BrushSampleKeys.OperationId, req.Op);
+                rig.AnswerSample(req.Id, mat, name, icon);
+            }
+
+            // From Select -> Paint with Limestone.
+            Assert.Null(rig.Panel.ArmedTool);
+            SampleMaterial(12, "Limestone", 88);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal((byte)12, rig.Panel.CurrentMaterial);
+            Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+
+            // From Raise with wheel-adjusted radius/strength -> Paint preserves wheel adjustments!
+            rig.Panel.Choose("ground", "ground.add");
+            var raiseTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            Assert.True(raiseTool.TryWheel(3, KeyMods.Shift, vertical: false)); // radius 4 -> 7
+            Assert.True(raiseTool.TryWheel(-8, KeyMods.Alt, vertical: false));  // strength 100% -> 60%
+            SampleMaterial(15, "Clay", 99);
+            var paintTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal("paint", paintTool.Settings["kind"]);
+            Assert.Equal("15", paintTool.Settings["material"]);
+            Assert.Equal("7", paintTool.Settings["radius"]);
+            Assert.Equal("0.6", paintTool.Settings["strength"]);
+
+            // From Fill + Air -> clears Air and arms Paint.
+            rig.Panel.Choose("fill", "fill.set");
+            rig.Panel.PickAir();
+            SampleMaterial(9, "Stone", 77);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal("9", Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Settings["material"]);
+
+            // From Shapes with active preview -> drops preview and arms Paint.
+            rig.Panel.Choose("shapes", "shapes.sphere");
+            Assert.True(rig.Panel.Stage(new PanelDraft("sphere")));
+            Assert.True(rig.Panel.HasPreview);
+            SampleMaterial(12, "Limestone", 88);
+            Assert.False(rig.Panel.HasPreview);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+
+            // From external //brush add -> updates external brush into Paint with sampled material.
+            Assert.True(rig.Panel.ArmTool(new PanelDraft("brush", Parameters: new Dictionary<string, string>
+            {
+                ["kind"] = "add",
+                ["radius"] = "5",
+                ["strength"] = "0.8",
+            })));
+            SampleMaterial(15, "Clay", 99);
+            var extPaint = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            Assert.Equal("Paint", extPaint.Name);
+            Assert.Equal("paint", extPaint.Settings["kind"]);
+            Assert.Equal("15", extPaint.Settings["material"]);
+            Assert.Equal("5", extPaint.Settings["radius"]);
+
+            // From a client feature tool (e.g. Props/Curve) -> deselects feature and arms Paint.
+            rig.Panel.Disarm();
+            feature.Active = true;
+            SampleMaterial(12, "Limestone", 88);
+            Assert.Equal(1, feature.DeselectCalls);
+            Assert.False(feature.Active);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+        });
+    }
+
+    // ---- 9. Clean #35 Plan View target seam (IShaperTargetSource) ----
+
+    [Fact]
+    public void Plan_view_target_source_drives_sampling_and_paint_rays_without_crosshair_fallback()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            var planView = new FakePlanViewSource { Active = true, DrawsOwnMarker = true };
+            rig.Features.Add(planView);
+
+            var overheadOrigin = new WorldPosition(12.25, 36.0, -4.75);
+            var pickDir = Vector3.Normalize(new Vector3(0.1f, -1.0f, 0.05f));
+            planView.NextTarget = new ShaperTarget(new CellPos(24, 0, -9), InAir: false,
+                Ray: new AimRay(overheadOrigin, pickDir, Solid: new CellPos(24, 0, -9), Outside: new CellPos(24, 1, -9)),
+                Kind: ShaperTargetKind.Terrain,
+                DrawsOwnMarker: true);
+
+            var cam = new RenderCamera(new(0, 2, 0), Quaternion.Identity, MathF.PI / 3, 0.1f, 4);
+            var read = rig.Client.ReadTarget(ShaperGrid.Default, cam, playHudShown: true, width: 1920, height: 1080);
+            Assert.NotNull(read);
+            Assert.True(read!.DrawsOwnMarker);
+            Assert.Equal(new CellPos(24, 0, -9), read.Cell);
+            Assert.Equal(1, planView.ReadCalls);
+
+            rig.Client.SetTarget(read);
+            Assert.Same(read, rig.Client.Target);
+            Assert.Equal(new CellPos(24, 0, -9), rig.Client.Aim);
+
+            // Sample through plan view target -> sends overhead pick ray!
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            var sampleReq = Assert.Single(rig.Transport.Sent);
+            Assert.Equal(BrushSampleKeys.OperationId, sampleReq.Op);
+            Assert.True(BrushAim.TryParseRay(sampleReq.Args.Get(BrushAim.RayKey), out var sentOrigin, out var sentDir));
+            Assert.Equal(overheadOrigin.Y, sentOrigin.Y, precision: 2);
+            Assert.True(Vector3.Dot(sentDir, pickDir) > 0.999f);
+
+            // Apply sample -> next Paint click uses the exact same plan view pick ray.
+            rig.AnswerSample(sampleReq.Id, 12, "Limestone", 88);
+            rig.Input.Press(ShaperInput.Left);
+            rig.Input.Release(ShaperInput.Left);
+            var paintReq = rig.Transport.Sent[^1];
+            Assert.Equal("brush", paintReq.Op);
+            Assert.Equal("paint", paintReq.Args.Get("kind"));
+            Assert.Equal("12", paintReq.Args.Get("material"));
+            Assert.True(BrushAim.TryParseRay(paintReq.Args.Get(BrushAim.RayKey), out var paintOrigin, out _));
+            Assert.Equal(overheadOrigin.Y, paintOrigin.Y, precision: 2);
+
+            // When plan view reports Unavailable (e.g. cursor outside viewport), it does NOT fall back to crosshair.
+            planView.NextTarget = ShaperTarget.Unavailable("Move the cursor over the world.", drawsOwnMarker: true);
+            var unavailable = rig.Client.ReadTarget(ShaperGrid.Default, cam);
+            rig.Client.SetTarget(unavailable);
+            Assert.Null(rig.Client.Aim);
+            int before = rig.Transport.Sent.Count;
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            Assert.Equal(before, rig.Transport.Sent.Count);
+            Assert.Contains("Move the cursor over the world.", rig.Toasts);
+        });
+    }
+
+    // ---- 10. Grouped held Paint stroke history verification (+ real documented exceptions) ----
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Sample_then_held_paint_stroke_undoes_and_redoes_as_one_group(bool patchCells, bool survival)
+    {
+        var rig = new ServerRig(admin: !survival);
+        rig.World.PatchCells = patchCells;
+        if (survival)
+        {
+            rig.Permissions.Grant(Player, ShaperNodes.Use);
+            rig.Settings.Limits["default"].Tabs = ShaperTabs.All;
+            rig.Settings.RequireMaterials = true;
+            rig.Bank.Items[12] = (new ItemId(501), "Limestone");
+            rig.Bank.Unlocks[12] = true;
+        }
+        // Build a 2D patch of material 5 plus one source voxel of material 12 to sample.
+        for (int x = 0; x <= 10; x++)
+        for (int z = -2; z <= 2; z++)
+            rig.World.Cells[new(x, 0, z)] = Voxel.Of(5, 255);
+        rig.World.Cells[new(-4, 0, 0)] = Voxel.Of(12, 255);
+
+        string owner = ShaperCaller.OwnerOf(Player);
+        Dictionary<CellPos, Voxel> Snapshot() => rig.World.Cells.Where(c => c.Value.Raw != 0).ToDictionary();
+        var before = Snapshot();
+
+        // Step 1: Sample material 12 (read-only, 0 history entries, 0 charges).
+        var sampled = await rig.Submit(BrushSampleKeys.OperationId, new ShaperArgs().Set("at", new CellPos(-4, 0, 0)));
+        Assert.True(sampled.Ok, sampled.Text);
+        int mat = sampled.Data!.GetInt(BrushSampleKeys.Material);
+        Assert.Equal(12, mat);
+        Assert.Empty(rig.World.History(owner));
+        Assert.Equal(0, rig.Bank.Charges);
+
+        // Step 2: One held Paint stroke (4 dabs sharing stroke=42) followed by release (stroke.end=1).
+        foreach (int x in new[] { 1, 3, 5, 7 })
+        {
+            var dab = await rig.Run("brush", RequestFlags.None, "kind=paint", $"at={x},0,0", "size=1", "strength=1", $"material={mat}", "stroke=42");
+            Assert.True(dab.Ok, dab.Text);
+        }
+        Assert.Single(rig.World.Groups);
+        Assert.True((await rig.Run("brush", RequestFlags.None, "stroke.end=1", "stroke=42")).Ok);
+
+        var after = Snapshot();
+        Assert.NotEqual(before, after);
+        Assert.Equal(12, after[new(1, 0, 0)].Material);
+        Assert.Equal(12, after[new(7, 0, 0)].Material);
+        var entry = Assert.Single(rig.World.History(owner));
+        Assert.Equal("Paint", entry.Label);
+
+        // Step 3: One undo restores all 4 dabs at once; one redo reapplies all 4 dabs at once.
+        var undone = await rig.Run("undo");
+        Assert.True(undone.Ok, undone.Text);
+        Assert.Equal(before, Snapshot());
+        Assert.Empty(rig.World.History(owner));
+
+        var redone = await rig.Run("redo");
+        Assert.True(redone.Ok, redone.Text);
+        Assert.Equal(after, Snapshot());
+    }
+
+    [Fact]
+    public async Task Grouped_brush_history_real_exceptions_match_documentation()
+    {
+        var rig = new ServerRig();
+        for (int x = 0; x <= 8; x++)
+            rig.World.Cells[new(x, 0, 0)] = Voxel.Of(5, 255);
+        string owner = ShaperCaller.OwnerOf(Player);
+
+        // Exception 1: typed //brush ... at=x,y,z without a stroke id creates one undo entry per dab.
+        Assert.True((await rig.Run("brush", RequestFlags.None, "kind=paint", "at=1,0,0", "size=0", "material=12")).Ok);
+        Assert.True((await rig.Run("brush", RequestFlags.None, "kind=paint", "at=3,0,0", "size=0", "material=12")).Ok);
+        Assert.Equal(2, rig.World.History(owner).Count);
+
+        // Exception 2: changing Kept/Temporary mid-stroke splits into a new undo entry.
+        Assert.True((await rig.Run("brush", RequestFlags.None, "kind=paint", "at=5,0,0", "size=0", "material=12", "stroke=77")).Ok);
+        Assert.True((await rig.Run("brush", RequestFlags.Temporary, "kind=paint", "at=7,0,0", "size=0", "material=12", "stroke=77")).Ok);
+        Assert.True((await rig.Run("brush", RequestFlags.None, "stroke.end=1", "stroke=77")).Ok);
+        Assert.Equal(4, rig.World.History(owner).Count);
+
+        // Exception 3: worlds without Kiln transactions (!DirectCells) fall back to one sliced StartJob per dab.
+        var nonDirect = new ServerRig();
+        nonDirect.World.DirectCells = false;
+        nonDirect.World.Cells[new(1, 0, 0)] = Voxel.Of(5, 255);
+        nonDirect.World.Cells[new(3, 0, 0)] = Voxel.Of(5, 255);
+        Assert.True((await nonDirect.Run("brush", RequestFlags.None, "kind=paint", "at=1,0,0", "size=0", "material=12", "stroke=88")).Ok);
+        Assert.True((await nonDirect.Run("brush", RequestFlags.None, "kind=paint", "at=3,0,0", "size=0", "material=12", "stroke=88")).Ok);
+        Assert.Equal(2, nonDirect.World.Jobs.Count);
+    }
+
+    // ---- 11. Localized UI, swatch colors, banner layout & Korean placeholder parity ----
+
+    [Fact]
+    public void Swatch_layout_and_localized_english_and_korean_sample_texts_are_consistent()
+    {
+        // Swatch preserves custom catalog color, replaces generic placeholder with deterministic non-generic swatch.
+        var custom = new Color(180, 90, 40, 255);
+        Assert.Equal(custom, TerrainSampleHud.SwatchFor(12, custom));
+        var generic = new Color(155, 170, 160, 180);
+        var terrainSwatch = TerrainSampleHud.SwatchFor(12, generic);
+        var blockSwatch = TerrainSampleHud.SwatchFor(140, generic);
+        Assert.NotEqual(generic, terrainSwatch);
+        Assert.NotEqual(generic, blockSwatch);
+        Assert.Equal((byte)255, terrainSwatch.A);
+
+        // Banner layout stays inside viewport and clears the toast row when a toast is showing.
+        var withoutToast = TerrainSampleHud.LayBanner(1920, 1, 180, toastShowing: false);
+        var withToast = TerrainSampleHud.LayBanner(1920, 1, 180, toastShowing: true);
+        Assert.True(withToast.Box.Y0 > withoutToast.Box.Y0);
+        Assert.True(withoutToast.Swatch.X1 < withoutToast.Text.X0);
+        var narrow = TerrainSampleHud.LayBanner(240, 1, 500, toastShowing: false);
+        Assert.True(narrow.Box.X0 >= 0 && narrow.Box.X1 <= 240);
+
+        // Verify full English & Korean locale tables and exact placeholder parity.
+        const string enJson = """
+        {
+          "hints": {
+            "sample": "Sample",
+            "escape": {
+              "cancel_sample": "Cancel sample",
+              "short": { "cancel_sample": "Cancel" }
+            }
+          },
+          "shortcuts": { "sample": "Sample terrain material into Paint" },
+          "toasts": { "escape": { "sample_canceled": "Sample canceled" } },
+          "ops": {
+            "brush_sample": {
+              "name": "Sample terrain",
+              "usage": "brush.sample [ray=x,y,z,dx,dy,dz | at=x,y,z]"
+            }
+          },
+          "sample": {
+            "no_hit": "Aim at terrain or a building block to sample its material.",
+            "not_terrain": "That's an object, not terrain. Previous selection kept.",
+            "unloaded": "That area isn't loaded yet. Move closer and try again.",
+            "invalid_material": "That terrain material (#{0}) can't be painted. Previous selection kept.",
+            "no_permission": "Your group can't use brushes to sample terrain here.",
+            "sampled": "Sampled {0} for Paint.",
+            "banner": "Paint · {0}",
+            "mix_kept": "Sampled {0} — active mix kept. Clear the mix to paint with it.",
+            "mix_kept_banner": "{0} · mix kept",
+            "replace_mix": "Replace mix with {0}",
+            "panel_hint": "{0}: sample terrain material into Paint."
+          }
+        }
+        """;
+
+        const string koJson = """
+        {
+          "hints": {
+            "sample": "추출",
+            "escape": {
+              "cancel_sample": "재질 추출 취소",
+              "short": { "cancel_sample": "취소" }
+            }
+          },
+          "shortcuts": { "sample": "지형 재질을 페인트로 추출" },
+          "toasts": { "escape": { "sample_canceled": "재질 추출 취소됨" } },
+          "ops": {
+            "brush_sample": {
+              "name": "지형 재질 추출",
+              "usage": "brush.sample [ray=x,y,z,dx,dy,dz | at=x,y,z]"
+            }
+          },
+          "sample": {
+            "no_hit": "재질을 추출하려면 지형이나 건축 블록을 조준하세요.",
+            "not_terrain": "지형이 아닌 물체입니다. 이전 선택을 유지합니다.",
+            "unloaded": "해당 구역이 아직 불러와지지 않았습니다. 가까이 가서 다시 시도하세요.",
+            "invalid_material": "해당 지형 재질(#{0})은 페인트로 칠할 수 없습니다. 이전 선택을 유지합니다.",
+            "no_permission": "현재 권한 그룹에서는 브러시 지형 추출을 사용할 수 없습니다.",
+            "sampled": "페인트 재질로 {0} 추출됨.",
+            "banner": "페인트 · {0}",
+            "mix_kept": "{0} 추출됨 — 현재 재질 혼합을 유지했습니다. 이 재질로 칠하려면 혼합을 비우세요.",
+            "mix_kept_banner": "{0} · 혼합 유지됨",
+            "replace_mix": "혼합을 {0}(으)로 바꾸기",
+            "panel_hint": "{0}: 지형 재질을 페인트로 추출합니다."
+          }
+        }
+        """;
+
+        var enTable = JsonLocale.Parse(enJson);
+        var koTable = JsonLocale.Parse(koJson);
+        Assert.Empty(LocaleGuardTests.PlaceholderFaults("ko", enTable, koTable));
+        Assert.Empty(LocaleGuardTests.Repeated(enJson));
+        Assert.Empty(LocaleGuardTests.Repeated(koJson));
+
+        var locale = JsonLocale.FromJson("ko-kr", ("en", enJson), ("ko", koJson));
+        using (ShaperLocale.Scope(locale))
+        {
+            var op = new BrushSampleOperation();
+            Assert.Equal("지형 재질 추출", OperationText.Name(op, "ko-kr"));
+            Assert.Equal(op.DisplayName, OperationText.Name(op, "en"));
+            Assert.Equal("추출", TerrainSampleText.HintLabel());
+            Assert.Equal("재질 추출 취소됨", ShaperEscape.Done(EscapeStep.CancelSample));
+            var notice = new SampledMaterialNotice(12, "석회암", terrainSwatch, new(88), MixPreserved: false);
+            Assert.Equal("페인트 · 석회암", notice.BannerText);
+            Assert.Equal("페인트 재질로 석회암 추출됨.", notice.FeedbackText);
+            var mixNotice = notice with { MixPreserved = true };
+            Assert.Equal("석회암 · 혼합 유지됨", mixNotice.BannerText);
+            Assert.Contains("혼합", mixNotice.FeedbackText);
+        }
+    }
+}

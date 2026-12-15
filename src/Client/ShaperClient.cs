@@ -33,8 +33,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>The mode key's id on Kiln's Keys page.</summary>
     public const string ModeKeyId = "kiln-shaper.mode";
 
-    private const uint VkLeft = ShaperInput.Left, VkRight = ShaperInput.Right, VkTab = ShaperInput.Tab, VkEnter = ShaperInput.Enter,
-        VkEscape = ShaperInput.Escape, VkQ = ShaperInput.Q;
+    private const uint VkLeft = ShaperInput.Left, VkRight = ShaperInput.Right, VkMiddle = ShaperInput.Middle,
+        VkTab = ShaperInput.Tab, VkEnter = ShaperInput.Enter, VkEscape = ShaperInput.Escape, VkQ = ShaperInput.Q;
 
     private readonly ModContext context;
     private readonly IShaperTransport transport;
@@ -64,7 +64,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     // s7-curve: curve mode's feature (its swept path and the curve's drawing), and the drawing of the last curve selection.
     private CurveClientFeature? curveFeature;
     private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Display)? curveDrawn;
+    private readonly CrosshairTargetSource defaultTargetSource = new();
     private volatile AimSnapshot? aim;
+    private AimSnapshot? targetMirror;
+    private volatile ShaperTarget? target;
+    private readonly TerrainSampleController terrainSample;
+    /// <summary>Optional target source override (plan view #35 or tests). When active, it owns targeting instead of the crosshair.</summary>
+    internal IShaperTargetSource? TargetSource { get; set; }
+    /// <summary>Terrain eyedropper state machine and HUD swatch slot.</summary>
+    internal TerrainSampleController TerrainSample => terrainSample;
     private volatile ShaperSelectionState selection = Empty;
     private volatile ShaperGrant grant = ShaperGrant.None;
     private ShaperGrid grid = ShaperGrid.Default;
@@ -159,6 +167,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed));
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
+        terrainSample = new TerrainSampleController(
+            this,
+            CurrentTarget,
+            () => modeOn && !modeSuspended,
+            () => !modeOn && brush?.Active == true,
+            ReadSampleContextToken,
+            ApplySampledMaterial,
+            () => { clicks.Stop(); brush?.StopHold(); },
+            msg => Say(msg),
+            clock: () => Clock());
     }
 
     // ---- IShaperSession ----
@@ -177,7 +195,66 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public bool ClipboardTurnPending => turnRequests.Count > 0 || rebuildDue is not null;
 
     /// <inheritdoc/>
-    public CellPos? Aim => aim?.Cell;
+    public CellPos? Aim => CurrentTarget() is { IsAvailable: true } t ? t.Cell : null;
+
+    /// <inheritdoc/>
+    public ShaperTarget? Target => CurrentTarget();
+
+    internal ShaperTarget? CurrentTarget()
+    {
+        var a = aim;
+        if (ReferenceEquals(a, targetMirror)) return target;
+        return a is null ? null : new ShaperTarget(a.Cell, a.InAir, a.Ray, a.InAir ? ShaperTargetKind.Air : ShaperTargetKind.Terrain);
+    }
+
+    internal void SetTarget(ShaperTarget? next)
+    {
+        target = next;
+        var mirror = next is { IsAvailable: true } t ? new AimSnapshot(t.Cell, t.InAir, t.Ray) : null;
+        targetMirror = mirror;
+        aim = mirror;
+    }
+
+    internal IShaperTargetSource ActiveTargetSource()
+    {
+        if (TargetSource is { Active: true } explicitSource) return explicitSource;
+        foreach (var feature in features)
+            if (feature is IShaperTargetSource featureSource && featureSource.Active) return featureSource;
+        return defaultTargetSource;
+    }
+
+    internal ShaperTarget? ReadTarget(ShaperGrid g, RenderCamera camera, bool playHudShown = true, float width = 1920, float height = 1080)
+    {
+        var source = ActiveTargetSource();
+        var frame = new ShaperTargetFrame(g, camera, airDistance, settings.Value.SnapToFace, playHudShown, width, height);
+        var read = source.Read(frame);
+        if (read is not null && source.DrawsOwnMarker && !read.DrawsOwnMarker)
+            read = read with { DrawsOwnMarker = true };
+        return read;
+    }
+
+    private string? ReadSampleContextToken()
+    {
+        if (modeOn)
+        {
+            var tool = ArmedTool();
+            int toolHash = tool is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(tool);
+            string? panelToken = null;
+            if (panel is { } p) Safe(() => panelToken = p.SampleContextToken);
+            return $"mode|{toolHash}|{panelToken}";
+        }
+        return brush is { } b ? "held|" + b.SampleContextToken : null;
+    }
+
+    private TerrainSampleOutcome ApplySampledMaterial(TerrainSampleMatch match, bool forHeldBrush)
+    {
+        if (forHeldBrush)
+            return brush is { Active: true } b ? b.ApplySampledMaterial(match) : TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+        if (panel is not { } p) return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+        TerrainSampleOutcome result = TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+        Safe(() => result = p.ApplyTerrainSample(match));
+        return result;
+    }
 
     /// <summary>Whether Shaper mode is on.</summary>
     public bool ModeOn => modeOn;
@@ -210,6 +287,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void PutOtherToolsAway(IShaperClientFeature? keep = null) => Post(() =>
     {
+        terrainSample.Invalidate();
         // Cancel feature strokes before ending the input hold: Released must not submit a curve just for opening a card.
         foreach (var feature in features)
             if (!ReferenceEquals(feature, keep)) Safe(feature.Deselect);
@@ -245,7 +323,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             () => settings.Value.ShowHud, m => context.Log.Debug(m),
             tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast));
         brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
-            Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Info, SaveBrush, m => context.Log.Debug(m));
+            Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Info, SaveBrush, m => context.Log.Debug(m),
+            sampleKey: () => Shortcuts.Current["sample"],
+            onSampleKey: (down, repeat) => { if (down) terrainSample.KeyDown(forHeldBrush: true, repeat); else terrainSample.KeyUp(); },
+            sampleBlocksPaint: () => terrainSample.BlocksPaint,
+            onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); });
         GameClient.Tick += OnTick;
     }
 
@@ -320,10 +402,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // s1-tools: the Shaper Wand in the hand (no mode needed) takes the clicks while Shaper mode is off.
         // s3-brush: the Shaper Brush in the hand dabs with no mode. The item that left the hand lets go of the mouse first.
         // Each item on its own too: a brush that throws must not stop the wand (or the other way round).
+        bool wasBrush = brushActive;
         Tools.ShaperHands.Tick(hands?.BrushHeld == true, () => tickGuard.Run("wand", () => wand?.Tick()),
             () => tickGuard.Run("brush", () => brush?.Tick()));
         wandActive = wand?.Held == true;
         brushActive = brush?.Held == true;
+        if (wasBrush && !brushActive) terrainSample.Invalidate(clearHold: true);
         SyncModeKey();
     }
 
@@ -336,7 +420,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private void TickHeldClick()
     {
-        // A held brush repeats at its rate (capped by the player's strokes per second).
+        // A held brush repeats at its rate (capped by the player's strokes per second), never while sampling terrain.
+        if (terrainSample.BlocksPaint)
+        {
+            if (clicks.Holding) clicks.Stop();
+            return;
+        }
         if (clicks.Holding)
             clicks.Tick(Environment.TickCount64, modeOn && !pointerYielded && (input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft)), ToolClick);
     }
@@ -386,7 +475,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         badgeTool = ShaperModeText.Badge(name);
         Hints.Show(ModeHintOwner, ShaperHud.ModeRow(selection, Temporary, Connected, grant.CanUse, grid,
-            aim is { InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm,
+            CurrentTarget() is { IsAvailable: true, InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm,
             areaTool: areaName, keys: modeKeys.Map));
     }
 
@@ -405,7 +494,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             Warn("the panel failed", e);
         }
         var s = selection;
-        return ShaperClickRouter.Escape(tool is not null, preview, open, s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null);
+        return ShaperClickRouter.Escape(terrainSample.Pending, tool is not null, preview, open, s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null);
     }
 
     /// <summary>The channel reached the server (a joined client): say hello.</summary>
@@ -420,6 +509,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         Connected = false;
         languageSaid.Reset();
+        terrainSample.Invalidate(clearHold: true, clearBanner: true);
         EndMode();
         wandActive = false;
         brushActive = false;
@@ -467,6 +557,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             temporarySet = true;
         }
         if (!grant.CanUse) SetMode(false);
+        if (!grant.CanUse || (grant.Tabs & ShaperTabs.Brush) == 0) terrainSample.Invalidate(clearHold: true);
         SyncModeKey();
         GrantChanged?.Invoke(grant);
     }
@@ -484,6 +575,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnResult(ShaperResult r)
     {
+        if (terrainSample.HandleResult(r))
+        {
+            Result?.Invoke(r);
+            return;
+        }
         modeRequests.Remove(r.Id);
         previewRequests.Remove(r.Id);
         switch (r.Data.Get(WandOperation.ModeKey))
@@ -506,6 +602,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnRefusal(ShaperRefusal r)
     {
+        if (terrainSample.HandleRefusal(r))
+        {
+            Refusal?.Invoke(r);
+            return;
+        }
         // Refusals of what Shaper mode itself asked (clicks, keys) show as a toast; the panel shows its own.
         toastResults.Remove(r.Id);
         TurnAnswered(r.Id, false, r.Text);
@@ -669,8 +770,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         inputGeneration++;
         input?.Dispose();
         input = null;
+        terrainSample.Invalidate(clearHold: true);
         clicks.Stop();
-        aim = null;
+        SetTarget(null);
         resumeAt = Clock() + ResumeRetryMs;
         if (modeSuspended) return;
         modeSuspended = true;
@@ -685,10 +787,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         modeOn = false;
         modeSuspended = false;
         inputGeneration++;
+        terrainSample.Invalidate(clearHold: true);
         clicks.Stop();
         input?.Dispose();
         input = null;
-        aim = null;
+        SetTarget(null);
         Hints.Hide(ModeHintOwner);
         SyncModeKey();
         if (was && panel is { } p) Safe(() => p.ModeChanged(false));
@@ -703,14 +806,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     }
 
     /// <summary>One of the session's keys is down: its release must reach this session.</summary>
-    private bool HoldingOwnedKey() => panel?.TabHeld == true || input is { } i &&
-        (modeKeys.Holding || i.IsDown(VkTab) || i.IsDown(VkLeft) || i.IsDown(VkRight) || i.IsDown(VkEnter) || i.IsDown(VkEscape));
+    private bool HoldingOwnedKey() => panel?.TabHeld == true || terrainSample.Holding || input is { } i &&
+        (modeKeys.Holding || i.IsDown(VkTab) || i.IsDown(VkLeft) || i.IsDown(VkRight) || i.IsDown(VkMiddle) || i.IsDown(VkEnter) || i.IsDown(VkEscape));
 
     private void OnKey(KeyPress k)
     {
         if (!k.Down)
         {
             if (k.Code is VkLeft or VkRight) Post(() => clicks.Release(k.Code));
+            else if (k.Code == VkMiddle) Post(() => terrainSample.KeyUp());
             // The hold-Tab ring picks on the release (the press was owned, so its release comes here).
             // Ended is a synthetic ownership end, not the physical release (Lost precedes an unflagged repeat of the same
             // press). Focus and World mean the release goes elsewhere: drop the press, or the latch would stay held.
@@ -727,10 +831,23 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (!modeOn) return;
         switch (k.Code)
         {
-            case VkLeft or VkRight: clicks.Press(k.Code, ToolClick(k.Mods), Environment.TickCount64, grant.StrokesPerSecond); break;
+            case VkMiddle:
+                terrainSample.KeyDown(forHeldBrush: false, k.Repeat);
+                break;
+            case VkLeft or VkRight:
+                if (k.Code == VkLeft && terrainSample.BlocksPaint) break;
+                if (terrainSample.Pending) terrainSample.Cancel(showToast: false);
+                clicks.Press(k.Code, ToolClick(k.Mods), Environment.TickCount64, grant.StrokesPerSecond);
+                break;
             case VkEscape: Escape(); break;
-            case VkTab: if (panel is { } tabPanel) Safe(tabPanel.TabDown); break;
-            case ShaperInput.G: if (panel is { } settingsPanel) Safe(settingsPanel.OpenToolSettings); break;
+            case VkTab:
+                terrainSample.Invalidate();
+                if (panel is { } tabPanel) Safe(tabPanel.TabDown);
+                break;
+            case ShaperInput.G:
+                terrainSample.Invalidate();
+                if (panel is { } settingsPanel) Safe(settingsPanel.OpenToolSettings);
+                break;
             case VkEnter:
                 if (staged.HasPreview) ApplyStaged();
                 else if (panel is { IsOpen: false }) Safe(panel.Apply);
@@ -776,14 +893,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 Mode("shift", new ShaperArgs().Set("cells", Math.Abs(w.Delta)).Set("face", w.Delta > 0 ? "up" : "down"));
             return;
         }
-        var a = aim;
+        var a = CurrentTarget();
         if (shift)
         {
             if (selection.Selection is not null)
                 Mode("expand", new ShaperArgs().Set("cells", w.Delta).Set("face", "all"));
             return;
         }
-        if (a is { InAir: true } || selection.Selection is null)
+        if (a is { IsAvailable: true, InAir: true } || selection.Selection is null)
         {
             airDistance = ShaperAim.Wheel(airDistance, w.Delta);
             return;
@@ -921,10 +1038,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private ShaperToolClick? ToolClick() => ToolClick(KeyMods.None);
 
-    private ShaperToolClick? ToolClick(KeyMods mods) => aim is { } a ? new ShaperToolClick(a.Cell, a.InAir, mods, false) { Ray = a.Ray } : null;
+    private ShaperToolClick? ToolClick(KeyMods mods) => CurrentTarget()?.ToToolClick(mods);
 
-    /// <summary>Esc: one layer per press (tool, preview, window, selection), each said in a short toast. With nothing left
-    /// Shaper doesn't hold Esc back (ModeTick), so the game gets it and Shaper shows nothing; T leaves the mode.</summary>
+    /// <summary>Esc: one layer per press (pending sample, tool, preview, window, selection), each said in a short toast. With
+    /// nothing left Shaper doesn't hold Esc back (ModeTick), so the game gets it and Shaper shows nothing; T leaves the mode.</summary>
     private void Escape()
     {
         var step = NextEscape(out _);
@@ -932,6 +1049,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         Say(ShaperEscape.Done(step) ?? ShaperEscape.Nothing);
         switch (step)
         {
+            case EscapeStep.CancelSample:
+                terrainSample.Cancel(showToast: false);
+                break;
             case EscapeStep.Disarm:
                 clicks.Stop();
                 if (panel?.ArmedTool is not null) Safe(panel.Disarm);
@@ -956,7 +1076,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private void Corner(string op)
     {
-        if (aim is not { } a)
+        if (CurrentTarget() is not { IsAvailable: true } a)
         {
             Toast(ShaperLocale.Get("toasts.aim_first"));
             return;
@@ -987,7 +1107,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             Tools.SelectionDisplay.For(modeOn, wand, settings.Value.KeepSelectionShown, e.PlayHudShown),
             panel?.IsOpen == true, Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
         var g = grid;
-        aim = active ? ReadAim(g, e.Camera) : null;
+        SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height) : null);
         if (style == Tools.SelectionStyle.Hidden) return;
         var s = selection;
         bool bright = style == Tools.SelectionStyle.Bright;
@@ -1003,8 +1123,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (curveFeature?.Tool.Pending is { Count: > 1 } sweep) DrawSweep(e, g, sweep);
         if (s.Pos1 is { } p1) e.World.Marker(g.CenterOf(p1), Tools.SelectionDisplay.Tint(Corner1Color, style), bright ? 10 : 7, MarkerShape.Diamond);
         if (s.Pos2 is { } p2) e.World.Marker(g.CenterOf(p2), Tools.SelectionDisplay.Tint(Corner2Color, style), bright ? 10 : 7, MarkerShape.Square);
-        // s5-holo's hologram shows where a held brush lands instead of the aim cell.
-        if (aim is { } a && !(Tools.HeldBrush.Active && Tools.HeldBrush.HologramShowing)) e.World.Box(g.CornerOf(a.Cell), g.CornerOf(new CellPos(a.Cell.X + 1, a.Cell.Y + 1, a.Cell.Z + 1)), AimColor, 1.5f);
+        // s5-holo's hologram and detached target sources (such as plan view) draw their own world marker.
+        var drawnTarget = CurrentTarget();
+        if (drawnTarget is { IsAvailable: true, DrawsOwnMarker: false } && !(Tools.HeldBrush.Active && Tools.HeldBrush.HologramShowing))
+            e.World.Box(g.CornerOf(drawnTarget.Cell), g.CornerOf(new CellPos(drawnTarget.Cell.X + 1, drawnTarget.Cell.Y + 1, drawnTarget.Cell.Z + 1)), AimColor, 1.5f);
     }
 
     // s7-curve: a curve selection draws its path, its points (the first one green) and four rails along its edges; the drawing
@@ -1050,36 +1172,27 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
     }
 
-    private AimSnapshot? ReadAim(ShaperGrid g, RenderCamera camera)
-    {
-        // Brushes follow the view ray to the ground themselves (BrushAim), never the air point below.
-        AimRay? ray = camera.Valid ? new AimRay(ShaperAim.BrushRayOrigin(camera.Position, camera.Forward, camera.Distance), camera.Forward) : null;
-        if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.IsHit && hit.Position is { } p)
-        {
-            if (ray is { } r && !hit.HasEntity)
-            {
-                var (solid, outside) = ShaperAim.GroundCells(g, p, hit.Normal ?? -r.Direction);
-                ray = r with { Solid = solid, Outside = outside };
-            }
-            return new AimSnapshot(ShaperAim.HitCell(g, p, hit.Normal, settings.Value.SnapToFace), false, ray);
-        }
-        if (!camera.Valid) return null;
-        return new AimSnapshot(g.CellOf(ShaperAim.AirPoint(camera.Position, camera.Forward, airDistance)), true, ray);
-    }
-
     /// <summary>The play HUD (render thread): the hint row and, in Shaper mode, the badge at the top centre and the ember ring
-    /// on the crosshair, all only with ShowHud on; Shaper's toast always (it is short and says what a key just did).</summary>
+    /// on the crosshair (unless the active target source draws its own marker), all only with ShowHud on; Shaper's toast always
+    /// and the sampled terrain swatch banner whenever a material was sampled.</summary>
     private void DrawHud(RenderFrameEvent e)
     {
         float u = ShaperHints.Scale(e.Width, e.Height);
         bool show = settings.Value.ShowHud;
         if (show) Hints.Draw(e.PlayHud, e.Width, e.Height, u);
+        bool ownMarker = ActiveTargetSource().DrawsOwnMarker || CurrentTarget()?.DrawsOwnMarker == true;
         if (show && modeOn)
         {
             ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeKeyText, modIcon is { } icon ? ModIcons.Image(icon) : null);
-            ShaperModeHud.DrawCrosshair(e.PlayHud, e.Width, e.Height, u);
+            if (!ownMarker) ShaperModeHud.DrawCrosshair(e.PlayHud, e.Width, e.Height, u);
         }
-        if (ShaperToasts.Slot.At(Environment.TickCount64) is { } toast) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, toast.Text, toast.Alpha);
+        var toast = ShaperToasts.Slot.At(Environment.TickCount64);
+        if (toast is { } t) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, t.Text, t.Alpha);
+        if (show && (modeOn || brushActive) && terrainSample.Slot.At(Clock()) is { } sampled)
+        {
+            UiImage? swatchIcon = !sampled.Notice.Icon.IsNone && Ui.Available ? Ui.ItemImage(sampled.Notice.Icon) : null;
+            TerrainSampleHud.DrawSampleBanner(e.PlayHud, e.Width, u, sampled.Notice, sampled.Alpha, swatchIcon, toastShowing: toast is not null);
+        }
     }
 
     private static readonly Color SelectionColor = new(120, 200, 255, 230), ShapeBoundsColor = new(120, 200, 255, 120),

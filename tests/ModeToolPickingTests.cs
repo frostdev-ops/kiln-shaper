@@ -228,7 +228,7 @@ public sealed class ModeToolPickingTests
         r.Client.Shortcuts.Register();
         const string prefix = "kiln-shaper.tool.";
         var rows = KeyBindings.All.Where(k => k.Id.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
-        Assert.Equal(33, rows.Length);
+        Assert.Equal(34, rows.Length);
         Assert.All(rows, b => { Assert.False(b.Enabled); Assert.False(b.Consume); Assert.DoesNotContain("shortcuts.", b.Description); });
         Assert.Equal(8, rows.Count(b => b.Id.StartsWith(prefix + "card", StringComparison.Ordinal)));
         r.Client.Shortcuts.Dispose();

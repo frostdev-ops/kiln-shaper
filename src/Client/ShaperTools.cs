@@ -85,6 +85,8 @@ public enum EscapeStep
     ClearSelection,
     /// <summary>Nothing of Shaper's to peel: Shaper mode leaves Esc to the game (panel-fix: T leaves the mode).</summary>
     None,
+    /// <summary>Cancel an in-flight terrain sample request without disarming the current tool.</summary>
+    CancelSample,
 }
 
 /// <summary>Esc's words (panel-fix): the short toast after a step, and what the next press will do for the glance card and
@@ -97,6 +99,7 @@ public static class ShaperEscape
     /// <summary>What Esc just did ("Preview dropped").</summary>
     public static string? Done(EscapeStep step) => step switch
     {
+        EscapeStep.CancelSample => TerrainSampleText.EscapeDone(),
         EscapeStep.Disarm => ShaperLocale.Get("toasts.escape.tool_put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("toasts.escape.preview_dropped"),
         EscapeStep.ClosePanel => ShaperLocale.Get("toasts.escape.panel_closed"),
@@ -107,6 +110,7 @@ public static class ShaperEscape
     /// <summary>What the next Esc will do ("Drop preview").</summary>
     public static string? Next(EscapeStep step) => step switch
     {
+        EscapeStep.CancelSample => TerrainSampleText.EscapeNext(),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.put_tool_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.drop_preview"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.close_panel"),
@@ -117,6 +121,7 @@ public static class ShaperEscape
     /// <summary>The hint row's one word for the next Esc ("Drop").</summary>
     public static string? Short(EscapeStep step) => step switch
     {
+        EscapeStep.CancelSample => TerrainSampleText.EscapeShort(),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.short.put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.short.drop"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.short.close"),
@@ -163,7 +168,13 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
 
     /// <summary>Which layer Esc peels: the tool, the preview, the window, the selection; then none (Esc is the game's).</summary>
     public static EscapeStep Escape(bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
-        toolArmed ? EscapeStep.Disarm
+        Escape(sampling: false, toolArmed, panelPreview, panelOpen, anythingSelected);
+
+    /// <summary>Which layer Esc peels: an in-flight terrain sample first, then the tool, the preview, the window, the
+    /// selection; then none (Esc is the game's).</summary>
+    public static EscapeStep Escape(bool sampling, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
+        sampling ? EscapeStep.CancelSample
+        : toolArmed ? EscapeStep.Disarm
         : panelPreview ? EscapeStep.DropPreview
         : panelOpen ? EscapeStep.ClosePanel
         : anythingSelected ? EscapeStep.ClearSelection

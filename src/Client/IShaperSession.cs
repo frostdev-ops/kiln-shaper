@@ -45,6 +45,10 @@ public interface IShaperSession
     /// render thread writes it each frame.</summary>
     Kiln.CellPos? Aim => null;
 
+    /// <summary>Current world target snapshot from the active <see cref="IShaperTargetSource"/> (crosshair or detached
+    /// plan-view cursor), or null when unavailable.</summary>
+    ShaperTarget? Target => null;
+
     /// <summary>The grant changed (the server answered the hello, or permissions changed).</summary>
     event Action<ShaperGrant>? GrantChanged;
 

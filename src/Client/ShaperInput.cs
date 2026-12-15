@@ -7,7 +7,7 @@ namespace KilnShaper.Client;
 public static class ShaperInput
 {
     /// <summary>Virtual-key codes Shaper mode uses.</summary>
-    public const uint Left = 0x01, Right = 0x02, Tab = 0x09, Enter = 0x0D, Escape = 0x1B, Delete = 0x2E, Q = 0x51, R = 0x52, M = 0x4D,
+    public const uint Left = 0x01, Right = 0x02, Middle = 0x04, Tab = 0x09, Enter = 0x0D, Escape = 0x1B, Delete = 0x2E, Q = 0x51, R = 0x52, M = 0x4D,
         C = 0x43, G = 0x47, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A;
 
     /// <summary>Whether a feature needs the mouse buttons now.</summary>

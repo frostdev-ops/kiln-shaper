@@ -1,0 +1,216 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Panel;
+
+/// <summary>Terrain eyedropper integration on <see cref="ShaperPanel"/>: routes sampled materials through the existing
+/// palette selection path into Paint, preserves active material mixes without silently overwriting them, tracks context
+/// changes for stale-response rejection, and draws localized swatch/mix controls.</summary>
+public sealed partial class ShaperPanel
+{
+    private SampledMaterialNotice? lastTerrainSample;
+    private SampledMaterialNotice? pendingMixSample;
+
+    /// <summary>Most recent sampled material notice (localized name, swatch and icon), or null.</summary>
+    public SampledMaterialNotice? LastTerrainSample { get { lock (gate) return lastTerrainSample; } }
+
+    /// <summary>A sampled material held back because an active mix was preserved; call
+    /// <see cref="ApplyPendingSampleReplacingMix"/> to replace the mix explicitly.</summary>
+    public SampledMaterialNotice? PendingMixSample { get { lock (gate) return pendingMixSample; } }
+
+    /// <summary>Current main palette material id.</summary>
+    internal byte CurrentMaterial { get { lock (gate) return material; } }
+
+    /// <summary>Active panel mix entries (material id -> weight).</summary>
+    internal IReadOnlyDictionary<byte, int> CurrentMix { get { lock (gate) return new Dictionary<byte, int>(mix); } }
+
+    /// <inheritdoc/>
+    public bool HasActiveMix
+    {
+        get
+        {
+            lock (gate)
+            {
+                if (mix.Count > 0) return true;
+                if (job is null && armedTool is BrushDabTool ext)
+                    return IsMixPattern(ext.Settings.GetValueOrDefault(ShaperToolIds.Pattern));
+                return false;
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public string SampleContextToken
+    {
+        get
+        {
+            lock (gate)
+            {
+                string mixSig = mix.Count == 0
+                    ? ""
+                    : string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
+                int toolId = armedTool is null ? 0 : RuntimeHelpers.GetHashCode(armedTool);
+                string extPattern = job is null && armedTool is BrushDabTool ext
+                    ? ext.Settings.GetValueOrDefault(ShaperToolIds.Pattern, "") : "";
+                string extMaterial = job is null && armedTool is BrushDabTool ext2
+                    ? ext2.Settings.GetValueOrDefault(ShaperToolIds.Material, "") : "";
+                return $"{job?.Id}|{VariantOf(job)?.Id}|{toolId}|{material}|{water}|{air}|{mixSig}|{extPattern}|{extMaterial}";
+            }
+        }
+    }
+
+    /// <summary>True when a brush pattern text represents a multi-material or weighted mix rather than a single material.</summary>
+    internal static bool IsMixPattern(string? pattern) =>
+        !string.IsNullOrWhiteSpace(pattern) && (pattern.Contains(':') || pattern.Contains(','));
+
+    /// <inheritdoc/>
+    public TerrainSampleOutcome ApplyTerrainSample(TerrainSampleMatch sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        lock (gate)
+        {
+            if (disposed || !session.Connected || !session.Grant.CanUse)
+                return TerrainSampleOutcome.Rejected(ShaperLocale.Get("toasts.not_on_server"));
+            if ((session.Grant.Tabs & ShaperTabs.Brush) == 0)
+                return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+            if (sample.Material == 0)
+                return TerrainSampleOutcome.Rejected(TerrainSampleText.InvalidMaterial(0));
+
+            var existing = Materials.Choices.FirstOrDefault(c => c.Material == sample.Material);
+            string displayName = ResolveSampleName(sample, existing);
+            ItemId icon = existing is { Icon.IsNone: false } ? existing.Icon : sample.Icon;
+            Color swatch = TerrainSampleHud.SwatchFor(sample.Material, existing?.Swatch);
+
+            // Never silently overwrite an active material mix (panel mix or external //brush mix pattern).
+            bool externalMix = job is null && armedTool is BrushDabTool extCheck
+                && IsMixPattern(extCheck.Settings.GetValueOrDefault(ShaperToolIds.Pattern));
+            if (mix.Count > 0 || externalMix)
+            {
+                var preserved = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: true);
+                lastTerrainSample = preserved;
+                pendingMixSample = preserved;
+                Message = preserved.FeedbackText;
+                return TerrainSampleOutcome.PreservedMix(preserved);
+            }
+
+            if (existing is null)
+            {
+                string category = string.IsNullOrWhiteSpace(sample.Category)
+                    ? (sample.Material < 128 ? "Ground" : "Blocks")
+                    : sample.Category;
+                var added = new MaterialChoice(sample.Material, displayName, category, icon, swatch);
+                Materials = new MaterialPicker(Materials.Choices.Append(added));
+                existing = added;
+            }
+
+            // Use the same palette selection state as SetMaterial without firing an intermediate preview on the old tool.
+            material = sample.Material;
+            water = false;
+            air = false;
+            PatternColour = existing.Swatch;
+            recent.Remove(sample.Material);
+            recent.Insert(0, sample.Material);
+            if (recent.Count > 5) recent.RemoveAt(5);
+            flyoutOpen = false;
+            pendingMixSample = null;
+
+            bool closePanel = !State.Open || Palette.Open;
+            if (job is null && armedTool is BrushDabTool extBrush)
+            {
+                var next = new Dictionary<string, string>(extBrush.Settings)
+                {
+                    [ShaperToolIds.Kind] = "paint",
+                    [ShaperToolIds.Material] = sample.Material.ToString(CultureInfo.InvariantCulture),
+                };
+                next.Remove(ShaperToolIds.Pattern);
+                next.Remove(ShaperToolIds.From);
+                if (string.Equals(extBrush.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add"), "paint", StringComparison.OrdinalIgnoreCase))
+                    extBrush.Use(next);
+                else
+                    Arm(new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), next, includeProtected),
+                        ShaperToolText.BrushName("paint"), 0, close: closePanel);
+            }
+            else if (job?.Id == "ground" && VariantOf(job)?.Id == "ground.paint" && armedTool is BrushDabTool paintBrush)
+            {
+                SyncArmedSettings();
+                var paintDraft = MakeDraft(VariantOf(job)!);
+                if (paintDraft.Parameters is not null) paintBrush.Use(paintDraft.Parameters);
+            }
+            else
+            {
+                var groundJob = ShaperJobs.ById("ground");
+                var paintVariant = groundJob?.Variants.FirstOrDefault(v => v.Id == "ground.paint");
+                if (groundJob is null || paintVariant is null || !ShaperJobs.Allowed(paintVariant, session.Grant))
+                    return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+                if (!Choose(groundJob, paintVariant, close: closePanel, runAction: false))
+                    return TerrainSampleOutcome.Rejected(Message);
+            }
+
+            var notice = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: false);
+            lastTerrainSample = notice;
+            Message = notice.FeedbackText;
+            return TerrainSampleOutcome.Ok(notice);
+        }
+    }
+
+    /// <summary>Explicitly clears the active material mix and applies the pending sampled material into Paint.</summary>
+    public TerrainSampleOutcome ApplyPendingSampleReplacingMix()
+    {
+        TerrainSampleMatch match;
+        lock (gate)
+        {
+            if (pendingMixSample is not { } pending)
+                return TerrainSampleOutcome.Rejected(TerrainSampleText.NoHit());
+            mix.Clear();
+            if (job is null && armedTool is BrushDabTool ext && IsMixPattern(ext.Settings.GetValueOrDefault(ShaperToolIds.Pattern)))
+            {
+                var clean = new Dictionary<string, string>(ext.Settings);
+                clean.Remove(ShaperToolIds.Pattern);
+                ext.Use(clean);
+            }
+            pendingMixSample = null;
+            match = new TerrainSampleMatch(pending.Material, pending.Name,
+                pending.Material < 128 ? "Ground" : "Blocks", pending.Icon, default);
+        }
+        return ApplyTerrainSample(match);
+    }
+
+    /// <summary>Draws the localized eyedropper hint, last sampled swatch/name and optional "Replace mix" button in the
+    /// Ground brush card (wired via coordinator INTEGRATION.patch in ShaperPanel.Drawing.cs).</summary>
+    internal void DrawTerrainSampleNotice(UiDraw ui, UiKit k, JobVariant v)
+    {
+        if (v.Group == "area") return;
+        if (!Shortcuts["sample"].IsNone)
+            PanelLayout.Note(ui, TerrainSampleText.PanelHint(Shortcuts.Label("sample")));
+        if (lastTerrainSample is not { } notice) return;
+        var c = ui.Cursor;
+        float side = k.U(22), gap = k.U(8), x = c.ScreenX, y = c.ScreenY;
+        var itemIcon = notice.Icon.IsNone ? null : Ui.ItemImage(notice.Icon);
+        if (itemIcon is not null) k.ItemSlot(x, y, x + side, y + side, itemIcon, false, default);
+        else
+        {
+            ui.DrawRect(x, y, x + side, y + side, notice.Swatch, k.U(3), filled: true);
+            ui.DrawRect(x, y, x + side, y + side, k.TokenColor(UiToken.Gold), k.U(3), filled: false);
+        }
+        k.Text(x + side + gap, y + k.U(3), k.Fit(notice.BannerText, GameTextStyle.UiControl, 14, Math.Max(1, c.AvailWidth - side - gap)),
+            GameTextStyle.UiControl, 14);
+        PanelLayout.Block(ui, k, x, y, x + c.AvailWidth, y + side + k.U(4));
+        if (pendingMixSample is { } pending && HasActiveMix &&
+            Chip(ui, "sample.replace_mix", TerrainSampleText.ReplaceMix(pending.Name)))
+        {
+            ApplyPendingSampleReplacingMix();
+        }
+    }
+
+    private static string ResolveSampleName(TerrainSampleMatch sample, MaterialChoice? existing)
+    {
+        string numeric = sample.Material.ToString(CultureInfo.InvariantCulture);
+        if (!string.IsNullOrWhiteSpace(sample.Name) && sample.Name != numeric) return sample.Name;
+        if (existing is not null && !string.IsNullOrWhiteSpace(existing.Name)) return existing.Name;
+        return !string.IsNullOrWhiteSpace(sample.Name) ? sample.Name : KernelArgs.MaterialName(sample.Material);
+    }
+}
