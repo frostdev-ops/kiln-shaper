@@ -90,6 +90,57 @@ public sealed class SmoothUndoTests
     }
 
     [Theory]
+    [InlineData("area")]
+    [InlineData("none")]
+    [InlineData("smooth")]
+    public async Task Smooth_fills_two_cell_pit_and_steep_slope_foot_with_single_undo(string tool)
+    {
+        // Rebuild a padded 1:1 slope on x >= 1 and a 2-cell deep pit at (-2, -2..-1, 0) in flat ground y < 0.
+        world.Cells.Clear();
+        for (int z = -7; z <= 7; z++)
+        for (int x = -7; x <= 7; x++)
+        {
+            int top = x >= 1 ? x : 0;
+            if (x == -2 && z == 0) top = -2;
+            for (int y = -6; y < top; y++) world.Cells[new(x, y, z)] = Voxel.Of(5);
+        }
+        var pitBottom = new CellPos(-2, -2, 0);
+        var pitUpper = new CellPos(-2, -1, 0);
+        var slopeFoot = new CellPos(0, 0, 0);
+        var before = Snapshot();
+        if (tool == "area")
+        {
+            Assert.True((await Run("pos1", RequestFlags.None, "-4,-4,-4")).Ok);
+            Assert.True((await Run("pos2", RequestFlags.None, "4,4,4")).Ok);
+            for (int i = 0; i < 12; i++)
+                Assert.True((await Run("smooth", RequestFlags.None, "strength=.5", "material=9")).Ok);
+        }
+        else
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                var dab = await Run("brush", RequestFlags.None, "kind=smooth", "at=-1,0,0", "size=4.5",
+                    "strength=.5", "material=9", $"falloff={tool}", "stroke=12");
+                Assert.True(dab.Ok, dab.Text);
+            }
+            Assert.True((await End()).Ok);
+        }
+        var after = Snapshot();
+        Assert.Equal(255, after.GetValueOrDefault(pitBottom).Fill);
+        Assert.True(after.GetValueOrDefault(pitUpper).Fill > 0, $"Upper pit layer stayed at {after.GetValueOrDefault(pitUpper).Fill}");
+        Assert.True(after.GetValueOrDefault(slopeFoot).Fill > 0, $"1:1 slope foot stayed at {after.GetValueOrDefault(slopeFoot).Fill}");
+        Assert.Equal(9, after[pitUpper].Material);
+        Assert.Equal(9, after[slopeFoot].Material);
+        Assert.Equal(before.Values.Sum(v => v.Fill), after.Values.Sum(v => v.Fill));
+        int steps = tool == "area" ? 12 : 1;
+        Assert.Equal(steps, world.History(Owner).Count);
+        for (int i = 0; i < steps; i++) Assert.True((await Run("undo")).Ok);
+        Assert.Equal(before, Snapshot());
+        for (int i = 0; i < steps; i++) Assert.True((await Run("redo")).Ok);
+        Assert.Equal(after, Snapshot());
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task One_undo_restores_a_whole_smooth_stroke_and_redo_reapplies_it(bool patches)
