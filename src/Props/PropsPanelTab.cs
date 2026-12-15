@@ -153,6 +153,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 case 3: Stage("prop-delete"); break;
             }
             Hands();
+            tool = model.Tool;
+            frameTool = tool;
             Number(ui, kit, "Move east or west", ShaperLocale.Get("props.panel.move_x"), ref dx, -64, 64, .5f);
             Number(ui, kit, "Move up or down", ShaperLocale.Get("props.panel.move_y"), ref dy, -64, 64, .5f);
             Number(ui, kit, "Move north or south", ShaperLocale.Get("props.panel.move_z"), ref dz, -64, 64, .5f);
@@ -255,7 +257,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 tool = free ? tool with { FreeRotation = true } : PropTurn.Snap(tool);
             float angle = (float)PropTurn.Angle(tool, turnAxis);
             if (TabCardControls.Number(ui, kit, "props.turn." + turnAxis, labels[turnAxis], ref angle, -180, 180, free ? 1 : 15, "%.2f°"))
-                tool = PropTurn.Set(tool, turnAxis, free ? angle : PropGeometry.SnapDegrees(angle));
+                tool = PropTurn.Set(tool, turnAxis, free ? PropTurn.Round(angle) : PropGeometry.SnapDegrees(angle));
 
             PanelLayout.Note(ui, ShaperLocale.Get("props.panel.turn_step"));
             ui.TextBox("##props.turn.step", ref turnStep, "15", 12,

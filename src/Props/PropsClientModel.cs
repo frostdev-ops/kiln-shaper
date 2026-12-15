@@ -204,7 +204,8 @@ public sealed class PropsClientModel : IDisposable
     private string Say(string text) { state = state with { Status = text }; return text; }
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
     {
-        Template = was.Template, Yaw = was.Yaw, Pitch = was.Pitch, Roll = was.Roll, Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer,
+        Template = was.Template, Yaw = was.Yaw, Pitch = was.Pitch, Roll = was.Roll, FreeRotation = was.FreeRotation,
+        Scale = was.Scale, Refund = was.Refund, FreeHammer = was.FreeHammer,
     };
     public void Target(WorldPosition? target, Vector3 normal) { lock (gate) state = state with { Target = target, Normal = normal }; }
     public void ClearWorld()

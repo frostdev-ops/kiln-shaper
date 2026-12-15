@@ -82,6 +82,31 @@ public sealed class PropHandsClientTests
     }
 
     [Fact]
+    public void Fine_turning_a_held_prop_restores_FreeRotation_on_put_back_and_put_down()
+    {
+        var (session, model) = Aimed(ChairLook());
+        using var lease = model;
+        model.Tool = new(Yaw: 30, FreeRotation: false);
+        Assert.Null(model.PickUp(copy: false));
+        model.Tool = PropTurn.By(model.Tool, 0, 1.5);
+        Assert.True(model.Tool.FreeRotation);
+        Assert.True(model.PutBack());
+        Assert.False(model.Tool.FreeRotation);
+        Assert.Equal(30, model.Tool.Yaw);
+
+        // Completing a put-down also restores the pre-pickup FreeRotation state.
+        model.Tool = new(Yaw: 12.5, FreeRotation: true);
+        Assert.Null(model.PickUp(copy: false));
+        string token = model.Held!.Token;
+        model.Tool = PropTurn.Snap(model.Tool);
+        Assert.False(model.Tool.FreeRotation);
+        session.Answer(9, "prop-move", new ShaperArgs().Set("kind", "prop-held").Set("held", token));
+        Assert.Null(model.Held);
+        Assert.True(model.Tool.FreeRotation);
+        Assert.Equal(12.5, model.Tool.Yaw);
+    }
+
+    [Fact]
     public void The_put_down_answer_ends_the_hold_and_a_shift_copy_stays_in_hand()
     {
         var (session, model) = Aimed(ChairLook());

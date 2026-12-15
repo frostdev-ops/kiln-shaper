@@ -5,13 +5,17 @@ namespace KilnShaper.Props;
 /// <summary>Positive angles are counterclockwise looking down the positive axis toward the origin.</summary>
 internal static class PropTurn
 {
-    public static bool TryStep(string text, out double degrees)
+    public static bool TryStep(string? text, out double degrees)
     {
-        text = text.Trim();
+        string trimmed = (text ?? "").Trim();
         const NumberStyles style = NumberStyles.AllowDecimalPoint;
-        if ((double.TryParse(text, style, CultureInfo.CurrentCulture, out degrees)
-                || double.TryParse(text, style, CultureInfo.InvariantCulture, out degrees))
-            && degrees is >= .01 and <= 180 && degrees == Math.Round(degrees, 2)) return true;
+        if ((decimal.TryParse(trimmed, style, CultureInfo.CurrentCulture, out var value)
+                || decimal.TryParse(trimmed, style, CultureInfo.InvariantCulture, out value))
+            && value is >= 0.01m and <= 180m && value == decimal.Round(value, 2))
+        {
+            degrees = (double)value;
+            return true;
+        }
         degrees = 0;
         return false;
     }
@@ -33,11 +37,21 @@ internal static class PropTurn
         Roll = PropGeometry.SnapDegrees(tool.Roll), FreeRotation = false
     };
 
+    public static double Round(double degrees)
+    {
+        double value = Math.Round(degrees, 2);
+        return value == 0 ? 0 : value;
+    }
+
     public static PropsToolSettings By(PropsToolSettings tool, int axis, double step)
     {
+        if (!double.IsFinite(step)) throw new ArgumentOutOfRangeException(nameof(step));
         // Switching to a fine step must not reveal previously snapped-away offsets on the other axes.
         if (!tool.FreeRotation) tool = Snap(tool);
-        double value = Math.Round((Angle(tool, axis) + step) % 360, 2);
+        double value = (Angle(tool, axis) + step) % 360;
+        if (value > 180) value -= 360;
+        if (value < -180) value += 360;
+        value = Round(value);
         if (value > 180) value -= 360;
         if (value < -180) value += 360;
         return Set(tool, axis, value) with { FreeRotation = tool.FreeRotation || step % 15 != 0 };

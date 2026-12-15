@@ -38,6 +38,29 @@ public sealed class PropsGeometryTests
     }
 
     [Fact]
+    public void Turn_step_handles_null_and_wrap_rounds_cleanly_without_negative_zero()
+    {
+        Assert.False(PropTurn.TryStep(null, out double step));
+        Assert.Equal(0, step);
+        Assert.True(PropTurn.TryStep("0.01", out step));
+        Assert.Equal(0.01, step);
+        Assert.False(PropTurn.TryStep("0.005", out _));
+
+        var wrappedPos = PropTurn.By(new PropsToolSettings(Yaw: 179.99, FreeRotation: true), 0, 0.02);
+        Assert.Equal(-179.99, wrappedPos.Yaw);
+        var wrappedNeg = PropTurn.By(new PropsToolSettings(Yaw: -179.99, FreeRotation: true), 0, -0.02);
+        Assert.Equal(179.99, wrappedNeg.Yaw);
+
+        var zero = PropTurn.By(new PropsToolSettings(Yaw: -0.01, FreeRotation: true), 0, 0.01);
+        Assert.False(double.IsNegative(zero.Yaw));
+        Assert.Equal(1.1, PropTurn.Round(1.1f));
+        Assert.False(double.IsNegative(PropTurn.Round(-0.001)));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => PropTurn.By(new PropsToolSettings(), 0, double.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PropTurn.By(new PropsToolSettings(), 0, double.PositiveInfinity));
+    }
+
+    [Fact]
     public void Fine_step_uses_the_rendered_orientation_and_the_held_prop_turns_clockwise()
     {
         var tool = PropTurn.By(new(Yaw: 2, Pitch: 4, Roll: -6), 0, -22.5);
