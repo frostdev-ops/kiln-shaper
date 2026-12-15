@@ -292,6 +292,16 @@ public static class SchematicSiteMetadataCodec
         }
         if (anySupport && meta.SupportMaterial == 0)
             throw TextErrors.InvalidData(TextRef.Of("site.errors.support_needs_material"), "Choose a support material before marking supports.");
+        if (meta.SchematicSha256 is { } sha && (sha.Length != 64 || sha.Any(c => !char.IsAsciiHexDigit(c))))
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+        if (meta.PropBounds is { } propBounds)
+        {
+            if (propBounds.Count > SchematicSiteMetadata.MaxPropBounds)
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            for (int i = 0; i < propBounds.Count; i++)
+                if (!propBounds[i].Valid)
+                    throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+        }
     }
 
     private sealed class SingleByteStream(byte[] data) : MemoryStream(data, writable: false)
@@ -358,7 +368,7 @@ public static class SchematicSitePackage
         return output.ToArray();
     }
 
-    /// <summary>Reads and validates a <c>KSITE\r\n</c> v1 package, verifying framing, metadata bounds, SHA-256
+    /// <summary>Reads and validates a <c>KLSITE\r\n</c> v1 package, verifying framing, metadata bounds, SHA-256
     /// binding and embedded <c>.kschem</c> header compatibility.</summary>
     public static (SchematicSiteMetadata Metadata, byte[] SchematicBytes) Read(ReadOnlySpan<byte> packageBytes)
     {
@@ -396,8 +406,10 @@ public static class SchematicSitePackage
         try
         {
             input.ReadExactly(prefix);
-            if (!prefix[..8].SequenceEqual(Magic) || BinaryPrimitives.ReadUInt32LittleEndian(prefix[8..12]) != BinaryVersion)
+            if (!prefix[..8].SequenceEqual(Magic))
                 throw TextErrors.InvalidData(TextRef.Of("site.errors.package_not_supported"), "This is not a supported site blueprint package.");
+            if (BinaryPrimitives.ReadUInt32LittleEndian(prefix[8..12]) != BinaryVersion)
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
             uint metaLen = BinaryPrimitives.ReadUInt32LittleEndian(prefix[12..16]);
             if (metaLen == 0 || metaLen > SchematicSiteMetadata.MaxMetadataBytes || (input.CanSeek && metaLen + 4L > input.Length - input.Position))
                 throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
@@ -410,6 +422,10 @@ public static class SchematicSitePackage
                 throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "The site blueprint package is incomplete or has extra bytes.");
             var schemHeader = SchematicHeaders.Read(input);
             var meta = SchematicSiteMetadataCodec.Parse(metaJson, schemHeader.Size);
+            if (string.IsNullOrEmpty(meta.SchematicSha256))
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_checksum"), "Site metadata checksum does not match the blueprint.");
+            if (meta.PropBounds is { Count: > 0 } && meta.PropBounds.Count != schemHeader.PropCount)
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
             return (meta, schemHeader);
         }
         catch (InvalidDataException) { throw; }

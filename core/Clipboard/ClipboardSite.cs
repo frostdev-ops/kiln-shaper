@@ -57,7 +57,9 @@ public readonly record struct SitePropBounds(double MinX, double MinY, double Mi
         return new(MinZ, MinY, Math.Min(z0, z1), MaxZ, MaxY, Math.Max(z0, z1));
     }
 
-    /// <summary>Reflects across the clipboard midpoint along <paramref name="axis"/>.</summary>
+    /// <summary>Reflects this AABB across the clipboard midpoint along <paramref name="axis"/>.
+    /// Note: <see cref="CellClipboard.Mirror"/> drops stored prop bounds instead of calling this because game props
+    /// cannot be negatively scaled and <see cref="MirrorAxis.UpDown"/> keeps props upright.</summary>
     public SitePropBounds Mirror(MirrorAxis axis, double sizeXMetres, double sizeYMetres, double sizeZMetres) => axis switch
     {
         MirrorAxis.EastWest => new(sizeXMetres - MaxX, MinY, MinZ, sizeXMetres - MinX, MaxY, MaxZ),
@@ -306,7 +308,7 @@ public sealed class ClipboardSite
         for (int z = 0; z < sz; z++)
         for (int x = 0; x < sx; x++)
         {
-            Seed(x, 0, z);
+            if (topSolidY[z * sx + x] <= 0) Seed(x, 0, z);
             if (sy > 1) Seed(x, sy - 1, z);
         }
         for (int y = 0; y < sy; y++)

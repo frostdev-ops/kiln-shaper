@@ -80,7 +80,10 @@ public sealed class SiteOperation : ShaperOperation
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "site.ops.status_off"));
         string matName = site.SupportMaterial == 0
             ? ShaperLocale.In(ctx.Language, "site.ops.none")
-            : KernelArgs.MaterialName(site.SupportMaterial);
+            : (ctx.Services?.Materials.TryResolveItem(site.SupportMaterial, ctx.Language, out _, out var resolved) == true &&
+               !string.IsNullOrWhiteSpace(resolved)
+                ? resolved
+                : KernelArgs.MaterialName(site.SupportMaterial));
         string replace = site.ReplaceBuildings
             ? ShaperLocale.In(ctx.Language, "site.ops.yes")
             : ShaperLocale.In(ctx.Language, "site.ops.no");
@@ -92,8 +95,13 @@ public sealed class SiteOperation : ShaperOperation
     {
         var clearPreset = SiteArgs.ParseClearPreset(ctx.Args.Get("clear") ?? ctx.Args.Get(SiteArgs.Clear), SiteClearancePreset.InteriorAndDoors);
         var supportPreset = SiteArgs.ParseSupportPreset(ctx.Args.Get("support") ?? ctx.Args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter);
-        int drop = SiteArgs.ParseDrop(ctx.Args.Get("drop") ?? ctx.Args.Get(SiteArgs.Drop), clipboard.Site?.MaxDepth ?? SiteArgs.DefaultDrop);
-        byte fallbackMat = clipboard.Site is { SupportMaterial: > 0 } cur ? cur.SupportMaterial : SiteArgs.InferSupportMaterial(clipboard);
+        int defaultDrop = supportPreset == SiteSupportPreset.None
+            ? (clipboard.Site?.MaxDepth ?? 0)
+            : (clipboard.Site is { MaxDepth: > 0 } curDrop ? curDrop.MaxDepth : SiteArgs.DefaultDrop);
+        int drop = SiteArgs.ParseDrop(ctx.Args.Get("drop") ?? ctx.Args.Get(SiteArgs.Drop), defaultDrop);
+        byte fallbackMat = supportPreset == SiteSupportPreset.None
+            ? (clipboard.Site?.SupportMaterial ?? 0)
+            : (clipboard.Site is { SupportMaterial: > 0 } cur ? cur.SupportMaterial : SiteArgs.InferSupportMaterial(clipboard));
         byte mat = SiteArgs.ParseSupportMaterial(ctx.Args.Get("material") ?? ctx.Args.Get(SiteArgs.Material), fallbackMat);
         bool replace = ClipboardArgs.Bool(ctx.Args, "replacebuildings",
             ClipboardArgs.Bool(ctx.Args, SiteArgs.ReplaceBuildings, clipboard.Site?.ReplaceBuildings ?? false));
@@ -141,32 +149,47 @@ public sealed class SiteOperation : ShaperOperation
     {
         string mode = (ctx.Args.Positional(1) ?? ctx.Args.Get("mode") ?? "perimeter").Trim().ToLowerInvariant();
         var current = clipboard.Site ?? ClipboardSite.Empty(clipboard.Bounds);
-        int drop = SiteArgs.ParseDrop(ctx.Args.Get("drop") ?? ctx.Args.Get(SiteArgs.Drop), current.MaxDepth > 0 ? current.MaxDepth : SiteArgs.DefaultDrop);
+        bool turningOff = mode is "none" or "off" or "0";
+        string? explicitDrop = ctx.Args.Get("drop") ?? ctx.Args.Get(SiteArgs.Drop);
+        string? explicitMat = ctx.Args.Get("material") ?? ctx.Args.Get(SiteArgs.Material);
+        int drop = explicitDrop is not null
+            ? SiteArgs.ParseDrop(explicitDrop, current.MaxDepth)
+            : turningOff ? current.MaxDepth : (current.MaxDepth > 0 ? current.MaxDepth : SiteArgs.DefaultDrop);
         byte fallbackMat = current.SupportMaterial != 0 ? current.SupportMaterial : SiteArgs.InferSupportMaterial(clipboard);
-        byte mat = SiteArgs.ParseSupportMaterial(ctx.Args.Get("material") ?? ctx.Args.Get(SiteArgs.Material), fallbackMat);
-        current = current.WithOptions(clipboard, drop, mat, current.ReplaceBuildings);
+        byte mat = explicitMat is not null
+            ? SiteArgs.ParseSupportMaterial(explicitMat, fallbackMat)
+            : turningOff ? current.SupportMaterial : fallbackMat;
 
         ClipboardSite next;
-        if (mode is "add" or "remove")
+        if (turningOff)
         {
-            bool mark = mode == "add";
-            var p1 = ParseFloorCell(ctx.Args.Positional(2) ?? ctx.Args.Get("at"), clipboard.Bounds);
-            string? p2Raw = ctx.Args.Positional(3) ?? ctx.Args.Get("to");
-            if (p2Raw is not null)
-            {
-                var p2 = ParseFloorCell(p2Raw, clipboard.Bounds);
-                var box = CellBox.FromCorners(p1, p2);
-                next = current.WithSupportBox(clipboard, box, mark);
-            }
-            else
-            {
-                next = current.WithSupportCell(clipboard, p1, mark);
-            }
+            next = current.WithSupportPreset(clipboard, SiteSupportPreset.None)
+                .WithOptions(clipboard, drop, mat, current.ReplaceBuildings);
         }
         else
         {
-            var preset = SiteArgs.ParseSupportPreset(mode, SiteSupportPreset.FloorPerimeter);
-            next = current.WithSupportPreset(clipboard, preset);
+            current = current.WithOptions(clipboard, drop, mat, current.ReplaceBuildings);
+            if (mode is "add" or "remove")
+            {
+                bool mark = mode == "add";
+                var p1 = ParseFloorCell(ctx.Args.Positional(2) ?? ctx.Args.Get("at"), clipboard.Bounds);
+                string? p2Raw = ctx.Args.Positional(3) ?? ctx.Args.Get("to");
+                if (p2Raw is not null)
+                {
+                    var p2 = ParseFloorCell(p2Raw, clipboard.Bounds);
+                    var box = CellBox.FromCorners(p1, p2);
+                    next = current.WithSupportBox(clipboard, box, mark);
+                }
+                else
+                {
+                    next = current.WithSupportCell(clipboard, p1, mark);
+                }
+            }
+            else
+            {
+                var preset = SiteArgs.ParseSupportPreset(mode, SiteSupportPreset.FloorPerimeter);
+                next = current.WithSupportPreset(clipboard, preset);
+            }
         }
         SaveSite(ctx, clipboard, next);
         return Updated(ctx, next);
@@ -174,7 +197,10 @@ public sealed class SiteOperation : ShaperOperation
 
     private static OperationOutcome EditDrop(OperationContext ctx, CellClipboard clipboard)
     {
-        int drop = SiteArgs.ParseDrop(ctx.Args.Positional(1) ?? ctx.Args.Get("drop") ?? ctx.Args.Get(SiteArgs.Drop), -1);
+        string? raw = ctx.Args.Positional(1) ?? ctx.Args.Get("drop") ?? ctx.Args.Get(SiteArgs.Drop);
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new TextArgumentException(TextRef.Of("site.errors.bad_drop", 0, ClipboardSite.MaxAllowedDrop));
+        int drop = SiteArgs.ParseDrop(raw, -1);
         var current = clipboard.Site ?? ClipboardSite.Empty(clipboard.Bounds);
         var next = current.WithOptions(clipboard, drop, current.SupportMaterial, current.ReplaceBuildings);
         SaveSite(ctx, clipboard, next);
@@ -183,7 +209,10 @@ public sealed class SiteOperation : ShaperOperation
 
     private static OperationOutcome EditMaterial(OperationContext ctx, CellClipboard clipboard)
     {
-        byte mat = SiteArgs.ParseSupportMaterial(ctx.Args.Positional(1) ?? ctx.Args.Get("material") ?? ctx.Args.Get(SiteArgs.Material), 0);
+        string? raw = ctx.Args.Positional(1) ?? ctx.Args.Get("material") ?? ctx.Args.Get(SiteArgs.Material);
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new TextArgumentException(TextRef.Of("site.errors.support_needs_material"));
+        byte mat = SiteArgs.ParseSupportMaterial(raw, 0);
         var current = clipboard.Site ?? ClipboardSite.Empty(clipboard.Bounds);
         var next = current.WithOptions(clipboard, current.MaxDepth, mat, current.ReplaceBuildings);
         SaveSite(ctx, clipboard, next);
@@ -192,9 +221,10 @@ public sealed class SiteOperation : ShaperOperation
 
     private static OperationOutcome EditReplaceBuildings(OperationContext ctx, CellClipboard clipboard)
     {
-        string? raw = ctx.Args.Positional(1) ?? ctx.Args.Get("value") ?? ctx.Args.Get(SiteArgs.ReplaceBuildings);
-        var args = raw is null ? ctx.Args : new ShaperArgs().Set("replacebuildings", raw);
-        bool replace = ClipboardArgs.Bool(args, "replacebuildings", false);
+        string? raw = ctx.Args.Positional(1) ?? ctx.Args.Get("value") ?? ctx.Args.Get("replacebuildings") ?? ctx.Args.Get(SiteArgs.ReplaceBuildings);
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new TextArgumentException(TextRef.Of("ops.clipboard.yes_or_no", "replacebuildings"));
+        bool replace = ClipboardArgs.Bool(new ShaperArgs().Set("replacebuildings", raw), "replacebuildings", false);
         var current = clipboard.Site ?? ClipboardSite.Empty(clipboard.Bounds);
         var next = current.WithOptions(clipboard, current.MaxDepth, current.SupportMaterial, replace);
         SaveSite(ctx, clipboard, next);

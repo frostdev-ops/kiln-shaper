@@ -164,7 +164,11 @@ public sealed class CellClipboard
             outPropBounds = new SitePropBounds[propBounds.Length];
             double dx = -minX * Cell.Metres, dy = -minY * Cell.Metres, dz = -minZ * Cell.Metres;
             for (int i = 0; i < propBounds.Length; i++)
-                outPropBounds[i] = propBounds[i].Shift(dx, dy, dz);
+            {
+                var op = outProps[i].Position;
+                outPropBounds[i] = propBounds[i].Shift(dx, dy, dz)
+                    .ExpandedToInclude(op.X * Cell.Metres, op.Y * Cell.Metres, op.Z * Cell.Metres);
+            }
         }
         var outSite = site?.Crop(outBounds, offset, outCells, outIncluded);
         filtered = new CellClipboard(outBounds, outCells, outIncluded, outProps, mirrored, outSite, outPropBounds);
@@ -217,15 +221,9 @@ public sealed class CellClipboard
                 _ => p with { Position = new(v.X, Bounds.SizeY - v.Y, v.Z), Pitch = Angle(-p.Pitch), Roll = Angle(-p.Roll) }
             };
         }
-        SitePropBounds[]? mirroredBounds = null;
-        if (propBounds is { Length: > 0 })
-        {
-            mirroredBounds = new SitePropBounds[propBounds.Length];
-            double sx = Bounds.SizeX * Cell.Metres, sy = Bounds.SizeY * Cell.Metres, sz = Bounds.SizeZ * Cell.Metres;
-            for (int i = 0; i < propBounds.Length; i++)
-                mirroredBounds[i] = propBounds[i].Mirror(axis, sx, sy, sz);
-        }
-        return new(Bounds, output, membership, transformed, !mirrored, site?.Mirror(axis), mirroredBounds);
+        // Mirroring reflects position/yaw without negatively scaling prop meshes (and UpDown keeps props upright),
+        // so pre-mirror collider boxes are no longer valid bounds for site-fit collision checks.
+        return new(Bounds, output, membership, transformed, !mirrored, site?.Mirror(axis), null);
     }
     private CellClipboard QuarterTurn()
     {
@@ -250,7 +248,11 @@ public sealed class CellClipboard
             turnedBounds = new SitePropBounds[propBounds.Length];
             double sx = Bounds.SizeX * Cell.Metres;
             for (int i = 0; i < propBounds.Length; i++)
-                turnedBounds[i] = propBounds[i].Rotate90(sx);
+            {
+                var tp = transformed[i].Position;
+                turnedBounds[i] = propBounds[i].Rotate90(sx)
+                    .ExpandedToInclude(tp.X * Cell.Metres, tp.Y * Cell.Metres, tp.Z * Cell.Metres);
+            }
         }
         return new(bounds, output, membership, transformed, mirrored, site?.RotateQuarterTurn(), turnedBounds);
     }

@@ -35,6 +35,7 @@ public sealed partial class ShaperPanel
         {
             if (siteFit == enabled) return;
             siteFit = enabled;
+            DropStaleSitePreview();
             OptionsChanged();
         }
     }
@@ -43,7 +44,9 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
+            if (siteClearPreset == preset) return;
             siteClearPreset = preset;
+            DropStaleSitePreview();
             OptionsChanged();
         }
     }
@@ -52,7 +55,9 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
+            if (siteSupportPreset == preset) return;
             siteSupportPreset = preset;
+            DropStaleSitePreview();
             OptionsChanged();
         }
     }
@@ -61,7 +66,10 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
-            siteMaxDrop = Math.Clamp(drop, 0, ClipboardSite.MaxAllowedDrop);
+            int clamped = Math.Clamp(drop, 0, ClipboardSite.MaxAllowedDrop);
+            if (siteMaxDrop == clamped) return;
+            siteMaxDrop = clamped;
+            DropStaleSitePreview();
             OptionsChanged();
         }
     }
@@ -71,11 +79,16 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (materialId == 0) return;
+            bool changed = siteSupportMaterial != materialId;
             siteSupportMaterial = materialId;
             recent.Remove(materialId);
             recent.Insert(0, materialId);
             if (recent.Count > 5) recent.RemoveAt(5);
-            OptionsChanged();
+            if (changed)
+            {
+                DropStaleSitePreview();
+                OptionsChanged();
+            }
         }
     }
 
@@ -83,7 +96,9 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
+            if (siteIncludeTerrain == includeTerrain) return;
             siteIncludeTerrain = includeTerrain;
+            DropStaleSitePreview();
             OptionsChanged();
         }
     }
@@ -92,7 +107,9 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
+            if (siteReplaceBuildings == replaceBuildings) return;
             siteReplaceBuildings = replaceBuildings;
+            DropStaleSitePreview();
             OptionsChanged();
         }
     }
@@ -105,10 +122,12 @@ public sealed partial class ShaperPanel
             siteClearPreset = SiteClearancePreset.InteriorAndDoors;
             siteSupportPreset = SiteSupportPreset.FloorPerimeter;
             siteMaxDrop = SiteArgs.DefaultDrop;
-            siteSupportMaterial = Materials.Choices.FirstOrDefault()?.Material ?? SiteArgs.DefaultSupportMaterial;
+            siteSupportMaterial = Materials.Choices.FirstOrDefault(m => m.Material >= 128)?.Material
+                ?? Materials.Choices.FirstOrDefault()?.Material
+                ?? SiteArgs.DefaultSupportMaterial;
             siteIncludeTerrain = true;
             siteReplaceBuildings = false;
-            ClearSitePreview();
+            DropStaleSitePreview();
             OptionsChanged();
         }
     }
@@ -153,9 +172,21 @@ public sealed partial class ShaperPanel
 
     private void ClearSitePreview() => SitePreview = null;
 
+    private void DropStaleSitePreview()
+    {
+        if (SitePreview is not null || State.Draft?.Operation == "paste")
+            Drop();
+    }
+
+    private void RefreshSitePreviewGrid()
+    {
+        if (SitePreview is { } sp)
+            SitePreview = sp with { CellSize = cellSize, Origin = origin };
+    }
+
     private void DrawSiteOverlay(RenderFrameEvent frame)
     {
-        if (frame.PlayHudShown && SitePreview is { } sp)
+        if (frame.PlayHudShown && frame.World.Ready && SitePreview is { } sp)
             SitePreviewOverlay.Draw(new KilnWorldDrawSink(frame.World), sp);
     }
 
@@ -230,9 +261,13 @@ public sealed partial class ShaperPanel
 
         if (siteSupportPreset != SiteSupportPreset.None)
         {
-            int drop = siteMaxDrop;
-            if (Number(ui, ShaperLocale.Get("site.panel.max_drop"), ref drop, 0, ClipboardSite.MaxAllowedDrop))
-                SetSiteMaxDrop(drop);
+            string dropLabel = ShaperLocale.Get("site.panel.max_drop");
+            float drop = siteMaxDrop;
+            if (TabCardControls.Number(ui, k, dropLabel, dropLabel, ref drop, 0, ClipboardSite.MaxAllowedDrop, 1, "%.0f"))
+            {
+                int next = Math.Clamp((int)MathF.Round(drop), 0, ClipboardSite.MaxAllowedDrop);
+                if (next != siteMaxDrop) SetSiteMaxDrop(next);
+            }
 
             // Visual material slot (reuses native material tile flyout — no typed material IDs)
             var c = ui.Cursor;
@@ -266,7 +301,7 @@ public sealed partial class ShaperPanel
         ui.SectionDivider(ShaperLocale.Get("site.panel.summary_heading"));
         PanelLayout.Note(ui, SiteConfirmationLabel());
         if (!string.IsNullOrWhiteSpace(sp.Footprint))
-            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.footprint", sp.Footprint, sp.Additions, sp.Clearances, sp.Supports));
+            PanelLayout.Note(ui, ShaperLocale.Get("site.panel.footprint", sp.Footprint.Replace(",", "×"), sp.Additions, sp.Clearances, sp.Supports));
         if (!string.IsNullOrWhiteSpace(sp.MaterialBill))
             PanelLayout.Note(ui, ShaperLocale.Get("site.panel.material_bill", sp.MaterialBill));
         if (sp.DeepestColumn > 0)

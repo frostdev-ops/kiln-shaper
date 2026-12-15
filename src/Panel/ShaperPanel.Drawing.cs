@@ -269,7 +269,7 @@ public sealed partial class ShaperPanel
     {
         var choice = isWater || isAir ? null : Materials.Choices.FirstOrDefault(m => m.Material == value);
         var (clicked, item) = k.Hit("##" + id, x, y, x + side, y + side);
-        k.ItemSlot(x, y, x + side, y + side, isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && fromSlot == from, item);
+        k.ItemSlot(x, y, x + side, y + side, isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && !siteSupportSlot && fromSlot == from, item);
         k.Text(x + side / 2, y + side + k.U(2), k.Fit(caption, GameTextStyle.UiControl, 14, side + k.U(40)), GameTextStyle.UiControl, 14, null, TextAlign.Center);
         if (item.Hovered && (isWater || isAir || choice is not null)) k.Tip(x, y - k.U(24), isAir ? AirName : isWater ? WaterName : choice!.Name, x + k.U(420));
         if (clicked) OpenFlyout(from);
@@ -644,7 +644,7 @@ public sealed partial class ShaperPanel
                 var tile = ShaperUiLayout.MaterialTile(grid.ScreenX, grid.ScreenY, grid.AvailWidth, k.U(1), at);
                 float x = tile.X, y = tile.Y;
                 var (clicked, item) = k.Hit("##material." + choice.Material, x, y, x + side, y + side);
-                k.ItemSlot(x, y, x + side, y + side, Ui.ItemImage(choice.Icon), current == choice.Material || mix.ContainsKey(choice.Material), item);
+                k.ItemSlot(x, y, x + side, y + side, Ui.ItemImage(choice.Icon), current == choice.Material || (!fromSlot && !siteSupportSlot && mix.ContainsKey(choice.Material)), item);
                 if (item.Hovered) hovered = choice;
                 if (clicked) PickMaterial(choice.Material, (ui.HeldMods & KeyMods.Shift) != 0);
             }
@@ -653,9 +653,10 @@ public sealed partial class ShaperPanel
                     grid.ScreenY + (count + 3) / 4 * (side + gap) - gap);
             var named = hovered ?? Materials.Choices.FirstOrDefault(x => x.Material == current);
             PanelLayout.Note(ui, hoveredAir ? ShaperLocale.Get("panel.picker.air_note", AirName)
-                : hoveredWater ? WaterNote() : named?.Name ?? (air && !fromSlot ? AirName : water && !fromSlot ? WaterName
+                : hoveredWater ? WaterNote() : named?.Name ?? (air && !fromSlot && !siteSupportSlot ? AirName : water && !fromSlot && !siteSupportSlot ? WaterName
+                : siteSupportSlot ? ShaperLocale.Get("site.panel.pick_support_material")
                 : fromSlot ? ShaperLocale.Get("panel.picker.pick_change") : ShaperLocale.Get("panel.picker.pick")));
-            if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.picker.done") + "##flyout.done")) flyoutOpen = false;
+            if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.picker.done") + "##flyout.done")) { flyoutOpen = false; siteSupportSlot = false; }
             PanelLayout.End(ui);
         }
     }

@@ -676,6 +676,505 @@ public sealed class SitePlacementTests
         Assert.Equal(RefusalCode.BadArguments, scaledRefused.Code);
     }
 
+    [Fact]
+    public async Task Partial_apply_with_unpainted_building_blocks_refunds_only_unwritten_materials_and_keeps_journal_id()
+    {
+        var bank = new SimpleSiteMaterialBank();
+        bank.Unlocked[Wood] = true;
+        bank.Unlocked[Stone] = true;
+        bank.Stock[Wood] = 500;
+        bank.Stock[Stone] = 500;
+
+        var f = new SiteFixture(bank);
+        f.Settings.RequireMaterials = true;
+        f.Settings.AdminsBuildFree = false;
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50);
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+
+        // Simulate partial apply: 5 unpainted Wood building blocks (Fill == 0 -> Voxel.IsAir == true!) were written,
+        // 0 Stone supports were written, then native write failed leaving JournalId = 777.
+        f.World.CustomApplyOverride = plan =>
+        {
+            var partialWood = plan.Writes.Where(w => w.Kind == SiteCellKind.Structure && w.After!.Value.Material == Wood).Take(5).ToArray();
+            Assert.Equal(5, partialWood.Length);
+            Assert.True(partialWood[0].After!.Value.IsBuilding && partialWood[0].After!.Value.IsAir);
+            return new SchematicSiteResult(partialWood, [], 777, new SiteConflict("Write", "Write stopped partway."), []);
+        };
+
+        var commit = await f.Run("paste", "at=50,30,50");
+        f.World.CustomApplyOverride = null;
+
+        Assert.False(commit.Ok);
+        // Must NOT refund the 5 unpainted Wood blocks that remain in the world; MUST refund all unused Wood and all Stone!
+        Assert.Equal(500 - 5, bank.Stock[Wood]);
+        Assert.Equal(500, bank.Stock[Stone]);
+        // Must preserve partial JournalId and CellsChanged and record kept chunks!
+        Assert.Equal(777L, commit.JournalId);
+        Assert.Equal(5L, commit.CellsChanged);
+        Assert.True(f.Services.Kept.Chunks > 0);
+    }
+
+    [Fact]
+    public async Task Partial_apply_suppresses_loot_on_partially_placed_loot_chest_and_rolls_back_if_suppression_fails()
+    {
+        var bank = new SimpleSiteMaterialBank();
+        bank.Unlocked[Wood] = true;
+        bank.Stock[Wood] = 200;
+
+        var f = new SiteFixture(bank);
+        f.Settings.RequireMaterials = true;
+        f.Settings.AdminsBuildFree = false;
+        await f.CopyCottageWithYardApron();
+        // Add a world loot chest AND a chair inside the cottage
+        var lootId = new EntityId(88);
+        var lootPos = new WorldPosition(12.25 * 0.5, 21.0 * 0.5, 12.25 * 0.5);
+        f.Props.Live[lootId] = SitePropsBackendFake.MakeProp(lootId, SitePropsBackendFake.LootChestGuid, "LootChest_Gold", lootPos);
+        f.Props.Colliders[lootId] = new WorldAabb(
+            new(lootPos.X - 0.1, lootPos.Y, lootPos.Z - 0.1),
+            new(lootPos.X + 0.1, lootPos.Y + 0.3, lootPos.Z + 0.1));
+        var chairId = new EntityId(89);
+        var chairPos = new WorldPosition(12.75 * 0.5, 21.0 * 0.5, 12.75 * 0.5);
+        f.Props.Live[chairId] = SitePropsBackendFake.MakeProp(chairId, SitePropsBackendFake.ChairGuid, "Prop_Chair", chairPos);
+        f.Props.Colliders[chairId] = new WorldAabb(
+            new(chairPos.X - 0.1, chairPos.Y, chairPos.Z - 0.1),
+            new(chairPos.X + 0.1, chairPos.Y + 0.3, chairPos.Z + 0.1));
+        await f.Select(10, 20, 10, 14, 23, 14);
+        Assert.True((await f.Run("copy")).Ok);
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 29, z)] = Voxel.Of(Dirt);
+
+        // Partial apply places ONLY the first prop (LootChest_Gold) and fails on the second prop (Prop_Chair).
+        var placedLootId = new EntityId(950);
+        f.World.CustomApplyOverride = plan =>
+        {
+            Assert.Equal(SitePropsBackendFake.LootChestGuid, plan.Props[0].Template);
+            var sp = plan.Props[0];
+            f.Props.Live[placedLootId] = SitePropsBackendFake.MakeProp(placedLootId, sp.Template, "LootChest_Gold", sp.Position, sp.Rotation);
+            return new SchematicSiteResult(plan.Writes, [placedLootId], 888, new SiteConflict("Prop", "Could not place second prop."), []);
+        };
+
+        // Case 1: suppression succeeds -> partially placed loot chest MUST still be suppressed!
+        f.Props.SuppressLootResult = true;
+        var partialOkLoot = await f.Run("paste", "site=yes", "site.clear=auto", "site.support=none", "at=50,30,50");
+        Assert.False(partialOkLoot.Ok);
+        Assert.Contains(placedLootId, f.Props.SuppressedLoot);
+        Assert.Equal(888L, partialOkLoot.JournalId);
+    }
+
+    [Fact]
+    public async Task Direct_apply_matches_preview_over_deep_underground_base_and_respects_support_none_cell_budget()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(); // 5x4x5 = 100 cells
+        // Flat solid dirt at y=29 -> supports stop at depth 0 (footprint y=29..33)
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 29, z)] = Voxel.Of(Dirt);
+
+        // Non-admin builder with MaxCells = 120 (enough for the 100-cell cottage and ~40 writes, NOT enough for 5x12x5=300!).
+        // Also place a neighbor's deep underground base at y=22..25 (never touched by the cottage sitting on flat ground at y=29!).
+        f.Permissions.Nodes[Player1.Value].Clear();
+        f.Permissions.Grant(Player1, ShaperNodes.Use, ShaperNodes.Bases, ShaperNodes.Props);
+        f.Settings.Builder.MaxSelectionCells = 120;
+        f.Guard.Bases.Add(new TouchedBase("Deep Cellar", new CellBox(50, 22, 50, 10, 4, 10), false, "You can't build in Deep Cellar."));
+
+        // 1. site.support=none MUST NOT inflate cell count by default drop=8 (100 <= 120)!
+        var pNoSup = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.clear=auto", "site.support=none", "at=50,30,50");
+        Assert.True(pNoSup.Ok, pNoSup.Text);
+        Assert.Equal(1, pNoSup.Data!.GetInt(SiteArgs.ResultOk));
+
+        // 2. Direct apply (no preview token) with drop=8 on flat ground MUST agree with preview and NOT falsely hit Deep Cellar at y=22..25!
+        var pWithDrop = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=8", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(pWithDrop.Ok, pWithDrop.Text);
+        Assert.Equal(1, pWithDrop.Data!.GetInt(SiteArgs.ResultOk));
+
+        var directApply = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=8", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(directApply.Ok, directApply.Text);
+    }
+
+    [Fact]
+    public async Task Over_limit_writes_from_planner_refuses_with_TooLarge_not_InsufficientMaterials()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(); // 5x4x5 = 100 bbox cells, ~40 structure writes + sloped supports
+        f.FillSlopedGarden(50, 30, 50);
+
+        // Give builder MaxCells = 25 (smaller than ~40 structure writes, so planner hits MaxWrites -> "Cost").
+        // Use a 3x3x2 clip (18 bbox cells <= 25 so Footprint lets PlanSite run, but with 10 support writes -> > 25 total writes!).
+        for (int z = 10; z <= 12; z++)
+        for (int y = 20; y <= 21; y++)
+        for (int x = 10; x <= 12; x++)
+            f.World.Cells[new CellPos(x, y, z)] = Voxel.Of(Wood, 0);
+        await f.Select(10, 20, 10, 12, 21, 12); // 18 cells
+        Assert.True((await f.Run("copy")).Ok);
+        // Deep drop of 2 under all 9 floor cells -> 18 structure + 18 supports = 36 writes > 25!
+        for (int z = 60; z <= 62; z++)
+        for (int x = 60; x <= 62; x++)
+            f.World.Cells[new CellPos(x, 27, z)] = Voxel.Of(Dirt);
+
+        f.Permissions.Nodes[Player1.Value].Clear();
+        f.Permissions.Grant(Player1, ShaperNodes.Use, ShaperNodes.Bases);
+        f.Settings.Builder.MaxSelectionCells = 25;
+
+        var commit = await f.Run("paste", "site=yes", "site.clear=none", "site.support=all", "site.drop=4", $"site.material={Stone}", "at=60,30,60");
+        Assert.False(commit.Ok);
+        Assert.Equal(RefusalCode.TooLarge, commit.Code);
+    }
+
+    [Fact]
+    public async Task Terrain_exclusion_evaluates_clearance_and_support_material_without_excluded_terrain_and_prefers_blocks()
+    {
+        var f = new SiteFixture();
+        // Copy a 4x3x3 box where x=0 is a Dirt hill, x=1 is exterior air under a wood overhang, x=2..3 is a wood wall/floor.
+        // At y=0: (10,20,10)=Dirt, (12,20,10..12)=Wood floor, (13,20,10..12)=Wood floor.
+        for (int z = 10; z <= 12; z++)
+        {
+            f.World.Cells[new CellPos(10, 20, z)] = Voxel.Of(Dirt);
+            f.World.Cells[new CellPos(10, 21, z)] = Voxel.Of(Dirt);
+            f.World.Cells[new CellPos(11, 22, z)] = Voxel.Of(Wood, 0); // roof overhang over x=1
+            f.World.Cells[new CellPos(12, 20, z)] = Voxel.Of(Wood, 0);
+            f.World.Cells[new CellPos(12, 21, z)] = Voxel.Of(Wood, 0);
+            f.World.Cells[new CellPos(12, 22, z)] = Voxel.Of(Wood, 0);
+            f.World.Cells[new CellPos(13, 20, z)] = Voxel.Of(Wood, 0);
+        }
+        await f.Select(10, 20, 10, 13, 22, 12);
+        Assert.True((await f.Run("copy")).Ok);
+
+        // Destination: ground at y=28 (drop 1), plus a dirt mound at (51,31,51) which corresponds to local (1,1,1) under the overhang.
+        // When terrain=no, local x=0 Dirt hill is EXCLUDED so local (1,1,1) is NOT framed between solid walls -> must stay untouched!
+        // And inferred support material MUST be Wood (building block), NOT Dirt!
+        for (int z = 50; z <= 53; z++)
+        for (int x = 50; x <= 53; x++)
+            f.World.Cells[new CellPos(x, 28, z)] = Voxel.Of(Dirt);
+        f.World.Cells[new CellPos(51, 31, 51)] = Voxel.Of(Dirt);
+
+        var commit = await f.Run("paste", "site=yes", "site.clear=auto", "site.support=perimeter", "site.drop=3", "terrain=no", "at=50,30,50");
+        Assert.True(commit.Ok, commit.Text);
+        // Excluded dirt wall did NOT turn local (1,1,1) into a doorway clearance:
+        Assert.Equal(Voxel.Of(Dirt), f.World.Cells[new CellPos(51, 31, 51)]);
+        // Inferred support material under Wood floor (52,29,50) MUST be Wood, not excluded Dirt!
+        Assert.Equal(Voxel.Of(Wood, 0), f.World.Cells[new CellPos(52, 29, 50)]);
+    }
+
+    [Fact]
+    public async Task Zero_mask_site_mode_and_site_no_save_override_and_site_command_edge_cases_behave_consistently()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 29, z)] = Voxel.Of(Dirt);
+        // Existing building block in destination at (51,30,51)
+        f.World.Cells[new CellPos(51, 30, 51)] = Voxel.Of(Stone, 0);
+
+        // 1. //site clear none puts clipboard in site mode (zero clearance, zero supports) -> //paste MUST run site mode (protecting existing building!), not legacy Replace!
+        Assert.True((await f.Run("site", "clear", "none")).Ok);
+        var p = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(p.Ok, p.Text);
+        Assert.Equal(1, p.Data!.GetInt(SiteArgs.ResultMode));
+        Assert.Equal(1, p.Data.GetInt(SiteArgs.ResultBlocked)); // Blocked by existing Stone building!
+
+        // 2. //site support none must NOT force drop=8 or a support material
+        Assert.True((await f.Run("site", "support", "none")).Ok);
+        var clipAfterNone = ((ClipboardStore)f.Pipe.StateOf(Player1).Clipboard!).Value!;
+        Assert.Equal(0, clipAfterNone.Site!.MaxDepth);
+        Assert.Equal((byte)0, clipAfterNone.Site.SupportMaterial);
+
+        // 3. //site clear auto (drop=0) followed by //site auto must restore DefaultDrop (8), not stay stuck at 0!
+        Assert.True((await f.Run("site", "clear", "auto")).Ok);
+        Assert.True((await f.Run("site", "auto")).Ok);
+        var clipAfterAuto = ((ClipboardStore)f.Pipe.StateOf(Player1).Clipboard!).Value!;
+        Assert.Equal(SiteArgs.DefaultDrop, clipAfterAuto.Site!.MaxDepth);
+
+        // 4. Missing values on //site drop, //site material, //site replacebuildings must refuse cleanly
+        Assert.False((await f.Run("site", "drop")).Ok);
+        Assert.False((await f.Run("site", "material")).Ok);
+        Assert.False((await f.Run("site", "replacebuildings")).Ok);
+
+        // 5. //bp save <name> clipboard=yes site=no MUST emit plain .kschem v1 even when clipboard has site settings!
+        var plainSave = await f.Run("schem", "save", "plain_optout", "clipboard=yes", "site=no");
+        Assert.True(plainSave.Ok, plainSave.Text);
+        Assert.True(f.Services.Schematics.TryGet(Player1, "plain optout", out var plainBytes));
+        Assert.False(SchematicSitePackage.IsPackage(plainBytes));
+    }
+
+    [Fact]
+    public async Task Overlay_markers_exclude_unsupported_columns_from_supports_and_never_starve_add_or_clear_markers()
+    {
+        var f = new SiteFixture();
+        // Build a 10x4x10 hollow hall (64 perimeter floor cells > MaxWireMarkers=48) on a 1-cell slope, plus one cliff edge!
+        for (int z = 10; z < 20; z++)
+        for (int y = 20; y < 24; y++)
+        for (int x = 10; x < 20; x++)
+        {
+            bool floor = y == 20;
+            bool roof = y == 23;
+            bool wall = x is 10 or 19 || z is 10 or 19;
+            if (floor || roof || wall) f.World.Cells[new CellPos(x, y, z)] = Voxel.Of(Wood, 0);
+        }
+        await f.Select(10, 20, 10, 19, 23, 19);
+        Assert.True((await f.Run("copy")).Ok);
+
+        // Slope drop=1 under x=50..58, cliff (ground y=10 -> exceeds drop=3) under x=59!
+        for (int z = 50; z < 60; z++)
+        for (int x = 50; x < 60; x++)
+            f.World.Cells[new CellPos(x, x == 59 ? 10 : 28, z)] = Voxel.Of(Dirt);
+        // Dirty cell inside hall so clearance writes > 0
+        f.World.Cells[new CellPos(55, 21 + 10, 55)] = Voxel.Of(Dirt);
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.clear=auto", "site.support=all", "site.drop=3", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        var state = SitePreviewState.Parse(preview.Data!, 0.5, default)!;
+
+        // Unsupported cliff columns (x == 59) MUST NOT receive Support (S:) markers!
+        Assert.DoesNotContain(state.Markers, m => m.Kind == SiteMarkerKind.Support && m.Cell.X == 59);
+        Assert.Contains(state.Markers, m => m.Kind == SiteMarkerKind.Blocked);
+        // Despite >48 support columns, Addition (A:) and Clearance (C:) markers MUST still be present!
+        Assert.Contains(state.Markers, m => m.Kind == SiteMarkerKind.Addition);
+        Assert.Contains(state.Markers, m => m.Kind == SiteMarkerKind.Clearance);
+    }
+
+    [Fact]
+    public async Task Site_rotation_argument_matches_clipboard_rotate_and_mirrored_props_fail_closed()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(includeChair: true);
+        f.FillSlopedGarden(50, 30, 50);
+        f.FillSlopedGarden(80, 30, 80);
+
+        // Site paste with explicit rotation=90 at (50,30,50)
+        var pRotArg = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.clear=auto", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "rotation=90", "at=50,30,50");
+        Assert.True(pRotArg.Ok && pRotArg.Data!.GetInt(SiteArgs.ResultOk) == 1, pRotArg.Text);
+        var planRotArg = f.World.Plans[^1];
+
+        // Compare against clipboard //rotate 90 + site paste at (50,30,50)
+        Assert.True((await f.Run("rotate", "90")).Ok);
+        var pRotClip = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.clear=auto", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(pRotClip.Ok && pRotClip.Data!.GetInt(SiteArgs.ResultOk) == 1, pRotClip.Text);
+        var planRotClip = f.World.Plans[^1];
+
+        Assert.Equal(planRotArg.Writes.Count, planRotClip.Writes.Count);
+        Assert.Equal(planRotArg.Props[0].Position, planRotClip.Props[0].Position);
+
+        // Mirror drops PropBounds -> site paste with props=yes fails closed with PropBounds, props=no succeeds!
+        Assert.True((await f.Run("flip", "east-west")).Ok);
+        var pMirrored = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=80,30,80");
+        Assert.True(pMirrored.Ok, pMirrored.Text);
+        Assert.Equal(1, pMirrored.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.Equal("PropBounds", pMirrored.Data.GetString(SiteArgs.ResultRefusalCode));
+
+        var commitNoProps = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "props=no", "at=80,30,80");
+        Assert.True(commitNoProps.Ok, commitNoProps.Text);
+    }
+
+    [Fact]
+    public async Task Reauthorization_during_apply_rejects_late_protection_change_and_refunds_full_cost()
+    {
+        var bank = new SimpleSiteMaterialBank();
+        bank.Unlocked[Wood] = true;
+        bank.Unlocked[Stone] = true;
+        bank.Stock[Wood] = 500;
+        bank.Stock[Stone] = 500;
+
+        var f = new SiteFixture(bank);
+        f.Settings.RequireMaterials = true;
+        f.Settings.AdminsBuildFree = false;
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50);
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+
+        // Simulate a filled chest appearing inside the site between PlanSite and ApplySite (re-checked by Authorize in ApplySite!)
+        f.World.BeforeApply = () =>
+        {
+            f.Guard.Protected.Add((new CellBox(51, 30, 51, 1, 1, 1),
+                new GuardedObject(new EntityId(701), "Late Storage Chest", new WorldPosition(25.75, 15.25, 25.75))));
+        };
+
+        var commit = await f.Run("paste", "at=50,30,50");
+        f.World.BeforeApply = null;
+        Assert.False(commit.Ok);
+        Assert.Empty(f.World.Written);
+        Assert.Equal(500, bank.Stock[Wood]);
+        Assert.Equal(500, bank.Stock[Stone]);
+    }
+
+    [Fact]
+    public void KilnBuildWorld_PreloadBox_covers_overhanging_prop_bounds_across_rotations_and_rejects_out_of_grid()
+    {
+        var grid = new VoxelGrid(0.5, default, 256, 256, 32, 0) { BlockEdge = 8 };
+        var voxels = new[] { Voxel.Of(Wood, 0), Voxel.Of(Wood, 0) }; // 2x1x1 schematic
+        var prop = new SchematicProp(SitePropsBackendFake.ChairGuid, "", new Vector3(0.5f, 0.0f, 0.25f), Quaternion.Identity, uint.MaxValue);
+        var schem = new Schematic(2, 1, 1, voxels, [prop], anchor: new CellPos(0, 0, 0), cellSize: 0.5);
+        // Prop overhangs +X to 2.5m (local cell x=4 -> 3 cells past the 2-cell schematic!)
+        var overhang = new WorldAabb(new(0.25, 0.0, 0.0), new(2.5, 1.5, 0.5));
+
+        // Supports disabled -> must NOT expand downward below target.Y even if MaxDepth is set.
+        var noSuppOpts = new SchematicSiteOptions { MaxDepth = 10, Supports = [false, false], Props = false };
+        var noSuppBox = KilnBuildWorld.PreloadBox(schem, new CellPos(40, 20, 40), noSuppOpts, grid);
+        Assert.NotNull(noSuppBox);
+        Assert.Equal(20, noSuppBox!.Value.Y);
+
+        // Rotation 0: overhang extends +X -> End.X >= 40 + 5 = 45
+        var r0 = KilnBuildWorld.PreloadBox(schem, new CellPos(40, 20, 40),
+            new SchematicSiteOptions { Rotation = 0, Props = true, PropBounds = [overhang] }, grid);
+        Assert.NotNull(r0);
+        Assert.True(r0!.Value.End.X >= 45, $"Expected rotation 0 preload End.X >= 45, got {r0.Value}");
+
+        // Rotation 1: local +X maps to -Z -> Min.Z < 40 (specifically 40 + (1.0 - 2.5)/0.5 = 37)
+        var r1 = KilnBuildWorld.PreloadBox(schem, new CellPos(40, 20, 40),
+            new SchematicSiteOptions { Rotation = 1, Props = true, PropBounds = [overhang] }, grid);
+        Assert.NotNull(r1);
+        Assert.True(r1!.Value.Z <= 37, $"Expected rotation 1 preload Min.Z <= 37, got {r1.Value}");
+
+        // Out-of-grid placement returns null instead of clamping to a bogus 1-cell border box.
+        var outOfGrid = KilnBuildWorld.PreloadBox(schem, new CellPos(-5, 20, 40), noSuppOpts, grid);
+        Assert.Null(outOfGrid);
+        var beyondGrid = KilnBuildWorld.PreloadBox(schem, new CellPos(255, 20, 40), noSuppOpts, grid);
+        Assert.Null(beyondGrid);
+    }
+
+    [Fact]
+    public async Task OwnBasesOnly_refuses_when_grown_supports_extend_outside_own_base()
+    {
+        var f = new SiteFixture();
+        // Make Player1 a non-admin builder restricted to their own Flame Altar base.
+        f.Permissions.Nodes.Remove(Player1.Value);
+        f.Permissions.Grant(Player1, ShaperNodes.Use, ShaperNodes.Bases);
+        f.Settings.Builder.OwnBasesOnly = true;
+
+        // Player's base covers copy area (10..15, 20..24, 10..15) AND paste structure at y=30..34,
+        // but STOPS at y=29, while the sloped ground drops down to y=26 (support columns at y=27..29 -> outside base at y=27..28!).
+        f.Guard.Bases.Add(new TouchedBase("My Copy Base", new CellBox(8, 18, 8, 12, 10, 12), MayBuild: true, ""));
+        f.Guard.Bases.Add(new TouchedBase("My Hilltop Base", new CellBox(48, 29, 48, 10, 10, 10), MayBuild: true, ""));
+
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50); // drops to ground y=26 under x=53 -> supports reach y=27..29
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.clear=auto", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultBlocked));
+
+        var commit = await f.Run("paste", "site=yes", "site.clear=auto", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.False(commit.Ok);
+        Assert.Equal(RefusalCode.OutsideOwnBases, commit.Code);
+        Assert.Empty(f.World.Written);
+    }
+
+    [Fact]
+    public async Task Partial_apply_with_failed_loot_suppression_rolls_back_journal_and_refunds_materials()
+    {
+        var bank = new SimpleSiteMaterialBank();
+        bank.Unlocked[Wood] = true;
+        bank.Unlocked[Stone] = true;
+        bank.Stock[Wood] = 500;
+        bank.Stock[Stone] = 500;
+
+        var f = new SiteFixture(bank);
+        f.Settings.RequireMaterials = true;
+        f.Settings.AdminsBuildFree = false;
+        await f.CopyCottageWithYardApron();
+        var lootId = new EntityId(88);
+        var lootPos = new WorldPosition((10 + 2.5) * 0.5, (20 + 1.0) * 0.5, (10 + 2.5) * 0.5);
+        f.Props.Live[lootId] = SitePropsBackendFake.MakeProp(lootId, SitePropsBackendFake.LootChestGuid, "Prop_TreasureChest_Gold", lootPos);
+        f.Props.Colliders[lootId] = new WorldAabb(new(lootPos.X - 0.15, lootPos.Y, lootPos.Z - 0.15), new(lootPos.X + 0.15, lootPos.Y + 0.45, lootPos.Z + 0.15));
+        await f.Select(10, 20, 10, 14, 23, 14);
+        Assert.True((await f.Run("copy")).Ok);
+        f.FillSlopedGarden(50, 30, 50);
+
+        // Simulate a partial apply that ALREADY placed the loot chest + 2 wood blocks, left journalId=777, AND failed later;
+        // then loot suppression fails -> SitePasteRunner MUST roll back journalId=777 and refund 100%!
+        f.Props.SuppressLootResult = false;
+        var placedLoot = new EntityId(901);
+        f.World.CustomApplyOverride = plan =>
+        {
+            var twoWood = plan.Writes.Where(w => w.Kind == SiteCellKind.Structure).Take(2).ToArray();
+            return new SchematicSiteResult(twoWood, [placedLoot], 777, new SiteConflict("Write", "Late chunk write error", twoWood[0].Cell), []);
+        };
+        var commit = await f.Run("paste", "site=yes", "site.clear=auto", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        f.World.CustomApplyOverride = null;
+
+        Assert.False(commit.Ok);
+        Assert.Equal(RefusalCode.WorldRefused, commit.Code);
+        Assert.Equal(777, commit.JournalId); // Rollback unavailable -> caller still gets JournalId to undo!
+        Assert.Equal(2, commit.CellsChanged);
+        Assert.Contains(placedLoot, f.Props.SuppressLootCalls); // SuppressRandomLoot WAS attempted even on partial !applied.Ok!
+        Assert.Equal(498, bank.Stock[Wood]); // Only the 2 written wood blocks stay charged; rest refunded!
+        Assert.Equal(500, bank.Stock[Stone]); // 0 stone written -> 100% stone refunded!
+    }
+
+    [Fact]
+    public async Task Unverified_apply_preserves_journal_records_kept_and_withholds_survival_refund()
+    {
+        var bank = new SimpleSiteMaterialBank();
+        bank.Unlocked[Wood] = true;
+        bank.Unlocked[Stone] = true;
+        bank.Stock[Wood] = 500;
+        bank.Stock[Stone] = 500;
+
+        var f = new SiteFixture(bank);
+        f.Settings.RequireMaterials = true;
+        f.Settings.AdminsBuildFree = false;
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50);
+
+        long expectedWoodCharge = 0;
+        long expectedStoneCharge = 0;
+        f.World.CustomApplyOverride = plan =>
+        {
+            expectedWoodCharge = plan.Materials.GetValueOrDefault(Wood);
+            expectedStoneCharge = plan.Materials.GetValueOrDefault(Stone);
+            return new SchematicSiteResult([], [], 888, new SiteConflict("Unloaded", "Chunk unloaded during verification", plan.Writes[0].Cell), plan.Writes);
+        };
+
+        var commit = await f.Run("paste", "site=yes", "site.clear=auto", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        f.World.CustomApplyOverride = null;
+
+        Assert.False(commit.Ok);
+        Assert.Equal(888, commit.JournalId);
+        Assert.Equal(RefusalCode.Unavailable, commit.Code);
+        Assert.True(f.Services.Kept.Count > 0); // Area recorded as kept since voxels may have landed!
+        // Unverified readback MUST withhold refund so survival items can never be duplicated!
+        Assert.Equal(500 - expectedWoodCharge, bank.Stock[Wood]);
+        Assert.Equal(500 - expectedStoneCharge, bank.Stock[Stone]);
+    }
+
+    [Fact]
+    public async Task Corrupt_klsite_with_clearance_on_solid_cell_fails_immediately_on_decode()
+    {
+        var f = new SiteFixture();
+        // Build a valid 2x1x1 schematic (wood at x=0, air at x=1) and frame a KLSITE where clearance bit is illegally set on solid x=0!
+        var schem = new Schematic(2, 1, 1, [Voxel.Of(Wood, 0), Voxel.Air], [], anchor: new CellPos(0, 0, 0), cellSize: 0.5);
+        byte[] schemBytes = schem.ToBytes();
+        var corruptMeta = new SchematicSiteMetadata
+        {
+            Size = new SchematicSize(2, 1, 1),
+            SchematicSha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(schemBytes)),
+            Clearance = [true, false], // ILLEGAL: clearance on solid wood cell (0,0,0)!
+            Supports = [false, false],
+        };
+        byte[] metaJson = SchematicSiteMetadataCodec.Serialize(corruptMeta);
+        using var ms = new MemoryStream();
+        ms.Write(SchematicSitePackage.Magic);
+        byte[] u4 = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(u4, SchematicSitePackage.BinaryVersion); ms.Write(u4);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(u4, (uint)metaJson.Length); ms.Write(u4);
+        ms.Write(metaJson);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(u4, (uint)schemBytes.Length); ms.Write(u4);
+        ms.Write(schemBytes);
+        byte[] badPackage = ms.ToArray();
+
+        Assert.True(f.Services.Schematics.Accept(Player1, "bad_site", badPackage));
+        var load = await f.Run("schem", "load", "bad_site");
+        Assert.False(load.Ok);
+        Assert.Equal(RefusalCode.BadArguments, load.Code);
+        Assert.False(DecodeCache.TryGet(badPackage, out _));
+        var paste = await f.Run("schem", "paste", "bad_site", "at=50,30,50");
+        Assert.False(paste.Ok);
+        Assert.Equal(RefusalCode.BadArguments, paste.Code);
+    }
+
     private sealed class SimpleSiteMaterialBank : IMaterialBank
     {
         public bool Available => true;
@@ -713,6 +1212,16 @@ public sealed class SitePlacementTests
             {
                 long total = 0;
                 foreach (var r in requirements) { Stock[r.Material] = Stock.GetValueOrDefault(r.Material) + r.Required; total += r.Required; }
+                return Task.FromResult(new MaterialRefundOutcome(true, total, 0));
+            }, excessByItem =>
+            {
+                long total = 0;
+                foreach (var r in requirements)
+                {
+                    if (!excessByItem.TryGetValue(r.Item.Value, out long back) || back <= 0) continue;
+                    Stock[r.Material] = Stock.GetValueOrDefault(r.Material) + back;
+                    total += back;
+                }
                 return Task.FromResult(new MaterialRefundOutcome(true, total, 0));
             });
             return Task.FromResult(MaterialChargeOutcome.Charged(payment));

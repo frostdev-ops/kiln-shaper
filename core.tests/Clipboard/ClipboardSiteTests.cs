@@ -192,4 +192,74 @@ public sealed class ClipboardSiteTests
         // Only the Wood cell remains in tight bounds (1x1x1), so clearance at (1,1,0) was cropped cleanly
         Assert.Equal(0, filtered.Site.ClearanceCount);
     }
+
+    [Fact]
+    public void QuarterTurn_and_TryWithoutTerrain_keep_tight_prop_bounds_containing_prop_origin()
+    {
+        // Tight collider touching prop origin at x=0.1f in a 5-cell wide box: (float)(5 - 0.1f) * 0.5 > 2.5 - 0.1f * 0.5 by 1 ULP.
+        var b = new CellBox(0, 0, 0, 5, 3, 5);
+        var cells = new Cell[b.Count];
+        cells[b.Index(0, 0, 0)] = Dirt;
+        cells[b.Index(2, 1, 2)] = Wood;
+        var pos = new Vector3(0.1f, 1.0f, 0.2f);
+        var prop = new PropRecord(Guid.Parse("11111111-2222-3333-4444-555555555555"), pos, Yaw: 0);
+        double ox = pos.X * Cell.Metres, oy = pos.Y * Cell.Metres, oz = pos.Z * Cell.Metres;
+        var tight = new SitePropBounds(ox, oy, oz, ox + 0.3, oy + 0.5, oz + 0.3);
+        var clip = new CellClipboard(5, 3, 5, cells, [prop]).WithPropBounds([tight]);
+
+        for (int turns = 1; turns <= 4; turns++)
+        {
+            var rotated = clip.Rotate(turns * 90);
+            Assert.NotNull(rotated.PropBounds);
+            var rp = rotated.Props[0].Position;
+            Assert.True(rotated.PropBounds![0].Contains(rp.X * Cell.Metres, rp.Y * Cell.Metres, rp.Z * Cell.Metres),
+                $"Turn {turns} pushed prop origin outside its tight collider bounds.");
+            // Re-attaching must also pass WithPropBounds validation.
+            _ = rotated.WithPropBounds(rotated.PropBounds);
+        }
+
+        Assert.True(clip.TryWithoutTerrain(out var cropped, out _));
+        Assert.NotNull(cropped!.PropBounds);
+        var cp = cropped.Props[0].Position;
+        Assert.True(cropped.PropBounds![0].Contains(cp.X * Cell.Metres, cp.Y * Cell.Metres, cp.Z * Cell.Metres));
+    }
+
+    [Fact]
+    public void Mirror_drops_prop_bounds_so_site_fit_fails_closed_instead_of_using_wrong_reflected_collider()
+    {
+        var b = new CellBox(0, 0, 0, 4, 4, 4);
+        var cells = new Cell[b.Count];
+        cells[b.Index(0, 0, 0)] = Wood;
+        // Off-center bench extending +0.4m along +X from its origin; EW mirror leaves Yaw=0 so mirroring the AABB would put it on -X!
+        var prop = new PropRecord(Guid.Parse("11111111-2222-3333-4444-555555555555"), new Vector3(1.0f, 1.0f, 1.0f), Yaw: 0);
+        var box = new SitePropBounds(0.5, 0.5, 0.4, 0.9, 1.0, 0.6);
+        var clip = new CellClipboard(4, 4, 4, cells, [prop]).WithPropBounds([box]);
+
+        Assert.Null(clip.Mirror(MirrorAxis.EastWest).PropBounds);
+        Assert.Null(clip.Mirror(MirrorAxis.NorthSouth).PropBounds);
+        Assert.Null(clip.Mirror(MirrorAxis.UpDown).PropBounds);
+    }
+
+    [Fact]
+    public void DetectInteriorClearance_clears_walled_roofed_room_without_solid_floor()
+    {
+        // Walled 6x3x6 hut (interior 4x2x4 > 3-cell doorway frame) with roof at y=2 and open bottom (e.g., dirt floor removed by terrain=no),
+        // plus 1-cell exterior margin at x=0/7, z=0/7.
+        var b = new CellBox(0, 0, 0, 8, 3, 8);
+        var cells = new Cell[b.Count];
+        for (int z = 1; z <= 6; z++)
+        for (int y = 0; y <= 2; y++)
+        for (int x = 1; x <= 6; x++)
+        {
+            bool wall = x is 1 or 6 || z is 1 or 6;
+            bool roof = y == 2;
+            if (wall || roof) cells[b.Index(x, y, z)] = Wood;
+        }
+        var clip = new CellClipboard(8, 3, 8, cells);
+        var clear = ClipboardSite.DetectInteriorClearance(clip, includeDoorways: false);
+
+        Assert.True(clear[b.Index(3, 0, 3)], "Interior ground-level air enclosed by 4 walls and roof should clear.");
+        Assert.True(clear[b.Index(3, 1, 3)], "Interior room air enclosed by 4 walls and roof should clear.");
+        Assert.False(clear[b.Index(0, 0, 0)], "Exterior yard air must stay untouched.");
+    }
 }

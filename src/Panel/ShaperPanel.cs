@@ -143,7 +143,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         lock (gate)
         {
-            State.Close(); Palette.Escape(); flyoutOpen = false;
+            State.Close(); Palette.Escape(); flyoutOpen = false; siteSupportSlot = false;
             if (card is { Open: true }) card.Open = false;
             if (flyout is { Open: true }) flyout.Open = false;
             if (paletteWindow is { Open: true }) paletteWindow.Open = false;
@@ -152,7 +152,11 @@ public sealed partial class ShaperPanel : IShaperPanel
     public void SetGrid(double size, WorldPosition gridOrigin)
     {
         if (!double.IsFinite(size) || size <= 0 || !double.IsFinite(gridOrigin.X) || !double.IsFinite(gridOrigin.Y) || !double.IsFinite(gridOrigin.Z)) return;
-        cellSize = size; origin = gridOrigin;
+        lock (gate)
+        {
+            cellSize = size; origin = gridOrigin;
+            RefreshSitePreviewGrid();
+        }
     }
     public bool Stage(PanelDraft draft) => StageAt(draft, null);
     private bool StageAt(PanelDraft draft, SelectionWire? selectionOverride, bool auto = false)
@@ -206,7 +210,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
             if (started && Environment.CurrentManagedThreadId != clientThread)
             {
-                if (State.Phase != PreviewPhase.Ready) return false;
+                if (State.Phase != PreviewPhase.Ready || SiteApplyBlocked) return false;
                 uint id = State.PreviewId;
                 incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
                 return true;

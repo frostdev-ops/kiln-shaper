@@ -22,6 +22,7 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
     private readonly FakeWorld inner = new() { ApplyEdits = true };
     private readonly List<SiteUndoEntry> undoStack = [];
     private readonly List<SiteUndoEntry> redoStack = [];
+    private readonly Dictionary<SchematicSitePlan, (Func<SchematicSitePlan, string?>? Authorize, bool InBases)> boundOptions = [];
     private long nextJournalId = 500;
     private uint nextEntityId = 900;
 
@@ -95,6 +96,7 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
         Voxel? Read(CellPos p) => Cells.TryGetValue(p, out var v) ? v : Voxel.Air;
         var plan = SchematicSitePlan.Create(schematic, target, options, Grid, CellsY, Read);
         Plans.Add(plan);
+        boundOptions[plan] = (options.Authorize, options.InBases);
         var extra = new List<SiteConflict>();
         if (plan.Ok)
             RunServerChecks(plan, options, extra);
@@ -114,12 +116,14 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
 
         var plan = wrapped.Plan;
         var extra = new List<SiteConflict>();
-        // Re-run server checks and live voxel/prop revalidation right before writing (mirrors Build.CheckSite).
+        boundOptions.TryGetValue(plan, out var bound);
+        // Re-run server checks, mod Authorize callback, and live voxel/prop revalidation right before writing (mirrors Build.CheckSite).
         RunServerChecks(plan, new SchematicSiteOptions
         {
             Actor = plan.Actor,
-            InBases = false, // Authorize already checked base policy in plan.Authorize
+            InBases = bound.InBases,
             PolicyId = "kiln-shaper.site/v1",
+            Authorize = bound.Authorize,
         }, extra, checkAuthorize: true, recheckWorld: true);
 
         if (extra.Count > 0)
@@ -332,6 +336,7 @@ internal sealed class SitePropsBackendFake : IPropWorld, ISitePropBoundsProvider
     public Dictionary<EntityId, int> ItemCounts { get; } = [];
     public List<(PropTemplate Template, WorldPosition Position, Quaternion Rotation, uint Item, float? Scale)> Placements { get; } = [];
     public List<EntityId> SuppressedLoot { get; } = [];
+    public List<EntityId> SuppressLootCalls { get; } = [];
     public bool LootChestsAvailable { get; set; } = true;
     public bool SuppressLootResult { get; set; } = true;
     public bool DenyChanges { get; set; }
@@ -370,6 +375,7 @@ internal sealed class SitePropsBackendFake : IPropWorld, ISitePropBoundsProvider
 
     public Task<bool> SuppressRandomLoot(EntityId entity)
     {
+        SuppressLootCalls.Add(entity);
         if (SuppressLootResult) SuppressedLoot.Add(entity);
         return Task.FromResult(SuppressLootResult);
     }

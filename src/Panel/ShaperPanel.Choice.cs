@@ -134,7 +134,7 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (disposed || ShaperJobs.ById(id) is not { } j || !Allowed(j)) return false;
-            Palette.Escape(); flyoutOpen = moreVariants = false;
+            Palette.Escape(); flyoutOpen = moreVariants = siteSupportSlot = false;
             if (job != j) { job = j; moreOpen = false; }
             OpenPanel();
             switch (j.Id)
@@ -311,6 +311,8 @@ public sealed partial class ShaperPanel
         if (kind == JobKind.Area) { Drop(); Changed(); }
         else if (kind is JobKind.Aimed or JobKind.Brush && toolRequested)
             Arm(MakeDraft(v), v.Label, 0, close: false);
+        else if (v.Op == "paste" && (SitePreview is not null || State.Draft?.Operation == "paste"))
+            Drop();
     }
 
     private void AutoPreview()
@@ -335,8 +337,8 @@ public sealed partial class ShaperPanel
             case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
             case JobKind.Aimed:
                 if (v.Op == "paste" && (siteFit || SitePreview is not null))
-                    return SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite
-                        ? new("", blockedSite.Refusal, false)
+                    return SitePreview is { Blocked: true } blockedSite
+                        ? new("", string.IsNullOrWhiteSpace(blockedSite.Refusal) ? ShaperLocale.Get("site.panel.confirm_blocked") : blockedSite.Refusal, false)
                         : new(SiteConfirmationLabel(), "", true);
                 return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste", ShaperLocale.Key("confirm"))
                     : v.Op == "clearcube" ? ShaperLocale.Get("panel.enter.clearcube", ShaperLocale.Key("confirm"))

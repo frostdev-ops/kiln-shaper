@@ -304,7 +304,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 {
                     measuredColliders = new Dictionary<ulong, WorldAabb>(w.Originals.Length);
                     foreach (var orig in w.Originals)
-                        if (boundsProvider.MeasureCollider(orig.Entity) is { } box)
+                        if (Props.Get(orig.Entity) == orig && boundsProvider.MeasureCollider(orig.Entity) is { } box)
                             measuredColliders[orig.Entity.Value] = box;
                 }
                 double cellSize = ctx.World.CellSize;

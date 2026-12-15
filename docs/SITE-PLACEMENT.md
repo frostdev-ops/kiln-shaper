@@ -36,14 +36,14 @@ Ordinary copy and paste (`//paste`, `//paste merge=yes`, `//paste air=yes`) and 
 ## Safety, survival costs and undo
 
 - **Server-authoritative planning and revalidation.** The server reconstructs and validates every site plan against live voxels, authored prop colliders, bases (`OwnBasesOnly`), protected objects (Flame Altars, filled chests), zones, and server grants. If another player changes a footing, doorway, or prop between preview and confirm, the stale commit is rejected cleanly with zero writes.
-- **Single undo step.** Structure, interior clearance, grown supports, and placed props commit in one reversible Kiln transaction. If history capture cannot reserve the entry, the edit refuses before changing any cells or spending any materials.
-- **Survival unlocks and costs.** Survival building checks unlocks and charges for both structural and support materials from the player's bag and linked Magic chests, refunding cleanly on refusal or rollback.
-- **Pasted loot chests.** Pasted world loot chests keep random-loot suppression enforced; if suppression fails, the single site transaction is undone and survival materials are refunded.
+- **Single undo step and partial failure recovery.** Structure, interior clearance, grown supports, and placed props commit in one reversible Kiln transaction. If history capture cannot reserve the entry, the edit refuses before changing any cells or spending any materials. If a write fails partway through or readback is unverified, the single `JournalId` undo handle is preserved so Undo can revert whatever landed.
+- **Survival unlocks and costs.** Survival building checks unlocks and charges for both structural and support materials from the player's bag and linked Magic chests. Clean refusals and complete rollbacks refund in full; verified partial failures refund only unwritten materials (accounting for both painted and unpainted building blocks), while unverified readbacks withhold refunds so items are never duplicated.
+- **Pasted loot chests.** Pasted world loot chests keep random-loot suppression enforced even after a partial write; if suppression fails, the single site transaction is undone and unused survival materials are refunded.
 - **Version-pinned Blueprint storage (`KLSITE` v1).** Saving a clipboard with site metadata (`//bp save <name> clipboard=yes` or `//bp save <name> site=yes`) wraps the intact `.kschem` v1 payload and SHA-256-bound site metadata inside a `KLSITE` v1 container. Older Kiln/Shaper readers reject `KLSITE` immediately instead of silently ignoring the site masks and running a full-box erase. Ordinary Blueprints without site metadata remain standard `.kschem` v1 files.
 
 ## Known limits
 
 - Temporary edits (`-t` / Temporary) are not supported in site-fit mode.
 - Resized props are not placed in site-fit mode yet; turn off objects (`props=no`) or use ordinary paste.
-- Site-fit placement of props requires server-measured collider bounds (captured automatically when copying on the server). Untrusted imported files never supply trusted prop collider boxes.
+- Site-fit placement of props requires server-measured collider bounds (captured automatically when copying on the server). Untrusted imported files never supply trusted prop collider boxes, and mirroring/flipping a clipboard drops measured prop bounds (turn off objects with `props=no` or use ordinary paste for mirrored builds with props).
 - Quarter-turn rotations (`90°`, `180°`, `270°`) are supported; arbitrary non-90° angles are handled in a separate follow-up lane.

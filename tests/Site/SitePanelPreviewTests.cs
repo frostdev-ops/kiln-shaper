@@ -207,4 +207,94 @@ public sealed class SitePanelPreviewTests
         Assert.Equal(enSite.Count, koSite.Count);
         Assert.Empty(LocaleGuardTests.PlaceholderFaults("ko", enSite, koSite));
     }
+
+    [Fact]
+    public void ResetSiteFit_and_site_option_changes_drop_stale_and_blocked_staged_previews()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        panel.SetGrid(0.5, default);
+        panel.SetMaterials([
+            new MaterialChoice(2, "Dirt", "Terrain", new(100), new(100, 80, 50, 255)),
+            new MaterialChoice(143, "Wood Block", "Blocks", new(101), new(140, 100, 60, 255)),
+        ]);
+
+        var copyJob = ShaperJobs.ById("copy")!;
+        var pasteVariant = copyJob.Variants.First(v => v.Op == "paste");
+        panel.SetSiteFit(true);
+        var siteDraft = panel.DraftFor(pasteVariant);
+
+        // Stage a blocked site preview (without arming a tool, e.g., Ctrl+V or direct Stage).
+        Assert.True(panel.Stage(siteDraft));
+        uint blockedId = session.Sent[^1].Id;
+        session.Answer(blockedId, ok: true, data: new ShaperArgs()
+            .Set(SiteArgs.ResultMode, 1)
+            .Set(SiteArgs.ResultOk, 0)
+            .Set(SiteArgs.ResultBlocked, 1)
+            .Set(SiteArgs.ResultRefusalCode, "Depth")
+            .Set(SiteArgs.ResultRefusal, "No support within a drop of 4."));
+        panel.Tick();
+        Assert.True(panel.SiteApplyBlocked);
+        Assert.False(panel.Apply());
+
+        // ResetSiteFit must Drop() the staged preview so Apply() cannot fire the old previously-blocked draft!
+        panel.ResetSiteFit();
+        Assert.False(panel.HasPreview);
+        Assert.Null(panel.SitePreview);
+        Assert.False(panel.Apply());
+        Assert.Single(session.Sent);
+        // ResetSiteFit should prefer a building block material (143) over Dirt (2).
+        Assert.Equal("143", panel.DraftFor(pasteVariant).Parameters![SiteArgs.Material]);
+
+        // Stage a ready site preview, then change max drop -> must drop the stale staged preview!
+        Assert.True(panel.Stage(panel.DraftFor(pasteVariant)));
+        uint okId = session.Sent[^1].Id;
+        session.Answer(okId, ok: true, data: new ShaperArgs()
+            .Set(SiteArgs.ResultMode, 1)
+            .Set(SiteArgs.ResultOk, 1)
+            .Set(SiteArgs.ResultBlocked, 0)
+            .Set("preview.token", "tok-before-change"));
+        panel.Tick();
+        Assert.True(panel.HasPreview);
+
+        panel.SetSiteMaxDrop(12);
+        Assert.False(panel.HasPreview);
+        Assert.Null(panel.SitePreview);
+        Assert.False(panel.Apply());
+        Assert.Equal(2, session.Sent.Count);
+    }
+
+    [Fact]
+    public void SetGrid_updates_active_site_preview_grid_coordinates()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        // Simulate receiving a site preview BEFORE catalog SetGrid arrives (cellSize=0 initially).
+        var copyJob = ShaperJobs.ById("copy")!;
+        var pasteVariant = copyJob.Variants.First(v => v.Op == "paste");
+        panel.SetSiteFit(true);
+
+        Assert.True(panel.Stage(panel.DraftFor(pasteVariant)));
+        session.Answer(session.Sent[^1].Id, ok: true, data: new ShaperArgs()
+            .Set(SiteArgs.ResultMode, 1)
+            .Set(SiteArgs.ResultOk, 1)
+            .Set(SiteArgs.ResultBlocked, 0)
+            .Set(SiteArgs.ResultMarkers, "A:10,20,30"));
+        panel.Tick();
+
+        Assert.NotNull(panel.SitePreview);
+        Assert.Equal(default, panel.SitePreview!.Origin);
+
+        // Catalog reply delivers real world grid -> active SitePreview updates immediately!
+        panel.SetGrid(1.0, new WorldPosition(100, 200, 300));
+        Assert.Equal(1.0, panel.SitePreview!.CellSize);
+        Assert.Equal(new WorldPosition(100, 200, 300), panel.SitePreview.Origin);
+
+        var sink = new RecordingDrawSink();
+        SitePreviewOverlay.Draw(sink, panel.SitePreview);
+        var addMarker = Assert.Single(sink.Markers);
+        Assert.Equal(110.5, addMarker.At.X, 4);
+        Assert.Equal(220.5, addMarker.At.Y, 4);
+        Assert.Equal(330.5, addMarker.At.Z, 4);
+    }
 }

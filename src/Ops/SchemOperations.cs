@@ -190,6 +190,9 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             var sizes = header.Shaper?.PropScales;
             var props = ReadProps(schematic, sizes);
             ClipboardArgs.CheckBox(new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ));
+            // Validate site masks against decoded schematic cells eagerly so corrupt KLSITE packages fail immediately
+            // and never enter DecodeCache as a broken lazy entry.
+            if (siteMeta is not null) ValidateSiteCells(schematic, siteMeta);
             // perf-mod: the cells are mapped when first needed (off the tick for a paste): one pass, one array, handed to
             // the clipboard without another copy.
             var clipboard = new Lazy<CellClipboard>(() => ToClipboard(schematic, props, siteMeta), LazyThreadSafetyMode.ExecutionAndPublication);
@@ -239,6 +242,27 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             : CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
         // Never trust prop bounds embedded in an untrusted schematic file; restore only validated site masks/options.
         return siteMeta is null ? clip : clip.WithSite(siteMeta.ToClipboardSite(clip));
+    }
+
+    private static void ValidateSiteCells(Schematic schematic, SchematicSiteMetadata meta)
+    {
+        var cells = schematic.Cells;
+        var inc = meta.Included;
+        int sx = schematic.SizeX, sy = schematic.SizeY, sz = schematic.SizeZ;
+        for (int z = 0, i = 0; z < sz; z++)
+        for (int y = 0; y < sy; y++)
+        for (int x = 0; x < sx; x++, i++)
+        {
+            var v = cells[i];
+            bool isAir = !v.IsBuilding && v.IsAir;
+            bool included = inc is null || inc[i];
+            if (meta.Clearance[i] && (!included || !isAir))
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.clearance_needs_included_air", x, y, z),
+                    "Cell ({0}, {1}, {2}) must be included air to mark for clearance.");
+            if (meta.Supports[i] && (!included || y != 0 || !(v.IsBuilding || (v.Material != 0 && v.IsSolid))))
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.support_needs_floor_solid", x, y, z),
+                    "Cell ({0}, {1}, {2}) must be an included solid bottom-layer floor cell to carry a support.");
+        }
     }
 
     internal static byte[] BuildSchematicBytes(CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset,
@@ -297,20 +321,10 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         try
         {
             file = BuildSchematicBytes(clipboard, name, ctx.Caller.Name, ctx.World.CellSize, offset);
-            if (clipboard.Site is { HasAny: true } site)
+            if (SiteArgs.IsSiteMode(ctx.Args, clipboard))
             {
-                file = SchematicSitePackage.Write(file, site, clipboard.Included);
-            }
-            else if (SiteArgs.IsSiteMode(ctx.Args, clipboard))
-            {
-                byte mat = SiteArgs.ParseSupportMaterial(ctx.Args.Get(SiteArgs.Material), SiteArgs.InferSupportMaterial(clipboard));
-                int drop = SiteArgs.ParseDrop(ctx.Args.Get(SiteArgs.Drop), SiteArgs.DefaultDrop);
-                bool replaceBuildings = ClipboardArgs.Bool(ctx.Args, SiteArgs.ReplaceBuildings, false);
-                var autoSite = ClipboardSite.Empty(clipboard.Bounds)
-                    .WithClearancePreset(clipboard, SiteArgs.ParseClearPreset(ctx.Args.Get(SiteArgs.Clear), SiteClearancePreset.InteriorAndDoors))
-                    .WithOptions(clipboard, drop, mat, replaceBuildings)
-                    .WithSupportPreset(clipboard, SiteArgs.ParseSupportPreset(ctx.Args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter));
-                file = SchematicSitePackage.Write(file, autoSite, clipboard.Included);
+                var (siteToSave, _) = SitePasteRunner.ResolveEffectiveSite(ctx, clipboard, includeTerrain: true);
+                file = SchematicSitePackage.Write(file, siteToSave, clipboard.Included);
             }
         }
         // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.

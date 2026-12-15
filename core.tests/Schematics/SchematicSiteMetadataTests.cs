@@ -147,4 +147,61 @@ public sealed class SchematicSiteMetadataTests
         };
         Assert.Throws<InvalidDataException>(() => SchematicSiteMetadataCodec.Parse(Encoding.UTF8.GetBytes(badMask.ToJsonString())));
     }
+
+    [Fact]
+    public void Serialize_validates_prop_bounds_and_checksum_and_ReadHeader_matches_Read_checks()
+    {
+        var baseMeta = new SchematicSiteMetadata
+        {
+            Size = new SchematicSize(3, 2, 2),
+            Clearance = new bool[12],
+            Supports = new bool[12],
+        };
+
+        // Serialize must reject invalid PropBounds and malformed SchematicSha256 instead of emitting invalid JSON.
+        Assert.Throws<InvalidDataException>(() => SchematicSiteMetadataCodec.Serialize(baseMeta with
+        {
+            PropBounds = [new SitePropBounds(1, 0, 0, 0.5, 1, 1)], // inverted MinX > MaxX
+        }));
+        Assert.Throws<InvalidDataException>(() => SchematicSiteMetadataCodec.Serialize(baseMeta with
+        {
+            PropBounds = [new SitePropBounds(double.NaN, 0, 0, 1, 1, 1)],
+        }));
+        Assert.Throws<InvalidDataException>(() => SchematicSiteMetadataCodec.Serialize(baseMeta with
+        {
+            SchematicSha256 = "not-a-sha256",
+        }));
+
+        // Build a valid package, then verify ReadHeader enforces binary version error key and PropBounds count parity.
+        var kschem = FixtureBytes;
+        var clip = FixtureClipboard();
+        var site = ClipboardSite.Empty(clip.Bounds);
+        byte[] pkg = SchematicSitePackage.Write(kschem, site, clip.Included);
+
+        byte[] badVer = (byte[])pkg.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(badVer.AsSpan(8), 2);
+        using (var s = new MemoryStream(badVer, writable: false))
+        {
+            var ex = Assert.Throws<InvalidDataException>(() => SchematicSitePackage.ReadHeader(s));
+            Assert.Equal("site.errors.metadata_version", KilnShaper.Core.Texts.TextErrors.TextOf(ex)?.Key);
+        }
+
+        // Package whose JSON has PropBounds count != schemHeader.PropCount (fixture has 1 prop; inject 2 bounds) must be rejected by ReadHeader just like Read.
+        int metaLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(pkg.AsSpan(12));
+        var json = JsonNode.Parse(pkg.AsSpan(16, metaLen))!.AsObject();
+        json["propBounds"] = new JsonArray(
+            new JsonArray(0.0, 0.0, 0.0, 0.5, 0.5, 0.5),
+            new JsonArray(0.5, 0.0, 0.0, 1.0, 0.5, 0.5));
+        byte[] tamperedMeta = Encoding.UTF8.GetBytes(json.ToJsonString());
+        using var rebuilt = new MemoryStream();
+        rebuilt.Write(SchematicSitePackage.Magic);
+        byte[] u4 = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(u4, SchematicSitePackage.BinaryVersion); rebuilt.Write(u4);
+        BinaryPrimitives.WriteUInt32LittleEndian(u4, (uint)tamperedMeta.Length); rebuilt.Write(u4);
+        rebuilt.Write(tamperedMeta);
+        BinaryPrimitives.WriteUInt32LittleEndian(u4, (uint)kschem.Length); rebuilt.Write(u4);
+        rebuilt.Write(kschem);
+        rebuilt.Position = 0;
+        Assert.Throws<InvalidDataException>(() => SchematicSitePackage.ReadHeader(rebuilt));
+    }
 }

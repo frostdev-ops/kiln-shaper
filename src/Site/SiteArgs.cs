@@ -55,7 +55,7 @@ public static class SiteArgs
         if (args.Has(Site)) return ClipboardArgs.Bool(args, Site, false);
         if (args.Has(Clear) || args.Has(Support) || args.Has(Drop) || args.Has(Material) || args.Has(ReplaceBuildings))
             return true;
-        return clipboard?.Site is { HasAny: true };
+        return clipboard?.Site is not null;
     }
 
     public static SiteClearancePreset ParseClearPreset(string? word, SiteClearancePreset fallback)
@@ -132,19 +132,24 @@ public static class SiteArgs
         return (deg % 360 + 360) % 360 / 90;
     }
 
-    /// <summary>Picks a sensible default nonzero material from the clipboard's solid bottom floor, or <see cref="DefaultSupportMaterial"/>.</summary>
+    /// <summary>Picks a sensible default nonzero material from the clipboard's solid bottom floor, preferring building
+    /// blocks over terrain, or <see cref="DefaultSupportMaterial"/>.</summary>
     public static byte InferSupportMaterial(CellClipboard clipboard)
     {
         var cells = clipboard.Cells;
         var inc = clipboard.Included;
         int sx = clipboard.Bounds.SizeX, sz = clipboard.Bounds.SizeZ;
+        byte terrainFallback = 0;
         for (int z = 0; z < sz; z++)
         for (int x = 0; x < sx; x++)
         {
             int idx = clipboard.Bounds.Index(x, 0, z);
-            if (inc[idx] && ClipboardSite.IsBearing(cells[idx]) && cells[idx].Material != 0)
+            if (!inc[idx] || !ClipboardSite.IsBearing(cells[idx]) || cells[idx].Material == 0) continue;
+            if (cells[idx].Class == KilnShaper.Core.MaterialClass.Block)
                 return cells[idx].Material;
+            if (terrainFallback == 0)
+                terrainFallback = cells[idx].Material;
         }
-        return DefaultSupportMaterial;
+        return terrainFallback != 0 ? terrainFallback : DefaultSupportMaterial;
     }
 }
