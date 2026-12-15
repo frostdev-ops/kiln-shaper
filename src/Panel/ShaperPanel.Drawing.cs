@@ -277,7 +277,7 @@ public sealed partial class ShaperPanel
 
     private void OpenFlyout(bool from)
     {
-        fromSlot = from; flyoutOpen = true;
+        fromSlot = from; siteSupportSlot = false; flyoutOpen = true;
         flyoutCategory = recent.Count > 0 ? 0 : 1;
     }
 
@@ -320,8 +320,8 @@ public sealed partial class ShaperPanel
         int clicked = PanelButtonRow.Draw(ui, k,
         [
             new(toWorld ? (compact ? ShaperLocale.Get("panel.footer.world_short", ShaperLocale.Key("settings")) : ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings"))) + "##footer.world"
-                : (compact ? ShaperLocale.Get("panel.footer.apply_short", ShaperLocale.Key("confirm")) : ShaperLocale.Get("panel.footer.apply", ShaperLocale.Key("confirm"))) + "##footer.apply", UiButtonKind.Primary, Compact: compact,
-                Disabled: !toWorld && State.Phase != PreviewPhase.Ready),
+                : SiteFooterApplyLabel(compact) + "##footer.apply", UiButtonKind.Primary, Compact: compact,
+                Disabled: !toWorld && (State.Phase != PreviewPhase.Ready || SiteApplyBlocked)),
             new((compact ? ShaperLocale.Get("panel.footer.back_short", ShaperLocale.Key("back")) : EscapeLabel()) + "##footer.esc", Compact: compact),
             new(ShaperLocale.Get("panel.footer.undo") + "##footer.undo"),
         ]);
@@ -507,6 +507,7 @@ public sealed partial class ShaperPanel
         if (Chip(ui, "copy.flip", ShaperLocale.Get("panel.copy.upside_down"), beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "up-down")); }
         bool changed = ui.Toggle(ShaperLocale.Get("panel.copy.merge"), ref merge) | ui.Toggle(ShaperLocale.Get("panel.copy.include_air"), ref includeAir) | ui.Toggle(ShaperLocale.Get("panel.copy.include_props"), ref includeProps);
         if (changed) OptionsChanged();
+        DrawSiteControls(ui, k);
         if (v.Op == "stack") { Number(ui, ShaperLocale.Get("panel.copy.copies"), ref repeats, 1, 64); DrawDirections(ui, false); }
         if (v.Op == "move") { Number(ui, ShaperLocale.Get("panel.copy.move_cells"), ref amount, 1, 256); DrawDirections(ui, false); }
         DrawMoreOptions(ui);
@@ -589,23 +590,23 @@ public sealed partial class ShaperPanel
             var k = flyoutKit.Begin(ui);
             PlaceFlyout(ui);
             var c = ui.Cursor;
-            k.Text(c.ScreenX, c.ScreenY, fromSlot ? ShaperLocale.Get("panel.picker.caption_change") : ShaperLocale.Get("panel.picker.caption_material"), GameTextStyle.UiCaption, 12);
+            k.Text(c.ScreenX, c.ScreenY, siteSupportSlot ? ShaperLocale.Get("site.panel.support_picker_caption") : fromSlot ? ShaperLocale.Get("panel.picker.caption_change") : ShaperLocale.Get("panel.picker.caption_material"), GameTextStyle.UiCaption, 12);
             k.Text(c.ScreenX, c.ScreenY + k.U(16), ShaperLocale.Get("panel.picker.title"), GameTextStyle.UiSubsection, 22);
             PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(42));
             ui.SearchField("##shaper.material.search", ref materialSearch, ShaperLocale.Get("panel.picker.search"));
             var tabs = new List<string> { "Recent" };
             tabs.AddRange(Materials.Categories);
-            if (!fromSlot) tabs.Add(WaterTab);                     // Water fills; it is never what Replace changes
+            if (!fromSlot && !siteSupportSlot) tabs.Add(WaterTab);                     // Water fills; it is never what Replace changes
             flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Count - 1);
             ui.TabStrip("##shaper.material.tabs", tabs.Select(CategoryName).ToList(), ref flyoutCategory);
             string term = materialSearch.Trim();
-            bool waterTab = !fromSlot && flyoutCategory == tabs.Count - 1;
+            bool waterTab = !fromSlot && !siteSupportSlot && flyoutCategory == tabs.Count - 1;
             IReadOnlyList<MaterialChoice> list = flyoutCategory == 0
                 ? recent.Select(m => Materials.Choices.FirstOrDefault(x => x.Material == m)).OfType<MaterialChoice>()
                     .Where(x => term.Length == 0 || x.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)).ToArray()
                 : waterTab ? [] : Materials.Find(tabs[flyoutCategory], materialSearch);
             // The Water tile leads All, the Water tab, and Recent while Water is picked (and a search for "water").
-            var special = SpecialMaterialTiles(fromSlot, tabs[flyoutCategory], water, air, term);
+            var special = siteSupportSlot ? [] : SpecialMaterialTiles(fromSlot, tabs[flyoutCategory], water, air, term);
             bool showWater = special.Contains(WaterTab), showAir = special.Contains(AirName);
             int lead = special.Count, count = Math.Min(list.Count, 64) + lead;
             MaterialChoice? hovered = null;
@@ -614,7 +615,7 @@ public sealed partial class ShaperPanel
             float gap = k.U(10), side = Math.Min(k.U(96), (grid.AvailWidth - 3 * gap) / 4);
             if (count == 0)
                 PanelLayout.Note(ui, flyoutCategory == 0 ? ShaperLocale.Get("panel.picker.recent_empty") : Materials.Choices.Count == 0 ? ShaperLocale.Get("panel.picker.loading") : ShaperLocale.Get("panel.picker.none_found"));
-            byte current = fromSlot ? (byte)(fromMaterial ?? 0) : water || air ? (byte)0 : material;
+            byte current = siteSupportSlot ? siteSupportMaterial : fromSlot ? (byte)(fromMaterial ?? 0) : water || air ? (byte)0 : material;
             if (showWater)
             {
                 var tile = ShaperUiLayout.MaterialTile(grid.ScreenX, grid.ScreenY, grid.AvailWidth, k.U(1), 0);
@@ -660,6 +661,7 @@ public sealed partial class ShaperPanel
 
     private void PickMaterial(byte value, bool addToMix)
     {
+        if (siteSupportSlot) { SetSiteSupportMaterial(value); flyoutOpen = false; siteSupportSlot = false; return; }
         if (fromSlot) { SetFromMaterial(value); flyoutOpen = false; return; }
         if (addToMix && !water && !air)                                     // Water is never mixed: Shift picks plainly
         {

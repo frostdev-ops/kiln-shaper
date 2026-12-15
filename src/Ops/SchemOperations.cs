@@ -7,6 +7,7 @@ using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Site;
 using CoreCell = KilnShaper.Core.Cell;
 using SCellPos = KilnShaper.Core.CellPos;
 using SCellBox = KilnShaper.Core.CellBox;
@@ -78,7 +79,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     {
         var entry = Load(ctx, Name(ctx.Args));
         offsets.Remove(ctx); offsets.Add(ctx, new(entry.Offset));
-        return new PendingSource(entry.Size, entry.Props, entry.Offset, () => entry.Clipboard.Value);
+        return new PendingSource(entry.Size, entry.Props, entry.Offset, () => entry.Clipboard.Value, entry.HasSite);
     }
     protected override SCellPos? SourceOffset(OperationContext ctx) => offsets.TryGetValue(ctx, out var offset) ? offset.Value : null;
     private DecodeCache.Entry Load(OperationContext ctx, string name)
@@ -170,7 +171,13 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     {
         try
         {
-            using var stream = new MemoryStream(bytes, writable: false);
+            SchematicSiteMetadata? siteMeta = null;
+            byte[] kschemBytes = bytes;
+            if (SchematicSitePackage.IsPackage(bytes))
+            {
+                (siteMeta, kschemBytes) = SchematicSitePackage.Read(bytes);
+            }
+            using var stream = new MemoryStream(kschemBytes, writable: false);
             var header = SchematicHeaders.Read(stream);
             // A size one array can't hold stops here, before decoding any cells (Kiln 32.23 has no cell cap of its own).
             if (header.CellCount > Array.MaxLength) throw new TextArgumentException(TextRef.Of("ops.schem.too_big", Array.MaxLength));
@@ -185,13 +192,13 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             ClipboardArgs.CheckBox(new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ));
             // perf-mod: the cells are mapped when first needed (off the tick for a paste): one pass, one array, handed to
             // the clipboard without another copy.
-            var clipboard = new Lazy<CellClipboard>(() => ToClipboard(schematic, props), LazyThreadSafetyMode.ExecutionAndPublication);
+            var clipboard = new Lazy<CellClipboard>(() => ToClipboard(schematic, props, siteMeta), LazyThreadSafetyMode.ExecutionAndPublication);
             // A malicious file must not use far-away prop anchors to reach outside its checked paste footprint.
             foreach (var p in props)
                 if (p.Position.X < 0 || p.Position.Y < 0 || p.Position.Z < 0 ||
                     p.Position.X > schematic.SizeX || p.Position.Y > schematic.SizeY || p.Position.Z > schematic.SizeZ)
                     throw new TextArgumentException(TextRef.Of("ops.schem.object_outside"));
-            return new DecodeCache.Entry(clipboard, new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ), props, offset, header.CellSize);
+            return new DecodeCache.Entry(clipboard, new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ), props, offset, header.CellSize, siteMeta is not null);
         }
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or System.Text.Json.JsonException or FormatException or OverflowException)
         { throw new InvalidDataException("That blueprint couldn't be read.", e); }
@@ -222,12 +229,16 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 Scale: sizes?.GetValueOrDefault(i, 1f) ?? 1f);
         }).ToArray();
 
-    internal static CellClipboard ToClipboard(Schematic schematic, PropRecord[] props)
+    internal static CellClipboard ToClipboard(Schematic schematic, PropRecord[] props, SchematicSiteMetadata? siteMeta = null)
     {
         var source = schematic.Cells;
         var cells = new CoreCell[source.Length];
         for (int i = 0; i < cells.Length; i++) cells[i] = new CoreCell(source[i].Raw, source[i].IsBuilding);
-        return CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
+        var clip = siteMeta?.Included is { } inc
+            ? new CellClipboard(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props, inc)
+            : CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
+        // Never trust prop bounds embedded in an untrusted schematic file; restore only validated site masks/options.
+        return siteMeta is null ? clip : clip.WithSite(siteMeta.ToClipboardSite(clip));
     }
 
     internal static byte[] BuildSchematicBytes(CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset,
@@ -286,6 +297,21 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         try
         {
             file = BuildSchematicBytes(clipboard, name, ctx.Caller.Name, ctx.World.CellSize, offset);
+            if (clipboard.Site is { HasAny: true } site)
+            {
+                file = SchematicSitePackage.Write(file, site, clipboard.Included);
+            }
+            else if (SiteArgs.IsSiteMode(ctx.Args, clipboard))
+            {
+                byte mat = SiteArgs.ParseSupportMaterial(ctx.Args.Get(SiteArgs.Material), SiteArgs.InferSupportMaterial(clipboard));
+                int drop = SiteArgs.ParseDrop(ctx.Args.Get(SiteArgs.Drop), SiteArgs.DefaultDrop);
+                bool replaceBuildings = ClipboardArgs.Bool(ctx.Args, SiteArgs.ReplaceBuildings, false);
+                var autoSite = ClipboardSite.Empty(clipboard.Bounds)
+                    .WithClearancePreset(clipboard, SiteArgs.ParseClearPreset(ctx.Args.Get(SiteArgs.Clear), SiteClearancePreset.InteriorAndDoors))
+                    .WithOptions(clipboard, drop, mat, replaceBuildings)
+                    .WithSupportPreset(clipboard, SiteArgs.ParseSupportPreset(ctx.Args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter));
+                file = SchematicSitePackage.Write(file, autoSite, clipboard.Included);
+            }
         }
         // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.
         catch (IOException) { return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language)); }
@@ -388,7 +414,7 @@ public static class SchemNames
 /// are immutable and shared.</summary>
 internal static class DecodeCache
 {
-    internal sealed record Entry(Lazy<CellClipboard> Clipboard, SCellBox Size, PropRecord[] Props, SCellPos Offset, double CellSize);
+    internal sealed record Entry(Lazy<CellClipboard> Clipboard, SCellBox Size, PropRecord[] Props, SCellPos Offset, double CellSize, bool HasSite = false);
 
     private const int Keep = 2;
     private static readonly object Gate = new();

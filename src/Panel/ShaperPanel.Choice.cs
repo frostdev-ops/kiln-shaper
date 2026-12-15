@@ -230,7 +230,7 @@ public sealed partial class ShaperPanel
             bool closes = step == PanelBack.ClosePalette && job is null;
             switch (step)
             {
-                case PanelBack.CloseFlyout: flyoutOpen = false; break;
+                case PanelBack.CloseFlyout: flyoutOpen = false; siteSupportSlot = false; break;
                 case PanelBack.ClosePalette: Palette.Escape(); if (job is null) Close(); break;
                 case PanelBack.CloseMore: moreOpen = false; break;
                 case PanelBack.Disarm: Disarm(); break;
@@ -334,6 +334,10 @@ public sealed partial class ShaperPanel
         {
             case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
             case JobKind.Aimed:
+                if (v.Op == "paste" && (siteFit || SitePreview is not null))
+                    return SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite
+                        ? new("", blockedSite.Refusal, false)
+                        : new(SiteConfirmationLabel(), "", true);
                 return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste", ShaperLocale.Key("confirm"))
                     : v.Op == "clearcube" ? ShaperLocale.Get("panel.enter.clearcube", ShaperLocale.Key("confirm"))
                     : ShaperLocale.Get("panel.enter.aimed", ShaperLocale.Key("confirm")), "", true);
@@ -419,6 +423,7 @@ public sealed partial class ShaperPanel
             // repair instead. A server with fragment repair ignores strength here.
             p[ShaperToolIds.Strength] = "0";
         }
+        if (v.Op == "paste") AppendSiteDraftParameters(p);
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
     }
 

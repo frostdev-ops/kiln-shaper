@@ -1,0 +1,76 @@
+using Kiln;
+using KilnShaper.Core.Clipboard;
+using KilnShaper.Site;
+
+namespace KilnShaper.Server;
+
+/// <summary>Live server <see cref="IShaperSiteWorld"/> implementation backed by Kiln.Build's <c>Load</c>,
+/// <c>PlanSite</c> and <c>ApplySite</c> (Kiln 0.2.0-dev.33.7+).</summary>
+internal sealed partial class KilnBuildWorld : IShaperSiteWorld
+{
+    public bool SitePlacementAvailable => Available && Build.Available && Build.Grid is not null;
+
+    public async Task<ShaperSitePlan> PlanSiteAsync(Schematic schematic, CellPos target, SchematicSiteOptions options, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(schematic);
+        ArgumentNullException.ThrowIfNull(options);
+        if (!SitePlacementAvailable || Build.Grid is not { } grid)
+            throw Off();
+
+        // Build.PlanSite does not wait for unloaded tiles; preload the bounded source + support probe band first.
+        if (PreloadBox(schematic, target, options, grid) is { IsEmpty: false } preload)
+        {
+            try { await LoadAsync(preload); }
+            catch (ArgumentException)
+            {
+                // Out-of-bounds or oversized preload falls through to Build.PlanSite's exact conflict report.
+            }
+            cancel.ThrowIfCancellationRequested();
+        }
+
+        var plan = Build.PlanSite(schematic, target, options);
+        return new ShaperSitePlan(plan, [], ServerBound: plan.Ok);
+    }
+
+    public Task<SchematicSiteResult> ApplySiteAsync(ShaperSitePlan plan, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        cancel.ThrowIfCancellationRequested();
+        if (!SitePlacementAvailable)
+            throw Off();
+        if (!plan.Ok)
+            return Task.FromResult(new SchematicSiteResult([], [], 0, plan.AllConflicts[0], []));
+        return Task.FromResult(Build.ApplySite(plan.Plan));
+    }
+
+    private static CellBox? PreloadBox(Schematic schematic, CellPos target, SchematicSiteOptions options, VoxelGrid grid)
+    {
+        if (options.Rotation is < 0 or > 3) return null;
+        var a = options.Rotation switch
+        {
+            1 => new CellPos(schematic.Anchor.Z, schematic.Anchor.Y, schematic.SizeX - 1 - schematic.Anchor.X),
+            2 => new CellPos(schematic.SizeX - 1 - schematic.Anchor.X, schematic.Anchor.Y, schematic.SizeZ - 1 - schematic.Anchor.Z),
+            3 => new CellPos(schematic.SizeZ - 1 - schematic.Anchor.Z, schematic.Anchor.Y, schematic.Anchor.X),
+            _ => schematic.Anchor,
+        };
+        long sx = options.Rotation % 2 == 0 ? schematic.SizeX : schematic.SizeZ;
+        long sz = options.Rotation % 2 == 0 ? schematic.SizeZ : schematic.SizeX;
+        long x0 = (long)target.X + options.Offset.X - a.X;
+        long y0 = (long)target.Y + options.Offset.Y - a.Y;
+        long z0 = (long)target.Z + options.Offset.Z - a.Z;
+        bool hasSupports = options.Supports is not null && Array.IndexOf(options.Supports, true) >= 0;
+        long probe = hasSupports ? Math.Clamp((long)options.MaxDepth + 1, 0, ClipboardSite.MaxAllowedDrop + 1) : 0;
+
+        long minX = Math.Clamp(x0, 0, Math.Max(0, grid.CellsX - 1));
+        long minY = Math.Max(0, y0 - probe);
+        long minZ = Math.Clamp(z0, 0, Math.Max(0, grid.CellsZ - 1));
+        long maxX = Math.Clamp(x0 + sx, minX, grid.CellsX);
+        long maxY = Math.Max(minY, y0 + schematic.SizeY);
+        long maxZ = Math.Clamp(z0 + sz, minZ, grid.CellsZ);
+
+        long dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
+        if (dx <= 0 || dy <= 0 || dz <= 0 || dx > 4096 || dy > 4096 || dz > 4096 || dx * dy * dz > (1L << 22))
+            return null;
+        return new CellBox((int)minX, (int)minY, (int)minZ, (int)dx, (int)dy, (int)dz);
+    }
+}

@@ -1,0 +1,721 @@
+using System.Numerics;
+using Kiln;
+using KilnShaper.CommandLine;
+using KilnShaper.Core.Clipboard;
+using KilnShaper.Core.Schematics;
+using KilnShaper.Operations;
+using KilnShaper.Ops;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Site;
+using KilnShaper.Tests.Fakes;
+using Xunit;
+
+namespace KilnShaper.Tests.Site;
+
+/// <summary>End-to-end server integration tests for Wave 4 #34 site placement: sloped garden, door opening,
+/// cellar with full chest, protected boundary, cliff beyond drop cap, multi-anchor preview/commit agreement,
+/// legacy paste compatibility, harmless history failure, single undo + identical rebuild, second-player
+/// interference, survival unlocks/costs, terrain=no, loot chest guard, KLSITE v1 old-reader protection,
+/// and //site authoring/transfer.</summary>
+public sealed class SitePlacementTests
+{
+    private const byte Wood = 143;
+    private const byte Stone = 155;
+    private const byte Dirt = 3;
+    private static readonly EntityId Player1 = new(5);
+    private static readonly EntityId Player2 = new(6);
+
+    private sealed class SiteFixture
+    {
+        public SitePropsBackendFake Props { get; } = new();
+        public FakeSiteWorld World { get; }
+        public FakeGuard Guard { get; } = new();
+        public FakeLocator Locator { get; } = new();
+        public FakePermissions Permissions { get; } = new();
+        public FakeReplies Replies { get; } = new();
+        public ShaperServerSettings Settings { get; } = new();
+        public ShaperServices Services { get; }
+        public RequestPipeline Pipe { get; }
+        private uint reqId;
+
+        public SiteFixture(IMaterialBank? bank = null)
+        {
+            World = new FakeSiteWorld(Props);
+            var registry = new OperationRegistry();
+            Services = new ShaperServices(World, Guard, Locator, () => Settings, registry)
+            {
+                Materials = bank ?? UnavailableMaterialBank.Instance,
+            };
+            registry.Discover(Services);
+            // Replace clipboard/schem ops with our fake prop backend
+            registry.Register(new CopyOperation(Props));
+            registry.Register(new CutOperation(Props));
+            registry.Register(new PasteOperation(Props));
+            registry.Register(new RotateClipboardOperation(Props));
+            registry.Register(new FlipClipboardOperation(Props));
+            registry.Register(new StackOperation(Props));
+            registry.Register(new MoveOperation(Props));
+            registry.Register(new SchemOperation(Props));
+            registry.Register(new SiteOperation());
+            ShaperStubs.RegisterMissing(registry);
+
+            Permissions.Grant(Player1, ShaperNodes.Admin);
+            Permissions.Grant(Player2, ShaperNodes.Admin);
+            Locator.Positions[Player1.Value] = default;
+            Locator.Positions[Player2.Value] = default;
+            Pipe = new RequestPipeline(Services, new ShaperPolicy(Permissions, () => Settings), Replies);
+        }
+
+        public async Task Select(int x, int y, int z, int x2, int y2, int z2)
+        {
+            Assert.True((await Run("pos1", $"{x},{y},{z}")).Ok);
+            Assert.True((await Run("pos2", $"{x2},{y2},{z2}")).Ok);
+        }
+
+        public Task<OperationOutcome> Run(string op, params string[] words) => RunFlags(op, RequestFlags.None, words);
+        public Task<OperationOutcome> RunFlags(string op, RequestFlags flags, params string[] words) => RunAs(Player1, op, flags, words);
+        public Task<OperationOutcome> RunAs(EntityId player, string op, RequestFlags flags, params string[] words)
+        {
+            var parsed = ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new InvalidOperationException(error);
+            return Pipe.Submit(new(player, $"p{player.Value}", FromCommand: true),
+                new ShaperRequest(++reqId, parsed.Op, null, parsed.Args, flags | parsed.Flags, 77));
+        }
+        public Task<OperationOutcome> SubmitRaw(EntityId player, string op, ShaperArgs args, RequestFlags flags = RequestFlags.None, uint payload = 0) =>
+            Pipe.Submit(new(player, $"p{player.Value}", FromCommand: false),
+                new ShaperRequest(++reqId, op, null, args, flags, 77, payload));
+
+        /// <summary>Builds a 5x4x5 cottage at (1..5, 1..4, 1..5) with a 3x4x3 walls/roof/floor centered inside a
+        /// 1-cell exterior air apron at x=0/4, z=0/4, plus a south doorway at (2, 1..2, 1).</summary>
+        public async Task CopyCottageWithYardApron(bool includeChair = false)
+        {
+            // Cottage shell inside local 5x4x5 at world (10..14, 20..23, 10..14):
+            // Walls at local x in 1..3, z in 1..3; floor y=0; walls y=1..2; roof y=3.
+            // Door opening at local (2, 1, 1) and (2, 2, 1). Interior air at (2, 1, 2) and (2, 2, 2).
+            // Exterior yard air at local x=0, x=4, z=0, z=4.
+            int ox = 10, oy = 20, oz = 10;
+            for (int z = 1; z <= 3; z++)
+            for (int y = 0; y <= 3; y++)
+            for (int x = 1; x <= 3; x++)
+            {
+                bool floor = y == 0;
+                bool roof = y == 3;
+                bool door = x == 2 && z == 1 && y is 1 or 2;
+                bool interior = x == 2 && z == 2 && y is 1 or 2;
+                if (floor || roof || (!door && !interior))
+                    World.Cells[new CellPos(ox + x, oy + y, oz + z)] = Voxel.Of(Wood, 0);
+            }
+            if (includeChair)
+            {
+                var id = new EntityId(41);
+                var pos = new WorldPosition((ox + 2.5) * 0.5, (oy + 1.0) * 0.5, (oz + 2.5) * 0.5);
+                Props.Live[id] = SitePropsBackendFake.MakeProp(id, SitePropsBackendFake.ChairGuid, "Prop_Chair", pos);
+                Props.Colliders[id] = new WorldAabb(
+                    new(pos.X - 0.15, pos.Y, pos.Z - 0.15),
+                    new(pos.X + 0.15, pos.Y + 0.45, pos.Z + 0.15));
+            }
+            await Select(ox, oy, oz, ox + 4, oy + 3, oz + 4);
+            var copy = await Run("copy");
+            Assert.True(copy.Ok, copy.Text);
+        }
+
+        /// <summary>Creates sloped dirt garden at world x in [40..60], z in [40..60], where top solid Y slopes down with x.</summary>
+        public void FillSlopedGarden(int originX, int topY, int originZ, int width = 10, int depth = 10)
+        {
+            for (int z = originZ; z < originZ + depth; z++)
+            for (int x = originX; x < originX + width; x++)
+            {
+                int slopeDrop = Math.Max(0, (x - originX) - 1); // x=originX..+1 -> drop 0; +2 -> 1; +3 -> 2; +4 -> 3
+                int groundY = topY - 1 - slopeDrop;
+                for (int y = Math.Max(1, groundY - 4); y <= groundY; y++)
+                    World.Cells[new CellPos(x, y, z)] = Voxel.Of(Dirt);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Sloped_garden_grows_variable_supports_and_keeps_exterior_garden_untouched()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+
+        // Prepare sloped garden at (50, 30, 50) + place a garden flower/dirt mound in the exterior apron cell (50, 30, 50)
+        f.FillSlopedGarden(50, 30, 50);
+        f.World.Cells[new CellPos(50, 30, 50)] = Voxel.Of(Dirt); // exterior apron cell at local (0,0,0) -> MUST stay!
+
+        // Configure site mode via //site auto
+        var setup = await f.Run("site", "auto", "drop=6", $"material={Stone}");
+        Assert.True(setup.Ok, setup.Text);
+        Assert.NotNull(setup.Data?.Get(ClipboardOperation.TurnedKey));
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultMode));
+        Assert.Equal(1, preview.Data.GetInt(SiteArgs.ResultOk));
+        Assert.Equal(0, preview.Data.GetInt(SiteArgs.ResultBlocked));
+        Assert.True(preview.Data.GetInt(SiteArgs.ResultSupportWrites) > 0);
+        Assert.True(preview.Data.GetInt(SiteArgs.ResultDeepest) >= 2);
+        Assert.False(string.IsNullOrWhiteSpace(preview.Data.GetString(SiteArgs.ResultBill)));
+        Assert.False(string.IsNullOrWhiteSpace(preview.Data.GetString(SiteArgs.ResultFootprint)));
+        string token = preview.Data.GetString("preview.token");
+        Assert.False(string.IsNullOrEmpty(token));
+
+        var apply = await f.Run("paste", "at=50,30,50", "preview.token=" + token);
+        Assert.True(apply.Ok, apply.Text);
+        Assert.NotEqual(0L, apply.JournalId);
+
+        // Exterior garden mound untouched!
+        Assert.Equal(Voxel.Of(Dirt), f.World.Cells[new CellPos(50, 30, 50)]);
+        // Floor placed at (51..53, 30, 51..53)
+        Assert.Equal(Voxel.Of(Wood, 0), f.World.Cells[new CellPos(51, 30, 51)]);
+        Assert.Equal(Voxel.Of(Wood, 0), f.World.Cells[new CellPos(53, 30, 53)]);
+        // Sloped supports: at x=51 ground is at y=29 (drop 0); at x=52 ground is y=28 (support at y=29);
+        // at x=53 ground is y=27 (supports at y=29 and y=28).
+        Assert.Equal(Voxel.Of(Dirt), f.World.Cells[new CellPos(51, 29, 51)]);
+        Assert.Equal(Voxel.Of(Stone, 0), f.World.Cells[new CellPos(52, 29, 51)]);
+        Assert.Equal(Voxel.Of(Stone, 0), f.World.Cells[new CellPos(53, 29, 51)]);
+        Assert.Equal(Voxel.Of(Stone, 0), f.World.Cells[new CellPos(53, 28, 51)]);
+    }
+
+    [Fact]
+    public async Task Door_opening_clears_intruding_dirt_without_touching_exterior_air()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        // Flat ground at y=29 under (50..54, 30, 50..54)
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 29, z)] = Voxel.Of(Dirt);
+        // Dirt intruding into the doorway (52, 31, 51) and interior (52, 31, 52), plus dirt outside the door at (52, 31, 50)
+        f.World.Cells[new CellPos(52, 31, 51)] = Voxel.Of(Dirt);
+        f.World.Cells[new CellPos(52, 31, 52)] = Voxel.Of(Dirt);
+        f.World.Cells[new CellPos(52, 31, 50)] = Voxel.Of(Dirt); // exterior air -> must NOT be cleared
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.clear=auto", "site.support=none", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultOk));
+        Assert.Equal(2, preview.Data.GetInt(SiteArgs.ResultClearWrites));
+
+        var apply = await f.Run("paste", "site=yes", "site.clear=auto", "site.support=none", "at=50,30,50",
+            "preview.token=" + preview.Data.GetString("preview.token"));
+        Assert.True(apply.Ok, apply.Text);
+        Assert.Equal(Voxel.Air, f.World.Cells[new CellPos(52, 31, 51)]); // doorway cleared
+        Assert.Equal(Voxel.Air, f.World.Cells[new CellPos(52, 31, 52)]); // interior cleared
+        Assert.Equal(Voxel.Of(Dirt), f.World.Cells[new CellPos(52, 31, 50)]); // exterior untouched!
+    }
+
+    [Fact]
+    public async Task Cellar_with_full_chest_blocks_preview_and_commit_with_zero_writes()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        // Hollow cellar under (51..53, 27..29, 51..53), solid cellar floor at y=26
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 26, z)] = Voxel.Of(Stone, 0);
+
+        // Filled chest inside the cellar whose collider reaches into the support column at (51, 28, 51)
+        var chestId = new EntityId(77);
+        var chestPos = new WorldPosition(51.25 * 0.5, 27.5 * 0.5, 51.25 * 0.5);
+        f.Props.Live[chestId] = SitePropsBackendFake.MakeProp(chestId, SitePropsBackendFake.ChestGuid, "Prop_StorageChest", chestPos);
+        f.Props.Colliders[chestId] = new WorldAabb(
+            new(50.8 * 0.5, 27.0 * 0.5, 50.8 * 0.5),
+            new(51.8 * 0.5, 29.0 * 0.5, 51.8 * 0.5));
+        f.Props.ItemCounts[chestId] = 12;
+        f.Guard.Protected.Add((new CellBox(51, 27, 51, 1, 2, 1), new GuardedObject(chestId, "Storage Chest with items", chestPos)));
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text); // Blocked site preview returns rich diagnostics, no token!
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.Equal(0, preview.Data.GetInt(SiteArgs.ResultOk));
+        Assert.False(preview.Data.Has("preview.token"));
+        Assert.True(preview.Data.GetInt(SiteArgs.ResultPropsRisk) >= 1);
+        Assert.False(string.IsNullOrWhiteSpace(preview.Data.GetString(SiteArgs.ResultPropsRiskNote)));
+        Assert.False(string.IsNullOrWhiteSpace(preview.Data.GetString(SiteArgs.ResultRefusal)));
+
+        var commit = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.False(commit.Ok);
+        Assert.Empty(f.World.Written);
+        Assert.True(f.Props.Live.ContainsKey(chestId));
+    }
+
+    [Fact]
+    public async Task Protected_boundary_blocks_site_preview_and_commit_even_when_only_supports_reach_it()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        // Ground at y=27 -> supports drop through y=28..29
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 27, z)] = Voxel.Of(Dirt);
+
+        // Non-admin builder touching a neighbor's base at y=28 (only the supports enter the neighbor's base!)
+        f.Permissions.Nodes[Player1.Value].Clear();
+        f.Permissions.Grant(Player1, ShaperNodes.Use, ShaperNodes.Bases, ShaperNodes.Props);
+        f.Guard.Bases.Add(new TouchedBase("Neighbor's Cellar", new CellBox(50, 25, 50, 10, 4, 10), false, "You can't build in Neighbor's Cellar."));
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.False(preview.Data.Has("preview.token"));
+        Assert.Contains("Neighbor's Cellar", preview.Data.GetString(SiteArgs.ResultRefusal));
+
+        var commit = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50");
+        Assert.False(commit.Ok);
+        Assert.Empty(f.World.Written);
+    }
+
+    [Fact]
+    public async Task Cliff_beyond_depth_cap_reports_unsupported_span_and_refuses_commit()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        // Half on cliff ledge (x <= 51 at y=29), half overhanging deep canyon (x >= 52 ground down at y=15)
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+        {
+            int groundY = x <= 51 ? 29 : 15;
+            f.World.Cells[new CellPos(x, groundY, z)] = Voxel.Of(Dirt);
+        }
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=4", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.False(preview.Data.Has("preview.token"));
+        Assert.True(preview.Data.GetInt(SiteArgs.ResultUnsupported) > 0);
+        Assert.False(string.IsNullOrWhiteSpace(preview.Data.GetString(SiteArgs.ResultUnsupportedNote)));
+        Assert.Equal("Depth", preview.Data.GetString(SiteArgs.ResultRefusalCode));
+
+        var commit = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=4", $"site.material={Stone}", "at=50,30,50");
+        Assert.False(commit.Ok);
+        Assert.Empty(f.World.Written);
+    }
+
+    [Fact]
+    public async Task Preview_and_commit_agree_at_multiple_anchors_and_rotations_with_props()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(includeChair: true);
+        f.FillSlopedGarden(50, 30, 50);
+        f.FillSlopedGarden(80, 35, 80);
+
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+
+        // Anchor 1 (unrotated)
+        var p1 = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(p1.Ok && p1.Data!.GetInt(SiteArgs.ResultOk) == 1, p1.Text);
+        var planned1 = f.World.Plans[^1];
+        Assert.Empty(f.World.Written);
+        var a1 = await f.Run("paste", "at=50,30,50", "preview.token=" + p1.Data.GetString("preview.token"));
+        Assert.True(a1.Ok, a1.Text);
+        Assert.Equal(planned1.Writes.Count, f.World.Written.Count);
+        foreach (var w in planned1.Writes)
+            Assert.Equal(w.After!.Value, f.World.Cells[w.Cell]);
+        Assert.Single(f.Props.Placements);
+        Assert.Equal(planned1.Props[0].Position, f.Props.Placements[0].Position);
+
+        // Rotate 90 degrees and place at Anchor 2
+        f.World.Written.Clear();
+        Assert.True((await f.Run("rotate", "90")).Ok);
+        var p2 = await f.RunFlags("paste", RequestFlags.Preview, "at=80,35,80");
+        Assert.True(p2.Ok && p2.Data!.GetInt(SiteArgs.ResultOk) == 1, p2.Text);
+        var planned2 = f.World.Plans[^1];
+        var a2 = await f.Run("paste", "at=80,35,80", "preview.token=" + p2.Data.GetString("preview.token"));
+        Assert.True(a2.Ok, a2.Text);
+        Assert.Equal(planned2.Writes.Count, f.World.Written.Count);
+        foreach (var w in planned2.Writes)
+            Assert.Equal(w.After!.Value, f.World.Cells[w.Cell]);
+        Assert.Equal(2, f.Props.Placements.Count);
+        Assert.Equal(planned2.Props[0].Position, f.Props.Placements[1].Position);
+    }
+
+    [Fact]
+    public async Task Legacy_pastes_and_old_clips_remain_unchanged()
+    {
+        var f = new SiteFixture();
+        await f.Select(10, 20, 10, 11, 20, 10);
+        f.World.Cells[new CellPos(10, 20, 10)] = Voxel.Of(Wood, 0);
+        // (11,20,10) is air
+        Assert.True((await f.Run("copy")).Ok);
+
+        // Destination has existing blocks at (30,20,30) and (31,20,30)
+        f.World.Cells[new CellPos(30, 20, 30)] = Voxel.Of(Stone, 0);
+        f.World.Cells[new CellPos(31, 20, 30)] = Voxel.Of(Dirt);
+
+        // Legacy merge=yes keeps existing stone
+        var merged = await f.Run("paste", "at=30,20,30", "merge=yes");
+        Assert.True(merged.Ok, merged.Text);
+        Assert.Equal(0, f.World.SitePlanCalls);
+        Assert.Equal(Voxel.Of(Stone, 0), f.World.Cells[new CellPos(30, 20, 30)]);
+
+        // Legacy air=yes overwrites both stone and dirt (air erases (31,20,30))
+        var full = await f.Run("paste", "at=30,20,30", "air=yes");
+        Assert.True(full.Ok, full.Text);
+        Assert.Equal(0, f.World.SitePlanCalls);
+        Assert.Equal(Voxel.Of(Wood, 0), f.World.Cells[new CellPos(30, 20, 30)]);
+        Assert.Equal(Voxel.Air, f.World.Cells[new CellPos(31, 20, 30)]);
+
+        // Even when clipboard has site metadata, explicit site=no runs legacy paste
+        Assert.True((await f.Run("site", "auto")).Ok);
+        var optOut = await f.Run("paste", "site=no", "at=35,20,35");
+        Assert.True(optOut.Ok, optOut.Text);
+        Assert.Equal(0, f.World.SitePlanCalls);
+    }
+
+    [Fact]
+    public async Task Failed_history_capture_is_harmless_and_changes_nothing()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(includeChair: true);
+        f.FillSlopedGarden(50, 30, 50);
+        f.World.CanRetainHistory = false;
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.Equal("History", preview.Data.GetString(SiteArgs.ResultRefusalCode));
+
+        var commit = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.False(commit.Ok);
+        Assert.Empty(f.World.Written);
+        Assert.Empty(f.Props.Placements);
+    }
+
+    [Fact]
+    public async Task Single_undo_reverses_all_site_work_and_rebuild_produces_identical_plan()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(includeChair: true);
+        f.FillSlopedGarden(50, 30, 50);
+        f.World.Cells[new CellPos(52, 31, 51)] = Voxel.Of(Dirt); // doorway dirt
+        var beforeCells = new Dictionary<CellPos, Voxel>(f.World.Cells);
+        int propsBefore = f.Props.Live.Count;
+
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+
+        var p1 = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(p1.Ok && p1.Data!.GetInt(SiteArgs.ResultOk) == 1, p1.Text);
+        string planId1 = p1.Data.GetString(SiteArgs.ResultPlanId);
+        var a1 = await f.Run("paste", "at=50,30,50", "preview.token=" + p1.Data.GetString("preview.token"));
+        Assert.True(a1.Ok, a1.Text);
+        var afterFirst = new Dictionary<CellPos, Voxel>(f.World.Cells);
+        Assert.Equal(propsBefore + 1, f.Props.Live.Count);
+
+        // Single undo restores every voxel AND removes the placed prop
+        var undo = await f.Run("undo");
+        Assert.True(undo.Ok, undo.Text);
+        Assert.Equal(propsBefore, f.Props.Live.Count);
+        foreach (var (cell, val) in beforeCells)
+            Assert.Equal(val, f.World.Cells.GetValueOrDefault(cell));
+        foreach (var (cell, val) in f.World.Cells)
+            if (val != Voxel.Air)
+                Assert.Equal(beforeCells.GetValueOrDefault(cell), val);
+
+        // Rebuild produces the EXACT same plan ID and world state
+        var p2 = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(p2.Ok && p2.Data!.GetInt(SiteArgs.ResultOk) == 1, p2.Text);
+        Assert.Equal(planId1, p2.Data.GetString(SiteArgs.ResultPlanId));
+        var a2 = await f.Run("paste", "at=50,30,50", "preview.token=" + p2.Data.GetString("preview.token"));
+        Assert.True(a2.Ok, a2.Text);
+        foreach (var (cell, val) in afterFirst)
+            Assert.Equal(val, f.World.Cells.GetValueOrDefault(cell));
+    }
+
+    [Fact]
+    public async Task Second_player_edit_between_preview_and_confirm_rejects_stale_commit_cleanly()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50);
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(preview.Ok && preview.Data!.GetInt(SiteArgs.ResultOk) == 1, preview.Text);
+        string token = preview.Data.GetString("preview.token");
+
+        // Player 2 places a block in the doorway between Player 1's preview and confirm
+        f.World.Cells[new CellPos(52, 31, 51)] = Voxel.Of(Dirt);
+        f.World.Written.Clear();
+
+        var commit = await f.Run("paste", "at=50,30,50", "preview.token=" + token);
+        Assert.False(commit.Ok);
+        Assert.Empty(f.World.Written);
+        // Player 2's edit is completely preserved!
+        Assert.Equal(Voxel.Of(Dirt), f.World.Cells[new CellPos(52, 31, 51)]);
+    }
+
+    [Fact]
+    public async Task Survival_unlocks_and_material_costs_apply_to_structure_and_supports_and_refund_on_failure()
+    {
+        var bank = new SimpleSiteMaterialBank();
+        bank.Unlocked[Wood] = true;
+        bank.Unlocked[Stone] = false; // Locked support material!
+        bank.Stock[Wood] = 500;
+        bank.Stock[Stone] = 500;
+
+        var f = new SiteFixture(bank);
+        f.Settings.RequireMaterials = true;
+        f.Settings.AdminsBuildFree = false;
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50);
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+
+        // Locked support material blocks preview & commit without charging
+        var lockedPreview = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(lockedPreview.Ok, lockedPreview.Text);
+        Assert.Equal(1, lockedPreview.Data!.GetInt(SiteArgs.ResultBlocked));
+        var lockedCommit = await f.Run("paste", "at=50,30,50");
+        Assert.False(lockedCommit.Ok);
+        Assert.Equal(500, bank.Stock[Wood]);
+        Assert.Equal(500, bank.Stock[Stone]);
+
+        // Unlock Stone, verify exact deduction of both Wood (structure) and Stone (supports)
+        bank.Unlocked[Stone] = true;
+        var okPreview = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(okPreview.Ok && okPreview.Data!.GetInt(SiteArgs.ResultOk) == 1, okPreview.Text);
+        var plan = f.World.Plans[^1];
+        int expectedWood = plan.Materials[Wood];
+        int expectedStone = plan.Materials[Stone];
+        Assert.True(expectedWood > 0 && expectedStone > 0);
+
+        var okCommit = await f.Run("paste", "at=50,30,50", "preview.token=" + okPreview.Data.GetString("preview.token"));
+        Assert.True(okCommit.Ok, okCommit.Text);
+        Assert.Equal(500 - expectedWood, bank.Stock[Wood]);
+        Assert.Equal(500 - expectedStone, bank.Stock[Stone]);
+
+        // If Apply fails mid-way with 0 writes, survival charge is refunded in full!
+        f.FillSlopedGarden(70, 30, 70);
+        var failPreview = await f.RunFlags("paste", RequestFlags.Preview, "at=70,30,70");
+        Assert.True(failPreview.Ok && failPreview.Data!.GetInt(SiteArgs.ResultOk) == 1, failPreview.Text);
+        long woodBefore = bank.Stock[Wood], stoneBefore = bank.Stock[Stone];
+        f.World.BeforeApply = () => f.World.Cells[new CellPos(72, 31, 71)] = Voxel.Of(Dirt);
+        var failCommit = await f.Run("paste", "at=70,30,70", "preview.token=" + failPreview.Data.GetString("preview.token"));
+        f.World.BeforeApply = null;
+        Assert.False(failCommit.Ok);
+        Assert.Equal(woodBefore, bank.Stock[Wood]);
+        Assert.Equal(stoneBefore, bank.Stock[Stone]);
+    }
+
+    [Fact]
+    public async Task Loot_chest_suppression_failure_rolls_back_site_edit_and_refunds_materials()
+    {
+        var bank = new SimpleSiteMaterialBank();
+        bank.Unlocked[Wood] = true;
+        bank.Stock[Wood] = 200;
+
+        var f = new SiteFixture(bank);
+        f.Settings.RequireMaterials = true;
+        f.Settings.AdminsBuildFree = false;
+        await f.CopyCottageWithYardApron();
+        // Add a world loot chest inside the cottage before re-copying
+        var lootId = new EntityId(88);
+        var lootPos = new WorldPosition(12.5 * 0.5, 21.0 * 0.5, 12.5 * 0.5);
+        f.Props.Live[lootId] = SitePropsBackendFake.MakeProp(lootId, SitePropsBackendFake.LootChestGuid, "LootChest_Gold", lootPos);
+        f.Props.Colliders[lootId] = new WorldAabb(
+            new(lootPos.X - 0.15, lootPos.Y, lootPos.Z - 0.15),
+            new(lootPos.X + 0.15, lootPos.Y + 0.4, lootPos.Z + 0.15));
+        await f.Select(10, 20, 10, 14, 23, 14);
+        Assert.True((await f.Run("copy")).Ok);
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 29, z)] = Voxel.Of(Dirt);
+
+        f.Props.SuppressLootResult = false; // Simulate loot suppression failure!
+        var commit = await f.Run("paste", "site=yes", "site.clear=auto", "site.support=none", "at=50,30,50");
+        Assert.False(commit.Ok);
+        // Single site undo reversed voxels AND prop, and survival wood was refunded!
+        Assert.Equal(Voxel.Air, f.World.Cells.GetValueOrDefault(new CellPos(51, 30, 51)));
+        Assert.Equal(200, bank.Stock[Wood]);
+    }
+
+    [Fact]
+    public async Task Site_blueprint_save_protects_old_v1_readers_and_round_trips_site_masks()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        Assert.True((await f.Run("site", "auto", "drop=5", $"material={Stone}")).Ok);
+
+        // Save clipboard with site metadata -> emits KLSITE v1 package
+        var save = await f.Run("schem", "save", "garden_hut", "clipboard=yes");
+        Assert.True(save.Ok, save.Text);
+        Assert.True(f.Services.Schematics.TryGet(Player1, "garden hut", out var savedBytes));
+        Assert.True(SchematicSitePackage.IsPackage(savedBytes));
+
+        // Old Kiln.Schematic.FromBytes and SchematicHeaders.Read MUST refuse instead of doing a full-box erase!
+        Assert.Throws<InvalidDataException>(() => Schematic.FromBytes(savedBytes));
+        using (var ms = new MemoryStream(savedBytes, writable: false))
+            Assert.Throws<InvalidDataException>(() => SchematicHeaders.Read(ms));
+
+        // Clear clipboard, load back, and verify site placement works identically!
+        f.Pipe.Forget(Player1);
+        var load = await f.Run("schem", "load", "garden_hut");
+        Assert.True(load.Ok, load.Text);
+
+        f.FillSlopedGarden(50, 30, 50);
+        f.World.Cells[new CellPos(50, 30, 50)] = Voxel.Of(Dirt); // exterior garden cell
+        var commit = await f.Run("paste", "at=50,30,50");
+        Assert.True(commit.Ok, commit.Text);
+        Assert.Equal(Voxel.Of(Dirt), f.World.Cells[new CellPos(50, 30, 50)]); // exterior untouched
+        Assert.Equal(Voxel.Of(Stone, 0), f.World.Cells[new CellPos(53, 28, 51)]); // support grown!
+
+        // Legacy blueprint save WITHOUT site metadata still emits standard .kschem v1
+        Assert.True((await f.Run("site", "reset")).Ok);
+        var plainSave = await f.Run("schem", "save", "plain_hut", "clipboard=yes");
+        Assert.True(plainSave.Ok, plainSave.Text);
+        Assert.True(f.Services.Schematics.TryGet(Player1, "plain hut", out var plainBytes));
+        Assert.False(SchematicSitePackage.IsPackage(plainBytes));
+        var legacyRead = Schematic.FromBytes(plainBytes);
+        Assert.Equal(5, legacyRead.SizeX);
+    }
+
+    [Fact]
+    public async Task Site_command_supports_authoring_reset_export_and_bounded_import()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+
+        Assert.True((await f.Run("site", "status")).Ok);
+        Assert.True((await f.Run("site", "clear", "enclosed")).Ok);
+        Assert.True((await f.Run("site", "support", "corners", "drop=4", $"material={Stone}")).Ok);
+        Assert.True((await f.Run("site", "replacebuildings", "yes")).Ok);
+
+        var exported = await f.Run("site", "export");
+        Assert.True(exported.Ok, exported.Text);
+        string metaB64 = exported.Data!.GetString(SiteArgs.MetaPayload);
+        Assert.False(string.IsNullOrEmpty(metaB64));
+
+        // Reset removes site metadata
+        Assert.True((await f.Run("site", "reset")).Ok);
+        var clipAfterReset = ((ClipboardStore)f.Pipe.StateOf(Player1).Clipboard!).Value!;
+        Assert.Null(clipAfterReset.Site);
+
+        // Import via chunked upload payload restores site metadata
+        byte[] rawJson = Convert.FromBase64String(metaB64);
+        f.Pipe.StateOf(Player1).Extra[ShaperServer.PayloadKey(99)] = rawJson;
+        var imported = await f.SubmitRaw(Player1, "site", new ShaperArgs().Set("#0", "import"), payload: 99);
+        Assert.True(imported.Ok, imported.Text);
+        var clipAfterImport = ((ClipboardStore)f.Pipe.StateOf(Player1).Clipboard!).Value!;
+        Assert.NotNull(clipAfterImport.Site);
+        Assert.Equal(4, clipAfterImport.Site!.MaxDepth);
+        Assert.Equal(Stone, clipAfterImport.Site.SupportMaterial);
+        Assert.True(clipAfterImport.Site.ReplaceBuildings);
+
+        // Bad metadata import fails closed
+        f.Pipe.StateOf(Player1).Extra[ShaperServer.PayloadKey(100)] = System.Text.Encoding.UTF8.GetBytes("""{"format":"wrong","version":99}""");
+        var badImport = await f.SubmitRaw(Player1, "site", new ShaperArgs().Set("#0", "import"), payload: 100);
+        Assert.False(badImport.Ok);
+    }
+
+    [Fact]
+    public async Task Terrain_exclusion_keeps_destination_terrain_and_builds_structure_only()
+    {
+        var f = new SiteFixture();
+        // Copy a 3x2x3 area with dirt at y=0 (terrain) and wood at y=1 (building)
+        for (int z = 10; z <= 12; z++)
+        for (int x = 10; x <= 12; x++)
+        {
+            f.World.Cells[new CellPos(x, 20, z)] = Voxel.Of(Dirt);
+            f.World.Cells[new CellPos(x, 21, z)] = Voxel.Of(Wood, 0);
+        }
+        await f.Select(10, 20, 10, 12, 21, 12);
+        Assert.True((await f.Run("copy")).Ok);
+
+        // Destination has existing Stone terrain at y=30 (must stay untouched when terrain=no!)
+        const byte DestinationSoil = 5;
+        for (int z = 50; z <= 52; z++)
+        for (int x = 50; x <= 52; x++)
+            f.World.Cells[new CellPos(x, 30, z)] = Voxel.Of(DestinationSoil);
+
+        var commit = await f.Run("paste", "site=yes", "site.clear=none", "site.support=none", "terrain=no", "at=50,30,50");
+        Assert.True(commit.Ok, commit.Text);
+        // Destination terrain at y=30 was NOT overwritten by copied dirt!
+        Assert.Equal(Voxel.Of(DestinationSoil), f.World.Cells[new CellPos(51, 30, 51)]);
+        // Building block layer at y=31 WAS placed!
+        Assert.Equal(Voxel.Of(Wood, 0), f.World.Cells[new CellPos(51, 31, 51)]);
+    }
+
+    [Fact]
+    public async Task Site_paste_refuses_temporary_scaled_props_and_unmeasured_prop_bounds_fail_closed()
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(includeChair: true);
+        f.FillSlopedGarden(50, 30, 50);
+
+        // 1. Temporary site paste refused (never silently writes kept voxels)
+        var tempRefused = await f.RunFlags("paste", RequestFlags.Temporary, "site=yes", "at=50,30,50");
+        Assert.False(tempRefused.Ok);
+        Assert.Empty(f.World.Written);
+
+        // 2. Unmeasured prop bounds (e.g., stripped untrusted prop bounds) fail closed with props=yes, succeed with props=no
+        var store = (ClipboardStore)f.Pipe.StateOf(Player1).Clipboard!;
+        var clipNoBounds = store.Value!.WithPropBounds(null);
+        Assert.True(store.TrySet(clipNoBounds, store.Offset));
+
+        var previewNoBounds = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(previewNoBounds.Ok, previewNoBounds.Text);
+        Assert.Equal(1, previewNoBounds.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.Equal("PropBounds", previewNoBounds.Data.GetString(SiteArgs.ResultRefusalCode));
+
+        var commitNoBounds = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "at=50,30,50");
+        Assert.False(commitNoBounds.Ok);
+        Assert.Empty(f.World.Written);
+
+        // With props=no, the structure + supports place cleanly!
+        var commitPropsOff = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=6", $"site.material={Stone}", "props=no", "at=50,30,50");
+        Assert.True(commitPropsOff.Ok, commitPropsOff.Text);
+        Assert.Empty(f.Props.Placements);
+
+        // 3. Scaled prop refused when props=yes
+        var scaledCells = new KilnShaper.Core.Cell[1] { KilnShaper.Core.Cell.Of(Wood, 0) };
+        var scaledProp = new PropRecord(SitePropsBackendFake.ChairGuid, new Vector3(0.5f, 0.5f, 0.5f), 0, Scale: 2.0f);
+        var scaledClip = new CellClipboard(1, 1, 1, scaledCells, [scaledProp])
+            .WithPropBounds([new SitePropBounds(0, 0, 0, 0.5, 0.5, 0.5)]);
+        Assert.True(store.TrySet(scaledClip, null));
+        var scaledRefused = await f.Run("paste", "site=yes", "site.clear=none", "site.support=none", "at=60,30,60");
+        Assert.False(scaledRefused.Ok);
+        Assert.Equal(RefusalCode.BadArguments, scaledRefused.Code);
+    }
+
+    private sealed class SimpleSiteMaterialBank : IMaterialBank
+    {
+        public bool Available => true;
+        public Dictionary<byte, bool> Unlocked { get; } = [];
+        public Dictionary<byte, long> Stock { get; } = [];
+
+        public double CostMultiplier(EntityId player) => 1.0;
+        public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) =>
+            materials.ToDictionary(m => m, m => Unlocked.TryGetValue(m, out var ok) ? (bool?)ok : false);
+
+        public bool TryResolveItem(byte material, string? language, out ItemId item, out string name)
+        {
+            item = new ItemId(1000u + material);
+            name = material == Wood ? "Wood Block" : material == Stone ? "Stone Block" : $"Mat {material}";
+            return material != 0;
+        }
+
+        public MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements)
+        {
+            var missing = new List<MaterialShortage>();
+            foreach (var r in requirements)
+            {
+                long have = Stock.GetValueOrDefault(r.Material);
+                if (have < r.Required) missing.Add(new(r.Material, r.Item, r.Name, r.Required, have));
+            }
+            return new(missing.Count == 0, missing);
+        }
+
+        public Task<MaterialChargeOutcome> ChargeAsync(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements, string? language)
+        {
+            var check = CheckStock(player, box, admin, requirements);
+            if (!check.Ok) return Task.FromResult(MaterialChargeOutcome.Short(check.Missing));
+            foreach (var r in requirements) Stock[r.Material] -= r.Required;
+            var payment = new MaterialPayment(requirements, () =>
+            {
+                long total = 0;
+                foreach (var r in requirements) { Stock[r.Material] = Stock.GetValueOrDefault(r.Material) + r.Required; total += r.Required; }
+                return Task.FromResult(new MaterialRefundOutcome(true, total, 0));
+            });
+            return Task.FromResult(MaterialChargeOutcome.Charged(payment));
+        }
+    }
+}

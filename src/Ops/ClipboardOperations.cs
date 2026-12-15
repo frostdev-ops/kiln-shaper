@@ -8,6 +8,7 @@ using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Site;
 using SCellPos = KilnShaper.Core.CellPos;
 using SCellBox = KilnShaper.Core.CellBox;
 using SPasteMode = KilnShaper.Core.Clipboard.PasteMode;
@@ -75,6 +76,21 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         refusal = null;
         try
         {
+            if (ActionFor(ctx.Args) == "paste")
+            {
+                var pending = Pending(ctx);
+                CellClipboard? clip = pending is null ? Source(ctx) : null;
+                bool isSite = pending is not null
+                    ? (ctx.Args.Has(SiteArgs.Site) ? ClipboardArgs.Bool(ctx.Args, SiteArgs.Site, false) : pending.HasSite || SiteArgs.IsSiteMode(ctx.Args, null))
+                    : SiteArgs.IsSiteMode(ctx.Args, clip);
+                if (isSite)
+                {
+                    var size = pending?.Bounds ?? clip!.Bounds;
+                    var offset = pending is not null ? pending.Offset : SourceOffset(ctx);
+                    int propCount = pending?.Props.Length ?? clip!.Props.Length;
+                    return SitePasteRunner.Footprint(ctx, Id, clip, size, offset, propCount, ClipboardRevision(ctx), out refusal);
+                }
+            }
             Work prepared;
             if (!ctx.PreviewOnly && ctx.Args.Get("preview.token") is { } token)
             {
@@ -225,13 +241,29 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     /// <param name="Props">Its props (local cell coordinates).</param>
     /// <param name="Offset">Its copy offset, if any.</param>
     /// <param name="Cells">Makes the whole clipboard (thread-safe, once).</param>
-    protected sealed record PendingSource(SCellBox Bounds, PropRecord[] Props, SCellPos? Offset, Func<CellClipboard> Cells);
+    protected sealed record PendingSource(SCellBox Bounds, PropRecord[] Props, SCellPos? Offset, Func<CellClipboard> Cells, bool HasSite = false);
 
     /// <summary>A paste source whose cells can wait (a blueprint not decoded yet), or null to use <see cref="Source"/>.</summary>
     protected virtual PendingSource? Pending(OperationContext ctx) => null;
 
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
+        if (ActionFor(ctx.Args) == "paste")
+        {
+            var pending = Pending(ctx);
+            CellClipboard? clip = pending is null ? Source(ctx) : null;
+            bool isSite = pending is not null
+                ? (ctx.Args.Has(SiteArgs.Site) ? ClipboardArgs.Bool(ctx.Args, SiteArgs.Site, false) : pending.HasSite || SiteArgs.IsSiteMode(ctx.Args, null))
+                : SiteArgs.IsSiteMode(ctx.Args, clip);
+            if (isSite)
+            {
+                var sourceClip = clip ?? await ctx.OffTick("shaper.site.decode", _ => pending!.Cells());
+                var offset = pending is not null ? pending.Offset : SourceOffset(ctx);
+                try { return await SitePasteRunner.RunAsync(ctx, Id, sourceClip, offset, Props, ClipboardRevision(ctx)); }
+                catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException or KilnUnavailableException or NotSupportedException or TimeoutException or BuildException)
+                { return Refusal(e, ctx.Language); }
+            }
+        }
         if (!work.TryGetValue(ctx, out var w))
         {
             Footprint(ctx, out var refused);
@@ -267,6 +299,16 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     asked = KernelOperation.Volume(w.ReadBox, raw, asks);
                 }
                 var records = w.Originals.Select(p => ClipboardProps.Record(ctx, p)).ToArray();
+                Dictionary<ulong, WorldAabb>? measuredColliders = null;
+                if (w.Action is "copy" or "cut" or "save" && w.Originals.Length > 0 && Props is ISitePropBoundsProvider boundsProvider)
+                {
+                    measuredColliders = new Dictionary<ulong, WorldAabb>(w.Originals.Length);
+                    foreach (var orig in w.Originals)
+                        if (boundsProvider.MeasureCollider(orig.Entity) is { } box)
+                            measuredColliders[orig.Entity.Value] = box;
+                }
+                double cellSize = ctx.World.CellSize;
+                var selectionLowCorner = ctx.Selection is { } selBox ? ctx.World.CornerOf(selBox.Bounds.Min) : default;
                 var selection = ctx.Selection is { } held ? KernelOperation.CoreOf(held) : null;
                 var readBox = w.ReadBox;
                 var (captured, edit, planned, source) = await ctx.OffTick("shaper.clipboard", cancel =>
@@ -285,6 +327,27 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                         case "paste": e = CoreClipboardOps.Paste(volume, src!, w.Step, w.Mode, w.Air); break;
                         case "stack": e = CoreClipboardOps.Stack(volume, selection!, w.Step, w.Count, records, w.Air); break;
                         case "move": e = CoreClipboardOps.Move(volume, selection!, w.Step, records, w.Air); break;
+                    }
+                    if (c is not null && c.Props.Length > 0 && measuredColliders is not null)
+                    {
+                        var propBounds = new SitePropBounds[c.Props.Length];
+                        bool allMeasured = true;
+                        for (int i = 0; i < c.Props.Length; i++)
+                        {
+                            var pr = c.Props[i];
+                            if (!measuredColliders.TryGetValue(pr.SourceId, out var worldBox)) { allMeasured = false; break; }
+                            var local = new SitePropBounds(
+                                worldBox.Min.X - selectionLowCorner.X,
+                                worldBox.Min.Y - selectionLowCorner.Y,
+                                worldBox.Min.Z - selectionLowCorner.Z,
+                                worldBox.Max.X - selectionLowCorner.X,
+                                worldBox.Max.Y - selectionLowCorner.Y,
+                                worldBox.Max.Z - selectionLowCorner.Z)
+                                .ExpandedToInclude(pr.Position.X * cellSize, pr.Position.Y * cellSize, pr.Position.Z * cellSize);
+                            if (!local.Valid) { allMeasured = false; break; }
+                            propBounds[i] = local;
+                        }
+                        if (allMeasured) c = c.WithPropBounds(propBounds);
                     }
                     cancel.ThrowIfCancellationRequested();
                     return (c, e, e is null ? null : KernelPlan.From(e.Cells, readBox), src);

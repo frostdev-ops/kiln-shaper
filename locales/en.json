@@ -1726,6 +1726,10 @@
       "usage": "rotate <90|180|270>",
       "bad_turn": "Turn by 90, 180 or 270 degrees."
     },
+    "site": {
+      "name": "Site",
+      "usage": "site status|auto|clear <auto|enclosed|none|add|remove>|support <perimeter|all|corners|none|add|remove>|drop <0-256>|material <mat>|replacebuildings <yes|no>|reset|export|import"
+    },
     "schem": {
       "name": "Blueprint",
       "usage": "blueprint list|save <name> [terrain=no] [props=no]|load <name or code>|paste <name>|pull <name> [library]",
@@ -3216,6 +3220,131 @@
         "no_teleport": "Disable fast travel",
         "hiding_note": "Hiding an altar doesn't remove it from players who have already seen it until they leave its range or join again."
       }
+    }
+  },
+  "site": {
+    "errors": {
+      "apply_failed": "The site placement could not be applied.",
+      // {0} reason, {1} applied cells, {2} placed props
+      "apply_partial": "{0} Partial changes remain ({1:N0} cells, {2:N0} objects); use Undo to revert.",
+      // {0} reason, {1} unverified cell count
+      "apply_unverified": "{0} {1:N0} cells could not be read back; inspect the area or use Undo before retrying.",
+      "bad_action": "Say what to do: status, auto, clear, support, drop, material, replacebuildings, reset, export or import.",
+      "bad_clear_preset": "Choose a clearance mode: auto, enclosed or none.",
+      // {0} min drop, {1} max drop
+      "bad_drop": "Drop depth must be between {0} and {1} cells.",
+      "bad_local_cell": "Give a local cell coordinate like 1,2,3 (or x,z for a floor support).",
+      // {0} typed material name
+      "bad_material": "Unknown support material \"{0}\".",
+      "bad_support_preset": "Choose a support mode: perimeter, all, corners or none.",
+      "box_outside": "That box does not overlap the clipboard.",
+      // {0} {1} {2} local cell coordinates
+      "cell_outside": "Cell ({0}, {1}, {2}) is outside the clipboard.",
+      "cell_outside_clipboard": "That cell is outside the clipboard.",
+      // {0} {1} {2} local cell coordinates
+      "clearance_needs_included_air": "Cell ({0}, {1}, {2}) must be included air to mark for clearance.",
+      "export_too_large": "This site metadata is too large to send in one reply; save it as a Blueprint instead.",
+      "import_empty": "Provide site metadata to import.",
+      // {0} {1} {2} local cell coordinates
+      "mask_overlap": "Cell ({0}, {1}, {2}) cannot be both clearance and support.",
+      "mask_size": "Site masks must match the blueprint dimensions.",
+      "metadata_checksum": "Site metadata checksum does not match the blueprint.",
+      "metadata_invalid": "The site metadata is invalid.",
+      "metadata_mask_invalid": "The site mask encoding is invalid.",
+      "metadata_size_mismatch": "The site metadata size does not match the blueprint.",
+      "metadata_too_large": "The site metadata is empty or too large.",
+      "metadata_version": "Unsupported site metadata version.",
+      "package_framing": "The site blueprint package is incomplete or has extra bytes.",
+      "package_not_supported": "This is not a supported site blueprint package.",
+      "preview_stale": "The world changed after this site preview. Preview again before confirming.",
+      "scaled_props_unsupported": "Site fit cannot place resized objects yet. Turn off objects (props=no) or use normal paste.",
+      // {0} {1} {2} local cell coordinates
+      "support_needs_floor_solid": "Cell ({0}, {1}, {2}) must be an included solid bottom-layer floor cell to carry a support.",
+      "support_needs_material": "Choose a support material before marking supports.",
+      "temporary_unsupported": "Site fit cannot be temporary. Turn off Temporary to place it.",
+      "world_unsupported": "Site placement is not available on this server."
+    },
+    "ops": {
+      // {0} total cells applied, {1} objects placed, {2} support cells, {3} cleared cells
+      "applied": "Placed site: {0:N0} cells ({2:N0} support, {3:N0} cleared) and {1:N0} objects.",
+      // {0} bytes exported
+      "exported": "Exported site metadata ({0:N0} bytes).",
+      // {0} clearance cells, {1} support points, {2} max drop
+      "imported": "Imported site settings: {0:N0} clearance cells, {1:N0} support points, max drop {2}.",
+      "no": "no",
+      "none": "none",
+      "reset": "Cleared site settings on the clipboard. Paste will use ordinary mode until site fit is enabled again.",
+      // {0} clearance cells, {1} support points, {2} max drop, {3} support material, {4} replace buildings yes/no
+      "status": "Site settings: {0:N0} clearance cells, {1:N0} support points, max drop {2}, support material {3}, replace buildings {4}.",
+      "status_off": "No site settings on the clipboard. Use //site auto or enable Site fit in Copy & Paste.",
+      // {0} clearance cells, {1} support points, {2} max drop
+      "updated": "Updated site settings: {0:N0} clearance cells, {1:N0} support points, max drop {2}.",
+      "yes": "yes"
+    },
+    "overlay": {
+      "add": "ADD",
+      "blocked": "BLOCKED",
+      "clear": "CLEAR",
+      "prop_risk": "PROP BLOCKED",
+      // {0} support drop depth in cells
+      "support_drop": "SUP -{0}"
+    },
+    "panel": {
+      // {0} confirm key
+      "apply_site": "Place site ({0})",
+      // {0} confirm key, {1} material cost summary
+      "apply_with_cost": "Place site ({0}) · {1}",
+      "clear_auto": "Interior & doors",
+      "clear_enclosed": "Rooms only",
+      "clear_none": "None",
+      "clearance_heading": "Interior clearance",
+      "confirm_blocked": "Site fit (Blocked)",
+      // {0} cost summary
+      "confirm_cost": "Site fit · {0}",
+      "confirm_free": "Site fit · Free",
+      // {0} deepest drop depth in cells
+      "deepest_column": "Deepest support column: {0} cells",
+      "exterior_safe_note": "Exterior air is left untouched by default. Only marked interior rooms and supports change.",
+      // {0} W,H,D footprint, {1} additions, {2} clearances, {3} supports
+      "footprint": "Footprint: {0} · +{1:N0} add · -{2:N0} clear · {3:N0} support",
+      "heading": "Site fit",
+      "include_terrain": "Include terrain blocks",
+      "legacy_note": "Off uses ordinary paste (Replace or Merge) with no automatic supports.",
+      // {0} material bill summary
+      "material_bill": "Material bill: {0}",
+      "max_drop": "Max support drop (cells)",
+      "mode_legacy": "Ordinary paste",
+      "mode_site": "Site fit",
+      "pick_support_material": "Pick a support material",
+      // {0} count, {1} description of obstructing props
+      "props_risk": "Props at risk ({0}): {1}",
+      // {0} exact refusal message
+      "refusal_reason": "Blocked: {0}",
+      "replace_buildings": "Allow replacing existing buildings",
+      "reset": "Reset site fit",
+      "summary_heading": "Site preview",
+      "support_all": "Full floor",
+      "support_corners": "Corners",
+      // {0} chosen material name
+      "support_material_label": "Support: {0}",
+      "support_none": "None",
+      "support_perimeter": "Perimeter",
+      "support_picker_caption": "SUPPORT MATERIAL",
+      "supports_heading": "Floor supports",
+      "toggle": "Fit build to site (supports & selective clearance)",
+      // {0} explanation of unsupported columns
+      "unsupported_span": "Unsupported span: {0}"
+    },
+    "preview": {
+      // {0} exact refusal text
+      "blocked_summary": "Site blocked: {0}",
+      "box_label": "Site fit",
+      // {0} prop name, {1} {2} {3} cell coordinates
+      "prop_at_cell": "{0} at ({1}, {2}, {3})",
+      // {0} additions, {1} clearances, {2} supports, {3} props
+      "ready_summary": "Site ready: {0:N0} added, {1:N0} cleared, {2:N0} support cells, {3:N0} objects.",
+      // {0} unsupported column count, {1} deepest tested drop
+      "unsupported_span": "{0:N0} floor columns have no bearing ground within {1} cells."
     }
   }
 }

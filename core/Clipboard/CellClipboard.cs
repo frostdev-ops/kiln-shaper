@@ -40,6 +40,8 @@ public sealed class CellClipboard
     private readonly bool[] included;
     private readonly PropRecord[] props;
     private readonly bool mirrored;
+    private readonly ClipboardSite? site;
+    private readonly SitePropBounds[]? propBounds;
     /// <summary>Local zero-origin bounds.</summary>
     public CellBox Bounds { get; }
     /// <summary>Read-only dense cell span in Kiln order.</summary>
@@ -48,6 +50,10 @@ public sealed class CellClipboard
     public ReadOnlySpan<bool> Included => included;
     /// <summary>Read-only local props.</summary>
     public ReadOnlySpan<PropRecord> Props => props;
+    /// <summary>Optional site-fit clearance and support instructions for this clipboard.</summary>
+    public ClipboardSite? Site => site;
+    /// <summary>Optional measured local prop boxes in metres, one per prop in source order.</summary>
+    public IReadOnlyList<SitePropBounds>? PropBounds => propBounds;
     /// <summary>True if an odd number of reflections was applied and at least one prop is asymmetric.</summary>
     public bool HasMirroredAsymmetricProps => mirrored && Array.Exists(props, p => p.IsAsymmetric);
     /// <summary>Copies a dense clipboard. Omit membership to include the entire volume.</summary>
@@ -69,10 +75,35 @@ public sealed class CellClipboard
         foreach (var p in props) ValidateProp(p);
         var included = new bool[cells.Length];
         Array.Fill(included, true);
-        return new(bounds, cells, included, (PropRecord[])props.Clone(), false);
+        return new(bounds, cells, included, (PropRecord[])props.Clone(), false, null, null);
     }
     /// <summary>The same cells without props, sharing this clipboard's (immutable) cell arrays instead of copying them.</summary>
-    public CellClipboard WithoutProps() => props.Length == 0 ? this : new(Bounds, cells, included, [], false);
+    public CellClipboard WithoutProps() => props.Length == 0 && propBounds is null ? this : new(Bounds, cells, included, [], false, site, null);
+
+    /// <summary>Returns a copy with the validated site-fit instructions attached (or cleared when null).</summary>
+    public CellClipboard WithSite(ClipboardSite? site)
+    {
+        if (site is not null) site.ValidateFor(this);
+        return new(Bounds, cells, included, props, mirrored, site, propBounds);
+    }
+
+    /// <summary>Returns a copy with validated local prop bounds attached (or cleared when null).</summary>
+    public CellClipboard WithPropBounds(IReadOnlyList<SitePropBounds>? bounds)
+    {
+        if (bounds is null) return propBounds is null ? this : new(Bounds, cells, included, props, mirrored, site, null);
+        if (bounds.Count != props.Length)
+            throw new ArgumentException("Prop bounds must supply one box per prop.", nameof(bounds));
+        var copy = new SitePropBounds[bounds.Count];
+        for (int i = 0; i < bounds.Count; i++)
+        {
+            var b = bounds[i];
+            var p = props[i].Position;
+            if (!b.Valid || !b.Contains(p.X * Cell.Metres, p.Y * Cell.Metres, p.Z * Cell.Metres))
+                throw new ArgumentException($"Invalid prop bounds for prop {i}.", nameof(bounds));
+            copy[i] = b;
+        }
+        return new(Bounds, cells, included, props, mirrored, site, copy);
+    }
 
     /// <summary>Returns a tightly bounded copy with every terrain cell omitted as air, or false when no building blocks
     /// and no props remain. <paramref name="offset"/> is the local low-corner shift from this clipboard's bounds.</summary>
@@ -127,11 +158,21 @@ public sealed class CellClipboard
         var outProps = new PropRecord[props.Length];
         for (int i = 0; i < props.Length; i++)
             outProps[i] = props[i] with { Position = props[i].Position - shift };
-        filtered = new CellClipboard(outBounds, outCells, outIncluded, outProps, mirrored);
+        SitePropBounds[]? outPropBounds = null;
+        if (propBounds is { Length: > 0 })
+        {
+            outPropBounds = new SitePropBounds[propBounds.Length];
+            double dx = -minX * Cell.Metres, dy = -minY * Cell.Metres, dz = -minZ * Cell.Metres;
+            for (int i = 0; i < propBounds.Length; i++)
+                outPropBounds[i] = propBounds[i].Shift(dx, dy, dz);
+        }
+        var outSite = site?.Crop(outBounds, offset, outCells, outIncluded);
+        filtered = new CellClipboard(outBounds, outCells, outIncluded, outProps, mirrored, outSite, outPropBounds);
         return true;
     }
-    private CellClipboard(CellBox bounds, Cell[] cells, bool[] included, PropRecord[] props, bool mirrored)
-    { Bounds = bounds; this.cells = cells; this.included = included; this.props = props; this.mirrored = mirrored; }
+    private CellClipboard(CellBox bounds, Cell[] cells, bool[] included, PropRecord[] props, bool mirrored,
+        ClipboardSite? site = null, SitePropBounds[]? propBounds = null)
+    { Bounds = bounds; this.cells = cells; this.included = included; this.props = props; this.mirrored = mirrored; this.site = site; this.propBounds = propBounds; }
     internal static void ValidateProp(PropRecord p)
     {
         ArgumentNullException.ThrowIfNull(p);
@@ -176,7 +217,15 @@ public sealed class CellClipboard
                 _ => p with { Position = new(v.X, Bounds.SizeY - v.Y, v.Z), Pitch = Angle(-p.Pitch), Roll = Angle(-p.Roll) }
             };
         }
-        return new(Bounds, output, membership, transformed, !mirrored);
+        SitePropBounds[]? mirroredBounds = null;
+        if (propBounds is { Length: > 0 })
+        {
+            mirroredBounds = new SitePropBounds[propBounds.Length];
+            double sx = Bounds.SizeX * Cell.Metres, sy = Bounds.SizeY * Cell.Metres, sz = Bounds.SizeZ * Cell.Metres;
+            for (int i = 0; i < propBounds.Length; i++)
+                mirroredBounds[i] = propBounds[i].Mirror(axis, sx, sy, sz);
+        }
+        return new(Bounds, output, membership, transformed, !mirrored, site?.Mirror(axis), mirroredBounds);
     }
     private CellClipboard QuarterTurn()
     {
@@ -195,7 +244,15 @@ public sealed class CellClipboard
             var p = props[i];
             transformed[i] = p with { Position = new(p.Position.Z, p.Position.Y, Bounds.SizeX - p.Position.X), Yaw = Angle(p.Yaw + Math.PI / 2) };
         }
-        return new(bounds, output, membership, transformed, mirrored);
+        SitePropBounds[]? turnedBounds = null;
+        if (propBounds is { Length: > 0 })
+        {
+            turnedBounds = new SitePropBounds[propBounds.Length];
+            double sx = Bounds.SizeX * Cell.Metres;
+            for (int i = 0; i < propBounds.Length; i++)
+                turnedBounds[i] = propBounds[i].Rotate90(sx);
+        }
+        return new(bounds, output, membership, transformed, mirrored, site?.RotateQuarterTurn(), turnedBounds);
     }
     internal static double Angle(double value)
     { double result = value % (2 * Math.PI); return result > Math.PI ? result - 2 * Math.PI : result <= -Math.PI ? result + 2 * Math.PI : result; }
