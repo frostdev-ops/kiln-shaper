@@ -49,6 +49,21 @@ internal static class ShaperLocale
     /// <summary>The language of a player whose client never said one (an older client, the console): English.</summary>
     public const string English = ModLocale.Fallback;
 
+    /// <summary>Current key name inserted into a client caption. Help on a server cannot know a player's bindings.</summary>
+    public static string Key(string action)
+    {
+        var keys = Client.ShaperShortcuts.Display;
+        return action switch
+        {
+            "cards" => keys.CardKeys,
+            "back" => keys.Label(action, "Esc"),
+            "size_pair" => keys.Pair("grow", "shrink", ShaperLocale.Get("wheel_keys.size")),
+            "strength_pair" => keys.Pair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength")),
+            "direction_pair" => keys.Pair("up", "down", ShaperLocale.Get("wheel_keys.direction")),
+            _ => keys.Label(action),
+        };
+    }
+
     private static ITextSource? installed;
     private static readonly AsyncLocal<ITextSource?> scoped = new();
     private static readonly Lazy<JsonLocale> beside = new(() => JsonLocale.Beside(typeof(ShaperLocale).Assembly));

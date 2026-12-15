@@ -20,8 +20,8 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
 
     public string Name => model.Held is { } held ? held.Copy ? ShaperLocale.Get("props.tool.copying", held.Name) : ShaperLocale.Get("props.tool.moving", held.Name)
         : model.Tool.FreeHammer ? ShaperLocale.Get("props.tool.free_hammer") : model.Tool.Template?.DisplayName ?? ShaperLocale.Get("props.tool.name");
-    public string ClickHint => model.Held is not null ? ShaperLocale.Get("props.tool.click_held")
-        : model.Tool.FreeHammer ? ShaperLocale.Get("props.tool.click_hammer") : ShaperLocale.Get("props.tool.click");
+    public string ClickHint => model.Held is not null ? ShaperLocale.Get("props.tool.click_held", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
+        : model.Tool.FreeHammer ? ShaperLocale.Get("props.tool.click_hammer", ShaperLocale.Key("height"), ShaperLocale.Key("direction_pair"), ShaperLocale.Key("direction_pair")) : ShaperLocale.Get("props.tool.click");
     public double RepeatPerSecond => 0;
     public void Primary(ShaperToolClick click)
     {
@@ -73,7 +73,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         {
             var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? ShaperLocale.Get("props.hints.copy_here", Short(held.Name)) : ShaperLocale.Get("props.hints.put_here", Short(held.Name))) };
             if (held.Copy) holding.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
-            if (held.Staged) holding.Add(ShaperHint.Press("Enter", held.Copy ? ShaperLocale.Get("props.hints.place_it") : ShaperLocale.Get("props.hints.put_down")));
+            if (held.Staged) holding.Add(ShaperHint.Press(ShaperLocale.Key("confirm"), held.Copy ? ShaperLocale.Get("props.hints.place_it") : ShaperLocale.Get("props.hints.put_down")));
             return holding;
         }
         var hints = new List<ShaperHint>();

@@ -250,7 +250,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 new(origin.X + ((long)b.X + b.SizeX) * cellSize, origin.Y + ((long)b.Y + b.SizeY) * cellSize, origin.Z + ((long)b.Z + b.SizeZ) * cellSize), PatternColour);
         }
         else if (!surfaceReceived && Marker is null && !historyPreview) return;
-        if (State.Ready(State.PreviewId)) Message = historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys") : ShaperLocale.Get("panel.messages.preview_ready");
+        if (State.Ready(State.PreviewId)) Message = historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")) : ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
     }
     private void ReceivePreview(ShaperPreview p) => incoming.Enqueue(() =>
     {

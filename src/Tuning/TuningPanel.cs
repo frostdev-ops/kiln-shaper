@@ -147,7 +147,7 @@ public sealed class TuningPanelTab : IShaperPanelTab
         Adopt(values);
         group = model.Tier != "server";
         if (!compact) ui.SectionDivider(Label(field));
-        if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.keys"));
+        if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         if (group)
         {
             ui.Toggle(ShaperLocale.Get("tuning.own_value"), ref own);
@@ -168,7 +168,7 @@ public sealed class TuningPanelTab : IShaperPanelTab
             candidate = n.ToString(CultureInfo.InvariantCulture);
             PanelLayout.Note(ui, ShaperLocale.Get("tuning.limit", values.GetDouble("max", 4)));
         }
-        if (compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.keys"));
+        if (compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         PanelLayout.Note(ui, group ? ShaperLocale.Get("tuning.active_group", values.GetString(field + ".effective")) : ShaperLocale.Get("tuning.active_server", values.GetString(field + ".effective")));
         PanelLayout.Note(ui, model.Message);
     }

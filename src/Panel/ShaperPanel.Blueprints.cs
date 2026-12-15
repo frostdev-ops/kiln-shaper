@@ -124,7 +124,7 @@ public sealed partial class ShaperPanel
     private void ArmPlace(string name)
     {
         var paste = ShaperJobs.ById("copy")!.Variants.First(v => v.Op == "paste");
-        if (Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close: true)) Message = ShaperLocale.Get("panel.blueprints.place_how", name);
+        if (Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close: true)) Message = ShaperLocale.Get("panel.blueprints.place_how", name, ShaperLocale.Key("confirm"));
     }
 
     private bool ReadBlueprintResult(ShaperResult r)

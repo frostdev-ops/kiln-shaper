@@ -180,7 +180,7 @@ public sealed class ZonesPanelTab : IShaperPanelTab
                     [ShaperLocale.Get("zones.panel.pages.area"), ShaperLocale.Get("zones.panel.pages.rules"), ShaperLocale.Get("zones.panel.pages.groups")], ref rulesPage);
                 if (!compact || rulesPage == 0)
                 {
-                    if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.enter_saves"));
+                    if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.enter_saves", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
                     ui.SectionDivider(model.Editing ? ShaperLocale.Get("zones.panel.edit", model.Name) : ShaperLocale.Get("zones.panel.create"));
                     string name = model.Name;
                     if (ui.InputText(ShaperLocale.Get("zones.panel.name") + "##zones.name", ref name, 256)) { model.Rename(name); c.Drop(); }

@@ -137,7 +137,7 @@ public sealed class PropsClientModel : IDisposable
             before = tool;
             held = new(look.Entity, look.Name, template, look.Rotation, look.Size, copy, Guid.NewGuid().ToString("N")[..16]);
             tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false };
-            Say(copy ? ShaperLocale.Get("props.hands.copying", look.Name) : ShaperLocale.Get("props.hands.holding", look.Name));
+            Say(copy ? ShaperLocale.Get("props.hands.copying", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")) : ShaperLocale.Get("props.hands.holding", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
         ToolChosen?.Invoke();
         return null;
@@ -154,8 +154,8 @@ public sealed class PropsClientModel : IDisposable
             if (look.Place is { } why) return Say(why);
             if (look.Template is not { } template) return Say(ShaperLocale.Get("props.hands.cant_place_kind"));
             tool = tool with { Template = template, Scale = look.Size, Refund = false, FreeHammer = false };
-            Say(PropScales.IsNormal(look.Size) ? ShaperLocale.Get("props.hands.placing_more", look.Name)
-                : ShaperLocale.Get("props.hands.placing_more_size", look.Name, look.Size));
+            Say(PropScales.IsNormal(look.Size) ? ShaperLocale.Get("props.hands.placing_more", look.Name, ShaperLocale.Key("confirm"))
+                : ShaperLocale.Get("props.hands.placing_more_size", look.Name, look.Size, ShaperLocale.Key("confirm")));
         }
         ToolChosen?.Invoke();
         return null;
@@ -200,7 +200,7 @@ public sealed class PropsClientModel : IDisposable
         }
     }
 
-    private static string BusyWords => ShaperLocale.Get("props.hands.busy");
+    private static string BusyWords => ShaperLocale.Get("props.hands.busy", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
     private string Say(string text) { state = state with { Status = text }; return text; }
     private static PropsToolSettings Restored(PropsToolSettings now, PropsToolSettings was) => now with
     {
@@ -309,7 +309,7 @@ public sealed class PropsClientModel : IDisposable
                 if (before is { } b) tool = Restored(tool, b);
                 before = null;
             }
-            state = state with { Status = keep ? result.Text + " " + ShaperLocale.Get("props.hands.still_copying") : result.Text };
+            state = state with { Status = keep ? result.Text + " " + ShaperLocale.Get("props.hands.still_copying", ShaperLocale.Key("back")) : result.Text };
         }
         else if (result.Op == "props-select" && result.Id == selectionRequest && selectionRequest != 0)
             state = state with { Selected = data.GetInt("count"), Status = result.Text };

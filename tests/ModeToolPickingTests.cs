@@ -123,6 +123,133 @@ public sealed class ModeToolPickingTests
         kiln.Run(() => { using var rig = new Rig(refuseEvade); test(rig); });
     }
 
+    private static void Bind(string id, string chord)
+    {
+        // Kiln's visual capture writes Key, then persists the choice. Keep this fixture in memory.
+        var binding = Assert.IsType<KeyBinding>(KeyBindings.Find("kiln-shaper.tool." + id));
+        Assert.False(binding.Enabled);
+        Assert.False(binding.Consume);
+        typeof(KeyBinding).GetProperty(nameof(KeyBinding.Key))!.SetValue(binding, KeyChord.Parse(chord));
+    }
+
+    [Fact]
+    public void Rebound_ring_and_card_follow_modifier_and_release_even_if_the_modifier_is_lifted_first() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("tools", "Shift+Alt+Numpad5");
+        Bind("card1", "Ctrl+Numpad5");
+        r.Tick();
+        Assert.DoesNotContain(ShaperInput.Tab, r.Input.Options.Keys);
+        Assert.Contains(KeyChord.Parse("Shift+Alt+Numpad5"), r.Input.Options.Chords);
+        r.Input.Press(0x65, KeyMods.Alt);
+        Assert.False(r.Panel.IsOpen);
+        r.Input.Press(0x65, KeyMods.Shift | KeyMods.Alt);
+        Assert.True(r.Panel.PickerHeld);
+        r.Input.Release(0x65);
+        Assert.True(r.Panel.PickerOpen);
+        Assert.False(r.Panel.PickerHeld);
+        r.PanelKey(new(0x31, 0, KeyMods.None, true, false, false, true));
+        r.PanelKey(new(0x65, 0, KeyMods.Ctrl, true, false, true, true));
+        r.Panel.Tick();
+        Assert.Null(r.Panel.CurrentJob);
+        r.PanelKey(new(0x65, 0, KeyMods.Ctrl, true, false, false, true));
+        r.Panel.Tick();
+        Assert.Equal("fill", r.Panel.CurrentJob?.Id);
+    });
+
+    [Fact]
+    public void Rebound_confirm_waits_for_a_preview_and_an_active_press_survives_a_rebind() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("confirm", "Shift+Numpad6");
+        r.Tick();
+        var confirm = KeyChord.Parse("Shift+Numpad6");
+        Assert.DoesNotContain(confirm, r.Input.Options.Chords);
+        Assert.True(r.Panel.Stage(new("sphere"))); r.Tick();
+        Assert.Contains(confirm, r.Input.Options.Chords);
+        Assert.DoesNotContain(ShaperInput.Enter, r.Input.Options.Keys);
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Key == "Shift+Numpad6");
+        r.Ready(Assert.Single(r.Transport.Sent));
+        var current = r.Input;
+        current.Press(0x66, KeyMods.Shift);
+        Assert.Equal(RequestFlags.None, r.Transport.Sent[^1].Flags);
+        Bind("confirm", "None"); r.Tick();
+        Assert.Same(current, r.Input);
+        current.Release(0x66); r.Tick();
+        Assert.DoesNotContain(confirm, r.Input.Options.Chords);
+    });
+
+    [Fact]
+    public void Rebound_undo_redo_share_a_numpad_key_and_do_not_keep_old_chords() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("undo", "Ctrl+Numpad0");
+        Bind("redo", "Shift+Alt+Numpad0");
+        r.Tick();
+        r.Input.Press(ShaperInput.Z, KeyMods.Ctrl);
+        r.Input.Press(0x60, KeyMods.Shift);
+        Assert.Empty(r.Transport.Sent);
+        r.Input.Press(0x60, KeyMods.Ctrl); r.Input.Release(0x60);
+        r.Input.Press(0x60, KeyMods.Shift | KeyMods.Alt); r.Input.Release(0x60);
+        Assert.Equal(new[] { "undo", "redo" }, r.Transport.Sent.Select(t => t.Op));
+        Bind("undo", "None"); r.Tick();
+        Assert.DoesNotContain(KeyChord.Parse("Ctrl+Numpad0"), r.Input.Options.Chords);
+    });
+
+    [Fact]
+    public void A_wheel_command_can_move_to_a_key_and_a_key_to_the_wheel_without_ever_giving_ToolInput_a_wheel_code() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("grow", "Ctrl+Numpad9");
+        Bind("undo", "Shift+WheelUp");
+        Bind("next", "Shift+Alt+Numpad2");
+        Bind("primary", "Numpad7");
+        r.Tick();
+        Assert.DoesNotContain(r.Input.Options.Chords, k => k.VirtualKey >= 0x100);
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Key == "Numpad7");
+        Assert.Contains("Ctrl+Numpad9", ShaperLocale.Key("size_pair"));
+        r.Input.Options.OnWheel!(new ToolInputWheel(1, false, KeyMods.Shift));
+        Assert.Equal("undo", Assert.Single(r.Transport.Sent).Op);
+        var commands = new List<ToolInputWheel>();
+        var route = r.Client.Shortcuts.Current.ForMode(false, false);
+        route.Key(new(0x69, 0, KeyMods.Ctrl, true, false, false, false), _ => Assert.Fail(), commands.Add);
+        route.Key(new(0x69, 0, KeyMods.None, false, false, false, false), _ => Assert.Fail(), commands.Add);
+        route.Key(new(0x62, 0, KeyMods.Alt | KeyMods.Shift, true, false, false, false), _ => Assert.Fail(), commands.Add);
+        Assert.Equal(new[]{ new ToolInputWheel(1, false, KeyMods.Shift), new ToolInputWheel(1, false, KeyMods.Ctrl) }, commands);
+        r.Input.Press(0x67); r.Input.Release(0x67);
+        Assert.Equal("pos1", r.Transport.Sent[^1].Op);
+    });
+
+    [Fact]
+    public void The_keys_page_has_all_mode_actions_and_disposal_releases_every_row() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        const string prefix = "kiln-shaper.tool.";
+        var rows = KeyBindings.All.Where(k => k.Id.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+        Assert.Equal(33, rows.Length);
+        Assert.All(rows, b => { Assert.False(b.Enabled); Assert.False(b.Consume); Assert.DoesNotContain("shortcuts.", b.Description); });
+        Assert.Equal(8, rows.Count(b => b.Id.StartsWith(prefix + "card", StringComparison.Ordinal)));
+        r.Client.Shortcuts.Dispose();
+        Assert.DoesNotContain(KeyBindings.All, b => b.Id.StartsWith(prefix, StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_rebound_height_chord_does_not_also_cycle_tools_and_a_released_modifier_does_not_strand_it() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("height", "Ctrl+Numpad5"); r.Tick();
+        var commands = new List<ToolInputWheel>();
+        var route = r.Client.Shortcuts.Current.ForMode(false, false);
+        route.Key(new(0x65, 0, KeyMods.Ctrl, true, false, false, false), _ => { }, commands.Add);
+        Assert.True(route.Down(ShaperInput.Q));
+        route.Wheel(new(1, false, KeyMods.Ctrl), _ => Assert.Fail(), commands.Add);
+        Assert.Equal(new ToolInputWheel(1, false, KeyMods.None), Assert.Single(commands));
+        route.Key(new(0x65, 0, KeyMods.None, false, false, true, true), _ => { }, commands.Add);
+        Assert.False(route.Down(ShaperInput.Q));
+        route.Wheel(new(-1, false, KeyMods.Ctrl), _ => Assert.Fail(), commands.Add);
+        Assert.Equal(new ToolInputWheel(-1, false, KeyMods.Ctrl), commands[^1]);
+    });
+
     [Theory]
     [InlineData("ground", "Raise", "brush", false)]
     [InlineData("ground", "Raise", "brush", true)]

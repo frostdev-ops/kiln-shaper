@@ -47,7 +47,7 @@ public sealed partial class ShaperPanel
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
             if (close) Close();
             Message = draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
-                : ShaperLocale.Get("panel.messages.tool_armed");
+                : ShaperLocale.Get("panel.messages.tool_armed", ShaperLocale.Key("confirm"));
             return true;
         }
     }
@@ -108,7 +108,7 @@ public sealed partial class ShaperPanel
             : draft.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(draft.Parameters))
             : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
             (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? ShaperLocale.Get("panel.strip.height", draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
-        public string ClickHint => ShaperLocale.Get("panel.strip.click_hint");
+        public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         public void Primary(ShaperToolClick click)
         {

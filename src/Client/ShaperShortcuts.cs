@@ -1,0 +1,233 @@
+using Kiln;
+
+namespace KilnShaper.Client;
+
+/// <summary>The Keys page owns capture and storage. The session and the panel alone decide when to take a press.
+/// Keep the global shortcuts disabled, so no key is taken outside Shaper, in chat or while editing a number.</summary>
+internal sealed class ShaperShortcuts : IDisposable
+{
+    internal sealed record Shortcut(string Id, string Default)
+    {
+        public KeyChord Original { get; } = KeyChord.Parse(Default);
+    }
+
+    internal static readonly Shortcut[] Definitions =
+    [
+        new("tools", "Tab"),
+        new("settings", "G"),
+        new("confirm", "Enter"),
+        new("back", "Escape"),
+        new("clear", "Delete"),
+        new("height", "Q"),
+        new("rotate", "R"),
+        new("mirror", "M"),
+        new("undo", "Ctrl+Z"),
+        new("redo", "Ctrl+Y"),
+        new("copy", "Ctrl+C"),
+        new("cut", "Ctrl+X"),
+        new("paste", "Ctrl+V"),
+        new("up", "WheelUp"),
+        new("down", "WheelDown"),
+        new("grow", "Shift+WheelUp"),
+        new("shrink", "Shift+WheelDown"),
+        new("stronger", "Alt+WheelUp"),
+        new("weaker", "Alt+WheelDown"),
+        new("next", "Ctrl+WheelUp"),
+        new("previous", "Ctrl+WheelDown"),
+        new("primary", "None"),
+        new("secondary", "None"),
+        new("shift_primary", "None"),
+        new("shift_secondary", "None"),
+        new("card1", "1"),
+        new("card2", "2"),
+        new("card3", "3"),
+        new("card4", "4"),
+        new("card5", "5"),
+        new("card6", "6"),
+        new("card7", "7"),
+        new("card8", "8"),
+    ];
+
+    // Exactly one instance can own these IDs. Independent panels and localized help use the same client snapshot.
+    private static volatile ShaperShortcuts? active;
+    public static ShortcutMap Display => active?.Current ?? ShortcutMap.Default;
+    private readonly List<KeyBinding> bindings = [];
+    public void Register()
+    {
+        foreach (var action in Definitions)
+        {
+            var binding = KeyBindings.Register("kiln-shaper.tool." + action.Id, action.Default, null,
+                ShaperLocale.Get("shortcuts." + action.Id), "Kiln Shaper"); // text-keys: shortcuts.*
+            binding.Enabled = binding.Consume = false;
+            bindings.Add(binding);
+        }
+        Refresh();
+        active = this;
+    }
+
+    public void Dispose()
+    {
+        if (active == this) active = null;
+        foreach (var binding in bindings) binding.Dispose();
+        bindings.Clear();
+    }
+
+    private volatile ShortcutMap current = ShortcutMap.Default;
+    public ShortcutMap Current => current;
+
+    // Refresh on the client tick. An active session keeps its old map until every owned press is up.
+    public void Refresh()
+    {
+        if (bindings.Count != Definitions.Length || current.Matches(bindings)) return;
+        current = new ShortcutMap(bindings.Select(b => b.Key).ToArray());
+    }
+}
+
+/// <summary>One immutable snapshot, shared by the tick, window listener and HUD.</summary>
+internal sealed class ShortcutMap
+{
+    private static readonly ShaperShortcuts.Shortcut[] Rows = ShaperShortcuts.Definitions;
+    private static readonly int Cards = Array.FindIndex(Rows, a => a.Id == "card1");
+    private static readonly Dictionary<string, int> Index = Rows.Select((a, i) => (a.Id, i)).ToDictionary(x => x.Id, x => x.i);
+    public static readonly ShortcutMap Default = new(Rows.Select(a => a.Original).ToArray());
+
+    private readonly KeyChord[] keys;
+    public ShortcutMap(KeyChord[] keys) => this.keys = keys;
+    public KeyChord this[string action] => keys[Index[action]];
+    public bool Changed(string action) => this[action] != Rows[Index[action]].Original;
+    public string Label(string action, string? unchanged = null) =>
+        Changed(action) ? this[action].ToString() : unchanged ?? Rows[Index[action]].Default;
+    public string Card(int n) => n is >= 1 and <= 8 ? Label(Rows[Cards + n - 1].Id) : "";
+    public string CardKeys => Enumerable.Range(1, 8).All(n => !Changed(Rows[Cards + n - 1].Id))
+        ? "1–8" : string.Join(" / ", Enumerable.Range(1, 8).Select(Card).Where(k => k != "None"));
+    public string Pair(string up, string down, string original) =>
+        Changed(up) || Changed(down) ? $"{Label(up)} / {Label(down)}" : original;
+
+    public ShaperHint Hint(ShaperHint hint)
+    {
+        var action = (hint.Input, hint.Key) switch
+        {
+            (ShaperHintInput.LeftClick, "") => "primary",
+            (ShaperHintInput.RightClick, "") => "secondary",
+            (ShaperHintInput.LeftClick, "Shift") => "shift_primary",
+            (ShaperHintInput.RightClick, "Shift") => "shift_secondary",
+            (ShaperHintInput.Wheel, "Shift") when Changed("grow") || Changed("shrink") => "size_pair",
+            (ShaperHintInput.Wheel, "Alt") when Changed("stronger") || Changed("weaker") => "strength_pair",
+            _ => null,
+        };
+        if (action is "size_pair" or "strength_pair") return ShaperHint.Press(ShaperLocale.Key(action), hint.Label);
+        return action is not null && !this[action].IsNone ? ShaperHint.Press(Label(action), hint.Label) : hint;
+    }
+
+    public bool Matches(List<KeyBinding> bindings)
+    {
+        for (int i = 0; i < keys.Length; i++)
+            if (bindings[i].Key != keys[i]) return false;
+        return true;
+    }
+
+    // Text boxes own letters and numbers. The caller also filters non-presses, repeats and the game's uncaptured input.
+    public string? PanelKey(KeyChord key)
+    {
+        if (key.IsNone) return null;
+        for (int i = 0; i < keys.Length; i++)
+            if (key == keys[i] && (i >= Cards || Rows[i].Id is "tools" or "settings" or "back" or "confirm"))
+                return Rows[i].Id;
+        return null;
+    }
+
+    internal ModeKeys ForMode(bool escape, bool confirm, bool yieldPointer = false)
+    {
+        var actions = new Dictionary<KeyChord, KeyChord>();
+        var plain = new HashSet<uint>();
+        var chords = new HashSet<KeyChord>();
+        for (int i = 0; i < Cards; i++)
+        {
+            var action = Rows[i];
+            if (action.Id == "confirm" && !confirm || action.Id == "back" && !escape) continue;
+            var key = keys[i];
+            if (key.IsNone || key.VirtualKey > 0x103) continue; // ToolInput supports keyboard, mouse buttons and wheel.
+            var target = action.Id switch
+            {
+                "primary" => new KeyChord(ShaperInput.Left, KeyMods.None),
+                "secondary" => new KeyChord(ShaperInput.Right, KeyMods.None),
+                "shift_primary" => new KeyChord(ShaperInput.Left, KeyMods.Shift),
+                "shift_secondary" => new KeyChord(ShaperInput.Right, KeyMods.Shift),
+                _ => action.Original,
+            };
+            if (yieldPointer && target.VirtualKey is ShaperInput.Left or ShaperInput.Right) continue;
+            if (!actions.TryAdd(key, target) || key.VirtualKey >= 0x100) continue;
+            // Leave the rest of a rebound key's modifier layers to the game. Legacy bare keys keep taking their
+            // original modifiers, except when a player explicitly put another command on the same key.
+            if (key.Mods == KeyMods.None && key == target) plain.Add(key.VirtualKey);
+            else chords.Add(key);
+        }
+        return new ModeKeys(this, actions, plain, chords);
+    }
+}
+
+/// <summary>Translate physical inputs to the existing tool commands. A release belongs to the press even if
+/// its modifier has since been lifted, or the player picked a different binding while the key was down.</summary>
+internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> actions, HashSet<uint> plain,
+    HashSet<KeyChord> chords)
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, KeyChord> pressed = new();
+    public ShortcutMap Map => map;
+    public IReadOnlyCollection<uint> Keys => plain;
+    public IReadOnlyCollection<KeyChord> Chords => chords;
+    public bool Holding => !pressed.IsEmpty;
+    public bool Down(uint target)
+    {
+        foreach (var pair in pressed)
+            if (pair.Value.VirtualKey == target) return true;
+        return false;
+    }
+
+    public void Key(KeyPress input, Action<KeyPress> key, Action<ToolInputWheel> wheel)
+    {
+        if (input.IsPointer) { key(input); return; }
+        KeyChord target;
+        if (input.Down)
+        {
+            if (input.Repeat || input.Captured || input.TextInput) return;
+            if (!actions.TryGetValue(input.Chord, out target))
+            {
+                if (!plain.Contains(input.Code)) return;
+                target = input.Chord;
+            }
+            if (target.VirtualKey is 0x100 or 0x101)
+            {
+                wheel(new(target.VirtualKey == 0x100 ? 1 : -1, false, target.Mods));
+                return;
+            }
+            pressed[input.Code] = target;
+        }
+        else if (!pressed.TryRemove(input.Code, out target)) return;
+        key(input with { VirtualKey = target.VirtualKey, ScanCode = 0, Mods = target.Mods });
+    }
+
+    public void Wheel(ToolInputWheel input, Action<KeyPress> key, Action<ToolInputWheel> wheel)
+    {
+        if (input.Delta == 0) return;
+        uint code = input.Horizontal ? (input.Delta > 0 ? 0x103u : 0x102u) : (input.Delta > 0 ? 0x100u : 0x101u);
+        // A modifier held as part of the height key belongs to it, e.g. Ctrl+Numpad5 and wheel must not cycle tools.
+        var mods = Down(ShaperInput.Q) ? input.Mods & ~map["height"].Mods : input.Mods;
+        if (!actions.TryGetValue(new KeyChord(code, mods), out var target))
+        {
+            // Keep the previous Ctrl/Alt precedence for multi-modifier wheel use until its command is rebound.
+            var legacy = (mods & KeyMods.Ctrl) != 0 ? KeyMods.Ctrl : (mods & KeyMods.Alt) != 0 ? KeyMods.Alt : KeyMods.Shift;
+            var original = new KeyChord(code, legacy);
+            if (mods == KeyMods.None || !actions.TryGetValue(original, out target) || target != original) return;
+            target = target with { Mods = mods };
+        }
+        if (target.VirtualKey is 0x100 or 0x101)
+            wheel(new(target.VirtualKey == 0x100 ? 1 : -1, false, target.Mods));
+        else
+        {
+            // A wheel notch has no key-up. Finish the tap here, including the tool ring's release.
+            var tap = new KeyPress(target.VirtualKey, 0, target.Mods, true, false, false, false);
+            key(tap);
+            key(tap with { Down = false });
+        }
+    }
+}

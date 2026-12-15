@@ -43,10 +43,10 @@ public sealed partial class ShaperPanel
             case 2:
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.kept_heading"));
                 if (Chip(ui, "kept.read", ShaperLocale.Get("panel.settings.kept_refresh"))) RefreshKept();
-                if (State.Draft?.Operation == "release" && HasPreview && PanelLayout.Button(ui, k, ShaperLocale.Get("panel.settings.release") + "##settings.release", UiButtonKind.Destructive,
+                if (State.Draft?.Operation == "release" && HasPreview && PanelLayout.Button(ui, k, ShaperLocale.Get("panel.settings.release", ShaperLocale.Key("confirm")) + "##settings.release", UiButtonKind.Destructive,
                     disabled: State.Phase != PreviewPhase.Ready)) Apply();
                 PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.kept_altars", KeptAreas));
-                PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.release_note"));
+                PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.release_note", ShaperLocale.Key("confirm")));
                 if (keptId != 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.kept_loading"));
                 else if (keptRows.Count == 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.kept_none"));
                 foreach (var row in keptRows)

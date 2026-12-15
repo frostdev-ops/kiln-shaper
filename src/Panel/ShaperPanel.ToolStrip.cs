@@ -53,8 +53,8 @@ public sealed partial class ShaperPanel
         // The key legends get their own reserved column; fit by measured pixels, not a character count.
         foreach (var t in motion.StripSettings.Sample(settings, now))
             d.Text(b.X + 14 * u, b.Y + 29 * u, FitPixels(d, t.Text, 13 * u, b.Width - 245 * u), PanelMotion.Fade(Sub, alpha * t.Alpha), 13 * u);
-        d.Text(b.Right - 14 * u, b.Y + 10 * u, ShaperLocale.Get("panel.strip.settings_key"), PanelMotion.Fade(Ink, alpha), 15 * u, TextAlign.Right);
-        if (showTips) d.Text(b.Right - 14 * u, b.Y + 30 * u, ShaperLocale.Get("panel.strip.tools_key"), PanelMotion.Fade(Sub, alpha), 12 * u, TextAlign.Right);
+        d.Text(b.Right - 14 * u, b.Y + 10 * u, ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings")), PanelMotion.Fade(Ink, alpha), 15 * u, TextAlign.Right);
+        if (showTips) d.Text(b.Right - 14 * u, b.Y + 30 * u, ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools")), PanelMotion.Fade(Sub, alpha), 12 * u, TextAlign.Right);
     }
 
     private IShaperTool? featureTool;
@@ -90,8 +90,8 @@ public sealed partial class ShaperPanel
     private void DrawExternalBrushSettings(UiDraw ui, UiKit k, BrushDabTool brush)
     {
         PanelLayout.Note(ui, ShaperLocale.Get("panel.strip.brush_settings", brush.Name));
-        if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.footer.world") + "##external.world")) Close();
-        PanelLayout.Note(ui, ShaperLocale.Get("panel.strip.brush_help"));
+        if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings")) + "##external.world")) Close();
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.strip.brush_help", ShaperLocale.Key("settings"), ShaperLocale.Key("tools"), ShaperLocale.Key("size_pair"), ShaperLocale.Key("strength_pair")));
         var values = new Dictionary<string, string>(brush.Settings);
         float size = (float)ShaperToolText.Number(values, "radius", ShaperToolText.Number(values, "size", 4));
         float power = (float)ShaperToolText.Number(values, "strength", 1) * 100;

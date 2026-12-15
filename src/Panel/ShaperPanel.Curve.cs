@@ -48,7 +48,7 @@ public sealed partial class ShaperPanel
         ui.SectionDivider(ShaperLocale.Get("panel.curve.points_heading"));
         int points = held?.Points.Count ?? 0;
         bool closed = held?.Closed == true;
-        if (points < 3) PanelLayout.Note(ui, points == 0 ? ShaperLocale.Get("panel.curve.no_points") : points == 2 ? ShaperLocale.Get("panel.curve.one_more") : ShaperLocale.Get("panel.curve.more", 3 - points));
+        if (points < 3) PanelLayout.Note(ui, points == 0 ? ShaperLocale.Get("panel.curve.no_points", ShaperLocale.Key("settings")) : points == 2 ? ShaperLocale.Get("panel.curve.one_more") : ShaperLocale.Get("panel.curve.more", 3 - points));
         if (Chip(ui, "curve.loop", closed ? ShaperLocale.Get("panel.curve.open_loop") : ShaperLocale.Get("panel.curve.close_loop"), closed, disabled: points < 3))
             RequestFromUi("curve", new ShaperArgs().Set("#0", closed ? "open" : "close"));
         if (Chip(ui, "curve.undo", ShaperLocale.Get("panel.curve.undo"), disabled: points == 0, beside: true)) RequestFromUi("curve", new ShaperArgs().Set("#0", "undo"));

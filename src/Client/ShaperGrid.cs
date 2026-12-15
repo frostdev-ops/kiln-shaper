@@ -127,15 +127,19 @@ public static class ShaperHud
     /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
     public static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
         double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false,
-        string? areaTool = null)
+        string? areaTool = null) =>
+        ModeRow(selection, temporary, connected, canUse, grid, airMetres, tool, esc, picking, pickerHeld, confirm, areaTool, ShortcutMap.Default);
+
+    internal static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
+        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking, bool pickerHeld, bool confirm, string? areaTool, ShortcutMap keys)
     {
         if (picking)
         {
             var pickingHints = new List<ShaperHint>();
-            if (pickerHeld) pickingHints.Add(ShaperHint.Press("Tab", ShaperLocale.Get("hints.picker.release")));
+            if (pickerHeld) pickingHints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.picker.release")));
             pickingHints.Add(ShaperHint.Left(ShaperLocale.Get("hints.picker.pick")));
-            pickingHints.Add(ShaperHint.Press("1–8", ShaperLocale.Get("hints.picker.cards")));
-            pickingHints.Add(ShaperHint.Press("Esc", ShaperLocale.Get("hints.picker.close")));
+            pickingHints.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
+            pickingHints.Add(ShaperHint.Press(keys.Label("back", "Esc"), ShaperLocale.Get("hints.picker.close")));
             return new(pickingHints, Priority: ShaperHints.ModePriority);
         }
         if (!connected) return new([], ShaperLocale.Get("hints.status.waiting"), ShaperHints.ModePriority);
@@ -148,10 +152,11 @@ public static class ShaperHud
             hints.Add(ShaperHint.Left(ShaperLocale.Get("hints.corner1")));
             hints.Add(ShaperHint.Right(ShaperLocale.Get("hints.corner2")));
         }
-        hints.Add(ShaperHint.Press("Tab", ShaperLocale.Get("hints.tools")));
-        hints.Add(ShaperHint.Press("G", ShaperLocale.Get("hints.settings")));
-        if (confirm) hints.Add(ShaperHint.Press("Enter", ShaperLocale.Get("hints.make_change")));
-        if (ShaperEscape.Short(esc) is { } next) hints.Add(ShaperHint.Press("Esc", next));
+        for (int i = 0; i < hints.Count; i++) hints[i] = keys.Hint(hints[i]);
+        hints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.tools")));
+        hints.Add(ShaperHint.Press(keys.Label("settings"), ShaperLocale.Get("hints.settings")));
+        if (confirm) hints.Add(ShaperHint.Press(keys.Label("confirm"), ShaperLocale.Get("hints.make_change")));
+        if (ShaperEscape.Short(esc) is { } next) hints.Add(ShaperHint.Press(keys.Label("back", "Esc"), next));
         string what = selection.Selection is { } w
             ? ShaperLocale.Get("hints.status.size", SelectionFactory.ShapeName(w.Shape), w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ)
             : selection.Pos1 is not null || selection.Pos2 is not null ? ShaperLocale.Get("hints.status.one_corner") : ShaperLocale.Get("hints.status.nothing");

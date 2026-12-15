@@ -83,10 +83,10 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (disposed) return;
-            if (ui.KeyPressed(UiKey.Escape, claim: true) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
+            if ((!Shortcuts.Changed("back") && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
             // The window and the tool session share one Tab gesture, driven by KeyInput rather than ImGui's copy.
-            ui.KeyPressed(UiKey.Tab, claim: true);
-            if (!UiWidgets.Input.TextActive && ui.KeyPressed(UiKey.Enter, claim: true)) Apply();
+            if (!Shortcuts.Changed("tools")) ui.KeyPressed(UiKey.Tab, claim: true);
+            if (!Shortcuts.Changed("confirm") && !UiWidgets.Input.TextActive && ui.KeyPressed(UiKey.Enter, claim: true)) Apply();
             if (ui.KeyPressed(UiKey.GamepadLB, claim: true)) Wheel(-1, KeyMods.Ctrl);
             if (ui.KeyPressed(UiKey.GamepadRB, claim: true)) Wheel(1, KeyMods.Ctrl);
             if (!ui.HasLayout || !UiWidgets.Available)
@@ -127,13 +127,13 @@ public sealed partial class ShaperPanel
         var (clicked, item) = k.Hit("##card.tools", x, y, x + side, y + side);
         k.Tile(x, y, x + side, y + side, Palette.Open, item);
         if (GlyphImage(job!.Icon, 255, 251, 236) is { } icon) PanelLayout.Picture(ui, k, icon, x + k.U(8), y + k.U(8), side - k.U(16));
-        if (item.Hovered) k.Tip(x, y + side + k.U(4), ShaperLocale.Get("panel.card.all_tools"), right);
+        if (item.Hovered) k.Tip(x, y + side + k.U(4), ShaperLocale.Get("panel.card.all_tools", ShaperLocale.Key("tools")), right);
         if (clicked) { if (Palette.Open) Palette.Escape(); else Palette.Browse(); }
         float tx = x + side + k.U(14), keyWidth = k.U(CompactCard ? 100 : 170);
         string title = armedTool is not null && VariantOf(job) is null ? armedTool.Name : VariantOf(job)?.Label ?? job.Title;
         if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, 12);
         k.Text(tx, y + k.U(CompactCard ? 4 : 18), k.Fit(title, GameTextStyle.UiSubsection, 22, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, 22);
-        k.Text(right, y + k.U(8), CompactCard ? ShaperLocale.Get("panel.card.world_short") : ShaperLocale.Get("panel.card.world"), GameTextStyle.UiSecondary, 14, null, TextAlign.Right);
+        k.Text(right, y + k.U(8), CompactCard ? ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings")) : ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings")), GameTextStyle.UiSecondary, 14, null, TextAlign.Right);
         PanelLayout.Block(ui, k, x, y, right, y + side + k.U(4));
     }
 
@@ -317,10 +317,10 @@ public sealed partial class ShaperPanel
         bool compact = CompactCard;
         int clicked = PanelButtonRow.Draw(ui, k,
         [
-            new(toWorld ? (compact ? ShaperLocale.Get("panel.footer.world_short") : ShaperLocale.Get("panel.footer.world")) + "##footer.world"
-                : (compact ? ShaperLocale.Get("panel.footer.apply_short") : ShaperLocale.Get("panel.footer.apply")) + "##footer.apply", UiButtonKind.Primary, Compact: compact,
+            new(toWorld ? (compact ? ShaperLocale.Get("panel.footer.world_short", ShaperLocale.Key("settings")) : ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings"))) + "##footer.world"
+                : (compact ? ShaperLocale.Get("panel.footer.apply_short", ShaperLocale.Key("confirm")) : ShaperLocale.Get("panel.footer.apply", ShaperLocale.Key("confirm"))) + "##footer.apply", UiButtonKind.Primary, Compact: compact,
                 Disabled: !toWorld && State.Phase != PreviewPhase.Ready),
-            new((compact ? ShaperLocale.Get("panel.footer.back_short") : EscapeLabel()) + "##footer.esc", Compact: compact),
+            new((compact ? ShaperLocale.Get("panel.footer.back_short", ShaperLocale.Key("back")) : EscapeLabel()) + "##footer.esc", Compact: compact),
             new(ShaperLocale.Get("panel.footer.undo") + "##footer.undo"),
         ]);
         switch (clicked)
@@ -381,7 +381,7 @@ public sealed partial class ShaperPanel
         if (WaterTool(v)) PanelLayout.Note(ui, WaterNote());
         if (v.Op == "clearcube")
         {
-            PanelLayout.Note(ui, ShaperLocale.Get("panel.clearcube.note"));
+            PanelLayout.Note(ui, ShaperLocale.Get("panel.clearcube.note", ShaperLocale.Key("confirm"), ShaperLocale.Key("size_pair")));
             (int Cells, string Key)[] presets =
             [
                 (8, "panel.clearcube.preset_small"),
@@ -469,7 +469,7 @@ public sealed partial class ShaperPanel
             if (Chip(ui, "edge." + edges[i].Id, edges[i].Label, brushFalloff == edges[i].Id, beside: i > 0)) { brushFalloff = edges[i].Id; OptionsChanged(); }
         DrawMaterialSlot(ui, k, v);
         DrawMoreOptions(ui);
-        PanelLayout.Note(ui, ShaperLocale.Get("panel.ground.help"));
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.ground.help", ShaperLocale.Key("size_pair"), ShaperLocale.Key("strength_pair")));
         if (!CompactCard && ui.ActionButton(ShaperLocale.Get("panel.ground.start"), UiButtonKind.Primary)) StartShaping(MakeDraft(v), v.Label);
     }
 
@@ -704,25 +704,39 @@ public sealed partial class ShaperPanel
     /// game's window thread: it only queues work for the client tick.</summary>
     private void ListenForKeys()
     {
-        try { keys = KeyInput.Listen(OnPanelKey, KeyListenFlags.None); }
+        try { keys = KeyInput.Listen(OnPanelKey, KeyListenFlags.Mouse); }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException) { keys = null; }
     }
 
+    private Client.ShortcutMap Shortcuts => (session as Client.ShaperClient)?.Shortcuts.Current ?? Client.ShortcutMap.Default;
+
     private bool OnPanelKey(KeyPress k)
     {
-        // An owned Tab's release goes to ShaperClient; a captured, unowned one comes here. Never lose it to a text field.
-        if (!k.Down && k.Code == Client.ShaperInput.Tab && k.Ended == KeyOwnEnd.None)
+        var map = Shortcuts;
+        // An owned release goes to the session. Keep a captured release even if a text box just gained focus.
+        if (!k.Down && k.Code == map["tools"].VirtualKey && k.Ended == KeyOwnEnd.None)
             incoming.Enqueue(TabUp);
-        if (k.TextInput || k.IsMouse || k.IsPad || k.IsPointer) return false;
-        if (k.Down && !k.Repeat && k.Captured && k.Code == Client.ShaperInput.Tab)
-            incoming.Enqueue(() => { if (State.Open) TabDown(); });
-        else if (k.Down && !k.Repeat && k.Captured && k.Code == Client.ShaperInput.G)
-            incoming.Enqueue(() => { if (State.Open && !UiWidgets.Input.TextActive) OpenToolSettings(); });
-        else if (k.Down && !k.Repeat && k.Captured && k.Code is >= 0x31 and <= 0x38)
+        if (!k.Down || k.Repeat || k.TextInput || !k.Captured || k.IsPad || k.IsPointer) return false;
+        var action = map.PanelKey(k.Chord);
+        if (action is null) return false;
+        incoming.Enqueue(() =>
         {
-            int number = (int)k.Code - 0x30;
-            incoming.Enqueue(() => { if (State.Open && !UiWidgets.Input.TextActive) JumpTo(number); });
-        }
+            if (!State.Open || UiWidgets.Input.TextActive) return;
+            switch (action)
+            {
+                case "tools":
+                    TabDown();
+                    if (k.Code is >= 0x100 and <= 0x103) TabUp();
+                    break;
+                case "settings": OpenToolSettings(); break;
+                // With their original keys these are taken by the card's own UiDraw keyboard navigation.
+                case "back" when map.Changed("back"): Back(); break;
+                case "confirm" when map.Changed("confirm") && !PickerOpen: Apply(); break;
+                default:
+                    if (action.StartsWith("card", StringComparison.Ordinal)) JumpTo(action[^1] - '0');
+                    break;
+            }
+        });
         return false;
     }
 }

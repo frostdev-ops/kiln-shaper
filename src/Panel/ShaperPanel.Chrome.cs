@@ -105,7 +105,7 @@ public sealed partial class ShaperPanel
     {
         if (!showTips || HelpProgress is not { Visible: true }) return;
         ui.SectionDivider(ShaperLocale.Get("panel.pick_tool"));
-        PanelLayout.Note(ui, ShaperLocale.Get("panel.help.first_use"));
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.help.first_use", ShaperLocale.Key("tools"), ShaperLocale.Key("cards"), ShaperLocale.Key("settings")));
         if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.help.got_it") + "##help.dismiss")) HelpProgress.Complete();
     }
 

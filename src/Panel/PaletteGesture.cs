@@ -218,12 +218,12 @@ public static class PanelEscape
     /// <summary>The footer's Esc button: what the next Esc does (panel-fix).</summary>
     public static string Label(PanelBack step) => step switch
     {
-        PanelBack.CloseFlyout => ShaperLocale.Get("panel.footer.esc.close_picker"),
-        PanelBack.ClosePalette => ShaperLocale.Get("panel.footer.esc.close_tools"),
-        PanelBack.CloseMore => ShaperLocale.Get("panel.footer.esc.fewer_options"),
-        PanelBack.Disarm => ShaperLocale.Get("panel.footer.esc.put_tool_away"),
-        PanelBack.DropPreview => ShaperLocale.Get("panel.footer.esc.drop_preview"),
-        _ => ShaperLocale.Get("panel.footer.esc.close"),
+        PanelBack.CloseFlyout => ShaperLocale.Get("panel.footer.esc.close_picker", ShaperLocale.Key("back")),
+        PanelBack.ClosePalette => ShaperLocale.Get("panel.footer.esc.close_tools", ShaperLocale.Key("back")),
+        PanelBack.CloseMore => ShaperLocale.Get("panel.footer.esc.fewer_options", ShaperLocale.Key("back")),
+        PanelBack.Disarm => ShaperLocale.Get("panel.footer.esc.put_tool_away", ShaperLocale.Key("back")),
+        PanelBack.DropPreview => ShaperLocale.Get("panel.footer.esc.drop_preview", ShaperLocale.Key("back")),
+        _ => ShaperLocale.Get("panel.footer.esc.close", ShaperLocale.Key("back")),
     };
 
     /// <summary>The toast after Esc did <paramref name="step"/> (panel-fix); <paramref name="panelCloses"/>: closing the ring

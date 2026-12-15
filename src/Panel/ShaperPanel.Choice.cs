@@ -201,7 +201,7 @@ public sealed partial class ShaperPanel
     {
         switch (v.Op)
         {
-            case "copy": RequestFromUi("copy"); Message = ShaperLocale.Get("panel.copy.copying"); break;
+            case "copy": RequestFromUi("copy"); Message = ShaperLocale.Get("panel.copy.copying", ShaperLocale.Key("paste")); break;
             case "sel": RequestFromUi("sel", new ShaperArgs().Set("shape", v.Value ?? "cuboid")); break;
             case "undo" or "redo": Stage(new(v.Op, session.Temporary)); break;
         }
@@ -334,9 +334,9 @@ public sealed partial class ShaperPanel
         {
             case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
             case JobKind.Aimed:
-                return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste")
-                    : v.Op == "clearcube" ? ShaperLocale.Get("panel.enter.clearcube")
-                    : ShaperLocale.Get("panel.enter.aimed"), "", true);
+                return new(v.Op == "paste" ? ShaperLocale.Get("panel.enter.paste", ShaperLocale.Key("confirm"))
+                    : v.Op == "clearcube" ? ShaperLocale.Get("panel.enter.clearcube", ShaperLocale.Key("confirm"))
+                    : ShaperLocale.Get("panel.enter.aimed", ShaperLocale.Key("confirm")), "", true);
             case JobKind.Action or JobKind.View: return new(v.Label, "", true);
         }
         var s = session.Selection;

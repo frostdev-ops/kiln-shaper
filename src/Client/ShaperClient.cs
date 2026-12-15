@@ -34,8 +34,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public const string ModeKeyId = "kiln-shaper.mode";
 
     private const uint VkLeft = ShaperInput.Left, VkRight = ShaperInput.Right, VkTab = ShaperInput.Tab, VkEnter = ShaperInput.Enter,
-        VkEscape = ShaperInput.Escape, VkDelete = ShaperInput.Delete, VkQ = ShaperInput.Q, VkR = ShaperInput.R, VkM = ShaperInput.M, VkC = ShaperInput.C,
-        VkV = ShaperInput.V, VkX = ShaperInput.X, VkY = ShaperInput.Y, VkZ = ShaperInput.Z;
+        VkEscape = ShaperInput.Escape, VkQ = ShaperInput.Q;
 
     private readonly ModContext context;
     private readonly IShaperTransport transport;
@@ -44,6 +43,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private readonly HashSet<uint> modeRequests = [];
     private List<IShaperClientFeature> features = [];
     private IShaperPanel? panel;
+    internal ShaperShortcuts Shortcuts { get; } = new();
+    private ModeKeys modeKeys = ShortcutMap.Default.ForMode(false, false);
     private KeyBinding? modeKey;
     private IModeInput? input;
     private Tools.WandController? wand;
@@ -223,6 +224,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void Start()
     {
+        Shortcuts.Register();
         modeKey = KeyBindings.Register(ModeKeyId, "T", ToggleMode, ShaperLocale.Get("panel.mode_key"), "Kiln Shaper");
         SyncModeKey();
         try { modIcon = ModIcons.Of(context.Info.Id); }
@@ -274,7 +276,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         tickGuard.Run("held click", TickHeldClick);
         tickGuard.Run("mode", () =>
         {
-            if (modeKey is { Key.IsNone: false } k) modeKeyText = k.Key.ToString();
+            if (modeKey is { } k) modeKeyText = k.Key.ToString();
             SyncModeKey();
             TickMode();
         });
@@ -336,13 +338,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         // A held brush repeats at its rate (capped by the player's strokes per second).
         if (clicks.Holding)
-            clicks.Tick(Environment.TickCount64, modeOn && !pointerYielded && input?.IsDown(VkLeft) == true, ToolClick);
+            clicks.Tick(Environment.TickCount64, modeOn && !pointerYielded && (input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft)), ToolClick);
     }
 
     /// <summary>Shaper mode's part of the client tick (the tests drive it): the "mode off" toast once the player can see it,
     /// the input taken again after a game menu, then <see cref="ModeTick"/>.</summary>
     internal void TickMode()
     {
+        Shortcuts.Refresh();
         if (modeOffToastAt >= 0 && (HudVisible?.Invoke() ?? Environment.TickCount64 - Volatile.Read(ref playHudSeenAt) < PlayHudFreshMs))
         {
             if (Clock() - modeOffToastAt <= ModeOffToastMs) Say(ShaperModeText.Off);
@@ -369,7 +372,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // input again when the screen closes) and none of its keys is down (a held Tab's release would reach nobody and
         // the ring would stay held). A later tick tries again.
         bool confirm = ConfirmationPending;
-        if (input is { Active: true } && ((next != EscapeStep.None) != escapeOwned || confirm != enterOwned) && !HoldingOwnedKey())
+        if (input is { Active: true } && ((next != EscapeStep.None) != escapeOwned || confirm != enterOwned ||
+            modeKeys.Map != Shortcuts.Current) && !HoldingOwnedKey())
         {
             BeginInput(retake: true);
             if (!modeOn || modeSuspended) return;
@@ -383,7 +387,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         badgeTool = ShaperModeText.Badge(name);
         Hints.Show(ModeHintOwner, ShaperHud.ModeRow(selection, Temporary, Connected, grant.CanUse, grid,
             aim is { InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm,
-            areaTool: areaName));
+            areaTool: areaName, keys: modeKeys.Map));
     }
 
     /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>
@@ -493,7 +497,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (!ourTurn && r.Ok && r.Data.Get(Ops.ClipboardOperation.TurnedKey) is not null) TurnedElsewhere();
         bool wasWaiting = staged.HasPreview && !staged.Ready;
         staged.Answer(r.Id, r.Ok, r.Data);
-        if (wasWaiting && staged.Ready) Info(r.Text + " " + ShaperLocale.Get("toasts.preview_ready_keys"));
+        if (wasWaiting && staged.Ready) Info(r.Text + " " + ShaperLocale.Get("toasts.preview_ready_keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         if (r.Ok && ClientCommand.IsForward(r.Data, out var op, out var args) &&
             !ShaperFeatures.OfferCommand(features, op, args, (t, e) => Warn($"{t.Name} failed to run {op}", e)))
             Toast(ShaperLocale.Get("toasts.feature_missing"));
@@ -616,15 +620,17 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         pointerYielded = ShaperInput.Yielding(features);
         escapeOwned = NextEscape(out _) != EscapeStep.None;
         enterOwned = ConfirmationPending;
+        Shortcuts.Refresh();
+        modeKeys = Shortcuts.Current.ForMode(escapeOwned, enterOwned, pointerYielded);
         bool holdEvade = !evadeHoldRefused && EvadeHoldAvailable();
-        var session = BeginSession(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
-            why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade, enterOwned));
+        var session = BeginSession(ShaperInput.Options(modeKeys, pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
+            why => Post(() => InputEnded(generation, why)), holdEvade));
         if (session is { Ok: false } && holdEvade)
         {
             // Kiln can't hold the game's evade here (no client.game_input): take the keys without it, as before 1.1.1
             session.Dispose();
-            session = BeginSession(ShaperInput.Options(pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
-                why => Post(() => InputEnded(generation, why)), escapeOwned, holdEvade: false, confirm: enterOwned));
+            session = BeginSession(ShaperInput.Options(modeKeys, pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
+                why => Post(() => InputEnded(generation, why)), holdEvade: false));
             if (session is { Ok: true }) evadeHoldRefused = true; // it was the hold Kiln refused, not the session
         }
         if (session is null)
@@ -698,7 +704,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     /// <summary>One of the session's keys is down: its release must reach this session.</summary>
     private bool HoldingOwnedKey() => panel?.TabHeld == true || input is { } i &&
-        (i.IsDown(VkTab) || i.IsDown(VkLeft) || i.IsDown(VkRight) || i.IsDown(VkEnter) || i.IsDown(VkEscape));
+        (modeKeys.Holding || i.IsDown(VkTab) || i.IsDown(VkLeft) || i.IsDown(VkRight) || i.IsDown(VkEnter) || i.IsDown(VkEscape));
 
     private void OnKey(KeyPress k)
     {
@@ -736,14 +742,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private void OnWheel(ToolInputWheel w)
     {
         if (w.Horizontal || w.Delta == 0) return;
-        GameClient.Post(() => Wheel(w));
+        bool q = modeKeys.Down(VkQ);
+        Post(() => Wheel(w, q));
     }
 
-    private void Wheel(ToolInputWheel w)
+    private void Wheel(ToolInputWheel w, bool q)
     {
         if (!modeOn) return;
         bool shift = (w.Mods & KeyMods.Shift) != 0, ctrl = (w.Mods & KeyMods.Ctrl) != 0;
-        bool q = input?.IsDown(VkQ) == true;
         if (ctrl)
         {
             // Ctrl+wheel: the next or previous tool of the same kind belongs to the panel.
@@ -813,7 +819,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 long seed = Random.Shared.NextInt64();
                 if (!ShaperHotkeys.Stage(key, selection.Selection, Temporary, seed, Panel.ShaperPanelStaging.TryStage, staged, out bool viaPanel))
                     Toast(ShaperLocale.Get("toasts.no_server"));
-                else if (!viaPanel) Info(ShaperLocale.Get("toasts.getting_preview"));
+                else if (!viaPanel) Info(ShaperLocale.Get("toasts.getting_preview", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
                 break;
         }
     }
@@ -866,7 +872,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         bool wasStaged = staged.IsPaste;
         if (staged.Restage())
         {
-            Info(ShaperLocale.Get("toasts.getting_preview"));
+            Info(ShaperLocale.Get("toasts.getting_preview", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
             return;
         }
         if (wasStaged)
@@ -1148,6 +1154,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         try { panel?.Dispose(); }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to close", e); }
         panel = null;
+        Shortcuts.Dispose();
         modeKey?.Dispose();
         modeKey = null;
     }

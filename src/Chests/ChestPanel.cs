@@ -85,7 +85,7 @@ public sealed class ChestPanelModel : IDisposable
             if (action is "place" or "apply")
             {
                 if (aim is not { } at || !double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z))
-                    return ShaperLocale.Get("chests.panel.why.aim");
+                    return ShaperLocale.Get("chests.panel.why.aim", ShaperLocale.Key("settings"));
             }
             else if ((chest == 0 ? selected : chest) == 0) return ShaperLocale.Get("chests.panel.why.saved");
             if (action != "clear" && draft.Loot.Length == 0) return ShaperLocale.Get("chests.panel.why.loot");
@@ -279,7 +279,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
         }
         if (m.Selected != 0 && PanelLayout.Button(ui, kit, ShaperLocale.Get("chests.panel.preview_selected") + "##chests.edit",
             disabled: m.StageReason("edit", null) is not null)) Stage(frame, m, "edit", null);
-        PanelLayout.Note(ui, placeWhy ?? applyWhy ?? ShaperLocale.Get("chests.panel.enter_applies"));
+        PanelLayout.Note(ui, placeWhy ?? applyWhy ?? ShaperLocale.Get("chests.panel.enter_applies", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         PanelLayout.Note(ui, m.Message);
         var before = m.Draft;
         var draft = before;

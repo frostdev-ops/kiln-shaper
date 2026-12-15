@@ -49,6 +49,46 @@
       }
     }
   },
+  "shortcuts": {
+    "tools": "Tool ring (hold) or tools panel (tap)",
+    "settings": "Open tool settings",
+    "confirm": "Apply a preview",
+    "back": "Cancel the current action",
+    "clear": "Preview clearing the selection",
+    "height": "Hold to move up or down with the wheel",
+    "rotate": "Rotate the clipboard",
+    "mirror": "Mirror the clipboard",
+    "undo": "Undo",
+    "redo": "Redo",
+    "copy": "Copy the selection",
+    "cut": "Preview cutting the selection",
+    "paste": "Preview a paste",
+    "up": "Wheel up (face or distance)",
+    "down": "Wheel down (face or distance)",
+    "grow": "Increase size or expand all faces",
+    "shrink": "Decrease size or shrink all faces",
+    "stronger": "Increase strength or alternate setting",
+    "weaker": "Decrease strength or alternate setting",
+    "next": "Next tool of this kind",
+    "previous": "Previous tool of this kind",
+    "primary": "Also use the primary tool action",
+    "secondary": "Also use the secondary tool action",
+    "shift_primary": "Also use the alternate primary action (Shift and click)",
+    "shift_secondary": "Also use the alternate secondary action (Shift and right-click)",
+    "card1": "Open tool card 1",
+    "card2": "Open tool card 2",
+    "card3": "Open tool card 3",
+    "card4": "Open tool card 4",
+    "card5": "Open tool card 5",
+    "card6": "Open tool card 6",
+    "card7": "Open tool card 7",
+    "card8": "Open tool card 8"
+  },
+  "wheel_keys": {
+    "size": "Shift + wheel",
+    "strength": "Alt + wheel",
+    "direction": "Wheel"
+  },
   "panel": {
     // the mode key's name in the game's key bindings
     "mode_key": "Shaper mode: select and shape the world",
@@ -76,9 +116,9 @@
       "survival_note": "This world uses materials from your backpack and linked base Magic chests when building. Clearing to air is free, and Creative mode builds free.",
       "kept_heading": "Kept areas",
       "kept_refresh": "Refresh kept areas",
-      "release": "Release it · Enter",
+      "release": "Release it · {0}",
       "kept_altars": "Your kept areas add {0:N0} extra Flame Altars to the world's list. These are save areas, not usable altars.",
-      "release_note": "Releasing an area stops keeping it saved. Preview it first; Enter confirms. This has no undo.",
+      "release_note": "Releasing an area stops keeping it saved. Preview it first; {0} confirms. This has no undo.",
       "kept_loading": "Loading kept areas…",
       "kept_none": "No kept areas loaded. Refresh to check the server.",
       // {0} the area's number, {1} how many parts it has
@@ -95,9 +135,9 @@
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
     "card": {
       // the card's header; Tab and G are key caps
-      "all_tools": "All tools · Tab",
-      "world_short": "G · World",
-      "world": "G · Back to the world",
+      "all_tools": "All tools · {0}",
+      "world_short": "{0} · World",
+      "world": "{0} · Back to the world",
       // the last tile when a job has more tiles than fit
       "fewer": "Fewer",
       "more": "More"
@@ -143,20 +183,20 @@
       // {0} what the job is doing, {1} how far, in percent
       "progress": "{0} · {1}",
       // the card's footer buttons; G, Enter and Esc are key caps
-      "world_short": "World · G",
-      "world": "Back to world · G",
-      "apply_short": "Apply · Enter",
-      "apply": "Make change · Enter",
-      "back_short": "Back · Esc",
+      "world_short": "World · {0}",
+      "world": "Back to world · {0}",
+      "apply_short": "Apply · {0}",
+      "apply": "Make change · {0}",
+      "back_short": "Back · {0}",
       "undo": "Undo",
       "esc": {
         // the footer's Esc button: what the next Esc does (Esc is the key cap)
-        "close_picker": "Esc · Close picker",
-        "close_tools": "Esc · Close tools",
-        "fewer_options": "Esc · Fewer options",
-        "put_tool_away": "Esc · Put tool away",
-        "drop_preview": "Esc · Drop preview",
-        "close": "Esc · Close"
+        "close_picker": "{0} · Close picker",
+        "close_tools": "{0} · Close tools",
+        "fewer_options": "{0} · Fewer options",
+        "put_tool_away": "{0} · Put tool away",
+        "drop_preview": "{0} · Drop preview",
+        "close": "{0} · Close"
       }
     },
     "direction": {
@@ -188,7 +228,7 @@
         "linear": "Fading edge",
         "smooth": "Soft edge"
       },
-      "help": "Hold left click to shape. Shift + wheel: size · Alt + wheel: strength. Each stroke is one undo step."
+      "help": "Hold left click to shape. {0}: size · {1}: strength. Each stroke is one undo step."
     },
     "copy": {
       "heading": "Your copy",
@@ -202,7 +242,7 @@
       "copies": "Copies",
       "move_cells": "Move by cells",
       "place": "Place a copy in the world",
-      "copying": "Copying the marked area. Ctrl+V places a copy."
+      "copying": "Copying the marked area. {0} places a copy."
     },
     "area": {
       "pages": {
@@ -289,9 +329,9 @@
       "group_cant": "Your group can't use this tool on this server.",
       "corners": "Left click: corner 1 · Right click: corner 2",
       "brush": "Hold left click on the ground",
-      "paste": "Left click where it goes · Enter places it",
-      "aimed": "Left click where you aim · Enter makes it",
-      "clearcube": "Click in the world to preview the clear cube; click again or press Enter to clear.",
+      "paste": "Left click where it goes · {0} places it",
+      "aimed": "Left click where you aim · {0} makes it",
+      "clearcube": "Click in the world to preview the clear cube; click again or press {0} to clear.",
       "mark_area": "Mark an area first: left click one corner, right click the opposite corner.",
       "need_curve": "Place Curve points first (Area → Curve, or /sh curve add).",
       // a material the picker can't name
@@ -313,27 +353,27 @@
       "no_server": "The server could not be reached. Please try again.",
       "preparing": "Preparing your preview",
       "waiting": "Waiting for the server",
-      "preview_ready": "Preview ready. Enter makes the change; Esc drops it.",
+      "preview_ready": "Preview ready. {0} makes the change; {1} drops it.",
       "preview_too_big": "The whole preview could not be shown. Try a smaller selection.",
       "brush_armed": "Hold left click on the ground to shape it. Each stroke is one undo step.",
-      "tool_armed": "Click to see your change. Click again or press Enter to make it."
+      "tool_armed": "Click to see your change. Click again or press {0} to make it."
     },
     "strip": {
       // the tool strip: {0} the tool, {1} its size in cells
       "size": "{0} · size {1}",
       // after panel.strip.size: {0} the height in cells
       "height": " · height {0}",
-      "click_hint": "click to preview; click again or Enter to make the change",
+      "click_hint": "click to preview; click again or {0} to make the change",
       // {0} tool name ("Clear cube"), {1} cube edge in cells
       "clearcube": "{0} · {1} × {1} × {1}",
       // the tool strip's title for a tool that uses the marked area; {0} the tool
       "marked_area": "{0} · marked area",
       // G and Tab are key caps
-      "settings_key": "G · Tool settings",
-      "tools_key": "Tab · Pick tools",
+      "settings_key": "{0} · Tool settings",
+      "tools_key": "{0} · Pick tools",
       // {0} the brush's name
       "brush_settings": "{0} · Tool settings",
-      "brush_help": "G or Tab returns to the world. Shift + wheel changes size; Alt + wheel changes strength.",
+      "brush_help": "{0} or {1} returns to the world. {2} changes size; {3} changes strength.",
       "brush_size": "Size in cells",
       "brush_strength": "Strength",
       "ground_material": "Use the ground's own material"
@@ -355,7 +395,7 @@
       "height": "Height (cells)",
       "radius": "Radius (cells)",
       "points_heading": "Points",
-      "no_points": "No points yet. G returns to the world so you can draw. A loop needs at least 3 points.",
+      "no_points": "No points yet. {0} returns to the world so you can draw. A loop needs at least 3 points.",
       "one_more": "Add 1 more point to close a loop.",
       "more": "Add {0} more points to close a loop.",
       "open_loop": "Open the loop",
@@ -379,7 +419,7 @@
       "clear_above": "Clear above (cells)"
     },
     "clearcube": {
-      "note": "Point and clear a cube in one step—no corners needed. Click once to preview, click again or press Enter to clear. Shift + wheel resizes; Undo takes it back.",
+      "note": "Point and clear a cube in one step—no corners needed. Click once to preview, click again or press {0} to clear. {1} resizes; Undo takes it back.",
       "preset_small": "Small 4 m",
       "preset_medium": "Medium 8 m",
       "preset_large": "Large 16 m",
@@ -397,12 +437,12 @@
       // followed by the reason
       "not_saved": "Your tips choice could not be saved.",
       "world_tools": "WORLD TOOLS",
-      "first_use": "Hold Tab, point at a tool, then release. Tap Tab to use clicks. Keys 1–8 open tool cards; G opens settings.",
+      "first_use": "Hold {0}, point at a tool, then release. Tap {0} to use clicks. Keys {1} open tool cards; {2} opens settings.",
       "got_it": "Got it"
     },
     "ring": {
       // the tool ring (hold Tab)
-      "how": "Move towards a tool, then let go of Tab.",
+      "how": "Move towards a tool, then let go of {0}.",
       // under a tool on the ring: how it works
       "kind_brush": "Brush",
       "kind_area": "Whole area",
@@ -429,7 +469,7 @@
       // the tool's name while placing a blueprint; {0} its name
       "place_tool": "Place {0}",
       // {0} the blueprint's name
-      "place_how": "Left click where {0} goes, then Enter places it.",
+      "place_how": "Left click where {0} goes, then {1} places it.",
       "pages": {
         "browse": "Browse",
         "find": "Find & add",
@@ -573,7 +613,7 @@
     },
     "aim_first": "Aim at a spot first.",
     // after the server's preview answer
-    "preview_ready_keys": "Enter makes the change; Esc drops it.",
+    "preview_ready_keys": "{0} makes the change; {1} drops it.",
     "feature_missing": "Your game can't do that here: the part of Kiln Shaper that does it is missing.",
     "not_on_server": "Kiln Shaper isn't on this server, or it hasn't answered yet.",
     // /sh is a command: keep it
@@ -582,7 +622,7 @@
     "mouse_taken": "Shaper mode couldn't take the mouse: {0}",
     "no_server": "The server can't be reached.",
     "select_first": "Select an area first.",
-    "getting_preview": "Getting a preview... Enter makes the change, Esc drops it.",
+    "getting_preview": "Getting a preview... {0} makes the change, {1} drops it.",
     "preview_not_ready": "The preview isn't ready yet.",
     "select_first_corners": "Select an area first: left click and right click set the corners.",
     // {0} the brush's name (Raise)
@@ -830,7 +870,7 @@
     "preview_switch": "Preview group switch",
     // {0} the group (tuning.tier_words), {1} the setting (tuning.fields)
     "heading": "{0} · {1}",
-    "keys": "Enter saves the preview; Esc drops it. Tool tuning has no undo.",
+    "keys": "{0} saves the preview; {1} drops it. Tool tuning has no undo.",
     "own_value": "Use this group's own value",
     "own_value_note": "Save the group switch separately. Off uses the server value; the value below stays stored for later.",
     "rule_off": "Kiln's server rules have this switched off. Saving On here cannot override that rule.",
@@ -2637,18 +2677,18 @@
       "put_back_stays": "Put back. It stays where it was.",
       "put_back": "Put back.",
       // {0} the object's name
-      "copying": "Copying {0}: aim where the copy goes, left click to see it there, Enter to place it. Esc stops.",
-      "holding": "Holding {0}: aim where it goes, left click to see it there, Enter to put it down. Esc puts it back.",
-      "placing_more": "Placing more {0}. Left click to see one, Enter to place it.",
+      "copying": "Copying {0}: aim where the copy goes, left click to see it there, {1} to place it. {2} stops.",
+      "holding": "Holding {0}: aim where it goes, left click to see it there, {1} to put it down. {2} puts it back.",
+      "placing_more": "Placing more {0}. Left click to see one, {1} to place it.",
       // {0} the object's name, {1} its size (times the usual)
-      "placing_more_size": "Placing more {0} at {1:0.##} times the usual size. Left click to see one, Enter to place it.",
+      "placing_more_size": "Placing more {0} at {1:0.##} times the usual size. Left click to see one, {2} to place it.",
       "put_back_named": "Put back. {0} stays where it was.",
       "put_back_mode_ended": "Put back: Shaper mode ended. {0} stays where it was.",
       "put_back_chose_other": "Put back: you chose something else. {0} stays where it was.",
       "put_back_switched": "Put back: you switched items. {0} stays where it was.",
-      "busy": "Put it down first (left click, then Enter), or press Esc to put it back.",
+      "busy": "Put it down first (left click, then {0}), or press {1} to put it back.",
       // after the server's answer
-      "still_copying": "Still copying: aim for the next one, or press Esc to stop."
+      "still_copying": "Still copying: aim for the next one, or press {0} to stop."
     },
     "hammer": {
       "unavailable": "Hammer materials aren't available right now.",
@@ -2668,8 +2708,8 @@
       // {0} the object's name
       "copying": "Copying {0}",
       "moving": "Moving {0}",
-      "click_held": "Left click: see it there · Enter: put it down · Esc: put it back",
-      "click_hammer": "Use the hammer as usual · Wheel: distance · Q + wheel: height",
+      "click_held": "Left click: see it there · {0}: put it down · {1}: put it back",
+      "click_hammer": "Use the hammer as usual · {1}: distance · {0} + {2}: height",
       "click": "Left click: preview prop · Right click: select prop"
     },
     // hint row; {0} the object's name
@@ -2710,7 +2750,7 @@
       "loading": "Loading props…",
       "no_access": "Ask an admin for access to props.",
       "why": {
-        "aim": "Aim at a place in the world first. G returns to the world.",
+        "aim": "Aim at a place in the world first. {0} returns to the world.",
         "prop": "Choose a prop from the pictures first."
       },
       "preview": "Preview prop",
@@ -2720,7 +2760,7 @@
       "moving": "Moving: {0}",
       "selected": "Selected: {0}",
       "selected_none": "Selected: no prop yet",
-      "how": "Left click previews in the world; Enter places it. Esc drops the preview.",
+      "how": "Left click previews in the world; {0} places it. {1} drops the preview.",
       "choose": "Choose a prop",
       "kept_note": "Props are kept in the world. They give nothing back when taken apart.",
       "search": "Search props",
@@ -2771,11 +2811,11 @@
       "hands": {
         "copying": "Copying",
         "holding": "In your hands",
-        "copy_how": "Aim where the copy goes and left click to see it there; Enter places it. Hold Shift on the click to keep copying.",
-        "put_how": "Aim where it goes and left click to see it there; Enter puts it down. It stays where it is until then. The grid, surface snap, lift and turning below work as for a new prop.",
+        "copy_how": "Aim where the copy goes and left click to see it there; {0} places it. Hold Shift on the click to keep copying.",
+        "put_how": "Aim where it goes and left click to see it there; {0} puts it down. It stays where it is until then. The grid, surface snap, lift and turning below work as for a new prop.",
         "keep_copying": "Keep copying after each one",
-        "stop_copying": "Stop copying · Esc",
-        "put_back": "Put it back · Esc",
+        "stop_copying": "Stop copying · {0}",
+        "put_back": "Put it back · {0}",
         "aimed": "Object you aim at",
         // {0} {1} {2} the keys (" · F") or nothing when a key is unbound
         "aim_how": "Aim at an object to pick it up{0}, copy it{1} or place more of it{2}."
@@ -2870,7 +2910,7 @@
       "no_access": "Ask an admin for access to loot chests.",
       "why": {
         "action": "Choose a chest action first.",
-        "aim": "Aim at a chest or a place in the world first. G returns to the world.",
+        "aim": "Aim at a chest or a place in the world first. {0} returns to the world.",
         "saved": "Choose a chest from Saved chests first.",
         "loot": "Choose what the chest should hold on the Loot page first.",
         "look": "Choose a chest look on the Look page first.",
@@ -2884,7 +2924,7 @@
       "preview_new": "Preview new chest",
       "use_aimed": "Use aimed chest",
       "preview_selected": "Preview selected chest",
-      "enter_applies": "Enter applies the preview; Esc drops it. Changing a choice does not change an existing preview.",
+      "enter_applies": "{0} applies the preview; {1} drops it. Changing a choice does not change an existing preview.",
       "look": "Chest look",
       "search_looks": "Search chest look",
       "keep_loot": "Keep this chest's existing loot",
@@ -3125,7 +3165,7 @@
         "rules": "Rules",
         "groups": "Allowed groups"
       },
-      "enter_saves": "Enter saves the preview; Esc drops it. Changing a choice drops an older preview.",
+      "enter_saves": "{0} saves the preview; {1} drops it. Changing a choice drops an older preview.",
       // {0} the zone's name
       "edit": "Edit {0}",
       "create": "Create a zone",

@@ -34,7 +34,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         // The active action comes before the catalogue and details, not after several screens of controls.
         if (page is 0 or 1)
         {
-            string? why = state.Target is null ? ShaperLocale.Get("props.panel.why.aim")
+            string? why = state.Target is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings"))
                 : model.Held is null && tool.Template is null ? ShaperLocale.Get("props.panel.why.prop") : null;
             if (PanelLayout.Button(ui, kit, (model.Held is null ? ShaperLocale.Get("props.panel.preview") : ShaperLocale.Get("props.panel.preview_spot")) + "##props.preview",
                 UiButtonKind.Primary, disabled: why is not null))
@@ -45,7 +45,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (!compact || page != 0 || model.Held is not null)
                 PanelLayout.Note(ui, model.Held is { } held ? held.Copy ? ShaperLocale.Get("props.panel.copying", held.Name) : ShaperLocale.Get("props.panel.moving", held.Name)
                     : tool.Template is { } chosen ? ShaperLocale.Get("props.panel.selected", chosen.DisplayName) : ShaperLocale.Get("props.panel.selected_none"));
-            if (!compact || why is not null) PanelLayout.Note(ui, why ?? ShaperLocale.Get("props.panel.how"));
+            if (!compact || why is not null) PanelLayout.Note(ui, why ?? ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
         if (!compact || page != 0 || state.Choices.Length == 0) PanelLayout.Note(ui, state.Shown);
         var grid = TabCardControls.Grid(ui.Cursor.AvailWidth, kit.Scale);
@@ -209,14 +209,14 @@ public sealed class PropsPanelTab : IShaperPanelTab
             {
                 ui.SectionDivider(held.Copy ? ShaperLocale.Get("props.panel.hands.copying") : ShaperLocale.Get("props.panel.hands.holding"));
                 Named(held.Template.ItemId, held.Name);
-                PanelLayout.Note(ui, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how") : ShaperLocale.Get("props.panel.hands.put_how"));
+                PanelLayout.Note(ui, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
                 if (held.Copy)
                 {
                     bool keep = tool.KeepCopying;
                     ui.Toggle(ShaperLocale.Get("props.panel.hands.keep_copying") + "##props.hands.keep", ref keep);
                     if (keep != tool.KeepCopying) model.Edit(t => t with { KeepCopying = keep });
                 }
-                if (PanelLayout.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying") : ShaperLocale.Get("props.panel.hands.put_back")) + "##props.hands.back")) model.PutBack();
+                if (PanelLayout.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying", ShaperLocale.Key("back")) : ShaperLocale.Get("props.panel.hands.put_back", ShaperLocale.Key("back"))) + "##props.hands.back")) model.PutBack();
                 return;
             }
             ui.SectionDivider(ShaperLocale.Get("props.panel.hands.aimed"));

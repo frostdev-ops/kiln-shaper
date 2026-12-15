@@ -87,9 +87,9 @@ public sealed partial class ShaperPanel
                 paletteWindow.Resize(ui.Width / Math.Max(.01f, ui.Scale), ui.Height / Math.Max(.01f, ui.Scale));
                 paletteWindow.MoveTo(.5f, .5f);
             }
-            if (ui.KeyPressed(UiKey.Escape, claim: true) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
+            if ((!Shortcuts.Changed("back") && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
             // KeyInput handles Tab's physical edges. ImGui also sees the opening down: claim it, never replay it.
-            ui.KeyPressed(UiKey.Tab, claim: true);
+            if (!Shortcuts.Changed("tools")) ui.KeyPressed(UiKey.Tab, claim: true);
             RingInput(ui);
             DrawPaletteChrome(ui);
             PanelLayout.End(ui);
@@ -146,7 +146,7 @@ public sealed partial class ShaperPanel
             var ink = RingInk(PanelMotion.Mix(allowed ? Ink : Muted, DarkInk, motion.Slice[s].At(Clock())));
             if (GlyphImage(j.Icon, 255, 255, 255) is { } icon) d.Image(icon, at.X - 20 * u, at.Y - 34 * u, at.X + 20 * u, at.Y + 6 * u, ink);
             d.Text(at.X, at.Y + 12 * u, j.Title.ToUpperInvariant(), ink, 15 * u, TextAlign.Center);
-            d.Text(at.X, at.Y + 29 * u, j.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), ink, 12 * u, TextAlign.Center);
+            d.Text(at.X, at.Y + 29 * u, Shortcuts.Card(j.Number), ink, 12 * u, TextAlign.Center);
         }
         DrawRingCentre(d, u, grant);
         DrawFan(d, u, hover);
@@ -158,7 +158,7 @@ public sealed partial class ShaperPanel
         var j = sector >= 0 ? ShaperJobs.Ring[sector] : null;
         long now = Clock();
         string caption = j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER", title = j?.Title ?? ShaperLocale.Get("panel.pick_tool");
-        string description = j is null ? ShaperLocale.Get("panel.ring.how") : ShaperJobs.Allowed(j, grant) ? j.Description : ShaperJobs.Why(j, grant);
+        string description = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools")) : ShaperJobs.Allowed(j, grant) ? j.Description : ShaperJobs.Why(j, grant);
         foreach (var t in centreCaption.Sample(caption, now)) d.Text(ringX, ringY - 52 * u, t.Text, RingInk(Caption, t.Alpha), 12 * u, TextAlign.Center);
         foreach (var t in centreTitle.Sample(title, now)) d.Text(ringX, ringY - 32 * u, t.Text, RingInk(Ink, t.Alpha), 22 * u, TextAlign.Center);
         foreach (var t in centreDescription.Sample(description, now))
@@ -166,7 +166,7 @@ public sealed partial class ShaperPanel
             int i = 0;
             foreach (var line in Wrap(t.Text, 26).Take(2)) d.Text(ringX, ringY - 2 * u + i++ * 18 * u, line, RingInk(Sub, t.Alpha), 15 * u, TextAlign.Center);
         }
-        foreach (var t in centreKey.Sample(j?.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", now))
+        foreach (var t in centreKey.Sample(j is null ? "" : Shortcuts.Card(j.Number), now))
         {
             if (t.Text.Length == 0) continue;
             float y = ringY + 40 * u;
