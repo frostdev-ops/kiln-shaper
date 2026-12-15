@@ -89,9 +89,16 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
 
     public static bool IsWall(string name) => name.StartsWith("Collider_OpenWorld_Blocking", StringComparison.OrdinalIgnoreCase);
 
-    public static PropCatalogue FromTemplates(IEnumerable<TemplateInfo> templates, Func<IReadOnlyList<string>> unsafeTemplates) => new(
-        templates.Where(t => (t.Kind == TemplateKind.Prop || IsWall(t.Name)) && t.NeverSaved != true && !t.Expires)
-            .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name))), unsafeTemplates);
+    public static PropCatalogue FromTemplates(IEnumerable<TemplateInfo> templates, Func<IReadOnlyList<string>> unsafeTemplates,
+        Func<TemplateInfo, string>? familyOf = null)
+    {
+        var list = templates as IReadOnlyCollection<TemplateInfo> ?? templates.ToArray();
+        return new(list.Where(t => !Excluded(t, familyOf?.Invoke(t) ?? "") && (t.Kind == TemplateKind.Prop || IsWall(t.Name)))
+            .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name))), unsafeTemplates)
+        {
+            LivingTemplates = LivingTemplatesOf(list, familyOf),
+        };
+    }
 
     /// <summary>The templates for <see cref="AreaTemplates"/>: kind Prop, invisible walls, anything an item places
     /// (<paramref name="placeable"/>) and the world's objects; never creatures, animals, people, protected system families
@@ -106,11 +113,14 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
         templates.Where(t =>
             {
                 string family = familyOf?.Invoke(t) ?? "";
-                if (IsLiving(t, family) || t.NeverSaved == true || t.Expires) return false;
-                if (!string.IsNullOrEmpty(family) && NeverObjectFamilies.Contains(family)) return false;
+                if (Excluded(t, family)) return false;
                 return t.Kind == TemplateKind.Prop || IsWall(t.Name) || placeable.Contains(t.Id) || IsWorldObject(t.Name, family);
             })
             .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name)));
+
+    private static bool Excluded(TemplateInfo template, string family) =>
+        IsLiving(template, family) || template.NeverSaved == true || template.Expires ||
+        (!string.IsNullOrEmpty(family) && NeverObjectFamilies.Contains(family));
 
     /// <summary>Template ids in <paramref name="templates"/> that represent living creatures, animals or NPCs.</summary>
     public static IReadOnlySet<Guid> LivingTemplatesOf(IEnumerable<TemplateInfo> templates, Func<TemplateInfo, string>? familyOf = null) =>

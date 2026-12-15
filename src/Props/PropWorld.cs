@@ -80,13 +80,13 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
             if (Items.Available)
                 foreach (var item in Items.All)
                     if (Build.TemplateOf(item.Id.Value) is { } guid) icons.TryAdd(guid, item.Id.Value);
-            var source = PropCatalogue.FromTemplates(templates, () => []);
+            var source = PropCatalogue.FromTemplates(templates, () => [], FamilyOf);
             var areaTemplates = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid>(icons.Keys), FamilyOf)
                 .Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }).ToArray();
             return catalogue = new PropCatalogue(source.Search().Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }), exclusions)
             {
                 AreaTemplates = areaTemplates,
-                LivingTemplates = PropCatalogue.LivingTemplatesOf(templates, FamilyOf),
+                LivingTemplates = source.LivingTemplates,
             };
         }
     }

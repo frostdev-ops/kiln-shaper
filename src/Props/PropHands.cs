@@ -270,9 +270,10 @@ internal static class PropHands
             HandVerb.Copy => ShaperLocale.In(language, "props.hands.kind.altar_copy"),
             _ => ShaperLocale.In(language, "props.hands.kind.altar_place"),
         };
-        if (props.Catalogue.ResolveObject(prop.Template) is not null) return null;
+        bool living = props.Catalogue.IsLiving(prop);
+        if (!living && props.Catalogue.ResolveObject(prop.Template) is not null) return null;
         brief = ShaperLocale.In(language, "props.hands.brief.protected");
-        return props.Catalogue.IsBlocked(prop.Template)
+        return !living && props.Catalogue.IsBlocked(prop.Template)
             ? verb switch
             {
                 HandVerb.PickUp => ShaperLocale.In(language, "props.hands.kind.blocked_pick_up"),

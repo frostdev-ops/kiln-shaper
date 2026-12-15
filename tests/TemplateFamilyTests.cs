@@ -40,11 +40,17 @@ public sealed class TemplateFamilyTests
         { "Base_Sign_Writable_Wall", "Sign", TemplateKind.Other, false },
         { "LoreText_coldHeights_Ministory_22", "Prop", TemplateKind.Other, false },
         { "Water_Source_Lake_01", "Water", TemplateKind.Other, false },
-        // kind Prop: as in 1.1.0, whatever the family
+        // kind Prop: taken unless its family is in NeverObjectFamilies
         { "Prop_Door_Wood_01", "Switch", TemplateKind.Prop, true },
         { "Prop_Logic_Puzzle_Lever_01", "Switch", TemplateKind.Prop, true },
         { "Prop_NPC_Water_Well_a", "Water", TemplateKind.Prop, true },
         { "Prop_Chair", "None", TemplateKind.Prop, true },
+        { "Prop_Custom_Pet", "Animal", TemplateKind.Prop, false },
+        { "Prop_Custom_Crafter", "Npc", TemplateKind.Prop, false },
+        { "Prop_Custom_Villager", "Npc_Townsfolk", TemplateKind.Prop, false },
+        { "Prop_Custom_Altar", "Altar", TemplateKind.Prop, false },
+        { "Prop_Custom_Teleporter", "Teleporter", TemplateKind.Prop, false },
+        { "Prop_Custom_Tombstone", "Tombstone", TemplateKind.Prop, false },
         // an invisible wall: as in 1.1.0
         { "Collider_OpenWorld_Blocking_Box", "None", TemplateKind.Other, true },
         // no family known: the name list alone
@@ -80,10 +86,11 @@ public sealed class TemplateFamilyTests
     }
 
     [Fact]
-    public void A_template_an_item_places_is_taken_whatever_its_family()
+    public void A_template_an_item_places_is_taken_for_none_and_water_families_but_not_never_object_families()
     {
-        var set = PropCatalogue.AreaTemplatesOf([T(1, "Some_Item_Placed_Thing")], new HashSet<Guid> { Id(1) }, _ => "None");
-        Assert.Single(set);
+        Assert.Single(PropCatalogue.AreaTemplatesOf([T(1, "Some_Item_Placed_Thing")], new HashSet<Guid> { Id(1) }, _ => "None"));
+        Assert.Single(PropCatalogue.AreaTemplatesOf([T(2, "WaterDispenser_1024_PLAYER")], new HashSet<Guid> { Id(2) }, _ => "Water"));
+        Assert.Empty(PropCatalogue.AreaTemplatesOf([T(3, "PLACEMENT_HELPER_T1_Animal_Farm_Goat")], new HashSet<Guid> { Id(3) }, _ => "Animal"));
     }
 
     [Fact]
@@ -91,6 +98,8 @@ public sealed class TemplateFamilyTests
     {
         Assert.Equal(["Altar", "Animal", "None", "Npc", "Npc_Townsfolk", "Teleporter", "Tombstone", "Water"],
             PropCatalogue.NotWorldObjectFamilies.Order(StringComparer.Ordinal));
+        Assert.Equal(["Altar", "Animal", "Npc", "Npc_Townsfolk", "Teleporter", "Tombstone"],
+            PropCatalogue.NeverObjectFamilies.Order(StringComparer.Ordinal));
         Assert.DoesNotContain("Switch", PropCatalogue.NotWorldObjectFamilies);
         Assert.True(PropCatalogue.IsWorldObject("Scatter_Loot_Tree", ""));
         Assert.False(PropCatalogue.IsWorldObject("Scatter_Loot_Tree", "none")); // Kiln's names, any case

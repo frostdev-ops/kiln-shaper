@@ -61,9 +61,30 @@ internal sealed class KilnWorldGuard : IWorldGuard
             // Props cannot be read: count the selection as holding something protected (fail closed).
             return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), Build.CornerOf(box.Min))];
         }
+        if (props.Count == 0) return result;
+        Func<Guid, string>? familyOf = null;
+#if KILN_3218
+        if (Spawn.Available)
+        {
+            Dictionary<Guid, string>? families = null;
+            familyOf = template =>
+            {
+                families ??= new();
+                if (!families.TryGetValue(template, out var family))
+                    families[template] = family = Spawn.Template(template)?.Family ?? "";
+                return family;
+            };
+        }
+#endif
         foreach (var p in props)
         {
-            if (altars.Contains(p.Entity.Value) || p.TemplateName.Contains("Altar", StringComparison.OrdinalIgnoreCase))
+            if (altars.Contains(p.Entity.Value))
+            {
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position));
+                continue;
+            }
+            if (IsLivingProp(p, familyOf)) continue;
+            if (p.TemplateName.Contains("Altar", StringComparison.OrdinalIgnoreCase))
             {
                 result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position));
                 continue;
@@ -75,7 +96,6 @@ internal sealed class KilnWorldGuard : IWorldGuard
 
     private static bool IsOccupiedChest(PlacedProp p)
     {
-        if (IsLivingProp(p, LiveFamilyOf)) return false;
         try { return Items.Read(p.Entity) is { IsPlayer: false, IsNpc: false, UsedSlots: > 0 }; }
         catch (KilnUnavailableException) { return false; }
     }
@@ -87,12 +107,6 @@ internal sealed class KilnWorldGuard : IWorldGuard
         string family = familyOf?.Invoke(p.Template) ?? "";
         return !string.IsNullOrEmpty(family) && Props.PropCatalogue.LivingFamilies.Contains(family);
     }
-
-#if KILN_3218
-    private static string LiveFamilyOf(Guid template) => Spawn.Available ? Spawn.Template(template)?.Family ?? "" : "";
-#else
-    private static string LiveFamilyOf(Guid _) => "";
-#endif
 
     private static CellBox BoxOf(WorldPosition min, WorldPosition max)
     {
