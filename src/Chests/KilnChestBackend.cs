@@ -65,9 +65,21 @@ internal sealed class KilnChestBackend : IChestBackend
     public ChestTarget? Find(EntityId chest)
     {
         if (!Build.Available || !Items.Available || chest.IsNone || Build.Prop(chest) is not { } prop) return null;
-        var inventory = Items.Read(chest);
+        Func<Guid, string>? familyOf = null;
+#if KILN_3218
+        if (Spawn.Available) familyOf = static id => Spawn.Template(id)?.Family ?? "";
+#endif
+        return AsChest(prop, Items.Read, familyOf);
+    }
+
+    internal static ChestTarget? AsChest(PlacedProp prop, Func<EntityId, InventoryContents?> read,
+        Func<Guid, string>? familyOf)
+    {
+        // Older Kiln builds return placed farm animals as props with a produce inventory.
+        if (KilnWorldGuard.IsLivingProp(prop, familyOf)) return null;
+        var inventory = read(prop.Entity);
         if (inventory is null || inventory.IsPlayer || inventory.IsNpc || !inventory.Initialized || inventory.AvailableSlots <= 0) return null;
-        return new(chest, prop.DisplayName, prop.Position);
+        return new(prop.Entity, prop.DisplayName, prop.Position);
     }
 
     public ChestTarget? ResolveAim(WorldPosition point)
