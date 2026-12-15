@@ -360,6 +360,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to start", e); }
         features = ShaperFeatures.StartClient(context, this, () => modeOn, (t, e) => Warn($"{t.Name} failed to start", e));
+        PlanView.PlanViewClientBridge.Attach(this, new ShaperClientPlanSink(this));
         var held = hands ??= Tools.WandHeld.Create();
         curveFeature = features.OfType<CurveClientFeature>().FirstOrDefault();
         wand = new Tools.WandController(held, () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
@@ -473,7 +474,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return;
         }
         if (clicks.Holding)
-            clicks.Tick(Clock(), modeOn && !pointerYielded && (input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft)), ToolClick);
+        {
+            bool planHolding = ActiveTargetSource() is PlanView.PlanViewClientFeature { IsPrimaryWorldHeld: true };
+            clicks.Tick(Clock(), modeOn && !pointerYielded && (planHolding || input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft)), ToolClick);
+        }
     }
 
     /// <summary>Shaper mode's part of the client tick (the tests drive it): the "mode off" toast once the player can see it,
@@ -1103,7 +1107,13 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private ShaperToolClick? ToolClick() => ToolClick(KeyMods.None);
 
-    private ShaperToolClick? ToolClick(KeyMods mods) => CurrentTarget()?.ToToolClick(mods);
+    private ShaperToolClick? ToolClick(KeyMods mods)
+    {
+        var click = CurrentTarget()?.ToToolClick(mods);
+        if (click is { } c && ArmedTool() is { } armed && ActiveTargetSource() is PlanView.PlanViewClientFeature)
+            return PlanView.SessionFallbackPlanActionSink.AdjustForBrush(armed, c, isBrushOverheadSafe: true);
+        return click;
+    }
 
     /// <summary>Esc: one layer per press (pending sample, tool, preview, window, selection), each said in a short toast. With
     /// nothing left Shaper doesn't hold Esc back (ModeTick), so the game gets it and Shaper shows nothing; T leaves the mode.</summary>
@@ -1174,7 +1184,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             panel?.IsOpen == true, Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
         var g = grid;
         SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height, e.Scale, e.Capturing, e.MenuOpen, e.Frame) : null);
-        if (style == Tools.SelectionStyle.Hidden) return;
+        bool ownMarker = SourceDrawsOwnMarker(ActiveTargetSource()) || CurrentTarget()?.DrawsOwnMarker == true;
+        if (style == Tools.SelectionStyle.Hidden || ownMarker) return;
         var s = selection;
         bool bright = style == Tools.SelectionStyle.Bright;
         if (s.Selection is { Shape: SelectionShape.Curve } cw) DrawCurve(e, g, cw, s.Cells, style);
@@ -1249,8 +1260,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         bool ownMarker = SourceDrawsOwnMarker(ActiveTargetSource()) || CurrentTarget()?.DrawsOwnMarker == true;
         if (show && modeOn)
         {
-            ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeKeyText, modIcon is { } icon ? ModIcons.Image(icon) : null);
-            if (!ownMarker) ShaperModeHud.DrawCrosshair(e.PlayHud, e.Width, e.Height, u);
+            if (!ownMarker)
+            {
+                ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeKeyText, modIcon is { } icon ? ModIcons.Image(icon) : null);
+                ShaperModeHud.DrawCrosshair(e.PlayHud, e.Width, e.Height, u);
+            }
         }
         var toast = ShaperToasts.Slot.At(Environment.TickCount64);
         if (toast is { } t) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, t.Text, t.Alpha);
@@ -1337,6 +1351,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         hands = null;
         brushActive = false;
         Tools.HeldBrush.Reset();
+        PlanView.PlanViewClientBridge.Detach(this);
         ShaperFeatures.Stop(features, (t, e) => Warn($"{t.Name} failed to stop", e));
         try { panel?.Dispose(); }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to close", e); }
@@ -1344,5 +1359,98 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         Shortcuts.Dispose();
         modeKey?.Dispose();
         modeKey = null;
+    }
+
+    private sealed class ShaperClientPlanSink(ShaperClient client) : PlanView.IPlanActionSink
+    {
+        public bool PanelOpen => client.panel?.IsOpen == true || client.panel?.PickerOpen == true;
+
+        public bool HasPendingEscapeLayer =>
+            client.NextEscape(out _) is EscapeStep.CancelSample or EscapeStep.Disarm or EscapeStep.DropPreview or EscapeStep.ClosePanel;
+
+        public bool DrivesOwnHeldRepeat => true;
+
+        public IShaperTool? ArmedTool => client.ArmedTool();
+
+        public string ModeKeyLabel => client.modeKeyText;
+
+        public void PrimaryPress(ShaperToolClick? click, KeyMods mods, bool isBrushOverheadSafe)
+        {
+            if (!client.modeOn || client.modeSuspended || client.terrainSample.BlocksPaint) return;
+            if (client.terrainSample.Pending) client.terrainSample.Cancel(showToast: false);
+            var armed = client.ArmedTool();
+            if (click is null && armed is not null &&
+                client.CurrentTarget() is { IsAvailable: false, UnavailableReason.Length: > 0 } unavailable)
+            {
+                client.clicks.Release(VkLeft);
+                client.Toast(unavailable.UnavailableReason);
+                return;
+            }
+            var effective = click is { } c && armed is not null
+                ? PlanView.SessionFallbackPlanActionSink.AdjustForBrush(armed, c, isBrushOverheadSafe)
+                : click;
+            client.clicks.Press(VkLeft, effective, client.Clock(), client.grant.StrokesPerSecond);
+        }
+
+        public void PrimaryRepeat(ShaperToolClick? click) { }
+
+        public void PrimaryRelease() => client.clicks.Release(VkLeft);
+
+        public void SecondaryPress(ShaperToolClick? click, KeyMods mods)
+        {
+            if (!client.modeOn || client.modeSuspended) return;
+            if (client.terrainSample.Pending) client.terrainSample.Cancel(showToast: false);
+            if (click is null && client.ArmedTool() is not null &&
+                client.CurrentTarget() is { IsAvailable: false, UnavailableReason.Length: > 0 } unavailable)
+            {
+                client.Toast(unavailable.UnavailableReason);
+                return;
+            }
+            client.clicks.Press(VkRight, click, client.Clock(), client.grant.StrokesPerSecond);
+        }
+
+        public void SampleKeyDown(bool repeat) =>
+            client.terrainSample.KeyDown(forHeldBrush: !client.modeOn && client.brush?.Active == true, repeat);
+
+        public void SampleKeyUp() => client.terrainSample.KeyUp();
+
+        public bool HandleShortcut(string actionId, KeyMods mods)
+        {
+            if (!client.modeOn || client.modeSuspended) return false;
+            switch (actionId)
+            {
+                case "back": client.Escape(); return true;
+                case "tools":
+                    client.terrainSample.Invalidate();
+                    if (client.panel is { } tabPanel) client.Safe(tabPanel.TabDown);
+                    return true;
+                case "settings":
+                    client.terrainSample.Invalidate();
+                    if (client.panel is { } settingsPanel) client.Safe(settingsPanel.OpenToolSettings);
+                    return true;
+                case "confirm":
+                    if (client.staged.HasPreview) client.ApplyStaged();
+                    else if (client.panel is { IsOpen: false }) client.Safe(client.panel.Apply);
+                    return true;
+                case "clear": client.Hotkey(ShaperHotkeys.Map(ShaperInput.Delete, mods)); return true;
+                case "rotate": client.Hotkey(ShaperHotkeys.Map(ShaperInput.R, mods)); return true;
+                case "mirror": client.Hotkey(ShaperHotkeys.Map(ShaperInput.M, mods)); return true;
+                case "undo": client.Hotkey(ShaperHotkeys.Map(ShaperInput.Z, KeyMods.Ctrl)); return true;
+                case "redo": client.Hotkey(ShaperHotkeys.Map(ShaperInput.Y, KeyMods.Ctrl)); return true;
+                case "copy": client.Hotkey(ShaperHotkeys.Map(ShaperInput.C, KeyMods.Ctrl)); return true;
+                case "cut": client.Hotkey(ShaperHotkeys.Map(ShaperInput.X, KeyMods.Ctrl)); return true;
+                case "paste": client.Hotkey(ShaperHotkeys.Map(ShaperInput.V, KeyMods.Ctrl)); return true;
+                default: return false;
+            }
+        }
+
+        public bool HandleToolWheel(int delta, KeyMods mods, bool heightHeld)
+        {
+            if (!client.modeOn || client.modeSuspended) return false;
+            client.Wheel(new ToolInputWheel(delta, Horizontal: false, mods), heightHeld);
+            return true;
+        }
+
+        public void ExitShaperMode() => client.SwitchMode(false);
     }
 }
