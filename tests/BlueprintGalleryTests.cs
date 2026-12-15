@@ -812,4 +812,647 @@ public sealed class BlueprintGalleryTests : IDisposable
         panel.Tick();
         Assert.Null(panel.Blueprints.Selected!.HasTerrain);
     }
+
+    private static string RealCrucibleBlueprintJson(
+        string code,
+        string name,
+        string? authorName = "Lina",
+        string? authorId = "123456789012345678",
+        string[]? tags = null,
+        int[]? size = null,
+        int propCount = 2,
+        string? sha256 = null,
+        string visibility = "public",
+        string? state = null,
+        bool? underReview = null,
+        string? expiresAt = null,
+        string created = "2026-12-10T10:00:00.000Z",
+        string updated = "2026-12-15T12:00:00.000Z")
+    {
+        var obj = new Dictionary<string, object?>
+        {
+            ["type"] = "blueprint",
+            ["code"] = code,
+            ["name"] = name,
+            ["description"] = "Real Crucible blueprint payload",
+            ["author"] = authorName is null ? null : new Dictionary<string, object?>
+            {
+                ["id"] = authorId ?? "",
+                ["name"] = authorName,
+                ["avatarUrl"] = "https://evil.example/avatar.png",
+            },
+            ["tags"] = tags ?? ["house"],
+            ["size"] = size ?? [12, 8, 10],
+            ["cells"] = 960,
+            ["propCount"] = propCount,
+            ["bytes"] = 512,
+            ["sha256"] = sha256 ?? new string('a', 64),
+            ["visibility"] = visibility,
+            ["downloads"] = 14,
+            ["upvotes"] = 5,
+            ["comments"] = 1,
+            ["created"] = created,
+            ["updated"] = updated,
+            ["url"] = "https://evil.example/kiln/crucible/blueprints/" + code,
+            ["thumbnail"] = "https://evil.example/thumb.png",
+            ["file"] = "https://evil.example/file.kschem",
+        };
+        if (state is not null) obj["state"] = state;
+        if (underReview is not null) obj["underReview"] = underReview.Value;
+        if (expiresAt is not null) obj["expiresAt"] = expiresAt;
+        return JsonSerializer.Serialize(obj);
+    }
+
+    [Fact]
+    public async Task Real_crucible_payload_shapes_handle_under_review_link_visibility_page_mismatch_and_impostor_builder_id()
+    {
+        var requestedHosts = new ConcurrentBag<string>();
+        var requestedPaths = new ConcurrentBag<string>();
+        const string linkCode = "KS-7H2K-9M3P";
+        const string reviewCode = "KS-RV22-3333";
+        const string linaCode = "KS-KN22-4444";
+        const string impostorCode = "KS-MP22-5555";
+        byte[] png = BlueprintPicturesTests.Tavern();
+
+        using var http = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            requestedHosts.Add(req.RequestUri!.Host);
+            requestedPaths.Add(req.RequestUri.AbsolutePath);
+            string path = req.RequestUri.AbsolutePath;
+            if (path.EndsWith("/thumbnail", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(png) });
+            if (path.EndsWith("/" + linkCode, StringComparison.Ordinal))
+            {
+                // Real Crucible non-owner lookup omits "state" and sets visibility="link"
+                string single = "{\"blueprint\":" + RealCrucibleBlueprintJson(linkCode, "Link Villa", authorName: "Lina",
+                    authorId: "123456789012345678", visibility: "link", state: null) + "}";
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, single));
+            }
+            if (req.RequestUri.Query.Contains("Lina", StringComparison.OrdinalIgnoreCase))
+            {
+                string body = "{\"blueprints\":[" +
+                    RealCrucibleBlueprintJson(linaCode, "Lina Tower", authorName: "Lina", authorId: "123456789012345678") + "," +
+                    // Anonymous/unlinked entry with same display name "Lina" and empty id "" must NOT match verified builder ID
+                    RealCrucibleBlueprintJson(impostorCode, "Impostor Shed", authorName: "Lina", authorId: "") +
+                    "],\"page\":1,\"more\":false,\"tags\":[\"house\",\"tower\"]}";
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, body));
+            }
+            string list = "{\"blueprints\":[" +
+                RealCrucibleBlueprintJson(reviewCode, "Flagged Fort", authorName: "Mina", authorId: "222222222222222222",
+                    visibility: "public", state: null, underReview: true, expiresAt: "2027-12-15T00:00:00.000Z") +
+                "],\"page\":1,\"more\":false,\"tags\":[\"house\"]}";
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, list));
+        }));
+
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.OpenJob("blueprints");
+        panel.Blueprints.Tab = BlueprintTab.Gallery;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Code == reviewCode));
+
+        // underReview=true without explicit state must mark card unavailable and skip thumbnail/download
+        var flagged = panel.Blueprints.Items.Single(c => c.Code == reviewCode);
+        Assert.True(flagged.IsUnavailable);
+        Assert.Equal("hidden", flagged.CrucibleState);
+        Assert.DoesNotContain(requestedPaths, p => p.Contains(reviewCode + "/thumbnail", StringComparison.Ordinal));
+
+        // Real link-only lookup without "state" surfaces "link" visibility honestly and ignores external URLs
+        Assert.True(panel.LookupBlueprintCode(linkCode));
+        await WaitUntilAsync(panel, () => panel.Blueprints.Selected?.Code == linkCode && panel.GalleryPictureBytes(linkCode) is not null);
+        Assert.Equal("link", panel.Blueprints.Selected!.CrucibleState);
+        Assert.All(requestedHosts, h => Assert.Equal("frostdev.io", h));
+
+        // Filtering by verified builder ID excludes anonymous/empty-id impostors sharing the display name
+        Assert.True(panel.FilterBlueprintsByBuilder(panel.Blueprints.Selected!));
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Code == linaCode));
+        Assert.Single(panel.Blueprints.Items);
+        Assert.DoesNotContain(panel.Blueprints.Items, c => c.Code == impostorCode);
+
+        // Whitespace-only author reports missing attribution honestly
+        var blankAuthor = new BlueprintCard("code:KS-2222-3333", BlueprintSource.Gallery, "Blank", "   ", "1 × 1 × 1 cells", "no props", [], 0);
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.author_unknown", blankAuthor.Badge), BlueprintBrowser.AttributionText(blankAuthor));
+
+        // Mismatched or malformed "page" number in browse payload is rejected
+        using var badPageNum = new HttpClient(new ShareTests.FakeHttp(_ => JsonResponse(HttpStatusCode.OK, """{"blueprints":[],"page":1,"more":false}""")));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new ShareGalleryClient(badPageNum).BrowseAsync("", null, 24, TestContext.Current.CancellationToken));
+        using var badPageType = new HttpClient(new ShareTests.FakeHttp(_ => JsonResponse(HttpStatusCode.OK, """{"blueprints":[],"page":"two","more":false}""")));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new ShareGalleryClient(badPageType).BrowseAsync("", null, 0, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Load_more_clears_loading_status_and_builder_filtered_pagination_does_not_falsely_report_end()
+    {
+        byte[] png = BlueprintPicturesTests.Tavern();
+        var otherPage1 = Enumerable.Range(0, 24)
+            .Select(i => EntryJson(SyntheticCode(i), $"Lina Mention {i + 1:D2}", author: "OtherBuilder", authorId: "u-other"))
+            .ToArray();
+        var linaPage2 = Enumerable.Range(24, 3)
+            .Select(i => EntryJson(SyntheticCode(i), $"Lina Real {i - 23}", author: "Lina", authorId: "u-lina"))
+            .ToArray();
+
+        using var http = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/thumbnail", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(png) });
+            bool page2 = req.RequestUri.Query.Contains("page=2", StringComparison.Ordinal);
+            string json = page2
+                ? "{\"blueprints\":[" + string.Join(",", linaPage2) + "],\"page\":2,\"more\":false}"
+                : "{\"blueprints\":[" + string.Join(",", otherPage1) + "],\"page\":1,\"more\":true}";
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, json));
+        }));
+
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.OpenJob("blueprints");
+        panel.Blueprints.Tab = BlueprintTab.Gallery;
+        Assert.True(panel.FilterBlueprintsByBuilder("Lina", "u-lina"));
+
+        // Page 1 had 0 matching items for Lina, but more=true so Load more is available
+        await WaitUntilAsync(panel, () => !panel.GalleryLoading && panel.Blueprints.HasMoreGallery);
+        Assert.Empty(panel.Blueprints.Items);
+
+        // NextBlueprintPage loads page 2 -> 3 matching items appear on page 0; status must clear (not stuck on loading or false end)
+        Assert.True(panel.NextBlueprintPage());
+        await WaitUntilAsync(panel, () => !panel.GalleryLoading && panel.Blueprints.Items.Count == 3);
+        Assert.Equal("", panel.BlueprintStatus);
+        Assert.Equal("Lina Real 1", panel.Blueprints.PageItems[0].Name);
+    }
+
+    [Fact]
+    public async Task Guest_cannot_load_list_on_crucible_or_place_after_mid_flight_permission_demotion()
+    {
+        const string code = "KS-7H2K-9M3P";
+        byte[] bytes = MakeSchematicBytes("Guest Guard Build", "Mina", withTerrain: false);
+        string localPath = SharePersonalFiles.Save(root, "guest_guard", bytes, CancellationToken.None);
+        var localEntry = new SchematicLibraryEntry(localPath, "Guest Guard Build", new(2, 1, 1), 2, 0, "Mina", ["house"], null, null, bytes.Length, DateTime.UtcNow);
+
+        // Guest with Import=true but NO Clipboard tab (cannot paste) and NO Share permission
+        var browseOnlyImport = new ShaperGrant(true, false, "guest", ShaperTabs.Schematics, 0, 10, 0,
+            OwnBasesOnly: true, Bases: false, Props: false, Import: true, Share: false,
+            TemporaryDefault: false, HistoryEntries: 0, Text: "Browse only");
+        var desktop = new Desktop();
+        var session = new PanelSessionTests.Session { Grant = browseOnlyImport };
+        using var noHttp = new HttpClient(new AsyncHttp((_, _) => throw new InvalidOperationException("No HTTP calls allowed.")));
+        using var actions = new SharePanelActions(session, new(noHttp), root, Path.Combine(root, "exports"), desktop);
+
+        actions.Load(localEntry);
+        await actions.Completion;
+        actions.Tick();
+        Assert.Empty(session.Sent);
+
+        // Even if Share was previously opened, ListOnCrucible must refuse without Grant.Share
+        session.Grant = new PanelSessionTests.Session().Grant;
+        actions.Share(localEntry);
+        session.Grant = browseOnlyImport;
+        actions.ListOnCrucible();
+        await actions.Completion;
+        Assert.Empty(desktop.Opened);
+        Assert.Equal("", actions.PicturePath);
+
+        // Mid-flight demotion while downloading a Crucible blueprint for Place must NOT upload or arm Paste
+        var fetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFetch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var fetchHttp = new HttpClient(new AsyncHttp(async (req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/file", StringComparison.Ordinal))
+            {
+                fetchStarted.TrySetResult();
+                await releaseFetch.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            }
+            if (path.EndsWith("/thumbnail", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(BlueprintPicturesTests.Tavern()) };
+            return JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" + EntryJson(code, "Demotion Build") + "],\"page\":1,\"more\":false}");
+        }));
+
+        string subRoot = Path.Combine(root, "demote");
+        Directory.CreateDirectory(subRoot);
+        var demoteSession = new PanelSessionTests.Session();
+        using var demoteActions = new SharePanelActions(demoteSession, new(fetchHttp), subRoot, Path.Combine(subRoot, "exports"), new Desktop());
+        using var panel = new ShaperPanel(demoteSession) { BlueprintActionsOverride = demoteActions };
+        panel.SetLibraryDirectory(subRoot);
+        panel.OpenJob("blueprints");
+        panel.Blueprints.Tab = BlueprintTab.Gallery;
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Code == code));
+
+        panel.Blueprints.Select("code:" + code);
+        demoteSession.Sent.Clear();
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Place));
+        await fetchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // Demote player to browse-only guest before the file download returns
+        demoteSession.Grant = browseOnlyImport with { Import = false };
+        releaseFetch.TrySetResult();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await WaitUntilAsync(panel, () => Directory.GetFiles(subRoot, "*.kschem").Length == 1 && !panel.BlueprintStatus.Equals("", StringComparison.Ordinal));
+        demoteActions.Tick();
+        panel.Tick();
+
+        Assert.Null(panel.ArmedTool);
+        Assert.DoesNotContain(demoteSession.Sent, r => r.Op is "share.transfer" or "schem" or "paste");
+    }
+
+    [Fact]
+    public async Task Stale_lookup_updated_thumbnails_conflict_fallback_and_rapid_cancellations_stay_clean()
+    {
+        const string code = "KS-V222-2222";
+        const string missingCode = "KS-MS22-3333";
+        const string hiddenCode = "KS-HD22-4444";
+        byte[] png1 = ShaperPanel.ShapeThumbnail(ShapeChoices.All[0]);
+        byte[] png2 = BlueprintPicturesTests.Tavern();
+        Assert.NotEqual(png1, png2);
+
+        // Local copy for hiddenCode so 409 Conflict lookup falls back cleanly
+        byte[] hiddenLocal = MakeSchematicBytes("Saved Under Review", "Mina", withTerrain: false);
+        string hiddenPath = SharePersonalFiles.Save(root, hiddenCode, hiddenLocal, CancellationToken.None);
+        BlueprintProvenance.Write(hiddenPath, new BlueprintSourceRecord(
+            hiddenCode, BlueprintProvenance.Sha256Hex(hiddenLocal), "Mina", "u-mina", "Saved Under Review",
+            BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+
+        int round = 1;
+        using var http = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            int r = Volatile.Read(ref round);
+            if (path.EndsWith("/" + code + "/thumbnail", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(r == 1 ? png1 : png2) });
+            if (path.EndsWith("/" + code, StringComparison.Ordinal))
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{\"blueprint\":" + EntryJson(code, "Updatable Build", sha256: new string(r == 1 ? '1' : '2', 64)) + "}"));
+            if (path.EndsWith("/" + missingCode, StringComparison.Ordinal))
+                return Task.FromResult(JsonResponse(HttpStatusCode.NotFound, """{"error":"not-found","message":"Not found."}"""));
+            if (path.EndsWith("/" + hiddenCode, StringComparison.Ordinal))
+                return Task.FromResult(JsonResponse(HttpStatusCode.Conflict, """{"error":"under-review","message":"Under review."}"""));
+            string entry = r switch
+            {
+                1 => EntryJson(code, "Updatable Build v1", sha256: new string('1', 64)),
+                2 => EntryJson(code, "Updatable Build v2", sha256: new string('2', 64)),
+                _ => EntryJson(code, "Updatable Build Removed", sha256: new string('2', 64), state: "removed"),
+            };
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" + entry + "],\"page\":1,\"more\":false}"));
+        }));
+
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        panel.Blueprints.Tab = BlueprintTab.Gallery;
+        await WaitUntilAsync(panel, () => panel.GalleryPictureBytes(code) is not null);
+        Assert.Equal(png1, panel.GalleryPictureBytes(code));
+
+        // Blueprint updates on Crucible (new sha256) -> refresh fetches updated thumbnail png2
+        Volatile.Write(ref round, 2);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Name == "Updatable Build v2") &&
+            panel.GalleryPictureBytes(code) is { } b && b.SequenceEqual(png2));
+
+        // Blueprint later becomes removed -> stale Crucible thumbnail is evicted
+        Volatile.Write(ref round, 3);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Name == "Updatable Build Removed"));
+        Assert.Null(panel.GalleryPictureBytes(code));
+
+        // Direct lookup succeeds, then a second lookup fails with 404 -> stale LookupCard is cleared
+        Assert.True(panel.LookupBlueprintCode(code));
+        await WaitUntilAsync(panel, () => !panel.GalleryLoading && panel.Blueprints.LookupCard?.Code == code);
+        Assert.True(panel.LookupBlueprintCode(missingCode));
+        await WaitUntilAsync(panel, () => !panel.GalleryLoading && panel.BlueprintStatus.Length > 0);
+        Assert.Null(panel.Blueprints.LookupCard);
+
+        // 409 Conflict (under-review) direct lookup falls back to saved local copy
+        Assert.True(panel.LookupBlueprintCode(hiddenCode));
+        await WaitUntilAsync(panel, () => !panel.GalleryLoading && panel.Blueprints.Selected?.Source == BlueprintSource.ThisPc);
+        Assert.Equal(hiddenPath, panel.Blueprints.Selected!.Local!.Path);
+
+        // Rapid search bursts must never throw ObjectDisposedException from CTS disposal races
+        for (int i = 0; i < 12; i++)
+            panel.SetBlueprintSearch("burst-" + i);
+        await WaitUntilAsync(panel, () => !panel.GalleryLoading);
+
+        // Stale results arriving during the 400 ms search debounce window must be dropped
+        long nowMs = 1000;
+        var slowOldStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowOld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var debounceHttp = new HttpClient(new AsyncHttp(async (req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/thumbnail", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(png2) };
+            if (req.RequestUri.Query.Contains("q=castle", StringComparison.Ordinal))
+            {
+                slowOldStarted.TrySetResult();
+                await releaseSlowOld.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                return JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" + EntryJson("KS-CA22-2222", "Stale Castle") + "],\"page\":1,\"more\":false}");
+            }
+            if (req.RequestUri.Query.Contains("q=tower", StringComparison.Ordinal))
+                return JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" + EntryJson("KS-TW22-3333", "Fresh Tower") + "],\"page\":1,\"more\":false}");
+            return JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[],\"page\":1,\"more\":false}");
+        }));
+        using var debounceActions = new SharePanelActions(session, new(debounceHttp), root, Path.Combine(root, "exports"), new Desktop());
+        using var debouncePanel = new ShaperPanel(session) { BlueprintActionsOverride = debounceActions, Clock = () => nowMs };
+        debouncePanel.OpenJob("blueprints");
+        debouncePanel.Blueprints.Tab = BlueprintTab.Gallery;
+        debouncePanel.SetBlueprintSearch("castle");
+        await slowOldStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // Queue debounced search "tower" while "castle" is still in flight; release "castle" BEFORE debounce fires
+        Assert.True(debouncePanel.QueueBlueprintSearch("tower"));
+        releaseSlowOld.TrySetResult();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        debouncePanel.Tick();
+        Assert.Empty(debouncePanel.Blueprints.Items); // stale "castle" did NOT land during debounce!
+
+        // Advance clock past 400 ms debounce -> "tower" loads cleanly
+        nowMs = 1500;
+        await WaitUntilAsync(debouncePanel, () => debouncePanel.Blueprints.Items.Any(c => c.Code == "KS-TW22-3333"));
+        Assert.Equal("KS-TW22-3333", Assert.Single(debouncePanel.Blueprints.Items).Code);
+    }
+
+    [Fact]
+    public async Task Edits_while_fetching_and_during_conflict_prompt_are_never_overwritten()
+    {
+        const string newCode = "KS-ED22-3333";
+        const string editCode = "KS-ED22-2222";
+        byte[] remoteNew = MakeSchematicBytes("Remote New", "Mina", withTerrain: false, blockMaterial: 140);
+        byte[] playerCreated = MakeSchematicBytes("Player New", "PlayerOne", withTerrain: true, blockMaterial: 155);
+        byte[] v1 = MakeSchematicBytes("Harbor AA", "Mina", withTerrain: false, blockMaterial: 140);
+        byte[] sameLenEdit = MakeSchematicBytes("Harbor BB", "Mina", withTerrain: false, blockMaterial: 141);
+        byte[] v2 = MakeSchematicBytes("Harbor CC", "Mina", withTerrain: true, blockMaterial: 145);
+
+        // Case A: File created on disk WHILE FetchAsync is in flight
+        var fetchAStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFetchA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var httpA = new HttpClient(new AsyncHttp(async (req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/file", StringComparison.Ordinal))
+            {
+                fetchAStarted.TrySetResult();
+                await releaseFetchA.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(remoteNew) };
+            }
+            return JsonResponse(HttpStatusCode.NotFound, "{}");
+        }));
+
+        string dirA = Path.Combine(root, "edit-fetch-a");
+        Directory.CreateDirectory(dirA);
+        using var actionsA = new SharePanelActions(new PanelSessionTests.Session(), new(httpA), dirA, Path.Combine(dirA, "exports"), new Desktop());
+        var taskA = actionsA.ImportFromCrucibleAsync(null, newCode, [], BlueprintImportConflictMode.Ask, cancel: TestContext.Current.CancellationToken);
+        await fetchAStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        string createdPath = SharePersonalFiles.Save(dirA, newCode, playerCreated, CancellationToken.None);
+        releaseFetchA.TrySetResult();
+        var resA = await taskA;
+        Assert.Equal(BlueprintImportOutcomeKind.ConflictPending, resA.Kind);
+        Assert.Equal(BlueprintLocalMatchKind.LocallyEdited, resA.MatchKind);
+        Assert.Equal(playerCreated, File.ReadAllBytes(createdPath));
+
+        // Case B: Same-length, same-mtime edit while FetchAsync is in flight
+        string dirB = Path.Combine(root, "edit-fetch-b");
+        Directory.CreateDirectory(dirB);
+        string v1Path = SharePersonalFiles.Save(dirB, editCode, v1, CancellationToken.None);
+        BlueprintProvenance.Write(v1Path, new BlueprintSourceRecord(
+            editCode, BlueprintProvenance.Sha256Hex(v1), "Mina", "u-mina", "Harbor AA", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+        DateTime fixedMtime = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(v1Path, fixedMtime);
+
+        var libB = new SchematicLibrary(dirB);
+        libB.Rescan();
+        var fetchBStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFetchB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var httpB = new HttpClient(new AsyncHttp(async (req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/file", StringComparison.Ordinal))
+            {
+                fetchBStarted.TrySetResult();
+                await releaseFetchB.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v2) };
+            }
+            return JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" +
+                EntryJson(editCode, "Harbor CC", author: "Mina", sha256: BlueprintProvenance.Sha256Hex(v2)) + "],\"page\":1,\"more\":false}");
+        }));
+
+        using var actionsB = new SharePanelActions(new PanelSessionTests.Session(), new(httpB), dirB, Path.Combine(dirB, "exports"), new Desktop());
+        // Prime LocalIndex cache with pre-fetch v1 entry
+        Assert.Equal(BlueprintProvenance.Sha256Hex(v1), actionsB.LocalIndex.Inspect(libB.Entries[0])!.FileSha256);
+
+        var taskB = actionsB.ImportFromCrucibleAsync(null, editCode, libB.Entries, BlueprintImportConflictMode.Ask, cancel: TestContext.Current.CancellationToken);
+        await fetchBStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // Overwrite with same-length bytes AND identical timestamp while fetch is in flight
+        Assert.Equal(v1.Length, sameLenEdit.Length);
+        File.WriteAllBytes(v1Path, sameLenEdit);
+        File.SetLastWriteTimeUtc(v1Path, fixedMtime);
+        releaseFetchB.TrySetResult();
+        var resB = await taskB;
+        Assert.Equal(BlueprintImportOutcomeKind.ConflictPending, resB.Kind);
+        Assert.Equal(BlueprintLocalMatchKind.LocallyEdited, resB.MatchKind);
+        Assert.Equal(sameLenEdit, File.ReadAllBytes(v1Path));
+
+        // Case C: File edited while conflict prompt is open -> ReplaceExisting must NOT destroy the new edit
+        string dirC = Path.Combine(root, "edit-conflict-c");
+        Directory.CreateDirectory(dirC);
+        string cPath = SharePersonalFiles.Save(dirC, editCode, v1, CancellationToken.None);
+        BlueprintProvenance.Write(cPath, new BlueprintSourceRecord(
+            editCode, BlueprintProvenance.Sha256Hex(v1), "Mina", "u-mina", "Harbor AA", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+        File.SetLastWriteTimeUtc(cPath, fixedMtime);
+
+        using var httpC = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/file", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v2) });
+            if (req.RequestUri.AbsolutePath.EndsWith("/thumbnail", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(BlueprintPicturesTests.Tavern()) });
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" +
+                EntryJson(editCode, "Harbor CC", author: "Mina", sha256: BlueprintProvenance.Sha256Hex(v2)) + "],\"page\":1,\"more\":false}"));
+        }));
+        var sessionC = new PanelSessionTests.Session();
+        using var actionsC = new SharePanelActions(sessionC, new(httpC), dirC, Path.Combine(dirC, "exports"), new Desktop());
+        using var panelC = new ShaperPanel(sessionC) { BlueprintActionsOverride = actionsC };
+        panelC.SetLibraryDirectory(dirC);
+        panelC.OpenJob("blueprints");
+        panelC.Blueprints.Tab = BlueprintTab.Gallery;
+        await WaitUntilAsync(panelC, () => panelC.Blueprints.Items.Any(c => c.Code == editCode && c.LocalMatch == BlueprintLocalMatchKind.RemoteChanged));
+
+        panelC.Blueprints.Select("code:" + editCode);
+        Assert.True(panelC.RunBlueprintAction(BlueprintAction.SaveToPc));
+        Assert.True(panelC.HasPendingBlueprintConflict);
+
+        // Player edits file on disk before confirming "Update saved copy" (ReplaceExisting)
+        File.WriteAllBytes(cPath, sameLenEdit);
+        File.SetLastWriteTimeUtc(cPath, fixedMtime);
+
+        Assert.True(panelC.ResolveBlueprintConflict(BlueprintImportConflictMode.ReplaceExisting));
+        await WaitUntilAsync(panelC, () => panelC.HasPendingBlueprintConflict);
+        Assert.Equal(sameLenEdit, File.ReadAllBytes(cPath));
+    }
+
+    [Fact]
+    public async Task Replacements_preserve_unrelated_player_files_non_safename_copies_and_unindexed_site_files()
+    {
+        const string code = "KS-RP22-4444";
+        const string siteCode = "KS-ST22-5555";
+        byte[] v1 = MakeSchematicBytes("Harbor v1", "Mina", withTerrain: false, blockMaterial: 140);
+        byte[] v2 = MakeSchematicBytes("Harbor v2", "Mina", withTerrain: true, blockMaterial: 145);
+        byte[] v3 = MakeSchematicBytes("Harbor v3", "Mina", withTerrain: true, blockMaterial: 148);
+        byte[] playerUnrelated = MakeSchematicBytes("My Own Castle", "PlayerOne", withTerrain: false, blockMaterial: 160);
+
+        // Case A: Non-SafeName imported file ("My Harbor.kschem") + unrelated player file at KS-RP22-4444.kschem
+        string dirA = Path.Combine(root, "replace-nonsafe");
+        Directory.CreateDirectory(dirA);
+        string renamedImport = Path.Combine(dirA, "My Harbor.kschem");
+        File.WriteAllBytes(renamedImport, v1);
+        BlueprintProvenance.Write(renamedImport, new BlueprintSourceRecord(
+            code, BlueprintProvenance.Sha256Hex(v1), "Mina", "u-mina", "Harbor v1", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+        string unrelatedPlayerPath = Path.Combine(dirA, code + ".kschem");
+        File.WriteAllBytes(unrelatedPlayerPath, playerUnrelated); // NO provenance: player's own file!
+
+        using var httpA = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/file", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v2) });
+            return Task.FromResult(JsonResponse(HttpStatusCode.NotFound, "{}"));
+        }));
+        using var actionsA = new SharePanelActions(new PanelSessionTests.Session(), new(httpA), dirA, Path.Combine(dirA, "exports"), new Desktop());
+        var libA = new SchematicLibrary(dirA);
+        libA.Rescan();
+        var remoteEntry = new ShareGalleryEntry(code, "Harbor v2", "Mina", new(2, 1, 1), 0, ["house"], 5) { Sha256 = BlueprintProvenance.Sha256Hex(v2) };
+        var resA = await actionsA.ImportFromCrucibleAsync(remoteEntry, code, libA.Entries, BlueprintImportConflictMode.ReplaceExisting, cancel: TestContext.Current.CancellationToken);
+        Assert.Equal(BlueprintImportOutcomeKind.UpdatedExisting, resA.Kind);
+        Assert.Equal(Path.GetFullPath(renamedImport), Path.GetFullPath(resA.SavedPath!));
+        Assert.Equal(v2, File.ReadAllBytes(renamedImport));
+        Assert.Equal(BlueprintProvenance.Sha256Hex(v2), BlueprintProvenance.TryRead(renamedImport)?.SourceSha256);
+        Assert.Equal(playerUnrelated, File.ReadAllBytes(unrelatedPlayerPath)); // Unrelated player file untouched!
+
+        // Case B: Unindexed KLSITE v1 player file at KS-ST22-5555.kschem must NOT be silently overwritten
+        string dirB = Path.Combine(root, "replace-klsite");
+        Directory.CreateDirectory(dirB);
+        var siteClip = new KilnShaper.Core.Clipboard.CellClipboard(2, 1, 1,
+            [new KilnShaper.Core.Cell(Voxel.Of(140, 200).Raw, true), new KilnShaper.Core.Cell(Voxel.Of(140, 200).Raw, true)], []);
+        var site = KilnShaper.Core.Clipboard.ClipboardSite.Create(siteClip, [false, false], [true, false], maxDepth: 4, supportMaterial: 140, replaceBuildings: false);
+        byte[] klsiteBytes = SchematicSitePackage.Write(v1, site);
+        string klsitePath = Path.Combine(dirB, siteCode + ".kschem");
+        File.WriteAllBytes(klsitePath, klsiteBytes);
+
+        using var httpB = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/file", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v2) });
+            return Task.FromResult(JsonResponse(HttpStatusCode.NotFound, "{}"));
+        }));
+        using var actionsB = new SharePanelActions(new PanelSessionTests.Session(), new(httpB), dirB, Path.Combine(dirB, "exports"), new Desktop());
+        var libB = new SchematicLibrary(dirB);
+        libB.Rescan();
+        Assert.Empty(libB.Entries); // SchematicLibrary skips KLSITE v1 files
+        var resB = await actionsB.ImportFromCrucibleAsync(null, siteCode, libB.Entries, BlueprintImportConflictMode.Ask, cancel: TestContext.Current.CancellationToken);
+        Assert.Equal(BlueprintImportOutcomeKind.ConflictPending, resB.Kind);
+        Assert.Equal(BlueprintLocalMatchKind.LocallyEdited, resB.MatchKind);
+        Assert.Equal(klsiteBytes, File.ReadAllBytes(klsitePath));
+
+        // Case C: Player has BOTH an edited copy ("A My Harbor") and a clean Crucible copy ("Z Harbor v2") -> update targets clean copy
+        string dirC = Path.Combine(root, "replace-prefer-clean");
+        Directory.CreateDirectory(dirC);
+        byte[] editedNamedFirst = MakeSchematicBytes("A My Custom Harbor", "PlayerOne", withTerrain: false, blockMaterial: 150);
+        string editedPath = SharePersonalFiles.Save(dirC, code, editedNamedFirst, CancellationToken.None);
+        BlueprintProvenance.Write(editedPath, new BlueprintSourceRecord(
+            code, BlueprintProvenance.Sha256Hex(v1), "Mina", "u-mina", "Harbor v1", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+        byte[] cleanNamedSecond = MakeSchematicBytes("Z Harbor v2", "Mina", withTerrain: true, blockMaterial: 145);
+        string cleanPath = SharePersonalFiles.Save(dirC, code + "_clean", cleanNamedSecond, CancellationToken.None);
+        BlueprintProvenance.Write(cleanPath, new BlueprintSourceRecord(
+            code, BlueprintProvenance.Sha256Hex(cleanNamedSecond), "Mina", "u-mina", "Z Harbor v2", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+
+        var libC = new SchematicLibrary(dirC);
+        libC.Rescan();
+        var indexC = new BlueprintLocalIndex();
+        var remoteV3 = new ShareGalleryEntry(code, "Harbor v3", "Mina", new(2, 1, 1), 0, ["house"], 5) { Sha256 = BlueprintProvenance.Sha256Hex(v3) };
+        var matchC = indexC.Match(remoteV3, libC.Entries);
+        Assert.Equal(BlueprintLocalMatchKind.RemoteChanged, matchC.Kind);
+        Assert.Equal(Path.GetFullPath(cleanPath), Path.GetFullPath(matchC.Entry!.Path));
+    }
+
+    [Fact]
+    public async Task Server_previews_and_terrain_detection_support_both_old_kschem_and_new_klsite_site_builds()
+    {
+        byte[] withTerrain = MakeSchematicBytes("Slope Cabin", "Mina", withTerrain: true);
+        byte[] blocksOnly = MakeSchematicBytes("Deck Cabin", "Mina", withTerrain: false);
+
+        // Wrap both in KLSITE v1 packages (new site builds from e55a498)
+        var clipWithTerrain = new KilnShaper.Core.Clipboard.CellClipboard(2, 1, 1,
+            [new KilnShaper.Core.Cell(Voxel.Of(5, 255).Raw, false), new KilnShaper.Core.Cell(Voxel.Of(140, 200).Raw, true)], []);
+        var siteWithTerrain = KilnShaper.Core.Clipboard.ClipboardSite.Create(clipWithTerrain, [false, false], [false, true], maxDepth: 4, supportMaterial: 140, replaceBuildings: false);
+        byte[] klsiteWithTerrain = SchematicSitePackage.Write(withTerrain, siteWithTerrain);
+
+        var clipBlocksOnly = new KilnShaper.Core.Clipboard.CellClipboard(2, 1, 1,
+            [new KilnShaper.Core.Cell(Voxel.Of(5, 0).Raw, false), new KilnShaper.Core.Cell(Voxel.Of(140, 200).Raw, true)], []);
+        var siteBlocksOnly = KilnShaper.Core.Clipboard.ClipboardSite.Create(clipBlocksOnly, [false, false], [false, true], maxDepth: 4, supportMaterial: 140, replaceBuildings: false);
+        byte[] klsiteBlocksOnly = SchematicSitePackage.Write(blocksOnly, siteBlocksOnly);
+
+        // KLSITE with terrain ONLY in an excluded (Included=false) cell must report hasTerrain=false
+        var clipExcludedTerrain = new KilnShaper.Core.Clipboard.CellClipboard(2, 1, 1,
+            [new KilnShaper.Core.Cell(Voxel.Of(5, 255).Raw, false), new KilnShaper.Core.Cell(Voxel.Of(140, 200).Raw, true)], [], [false, true]);
+        var siteExcludedTerrain = KilnShaper.Core.Clipboard.ClipboardSite.Create(clipExcludedTerrain, [false, false], [false, true], maxDepth: 4, supportMaterial: 140, replaceBuildings: false);
+        byte[] klsiteExcludedTerrain = SchematicSitePackage.Write(withTerrain, siteExcludedTerrain, [false, true]);
+
+        // Tampered KLSITE (corrupt last byte -> fails SHA-256)
+        byte[] klsiteTampered = klsiteWithTerrain.ToArray();
+        klsiteTampered[^1] ^= 0xFF;
+
+        // Server picture previews for BOTH old .kschem v1 and new KLSITE v1 builds
+        var f = new ClipboardFixture();
+        f.Services.Schematics.Accept(ClipboardFixture.Player, "old_terrain", withTerrain);
+        f.Services.Schematics.Accept(ClipboardFixture.Player, "site_terrain", klsiteWithTerrain);
+        f.Services.Schematics.Accept(ClipboardFixture.Player, "site_blocks", klsiteBlocksOnly);
+        f.Services.Schematics.Accept(ClipboardFixture.Player, "site_excluded", klsiteExcludedTerrain);
+        f.Services.Schematics.Accept(ClipboardFixture.Player, "site_tampered", klsiteTampered);
+        f.Services.Registry.Register(new ShareTransferOperation(f.Services));
+
+        var rOld = await f.Run("share.transfer", "action=pull", "phase=picture", "name=old_terrain");
+        Assert.True(rOld.Ok && rOld.Data!.GetBool("hasTerrain"));
+        Assert.True(ShaperPanel.SafePicture(ShareTransferPages.Decode(rOld.Data).Bytes));
+
+        var rSiteT = await f.Run("share.transfer", "action=pull", "phase=picture", "name=site_terrain");
+        Assert.True(rSiteT.Ok, rSiteT.Text);
+        Assert.Equal(2, rSiteT.Data!.GetInt("sizeX"));
+        Assert.Equal(klsiteWithTerrain.Length, rSiteT.Data.GetInt("bytes"));
+        Assert.True(rSiteT.Data.Has("hasTerrain") && rSiteT.Data.GetBool("hasTerrain"));
+        Assert.True(ShaperPanel.SafePicture(ShareTransferPages.Decode(rSiteT.Data).Bytes));
+
+        var rSiteB = await f.Run("share.transfer", "action=pull", "phase=picture", "name=site_blocks");
+        Assert.True(rSiteB.Ok, rSiteB.Text);
+        Assert.True(rSiteB.Data!.Has("hasTerrain") && !rSiteB.Data.GetBool("hasTerrain"));
+        Assert.True(ShaperPanel.SafePicture(ShareTransferPages.Decode(rSiteB.Data).Bytes));
+
+        var rSiteEx = await f.Run("share.transfer", "action=pull", "phase=picture", "name=site_excluded");
+        Assert.True(rSiteEx.Ok, rSiteEx.Text);
+        Assert.True(rSiteEx.Data!.Has("hasTerrain") && !rSiteEx.Data.GetBool("hasTerrain"));
+
+        var rBad = await f.Run("share.transfer", "action=pull", "phase=picture", "name=site_tampered");
+        Assert.False(rBad.Ok);
+
+        // Local streaming terrain detection on disk for KLSITE v1 files
+        string pSiteT = Path.Combine(root, "site_t.kschem");
+        string pSiteB = Path.Combine(root, "site_b.kschem");
+        string pSiteEx = Path.Combine(root, "site_ex.kschem");
+        File.WriteAllBytes(pSiteT, klsiteWithTerrain);
+        File.WriteAllBytes(pSiteB, klsiteBlocksOnly);
+        File.WriteAllBytes(pSiteEx, klsiteExcludedTerrain);
+        Assert.Equal(true, ShareFiles.TryDetectTerrain(pSiteT));
+        Assert.Equal(false, ShareFiles.TryDetectTerrain(pSiteB));
+        Assert.Equal(false, ShareFiles.TryDetectTerrain(pSiteEx));
+
+        // Older server picture reply omitting BOTH hasTerrain and props reports both honestly as unknown
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        panel.OpenJob("blueprints");
+        panel.Blueprints.SetServer(false, [new("old_server", "Me", 0, 0)]);
+        panel.Blueprints.Select("copy:old_server");
+        panel.Tick();
+        var req = session.Sent.Last(r => r.Args.GetString("phase") == "picture");
+        session.Answer(req.Id, data: ShareTransferPages.Encode(new(0, BlueprintPicturesTests.Tavern())).Set("sizeX", 2).Set("sizeY", 1).Set("sizeZ", 1));
+        panel.Tick();
+        Assert.Null(panel.Blueprints.Selected!.HasTerrain);
+        Assert.Equal("", panel.Blueprints.Selected.Props);
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.props_unknown"), BlueprintBrowser.PropsDisplay(panel.Blueprints.Selected));
+    }
 }

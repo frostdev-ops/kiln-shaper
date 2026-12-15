@@ -86,7 +86,13 @@ public sealed record BlueprintImportResult(
     BlueprintLocalMatchKind MatchKind,
     string Status,
     byte[]? PendingBytes = null,
-    SchematicLibraryEntry? ExistingEntry = null);
+    SchematicLibraryEntry? ExistingEntry = null)
+{
+    /// <summary>Full path of the existing local file that matched or conflicted (even if unindexed).</summary>
+    public string? ExistingPath { get; init; }
+    /// <summary>Fresh on-disk SHA-256 of the existing local file when checked.</summary>
+    public string? ExistingSha256 { get; init; }
+}
 
 /// <summary>Reads and writes bounded sibling provenance sidecars (.source.json) without modifying .kschem bytes or
 /// following links. A missing or damaged sidecar never prevents using its blueprint.</summary>
@@ -169,10 +175,10 @@ public static class BlueprintProvenance
         {
             code = record.Code,
             sourceSha256 = record.SourceSha256,
-            author = record.Author,
-            authorId = record.AuthorId,
-            originalName = record.OriginalName,
-            origin = record.Origin,
+            author = SanitizeText(record.Author, 100),
+            authorId = SanitizeText(record.AuthorId, 100),
+            originalName = SanitizeText(record.OriginalName, 100),
+            origin = SanitizeText(record.Origin, 32) ?? OriginCrucible,
             updatedUtc = record.UpdatedUtc?.ToString("O", CultureInfo.InvariantCulture),
             importedUtc = record.ImportedUtc.ToString("O", CultureInfo.InvariantCulture),
         });
@@ -203,6 +209,14 @@ public static class BlueprintProvenance
         return canonicalCode + "_" + Guid.NewGuid().ToString("N")[..8];
     }
 
+    private static string? SanitizeText(string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        string cleaned = string.Concat(value.Where(c => !char.IsControl(c))).Trim();
+        if (cleaned.Length == 0) return null;
+        return cleaned.Length > max ? cleaned[..max] : cleaned;
+    }
+
     private static string? ReadText(JsonElement root, string key, int max)
     {
         if (!root.TryGetProperty(key, out var el) || el.ValueKind != JsonValueKind.String) return null;
@@ -226,20 +240,26 @@ public sealed class BlueprintLocalIndex
     public BlueprintLocalFileInfo? Inspect(SchematicLibraryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return InspectPath(entry.Path, entry.FileLength, entry.ModifiedUtc);
+        return InspectPath(entry.Path);
     }
 
-    public BlueprintLocalFileInfo? InspectPath(string path, long? knownLength = null, DateTime? knownModifiedUtc = null)
+    public BlueprintLocalFileInfo? InspectPath(string path, long? knownLength = null, DateTime? knownModifiedUtc = null) =>
+        InspectPathCore(path, bypassCache: false);
+
+    /// <summary>Re-hashes the file on disk without relying on cached length/timestamp metadata.</summary>
+    public BlueprintLocalFileInfo? InspectFresh(string path) =>
+        InspectPathCore(path, bypassCache: true);
+
+    private BlueprintLocalFileInfo? InspectPathCore(string path, bool bypassCache)
     {
         try
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 return null;
             string full = Path.GetFullPath(path);
-            long len;
-            DateTime mod;
-            if (knownLength is { } kl && knownModifiedUtc is { } km) { len = kl; mod = km; }
-            else { var fi = new FileInfo(full); len = fi.Length; mod = fi.LastWriteTimeUtc; }
+            var fi = new FileInfo(full);
+            long len = fi.Length;
+            DateTime mod = fi.LastWriteTimeUtc;
 
             string sidecar = BlueprintProvenance.SidecarPath(full);
             long sidecarLen = -1;
@@ -251,11 +271,14 @@ public sealed class BlueprintLocalIndex
                 sidecarMod = si.LastWriteTimeUtc;
             }
 
-            lock (cache)
+            if (!bypassCache)
             {
-                if (cache.TryGetValue(full, out var hit) && hit.Length == len && hit.ModifiedUtc == mod &&
-                    hit.SidecarLength == sidecarLen && hit.SidecarModifiedUtc == sidecarMod)
-                    return hit.Info;
+                lock (cache)
+                {
+                    if (cache.TryGetValue(full, out var hit) && hit.Length == len && hit.ModifiedUtc == mod &&
+                        hit.SidecarLength == sidecarLen && hit.SidecarModifiedUtc == sidecarMod)
+                        return hit.Info;
+                }
             }
 
             string? sha = BlueprintProvenance.TryHashFile(full);
@@ -283,13 +306,20 @@ public sealed class BlueprintLocalIndex
     }
 
     /// <summary>Matches a Crucible entry against local files by content SHA-256 first, then by recorded code or filename.</summary>
-    public BlueprintLocalMatch Match(ShareGalleryEntry remote, IReadOnlyList<SchematicLibraryEntry> entries)
+    public BlueprintLocalMatch Match(ShareGalleryEntry remote, IReadOnlyList<SchematicLibraryEntry> entries) =>
+        MatchCore(remote, entries, fresh: false);
+
+    /// <summary>Matches a Crucible entry against local files using fresh on-disk hashes (catches same-length/same-mtime edits).</summary>
+    public BlueprintLocalMatch MatchFresh(ShareGalleryEntry remote, IReadOnlyList<SchematicLibraryEntry> entries) =>
+        MatchCore(remote, entries, fresh: true);
+
+    private BlueprintLocalMatch MatchCore(ShareGalleryEntry remote, IReadOnlyList<SchematicLibraryEntry> entries, bool fresh)
     {
         ArgumentNullException.ThrowIfNull(remote);
         var inspected = new List<(SchematicLibraryEntry Entry, BlueprintLocalFileInfo Info)>(entries.Count);
         foreach (var entry in entries)
         {
-            if (Inspect(entry) is { } info) inspected.Add((entry, info));
+            if ((fresh ? InspectFresh(entry.Path) : Inspect(entry)) is { } info) inspected.Add((entry, info));
         }
 
         if (remote.Sha256 is { Length: 64 } remoteHash)
@@ -310,26 +340,36 @@ public sealed class BlueprintLocalIndex
         if (byCode.Entry is null) return new(BlueprintLocalMatchKind.None, null, null);
 
         var infoMatch = byCode.Info!;
+        bool unverifiedOrigin = infoMatch.Provenance?.SourceSha256 is not { Length: 64 };
         if (remote.Sha256 is { Length: 64 })
         {
-            bool editedOrOwned = infoMatch.IsLocallyEdited || infoMatch.Provenance is null;
+            bool editedOrOwned = infoMatch.IsLocallyEdited || unverifiedOrigin;
             return new(editedOrOwned ? BlueprintLocalMatchKind.LocallyEdited : BlueprintLocalMatchKind.RemoteChanged, byCode.Entry, infoMatch);
         }
         if (infoMatch.IsLocallyEdited)
             return new(BlueprintLocalMatchKind.LocallyEdited, byCode.Entry, infoMatch);
         if (infoMatch.Provenance?.UpdatedUtc is { } localUpdated && remote.Updated is { } remoteUpdated && localUpdated != remoteUpdated)
-            return new(BlueprintLocalMatchKind.RemoteChanged, byCode.Entry, infoMatch);
+            return new(unverifiedOrigin ? BlueprintLocalMatchKind.LocallyEdited : BlueprintLocalMatchKind.RemoteChanged, byCode.Entry, infoMatch);
         return new(BlueprintLocalMatchKind.SameCodeUnverified, byCode.Entry, infoMatch);
     }
 
     /// <summary>Finds an existing local copy by its downloaded byte SHA-256, or by its Crucible code / filename.</summary>
     public (SchematicLibraryEntry? SameHashEntry, BlueprintLocalFileInfo? SameHashInfo, SchematicLibraryEntry? CodeEntry, BlueprintLocalFileInfo? CodeInfo)
-        MatchDownloaded(string canonicalCode, string downloadedSha256, IReadOnlyList<SchematicLibraryEntry> entries)
+        MatchDownloaded(string canonicalCode, string downloadedSha256, IReadOnlyList<SchematicLibraryEntry> entries) =>
+        MatchDownloadedCore(canonicalCode, downloadedSha256, entries, fresh: false, preferredPath: null);
+
+    /// <summary>Finds an existing local copy using fresh on-disk hashes so edits made while fetching are never missed.</summary>
+    public (SchematicLibraryEntry? SameHashEntry, BlueprintLocalFileInfo? SameHashInfo, SchematicLibraryEntry? CodeEntry, BlueprintLocalFileInfo? CodeInfo)
+        MatchDownloadedFresh(string canonicalCode, string downloadedSha256, IReadOnlyList<SchematicLibraryEntry> entries, string? preferredPath = null) =>
+        MatchDownloadedCore(canonicalCode, downloadedSha256, entries, fresh: true, preferredPath: preferredPath);
+
+    private (SchematicLibraryEntry? SameHashEntry, BlueprintLocalFileInfo? SameHashInfo, SchematicLibraryEntry? CodeEntry, BlueprintLocalFileInfo? CodeInfo)
+        MatchDownloadedCore(string canonicalCode, string downloadedSha256, IReadOnlyList<SchematicLibraryEntry> entries, bool fresh, string? preferredPath)
     {
         var inspected = new List<(SchematicLibraryEntry Entry, BlueprintLocalFileInfo Info)>(entries.Count);
         foreach (var entry in entries)
         {
-            if (Inspect(entry) is { } info) inspected.Add((entry, info));
+            if ((fresh ? InspectFresh(entry.Path) : Inspect(entry)) is { } info) inspected.Add((entry, info));
         }
 
         var sameHash = inspected.FirstOrDefault(x =>
@@ -338,7 +378,14 @@ public sealed class BlueprintLocalIndex
         if (sameHash.Entry is null)
             sameHash = inspected.FirstOrDefault(x => string.Equals(x.Info.FileSha256, downloadedSha256, StringComparison.OrdinalIgnoreCase));
 
-        var byCode = FindBestCodeMatch(canonicalCode, inspected);
+        (SchematicLibraryEntry? Entry, BlueprintLocalFileInfo? Info) byCode = default;
+        if (!string.IsNullOrEmpty(preferredPath))
+        {
+            string wantFull = Path.GetFullPath(preferredPath);
+            byCode = inspected.FirstOrDefault(x => string.Equals(Path.GetFullPath(x.Entry.Path), wantFull, StringComparison.Ordinal));
+        }
+        if (byCode.Entry is null)
+            byCode = FindBestCodeMatch(canonicalCode, inspected);
         return (sameHash.Entry, sameHash.Info, byCode.Entry, byCode.Info);
     }
 
@@ -364,6 +411,12 @@ public sealed class BlueprintLocalIndex
     private static (SchematicLibraryEntry? Entry, BlueprintLocalFileInfo? Info) FindBestCodeMatch(
         string canonicalCode, List<(SchematicLibraryEntry Entry, BlueprintLocalFileInfo Info)> inspected)
     {
+        // Prefer an unedited provenance-tracked Crucible copy so updates leave any locally edited fork untouched.
+        var cleanTracked = inspected.FirstOrDefault(x =>
+            string.Equals(x.Info.Provenance?.Code, canonicalCode, StringComparison.OrdinalIgnoreCase) &&
+            x.Info.Provenance?.SourceSha256 is { Length: 64 } &&
+            !x.Info.IsLocallyEdited);
+        if (cleanTracked.Entry is not null) return cleanTracked;
         var byProvenance = inspected.FirstOrDefault(x =>
             string.Equals(x.Info.Provenance?.Code, canonicalCode, StringComparison.OrdinalIgnoreCase));
         if (byProvenance.Entry is not null) return byProvenance;

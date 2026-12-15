@@ -36,6 +36,12 @@ public sealed record ShareGalleryEntry(string Code, string Name, string Author, 
     public string? Visibility { get; init; }
     /// <summary>Last update timestamp reported by Crucible, when present.</summary>
     public DateTimeOffset? Updated { get; init; }
+    /// <summary>Creation timestamp reported by Crucible, when present.</summary>
+    public DateTimeOffset? Created { get; init; }
+    /// <summary>Expiry timestamp reported by Crucible on link/owner views, when present.</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
+    /// <summary>True when Crucible marks this entry under moderation review.</summary>
+    public bool UnderReview { get; init; }
     /// <summary>File byte size reported by Crucible, when present.</summary>
     public long? Bytes { get; init; }
     /// <summary>True when Crucible exposes a public, non-anonymous builder name suitable for builder navigation.</summary>
@@ -243,6 +249,13 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
             var root = json.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            if (root.TryGetProperty("page", out var pageEl) && pageEl.ValueKind != JsonValueKind.Null)
+            {
+                if (pageEl.ValueKind != JsonValueKind.Number || !pageEl.TryGetInt32(out int respPage) || respPage < 1)
+                    throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+                if (page is { } expectedPage && respPage != expectedPage)
+                    throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            }
             var items = root.GetProperty("blueprints");
             if (items.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
@@ -317,8 +330,19 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
             downloads = Math.Max(0, downloadsEl.GetInt64());
         string? state = OptionalText(item, "state", 20);
         string? visibility = OptionalText(item, "visibility", 20);
+        bool? underReview = OptionalBool(item, "underReview");
+        if (state is null)
+        {
+            if (underReview == true) state = "hidden";
+            else if (IsUnavailableState(visibility)) state = visibility;
+        }
         string? sha256 = OptionalSha256(item, "sha256");
         bool? hasTerrain = OptionalBool(item, "hasTerrain") ?? OptionalBool(item, "terrain");
+        if (item.TryGetProperty("cells", out var cellsEl) && cellsEl.ValueKind != JsonValueKind.Null)
+        {
+            if (cellsEl.ValueKind != JsonValueKind.Number || !cellsEl.TryGetInt64(out long rawCells) || rawCells < 0)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+        }
         long? byteLength = null;
         if (item.TryGetProperty("bytes", out var bytesEl) && bytesEl.ValueKind != JsonValueKind.Null)
         {
@@ -326,13 +350,9 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
                 throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
             byteLength = rawBytes;
         }
-        DateTimeOffset? updated = null;
-        if (OptionalText(item, "updated", 64) is { Length: > 0 } updatedText)
-        {
-            if (!DateTimeOffset.TryParse(updatedText, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedUpdated))
-                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
-            updated = parsedUpdated;
-        }
+        DateTimeOffset? updated = OptionalDate(item, "updated");
+        DateTimeOffset? created = OptionalDate(item, "created");
+        DateTimeOffset? expiresAt = OptionalDate(item, "expiresAt");
         return new(Code(Text(item.GetProperty("code"), 20)), Text(item.GetProperty("name"), 100), authorName, dimensions, props, tags, downloads, state)
         {
             AuthorId = authorId,
@@ -340,8 +360,18 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
             HasTerrain = hasTerrain,
             Visibility = visibility,
             Updated = updated,
+            Created = created,
+            ExpiresAt = expiresAt,
+            UnderReview = underReview == true,
             Bytes = byteLength,
         };
+    }
+    private static DateTimeOffset? OptionalDate(JsonElement obj, string name)
+    {
+        if (OptionalText(obj, name, 64) is not { Length: > 0 } text) return null;
+        if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed))
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+        return parsed;
     }
     private static string? OptionalText(JsonElement obj, string name, int max)
     {

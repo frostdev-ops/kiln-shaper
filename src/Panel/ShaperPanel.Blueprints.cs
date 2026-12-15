@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Kiln;
 using KilnShaper.Core.Schematics;
@@ -19,13 +20,14 @@ public sealed partial class ShaperPanel
     private readonly CancellationTokenSource blueprintLife = new();
     private readonly List<BlueprintServerRow> libraryRows = [], copyRows = [];
     private readonly Dictionary<string, byte[]> galleryPng = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string VersionKey, string PicHash)> galleryPngMeta = new(StringComparer.Ordinal);
     private readonly Queue<string> galleryPngOrder = new();
     private readonly SortedDictionary<int, IReadOnlyList<ShareGalleryEntry>> galleryPages = [];
     private readonly Dictionary<int, int?> galleryPageNext = [];
     private readonly HashSet<int> galleryOffsetsInFlight = [];
-    private CancellationTokenSource? gallerySearchCts, lookupCts;
+    private readonly List<CancellationTokenSource> activeGalleryCts = [], activeLookupCts = [], activeImportCts = [];
     private uint libraryListId, copyListId, blueprintLoadId;
-    private int libraryListOffset, copyListOffset, galleryGeneration, lookupGeneration;
+    private int libraryListOffset, copyListOffset, galleryGeneration, lookupGeneration, importGeneration;
     private int? galleryNextOffset, pendingAdvanceToPage;
     private string blueprintSearch = "", shareCodeText = "", blueprintStatus = "";
     private ShareGalleryEntry? lookupEntry;
@@ -35,7 +37,9 @@ public sealed partial class ShaperPanel
     private sealed record BlueprintVersionConflict(
         BlueprintCard Card,
         ShareGalleryEntry? Remote,
-        SchematicLibraryEntry Local,
+        SchematicLibraryEntry? Local,
+        string LocalPath,
+        string? LocalSha256,
         BlueprintLocalMatchKind Kind,
         bool ForPlace,
         byte[]? PendingBytes,
@@ -44,7 +48,7 @@ public sealed partial class ShaperPanel
     private enum PlaceStep { None, Importing, Loading }
     private PlaceStep placeStep;
     private string? placeCode, placeName;
-    private int placeLoadsBefore;
+    private int placeLoadsBefore, pendingImportGeneration;
     private Task? placeTask, refreshAfter;
     private Task<BlueprintImportResult>? pendingImportTask;
     private BlueprintCard? pendingImportCard;
@@ -79,6 +83,28 @@ public sealed partial class ShaperPanel
         copyListId = session.Send("share.transfer", new ShaperArgs().Set("action", "pull").Set("phase", "list").Set("offset", 0));
     }
 
+    private static void CancelActive(List<CancellationTokenSource> list)
+    {
+        if (list.Count == 0) return;
+        var copy = list.ToArray();
+        list.Clear();
+        foreach (var cts in copy)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void CancelPendingGalleryAndLookup()
+    {
+        CancelActive(activeGalleryCts);
+        CancelActive(activeLookupCts);
+        Interlocked.Increment(ref galleryGeneration);
+        Interlocked.Increment(ref lookupGeneration);
+    }
+
+    private static string GalleryEntryVersionKey(ShareGalleryEntry entry) =>
+        entry.Sha256 ?? entry.Updated?.ToString("O", CultureInfo.InvariantCulture) ?? "";
+
     /// <summary>Starts a fresh Crucible search (offset 0, with active tag/builder filter) off the client thread;
     /// the newest search generation wins across both metadata pages and thumbnails.</summary>
     private void RefreshGallery()
@@ -89,12 +115,8 @@ public sealed partial class ShaperPanel
         galleryOffsetsInFlight.Clear();
         galleryNextOffset = null;
         pendingAdvanceToPage = null;
-        gallerySearchCts?.Cancel();
-        gallerySearchCts?.Dispose();
-        gallerySearchCts = null;
-        lookupCts?.Cancel();
-        lookupCts?.Dispose();
-        lookupCts = null;
+        CancelActive(activeGalleryCts);
+        CancelActive(activeLookupCts);
         Interlocked.Increment(ref lookupGeneration);
         lookupLoading = false;
         lookupEntry = null;
@@ -111,7 +133,6 @@ public sealed partial class ShaperPanel
         }
 
         blueprints.SetGallery([], false, localBlueprintIndex);
-        gallerySearchCts = CancellationTokenSource.CreateLinkedTokenSource(blueprintLife.Token);
         string query = blueprints.EffectiveGalleryQuery;
         string? tag = blueprints.TagFilter;
 
@@ -129,65 +150,91 @@ public sealed partial class ShaperPanel
         if ((ActiveSchematicActions as SharePanelActions)?.GalleryClient is not { } client) return;
         if (!galleryOffsetsInFlight.Add(offset)) return;
 
-        var cancel = (gallerySearchCts ??= CancellationTokenSource.CreateLinkedTokenSource(blueprintLife.Token)).Token;
-        var have = galleryPng.Keys.ToHashSet(StringComparer.Ordinal);
+        var requestCts = CancellationTokenSource.CreateLinkedTokenSource(blueprintLife.Token);
+        activeGalleryCts.Add(requestCts);
+        var cancel = requestCts.Token;
+        var haveVersions = galleryPngMeta.ToDictionary(kv => kv.Key, kv => kv.Value.VersionKey, StringComparer.Ordinal);
         galleryLoading = true;
         _ = Task.Run(async () =>
         {
-            ShareGalleryPage page;
-            try { page = await client.BrowseAsync(query, tag, offset, cancel).ConfigureAwait(false); }
-            catch (Exception e) when (e is OperationCanceledException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException or System.Text.Json.JsonException)
+            try
             {
+                ShareGalleryPage page;
+                try { page = await client.BrowseAsync(query, tag, offset, cancel).ConfigureAwait(false); }
+                catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException or System.Text.Json.JsonException)
+                {
+                    incoming.Enqueue(() =>
+                    {
+                        if (disposed || generation != Volatile.Read(ref galleryGeneration)) return;
+                        galleryOffsetsInFlight.Remove(offset);
+                        galleryLoading = galleryOffsetsInFlight.Count > 0;
+                        pendingAdvanceToPage = null;
+                        if (e is not (OperationCanceledException or ObjectDisposedException))
+                        {
+                            // Preserve an already-resolved local offline fallback or successful direct lookup status.
+                            if (blueprints.Selected?.Source == BlueprintSource.ThisPc && blueprintStatus.Length > 0) return;
+                            if (lookupEntry is not null && blueprintStatus.Length == 0) return;
+                            blueprintStatus = e is ShareGalleryException or InvalidDataException
+                                ? SharePanelActions.Words(e)
+                                : ShaperLocale.Get("panel.blueprints.crucible_unreachable");
+                        }
+                    });
+                    return;
+                }
+
+                var items = page.Items.Take(ShareGalleryClient.PageSize).ToArray();
                 incoming.Enqueue(() =>
                 {
                     if (disposed || generation != Volatile.Read(ref galleryGeneration)) return;
+                    int itemsBefore = blueprints.Items.Count;
                     galleryOffsetsInFlight.Remove(offset);
+                    galleryPages[offset] = items;
+                    galleryPageNext[offset] = page.NextOffset;
+                    foreach (var entry in items)
+                        if (ShareGalleryClient.IsUnavailableState(entry.State))
+                            RemoveGalleryPicture(entry.Code);
+                    RebuildGalleryFromPages();
+                    bool itemsAdded = blueprints.Items.Count > itemsBefore;
+                    if (pendingAdvanceToPage is { } target)
+                    {
+                        pendingAdvanceToPage = null;
+                        if (blueprints.PageCount > target) { blueprints.Page = target; blueprintStatus = ""; }
+                        else if (itemsAdded) blueprintStatus = "";
+                        else if (galleryNextOffset is null) blueprintStatus = ShaperLocale.Get("panel.blueprints.end_of_crucible");
+                        else blueprintStatus = "";
+                    }
+                    else if (blueprintStatus == ShaperLocale.Get("panel.blueprints.loading_more"))
+                    {
+                        blueprintStatus = "";
+                    }
                     galleryLoading = galleryOffsetsInFlight.Count > 0;
-                    pendingAdvanceToPage = null;
-                    if (e is not OperationCanceledException)
-                    {
-                        blueprintStatus = e is ShareGalleryException or InvalidDataException
-                            ? SharePanelActions.Words(e)
-                            : ShaperLocale.Get("panel.blueprints.crucible_unreachable");
-                    }
                 });
-                return;
-            }
 
-            var items = page.Items.Take(ShareGalleryClient.PageSize).ToArray();
-            incoming.Enqueue(() =>
-            {
-                if (disposed || generation != Volatile.Read(ref galleryGeneration)) return;
-                galleryOffsetsInFlight.Remove(offset);
-                galleryPages[offset] = items;
-                galleryPageNext[offset] = page.NextOffset;
-                RebuildGalleryFromPages();
-                if (pendingAdvanceToPage is { } target)
+                foreach (var entry in items.Where(e => !ShareGalleryClient.IsUnavailableState(e.State)))
                 {
-                    pendingAdvanceToPage = null;
-                    if (blueprints.PageCount > target) blueprints.Page = target;
-                    else if (galleryNextOffset is null) blueprintStatus = ShaperLocale.Get("panel.blueprints.end_of_crucible");
-                }
-                galleryLoading = galleryOffsetsInFlight.Count > 0;
-            });
-
-            foreach (var entry in items.Where(e => !ShareGalleryClient.IsUnavailableState(e.State) && !have.Contains(e.Code)))
-            {
-                if (cancel.IsCancellationRequested || Volatile.Read(ref galleryGeneration) != generation) return;
-                try
-                {
-                    byte[] png = await client.ThumbnailAsync(entry.Code, cancel).ConfigureAwait(false);
-                    if (SafePicture(png))
+                    string versionKey = GalleryEntryVersionKey(entry);
+                    if (haveVersions.TryGetValue(entry.Code, out var cachedVersion) && cachedVersion == versionKey) continue;
+                    if (cancel.IsCancellationRequested || Volatile.Read(ref galleryGeneration) != generation) return;
+                    try
                     {
-                        incoming.Enqueue(() =>
+                        byte[] png = await client.ThumbnailAsync(entry.Code, cancel).ConfigureAwait(false);
+                        if (SafePicture(png))
                         {
-                            if (disposed || generation != Volatile.Read(ref galleryGeneration)) return;
-                            if (blueprints.FindGalleryEntry(entry.Code) is null) return;
-                            StoreGalleryPicture(entry.Code, png);
-                        });
+                            incoming.Enqueue(() =>
+                            {
+                                if (disposed || generation != Volatile.Read(ref galleryGeneration)) return;
+                                if (blueprints.FindGalleryEntry(entry.Code) is null) return;
+                                StoreGalleryPicture(entry.Code, png, versionKey);
+                            });
+                        }
                     }
+                    catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException) { }
                 }
-                catch (Exception e) when (e is OperationCanceledException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException) { }
+            }
+            finally
+            {
+                lock (gate) activeGalleryCts.Remove(requestCts);
+                requestCts.Dispose();
             }
         }, CancellationToken.None);
     }
@@ -222,7 +269,7 @@ public sealed partial class ShaperPanel
         blueprints.SetGallery(combined, hasMore: galleryNextOffset is not null, localBlueprintIndex);
     }
 
-    private void StoreGalleryPicture(string code, byte[] png)
+    private void StoreGalleryPicture(string code, byte[] png, string versionKey)
     {
         if (!galleryPng.ContainsKey(code))
         {
@@ -235,14 +282,25 @@ public sealed partial class ShaperPanel
                 {
                     string oldest = galleryPngOrder.Dequeue();
                     if (visible.Contains(oldest)) galleryPngOrder.Enqueue(oldest);
-                    else galleryPng.Remove(oldest);
+                    else { galleryPng.Remove(oldest); galleryPngMeta.Remove(oldest); }
                 }
                 if (galleryPng.Count >= GalleryPicturesMax && galleryPngOrder.Count > 0)
-                    galleryPng.Remove(galleryPngOrder.Dequeue());
+                {
+                    string evicted = galleryPngOrder.Dequeue();
+                    galleryPng.Remove(evicted);
+                    galleryPngMeta.Remove(evicted);
+                }
             }
             galleryPngOrder.Enqueue(code);
         }
         galleryPng[code] = png;
+        galleryPngMeta[code] = (versionKey, BlueprintProvenance.Sha256Hex(png));
+    }
+
+    private void RemoveGalleryPicture(string code)
+    {
+        galleryPng.Remove(code);
+        galleryPngMeta.Remove(code);
     }
 
     private bool CanLoadMoreGallery() =>
@@ -287,8 +345,34 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (!CanLoadMoreGallery()) return false;
+            int nextOffset = galleryNextOffset!.Value;
+            if (galleryOffsetsInFlight.Contains(nextOffset)) return false;
             blueprintStatus = ShaperLocale.Get("panel.blueprints.loading_more");
-            FetchGalleryPage(galleryNextOffset!.Value, Volatile.Read(ref galleryGeneration), blueprints.EffectiveGalleryQuery, blueprints.TagFilter);
+            FetchGalleryPage(nextOffset, Volatile.Read(ref galleryGeneration), blueprints.EffectiveGalleryQuery, blueprints.TagFilter);
+            return true;
+        }
+    }
+
+    /// <summary>Queues a debounced search change (as the panel search box does), immediately cancelling any stale
+    /// in-flight Crucible pages, lookups and thumbnails so they cannot land during the debounce pause.</summary>
+    internal bool QueueBlueprintSearch(string text)
+    {
+        lock (gate)
+        {
+            blueprintSearch = text ?? "";
+            if (!blueprints.SetSearch(blueprintSearch)) return false;
+            CancelPendingGalleryAndLookup();
+            galleryPages.Clear();
+            galleryPageNext.Clear();
+            galleryOffsetsInFlight.Clear();
+            galleryNextOffset = pendingAdvanceToPage = null;
+            lookupEntry = null;
+            blueprints.SetLookup(null);
+            blueprints.SetGallery([], false, localBlueprintIndex);
+            galleryLoading = lookupLoading = false;
+            gallerySearchAt = Clock();
+            blueprintConfirm = null;
+            blueprintConflict = null;
             return true;
         }
     }
@@ -369,9 +453,9 @@ public sealed partial class ShaperPanel
             shareCodeText = canonical;
             blueprintConfirm = null;
             blueprintConflict = null;
-            lookupCts?.Cancel();
-            lookupCts?.Dispose();
-            lookupCts = null;
+            CancelActive(activeLookupCts);
+            lookupEntry = null;
+            blueprints.SetLookup(null);
             int generation = Interlocked.Increment(ref lookupGeneration);
 
             if ((ActiveSchematicActions as SharePanelActions)?.GalleryClient is not { } client)
@@ -382,77 +466,90 @@ public sealed partial class ShaperPanel
                 return false;
             }
 
-            lookupCts = CancellationTokenSource.CreateLinkedTokenSource(blueprintLife.Token);
-            var cancel = lookupCts.Token;
+            var requestCts = CancellationTokenSource.CreateLinkedTokenSource(blueprintLife.Token);
+            activeLookupCts.Add(requestCts);
+            var cancel = requestCts.Token;
             lookupLoading = true;
             blueprintStatus = ShaperLocale.Get("panel.blueprints.code_lookup_loading", canonical);
-            bool havePicture = galleryPng.ContainsKey(canonical);
+            string? cachedVersion = galleryPngMeta.TryGetValue(canonical, out var cachedMeta) ? cachedMeta.VersionKey : null;
 
             _ = Task.Run(async () =>
             {
-                ShareGalleryEntry entry;
-                try { entry = await client.LookupAsync(canonical, cancel).ConfigureAwait(false); }
-                catch (Exception e) when (e is OperationCanceledException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException or System.Text.Json.JsonException)
-                {
-                    incoming.Enqueue(() =>
-                    {
-                        if (disposed || generation != Volatile.Read(ref lookupGeneration)) return;
-                        lookupLoading = false;
-                        if (e is OperationCanceledException) return;
-                        bool goneOrExpired = e is ShareGalleryException sge &&
-                            (sge.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone || sge.Error == "expired");
-                        bool unreachable = e is HttpRequestException or IOException || e is ShareGalleryException { Status: null };
-                        if (goneOrExpired && TrySelectLocalByCode(canonical, offlineNotice: false))
-                        {
-                            blueprintStatus = ShaperLocale.Get("panel.blueprints.code_gone_local_kept", canonical);
-                            return;
-                        }
-                        if (unreachable && TrySelectLocalByCode(canonical, offlineNotice: true)) return;
-                        blueprintStatus = e is ShareGalleryException or InvalidDataException
-                            ? SharePanelActions.Words(e)
-                            : ShaperLocale.Get("panel.blueprints.crucible_unreachable");
-                    });
-                    return;
-                }
-
-                incoming.Enqueue(() =>
-                {
-                    if (disposed || generation != Volatile.Read(ref lookupGeneration)) return;
-                    lookupLoading = false;
-                    lookupEntry = entry;
-                    blueprints.SetLookup(entry, localBlueprintIndex);
-                    if (blueprints.Tab is not (BlueprintTab.All or BlueprintTab.Gallery))
-                        blueprints.Tab = BlueprintTab.Gallery;
-                    blueprints.Select("code:" + entry.Code);
-                    if (ShareGalleryClient.IsUnavailableState(entry.State))
-                    {
-                        string stateWords = ShareGalleryClient.StateText(entry.State) ?? ShaperLocale.Get("panel.blueprints.why.unavailable_crucible");
-                        blueprintStatus = blueprints.Selected?.LocalMatchPath is not null
-                            ? ShaperLocale.Get("panel.blueprints.code_gone_local_kept", entry.Code)
-                            : stateWords;
-                    }
-                    else
-                    {
-                        blueprintStatus = "";
-                    }
-                });
-
-                if (ShareGalleryClient.IsUnavailableState(entry.State) || havePicture) return;
-                if (cancel.IsCancellationRequested || Volatile.Read(ref lookupGeneration) != generation) return;
                 try
                 {
-                    byte[] png = await client.ThumbnailAsync(entry.Code, cancel).ConfigureAwait(false);
-                    if (SafePicture(png))
+                    ShareGalleryEntry entry;
+                    try { entry = await client.LookupAsync(canonical, cancel).ConfigureAwait(false); }
+                    catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException or System.Text.Json.JsonException)
                     {
                         incoming.Enqueue(() =>
                         {
                             if (disposed || generation != Volatile.Read(ref lookupGeneration)) return;
-                            if (blueprints.FindGalleryEntry(entry.Code) is null) return;
-                            StoreGalleryPicture(entry.Code, png);
+                            lookupLoading = false;
+                            if (e is OperationCanceledException or ObjectDisposedException) return;
+                            bool unavailableOnCrucible = e is ShareGalleryException sge &&
+                                (sge.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Conflict or HttpStatusCode.UnavailableForLegalReasons
+                                 || sge.Error is "expired" or "under-review");
+                            bool unreachable = e is HttpRequestException or IOException || e is ShareGalleryException { Status: null };
+                            if (unavailableOnCrucible) RemoveGalleryPicture(canonical);
+                            if (unavailableOnCrucible && TrySelectLocalByCode(canonical, offlineNotice: false))
+                            {
+                                blueprintStatus = ShaperLocale.Get("panel.blueprints.code_gone_local_kept", canonical);
+                                return;
+                            }
+                            if (unreachable && TrySelectLocalByCode(canonical, offlineNotice: true)) return;
+                            blueprintStatus = e is ShareGalleryException or InvalidDataException
+                                ? SharePanelActions.Words(e)
+                                : ShaperLocale.Get("panel.blueprints.crucible_unreachable");
                         });
+                        return;
                     }
+
+                    string versionKey = GalleryEntryVersionKey(entry);
+                    incoming.Enqueue(() =>
+                    {
+                        if (disposed || generation != Volatile.Read(ref lookupGeneration)) return;
+                        lookupLoading = false;
+                        lookupEntry = entry;
+                        if (ShareGalleryClient.IsUnavailableState(entry.State)) RemoveGalleryPicture(entry.Code);
+                        blueprints.SetLookup(entry, localBlueprintIndex);
+                        if (blueprints.Tab is not (BlueprintTab.All or BlueprintTab.Gallery))
+                            blueprints.Tab = BlueprintTab.Gallery;
+                        blueprints.Select("code:" + entry.Code);
+                        if (ShareGalleryClient.IsUnavailableState(entry.State))
+                        {
+                            string stateWords = ShareGalleryClient.StateText(entry.State) ?? ShaperLocale.Get("panel.blueprints.why.unavailable_crucible");
+                            blueprintStatus = blueprints.Selected?.LocalMatchPath is not null
+                                ? ShaperLocale.Get("panel.blueprints.code_gone_local_kept", entry.Code)
+                                : stateWords;
+                        }
+                        else
+                        {
+                            blueprintStatus = "";
+                        }
+                    });
+
+                    if (ShareGalleryClient.IsUnavailableState(entry.State) || (cachedVersion is not null && cachedVersion == versionKey)) return;
+                    if (cancel.IsCancellationRequested || Volatile.Read(ref lookupGeneration) != generation) return;
+                    try
+                    {
+                        byte[] png = await client.ThumbnailAsync(entry.Code, cancel).ConfigureAwait(false);
+                        if (SafePicture(png))
+                        {
+                            incoming.Enqueue(() =>
+                            {
+                                if (disposed || generation != Volatile.Read(ref lookupGeneration)) return;
+                                if (blueprints.FindGalleryEntry(entry.Code) is null) return;
+                                StoreGalleryPicture(entry.Code, png, versionKey);
+                            });
+                        }
+                    }
+                    catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException) { }
                 }
-                catch (Exception e) when (e is OperationCanceledException or HttpRequestException or ShareGalleryException or InvalidDataException or IOException) { }
+                finally
+                {
+                    lock (gate) activeLookupCts.Remove(requestCts);
+                    requestCts.Dispose();
+                }
             }, CancellationToken.None);
             return true;
         }
@@ -477,6 +574,11 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
+            if (pendingImportTask is { IsCompleted: false })
+            {
+                blueprintStatus = ShaperLocale.Get("panel.blueprints.why.loading");
+                return false;
+            }
             if (!ShareGalleryClient.TryCode(text, out var canonical))
             {
                 blueprintStatus = ShaperLocale.Get("panel.blueprints.code_bad");
@@ -531,11 +633,18 @@ public sealed partial class ShaperPanel
             var actions = ActiveSchematicActions;
             if (choice == BlueprintImportConflictMode.KeepLocal)
             {
+                string localDisplayName = conflict.Local?.Name ?? Path.GetFileNameWithoutExtension(conflict.LocalPath);
                 if (conflict.ForPlace)
                 {
-                    if (!BlueprintBrowser.CanPlace(conflict.Card, session.Grant, session.Connected) || actions is null)
+                    bool canPlaceLocal = session.Connected && session.Grant.CanUse &&
+                        (session.Grant.Tabs & ShaperTabs.Clipboard) != 0 && session.Grant.Import;
+                    if (!canPlaceLocal || actions is null || conflict.Local is null)
                     {
-                        blueprintStatus = BlueprintActionUnavailable(BlueprintAction.Place, conflict.Card, actions) ?? ShaperLocale.Get("panel.blueprints.why.no_place");
+                        blueprintStatus = !canPlaceLocal
+                            ? (!session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline")
+                                : !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0 ? ShaperLocale.Get("panel.blueprints.why.no_place")
+                                : ShaperLocale.Get("panel.blueprints.why.no_import"))
+                            : ShaperLocale.Get("panel.blueprints.why.not_ready");
                         return false;
                     }
                     placeName = conflict.Local.Name;
@@ -546,9 +655,12 @@ public sealed partial class ShaperPanel
                     blueprintStatus = ShaperLocale.Get("panel.blueprints.reused_local_preview", conflict.Local.Name);
                     return true;
                 }
-                if (blueprints.Tab is BlueprintTab.ThisServer or BlueprintTab.Gallery) blueprints.Tab = BlueprintTab.Mine;
-                blueprints.Select("pc:" + conflict.Local.Path);
-                blueprintStatus = ShaperLocale.Get("panel.blueprints.reused_local_preview", conflict.Local.Name);
+                if (conflict.Local is not null)
+                {
+                    if (blueprints.Tab is BlueprintTab.ThisServer or BlueprintTab.Gallery) blueprints.Tab = BlueprintTab.Mine;
+                    blueprints.Select("pc:" + conflict.Local.Path);
+                }
+                blueprintStatus = ShaperLocale.Get("panel.blueprints.reused_local_preview", localDisplayName);
                 return true;
             }
             if (actions is not SharePanelActions share || conflict.Card.Code is not { } code) return false;
@@ -557,7 +669,9 @@ public sealed partial class ShaperPanel
                 blueprintStatus = BlueprintActionUnavailable(BlueprintAction.Place, conflict.Card, actions) ?? ShaperLocale.Get("panel.blueprints.why.no_place");
                 return false;
             }
-            StartCrucibleImport(share, conflict.Card, conflict.Remote, code, conflict.ForPlace, choice, conflict.PendingBytes);
+            StartCrucibleImport(share, conflict.Card, conflict.Remote, code, conflict.ForPlace, choice, conflict.PendingBytes,
+                expectedReplacePath: choice == BlueprintImportConflictMode.ReplaceExisting ? conflict.LocalPath : null,
+                expectedReplaceSha256: choice == BlueprintImportConflictMode.ReplaceExisting ? conflict.LocalSha256 : null);
             return true;
         }
     }
@@ -569,18 +683,38 @@ public sealed partial class ShaperPanel
     }
 
     private void StartCrucibleImport(SharePanelActions share, BlueprintCard card, ShareGalleryEntry? remote, string canonicalCode,
-        bool forPlace, BlueprintImportConflictMode conflictMode, byte[]? prefetchedBytes)
+        bool forPlace, BlueprintImportConflictMode conflictMode, byte[]? prefetchedBytes,
+        string? expectedReplacePath = null, string? expectedReplaceSha256 = null)
     {
-        library?.Rescan();
+        library?.Rescan(force: true);
         RefreshLocal();
         var localEntries = (library?.Entries ?? []).ToArray();
+        CancelActive(activeImportCts);
+        int gen = Interlocked.Increment(ref importGeneration);
+        var requestCts = CancellationTokenSource.CreateLinkedTokenSource(blueprintLife.Token);
+        activeImportCts.Add(requestCts);
+        var token = requestCts.Token;
+
+        pendingImportGeneration = gen;
         pendingImportCard = card;
         pendingImportRemote = remote;
         pendingImportForPlace = forPlace;
         placeCode = canonicalCode;
         placeName = card.Name;
         if (forPlace) placeStep = PlaceStep.Importing;
-        pendingImportTask = share.ImportFromCrucibleAsync(remote, canonicalCode, localEntries, conflictMode, prefetchedBytes, blueprintLife.Token);
+        pendingImportTask = Task.Run(async () =>
+        {
+            try
+            {
+                return await share.ImportFromCrucibleAsync(remote, canonicalCode, localEntries, conflictMode, prefetchedBytes,
+                    token, expectedReplacePath, expectedReplaceSha256).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (gate) activeImportCts.Remove(requestCts);
+                requestCts.Dispose();
+            }
+        }, CancellationToken.None);
     }
 
     /// <summary>Every client tick: the gallery search after a pause, deduplicated Crucible imports, and the Place it steps.</summary>
@@ -594,12 +728,14 @@ public sealed partial class ShaperPanel
         if (pendingImportTask is { IsCompleted: true } finishedImport)
         {
             pendingImportTask = null;
+            int finishedGen = pendingImportGeneration;
             var card = pendingImportCard;
             var remote = pendingImportRemote;
             bool forPlace = pendingImportForPlace;
             pendingImportCard = null;
             pendingImportRemote = null;
             pendingImportForPlace = false;
+            if (finishedGen != Volatile.Read(ref importGeneration)) return;
 
             BlueprintImportResult result;
             try { result = finishedImport.GetAwaiter().GetResult(); }
@@ -620,10 +756,13 @@ public sealed partial class ShaperPanel
                 RefreshLocalMatchesOnGallery();
             }
 
-            if (result.Kind == BlueprintImportOutcomeKind.ConflictPending && card is not null && result.ExistingEntry is not null)
+            if (result.Kind == BlueprintImportOutcomeKind.ConflictPending && card is not null &&
+                (result.ExistingEntry is not null || result.ExistingPath is not null))
             {
                 placeStep = PlaceStep.None;
-                blueprintConflict = new(card, remote, result.ExistingEntry, result.MatchKind, forPlace, result.PendingBytes, result.FileSha256);
+                string existingPath = result.ExistingPath ?? result.ExistingEntry!.Path;
+                blueprintConflict = new(card, remote, result.ExistingEntry, existingPath, result.ExistingSha256,
+                    result.MatchKind, forPlace, result.PendingBytes, result.FileSha256);
                 blueprintStatus = result.MatchKind == BlueprintLocalMatchKind.LocallyEdited
                     ? ShaperLocale.Get("panel.blueprints.conflict_local_edited", card.Name)
                     : ShaperLocale.Get("panel.blueprints.conflict_remote_changed", card.Name);
@@ -650,6 +789,16 @@ public sealed partial class ShaperPanel
                 library?.Rescan(true);
                 RefreshLocal();
                 RefreshLocalMatchesOnGallery();
+                bool stillAllowed = session.Connected && session.Grant.CanUse &&
+                    (session.Grant.Tabs & ShaperTabs.Clipboard) != 0 && session.Grant.Import;
+                if (!stillAllowed)
+                {
+                    placeStep = PlaceStep.None;
+                    blueprintStatus = !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline")
+                        : !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0 ? ShaperLocale.Get("panel.blueprints.why.no_place")
+                        : ShaperLocale.Get("panel.blueprints.why.no_import");
+                    return;
+                }
                 var saved = library?.Entries.FirstOrDefault(e => string.Equals(Path.GetFullPath(e.Path), Path.GetFullPath(result.SavedPath), StringComparison.Ordinal))
                     ?? result.ExistingEntry;
                 if (saved is null)
@@ -678,6 +827,16 @@ public sealed partial class ShaperPanel
         {
             library?.Rescan(true);
             RefreshLocal();
+            bool stillAllowed = session.Connected && session.Grant.CanUse &&
+                (session.Grant.Tabs & ShaperTabs.Clipboard) != 0 && session.Grant.Import;
+            if (!stillAllowed)
+            {
+                placeStep = PlaceStep.None;
+                blueprintStatus = !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline")
+                    : !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0 ? ShaperLocale.Get("panel.blueprints.why.no_place")
+                    : ShaperLocale.Get("panel.blueprints.why.no_import");
+                return;
+            }
             var saved = library?.Entries.FirstOrDefault(e => string.Equals(Path.GetFileNameWithoutExtension(e.Path), placeCode, StringComparison.OrdinalIgnoreCase));
             if (saved is null || actions is null) { placeStep = PlaceStep.None; blueprintStatus = actions?.Status ?? ShaperLocale.Get("panel.blueprints.not_saved"); return; }
             placeLoadsBefore = (actions as SharePanelActions)?.LoadsDone ?? 0;
@@ -687,7 +846,9 @@ public sealed partial class ShaperPanel
             return;
         }
         placeStep = PlaceStep.None;
-        if (LoadedForPlace(actions, placeLoadsBefore)) ArmPlace(placeName ?? ShaperLocale.Get("panel.blueprints.unnamed"));
+        if (!session.Connected || !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0)
+            blueprintStatus = !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline") : ShaperLocale.Get("panel.blueprints.why.no_place");
+        else if (LoadedForPlace(actions, placeLoadsBefore)) ArmPlace(placeName ?? ShaperLocale.Get("panel.blueprints.unnamed"));
         else blueprintStatus = actions?.Status ?? "";
     }
 
@@ -749,15 +910,16 @@ public sealed partial class ShaperPanel
     {
         ResetBlueprintPictures();
         libraryListId = copyListId = blueprintLoadId = 0;
-        libraryRows.Clear(); copyRows.Clear(); galleryPng.Clear(); galleryPngOrder.Clear();
+        libraryRows.Clear(); copyRows.Clear(); galleryPng.Clear(); galleryPngMeta.Clear(); galleryPngOrder.Clear();
         galleryPages.Clear(); galleryPageNext.Clear(); galleryOffsetsInFlight.Clear();
         galleryNextOffset = pendingAdvanceToPage = null;
-        gallerySearchCts?.Cancel(); gallerySearchCts?.Dispose(); gallerySearchCts = null;
-        lookupCts?.Cancel(); lookupCts?.Dispose(); lookupCts = null;
+        CancelActive(activeGalleryCts);
+        CancelActive(activeLookupCts);
+        CancelActive(activeImportCts);
         blueprints.SetServer(true, []); blueprints.SetServer(false, []);
         lookupEntry = null;
         blueprints.SetGallery([], false, localBlueprintIndex); blueprints.SetLookup(null);
-        Interlocked.Increment(ref galleryGeneration); Interlocked.Increment(ref lookupGeneration);
+        Interlocked.Increment(ref galleryGeneration); Interlocked.Increment(ref lookupGeneration); Interlocked.Increment(ref importGeneration);
         galleryLoading = lookupLoading = false; gallerySearchAt = -1;
         placeStep = PlaceStep.None; placeTask = refreshAfter = null;
         pendingImportTask = null; pendingImportCard = null; pendingImportRemote = null; pendingImportForPlace = false;
@@ -793,8 +955,8 @@ public sealed partial class ShaperPanel
         else changedTab = ui.TabStrip("##blueprints.tabs", labels, ref tab);
         if (changedTab)
         { blueprints.Tab = order[Math.Clamp(tab, 0, 3)]; blueprints.Page = 0; blueprintConfirm = null; blueprintConflict = null; }
-        if ((!compact || find) && ui.SearchField("##blueprints.search", ref blueprintSearch, ShaperLocale.Get("panel.blueprints.search")) && blueprints.SetSearch(blueprintSearch))
-        { galleryPages.Clear(); galleryPageNext.Clear(); galleryNextOffset = pendingAdvanceToPage = null; lookupEntry = null; blueprints.SetLookup(null); blueprints.SetGallery([], false, localBlueprintIndex); gallerySearchAt = Clock(); blueprintConfirm = null; blueprintConflict = null; }
+        if ((!compact || find) && ui.SearchField("##blueprints.search", ref blueprintSearch, ShaperLocale.Get("panel.blueprints.search")))
+            QueueBlueprintSearch(blueprintSearch);
 
         // Direct Crucible code lookup and deduplicated import stay distinct actions.
         if (!compact || find)
@@ -900,7 +1062,7 @@ public sealed partial class ShaperPanel
             DrawBlueprintPicture(ui, k, card, artArea, placeholderNote: false);
             var ink = cream ? UiToken.FocusInk : UiToken.Ink;
             k.Text(b.X + 8 * unit, b.Bottom - 54 * unit, k.Fit(card.Name, GameTextStyle.UiControl, 15 * textScale, b.Width - 16 * unit), GameTextStyle.UiControl, 15 * textScale, ink);
-            string subBadge = card.Author.Length > 0 ? $"{card.Badge.ToUpperInvariant()} · {card.Author}" : card.Badge.ToUpperInvariant();
+            string subBadge = !string.IsNullOrWhiteSpace(card.Author) ? $"{card.Badge.ToUpperInvariant()} · {card.Author.Trim()}" : card.Badge.ToUpperInvariant();
             k.Text(b.X + 8 * unit, b.Bottom - 34 * unit, k.Fit(subBadge, GameTextStyle.UiCaption, 10 * textScale, b.Width - 16 * unit), GameTextStyle.UiCaption, 10 * textScale, cream ? UiToken.FocusSub : UiToken.Sub);
             k.Text(b.X + 8 * unit, b.Bottom - 18 * unit, k.Fit(card.Size, GameTextStyle.UiSecondary, 12 * textScale, b.Width - 16 * unit), GameTextStyle.UiSecondary, 12 * textScale, ink);
             if (card.Key == selected)
@@ -1040,11 +1202,11 @@ public sealed partial class ShaperPanel
                 {
                     if (share is not null)
                     {
-                        library?.Rescan();
+                        library?.Rescan(force: true);
                         RefreshLocal();
                         var remote = blueprints.FindGalleryEntry(code);
                         var localEntries = library?.Entries ?? [];
-                        var match = remote is not null ? localBlueprintIndex.Match(remote, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
+                        var match = remote is not null ? localBlueprintIndex.MatchFresh(remote, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
                         if (match.Kind == BlueprintLocalMatchKind.SameVersion && match.Entry is { } existingLocal)
                         {
                             // Existing local copy of the exact same version: load directly without re-downloading or duplicating.
@@ -1055,7 +1217,8 @@ public sealed partial class ShaperPanel
                         }
                         else if (match.Kind is BlueprintLocalMatchKind.RemoteChanged or BlueprintLocalMatchKind.LocallyEdited && match.Entry is { } changedLocal)
                         {
-                            blueprintConflict = new(card, remote, changedLocal, match.Kind, ForPlace: true, PendingBytes: null, RemoteSha256: card.Sha256);
+                            blueprintConflict = new(card, remote, changedLocal, changedLocal.Path, match.FileInfo?.FileSha256,
+                                match.Kind, ForPlace: true, PendingBytes: null, RemoteSha256: card.Sha256);
                             blueprintStatus = match.Kind == BlueprintLocalMatchKind.LocallyEdited
                                 ? ShaperLocale.Get("panel.blueprints.conflict_local_edited", card.Name)
                                 : ShaperLocale.Get("panel.blueprints.conflict_remote_changed", card.Name);
@@ -1082,18 +1245,19 @@ public sealed partial class ShaperPanel
                 {
                     if (share is not null)
                     {
-                        library?.Rescan();
+                        library?.Rescan(force: true);
                         RefreshLocal();
                         var remote = blueprints.FindGalleryEntry(galleryCode);
                         var localEntries = library?.Entries ?? [];
-                        var match = remote is not null ? localBlueprintIndex.Match(remote, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
+                        var match = remote is not null ? localBlueprintIndex.MatchFresh(remote, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
                         if (match.Kind == BlueprintLocalMatchKind.SameVersion && match.Entry is not null)
                         {
                             blueprintStatus = ShaperLocale.Get("panel.blueprints.already_saved_local", card.Name);
                         }
                         else if (match.Kind is BlueprintLocalMatchKind.RemoteChanged or BlueprintLocalMatchKind.LocallyEdited && match.Entry is { } changedLocal)
                         {
-                            blueprintConflict = new(card, remote, changedLocal, match.Kind, ForPlace: false, PendingBytes: null, RemoteSha256: card.Sha256);
+                            blueprintConflict = new(card, remote, changedLocal, changedLocal.Path, match.FileInfo?.FileSha256,
+                                match.Kind, ForPlace: false, PendingBytes: null, RemoteSha256: card.Sha256);
                             blueprintStatus = match.Kind == BlueprintLocalMatchKind.LocallyEdited
                                 ? ShaperLocale.Get("panel.blueprints.conflict_local_edited", card.Name)
                                 : ShaperLocale.Get("panel.blueprints.conflict_remote_changed", card.Name);
@@ -1123,8 +1287,9 @@ public sealed partial class ShaperPanel
     private UiImage? BlueprintPicture(BlueprintCard card) => card switch
     {
         { Local: { } e } => Picture("pc:" + e.Path + e.ModifiedUtc.Ticks, e.ThumbnailPng),
-        { Code: { } code } when galleryPng.TryGetValue(code, out var png) => Picture("code:" + code, png),
-        { Source: BlueprintSource.Gallery, LocalMatch: BlueprintLocalMatchKind.SameVersion, LocalMatchPath: { } matchPath }
+        { Code: { } code, IsUnavailable: false } when galleryPng.TryGetValue(code, out var png)
+            => Picture("code:" + code + ":" + (galleryPngMeta.TryGetValue(code, out var meta) ? meta.PicHash : ""), png),
+        { Source: BlueprintSource.Gallery, IsUnavailable: false, LocalMatch: BlueprintLocalMatchKind.SameVersion, LocalMatchPath: { } matchPath }
             when library?.Entries.FirstOrDefault(e => string.Equals(e.Path, matchPath, StringComparison.Ordinal)) is { ThumbnailPng: { } localPng } matched
             => Picture("pc:" + matched.Path + matched.ModifiedUtc.Ticks, localPng),
         { ThumbnailPng: { } png } => Picture("server:" + card.Key + ":" + card.PictureKey, png),

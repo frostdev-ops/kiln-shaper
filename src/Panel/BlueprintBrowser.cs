@@ -54,11 +54,12 @@ public sealed class BlueprintBrowser
     private BlueprintCard? lookupCard;
     private int page;
     private string? selected;
-    private readonly Dictionary<string, (SchematicSize Size, int Props, byte[]? Png, string Key, bool? HasTerrain)> previews = [];
+    private readonly Dictionary<string, (SchematicSize Size, int? Props, byte[]? Png, string Key, bool? HasTerrain)> previews = [];
 
     public void ClearPreviews() => previews.Clear();
-    public void SetPreview(string key, SchematicSize size, int props, byte[]? png) => SetPreview(key, size, props, png, null);
-    public void SetPreview(string key, SchematicSize size, int props, byte[]? png, bool? hasTerrain)
+    public void SetPreview(string key, SchematicSize size, int props, byte[]? png) => SetPreview(key, size, (int?)props, png, null);
+    public void SetPreview(string key, SchematicSize size, int props, byte[]? png, bool? hasTerrain) => SetPreview(key, size, (int?)props, png, hasTerrain);
+    public void SetPreview(string key, SchematicSize size, int? props, byte[]? png, bool? hasTerrain)
     {
         if (size.X <= 0 || size.Y <= 0 || size.Z <= 0 || (long)size.X * size.Y > long.MaxValue / 2 / size.Z)
             throw new ArgumentException("Invalid blueprint dimensions.");
@@ -66,7 +67,7 @@ public sealed class BlueprintBrowser
         previews[key] = (size, props, png, png is null ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)), hasTerrain);
     }
     private BlueprintCard WithPreview(BlueprintCard card) => previews.TryGetValue(card.Key, out var p)
-        ? card with { Size = SizeText(p.Size), Props = PropsText(p.Props), ThumbnailPng = p.Png, PictureKey = p.Key, HasTerrain = p.HasTerrain ?? card.HasTerrain }
+        ? card with { Size = SizeText(p.Size), Props = p.Props is { } count ? PropsText(count) : card.Props, ThumbnailPng = p.Png, PictureKey = p.Key, HasTerrain = p.HasTerrain ?? card.HasTerrain }
         : card;
     public BlueprintTab Tab { get; set; }
     public string Search { get; private set; } = "";
@@ -84,6 +85,7 @@ public sealed class BlueprintBrowser
         if (term.Length > MaxSearch) term = term[..MaxSearch];
         if (term == Search) return false;
         Search = term; page = 0;
+        lookupEntry = null; lookupCard = null;
         return true;
     }
 
@@ -94,6 +96,7 @@ public sealed class BlueprintBrowser
         if (normalized is not null && !ShareGalleryClient.AllowedTags.Contains(normalized)) return false;
         if (string.Equals(normalized, TagFilter, StringComparison.Ordinal)) return false;
         TagFilter = normalized; page = 0;
+        lookupEntry = null; lookupCard = null;
         return true;
     }
 
@@ -110,6 +113,7 @@ public sealed class BlueprintBrowser
             string.Equals(normalizedId, BuilderIdFilter, StringComparison.Ordinal)) return false;
         BuilderFilter = normalized;
         BuilderIdFilter = normalizedId;
+        lookupEntry = null; lookupCard = null;
         page = 0;
         return true;
     }
@@ -211,13 +215,16 @@ public sealed class BlueprintBrowser
     {
         var match = index is not null && localEntries.Count > 0 ? index.Match(entry, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
         bool? hasTerrain = entry.HasTerrain ?? (match.Kind == BlueprintLocalMatchKind.SameVersion ? match.FileInfo?.HasTerrain : null);
+        string? crucibleState = entry.State
+            ?? (string.Equals(entry.Visibility, "link", StringComparison.Ordinal) || ShareGalleryClient.IsUnavailableState(entry.Visibility)
+                ? entry.Visibility : null);
         return new BlueprintCard("code:" + entry.Code, BlueprintSource.Gallery,
             entry.Name, entry.Author, SizeText(entry.Size), PropsText(entry.PropCount), entry.Tags, 0)
         {
             Code = entry.Code,
             AuthorId = entry.AuthorId,
             HasTerrain = hasTerrain,
-            CrucibleState = entry.State,
+            CrucibleState = crucibleState,
             Sha256 = entry.Sha256,
             UpdatedUtc = entry.Updated,
             LocalMatch = match.Kind,
@@ -233,8 +240,8 @@ public sealed class BlueprintBrowser
         false => ShaperLocale.Get("panel.blueprints.terrain_no"),
         null => ShaperLocale.Get("panel.blueprints.terrain_unknown"),
     };
-    public static string AttributionText(BlueprintCard card) => card.Author.Length > 0
-        ? ShaperLocale.Get("panel.blueprints.by", card.Badge, card.Author)
+    public static string AttributionText(BlueprintCard card) => !string.IsNullOrWhiteSpace(card.Author)
+        ? ShaperLocale.Get("panel.blueprints.by", card.Badge, card.Author.Trim())
         : ShaperLocale.Get("panel.blueprints.author_unknown", card.Badge);
     public static string PropsDisplay(BlueprintCard card) => card.Props.Length > 0
         ? card.Props
@@ -260,9 +267,13 @@ public sealed class BlueprintBrowser
         if (TagFilter is not null && !c.Tags.Contains(TagFilter, StringComparer.OrdinalIgnoreCase)) return false;
         if (BuilderFilter is not null)
         {
-            bool builderMatch = BuilderIdFilter is not null && !string.IsNullOrEmpty(c.AuthorId)
-                ? string.Equals(c.AuthorId, BuilderIdFilter, StringComparison.Ordinal)
-                : string.Equals(c.Author, BuilderFilter, StringComparison.OrdinalIgnoreCase);
+            bool builderMatch = BuilderIdFilter is not null
+                ? (c.Source == BlueprintSource.Gallery
+                    ? string.Equals(c.AuthorId, BuilderIdFilter, StringComparison.Ordinal)
+                    : (!string.IsNullOrEmpty(c.AuthorId)
+                        ? string.Equals(c.AuthorId, BuilderIdFilter, StringComparison.Ordinal)
+                        : string.Equals(c.Author.Trim(), BuilderFilter, StringComparison.OrdinalIgnoreCase)))
+                : string.Equals(c.Author.Trim(), BuilderFilter, StringComparison.OrdinalIgnoreCase);
             if (!builderMatch) return false;
         }
         if (Search.Length == 0 || c.Source == BlueprintSource.Gallery) return true;

@@ -34,7 +34,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     private readonly ConcurrentQueue<Action> tickQueue = new();
     private readonly ConcurrentQueue<object> answers = new();
     private readonly Dictionary<uint, TaskCompletionSource<ShaperArgs>> pending = [];
-    private readonly Dictionary<string, UiImage?> images = [];
+    private readonly Dictionary<string, (byte[] Bytes, UiImage? Image)> images = [];
     private Dictionary<string, byte[]> pictures = [];
     private ShareGalleryPage page = new([], null, []);
     private string status = ShaperLocale.Get("share.panel.start");
@@ -124,6 +124,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     }
     public void Load(SchematicLibraryEntry entry)
     {
+        if (!session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0) { Say(ShaperLocale.Get("panel.blueprints.why.no_place")); return; }
         if (!session.Grant.Import) { Say(ShaperLocale.Get("panel.blueprints.why.no_import")); return; }
         long max = session.Grant.MaxCells;
         Run(async cancel =>
@@ -180,14 +181,16 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     }
 
     /// <summary>Downloads or checks a Crucible blueprint against this PC's library without duplicating an existing copy of
-    /// the same version and without silently overwriting changed versions or local edits.</summary>
+    /// the same version and without silently overwriting changed versions, local edits or unrelated player files.</summary>
     public async Task<BlueprintImportResult> ImportFromCrucibleAsync(
         ShareGalleryEntry? entry,
         string codeOrText,
         IReadOnlyList<SchematicLibraryEntry> localEntries,
         BlueprintImportConflictMode conflictMode,
         byte[]? prefetchedBytes = null,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default,
+        string? expectedReplacePath = null,
+        string? expectedReplaceSha256 = null)
     {
         if (Volatile.Read(ref disposed))
             return new(BlueprintImportOutcomeKind.Failed, "", null, null, BlueprintLocalMatchKind.None, ShaperLocale.Get("share.panel.canceled"));
@@ -200,22 +203,28 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             return new(BlueprintImportOutcomeKind.Unavailable, canonical, null, null, BlueprintLocalMatchKind.None, reason);
         }
 
-        if (entry is not null && localEntries.Count > 0)
+        if (entry is not null)
         {
-            var preMatch = LocalIndex.Match(entry, localEntries);
-            if (preMatch.Kind == BlueprintLocalMatchKind.SameVersion && preMatch.Entry is not null)
+            var preEntries = RescanPersonalEntries(localEntries);
+            if (preEntries.Count > 0)
             {
-                string sameWords = ShaperLocale.Get("share.panel.already_saved", canonical);
-                Say(sameWords);
-                return new(BlueprintImportOutcomeKind.AlreadySameVersion, canonical, preMatch.Entry.Path, preMatch.FileInfo?.FileSha256,
-                    BlueprintLocalMatchKind.SameVersion, sameWords, ExistingEntry: preMatch.Entry);
-            }
-            if (conflictMode == BlueprintImportConflictMode.KeepLocal && preMatch.Entry is not null)
-            {
-                string keptWords = ShaperLocale.Get("panel.blueprints.reused_local_preview", preMatch.Entry.Name);
-                Say(keptWords);
-                return new(BlueprintImportOutcomeKind.KeptLocal, canonical, preMatch.Entry.Path, preMatch.FileInfo?.FileSha256,
-                    preMatch.Kind, keptWords, ExistingEntry: preMatch.Entry);
+                var preMatch = LocalIndex.MatchFresh(entry, preEntries);
+                if (preMatch.Kind == BlueprintLocalMatchKind.SameVersion && preMatch.Entry is not null)
+                {
+                    string sameWords = ShaperLocale.Get("share.panel.already_saved", canonical);
+                    Say(sameWords);
+                    return new(BlueprintImportOutcomeKind.AlreadySameVersion, canonical, preMatch.Entry.Path, preMatch.FileInfo?.FileSha256,
+                        BlueprintLocalMatchKind.SameVersion, sameWords, ExistingEntry: preMatch.Entry)
+                    { ExistingPath = preMatch.Entry.Path, ExistingSha256 = preMatch.FileInfo?.FileSha256 };
+                }
+                if (conflictMode == BlueprintImportConflictMode.KeepLocal && preMatch.Entry is not null)
+                {
+                    string keptWords = ShaperLocale.Get("panel.blueprints.reused_local_preview", preMatch.Entry.Name);
+                    Say(keptWords);
+                    return new(BlueprintImportOutcomeKind.KeptLocal, canonical, preMatch.Entry.Path, preMatch.FileInfo?.FileSha256,
+                        preMatch.Kind, keptWords, ExistingEntry: preMatch.Entry)
+                    { ExistingPath = preMatch.Entry.Path, ExistingSha256 = preMatch.FileInfo?.FileSha256 };
+                }
             }
         }
 
@@ -249,85 +258,209 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         }
 
         string sha = BlueprintProvenance.Sha256Hex(bytes);
-        var (sameHashEntry, _, codeEntry, codeInfo) = LocalIndex.MatchDownloaded(canonical, sha, localEntries);
+        // Always rescan and hash fresh from disk AFTER FetchAsync so edits or newly created player files while fetching are never clobbered.
+        var freshEntries = RescanPersonalEntries(localEntries);
+        var (sameHashEntry, sameHashInfo, codeEntry, codeInfo) = LocalIndex.MatchDownloadedFresh(canonical, sha, freshEntries, expectedReplacePath);
         if (sameHashEntry is not null)
         {
             string sameWords = ShaperLocale.Get("share.panel.already_saved", canonical);
             Say(sameWords);
             return new(BlueprintImportOutcomeKind.AlreadySameVersion, canonical, sameHashEntry.Path, sha,
-                BlueprintLocalMatchKind.SameVersion, sameWords, ExistingEntry: sameHashEntry);
+                BlueprintLocalMatchKind.SameVersion, sameWords, ExistingEntry: sameHashEntry)
+            { ExistingPath = sameHashEntry.Path, ExistingSha256 = sameHashInfo?.FileSha256 ?? sha };
         }
 
-        if (codeEntry is not null)
+        string defaultPath = Path.Combine(personalDirectory, canonical + ".kschem");
+        string? existingPath = codeEntry?.Path;
+        string? existingSha = codeInfo?.FileSha256;
+        if (existingPath is null)
         {
-            var matchKind = codeInfo?.IsLocallyEdited == true || codeInfo?.Provenance is null
+            string? unindexedCandidate = !string.IsNullOrEmpty(expectedReplacePath) && File.Exists(expectedReplacePath)
+                ? expectedReplacePath
+                : File.Exists(defaultPath) ? defaultPath : null;
+            if (unindexedCandidate is not null)
+            {
+                if ((File.GetAttributes(unindexedCandidate) & FileAttributes.ReparsePoint) != 0)
+                {
+                    string linkErr = ShaperLocale.Get("share.files.saved_link");
+                    Say(linkErr);
+                    return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, BlueprintLocalMatchKind.None, linkErr);
+                }
+                string? diskSha = BlueprintProvenance.TryHashFile(unindexedCandidate);
+                if (diskSha is not null && string.Equals(diskSha, sha, StringComparison.OrdinalIgnoreCase))
+                {
+                    string sameWords = ShaperLocale.Get("share.panel.already_saved", canonical);
+                    Say(sameWords);
+                    return new(BlueprintImportOutcomeKind.AlreadySameVersion, canonical, unindexedCandidate, sha,
+                        BlueprintLocalMatchKind.SameVersion, sameWords)
+                    { ExistingPath = unindexedCandidate, ExistingSha256 = diskSha };
+                }
+                existingPath = Path.GetFullPath(unindexedCandidate);
+                existingSha = diskSha;
+            }
+        }
+
+        if (existingPath is not null)
+        {
+            var matchKind = codeEntry is null || codeInfo?.IsLocallyEdited == true || codeInfo?.Provenance?.SourceSha256 is not { Length: 64 }
                 ? BlueprintLocalMatchKind.LocallyEdited
                 : BlueprintLocalMatchKind.RemoteChanged;
             if (conflictMode == BlueprintImportConflictMode.KeepLocal)
             {
-                string keptWords = ShaperLocale.Get("panel.blueprints.reused_local_preview", codeEntry.Name);
+                string keptName = codeEntry?.Name ?? Path.GetFileNameWithoutExtension(existingPath);
+                string keptWords = ShaperLocale.Get("panel.blueprints.reused_local_preview", keptName);
                 Say(keptWords);
-                return new(BlueprintImportOutcomeKind.KeptLocal, canonical, codeEntry.Path, codeInfo?.FileSha256, matchKind, keptWords, ExistingEntry: codeEntry);
+                return new(BlueprintImportOutcomeKind.KeptLocal, canonical, existingPath, existingSha, matchKind, keptWords, ExistingEntry: codeEntry)
+                { ExistingPath = existingPath, ExistingSha256 = existingSha };
             }
             if (conflictMode == BlueprintImportConflictMode.Ask)
             {
                 string conflictWords = ShaperLocale.Get("share.panel.version_conflict", canonical);
                 Say(conflictWords);
-                return new(BlueprintImportOutcomeKind.ConflictPending, canonical, null, sha, matchKind, conflictWords, PendingBytes: bytes, ExistingEntry: codeEntry);
+                return new(BlueprintImportOutcomeKind.ConflictPending, canonical, null, sha, matchKind, conflictWords, PendingBytes: bytes, ExistingEntry: codeEntry)
+                { ExistingPath = existingPath, ExistingSha256 = existingSha };
             }
             if (conflictMode == BlueprintImportConflictMode.SaveAsNewCopy)
             {
                 try
                 {
-                    string separateName = BlueprintProvenance.NextSeparateFileName(personalDirectory, canonical, sha);
-                    string savedPath = SharePersonalFiles.Save(personalDirectory, separateName, bytes, token);
+                    var (savedPath, separateName) = SaveSeparateCopy(canonical, sha, bytes, token);
                     WriteCrucibleProvenance(savedPath, canonical, sha, entry, bytes);
                     LocalIndex.Invalidate(savedPath);
                     string newWords = ShaperLocale.Get("share.panel.code_saved_new", canonical, separateName);
                     Say(newWords);
-                    return new(BlueprintImportOutcomeKind.SavedSeparateCopy, canonical, savedPath, sha, matchKind, newWords, ExistingEntry: codeEntry);
+                    return new(BlueprintImportOutcomeKind.SavedSeparateCopy, canonical, savedPath, sha, matchKind, newWords, ExistingEntry: codeEntry)
+                    { ExistingPath = existingPath, ExistingSha256 = existingSha };
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
                     string err = e is InvalidDataException ? Words(e) : ShaperLocale.Get("share.panel.failed");
                     Say(err);
-                    return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, matchKind, err, ExistingEntry: codeEntry);
+                    return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, matchKind, err, ExistingEntry: codeEntry)
+                    { ExistingPath = existingPath, ExistingSha256 = existingSha };
                 }
             }
-            // ReplaceExisting
+            // ReplaceExisting: refuse to overwrite if the local file changed since the conflict prompt was shown.
+            if (expectedReplaceSha256 is { Length: 64 } expectedSha &&
+                !string.Equals(existingSha, expectedSha, StringComparison.OrdinalIgnoreCase))
+            {
+                string conflictWords = ShaperLocale.Get("share.panel.version_conflict", canonical);
+                Say(conflictWords);
+                return new(BlueprintImportOutcomeKind.ConflictPending, canonical, null, sha, BlueprintLocalMatchKind.LocallyEdited,
+                    conflictWords, PendingBytes: bytes, ExistingEntry: codeEntry)
+                { ExistingPath = existingPath, ExistingSha256 = existingSha };
+            }
             try
             {
-                string existingStem = Path.GetFileNameWithoutExtension(codeEntry.Path);
-                string targetName = ShareServerLibrary.SafeName(existingStem) ? existingStem : canonical;
-                string savedPath = SharePersonalFiles.Save(personalDirectory, targetName, bytes, token);
+                // Replace the exact validated file directly inside personalDirectory (never fall back to canonical and clobber another player file).
+                string savedPath = SaveToValidatedPersonalPath(existingPath, bytes, overwrite: true, token);
                 WriteCrucibleProvenance(savedPath, canonical, sha, entry, bytes);
                 LocalIndex.Invalidate(savedPath);
                 string updatedWords = ShaperLocale.Get("share.panel.code_saved_replaced", canonical);
                 Say(updatedWords);
-                return new(BlueprintImportOutcomeKind.UpdatedExisting, canonical, savedPath, sha, matchKind, updatedWords, ExistingEntry: codeEntry);
+                return new(BlueprintImportOutcomeKind.UpdatedExisting, canonical, savedPath, sha, matchKind, updatedWords, ExistingEntry: codeEntry)
+                { ExistingPath = existingPath, ExistingSha256 = sha };
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 string err = e is InvalidDataException ? Words(e) : ShaperLocale.Get("share.panel.failed");
                 Say(err);
-                return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, matchKind, err, ExistingEntry: codeEntry);
+                return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, matchKind, err, ExistingEntry: codeEntry)
+                { ExistingPath = existingPath, ExistingSha256 = existingSha };
             }
         }
 
         try
         {
-            string savedPath = SharePersonalFiles.Save(personalDirectory, canonical, bytes, token);
+            string savedPath = SaveToValidatedPersonalPath(defaultPath, bytes, overwrite: false, token);
             WriteCrucibleProvenance(savedPath, canonical, sha, entry, bytes);
             LocalIndex.Invalidate(savedPath);
             string savedWords = ShaperLocale.Get("share.panel.code_saved", canonical);
             Say(savedWords);
             return new(BlueprintImportOutcomeKind.SavedNew, canonical, savedPath, sha, BlueprintLocalMatchKind.None, savedWords);
         }
+        catch (IOException) when (File.Exists(defaultPath))
+        {
+            string? diskSha = BlueprintProvenance.TryHashFile(defaultPath);
+            if (diskSha is not null && string.Equals(diskSha, sha, StringComparison.OrdinalIgnoreCase))
+            {
+                string sameWords = ShaperLocale.Get("share.panel.already_saved", canonical);
+                Say(sameWords);
+                return new(BlueprintImportOutcomeKind.AlreadySameVersion, canonical, defaultPath, sha,
+                    BlueprintLocalMatchKind.SameVersion, sameWords)
+                { ExistingPath = defaultPath, ExistingSha256 = diskSha };
+            }
+            string conflictWords = ShaperLocale.Get("share.panel.version_conflict", canonical);
+            Say(conflictWords);
+            return new(BlueprintImportOutcomeKind.ConflictPending, canonical, null, sha, BlueprintLocalMatchKind.LocallyEdited,
+                conflictWords, PendingBytes: bytes)
+            { ExistingPath = defaultPath, ExistingSha256 = diskSha };
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             string err = e is InvalidDataException ? Words(e) : ShaperLocale.Get("share.panel.failed");
             Say(err);
             return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, BlueprintLocalMatchKind.None, err);
+        }
+    }
+
+    private IReadOnlyList<SchematicLibraryEntry> RescanPersonalEntries(IReadOnlyList<SchematicLibraryEntry> callerEntries)
+    {
+        var freshLib = new SchematicLibrary(personalDirectory);
+        freshLib.Rescan(force: true);
+        if (callerEntries.Count == 0) return freshLib.Entries;
+        var seen = new HashSet<string>(freshLib.Entries.Select(e => Path.GetFullPath(e.Path)), StringComparer.Ordinal);
+        var combined = new List<SchematicLibraryEntry>(freshLib.Entries);
+        foreach (var item in callerEntries)
+        {
+            string full = Path.GetFullPath(item.Path);
+            if (!seen.Contains(full) && File.Exists(full) && seen.Add(full))
+                combined.Add(item);
+        }
+        return combined;
+    }
+
+    private (string SavedPath, string Stem) SaveSeparateCopy(string canonical, string sha, byte[] bytes, CancellationToken cancel)
+    {
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            string separateName = BlueprintProvenance.NextSeparateFileName(personalDirectory, canonical, sha);
+            string target = Path.Combine(personalDirectory, separateName + ".kschem");
+            try
+            {
+                string savedPath = SaveToValidatedPersonalPath(target, bytes, overwrite: false, cancel);
+                return (savedPath, separateName);
+            }
+            catch (IOException) when (File.Exists(target) && attempt < 7) { }
+        }
+        string unique = canonical + "_" + Guid.NewGuid().ToString("N")[..8];
+        return (SaveToValidatedPersonalPath(Path.Combine(personalDirectory, unique + ".kschem"), bytes, overwrite: false, cancel), unique);
+    }
+
+    private string SaveToValidatedPersonalPath(string targetPath, byte[] bytes, bool overwrite, CancellationToken cancel)
+    {
+        ShareFiles.Validate(bytes);
+        cancel.ThrowIfCancellationRequested();
+        string full = Path.GetFullPath(targetPath);
+        if (!string.Equals(Path.GetDirectoryName(full), personalDirectory, StringComparison.Ordinal) ||
+            !string.Equals(Path.GetExtension(full), ".kschem", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(ShaperLocale.Get("share.files.bad_saved_name"));
+        Directory.CreateDirectory(personalDirectory);
+        if ((File.GetAttributes(personalDirectory) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException(ShaperLocale.Get("share.files.folder_link"));
+        if (File.Exists(full) && (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException(ShaperLocale.Get("share.files.saved_link"));
+        string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, bytes);
+            cancel.ThrowIfCancellationRequested();
+            File.Move(temp, full, overwrite);
+            return full;
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
         }
     }
 
@@ -395,6 +528,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     {
         SchematicLibraryEntry? entry; lock (gate) entry = shareEntry;
         if (entry is null) { Say(ShaperLocale.Get("share.panel.pick_share")); return; }
+        if (!session.Grant.Share) { Say(ShaperLocale.Get("share.panel.no_share")); return; }
         Run(async cancel =>
         {
             byte[] bytes = ReadPersonal(entry);
@@ -437,15 +571,17 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     public void Browse(string search, string? tag = null, int offset = 0, bool own = false)
     {
         int generation;
+        CancellationTokenSource? previous;
+        CancellationTokenSource cts;
         CancellationToken token;
         lock (gate)
         {
             if (disposed) return;
             generation = ++browseGeneration;
-            browseCts?.Cancel();
-            browseCts?.Dispose();
-            browseCts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-            token = browseCts.Token;
+            previous = browseCts;
+            cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            browseCts = cts;
+            token = cts.Token;
             browseTask = Task.Run(async () =>
             {
                 try
@@ -459,6 +595,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
                         if (disposed || generation != browseGeneration) return;
                         page = found;
                         pictures = [];
+                        if (!own) galleryOffset = found.Offset;
                     }
                     SayIfCurrent(generation, !account ? (gallery.SavedShares.Count == 0 ? ShaperLocale.Get("share.panel.none_from_game") : ShaperLocale.Get("share.panel.from_game"))
                         : found.Items.Count == 0 ? (own ? ShaperLocale.Get("share.panel.none_from_account") : ShaperLocale.Get("share.panel.none_found"))
@@ -476,17 +613,23 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
                                 if (!disposed && generation == browseGeneration && ReferenceEquals(page, found))
                                     pictures[entry.Code] = picture;
                         }
-                        catch (Exception e) when (e is OperationCanceledException or ShareGalleryException or HttpRequestException or InvalidDataException) { }
+                        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or ShareGalleryException or HttpRequestException or InvalidDataException) { }
                         finally { slots.Release(); }
                     })).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) { }
+                catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
                 catch (Exception e) when (e is IOException or InvalidDataException or ShareGalleryException or HttpRequestException or JsonException)
                 {
                     SayIfCurrent(generation, e is InvalidDataException or ShareGalleryException ? Words(e) : ShaperLocale.Get("share.panel.failed"));
                 }
+                finally
+                {
+                    lock (gate) { if (ReferenceEquals(browseCts, cts)) browseCts = null; }
+                    cts.Dispose();
+                }
             }, CancellationToken.None);
         }
+        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
     }
     private void SayIfCurrent(int generation, string text)
     {
@@ -494,14 +637,17 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     }
     public void Dispose()
     {
+        CancellationTokenSource? cancelBrowse;
         lock (gate)
         {
-            if (disposed) return; disposed = true; browseGeneration++; lifetime.Cancel(); working?.Cancel(); browseCts?.Cancel(); browseCts?.Dispose(); browseCts = null;
+            if (disposed) return; disposed = true; browseGeneration++; lifetime.Cancel(); working?.Cancel();
+            cancelBrowse = browseCts; browseCts = null;
             session.Result -= Result; session.Refusal -= Refusal;
             foreach (var request in pending.Values) request.TrySetCanceled(); pending.Clear();
             while (tickQueue.TryDequeue(out _)) { }
-            foreach (var image in images.Values) image?.Dispose(); images.Clear();
+            foreach (var image in images.Values) image.Image?.Dispose(); images.Clear();
             toolsScreen?.Dispose(); toolsScreen = null;
         }
+        try { cancelBrowse?.Cancel(); } catch (ObjectDisposedException) { }
     }
 }

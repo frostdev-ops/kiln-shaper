@@ -74,7 +74,12 @@ public static class ShareFiles
 
     /// <summary>Validates framing, header and exact DEFLATE cell payload, also reporting whether any cell holds occupied
     /// terrain (material 1-127 with non-zero fill) during the single streaming pass.</summary>
-    public static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells = 0)
+    public static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells = 0) =>
+        Validate(file, out hasTerrain, maxCells, included: null);
+
+    /// <summary>Validates framing, header and exact DEFLATE cell payload, checking occupied terrain only on cells
+    /// included by <paramref name="included"/> when present (for site packages).</summary>
+    internal static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells, bool[]? included)
     {
         var prefix = Prefix(file); var header = Header(prefix, file.Length, maxCells);
         // A one-byte source prevents DeflateStream read-ahead from hiding trailing compressed streams or junk.
@@ -83,11 +88,12 @@ public static class ShareFiles
         long remaining = header.CellCount * 2; byte[] buffer = new byte[8192];
         bool terrain = false, haveLow = false;
         byte low = 0;
+        long cellIndex = 0;
         while (remaining > 0)
         {
             int got = deflate.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
             if (got == 0) throw TextErrors.InvalidData(TextRef.Of("share.files.fewer_cells"), "The blueprint has fewer cells than its size says.");
-            if (!terrain) terrain = ScanTerrainBytes(buffer, got, ref haveLow, ref low);
+            if (!terrain) terrain = ScanTerrainBytes(buffer, got, ref haveLow, ref low, included, ref cellIndex);
             remaining -= got;
         }
         if (deflate.ReadByte() != -1 || packed.Position != packed.Length) throw TextErrors.InvalidData(TextRef.Of("share.files.extra_cells"), "The blueprint has extra cell data.");
@@ -95,8 +101,9 @@ public static class ShareFiles
         return header;
     }
 
-    /// <summary>Streams a local blueprint file to detect whether any cell holds occupied terrain (material 1-127, fill &gt; 0).
-    /// Stops on the first terrain cell. Returns null if the file is absent, a link, unreadable, or larger than the scan cap.</summary>
+    /// <summary>Streams a local blueprint file (standard v1 or site package v1) to detect whether any included cell holds
+    /// occupied terrain (material 1-127, fill &gt; 0). Stops on the first terrain cell. Returns null if the file is absent,
+    /// a link, unreadable, or larger than the scan cap.</summary>
     public static bool? TryDetectTerrain(string path, long maxCellsToScan = 4_194_304)
     {
         try
@@ -105,45 +112,69 @@ public static class ShareFiles
                 return null;
             using var stream = File.OpenRead(path);
             if (stream.Length is < 20 or > MaxFileBytes) return null;
-            var header = SchematicHeaders.Read(stream);
-            if (header.CellCount <= 0 || header.CellCount > maxCellsToScan) return null;
+            Span<byte> magic = stackalloc byte[8];
+            stream.ReadExactly(magic);
+            stream.Position = 0;
+            SchematicHeader header;
+            bool[]? included = null;
+            if (SchematicSitePackage.IsPackage(magic))
+            {
+                var (siteMeta, schemHeader) = SchematicSitePackage.ReadHeader(stream);
+                header = schemHeader;
+                included = siteMeta.Included;
+            }
+            else
+            {
+                header = SchematicHeaders.Read(stream);
+            }
+            if (header.CellCount <= 0 || header.CellCount > long.MaxValue / 2 || (maxCellsToScan > 0 && header.CellCount > maxCellsToScan))
+                return null;
+            if (stream.Length - stream.Position != header.PackedLength)
+                return null;
             using var bounded = new BoundedReadStream(stream, header.PackedLength);
             using var deflate = new DeflateStream(bounded, CompressionMode.Decompress, leaveOpen: true);
             long remaining = header.CellCount * 2;
             byte[] buffer = new byte[8192];
             bool haveLow = false;
             byte low = 0;
+            long cellIndex = 0;
             while (remaining > 0)
             {
                 int got = deflate.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
                 if (got == 0) return null;
-                if (ScanTerrainBytes(buffer, got, ref haveLow, ref low)) return true;
+                if (ScanTerrainBytes(buffer, got, ref haveLow, ref low, included, ref cellIndex)) return true;
                 remaining -= got;
             }
             return false;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or OverflowException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or OverflowException or EndOfStreamException)
         {
             return null;
         }
     }
 
-    private static bool ScanTerrainBytes(byte[] buffer, int count, ref bool haveLow, ref byte low)
+    private static bool ScanTerrainBytes(byte[] buffer, int count, ref bool haveLow, ref byte low, bool[]? included, ref long cellIndex)
     {
+        if (count <= 0) return false;
         int i = 0;
         if (haveLow)
         {
-            if (low is >= 1 and < 128 && buffer[0] != 0) return true;
+            if (IsIncluded(included, cellIndex) && low is >= 1 and < 128 && buffer[0] != 0) return true;
+            cellIndex++;
             haveLow = false;
             i = 1;
         }
         for (; i + 1 < count; i += 2)
         {
-            if (buffer[i] is >= 1 and < 128 && buffer[i + 1] != 0) return true;
+            if (IsIncluded(included, cellIndex) && buffer[i] is >= 1 and < 128 && buffer[i + 1] != 0) return true;
+            cellIndex++;
         }
         if (i < count) { low = buffer[i]; haveLow = true; }
         return false;
     }
+
+    private static bool IsIncluded(bool[]? included, long cellIndex) =>
+        included is null || ((ulong)cellIndex < (ulong)included.Length && included[cellIndex]);
 
     public static byte[] Read(string path)
     {

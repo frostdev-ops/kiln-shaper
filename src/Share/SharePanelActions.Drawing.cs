@@ -126,15 +126,24 @@ public sealed partial class SharePanelActions
         if (Choose(ui, "coordinate." + id + ".less", "−", beside: true)) value = Math.Max(-65536, value - .5f);
         if (Choose(ui, "coordinate." + id + ".more", "+", beside: true)) value = Math.Min(65536, value + .5f);
     }
+    private void SwitchGallerySource(int value)
+    {
+        galleryOffset = 0;
+        selectedGallery = null;
+        galleryConflict = null;
+        galleryConflictEntry = null;
+        SelectSource(value);
+    }
     public void DrawGallery(PanelTabContainer container)
     {
         lock (gate)
         {
             if (disposed) return; var ui = container.Draw; toolsKit.Begin(ui);
-            if (Choose(ui, "share.public", ShaperLocale.Get("panel.blueprints.tabs.crucible"), source == 0, disabled: Busy)) SelectSource(0);
-            if (Choose(ui, "share.mine", ShaperLocale.Get("share.gallery.mine"), source == 1, disabled: Busy, beside: true)) SelectSource(1);
-            if (Choose(ui, "share.server", ShaperLocale.Get("panel.blueprints.source.server_library"), source == 2, disabled: Busy, beside: true)) SelectSource(2);
-            if (Choose(ui, "share.captures", ShaperLocale.Get("share.gallery.copies"), source == 3, disabled: Busy, beside: true)) SelectSource(3);
+            if (!session.Grant.Share && source == 1) SwitchGallerySource(0);
+            if (Choose(ui, "share.public", ShaperLocale.Get("panel.blueprints.tabs.crucible"), source == 0, disabled: Busy)) SwitchGallerySource(0);
+            if (session.Grant.Share && Choose(ui, "share.mine", ShaperLocale.Get("share.gallery.mine"), source == 1, disabled: Busy, beside: true)) SwitchGallerySource(1);
+            if (Choose(ui, "share.server", ShaperLocale.Get("panel.blueprints.source.server_library"), source == 2, disabled: Busy, beside: true)) SwitchGallerySource(2);
+            if (Choose(ui, "share.captures", ShaperLocale.Get("share.gallery.copies"), source == 3, disabled: Busy, beside: true)) SwitchGallerySource(3);
             if (source is 2 or 3) { DrawServerLibrary(ui); return; }
             if (!galleryStarted && !Busy) { galleryStarted = true; Browse(search, tag, 0, source == 1); }
             if (source == 0)
@@ -166,10 +175,16 @@ public sealed partial class SharePanelActions
                 UiImage? image = null;
                 if (pictures.TryGetValue(entry.Code, out var bytes))
                 {
-                    if (!images.TryGetValue(entry.Code, out image))
+                    if (images.TryGetValue(entry.Code, out var cached) && ReferenceEquals(cached.Bytes, bytes))
                     {
-                        if (images.Count >= 48) { foreach (var old in images.Values) old?.Dispose(); images.Clear(); }
-                        images[entry.Code] = image = Ui.LoadImage(bytes);
+                        image = cached.Image;
+                    }
+                    else
+                    {
+                        cached.Image?.Dispose();
+                        if (images.Count >= 48) { foreach (var old in images.Values) old.Image?.Dispose(); images.Clear(); }
+                        image = Ui.LoadImage(bytes);
+                        images[entry.Code] = (bytes, image);
                     }
                 }
                 if (ui.Card("##gallery." + entry.Code, new UiCardContent { Image = image, Title = entry.Name, Caption = $"{entry.Size.X} × {entry.Size.Y} × {entry.Size.Z}",
@@ -193,26 +208,34 @@ public sealed partial class SharePanelActions
                     if (Choose(ui, "share.conflict.keep", ShaperLocale.Get("panel.blueprints.conflict_use_local"), disabled: Busy))
                     { galleryConflict = null; galleryConflictEntry = null; }
                     if (Choose(ui, "share.conflict.new", ShaperLocale.Get("panel.blueprints.conflict_save_new"), disabled: Busy, beside: true))
-                        SaveGalleryEntry(selected, BlueprintImportConflictMode.SaveAsNewCopy, conflict.PendingBytes);
+                        SaveGalleryEntry(selected, BlueprintImportConflictMode.SaveAsNewCopy, conflict.PendingBytes, conflict.ExistingPath, conflict.ExistingSha256);
                     if (Choose(ui, "share.conflict.replace", conflict.MatchKind == BlueprintLocalMatchKind.LocallyEdited
                         ? ShaperLocale.Get("panel.blueprints.conflict_replace")
                         : ShaperLocale.Get("panel.blueprints.conflict_update"), disabled: Busy, beside: true))
-                        SaveGalleryEntry(selected, BlueprintImportConflictMode.ReplaceExisting, conflict.PendingBytes);
+                        SaveGalleryEntry(selected, BlueprintImportConflictMode.ReplaceExisting, conflict.PendingBytes, conflict.ExistingPath, conflict.ExistingSha256);
                 }
             }
-            if (Choose(ui, "share.first", ShaperLocale.Get("share.gallery.first"), disabled: galleryOffset == 0)) { galleryOffset = 0; Browse(search, tag); }
-            if (Choose(ui, "share.prev", ShaperLocale.Get("share.gallery.previous"), disabled: galleryOffset < ShareGalleryClient.PageSize, beside: true)) { galleryOffset = Math.Max(0, galleryOffset - ShareGalleryClient.PageSize); Browse(search, tag, galleryOffset); }
-            if (Choose(ui, "share.next", ShaperLocale.Get("share.gallery.next"), disabled: page.NextOffset is null, beside: true)) { galleryOffset = page.NextOffset ?? 0; Browse(search, tag, galleryOffset); }
+            if (source == 0)
+            {
+                if (Choose(ui, "share.first", ShaperLocale.Get("share.gallery.first"), disabled: galleryOffset == 0))
+                { galleryConflict = null; galleryConflictEntry = null; Browse(search, tag, 0); }
+                if (Choose(ui, "share.prev", ShaperLocale.Get("share.gallery.previous"), disabled: galleryOffset < ShareGalleryClient.PageSize, beside: true))
+                { galleryConflict = null; galleryConflictEntry = null; Browse(search, tag, Math.Max(0, galleryOffset - ShareGalleryClient.PageSize)); }
+                if (Choose(ui, "share.next", ShaperLocale.Get("share.gallery.next"), disabled: page.NextOffset is null, beside: true))
+                { galleryConflict = null; galleryConflictEntry = null; Browse(search, tag, page.NextOffset ?? 0); }
+            }
         }
     }
-    private void SaveGalleryEntry(ShareGalleryEntry entry, BlueprintImportConflictMode mode, byte[]? prefetched = null)
+    private void SaveGalleryEntry(ShareGalleryEntry entry, BlueprintImportConflictMode mode, byte[]? prefetched = null,
+        string? expectedReplacePath = null, string? expectedReplaceSha256 = null)
     {
         galleryConflict = null; galleryConflictEntry = null;
         Run(async cancel =>
         {
             var local = new SchematicLibrary(personalDirectory);
-            local.Rescan();
-            var result = await ImportFromCrucibleAsync(entry, entry.Code, local.Entries, mode, prefetched, cancel).ConfigureAwait(false);
+            local.Rescan(force: true);
+            var result = await ImportFromCrucibleAsync(entry, entry.Code, local.Entries, mode, prefetched, cancel,
+                expectedReplacePath, expectedReplaceSha256).ConfigureAwait(false);
             if (result.Kind == BlueprintImportOutcomeKind.ConflictPending)
                 lock (gate) { galleryConflict = result; galleryConflictEntry = entry; }
         });

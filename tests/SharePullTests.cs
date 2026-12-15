@@ -41,17 +41,19 @@ public sealed class SharePullTests
     }
     [Fact] public void Pull_slots_and_byte_budget_stay_bounded_and_a_rate_refusal_preserves_resume()
     {
-        // Only slightly more than BytesPerSecond (4 MiB) is needed to hit the rate refusal and resume on the next second.
-        // Using ShareFiles.MaxFileBytes (~2 GiB since s8-1218 removed file size caps) allocated ~10-12 GiB across snapshots.
+        // Only player 1 needs > BytesPerSecond (4 MiB) to hit the rate refusal and resume on the next second;
+        // other active slots only verify MaxActive and use a minimal 20-byte buffer so peak test memory stays ~8 MiB.
         long now = 0; using var pulls = new SharePullStore(() => now);
-        byte[] bytes = new byte[ShareTransferStore.BytesPerSecond + ShareTransferPages.PageBytes];
-        for (uint player = 1; player <= ShareTransferStore.MaxActive; player++) pulls.Begin(player, "token", bytes);
-        Assert.Throws<InvalidDataException>(() => pulls.Begin(5, "token", bytes));
+        byte[] rateBytes = new byte[ShareTransferStore.BytesPerSecond + ShareTransferPages.PageBytes];
+        byte[] slotBytes = new byte[20];
+        pulls.Begin(1, "token", rateBytes);
+        for (uint player = 2; player <= ShareTransferStore.MaxActive; player++) pulls.Begin(player, "token", slotBytes);
+        Assert.Throws<InvalidDataException>(() => pulls.Begin(5, "token", slotBytes));
         int offset = 0;
         while (offset + ShareTransferPages.PageBytes <= ShareTransferStore.BytesPerSecond) offset = pulls.Page(1, "token", offset).GetInt("next");
         Assert.Throws<InvalidDataException>(() => pulls.Page(1, "token", offset)); Assert.True(pulls.Contains(1, "token"));
         now = 1000; Assert.Equal(offset, ShareTransferPages.Decode(pulls.Page(1, "token", offset)).Offset);
-        pulls.Drop(2); pulls.Begin(5, "token", bytes);
+        pulls.Drop(2); pulls.Begin(5, "token", slotBytes);
     }
     [Fact] public async Task Pull_pages_wait_until_validation_has_returned_to_the_tick()
     {
