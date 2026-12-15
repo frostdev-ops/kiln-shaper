@@ -522,7 +522,7 @@
         "not_ready": "The blueprint tools are not ready. Try again in a moment.",
         "no_place": "Your group cannot place blueprints on this server.",
         "no_share": "Your group cannot share blueprints on this server.",
-        "offline": "Connect to a server to place blueprints.",
+        "offline": "Connect to a server to use server blueprints or place builds.",
         "unavailable_crucible": "This Crucible blueprint is not available."
       },
       "no_picture": "Preview not available. You can still place or save this blueprint.",
