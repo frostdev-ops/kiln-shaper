@@ -1,11 +1,14 @@
 # Changelog
 
-## 1.6.0 — Prop previews and survival materials
+## 1.6.0 — Building on slopes, Paint and Blueprints
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
 - Preview a prop at its model's size, orientation and offset as you aim and before you confirm. Missing model data leaves a marker at the placement point. Thanks to Avagdu for the request.
 - Survival edits check the player's material unlocks before taking items. Thanks to HadToRegister for the request.
+- Fit a pasted build to a slope. Choose where to clear space and where to add supports, then preview the cost and any blocked areas before placing it.
+- Middle-click to sample terrain or building material into Paint. You can rebind the shortcut. An active mix stays in place until you choose to replace it.
+- Browse more than 24 Crucible results, find builds by code, tag or builder, and preview a Blueprint before placing it. Saved copies keep their credits offline. Shaper asks before replacing a changed copy.
 
 ## 1.5.2 — Smooth ground, custom shortcuts and precise turns
 

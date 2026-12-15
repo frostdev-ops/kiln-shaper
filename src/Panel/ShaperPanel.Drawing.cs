@@ -470,6 +470,7 @@ public sealed partial class ShaperPanel
         for (int i = 0; i < edges.Length; i++)
             if (Chip(ui, "edge." + edges[i].Id, edges[i].Label, brushFalloff == edges[i].Id, beside: i > 0)) { brushFalloff = edges[i].Id; OptionsChanged(); }
         DrawMaterialSlot(ui, k, v);
+        DrawTerrainSampleNotice(ui, k, v);
         DrawMoreOptions(ui);
         PanelLayout.Note(ui, ShaperLocale.Get("panel.ground.help", ShaperLocale.Key("size_pair"), ShaperLocale.Key("strength_pair")));
         if (!CompactCard && ui.ActionButton(ShaperLocale.Get("panel.ground.start"), UiButtonKind.Primary)) StartShaping(MakeDraft(v), v.Label);

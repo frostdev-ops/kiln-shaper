@@ -10,6 +10,7 @@
     "corner2": "모서리 2",
     "shape": "도형",
     "place": "배치",
+    "sample": "추출",
     "tools": "도구",
     "settings": "설정",
     "make_change": "변경하기",
@@ -32,8 +33,10 @@
       "put_tool_away": "도구 넣기",
       "drop_preview": "미리보기 버리기",
       "close_panel": "패널 닫기",
+      "cancel_sample": "재질 추출 취소",
       "clear_selection": "선택 해제",
       "short": {
+        "cancel_sample": "취소",
         "put_away": "넣기",
         "drop": "버리기",
         "close": "닫기",
@@ -67,6 +70,7 @@
     "secondary": "보조 도구 동작에 사용할 추가 키",
     "shift_primary": "Shift + 왼쪽 클릭 동작에 사용할 추가 키",
     "shift_secondary": "Shift + 오른쪽 클릭 동작에 사용할 추가 키",
+    "sample": "지형 재질을 페인트로 추출",
     "card1": "1번 도구 카드 열기",
     "card2": "2번 도구 카드 열기",
     "card3": "3번 도구 카드 열기",
@@ -448,7 +452,11 @@
         "no_import": "내 그룹은 저장된 설계도를 이 서버로 가져올 수 없습니다.",
         "no_code": "이 설계도에는 Crucible 코드가 없습니다.",
         "library_not_ready": "서버 보관함 도구가 준비되지 않았습니다.",
-        "not_ready": "설계도 도구가 준비되지 않았습니다. 잠시 후 다시 시도하세요."
+        "not_ready": "설계도 도구가 준비되지 않았습니다. 잠시 후 다시 시도하세요.",
+        "no_place": "내 그룹은 이 서버에서 설계도를 배치할 수 없습니다.",
+        "no_share": "내 그룹은 이 서버에서 설계도를 공유할 수 없습니다.",
+        "offline": "설계도를 배치하려면 서버에 연결하세요.",
+        "unavailable_crucible": "이 Crucible 설계도는 사용할 수 없습니다."
       },
       "no_picture": "미리보기를 사용할 수 없습니다. 이 설계도를 배치하거나 저장할 수는 있습니다.",
       "copied": "{0} 복사됨. 친구가 Crucible 코드로 사용할 수 있습니다.",
@@ -471,7 +479,39 @@
         "add_to_library": "서버 보관함에 추가",
         "remove": "제거",
         "copy_code": "코드 복사"
-      }
+      },
+      "code_lookup": "찾아보기",
+      "code_lookup_loading": "Crucible에서 {0} 찾는 중…",
+      "code_found_local_offline": "이 PC에 저장된 {0} 사본을 표시합니다(Crucible 연결 불가).",
+      "code_gone_local_kept": "{0}은(는) Crucible에 더 이상 없습니다. 이 PC에 저장된 사본은 계속 사용할 수 있습니다.",
+      "filter_all_tags": "모든 태그",
+      "filter_builder": "제작자: {0}",
+      "filter_clear": "필터 지우기",
+      "more_by": "{0}의 다른 설계도",
+      "page_more": "{1}+페이지 중 {0}페이지",
+      "load_more": "더 불러오기",
+      "loading_more": "Crucible에서 설계도를 더 불러오는 중…",
+      "end_of_crucible": "Crucible에 더 이상 설계도가 없습니다.",
+      "author_unknown": "{0} · 제작자 정보 없음",
+      "terrain_yes": "지형 포함",
+      "terrain_no": "지형 없음",
+      "terrain_unknown": "지형 정보 없음",
+      "props_unknown": "소품 정보 없음",
+      "local_same_version": "이 PC에 저장됨",
+      "local_remote_changed": "Crucible에 변경된 버전 있음",
+      "local_edited": "이 PC에서 수정됨",
+      "local_from_code": "출처: {0}",
+      "reused_local_preview": "이 PC에 저장된 {0} 사본을 사용합니다.",
+      "already_saved_local": "{0}은(는) 같은 버전으로 이미 이 PC에 저장되어 있습니다.",
+      "conflict_remote_changed": "Crucible에 {0}의 변경된 버전이 있습니다. 저장된 사본을 유지하거나, 업데이트하거나, 새 사본으로 따로 저장하세요.",
+      "conflict_local_edited": "이 PC에 저장된 {0} 사본에 로컬 수정 사항이 있습니다. 내 사본을 유지하거나, Crucible 버전을 따로 저장하거나, 내 사본을 교체하세요.",
+      "conflict_use_local": "저장된 사본 사용",
+      "conflict_update": "저장된 사본 업데이트",
+      "conflict_replace": "로컬 사본 교체",
+      "conflict_save_new": "새 사본으로 저장",
+      "conflict_cancel": "취소",
+      "saved_new_copy": "{0}을(를) 별도 사본({1})으로 저장했습니다. 기존 로컬 사본은 유지되었습니다.",
+      "updated_saved_copy": "{0}의 저장된 사본을 업데이트했습니다."
     },
     "save": {
       "unavailable": "이 서버에서는 설계도를 저장할 수 없습니다.",
@@ -532,7 +572,8 @@
       "selection_cleared": "선택을 해제했습니다",
       "picker_closed": "재료 선택기를 닫았습니다",
       "ring_closed": "도구 링을 닫았습니다",
-      "options_closed": "추가 옵션을 닫았습니다"
+      "options_closed": "추가 옵션을 닫았습니다",
+      "sample_canceled": "재질 추출 취소됨"
     },
     "aim_first": "먼저 지점을 조준하세요.",
     "preview_ready_keys": "{0}로 적용하고 {1}로 버립니다.",
@@ -1228,6 +1269,10 @@
       "status": "{0} · {1:0.##}",
       "click_hint": "왼쪽 클릭을 누른 채 다듬기, 획 하나가 실행 취소 한 단계",
       "draft_name": "브러시: {0}"
+    },
+    "brush_sample": {
+      "name": "지형 재질 추출",
+      "usage": "brush.sample [ray=x,y,z,dx,dy,dz | at=x,y,z]"
     },
     "ceiling": {
       "name": "천장",
@@ -2048,7 +2093,8 @@
         "public": "Crucible에 공개됨",
         "link": "코드가 있는 사람만",
         "hidden": "Kiln 팀이 신고를 검토하는 동안 숨겨짐",
-        "removed": "Kiln 팀이 내림"
+        "removed": "Kiln 팀이 내림",
+        "expired": "Crucible에서 만료됨"
       },
       "sign_in_again": "Kiln Launcher에서 다시 로그인하세요.",
       "name_and_tags": "짧은 이름과 설계도 태그를 최대 8개까지 정하세요.",
@@ -2077,7 +2123,9 @@
       "refused": "Crucible이 이 설계도를 받지 않습니다.",
       "too_many_requests": "Crucible에 요청이 너무 많습니다. 잠시 기다린 뒤 다시 시도하세요.",
       "busy": "Crucible이 바쁘거나 중단되었습니다. 몇 분 후 다시 시도하세요.",
-      "failed": "Crucible이 지금은 처리할 수 없습니다. 나중에 다시 시도하세요."
+      "failed": "Crucible이 지금은 처리할 수 없습니다. 나중에 다시 시도하세요.",
+      "expired": "이 설계도는 Crucible에서 만료되었습니다.",
+      "bad_response": "Crucible이 읽을 수 없는 설계도 응답을 보냈습니다."
     },
     "panel": {
       "start": "저장된 설계도를 고르거나, Crucible을 둘러보거나, Crucible 코드를 입력하세요.",
@@ -2110,7 +2158,10 @@
       "from_game": "이 게임에서 공유한 항목입니다. 코드를 복사하거나 공유를 제거하세요.",
       "none_from_account": "아직 내 Crucible 계정에서 공유한 항목이 없습니다.",
       "none_found": "Crucible에서 설계도를 찾지 못했습니다.",
-      "pick_found": "보관함에 저장할 설계도를 고르세요."
+      "pick_found": "보관함에 저장할 설계도를 고르세요.",
+      "already_saved": "{0}은(는) 같은 버전으로 이미 이 PC에 있습니다.",
+      "code_saved_new": "{0}을(를) 새 사본({1})으로 저장했습니다. 기존 사본은 유지되었습니다.",
+      "version_conflict": "Crucible에 {0}의 다른 버전이 있습니다. 기존 사본 유지, 교체, 새 사본 저장 중 하나를 고르세요."
     },
     "tools": {
       "title": "저장된 설계도",
@@ -2161,7 +2212,9 @@
       "save": "내 보관함에 저장",
       "hidden": "Kiln 팀이 신고를 검토하는 동안 숨겨졌습니다. 그때까지 저장할 수 없습니다.",
       "removed": "Kiln 팀이 이 설계도를 내렸습니다. 코드는 더 이상 작동하지 않습니다.",
+      "expired": "이 설계도는 Crucible에서 만료되어 더 이상 저장할 수 없습니다.",
       "first": "첫 페이지",
+      "previous": "이전 페이지",
       "next": "다음 페이지"
     },
     "server": {
@@ -2797,6 +2850,19 @@
         "hiding_note": "제단을 숨겨도, 이미 본 플레이어에게는 범위를 벗어나거나 다시 접속할 때까지 계속 보입니다."
       }
     }
+  },
+  "sample": {
+    "no_hit": "재질을 추출하려면 지형이나 건축 블록을 조준하세요.",
+    "not_terrain": "지형이 아닌 물체입니다. 이전 선택을 유지합니다.",
+    "unloaded": "해당 구역이 아직 불러와지지 않았습니다. 가까이 가서 다시 시도하세요.",
+    "invalid_material": "해당 지형 재질(#{0})은 페인트로 칠할 수 없습니다. 이전 선택을 유지합니다.",
+    "no_permission": "현재 권한 그룹에서는 브러시 지형 추출을 사용할 수 없습니다.",
+    "sampled": "페인트 재질로 {0} 추출됨.",
+    "banner": "페인트 · {0}",
+    "mix_kept": "{0} 추출됨 — 현재 재질 혼합을 유지했습니다. 이 재질로 칠하려면 혼합을 비우세요.",
+    "mix_kept_banner": "{0} · 혼합 유지됨",
+    "replace_mix": "혼합을 {0}(으)로 바꾸기",
+    "panel_hint": "{0}: 지형 재질을 페인트로 추출합니다."
   },
   "site": {
     "errors": {

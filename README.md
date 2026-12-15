@@ -67,7 +67,16 @@ hand, press <kbd>T</kbd>, and the world is yours to shape.
 
 Pick **Ground** in the tool ring, choose **Raise, Dig, Smooth, Level, Paint** or **Swap material**, press **Start
 shaping**, and hold left click on the ground. Shift and the wheel change the size, Alt and the wheel the strength, and
-the edge can be firm, fading or soft. Brushes shape while you hold the button: there's no Enter step.
+the edge can be firm, fading or soft. The brush acts while you hold the button. In most worlds, one undo removes
+the whole stroke. See [Known limits](#known-limits) for the exceptions.
+
+**Middle-click** the ground or a building block to sample its material into **Paint**. Check the name and swatch,
+then release the button before painting. To change the shortcut, open Kiln's **Keys** page and find
+**Sample terrain material into Paint**. Sampling never paints, spends materials or adds an undo step.
+
+Press <kbd>Esc</kbd> to cancel a pending sample. If you aim at empty air, unloaded ground, a prop or a material
+you cannot use, Shaper keeps your old selection. An active material mix stays in place until you clear it or
+choose to replace it with the sample.
 
 **Smooth** and **Smooth area** leave level ground alone. They move fill from bumps into supported dips.
 Select both sides of a step and let the brush cover the low spot too. Both ends have to pass the mask.
@@ -85,6 +94,14 @@ place, and a second click or <kbd>Enter</kbd> makes it. <kbd>R</kbd> turns it, <
 wheel lifts or lowers it. **Repeat** stacks copies in a row, **Move** moves the area in one step, and *Keep existing
 blocks* pastes without overwriting.
 
+**Fitting a build to a slope.** In **Copy & Paste**, turn on **Fit build to site** or use `//paste site=yes`.
+Mark which rooms and doorways to clear and which floor cells need support. Choose a material and a maximum
+drop for the columns. By default, empty space outside the building leaves the hillside alone.
+
+The preview marks additions, clearances, supports and blocked cells. Check the footprint, material cost,
+longest drop, unsupported areas and nearby props before you confirm. The panel explains any refusal.
+See [Site placement](docs/SITE-PLACEMENT.md) for `//site` commands and saved settings.
+
 ### Blueprints
 
 <p align="center"><img src="docs/readme/blueprints.webp" alt="Saved builds glow on pedestals in a hall, ready to be placed" width="100%"></p>
@@ -93,8 +110,13 @@ Save a build as a **Blueprint** and place it again in any world. The Blueprints 
 copies on the server and the server's own library, with pictures and search. **Place it** puts one in your hands like
 a paste. Admins look after the server's library, and every builder can place its Blueprints. **Data pack** exports a
 Blueprint for a [Kiln data pack](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/data-packs.md).
-**Share Blueprints on [Crucible](https://frostdev.io/kiln/crucible/blueprints):** share one by link straight away, or
-sign in to list it for everyone.
+**Browse [Crucible](https://frostdev.io/kiln/crucible/blueprints)** from Blueprints. Page through results,
+look up a code or narrow the list by tag or builder. Check the source, author, dimensions, terrain and props
+before you choose a build. Guests with browsing access can inspect builds even without placement rights.
+
+Shaper reuses a local copy of the same version. A different version or local edit gives you a choice to keep,
+update or save a separate copy. You can reopen a saved Blueprint offline with its credits. Share by link
+straight away, or sign in to list it for everyone.
 
 <sub>The pictures in this README are art, not in-game screenshots.</sub>
 
@@ -166,6 +188,7 @@ buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
 | Input | Does |
 |---|---|
 | Left click / right click | Corner 1 / corner 2. With a tool picked: use it (place a shape or a paste; hold for brushes) |
+| Middle click | Sample the aimed terrain or building material into **Paint**. Rebind it on Kiln's Keys page. |
 | Wheel | Push or pull the side of the area you look at. With no area, or aiming at the sky: move the aim point nearer or farther (2 to 64 m) |
 | <kbd>Shift</kbd> + wheel | Grow or shrink the area on every side (a brush: its size) |
 | <kbd>Q</kbd> + wheel | Move the area up or down (a paste, brush or prop: its height) |
@@ -292,7 +315,7 @@ ground's material where it still touches ground (the empty cell right above grou
 | | Ground: `//excavate [ground\|blocks\|all] [props=no] [confirm]` (all: objects too) · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
 | | Water: `//set water` (your area) · `//replace <from material> water` (only that material) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
 | **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |
-| **Clipboard** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx= dy= dz=]` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction] [confirm]` |
+| **Clipboard** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [site=yes] [at=x,y,z] [dx= dy= dz=]` · `//site <status\|auto\|clear\|support\|drop\|material\|replacebuildings\|reset\|export\|import>` · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction]` · `//move <cells> [direction] [confirm]` |
 | **Blueprints** | `//bp list` · `//bp save <name> [terrain=no] [props=no]` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server library). `//blueprint` and `//schem` work too |
 | **Props** | `//prop-place` · `//prop-move [confirm]` · `//prop-rotate [confirm]` · `//prop-duplicate` · `//prop-delete [confirm]` · `//props-select` · `//props-walls`. Move, turn, copy and remove work on every object, trees and stations too. The Props card is the easy way, and <kbd>F</kbd> / <kbd>C</kbd> / <kbd>E</kbd> pick up, copy and place more by hand (Keys and mouse) |
 | **Zones** | `//zone action=set\|edit\|remove key=<name> source=selection\|altar noBuilding=on noTerraforming=on noGlider=on noRespawn=on visitorsOnly=on groups=<a;b>` · `//altar uncounted=on hidden=on noTeleport=on` (aim at a Flame Altar). Add `confirm` to apply |
@@ -416,7 +439,11 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
   when the change was temporary; inside them the game saves it anyway.
 - **Water editing depends on the server's game build.** On a game build where Kiln can't edit water, Shaper says
   "Water editing isn't available on this server's game build."
-- **Each brush dab is its own undo step.** Kiln can't join a held stroke into one step yet.
+- **Brush history.** A held stroke in Shaper mode or with the Shaper Brush uses one undo step on worlds with
+  build transactions. Switching brush kind, **Kept** or **Temporary**, or **Include protected objects** starts
+  a new step. Canceling, starting another edit, using history, disconnecting or stopping the server closes the stroke.
+  A typed `//brush ... at=x,y,z` dab without a stroke ID gets its own step. Worlds without build transactions
+  also record each dab separately. Survival material costs disable undo and redo while active.
 - **Resized props after a restart** show at their size, but the game gives them their normal size to bump into.
 - **Picking an object up by hand places a fresh one.** Kiln can't move an object in place yet (the game builds a fixed
   object's collision once), so putting one down removes it and places a new one in one undo step. An object with items,

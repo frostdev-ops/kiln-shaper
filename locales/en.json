@@ -14,6 +14,7 @@
     "corner2": "Corner 2",
     "shape": "Shape",
     "place": "Place",
+    "sample": "Sample",
     "tools": "Tools",
     "settings": "Settings",
     "make_change": "Make change",
@@ -39,9 +40,11 @@
       "put_tool_away": "Put tool away",
       "drop_preview": "Drop preview",
       "close_panel": "Close panel",
+      "cancel_sample": "Cancel sample",
       "clear_selection": "Clear selection",
       "short": {
         // the hint row's one or two words for the next Esc, after the Esc key cap
+        "cancel_sample": "Cancel",
         "put_away": "Put away",
         "drop": "Drop",
         "close": "Close",
@@ -75,6 +78,7 @@
     "secondary": "Also use the secondary tool action",
     "shift_primary": "Also use the alternate primary action (Shift and click)",
     "shift_secondary": "Also use the alternate secondary action (Shift and right-click)",
+    "sample": "Sample terrain material into Paint",
     "card1": "Open tool card 1",
     "card2": "Open tool card 2",
     "card3": "Open tool card 3",
@@ -515,7 +519,11 @@
         "no_import": "Your group cannot bring saved blueprints into this server.",
         "no_code": "This blueprint has no Crucible code.",
         "library_not_ready": "The server library tools are not ready.",
-        "not_ready": "The blueprint tools are not ready. Try again in a moment."
+        "not_ready": "The blueprint tools are not ready. Try again in a moment.",
+        "no_place": "Your group cannot place blueprints on this server.",
+        "no_share": "Your group cannot share blueprints on this server.",
+        "offline": "Connect to a server to place blueprints.",
+        "unavailable_crucible": "This Crucible blueprint is not available."
       },
       "no_picture": "Preview not available. You can still place or save this blueprint.",
       // {0} the code
@@ -540,7 +548,48 @@
         "add_to_library": "Add to server library",
         "remove": "Remove",
         "copy_code": "Copy code"
-      }
+      },
+      "code_lookup": "Look up",
+      // {0} the Crucible code
+      "code_lookup_loading": "Looking up {0} on Crucible…",
+      "code_found_local_offline": "Showing saved copy of {0} on this PC (Crucible unreachable).",
+      "code_gone_local_kept": "{0} is no longer on Crucible; your saved copy on this PC is still available.",
+      "filter_all_tags": "All tags",
+      // {0} the builder name
+      "filter_builder": "Builder: {0}",
+      "filter_clear": "Clear filters",
+      // {0} the builder name
+      "more_by": "More by {0}",
+      // {0} current page, {1} loaded page count when more Crucible pages exist
+      "page_more": "Page {0} of {1}+",
+      "load_more": "Load more",
+      "loading_more": "Loading more blueprints from Crucible…",
+      "end_of_crucible": "No more blueprints on Crucible.",
+      // {0} where the blueprint is from (On this PC, Crucible, etc.)
+      "author_unknown": "{0} · author not listed",
+      "terrain_yes": "includes terrain",
+      "terrain_no": "no terrain",
+      "terrain_unknown": "terrain not reported",
+      "props_unknown": "props not loaded",
+      "local_same_version": "Saved on this PC",
+      "local_remote_changed": "Update on Crucible",
+      "local_edited": "Edited on this PC",
+      // {0} the Crucible code
+      "local_from_code": "From {0}",
+      // {0} the blueprint name
+      "reused_local_preview": "Using saved copy of {0} on this PC.",
+      "already_saved_local": "{0} is already saved on this PC (same version).",
+      "conflict_remote_changed": "Crucible has a changed version of {0}. Keep your saved copy, update it, or save the new version separately.",
+      "conflict_local_edited": "Your saved copy of {0} has local edits. Keep your local copy, save Crucible's version separately, or replace your local copy.",
+      "conflict_use_local": "Use saved copy",
+      "conflict_update": "Update saved copy",
+      "conflict_replace": "Replace local copy",
+      "conflict_save_new": "Save as new copy",
+      "conflict_cancel": "Cancel",
+      // {0} the blueprint name, {1} the new local filename
+      "saved_new_copy": "Saved {0} as a separate copy ({1}); your earlier local copy was kept.",
+      // {0} the blueprint name
+      "updated_saved_copy": "Updated saved copy of {0}."
     },
     "save": {
       // saving a blueprint
@@ -609,7 +658,8 @@
       "selection_cleared": "Selection cleared",
       "picker_closed": "Material picker closed",
       "ring_closed": "Tool ring closed",
-      "options_closed": "More options closed"
+      "options_closed": "More options closed",
+      "sample_canceled": "Sample canceled"
     },
     "aim_first": "Aim at a spot first.",
     // after the server's preview answer
@@ -1446,6 +1496,10 @@
       "click_hint": "hold left click to shape; each stroke is one undo step",
       // a brush picked from a command, in the panel: {0} ops.brush.kind_name.*
       "draft_name": "Brush: {0}"
+    },
+    "brush_sample": {
+      "name": "Sample terrain",
+      "usage": "brush.sample [ray=x,y,z,dx,dy,dz | at=x,y,z]"
     },
     "ceiling": {
       "name": "Ceiling",
@@ -2401,7 +2455,8 @@
         "public": "Listed on Crucible",
         "link": "Only people with the code",
         "hidden": "Hidden while the Kiln team looks at reports",
-        "removed": "Taken down by the Kiln team"
+        "removed": "Taken down by the Kiln team",
+        "expired": "Expired on Crucible"
       },
       "sign_in_again": "Sign in again in the Kiln Launcher.",
       "name_and_tags": "Choose a short name and up to eight blueprint tags.",
@@ -2431,7 +2486,9 @@
       "refused": "Crucible doesn't take this blueprint.",
       "too_many_requests": "Too many requests to Crucible. Wait a little, then try again.",
       "busy": "Crucible is busy or down. Try again in a few minutes.",
-      "failed": "Crucible could not do that right now. Try again later."
+      "failed": "Crucible could not do that right now. Try again later.",
+      "expired": "This blueprint expired on Crucible.",
+      "bad_response": "Crucible sent an unreadable blueprint response."
     },
     // the sharing panel's status line
     "panel": {
@@ -2470,7 +2527,13 @@
       "from_game": "Shared from this game: copy a code or remove a share.",
       "none_from_account": "Nothing shared from your Crucible account yet.",
       "none_found": "No blueprints found on Crucible.",
-      "pick_found": "Choose a blueprint to save it in your library."
+      "pick_found": "Choose a blueprint to save it in your library.",
+      // {0} the Crucible code
+      "already_saved": "{0} is already on this PC (same version).",
+      // {0} the Crucible code, {1} the new local filename
+      "code_saved_new": "Saved {0} as a new copy ({1}). Your earlier copy was kept.",
+      // {0} the Crucible code
+      "version_conflict": "Crucible has a different version of {0}. Choose whether to keep your copy, replace it, or save a new copy."
     },
     // the saved blueprint window: sharing and data-pack export; /structure event shaper.build stays as it is
     "tools": {
@@ -2530,7 +2593,9 @@
       "save": "Save to your library",
       "hidden": "Hidden while the Kiln team looks at reports about it. It can't be saved until then.",
       "removed": "The Kiln team took this blueprint down. Its code no longer works.",
+      "expired": "This blueprint expired on Crucible and can no longer be saved.",
       "first": "First page",
+      "previous": "Previous page",
       "next": "Next page"
     },
     // the server library and your server copies, in the sharing panel
@@ -3221,6 +3286,19 @@
         "hiding_note": "Hiding an altar doesn't remove it from players who have already seen it until they leave its range or join again."
       }
     }
+  },
+  "sample": {
+    "no_hit": "Aim at terrain or a building block to sample its material.",
+    "not_terrain": "That's an object, not terrain. Previous selection kept.",
+    "unloaded": "That area isn't loaded yet. Move closer and try again.",
+    "invalid_material": "That terrain material (#{0}) can't be painted. Previous selection kept.",
+    "no_permission": "Your group can't use brushes to sample terrain here.",
+    "sampled": "Sampled {0} for Paint.",
+    "banner": "Paint · {0}",
+    "mix_kept": "Sampled {0} — active mix kept. Clear the mix to paint with it.",
+    "mix_kept_banner": "{0} · mix kept",
+    "replace_mix": "Replace mix with {0}",
+    "panel_hint": "{0}: sample terrain material into Paint."
   },
   "site": {
     "errors": {
