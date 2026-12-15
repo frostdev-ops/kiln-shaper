@@ -157,7 +157,11 @@ mod and are kept.
 
 ## Keys and mouse
 
-**In Shaper mode** (<kbd>T</kbd>, which you can change on the Keys page of Kiln's menu):
+**Change a shortcut** on Kiln's **Keys** page. Find Kiln Shaper, select an action and press the new key
+or wheel combination. You can add keyboard shortcuts for primary and secondary clicks. The original mouse
+buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
+
+**In Shaper mode** the default shortcuts are
 
 | Input | Does |
 |---|---|
@@ -244,6 +248,14 @@ and removes the old one, so only an object with nothing inside and no settings c
 | <kbd>Esc</kbd> | Leave Curve mode (in Shaper mode). The curve stays selected |
 
 Picking another shape (`//sel box`, or another tile) leaves Curve mode too.
+
+### Turn an object
+
+In **Props**, open the placement or selection controls. Choose **Yaw**, **Pitch** or **Roll** and use
+**Clockwise** or **Counterclockwise**. Pick 1°, 15° or 90° per click, or type an angle from 0.01° to 180°
+with up to two decimal places. Steps between the 15° marks turn on **Turn freely**. Turn it off to snap
+all three angles to 15° marks again. Preview the new turn before confirming it. The clipboard keeps whole
+cells aligned by turning 90°, 180° or 270° in either direction.
 
 ## Commands
 
@@ -345,6 +357,7 @@ step even when the area takes many layers.
 | File | Setting | Default |
 |---|---|---|
 | `kiln-shaper-server.json` | `temporaryByDefault`: new changes go at the next restart | `false` |
+| | `allowPastedChestLoot` lets the game roll fresh loot in new copies of world loot chests | `false` |
 | | `historyEntries` / `historyCells`: undo history kept per player (the newest change always stays undoable, however big) | 64 / 25,165,824 |
 | | `editPartCells`: how many cells a very big edit reads at a time (32,768 to 67,108,864) | 4,194,304 |
 | | `previewFaces`: the most faces one preview sends | 50,000 |
@@ -355,6 +368,10 @@ step even when the area takes many layers.
 | | `snapToFace`: clicks pick the cell in front of the face you look at | `false` |
 | | `showHud` / `keepSelectionShown`: the Shaper line, the dimmed area outline | `true` / `true` |
 | | `fallbackFaceBudget`: preview detail where see-through faces aren't available | 2,000 |
+
+Pasting, stacking, placing or duplicating a world loot chest skips its first loot roll by default.
+Allowing the roll does not guarantee items. Some copied chests have no link to a loot source.
+This setting never copies the original inventory and leaves ordinary storage alone.
 
 The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player's own Blueprints in
 `kiln/config/kiln-shaper/schematics/` on their PC (a launcher profile with its own folders uses those instead).

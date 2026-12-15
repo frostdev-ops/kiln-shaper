@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.2 — Smooth ground, custom shortcuts and precise turns
+
+Update the server and every player's game together. Kiln 0.2.0-dev.32.23 or newer is required.
+
+- Smooth brushes and Smooth area now move terrain from peaks into supported dips. Level ground stays level
+  through repeated passes, including across brick edges. Thanks to Reaper8U for the slope and hole report.
+- Change Shaper's shortcuts in Kiln's Keys page, including the tool ring, panel actions, wheel combinations and
+  tool controls. You can also bind keys for the two mouse actions. Thanks to ewabsgm for the request.
+- Choose yaw, pitch or roll, enter the degrees per click and turn props clockwise or counterclockwise.
+  The clipboard turns in either direction in quarter turns. Thanks to Avagdu for the suggestion.
+- Pasted world loot chests now skip the first loot roll by default. Server owners can enable
+  `allowPastedChestLoot` to let the game roll. Copying a chest never duplicates its inventory.
+- The launcher can find new releases on GitHub and open Shaper's Nexus page.
+
 ## 1.5.1: copy takes the game's landmark pieces, T tells you to hold the Shaper Wand, and R, M and Q + wheel move the paste preview
 
 Needs Kiln 0.2.0-dev.32.23 or newer, as 1.5.0. Update both the server and every player's game: the copy, chat and
