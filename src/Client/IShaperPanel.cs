@@ -95,4 +95,7 @@ public interface IShaperPanel : IDisposable
 
     /// <summary>Applies a validated sampled terrain material into Paint using the existing palette selection path.</summary>
     TerrainSampleOutcome ApplyTerrainSample(TerrainSampleMatch sample) => TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+
+    /// <summary>Clears any cached terrain-sample notice and pending mix replacement (on disconnect, world change or permission/survival change).</summary>
+    void ClearTerrainSample() { }
 }

@@ -27,7 +27,7 @@ public static class BrushInput
             new(ShaperInput.Y, KeyMods.Ctrl),
         };
         if (sampleKey is { IsNone: false } sk && sk.VirtualKey < 0x100 &&
-            sk.VirtualKey is not (ShaperInput.Left or ShaperInput.Right) && !chords.Contains(sk))
+            sk.VirtualKey is not (ShaperInput.Left or ShaperInput.Right or ShaperInput.Q) && !chords.Contains(sk))
             chords.Add(sk);
         return new()
         {
@@ -68,7 +68,7 @@ public static class BrushInput
             ShaperHint.Press("Ctrl+Z", ShaperLocale.Get("ops.held.brush.undo")),
             ShaperHint.Press("Ctrl+Y", ShaperLocale.Get("ops.held.brush.redo")),
         };
-        if (sampleKey is { IsNone: false } sk)
+        if (sampleKey is { IsNone: false, VirtualKey: <= 0x103 } sk)
             hints.Add(ShaperHint.Press(sk.ToString(), TerrainSampleText.HintLabel()));
         return new(hints, Status: preset.Status, Priority: ShaperHints.ItemPriority);
     }
@@ -200,11 +200,23 @@ internal sealed class BrushController : IDisposable
     private readonly Action<bool, bool>? onSampleKey;
     private readonly Func<bool>? sampleBlocksPaint;
     private readonly Action? onPaintStart;
+    private readonly Action? onInputEnded;
     private BrushPreset preset;
-    private KeyChord activeSampleKey = KeyChord.None;
+    private long activeSampleKeyBits;
+    private int sampleContextVersion;
     private string? shownStatus;
     private bool published;
     private volatile bool qDown, sampleKeyDown;
+
+    private KeyChord ActiveSampleKey
+    {
+        get
+        {
+            long bits = Volatile.Read(ref activeSampleKeyBits);
+            return new KeyChord((uint)bits, (KeyMods)(int)(bits >> 32));
+        }
+        set => Volatile.Write(ref activeSampleKeyBits, ((long)(int)value.Mods << 32) | value.VirtualKey);
+    }
 
     /// <param name="held">The brush is in the hand.</param>
     /// <param name="allowed">Connected, allowed to use Shaper, and Shaper mode off.</param>
@@ -221,7 +233,8 @@ internal sealed class BrushController : IDisposable
     public BrushController(Func<bool> held, Func<bool> allowed, IShaperSession session, Func<ShaperToolClick?> aim, BrushPreset preset,
         Action<string> say, Action<BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
         Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
-        Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null)
+        Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null,
+        Action? onInputEnded = null)
     {
         this.held = held;
         this.allowed = allowed;
@@ -237,7 +250,8 @@ internal sealed class BrushController : IDisposable
         this.onSampleKey = onSampleKey;
         this.sampleBlocksPaint = sampleBlocksPaint;
         this.onPaintStart = onPaintStart;
-        activeSampleKey = sampleKey?.Invoke() ?? KeyChord.None;
+        this.onInputEnded = onInputEnded;
+        ActiveSampleKey = sampleKey?.Invoke() ?? KeyChord.None;
         sync = new BrushSync(this.clock);
         session.Result += SyncAnswered;
         session.Refusal += SyncRefused;
@@ -245,7 +259,7 @@ internal sealed class BrushController : IDisposable
         tool = new BrushDabTool(gate, new PanelDraft("brush", Parameters: Settings(preset)), ShaperLocale.Get("ops.items.shaper_brush.name"));
         clicks = new ShaperClickRouter(() => Active ? tool : null, _ => { }, say);
         input = new HeldInput(ShaperBrushItem.Item.DisplayName, inputs ?? KilnToolInput.Instance,
-            hold => BrushInput.Options(hold, OnKey, OnEnd, this.sampleKey is null ? null : activeSampleKey), OnListen, log, this.clock);
+            hold => BrushInput.Options(hold, OnKey, OnEnd, this.sampleKey is null ? null : ActiveSampleKey), OnListen, log, this.clock);
     }
 
     /// <summary>The brush is in the hand and may be used (the aim follows the crosshair).</summary>
@@ -257,7 +271,7 @@ internal sealed class BrushController : IDisposable
     /// <summary>What it does now, wheel changes included.</summary>
     public BrushPreset Preset => preset;
 
-    internal string SampleContextToken => $"{preset.Kind}|{preset.Pattern}|{preset.From}";
+    internal string SampleContextToken => $"{sampleContextVersion}|{preset.Kind}|{preset.Pattern}|{preset.From}";
 
     /// <summary>Stops an active held paint repeat without giving up the held brush.</summary>
     internal void StopHold()
@@ -271,6 +285,8 @@ internal sealed class BrushController : IDisposable
     internal TerrainSampleOutcome ApplySampledMaterial(TerrainSampleMatch sample)
     {
         ArgumentNullException.ThrowIfNull(sample);
+        if (sample.Material == 0)
+            return TerrainSampleOutcome.Rejected(TerrainSampleText.InvalidMaterial(0));
         if (ShaperPanel.IsMixPattern(preset.Pattern))
         {
             var preserved = new SampledMaterialNotice(sample.Material, sample.Name,
@@ -282,6 +298,7 @@ internal sealed class BrushController : IDisposable
             Kind = "paint",
             Pattern = sample.Material.ToString(System.Globalization.CultureInfo.InvariantCulture),
             From = null,
+            Y = null,
         };
         preset = next;
         tool.Use(Settings(next));
@@ -321,6 +338,7 @@ internal sealed class BrushController : IDisposable
     public void Use(BrushPreset next)
     {
         preset = next;
+        sampleContextVersion++;
         sync.Settled(); // the server's own copy
         tool.Use(Settings(next));
         if (Held) ShowHints();
@@ -338,12 +356,12 @@ internal sealed class BrushController : IDisposable
             Stop();
             return;
         }
-        if (sampleKey is not null && !sampleKeyDown)
+        if (sampleKey is not null && !sampleKeyDown && !qDown && !clicks.Holding && !input.IsDown(ShaperInput.Left))
         {
             var nextSample = sampleKey();
-            if (nextSample != activeSampleKey)
+            if (nextSample != ActiveSampleKey)
             {
-                activeSampleKey = nextSample;
+                ActiveSampleKey = nextSample;
                 if (input.Active) input.Stop();
             }
         }
@@ -359,9 +377,10 @@ internal sealed class BrushController : IDisposable
 
     private void ShowHints()
     {
-        string key = sampleKey is null ? preset.Status : preset.Status + "|" + activeSampleKey;
+        var currentSample = ActiveSampleKey;
+        string key = sampleKey is null ? preset.Status : preset.Status + "|" + currentSample;
         if (shownStatus == key) return;
-        hints.Show(BrushInput.HintOwner, sampleKey is null ? BrushInput.Hints(preset) : BrushInput.Hints(preset, activeSampleKey));
+        hints.Show(BrushInput.HintOwner, sampleKey is null ? BrushInput.Hints(preset) : BrushInput.Hints(preset, currentSample));
         shownStatus = key;
     }
 
@@ -375,10 +394,9 @@ internal sealed class BrushController : IDisposable
     // Tool input (its own thread): the left button dabs on the main thread; Q only counts as held.
     private void OnKey(KeyPress k)
     {
-        if (k.Code == ShaperInput.Q) { qDown = k.Down; return; }
         if (sampleKey is not null)
         {
-            var sample = activeSampleKey;
+            var sample = ActiveSampleKey;
             if (!k.Down && sampleKeyDown && !sample.IsNone && k.Code == sample.VirtualKey)
             {
                 sampleKeyDown = false;
@@ -387,12 +405,13 @@ internal sealed class BrushController : IDisposable
             }
             if (k.Down && !k.Captured && !k.TextInput && !sample.IsNone && sample.VirtualKey < 0x100 && k.Chord == sample)
             {
-                if (k.Repeat) { post(() => onSampleKey?.Invoke(true, true)); return; }
+                if (k.Repeat) { post(() => { if (Active) onSampleKey?.Invoke(true, true); }); return; }
                 sampleKeyDown = true;
-                post(() => onSampleKey?.Invoke(true, false));
+                post(() => { if (Active) onSampleKey?.Invoke(true, false); });
                 return;
             }
         }
+        if (k.Code == ShaperInput.Q) { qDown = k.Down; return; }
         if (k.Down && !k.Repeat && !k.Captured && !k.TextInput &&
             ShaperHotkeys.Map(k.Code, k.Mods) is { Kind: HotkeyKind.Immediate, Op: "undo" or "redo" } key)
         {
@@ -408,6 +427,7 @@ internal sealed class BrushController : IDisposable
     private void History(string op)
     {
         if (!Active) return;
+        onPaintStart?.Invoke();
         clicks.Stop(); // ends the stroke and prevents another repeat from immediately smoothing over the undo
         Publish();
         gate.AfterDab(() =>
@@ -431,10 +451,16 @@ internal sealed class BrushController : IDisposable
     private bool OnListen(KeyPress k)
     {
         if (!k.Down || !input.Active) return false;
-        if (sampleKey is not null && !k.Captured && !k.TextInput && !activeSampleKey.IsNone &&
-            activeSampleKey.VirtualKey is >= 0x100 and <= 0x103 && k.Chord == activeSampleKey)
+        var sample = ActiveSampleKey;
+        if (sampleKey is not null && !k.Captured && !k.TextInput && !sample.IsNone &&
+            sample.VirtualKey is >= 0x100 and <= 0x103 && k.Chord == sample)
         {
-            post(() => { onSampleKey?.Invoke(true, false); onSampleKey?.Invoke(false, false); });
+            post(() =>
+            {
+                if (!Active) return;
+                onSampleKey?.Invoke(true, false);
+                onSampleKey?.Invoke(false, false);
+            });
             return true;
         }
         bool q = qDown;
@@ -462,7 +488,10 @@ internal sealed class BrushController : IDisposable
         input.Ended();
         clicks.Stop();
         qDown = false;
-        if (sampleKeyDown) { sampleKeyDown = false; onSampleKey?.Invoke(false, false); }
+        bool wasSampleDown = sampleKeyDown;
+        sampleKeyDown = false;
+        if (wasSampleDown) onSampleKey?.Invoke(false, false);
+        onInputEnded?.Invoke();
     });
 
     // A refused dab: the ground hint is the game's own (once per stroke); Busy never comes here; the rest once in a while.
@@ -479,7 +508,10 @@ internal sealed class BrushController : IDisposable
         input.Stop();
         clicks.Stop();
         qDown = false;
-        if (sampleKeyDown) { sampleKeyDown = false; onSampleKey?.Invoke(false, false); }
+        bool wasSampleDown = sampleKeyDown;
+        sampleKeyDown = false;
+        if (wasSampleDown) onSampleKey?.Invoke(false, false);
+        onInputEnded?.Invoke();
         if (shownStatus is not null) hints.Hide(BrushInput.HintOwner);
         shownStatus = null;
         if (published) HeldBrush.Set(false, false, preset, tool.Settings, tool.Lift, null, tool.Stroke);

@@ -26,7 +26,20 @@ public readonly record struct ShaperTargetFrame(
     bool SnapToFace,
     bool PlayHudShown,
     float ViewportWidth,
-    float ViewportHeight);
+    float ViewportHeight)
+{
+    /// <summary>Overlay UI scale (DPI) for this frame (<see cref="RenderFrameEvent.Scale"/>).</summary>
+    public float UiScale { get; init; } = 1;
+
+    /// <summary>True while a Kiln window or screen captures mouse/keyboard input (<see cref="RenderFrameEvent.Capturing"/>).</summary>
+    public bool Capturing { get; init; }
+
+    /// <summary>True while Kiln's menu is open (<see cref="RenderFrameEvent.MenuOpen"/>).</summary>
+    public bool MenuOpen { get; init; }
+
+    /// <summary>Monotonic overlay frame counter (<see cref="RenderFrameEvent.Frame"/>) for same-frame cursor/camera pairing.</summary>
+    public ulong Frame { get; init; }
+}
 
 /// <summary>Immutable snapshot of where Shaper currently aims, decoupled from the crosshair so detached-camera modes
 /// (such as plan view) can feed cursor pick rays through the same click, brush and eyedropper paths.</summary>
@@ -38,6 +51,10 @@ public sealed record ShaperTarget(
     bool DrawsOwnMarker = false,
     string? UnavailableReason = null)
 {
+    /// <summary>The solid-side cell of a terrain/building hit even when <see cref="Cell"/> is snapped to the outside face
+    /// or <see cref="Ray"/> is unavailable.</summary>
+    public CellPos? SolidCell { get; init; }
+
     /// <summary>Whether this snapshot holds a usable world target.</summary>
     public bool IsAvailable => Kind != ShaperTargetKind.Unavailable;
 
@@ -100,16 +117,29 @@ internal sealed class CrosshairTargetSource : IShaperTargetSource
                     Ray: ray,
                     Kind: ShaperTargetKind.Entity);
             }
+            CellPos solid;
             if (ray is { } r)
             {
-                var (solid, outside) = ShaperAim.GroundCells(frame.Grid, p, hit.Normal ?? -r.Direction);
-                ray = r with { Solid = solid, Outside = outside };
+                var (s, outside) = ShaperAim.GroundCells(frame.Grid, p, hit.Normal ?? -r.Direction);
+                solid = s;
+                ray = r with { Solid = s, Outside = outside };
+            }
+            else if (hit.Normal is { } normal)
+            {
+                (solid, _) = ShaperAim.GroundCells(frame.Grid, p, normal);
+            }
+            else
+            {
+                solid = frame.Grid.CellOf(p);
             }
             return new ShaperTarget(
                 ShaperAim.HitCell(frame.Grid, p, hit.Normal, frame.SnapToFace),
                 InAir: false,
                 Ray: ray,
-                Kind: ShaperTargetKind.Terrain);
+                Kind: ShaperTargetKind.Terrain)
+            {
+                SolidCell = solid,
+            };
         }
         if (!camera.Valid) return null;
         return new ShaperTarget(

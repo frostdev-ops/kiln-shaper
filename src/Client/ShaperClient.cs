@@ -66,8 +66,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Display)? curveDrawn;
     private readonly CrosshairTargetSource defaultTargetSource = new();
     private volatile AimSnapshot? aim;
-    private AimSnapshot? targetMirror;
-    private volatile ShaperTarget? target;
+    private volatile ShaperTarget? unavailableTarget;
+    private volatile Type? faultedTargetSource;
     private readonly TerrainSampleController terrainSample;
     /// <summary>Optional target source override (plan view #35 or tests). When active, it owns targeting instead of the crosshair.</summary>
     internal IShaperTargetSource? TargetSource { get; set; }
@@ -202,33 +202,77 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     internal ShaperTarget? CurrentTarget()
     {
-        var a = aim;
-        if (ReferenceEquals(a, targetMirror)) return target;
-        return a is null ? null : new ShaperTarget(a.Cell, a.InAir, a.Ray, a.InAir ? ShaperTargetKind.Air : ShaperTargetKind.Terrain);
+        if (aim is { } a)
+            return a.Source ?? new ShaperTarget(a.Cell, a.InAir, a.Ray, a.InAir ? ShaperTargetKind.Air : ShaperTargetKind.Terrain);
+        return unavailableTarget;
     }
 
     internal void SetTarget(ShaperTarget? next)
     {
-        target = next;
-        var mirror = next is { IsAvailable: true } t ? new AimSnapshot(t.Cell, t.InAir, t.Ray) : null;
-        targetMirror = mirror;
-        aim = mirror;
+        if (next is { IsAvailable: true } t)
+        {
+            aim = new AimSnapshot(t.Cell, t.InAir, t.Ray) { Source = t };
+            unavailableTarget = null;
+        }
+        else
+        {
+            unavailableTarget = next;
+            aim = null;
+        }
     }
 
     internal IShaperTargetSource ActiveTargetSource()
     {
-        if (TargetSource is { Active: true } explicitSource) return explicitSource;
+        if (TargetSource is { } explicitSource && IsSourceActive(explicitSource)) return explicitSource;
         foreach (var feature in features)
-            if (feature is IShaperTargetSource featureSource && featureSource.Active) return featureSource;
+            if (feature is IShaperTargetSource featureSource && IsSourceActive(featureSource)) return featureSource;
         return defaultTargetSource;
     }
 
-    internal ShaperTarget? ReadTarget(ShaperGrid g, RenderCamera camera, bool playHudShown = true, float width = 1920, float height = 1080)
+    private bool IsSourceActive(IShaperTargetSource source)
+    {
+        try { return source.Active; }
+        catch (Exception e) when (e is not OutOfMemoryException) { WarnTargetSourceOnce(source, "report Active", e); return false; }
+    }
+
+    private bool SourceDrawsOwnMarker(IShaperTargetSource source)
+    {
+        try { return source.DrawsOwnMarker; }
+        catch (Exception e) when (e is not OutOfMemoryException) { WarnTargetSourceOnce(source, "report DrawsOwnMarker", e); return false; }
+    }
+
+    private void WarnTargetSourceOnce(IShaperTargetSource source, string action, Exception e)
+    {
+        var type = source.GetType();
+        if (faultedTargetSource == type) return;
+        faultedTargetSource = type;
+        Warn($"{type.Name} failed to {action}", e);
+    }
+
+    internal ShaperTarget? ReadTarget(ShaperGrid g, RenderCamera camera, bool playHudShown = true, float width = 1920, float height = 1080,
+        float uiScale = 1, bool capturing = false, bool menuOpen = false, ulong frameIndex = 0)
     {
         var source = ActiveTargetSource();
-        var frame = new ShaperTargetFrame(g, camera, airDistance, settings.Value.SnapToFace, playHudShown, width, height);
-        var read = source.Read(frame);
-        if (read is not null && source.DrawsOwnMarker && !read.DrawsOwnMarker)
+        var frame = new ShaperTargetFrame(g, camera, airDistance, settings.Value.SnapToFace, playHudShown, width, height)
+        {
+            UiScale = uiScale,
+            Capturing = capturing,
+            MenuOpen = menuOpen,
+            Frame = frameIndex,
+        };
+        bool ownMarker = SourceDrawsOwnMarker(source);
+        ShaperTarget? read;
+        try
+        {
+            read = source.Read(frame);
+            if (faultedTargetSource == source.GetType()) faultedTargetSource = null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            WarnTargetSourceOnce(source, "read target", e);
+            return ReferenceEquals(source, defaultTargetSource) ? null : ShaperTarget.Unavailable(drawsOwnMarker: ownMarker);
+        }
+        if (read is not null && ownMarker && !read.DrawsOwnMarker)
             read = read with { DrawsOwnMarker = true };
         return read;
     }
@@ -327,7 +371,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             sampleKey: () => Shortcuts.Current["sample"],
             onSampleKey: (down, repeat) => { if (down) terrainSample.KeyDown(forHeldBrush: true, repeat); else terrainSample.KeyUp(); },
             sampleBlocksPaint: () => terrainSample.BlocksPaint,
-            onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); });
+            onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); },
+            onInputEnded: () => terrainSample.Invalidate(clearHold: true));
         GameClient.Tick += OnTick;
     }
 
@@ -408,6 +453,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         wandActive = wand?.Held == true;
         brushActive = brush?.Held == true;
         if (wasBrush && !brushActive) terrainSample.Invalidate(clearHold: true);
+        if (brushActive) terrainSample.CheckContext();
         SyncModeKey();
     }
 
@@ -418,7 +464,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (modeOn && input is { Active: true } && yield != pointerYielded && !HoldingOwnedKey()) BeginInput(retake: true);
     }
 
-    private void TickHeldClick()
+    internal void TickHeldClick()
     {
         // A held brush repeats at its rate (capped by the player's strokes per second), never while sampling terrain.
         if (terrainSample.BlocksPaint)
@@ -427,7 +473,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return;
         }
         if (clicks.Holding)
-            clicks.Tick(Environment.TickCount64, modeOn && !pointerYielded && (input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft)), ToolClick);
+            clicks.Tick(Clock(), modeOn && !pointerYielded && (input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft)), ToolClick);
     }
 
     /// <summary>Shaper mode's part of the client tick (the tests drive it): the "mode off" toast once the player can see it,
@@ -482,6 +528,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>
     private EscapeStep NextEscape(out IShaperTool? tool)
     {
+        terrainSample.CheckContext();
         tool = ArmedTool();
         bool preview = staged.HasPreview, open = false;
         try
@@ -510,6 +557,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         Connected = false;
         languageSaid.Reset();
         terrainSample.Invalidate(clearHold: true, clearBanner: true);
+        if (panel is { } resetPanel) Safe(resetPanel.ClearTerrainSample);
         EndMode();
         wandActive = false;
         brushActive = false;
@@ -543,6 +591,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     public void OnWelcome(ShaperWelcome w)
     {
+        var previousGrant = grant;
         Connected = true;
         // Another protocol version: Shaper stays off here, and the player is told to update both sides.
         grant = ShaperProtocol.ClientGrant(w);
@@ -557,7 +606,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             temporarySet = true;
         }
         if (!grant.CanUse) SetMode(false);
-        if (!grant.CanUse || (grant.Tabs & ShaperTabs.Brush) == 0) terrainSample.Invalidate(clearHold: true);
+        bool samplePolicyChanged = !grant.CanUse || (grant.Tabs & ShaperTabs.Brush) == 0
+            || previousGrant.RequireMaterials != grant.RequireMaterials
+            || previousGrant.Admin != grant.Admin;
+        if (samplePolicyChanged)
+        {
+            terrainSample.Invalidate(clearHold: true, clearBanner: true);
+            if (panel is { } grantPanel) Safe(grantPanel.ClearTerrainSample);
+        }
         SyncModeKey();
         GrantChanged?.Invoke(grant);
     }
@@ -703,6 +759,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         SyncModeKey();
         wand?.Stop();
         brush?.Stop();
+        terrainSample.Invalidate(clearHold: true);
         if (!BeginInput(retake: false)) return; // ModeLost told the panel
         // panel-fix: the old boxed line at the bottom is now the small hint row with the status apart (ShaperHints,
         // owner "mode"), and the badge at the top centre says the mode is on
@@ -787,7 +844,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         modeOn = false;
         modeSuspended = false;
         inputGeneration++;
-        terrainSample.Invalidate(clearHold: true);
+        terrainSample.Invalidate(clearHold: true, clearBanner: true);
         clicks.Stop();
         input?.Dispose();
         input = null;
@@ -828,7 +885,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private void Key(KeyPress k)
     {
-        if (!modeOn) return;
+        if (!modeOn || modeSuspended) return;
         switch (k.Code)
         {
             case VkMiddle:
@@ -837,7 +894,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             case VkLeft or VkRight:
                 if (k.Code == VkLeft && terrainSample.BlocksPaint) break;
                 if (terrainSample.Pending) terrainSample.Cancel(showToast: false);
-                clicks.Press(k.Code, ToolClick(k.Mods), Environment.TickCount64, grant.StrokesPerSecond);
+                var click = ToolClick(k.Mods);
+                if (click is null && ArmedTool() is not null &&
+                    CurrentTarget() is { IsAvailable: false, UnavailableReason.Length: > 0 } unavailable)
+                {
+                    if (k.Code == VkLeft) clicks.Release(VkLeft);
+                    Toast(unavailable.UnavailableReason);
+                    break;
+                }
+                clicks.Press(k.Code, click, Clock(), grant.StrokesPerSecond);
                 break;
             case VkEscape: Escape(); break;
             case VkTab:
@@ -1076,9 +1141,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private void Corner(string op)
     {
-        if (CurrentTarget() is not { IsAvailable: true } a)
+        var current = CurrentTarget();
+        if (current is not { IsAvailable: true } a)
         {
-            Toast(ShaperLocale.Get("toasts.aim_first"));
+            Toast(string.IsNullOrWhiteSpace(current?.UnavailableReason) ? ShaperLocale.Get("toasts.aim_first") : current!.UnavailableReason);
             return;
         }
         Mode(op, new ShaperArgs().Set("pos", a.Cell));
@@ -1107,7 +1173,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             Tools.SelectionDisplay.For(modeOn, wand, settings.Value.KeepSelectionShown, e.PlayHudShown),
             panel?.IsOpen == true, Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
         var g = grid;
-        SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height) : null);
+        SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height, e.Scale, e.Capturing, e.MenuOpen, e.Frame) : null);
         if (style == Tools.SelectionStyle.Hidden) return;
         var s = selection;
         bool bright = style == Tools.SelectionStyle.Bright;
@@ -1180,7 +1246,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         float u = ShaperHints.Scale(e.Width, e.Height);
         bool show = settings.Value.ShowHud;
         if (show) Hints.Draw(e.PlayHud, e.Width, e.Height, u);
-        bool ownMarker = ActiveTargetSource().DrawsOwnMarker || CurrentTarget()?.DrawsOwnMarker == true;
+        bool ownMarker = SourceDrawsOwnMarker(ActiveTargetSource()) || CurrentTarget()?.DrawsOwnMarker == true;
         if (show && modeOn)
         {
             ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeKeyText, modIcon is { } icon ? ModIcons.Image(icon) : null);
@@ -1188,7 +1254,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         var toast = ShaperToasts.Slot.At(Environment.TickCount64);
         if (toast is { } t) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, t.Text, t.Alpha);
-        if (show && (modeOn || brushActive) && terrainSample.Slot.At(Clock()) is { } sampled)
+        if ((modeOn || brushActive) && terrainSample.Slot.At(Clock()) is { } sampled)
         {
             UiImage? swatchIcon = !sampled.Notice.Icon.IsNone && Ui.Available ? Ui.ItemImage(sampled.Notice.Icon) : null;
             TerrainSampleHud.DrawSampleBanner(e.PlayHud, e.Width, u, sampled.Notice, sampled.Alpha, swatchIcon, toastShowing: toast is not null);
@@ -1199,7 +1265,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         LabelColor = Color.White, Corner1Color = new(110, 220, 120), Corner2Color = new(90, 160, 255), AimColor = new(255, 230, 120, 200),
         CurvePointColor = new(200, 230, 255);
 
-    private sealed record AimSnapshot(CellPos Cell, bool InAir, AimRay? Ray);
+    private sealed record AimSnapshot(CellPos Cell, bool InAir, AimRay? Ray)
+    {
+        internal ShaperTarget? Source { get; init; }
+    }
 
     // ---- the Shaper Brush (s3-brush) ----
 
@@ -1246,7 +1315,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
     }
 
-    private void Warn(string what, Exception e) => context.Log.Warn($"Kiln Shaper: {what}: {e.Message}");
+    private void Warn(string what, Exception e)
+    {
+        string line = $"Kiln Shaper: {what}: {e.Message}";
+        if (WarnLine is { } warn) warn(line);
+        else context?.Log.Warn(line);
+    }
 
     public void Dispose()
     {

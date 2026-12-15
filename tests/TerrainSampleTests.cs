@@ -69,9 +69,52 @@ public sealed class TerrainSampleTests
         }
     }
 
+    private sealed class RayOverrideWorld(FakeWorld inner) : IShaperWorld
+    {
+        public Func<WorldPosition, WorldPosition, ShaperRayAnswer>? OnCastRay { get; set; }
+        public List<CellBox> ReadIntoCalls { get; } = [];
+
+        public bool Available => inner.Available;
+        public string WhyUnavailable => inner.WhyUnavailable;
+        public string WhyUnavailableIn(string? language) => ((IShaperWorld)inner).WhyUnavailableIn(language);
+        public double CellSize => inner.CellSize;
+        public WorldPosition Origin => inner.Origin;
+        public CellPos CellOf(WorldPosition p) => inner.CellOf(p);
+        public WorldPosition CornerOf(CellPos c) => inner.CornerOf(c);
+        public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings) => inner.StartJob(box, edit, settings);
+        public IShaperEditGroup BeginGroup(EditSettings settings) => inner.BeginGroup(settings);
+        public BuildOptions OptionsFor(EditSettings settings) => inner.OptionsFor(settings);
+        public Task<HistoryStep?> Undo(string owner) => inner.Undo(owner);
+        public Task<HistoryStep?> UndoEntry(long journalId) => inner.UndoEntry(journalId);
+        public Task<HistoryStep?> Redo(string owner) => inner.Redo(owner);
+        public IReadOnlyList<HistoryEntry> History(string owner) => inner.History(owner);
+        public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => inner.RedoHistory(owner);
+        public void ConfigureHistory(string owner, int entries, long cells) => inner.ConfigureHistory(owner, entries, cells);
+        public void ForgetHistory(string owner) => inner.ForgetHistory(owner);
+        public long Release(CellBox box) => inner.Release(box);
+        public Task<Voxel[]> ReadAsync(CellBox box) => inner.ReadAsync(box);
+        public bool? BlockOccupied(CellPos cell) => inner.BlockOccupied(cell);
+        public bool OccupancyFromVoxel => inner.OccupancyFromVoxel;
+        public bool DirectCells => inner.DirectCells;
+        public Task<bool> LoadAsync(CellBox box) => inner.LoadAsync(box);
+        public Voxel[] Read(CellBox box) => inner.Read(box);
+        public CellWrite WriteIfUnchanged(CellBox box, ReadOnlySpan<Voxel> cells, ReadOnlySpan<Voxel> expected, BuildOptions options, ReadOnlySpan<bool> mask) =>
+            inner.WriteIfUnchanged(box, cells, expected, options, mask);
+        public ShaperRayAnswer CastRay(WorldPosition from, WorldPosition to) => OnCastRay is { } f ? f(from, to) : inner.CastRay(from, to);
+        public bool ReadInto(CellBox box, Span<Voxel> cells)
+        {
+            ReadIntoCalls.Add(box);
+            return inner.ReadInto(box, cells);
+        }
+        public bool ReadsInPlace => inner.ReadsInPlace;
+        public bool PatchCells => inner.PatchCells;
+        public IShaperPatchSet NewPatchSet() => inner.NewPatchSet();
+    }
+
     private sealed class ServerRig
     {
         public FakeWorld World { get; } = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+        public RayOverrideWorld WrappedWorld { get; }
         public ShaperServerSettings Settings { get; } = new();
         public FakeGuard Guard { get; } = new();
         public FakeLocator Locator { get; } = new();
@@ -84,7 +127,8 @@ public sealed class TerrainSampleTests
         public ServerRig(bool admin = true, Func<byte, string?, SampleMaterialInfo?>? resolveMaterial = null)
         {
             World.CellHistory = new FakeCellHistory(World);
-            var services = new ShaperServices(World, Guard, Locator, () => Settings, Registry) { Materials = Bank };
+            WrappedWorld = new RayOverrideWorld(World);
+            var services = new ShaperServices(WrappedWorld, Guard, Locator, () => Settings, Registry) { Materials = Bank };
             Registry.Discover(services);
             if (resolveMaterial is not null)
                 Registry.Register(new BrushSampleOperation(resolveMaterial));
@@ -154,6 +198,7 @@ public sealed class TerrainSampleTests
         public List<IShaperClientFeature> Features { get; } = [];
         public ShaperClient Client { get; }
         public ShaperPanel Panel { get; }
+        public List<string> Warnings { get; } = [];
         public long Now = 1_000;
 
         public ClientRig(ShaperGrant? grant = null, bool startMode = true)
@@ -172,6 +217,7 @@ public sealed class TerrainSampleTests
                 Hints = Hints,
                 Say = Toasts.Add,
                 Alert = Toasts.Add,
+                WarnLine = Warnings.Add,
                 Clock = () => Now,
                 TestFeatures = Features,
             };
@@ -232,12 +278,24 @@ public sealed class TerrainSampleTests
         public bool Active { get; set; }
         public bool DrawsOwnMarker { get; set; } = true;
         public ShaperTarget? NextTarget { get; set; }
+        public ShaperTargetFrame LastFrame { get; private set; }
         public int ReadCalls { get; private set; }
         public ShaperTarget? Read(in ShaperTargetFrame frame)
         {
             ReadCalls++;
+            LastFrame = frame;
             return NextTarget;
         }
+        public void Dispose() { }
+    }
+
+    private sealed class FaultingTargetSource : IShaperClientFeature, IShaperTargetSource
+    {
+        public bool ThrowOnActive { get; set; }
+        public bool ThrowOnRead { get; set; }
+        public bool Active => ThrowOnActive ? throw new InvalidOperationException("active fault") : true;
+        public bool DrawsOwnMarker => true;
+        public ShaperTarget? Read(in ShaperTargetFrame frame) => ThrowOnRead ? throw new InvalidOperationException("read fault") : null;
         public void Dispose() { }
     }
 
@@ -1204,5 +1262,496 @@ public sealed class TerrainSampleTests
             Assert.Equal("석회암 · 혼합 유지됨", mixNotice.BannerText);
             Assert.Contains("혼합", mixNotice.FeedbackText);
         }
+    }
+
+    // ---- 12. Review regression cases ----
+
+    [Theory]
+    [InlineData("NotLoaded", true)]
+    [InlineData("OutOfGrid", true)]
+    [InlineData("WorldNotReady", true)]
+    [InlineData("BudgetExceeded", false)]
+    [InlineData("FrameBudget", false)]
+    [InlineData("InvalidHit", false)]
+    public async Task Server_handles_real_Kiln_VoxelRayResult_PascalCase_reasons_without_at_fallback(string reason, bool expectUnloadedText)
+    {
+        var rig = new ServerRig();
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(12, 255);
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.Unknown(reason);
+
+        var outcome = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs()
+                .Set(BrushAim.RayKey, BrushAim.FormatRay(new(0.25, 0.25, 0.25), Vector3.UnitX))
+                .Set("at", new CellPos(4, 0, 0)));
+
+        Assert.False(outcome.Ok);
+        Assert.Equal(RefusalCode.Unavailable, outcome.Code);
+        Assert.Empty(rig.WrappedWorld.ReadIntoCalls);
+        Assert.Empty(rig.World.Loads);
+        if (expectUnloadedText)
+            Assert.Contains("loaded", outcome.Text, StringComparison.OrdinalIgnoreCase);
+
+        // When the server genuinely lacks voxel ray casting, at= fallback still works and validates the cell.
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.Unknown("the server's voxel ray is off");
+        var fallback = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs()
+                .Set(BrushAim.RayKey, BrushAim.FormatRay(new(0.25, 0.25, 0.25), Vector3.UnitX))
+                .Set("at", new CellPos(4, 0, 0)));
+        Assert.True(fallback.Ok, fallback.Text);
+        Assert.Equal(12, fallback.Data!.GetInt(BrushSampleKeys.Material));
+    }
+
+    [Fact]
+    public async Task Server_dda_samples_3d_diagonal_isosurface_slope_grazed_corner_and_never_jumps_air_gap()
+    {
+        var rig = new ServerRig();
+        // 3D diagonal slope: empty entry cell (3,1,3) has stale air (Fill=0); hit sits near its entry corner
+        // (1.525, 0.975, 1.525), so stepping 1.0*cellSize along (1,-1,1)/sqrt(3) never exits (3,1,3).
+        // Exact 3D DDA exits (3,1,3) into solid neighbor (4,0,4) within Chebyshev distance 1.
+        rig.World.Cells[new(3, 1, 3)] = Voxel.Of(99, 0);
+        rig.World.Cells[new(4, 0, 4)] = Voxel.Of(19, 175);
+        var diagDir = Vector3.Normalize(new Vector3(1, -1, 1));
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.At(new WorldPosition(1.525, 0.975, 1.525));
+
+        var diag = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(1.0, 1.5, 1.0), diagDir)));
+        Assert.True(diag.Ok, diag.Text);
+        Assert.Equal(19, diag.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("4,0,4", diag.Data.Get(BrushSampleKeys.Cell));
+
+        // Never jumps across a 1-cell air gap (cell (5,0,0) is 2 cells beyond empty entry (3,0,0)).
+        rig.World.Cells.Clear();
+        rig.World.Cells[new(3, 0, 0)] = Voxel.Of(99, 0);
+        rig.World.Cells[new(5, 0, 0)] = Voxel.Of(22, 255);
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.At(new WorldPosition(1.5, 0.25, 0.25));
+        var airGap = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX)));
+        Assert.False(airGap.Ok);
+        Assert.Equal(RefusalCode.Nothing, airGap.Code);
+
+        // Grazed thin corner: hit is inside solid cell (4,0,0) at y=0.499, so hit + 0.01*cellSize exits into empty (4,1,0).
+        rig.World.Cells.Clear();
+        rig.World.Cells[new(4, 0, 0)] = Voxel.Of(27, 255);
+        var grazeDir = Vector3.Normalize(new Vector3(1, 1, 0));
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.At(new WorldPosition(2.0, 0.499, 0.25));
+        var grazed = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(1.5, 0.0, 0.25), grazeDir)));
+        Assert.True(grazed.Ok, grazed.Text);
+        Assert.Equal(27, grazed.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("4,0,0", grazed.Data.Get(BrushSampleKeys.Cell));
+
+        // Negative-coordinate 2D 45-degree slope: empty entry cell (-4,-2,-3) -> solid (-5,-3,-3) along (-1,-1,0)/sqrt(2).
+        rig.World.Cells.Clear();
+        rig.World.Cells[new(-4, -2, -3)] = Voxel.Of(99, 0);
+        rig.World.Cells[new(-5, -3, -3)] = Voxel.Of(31, 200);
+        var negDiag = Vector3.Normalize(new Vector3(-1, -1, 0));
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.At(new WorldPosition(-1.525, -0.525, -1.25));
+        var negSlope = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(-1.0, 0.0, -1.25), negDiag)));
+        Assert.True(negSlope.Ok, negSlope.Text);
+        Assert.Equal(31, negSlope.Data!.GetInt(BrushSampleKeys.Material));
+        Assert.Equal("-5,-3,-3", negSlope.Data.Get(BrushSampleKeys.Cell));
+    }
+
+    [Fact]
+    public async Task Server_enforces_reach_before_reading_unloaded_tiles_and_allows_triangle_inequality_plan_view_origin()
+    {
+        var rig = new ServerRig(admin: false);
+        rig.Permissions.Grant(Player, ShaperNodes.Use);
+        rig.Settings.Builder.BrushReachMetres = 10;
+        rig.Locator.Positions[Player.Value] = new WorldPosition(0, 0, 0);
+
+        // Unloaded cell at 20 m (x=40 -> 20.25 m) must be refused as too far BEFORE calling ReadInto.
+        rig.World.ReadIntoMisses = new CellBox(40, 0, 0, 1, 1, 1);
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.At(new WorldPosition(20.0, 0.25, 0.25));
+        var outOfReach = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX)));
+        Assert.False(outOfReach.Ok);
+        Assert.Equal(RefusalCode.BadArguments, outOfReach.Code);
+        Assert.Empty(rig.WrappedWorld.ReadIntoCalls);
+
+        // High overhead plan-view camera 60 m above an in-reach cell at 120 m (reach=120 -> origin dist ~134 m <= 120+128).
+        rig.Settings.Builder.BrushReachMetres = 120;
+        rig.World.ReadIntoMisses = null;
+        rig.World.Cells[new(236, 0, 0)] = Voxel.Of(14, 255); // x = 118.25 m <= 120 m
+        rig.WrappedWorld.OnCastRay = (_, _) => ShaperRayAnswer.At(new WorldPosition(118.25, 0.5, 0.25));
+        var highOverhead = await rig.Submit(BrushSampleKeys.OperationId,
+            new ShaperArgs().Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(118.25, 60.0, 0.25), -Vector3.UnitY)));
+        Assert.True(highOverhead.Ok, highOverhead.Text);
+        Assert.Equal(14, highOverhead.Data!.GetInt(BrushSampleKeys.Material));
+    }
+
+    [Fact]
+    public void Crosshair_snap_to_face_without_valid_camera_still_samples_solid_cell_not_air_face()
+    {
+        var crosshair = new CrosshairTargetSource(() => new(true, HasEntity: false, new WorldPosition(2.0, 0.25, 0.25), -Vector3.UnitX));
+        var invalidCam = default(RenderCamera); // Valid == false -> Ray == null
+        var frame = new ShaperTargetFrame(ShaperGrid.Default, invalidCam, 8, SnapToFace: true, PlayHudShown: true, 1920, 1080);
+        var target = crosshair.Read(frame);
+        Assert.NotNull(target);
+        Assert.Null(target!.Ray);
+        Assert.Equal(new CellPos(3, 0, 0), target.Cell);       // outside face cell (air side)
+        Assert.Equal(new CellPos(4, 0, 0), target.SolidCell);  // actual solid side!
+
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Client.SetTarget(target);
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            var sent = Assert.Single(rig.Transport.Sent);
+            Assert.Equal("4,0,0", sent.Args.Get("at"));
+        });
+    }
+
+    [Fact]
+    public void Held_paint_and_held_sample_transitions_never_leak_dabs_on_tick_or_suspend_or_mode_switch()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+            rig.Panel.Choose("ground", "ground.paint");
+            rig.Tick();
+
+            // 1. Hold Left (paint), then press Middle (sample), advance clock and TickHeldClick while Left stays down:
+            // releasing Middle while Left stays down MUST NOT resume painting until a fresh Left press.
+            rig.Input.Press(ShaperInput.Left);
+            Assert.Single(rig.Transport.Sent, r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey));
+            rig.Client.OnResult(new ShaperResult(rig.Transport.Sent[0].Id, "brush", true, 1, 1, "Painted", new ShaperArgs()));
+
+            rig.Input.Press(ShaperInput.Middle);
+            int dabsBeforeRelease = rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey));
+            rig.Now += 1_000;
+            rig.Client.TickHeldClick();
+            rig.Input.Release(ShaperInput.Middle); // Left is STILL held down!
+            rig.Now += 1_000;
+            rig.Client.TickHeldClick();
+            Assert.Equal(dabsBeforeRelease, rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey)));
+            rig.Input.Release(ShaperInput.Left);
+
+            // 2. Hold Middle -> press and hold Left -> release Middle while Left stays held -> advance clock + TickHeldClick:
+            // zero dabs until a fresh Left press.
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Press(ShaperInput.Left);
+            rig.Now += 1_000;
+            rig.Client.TickHeldClick();
+            rig.Input.Release(ShaperInput.Middle);
+            rig.Now += 1_000;
+            rig.Client.TickHeldClick();
+            Assert.Equal(dabsBeforeRelease, rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey)));
+            rig.Input.Release(ShaperInput.Left);
+
+            // 3. Pending sample is canceled and context-checked immediately on manual change (preventing ABA stale reply).
+            rig.Transport.Sent.Clear();
+            rig.Transport.Canceled.Clear();
+            rig.Input.Press(ShaperInput.Middle);
+            rig.Input.Release(ShaperInput.Middle);
+            uint pendingId = Assert.Single(rig.Transport.Sent).Id;
+            Assert.True(rig.Client.TerrainSample.Pending);
+
+            rig.Panel.SetMaterial(15); // A -> B
+            rig.Tick();                // CheckContext cancels immediately!
+            Assert.False(rig.Client.TerrainSample.Pending);
+            Assert.Contains(pendingId, rig.Transport.Canceled);
+            Assert.NotEqual("Cancel sample", rig.Panel.GlanceEscape());
+
+            rig.Panel.SetMaterial(9);  // B -> A (ABA back to original material!)
+            rig.AnswerSample(pendingId, 12, "Limestone", 88);
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial); // still dropped!
+
+            // 4. KeyDown while mode is suspended (game menu open) neither latches hold nor sends a request.
+            rig.Transport.Sent.Clear();
+            var suspend = typeof(ShaperClient).GetMethod("Suspend", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            suspend.Invoke(rig.Client, null);
+            rig.Client.TerrainSample.KeyDown(forHeldBrush: false);
+            Assert.False(rig.Client.TerrainSample.Holding);
+            Assert.False(rig.Client.TerrainSample.Pending);
+            Assert.Empty(rig.Transport.Sent);
+
+            // 5. Entering Shaper mode cancels any pending held-brush sample immediately so Esc does not show Cancel sample.
+            rig.Client.SwitchMode(false);
+            rig.Client.SetTarget(new ShaperTarget(new CellPos(4, 0, 0), false,
+                new AimRay(new(0.25, 0.25, 0.25), Vector3.UnitX, Solid: new(4, 0, 0), Outside: new(3, 0, 0)),
+                ShaperTargetKind.Terrain));
+            var inputs = new BrushControllerTests.FakeInputs();
+            using var heldBrush = new BrushController(
+                () => true,
+                () => true,
+                rig.Client,
+                () => rig.Client.Target?.ToToolClick(),
+                BrushPreset.Default,
+                _ => { },
+                _ => { },
+                _ => { },
+                inputs,
+                new ShaperHintBoard(),
+                a => a(),
+                () => rig.Now,
+                sampleKey: () => KeyChord.Parse("MouseMiddle"),
+                onSampleKey: (down, repeat) => { if (down) rig.Client.TerrainSample.KeyDown(forHeldBrush: true, repeat); else rig.Client.TerrainSample.KeyUp(); },
+                sampleBlocksPaint: () => rig.Client.TerrainSample.BlocksPaint,
+                onPaintStart: () => { if (rig.Client.TerrainSample.Pending) rig.Client.TerrainSample.Cancel(showToast: false); },
+                onInputEnded: () => rig.Client.TerrainSample.Invalidate(clearHold: true));
+            rig.Client.TestBrush = heldBrush;
+            heldBrush.Tick();
+            inputs.Key(ShaperInput.Middle, down: true);
+            inputs.Key(ShaperInput.Middle, down: false);
+            uint heldReqId = Assert.Single(rig.Transport.Sent).Id;
+            Assert.True(rig.Client.TerrainSample.Pending);
+
+            rig.Client.SwitchMode(true);
+            Assert.False(rig.Client.TerrainSample.Pending);
+            Assert.Contains(heldReqId, rig.Transport.Canceled);
+            Assert.NotEqual("Cancel sample", rig.Panel.GlanceEscape());
+        });
+    }
+
+    [Fact]
+    public void Panel_sample_rejections_and_world_or_survival_changes_preserve_state_and_clear_stale_pending_mix()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+            var pickMethod = typeof(ShaperPanel).GetMethod("PickMaterial",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            pickMethod.Invoke(rig.Panel, [(byte)12, true]);
+            Assert.True(rig.Panel.HasActiveMix);
+
+            // Sample Clay while mix is active -> mix preserved, pendingMixSample stored.
+            var preserved = rig.Panel.ApplyTerrainSample(new TerrainSampleMatch(15, "Clay", "Ground", new(99), default));
+            Assert.True(preserved.MixPreserved);
+            Assert.NotNull(rig.Panel.PendingMixSample);
+
+            // Revoke Brush tab via OnWelcome -> pendingMixSample and LastTerrainSample are cleared, and mix stays intact.
+            rig.Client.OnWelcome(new(ShaperProtocol.Version, NoBrushGrant, .5));
+            Assert.Null(rig.Panel.PendingMixSample);
+            Assert.Null(rig.Panel.LastTerrainSample);
+            Assert.True(rig.Panel.HasActiveMix);
+            Assert.Equal(2, rig.Panel.CurrentMix.Count);
+
+            // Restore Brush tab in creative, store a pending mix sample, then toggle server into survival mode:
+            // survival transition MUST clear PendingMixSample so a creative-mode sample cannot bypass survival unlocks.
+            rig.Client.OnWelcome(new(ShaperProtocol.Version, AdminGrant, .5));
+            rig.Panel.ApplyTerrainSample(new TerrainSampleMatch(15, "Clay", "Ground", new(99), default));
+            Assert.NotNull(rig.Panel.PendingMixSample);
+            var survivalGrant = AdminGrant with { Admin = false, RequireMaterials = true };
+            rig.Client.OnWelcome(new(ShaperProtocol.Version, survivalGrant, .5));
+            Assert.Null(rig.Panel.PendingMixSample);
+            Assert.Null(rig.Panel.LastTerrainSample);
+
+            // Rejected ApplyPendingSampleReplacingMix when disconnected preserves external //brush mix pattern atomically.
+            rig.Client.OnWelcome(new(ShaperProtocol.Version, AdminGrant, .5));
+            var mixField = typeof(ShaperPanel).GetField("mix", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            ((Dictionary<byte, int>)mixField.GetValue(rig.Panel)!).Clear();
+            Assert.True(rig.Panel.ArmTool(new PanelDraft("brush", Parameters: new Dictionary<string, string>
+            {
+                ["kind"] = "flatten",
+                ["pattern"] = "9:3,12:1",
+                ["y"] = "40",
+                ["radius"] = "5",
+            })));
+            rig.Panel.ApplyTerrainSample(new TerrainSampleMatch(15, "Clay", "Ground", new(99), default));
+            Assert.NotNull(rig.Panel.PendingMixSample);
+
+            // Simulate transport disconnect (Reset) or Brush revocation: rejection must not strip external pattern.
+            var extToolBefore = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            rig.Client.OnWelcome(new(ShaperProtocol.Version, NoBrushGrant, .5));
+            Assert.False(rig.Panel.ApplyPendingSampleReplacingMix().Applied);
+            Assert.Equal("9:3,12:1", extToolBefore.Settings["pattern"]);
+
+            // Re-arm and verify switching external flatten brush (with y=40) to Paint clears stale y=40 and replaces mix cleanly.
+            rig.Client.OnWelcome(new(ShaperProtocol.Version, AdminGrant, .5));
+            Assert.True(rig.Panel.ArmTool(new PanelDraft("brush", Parameters: new Dictionary<string, string>
+            {
+                ["kind"] = "flatten",
+                ["pattern"] = "9:3,12:1",
+                ["y"] = "40",
+                ["radius"] = "5",
+            })));
+            rig.Panel.ApplyTerrainSample(new TerrainSampleMatch(15, "Clay", "Ground", new(99), default));
+            var replaced = rig.Panel.ApplyPendingSampleReplacingMix();
+            Assert.True(replaced.Applied);
+            var extPaint = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            Assert.Equal("paint", extPaint.Settings["kind"]);
+            Assert.Equal("15", extPaint.Settings["material"]);
+            Assert.False(extPaint.Settings.ContainsKey("y"));
+            Assert.False(extPaint.Settings.ContainsKey("pattern"));
+
+            // Rejected ApplyTerrainSample on Water tool when Brush tab revoked preserves water/material untouched.
+            rig.Panel.Choose("fill", "fill.set");
+            rig.Panel.PickWater();
+            Assert.True(rig.Panel.WaterChosen);
+            rig.Client.OnWelcome(new(ShaperProtocol.Version, NoBrushGrant, .5));
+            var denied = rig.Panel.ApplyTerrainSample(new TerrainSampleMatch(12, "Limestone", "Ground", new(88), default));
+            Assert.False(denied.Applied);
+            Assert.True(rig.Panel.WaterChosen);
+            Assert.Equal((byte)15, rig.Panel.CurrentMaterial);
+        });
+    }
+
+    [Fact]
+    public void Held_brush_supports_Q_rebind_cancels_on_menu_end_and_invalidates_on_external_use()
+    {
+        var inputs = new BrushControllerTests.FakeInputs();
+        var session = new PanelSessionTests.Session();
+        var board = new ShaperHintBoard();
+        var toasts = new List<string?>();
+        long now = 1_000;
+        var sampleBinding = KeyChord.Parse("Shift+Q");
+        var target = new ShaperTarget(new CellPos(4, 0, 0), false,
+            new AimRay(new(0.25, 0.25, 0.25), Vector3.UnitX, Solid: new(4, 0, 0), Outside: new(3, 0, 0)),
+            ShaperTargetKind.Terrain);
+
+        BrushController? controller = null;
+        var sample = new TerrainSampleController(
+            session,
+            () => target,
+            () => false,
+            () => controller?.Active == true,
+            () => controller?.SampleContextToken,
+            (match, _) => controller!.ApplySampledMaterial(match),
+            () => controller?.StopHold(),
+            toasts.Add,
+            clock: () => now);
+
+        controller = new BrushController(
+            () => true,
+            () => true,
+            session,
+            () => target.ToToolClick(),
+            new BrushPreset("flatten", 6, 0.5, "smooth", Y: 40),
+            t => toasts.Add(t),
+            _ => { },
+            _ => { },
+            inputs,
+            board,
+            a => a(),
+            () => now,
+            sampleKey: () => sampleBinding,
+            onSampleKey: (down, repeat) => { if (down) sample.KeyDown(forHeldBrush: true, repeat); else sample.KeyUp(); },
+            sampleBlocksPaint: () => sample.BlocksPaint,
+            onPaintStart: () => { if (sample.Pending) sample.Cancel(showToast: false); },
+            onInputEnded: () => sample.Invalidate(clearHold: true));
+
+        using (controller)
+        {
+            controller.Tick();
+            // Q is already in Keys, so Shift+Q is not duplicated into Chords, yet Shift+Q triggers sample (not qDown).
+            Assert.DoesNotContain(KeyChord.Parse("Shift+Q"), inputs.Begun[^1].Chords);
+            inputs.Key(ShaperInput.Q, down: true, KeyMods.Shift);
+            Assert.True(sample.Holding);
+            var req1 = Assert.Single(session.Sent);
+            Assert.Equal(BrushSampleKeys.OperationId, req1.Op);
+            inputs.Key(ShaperInput.Q, down: false, KeyMods.None);
+            Assert.False(sample.Holding);
+
+            // Pressing Esc / opening a game menu ends ToolInput -> immediately cancels in-flight sample!
+            inputs.Session!.Active = false;
+            inputs.Begun[^1].OnEnd!(ToolInputEnd.GameMenu);
+            Assert.False(sample.Pending);
+            Assert.Contains(req1.Id, session.Cancelled);
+
+            // Even after menu closes and input resumes, delayed reply for req1 is dropped.
+            controller.Tick();
+            Assert.True(controller.Active);
+            sample.HandleResult(new ShaperResult(req1.Id, BrushSampleKeys.OperationId, true, 0, 0, "Sampled",
+                new ShaperArgs().Set(BrushSampleKeys.Material, 12).Set(BrushSampleKeys.Name, "Limestone")));
+            Assert.Equal("flatten", controller.Preset.Kind);
+
+            // External Use(...) with same kind/pattern still increments context version and drops in-flight sample.
+            inputs.Key(ShaperInput.Q, down: true, KeyMods.Shift);
+            inputs.Key(ShaperInput.Q, down: false);
+            uint req2 = session.Sent[^1].Id;
+            controller.Use(controller.Preset);
+            sample.HandleResult(new ShaperResult(req2, BrushSampleKeys.OperationId, true, 0, 0, "Sampled",
+                new ShaperArgs().Set(BrushSampleKeys.Material, 12).Set(BrushSampleKeys.Name, "Limestone")));
+            Assert.Equal("flatten", controller.Preset.Kind);
+
+            // Successful sample clears Flatten Y=40 on the held brush.
+            inputs.Key(ShaperInput.Q, down: true, KeyMods.Shift);
+            inputs.Key(ShaperInput.Q, down: false);
+            uint req3 = session.Sent[^1].Id;
+            sample.HandleResult(new ShaperResult(req3, BrushSampleKeys.OperationId, true, 0, 0, "Sampled",
+                new ShaperArgs().Set(BrushSampleKeys.Material, 12).Set(BrushSampleKeys.Name, "Limestone")));
+            Assert.Equal("paint", controller.Preset.Kind);
+            Assert.Equal("12", controller.Preset.Pattern);
+            Assert.Null(controller.Preset.Y);
+
+            // Rebinding while Left is held defers input.Stop() until Left is released.
+            int begunBefore = inputs.Begun.Count;
+            inputs.Key(ShaperInput.Left, down: true);
+            inputs.Session!.Down.Add(ShaperInput.Left);
+            sampleBinding = KeyChord.Parse("Mouse4");
+            controller.Tick();
+            Assert.Equal(begunBefore, inputs.Begun.Count); // deferred while Left held
+            inputs.Session.Down.Remove(ShaperInput.Left);
+            inputs.Key(ShaperInput.Left, down: false);
+            controller.Tick();
+            Assert.Equal(begunBefore + 1, inputs.Begun.Count);
+            Assert.Contains(KeyChord.Parse("Mouse4"), inputs.Begun[^1].Chords);
+        }
+    }
+
+    [Fact]
+    public void Plan_view_seam_guards_faulting_source_propagates_frame_metadata_and_surfaces_unavailable_reason_on_clicks()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            var cam = new RenderCamera(new(0, 2, 0), Quaternion.Identity, MathF.PI / 3, 0.1f, 4);
+
+            // 1. Frame metadata (UiScale, Capturing, MenuOpen, Frame) flows to IShaperTargetSource.
+            var plan = new FakePlanViewSource
+            {
+                Active = true,
+                DrawsOwnMarker = true,
+                NextTarget = ShaperTarget.Unavailable("Cursor is outside the world view.", drawsOwnMarker: true),
+            };
+            rig.Features.Add(plan);
+            var target = rig.Client.ReadTarget(ShaperGrid.Default, cam, playHudShown: true, width: 2560, height: 1440,
+                uiScale: 1.5f, capturing: true, menuOpen: false, frameIndex: 99);
+            Assert.Equal(1.5f, plan.LastFrame.UiScale);
+            Assert.True(plan.LastFrame.Capturing);
+            Assert.False(plan.LastFrame.MenuOpen);
+            Assert.Equal(99ul, plan.LastFrame.Frame);
+
+            // UnavailableReason surfaces on Select corner clicks AND armed tool clicks (not only sampling).
+            rig.Client.SetTarget(target);
+            rig.Toasts.Clear();
+            rig.Input.Press(ShaperInput.Left);
+            rig.Input.Release(ShaperInput.Left);
+            Assert.Contains("Cursor is outside the world view.", rig.Toasts);
+
+            rig.Panel.Choose("ground", "ground.paint");
+            rig.Toasts.Clear();
+            rig.Input.Press(ShaperInput.Left);
+            rig.Input.Release(ShaperInput.Left);
+            Assert.Contains("Cursor is outside the world view.", rig.Toasts);
+
+            // 2. A faulting active target source returns Unavailable (never falls back to crosshair) and logs once.
+            plan.Active = false;
+            var faulting = new FaultingTargetSource { ThrowOnRead = true };
+            rig.Features.Add(faulting);
+            var faulted1 = rig.Client.ReadTarget(ShaperGrid.Default, cam);
+            var faulted2 = rig.Client.ReadTarget(ShaperGrid.Default, cam);
+            Assert.NotNull(faulted1);
+            Assert.Equal(ShaperTargetKind.Unavailable, faulted1!.Kind);
+            Assert.True(faulted1.DrawsOwnMarker);
+            Assert.Equal(ShaperTargetKind.Unavailable, faulted2!.Kind);
+            Assert.Single(rig.Warnings);
+
+            // 3. Extremely narrow viewport keeps sample banner inside [0, width], and pad-bound sample key is omitted from hints.
+            var tiny = TerrainSampleHud.LayBanner(50, 1, 200, toastShowing: false);
+            Assert.True(tiny.Box.X0 >= 0 && tiny.Box.X1 <= 50);
+            var padChord = KeyChord.Parse("Pad:A");
+            var heldHints = BrushInput.Hints(BrushPreset.Default, padChord);
+            Assert.DoesNotContain(heldHints.Hints, h => h.Label == TerrainSampleText.HintLabel());
+        });
     }
 }

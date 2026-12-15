@@ -54,11 +54,13 @@ public sealed partial class ShaperPanel
                     ? ""
                     : string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
                 int toolId = armedTool is null ? 0 : RuntimeHelpers.GetHashCode(armedTool);
+                string extKind = job is null && armedTool is BrushDabTool ext0
+                    ? ext0.Settings.GetValueOrDefault(ShaperToolIds.Kind, "") : "";
                 string extPattern = job is null && armedTool is BrushDabTool ext
                     ? ext.Settings.GetValueOrDefault(ShaperToolIds.Pattern, "") : "";
                 string extMaterial = job is null && armedTool is BrushDabTool ext2
                     ? ext2.Settings.GetValueOrDefault(ShaperToolIds.Material, "") : "";
-                return $"{job?.Id}|{VariantOf(job)?.Id}|{toolId}|{material}|{water}|{air}|{mixSig}|{extPattern}|{extMaterial}";
+                return $"{job?.Id}|{VariantOf(job)?.Id}|{toolId}|{material}|{fromMaterial}|{water}|{air}|{mixSig}|{extKind}|{extPattern}|{extMaterial}";
             }
         }
     }
@@ -68,115 +70,169 @@ public sealed partial class ShaperPanel
         !string.IsNullOrWhiteSpace(pattern) && (pattern.Contains(':') || pattern.Contains(','));
 
     /// <inheritdoc/>
+    public void ClearTerrainSample()
+    {
+        lock (gate)
+        {
+            lastTerrainSample = null;
+            pendingMixSample = null;
+        }
+    }
+
+    /// <inheritdoc/>
     public TerrainSampleOutcome ApplyTerrainSample(TerrainSampleMatch sample)
     {
         ArgumentNullException.ThrowIfNull(sample);
-        lock (gate)
-        {
-            if (disposed || !session.Connected || !session.Grant.CanUse)
-                return TerrainSampleOutcome.Rejected(ShaperLocale.Get("toasts.not_on_server"));
-            if ((session.Grant.Tabs & ShaperTabs.Brush) == 0)
-                return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
-            if (sample.Material == 0)
-                return TerrainSampleOutcome.Rejected(TerrainSampleText.InvalidMaterial(0));
-
-            var existing = Materials.Choices.FirstOrDefault(c => c.Material == sample.Material);
-            string displayName = ResolveSampleName(sample, existing);
-            ItemId icon = existing is { Icon.IsNone: false } ? existing.Icon : sample.Icon;
-            Color swatch = TerrainSampleHud.SwatchFor(sample.Material, existing?.Swatch);
-
-            // Never silently overwrite an active material mix (panel mix or external //brush mix pattern).
-            bool externalMix = job is null && armedTool is BrushDabTool extCheck
-                && IsMixPattern(extCheck.Settings.GetValueOrDefault(ShaperToolIds.Pattern));
-            if (mix.Count > 0 || externalMix)
-            {
-                var preserved = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: true);
-                lastTerrainSample = preserved;
-                pendingMixSample = preserved;
-                Message = preserved.FeedbackText;
-                return TerrainSampleOutcome.PreservedMix(preserved);
-            }
-
-            if (existing is null)
-            {
-                string category = string.IsNullOrWhiteSpace(sample.Category)
-                    ? (sample.Material < 128 ? "Ground" : "Blocks")
-                    : sample.Category;
-                var added = new MaterialChoice(sample.Material, displayName, category, icon, swatch);
-                Materials = new MaterialPicker(Materials.Choices.Append(added));
-                existing = added;
-            }
-
-            // Use the same palette selection state as SetMaterial without firing an intermediate preview on the old tool.
-            material = sample.Material;
-            water = false;
-            air = false;
-            PatternColour = existing.Swatch;
-            recent.Remove(sample.Material);
-            recent.Insert(0, sample.Material);
-            if (recent.Count > 5) recent.RemoveAt(5);
-            flyoutOpen = false;
-            pendingMixSample = null;
-
-            bool closePanel = !State.Open || Palette.Open;
-            if (job is null && armedTool is BrushDabTool extBrush)
-            {
-                var next = new Dictionary<string, string>(extBrush.Settings)
-                {
-                    [ShaperToolIds.Kind] = "paint",
-                    [ShaperToolIds.Material] = sample.Material.ToString(CultureInfo.InvariantCulture),
-                };
-                next.Remove(ShaperToolIds.Pattern);
-                next.Remove(ShaperToolIds.From);
-                if (string.Equals(extBrush.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add"), "paint", StringComparison.OrdinalIgnoreCase))
-                    extBrush.Use(next);
-                else
-                    Arm(new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), next, includeProtected),
-                        ShaperToolText.BrushName("paint"), 0, close: closePanel);
-            }
-            else if (job?.Id == "ground" && VariantOf(job)?.Id == "ground.paint" && armedTool is BrushDabTool paintBrush)
-            {
-                SyncArmedSettings();
-                var paintDraft = MakeDraft(VariantOf(job)!);
-                if (paintDraft.Parameters is not null) paintBrush.Use(paintDraft.Parameters);
-            }
-            else
-            {
-                var groundJob = ShaperJobs.ById("ground");
-                var paintVariant = groundJob?.Variants.FirstOrDefault(v => v.Id == "ground.paint");
-                if (groundJob is null || paintVariant is null || !ShaperJobs.Allowed(paintVariant, session.Grant))
-                    return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
-                if (!Choose(groundJob, paintVariant, close: closePanel, runAction: false))
-                    return TerrainSampleOutcome.Rejected(Message);
-            }
-
-            var notice = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: false);
-            lastTerrainSample = notice;
-            Message = notice.FeedbackText;
-            return TerrainSampleOutcome.Ok(notice);
-        }
+        lock (gate) return ApplyTerrainSampleLocked(sample, replaceMix: false);
     }
 
     /// <summary>Explicitly clears the active material mix and applies the pending sampled material into Paint.</summary>
     public TerrainSampleOutcome ApplyPendingSampleReplacingMix()
     {
-        TerrainSampleMatch match;
         lock (gate)
         {
             if (pendingMixSample is not { } pending)
                 return TerrainSampleOutcome.Rejected(TerrainSampleText.NoHit());
-            mix.Clear();
-            if (job is null && armedTool is BrushDabTool ext && IsMixPattern(ext.Settings.GetValueOrDefault(ShaperToolIds.Pattern)))
-            {
-                var clean = new Dictionary<string, string>(ext.Settings);
-                clean.Remove(ShaperToolIds.Pattern);
-                ext.Use(clean);
-            }
-            pendingMixSample = null;
-            match = new TerrainSampleMatch(pending.Material, pending.Name,
+            var match = new TerrainSampleMatch(pending.Material, pending.Name,
                 pending.Material < 128 ? "Ground" : "Blocks", pending.Icon, default);
+            return ApplyTerrainSampleLocked(match, replaceMix: true);
         }
-        return ApplyTerrainSample(match);
+    }
+
+    private TerrainSampleOutcome ApplyTerrainSampleLocked(TerrainSampleMatch sample, bool replaceMix)
+    {
+        if (disposed || !session.Connected || !session.Grant.CanUse)
+            return TerrainSampleOutcome.Rejected(ShaperLocale.Get("toasts.not_on_server"));
+        if ((session.Grant.Tabs & ShaperTabs.Brush) == 0)
+            return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+        if (sample.Material == 0)
+            return TerrainSampleOutcome.Rejected(TerrainSampleText.InvalidMaterial(0));
+
+        var existing = Materials.Choices.FirstOrDefault(c => c.Material == sample.Material);
+        string displayName = ResolveSampleName(sample, existing);
+        ItemId icon = existing is { Icon.IsNone: false } ? existing.Icon : sample.Icon;
+        Color swatch = TerrainSampleHud.SwatchFor(sample.Material, existing?.Swatch);
+
+        // Never silently overwrite an active material mix (panel mix or external //brush mix pattern).
+        bool externalMix = job is null && armedTool is BrushDabTool extCheck
+            && IsMixPattern(extCheck.Settings.GetValueOrDefault(ShaperToolIds.Pattern));
+        if (!replaceMix && (mix.Count > 0 || externalMix))
+        {
+            var preserved = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: true);
+            lastTerrainSample = preserved;
+            pendingMixSample = preserved;
+            Message = preserved.FeedbackText;
+            return TerrainSampleOutcome.PreservedMix(preserved);
+        }
+
+        bool isExternalBrush = job is null && armedTool is BrushDabTool;
+        bool isAlreadyPaint = job?.Id == "ground" && VariantOf(job)?.Id == "ground.paint" && armedTool is BrushDabTool;
+        ShaperJob? groundJob = null;
+        JobVariant? paintVariant = null;
+        if (!isExternalBrush && !isAlreadyPaint)
+        {
+            groundJob = ShaperJobs.ById("ground");
+            paintVariant = groundJob?.Variants.FirstOrDefault(v => v.Id == "ground.paint");
+            if (groundJob is null || paintVariant is null || !ShaperJobs.Allowed(paintVariant, session.Grant))
+                return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
+        }
+
+        // Snapshot prior palette and mix state so any refused Arm/Choose restores the previous selection atomically.
+        byte prevMaterial = material;
+        bool prevWater = water, prevAir = air, prevFlyout = flyoutOpen;
+        Color prevColour = PatternColour;
+        var prevRecent = new List<byte>(recent);
+        var prevMaterials = Materials;
+        var prevPending = pendingMixSample;
+        var prevMix = replaceMix && mix.Count > 0 ? new Dictionary<byte, int>(mix) : null;
+        Dictionary<string, string>? prevExtSettings = isExternalBrush && armedTool is BrushDabTool extPrev
+            ? new Dictionary<string, string>(extPrev.Settings) : null;
+
+        void Rollback()
+        {
+            material = prevMaterial;
+            water = prevWater;
+            air = prevAir;
+            PatternColour = prevColour;
+            recent.Clear();
+            recent.AddRange(prevRecent);
+            flyoutOpen = prevFlyout;
+            Materials = prevMaterials;
+            pendingMixSample = prevPending;
+            if (prevMix is not null)
+            {
+                mix.Clear();
+                foreach (var (k, v) in prevMix) mix[k] = v;
+            }
+            if (prevExtSettings is not null && armedTool is BrushDabTool extRestore)
+                extRestore.Use(prevExtSettings);
+        }
+
+        if (replaceMix) mix.Clear();
+
+        if (existing is null)
+        {
+            string category = string.IsNullOrWhiteSpace(sample.Category)
+                ? (sample.Material < 128 ? "Ground" : "Blocks")
+                : sample.Category;
+            var added = new MaterialChoice(sample.Material, displayName, category, icon, swatch);
+            Materials = new MaterialPicker(Materials.Choices.Append(added));
+            existing = added;
+        }
+
+        // Use the same palette selection state as SetMaterial without firing an intermediate preview on the old tool.
+        material = sample.Material;
+        water = false;
+        air = false;
+        PatternColour = existing.Swatch;
+        recent.Remove(sample.Material);
+        recent.Insert(0, sample.Material);
+        if (recent.Count > 5) recent.RemoveAt(5);
+        flyoutOpen = false;
+        pendingMixSample = null;
+
+        bool closePanel = !State.Open || Palette.Open;
+        if (isExternalBrush && armedTool is BrushDabTool extBrush)
+        {
+            var next = new Dictionary<string, string>(extBrush.Settings)
+            {
+                [ShaperToolIds.Kind] = "paint",
+                [ShaperToolIds.Material] = sample.Material.ToString(CultureInfo.InvariantCulture),
+            };
+            next.Remove(ShaperToolIds.Pattern);
+            next.Remove(ShaperToolIds.From);
+            next.Remove(BrushPreset.YKey);
+            if (string.Equals(extBrush.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add"), "paint", StringComparison.OrdinalIgnoreCase))
+            {
+                extBrush.Use(next);
+                if (closePanel && State.Open) Close();
+            }
+            else if (!Arm(new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), next, includeProtected),
+                ShaperToolText.BrushName("paint"), 0, close: closePanel))
+            {
+                string error = Message;
+                Rollback();
+                return TerrainSampleOutcome.Rejected(error);
+            }
+        }
+        else if (isAlreadyPaint && armedTool is BrushDabTool paintBrush)
+        {
+            SyncArmedSettings();
+            var paintDraft = MakeDraft(VariantOf(job)!);
+            if (paintDraft.Parameters is not null) paintBrush.Use(paintDraft.Parameters);
+            if (closePanel && State.Open) Close();
+        }
+        else if (!Choose(groundJob!, paintVariant!, close: closePanel, runAction: false))
+        {
+            string error = Message;
+            Rollback();
+            return TerrainSampleOutcome.Rejected(error);
+        }
+
+        var notice = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: false);
+        lastTerrainSample = notice;
+        Message = notice.FeedbackText;
+        return TerrainSampleOutcome.Ok(notice);
     }
 
     /// <summary>Draws the localized eyedropper hint, last sampled swatch/name and optional "Replace mix" button in the
@@ -184,7 +240,8 @@ public sealed partial class ShaperPanel
     internal void DrawTerrainSampleNotice(UiDraw ui, UiKit k, JobVariant v)
     {
         if (v.Group == "area") return;
-        if (!Shortcuts["sample"].IsNone)
+        var sampleKey = Shortcuts["sample"];
+        if (!sampleKey.IsNone && sampleKey.VirtualKey <= 0x103)
             PanelLayout.Note(ui, TerrainSampleText.PanelHint(Shortcuts.Label("sample")));
         if (lastTerrainSample is not { } notice) return;
         var c = ui.Cursor;

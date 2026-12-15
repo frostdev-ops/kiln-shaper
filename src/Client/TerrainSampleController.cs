@@ -74,6 +74,7 @@ internal sealed class TerrainSampleController
     public void KeyDown(bool forHeldBrush, bool repeat = false)
     {
         if (repeat || holding) return;
+        if (!(forHeldBrush ? canSampleInHeldBrush() : canSampleInMode())) return;
         holding = true;
         stopActivePaint();
         StartSample(forHeldBrush);
@@ -84,6 +85,14 @@ internal sealed class TerrainSampleController
 
     /// <summary>Clears the held-key latch without touching pending requests (for synthetic focus/input ends).</summary>
     public void ReleaseHold() => holding = false;
+
+    /// <summary>Invalidates any in-flight sample whose mode, permissions, tool or panel material/mix context has drifted,
+    /// preventing stale Esc hints and ABA stale-reply races.</summary>
+    public void CheckContext()
+    {
+        if (pendingId != 0 && !IsContextStillValid(pendingForHeldBrush, pendingContextToken))
+            Invalidate();
+    }
 
     /// <summary>Cancels any in-flight sample request and records its id so a delayed reply is dropped silently.</summary>
     public bool Cancel(bool showToast = false)
@@ -157,11 +166,11 @@ internal sealed class TerrainSampleController
         if (target.Ray is { } ray)
         {
             args.Set(BrushAim.RayKey, BrushAim.FormatRay(ray.Origin, ray.Direction));
-            if (ray.Solid is { } solid) args.Set("at", solid);
+            if ((ray.Solid ?? target.SolidCell) is { } solid) args.Set("at", solid);
         }
         else if (!target.InAir)
         {
-            args.Set("at", target.Cell);
+            args.Set("at", target.SolidCell ?? target.Cell);
         }
         else
         {

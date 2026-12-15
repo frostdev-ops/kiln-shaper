@@ -99,10 +99,10 @@ public static class TerrainSampleHud
     {
         float pad = 12 * u, swatch = SwatchSize * u, gap = 8 * u;
         float total = pad + swatch + gap + textWidth + pad;
-        float maxW = Math.Max(64 * u, width - 24 * u);
+        float maxW = Math.Min(width, Math.Max(64 * u, width - 24 * u));
         if (total > maxW)
         {
-            textWidth = Math.Max(24 * u, maxW - (pad + swatch + gap + pad));
+            textWidth = Math.Max(0, maxW - (pad + swatch + gap + pad));
             total = maxW;
         }
         float topUnits = ShaperModeHud.BadgeTop + ShaperModeHud.BadgeHeight + BannerGap
@@ -110,7 +110,7 @@ public static class TerrainSampleHud
         float x = width / 2 - total / 2, top = topUnits * u, bottom = top + BannerHeight * u, mid = (top + bottom) / 2;
         var box = new HudRect(x, top, x + total, bottom);
         var swatchRect = new HudRect(x + pad, mid - swatch / 2, x + pad + swatch, mid + swatch / 2);
-        var textRect = new HudRect(swatchRect.X1 + gap, mid - TextSize * u / 2, box.X1 - pad, mid + TextSize * u / 2);
+        var textRect = new HudRect(swatchRect.X1 + gap, mid - TextSize * u / 2, Math.Max(swatchRect.X1 + gap, box.X1 - pad), mid + TextSize * u / 2);
         return new(box, swatchRect, textRect);
     }
 
@@ -119,7 +119,7 @@ public static class TerrainSampleHud
     public static void DrawSampleBanner(RenderDraw d, float width, float u, SampledMaterialNotice notice, float alpha,
         UiImage? icon, bool toastShowing)
     {
-        if (u <= 0 || !float.IsFinite(u) || alpha <= 0) return;
+        if (width <= 0 || !float.IsFinite(width) || u <= 0 || !float.IsFinite(u) || alpha <= 0 || !float.IsFinite(alpha)) return;
         string text = notice.BannerText;
         float textW = d.MeasureText(text, TextSize * u).Width;
         var lay = LayBanner(width, u, textW, toastShowing);
@@ -139,7 +139,11 @@ public static class TerrainSampleHud
 
     private static string FitText(RenderDraw draw, string text, float size, float width)
     {
-        while (text.Length > 0 && draw.MeasureText(text, size).Width > width) text = text[..^1];
+        while (text.Length > 0 && draw.MeasureText(text, size).Width > width)
+        {
+            text = text[..^1];
+            if (text.Length > 0 && char.IsHighSurrogate(text[^1])) text = text[..^1];
+        }
         return text;
     }
 
