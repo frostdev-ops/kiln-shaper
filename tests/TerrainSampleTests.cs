@@ -825,10 +825,10 @@ public sealed class TerrainSampleTests
             Assert.False(rig.Client.TerrainSample.Holding);
             Assert.Equal(2, rig.Transport.Sent.Count(r => r.Op == BrushSampleKeys.OperationId));
 
-            // 3. Rebind to Shift+WheelUp: wheel notch samples and releases in one tap.
-            Assert.True(KeyBindings.Rebind(binding.Id, "Shift+WheelUp"));
+            // 3. Rebind to Shift+Alt+WheelUp (non-colliding wheel chord): wheel notch samples and releases in one tap.
+            Assert.True(KeyBindings.Rebind(binding.Id, "Shift+Alt+WheelUp"));
             rig.Tick();
-            rig.Input.Wheel(1, KeyMods.Shift);
+            rig.Input.Wheel(1, KeyMods.Shift | KeyMods.Alt);
             Assert.False(rig.Client.TerrainSample.Holding);
             Assert.Equal(3, rig.Transport.Sent.Count(r => r.Op == BrushSampleKeys.OperationId));
 
@@ -880,12 +880,22 @@ public sealed class TerrainSampleTests
             Assert.Equal("7", paintTool.Settings["radius"]);
             Assert.Equal("0.6", paintTool.Settings["strength"]);
 
-            // From Fill + Air -> clears Air and arms Paint.
+            // From Fill + Air and Fill + Water -> clears Air/Water and arms Paint.
             rig.Panel.Choose("fill", "fill.set");
             rig.Panel.PickAir();
+            Assert.True(rig.Panel.AirChosen);
             SampleMaterial(9, "Stone", 77);
+            Assert.False(rig.Panel.AirChosen);
             Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
             Assert.Equal("9", Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Settings["material"]);
+
+            rig.Panel.Choose("fill", "fill.set");
+            rig.Panel.PickWater();
+            Assert.True(rig.Panel.WaterChosen);
+            SampleMaterial(12, "Limestone", 88);
+            Assert.False(rig.Panel.WaterChosen);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal("12", Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Settings["material"]);
 
             // From Shapes with active preview -> drops preview and arms Paint.
             rig.Panel.Choose("shapes", "shapes.sphere");
@@ -911,9 +921,10 @@ public sealed class TerrainSampleTests
 
             // From a client feature tool (e.g. Props/Curve) -> deselects feature and arms Paint.
             rig.Panel.Disarm();
+            int beforeDeselect = feature.DeselectCalls;
             feature.Active = true;
             SampleMaterial(12, "Limestone", 88);
-            Assert.Equal(1, feature.DeselectCalls);
+            Assert.Equal(beforeDeselect + 1, feature.DeselectCalls);
             Assert.False(feature.Active);
             Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
         });
@@ -1033,15 +1044,24 @@ public sealed class TerrainSampleTests
         var entry = Assert.Single(rig.World.History(owner));
         Assert.Equal("Paint", entry.Label);
 
-        // Step 3: One undo restores all 4 dabs at once; one redo reapplies all 4 dabs at once.
+        // Step 3: Where undo is enabled, one undo restores all 4 dabs at once and one redo reapplies them.
+        // Survival material costs intentionally disable undo/redo while still grouping the stroke into one transaction.
         var undone = await rig.Run("undo");
-        Assert.True(undone.Ok, undone.Text);
-        Assert.Equal(before, Snapshot());
-        Assert.Empty(rig.World.History(owner));
+        if (survival)
+        {
+            Assert.False(undone.Ok);
+            Assert.Contains("survival", undone.Text, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            Assert.True(undone.Ok, undone.Text);
+            Assert.Equal(before, Snapshot());
+            Assert.Empty(rig.World.History(owner));
 
-        var redone = await rig.Run("redo");
-        Assert.True(redone.Ok, redone.Text);
-        Assert.Equal(after, Snapshot());
+            var redone = await rig.Run("redo");
+            Assert.True(redone.Ok, redone.Text);
+            Assert.Equal(after, Snapshot());
+        }
     }
 
     [Fact]
