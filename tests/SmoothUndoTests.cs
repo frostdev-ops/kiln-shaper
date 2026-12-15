@@ -52,6 +52,44 @@ public sealed class SmoothUndoTests
     private string Owner => ShaperCaller.OwnerOf(Player);
 
     [Theory]
+    [InlineData("area")]
+    [InlineData("none")]
+    [InlineData("smooth")]
+    public async Task Smooth_moves_fill_into_a_dip_and_history_restores_both_ends(string tool)
+    {
+        var peak = new CellPos(0, 0, 0);
+        var dip = new CellPos(1, -1, 0);
+        world.Cells[dip] = Voxel.Of(5, 0);
+        var before = Snapshot();
+        if (tool == "area")
+        {
+            Assert.True((await Run("pos1", RequestFlags.None, "-3,-3,-3")).Ok);
+            Assert.True((await Run("pos2", RequestFlags.None, "3,2,3")).Ok);
+            Assert.True((await Run("smooth", RequestFlags.None, "strength=.5", "material=9")).Ok);
+        }
+        else
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var dab = await Run("brush", RequestFlags.None, "kind=smooth", "at=0,0,0", "size=3",
+                    "strength=.5", "material=9", $"falloff={tool}", "stroke=12");
+                Assert.True(dab.Ok, dab.Text);
+            }
+            Assert.True((await End()).Ok);
+        }
+        var after = Snapshot();
+        Assert.True(after[peak].Fill < before[peak].Fill);
+        Assert.True(after[dip].Fill > 0);
+        Assert.Equal(9, after[dip].Material);
+        Assert.Equal(before.Values.Sum(v => v.Fill), after.Values.Sum(v => v.Fill));
+        Assert.Single(world.History(Owner));
+        Assert.True((await Run("undo")).Ok);
+        Assert.Equal(before, Snapshot());
+        Assert.True((await Run("redo")).Ok);
+        Assert.Equal(after, Snapshot());
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task One_undo_restores_a_whole_smooth_stroke_and_redo_reapplies_it(bool patches)
@@ -250,6 +288,12 @@ public sealed class SmoothUndoTests
         for (int z = -25; z <= 25; z++)
         for (int x = -25; x <= 25; x++)
         for (int y = -3; y < 0; y++) world.Cells[new(x, y, z)] = Voxel.Of(5);
+        // Put peaks in several chunks. A clean plane no longer generates writes to pause between.
+        for (int z = -20; z <= 20; z += 5)
+        for (int x = -20; x <= 20; x += 5) world.Cells[new(x, 0, z)] = Voxel.Of(5);
+        // A single surface layer can fit in the 64-block tick allowance. Hold the next block
+        // after the first actual write so the cancellation point is deterministic.
+        world.NotLoaded = _ => world.PatchSets.Any(s => s.Applied.Count > 0);
         settings.EditChunksPerTick = 1;
         settings.EditMsPerTick = 50;
         var before = Snapshot();
@@ -268,6 +312,7 @@ public sealed class SmoothUndoTests
         Assert.Equal(RefusalCode.Busy, busy.Code);
         Assert.True(pipe.Cancel(Player, 0));
         Assert.Equal(1, Assert.Single(world.Groups).Commits);
+        world.NotLoaded = null;
         resume.SetResult();
         var partial = await running;
         Assert.True(partial.Ok, partial.Text);

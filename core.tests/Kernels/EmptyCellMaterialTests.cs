@@ -183,6 +183,10 @@ public class EmptyCellMaterialTests
         // Ground as the game leaves it: the empty cell right above the surface carries the surface material.
         var ramp = Ramp(RevelwoodDirt, RevelwoodDirt);
         var area = Selection.Cuboid(new(-3, -3, -3, 7, 7, 7));
+        // The radius-2.5 brush is entirely inside the level, fill-130 part of the ramp. Give it
+        // a real bump so the follow-up repair is checked after a change, without eroding a plane.
+        if (edit is "smooth" or "smooth-brush")
+            ramp = ramp.Apply([new CellChange(default, ramp[default], Cell.Of(RevelwoodDirt))]);
         var pattern = new SinglePattern(RevelwoodDirt);
         Assert.Empty(EditOperations.RepairGround(ramp, area, CellMask.All));
         BrushStroke Brush(BrushKind kind) => new(kind, new(0, 0, 0), 2.5, strength, FlattenY: -1, Seed: 3);

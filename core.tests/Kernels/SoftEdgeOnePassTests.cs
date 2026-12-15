@@ -38,12 +38,14 @@ public class SoftEdgeOnePassTests
     {
         var selection = KilnShaper.Core.Selections.Selection.Sphere(stroke.Center, stroke.Radius);
         var weight = Weights(stroke, falloff);
+        // The two ends of a Smooth transfer share the smaller weight and must both be editable.
+        double Neighbor(CellPos p, Cell c) => selection.Contains(p) && mask.Matches(volume, p, c) ? weight(p) : 0;
         var changes = new List<CellChange>();
         foreach (var p in selection.Cells(volume.Bounds))
         {
             var before = volume[p];
             if (!mask.Matches(volume, p, before) || weight(p) <= 0) continue;
-            var after = BrushOperations.Sample(volume, pattern, stroke, weight(p), p, before);
+            var after = BrushOperations.Sample(volume, pattern, stroke, weight(p), p, before, Neighbor);
             if (before != after) changes.Add(new(p, before, after));
         }
         var proposed = volume.Apply(changes);

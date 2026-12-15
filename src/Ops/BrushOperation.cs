@@ -309,9 +309,8 @@ public sealed class BrushOperation : ShaperOperation
         }
     }
 
-    // Soft edges: each cell gets the kernel's own rule at its weighted strength, on the original immutable volume (Smooth
-    // never blurs an already blurred neighbor; Flatten keeps the original sample's target height). perf-mod: one pass
-    // (core's strength-per-cell Stroke), the same changes in the same order as asking the kernel again at every cell.
+    // Soft edges: each sample uses the original immutable volume. Smooth pairs both ends at the weaker weight.
+    // Flatten keeps the original sample's target height. One pass, in the same order as the uniform stroke.
     private static List<SCellChange> Stroke(SCellVolume volume, CellMask mask, ICellPattern pattern, BrushStroke stroke, string falloff)
     {
         if (falloff == "none" || stroke.Radius == 0) return BrushOperations.Stroke(volume, mask, pattern, stroke);

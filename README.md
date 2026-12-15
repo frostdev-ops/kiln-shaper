@@ -69,6 +69,12 @@ Pick **Ground** in the tool ring, choose **Raise, Dig, Smooth, Level, Paint** or
 shaping**, and hold left click on the ground. Shift and the wheel change the size, Alt and the wheel the strength, and
 the edge can be firm, fading or soft. Brushes shape while you hold the button: there's no Enter step.
 
+**Smooth** and **Smooth area** leave level ground alone. They move fill from bumps into supported dips.
+Select both sides of a step and let the brush cover the low spot too. Both ends have to pass the mask.
+A soft edge slows the transfer at the weaker end. A tall cliff or an isolated spike can stop changing
+before it disappears, to keep the surface intact. Use Level for a flat cut. Smoothing still clears loose
+bits and thin patches left in the air by older versions.
+
 ### Copy and paste
 
 <p align="center"><img src="docs/readme/copy-and-paste.webp" alt="A cottage is copied from one hill and its copy appears in green on the next" width="100%"></p>

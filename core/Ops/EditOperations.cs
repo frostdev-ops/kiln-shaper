@@ -76,51 +76,26 @@ public static class EditOperations
             return Cell.Air;
         });
     }
-    /// <summary>One seven-point terrain-fill blur, including the original cell. Buildings remain unchanged and do not
-    /// contribute terrain fill. Newly occupied terrain takes the pattern material. Strength is 0–1.</summary>
+    /// <summary>One balanced smoothing pass across the selected ground. Existing terrain keeps its material.
+    /// New terrain takes the pattern, and buildings neither give nor receive fill. Strength is 0–1.</summary>
     public static List<CellChange> Smooth(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, double strength = 1)
     {
         ValidateStrength(strength); ArgumentNullException.ThrowIfNull(pattern);
         if (strength == 0) return [];
-        return ComputeTerrain(volume, selection, mask, (p, c) => SmoothCell(volume, pattern, strength, p, c));
+        Func<CellPos, Cell, double> weight = (p, c) => selection.Contains(p) && mask.Matches(volume, p, c) ? strength : 0;
+        return ComputeTerrain(volume, selection, mask, (p, c) => SmoothCell(volume, pattern, strength, p, c, weight));
     }
-    /// <summary>One cell of <see cref="Smooth"/>.</summary>
-    internal static Cell SmoothCell(CellVolume volume, ICellPattern pattern, double strength, CellPos p, Cell c)
+
+    /// <summary>One sample of <see cref="Smooth"/>. The other endpoint of a transfer must also be editable.</summary>
+    internal static Cell SmoothCell(CellVolume volume, ICellPattern pattern, double strength, CellPos p, Cell c,
+        Func<CellPos, Cell, double>? weight = null)
     {
         if (c.Class == MaterialClass.Block || strength == 0) return c;
-        int sum = c.Class == MaterialClass.Terrain ? c.Fill : 0;
-        int solidFaces = 0, solidFacesInBrick = 0;
-        int bx = p.X >> 3, by = p.Y >> 3, bz = p.Z >> 3;
-        foreach (var d in Faces.Neighbors)
-        {
-            var n = volume.GetOrAir(p, d);
-            if (n.Class == MaterialClass.Terrain)
-            {
-                sum += n.Fill;
-                if (n.Fill >= 128)
-                {
-                    solidFaces++;
-                    if (p.TryOffset(d, out var np) && (np.X >> 3) == bx && (np.Y >> 3) == by && (np.Z >> 3) == bz)
-                        solidFacesInBrick++;
-                }
-            }
-        }
-        int oldFill = c.IsAir ? 0 : c.Fill;
-        double target = sum / 7.0;
-        if (oldFill == 0)
-        {
-            if (solidFaces <= 1 || strength < 0.01) return c;
-            if ((int)Math.Round(target * strength, MidpointRounding.AwayFromZero) <= 0) return c;
-        }
-        else if (oldFill < 128 && (solidFaces <= 1 || solidFacesInBrick == 0))
-        {
-            target = 0;
-        }
-        byte fill = Approach(oldFill, target, strength);
-        if (oldFill == 0 && fill < 128 && solidFacesInBrick == 0) return c;
-        if (fill == 0) return c.IsAir ? c : Cell.Air;
-        byte material = c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material;
-        return Cell.Of(material, fill);
+        int old = c.IsAir ? 0 : c.Fill;
+        int fill = SurfaceFlow.Fill(volume, p, old, strength, weight);
+        if (fill == old) return c;
+        if (fill == 0) return Cell.Air;
+        return Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, (byte)fill);
     }
     /// <summary>Levels terrain to the top of targetY: fills below it and clears above, preserving building occupancy and paint.
     /// Existing terrain keeps its material. Newly filled cells use a terrain pattern.</summary>

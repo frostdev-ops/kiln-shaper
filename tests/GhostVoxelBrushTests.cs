@@ -93,6 +93,9 @@ public sealed class GhostVoxelBrushTests
         for (int z = 8; z <= 15; z++)
         for (int x = 8; x <= 15; x++)
             world.Cells[new CellPos(x, 8, z)] = Voxel.Of(Stone, 36);
+        // Keep all three dabs active after the haze is gone, without putting visible matter in
+        // the ghost-only brick. The clean cliff cannot bleed into the empty brick any longer.
+        world.Cells[new(5, 16, 8)] = Voxel.Of(Stone);
 
         var registry = new OperationRegistry();
         var settings = new ShaperServerSettings();
@@ -113,6 +116,9 @@ public sealed class GhostVoxelBrushTests
             Assert.True(outcome.Ok, outcome.Text);
         }
 
+        Assert.Equal(0, world.Cells.GetValueOrDefault(new(8, 8, 8)).Fill);
+        Assert.Equal(255, world.Cells[new(8, 7, 8)].Fill);
+        Assert.True(world.Cells[new(5, 16, 8)].Fill < 255);
         Assert.True((await pipe.Submit(new ShaperCaller(root, "root"),
             new ShaperRequest(10, "pos1", null, new ShaperArgs().Set("pos", "0,0,0"), RequestFlags.None))).Ok);
         Assert.True((await pipe.Submit(new ShaperCaller(root, "root"),

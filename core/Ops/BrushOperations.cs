@@ -57,14 +57,15 @@ public static class BrushOperations
         ArgumentNullException.ThrowIfNull(strengthAt);
         var selection = Check(pattern, stroke);
         if (stroke.Strength == 0) return [];
+        Func<CellPos, Cell, double> weight = (p, c) => selection.Contains(p) && mask.Matches(volume, p, c) ? strengthAt(p) : 0;
         Cell Transform(CellPos p, Cell c)
         {
-            // A cell the full-strength sample leaves alone stays at any strength; asking first keeps the full sample's refusals.
-            if (Sample(volume, pattern, stroke, 1, p, c) == c) return c;
+            // A Smooth transfer uses the weaker endpoint, so its net change can differ even when full-strength flows cancel.
+            if (stroke.Kind != BrushKind.Smooth && Sample(volume, pattern, stroke, 1, p, c) == c) return c;
             double strength = strengthAt(p);
             if (!(strength > 0)) return c;
             EditOperations.ValidateStrength(strength);
-            return Sample(volume, pattern, stroke, strength, p, c);
+            return Sample(volume, pattern, stroke, strength, p, c, weight);
         }
         return stroke.Kind is BrushKind.Add or BrushKind.Paint or BrushKind.Replace
             ? EditOperations.Compute(volume, selection, mask, Transform)
@@ -82,7 +83,8 @@ public static class BrushOperations
     }
 
     /// <summary>One cell of a brush sample at <paramref name="strength"/>: the rule every brush kind applies to a cell.</summary>
-    internal static Cell Sample(CellVolume volume, ICellPattern pattern, BrushStroke stroke, double strength, CellPos p, Cell c)
+    internal static Cell Sample(CellVolume volume, ICellPattern pattern, BrushStroke stroke, double strength, CellPos p, Cell c,
+        Func<CellPos, Cell, double>? weight = null)
     {
         bool Covered() => strength == 1 || (WeightedPattern.CoordinateHash(p, stroke.Seed) >> 11) * (1.0 / (1UL << 53)) < strength;
         switch (stroke.Kind)
@@ -110,7 +112,7 @@ public static class BrushOperations
                 byte material = pattern.Sample(p).Material;
                 return material != 0 && (material >= 128) == (c.Class == MaterialClass.Block) ? c.Repaint(material) : c;
             }
-            case BrushKind.Smooth: return EditOperations.SmoothCell(volume, pattern, strength, p, c);
+            case BrushKind.Smooth: return EditOperations.SmoothCell(volume, pattern, strength, p, c, weight);
             case BrushKind.Flatten: return EditOperations.FlattenCell(pattern, stroke.FlattenY ?? stroke.Center.Y, strength, p, c);
             default: return c;
         }

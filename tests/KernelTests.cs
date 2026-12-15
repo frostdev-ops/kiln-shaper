@@ -228,6 +228,11 @@ public sealed class KernelTests
         PreviewMatchesApply(await PreviewThenApply("raise", 1, "2"));
         PreviewMatchesApply(await PreviewThenApply("lower", 1, "cells=3"));
         PreviewMatchesApply(await PreviewThenApply("flatten", 1, "height=6"));
+        // The area was just levelled to y=1. Check a real bump instead of expecting flat ground to erode.
+        var flat = await Run("smooth", RequestFlags.Preview, 1, "strength=1");
+        Assert.Equal(RefusalCode.BadArguments, flat.Code);
+        Assert.Contains("would change nothing", flat.Text);
+        world.Cells[new(2, 2, 2)] = Voxel.Of(Dirt);
         PreviewMatchesApply(await PreviewThenApply("smooth", 1, "strength=1"));
         PreviewMatchesApply(await PreviewThenApply("tapestry", 1, $"{Stone}"));
         var dig = await PreviewThenApply("excavate", 1, "ground");

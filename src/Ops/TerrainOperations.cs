@@ -96,7 +96,8 @@ public sealed class ExcavateOperation : KernelOperation
     }
 }
 
-/// <summary><c>smooth [strength]</c>: evens out the ground (0.01–1, default 1). New ground takes the material, else the
+/// <summary><c>smooth [strength]</c>: balances supported surfaces within the mask (0.01–1, default 1).
+/// Slabs read both endpoints from the same snapshot. New ground takes the material, else the
 /// ground that is there most. Buildings stay as they are. With fragments=yes, a repair that keeps the shape: removes only
 /// detached near-empty terrain and resets the material left on empty cells (the ground's below them, else none), without
 /// smoothing or needing a material.</summary>

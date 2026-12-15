@@ -72,14 +72,26 @@ public class OperationTests
     }
 
     [Fact]
-    public void SmoothUsesOriginalSevenPointNeighborhoodAndNeverChangesBuildingPaint()
+    public void SmoothUsesTheOriginalSurfaceAndNeverChangesBuildingPaint()
     {
+        // Suspended samples still decay to round(255/7). Air between them has no floor, so no
+        // unsupported 73-fill bridge is created as it was by the old seven-point blur.
         var v = new CellVolume(new(0, 0, 0, 4, 1, 1), [Cell.Of(1), Cell.Air, Cell.Of(1), Cell.Of(143, 0)]);
         var changes = EditOperations.Smooth(v, Selection.Cuboid(v.Bounds), CellMask.All, Stone);
-        Exact(changes, new CellPos(0, 0, 0), new(1, 0, 0), new(2, 0, 0));
+        Exact(changes, new CellPos(0, 0, 0), new(2, 0, 0));
         Assert.Equal(Cell.Of(1, 36), changes.Single(c => c.Position.X == 0).After);
-        Assert.Equal(Cell.Of(7, 73), changes.Single(c => c.Position.X == 1).After);
         Assert.Equal(Cell.Of(1, 36), changes.Single(c => c.Position.X == 2).After);
+        // With a floor, both crests see the original gap. Each gives round(255/8) to the new material.
+        var supported = new CellVolume(new(0, -1, 0, 5, 2, 1),
+            [Cell.Of(1), Cell.Of(1), Cell.Of(1), Cell.Of(1), Cell.Of(1),
+             Cell.Of(1), Cell.Air, Cell.Of(2), Cell.Of(143, 0), Cell.Of(151, 92)]);
+        var after = supported.Apply(EditOperations.Smooth(supported, Selection.Cuboid(new(0, 0, 0, 5, 1, 1)), CellMask.All, Stone));
+        Assert.Equal(Cell.Of(1, 223), after[new(0, 0, 0)]);
+        Assert.Equal(Cell.Of(7, 64), after[new(1, 0, 0)]);
+        Assert.Equal(Cell.Of(2, 223), after[new(2, 0, 0)]);
+        Assert.Equal(Cell.Of(143, 0), after[new(3, 0, 0)]);
+        Assert.Equal(Cell.Of(151, 92), after[new(4, 0, 0)]);
+        Assert.Equal(Cell.Air, supported[new(1, 0, 0)]);
     }
 
     [Fact]
