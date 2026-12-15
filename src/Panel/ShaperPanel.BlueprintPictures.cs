@@ -40,8 +40,9 @@ public sealed partial class ShaperPanel
         try
         {
             byte[]? png = result.Data.GetInt("count") > 0 ? ShareTransferPages.Decode(result.Data).Bytes : null;
+            bool? hasTerrain = result.Data.Has("hasTerrain") ? result.Data.GetBool("hasTerrain") : null;
             blueprints.SetPreview(key, new(result.Data.GetInt("sizeX"), result.Data.GetInt("sizeY"), result.Data.GetInt("sizeZ")),
-                Math.Max(0, result.Data.GetInt("props")), png is not null && SafePicture(png) ? png : null);
+                Math.Max(0, result.Data.GetInt("props")), png is not null && SafePicture(png) ? png : null, hasTerrain);
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException) { } // old or damaged replies keep the placeholder
         return true;

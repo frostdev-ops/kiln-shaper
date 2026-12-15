@@ -41,7 +41,10 @@ public sealed class SharePullTests
     }
     [Fact] public void Pull_slots_and_byte_budget_stay_bounded_and_a_rate_refusal_preserves_resume()
     {
-        long now = 0; using var pulls = new SharePullStore(() => now); byte[] bytes = new byte[ShareFiles.MaxFileBytes];
+        // Only slightly more than BytesPerSecond (4 MiB) is needed to hit the rate refusal and resume on the next second.
+        // Using ShareFiles.MaxFileBytes (~2 GiB since s8-1218 removed file size caps) allocated ~10-12 GiB across snapshots.
+        long now = 0; using var pulls = new SharePullStore(() => now);
+        byte[] bytes = new byte[ShareTransferStore.BytesPerSecond + ShareTransferPages.PageBytes];
         for (uint player = 1; player <= ShareTransferStore.MaxActive; player++) pulls.Begin(player, "token", bytes);
         Assert.Throws<InvalidDataException>(() => pulls.Begin(5, "token", bytes));
         int offset = 0;

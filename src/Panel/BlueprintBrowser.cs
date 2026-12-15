@@ -20,6 +20,18 @@ public sealed record BlueprintCard(string Key, BlueprintSource Source, string Na
     public string? ServerName { get; init; }
     public byte[]? ThumbnailPng { get; init; }
     public string PictureKey { get; init; } = "";
+    public string? AuthorId { get; init; }
+    public bool? HasTerrain { get; init; }
+    public string? CrucibleState { get; init; }
+    public string? Sha256 { get; init; }
+    public DateTimeOffset? UpdatedUtc { get; init; }
+    public BlueprintLocalMatchKind LocalMatch { get; init; }
+    public string? LocalMatchPath { get; init; }
+    public bool IsLocallyEdited { get; init; }
+    public bool HasPublicAttribution => !string.IsNullOrWhiteSpace(Author) &&
+        !string.Equals(Author.Trim(), "Anonymous", StringComparison.OrdinalIgnoreCase);
+    public bool IsUnavailable => ShareGalleryClient.IsUnavailableState(CrucibleState);
+    public string TerrainText => BlueprintBrowser.TerrainText(HasTerrain);
     public string Badge => Source switch
     {
         BlueprintSource.ThisPc => ShaperLocale.Get("panel.blueprints.source.pc"),
@@ -36,23 +48,34 @@ public sealed class BlueprintBrowser
 {
     public const int PageSize = 6, MaxSearch = 100;
     private IReadOnlyList<BlueprintCard> local = [], copies = [], library = [], gallery = [];
+    private IReadOnlyList<SchematicLibraryEntry> localEntries = [];
+    private IReadOnlyList<ShareGalleryEntry> galleryEntries = [];
+    private ShareGalleryEntry? lookupEntry;
+    private BlueprintCard? lookupCard;
     private int page;
     private string? selected;
-    private readonly Dictionary<string, (SchematicSize Size, int Props, byte[]? Png, string Key)> previews = [];
+    private readonly Dictionary<string, (SchematicSize Size, int Props, byte[]? Png, string Key, bool? HasTerrain)> previews = [];
 
     public void ClearPreviews() => previews.Clear();
-    public void SetPreview(string key, SchematicSize size, int props, byte[]? png)
+    public void SetPreview(string key, SchematicSize size, int props, byte[]? png) => SetPreview(key, size, props, png, null);
+    public void SetPreview(string key, SchematicSize size, int props, byte[]? png, bool? hasTerrain)
     {
         if (size.X <= 0 || size.Y <= 0 || size.Z <= 0 || (long)size.X * size.Y > long.MaxValue / 2 / size.Z)
             throw new ArgumentException("Invalid blueprint dimensions.");
         if (previews.Count >= 192) previews.Clear();
-        previews[key] = (size, props, png, png is null ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)));
+        previews[key] = (size, props, png, png is null ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)), hasTerrain);
     }
     private BlueprintCard WithPreview(BlueprintCard card) => previews.TryGetValue(card.Key, out var p)
-        ? card with { Size = SizeText(p.Size), Props = PropsText(p.Props), ThumbnailPng = p.Png, PictureKey = p.Key }
+        ? card with { Size = SizeText(p.Size), Props = PropsText(p.Props), ThumbnailPng = p.Png, PictureKey = p.Key, HasTerrain = p.HasTerrain ?? card.HasTerrain }
         : card;
     public BlueprintTab Tab { get; set; }
     public string Search { get; private set; } = "";
+    public string? TagFilter { get; private set; }
+    public string? BuilderFilter { get; private set; }
+    public string? BuilderIdFilter { get; private set; }
+    public bool HasMoreGallery { get; private set; }
+    public BlueprintCard? LookupCard => lookupCard;
+    public ShareGalleryEntry? LookupEntry => lookupEntry;
 
     /// <summary>True when the term changed (trimmed, at most <see cref="MaxSearch"/> characters).</summary>
     public bool SetSearch(string text)
@@ -64,8 +87,87 @@ public sealed class BlueprintBrowser
         return true;
     }
 
-    public void SetLocal(IEnumerable<SchematicLibraryEntry> entries) => local = entries.Select(e => new BlueprintCard("pc:" + e.Path, BlueprintSource.ThisPc,
-        e.Name, e.Author, SizeText(e.Size), PropsText(e.PropCount), e.Tags, e.ModifiedUtc.Ticks) { Local = e, ThumbnailPng = e.ThumbnailPng }).OrderByDescending(c => c.Newest).ToArray();
+    /// <summary>Filters by one allowed Crucible tag (null clears the tag filter). True when changed.</summary>
+    public bool SetTagFilter(string? tag)
+    {
+        string? normalized = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim().ToLowerInvariant();
+        if (normalized is not null && !ShareGalleryClient.AllowedTags.Contains(normalized)) return false;
+        if (string.Equals(normalized, TagFilter, StringComparison.Ordinal)) return false;
+        TagFilter = normalized; page = 0;
+        return true;
+    }
+
+    /// <summary>Filters by a public builder name (and optional Crucible author id). Anonymous or empty clears it.</summary>
+    public bool SetBuilderFilter(string? builder, string? builderId = null)
+    {
+        string? normalized = string.IsNullOrWhiteSpace(builder) ? null : builder.Trim();
+        if (normalized is not null && string.Equals(normalized, "Anonymous", StringComparison.OrdinalIgnoreCase))
+            normalized = null;
+        if (normalized is not null && normalized.Length > MaxSearch) normalized = normalized[..MaxSearch];
+        string? normalizedId = normalized is null || string.IsNullOrWhiteSpace(builderId) ? null : builderId.Trim();
+        if (normalizedId is not null && normalizedId.Length > MaxSearch) normalizedId = normalizedId[..MaxSearch];
+        if (string.Equals(normalized, BuilderFilter, StringComparison.Ordinal) &&
+            string.Equals(normalizedId, BuilderIdFilter, StringComparison.Ordinal)) return false;
+        BuilderFilter = normalized;
+        BuilderIdFilter = normalizedId;
+        page = 0;
+        return true;
+    }
+
+    /// <summary>Clears search text, tag filter, builder filter and pinned direct lookup.</summary>
+    public bool ClearFilters()
+    {
+        bool changed = Search.Length > 0 || TagFilter is not null || BuilderFilter is not null || BuilderIdFilter is not null || lookupCard is not null;
+        Search = "";
+        TagFilter = null;
+        BuilderFilter = null;
+        BuilderIdFilter = null;
+        lookupEntry = null;
+        lookupCard = null;
+        page = 0;
+        return changed;
+    }
+
+    /// <summary>Search text sent to Crucible's ?q= parameter, combining free-text search and active builder navigation.</summary>
+    public string EffectiveGalleryQuery
+    {
+        get
+        {
+            if (BuilderFilter is null) return Search;
+            if (Search.Length == 0) return BuilderFilter;
+            if (Search.Contains(BuilderFilter, StringComparison.OrdinalIgnoreCase)) return Search;
+            string combined = Search + " " + BuilderFilter;
+            return combined.Length > MaxSearch ? combined[..MaxSearch] : combined;
+        }
+    }
+
+    public void SetLocal(IEnumerable<SchematicLibraryEntry> entries) => SetLocal(entries, null);
+
+    public void SetLocal(IEnumerable<SchematicLibraryEntry> entries, BlueprintLocalIndex? index)
+    {
+        localEntries = entries.ToArray();
+        local = localEntries.Select(e =>
+        {
+            var info = index?.Inspect(e);
+            string author = !string.IsNullOrWhiteSpace(e.Author) ? e.Author : info?.Provenance?.Author ?? "";
+            string? code = info?.SourceCode;
+            if (code is null && ShareGalleryClient.TryCode(Path.GetFileNameWithoutExtension(e.Path), out var fileCode))
+                code = fileCode;
+            return new BlueprintCard("pc:" + e.Path, BlueprintSource.ThisPc,
+                e.Name, author, SizeText(e.Size), PropsText(e.PropCount), e.Tags, e.ModifiedUtc.Ticks)
+            {
+                Local = e,
+                ThumbnailPng = e.ThumbnailPng,
+                Code = code,
+                AuthorId = info?.Provenance?.AuthorId,
+                HasTerrain = info?.HasTerrain,
+                Sha256 = info?.FileSha256,
+                UpdatedUtc = info?.Provenance?.UpdatedUtc,
+                IsLocallyEdited = info?.IsLocallyEdited ?? false,
+            };
+        }).OrderByDescending(c => c.Newest).ToArray();
+        if (index is not null) RefreshGalleryMatches(index);
+    }
 
     public void SetServer(bool serverLibrary, IEnumerable<BlueprintServerRow> rows)
     {
@@ -75,22 +177,120 @@ public sealed class BlueprintBrowser
         if (serverLibrary) library = cards; else copies = cards;
     }
 
-    public void SetGallery(IEnumerable<ShareGalleryEntry> entries) => gallery = entries.Select(e => new BlueprintCard("code:" + e.Code, BlueprintSource.Gallery,
-        e.Name, e.Author, SizeText(e.Size), PropsText(e.PropCount), e.Tags, 0) { Code = e.Code }).ToArray();
+    public void SetGallery(IEnumerable<ShareGalleryEntry> entries) => SetGallery(entries, false, null);
+
+    public void SetGallery(IEnumerable<ShareGalleryEntry> entries, bool hasMore, BlueprintLocalIndex? index = null)
+    {
+        galleryEntries = entries.ToArray();
+        HasMoreGallery = hasMore;
+        gallery = galleryEntries.Select(e => BuildGalleryCard(e, index)).ToArray();
+        if (lookupEntry is not null && index is not null) lookupCard = BuildGalleryCard(lookupEntry, index);
+    }
+
+    /// <summary>Pins or clears a direct Crucible code lookup result so unlisted or paged entries inspect immediately.</summary>
+    public void SetLookup(ShareGalleryEntry? entry, BlueprintLocalIndex? index = null)
+    {
+        lookupEntry = entry;
+        lookupCard = entry is null ? null : BuildGalleryCard(entry, index);
+    }
+
+    public ShareGalleryEntry? FindGalleryEntry(string code)
+    {
+        if (lookupEntry is not null && string.Equals(lookupEntry.Code, code, StringComparison.OrdinalIgnoreCase))
+            return lookupEntry;
+        return galleryEntries.FirstOrDefault(e => string.Equals(e.Code, code, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void RefreshGalleryMatches(BlueprintLocalIndex index)
+    {
+        if (galleryEntries.Count > 0) gallery = galleryEntries.Select(e => BuildGalleryCard(e, index)).ToArray();
+        if (lookupEntry is not null) lookupCard = BuildGalleryCard(lookupEntry, index);
+    }
+
+    private BlueprintCard BuildGalleryCard(ShareGalleryEntry entry, BlueprintLocalIndex? index)
+    {
+        var match = index is not null && localEntries.Count > 0 ? index.Match(entry, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
+        bool? hasTerrain = entry.HasTerrain ?? (match.Kind == BlueprintLocalMatchKind.SameVersion ? match.FileInfo?.HasTerrain : null);
+        return new BlueprintCard("code:" + entry.Code, BlueprintSource.Gallery,
+            entry.Name, entry.Author, SizeText(entry.Size), PropsText(entry.PropCount), entry.Tags, 0)
+        {
+            Code = entry.Code,
+            AuthorId = entry.AuthorId,
+            HasTerrain = hasTerrain,
+            CrucibleState = entry.State,
+            Sha256 = entry.Sha256,
+            UpdatedUtc = entry.Updated,
+            LocalMatch = match.Kind,
+            LocalMatchPath = match.Entry?.Path,
+            IsLocallyEdited = match.Kind == BlueprintLocalMatchKind.LocallyEdited,
+        };
+    }
 
     public static string SizeText(SchematicSize size) => ShaperLocale.Get("panel.blueprints.size", size.X, size.Y, size.Z);
+    public static string TerrainText(bool? hasTerrain) => hasTerrain switch
+    {
+        true => ShaperLocale.Get("panel.blueprints.terrain_yes"),
+        false => ShaperLocale.Get("panel.blueprints.terrain_no"),
+        null => ShaperLocale.Get("panel.blueprints.terrain_unknown"),
+    };
+    public static string AttributionText(BlueprintCard card) => card.Author.Length > 0
+        ? ShaperLocale.Get("panel.blueprints.by", card.Badge, card.Author)
+        : ShaperLocale.Get("panel.blueprints.author_unknown", card.Badge);
+    public static string PropsDisplay(BlueprintCard card) => card.Props.Length > 0
+        ? card.Props
+        : ShaperLocale.Get("panel.blueprints.props_unknown");
+    public static string? LocalStatusText(BlueprintCard card) => card.Source switch
+    {
+        BlueprintSource.Gallery => card.LocalMatch switch
+        {
+            BlueprintLocalMatchKind.SameVersion or BlueprintLocalMatchKind.SameCodeUnverified => ShaperLocale.Get("panel.blueprints.local_same_version"),
+            BlueprintLocalMatchKind.RemoteChanged => ShaperLocale.Get("panel.blueprints.local_remote_changed"),
+            BlueprintLocalMatchKind.LocallyEdited => ShaperLocale.Get("panel.blueprints.local_edited"),
+            _ => null,
+        },
+        BlueprintSource.ThisPc when card.IsLocallyEdited => ShaperLocale.Get("panel.blueprints.local_edited"),
+        BlueprintSource.ThisPc when card.Code is { Length: > 0 } code => ShaperLocale.Get("panel.blueprints.local_from_code", code),
+        _ => null,
+    };
     private static string PropsText(int props) => props switch { <= 0 => ShaperLocale.Get("panel.blueprints.props_none"), 1 => ShaperLocale.Get("panel.blueprints.props_one"), _ => ShaperLocale.Get("panel.blueprints.props", props) };
 
-    private bool Matches(BlueprintCard c) => Search.Length == 0 || c.Source == BlueprintSource.Gallery ||
-        c.Name.Contains(Search, StringComparison.CurrentCultureIgnoreCase) || c.Author.Contains(Search, StringComparison.CurrentCultureIgnoreCase) ||
-        c.Tags.Any(t => t.Contains(Search, StringComparison.CurrentCultureIgnoreCase));
+    private bool Matches(BlueprintCard c)
+    {
+        if (lookupCard is not null && c.Key == lookupCard.Key) return true;
+        if (TagFilter is not null && !c.Tags.Contains(TagFilter, StringComparer.OrdinalIgnoreCase)) return false;
+        if (BuilderFilter is not null)
+        {
+            bool builderMatch = BuilderIdFilter is not null && !string.IsNullOrEmpty(c.AuthorId)
+                ? string.Equals(c.AuthorId, BuilderIdFilter, StringComparison.Ordinal)
+                : string.Equals(c.Author, BuilderFilter, StringComparison.OrdinalIgnoreCase);
+            if (!builderMatch) return false;
+        }
+        if (Search.Length == 0 || c.Source == BlueprintSource.Gallery) return true;
+        if (c.Name.Contains(Search, StringComparison.CurrentCultureIgnoreCase) ||
+            c.Author.Contains(Search, StringComparison.CurrentCultureIgnoreCase) ||
+            c.Tags.Any(t => t.Contains(Search, StringComparison.CurrentCultureIgnoreCase)))
+            return true;
+        if (c.Code is { Length: > 0 } code)
+        {
+            if (code.Contains(Search, StringComparison.OrdinalIgnoreCase)) return true;
+            if (ShareGalleryClient.TryCode(Search, out var canonical) && string.Equals(code, canonical, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private IEnumerable<BlueprintCard> GalleryWithLookup()
+    {
+        if (lookupCard is null) return gallery;
+        return new[] { lookupCard }.Concat(gallery.Where(c => c.Key != lookupCard.Key));
+    }
 
     private IEnumerable<BlueprintCard> Of(BlueprintTab tab) => tab switch
     {
         BlueprintTab.Mine => local.Concat(copies),
         BlueprintTab.ThisServer => library,
-        BlueprintTab.Gallery => gallery,
-        _ => local.Concat(copies).Concat(library).Concat(gallery),
+        BlueprintTab.Gallery => GalleryWithLookup(),
+        _ => local.Concat(copies).Concat(library).Concat(GalleryWithLookup()),
     };
 
     public IReadOnlyList<BlueprintCard> Items => Of(Tab).Where(Matches).Select(WithPreview).ToArray();
@@ -100,6 +300,13 @@ public sealed class BlueprintBrowser
     public IReadOnlyList<BlueprintCard> PageItems => Items.Skip(Page * PageSize).Take(PageSize).ToArray();
     public BlueprintCard? Selected => selected is null ? null : Items.FirstOrDefault(c => c.Key == selected);
     public void Select(string? key) => selected = key;
+
+    /// <summary>True when the server grant allows placing this blueprint (connected, CanUse, Clipboard tab for paste,
+    /// Import for local PC/Crucible blueprints, and not unavailable on Crucible).</summary>
+    public static bool CanPlace(BlueprintCard card, ShaperGrant grant, bool connected) =>
+        connected && grant.CanUse && (grant.Tabs & ShaperTabs.Clipboard) != 0 &&
+        !card.IsUnavailable &&
+        (card.Source is not (BlueprintSource.ThisPc or BlueprintSource.Gallery) || grant.Import);
 
     /// <summary>The detail pane's buttons: Place it first, then what the source allows (UX.md §8).</summary>
     public static IReadOnlyList<BlueprintAction> Actions(BlueprintCard card, ShaperGrant grant) => card.Source switch

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -23,8 +24,31 @@ public sealed class ShareGalleryException(string message, HttpStatusCode? status
 /// <summary>A share Crucible made. Anonymous: shared without a sign-in (link only, removable with its owner key).</summary>
 public sealed record ShareReceipt(string Code, string Message, bool Anonymous = false);
 public sealed record ShareGalleryEntry(string Code, string Name, string Author, SchematicSize Size, int PropCount,
-    IReadOnlyList<string> Tags, long Downloads, string? State = null);
-public sealed record ShareGalleryPage(IReadOnlyList<ShareGalleryEntry> Items, int? NextOffset, IReadOnlyList<string> Tags);
+    IReadOnlyList<string> Tags, long Downloads, string? State = null)
+{
+    /// <summary>Public Crucible author identifier when exposed by the service (null for anonymous or older responses).</summary>
+    public string? AuthorId { get; init; }
+    /// <summary>Lowercase 64-character SHA-256 of the blueprint file when Crucible includes it in metadata.</summary>
+    public string? Sha256 { get; init; }
+    /// <summary>Whether the blueprint includes terrain cells when Crucible reports it (null when unreported).</summary>
+    public bool? HasTerrain { get; init; }
+    /// <summary>Visibility reported by Crucible ("public", "link", "hidden", "removed"), when present.</summary>
+    public string? Visibility { get; init; }
+    /// <summary>Last update timestamp reported by Crucible, when present.</summary>
+    public DateTimeOffset? Updated { get; init; }
+    /// <summary>File byte size reported by Crucible, when present.</summary>
+    public long? Bytes { get; init; }
+    /// <summary>True when Crucible exposes a public, non-anonymous builder name suitable for builder navigation.</summary>
+    public bool HasPublicAttribution => !string.IsNullOrWhiteSpace(Author) &&
+        !string.Equals(Author.Trim(), "Anonymous", StringComparison.OrdinalIgnoreCase);
+}
+public sealed record ShareGalleryPage(IReadOnlyList<ShareGalleryEntry> Items, int? NextOffset, IReadOnlyList<string> Tags)
+{
+    /// <summary>Zero-based item offset of this page (0, 24, 48, ...).</summary>
+    public int Offset { get; init; }
+    /// <summary>Total matching items when Crucible reports a count (null when unreported).</summary>
+    public int? Total { get; init; }
+}
 
 /// <summary>Blueprints on Crucible (Crucible's Blueprints API at <see cref="Api"/>): fixed origin, bounded, timed. The
 /// caller queues it off the game thread. Public reads never use auth. URLs in Crucible's answers are ignored; every
@@ -69,8 +93,11 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
         "link" => ShaperLocale.Get("share.crucible.state.link"),
         "hidden" => ShaperLocale.Get("share.crucible.state.hidden"),
         "removed" => ShaperLocale.Get("share.crucible.state.removed"),
+        "expired" => ShaperLocale.Get("share.crucible.state.expired"),
         _ => null,
     };
+    /// <summary>True when Crucible marks an entry unavailable for download or thumbnail fetches.</summary>
+    public static bool IsUnavailableState(string? state) => state is "hidden" or "removed" or "expired";
 
     public async ValueTask<bool> CanShareAsync(CancellationToken cancel) => await Session(cancel).ConfigureAwait(false) is not null;
     private async ValueTask<string?> Session(CancellationToken cancel)
@@ -153,6 +180,13 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
         return removed;
     }
 
+    /// <summary>Looks up one blueprint on Crucible by its canonical code (listed or link-only). Public read: no auth sent.</summary>
+    public async Task<ShareGalleryEntry> LookupAsync(string code, CancellationToken cancel)
+    {
+        string canonical = Code(code);
+        byte[] bytes = await ReadAsync(HttpMethod.Get, Api + "/" + canonical, null, null, 256 << 10, cancel).ConfigureAwait(false);
+        return ParseSingle(bytes, canonical);
+    }
     /// <summary>Listed blueprints, newest first, <see cref="PageSize"/> at a time (offset = a page start).</summary>
     public async Task<ShareGalleryPage> BrowseAsync(string search, string? tag, int offset, CancellationToken cancel)
     {
@@ -170,34 +204,167 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
     }
     private static string ReadCode(byte[] response)
     {
-        using var json = JsonDocument.Parse(response);
-        return Code(Text(json.RootElement.GetProperty("blueprint").GetProperty("code"), 20));
+        try
+        {
+            using var json = JsonDocument.Parse(response);
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            return Code(Text(json.RootElement.GetProperty("blueprint").GetProperty("code"), 20));
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"), e);
+        }
+    }
+    private static ShareGalleryEntry ParseSingle(byte[] bytes, string expectedCode)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(bytes);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            var target = root.TryGetProperty("blueprint", out var wrapped) ? wrapped : root;
+            var entry = ParseEntry(target);
+            if (!string.Equals(entry.Code, expectedCode, StringComparison.Ordinal))
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            return entry;
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"), e);
+        }
     }
     private static ShareGalleryPage ParsePage(byte[] bytes, int max, int? page)
     {
-        using var json = JsonDocument.Parse(bytes); var root = json.RootElement; var items = root.GetProperty("blueprints");
-        if (items.GetArrayLength() > max) throw new InvalidDataException(ShaperLocale.Get("share.crucible.too_many"));
-        var rows = new List<ShareGalleryEntry>();
-        foreach (var item in items.EnumerateArray())
+        try
         {
-            var size = item.GetProperty("size");
-            if (size.GetArrayLength() != 3) throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_size"));
-            var dimensions = new SchematicSize(size[0].GetInt32(), size[1].GetInt32(), size[2].GetInt32());
-            int props = item.GetProperty("propCount").GetInt32();
-            // s8-1218: no size cap, only a well-formed size (positive axes, a count whose two-byte cells fit a long, as a file's
-            // header must) and object count.
-            if (dimensions.X <= 0 || dimensions.Y <= 0 || dimensions.Z <= 0 || (long)dimensions.X * dimensions.Y > long.MaxValue / 2 / dimensions.Z || props < 0)
-                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_size"));
-            rows.Add(new(Code(Text(item.GetProperty("code"), 20)), Text(item.GetProperty("name"), 100), Text(item.GetProperty("author").GetProperty("name"), 100),
-                dimensions, props, item.GetProperty("tags").EnumerateArray().Take(8).Select(t => Text(t, 40)).ToArray(),
-                Math.Max(0, item.GetProperty("downloads").GetInt64()), item.TryGetProperty("state", out var state) ? Text(state, 20) : null));
+            using var json = JsonDocument.Parse(bytes);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            var items = root.GetProperty("blueprints");
+            if (items.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            if (items.GetArrayLength() > max) throw new InvalidDataException(ShaperLocale.Get("share.crucible.too_many"));
+            var rows = new List<ShareGalleryEntry>();
+            foreach (var item in items.EnumerateArray()) rows.Add(ParseEntry(item));
+            bool hasMore = false;
+            if (root.TryGetProperty("more", out var more) && more.ValueKind != JsonValueKind.Null)
+            {
+                if (more.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+                hasMore = more.ValueKind == JsonValueKind.True;
+            }
+            int? next = page is { } p && p < LastPage && hasMore ? p * PageSize : null;
+            string[] tags = [];
+            if (root.TryGetProperty("tags", out var t) && t.ValueKind != JsonValueKind.Null)
+            {
+                if (t.ValueKind != JsonValueKind.Array)
+                    throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+                tags = t.EnumerateArray().Take(10).Select(v => Text(v, 40)).Where(AllowedTags.Contains).ToArray();
+            }
+            int? total = null;
+            if (root.TryGetProperty("total", out var totalEl) && totalEl.ValueKind != JsonValueKind.Null)
+            {
+                if (totalEl.ValueKind != JsonValueKind.Number || !totalEl.TryGetInt32(out int totalValue) || totalValue < 0)
+                    throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+                total = totalValue;
+            }
+            return new(rows, next, tags) { Offset = page is { } current ? (current - 1) * PageSize : 0, Total = total };
         }
-        int? next = page is { } p && p < LastPage && root.TryGetProperty("more", out var more) && more.ValueKind == JsonValueKind.True ? p * PageSize : null;
-        var tags = root.TryGetProperty("tags", out var t) ? t.EnumerateArray().Take(10).Select(v => Text(v, 40)).Where(AllowedTags.Contains).ToArray() : [];
-        return new(rows, next, tags);
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"), e);
+        }
+    }
+    private static ShareGalleryEntry ParseEntry(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+        var size = item.GetProperty("size");
+        if (size.ValueKind != JsonValueKind.Array || size.GetArrayLength() != 3)
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_size"));
+        var dimensions = new SchematicSize(size[0].GetInt32(), size[1].GetInt32(), size[2].GetInt32());
+        int props = item.GetProperty("propCount").GetInt32();
+        // s8-1218: no size cap, only a well-formed size (positive axes, a count whose two-byte cells fit a long, as a file's
+        // header must) and object count.
+        if (dimensions.X <= 0 || dimensions.Y <= 0 || dimensions.Z <= 0 || (long)dimensions.X * dimensions.Y > long.MaxValue / 2 / dimensions.Z || props < 0)
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_size"));
+        string authorName = "";
+        string? authorId = null;
+        if (item.TryGetProperty("author", out var authorEl) && authorEl.ValueKind != JsonValueKind.Null)
+        {
+            if (authorEl.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            if (authorEl.TryGetProperty("name", out var authorNameEl) && authorNameEl.ValueKind != JsonValueKind.Null)
+                authorName = Text(authorNameEl, 100);
+            if (authorEl.TryGetProperty("id", out var authorIdEl) && authorIdEl.ValueKind != JsonValueKind.Null)
+            {
+                string rawId = Text(authorIdEl, 100);
+                if (rawId.Length > 0) authorId = rawId;
+            }
+        }
+        string[] tags = [];
+        if (item.TryGetProperty("tags", out var tagsEl) && tagsEl.ValueKind != JsonValueKind.Null)
+        {
+            if (tagsEl.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            tags = tagsEl.EnumerateArray().Take(8).Select(t => Text(t, 40)).ToArray();
+        }
+        long downloads = 0;
+        if (item.TryGetProperty("downloads", out var downloadsEl) && downloadsEl.ValueKind != JsonValueKind.Null)
+            downloads = Math.Max(0, downloadsEl.GetInt64());
+        string? state = OptionalText(item, "state", 20);
+        string? visibility = OptionalText(item, "visibility", 20);
+        string? sha256 = OptionalSha256(item, "sha256");
+        bool? hasTerrain = OptionalBool(item, "hasTerrain") ?? OptionalBool(item, "terrain");
+        long? byteLength = null;
+        if (item.TryGetProperty("bytes", out var bytesEl) && bytesEl.ValueKind != JsonValueKind.Null)
+        {
+            if (bytesEl.ValueKind != JsonValueKind.Number || !bytesEl.TryGetInt64(out long rawBytes) || rawBytes < 0)
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            byteLength = rawBytes;
+        }
+        DateTimeOffset? updated = null;
+        if (OptionalText(item, "updated", 64) is { Length: > 0 } updatedText)
+        {
+            if (!DateTimeOffset.TryParse(updatedText, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedUpdated))
+                throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+            updated = parsedUpdated;
+        }
+        return new(Code(Text(item.GetProperty("code"), 20)), Text(item.GetProperty("name"), 100), authorName, dimensions, props, tags, downloads, state)
+        {
+            AuthorId = authorId,
+            Sha256 = sha256,
+            HasTerrain = hasTerrain,
+            Visibility = visibility,
+            Updated = updated,
+            Bytes = byteLength,
+        };
+    }
+    private static string? OptionalText(JsonElement obj, string name, int max)
+    {
+        if (!obj.TryGetProperty(name, out var el) || el.ValueKind == JsonValueKind.Null) return null;
+        return Text(el, max);
+    }
+    private static string? OptionalSha256(JsonElement obj, string name)
+    {
+        if (OptionalText(obj, name, 64) is not { Length: > 0 } raw) return null;
+        if (raw.Length != 64 || raw.Any(c => !char.IsAsciiHexDigit(c)))
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+        return raw.ToLowerInvariant();
+    }
+    private static bool? OptionalBool(JsonElement obj, string name)
+    {
+        if (!obj.TryGetProperty(name, out var el) || el.ValueKind == JsonValueKind.Null) return null;
+        if (el.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_response"));
+        return el.ValueKind == JsonValueKind.True;
     }
     private static string Text(JsonElement element, int max)
     {
+        if (element.ValueKind != JsonValueKind.String) throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_text"));
         string text = element.GetString() ?? "";
         if (text.Length > max || text.Any(char.IsControl)) throw new InvalidDataException(ShaperLocale.Get("share.crucible.bad_text"));
         return text;
@@ -256,6 +423,7 @@ public sealed class ShareGalleryClient(HttpClient http, IShareSessionProvider? s
         "under-review" => ShaperLocale.Get("share.crucible.under_review"),
         "quota" => ShaperLocale.Get("share.crucible.quota"),
         "slow-down" => ShaperLocale.Get("share.crucible.slow_down"),
+        "expired" => ShaperLocale.Get("share.crucible.expired"),
         _ => null,
     };
     private static string Plain(HttpStatusCode status) => status switch

@@ -70,21 +70,79 @@ public static class ShareFiles
         if (nonzero && sum == 0) throw TextErrors.InvalidData(TextRef.Of("share.files.object_turn"), "A blueprint object's turn is invalid.");
     }
 
-    public static SchematicHeader Validate(byte[] file, long maxCells = 0)
+    public static SchematicHeader Validate(byte[] file, long maxCells = 0) => Validate(file, out _, maxCells);
+
+    /// <summary>Validates framing, header and exact DEFLATE cell payload, also reporting whether any cell holds occupied
+    /// terrain (material 1-127 with non-zero fill) during the single streaming pass.</summary>
+    public static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells = 0)
     {
         var prefix = Prefix(file); var header = Header(prefix, file.Length, maxCells);
         // A one-byte source prevents DeflateStream read-ahead from hiding trailing compressed streams or junk.
         using var packed = new ExactDeflateSource(file, prefix.Length, file.Length - prefix.Length);
         using var deflate = new DeflateStream(packed, CompressionMode.Decompress);
         long remaining = header.CellCount * 2; byte[] buffer = new byte[8192];
+        bool terrain = false, haveLow = false;
+        byte low = 0;
         while (remaining > 0)
         {
             int got = deflate.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
             if (got == 0) throw TextErrors.InvalidData(TextRef.Of("share.files.fewer_cells"), "The blueprint has fewer cells than its size says.");
+            if (!terrain) terrain = ScanTerrainBytes(buffer, got, ref haveLow, ref low);
             remaining -= got;
         }
         if (deflate.ReadByte() != -1 || packed.Position != packed.Length) throw TextErrors.InvalidData(TextRef.Of("share.files.extra_cells"), "The blueprint has extra cell data.");
+        hasTerrain = terrain;
         return header;
+    }
+
+    /// <summary>Streams a local blueprint file to detect whether any cell holds occupied terrain (material 1-127, fill &gt; 0).
+    /// Stops on the first terrain cell. Returns null if the file is absent, a link, unreadable, or larger than the scan cap.</summary>
+    public static bool? TryDetectTerrain(string path, long maxCellsToScan = 4_194_304)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                return null;
+            using var stream = File.OpenRead(path);
+            if (stream.Length is < 20 or > MaxFileBytes) return null;
+            var header = SchematicHeaders.Read(stream);
+            if (header.CellCount <= 0 || header.CellCount > maxCellsToScan) return null;
+            using var bounded = new BoundedReadStream(stream, header.PackedLength);
+            using var deflate = new DeflateStream(bounded, CompressionMode.Decompress, leaveOpen: true);
+            long remaining = header.CellCount * 2;
+            byte[] buffer = new byte[8192];
+            bool haveLow = false;
+            byte low = 0;
+            while (remaining > 0)
+            {
+                int got = deflate.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
+                if (got == 0) return null;
+                if (ScanTerrainBytes(buffer, got, ref haveLow, ref low)) return true;
+                remaining -= got;
+            }
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private static bool ScanTerrainBytes(byte[] buffer, int count, ref bool haveLow, ref byte low)
+    {
+        int i = 0;
+        if (haveLow)
+        {
+            if (low is >= 1 and < 128 && buffer[0] != 0) return true;
+            haveLow = false;
+            i = 1;
+        }
+        for (; i + 1 < count; i += 2)
+        {
+            if (buffer[i] is >= 1 and < 128 && buffer[i + 1] != 0) return true;
+        }
+        if (i < count) { low = buffer[i]; haveLow = true; }
+        return false;
     }
 
     public static byte[] Read(string path)
@@ -92,6 +150,27 @@ public static class ShareFiles
         using var stream = File.OpenRead(path);
         if (stream.Length > MaxFileBytes) throw TextErrors.InvalidData(TextRef.Of("share.files.too_large"), "The blueprint file is too large to read at once.");
         var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes); Validate(bytes); return bytes;
+    }
+
+    private sealed class BoundedReadStream(Stream source, long limit) : Stream
+    {
+        private long left = limit;
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (left <= 0) return 0;
+            int read = source.Read(buffer, offset, (int)Math.Min(count, left));
+            left -= read; return read;
+        }
+        public override int Read(Span<byte> buffer)
+        {
+            if (left <= 0) return 0;
+            int read = source.Read(buffer[..(int)Math.Min(buffer.Length, left)]);
+            left -= read; return read;
+        }
+        public override void Flush() { } public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException();
+        public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] b, int o, int n) => throw new NotSupportedException();
     }
 
     private sealed class ExactDeflateSource(byte[] bytes, int offset, int count) : MemoryStream(bytes, offset, count, false)

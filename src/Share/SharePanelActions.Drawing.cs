@@ -21,6 +21,8 @@ public sealed partial class SharePanelActions
     private string? tag;
     private int galleryOffset;
     private ShareGalleryEntry? selectedGallery;
+    private BlueprintImportResult? galleryConflict;
+    private ShareGalleryEntry? galleryConflictEntry;
     private string? selectedServer;
     private int serverOffset, serverTotal;
     private IReadOnlyList<(string Name, string Author, long Bytes)> serverRows = [];
@@ -145,7 +147,7 @@ public sealed partial class SharePanelActions
                     if (Choose(ui, "share.tag." + choice, choice, tag == choice, beside: true)) tag = choice;
                 }
             }
-            if (Choose(ui, "share.find", ShaperLocale.Get("share.gallery.search"), disabled: Busy)) { galleryOffset = 0; Browse(search, tag, 0, source == 1); }
+            if (Choose(ui, "share.find", ShaperLocale.Get("share.gallery.search"))) { galleryOffset = 0; galleryConflict = null; galleryConflictEntry = null; Browse(search, tag, 0, source == 1); }
             if (source == 1)
             {
                 // shares made from this game (no sign-in): only this game's kept key can remove them
@@ -171,18 +173,48 @@ public sealed partial class SharePanelActions
                     }
                 }
                 if (ui.Card("##gallery." + entry.Code, new UiCardContent { Image = image, Title = entry.Name, Caption = $"{entry.Size.X} × {entry.Size.Y} × {entry.Size.Z}",
-                    Subtitle = ShaperLocale.Get("share.gallery.card", entry.PropCount, entry.Author, entry.Downloads, ShareGalleryClient.StateText(entry.State) ?? string.Join(" · ", entry.Tags)) }, new() { Width = 300, Selected = selectedGallery?.Code == entry.Code })) selectedGallery = entry;
+                    Subtitle = ShaperLocale.Get("share.gallery.card", entry.PropCount, entry.Author, entry.Downloads, ShareGalleryClient.StateText(entry.State) ?? string.Join(" · ", entry.Tags)) }, new() { Width = 300, Selected = selectedGallery?.Code == entry.Code }))
+                { selectedGallery = entry; galleryConflict = null; galleryConflictEntry = null; }
             }
             if (selectedGallery is { } selected)
             {
                 PanelLayout.Note(ui, selected.Code + " · " + string.Join(" · ", selected.Tags));
-                if (Choose(ui, "share.fetch", ShaperLocale.Get("share.gallery.save"), disabled: Busy || selected.State is "hidden" or "removed")) ImportCode(selected.Code);
+                if (Choose(ui, "share.fetch", ShaperLocale.Get("share.gallery.save"), disabled: Busy || ShareGalleryClient.IsUnavailableState(selected.State)))
+                    SaveGalleryEntry(selected, BlueprintImportConflictMode.Ask);
                 if (Choose(ui, "share.copy", ShaperLocale.Get("share.tools.copy_code"), beside: true)) desktop.Copy(selected.Code);
                 if (selected.State == "hidden") PanelLayout.Note(ui, ShaperLocale.Get("share.gallery.hidden"));
                 if (selected.State == "removed") PanelLayout.Note(ui, ShaperLocale.Get("share.gallery.removed"));
+                if (selected.State == "expired") PanelLayout.Note(ui, ShaperLocale.Get("share.gallery.expired"));
+                if (galleryConflict is { } conflict && galleryConflictEntry?.Code == selected.Code)
+                {
+                    PanelLayout.Note(ui, conflict.MatchKind == BlueprintLocalMatchKind.LocallyEdited
+                        ? ShaperLocale.Get("panel.blueprints.conflict_local_edited", selected.Name)
+                        : ShaperLocale.Get("panel.blueprints.conflict_remote_changed", selected.Name));
+                    if (Choose(ui, "share.conflict.keep", ShaperLocale.Get("panel.blueprints.conflict_use_local"), disabled: Busy))
+                    { galleryConflict = null; galleryConflictEntry = null; }
+                    if (Choose(ui, "share.conflict.new", ShaperLocale.Get("panel.blueprints.conflict_save_new"), disabled: Busy, beside: true))
+                        SaveGalleryEntry(selected, BlueprintImportConflictMode.SaveAsNewCopy, conflict.PendingBytes);
+                    if (Choose(ui, "share.conflict.replace", conflict.MatchKind == BlueprintLocalMatchKind.LocallyEdited
+                        ? ShaperLocale.Get("panel.blueprints.conflict_replace")
+                        : ShaperLocale.Get("panel.blueprints.conflict_update"), disabled: Busy, beside: true))
+                        SaveGalleryEntry(selected, BlueprintImportConflictMode.ReplaceExisting, conflict.PendingBytes);
+                }
             }
-            if (Choose(ui, "share.first", ShaperLocale.Get("share.gallery.first"), disabled: Busy || galleryOffset == 0)) { galleryOffset = 0; Browse(search, tag); }
-            if (Choose(ui, "share.next", ShaperLocale.Get("share.gallery.next"), disabled: Busy || page.NextOffset is null, beside: true)) { galleryOffset = page.NextOffset ?? 0; Browse(search, tag, galleryOffset); }
+            if (Choose(ui, "share.first", ShaperLocale.Get("share.gallery.first"), disabled: galleryOffset == 0)) { galleryOffset = 0; Browse(search, tag); }
+            if (Choose(ui, "share.prev", ShaperLocale.Get("share.gallery.previous"), disabled: galleryOffset < ShareGalleryClient.PageSize, beside: true)) { galleryOffset = Math.Max(0, galleryOffset - ShareGalleryClient.PageSize); Browse(search, tag, galleryOffset); }
+            if (Choose(ui, "share.next", ShaperLocale.Get("share.gallery.next"), disabled: page.NextOffset is null, beside: true)) { galleryOffset = page.NextOffset ?? 0; Browse(search, tag, galleryOffset); }
         }
+    }
+    private void SaveGalleryEntry(ShareGalleryEntry entry, BlueprintImportConflictMode mode, byte[]? prefetched = null)
+    {
+        galleryConflict = null; galleryConflictEntry = null;
+        Run(async cancel =>
+        {
+            var local = new SchematicLibrary(personalDirectory);
+            local.Rescan();
+            var result = await ImportFromCrucibleAsync(entry, entry.Code, local.Entries, mode, prefetched, cancel).ConfigureAwait(false);
+            if (result.Kind == BlueprintImportOutcomeKind.ConflictPending)
+                lock (gate) { galleryConflict = result; galleryConflictEntry = entry; }
+        });
     }
 }

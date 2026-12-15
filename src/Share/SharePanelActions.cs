@@ -30,7 +30,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     private readonly string personalDirectory, exportDirectory;
     private readonly IShareDesktop desktop;
     private readonly CancellationTokenSource lifetime = new();
-    private CancellationTokenSource? working;
+    private CancellationTokenSource? working, browseCts;
     private readonly ConcurrentQueue<Action> tickQueue = new();
     private readonly ConcurrentQueue<object> answers = new();
     private readonly Dictionary<uint, TaskCompletionSource<ShaperArgs>> pending = [];
@@ -39,11 +39,19 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     private ShareGalleryPage page = new([], null, []);
     private string status = ShaperLocale.Get("share.panel.start");
     private bool disposed, wasConnected;
-    private Task completion = Task.CompletedTask;
+    private int browseGeneration;
+    private Task completion = Task.CompletedTask, browseTask = Task.CompletedTask;
     public Task Completion { get { lock (gate) return completion; } }
+    /// <summary>The most recent Crucible browse/thumbnail task (superseded automatically by newer searches).</summary>
+    public Task BrowseCompletion { get { lock (gate) return browseTask; } }
     public bool Available => !Volatile.Read(ref disposed);
     /// <summary>The gallery client, for the panel's Blueprints view (one HttpClient for the whole mod).</summary>
     internal ShareGalleryClient GalleryClient => gallery;
+    /// <summary>Cached local file SHA-256, terrain and provenance index for this PC's personal library.</summary>
+    internal BlueprintLocalIndex LocalIndex { get; } = new();
+    internal string PersonalDirectory => personalDirectory;
+    public ShareGalleryPage CurrentPage { get { lock (gate) return page; } }
+    public IReadOnlyDictionary<string, byte[]> CurrentPictures { get { lock (gate) return new Dictionary<string, byte[]>(pictures, StringComparer.Ordinal); } }
     private int loadsDone;
     /// <summary>How many loads finished with the blueprint in the player's clipboard on the server (the panel's Place it
     /// arms Paste when this moves past the count it saw when it asked).</summary>
@@ -164,9 +172,184 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         {
             Say(ShaperLocale.Get("share.panel.fetching")); byte[] bytes = await gallery.FetchAsync(code, cancel).ConfigureAwait(false);
             bool replaced = File.Exists(Path.Combine(personalDirectory, code + ".kschem"));
-            SharePersonalFiles.Save(personalDirectory, code, bytes, cancel);
+            string savedPath = SharePersonalFiles.Save(personalDirectory, code, bytes, cancel);
+            WriteCrucibleProvenance(savedPath, code, BlueprintProvenance.Sha256Hex(bytes), null, bytes);
+            LocalIndex.Invalidate(savedPath);
             Say(replaced ? ShaperLocale.Get("share.panel.code_saved_replaced", code) : ShaperLocale.Get("share.panel.code_saved", code));
         });
+    }
+
+    /// <summary>Downloads or checks a Crucible blueprint against this PC's library without duplicating an existing copy of
+    /// the same version and without silently overwriting changed versions or local edits.</summary>
+    public async Task<BlueprintImportResult> ImportFromCrucibleAsync(
+        ShareGalleryEntry? entry,
+        string codeOrText,
+        IReadOnlyList<SchematicLibraryEntry> localEntries,
+        BlueprintImportConflictMode conflictMode,
+        byte[]? prefetchedBytes = null,
+        CancellationToken cancel = default)
+    {
+        if (Volatile.Read(ref disposed))
+            return new(BlueprintImportOutcomeKind.Failed, "", null, null, BlueprintLocalMatchKind.None, ShaperLocale.Get("share.panel.canceled"));
+        if (!ShareGalleryClient.TryCode(entry?.Code ?? codeOrText, out var canonical))
+            return new(BlueprintImportOutcomeKind.Failed, "", null, null, BlueprintLocalMatchKind.None, ShaperLocale.Get("share.crucible.not_a_code"));
+        if (entry is not null && ShareGalleryClient.IsUnavailableState(entry.State))
+        {
+            string reason = ShareGalleryClient.StateText(entry.State) ?? ShaperLocale.Get("panel.blueprints.why.unavailable_crucible");
+            Say(reason);
+            return new(BlueprintImportOutcomeKind.Unavailable, canonical, null, null, BlueprintLocalMatchKind.None, reason);
+        }
+
+        if (entry is not null && localEntries.Count > 0)
+        {
+            var preMatch = LocalIndex.Match(entry, localEntries);
+            if (preMatch.Kind == BlueprintLocalMatchKind.SameVersion && preMatch.Entry is not null)
+            {
+                string sameWords = ShaperLocale.Get("share.panel.already_saved", canonical);
+                Say(sameWords);
+                return new(BlueprintImportOutcomeKind.AlreadySameVersion, canonical, preMatch.Entry.Path, preMatch.FileInfo?.FileSha256,
+                    BlueprintLocalMatchKind.SameVersion, sameWords, ExistingEntry: preMatch.Entry);
+            }
+            if (conflictMode == BlueprintImportConflictMode.KeepLocal && preMatch.Entry is not null)
+            {
+                string keptWords = ShaperLocale.Get("panel.blueprints.reused_local_preview", preMatch.Entry.Name);
+                Say(keptWords);
+                return new(BlueprintImportOutcomeKind.KeptLocal, canonical, preMatch.Entry.Path, preMatch.FileInfo?.FileSha256,
+                    preMatch.Kind, keptWords, ExistingEntry: preMatch.Entry);
+            }
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancel);
+        var token = linked.Token;
+        byte[] bytes;
+        try
+        {
+            if (prefetchedBytes is not null)
+            {
+                ShareFiles.Validate(prefetchedBytes);
+                bytes = prefetchedBytes;
+            }
+            else
+            {
+                Say(ShaperLocale.Get("share.panel.fetching"));
+                bytes = await gallery.FetchAsync(canonical, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            string canceledWords = ShaperLocale.Get("share.panel.canceled");
+            Say(canceledWords);
+            return new(BlueprintImportOutcomeKind.Failed, canonical, null, null, BlueprintLocalMatchKind.None, canceledWords);
+        }
+        catch (Exception e) when (e is InvalidDataException or ShareGalleryException or HttpRequestException or IOException)
+        {
+            string failedWords = e is InvalidDataException or ShareGalleryException ? Words(e) : ShaperLocale.Get("share.crucible.unreachable");
+            Say(failedWords);
+            return new(BlueprintImportOutcomeKind.Failed, canonical, null, null, BlueprintLocalMatchKind.None, failedWords);
+        }
+
+        string sha = BlueprintProvenance.Sha256Hex(bytes);
+        var (sameHashEntry, _, codeEntry, codeInfo) = LocalIndex.MatchDownloaded(canonical, sha, localEntries);
+        if (sameHashEntry is not null)
+        {
+            string sameWords = ShaperLocale.Get("share.panel.already_saved", canonical);
+            Say(sameWords);
+            return new(BlueprintImportOutcomeKind.AlreadySameVersion, canonical, sameHashEntry.Path, sha,
+                BlueprintLocalMatchKind.SameVersion, sameWords, ExistingEntry: sameHashEntry);
+        }
+
+        if (codeEntry is not null)
+        {
+            var matchKind = codeInfo?.IsLocallyEdited == true || codeInfo?.Provenance is null
+                ? BlueprintLocalMatchKind.LocallyEdited
+                : BlueprintLocalMatchKind.RemoteChanged;
+            if (conflictMode == BlueprintImportConflictMode.KeepLocal)
+            {
+                string keptWords = ShaperLocale.Get("panel.blueprints.reused_local_preview", codeEntry.Name);
+                Say(keptWords);
+                return new(BlueprintImportOutcomeKind.KeptLocal, canonical, codeEntry.Path, codeInfo?.FileSha256, matchKind, keptWords, ExistingEntry: codeEntry);
+            }
+            if (conflictMode == BlueprintImportConflictMode.Ask)
+            {
+                string conflictWords = ShaperLocale.Get("share.panel.version_conflict", canonical);
+                Say(conflictWords);
+                return new(BlueprintImportOutcomeKind.ConflictPending, canonical, null, sha, matchKind, conflictWords, PendingBytes: bytes, ExistingEntry: codeEntry);
+            }
+            if (conflictMode == BlueprintImportConflictMode.SaveAsNewCopy)
+            {
+                try
+                {
+                    string separateName = BlueprintProvenance.NextSeparateFileName(personalDirectory, canonical, sha);
+                    string savedPath = SharePersonalFiles.Save(personalDirectory, separateName, bytes, token);
+                    WriteCrucibleProvenance(savedPath, canonical, sha, entry, bytes);
+                    LocalIndex.Invalidate(savedPath);
+                    string newWords = ShaperLocale.Get("share.panel.code_saved_new", canonical, separateName);
+                    Say(newWords);
+                    return new(BlueprintImportOutcomeKind.SavedSeparateCopy, canonical, savedPath, sha, matchKind, newWords, ExistingEntry: codeEntry);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    string err = e is InvalidDataException ? Words(e) : ShaperLocale.Get("share.panel.failed");
+                    Say(err);
+                    return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, matchKind, err, ExistingEntry: codeEntry);
+                }
+            }
+            // ReplaceExisting
+            try
+            {
+                string existingStem = Path.GetFileNameWithoutExtension(codeEntry.Path);
+                string targetName = ShareServerLibrary.SafeName(existingStem) ? existingStem : canonical;
+                string savedPath = SharePersonalFiles.Save(personalDirectory, targetName, bytes, token);
+                WriteCrucibleProvenance(savedPath, canonical, sha, entry, bytes);
+                LocalIndex.Invalidate(savedPath);
+                string updatedWords = ShaperLocale.Get("share.panel.code_saved_replaced", canonical);
+                Say(updatedWords);
+                return new(BlueprintImportOutcomeKind.UpdatedExisting, canonical, savedPath, sha, matchKind, updatedWords, ExistingEntry: codeEntry);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                string err = e is InvalidDataException ? Words(e) : ShaperLocale.Get("share.panel.failed");
+                Say(err);
+                return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, matchKind, err, ExistingEntry: codeEntry);
+            }
+        }
+
+        try
+        {
+            string savedPath = SharePersonalFiles.Save(personalDirectory, canonical, bytes, token);
+            WriteCrucibleProvenance(savedPath, canonical, sha, entry, bytes);
+            LocalIndex.Invalidate(savedPath);
+            string savedWords = ShaperLocale.Get("share.panel.code_saved", canonical);
+            Say(savedWords);
+            return new(BlueprintImportOutcomeKind.SavedNew, canonical, savedPath, sha, BlueprintLocalMatchKind.None, savedWords);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            string err = e is InvalidDataException ? Words(e) : ShaperLocale.Get("share.panel.failed");
+            Say(err);
+            return new(BlueprintImportOutcomeKind.Failed, canonical, null, sha, BlueprintLocalMatchKind.None, err);
+        }
+    }
+
+    private static void WriteCrucibleProvenance(string savedPath, string canonicalCode, string sha256Hex, ShareGalleryEntry? entry, byte[] bytes)
+    {
+        try
+        {
+            string? author = !string.IsNullOrWhiteSpace(entry?.Author) ? entry!.Author : null;
+            string? originalName = !string.IsNullOrWhiteSpace(entry?.Name) ? entry!.Name : null;
+            if (author is null || originalName is null)
+            {
+                using var ms = new MemoryStream(bytes, writable: false);
+                var header = SchematicHeaders.Read(ms);
+                author ??= !string.IsNullOrWhiteSpace(header.Shaper?.Author) ? header.Shaper!.Author
+                    : !string.IsNullOrWhiteSpace(header.Author) ? header.Author : null;
+                originalName ??= !string.IsNullOrWhiteSpace(header.Name) ? header.Name : null;
+            }
+            BlueprintProvenance.Write(savedPath, new BlueprintSourceRecord(
+                canonicalCode, sha256Hex, author, entry?.AuthorId, originalName,
+                BlueprintProvenance.OriginCrucible, entry?.Updated, DateTimeOffset.UtcNow));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { }
     }
     public bool TryCommand(string op, ShaperArgs args)
     {
@@ -253,36 +436,67 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
     }
     public void Browse(string search, string? tag = null, int offset = 0, bool own = false)
     {
-        Run(async cancel =>
+        int generation;
+        CancellationToken token;
+        lock (gate)
         {
-            Say(own ? ShaperLocale.Get("share.panel.finding_own") : ShaperLocale.Get("panel.blueprints.looking"));
-            bool account = !own || await gallery.CanShareAsync(cancel).ConfigureAwait(false);
-            var found = !account ? new ShareGalleryPage([], null, []) : own ? await gallery.OwnAsync(cancel).ConfigureAwait(false)
-                : await gallery.BrowseAsync(search, tag, offset, cancel).ConfigureAwait(false);
-            lock (gate) { page = found; pictures = []; }
-            Say(!account ? (gallery.SavedShares.Count == 0 ? ShaperLocale.Get("share.panel.none_from_game") : ShaperLocale.Get("share.panel.from_game"))
-                : found.Items.Count == 0 ? (own ? ShaperLocale.Get("share.panel.none_from_account") : ShaperLocale.Get("share.panel.none_found"))
-                : ShaperLocale.Get("share.panel.pick_found"));
-            using var slots = new SemaphoreSlim(4);
-            // a hidden share has no public picture or file until the Kiln team is done with it; a taken-down one has none
-            await Task.WhenAll(found.Items.Where(entry => entry.State is not ("hidden" or "removed")).Select(async entry =>
+            if (disposed) return;
+            generation = ++browseGeneration;
+            browseCts?.Cancel();
+            browseCts?.Dispose();
+            browseCts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            token = browseCts.Token;
+            browseTask = Task.Run(async () =>
             {
-                await slots.WaitAsync(cancel).ConfigureAwait(false);
                 try
                 {
-                    var picture = await gallery.ThumbnailAsync(entry.Code, cancel).ConfigureAwait(false);
-                    lock (gate) if (!disposed && ReferenceEquals(page, found)) pictures[entry.Code] = picture;
+                    SayIfCurrent(generation, own ? ShaperLocale.Get("share.panel.finding_own") : ShaperLocale.Get("panel.blueprints.looking"));
+                    bool account = !own || await gallery.CanShareAsync(token).ConfigureAwait(false);
+                    var found = !account ? new ShareGalleryPage([], null, []) : own ? await gallery.OwnAsync(token).ConfigureAwait(false)
+                        : await gallery.BrowseAsync(search, tag, offset, token).ConfigureAwait(false);
+                    lock (gate)
+                    {
+                        if (disposed || generation != browseGeneration) return;
+                        page = found;
+                        pictures = [];
+                    }
+                    SayIfCurrent(generation, !account ? (gallery.SavedShares.Count == 0 ? ShaperLocale.Get("share.panel.none_from_game") : ShaperLocale.Get("share.panel.from_game"))
+                        : found.Items.Count == 0 ? (own ? ShaperLocale.Get("share.panel.none_from_account") : ShaperLocale.Get("share.panel.none_found"))
+                        : ShaperLocale.Get("share.panel.pick_found"));
+                    using var slots = new SemaphoreSlim(4);
+                    // Unavailable shares (hidden, removed, expired) have no public picture or file.
+                    await Task.WhenAll(found.Items.Where(entry => !ShareGalleryClient.IsUnavailableState(entry.State)).Select(async entry =>
+                    {
+                        await slots.WaitAsync(token).ConfigureAwait(false);
+                        try
+                        {
+                            if (token.IsCancellationRequested || Volatile.Read(ref browseGeneration) != generation) return;
+                            var picture = await gallery.ThumbnailAsync(entry.Code, token).ConfigureAwait(false);
+                            lock (gate)
+                                if (!disposed && generation == browseGeneration && ReferenceEquals(page, found))
+                                    pictures[entry.Code] = picture;
+                        }
+                        catch (Exception e) when (e is OperationCanceledException or ShareGalleryException or HttpRequestException or InvalidDataException) { }
+                        finally { slots.Release(); }
+                    })).ConfigureAwait(false);
                 }
-                catch (Exception e) when (e is ShareGalleryException or HttpRequestException or InvalidDataException) { }
-                finally { slots.Release(); }
-            })).ConfigureAwait(false);
-        });
+                catch (OperationCanceledException) { }
+                catch (Exception e) when (e is IOException or InvalidDataException or ShareGalleryException or HttpRequestException or JsonException)
+                {
+                    SayIfCurrent(generation, e is InvalidDataException or ShareGalleryException ? Words(e) : ShaperLocale.Get("share.panel.failed"));
+                }
+            }, CancellationToken.None);
+        }
+    }
+    private void SayIfCurrent(int generation, string text)
+    {
+        lock (gate) if (!disposed && generation == browseGeneration) status = text;
     }
     public void Dispose()
     {
         lock (gate)
         {
-            if (disposed) return; disposed = true; lifetime.Cancel(); working?.Cancel();
+            if (disposed) return; disposed = true; browseGeneration++; lifetime.Cancel(); working?.Cancel(); browseCts?.Cancel(); browseCts?.Dispose(); browseCts = null;
             session.Result -= Result; session.Refusal -= Refusal;
             foreach (var request in pending.Values) request.TrySetCanceled(); pending.Clear();
             while (tickQueue.TryDequeue(out _)) { }
