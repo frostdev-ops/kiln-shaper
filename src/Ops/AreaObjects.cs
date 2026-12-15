@@ -67,21 +67,23 @@ internal static class AreaObjects
         return WithReach(ctx, Classify(ctx, world, use, found), reaching);
     }
 
-    /// <summary>The objects whose point is in the selection. A copy (copy, repeat, Blueprint save) also counts the
-    /// landmark pieces whose model reaches into it from a point outside it (<see cref="LandmarkReach"/>): it leaves them out
-    /// like every object outside the area, and says so, as nothing on screen shows the point they stand on.</summary>
+    /// <summary>An object's position decides whether it belongs in the selection. On copy, explain pieces
+    /// reaching in from outside. The additional bounds query never adds an object to an edit.</summary>
     private static PlacedProp[] Find(OperationContext ctx, IPropWorld world, ISelection selection, AreaObjectUse use, out int reaching)
     {
         reaching = 0;
-        if (use != AreaObjectUse.Copy || !ctx.Grant.Props)
-            return world.Query(selection.Bounds).Where(p => selection.Contains(ctx.World.CellOf(p.Position))).ToArray();
-        var inside = new List<PlacedProp>();
-        foreach (var p in world.Query(LandmarkReach.SearchBox(selection.Bounds, ctx.World.CellSize)))
+        var bounds = selection.Bounds;
+        var inside = world.Query(bounds).Where(p => selection.Contains(ctx.World.CellOf(p.Position))).ToArray();
+        if (use != AreaObjectUse.Copy || !ctx.Grant.Props || bounds.IsEmpty) return inside;
+
+        foreach (var geometry in world.Overlaps(ctx.World.CornerOf(bounds.Min), ctx.World.CornerOf(bounds.End)))
         {
-            if (selection.Contains(ctx.World.CellOf(p.Position))) inside.Add(p);
-            else if (LandmarkReach.Of(p.TemplateName) is not null && Candidate(world, p) && LandmarkReach.ReachesInto(p, selection, ctx.World)) reaching++;
+            var p = geometry.Prop;
+            if ((geometry.Model ?? geometry.Collider) is not { } extent || geometry.HasVisibleModel == false ||
+                selection.Contains(ctx.World.CellOf(p.Position)) || !Candidate(world, p)) continue;
+            if (SelectionOverlap.ReachesInto(extent, selection, ctx.World)) reaching++;
         }
-        return inside.ToArray();
+        return inside;
     }
 
     private static AreaObjectPick WithReach(OperationContext ctx, AreaObjectPick pick, int reaching) => reaching == 0 ? pick : pick with

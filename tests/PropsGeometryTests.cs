@@ -1,3 +1,4 @@
+using PropGeometry = KilnShaper.Props.PropGeometry;
 using System.Numerics;
 using Kiln;
 using KilnShaper.Props;

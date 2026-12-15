@@ -26,6 +26,14 @@ public sealed class SurvivalMaterialCostsTests
     {
         public bool Available { get; set; } = true;
         public Dictionary<uint, double> Multipliers { get; } = [];
+        public Dictionary<(uint Player, byte Material), bool?> UnlockState { get; } = [];
+        public int StockChecks { get; private set; }
+        public int UnlockChecks { get; private set; }
+        public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials)
+        {
+            UnlockChecks++;
+            return materials.ToDictionary(m => m, m => UnlockState.GetValueOrDefault((player.Value, m), true));
+        }
         public Dictionary<byte, (ItemId Item, string Name)> ItemMap { get; } = new()
         {
             [Stone] = (StoneItem, "Rough Stone Block"),
@@ -49,6 +57,7 @@ public sealed class SurvivalMaterialCostsTests
 
         public MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements)
         {
+            StockChecks++;
             var missing = new List<MaterialShortage>();
             foreach (var req in requirements)
             {
@@ -202,6 +211,49 @@ public sealed class SurvivalMaterialCostsTests
         Assert.False(net.ContainsKey(Dirt));
     }
 
+    [Theory]
+    [InlineData(Stone, false, "haven't unlocked")]
+    [InlineData(Dirt, null, "verify")]
+    public async Task Survival_unlocks_gate_preview_and_apply_before_any_stock_access(byte material, bool? unlocked, string reason)
+    {
+        var rig = new Rig();
+        await rig.Select(Ada, 0, 0, 0, 1, 0, 0);
+        var (item, name) = rig.Bank.ItemMap[material];
+        rig.Bank.MagicChests[item] = 10;
+        rig.Bank.UnlockState[(Ada.Value, material)] = unlocked;
+        var preview = await rig.Run(Ada, "set", RequestFlags.Preview, material.ToString());
+        Assert.True(preview.Ok, preview.Text);
+        Assert.False(preview.Data!.GetBool("cost.ok"));
+        Assert.Contains(reason, preview.Data.GetString("cost.error"));
+        Assert.Contains(name, preview.Text);
+        var denied = await rig.Run(Ada, "set", RequestFlags.None, material.ToString());
+        Assert.Equal(RefusalCode.InsufficientMaterials, denied.Code);
+        Assert.Contains(reason, denied.Text);
+        Assert.Equal(0, rig.Bank.StockChecks);
+        Assert.Equal(2, rig.Bank.UnlockChecks);
+        Assert.Empty(rig.Bank.Deductions);
+        Assert.Empty(rig.World.Cells);
+    }
+
+    [Fact]
+    public async Task Survival_unlocks_are_checked_per_caller_and_again_when_a_preview_is_applied()
+    {
+        var rig = new Rig();
+        await rig.Select(Ada, 0, 0, 0, 1, 0, 0);
+        await rig.Select(Admin, 4, 0, 0, 5, 0, 0);
+        rig.Bank.MagicChests[StoneItem] = 2;
+        var preview = await rig.Run(Ada, "set", RequestFlags.Preview, Stone.ToString());
+        Assert.True(preview.Data!.GetBool("cost.ok"), preview.Text);
+        rig.Bank.UnlockState[(Ada.Value, Stone)] = false;
+        var denied = await rig.Run(Ada, "set", RequestFlags.None, Stone.ToString());
+        Assert.Equal(RefusalCode.InsufficientMaterials, denied.Code);
+        Assert.Empty(rig.Bank.Deductions);
+        var placed = await rig.Run(Admin, "set", RequestFlags.None, Stone.ToString());
+        Assert.True(placed.Ok, placed.Text);
+        Assert.Equal(0, rig.Bank.MagicChests[StoneItem]);
+        Assert.Equal(3, rig.Bank.UnlockChecks);
+    }
+
     [Fact]
     public async Task Set_deducts_from_backpack_first_then_linked_magic_chests()
     {
@@ -286,6 +338,8 @@ public sealed class SurvivalMaterialCostsTests
         await rig.Select(Ada, 0, 0, 0, 1, 0, 0); // 2 cells
         await rig.Select(Admin, 4, 0, 0, 5, 0, 0); // 2 cells
 
+        rig.Bank.UnlockState[(Ada.Value, Stone)] = false;
+        rig.Bank.UnlockState[(Admin.Value, Stone)] = null;
         // Creative mode (multiplier 0) lets Ada build free with empty bag.
         rig.Bank.Multipliers[Ada.Value] = 0;
         Assert.True((await rig.Run(Ada, "set", RequestFlags.None, Stone.ToString())).Ok);
@@ -575,6 +629,8 @@ public sealed class SurvivalMaterialCostsTests
 
     private sealed class FakeKilnMaterialApi : IKilnMaterialApi
     {
+        public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) =>
+            materials.ToDictionary(m => m, _ => (bool?)true);
         public bool ItemsAvailable { get; set; } = true;
         public bool ItemStacksAvailable { get; set; } = true;
         public bool BasesReadable { get; set; } = true;

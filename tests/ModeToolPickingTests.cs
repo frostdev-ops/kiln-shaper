@@ -126,11 +126,12 @@ public sealed class ModeToolPickingTests
 
     private static void Bind(string id, string chord)
     {
-        // Kiln's visual capture writes Key, then persists the choice. Keep this fixture in memory.
+        // Rebind through the public API in the harness's isolated profile.
         var binding = Assert.IsType<KeyBinding>(KeyBindings.Find("kiln-shaper.tool." + id));
         Assert.False(binding.Enabled);
         Assert.False(binding.Consume);
-        typeof(KeyBinding).GetProperty(nameof(KeyBinding.Key))!.SetValue(binding, KeyChord.Parse(chord));
+        Assert.True(KeyBindings.Rebind(binding.Id, chord));
+        Assert.Equal(KeyChord.Parse(chord), binding.Key);
     }
 
     [Fact]

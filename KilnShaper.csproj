@@ -1,14 +1,14 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.32.23">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.33.7">
   <!-- Kiln Shaper: a world editor for Enshrouded.
        One mod with a client half (Shaper mode, selection, preview, panel, keys) and a server half ([ServerOnly]: the request
        pipeline, permissions and limits, per-player state, every world change through Kiln.Build).
-       Builds against Kiln 0.2.0-dev.32.23's public SDK feed (nuget.config). Run every dotnet command from this folder:
+       Builds against Kiln 0.2.0-dev.33.7's public SDK feed (nuget.config). Run every dotnet command from this folder:
          dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/      (kiln-shaper-<version>.kiln and its release zip)
        core/ is the game-free library (selections, masks, patterns, kernels); src/ adapts it to Kiln. -->
   <PropertyGroup>
     <KilnModId>kiln-shaper</KilnModId>
     <KilnModName>Kiln Shaper</KilnModName>
-    <Version>1.5.2</Version>
+    <Version>1.6.0</Version>
     <PackageProjectUrl>https://www.nexusmods.com/enshrouded/mods/484</PackageProjectUrl>
     <KilnUpdatesRepository>frostdev-ops/kiln-shaper</KilnUpdatesRepository>
     <KilnUpdatesAsset>kiln-shaper-{version}.zip</KilnUpdatesAsset>
@@ -20,7 +20,7 @@
     <KilnSide>both</KilnSide>
     <KilnClients>mod</KilnClients>
     <!-- Every service the wave's lanes use (panel, props, chests, zones, tuning, schematics), so none hits KILN108. -->
-    <KilnServices>Build;Ui;Client;Network;Players;Rules;Gameplay;Blocks;Spawn;Content;Items;Saves;World;Assets;Chat;Permissions;Registry;Terrain;Tools;Camera;Queries</KilnServices>
+    <KilnServices>Build;Ui;Client;Network;Players;Rules;Gameplay;Blocks;Spawn;Content;Items;Saves;World;Assets;Chat;Permissions;Registry;Terrain;Tools;Camera;Queries;Visuals;Quests</KilnServices>
     <KilnGameIds>None</KilnGameIds>
     <RootNamespace>KilnShaper</RootNamespace>
     <Nullable>enable</Nullable>
@@ -48,8 +48,8 @@
          (src/Server/ShaperKilnVersion.cs reads it back from the assembly) both come from it. Kiln.Water (//set water,
          //fill water, //drain) ships in 32.17; K1-K14 shipped in 0.2.0-dev.32.16; 1.2.0 needed 32.18 (prepared block
          writes, ReadInto, TryRemoveProp/KeepFilledContainers, TemplateInfo.Family). 1.4.0 ships as a .kiln package, which
-         Kiln reads from 0.2.0-dev.32.23 (mod API 0.2.47), so that is the minimum. -->
-    <ShaperMinKiln>0.2.0-dev.32.23</ShaperMinKiln>
+         Kiln reads from 0.2.0-dev.32.23. Version 1.6.0 uses 33.7 for pre-placement model bounds and prop overlap queries. -->
+    <ShaperMinKiln>0.2.0-dev.33.7</ShaperMinKiln>
   </PropertyGroup>
   <ItemGroup>
     <KilnDependency Include="kiln" Version="&gt;=$(ShaperMinKiln)" />

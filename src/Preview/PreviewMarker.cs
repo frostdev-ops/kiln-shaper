@@ -1,6 +1,7 @@
 using System.Numerics;
 using Kiln;
 using KilnShaper.Panel;
+using KilnShaper.Props;
 using KilnShaper.Protocol;
 
 namespace KilnShaper.Preview;
@@ -9,6 +10,10 @@ public enum PreviewMarkerKind { Point, Box, Sphere, Prop }
 /// <summary>A server-resolved target. A prop ghost is an oriented wire box, not a guessed game mesh.</summary>
 public sealed record PreviewMarker(PreviewMarkerKind Kind, WorldPosition At, Vector3 Size, double Radius, Vector3 Angles, string Name)
 {
+    internal string? Template { get; init; }
+    internal Quaternion Rotation { get; init; } = Quaternion.CreateFromYawPitchRoll(
+        Angles.X * MathF.PI / 180, Angles.Y * MathF.PI / 180, Angles.Z * MathF.PI / 180);
+
     public static PreviewMarker? Read(ShaperArgs data)
     {
         string kind = data.GetString(ShaperPreviewKeys.Marker);
@@ -27,13 +32,26 @@ public sealed record PreviewMarker(PreviewMarkerKind Kind, WorldPosition At, Vec
         double yaw = data.GetDouble(ShaperPreviewKeys.Yaw), pitch = data.GetDouble(ShaperPreviewKeys.Pitch), roll = data.GetDouble(ShaperPreviewKeys.Roll);
         if (!double.IsFinite(yaw) || !double.IsFinite(pitch) || !double.IsFinite(roll)) return null;
         var name = data.GetString(ShaperPreviewKeys.Name);
-        return new(type, new(x, y, z), size, radius, new((float)(yaw % 360), (float)(pitch % 360), (float)(roll % 360)), name[..Math.Min(name.Length, 100)]);
+        var marker = new PreviewMarker(type, new(x, y, z), size, radius, new((float)(yaw % 360), (float)(pitch % 360), (float)(roll % 360)), name[..Math.Min(name.Length, 100)]);
+        if (type != PreviewMarkerKind.Prop) return marker;
+        string template = data.GetString("prop.template");
+        if (template.Length is > 0 and <= 256 && GameModelRef.TryParse("prop:" + template, out _))
+            marker = marker with { Template = template };
+        if (!data.Has("prop.qx") && !data.Has("prop.qy") && !data.Has("prop.qz") && !data.Has("prop.qw"))
+            return marker;
+        if (!Number(data, "prop.qx", out double qx) || !Number(data, "prop.qy", out double qy) ||
+            !Number(data, "prop.qz", out double qz) || !Number(data, "prop.qw", out double qw)) return null;
+        var turn = new Quaternion((float)qx, (float)qy, (float)qz, (float)qw);
+        if (turn.LengthSquared() is < .999f or > 1.001f) return null;
+        return marker with { Rotation = Quaternion.Normalize(turn) };
     }
     private static bool Number(ShaperArgs data, string key, out double n)
     { n = 0; return data.Has(key) && data.TryGetDouble(key, out n) && double.IsFinite(n); }
     private static bool Positive(ShaperArgs data, string key, out double n)
     { n = 0; return Number(data, key, out n) && n > 0 && n <= 4096; }
-    public void Draw(WorldDraw world)
+    public void Draw(WorldDraw world) => Draw(world, null);
+
+    internal void Draw(WorldDraw world, PropModelBox? bounds)
     {
         var colour = SurfacePreview.Colour(PreviewColour.Added).WithAlpha(220);
         if (Kind == PreviewMarkerKind.Point) world.Marker(At, colour, 14, MarkerShape.Diamond);
@@ -51,17 +69,8 @@ public sealed record PreviewMarker(PreviewMarkerKind Kind, WorldPosition At, Vec
                 world.Line(P(a), P(b), colour);
             }
         }
-        else
-        {
-            var rotation = Quaternion.CreateFromYawPitchRoll(Angles.X * MathF.PI / 180, Angles.Y * MathF.PI / 180, Angles.Z * MathF.PI / 180);
-            WorldPosition Corner(int i)
-            {
-                var local = new Vector3((i & 1) == 0 ? -Size.X / 2 : Size.X / 2, (i & 2) == 0 ? -Size.Y / 2 : Size.Y / 2, (i & 4) == 0 ? -Size.Z / 2 : Size.Z / 2);
-                var p = Vector3.Transform(local, rotation);
-                return new(At.X + p.X, At.Y + p.Y, At.Z + p.Z);
-            }
-            for (int i = 0; i < 8; i++) foreach (int axis in new[] { 1, 2, 4 }) if ((i & axis) == 0) world.Line(Corner(i), Corner(i | axis), colour);
-        }
+        else if (Kind == PreviewMarkerKind.Prop) PropPreviewLookup.Draw(world, At, Rotation, Size, bounds, colour);
+        else PropsClientRuntime.DrawOutline(world, At, Rotation, Size, colour);
         if (Name.Length > 0) world.Label(At, Name, Color.White);
     }
 }

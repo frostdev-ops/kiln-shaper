@@ -15,6 +15,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private ShaperGrant lastGrant;
     private readonly ConcurrentQueue<Action> incoming = new();
     private readonly PreviewRenderer renderer;
+    private readonly Props.PropPreviewLookup propBounds = new();
     private readonly IDisposable stagingLease;
     private int clientThread = Environment.CurrentManagedThreadId;
     private int stageEpoch;
@@ -87,6 +88,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (!started) return;
             if (!Kiln.Client.InGame || !session.Connected)
             { ResetWorld(); return; }
+            propBounds.Update(session, Marker?.Template, Environment.TickCount64);
             TickChrome();
             if (State.Open && !Palette.Open && screenWasOpen && card is { Open: false }) Close();
             if (State.Open && card is null && Ui.Available)
@@ -119,7 +121,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (disposed) return;
             renderer.Frame(frame);
-            if (frame.PlayHudShown) Marker?.Draw(frame.World);
+            if (frame.PlayHudShown && Marker is { } marker) marker.Draw(frame.World, propBounds.Read(marker.Template));
             long now = Clock();
             bool ring = State.Open && Palette.Open;
             motion.Update(now, ring, Palette.Hover, modeOn && (!State.Open || Palette.Open));
@@ -320,6 +322,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = 0;
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
+        propBounds.Clear();
         History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();
     }
     private void RequestCatalog()
@@ -373,7 +376,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         lock (gate)
         {
             if (disposed) return;
-            disposed = true; stagingLease.Dispose(); Disarm(); keys?.Dispose(); blueprintLife.Cancel();
+            disposed = true; propBounds.Clear(); stagingLease.Dispose(); Disarm(); keys?.Dispose(); blueprintLife.Cancel();
             foreach (var dabs in pendingBrushDabs) dabs.Dispose();
             pendingBrushDabs.Clear();
             session.Preview -= ReceivePreview; session.Result -= ReceiveResult; session.Progress -= ReceiveProgress;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 — Prop previews and survival materials
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- Preview a prop at its model's size, orientation and offset as you aim and before you confirm. Missing model data leaves a marker at the placement point. Thanks to Avagdu for the request.
+- Survival edits check the player's material unlocks before taking items. Thanks to HadToRegister for the request.
+
 ## 1.5.2 — Smooth ground, custom shortcuts and precise turns
 
 Update the server and every player's game together. Kiln 0.2.0-dev.32.23 or newer is required.

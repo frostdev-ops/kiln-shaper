@@ -26,6 +26,8 @@ public interface IPropWorld
     PropCatalogue Catalogue { get; }
     PlacedProp? Get(EntityId entity);
     IReadOnlyList<PlacedProp> Query(CellBox box);
+    /// <summary>Known bounds reaching this box, for copy hints only. A missing extent never changes what an edit selects.</summary>
+    IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max) => [];
     PropActionResult MayChange(EntityId player, WorldPosition position, bool removal);
     bool LootChestsAvailable => true;
     bool NetworkHoldsAvailable => true;
@@ -98,6 +100,22 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
 #endif
     public PlacedProp? Get(EntityId entity) => Build.Available ? Build.Prop(entity) : null;
     public IReadOnlyList<PlacedProp> Query(CellBox box) => Build.Available ? Build.Props(box, PropFilter.All) : [];
+    public IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max)
+    {
+        if (!Build.Available) return [];
+        try
+        {
+            if (Capabilities.Is("build.props_overlap"))
+                return Build.PropsOverlapping(min, max, PropExtent.Model, PropFilter.All).Matches;
+            if (Capabilities.Is("build.props_overlap_collider"))
+                return Build.PropsOverlapping(min, max, PropExtent.Collider, PropFilter.All).Matches;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or BuildException)
+        {
+            // A world transition can take away this optional warning after the capability check.
+        }
+        return [];
+    }
     public int? ItemsInside(EntityId entity)
     {
         if (!Items.Available) return null;

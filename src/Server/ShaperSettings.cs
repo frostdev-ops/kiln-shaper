@@ -40,7 +40,7 @@ public sealed class ShaperServerSettings
     /// <summary>Survival mode: require and deduct terrain and building block items from the player's bag and base Magic
     /// chests when placing or repainting voxel cells. Clearing to air costs nothing (and does not refund mined materials).
     /// Default: off (free building).</summary>
-    [Comment("Survival mode: require and deduct terrain and building block items from the player's bag and base Magic chests when placing or repainting cells. Clearing to air costs nothing and does not refund mined blocks. Default: off.")]
+    [Comment("Survival mode checks that the player has unlocked each material before taking items from their bag and linked base Magic chests to place or repaint cells. Clearing to air costs nothing and does not refund mined blocks. Default: off.")]
     public bool RequireMaterials { get; set; }
 
     /// <summary>When <see cref="RequireMaterials"/> is on, players with <c>shaper.admin</c> build for free. Off by default

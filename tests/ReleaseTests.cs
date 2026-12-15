@@ -8,13 +8,13 @@ public sealed class ReleaseTests
     private static string Root => TuningTests.FindRoot();
 
     [Fact]
-    public void Shaper_is_version_1_5_2_and_needs_Kiln_32_23()
+    public void Shaper_is_version_1_6_0_and_needs_Kiln_33_7()
     {
         string project = File.ReadAllText(Path.Combine(Root, "KilnShaper.csproj"));
-        Assert.Contains("<Version>1.5.2</Version>", project);
-        // 1.4.0 ships as a .kiln package and reads its own files through Context.Files: Kiln 0.2.0-dev.32.23 or newer (1.5.2 too).
-        Assert.Contains("<ShaperMinKiln>0.2.0-dev.32.23</ShaperMinKiln>", project);
-        Assert.Equal(new Version(1, 5, 2, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
+        Assert.Contains("<Version>1.6.0</Version>", project);
+        // The model measurement API needs Kiln 33.7.
+        Assert.Contains("<ShaperMinKiln>0.2.0-dev.33.7</ShaperMinKiln>", project);
+        Assert.Equal(new Version(1, 6, 0, 0), typeof(Server.ShaperServer).Assembly.GetName().Version);
         var manifests = Directory.GetFiles(Path.Combine(Root, "bin"), "kiln.mod.json", SearchOption.AllDirectories);
         Assert.NotEmpty(manifests);
         foreach (var built in manifests)
@@ -30,28 +30,28 @@ public sealed class ReleaseTests
             var writes = root.GetProperty("writes").EnumerateArray().Select(x => x.GetString()).ToArray();
             Assert.Contains("CurrentTransform", writes);
             Assert.Contains("RandomLootContainer", writes);
-            Assert.Equal("1.5.2", root.GetProperty("version").GetString());
-            Assert.Equal(">=0.2.0-dev.32.23", root.GetProperty("dependencies").GetProperty("kiln").GetString());
+            Assert.Equal("1.6.0", root.GetProperty("version").GetString());
+            Assert.Equal(">=0.2.0-dev.33.7", root.GetProperty("dependencies").GetProperty("kiln").GetString());
         }
         // The newest released entry (an "## Unreleased" section for what is merged but not shipped may sit above it).
-        Assert.StartsWith("## 1.5.2", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md"))
+        Assert.StartsWith("## 1.6.0", File.ReadAllLines(Path.Combine(Root, "CHANGELOG.md"))
             .First(l => l.StartsWith("## ", StringComparison.Ordinal) && !l.StartsWith("## Unreleased", StringComparison.Ordinal)));
     }
 
     [Fact]
-    public void It_builds_from_Kiln_32_23_s_public_SDK_feed_with_the_32_18_adapters_on()
+    public void It_builds_from_Kiln_33_7_s_public_SDK_feed_with_the_32_18_adapters_on()
     {
-        // 1.4.0 builds from Kiln 0.2.0-dev.32.23's published feed; the 32.17 and 32.18 adapters stay on (ShaperKiln3218).
+        // 1.6.0 builds against 33.7. the 32.17 and 32.18 adapters stay on (ShaperKiln3218).
         string config = File.ReadAllText(Path.Combine(Root, "nuget.config"));
-        Assert.Contains("https://frostdev.io/kiln/downloads/0.2.0-dev.32.23/sdk/feed/index.json", config);
+        Assert.Contains("https://frostdev.io/kiln/downloads/0.2.0-dev.33.7/sdk/feed/index.json", config);
         string project = File.ReadAllText(Path.Combine(Root, "KilnShaper.csproj"));
-        Assert.Contains("<Project Sdk=\"Kiln.Sdk/0.2.0-dev.32.23\">", project);
+        Assert.Contains("<Project Sdk=\"Kiln.Sdk/0.2.0-dev.33.7\">", project);
         // review: the four thin adapters (Tab suggestions, the hand read, chest-policy undo, prop sizes) compile only with
         // KILN_3217; without it 1.0.0 builds and passes on the 32.17 SDK with every one of them quietly off.
         Assert.Matches(@"<DefineConstants>[^<]*\bKILN_3217\b[^<]*</DefineConstants>", project);
         Assert.Contains("<DefineConstants Condition=\"'$(ShaperKiln3218)' == 'true'\">$(DefineConstants);KILN_3218</DefineConstants>", project);
         Assert.Contains("<ShaperKiln3218 Condition=\"'$(ShaperKiln3218)' == '' and '$(KilnSdkVersion)' == '0.2.0-dev.32.17'\">false</ShaperKiln3218>", project);
-        Assert.Contains("Include=\"Kiln.TestKit\" Version=\"0.2.0-dev.32.23\"",
+        Assert.Contains("Include=\"Kiln.TestKit\" Version=\"0.2.0-dev.33.7\"",
             File.ReadAllText(Path.Combine(Root, "tests", "KilnShaper.Tests.csproj")));
     }
 

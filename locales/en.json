@@ -1042,6 +1042,8 @@
     "materials": {
       "unavailable": "Survival material costs are on, but this server can't read your inventory right now.",
       // {0} material name, {1} cell material id
+      "locked": "You haven't unlocked {0} (#{1}) yet. Choose a material you've unlocked.",
+      "unknown_unlock": "Shaper couldn't verify whether you've unlocked {0} (#{1}). No items were taken.",
       "unplaceable": "Can't place {0} (#{1}) in survival mode because it has no building item.",
       // {0} formatted missing materials list
       "short": "Not enough materials (checked backpack and base Magic chests): {0}.",

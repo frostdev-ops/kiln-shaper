@@ -101,6 +101,9 @@ public interface IMaterialBank
     /// <summary>Cost multiplier for <paramref name="player"/> (0 = free via Creative mode or BuildCost=0 rule; 1 = standard).</summary>
     double CostMultiplier(EntityId player);
 
+    /// <summary>Checks the current player against each material's own requirement. Null or absent means unknown.</summary>
+    IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials);
+
     /// <summary>Maps a voxel material id (1..255) to its placing game item id and player-facing name in <paramref name="language"/>.</summary>
     bool TryResolveItem(byte material, string? language, out ItemId item, out string name);
 
@@ -118,6 +121,7 @@ public sealed class UnavailableMaterialBank : IMaterialBank
     public static UnavailableMaterialBank Instance { get; } = new();
     public bool Available => false;
     public double CostMultiplier(EntityId player) => 1;
+    public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) => new Dictionary<byte, bool?>();
     public bool TryResolveItem(byte material, string? language, out ItemId item, out string name) { item = default; name = ""; return false; }
     public MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements) => new(false, []);
     public Task<MaterialChargeOutcome> ChargeAsync(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements, string? language) =>
@@ -171,6 +175,7 @@ public static class MaterialCostGate
         var ordered = new List<uint>();
         var chargedCells = new Dictionary<byte, long>(positive.Count);
         var materialItems = new Dictionary<byte, uint>(positive.Count);
+        var unlocks = bank.CheckUnlocks(ctx.Caller.Player, positive.Select(row => row.Material).ToArray());
         foreach (var (material, cells) in positive)
         {
             if (!bank.TryResolveItem(material, ctx.Language, out var item, out var name) || item.IsNone)
@@ -178,6 +183,13 @@ public static class MaterialCostGate
                 string label = KernelArgs.MaterialName(material);
                 return new MaterialEvaluation(false, false, [], [], UnplaceableMaterial: material,
                     Error: ShaperLocale.In(ctx.Language, "errors.materials.unplaceable", label, material));
+            }
+            if (!unlocks.TryGetValue(material, out bool? unlocked) || unlocked != true)
+            {
+                string label = string.IsNullOrWhiteSpace(name) ? KernelArgs.MaterialName(material) : name;
+                return new MaterialEvaluation(false, false, [], [], Error: unlocked == false
+                    ? ShaperLocale.In(ctx.Language, "errors.materials.locked", label, material)
+                    : ShaperLocale.In(ctx.Language, "errors.materials.unknown_unlock", label, material));
             }
             long required = ScaleCount(cells, multiplier);
             chargedCells[material] = cells;
@@ -364,6 +376,7 @@ internal interface IKilnMaterialApi
     bool ItemsAvailable { get; }
     bool ItemStacksAvailable { get; }
     bool BasesReadable { get; }
+    IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials);
     bool CreativeIsOn(EntityId player);
     double? TryBuildCost(EntityId player);
     bool TryResolvePlacingItem(byte material, string language, out ItemId item, out string? displayName);
@@ -387,6 +400,8 @@ internal sealed class LiveKilnMaterialApi : IKilnMaterialApi
     public bool ItemsAvailable => Items.Available;
     public bool ItemStacksAvailable => ItemCosts.StacksAvailable;
     public bool BasesReadable => Bases.Available && Capabilities.Is(Bases.Capability);
+    public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) =>
+        MaterialUnlocks.Check(player, materials);
     public bool CreativeIsOn(EntityId player) => Creative.IsOn(player);
     public double? TryBuildCost(EntityId player) => Rules.Available ? Rules.Of(player).BuildCost : null;
     public bool TryResolvePlacingItem(byte material, string language, out ItemId item, out string? displayName)
@@ -442,6 +457,8 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
     private Dictionary<byte, (ItemId Item, string Name)>? fallbackMap;
 
     public bool Available => api.ItemsAvailable;
+    public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) =>
+        api.CheckUnlocks(player, materials);
 
     public double CostMultiplier(EntityId player)
     {

@@ -100,6 +100,14 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 .Set("sizeZ", singlePlace ? plan.Changes[0].Scale : hi.Z - lo.Z)
                 .Set("yaw", Angle("yaw")).Set("pitch", Angle("pitch")).Set("roll", Angle("roll"))
                 .Set("name", plan.Held?.Name ?? (singlePlace ? plan.Changes[0].Template!.DisplayName : ShaperLocale.In(language, "props.preview_name", plan.Changes.Length)));
+            if (singlePlace)
+            {
+                var change = plan.Changes[0];
+                // Keep the angle fields for previous clients. The quaternion retains the object's exact turn at a pole.
+                data.Set("prop.template", change.Template!.Name)
+                    .Set("prop.qx", change.Rotation.X).Set("prop.qy", change.Rotation.Y)
+                    .Set("prop.qz", change.Rotation.Z).Set("prop.qw", change.Rotation.W);
+            }
             if (plan.Held is { } held)
             {
                 data.Set("held", held.Token);

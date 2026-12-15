@@ -13,6 +13,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     private readonly Func<bool> modeActive;
     private readonly PropHammerCursor cursor = new(new KilnPropCursorHost());
     private readonly PropsPlacementTool placementTool;
+    private readonly PropPreviewLookup preview = new();
     private readonly IDisposable drawing;
     private readonly PropHandKeys keys;
     private string? heldToken;
@@ -88,6 +89,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         if (currentWorld != world)
         {
             ClearMaterial();
+            preview.Clear();
             Model.ClearWorld(); world = currentWorld; nextWalls = nextMaterial = 0;
         }
         bool permitted = Permitted;
@@ -127,6 +129,9 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         long now = Environment.TickCount64;
         showWalls = permitted && alive && (mode || tool.AlwaysShowWalls);
         modeOn = mode;
+        var selected = Model.Tool;
+        preview.Update(session, mode && target is not null && !selected.FreeHammer
+            ? Model.Held?.Template.Name ?? selected.Template?.Name : null, now);
         if (showWalls && now >= nextWalls)
         {
             // prop-hands: the aimed object's name rides on this once-a-second request (no extra reads).
@@ -208,26 +213,30 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         if (disposed || !frame.World.Ready) return;
         var snapshot = Model.Snapshot;
         if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(frame.World, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
-        // prop-hands: the held object's ghost follows the aim (the real object stays where it is until it is put down).
-        if (modeOn && Model.Held is { } held && snapshot.Target is { } at)
-            DrawOutline(frame.World, at, held.Turned(Model.Tool), Vector3.One * held.Size, Color.Yellow);
+        if (!modeOn || snapshot.Target is not { } at) return;
+        var tool = Model.Tool;
+        var held = Model.Held;
+        if (tool.FreeHammer || (held?.Template ?? tool.Template) is not { } template ||
+            !double.IsFinite(tool.Yaw) || !double.IsFinite(tool.Pitch) || !double.IsFinite(tool.Roll)) return;
+        var turn = held?.Turned(tool) ?? PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
+        PropPreviewLookup.Draw(frame.World, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), Color.Yellow);
     }
     public static void DrawOutline(WorldDraw draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color)
     {
-        WorldPosition[] points = new WorldPosition[8];
+        Span<WorldPosition> points = stackalloc WorldPosition[8];
         for (int i = 0; i < 8; i++)
         {
             var p = Vector3.Transform(new Vector3((i & 1) == 0 ? -.5f : .5f, (i & 2) == 0 ? -.5f : .5f, (i & 4) == 0 ? -.5f : .5f) * size, rotation);
             points[i] = new(center.X + p.X, center.Y + p.Y, center.Z + p.Z);
         }
-        for (int i = 0; i < 8; i++) foreach (int bit in new[] { 1, 2, 4 }) if ((i & bit) == 0) draw.Line(points[i], points[i | bit], color);
+        for (int i = 0; i < 8; i++) for (int bit = 1; bit <= 4; bit <<= 1) if ((i & bit) == 0) draw.Line(points[i], points[i | bit], color);
     }
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
         Kiln.Client.Tick -= OnTick; Model.ToolChosen -= TakeTheMouse; drawing.Dispose(); cursor.Dispose(); keys.Dispose(); ClearMaterial();
-        Model.Dispose(); PropsClientModels.Remove(session);
+        preview.Clear(); Model.Dispose(); PropsClientModels.Remove(session);
     }
 }
 

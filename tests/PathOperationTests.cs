@@ -21,6 +21,8 @@ public sealed class PathOperationTests
 
     private sealed class TestBank : IMaterialBank
     {
+        public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) =>
+            materials.ToDictionary(m => m, _ => (bool?)true);
         public bool Available => true;
         public Dictionary<ItemId, long> Bag { get; } = [];
         public Dictionary<ItemId, long> Chests { get; } = [];

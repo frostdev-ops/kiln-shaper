@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/frostdev-ops/kiln-shaper?include_prereleases&sort=date&style=for-the-badge&label=release&labelColor=1a120e&color=ff6a1a"></a>
   <a href="https://github.com/frostdev-ops/kiln-shaper/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/frostdev-ops/kiln-shaper/total?style=for-the-badge&label=downloads&labelColor=1a120e&color=e5530a"></a>
-  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.32.23 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.32.23%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
+  <a href="https://frostdev.io/kiln/download"><img alt="Needs Kiln 0.2.0-dev.33.7 or newer" src="https://img.shields.io/badge/needs%20Kiln-0.2.0--dev.33.7%2B-dccbba?style=for-the-badge&labelColor=1a120e"></a>
   <br>
   <a href="https://discord.gg/7pjr8SMTfU"><img alt="Discord" src="https://img.shields.io/discord/1568454645683195976?style=for-the-badge&logo=discord&logoColor=white&label=discord&labelColor=1a120e&color=5865F2"></a>
   <a href="https://ko-fi.com/frostdev_ops"><img alt="Support Kiln on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support%20Kiln-f9c74f?style=for-the-badge&logo=kofi&logoColor=white&labelColor=1a120e"></a>
@@ -213,6 +213,11 @@ Fill can use Air too, to empty the whole marked area. Air is a picture tile, not
 Movement, the camera, jumping and the glider keep working. The hotbar doesn't scroll and the bow isn't drawn while
 Shaper mode is on. With a controller, LB and RB switch tools in the card and B steps back.
 
+A prop preview outlines the actual model at the selected size and angle. If Kiln cannot read the model, a diamond
+marks its placement point. Copy includes objects whose placement points are inside the selection. If a large piece
+reaches in from outside, Shaper can now warn you using the model bounds, or the collision bounds on a dedicated
+server. Extend the selection to the placement point to include the piece.
+
 **With the Props tool out** in Shaper mode (a prop chosen, an object in your hands, or the Props tab open), aiming at
 an object shows its name in the hint row:
 
@@ -298,8 +303,13 @@ ground's material where it still touches ground (the empty cell right above grou
 
 ## For server owners
 
-**Install** Kiln 0.2.0-dev.32.23 or newer and Kiln Shaper on the server and in every player's game. A player who joins
+**Install** Kiln 0.2.0-dev.33.7 or newer and Kiln Shaper on the server and in every player's game. A player who joins
 without it is told what's missing, and the launcher offers the server's mods. A host has every part of Shaper.
+
+**Survival building.** Set `requireMaterials` in `kiln/config/kiln-shaper-server.json` to `true` to check each
+player's unlocks before charging for building or painting. The player needs the stock in their bag or linked Magic
+chests. If the server cannot verify an unlock, the edit stops before taking any materials. Clearing to air gives
+nothing back. Creative mode stays free. Set `adminsBuildFree` to `true` to exempt players with `shaper.admin`.
 
 **Who may use it.** The host and Kiln admins can use everything. Give other players the nodes in
 `kiln/config/permissions.json` ([Kiln's permissions](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/permissions.md)):
@@ -460,8 +470,8 @@ allow can use it; the rest just see the world.
 **Does it work with Advanced Terrain Edit?** Both can be installed. Shaper doesn't patch the game, but ATE changes the
 same building code, so if something acts up, try without one of them. ATE blueprints can't be imported.
 
-**Does it cost materials?** No. Shaper is a creative tool: changes are free and give nothing back, and props you place
-give nothing back unless you allow it.
+**Does it cost materials?** By default, changes are free and give nothing back. A server can turn on
+[survival building](#for-server-owners) to require unlocked materials and charge for placement and painting.
 
 **The panel says my group can't use something.** The server's tier for you leaves that tab out, or you lack its node.
 Ask the server owner.
@@ -519,7 +529,7 @@ groups follow each action's tab. Nothing lists the actions by hand.
 ## Build from source
 
 You need the .NET 10 SDK. Kiln's packages come from Kiln's public SDK feed, set in `nuget.config`
-(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.23/sdk/feed/index.json`); everything else from nuget.org. Run every
+(`https://frostdev.io/kiln/downloads/0.2.0-dev.33.7/sdk/feed/index.json`); everything else from nuget.org. Run every
 command from the repo's root or the named folder.
 
 ```sh

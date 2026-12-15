@@ -82,20 +82,49 @@ public sealed class LandmarkCopyTests
         props.Live[new(40)] = Piece(40, CrownId, "Elixir_Well_Prop", new(2.5, -40, 2.5));     // its crown spans 3.4..21.8 m
         props.Live[new(41)] = Piece(41, StatueId, "Desert_Deco_Statue_01_a", new(60, -10, 60)); // far beside: not in the area
         props.Live[new(42)] = Piece(42, CrownId, "Elixir_Well_Prop", new(2.5, -80, 2.5));     // its crown ends under the area
+        props.Geometry = [new(props.Live[new(40)], new WorldAabb(new(1, 3.4, 1), new(4, 21.8, 4)), true, "")];
         var result = await f.Run("copy");
         Assert.True(result.Ok, result.Text);
         Assert.Contains("and 0 objects", result.Text);
         Assert.Contains("1 large game piece was left out", result.Text);
+        Assert.Equal(new WorldAabb(new(0, 0, 0), new(5, 5, 5)), Assert.Single(props.OverlapQueries));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_piece_of_any_name_can_reach_in_by_its_real_extents_but_never_moves_inside(bool collider)
+    {
+        var (f, props) = Fixture();
+        await f.Select(0, 0, 0, 9, 9, 9);
+        var outside = Piece(44, PropsCatalogueTests.Chair.Id, "Prop_Chair", new(103, 1, 2.5));
+        var inside = Piece(45, CrownId, "Elixir_Well_Prop", new(1, 1, 1));
+        props.Live[outside.Entity] = outside;
+        props.Live[inside.Entity] = inside;
+        var extent = new WorldAabb(new(4.9, 1, 2), new(104, 2, 3));
+        props.Geometry = [
+            collider ? new Kiln.PropGeometry(outside, null, null, "") { Collider = extent, ColliderKnown = true }
+                     : new Kiln.PropGeometry(outside, extent, true, ""),
+            new(inside, new WorldAabb(new(0, 0, 0), new(2, 2, 2)), true, "")];
+        var result = await f.Run("copy");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("1 large game piece was left out", result.Text);
+        Assert.True((await f.Run("paste", "at=40,0,0")).Ok);
+        Assert.Equal(CrownId, Assert.Single(props.PlacedTemplates));
+        Assert.Empty(props.Removed);
     }
 
     [Fact]
-    public void Reach_looks_deep_enough_below_the_area()
+    public async Task Unknown_bounds_do_not_invent_a_warning_from_the_template_name()
     {
-        var box = LandmarkReach.SearchBox(new CellBox(10, 100, 10, 4, 4, 4), 0.5);
-        Assert.True(box.Y <= 100 - 61.8 / 0.5);
-        Assert.Equal(104, box.Y + box.SizeY);
-        Assert.True(box.X <= 10 - 11.9 / 0.5);
-        Assert.Null(LandmarkReach.Of("Prop_Chair"));
+        var (f, props) = Fixture();
+        await f.Select(0, 0, 0, 9, 9, 9);
+        var crown = Piece(40, CrownId, "Elixir_Well_Prop", new(2.5, -40, 2.5));
+        props.Live[crown.Entity] = crown;
+        props.Geometry = [new(crown, null, null, "Model unavailable")];
+        var result = await f.Run("copy");
+        Assert.True(result.Ok, result.Text);
+        Assert.DoesNotContain("large game piece", result.Text);
     }
 
     [Fact]
@@ -103,15 +132,17 @@ public sealed class LandmarkCopyTests
     {
         CoreSelection.Register();
         var world = new KilnShaper.Tests.Fakes.FakeWorld();
-        var box = new CellBox(0, 0, 0, 10, 10, 10);   // 5 m
+        var box = new CellBox(0, 0, 0, 10, 10, 10);
         var cuboid = SelectionFactory.TryCreate(new SelectionWire(SelectionShape.Cuboid, box, 1, []), out var why)!;
         var sphere = SelectionFactory.TryCreate(new SelectionWire(SelectionShape.Ellipsoid, box, 1, []), out why)!;
-        // The crown's sideways reach (11.9 m) just touches the far corner of the box, which a sphere leaves out.
-        var corner = Piece(1, CrownId, "Elixir_Well_Prop", new(16.8, -40, 16.8));
-        Assert.True(LandmarkReach.ReachesInto(corner, cuboid, world));
-        Assert.False(LandmarkReach.ReachesInto(corner, sphere, world));
-        var middle = Piece(2, CrownId, "Elixir_Well_Prop", new(2.5, -40, 2.5));
-        Assert.True(LandmarkReach.ReachesInto(middle, sphere, world));
+        var corner = new WorldAabb(new(4.9, 4.9, 4.9), new(6, 6, 6));
+        Assert.True(SelectionOverlap.ReachesInto(corner, cuboid, world));
+        Assert.False(SelectionOverlap.ReachesInto(corner, sphere, world));
+        Assert.True(SelectionOverlap.ReachesInto(new(new(2, 2, 2), new(3, 3, 3)), sphere, world));
+        Assert.False(SelectionOverlap.ReachesInto(new(new(5, 2, 2), new(9, 3, 3)), cuboid, world));
+        Assert.False(SelectionOverlap.ReachesInto(new(new(-5, 2, 2), new(0, 3, 3)), cuboid, world));
+        Assert.True(SelectionOverlap.ReachesInto(new(new(-1e21, 2, 2), new(1e21, 3, 3)), sphere, world));
+        Assert.False(SelectionOverlap.ReachesInto(new(new(double.NaN, 2, 2), new(1, 3, 3)), sphere, world));
     }
 
     [Fact]

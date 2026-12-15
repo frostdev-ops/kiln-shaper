@@ -30,7 +30,7 @@ public sealed partial class SharePanelActions
         {
             if (!toolsWanted || !Ui.Available) return;
             toolsWanted = false;
-            toolsScreen ??= Ui.Screen(ShaperLocale.Get("share.tools.title"), DrawTools, new UiScreenOptions { Width = 800, Height = 850 });
+            toolsScreen ??= Ui.Screen(ShaperLocale.Get("share.tools.title"), DrawTools, new UiScreenOptions { ClassicLook = true, Width = 800, Height = 850 });
             toolsScreen.Open();
         }
     }

@@ -277,6 +277,7 @@ public sealed class PropsOperationsTests
         Assert.Null(refusal);
         var result = await op.RunAsync(ctx);
         Assert.Equal(15, result.Data!.GetDouble("yaw"));
+        Assert.Equal("Prop_Chair", result.Data.GetString("prop.template"));
     }
 
     [Theory]
@@ -388,6 +389,13 @@ internal sealed class PropsBackendFake : IPropWorld
     private uint next = 100;
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
     public IReadOnlyList<PlacedProp> Query(CellBox box) => Live.Values.ToArray();
+    public IReadOnlyList<Kiln.PropGeometry> Geometry { get; set; } = [];
+    public List<WorldAabb> OverlapQueries { get; } = [];
+    public IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max)
+    {
+        OverlapQueries.Add(new(min, max));
+        return Geometry;
+    }
     public EntityId Place(PropTemplate t, WorldPosition p, Quaternion q, uint item, BuildOptions o, float? scale = null)
     {
         LastOptions = o;
