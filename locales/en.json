@@ -232,7 +232,7 @@
     },
     "copy": {
       "heading": "Your copy",
-      "turn": "Turn 90°",
+      "turn": "Turn the clipboard by",
       "mirror_east_west": "Mirror east–west",
       "mirror_north_south": "Mirror north–south",
       "upside_down": "Upside down",
@@ -2785,6 +2785,13 @@
         "surface": "On a surface"
       },
       "turn_freely": "Turn freely",
+      "axis_yaw": "Yaw",
+      "axis_pitch": "Pitch",
+      "axis_roll": "Roll",
+      "turn_step": "Degrees per click",
+      "turn_step_invalid": "Enter 0.01 to 180 degrees with up to two decimal places.",
+      "ccw": "Counterclockwise (CCW)",
+      "cw": "Clockwise (CW)",
       "yaw": "Turn left or right (degrees)",
       "pitch": "Tilt forward or back (degrees)",
       "roll": "Tilt sideways (degrees)",

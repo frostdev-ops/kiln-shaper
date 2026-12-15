@@ -11,7 +11,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
     private string search = "", category = "All", materialSearch = "";
     private float dx = .5f, dy, dz;
     private bool materialsRequested;
-    private int page;
+    private int page, turnAxis;
+    private string turnStep = "15";
     private uint materialWorld;
     public ShaperTabs Tab => ShaperTabs.Props;
     public string Title => ShaperLocale.Get("props.panel.title");
@@ -109,12 +110,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             string[] snaps = [ShaperLocale.Get("props.panel.snap.air"), ShaperLocale.Get("props.panel.snap.grid"), ShaperLocale.Get("props.panel.snap.surface")];
             int snap = (int)tool.Snap;
             TabCardControls.Pages(ui, kit, "props.snap", snaps, ref snap);
-            bool free = tool.FreeRotation;
-            ui.Toggle(ShaperLocale.Get("props.panel.turn_freely") + "##props.free", ref free);
-            float yaw = (float)tool.Yaw, pitch = (float)tool.Pitch, roll = (float)tool.Roll;
-            Number(ui, kit, "Turn left or right", ShaperLocale.Get("props.panel.yaw"), ref yaw, -180, 180, free ? 1 : 15);
-            Number(ui, kit, "Tilt forward or back", ShaperLocale.Get("props.panel.pitch"), ref pitch, -180, 180, free ? 1 : 15);
-            Number(ui, kit, "Tilt sideways", ShaperLocale.Get("props.panel.roll"), ref roll, -180, 180, free ? 1 : 15);
+            Rotation();
             bool alwaysWalls = tool.AlwaysShowWalls, freeHammer = tool.FreeHammer;
             ui.Toggle(ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref alwaysWalls);
             PanelLayout.Note(ui, ShaperLocale.Get("props.panel.walls_note"));
@@ -127,10 +123,6 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 Distance = distance,
                 Height = height,
                 Snap = (PropSnap)snap,
-                FreeRotation = free,
-                Yaw = yaw,
-                Pitch = pitch,
-                Roll = roll,
                 AlwaysShowWalls = alwaysWalls,
                 FreeHammer = freeHammer,
                 Refund = refund
@@ -164,6 +156,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             Number(ui, kit, "Move east or west", ShaperLocale.Get("props.panel.move_x"), ref dx, -64, 64, .5f);
             Number(ui, kit, "Move up or down", ShaperLocale.Get("props.panel.move_y"), ref dy, -64, 64, .5f);
             Number(ui, kit, "Move north or south", ShaperLocale.Get("props.panel.move_z"), ref dz, -64, 64, .5f);
+            Rotation();
         }
         if (page == 3)
         {
@@ -251,6 +244,36 @@ public sealed class PropsPanelTab : IShaperPanelTab
             kit.Text(nx + size + gap, ny + size / 2 - kit.U(10), kit.Fit(name, GameTextStyle.UiControl, 18, room), GameTextStyle.UiControl, 18);
             PanelLayout.Block(ui, kit, nx, ny, nx + size + gap + room, ny + size);
         }
+        void Rotation()
+        {
+            var before = tool;
+            string[] labels = [ShaperLocale.Get("props.panel.yaw"), ShaperLocale.Get("props.panel.pitch"), ShaperLocale.Get("props.panel.roll")];
+            TabCardControls.Pages(ui, kit, "props.turn.axis",
+                [ShaperLocale.Get("props.panel.axis_yaw"), ShaperLocale.Get("props.panel.axis_pitch"), ShaperLocale.Get("props.panel.axis_roll")], ref turnAxis);
+            bool free = tool.FreeRotation;
+            if (ui.Toggle(ShaperLocale.Get("props.panel.turn_freely") + "##props.free", ref free))
+                tool = free ? tool with { FreeRotation = true } : PropTurn.Snap(tool);
+            float angle = (float)PropTurn.Angle(tool, turnAxis);
+            if (TabCardControls.Number(ui, kit, "props.turn." + turnAxis, labels[turnAxis], ref angle, -180, 180, free ? 1 : 15, "%.2f°"))
+                tool = PropTurn.Set(tool, turnAxis, free ? angle : PropGeometry.SnapDegrees(angle));
+
+            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.turn_step"));
+            ui.TextBox("##props.turn.step", ref turnStep, "15", 12,
+                new() { Width = Math.Clamp(ui.Cursor.AvailWidth / kit.Scale - 2, 1, 140) });
+            int preset = PanelButtonRow.Draw(ui, kit,
+                [new("1°##props.step.1"), new("15°##props.step.15"), new("90°##props.step.90")]);
+            if (preset >= 0) turnStep = preset switch { 0 => "1", 1 => "15", _ => "90" };
+            bool valid = PropTurn.TryStep(turnStep, out double step);
+            if (!valid) PanelLayout.Note(ui, ShaperLocale.Get("props.panel.turn_step_invalid"));
+            int dir = PanelButtonRow.Draw(ui, kit,
+            [
+                new(ShaperLocale.Get("props.panel.ccw") + "##props.turn.ccw", Disabled: !valid),
+                new(ShaperLocale.Get("props.panel.cw") + "##props.turn.cw", Disabled: !valid)
+            ]);
+            if (valid && dir >= 0) tool = PropTurn.By(tool, turnAxis, dir == 0 ? step : -step);
+            if (tool != before) container.Drop();
+        }
+
         void Commit()
         {
             if (tool == frameTool) return;

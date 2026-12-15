@@ -8,6 +8,49 @@ namespace KilnShaper.Tests;
 public sealed class PropsGeometryTests
 {
     [Theory]
+    [InlineData("15", 15)]
+    [InlineData(" 0.25 ", .25)]
+    [InlineData("180", 180)]
+    [InlineData("0.001", 0)]
+    [InlineData("0", 0)]
+    [InlineData("-1", 0)]
+    [InlineData("181", 0)]
+    [InlineData("NaN", 0)]
+    [InlineData("Infinity", 0)]
+    [InlineData("1e2", 0)]
+    [InlineData("", 0)]
+    public void Turn_step_is_a_positive_bounded_angle(string text, double degrees)
+    {
+        Assert.Equal(degrees > 0, PropTurn.TryStep(text, out double step));
+        Assert.Equal(degrees, step);
+    }
+
+    [Fact]
+    public void Turn_buttons_wrap_each_axis_and_keep_snapped_turns_snapped()
+    {
+        var start = new PropsToolSettings(Yaw: 180, Pitch: -180, Roll: -15);
+        Assert.Equal(start with { Yaw = -165 }, PropTurn.By(start, 0, 15));
+        Assert.Equal(start with { Pitch = 165 }, PropTurn.By(start, 1, -15));
+        Assert.Equal(start with { Roll = 75 }, PropTurn.By(start, 2, 90));
+        var exact = PropTurn.By(start, 2, -7.25);
+        Assert.Equal(start with { Roll = -22.25, FreeRotation = true }, exact);
+        Assert.Equal(start, PropTurn.Snap(exact));
+    }
+
+    [Fact]
+    public void Fine_step_uses_the_rendered_orientation_and_the_held_prop_turns_clockwise()
+    {
+        var tool = PropTurn.By(new(Yaw: 2, Pitch: 4, Roll: -6), 0, -22.5);
+        Assert.Equal(new PropsToolSettings(Yaw: -22.5, FreeRotation: true), tool);
+        var held = new PropHeld(1, "Oak", new(Guid.NewGuid(), "Oak", "Oak", "Nature"),
+            Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 8), 1, true, "token");
+        Assert.InRange(Vector3.Distance(Vector3.UnitX, Vector3.Transform(Vector3.UnitX, held.Turned(tool))), 0, .00001f);
+        Assert.Equal(90, PropTurn.ClipboardDegrees(90, clockwise: false));
+        Assert.Equal(270, PropTurn.ClipboardDegrees(90, clockwise: true));
+        Assert.Equal(90, PropTurn.ClipboardDegrees(270, clockwise: true));
+    }
+
+    [Theory]
     [InlineData(7.4, 0)]
     [InlineData(7.5, 15)]
     [InlineData(-7.5, -15)]

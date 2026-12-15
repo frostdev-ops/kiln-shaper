@@ -15,7 +15,7 @@ public sealed partial class ShaperPanel
     private readonly Dictionary<string, byte[]?> artPng = [];
     private PanelPlacement? cardPlace, flyoutPlace;
     private ShaperRect? cardDrawn;
-    private int flyoutCategory;
+    private int flyoutCategory, copyAngle;
     private const float CanvasWidth = 1920, CanvasHeight = 1080;
     private static readonly string[] FillOps = ["set", "replace", "walls", "floor", "ceiling", "outline", "hollow", "overlay", "tapestry", "excavate"];
 
@@ -488,8 +488,19 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         DrawContext(ui, v);
         ui.SectionDivider(ShaperLocale.Get("panel.copy.heading"));
-        if (Chip(ui, "copy.turn", ShaperLocale.Get("panel.copy.turn"))) { Drop(); RequestFromUi("rotate", new ShaperArgs().Set("degrees", 90)); }
-        if (Chip(ui, "copy.mirror", ShaperLocale.Get("panel.copy.mirror_east_west"), beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "east-west")); }
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.copy.turn"));
+        TabCardControls.Pages(ui, k, "copy.turn.step", ["90°", "180°", "270°"], ref copyAngle);
+        int dir = PanelButtonRow.Draw(ui, k,
+        [
+            new(ShaperLocale.Get("props.panel.ccw") + "##copy.turn.ccw"),
+            new(ShaperLocale.Get("props.panel.cw") + "##copy.turn.cw")
+        ]);
+        if (dir >= 0)
+        {
+            Drop();
+            RequestFromUi("rotate", new ShaperArgs().Set("degrees", Props.PropTurn.ClipboardDegrees((copyAngle + 1) * 90, dir == 1)));
+        }
+        if (Chip(ui, "copy.mirror", ShaperLocale.Get("panel.copy.mirror_east_west"))) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "east-west")); }
         if (Chip(ui, "copy.mirror2", ShaperLocale.Get("panel.copy.mirror_north_south"), beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "north-south")); }
         if (Chip(ui, "copy.flip", ShaperLocale.Get("panel.copy.upside_down"), beside: true)) { Drop(); RequestFromUi("flip", new ShaperArgs().Set("axis", "up-down")); }
         bool changed = ui.Toggle(ShaperLocale.Get("panel.copy.merge"), ref merge) | ui.Toggle(ShaperLocale.Get("panel.copy.include_air"), ref includeAir) | ui.Toggle(ShaperLocale.Get("panel.copy.include_props"), ref includeProps);

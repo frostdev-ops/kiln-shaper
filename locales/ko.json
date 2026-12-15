@@ -208,7 +208,7 @@
     },
     "copy": {
       "heading": "내 복사본",
-      "turn": "90° 회전",
+      "turn": "클립보드 회전 각도",
       "mirror_east_west": "동서 대칭",
       "mirror_north_south": "남북 대칭",
       "upside_down": "위아래 뒤집기",
@@ -2391,6 +2391,13 @@
         "surface": "표면에 맞춤"
       },
       "turn_freely": "자유 회전",
+      "axis_yaw": "좌우 회전",
+      "axis_pitch": "앞뒤 기울기",
+      "axis_roll": "옆 기울기",
+      "turn_step": "클릭당 회전 각도",
+      "turn_step_invalid": "0.01도에서 180도 사이의 값을 소수점 둘째 자리까지 입력하세요.",
+      "ccw": "반시계 방향 (CCW)",
+      "cw": "시계 방향 (CW)",
       "yaw": "좌우 회전(도)",
       "pitch": "앞뒤 기울기(도)",
       "roll": "옆 기울기(도)",
