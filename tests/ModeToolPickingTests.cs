@@ -65,6 +65,7 @@ public sealed class ModeToolPickingTests
         public ShaperClient Client { get; }
         public ShaperPanel Panel { get; }
         public long Now = 1000;
+        public bool MenuOpen;
         public void PanelKey(KeyPress key) => typeof(ShaperPanel).GetMethod("OnPanelKey", Private)!.Invoke(Panel, [key]);
         public string Badge => (string)typeof(ShaperClient).GetField("badgeTool", Private)!.GetValue(Client)!;
 
@@ -85,7 +86,7 @@ public sealed class ModeToolPickingTests
             };
             Client.OnWelcome(new(ShaperProtocol.Version,
                 new(true, true, "admin", ShaperTabs.All, 4_000_000, 0, 10, false, true, true, true, true, false, 64, "Ready"), .5));
-            Panel = new ShaperPanel(Client) { Clock = () => Now };
+            Panel = new ShaperPanel(Client) { Clock = () => Now, MenuOpen = () => MenuOpen };
             Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(1, 2, 3, 4))]);
             typeof(ShaperClient).GetField("panel", Private)!.SetValue(Client, Panel);
             Client.SwitchMode(true);
@@ -837,6 +838,91 @@ public sealed class ModeToolPickingTests
         Assert.Same(tool, r.Panel.ArmedTool);
         r.Panel.Close(); r.Tick(); r.Click();
         Assert.Equal("smooth", Assert.Single(r.Transport.Sent).Args.Get("kind"));
+    });
+
+    [Fact]
+    public void Panel_shortcuts_do_not_fire_while_Kiln_menu_is_open() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("confirm", "Shift+Numpad6");
+        Bind("back", "Shift+Numpad7");
+        Bind("card1", "Ctrl+Numpad5");
+        r.Tick();
+        Assert.True(r.Panel.OpenJob("shapes"));
+        Assert.True(r.Panel.Stage(new("sphere")));
+        r.Tick();
+        r.Ready(Assert.Single(r.Transport.Sent));
+
+        // Pressing keys while Kiln's Keys page is open over the card must not apply or switch behind it.
+        r.MenuOpen = true;
+        r.PanelKey(new(0x66, 0, KeyMods.Shift, true, false, false, true));
+        r.PanelKey(new(0x67, 0, KeyMods.Shift, true, false, false, true));
+        r.PanelKey(new(0x65, 0, KeyMods.Ctrl, true, false, false, true));
+        r.PanelKey(new(ShaperInput.G, 0, KeyMods.None, true, false, false, true));
+        r.Panel.Tick();
+        Assert.True(r.Panel.IsOpen);
+        Assert.Equal("shapes", r.Panel.CurrentJob?.Id);
+        Assert.Single(r.Transport.Sent);
+
+        // A key queued just before the menu opens must not run once the menu is open on tick.
+        r.MenuOpen = false;
+        r.PanelKey(new(0x66, 0, KeyMods.Shift, true, false, false, true));
+        r.MenuOpen = true;
+        r.Panel.Tick();
+        Assert.Single(r.Transport.Sent);
+
+        // Once the menu closes, the rebound confirm key applies the ready preview.
+        r.MenuOpen = false;
+        r.PanelKey(new(0x66, 0, KeyMods.Shift, true, false, false, true));
+        r.Panel.Tick();
+        Assert.Equal(2, r.Transport.Sent.Count);
+        Assert.Equal(RequestFlags.None, r.Transport.Sent[^1].Flags);
+    });
+
+    [Fact]
+    public void Shortcut_labels_omit_unbound_keys_isolate_snapshots_and_size_ring_badge() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("confirm", "Shift+Numpad6");
+        Bind("grow", "Ctrl+Numpad9");
+        Bind("shrink", "None");
+        r.Tick();
+
+        var fillVariant = ShaperJobs.ById("fill")!.Variants[0];
+        var line = new PanelEnterLine("Fill with Stone", "", true);
+        Assert.Equal("Shift+Numpad6 · Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
+
+        var snapshot = r.Client.Shortcuts.Current;
+        Assert.Equal("Ctrl+Numpad9", snapshot.Pair("grow", "shrink", "Shift + wheel"));
+        Assert.Equal("Ctrl+Numpad9", snapshot.Hint(ShaperHint.Wheel("Size", "Shift"))?.Key);
+
+        // Rebinding grow changes live display, not the earlier snapshot.
+        Bind("grow", "None");
+        Bind("confirm", "None");
+        Bind("tools", "None");
+        Bind("settings", "None");
+        Bind("back", "None");
+        for (int n = 1; n <= 8; n++) Bind("card" + n, "None");
+        r.Tick();
+
+        Assert.Equal("Ctrl+Numpad9", snapshot.Hint(ShaperHint.Wheel("Size", "Shift"))?.Key);
+        var unbound = r.Client.Shortcuts.Current;
+        Assert.Null(unbound.Hint(ShaperHint.Wheel("Size", "Shift")));
+        Assert.Equal("", unbound.Card(1));
+        Assert.Equal("", unbound.CardKeys);
+        Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
+
+        var modeHints = ShaperHud.ModeRow(r.Client.Selection, false, true, true, new ShaperGrid(0.5, default), null, null,
+            EscapeStep.ClearSelection, false, false, true, null, unbound);
+        Assert.DoesNotContain(modeHints.Hints, h => h.Key == "None" || (h.Input == ShaperHintInput.Key && string.IsNullOrEmpty(h.Key)));
+        Assert.All(modeHints.Hints, h => Assert.NotEqual(ShaperHintInput.Key, h.Input));
+        var ringHints = ShaperHud.ModeRow(r.Client.Selection, false, true, true, new ShaperGrid(0.5, default), null, null,
+            EscapeStep.ClearSelection, true, true, false, null, unbound);
+        Assert.DoesNotContain(ringHints.Hints, h => h.Key == "None" || (h.Input == ShaperHintInput.Key && string.IsNullOrEmpty(h.Key)));
+        Assert.All(ringHints.Hints, h => Assert.NotEqual(ShaperHintInput.Key, h.Input));
+
+        Assert.Equal(13f, ShaperPanel.RingCentreKeyHalfWidth(8f, 1f));
+        Assert.Equal(56f, ShaperPanel.RingCentreKeyHalfWidth(96f, 1f));
     });
 
     [Fact]

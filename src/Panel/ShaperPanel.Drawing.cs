@@ -83,12 +83,14 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (disposed) return;
-            if ((!Shortcuts.Changed("back") && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
+            bool menu = ui.MenuOpen || MenuOpen();
+            bool bare = ui.HeldMods == KeyMods.None;
+            if (!menu && ((!Shortcuts.Changed("back") && bare && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true))) { Back(); return; }
             // The window and the tool session share one Tab gesture, driven by KeyInput rather than ImGui's copy.
-            if (!Shortcuts.Changed("tools")) ui.KeyPressed(UiKey.Tab, claim: true);
-            if (!Shortcuts.Changed("confirm") && !UiWidgets.Input.TextActive && ui.KeyPressed(UiKey.Enter, claim: true)) Apply();
-            if (ui.KeyPressed(UiKey.GamepadLB, claim: true)) Wheel(-1, KeyMods.Ctrl);
-            if (ui.KeyPressed(UiKey.GamepadRB, claim: true)) Wheel(1, KeyMods.Ctrl);
+            if (!menu && !Shortcuts.Changed("tools") && bare) ui.KeyPressed(UiKey.Tab, claim: true);
+            if (!menu && !Shortcuts.Changed("confirm") && bare && !UiWidgets.Input.TextActive && ui.KeyPressed(UiKey.Enter, claim: true)) Apply();
+            if (!menu && ui.KeyPressed(UiKey.GamepadLB, claim: true)) Wheel(-1, KeyMods.Ctrl);
+            if (!menu && ui.KeyPressed(UiKey.GamepadRB, claim: true)) Wheel(1, KeyMods.Ctrl);
             if (!ui.HasLayout || !UiWidgets.Available)
             { ui.TextWrapped(ShaperLocale.Get("panel.needs_kiln_controls")); return; }
             var k = kit.Begin(ui);
@@ -228,7 +230,7 @@ public sealed partial class ShaperPanel
         if (!line.Ready) { PanelLayout.Note(ui, line.Reason); return; }
         string state = State.Phase == PreviewPhase.Ready ? ShaperLocale.Get("panel.context.preview_ready")
             : State.Phase == PreviewPhase.Loading || debounce.Pending ? ShaperLocale.Get("panel.context.preview_building") : "";
-        PanelLayout.Note(ui, (KindOf(v) == JobKind.Area ? "Enter · " : "") + line.Text + state);
+        PanelLayout.Note(ui, AreaContextLine(v, line, state));
     }
 
     /// <summary>The one material the tool needs (or Change → Into), recent picks beside it, and the mix.</summary>
@@ -719,20 +721,26 @@ public sealed partial class ShaperPanel
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException) { keys = null; }
     }
 
+    internal string AreaContextLine(JobVariant v, PanelEnterLine line, string state) =>
+        (KindOf(v) == JobKind.Area && !Shortcuts["confirm"].IsNone ? Shortcuts.Label("confirm") + " · " : "") + line.Text + state;
+
+    /// <summary>Whether Kiln's own menu is open over the card (tests override).</summary>
+    internal Func<bool> MenuOpen { get; init; } = () => Ui.MenuOpen;
+
     private Client.ShortcutMap Shortcuts => (session as Client.ShaperClient)?.Shortcuts.Current ?? Client.ShortcutMap.Default;
 
     private bool OnPanelKey(KeyPress k)
     {
         var map = Shortcuts;
         // An owned release goes to the session. Keep a captured release even if a text box just gained focus.
-        if (!k.Down && k.Code == map["tools"].VirtualKey && k.Ended == KeyOwnEnd.None)
+        if (!k.Down && map["tools"].VirtualKey != 0 && k.Code == map["tools"].VirtualKey && k.Ended == KeyOwnEnd.None)
             incoming.Enqueue(TabUp);
-        if (!k.Down || k.Repeat || k.TextInput || !k.Captured || k.IsPad || k.IsPointer) return false;
+        if (!k.Down || k.Repeat || k.TextInput || !k.Captured || k.IsPad || k.IsPointer || MenuOpen()) return false;
         var action = map.PanelKey(k.Chord);
         if (action is null) return false;
         incoming.Enqueue(() =>
         {
-            if (!State.Open || UiWidgets.Input.TextActive) return;
+            if (!State.Open || MenuOpen() || UiWidgets.Input.TextActive) return;
             switch (action)
             {
                 case "tools":

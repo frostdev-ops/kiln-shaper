@@ -87,9 +87,11 @@ public sealed partial class ShaperPanel
                 paletteWindow.Resize(ui.Width / Math.Max(.01f, ui.Scale), ui.Height / Math.Max(.01f, ui.Scale));
                 paletteWindow.MoveTo(.5f, .5f);
             }
-            if ((!Shortcuts.Changed("back") && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true)) { Back(); return; }
+            bool menu = ui.MenuOpen || MenuOpen();
+            bool bare = ui.HeldMods == KeyMods.None;
+            if (!menu && ((!Shortcuts.Changed("back") && bare && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true))) { Back(); return; }
             // KeyInput handles Tab's physical edges. ImGui also sees the opening down: claim it, never replay it.
-            if (!Shortcuts.Changed("tools")) ui.KeyPressed(UiKey.Tab, claim: true);
+            if (!menu && !Shortcuts.Changed("tools") && bare) ui.KeyPressed(UiKey.Tab, claim: true);
             RingInput(ui);
             DrawPaletteChrome(ui);
             PanelLayout.End(ui);
@@ -146,7 +148,8 @@ public sealed partial class ShaperPanel
             var ink = RingInk(PanelMotion.Mix(allowed ? Ink : Muted, DarkInk, motion.Slice[s].At(Clock())));
             if (GlyphImage(j.Icon, 255, 255, 255) is { } icon) d.Image(icon, at.X - 20 * u, at.Y - 34 * u, at.X + 20 * u, at.Y + 6 * u, ink);
             d.Text(at.X, at.Y + 12 * u, j.Title.ToUpperInvariant(), ink, 15 * u, TextAlign.Center);
-            d.Text(at.X, at.Y + 29 * u, Shortcuts.Card(j.Number), ink, 12 * u, TextAlign.Center);
+            string cardKey = Shortcuts.Card(j.Number);
+            if (cardKey.Length > 0) d.Text(at.X, at.Y + 29 * u, cardKey, ink, 12 * u, TextAlign.Center);
         }
         DrawRingCentre(d, u, grant);
         DrawFan(d, u, hover);
@@ -170,8 +173,10 @@ public sealed partial class ShaperPanel
         {
             if (t.Text.Length == 0) continue;
             float y = ringY + 40 * u;
-            d.FillRect(ringX - 13 * u, y, ringX + 13 * u, y + 26 * u, RingInk(Cream, t.Alpha), 3 * u);
-            d.Text(ringX, y + 3 * u, t.Text, RingInk(DarkInk, t.Alpha), 15 * u, TextAlign.Center);
+            string shown = FitPixels(d, t.Text, 15 * u, 160 * u);
+            float half = RingCentreKeyHalfWidth(d.MeasureText(shown, 15 * u).Width, u);
+            d.FillRect(ringX - half, y, ringX + half, y + 26 * u, RingInk(Cream, t.Alpha), 3 * u);
+            d.Text(ringX, y + 3 * u, shown, RingInk(DarkInk, t.Alpha), 15 * u, TextAlign.Center);
         }
     }
 
@@ -236,6 +241,9 @@ public sealed partial class ShaperPanel
         }
         d.Polyline(outline, edge, line, true);
     }
+
+    internal static float RingCentreKeyHalfWidth(float textWidth, float u) =>
+        Math.Max(13 * u, textWidth / 2 + 8 * u);
 
     internal static IEnumerable<string> Wrap(string text, int width)
     {

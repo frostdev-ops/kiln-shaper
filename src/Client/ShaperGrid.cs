@@ -136,10 +136,10 @@ public static class ShaperHud
         if (picking)
         {
             var pickingHints = new List<ShaperHint>();
-            if (pickerHeld) pickingHints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.picker.release")));
+            if (pickerHeld && !keys["tools"].IsNone) pickingHints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.picker.release")));
             pickingHints.Add(ShaperHint.Left(ShaperLocale.Get("hints.picker.pick")));
-            pickingHints.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
-            pickingHints.Add(ShaperHint.Press(keys.Label("back", "Esc"), ShaperLocale.Get("hints.picker.close")));
+            if (keys.CardKeys.Length > 0) pickingHints.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
+            if (!keys["back"].IsNone) pickingHints.Add(ShaperHint.Press(keys.Label("back", "Esc"), ShaperLocale.Get("hints.picker.close")));
             return new(pickingHints, Priority: ShaperHints.ModePriority);
         }
         if (!connected) return new([], ShaperLocale.Get("hints.status.waiting"), ShaperHints.ModePriority);
@@ -152,11 +152,15 @@ public static class ShaperHud
             hints.Add(ShaperHint.Left(ShaperLocale.Get("hints.corner1")));
             hints.Add(ShaperHint.Right(ShaperLocale.Get("hints.corner2")));
         }
-        for (int i = 0; i < hints.Count; i++) hints[i] = keys.Hint(hints[i]);
-        hints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.tools")));
-        hints.Add(ShaperHint.Press(keys.Label("settings"), ShaperLocale.Get("hints.settings")));
-        if (confirm) hints.Add(ShaperHint.Press(keys.Label("confirm"), ShaperLocale.Get("hints.make_change")));
-        if (ShaperEscape.Short(esc) is { } next) hints.Add(ShaperHint.Press(keys.Label("back", "Esc"), next));
+        for (int i = hints.Count - 1; i >= 0; i--)
+        {
+            if (keys.Hint(hints[i]) is { } mapped) hints[i] = mapped;
+            else hints.RemoveAt(i);
+        }
+        if (!keys["tools"].IsNone) hints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.tools")));
+        if (!keys["settings"].IsNone) hints.Add(ShaperHint.Press(keys.Label("settings"), ShaperLocale.Get("hints.settings")));
+        if (confirm && !keys["confirm"].IsNone) hints.Add(ShaperHint.Press(keys.Label("confirm"), ShaperLocale.Get("hints.make_change")));
+        if (ShaperEscape.Short(esc) is { } next && !keys["back"].IsNone) hints.Add(ShaperHint.Press(keys.Label("back", "Esc"), next));
         string what = selection.Selection is { } w
             ? ShaperLocale.Get("hints.status.size", SelectionFactory.ShapeName(w.Shape), w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ)
             : selection.Pos1 is not null || selection.Pos2 is not null ? ShaperLocale.Get("hints.status.one_corner") : ShaperLocale.Get("hints.status.nothing");

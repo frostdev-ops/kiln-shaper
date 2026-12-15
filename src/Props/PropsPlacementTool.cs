@@ -73,7 +73,8 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         {
             var holding = new List<ShaperHint> { ShaperHint.Left(held.Copy ? ShaperLocale.Get("props.hints.copy_here", Short(held.Name)) : ShaperLocale.Get("props.hints.put_here", Short(held.Name))) };
             if (held.Copy) holding.Add(ShaperHint.Left(ShaperLocale.Get("props.hints.keep_copying"), "Shift"));
-            if (held.Staged) holding.Add(ShaperHint.Press(ShaperLocale.Key("confirm"), held.Copy ? ShaperLocale.Get("props.hints.place_it") : ShaperLocale.Get("props.hints.put_down")));
+            if (held.Staged && !ShaperShortcuts.Display["confirm"].IsNone)
+                holding.Add(ShaperHint.Press(ShaperLocale.Key("confirm"), held.Copy ? ShaperLocale.Get("props.hints.place_it") : ShaperLocale.Get("props.hints.put_down")));
             return holding;
         }
         var hints = new List<ShaperHint>();

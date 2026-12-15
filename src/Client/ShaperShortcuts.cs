@@ -97,13 +97,21 @@ internal sealed class ShortcutMap
     public bool Changed(string action) => this[action] != Rows[Index[action]].Original;
     public string Label(string action, string? unchanged = null) =>
         Changed(action) ? this[action].ToString() : unchanged ?? Rows[Index[action]].Default;
-    public string Card(int n) => n is >= 1 and <= 8 ? Label(Rows[Cards + n - 1].Id) : "";
+    public string Card(int n) => n is >= 1 and <= 8 && !this[Rows[Cards + n - 1].Id].IsNone
+        ? Label(Rows[Cards + n - 1].Id) : "";
     public string CardKeys => Enumerable.Range(1, 8).All(n => !Changed(Rows[Cards + n - 1].Id))
-        ? "1–8" : string.Join(" / ", Enumerable.Range(1, 8).Select(Card).Where(k => k != "None"));
-    public string Pair(string up, string down, string original) =>
-        Changed(up) || Changed(down) ? $"{Label(up)} / {Label(down)}" : original;
+        ? "1–8" : string.Join(" / ", Enumerable.Range(1, 8).Select(Card).Where(k => k.Length > 0));
+    public string Pair(string up, string down, string original)
+    {
+        if (!Changed(up) && !Changed(down)) return original;
+        bool hasUp = !this[up].IsNone, hasDown = !this[down].IsNone;
+        if (hasUp && hasDown) return $"{Label(up)} / {Label(down)}";
+        if (hasUp) return Label(up);
+        if (hasDown) return Label(down);
+        return "None";
+    }
 
-    public ShaperHint Hint(ShaperHint hint)
+    public ShaperHint? Hint(ShaperHint hint)
     {
         var action = (hint.Input, hint.Key) switch
         {
@@ -115,7 +123,16 @@ internal sealed class ShortcutMap
             (ShaperHintInput.Wheel, "Alt") when Changed("stronger") || Changed("weaker") => "strength_pair",
             _ => null,
         };
-        if (action is "size_pair" or "strength_pair") return ShaperHint.Press(ShaperLocale.Key(action), hint.Label);
+        if (action == "size_pair")
+        {
+            string text = Pair("grow", "shrink", ShaperLocale.Get("wheel_keys.size"));
+            return text == "None" ? null : ShaperHint.Press(text, hint.Label);
+        }
+        if (action == "strength_pair")
+        {
+            string text = Pair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength"));
+            return text == "None" ? null : ShaperHint.Press(text, hint.Label);
+        }
         return action is not null && !this[action].IsNone ? ShaperHint.Press(Label(action), hint.Label) : hint;
     }
 
