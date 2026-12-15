@@ -301,7 +301,8 @@ internal static class PropHands
     }
 
     private static bool Visible(IPropWorld props, PlacedProp p) =>
-        (p.Flags & (PropFlags.Altar | PropFlags.Placed)) != 0 || props.Catalogue.ResolveObject(p.Template) is not null || props.Catalogue.IsBlocked(p.Template);
+        !props.Catalogue.IsLiving(p) && ((p.Flags & (PropFlags.Altar | PropFlags.Placed)) != 0 ||
+            props.Catalogue.ResolveObject(p.Template) is not null || props.Catalogue.IsBlocked(p.Template));
 
     private static double Distance(WorldPosition a, WorldPosition b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z);
 }

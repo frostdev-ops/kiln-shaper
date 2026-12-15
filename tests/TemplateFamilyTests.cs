@@ -4,11 +4,13 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>s8-1218 item 4 (main, 12-04: option c): Kiln 32.18's <c>TemplateInfo.Family</c> only takes things off the
-/// 1.1.0 name list: a name-list match whose family is clearly not a world object (None, Water, Animal, Npc, Npc_Townsfolk,
-/// Altar, Teleporter, Tombstone) stays out. Family never adds a template; "" (unknown) drops nothing. A kind-Prop template,
-/// an invisible wall or anything an item places is taken as in 1.1.0 whatever its family (player-built doors are
-/// Switch-family Prop_*; wells are Water-family Prop_*).</summary>
+/// <summary>s8-1218 item 4 (main, 12-04: option c): Kiln 32.18's <c>TemplateInfo.Family</c> drops clearly non-world-object
+/// families (None, Water, Animal, Npc, Npc_Townsfolk, Altar, Teleporter, Tombstone) from the 1.1.0 name list, and drops
+/// living/system families (<see cref="PropCatalogue.NeverObjectFamilies"/>: Animal, Npc, Npc_Townsfolk, Altar, Teleporter,
+/// Tombstone) even when a template is placed by an item (so placed farm animals and pets stay out). Family never adds a
+/// template; "" (unknown) drops nothing from the name list. Kind-Prop templates, invisible walls and legitimate item-placed
+/// props with None or Water families stay taken (player-built doors are Switch-family Prop_*; wells and water spouts are
+/// Water-family).</summary>
 public sealed class TemplateFamilyTests
 {
     private static Guid Id(int n) => new($"00000000-0000-4000-8000-{n:D12}");

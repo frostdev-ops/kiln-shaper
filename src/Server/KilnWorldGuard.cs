@@ -75,9 +75,24 @@ internal sealed class KilnWorldGuard : IWorldGuard
 
     private static bool IsOccupiedChest(PlacedProp p)
     {
+        if (IsLivingProp(p, LiveFamilyOf)) return false;
         try { return Items.Read(p.Entity) is { IsPlayer: false, IsNpc: false, UsedSlots: > 0 }; }
         catch (KilnUnavailableException) { return false; }
     }
+
+    internal static bool IsLivingProp(PlacedProp p, Func<Guid, string>? familyOf = null)
+    {
+        if (p.Kind is TemplateKind.Creature or TemplateKind.Npc || Props.PropCatalogue.IsAnimalPlacementTemplate(p.TemplateName))
+            return true;
+        string family = familyOf?.Invoke(p.Template) ?? "";
+        return !string.IsNullOrEmpty(family) && Props.PropCatalogue.LivingFamilies.Contains(family);
+    }
+
+#if KILN_3218
+    private static string LiveFamilyOf(Guid template) => Spawn.Available ? Spawn.Template(template)?.Family ?? "" : "";
+#else
+    private static string LiveFamilyOf(Guid _) => "";
+#endif
 
     private static CellBox BoxOf(WorldPosition min, WorldPosition max)
     {

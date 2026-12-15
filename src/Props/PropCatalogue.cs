@@ -23,7 +23,8 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     public IReadOnlyList<PropTemplate> Search(string search = "", string? category = null)
     {
         var blocked = exclusions();
-        return choices.Where(t => !Unsafe(t, blocked) && (string.IsNullOrEmpty(category) || category == t.Category) &&
+        return choices.Where(t => !LivingTemplates.Contains(t.Id) && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, blocked) &&
+            (string.IsNullOrEmpty(category) || category == t.Category) &&
             (t.DisplayName.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) || t.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)))
             .ToArray();
     }
@@ -32,24 +33,41 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
     {
         var blocked = exclusions();
         bool guid = Guid.TryParse(value, out var id);
-        return choices.FirstOrDefault(t => (guid ? t.Id == id : t.Name.Equals(value, StringComparison.OrdinalIgnoreCase)) && !Unsafe(t, blocked));
+        return choices.FirstOrDefault(t => (guid ? t.Id == id : t.Name.Equals(value, StringComparison.OrdinalIgnoreCase)) &&
+            !LivingTemplates.Contains(t.Id) && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, blocked));
     }
 
     /// <summary>Every kind of object an area edit takes along: copy, cut, paste, repeat, move, Blueprint save and load,
     /// <c>//set air</c> and Clear. That is the props panel's list plus anything a player can place with an item (furniture,
-    /// stations, chests, lights, crops) and the world's own objects (<see cref="IsWorldObject"/>: trees, bushes, plants,
-    /// rocks, furniture, ruins, chests, pickups). Logic the world runs on (spawn points, zones, map labels, triggers) is
-    /// never in it. Blocked templates (the shipped list and the server's <c>UnsafeProps</c>) stay out here too.</summary>
+    /// stations, chests, lights, crops — never living animals, pets or NPCs) and the world's own objects
+    /// (<see cref="IsWorldObject"/>: trees, bushes, plants, rocks, furniture, ruins, chests, pickups). Logic the world runs
+    /// on (spawn points, zones, map labels, triggers) is never in it. Blocked templates (the shipped list and the server's
+    /// <c>UnsafeProps</c>) stay out here too.</summary>
     public IReadOnlyList<PropTemplate> AreaTemplates { get; init; } = [];
+
+    private static readonly IReadOnlySet<Guid> EmptyGuids = new HashSet<Guid>();
+
+    /// <summary>Template ids known to be living creatures, animals or NPCs (<see cref="LivingTemplatesOf"/>), so area edits
+    /// and Props tools leave them alone even on older Kiln versions where <c>Build.Props</c> still returns them.</summary>
+    public IReadOnlySet<Guid> LivingTemplates { get; init; } = EmptyGuids;
 
     private Dictionary<Guid, PropTemplate>? objects;
 
     /// <summary>The object kind for an area edit (<see cref="AreaTemplates"/> or the props panel's list), or null for
-    /// logic, altars and blocked templates.</summary>
-    public PropTemplate? ResolveObject(Guid id) => ObjectTemplate(id) is { } t && !Unsafe(t, exclusions()) ? t : null;
+    /// logic, altars, living animals/NPCs and blocked templates.</summary>
+    public PropTemplate? ResolveObject(Guid id) =>
+        !LivingTemplates.Contains(id) && ObjectTemplate(id) is { } t && !IsAnimalPlacementTemplate(t.Name) && !Unsafe(t, exclusions()) ? t : null;
+
+    /// <summary>Whether <paramref name="prop"/> is a living creature, placed farm animal, pet or NPC that Shaper must leave
+    /// alone (even on older Kiln versions where <c>Build.Props(All)</c> returns placed <c>PLACEMENT_HELPER_*</c> animals).</summary>
+    public bool IsLiving(PlacedProp prop) =>
+        prop.Kind is TemplateKind.Creature or TemplateKind.Npc ||
+        IsAnimalPlacementTemplate(prop.TemplateName) ||
+        LivingTemplates.Contains(prop.Template);
 
     /// <summary>Whether <paramref name="id"/> is an object kind that a blocked list keeps out of area edits.</summary>
-    public bool IsBlocked(Guid id) => ObjectTemplate(id) is { } t && Unsafe(t, exclusions());
+    public bool IsBlocked(Guid id) =>
+        !LivingTemplates.Contains(id) && ObjectTemplate(id) is { } t && !IsAnimalPlacementTemplate(t.Name) && Unsafe(t, exclusions());
 
     private PropTemplate? ObjectTemplate(Guid id)
     {
@@ -76,15 +94,55 @@ public sealed class PropCatalogue(IEnumerable<PropTemplate> templates, Func<IRea
             .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name))), unsafeTemplates);
 
     /// <summary>The templates for <see cref="AreaTemplates"/>: kind Prop, invisible walls, anything an item places
-    /// (<paramref name="placeable"/>) and the world's objects; never creatures, people, or templates the game never saves
-    /// or removes after a while (those come back or go by themselves).</summary>
-    /// <param name="familyOf">s8-1218: each template's family (Kiln 32.18 <c>TemplateInfo.Family</c>, "" when unknown); it
-    /// only takes a name-list match out (<see cref="IsWorldObject(string, string)"/>). Null: none known.</param>
+    /// (<paramref name="placeable"/>) and the world's objects; never creatures, animals, people, protected system families
+    /// (<see cref="NeverObjectFamilies"/>), or templates the game never saves or removes after a while (those come back or
+    /// go by themselves).</summary>
+    /// <param name="familyOf">s8-1218: each template's family (Kiln 32.18 <c>TemplateInfo.Family</c>, "" when unknown); drops
+    /// living/system families (<see cref="NeverObjectFamilies"/>) everywhere (including <paramref name="placeable"/>) and
+    /// drops <see cref="NotWorldObjectFamilies"/> from name-list matches (<see cref="IsWorldObject(string, string)"/>). Null:
+    /// none known (in which case <see cref="IsAnimalPlacementTemplate"/> still excludes placed farm animals and pets).</param>
     public static IEnumerable<PropTemplate> AreaTemplatesOf(IEnumerable<TemplateInfo> templates, IReadOnlySet<Guid> placeable,
         Func<TemplateInfo, string>? familyOf = null) =>
-        templates.Where(t => t.Kind is not (TemplateKind.Creature or TemplateKind.Npc) && t.NeverSaved != true && !t.Expires &&
-                (t.Kind == TemplateKind.Prop || IsWall(t.Name) || placeable.Contains(t.Id) || IsWorldObject(t.Name, familyOf?.Invoke(t) ?? "")))
+        templates.Where(t =>
+            {
+                string family = familyOf?.Invoke(t) ?? "";
+                if (IsLiving(t, family) || t.NeverSaved == true || t.Expires) return false;
+                if (!string.IsNullOrEmpty(family) && NeverObjectFamilies.Contains(family)) return false;
+                return t.Kind == TemplateKind.Prop || IsWall(t.Name) || placeable.Contains(t.Id) || IsWorldObject(t.Name, family);
+            })
             .Select(t => new PropTemplate(t.Id, t.Name, t.DisplayName, CategoryOf(t.Name)));
+
+    /// <summary>Template ids in <paramref name="templates"/> that represent living creatures, animals or NPCs.</summary>
+    public static IReadOnlySet<Guid> LivingTemplatesOf(IEnumerable<TemplateInfo> templates, Func<TemplateInfo, string>? familyOf = null) =>
+        templates.Where(t => t.Id != Guid.Empty && IsLiving(t, familyOf?.Invoke(t) ?? "")).Select(t => t.Id).ToHashSet();
+
+    /// <summary>Whether <paramref name="template"/> is a living creature, placed animal, pet or NPC.</summary>
+    public static bool IsLiving(TemplateInfo template, string family = "") =>
+        template.Kind is TemplateKind.Creature or TemplateKind.Npc ||
+        (!string.IsNullOrEmpty(family) && LivingFamilies.Contains(family)) ||
+        IsAnimalPlacementTemplate(template.Name);
+
+    /// <summary>Whether <paramref name="name"/> is one of the game's placed farm-animal or pet templates
+    /// (<c>PLACEMENT_HELPER_*</c> / <c>Z_PLACEMENT_HELPER_*</c>, all <c>Animal</c>-family in Enshrouded's KFC, including
+    /// <c>PLACEMENT_HELPER__Pet_Cat_01_dark</c>) whose name escapes Kiln's <see cref="TemplateKind.Creature"/> prefix rule.
+    /// Keeps animals out even when <c>TemplateInfo.Family</c> is unavailable on older Kiln builds or sigdbs.</summary>
+    public static bool IsAnimalPlacementTemplate(string name) =>
+        !string.IsNullOrEmpty(name) &&
+        (name.StartsWith("PLACEMENT_HELPER_", StringComparison.OrdinalIgnoreCase) ||
+         name.StartsWith("Z_PLACEMENT_HELPER_", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The game's families for living beings (<c>Animal</c>, <c>Npc</c>, <c>Npc_Townsfolk</c>).</summary>
+    public static IReadOnlySet<string> LivingFamilies { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Animal", "Npc", "Npc_Townsfolk",
+    };
+
+    /// <summary>The game's families that are never editable props or area objects even when placed by an item (unlike
+    /// <c>None</c> and <c>Water</c>, which legitimate craftable props such as water spouts and wells can carry).</summary>
+    public static IReadOnlySet<string> NeverObjectFamilies { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Animal", "Npc", "Npc_Townsfolk", "Altar", "Teleporter", "Tombstone",
+    };
 
     // The game's own name families for things that stand in the world (read from the server's templates, kfc dump
     // 2026-12-04): trees, bushes, plants and mushrooms (Scatter_Loot_*), rocks and ore (Loot_Node_*), loose pickups,

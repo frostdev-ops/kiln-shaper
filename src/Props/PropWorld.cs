@@ -86,6 +86,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
             return catalogue = new PropCatalogue(source.Search().Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }), exclusions)
             {
                 AreaTemplates = areaTemplates,
+                LivingTemplates = PropCatalogue.LivingTemplatesOf(templates, FamilyOf),
             };
         }
     }

@@ -114,9 +114,10 @@ internal static class AreaObjects
             e => identity.TryGetValue(e, out var s) ? s : world.IdentityState(e), e => items.TryGetValue(e, out var n) ? n : world.ItemsInside(e)), reaching);
     }
 
-    /// <summary>Whether the rule looks at an object at all: not an altar, and a template the server knows to place.</summary>
+    /// <summary>Whether the rule looks at an object at all: not an altar, not a living animal or NPC, and a template the
+    /// server knows to place.</summary>
     private static bool Candidate(IPropWorld world, PlacedProp p) =>
-        (p.Flags & PropFlags.Altar) == 0 && world.Catalogue.ResolveObject(p.Template) is not null;
+        (p.Flags & PropFlags.Altar) == 0 && !world.Catalogue.IsLiving(p) && world.Catalogue.ResolveObject(p.Template) is not null;
 
     /// <summary>Which of these objects the edit takes, by the one rule (area edits and the Props tab's move, turn, copy and
     /// remove tools alike), and the plain words about the rest.</summary>
@@ -132,6 +133,7 @@ internal static class AreaObjects
         foreach (var p in found)
         {
             if ((p.Flags & PropFlags.Altar) != 0) { guarded++; continue; }
+            if (world.Catalogue.IsLiving(p)) continue;
             if (world.Catalogue.ResolveObject(p.Template) is null)
             {
                 // A blocked template, or something a player placed that the server's list doesn't know, is worth a word;
