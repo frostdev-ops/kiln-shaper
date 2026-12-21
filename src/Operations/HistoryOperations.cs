@@ -108,7 +108,7 @@ public abstract class HistoryStepOperation : ShaperOperation
                      .Select(s => WaterOps.WaterWords.Sentence(language, s.Reason)).Distinct())
             text += " " + reason;
         foreach (var reason in done.Where(s => !s.Complete && !s.HasWater && !string.IsNullOrWhiteSpace(s.Reason))
-                     .SelectMany(s => s.Reason.Split("; ")).Select(r => Chests.ChestWords.SentenceIn(language, r)).OfType<string>().Distinct())
+                     .SelectMany(s => s.Reason.Split("; ")).Select(r => Chests.ChestWords.SentenceIn(language, r) ?? UndoObjectWords.SentenceIn(language, r)).OfType<string>().Distinct())
             text += " " + reason;
         if (done.Count < count) text += " " + ShaperLocale.In(language, "ops.history_step.stopped_after", done.Count, count);
         var data = new ShaperArgs().Set("steps", done.Count).Set("cells", restored).Set("kept", kept);

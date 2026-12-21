@@ -145,6 +145,8 @@ public static class WaterWords
             .Where(p => !p.Contains("cells changed since", StringComparison.OrdinalIgnoreCase))
             .Select(p => p.Equals("some water had flowed or drained away since, or could not be restored", StringComparison.OrdinalIgnoreCase)
                 ? ShaperLocale.In(language, "water.reasons.flowed_away")
+                : Operations.UndoObjectWords.SentenceIn(language, p) is { } objects ? objects // a paste with water and objects
+                : Operations.UndoObjectWords.IsRest(p) ? ""
                 : IsPlain(p) ? Capital(p) : Plain(language, p)).Where(p => p.Length > 0).Distinct().ToArray();
         return string.Join(" ", parts.Select(p => p.EndsWith('.') ? p : p + "."));
     }
