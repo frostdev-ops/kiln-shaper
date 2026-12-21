@@ -236,11 +236,14 @@ internal static class AimRules
     /// <param name="oneCorner">Exactly one corner is set (the next corner click makes the area).</param>
     /// <param name="sampling">The terrain eyedropper is taking a sample.</param>
     /// <param name="ownMarker">The target source draws its own marker (plan view).</param>
-    public static AimMarker Marker(AimToolKind kind, ShaperTarget? target, bool oneCorner, bool sampling, bool ownMarker)
+    /// <param name="showArea">The area shows (the Shaper Wand in hand): false leaves out the area's markers.</param>
+    public static AimMarker Marker(AimToolKind kind, ShaperTarget? target, bool oneCorner, bool sampling, bool ownMarker, bool showArea = true)
     {
         if (ownMarker || kind == AimToolKind.None) return AimMarker.None;
         if (target is not { IsAvailable: true }) return AimMarker.None;
         if (sampling) return AimMarker.SampleReticle;
+        // The area's markers (the corner dot, the next corner's ghost, the outline being drawn) show only with the wand in hand.
+        if (!showArea && kind is AimToolKind.Corners or AimToolKind.Outline) return AimMarker.None;
         return kind switch
         {
             // In the air a brush still follows its view ray to the ground (the server's reach): the footprint shows dashed.

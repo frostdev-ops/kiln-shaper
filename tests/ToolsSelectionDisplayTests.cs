@@ -1,32 +1,51 @@
 using Kiln;
 using Kiln.TestKit;
 using KilnShaper.Client;
+using KilnShaper.Preview;
 using KilnShaper.Tools;
 using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>s1-tools item 1: the selection stays visible (dimmer) after leaving Shaper mode, behind a client setting.</summary>
+/// <summary>The area shows only while the Shaper Wand is in hand (owner 2026-12-21): its outline, corners, points and the next
+/// corner's ghost. The tools' own targeting keeps its rules.</summary>
 public sealed class ToolsSelectionDisplayTests
 {
     [Theory]
-    [InlineData(true, false, false, true, SelectionStyle.Bright)]
-    [InlineData(true, false, true, false, SelectionStyle.Bright)]   // the mode itself draws whatever the HUD says
-    [InlineData(false, true, false, true, SelectionStyle.Bright)]   // the wand in hand draws it fully, setting or not
-    [InlineData(false, false, true, true, SelectionStyle.Dim)]      // after the mode: dimmer
-    [InlineData(false, false, false, true, SelectionStyle.Hidden)]  // the setting is off
-    [InlineData(false, false, true, false, SelectionStyle.Hidden)]  // a game menu or no play HUD: nothing
-    public void The_outline_style_follows_the_mode_the_wand_and_the_setting(bool mode, bool wand, bool keep, bool hud, SelectionStyle expected) =>
-        Assert.Equal(expected, SelectionDisplay.For(mode, wand, keep, hud));
+    // mode, wand, brush, card open, menu, play HUD → the area's style, the tools' targeting
+    [InlineData(true, false, false, false, false, true, SelectionStyle.Hidden, true)]   // Shaper mode without the wand: no area
+    [InlineData(false, false, false, false, false, true, SelectionStyle.Hidden, false)] // out of the mode: nothing, no dim outline
+    [InlineData(false, true, false, false, false, true, SelectionStyle.Bright, true)]   // the wand in hand
+    [InlineData(true, true, false, false, false, true, SelectionStyle.Bright, true)]    // the wand in Shaper mode
+    [InlineData(true, true, false, true, false, true, SelectionStyle.Hidden, false)]    // the card open hides it
+    [InlineData(false, true, false, false, true, true, SelectionStyle.Hidden, false)]   // a game menu
+    [InlineData(false, true, false, false, false, false, SelectionStyle.Hidden, false)] // no play HUD
+    [InlineData(false, false, true, false, false, true, SelectionStyle.Hidden, true)]   // a Shaper Brush in hand: its footprint only
+    [InlineData(true, false, true, true, false, true, SelectionStyle.Hidden, false)]    // a brush in the mode with the card open
+    public void The_area_shows_only_with_the_wand_in_hand(bool mode, bool wand, bool brush, bool card, bool menu, bool hud,
+        SelectionStyle area, bool targeting) =>
+        Assert.Equal(new SelectionFrame(area, targeting), SelectionDisplay.Frame(mode, wand, brush, card, menu, hud));
 
     [Fact]
-    public void Dim_colours_are_fainter_and_hidden_ones_are_not_drawn()
+    public void Without_the_wand_the_corner_and_outline_markers_go_and_the_tools_stay()
+    {
+        var target = new ShaperTarget(new CellPos(4, 5, 6), false, null);
+        Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Corners, target, false, false, false, showArea: false));
+        Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Corners, target, true, false, false, showArea: false));
+        Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Outline, target, false, false, false, showArea: false));
+        Assert.Equal(AimMarker.AimDot, AimRules.Marker(AimToolKind.Corners, target, false, false, false, showArea: true));
+        Assert.Equal(AimMarker.CornerGhost, AimRules.Marker(AimToolKind.Corners, target, true, false, false, showArea: true));
+        Assert.Equal(AimMarker.OutlineGhost, AimRules.Marker(AimToolKind.Outline, target, false, false, false, showArea: true));
+        Assert.Equal(AimMarker.BrushFootprint, AimRules.Marker(AimToolKind.Brush, target, false, false, false, showArea: false));
+        Assert.Equal(AimMarker.AimedGhost, AimRules.Marker(AimToolKind.Aimed, target, false, false, false, showArea: false));
+        Assert.Equal(AimMarker.ToolDot, AimRules.Marker(AimToolKind.Props, target, false, false, false, showArea: false));
+    }
+
+    [Fact]
+    public void Hidden_colours_are_not_drawn()
     {
         var c = new Color(120, 200, 255, 230);
         Assert.Equal(c, SelectionDisplay.Tint(c, SelectionStyle.Bright));
-        var dim = SelectionDisplay.Tint(c, SelectionStyle.Dim);
-        Assert.True(dim.A < c.A / 2 + 20 && dim.A > 0, $"alpha {dim.A}");
-        Assert.True(dim.R <= c.R && dim.G <= c.G && dim.B <= c.B);
         Assert.Equal(0, SelectionDisplay.Tint(c, SelectionStyle.Hidden).A);
     }
 
@@ -38,21 +57,16 @@ public sealed class ToolsSelectionDisplayTests
     }
 
     [Fact]
-    public void Keeping_the_selection_shown_is_on_by_default_and_saved_in_the_client_file()
+    public void A_client_file_with_the_old_keep_selection_shown_key_still_loads()
     {
-        Assert.True(new ShaperClientSettings().KeepSelectionShown);
         using var kiln = new KilnHarness();
         kiln.Run(() =>
         {
             var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "keep-selection-test");
-            Assert.True(config.Value.KeepSelectionShown);
-            Assert.True(SelectionDisplay.Save(config, false, out var error), error);
-            Assert.False(config.Value.KeepSelectionShown);
-            Assert.Contains("keepSelectionShown", File.ReadAllText(config.FilePath));
-            Assert.True(SelectionDisplay.Save(config, true, out error), error);
-            Assert.True(config.Value.KeepSelectionShown);
-            Assert.False(SelectionDisplay.Save(null, true, out error));
-            Assert.NotEmpty(error);
+            File.WriteAllText(config.FilePath, "{\n  \"keepSelectionShown\": false,\n  \"showHud\": false,\n  \"airDistance\": 12\n}\n");
+            config.Reload();
+            Assert.False(config.Value.ShowHud);
+            Assert.Equal(12, config.Value.AirDistance);
         });
     }
 }

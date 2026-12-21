@@ -21,7 +21,6 @@ public sealed partial class ShaperPanel
                 float budget = renderer.FallbackBudget;
                 if (TabCardControls.Number(ui, k, "settings.detail", ShaperLocale.Get("panel.settings.preview_detail"), ref budget, 100, 10_000, 100, "%.0f")) SavePreviewBudget((int)MathF.Round(budget));
                 if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.preview_detail_note"));
-                DrawKeepSelection(ui);
                 DrawBrushHologram(ui);
                 DrawPlanViewEntry(ui, k);
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.tips_heading"));
@@ -60,15 +59,6 @@ public sealed partial class ShaperPanel
         }
     }
 
-    private bool? keepSelection;
-
-    private void DrawKeepSelection(UiDraw ui)
-    {
-        bool keep = keepSelection ??= Config.Find("kiln-shaper-client") is ModConfig<ShaperClientSettings> c ? c.Value.KeepSelectionShown : true;
-        if (ui.Toggle(ShaperLocale.Get("panel.settings.keep_selection"), ref keep)) SetKeepSelection(keep);
-        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.keep_selection_note"));
-    }
-
     // s5-holo: the brush hologram's switch.
     private bool? showHologram;
 
@@ -88,13 +78,6 @@ public sealed partial class ShaperPanel
     {
         showHologram = show;
         SaveOnTick((out string error) => Preview.BrushHologram.SaveSetting(Config.Find("kiln-shaper-client"), show, out error), ShaperLocale.Get("panel.settings.not_saved"));
-    }
-
-    /// <summary>Saves the switch (client main thread, like the preview budget).</summary>
-    internal void SetKeepSelection(bool keep)
-    {
-        keepSelection = keep;
-        SaveOnTick((out string error) => SelectionDisplay.Save(Config.Find("kiln-shaper-client"), keep, out error), ShaperLocale.Get("panel.settings.not_saved"));
     }
 
     /// <summary>A settings write (<c>ConfigFile.TrySet</c>) is tick-thread only, and the panel runs on the game's main thread

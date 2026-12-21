@@ -191,10 +191,6 @@ public sealed class ShaperClientSettings
     [Comment("Show the Shaper line at the bottom of the screen in Shaper mode.")]
     public bool ShowHud { get; set; } = true;
 
-    /// <summary>Keep drawing the selection's outline, a little dimmer, after leaving Shaper mode (s1-tools).</summary>
-    [Comment("Keep showing your selection's outline, a little dimmer, after you leave Shaper mode. Clearing the selection removes it.")]
-    public bool KeepSelectionShown { get; set; } = true;
-
     /// <summary>Show a see-through preview of what a held Shaper Brush would do where it lands (s5-holo draws it).</summary>
     [Comment("Show a see-through preview of what your Shaper Brush would do where you aim it.")]
     public bool ShowBrushHologram { get; set; } = true;

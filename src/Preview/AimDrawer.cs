@@ -19,7 +19,8 @@ namespace KilnShaper.Preview;
 /// <param name="Reason">Why the brush found no ground (the server's words), and when it said so.</param>
 /// <param name="Hologram">The held brush hologram's ring (the server's own landing), if one shows.</param>
 internal readonly record struct AimFrame(long Now, ShaperGrid Grid, ShaperTarget? Target, AimToolState Tool, ShaperSelectionState Selection,
-    bool Sampling, bool OwnMarker, bool Stroke, long DabAt, long RefusedAt, string? Reason, long ReasonAt, HologramRing? Hologram);
+    bool Sampling, bool OwnMarker, bool Stroke, long DabAt, long RefusedAt, string? Reason, long ReasonAt, HologramRing? Hologram,
+    bool ShowArea = true);
 
 /// <summary>Draws what the player is aiming with in the world (brush footprint, corner ghost, aimed ghost, aim dot,
 /// eyedropper) and the crosshair ring, with time-based motion. Render thread only: all its state is its own.</summary>
@@ -42,7 +43,7 @@ internal sealed class AimDrawer
     /// <summary>The aim, by the tool in use (<see cref="AimRules.Marker"/>).</summary>
     public void DrawWorld(WorldDraw w, in AimFrame f)
     {
-        var marker = AimRules.Marker(f.Tool.Kind, f.Target, AimRules.OneCorner(f.Selection), f.Sampling, f.OwnMarker);
+        var marker = AimRules.Marker(f.Tool.Kind, f.Target, AimRules.OneCorner(f.Selection), f.Sampling, f.OwnMarker, f.ShowArea);
         if (f.Tool.Brush is { } brush) NoteBrush(brush, f.Now);
         else lastBrush = null;
         if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); ringRadius.Reset(); }

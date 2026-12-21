@@ -260,7 +260,16 @@ and removes the old one, so only an object with nothing inside and no settings c
 (a chest with items also gives the typed command that moves it anyway). Copying works on anything the Props tab can copy.
 
 **Holding the Shaper Wand** (no Shaper mode needed): left click sets corner 1, right click corner 2, and
-<kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual.
+<kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual. The area, its corners and
+its points show only while you hold the wand (Plan View draws its own).
+
+**Area shapes** (the Area card's tiles, or `//sel box|sphere|ellipsoid|cylinder|outline`): the corners make the shape you
+picked until you pick another. Box, oval and round column fill the box between the two corners. A sphere is its centre
+(left click) and a point on its edge (right click): the radius is the distance between them. An outline is drawn point by
+point: left click adds a point, <kbd>Shift</kbd> + left click removes the last one, right click (or a click on the first
+point) finishes it; it is as tall as the points reach, and <kbd>Shift</kbd> + wheel makes it taller or shorter. Typed:
+`//polygon [add [x y z]|undo|finish|clear]`. Picking a shape while an area is held turns that area into it (`keep` leaves
+it as it is).
 
 **In Curve mode** (`//sel curve`, or the Curve tile in the Area card), in Shaper mode and with the Shaper Wand alike:
 
@@ -309,7 +318,7 @@ ground's material where it still touches ground (the empty cell right above grou
 
 | Group | Commands |
 |---|---|
-| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|cylinder\|outline\|curve [round\|flat]]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
+| **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|ellipsoid\|cylinder\|outline\|curve [round\|flat]] [keep]` · `//polygon [add [x y z]\|undo\|finish\|clear]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
 | **Fill and shape** | `//set <material or mix> [mask=...]` (`//set air` removes objects too: `[props=no]` keeps them, `[confirm]` removes chests with items) · `//replace <from material> <material or mix or water>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
 | | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
 | | Ground: `//excavate [ground\|blocks\|all] [props=no] [confirm]` (all: objects too) · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
@@ -399,7 +408,7 @@ step even when the area takes many layers.
 | | `tuning`: tool sizes and switches for the server, with overrides per tier | all 1, off |
 | `kiln-shaper-client.json` | `airDistance`: how far the aim point sits in the air (m) | 8 |
 | | `snapToFace`: clicks pick the cell in front of the face you look at | `false` |
-| | `showHud` / `keepSelectionShown`: the Shaper line, the dimmed area outline | `true` / `true` |
+| | `showHud`: the Shaper line in Shaper mode | `true` |
 | | `fallbackFaceBudget`: preview detail where see-through faces aren't available | 2,000 |
 
 Pasting, stacking, placing or duplicating a world loot chest skips its first loot roll by default.

@@ -28,11 +28,9 @@ public sealed class PanelChromeTests
 
     [Theory]
     [InlineData(SelectionStyle.Bright, true, false, true, SelectionStyle.Hidden)]
-    [InlineData(SelectionStyle.Dim, true, false, true, SelectionStyle.Hidden)]
     [InlineData(SelectionStyle.Bright, false, true, true, SelectionStyle.Hidden)]
     [InlineData(SelectionStyle.Bright, false, false, false, SelectionStyle.Hidden)]
     [InlineData(SelectionStyle.Bright, false, false, true, SelectionStyle.Bright)]
-    [InlineData(SelectionStyle.Dim, false, false, true, SelectionStyle.Dim)]
     [InlineData(SelectionStyle.Hidden, false, false, true, SelectionStyle.Hidden)]
     public void The_outline_never_draws_through_cards_and_returns_unchanged_after_closing(SelectionStyle style,
         bool card, bool menu, bool hud, SelectionStyle expected) => Assert.Equal(expected, PanelChrome.Outline(style, card, menu, hud));

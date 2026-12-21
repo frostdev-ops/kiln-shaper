@@ -1251,10 +1251,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (e.PlayHudShown) DrawHud(e);
         if (!e.World.Ready) return;
         bool wand = wandActive, active = modeOn || wand || brushActive;
-        // s1-tools: the outline stays (dimmer) after leaving the mode, while the player's setting says so.
-        var style = Panel.PanelChrome.Outline(
-            Tools.SelectionDisplay.For(modeOn, wand, settings.Value.KeepSelectionShown, e.PlayHudShown),
-            panel?.IsOpen == true, Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
+        // The area, its corners and points and the next corner's ghost show only with the Shaper Wand in hand; the tools'
+        // own targeting (brush, aimed and paste ghosts) shows in Shaper mode too. The card, a game menu or no play HUD hide both.
+        var shown = Tools.SelectionDisplay.Frame(modeOn, wand, brushActive, panel?.IsOpen == true,
+            Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
+        var style = shown.Area;
         var g = grid;
         SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height, e.Scale, e.Capturing, e.MenuOpen, e.Frame) : null);
         bool ownMarker = SourceDrawsOwnMarker(ActiveTargetSource()) || CurrentTarget()?.DrawsOwnMarker == true;
@@ -1263,12 +1264,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         aimDrawer.Moments.Observe(s, now);
         if (ownMarker) return;
         if (style != Tools.SelectionStyle.Hidden) DrawSelection(e, g, s, style, now);
-        // The Shaper Brush in hand shows its footprint even when the selection is hidden (mode off, outline not kept).
-        if (style == Tools.SelectionStyle.Hidden && !(brushActive && !modeOn && e.PlayHudShown)) return;
+        if (!shown.Targeting) return;
         var tool = aimTool.State;
         aimDrawer.DrawWorld(e.World, new KilnShaper.Preview.AimFrame(now, g, CurrentTarget(), tool, s, aimSampling, ownMarker, aimStroke,
             Volatile.Read(ref lastDabAt), Volatile.Read(ref aimedRefusedAt), reasonText, Volatile.Read(ref reasonAt),
-            tool.Kind == KilnShaper.Preview.AimToolKind.Brush ? hologram?.Ring : null));
+            tool.Kind == KilnShaper.Preview.AimToolKind.Brush ? hologram?.Ring : null, ShowArea: style != Tools.SelectionStyle.Hidden));
     }
 
     private void DrawSelection(RenderFrameEvent e, ShaperGrid g, ShaperSelectionState s, Tools.SelectionStyle style, long now)

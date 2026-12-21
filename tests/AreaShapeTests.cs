@@ -354,28 +354,32 @@ public sealed class AreaShapeTests
 
     // ---- the card's guide ----
 
+    private static GuideStep[] Numbered(IReadOnlyList<GuideStep> steps) => [.. steps.Where(s => s.Number > 0)];
+
     private static ShaperSelectionState Sel(CellPos? pos1, CellPos? pos2, SelectionWire? wire = null) => new(1, wire, pos1, pos2, 0);
 
     [Fact]
     public void The_guide_shows_the_next_step_for_each_shape()
     {
         var none = Sel(null, null);
-        var box = AreaGuide.Steps(AreaForm.Box, none, AreaView.Default, .5);
+        Assert.Equal("Hold the Shaper Wand to see and set the area.", AreaGuide.Steps(AreaForm.Box, none, AreaView.Default, .5)[0].Text);
+        var box = Numbered(AreaGuide.Steps(AreaForm.Box, none, AreaView.Default, .5));
         Assert.Equal([GuideState.Now, GuideState.Later], box.Select(s => s.State));
         Assert.Equal("Left click one corner.", box[0].Text);
-        var one = AreaGuide.Steps(AreaForm.Cylinder, Sel(new(0, 0, 0), null), AreaView.Default, .5);
-        Assert.Equal([GuideState.Done, GuideState.Now, GuideState.Later], one.Select(s => s.State));
+        var cylinder = AreaGuide.Steps(AreaForm.Cylinder, Sel(new(0, 0, 0), null), AreaView.Default, .5);
+        var one = Numbered(cylinder);
+        Assert.Equal([GuideState.Done, GuideState.Now], one.Select(s => s.State));
         Assert.Equal("Right click the opposite corner.", one[1].Text);
-        Assert.Equal(0, one[2].Number); // the cylinder's note
+        Assert.Equal(0, cylinder[^1].Number); // the cylinder's note
         var wire = AreaShapes.SphereWire(new CellPos(0, 0, 0), 5);
-        var sphere = AreaGuide.Steps(AreaForm.Sphere, Sel(new(0, 0, 0), new(5, 0, 0), wire), AreaView.Default, .5);
+        var sphere = Numbered(AreaGuide.Steps(AreaForm.Sphere, Sel(new(0, 0, 0), new(5, 0, 0), wire), AreaView.Default, .5));
         Assert.Equal([GuideState.Done, GuideState.Done], sphere.Take(2).Select(s => s.State));
         Assert.Equal("Edge set: radius 2.5 m.", sphere[1].Text);
-        var drawing = AreaGuide.Steps(AreaForm.Outline, none, new AreaView(AreaForm.Outline, [new(0, 0, 0), new(1, 0, 0)], true), .5);
+        var drawing = Numbered(AreaGuide.Steps(AreaForm.Outline, none, new AreaView(AreaForm.Outline, [new(0, 0, 0), new(1, 0, 0)], true), .5));
         Assert.Equal("Left click the next corner (2 points so far).", drawing[0].Text);
         Assert.Equal([GuideState.Now, GuideState.Later], drawing.Take(2).Select(s => s.State));
-        var finished = AreaGuide.Steps(AreaForm.Outline, Sel(null, null, new SelectionWire(SelectionShape.PolygonPrism, new CellBox(0, 0, 0, 3, 1, 3), 1, [(0, 0), (2, 0), (2, 2)])),
-            new AreaView(AreaForm.Outline, [], false), .5);
+        var finished = Numbered(AreaGuide.Steps(AreaForm.Outline, Sel(null, null, new SelectionWire(SelectionShape.PolygonPrism, new CellBox(0, 0, 0, 3, 1, 3), 1, [(0, 0), (2, 0), (2, 2)])),
+            new AreaView(AreaForm.Outline, [], false), .5));
         Assert.Equal([GuideState.Done, GuideState.Done], finished.Take(2).Select(s => s.State));
         Assert.Empty(AreaGuide.Steps(AreaForm.Curve, none, AreaView.Default, .5));
         Assert.Equal("Left click: the centre. Right click: a point on the edge.", AreaGuide.Short(AreaForm.Sphere));

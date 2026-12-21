@@ -203,8 +203,6 @@
       // {0} the area's number, {1} how many parts it has
       "kept_row": "Saved area {0} · {1:N0} parts",
       "release_preview": "Preview releasing this area",
-      "keep_selection": "Keep selection visible",
-      "keep_selection_note": "After leaving Shaper mode, the outline stays a little dimmer. Clearing the selection removes it.",
       "hologram": "Brush hologram",
       "hologram_note": "While you hold the Shaper Brush, a see-through shape shows what it would change: blue for ground it adds or repaints, red for ground it takes away.",
       // followed by the reason
@@ -392,6 +390,8 @@
       "corner2": "Corner 2 where I aim",
       // the Area card's steps for the chosen shape; {0} {1} are the buttons in the player's words (left, right, shift_left, or their own keys)
       "guide": {
+        // the guide's first line: the area shows only while the wand is in hand
+        "wand": "Hold the Shaper Wand to see and set the area.",
         "left": "Left click",
         "right": "Right click",
         "shift_left": "Shift + left click",
@@ -2233,7 +2233,6 @@
       // {0} {1} {2} a selection's size in cells
       "size_one": "{0} × {1} × {2} cell",
       "size_other": "{0} × {1} × {2} cells",
-      "settings_not_loaded": "Kiln Shaper's settings file isn't loaded.",
       "corner1": "Corner 1",
       "corner2": "Corner 2",
       "grow": "Grow",

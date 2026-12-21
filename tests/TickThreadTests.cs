@@ -221,11 +221,9 @@ public sealed class TickThreadTests
         {
             // The panel's queue drains in its Tick, on the game's main thread.
             panel.SetBrushHologram(false);
-            panel.SetKeepSelection(false);
             typeof(ShaperPanel).GetMethod("SavePreviewBudget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(panel, [3100]);
             panel.Tick();
             Assert.False(config.Value.ShowBrushHologram);
-            Assert.False(config.Value.KeepSelectionShown);
             Assert.Equal(3100, config.Value.FallbackFaceBudget);
             Assert.DoesNotContain("could not be saved", panel.Message);
         }
@@ -240,7 +238,7 @@ public sealed class TickThreadTests
         var panel = kiln.Run(() => new ShaperPanel(session));
         try
         {
-            panel.SetKeepSelection(false); // no settings file registered
+            panel.SetBrushHologram(false); // no settings file registered
             panel.Tick();
             panel.Tick();
             Assert.Contains("could not be saved", panel.Message);
@@ -261,8 +259,7 @@ public sealed class TickThreadTests
         var client = kiln.Run(() => new ShaperClient(null!, new Transport(), config) { TickPost = queued.Enqueue, WarnLine = _ => { } });
         try
         {
-            panel.SetKeepSelection(false);
-            panel.SetKeepSelection(true);
+            panel.SetBrushHologram(true);
             panel.SetBrushHologram(false);
             var a = new BrushPreset("paint", 4, 0.25, "linear");
             var b = new BrushPreset("dig", 6, 0.5, "smooth");
@@ -272,7 +269,6 @@ public sealed class TickThreadTests
             Assert.True(config.Value.ShowBrushHologram); // nothing written before Kiln's step
             Step();
             panel.Tick();
-            Assert.True(config.Value.KeepSelectionShown);
             Assert.False(config.Value.ShowBrushHologram);
             Assert.Equal(a.Text, config.Value.Brush);
             Assert.DoesNotContain("could not be saved", panel.Message);
