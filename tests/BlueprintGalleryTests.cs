@@ -584,7 +584,14 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.True(panel.RunBlueprintAction(BlueprintAction.SaveToPc));
         Assert.True(panel.HasPendingBlueprintConflict);
         Assert.True(panel.ResolveBlueprintConflict(BlueprintImportConflictMode.SaveAsNewCopy));
-        await WaitUntilAsync(panel, () => Directory.GetFiles(root, "*.kschem").Length == 2);
+        // Wait for the separate copy's provenance too: the save writes the file first, then its provenance, so a read in
+        // between saw a null code on a busy runner (1.7.0 merge run 1221-120932-323027).
+        await WaitUntilAsync(panel, () =>
+        {
+            var files = Directory.GetFiles(root, "*.kschem");
+            return files.Length == 2 && files.Any(p => !string.Equals(Path.GetFullPath(p), Path.GetFullPath(v1Path), StringComparison.Ordinal)
+                && BlueprintProvenance.TryRead(p)?.SourceSha256 == shaV2);
+        });
         Assert.Equal(localEdit, File.ReadAllBytes(v1Path));
         string separate = Directory.GetFiles(root, "*.kschem").Single(p => !string.Equals(Path.GetFullPath(p), Path.GetFullPath(v1Path), StringComparison.Ordinal));
         Assert.Equal(v2, File.ReadAllBytes(separate));
