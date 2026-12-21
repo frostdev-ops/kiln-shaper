@@ -55,8 +55,15 @@ hand, press <kbd>T</kbd>, and the world is yours to shape.
   the furniture, props, crafting stations, chests, trees, bushes, rocks and loose pickups in the area, in the same undo
   step. The preview marks each one with a red post. Add `props=no` to leave them where they are. A chest or station
   with items in it stays unless you add `confirm`, because its items go with it (undo brings the items back).
-- **Shapes:** a ball, hollow ball, oval, round column, cone, pyramid, arch, thick line, or a room (solid, four walls or
-  a floor, square or round), in any material or a mix of materials.
+- **Shapes:** a ball, hollow ball, oval, round column, cone, pyramid, wedge, arch, thick line, or a room (solid, four
+  walls or a floor, square or round), in any material or a mix of materials.
+- **Wedge:** a ramp that is nothing at its low side and full height at the back, as wide as the area. **Face me** (the
+  default) turns the low end toward you, so you walk up it from where you stand; or pick north, east, south or west, and
+  <kbd>R</kbd> turns it a quarter while you aim. **Free** runs from nothing to the full height at the back, so a taller or
+  shorter wedge makes the slope steeper or gentler; **15°, 30°, 45° or 60°** keeps that angle and runs flat to the back once
+  it reaches the top, like a ramp up onto a plateau. Ground materials make a smooth slope, building blocks even steps. To
+  sink it into the ground, move the area down with <kbd>Q</kbd> + wheel before placing (an aimed Wedge moves down the same
+  way). Typed: `//wedge <material> [facing=north|east|south|west] [angle=free|15|30|45|60]`.
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
 - **Water:** `//set water` fills the open space in the area with water, `//fill water` fills the hole around your feet,
   and `//replace stone water` turns only the Stone cells in your area into water. Existing air, such as a cave below
@@ -206,7 +213,7 @@ buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
 | <kbd>Esc</kbd> | Step back: put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
 | <kbd>Delete</kbd> | Clear the area to air, objects included (preview first, then <kbd>Enter</kbd>) |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
-| <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
+| <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south). With the Wedge aimed, <kbd>R</kbd> turns its low side |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo your own changes |
 
 A job's tools open in a curved band just outside its slice of the ring. The ready tool has a gold mark and a short
@@ -334,7 +341,7 @@ ground's material where it still touches ground (the empty cell right above grou
 |---|---|
 | **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|ellipsoid\|cylinder\|outline\|curve [round\|flat]] [keep]` · `//polygon [add [x y z]\|undo\|finish\|clear]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` |
 | **Fill and shape** | `//set <material or mix> [mask=...]` (`//set air` removes objects too: `[props=no]` keeps them, `[confirm]` removes chests with items) · `//replace <from material> <material or mix or water>` · `//fill <material> <radius> [depth]` (the hole around you) · `//walls <material>` · `//outline <material>` · `//floor <material>` · `//ceiling <material>` · `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` |
-| | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
+| | Shapes, in your area or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//wedge <material> [radius] [height] [facing=n\|e\|s\|w] [angle=free\|15\|30\|45\|60]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor]` |
 | | Ground: `//excavate [ground\|blocks\|all] [props=no] [confirm]` (all: objects too) · `//smooth [strength 0.01-1]` · `//flatten [height]` · `//raise [cells]` · `//lower [cells]` |
 | | Water: `//set water` (your area) · `//replace <from material> water` (only that material) · `//fill water [radius] [depth]` (the hole around you; radius 8 if you leave it out) · `//drain [radius]` (your area, or a circle around you; radius up to 63 at the default water height of 128). `//set air` leaves water alone: use `//drain` |
 | **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` |

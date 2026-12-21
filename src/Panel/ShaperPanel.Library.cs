@@ -34,7 +34,9 @@ public sealed partial class ShaperPanel
         var cells = new ushort[n * n * n];
         var bounds = new SCellBox(0, 0, 0, n, n, n);
         Generation? generation = choice.Shape is { } shape
-            ? shape == GenerateKind.Line ? Generation.Line(new(1, 1, 1), new(9, 9, 9), 2) : new(shape, bounds)
+            ? shape == GenerateKind.Line ? Generation.Line(new(1, 1, 1), new(9, 9, 9), 2)
+            // The Wedge low on the east, so its slope faces the picture's viewer (who looks from the +x, +z corner).
+            : shape == GenerateKind.Wedge ? Generation.Wedge(new(0, 0, 0, n, 8, n), KilnShaper.Core.Face.East) : new(shape, bounds)
             : null;
         for (int z = 0; z < n; z++) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
         {
