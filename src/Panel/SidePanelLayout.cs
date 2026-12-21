@@ -260,13 +260,14 @@ internal sealed class SidePanelLayout
     /// <item>then it takes the other edge of the screen, on this screen only (the setting stays the player's);</item>
     /// <item>only then does the Text size step down to Shaper's smallest.</item>
     /// </list>
+    /// Once the edge and the cards are chosen, the Text takes back as much of the player's size as that room holds.
     /// Never the ring, its tool list or the HUD. A word is broken in the middle only where none of these holds it (a player's
     /// own long name, a blueprint's). Folded, the edge tab keeps the player's Text size.</summary>
     internal static (SideDock Dock, float TextScale, int Cards) GiveWay(in SideLayoutInput input, SideWords words, Measure measure)
     {
         var mine = input.Dock;
         var other = mine == SideDock.Right ? SideDock.Left : SideDock.Right;
-        float ts = ShaperTextScale.Of(input.TextScale);
+        float want = ShaperTextScale.Of(input.TextScale), ts = want;
         float floor = input.Folded ? ts : Math.Min(ts, DefaultTextScale(input.KilnSize));
         float need = NeedOf(input, words, ts, measure);
         // 1: the Text size, beside every card
@@ -280,7 +281,14 @@ internal sealed class SidePanelLayout
             // 2, then 3: the cards, then the edge
             for (int side = 0; side < 2; side++)
                 for (int keep = Cards.Length; keep >= 0; keep--)
-                    if (Holds(input, side == 0 ? mine : other, ts, keep, need)) return (side == 0 ? mine : other, ts, keep);
+                {
+                    var dock = side == 0 ? mine : other;
+                    if (!Holds(input, dock, ts, keep, need)) continue;
+                    // The cards or the edge have made room: the Text takes back as much of the player's size as it now holds.
+                    for (float bigger = want; bigger > ts + .001f; bigger = StepDown(bigger, ts))
+                        if (Holds(input, dock, bigger, keep, NeedOf(input, words, bigger, measure))) return (dock, bigger, keep);
+                    return (dock, ts, keep);
+                }
             if (input.Folded || ts <= ShaperTextScale.Min) break;
             // 4
             ts = StepDown(ts, ShaperTextScale.Min);

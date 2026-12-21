@@ -176,6 +176,8 @@ public sealed class SidePanelEchoTests : IDisposable
         Assert.Equal((SideDock.Right, 1f, 0), On(new(1920, 1080, 150, Match: false), 1, SideDock.Right));
         // 3: the ring's tool list leaves the left no room, over every card or none: the right edge
         Assert.Equal((SideDock.Right, 1f, all), On(new(1920, 1080, 200), 1, SideDock.Left));
+        // the cards made more room than the default text needs: the text takes it back
+        Assert.Equal((SideDock.Right, 1f, 0), On(new(1920, 1080, 100, 1.5f), 1, SideDock.Right));
         // 4: only then a smaller text. No screen of the matrix gets here (the words and the room scale together); a font
         // more than four times as wide does.
         Assert.Equal((SideDock.Right, .9f, 0), On(new(1920, 1080), 1, SideDock.Right, wider: 4.2f));
@@ -303,12 +305,7 @@ public sealed class SidePanelEchoTests : IDisposable
         for (int cards = l.CardsKept + 1; cards <= all; cards++) Assert.False(Holds(l.Dock, ts, cards), $"{where}: covers {all - l.CardsKept} cards, {all - cards} would do");
         // and each Text step only as far as needed: the size above held nothing (beside every card on the player's edge
         // while the first step runs; anywhere once it has run out)
-        if (ts < want - .001f && ts > least + .001f) Assert.False(Holds(mine, Math.Min(want, ts + .1f), all), $"{where}: a Text step too far");
-        if (ts < least - .001f)
-        {
-            float above = Math.Min(least, ts + .1f);
-            Assert.False(Anywhere(mine, above) || Anywhere(other, above), $"{where}: a Text step too far");
-        }
+        if (ts < want - .001f) Assert.False(Holds(l.Dock, Math.Min(want, ts + .1f), l.CardsKept), $"{where}: a Text step too far");
     }
 
     private static string Joined(SideBox b) => string.Join(" ", b.Lines.Select(x => x.Text));
