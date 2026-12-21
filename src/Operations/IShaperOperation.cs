@@ -223,6 +223,12 @@ public sealed class OperationContext
     /// <see cref="NodeCheck"/> (a context built by hand) only an admin grant has nodes.</summary>
     public bool Has(string node) => NodeCheck?.Invoke(node) ?? Grant.Admin;
 
+    /// <summary>The pipeline's own checks on where an edit works (bases, own bases only, protected objects), for an operation
+    /// that learns its area only while it runs: the refusal in the player's language, or null when they may change it. The
+    /// traits say what kind of edit it is, the flags carry "include protected". Null in a context built by hand. Tick
+    /// thread.</summary>
+    public Func<OperationFootprint, OperationTraits, RequestFlags, OperationOutcome?>? AreaCheck { get; init; }
+
     /// <summary>The edit settings for Kiln.Build: the player's history owner, Kept or Temporary, bases and protection as
     /// the pipeline allowed them.</summary>
     public EditSettings Edit { get; internal set; } = EditSettings.Default;
