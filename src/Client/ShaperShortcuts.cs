@@ -191,6 +191,12 @@ internal sealed class ShortcutMap
             if (key.Mods == KeyMods.None && key == target) plain.Add(key.VirtualKey);
             else chords.Add(key);
         }
+        // sample-review (HTR: Mouse4 = Back): the mouse's Back button peels one layer in the world too, as it does in the ring,
+        // the cards and the side panel. The same rule as there: only while Shaper takes Esc, "back" keeps Esc (a rebound
+        // "back" is the player's one Back key) and plain Mouse4 is none of Shaper's own keys.
+        var mouseBack = new KeyChord(ShaperInput.MouseBack, KeyMods.None);
+        if (escape && !Changed("back") && !Binds(mouseBack) && actions.TryAdd(mouseBack, Rows[Index["back"]].Original))
+            chords.Add(mouseBack);
         return new ModeKeys(this, actions, plain, chords);
     }
 }

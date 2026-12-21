@@ -405,7 +405,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             onSampleKey: (down, repeat) => { if (down) terrainSample.KeyDown(forHeldBrush: true, repeat); else terrainSample.KeyUp(); },
             sampleBlocksPaint: () => terrainSample.BlocksPaint,
             onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); },
-            onInputEnded: () => terrainSample.Invalidate(clearHold: true));
+            onInputEnded: () => terrainSample.Invalidate(clearHold: true),
+            modeKey: () => modeKeyText);
         GameClient.Tick += OnTick;
     }
 
@@ -616,8 +617,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         {
             Warn("the panel failed", e);
         }
+        bool back = false;
+        try { back = panel?.CanGoBackFromSample == true; }
+        catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
         var s = selection;
-        return ShaperClickRouter.Escape(terrainSample.Pending, tool is not null, preview, open, s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null);
+        return ShaperClickRouter.Escape(terrainSample.Pending, back, tool is not null, preview, open,
+            s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null);
     }
 
     /// <summary>The channel reached the server (a joined client): say hello.</summary>
@@ -1216,6 +1221,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private void Escape()
     {
         var step = NextEscape(out _);
+        if (step == EscapeStep.BackToTool)
+        {
+            // level-grass: back to the tool from before a sample ("Back to Raise").
+            clicks.Stop();
+            string? name = null;
+            if (panel is { } back) Safe(() => name = back.BackFromSample());
+            terrainSample.Slot.Clear(); // its "Paint · Clay" banner no longer says what is in hand
+            Say(ShaperEscape.BackTo(name));
+            return;
+        }
         // Nothing left: Shaper lets Esc go to the game on the next tick; a press before that still says something.
         Say(ShaperEscape.Done(step) ?? ShaperEscape.Nothing);
         switch (step)
@@ -1488,7 +1503,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         public bool PanelOpen => client.panel?.IsOpen == true || client.panel?.PickerOpen == true || client.panel is Panel.ShaperPanel { SideFocus: true };
 
         public bool HasPendingEscapeLayer =>
-            client.NextEscape(out _) is EscapeStep.CancelSample or EscapeStep.Disarm or EscapeStep.DropPreview or EscapeStep.ClosePanel;
+            client.NextEscape(out _) is EscapeStep.CancelSample or EscapeStep.BackToTool or EscapeStep.Disarm or EscapeStep.DropPreview or EscapeStep.ClosePanel;
 
         public bool DrivesOwnHeldRepeat => true;
 

@@ -44,7 +44,14 @@ public sealed partial class ShaperPanel
             Drop();
             var snapshot = Snapshot(draft);
             armedTool = draft.Operation == "brush"
-                ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs => pendingBrushDabs.Add(dabs))
+                ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs =>
+                {
+                    pendingBrushDabs.Add(dabs);
+                    // level-grass: a dab with the sampled Paint means the switch was wanted. sample-review: this runs inside the
+                    // dab gate's lock on the client thread, so it doesn't take the panel's (the panel's Tick takes them the other
+                    // way round); one reference write, read under the panel's lock.
+                    Volatile.Write(ref sampleReturn, null);
+                })
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
             if (close) Close();
             Signals.Raise(UiSignal.ToolArmed, Clock(), name);

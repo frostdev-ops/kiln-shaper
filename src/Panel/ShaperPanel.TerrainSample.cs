@@ -15,6 +15,78 @@ public sealed partial class ShaperPanel
     private SampledMaterialNotice? lastTerrainSample;
     private SampledMaterialNotice? pendingMixSample;
 
+    /// <summary>level-grass (Echo D. Void: an accidental middle click left him on Paint with no way back): what the panel had
+    /// before a sample switched it to Paint (<see cref="Paint"/>, set once armed). It lasts while that Paint is in hand and
+    /// unused: a dab with it, another tool, a reset or Esc ends it.</summary>
+    private sealed record SampleReturn(string Name, ShaperJob? Job, int? JobVariant, int? GroundVariant, bool Armed,
+        PanelDraft? External, byte Material, bool Water, bool Air, Color Colour, IReadOnlyDictionary<byte, int> Mix)
+    {
+        public IShaperTool? Paint { get; init; }
+    }
+
+    private SampleReturn? sampleReturn;
+
+    private SampleReturn? LiveSampleReturn() =>
+        sampleReturn is { Paint: { } paint } r && ReferenceEquals(armedTool, paint) ? r : null;
+
+    /// <inheritdoc/>
+    public bool CanGoBackFromSample { get { lock (gate) return LiveSampleReturn() is not null; } }
+
+    /// <inheritdoc/>
+    public string? BackFromSample()
+    {
+        lock (gate)
+        {
+            var r = LiveSampleReturn();
+            sampleReturn = null;
+            if (r is null || disposed) return null;
+            material = r.Material; water = r.Water; air = r.Air; PatternColour = r.Colour;
+            // sample-review: "Replace mix with Clay" clears the mix before switching to Paint; the tool before it had that mix.
+            mix.Clear();
+            foreach (var (m, weight) in r.Mix) mix[m] = weight;
+            if (r.GroundVariant is { } g) variantOf["ground"] = g; else variantOf.Remove("ground");
+            if (r.External is { } draft)
+            {
+                job = null;
+                if (!Arm(draft, r.Name, 0, close: false)) Disarm();
+            }
+            else if (r.Armed && r.Job is { } j && r.JobVariant is { } at && at >= 0 && at < j.Variants.Count)
+            {
+                if (!Choose(j, j.Variants[at], close: false, runAction: false)) Disarm();
+            }
+            else
+            {
+                Disarm(); Drop(); debounce.Cancel();
+                job = r.Job;
+                if (r.Job is { } k && r.JobVariant is { } kv) variantOf[k.Id] = kv;
+                if (VariantOf(job) is { } v && KindOf(v) == JobKind.Area) Changed();
+            }
+            lastTerrainSample = null; // the Ground card's "Paint · Clay" line no longer says what is in hand
+            Message = ShaperEscape.BackTo(r.Name);
+            return r.Name;
+        }
+    }
+
+    /// <summary>The back key's cap for the sample toast ("Esc"), or null when it is unbound.</summary>
+    private string? BackKeyLabel() => Shortcuts["back"].IsNone ? null : Shortcuts.Label("back", "Esc");
+
+    /// <summary>What a sample is about to leave (null: nothing it can go back to): the panel's own tool, an area tool, Select,
+    /// or a typed //brush; not a feature's tool (Props, a curve), which the panel can't hand back.</summary>
+    private SampleReturn? BeforeSample(bool isExternalBrush)
+    {
+        if (featureTool is not null) return null;
+        var current = VariantOf(job);
+        bool external = isExternalBrush && armedTool is BrushDabTool;
+        if (armedTool is not null && !external && (current is null || KindOf(current) is not (JobKind.Aimed or JobKind.Brush))) return null;
+        string name = armedTool?.Name ?? (current is { } v && KindOf(v) == JobKind.Area ? AreaToolLabel(v) : ShaperLocale.Get("badge.select"));
+        PanelDraft? draft = external && armedTool is BrushDabTool ext
+            ? new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(ext.Settings), includeProtected)
+            : null;
+        return new SampleReturn(name, job, job is null ? null : variantOf.GetValueOrDefault(job.Id),
+            variantOf.TryGetValue("ground", out int g) ? g : null, armedTool is not null, draft, material, water, air, PatternColour,
+            new Dictionary<byte, int>(mix));
+    }
+
     /// <summary>Most recent sampled material notice (localized name, swatch and icon), or null.</summary>
     public SampledMaterialNotice? LastTerrainSample { get { lock (gate) return lastTerrainSample; } }
 
@@ -76,6 +148,7 @@ public sealed partial class ShaperPanel
         {
             lastTerrainSample = null;
             pendingMixSample = null;
+            sampleReturn = null;
         }
     }
 
@@ -136,6 +209,12 @@ public sealed partial class ShaperPanel
             if (groundJob is null || paintVariant is null || !ShaperJobs.Allowed(paintVariant, session.Grant))
                 return TerrainSampleOutcome.Rejected(TerrainSampleText.NoPermission());
         }
+
+        // level-grass: a sample that changes the tool remembers the one before it (Esc goes back); one that only changes Paint's
+        // material keeps an earlier sample's way back.
+        bool externalPaint = isExternalBrush && armedTool is BrushDabTool extKind
+            && string.Equals(extKind.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add"), "paint", StringComparison.OrdinalIgnoreCase);
+        var before = isAlreadyPaint || externalPaint ? null : BeforeSample(isExternalBrush);
 
         // Snapshot prior palette and mix state so any refused Arm/Choose restores the previous selection atomically.
         byte prevMaterial = material;
@@ -229,7 +308,12 @@ public sealed partial class ShaperPanel
             return TerrainSampleOutcome.Rejected(error);
         }
 
-        var notice = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: false);
+        if (!isAlreadyPaint && !externalPaint) sampleReturn = before is null ? null : before with { Paint = armedTool };
+        var back = LiveSampleReturn();
+        // sample-review: with a card still open (a sample from the world while the card stays), the card has Esc, and its Esc
+        // puts the tool away (its footer says so): the toast then promises no Esc. The world's Esc still goes back later.
+        var notice = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: false,
+            SwitchedFrom: back?.Name, BackKey: back is null || State.Open ? null : BackKeyLabel());
         lastTerrainSample = notice;
         Message = notice.FeedbackText;
         return TerrainSampleOutcome.Ok(notice);

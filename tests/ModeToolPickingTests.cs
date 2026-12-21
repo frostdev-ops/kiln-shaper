@@ -1023,4 +1023,37 @@ public sealed class ModeToolPickingTests
         Mouse4(r);
         Assert.Equal(1, r.Panel.Palette.BandGroup(1));
     });
+
+    [Fact]
+    public void Mouse4_in_the_world_goes_back_one_layer_as_Esc_and_stays_the_game_s_otherwise() => Run(r =>
+    {
+        // sample-review (HTR: Mouse4 = Back): in the world too, not only in the ring, the cards and the side panel.
+        r.Client.Shortcuts.Register();
+        r.Tick();
+        var mouse4 = new KeyChord(ShaperInput.MouseBack, KeyMods.None);
+        Assert.DoesNotContain(mouse4, r.Input.Options.Chords);   // nothing to go back from: the game's, as Esc is
+
+        Assert.True(r.Panel.Choose("ground", "ground.add"));
+        r.Tick();
+        Assert.Contains(mouse4, r.Input.Options.Chords);
+        r.Input.Press(ShaperInput.MouseBack);
+        r.Input.Release(ShaperInput.MouseBack);
+        Assert.Null(r.Panel.ArmedTool);                           // one layer: the tool put away
+        r.Tick();
+        Assert.DoesNotContain(mouse4, r.Input.Options.Chords);
+
+        // Mouse4 is one of Shaper's own keys: it does that, not Back.
+        Bind("sample", "Mouse4");
+        Assert.True(r.Panel.Choose("ground", "ground.add"));
+        r.Tick();
+        r.Input.Press(ShaperInput.MouseBack);
+        r.Input.Release(ShaperInput.MouseBack);
+        Assert.NotNull(r.Panel.ArmedTool);
+
+        // "back" on another key: that key is the player's one Back, so Mouse4 stays the game's.
+        Bind("sample", "MouseMiddle");
+        Bind("back", "Backspace");
+        r.Tick();
+        Assert.DoesNotContain(mouse4, r.Input.Options.Chords);
+    });
 }

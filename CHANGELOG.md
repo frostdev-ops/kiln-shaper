@@ -26,6 +26,13 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - For admins, that message now says how to change it anyway: in the panel, "Include protected objects in this change" under More options on the tool's card (it turns off after each change, and now says so); in a typed command, add -p.
 - The Curve card says how to build your road or wall and has a button to fill it. Thanks to Wulfhram.
 - The bottom of every card fits its words: no more scrolling or half-cut messages, and the messages there are shorter. Esc's button says what Esc really does next, and a message about another tool goes away when you switch cards. The material picker's Done button stays in view while its materials scroll, and each material in it shows its name when you point at it (thanks to Echo D. Void). More options stays open when you switch cards while one of its choices is on.
+- When the middle-click sample switches your tool to Paint, the message now says so plainly: it names Paint and the material, and how to go back ("Esc: back to Level"). Press Esc right after it to go back to the tool and material you had before (and your mix, if the sample replaced it). Once you paint or pick another tool, Esc puts the tool away as before. The Shaper Brush held outside Shaper mode says it switched to Paint too.
+- In Shaper mode, the mouse's Back button (Mouse4) now goes back one step in the world as Esc does, as it already did in the tool ring, the cards and the side panel. It is left to the game when Shaper has nothing to go back from, when you gave Back another key, or when Mouse4 is one of Shaper's own keys.
+- Korean: the material sample's texts now use the same words as the tools (칠하기, 재료).
+- Holding the Shaper Brush from `//brush`, the hint row now shows that the mode key (T) opens Shaper mode, where the tool ring and its settings are.
+- Level and Smooth from the ring, the cards or the side panel always reshape the ground with the material already there. A material picked for Paint or Raise, or sampled with the middle click, never goes with them.
+- Hovering a material in the side panel shows its name.
+- Thanks to Echo D. Void for the report.
 
 ## 1.6.1 — Bigger text in the tool ring
 

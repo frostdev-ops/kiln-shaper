@@ -238,6 +238,27 @@ public sealed class SidePanelTests : IDisposable
         Assert.Equal(new byte[] { 3, 5, 12, 1, 9 }, ShaperPanel.SideMaterialChoices(all, [], 8).Select(t => t.Material));
     }
 
+    [Fact]
+    public void Hovering_a_material_tile_shows_the_material_s_name_from_the_cached_choices()
+    {
+        // level-grass (Echo D. Void, 1.7.0): "when hovering over the material it doesn't show the name". Each tile's tip is
+        // its cached choice's own name (read once a second with the tiles), so a frame makes no string for it.
+        string code = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.SidePanel.cs"));
+        int from = code.IndexOf("for (int i = 0; i < l.MaterialTiles.Count && i < sideMaterials.Length; i++)", StringComparison.Ordinal);
+        Assert.True(from > 0);
+        string loop = code[from..code.IndexOf("SideMoreMaterials()", from, StringComparison.Ordinal)];
+        Assert.Contains("var m = sideMaterials[i];", loop);
+        Assert.Matches(@"if \(item\.Hovered\) k\.Tip\([^;]*\bm\.Name\b", loop);
+        Assert.DoesNotContain("$\"", loop);
+        Assert.DoesNotContain("ShaperLocale", loop);
+
+        // The tiles hold the catalogue's own choices, names and all: nothing is copied or rebuilt for the panel.
+        var all = new MaterialChoice[] { new(12, "Limestone", "Ground", default, default), new(15, "Clay", "Ground", default, default) };
+        var tiles = ShaperPanel.SideMaterialChoices(all, [15], 8);
+        Assert.Same(all[1], tiles[0]);
+        Assert.Same(all[0].Name, tiles[1].Name);
+    }
+
     // ---------------------------------------------------------------- layout: fits, never covers, never cuts
 
     private static readonly (float W, float H)[] Screens = [(1920, 1080), (1280, 720)];
