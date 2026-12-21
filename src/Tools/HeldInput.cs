@@ -97,8 +97,10 @@ internal sealed class HeldInput(string item, IToolInputSource source, Func<bool,
         var s = source.Begin(options(holdActions));
         if (!s.Ok && holdActions)
         {
-            holdActions = false; // Kiln can't hold the game's actions here: the mouse buttons alone
             s = source.Begin(options(false));
+            // Taken without the hold: it was the hold Kiln refused, so don't ask for it again. Refused both ways (a menu is up,
+            // another tool has the mouse) says nothing about the hold.
+            if (s.Ok) holdActions = false;
         }
         if (!s.Ok)
         {

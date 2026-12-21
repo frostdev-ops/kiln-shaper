@@ -29,6 +29,8 @@ public sealed class BrushControllerTests : IDisposable
     {
         public bool Available { get; set; } = true;
         public bool Refuse { get; set; }
+        /// <summary>Like a build whose game input can't hold the game's actions: only that is refused.</summary>
+        public bool RefuseHolds { get; set; }
         public bool Exclusive { get; set; }
         public List<FakeSession> Sessions { get; } = [];
         public List<ToolInputOptions> Begun { get; } = [];
@@ -40,6 +42,7 @@ public sealed class BrushControllerTests : IDisposable
         {
             Begun.Add(options);
             if (Refuse) return new FakeSession { Ok = false, Reason = "a game screen is open", Active = false };
+            if (RefuseHolds && options.HoldActions.Count > 0) return new FakeSession { Ok = false, Reason = "the game's actions can't be held", Active = false };
             // Like Kiln: one tool holds the input at a time.
             if (Exclusive && Sessions.Any(x => x.Active)) return new FakeSession { Ok = false, Reason = "another tool has the mouse", Active = false };
             Sessions.Add(Session = new FakeSession());
@@ -241,6 +244,39 @@ public sealed class BrushControllerTests : IDisposable
         now += 1;
         brush.Tick();
         Assert.True(brush.Active);
+    }
+
+    [Fact]
+    public void A_menu_that_refuses_the_input_once_does_not_cost_the_brush_its_hold_on_the_attack_and_dodge()
+    {
+        brush.Tick();
+        Assert.Contains(GameAction.Dodge, inputs.Begun[^1].HoldActions);
+        inputs.Session!.Active = false;
+        inputs.Begun[^1].OnEnd!(ToolInputEnd.GameMenu);
+        inputs.Refuse = true; // the menu is still up
+        brush.Tick();
+        inputs.Refuse = false;
+        now += HeldInput.RetryMs;
+        brush.Tick();
+        Assert.True(brush.Active);
+        Assert.Contains(GameAction.Dodge, inputs.Begun[^1].HoldActions);
+        Assert.Contains(GameAction.PrimaryAttack, inputs.Begun[^1].HoldActions);
+    }
+
+    [Fact]
+    public void Where_only_the_hold_is_refused_the_brush_works_without_it_and_stops_asking()
+    {
+        inputs.RefuseHolds = true;
+        brush.Tick();
+        Assert.True(brush.Active);
+        Assert.Equal(2, inputs.Begun.Count);
+        inputs.Session!.Active = false;
+        inputs.Begun[^1].OnEnd!(ToolInputEnd.GameMenu);
+        now += HeldInput.RetryMs;
+        brush.Tick();
+        Assert.True(brush.Active);
+        Assert.Equal(3, inputs.Begun.Count); // straight without it
+        Assert.Empty(inputs.Begun[^1].HoldActions);
     }
 
     [Fact]
