@@ -51,6 +51,7 @@ public sealed class RingTextPicturesTests
             ("4-ground-groups", Ground, -1, 1, "Ground: its two groups, Area pointed at"),
             ("5-ground-area-open", Ground, 1, 3, "Ground → Area open, Raise pointed at"),
             ("6-fill-groups", Fill, -1, 1, "Fill & replace: its two groups, Walls & floors pointed at"),
+            ("7-shapes-solids-wedge", Shapes, 0, 7, "Shapes → Solids open, Wedge pointed at"),
         };
         try
         {

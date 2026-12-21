@@ -120,23 +120,25 @@ public sealed partial class ShaperPanel
             : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
             (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? ShaperLocale.Get("panel.strip.height", draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
-        // The Wedge's strip line with its slope readout, made when its draft changes (never per frame).
-        private PanelDraft? wedgeSummaryOf;
+        // The Wedge's strip line with its slope readout, made when its draft changes (never per frame). One reference, so the
+        // client's tick (the badge, no panel lock) and the strip (panel lock) never see one draft with another's words.
+        private sealed record WedgeLine(PanelDraft Of, string Text);
+        private WedgeLine? wedgeLine;
         // The side the Wedge's last staged preview faces (Face me resolved at its click).
         private string? shownFacing;
-        private string wedgeSummary = "";
         private string WedgeSummary()
         {
             var shown = draft;
-            if (ReferenceEquals(wedgeSummaryOf, shown)) return wedgeSummary;
+            if (Volatile.Read(ref wedgeLine) is { } line && ReferenceEquals(line.Of, shown)) return line.Text;
             var p = shown.Parameters ?? new Dictionary<string, string>();
             int r = Radius(p), h = int.TryParse(p.GetValueOrDefault("height", "8"), out int parsed) ? Math.Clamp(parsed, 1, KernelArgs.NoMax) : 8;
             WedgeOptions.TryAngle(p.GetValueOrDefault(ShaperToolIds.Angle), out int degrees);
             string sized = ShaperLocale.Get("panel.strip.size", Name, p.GetValueOrDefault("radius") ?? "4") +
                 ShaperLocale.Get("panel.strip.height", p.GetValueOrDefault("height") ?? "8");
             string slope = WedgeReadout.Text(checked(2 * r + 1), h, degrees);
-            wedgeSummaryOf = shown;
-            return wedgeSummary = slope.Length == 0 ? sized : sized + " · " + slope;
+            string text = slope.Length == 0 ? sized : sized + " · " + slope;
+            Volatile.Write(ref wedgeLine, new(shown, text));
+            return text;
         }
         /// <summary>R while the Wedge is aimed: its low side a quarter turn on (from the camera's side for Face me). A preview on
         /// screen is built again at the same spot; false for every other tool (R turns the clipboard).</summary>

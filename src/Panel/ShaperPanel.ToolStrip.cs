@@ -222,9 +222,25 @@ public sealed partial class ShaperPanel
             string title = tool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? ShaperLocale.Get("panel.strip.marked_area", AreaToolLabel(v)) : ShaperLocale.Get("badge.select"));
             string settings = tool?.Summary ?? (HasPreview ? Message : WedgeAreaReadout() ?? Selections.AreaGuide.Strip(session.Area.Chosen));
             if (armedTool is null && tool is not null && settings == title) settings = tool.ClickHint; // a feature's tool: its click
-            else if (tool is not null && settings.StartsWith(title + " · ", StringComparison.Ordinal)) settings = settings[(title.Length + 3)..];
+            else if (tool is not null && StartsWithTitle(settings, title)) settings = AfterTitle(title, settings);
             return (title, settings);
         }
+    }
+
+    // The strip's settings line without the tool's name in front, kept while the words stay the same: the strip is drawn
+    // every frame, and a tool's summary (the Wedge's slope readout) is made only when it changes (performance floor).
+    private (string Title, string Settings, string Shown)? stripTrim;
+
+    private static bool StartsWithTitle(string settings, string title) =>
+        settings.Length >= title.Length + 3 && settings.StartsWith(title, StringComparison.Ordinal) &&
+        string.CompareOrdinal(settings, title.Length, " · ", 0, 3) == 0;
+
+    private string AfterTitle(string title, string settings)
+    {
+        if (stripTrim is { } kept && kept.Title == title && kept.Settings == settings) return kept.Shown;
+        string shown = settings[(title.Length + 3)..];
+        stripTrim = (title, settings, shown);
+        return shown;
     }
 
     /// <summary><paramref name="text"/>, or its start and "…" when wider than <paramref name="width"/> pixels at

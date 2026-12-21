@@ -210,11 +210,19 @@ public sealed partial class ShaperPanel
         var shown = moreTile && !moreVariants ? group.Take(job.Main).ToArray() : group;
         var c = ui.Cursor;
         float x0 = c.ScreenX, y0 = c.ScreenY, side = k.U(74), gap = k.U(8), label = k.U(22) * Client.ShaperTextScale.Grow(k);
-        int columns = Math.Max(1, (int)((c.AvailWidth + gap) / (side + gap)));
         int count = shown.Count + (moreTile ? 1 : 0);
+        // Room for the widest name under its tile, so none is cut with "…" at a bigger Text size.
+        float widest = 0;
         for (int i = 0; i < count; i++)
         {
-            float x = x0 + i % columns * (side + gap), y = y0 + i / columns * (side + label + gap);
+            string tileName = i >= shown.Count ? (moreVariants ? ShaperLocale.Get("panel.card.fewer") : ShaperLocale.Get("panel.card.more")) : shown[i].Label;
+            widest = Math.Max(widest, k.Measure(tileName, GameTextStyle.UiControl, Sz(k, 14)).Width);
+        }
+        float pitch = PanelLayout.TilePitch(side, gap, widest, c.AvailWidth), inset = (pitch - gap - side) / 2;
+        int columns = Math.Max(1, (int)((c.AvailWidth + gap) / pitch));
+        for (int i = 0; i < count; i++)
+        {
+            float x = x0 + i % columns * pitch + inset, y = y0 + i / columns * (side + label + gap);
             bool more = i >= shown.Count;
             var v = more ? null : shown[i];
             string? waterDenied = v?.Op == "drain" ? WaterDenied(waterDrain) : null;    // s4-water: no drain node, or no water here
@@ -228,7 +236,7 @@ public sealed partial class ShaperPanel
             if (picture is not null) PanelLayout.Picture(ui, k, picture, tile.X0 + k.U(9), tile.Y0 + k.U(5), tile.Width - k.U(18));
             FeelDraw.TileFront(k, tile);
             string name = more ? (moreVariants ? ShaperLocale.Get("panel.card.fewer") : ShaperLocale.Get("panel.card.more")) : v!.Label;
-            k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), side + gap), GameTextStyle.UiControl, Sz(k, 14),
+            k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), pitch), GameTextStyle.UiControl, Sz(k, 14),
                 picked ? UiToken.Gold : !allowed ? UiToken.Muted : null, TextAlign.Center);
             string? why = allowed ? null : waterDenied ?? ShaperJobs.Why(job, session.Grant);
             if (item.Hovered && why is not null) k.Tip(x, y - k.U(24), why, c.ScreenX + c.AvailWidth);
@@ -238,7 +246,7 @@ public sealed partial class ShaperPanel
             else if (allowed) Choose(job, v!, close: false);
         }
         int rows = (count + columns - 1) / columns;
-        PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * (side + gap) - gap), y0 + rows * (side + label + gap) - gap);
+        PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * pitch - gap), y0 + rows * (side + label + gap) - gap);
     }
 
     /// <summary>The context strip: the marked area, then what Enter will do (or why not yet) and the preview's state.</summary>

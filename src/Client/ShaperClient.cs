@@ -1074,7 +1074,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
+                // The press was meant for the Wedge: a failed turn must not turn the clipboard instead.
                 Warn($"{turning.GetType().Name} failed to turn", e);
+                return;
             }
         }
         switch (key.Kind)

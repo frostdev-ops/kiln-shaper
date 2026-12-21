@@ -95,6 +95,10 @@ public sealed partial class ShaperPanel
     }
 
     private static readonly string[] wedgeFacingIds = [WedgeOptions.Me, "north", "east", "south", "west"];
+    // The pickers' ImGui ids and glyph names, made once (the card is drawn every frame).
+    private static readonly string[] wedgeFacingTileIds = wedgeFacingIds.Select(id => "##wedge.facing." + id).ToArray(),
+        wedgeFacingGlyphs = wedgeFacingIds.Select(id => "wedge." + id).ToArray(),
+        wedgeAngleChipIds = WedgeSlope.Presets.Select(d => "wedge.angle." + d.ToString(CultureInfo.InvariantCulture)).ToArray();
 
     private static string WedgeFacingLabel(string id) => id switch
     {
@@ -123,24 +127,29 @@ public sealed partial class ShaperPanel
         {
             var c = ui.Cursor;
             float x0 = c.ScreenX, y0 = c.ScreenY, side = k.U(52), gap = k.U(8), label = k.U(20) * Client.ShaperTextScale.Grow(k);
-            int columns = Math.Max(1, (int)((c.AvailWidth + gap) / (side + gap)));
+            // Room for the widest side's name ("Face me", "나를 향해") under its tile, so none is cut at a bigger Text size.
+            float widest = 0;
+            for (int i = 0; i < wedgeFacingIds.Length; i++)
+                widest = Math.Max(widest, k.Measure(WedgeFacingLabel(wedgeFacingIds[i]), GameTextStyle.UiControl, Sz(k, 14)).Width);
+            float pitch = PanelLayout.TilePitch(side, gap, widest, c.AvailWidth), inset = (pitch - gap - side) / 2;
+            int columns = Math.Max(1, (int)((c.AvailWidth + gap) / pitch));
             for (int i = 0; i < wedgeFacingIds.Length; i++)
             {
                 string id = wedgeFacingIds[i];
-                float x = x0 + i % columns * (side + gap), y = y0 + i / columns * (side + label + gap);
+                float x = x0 + i % columns * pitch + inset, y = y0 + i / columns * (side + label + gap);
                 bool picked = wedgeFacing == id;
-                var tile = FeelDraw.Tile(k, "##wedge.facing." + id, x, y, x + side, y + side, picked);
-                if (GlyphImage("wedge." + id, 255, 251, 236) is { } arrow)
+                var tile = FeelDraw.Tile(k, wedgeFacingTileIds[i], x, y, x + side, y + side, picked);
+                if (GlyphImage(wedgeFacingGlyphs[i], 255, 251, 236) is { } arrow)
                     PanelLayout.Picture(ui, k, arrow, tile.X0 + k.U(10), tile.Y0 + k.U(10), tile.Width - k.U(20));
                 FeelDraw.TileFront(k, tile);
                 string name = WedgeFacingLabel(id);
-                k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), side + gap), GameTextStyle.UiControl, Sz(k, 14),
+                k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), pitch), GameTextStyle.UiControl, Sz(k, 14),
                     picked ? UiToken.Gold : null, TextAlign.Center);
                 if (tile.Item.Hovered) Hint(name);
                 if (tile.Clicked) SetWedge(id, wedgeAngle);
             }
             int rows = (wedgeFacingIds.Length + columns - 1) / columns;
-            PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * (side + gap) - gap), y0 + rows * (side + label + gap) - gap);
+            PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * pitch - gap), y0 + rows * (side + label + gap) - gap);
         }
         PanelLayout.Note(ui, ShaperLocale.Get("panel.shapes.wedge_low_side_note", ShaperLocale.Key("rotate")));
 
@@ -148,13 +157,14 @@ public sealed partial class ShaperPanel
         var presets = WedgeSlope.Presets;
         if (CompactCard)
         {
-            int at = Math.Max(0, presets.ToList().IndexOf(wedgeAngle));
+            int at = 0;
+            for (int i = 0; i < presets.Count; i++) if (presets[i] == wedgeAngle) at = i;
             if (TabCardControls.Pages(ui, k, "wedge.angle", presets.Select(WedgeAngleLabel).ToArray(), ref at)) SetWedge(wedgeFacing, presets[at]);
         }
         else
         {
             for (int i = 0; i < presets.Count; i++)
-                if (Chip(ui, "wedge.angle." + presets[i], WedgeAngleLabel(presets[i]), wedgeAngle == presets[i], beside: i > 0)) SetWedge(wedgeFacing, presets[i]);
+                if (Chip(ui, wedgeAngleChipIds[i], WedgeAngleLabel(presets[i]), wedgeAngle == presets[i], beside: i > 0)) SetWedge(wedgeFacing, presets[i]);
         }
         // A typed angle that isn't a chip (//wedge angle=20) still shows as itself.
         if (!presets.Contains(wedgeAngle)) PanelLayout.Note(ui, WedgeAngleLabel(wedgeAngle));
