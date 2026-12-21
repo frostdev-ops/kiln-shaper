@@ -64,11 +64,13 @@ internal static class TabCardControls
         return (stepper, Math.Max(1, Math.Min(300, available - stepper * 2 - 16)));
     }
 
-    internal static TabCardGrid Grid(float pixels, float scale, float preferredSide = 70)
+    /// <summary>Tiles with a name under each. <paramref name="grow"/>: how much Kiln's Text size grows the name's row
+    /// (UiKit.TextGrow, 1 to 1.4; the name is 15 units, a line of 18).</summary>
+    internal static TabCardGrid Grid(float pixels, float scale, float preferredSide = 70, float grow = 1)
     {
         float gap = 8 * scale, side = Math.Min(preferredSide * scale, Math.Max(1, pixels));
         int columns = Math.Max(1, Math.Min(8, (int)((pixels + gap) / (side + gap))));
-        return new(columns, side, gap, side + 32 * scale);
+        return new(columns, side, gap, side + (14 + 18 * Math.Max(1, grow)) * scale);
     }
 }
 

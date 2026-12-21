@@ -21,7 +21,9 @@ public sealed class UiReviewFixTests
             var arc = PaletteGeometry.AnimatedTileArc(PaletteGeometry.SectorDegrees(sector), i, job.FanCount, reveal,
                 PaletteGeometry.GroupOffset(sector, i, job.FanCount));
             var content = ToolArcContent.Layout(arc, job.Fan[i].Label, "Whole area", (text, size) => (text.Length * size * .65f, size * 1.25f));
-            var parts = new[] { content.Ready, content.Icon, content.Name, content.Caption };
+            // ring-text: the name's lines (one or two, each centred), and a caption only when it kept its room.
+            var parts = new[] { content.Ready, content.Icon }.Concat(content.NameLines.Select(l => l.Bounds))
+                .Concat(content.CaptionLine is { } caption ? [caption.Bounds] : []).ToArray();
             for (int a = 0; a < parts.Length; a++)
             {
                 var r = parts[a];

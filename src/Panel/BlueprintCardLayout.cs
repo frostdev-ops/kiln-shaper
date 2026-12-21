@@ -8,9 +8,10 @@ internal sealed class BlueprintCardLayout
     public ShaperRect Browser { get; }
     public ShaperRect Detail { get; }
     public ShaperRect Status { get; }
-    public BlueprintCardLayout(ShaperRect area, float unit)
+    /// <summary><paramref name="grow"/>: how much Kiln's Text size grows rows that hold text (UiKit.TextGrow, 1 to 1.4).</summary>
+    public BlueprintCardLayout(ShaperRect area, float unit, float grow = 1)
     {
-        float gap = 10 * unit, status = Math.Min(36 * unit, area.Height * .2f);
+        float gap = 10 * unit, status = Math.Min(36 * Math.Max(1, grow) * unit, area.Height * .2f);
         float height = Math.Max(0, area.Height - status - gap), width = Math.Max(0, (area.Width - gap) * .54f);
         Browser = new(area.X, area.Y, width, height);
         Detail = new(Browser.Right + gap, area.Y, Math.Max(0, area.Width - width - gap), height);
@@ -54,18 +55,21 @@ internal sealed class BlueprintDetailLayout
     public ShaperRect Picture { get; }
     private readonly float actionTop, row, actionWidth, gap;
     private readonly int columns;
-    public BlueprintDetailLayout(ShaperRect area, float unit, int actions)
+    /// <summary>How much Kiln's Text size grows the name, action and metadata rows (UiKit.TextGrow, 1 to 1.4).</summary>
+    public float Grow { get; }
+    public BlueprintDetailLayout(ShaperRect area, float unit, int actions, float grow = 1)
     {
         Area = area;
+        Grow = Math.Max(1, grow);
         columns = actions > 2 && area.Width >= 320 * unit ? 2 : 1;
         int rows = (actions + columns - 1) / columns;
-        Unit = Math.Max(.001f, Math.Min(unit, area.Height / (66 + rows * 40)));
+        Unit = Math.Max(.001f, Math.Min(unit, area.Height / ((66 + rows * 40) * Grow)));
         gap = 8 * Unit;
         actionWidth = Math.Max(1, (area.Width - (columns - 1) * gap) / columns);
-        Name = new(area.X, area.Y, area.Width, 26 * Unit);
-        actionTop = Name.Bottom + 4 * Unit; row = 40 * Unit;
-        Metadata = new(area.X, actionTop + rows * row, area.Width, 32 * Unit);
+        Name = new(area.X, area.Y, area.Width, 26 * Grow * Unit);
+        actionTop = Name.Bottom + 4 * Unit; row = 40 * Grow * Unit;
+        Metadata = new(area.X, actionTop + rows * row, area.Width, 32 * Grow * Unit);
         Picture = new(area.X, Metadata.Bottom + 4 * Unit, area.Width, Math.Max(0, area.Bottom - Metadata.Bottom - 4 * Unit));
     }
-    public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row, actionWidth, 34 * Unit);
+    public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row, actionWidth, 34 * Grow * Unit);
 }

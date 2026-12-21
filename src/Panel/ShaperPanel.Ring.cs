@@ -52,7 +52,7 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
-            var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height));
+            var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), ShaperTextScale.Current);
             ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
             if (!Palette.Open || ringUnit <= 0 || pointer is not { } raw) return;
             if (Vector2.DistanceSquared(raw, lastPointer) > 4) padSteering = false;
@@ -130,7 +130,8 @@ public sealed partial class ShaperPanel
 
     private void DrawRing(RenderDraw d, float width, float height)
     {
-        var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height));
+        float textScale = ShaperTextScale.Current;
+        var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), textScale);
         long now = Clock();
         motion.Chosen(Signals, now);
         var f = motion.Ring(now);
@@ -139,6 +140,7 @@ public sealed partial class ShaperPanel
         drawUnit = layout.Unit * f.Scale; drawX = ringX + f.ShiftX * layout.Unit; drawY = ringY + f.ShiftY * layout.Unit;
         ringAlpha = f.Alpha;
         float u = drawUnit;
+        var measure = BandMeasure(d, ringUnit, textScale);
         var hover = Palette.Hover;
         var grant = session.Grant;
         int pointed = hover.Sector >= 0 ? hover.Sector : pointedSector;
@@ -168,24 +170,24 @@ public sealed partial class ShaperPanel
         for (int s = 0; s < PaletteGeometry.Sectors; s++)
             if (Raised(looks[s])) DrawSector(d, s, looks[s], u, pointed == s);
         if (!f.Closing) DrawNeedle(d, u, now, pointed, pointed >= 0 && looks[pointed].Allowed);
-        // Icons and names.
+        // Icons and names, laid out for the player's Text size (RingTextLayout); the slice's pop carries them outward.
         for (int s = 0; s < PaletteGeometry.Sectors; s++)
         {
             var j = ShaperJobs.Ring[s];
             var l = looks[s];
-            float mid = (PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2 + (RingLook.PopUnits * l.Pop - RingLook.PressUnits * l.Press) / 2;
-            var at = R(mid, PaletteGeometry.SectorDegrees(s));
+            var label = SectorLabelFor(s, j.Title.ToUpperInvariant(), Shortcuts.Card(j.Number), textScale, measure);
+            var (ox, oy) = PaletteGeometry.Point((RingLook.PopUnits * l.Pop - RingLook.PressUnits * l.Press) / 2, PaletteGeometry.SectorDegrees(s));
             var ink = RingInk(PanelMotion.Mix(l.Allowed ? Ink : Muted, DarkInk, l.Lit), l.Alpha);
-            float grow = 1 + (RingLook.HoverIconScale - 1) * l.Pop, half = 20 * u * grow;
-            float iconTop = at.Y - 14 * u - half;
-            if (GlyphImage(j.Icon, 255, 255, 255) is { } icon) d.Image(icon, at.X - half, iconTop, at.X + half, iconTop + 2 * half, ink);
-            if (!l.Allowed) DrawLock(d, at.X + 17 * u, at.Y - 30 * u, u, RingInk(pointed == s ? Warm : Muted, l.Alpha));
-            d.Text(at.X, at.Y + 12 * u, j.Title.ToUpperInvariant(), ink, 15 * u, TextAlign.Center);
-            string cardKey = Shortcuts.Card(j.Number);
-            if (cardKey.Length > 0) d.Text(at.X, at.Y + 29 * u, cardKey, ink, 12 * u, TextAlign.Center);
+            float iconUnits = label.Icon.Width, grow = 1 + (RingLook.HoverIconScale - 1) * l.Pop, half = iconUnits / 2 * u * grow;
+            float iconX = drawX + (label.Icon.X + iconUnits / 2 + ox) * u, iconY = drawY + (label.Icon.Y + iconUnits / 2 + oy) * u;
+            if (GlyphImage(j.Icon, 255, 255, 255) is { } icon) d.Image(icon, iconX - half, iconY - half, iconX + half, iconY + half, ink);
+            if (!l.Allowed) DrawLock(d, iconX + .425f * iconUnits * u, iconY - .4f * iconUnits * u, u * iconUnits / RingTextLayout.SectorIcon,
+                RingInk(pointed == s ? Warm : Muted, l.Alpha));
+            foreach (var line in label.Title) RingText(d, line, ox, oy, u, ink);
+            if (label.Key is { } key) RingText(d, key, ox, oy, u, ink);
         }
-        DrawRingCentre(d, u, grant, f);
-        DrawFan(d, u, hover, f);
+        DrawRingCentre(d, u, grant, f, textScale, measure);
+        DrawFan(d, u, hover, f, textScale, measure);
 
         static bool Raised(SectorLook l) => l.Pop > .02f || l.Chosen;
     }
@@ -243,7 +245,42 @@ public sealed partial class ShaperPanel
     private string centreCaptionText = "", centreTitleText = "", centreDescriptionText = "", centreKeyText = "";
     private bool centreLocked;
 
-    private void DrawRingCentre(RenderDraw d, float u, Protocol.ShaperGrant grant, RingFrame f)
+    /// <summary>A line of the ring's text, centred on its bounds (ring units, moved by <paramref name="ox"/>, <paramref name="oy"/>).</summary>
+    private void RingText(RenderDraw d, RingLine line, float ox, float oy, float u, Color ink) =>
+        d.Text(drawX + (line.Bounds.X + line.Bounds.Width / 2 + ox) * u, drawY + (line.Bounds.Y + oy) * u, line.Text, ink, line.Size * u, TextAlign.Center);
+
+    // The slices' labels, laid out once per name, key and Text size (measured again each time the ring opens: BandMeasure).
+    private readonly Dictionary<(int, string, string, float), SectorLabel> sectorLabels = new();
+    private SectorLabel SectorLabelFor(int sector, string title, string key, float textScale, Func<string, float, (float, float)> measure)
+    {
+        var id = (sector, title, key, textScale);
+        if (sectorLabels.TryGetValue(id, out var label)) return label;
+        if (sectorLabels.Count > 64) sectorLabels.Clear();
+        return sectorLabels[id] = RingTextLayout.Sector(sector, title, key, textScale, measure);
+    }
+
+    // The centre's layout for the words showing now and for the ones before (still fading out).
+    private sealed record CentreWords(string Caption, string Title, string Description, string Key, bool Locked, bool Reason, float TextScale);
+    private (CentreWords Words, CentreLayout Layout)? centreNow, centreBefore;
+    private CentreLayout CentreFor(CentreWords words, Func<string, float, (float, float)> measure)
+    {
+        if (centreNow is { } now && now.Words == words) return now.Layout;
+        if (centreBefore is { } before && before.Words == words) { (centreNow, centreBefore) = (before, centreNow); return before.Layout; }
+        centreBefore = centreNow;
+        var layout = RingTextLayout.Centre(words.Caption, words.Title, words.Description, words.Key, words.Locked, words.Reason, words.TextScale, measure);
+        centreNow = (words, layout);
+        return layout;
+    }
+
+    // The lines a fading layer of the centre showed: the layout now, or the one before when the layer is the old words.
+    private IReadOnlyList<RingLine> CentreLines(string text, Func<CentreWords, string> part, Func<CentreLayout, IReadOnlyList<RingLine>> lines)
+    {
+        if (centreNow is { } now && part(now.Words) == text) return lines(now.Layout);
+        if (centreBefore is { } before && part(before.Words) == text) return lines(before.Layout);
+        return [];
+    }
+
+    private void DrawRingCentre(RenderDraw d, float u, Protocol.ShaperGrant grant, RingFrame f, float textScale, Func<string, float, (float, float)> measure)
     {
         long now = Clock();
         if (!f.Closing)
@@ -262,31 +299,35 @@ public sealed partial class ShaperPanel
             centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
         }
         float alpha = f.CentreAlpha, slide = RingLook.CentreSlideUnits * u;
+        // One layout for the words showing (RingTextLayout.Centre): the name wraps, the description takes the lines the disc
+        // has room for at the player's Text size, and a locked tool's reason gets a third line.
+        var layout = CentreFor(new(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, centreLocked, textScale), measure);
         // Incoming words rise from below into place; outgoing ones keep rising as they fade.
-        float Rise(UiTextLayer t, string current) => (t.Text == current ? 1 - t.Alpha : -(1 - t.Alpha)) * slide;
+        float Rise(UiTextLayer t, string current) => (t.Text == current ? 1 - t.Alpha : -(1 - t.Alpha)) * slide / u;
         foreach (var t in centreCaption.Sample(centreCaptionText, now))
-            d.Text(drawX, drawY - 52 * u + Rise(t, centreCaptionText), t.Text, RingInk(centreLocked ? Warm : Caption, alpha * t.Alpha), 12 * u, TextAlign.Center);
+            foreach (var line in CentreLines(t.Text, w => w.Caption, c => c.Caption is { } l ? [l] : []))
+                RingText(d, line, 0, Rise(t, centreCaptionText), u, RingInk(centreLocked ? Warm : Caption, alpha * t.Alpha));
         foreach (var t in centreTitle.Sample(centreTitleText, now))
-            d.Text(drawX, drawY - 32 * u + Rise(t, centreTitleText), t.Text, RingInk(centreLocked ? Sub : Ink, alpha * t.Alpha), 22 * u, TextAlign.Center);
+            foreach (var line in CentreLines(t.Text, w => w.Title, c => c.Title))
+                RingText(d, line, 0, Rise(t, centreTitleText), u, RingInk(centreLocked ? Sub : Ink, alpha * t.Alpha));
         foreach (var t in centreDescription.Sample(centreDescriptionText, now))
         {
-            // A locked tool's reason gets a third line and the warm colour, so it reads in full.
+            // A locked tool's reason gets the warm colour, so it reads as the reason.
             bool reason = centreLocked && t.Text == centreDescriptionText;
-            var lines = WrapCached(t.Text, 26);
-            int shown = Math.Min(lines.Length, reason ? 3 : 2);
-            float top = drawY - 2 * u + Rise(t, centreDescriptionText) - (shown > 2 ? 6 * u : 0);
-            for (int i = 0; i < shown; i++)
-                d.Text(drawX, top + i * 17 * u, lines[i], RingInk(reason ? PanelMotion.Mix(Sub, Warm, .75f) : Sub, alpha * t.Alpha), 15 * u, TextAlign.Center);
+            foreach (var line in CentreLines(t.Text, w => w.Description, c => c.Description))
+                RingText(d, line, 0, Rise(t, centreDescriptionText), u, RingInk(reason ? PanelMotion.Mix(Sub, Warm, .75f) : Sub, alpha * t.Alpha));
         }
-        if (centreLocked) DrawLock(d, drawX, drawY + 52 * u, 1.3f * u, RingInk(Warm, alpha));
+        if (centreLocked && layout.Lock is { } padlock)
+            DrawLock(d, drawX + (padlock.X + padlock.Width / 2) * u, drawY + (padlock.Y + padlock.Height * .53f) * u, padlock.Height / 20 * 1.3f * u, RingInk(Warm, alpha));
         foreach (var t in centreKey.Sample(centreKeyText, now))
         {
             if (t.Text.Length == 0) continue;
-            float y = drawY + 40 * u + Rise(t, centreKeyText);
-            string shown = FitPixels(d, t.Text, 15 * u, 160 * u);
-            float half = RingCentreKeyHalfWidth(d.MeasureText(shown, 15 * u).Width, u);
-            d.FillRect(drawX - half, y, drawX + half, y + 26 * u, RingInk(Cream, alpha * t.Alpha), 3 * u);
-            d.Text(drawX, y + 3 * u, shown, RingInk(DarkInk, alpha * t.Alpha), 15 * u, TextAlign.Center);
+            CentreLayout? owner = centreNow is { } cn && cn.Words.Key == t.Text ? cn.Layout
+                : centreBefore is { } cb && cb.Words.Key == t.Text ? cb.Layout : null;
+            if (owner is not { KeyCap: { } cap, Key: { } key }) continue;
+            float rise = Rise(t, centreKeyText);
+            d.FillRect(drawX + cap.X * u, drawY + (cap.Y + rise) * u, drawX + cap.Right * u, drawY + (cap.Bottom + rise) * u, RingInk(Cream, alpha * t.Alpha), 3 * u);
+            RingText(d, key, 0, rise, u, RingInk(DarkInk, alpha * t.Alpha));
         }
     }
 
@@ -303,13 +344,12 @@ public sealed partial class ShaperPanel
         !grant.CanUse ? (string.IsNullOrWhiteSpace(grant.Text) ? ShaperLocale.Get("panel.why.not_available") : grant.Text)
         : ShaperJobs.Allowed(v, grant) ? "" : ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant());
 
-    private void DrawFan(RenderDraw d, float u, PaletteHover hover, RingFrame f)
+    private void DrawFan(RenderDraw d, float u, PaletteHover hover, RingFrame f, float textScale, Func<string, float, (float, float)> measure)
     {
         long now = Clock();
         float reveal = motion.ArcReveal.At(now), angle = motion.ArcAngle.At(now), count = motion.ArcCount.At(now);
         bool chosenShown = f.ChosenTile >= 0 && f.Chosen > .001f;
         if (reveal <= .001f && !chosenShown) return;
-        var measure = BandMeasure(d, u);
         int target = motion.FanSector;
         string ready = ShaperLocale.Get("panel.ring.ready");
         for (int i = 0; i < PanelMotion.MaxTiles; i++)
@@ -350,7 +390,8 @@ public sealed partial class ShaperPanel
                 bool allowed = ShaperJobs.Allowed(v, session.Grant);
                 var ink = RingInk(PanelMotion.Mix(allowed ? Ink : Muted, DarkInk, focus), alpha);
                 string caption = KindCaption(v);
-                var content = ToolArcContent.Layout(arc, v.Label, caption, measure);
+                // The words are chosen for the tile once unfolded, so they do not change while it unfolds.
+                var content = ToolArcContent.Layout(arc, v.Label, caption, measure, textScale, PaletteGeometry.TileArc(sector, i, j.FanCount));
                 var image = content.Icon;
                 var (picture, glyph) = VariantPicture(v, 255, 255, 255);
                 if (picture is not null) d.Image(picture, drawX + image.X * u, drawY + image.Y * u,
@@ -358,8 +399,8 @@ public sealed partial class ShaperPanel
                 if (!allowed) DrawLock(d, drawX + image.Right * u, drawY + image.Y * u + 2 * u, .8f * u, RingInk(focus > .01f ? Warm : Muted, alpha));
                 void Text(ShaperRect bounds, string text, float size, Color color) =>
                     d.Text(drawX + bounds.X * u, drawY + bounds.Y * u, text, color, size * u);
-                Text(content.Name, v.Label, content.NameSize, ink);
-                Text(content.Caption, caption, content.CaptionSize, ink);
+                foreach (var line in content.NameLines) Text(line.Bounds, line.Text, line.Size, ink);
+                if (content.CaptionLine is { } captionLine) Text(captionLine.Bounds, captionLine.Text, captionLine.Size, ink);
                 if (IsPicked(v))
                 {
                     var gold = RingInk(Gold, alpha * Math.Max(readyLit, .35f));
@@ -417,41 +458,33 @@ public sealed partial class ShaperPanel
         d.Polyline(outline, edge, line, true);
     }
 
-    // The band's measuring function, made once (not a closure per frame or per tool): it reads this frame's draw and unit.
+    // The ring's measuring function, made once (not a closure per frame or per tool): a text's size in ring units, measured
+    // with this frame's draw at the ring's settled unit (not its opening motion) and remembered. The memory and the layouts
+    // built on it start over when the unit or the Text size changes and each time the ring opens (the game's font may
+    // have arrived since).
     private RenderDraw? measureDraw;
-    private float measureUnit = 1;
+    private float measureUnit = 1, measureTextScale = 1;
+    private int measureOpening = -1;
+    private readonly Dictionary<(string, float), (float, float)> measured = new();
     private Func<string, float, (float, float)>? bandMeasure;
-    private Func<string, float, (float, float)> BandMeasure(RenderDraw d, float u)
+    private Func<string, float, (float, float)> BandMeasure(RenderDraw d, float u, float textScale)
     {
-        measureDraw = d; measureUnit = u;
+        measureDraw = d;
+        if (u != measureUnit || textScale != measureTextScale || Palette.Opening != measureOpening)
+        {
+            (measureUnit, measureTextScale, measureOpening) = (u, textScale, Palette.Opening);
+            measured.Clear(); sectorLabels.Clear();
+            centreNow = centreBefore = null;
+        }
         return bandMeasure ??= (text, size) =>
         {
-            var measured = measureDraw!.MeasureText(text, size * measureUnit);
-            return (measured.Width / measureUnit, measured.Height / measureUnit);
+            if (measured.TryGetValue((text, size), out var known)) return known;
+            if (measured.Count > 4096) measured.Clear();
+            var m = measureDraw!.MeasureText(text, size * measureUnit);
+            return measured[(text, size)] = (m.Width / measureUnit, m.Height / measureUnit);
         };
-    }
-
-    // The centre's description is wrapped once per text, not every frame.
-    private readonly Dictionary<string, string[]> wrapped = new(StringComparer.Ordinal);
-    private string[] WrapCached(string text, int width)
-    {
-        if (wrapped.TryGetValue(text, out var lines)) return lines;
-        if (wrapped.Count > 32) wrapped.Clear();
-        return wrapped[text] = Wrap(text, width).ToArray();
     }
 
     internal static float RingCentreKeyHalfWidth(float textWidth, float u) =>
         Math.Max(13 * u, textWidth / 2 + 8 * u);
-
-    internal static IEnumerable<string> Wrap(string text, int width)
-    {
-        var line = new System.Text.StringBuilder();
-        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (line.Length > 0 && line.Length + 1 + word.Length > width) { yield return line.ToString(); line.Clear(); }
-            if (line.Length > 0) line.Append(' ');
-            line.Append(word);
-        }
-        if (line.Length > 0) yield return line.ToString();
-    }
 }

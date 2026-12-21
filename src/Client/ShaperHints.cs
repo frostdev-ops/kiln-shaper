@@ -91,13 +91,16 @@ public sealed class ShaperHintBoard
     /// <summary>Lays out <paramref name="row"/> for a <paramref name="width"/> × <paramref name="height"/> screen at
     /// <paramref name="u"/> pixels per UI unit, centred; <paramref name="measure"/> gives a text's width in pixels at a size
     /// in pixels. Pure: the tests check it, <see cref="Draw"/> draws it.</summary>
-    internal static IReadOnlyList<HintPart> Lay(ShaperHintRow row, float width, float height, float u, Func<string, float, float> measure)
+    internal static IReadOnlyList<HintPart> Lay(ShaperHintRow row, float width, float height, float u, Func<string, float, float> measure,
+        float textScale = 1)
     {
         var parts = new List<HintPart>();
         if (u <= 0 || !float.IsFinite(u)) return parts;
-        float mid = height - RowFromBottom * u, top = mid - RowHeight / 2 * u, bottom = mid + RowHeight / 2 * u;
-        float pad = 8 * u, gap = 4 * u, between = 14 * u, capHeight = 20 * u, mouseWidth = 14 * u, mouseHeight = 20 * u;
-        float label = LabelSize * u, cap = CapSize * u, status = StatusSize * u;
+        // The words follow Kiln's Text size; the row, its key caps and the status chip grow with them (never below 100 %).
+        float ts = ShaperTextScale.Of(textScale), grow = ShaperTextScale.Grow(ts);
+        float mid = height - RowFromBottom * u, top = mid - RowHeight * grow / 2 * u, bottom = mid + RowHeight * grow / 2 * u;
+        float pad = 8 * u, gap = 4 * u, between = 14 * u, capHeight = 20 * grow * u, mouseWidth = 14 * u, mouseHeight = 20 * u;
+        float label = LabelSize * ts * u, cap = CapSize * ts * u, status = StatusSize * ts * u;
         // the row's pieces from x = 0, moved to the centre once the width is known
         var line = new List<HintPart>();
         float x = 0;
@@ -130,7 +133,7 @@ public sealed class ShaperHintBoard
         {
             float fitted = u * Math.Max(.001f, (width - 24 * u) / total);
             float shiftY = (RowFromBottom * (fitted - u));
-            return Lay(row, width, height, fitted, measure)
+            return Lay(row, width, height, fitted, measure, ts)
                 .Select(p => p with { Y0 = p.Y0 + shiftY, Y1 = p.Y1 + shiftY }).ToArray();
         }
         float left = width / 2 - total / 2;
@@ -142,7 +145,7 @@ public sealed class ShaperHintBoard
         }
         if (said is not null)
         {
-            float sTop = mid - (status + 8 * u) / 2, sBottom = mid + (status + 8 * u) / 2;
+            float sTop = mid - (status + 8 * grow * u) / 2, sBottom = mid + (status + 8 * grow * u) / 2;
             parts.Add(new(HintPiece.StatusBacking, left, sTop, left + statusWidth, sBottom));
             parts.Add(new(HintPiece.Status, left + pad, mid - status / 2, left + statusWidth - pad, mid + status / 2, said, ShaperHintInput.Key, status));
         }
@@ -154,7 +157,7 @@ public sealed class ShaperHintBoard
     public void Draw(RenderDraw d, float width, float height, float u)
     {
         if (Top is not { } row) return;
-        foreach (var p in Lay(row, width, height, u, (text, size) => d.MeasureText(text, size).Width))
+        foreach (var p in Lay(row, width, height, u, (text, size) => d.MeasureText(text, size).Width, ShaperTextScale.Current))
         {
             switch (p.Piece)
             {

@@ -44,7 +44,11 @@ public readonly record struct PlanTopBarLayout(
     float TitleX,
     float HeightX,
     float MidY,
-    float Unit);
+    float Unit)
+{
+    /// <summary>Kiln's Text size the bar was laid out for (its words' sizes are times this).</summary>
+    public float TextScale { get; init; } = 1;
+}
 
 /// <summary>Projects Plan View's 3D cursor targets, selection wireframes and corners through
 /// <see cref="CameraVisualSnapshot.Project"/> (matching the overridden local visual camera rather than the player's
@@ -89,10 +93,13 @@ public static class PlanViewRenderer
         string focusKey,
         bool edgePanOn,
         int heightMetres,
-        Func<string, float, float> measure)
+        Func<string, float, float> measure,
+        float textScale = 1)
     {
         if (u <= 0 || !float.IsFinite(u) || surfaceWidth <= 0)
             return default;
+        // Kiln's Text size: the words grow, and the bar and its buttons with them (never below their 100 % size).
+        float ts = ShaperTextScale.Of(textScale), grow = ShaperTextScale.Grow(ts);
 
         string title = PlanViewText.BadgeTitle();
         string height = PlanViewText.BadgeHeight(heightMetres);
@@ -100,13 +107,13 @@ public static class PlanViewRenderer
         string edgeText = edgePanOn ? PlanViewText.BadgeEdgePanOn() : PlanViewText.BadgeEdgePanOff();
         string exitText = PlanViewText.BadgeExit(string.IsNullOrWhiteSpace(exitKey) ? "F6" : exitKey);
 
-        float textSize = 15f * u;
-        float btnSize = 13.5f * u;
+        float textSize = 15f * ts * u;
+        float btnSize = 13.5f * ts * u;
         float pad = 12f * u;
         float gap = 10f * u;
         float btnPadX = 10f * u;
-        float barH = 38f * u;
-        float btnH = 26f * u;
+        float barH = 38f * grow * u;
+        float btnH = 26f * grow * u;
 
         float wTitle = measure(title, textSize);
         float wHeight = measure(height, btnSize);
@@ -118,7 +125,7 @@ public static class PlanViewRenderer
         if (total > surfaceWidth - 24f * u)
         {
             float fit = MathF.Max(0.4f, (surfaceWidth - 24f * u) / total);
-            return LayTopBar(surfaceWidth, u * fit, exitKey, focusKey, edgePanOn, heightMetres, measure);
+            return LayTopBar(surfaceWidth, u * fit, exitKey, focusKey, edgePanOn, heightMetres, measure, ts);
         }
 
         float top = 26f * u;
@@ -145,7 +152,7 @@ public static class PlanViewRenderer
             titleX,
             heightX,
             midY,
-            u);
+            u) { TextScale = ts };
     }
 
     /// <summary>Draws the top Plan View bar with obvious Exit, Center, Edge-Pan and height readout.</summary>
@@ -160,8 +167,8 @@ public static class PlanViewRenderer
     {
         if (!layout.Bar.IsValid) return;
         float u = layout.Unit;
-        float textSize = 15f * u;
-        float btnSize = 13.5f * u;
+        float textSize = 15f * layout.TextScale * u;
+        float btnSize = 13.5f * layout.TextScale * u;
 
         sink.FillRect(layout.Bar.X, layout.Bar.Y, layout.Bar.Right, layout.Bar.Bottom, Slate, 5f * u);
         sink.Rect(layout.Bar.X, layout.Bar.Y, layout.Bar.Right, layout.Bar.Bottom, Gold, 1.5f * u, 5f * u);
@@ -309,9 +316,10 @@ public static class PlanViewRenderer
 
     private static void DrawCursorPill(IPlanDrawSink sink, Vector2 cursor, PlanViewport viewport, string text, Color accent, float u)
     {
-        float size = 13f * u;
+        float ts = ShaperTextScale.Current;
+        float size = 13f * ts * u;
         float padX = 8f * u;
-        float h = 22f * u;
+        float h = 22f * ShaperTextScale.Grow(ts) * u;
         float w = sink.MeasureTextWidth(text, size) + padX * 2f;
         float x = cursor.X + 16f * u;
         float y = cursor.Y + 14f * u;

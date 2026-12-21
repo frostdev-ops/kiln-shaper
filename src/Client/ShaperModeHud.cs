@@ -72,37 +72,47 @@ public static class ShaperModeHud
 {
     private static readonly UiTextMotion badgeText = new(), toastText = new();
     private static readonly UiTween badgeWidth = new(), toastWidth = new();
-    /// <summary>In UI units from the top: the game's compass ends about here; the badge's top and height; the toast's.</summary>
+    /// <summary>In UI units from the top: the game's compass ends about here; the badge's top and height; the toast's. Heights
+    /// and text sizes are at Text size 100 %: the text grows with Kiln's Text size and the badge and toast with it
+    /// (<see cref="BadgeHeightAt"/>, <see cref="ToastHeightAt"/>).</summary>
     public const float CompassBottom = 64, BadgeTop = 84, BadgeHeight = 40, TextSize = 18, KeySize = 13, ToastGap = 8, ToastHeight = 32,
         ToastSize = 15;
 
-    internal static BadgeLayout LayBadge(float width, float u, float textWidth, float keyWidth, float leaveWidth = -1)
+    /// <summary>The badge's and the toast's heights in units at Text size <paramref name="textScale"/> (taller from 100 %).</summary>
+    public static float BadgeHeightAt(float textScale) => BadgeHeight * ShaperTextScale.Grow(textScale);
+    /// <inheritdoc cref="BadgeHeightAt"/>
+    public static float ToastHeightAt(float textScale) => ToastHeight * ShaperTextScale.Grow(textScale);
+    /// <summary>Where the toast under the badge ends, in units from the top: Shaper's top HUD ends here.</summary>
+    public static float ToastBottom(float textScale) => BadgeTop + BadgeHeightAt(textScale) + ToastGap + ToastHeightAt(textScale);
+
+    internal static BadgeLayout LayBadge(float width, float u, float textWidth, float keyWidth, float leaveWidth = -1, float textScale = 1)
     {
         if (leaveWidth < 0) leaveWidth = 64 * u;
-        float pad = 12 * u, icon = 28 * u, gap = 10 * u, sep = 16 * u, cap = Math.Max(22 * u, keyWidth + 12 * u);
+        float ts = ShaperTextScale.Of(textScale), grow = ShaperTextScale.Grow(ts);
+        float pad = 12 * u, icon = 28 * u, gap = 10 * u, sep = 16 * u, cap = Math.Max(22 * grow * u, keyWidth + 12 * u);
         float total = pad + icon + gap + textWidth + sep + cap + 6 * u + leaveWidth + pad;
         if (total > width - 24 * u)
         {
             float fit = Math.Max(.001f, (width - 24 * u) / total);
-            return LayBadge(width, u * fit, textWidth * fit, keyWidth * fit, leaveWidth * fit);
+            return LayBadge(width, u * fit, textWidth * fit, keyWidth * fit, leaveWidth * fit, ts);
         }
-        float x = width / 2 - total / 2, top = BadgeTop * u, bottom = top + BadgeHeight * u, mid = (top + bottom) / 2;
+        float x = width / 2 - total / 2, top = BadgeTop * u, bottom = top + BadgeHeightAt(ts) * u, mid = (top + bottom) / 2;
         var box = new HudRect(x, top, x + total, bottom);
         x += pad;
         var iconBox = new HudRect(x, mid - icon / 2, x + icon, mid + icon / 2);
         x += icon + gap;
-        var text = new HudRect(x, mid - TextSize * u / 2, x + textWidth, mid + TextSize * u / 2);
+        var text = new HudRect(x, mid - TextSize * ts * u / 2, x + textWidth, mid + TextSize * ts * u / 2);
         x += textWidth + sep;
-        var key = new HudRect(x, mid - 11 * u, x + cap, mid + 11 * u);
+        var key = new HudRect(x, mid - 11 * grow * u, x + cap, mid + 11 * grow * u);
         x += cap + 6 * u;
-        var leave = new HudRect(x, mid - KeySize * u / 2, x + leaveWidth, mid + KeySize * u / 2);
+        var leave = new HudRect(x, mid - KeySize * ts * u / 2, x + leaveWidth, mid + KeySize * ts * u / 2);
         return new(box, iconBox, text, key, leave);
     }
 
-    internal static HudRect LayToast(float width, float u, float textWidth)
+    internal static HudRect LayToast(float width, float u, float textWidth, float textScale = 1)
     {
-        float w = textWidth + 28 * u, top = (BadgeTop + BadgeHeight + ToastGap) * u;
-        return new(width / 2 - w / 2, top, width / 2 + w / 2, top + ToastHeight * u);
+        float w = textWidth + 28 * u, top = (BadgeTop + BadgeHeightAt(textScale) + ToastGap) * u;
+        return new(width / 2 - w / 2, top, width / 2 + w / 2, top + ToastHeightAt(textScale) * u);
     }
 
     // The badge's motion (render thread only): when it was last drawn, when it entered and when it began to leave, and what
@@ -163,11 +173,12 @@ public static class ShaperModeHud
     {
         if (alpha <= .001f) return;
         string leave = ShaperLocale.Get("badge.leave");
+        float ts = ShaperTextScale.Current, textSize = TextSize * ts, keySize = KeySize * ts;
         var layers = badgeText.Sample(text, now);
         // Store widths in UI units, so a resolution or UI-scale change does not distort an in-flight text transition.
-        badgeWidth.To(d.MeasureText(text, TextSize * u).Width / u, now, ShaperUiMotion.TextMs);
-        var b = LayBadge(width, u, badgeWidth.At(now) * u, d.MeasureText(key, KeySize * u).Width,
-            d.MeasureText(leave, KeySize * u).Width);
+        badgeWidth.To(d.MeasureText(text, textSize * u).Width / u, now, ShaperUiMotion.TextMs);
+        var b = LayBadge(width, u, badgeWidth.At(now) * u, d.MeasureText(key, keySize * u).Width,
+            d.MeasureText(leave, keySize * u).Width, ts);
         u = (b.Icon.Y1 - b.Icon.Y0) / 28;
         // A tool change brightens the ember line and the edge for a beat.
         float changed = ShaperUiMotion.Pulse(now, badgeTextAt, ShaperUiMotion.PulseMs);
@@ -181,12 +192,12 @@ public static class ShaperModeHud
         {
             // The new tool's name slides in from the right; the old one slides out to the left.
             float slide = (layer.Text == text ? 1 - layer.Alpha : -(1 - layer.Alpha)) * Panel.RingLook.BadgeTextSlideUnits * u;
-            d.Text(b.Text.X0 + slide, (b.Text.Y0 + b.Text.Y1) / 2 + dy, FitText(d, layer.Text, TextSize * u, b.Text.X1 - b.Text.X0),
-                Fade(Ink, alpha * layer.Alpha), TextSize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
+            d.Text(b.Text.X0 + slide, (b.Text.Y0 + b.Text.Y1) / 2 + dy, FitText(d, layer.Text, textSize * u, b.Text.X1 - b.Text.X0),
+                Fade(Ink, alpha * layer.Alpha), textSize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
         }
         d.FillRect(b.Key.X0, b.Key.Y0 + dy, b.Key.X1, b.Key.Y1 + dy, Fade(Cream, alpha), 3 * u);
-        d.Text((b.Key.X0 + b.Key.X1) / 2, (b.Key.Y0 + b.Key.Y1) / 2 + dy, key, Fade(DarkInk, alpha), KeySize * u, TextAlign.Center, TextStyle.Plain, middle: true);
-        d.Text(b.Leave.X0, (b.Leave.Y0 + b.Leave.Y1) / 2 + dy, leave, Fade(Sub, alpha), KeySize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
+        d.Text((b.Key.X0 + b.Key.X1) / 2, (b.Key.Y0 + b.Key.Y1) / 2 + dy, key, Fade(DarkInk, alpha), keySize * u, TextAlign.Center, TextStyle.Plain, middle: true);
+        d.Text(b.Leave.X0, (b.Leave.Y0 + b.Leave.Y1) / 2 + dy, leave, Fade(Sub, alpha), keySize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
     }
 
     /// <summary>The toast under the badge (render thread, play HUD).</summary>
@@ -196,21 +207,19 @@ public static class ShaperModeHud
         long now = Environment.TickCount64;
         var layers = toastText.Sample(text, now);
         float envelope = layers.Count > 1 ? 1 : alpha; // a replacement crossfades; it must not blank the previous message
-        toastWidth.To(d.MeasureText(text, ToastSize * u).Width / u, now, ShaperUiMotion.TextMs);
-        var r = LayToast(width, u, toastWidth.At(now) * u);
+        float ts = ShaperTextScale.Current, size = ToastSize * ts;
+        toastWidth.To(d.MeasureText(text, size * u).Width / u, now, ShaperUiMotion.TextMs);
+        var r = LayToast(width, u, toastWidth.At(now) * u, ts);
         float lift = (1 - envelope) * 4 * u;
         d.FillRect(r.X0, r.Y0 - lift, r.X1, r.Y1 - lift, Fade(Slate, envelope), 3 * u);
         d.FillRect(r.X0, r.Y0 - lift, r.X0 + 3 * u, r.Y1 - lift, Fade(Ember, envelope));
         foreach (var layer in layers)
             d.Text((r.X0 + r.X1) / 2 + 1.5f * u, (r.Y0 + r.Y1) / 2 - lift,
-                FitText(d, layer.Text, ToastSize * u, r.X1 - r.X0 - 28 * u), Fade(Ink, envelope * layer.Alpha), ToastSize * u, TextAlign.Center, TextStyle.Shadow, middle: true);
+                FitText(d, layer.Text, size * u, r.X1 - r.X0 - 28 * u), Fade(Ink, envelope * layer.Alpha), size * u, TextAlign.Center, TextStyle.Shadow, middle: true);
     }
 
-    private static string FitText(RenderDraw draw, string text, float size, float width)
-    {
-        while (text.Length > 0 && draw.MeasureText(text, size).Width > width) text = text[..^1];
-        return text;
-    }
+    private static string FitText(RenderDraw draw, string text, float size, float width) =>
+        Panel.RingWords.Shorten(text, size, width, (t, s) => (draw.MeasureText(t, s).Width, 0));
 
     private static Color Fade(Color c, float alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * alpha, 0, 255));
 

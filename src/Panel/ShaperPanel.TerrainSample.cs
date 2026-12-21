@@ -253,9 +253,10 @@ public sealed partial class ShaperPanel
             ui.DrawRect(x, y, x + side, y + side, notice.Swatch, k.U(3), filled: true);
             ui.DrawRect(x, y, x + side, y + side, k.TokenColor(UiToken.Gold), k.U(3), filled: false);
         }
-        k.Text(x + side + gap, y + k.U(3), k.Fit(notice.BannerText, GameTextStyle.UiControl, 14, Math.Max(1, c.AvailWidth - side - gap)),
-            GameTextStyle.UiControl, 14);
-        PanelLayout.Block(ui, k, x, y, x + c.AvailWidth, y + side + k.U(4));
+        float line = k.LineHeight(GameTextStyle.UiControl, Sz(k, 14));
+        k.Text(x + side + gap, y + (side - line) / 2, k.Fit(notice.BannerText, GameTextStyle.UiControl, Sz(k, 14), Math.Max(1, c.AvailWidth - side - gap)),
+            GameTextStyle.UiControl, Sz(k, 14));
+        PanelLayout.Block(ui, k, x, y, x + c.AvailWidth, y + Math.Max(side, line) + k.U(4));
         if (pendingMixSample is { } pending && HasActiveMix &&
             Chip(ui, "sample.replace_mix", TerrainSampleText.ReplaceMix(pending.Name)))
         {

@@ -49,7 +49,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (!compact || why is not null) PanelLayout.Note(ui, why ?? ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
         if (!compact || page != 0 || state.Choices.Length == 0) PanelLayout.Note(ui, state.Shown);
-        var grid = TabCardControls.Grid(ui.Cursor.AvailWidth, kit.Scale);
+        var grid = TabCardControls.Grid(ui.Cursor.AvailWidth, kit.Scale, grow: kit.TextGrow);
+        float nameSize = Client.ShaperTextScale.Sz(kit, 15);
         float side = grid.Side, gap = grid.Gap, rowHeight = grid.RowHeight;
         int columns = grid.Columns;
         if (page == 1) Hands();
@@ -76,7 +77,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 float px = x + i % columns * (side + gap), py = y + i / columns * rowHeight;
                 var (clicked, item) = Panel.FeelDraw.Slot(kit, "##props." + choice.Id.ToString("N"), px, py, px + side, py + side, choice.ItemId == 0 ? null : Ui.ItemImage(new(choice.ItemId)), tool.Template?.Id == choice.Id);
                 if (choice.ItemId == 0) kit.IconOr("icons.genericIcons.build", px + side * .2f, py + side * .2f, side * .6f, Color.White);
-                kit.Text(px, py + side + kit.U(2), kit.Fit(choice.DisplayName, GameTextStyle.UiControl, 15, side), GameTextStyle.UiControl, 15);
+                kit.Text(px, py + side + kit.U(2), kit.Fit(choice.DisplayName, GameTextStyle.UiControl, nameSize, side), GameTextStyle.UiControl, nameSize);
                 if (item.Hovered) kit.Tip(px, py - kit.U(22), choice.DisplayName, container.Area.X + container.Area.Width);
                 if (clicked)
                 {
@@ -242,7 +243,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
             kit.ItemSlot(nx, ny, nx + size, ny + size, icon == 0 ? null : Ui.ItemImage(new(icon)), false, slot);
             if (icon == 0) kit.IconOr("icons.genericIcons.build", nx + size * .2f, ny + size * .2f, size * .6f, Color.White);
             float room = Math.Max(kit.U(40), container.Area.X + container.Area.Width - (nx + size + gap) - kit.U(8));
-            kit.Text(nx + size + gap, ny + size / 2 - kit.U(10), kit.Fit(name, GameTextStyle.UiControl, 18, room), GameTextStyle.UiControl, 18);
+            float heldSize = Client.ShaperTextScale.Sz(kit, 18);
+            kit.Text(nx + size + gap, ny + (size - kit.LineHeight(GameTextStyle.UiControl, heldSize)) / 2, kit.Fit(name, GameTextStyle.UiControl, heldSize, room), GameTextStyle.UiControl, heldSize);
             PanelLayout.Block(ui, kit, nx, ny, nx + size + gap + room, ny + size);
         }
         void Rotation()
@@ -292,7 +294,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 float px = mx + i % columns * (side + gap), py = my + i / columns * rowHeight;
                 var (clicked, item) = Panel.FeelDraw.Slot(kit, "##props.material." + material.Material, px, py, px + side, py + side, material.Icon == 0 ? null : Ui.ItemImage(new(material.Icon)), tool.Material == material.Material);
                 if (material.Icon == 0) kit.IconOr("icons.genericIcons.build", px + side * .2f, py + side * .2f, side * .6f, Color.White);
-                kit.Text(px, py + side + kit.U(2), kit.Fit(material.DisplayName, GameTextStyle.UiControl, 15, side), GameTextStyle.UiControl, 15);
+                kit.Text(px, py + side + kit.U(2), kit.Fit(material.DisplayName, GameTextStyle.UiControl, nameSize, side), GameTextStyle.UiControl, nameSize);
                 if (clicked) { tool = tool with { Material = material.Material }; Commit(); }
             }
             Grid(mx, my, choices.Length);

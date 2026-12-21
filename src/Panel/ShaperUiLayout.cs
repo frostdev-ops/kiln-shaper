@@ -23,24 +23,41 @@ internal sealed class ShaperUiLayout
     public ShaperRect Hint { get; }
     public ShaperRect BadgeZone { get; }
     private readonly float width, height;
-    public ShaperUiLayout(float width, float height, float requestedScale)
+
+    /// <summary>The tool strip's height at Text size 100 % and how far its bottom edge sits above the screen's bottom, in units.</summary>
+    public const float StripHeight = 50, StripFromBottom = 180;
+    /// <summary>The clear space kept between the ring's outer band and the HUD above and below it, in units.</summary>
+    public const float RingClearTop = 24, RingClearBottom = 12;
+
+    /// <summary>The layout for a <paramref name="width"/> × <paramref name="height"/> picture. <paramref name="requestedScale"/>:
+    /// Kiln's UI scale (the game's and Kiln's Size), capped at the screen's own (height / 1080), so Shaper's HUD keeps its
+    /// place between the game's compass, item name and hotbar, which do not follow Kiln's Size. <paramref name="textScale"/>:
+    /// Kiln's Text size; the badge, toast, strip and hint row grow with it and the ring takes the space left between them.</summary>
+    public ShaperUiLayout(float width, float height, float requestedScale, float textScale = 1)
     {
         this.width = width; this.height = height;
+        TextScale = Client.ShaperTextScale.Of(textScale);
+        float grow = Client.ShaperTextScale.Grow(TextScale);
         HudUnit = Math.Max(.001f, Math.Min(float.IsFinite(requestedScale) && requestedScale > 0 ? requestedScale : 1,
             Math.Min(width / 1200, height / 1080)));
         // Fit the entire possible outer arc between the badge/toast and the admin/working controls. Hovering any of the
         // eight directions therefore never needs to flip or clamp a submenu, including at the screen edges.
-        float top = 188 * HudUnit, bottom = height - 242 * HudUnit;
+        float hudTop = Client.ShaperModeHud.ToastBottom(TextScale), stripHeight = StripHeight * grow;
+        float top = (hudTop + RingClearTop) * HudUnit, bottom = height - (StripFromBottom + stripHeight + RingClearBottom) * HudUnit;
         Unit = Math.Min(HudUnit, Math.Max(.001f, (bottom - top) / (2 * PaletteGeometry.ToolOuterRadius)));
         CentreX = width / 2;
         CentreY = (top + bottom) / 2;
         float outer = PaletteGeometry.ToolOuterRadius * Unit;
         Menu = new(CentreX - outer, CentreY - outer, 2 * outer, 2 * outer);
         Ring = new(CentreX - 258 * Unit, CentreY - 258 * Unit, 516 * Unit, 516 * Unit);
-        Strip = new(width / 2 - 380 * HudUnit, height - 230 * HudUnit, 760 * HudUnit, 50 * HudUnit);
-        Hint = new(12 * HudUnit, height - 158 * HudUnit, width - 24 * HudUnit, 28 * HudUnit);
-        BadgeZone = new(12 * HudUnit, 84 * HudUnit, width - 24 * HudUnit, 80 * HudUnit);
+        Strip = new(width / 2 - 380 * HudUnit, height - (StripFromBottom + stripHeight) * HudUnit, 760 * HudUnit, stripHeight * HudUnit);
+        float row = Client.ShaperHintBoard.RowHeight * grow;
+        Hint = new(12 * HudUnit, height - (Client.ShaperHintBoard.RowFromBottom + row / 2) * HudUnit, width - 24 * HudUnit, row * HudUnit);
+        BadgeZone = new(12 * HudUnit, Client.ShaperModeHud.BadgeTop * HudUnit, width - 24 * HudUnit, (hudTop - Client.ShaperModeHud.BadgeTop) * HudUnit);
     }
+
+    /// <summary>Kiln's Text size this layout was made for.</summary>
+    public float TextScale { get; }
     /// <summary>The union envelope of the inner ring and every possible fully open outer arc. Chrome stays outside it.</summary>
     public static Kiln.UiRect RingEnvelope(float screenW, float screenH, float uiScale)
     {

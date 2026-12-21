@@ -428,14 +428,14 @@ public sealed class ChestPanelTab : IShaperPanelTab
         PanelLayout.Note(ui, note);
         if (page.Rows.Count == 0 && note.Length == 0) PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.no_matches"));
         var cursor = ui.Cursor;
-        var grid = TabCardControls.Grid(cursor.AvailWidth, kit.Scale, 64);
+        var grid = TabCardControls.Grid(cursor.AvailWidth, kit.Scale, 64, kit.TextGrow);
         for (int i = 0; i < page.Rows.Count; i++)
         {
             var row = page.Rows[i];
             var tile = grid.Tile(cursor.ScreenX, cursor.ScreenY, i);
             var (clicked, item) = Panel.FeelDraw.Slot(kit, "##chest.choice." + kind + "." + row.Id, tile.X, tile.Y, tile.Right, tile.Bottom, row.Icon == 0 ? null : Ui.ItemImage(new ItemId(row.Icon)), row.Id == selected);
             if (row.Icon == 0) kit.IconOr("icons.genericIcons.build", tile.X + tile.Width * .2f, tile.Y + tile.Height * .2f, tile.Width * .6f, Color.White);
-            kit.Text(tile.X, tile.Bottom + kit.U(2), kit.Fit(row.DisplayName, GameTextStyle.UiControl, 14, tile.Width), GameTextStyle.UiControl, 14);
+            kit.Text(tile.X, tile.Bottom + kit.U(2), kit.Fit(row.DisplayName, GameTextStyle.UiControl, ShaperTextScale.Sz(kit, 14), tile.Width), GameTextStyle.UiControl, ShaperTextScale.Sz(kit, 14));
             if (item.Hovered) kit.Tip(tile.X, tile.Y - kit.U(22), row.DisplayName, cursor.ScreenX + cursor.AvailWidth);
             if (clicked) choose(row);
         }

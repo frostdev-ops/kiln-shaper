@@ -54,9 +54,11 @@ public sealed partial class ShaperPanel
     /// ready for Enter, being placed, placed, refused), and the keys. It slides in and out; a tool change sweeps gold across.</summary>
     private void DrawToolStrip(RenderDraw d, float width, float height, ShaperUiLayout? layout = null)
     {
-        layout ??= new(width, height, ShaperHints.Scale(width, height));
+        layout ??= new(width, height, ShaperHints.Scale(width, height), ShaperTextScale.Current);
         long now = Clock();
         float u = layout.HudUnit, alpha = motion.Strip.At(now);
+        // Kiln's Text size: the words grow and the strip with them (ShaperUiLayout makes it taller, never shorter than 100 %).
+        float ts = layout.TextScale, g = ShaperTextScale.Grow(ts);
         if (alpha <= .001f) return;
         var (title, settings) = StripText();
         if (stripTitleSeen is not null && stripTitleSeen != title) stripTitleChangedAt = now;
@@ -83,32 +85,37 @@ public sealed partial class ShaperPanel
         float cx = b.X + 22 * u, cy = b.Y + b.Height / 2, textX = b.X + 40 * u;
         DrawStripLight(d, cx, cy, u, now, status, result, alpha);
 
+        // The key legends get their own column on the right, as wide as they measure; the title and the settings fit in the rest.
+        string settingsKey = ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings"));
+        string toolsKey = ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools"));
+        float legend = Math.Max(d.MeasureText(settingsKey, 15 * ts * u).Width, showTips ? d.MeasureText(toolsKey, 12 * ts * u).Width : 0) + 14 * u;
+        float room = Math.Max(0, b.Right - legend - 16 * u - textX);
         // The title slides in from the right as the old one slides out to the left.
         float titleWidth = 0;
         foreach (var t in motion.StripTitle.Sample(title, now))
         {
             float slide = (t.Text == title ? 1 - t.Alpha : -(1 - t.Alpha)) * RingLook.StripTitleSlideUnits * u;
-            d.Text(textX + slide, b.Y + 8 * u, t.Text, Show(Gold, t.Alpha), 16 * u);
-            if (t.Text == title) titleWidth = d.MeasureText(t.Text, 16 * u).Width;
+            string shown = FitPixels(d, t.Text, 16 * ts * u, room);
+            d.Text(textX + slide, b.Y + 8 * g * u, shown, Show(Gold, t.Alpha), 16 * ts * u);
+            if (t.Text == title) titleWidth = d.MeasureText(shown, 16 * ts * u).Width;
         }
         if (status == StripStatus.Ready && titleWidth > 0)
         {
             // Ready: the confirm key, breathing gold, right after the title.
             string key = ShaperLocale.Key("confirm");
-            float breathe = ShaperUiMotion.Breathe(now), kw = d.MeasureText(key, 12 * u).Width + 12 * u;
-            float kx = textX + titleWidth + 10 * u, ky = b.Y + 8 * u;
-            if (kx + kw < b.Right - 160 * u)
+            float breathe = ShaperUiMotion.Breathe(now), kw = d.MeasureText(key, 12 * ts * u).Width + 12 * u;
+            float kx = textX + titleWidth + 10 * u, ky = b.Y + 8 * g * u;
+            if (kx + kw < textX + room)
             {
-                d.FillRect(kx, ky, kx + kw, ky + 18 * u, Show(Cream), 3 * u);
-                d.Rect(kx - u, ky - u, kx + kw + u, ky + 19 * u, Show(Gold, .35f + .65f * breathe), 1.5f * u, 3 * u);
-                d.Text(kx + kw / 2, ky + 2 * u, key, Show(DarkInk), 12 * u, TextAlign.Center);
+                d.FillRect(kx, ky, kx + kw, ky + 18 * g * u, Show(Cream), 3 * u);
+                d.Rect(kx - u, ky - u, kx + kw + u, ky + (18 * g + 1) * u, Show(Gold, .35f + .65f * breathe), 1.5f * u, 3 * u);
+                d.Text(kx + kw / 2, ky + 2 * g * u, key, Show(DarkInk), 12 * ts * u, TextAlign.Center);
             }
         }
-        // The key legends get their own reserved column; fit by measured pixels, not a character count.
         foreach (var t in motion.StripSettings.Sample(settings, now))
-            d.Text(textX, b.Y + 29 * u, FitPixels(d, t.Text, 13 * u, b.Width - 271 * u), Show(Sub, t.Alpha), 13 * u);
-        d.Text(b.Right - 14 * u, b.Y + 10 * u, ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings")), Show(Ink), 15 * u, TextAlign.Right);
-        if (showTips) d.Text(b.Right - 14 * u, b.Y + 30 * u, ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools")), Show(Sub), 12 * u, TextAlign.Right);
+            d.Text(textX, b.Y + 29 * g * u, FitPixels(d, t.Text, 13 * ts * u, room), Show(Sub, t.Alpha), 13 * ts * u);
+        d.Text(b.Right - 14 * u, b.Y + 10 * g * u, settingsKey, Show(Ink), 15 * ts * u, TextAlign.Right);
+        if (showTips) d.Text(b.Right - 14 * u, b.Y + 30 * g * u, toolsKey, Show(Sub), 12 * ts * u, TextAlign.Right);
 
         // Placing an edit: a thin meter along the bottom (a travelling segment while the server has not counted yet).
         if (status == StripStatus.Applying)
@@ -220,12 +227,10 @@ public sealed partial class ShaperPanel
         }
     }
 
-    internal static string FitPixels(RenderDraw d, string text, float size, float width)
-    {
-        while (text.Length > 0 && d.MeasureText(text, size).Width > width)
-            text = text[..^1];
-        return text;
-    }
+    /// <summary><paramref name="text"/>, or its start and "…" when wider than <paramref name="width"/> pixels at
+    /// <paramref name="size"/> pixels.</summary>
+    internal static string FitPixels(RenderDraw d, string text, float size, float width) =>
+        RingWords.Shorten(text, size, width, (t, s) => (d.MeasureText(t, s).Width, 0));
 
     // Typed brushes retain their own draft (including fractional sizes, mixes, masks and fixed level). Edit their live
     // dictionary rather than rebuilding them from a stale ring card. All choices are visual; never a text box.

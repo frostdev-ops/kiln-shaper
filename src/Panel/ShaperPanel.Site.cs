@@ -277,9 +277,9 @@ public sealed partial class ShaperPanel
             k.ItemSlot(c.ScreenX, c.ScreenY, c.ScreenX + side, c.ScreenY + side,
                 choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && siteSupportSlot, item);
             string caption = choice?.Name ?? ShaperLocale.Get("site.panel.pick_support_material");
-            k.Text(c.ScreenX + side + k.U(12), c.ScreenY + k.U(18),
-                k.Fit(ShaperLocale.Get("site.panel.support_material_label", caption), GameTextStyle.UiControl, 14, Math.Max(1, c.AvailWidth - side - k.U(12))),
-                GameTextStyle.UiControl, 14);
+            k.Text(c.ScreenX + side + k.U(12), c.ScreenY + (side - k.LineHeight(GameTextStyle.UiControl, Sz(k, 14))) / 2,
+                k.Fit(ShaperLocale.Get("site.panel.support_material_label", caption), GameTextStyle.UiControl, Sz(k, 14), Math.Max(1, c.AvailWidth - side - k.U(12))),
+                GameTextStyle.UiControl, Sz(k, 14));
             PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + side + k.U(6));
             if (clicked) OpenSiteSupportFlyout();
         }

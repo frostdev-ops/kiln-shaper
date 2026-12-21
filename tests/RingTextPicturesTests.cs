@@ -1,0 +1,459 @@
+using System.Globalization;
+using System.Text;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Panel;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>Opt-in evidence for ring-text (1.6.1): the overflow table and before/after pictures of the tool ring, drawn from
+/// the real layout code (RingTextLayout, ToolArcContent, ShaperUiLayout, the HUD's Lay functions) and 1.6.0's layout as it
+/// was at 0843b6a. Not a game screenshot: Liberation Sans stands in for the game's font (RingTextFont). Option B is a mock
+/// of HadToRegister's grouping idea and is not built. Set SHAPER_RING_PICTURES to a directory OUTSIDE the repository; never
+/// commit the output.</summary>
+public sealed class RingTextPicturesTests
+{
+    private static (float, float) M(string text, float size) => RingTextFont.Measure(text, size);
+    private static string N(float n) => n.ToString("0.##", CultureInfo.InvariantCulture);
+
+    [Fact]
+    public void Export_ring_text_table_and_pictures_when_requested()
+    {
+        if (Environment.GetEnvironmentVariable("SHAPER_RING_PICTURES") is not { Length: > 0 } output) return;
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "table.md"), Table());
+        File.WriteAllText(Path.Combine(output, "before-1920x1080.svg"), Render(1920, 1080, 1, before: true));
+        File.WriteAllText(Path.Combine(output, "before-1280x720.svg"), Render(1280, 720, 1, before: true));
+        File.WriteAllText(Path.Combine(output, "A-after-1920x1080-text100.svg"), Render(1920, 1080, 1, before: false));
+        File.WriteAllText(Path.Combine(output, "A-after-1920x1080-text140.svg"), Render(1920, 1080, 1.4f, before: false));
+        File.WriteAllText(Path.Combine(output, "A-after-1280x720-text140.svg"), Render(1280, 720, 1.4f, before: false));
+        File.WriteAllText(Path.Combine(output, "A-after-1920x1080-text140-shapes.svg"), Render(1920, 1080, 1.4f, before: false, sector: 1, tile: 9));
+        File.WriteAllText(Path.Combine(output, "B-mock-groups-1920x1080-text140.svg"), RenderGrouped(1920, 1080, 1.4f, open: null));
+        File.WriteAllText(Path.Combine(output, "B-mock-group-open-1920x1080-text140.svg"), RenderGrouped(1920, 1080, 1.4f, open: 1));
+    }
+
+    // ---------------------------------------------------------------- 1.6.0 (0843b6a), sizes times a Text size
+
+    /// <summary>1.6.0's tile content (0843b6a), its sizes times <paramref name="ts"/>: the name shrinks to 104 units wide, then
+    /// the whole stack shrinks to fit the wedge. Answers the rows and the name's and caption's drawn sizes.</summary>
+    private static (ShaperRect Ready, ShaperRect Icon, ShaperRect Name, ShaperRect Caption, float NameSize, float CaptionSize, float ReadySize)
+        Tile160(PaletteArc arc, string name, string caption, float ts)
+    {
+        const float icon = 26, gap = 3, pad = 4, textWidth = 104;
+        float NameFont(string text, float size) => size * Math.Min(1, textWidth / Math.Max(.001f, M(text, size).Item1));
+        float nameSize = NameFont(name, 14 * ts), captionSize = NameFont(caption, 10 * ts);
+        var ready = RingTextFont.Measure(ShaperLocale.Get("panel.ring.ready"), 9 * ts);
+        var title = RingTextFont.Measure(name, nameSize);
+        var sub = RingTextFont.Measure(caption, captionSize);
+        float width = Math.Max(icon, Math.Max(ready.Width, Math.Max(title.Width, sub.Width))) + 2 * pad;
+        float height = ready.Height + icon + title.Height + sub.Height + 3 * gap + 2 * pad;
+        var p = PaletteGeometry.Point((arc.Inner + arc.Outer) / 2, arc.CentreDegrees);
+        bool Fits(float scale)
+        {
+            var b = new ShaperRect(p.X - width * scale / 2, p.Y - height * scale / 2, width * scale, height * scale);
+            float x = Math.Clamp(0, b.X, b.Right), y = Math.Clamp(0, b.Y, b.Bottom);
+            return x * x + y * y >= arc.Inner * arc.Inner &&
+                arc.Contains(b.X, b.Y) && arc.Contains(b.Right, b.Y) && arc.Contains(b.X, b.Bottom) && arc.Contains(b.Right, b.Bottom);
+        }
+        float lo = 0, hi = 1;
+        for (int i = 0; i < 24; i++) { float mid = (lo + hi) / 2; if (Fits(mid)) lo = mid; else hi = mid; }
+        float fit = lo * .98f, top = p.Y - (height / 2 - pad) * fit;
+        ShaperRect Row(float w, float h) { var b = new ShaperRect(p.X - w * fit / 2, top, w * fit, h * fit); top += (h + gap) * fit; return b; }
+        return (Row(ready.Width, ready.Height), Row(icon, icon), Row(title.Width, title.Height), Row(sub.Width, sub.Height),
+            nameSize * fit, captionSize * fit, 9 * ts * fit);
+    }
+
+    /// <summary>1.6.0's slice label: a 40-unit icon, the name 12 units under the slice's middle and the key 17 under that.</summary>
+    private static (ShaperRect Icon, ShaperRect Title, ShaperRect Key) Slice160(int s, string title, string key, float ts)
+    {
+        var at = PaletteGeometry.Point((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2, PaletteGeometry.SectorDegrees(s));
+        var t = M(title, 15 * ts);
+        var k = M(key, 12 * ts);
+        return (new(at.X - 20, at.Y - 34, 40, 40), new(at.X - t.Item1 / 2, at.Y + 12, t.Item1, t.Item2), new(at.X - k.Item1 / 2, at.Y + 29, k.Item1, k.Item2));
+    }
+
+    private static string[] Wrap160(string text) => ShaperPanelWrap(text, 26).ToArray();
+    private static IEnumerable<string> ShaperPanelWrap(string text, int width)
+    {
+        var line = new StringBuilder();
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.Length > 0 && line.Length + 1 + word.Length > width) { yield return line.ToString(); line.Clear(); }
+            if (line.Length > 0) line.Append(' ');
+            line.Append(word);
+        }
+        if (line.Length > 0) yield return line.ToString();
+    }
+
+    private static PaletteArc Slice(int s) =>
+        new(PaletteGeometry.SectorDegrees(s), 360f / PaletteGeometry.Sectors, PaletteGeometry.InnerRadius, PaletteGeometry.OuterRadius);
+
+    private static bool InDisc(ShaperRect r) =>
+        new[] { (r.X, r.Y), (r.Right, r.Y), (r.X, r.Bottom), (r.Right, r.Bottom) }.All(p => p.Item1 * p.Item1 + p.Item2 * p.Item2 <= RingTextLayout.CentreRadius * RingTextLayout.CentreRadius);
+
+    // ---------------------------------------------------------------- the table
+
+    private static string Table()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Measured with Liberation Sans as the game's font (RingTextFont); ring units are pixels at 1920×1080 before the ring's fit.");
+        sb.AppendLine();
+        sb.AppendLine("Ring unit (pixels per unit): " + string.Join(", ", new[] { (1920, 1080), (1280, 720) }.SelectMany(s => new[] { 1f, 1.2f, 1.4f }.Select(ts =>
+            $"{s.Item1}×{s.Item2} at {ts:P0}: {N(new ShaperUiLayout(s.Item1, s.Item2, Math.Min(s.Item1 / 1920f, s.Item2 / 1080f), ts).Unit)}"))));
+        sb.AppendLine();
+        sb.AppendLine("### Each section and where its text overflows");
+        sb.AppendLine();
+        sb.AppendLine("1.6.0 = 1.6.0's layout if its text simply followed Text size (\"collides\" = the name runs into the key under it or out of the slice). A = this lane's layout. \"shrunk\" = drawn below the Text size to fit; \"2 lines\" / \"no caption\" / \"cut…\" = how A makes room.");
+        sb.AppendLine();
+        sb.AppendLine("| Section | Tools | Band | Text size | 1.6.0: slice name | 1.6.0: tool names shrunk (smallest) | A: slice name | A: tools on 2 lines / no caption / cut… |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|");
+        for (int s = 0; s < 8; s++)
+        {
+            var j = ShaperJobs.Ring[s];
+            foreach (float ts in new[] { 1f, 1.2f, 1.4f })
+            {
+                string title = j.Title.ToUpperInvariant();
+                var old = Slice160(s, title, j.Number.ToString(CultureInfo.InvariantCulture), ts);
+                // Glyph height (one em), not the line box: 1.6.0's rows were set 17 units apart for a 15-unit name.
+                var ink = old.Title with { Height = 15 * ts };
+                bool oldFits = ArcRoom.Holds(Slice(s), ink, 0) && ink.Bottom <= old.Key.Y && ink.Y >= old.Icon.Bottom;
+                int shrunk = 0; float least = float.MaxValue;
+                int two = 0, noCaption = 0, cut = 0;
+                for (int i = 0; i < j.FanCount; i++)
+                {
+                    var arc = PaletteGeometry.TileArc(s, i, j.FanCount);
+                    var o = Tile160(arc, j.Fan[i].Label, RingTextScaleTests.Kind(j.Fan[i]), ts);
+                    if (o.NameSize < 14 * ts * .97f) shrunk++;
+                    least = Math.Min(least, o.NameSize);
+                    var a = ToolArcContent.Layout(arc, j.Fan[i].Label, RingTextScaleTests.Kind(j.Fan[i]), M, ts);
+                    if (a.NameLines.Count > 1) two++;
+                    if (a.CaptionLine is null) noCaption++;
+                    if (a.Shortened) cut++;
+                }
+                var label = RingTextLayout.Sector(s, title, j.Number.ToString(CultureInfo.InvariantCulture), ts, M);
+                string aName = label.Shortened ? "cut: " + string.Join(" / ", label.Title.Select(l => l.Text)) : label.Title.Count > 1 ? "2 lines" : "fits";
+                string band = j.FanCount == 0 ? "–" : $"{j.FanCount * (PaletteGeometry.ToolDegrees + PaletteGeometry.ToolGapDegrees) - PaletteGeometry.ToolGapDegrees:0}°";
+                string oldTiles = j.FanCount == 0 ? "–" : $"{shrunk} of {j.FanCount} ({N(least)} vs {N(14 * ts)})";
+                string aTiles = j.FanCount == 0 ? "–" : $"{two} / {noCaption} / {cut}";
+                sb.AppendLine($"| {j.Title} | {j.FanCount} | {band} | {ts:P0} | {(oldFits ? "fits" : "collides")} ({N(old.Title.Width)} wide) | {oldTiles} | {aName} | {aTiles} |");
+            }
+        }
+        sb.AppendLine();
+        sb.AppendLine("### The centre (every slice, tool and locked reason)");
+        sb.AppendLine();
+        sb.AppendLine("| Text size | 1.6.0: names wider than the disc | 1.6.0: description lines past the disc | 1.6.0: descriptions missing lines (no …) | A: names on 2 lines | A: descriptions cut… | A: caption or description left out |");
+        sb.AppendLine("|---|---|---|---|---|---|---|");
+        foreach (float ts in new[] { 1f, 1.2f, 1.4f })
+        {
+            int oldTitle = 0, oldLines = 0, oldDropped = 0, twoTitle = 0, cutText = 0, leftOut = 0, total = 0;
+            foreach (var w in RingTextScaleTests.CentreWords())
+            {
+                total++;
+                var t = M(w.Title, 22 * ts);
+                if (!InDisc(new(-t.Item1 / 2, -32, t.Item1, t.Item2))) oldTitle++;
+                var lines = Wrap160(w.Description);
+                int shown = Math.Min(lines.Length, w.Locked ? 3 : 2);
+                if (shown < lines.Length) oldDropped++;
+                for (int i = 0; i < shown; i++)
+                {
+                    var d = M(lines[i], 15 * ts);
+                    if (!InDisc(new(-d.Item1 / 2, -2 + i * 17 - (shown > 2 ? 6 : 0), d.Item1, d.Item2))) oldLines++;
+                }
+                var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, w.Locked, ts, M);
+                if (c.Title.Count > 1) twoTitle++;
+                if (c.Description.Any(d => d.Text.EndsWith(RingWords.Ellipsis, StringComparison.Ordinal))) cutText++;
+                if (c.Caption is null && w.Caption.Length > 0 || c.Description.Count == 0 && w.Description.Length > 0) leftOut++;
+            }
+            sb.AppendLine($"| {ts:P0} | {oldTitle} of {total} | {oldLines} | {oldDropped} of {total} | {twoTitle} of {total} | {cutText} of {total} | {leftOut} of {total} |");
+        }
+        sb.AppendLine();
+        sb.AppendLine("At 100 %, the centre words A does not show whole (1.6.0 drew these lines past the disc's edge or left lines out):");
+        sb.AppendLine();
+        foreach (var w in RingTextScaleTests.CentreWords())
+        {
+            var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, w.Locked, 1, M);
+            if (!c.Shortened) continue;
+            string shown = string.Join(" / ", c.Description.Select(d => d.Text));
+            sb.AppendLine($"- {w.Title}{(w.Locked ? " (locked)" : "")}: caption {(c.Caption is null ? "left out" : "kept")}; \"{shown}\" for \"{w.Description}\"");
+        }
+        sb.AppendLine();
+        sb.AppendLine("### Pixel sizes on screen (slice name / tool name)");
+        sb.AppendLine();
+        sb.AppendLine("| Screen | Text size | 1.6.0 (ignores Text size) | A |");
+        sb.AppendLine("|---|---|---|---|");
+        foreach (var (w, h) in new[] { (1920, 1080), (1280, 720) })
+            foreach (float ts in new[] { 1f, 1.2f, 1.4f })
+            {
+                float scale = Math.Min(w / 1920f, h / 1080f);
+                float u0 = new ShaperUiLayout(w, h, scale).Unit, u1 = new ShaperUiLayout(w, h, scale, ts).Unit;
+                sb.AppendLine($"| {w}×{h} | {ts:P0} | {N(15 * u0)} / {N(14 * u0)} px | {N(15 * ts * u1)} / {N(14 * ts * u1)} px |");
+            }
+        return sb.ToString();
+    }
+
+    // ---------------------------------------------------------------- pictures
+
+    private static string Hex(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
+    private static readonly Color Slate = new(47, 50, 69, 235), SlateDark = new(36, 38, 54, 240), Ink = new(255, 251, 236, 255),
+        Sub = new(192, 205, 213, 255), Caption = new(214, 197, 166, 255), Gold = new(245, 197, 88, 255), Cream = new(214, 213, 198, 255),
+        DarkInk = new(44, 47, 65, 255), Edge = new(176, 148, 92, 255);
+
+    /// <summary>The ring open on <paramref name="sector"/>'s band with <paramref name="tile"/> under the pointer (the centre
+    /// names it), the strip, the badge, a toast and the hint row.</summary>
+    private static string Render(int width, int height, float ts, bool before, int sector = 2, int tile = 5)
+    {
+        float layoutTs = before ? 1 : ts;
+        var l = new ShaperUiLayout(width, height, Math.Min(width / 1920f, height / 1080f), layoutTs);
+        var svg = new Svg(width, height);
+        float u = l.Unit;
+        var job = ShaperJobs.Ring[sector];
+        DrawSlices(svg, l, sector, before, layoutTs);
+        // The band of the open job.
+        for (int i = 0; i < job.FanCount; i++)
+        {
+            var arc = PaletteGeometry.TileArc(sector, i, job.FanCount);
+            var v = job.Fan[i];
+            bool focus = i == tile;
+            svg.Arc(l, arc, u, focus ? Cream : Slate, focus ? Gold : Edge, focus ? 2.5f * u : u);
+            var ink = focus ? DarkInk : Ink;
+            string kind = RingTextScaleTests.Kind(v);
+            if (before)
+            {
+                var o = Tile160(arc, v.Label, kind, 1);
+                svg.Picture(l, o.Icon, u, v.Icon, ink);
+                svg.TextTop(l, o.Name, v.Label, o.NameSize, u, ink);
+                svg.TextTop(l, o.Caption, kind, o.CaptionSize, u, ink);
+                if (i == 0) svg.TextTop(l, o.Ready, "READY", o.ReadySize, u, Gold);
+            }
+            else
+            {
+                var c = ToolArcContent.Layout(arc, v.Label, kind, M, ts);
+                svg.Picture(l, c.Icon, u, v.Icon, ink);
+                foreach (var line in c.NameLines) svg.TextTop(l, line.Bounds, line.Text, line.Size, u, ink);
+                if (c.CaptionLine is { } cap) svg.TextTop(l, cap.Bounds, cap.Text, cap.Size, u, ink);
+                if (i == 0) svg.TextTop(l, c.Ready, "READY", c.ReadySize, u, Gold);
+            }
+        }
+        // The centre names the tool under the pointer.
+        var hovered = job.Fan[tile];
+        string caption = RingTextScaleTests.Kind(hovered).ToUpperInvariant();
+        if (before) Centre160(svg, l, caption, hovered.Label, job.Description, job.Number.ToString(CultureInfo.InvariantCulture));
+        else DrawCentre(svg, l, RingTextLayout.Centre(caption, hovered.Label, job.Description, job.Number.ToString(CultureInfo.InvariantCulture), false, false, ts, M));
+        DrawHud(svg, l, layoutTs, hovered.Label, before);
+        string what = before ? $"1.6.0 (0843b6a): the same at every Text size" : $"1.6.1 option A: Text size {ts:P0}";
+        svg.Label(width, height, $"{what} · {width}×{height} · real layout code, Liberation Sans as the game's font; not a game screenshot");
+        return svg.Finish();
+    }
+
+    private static void DrawSlices(Svg svg, ShaperUiLayout l, int open, bool before, float ts)
+    {
+        float u = l.Unit;
+        svg.Circle(l.CentreX, l.CentreY, (PaletteGeometry.OuterRadius + 6) * u, null, Edge, u);
+        for (int s = 0; s < 8; s++)
+        {
+            var j = ShaperJobs.Ring[s];
+            bool lit = s == open;
+            svg.Arc(l, new(PaletteGeometry.SectorDegrees(s), 45, PaletteGeometry.InnerRadius, PaletteGeometry.OuterRadius), u, lit ? Cream : Slate, new(24, 25, 36, 255), 2 * u);
+            var ink = lit ? DarkInk : Ink;
+            string title = j.Title.ToUpperInvariant(), key = j.Number.ToString(CultureInfo.InvariantCulture);
+            if (before)
+            {
+                var o = Slice160(s, title, key, 1);
+                svg.Picture(l, o.Icon, u, j.Icon, ink);
+                svg.TextTop(l, o.Title, title, 15, u, ink);
+                svg.TextTop(l, o.Key, key, 12, u, ink);
+            }
+            else
+            {
+                var label = RingTextLayout.Sector(s, title, key, ts, M);
+                svg.Picture(l, label.Icon, u, j.Icon, ink);
+                foreach (var line in label.Title) svg.TextTop(l, line.Bounds, line.Text, line.Size, u, ink);
+                if (label.Key is { } k) svg.TextTop(l, k.Bounds, k.Text, k.Size, u, ink);
+            }
+        }
+        svg.Circle(l.CentreX, l.CentreY, PaletteGeometry.OuterRadius * u, null, Edge, 2.5f * u);
+        svg.Circle(l.CentreX, l.CentreY, RingTextLayout.CentreRadius * u, SlateDark, Edge, 2 * u);
+    }
+
+    private static void DrawCentre(Svg svg, ShaperUiLayout l, CentreLayout c)
+    {
+        float u = l.Unit;
+        if (c.Caption is { } cap) svg.TextTop(l, cap.Bounds, cap.Text, cap.Size, u, Caption);
+        foreach (var t in c.Title) svg.TextTop(l, t.Bounds, t.Text, t.Size, u, Ink);
+        foreach (var d in c.Description) svg.TextTop(l, d.Bounds, d.Text, d.Size, u, Sub);
+        if (c.KeyCap is { } box && c.Key is { } key)
+        {
+            svg.Box(new(l.CentreX + box.X * u, l.CentreY + box.Y * u, box.Width * u, box.Height * u), Cream, Cream);
+            svg.TextTop(l, key.Bounds, key.Text, key.Size, u, DarkInk);
+        }
+    }
+
+    private static void Centre160(Svg svg, ShaperUiLayout l, string caption, string title, string description, string key)
+    {
+        float u = l.Unit;
+        ShaperRect Line(string text, float size, float y) { var m = M(text, size); return new(-m.Item1 / 2, y, m.Item1, m.Item2); }
+        svg.TextTop(l, Line(caption, 12, -52), caption, 12, u, Caption);
+        svg.TextTop(l, Line(title, 22, -32), title, 22, u, Ink);
+        var lines = Wrap160(description);
+        for (int i = 0; i < Math.Min(2, lines.Length); i++) svg.TextTop(l, Line(lines[i], 15, -2 + 17 * i), lines[i], 15, u, Sub);
+        var k = M(key, 15);
+        float half = Math.Max(13, k.Item1 / 2 + 8);
+        svg.Box(new(l.CentreX - half * u, l.CentreY + 40 * u, 2 * half * u, 26 * u), Cream, Cream);
+        svg.TextTop(l, Line(key, 15, 43), key, 15, u, DarkInk);
+    }
+
+    private static void DrawHud(Svg svg, ShaperUiLayout l, float ts, string tool, bool before)
+    {
+        float hu = l.HudUnit, g = ShaperTextScale.Grow(ts);
+        int width = (int)svg.Width, height = (int)svg.Height;
+        // the tool strip, as DrawToolStrip lays it out
+        var b = l.Strip;
+        svg.Box(b, SlateDark, Edge);
+        string settingsKey = "G · Tool settings", toolsKey = "Tab · Pick tools", settings = "Size 4 · Strength 60 % · Soft edge";
+        float legend = Math.Max(RingTextFont.Width(settingsKey, 15 * ts * hu), RingTextFont.Width(toolsKey, 12 * ts * hu)) + 14 * hu;
+        float room = Math.Max(0, b.Right - legend - 16 * hu - (b.X + 40 * hu));
+        svg.Text(b.X + 40 * hu, b.Y + 8 * g * hu, RingWords.Shorten(tool, 16 * ts * hu, room, M), 16 * ts * hu, Gold, "start");
+        svg.Text(b.X + 40 * hu, b.Y + 29 * g * hu, RingWords.Shorten(settings, 13 * ts * hu, room, M), 13 * ts * hu, Sub, "start");
+        svg.Text(b.Right - 14 * hu, b.Y + 10 * g * hu, settingsKey, 15 * ts * hu, Ink, "end");
+        svg.Text(b.Right - 14 * hu, b.Y + 30 * g * hu, toolsKey, 12 * ts * hu, Sub, "end");
+        svg.Circle(b.X + 22 * hu, b.Y + b.Height / 2, 4.5f * hu, Gold, Gold, 0);
+        // the badge and a toast
+        string badge = ShaperModeText.Badge(tool), leave = ShaperLocale.Get("badge.leave");
+        var bd = ShaperModeHud.LayBadge(width, hu, RingTextFont.Width(badge, ShaperModeHud.TextSize * ts * hu), RingTextFont.Width("T", ShaperModeHud.KeySize * ts * hu),
+            RingTextFont.Width(leave, ShaperModeHud.KeySize * ts * hu), ts);
+        float bu = (bd.Icon.Y1 - bd.Icon.Y0) / 28;
+        svg.Box(new(bd.Box.X0, bd.Box.Y0, bd.Box.X1 - bd.Box.X0, bd.Box.Y1 - bd.Box.Y0), new(24, 26, 38, 255), new(214, 172, 92, 255));
+        svg.Glyph(bd.Icon.X0, bd.Icon.Y0, bd.Icon.X1 - bd.Icon.X0, "wand", Ink);
+        svg.Text(bd.Text.X0, (bd.Text.Y0 + bd.Text.Y1) / 2 - ShaperModeHud.TextSize * ts * bu * .6f, badge, ShaperModeHud.TextSize * ts * bu, Ink, "start");
+        svg.Box(new(bd.Key.X0, bd.Key.Y0, bd.Key.X1 - bd.Key.X0, bd.Key.Y1 - bd.Key.Y0), new(236, 228, 206, 255), new(236, 228, 206, 255));
+        svg.Text((bd.Key.X0 + bd.Key.X1) / 2, (bd.Key.Y0 + bd.Key.Y1) / 2 - ShaperModeHud.KeySize * ts * bu * .6f, "T", ShaperModeHud.KeySize * ts * bu, DarkInk);
+        svg.Text(bd.Leave.X0, (bd.Leave.Y0 + bd.Leave.Y1) / 2 - ShaperModeHud.KeySize * ts * bu * .6f, leave, ShaperModeHud.KeySize * ts * bu, Sub, "start");
+        string toastText = tool + " ready";
+        var t = ShaperModeHud.LayToast(width, hu, RingTextFont.Width(toastText, ShaperModeHud.ToastSize * ts * hu), ts);
+        svg.Box(new(t.X0, t.Y0, t.X1 - t.X0, t.Y1 - t.Y0), new(24, 26, 38, 255), new(236, 120, 44, 255));
+        svg.Text(width / 2f, (t.Y0 + t.Y1) / 2 - ShaperModeHud.ToastSize * ts * hu * .6f, toastText, ShaperModeHud.ToastSize * ts * hu, Ink);
+        // the hint row
+        var row = new ShaperHintRow([ShaperHint.Press("Tab", "Release to pick"), ShaperHint.Press("Esc", "Close")], null);
+        foreach (var p in ShaperHintBoard.Lay(row, width, height, hu, RingTextFont.Width, ts))
+        {
+            if (p.Piece is HintPiece.Backing or HintPiece.StatusBacking) svg.Box(new(p.X0, p.Y0, p.X1 - p.X0, p.Y1 - p.Y0), new(14, 16, 26, 255), new(14, 16, 26, 255));
+            else if (p.Piece == HintPiece.Key)
+            {
+                svg.Box(new(p.X0, p.Y0, p.X1 - p.X0, p.Y1 - p.Y0), new(236, 228, 206, 255), new(236, 228, 206, 255));
+                svg.Text((p.X0 + p.X1) / 2, (p.Y0 + p.Y1) / 2 - p.Size * .6f, p.Text, p.Size, DarkInk);
+            }
+            else if (p.Piece is HintPiece.Label or HintPiece.Status) svg.Text(p.X0, (p.Y0 + p.Y1) / 2 - p.Size * .6f, p.Text, p.Size, Ink, "start");
+        }
+    }
+
+    // ---------------------------------------------------------------- option B (mock only)
+
+    /// <summary>HadToRegister's idea, as a mock: the three busiest sections (Fill & replace 13, Shapes 14, Ground 10) open a
+    /// band of two groups first; a group opens its tools in wider tiles (30°: 8 tools at most), one step further. Not built.</summary>
+    internal static readonly (int Sector, string Name, string[] Ids)[] Groups =
+    [
+        (0, "Fill & clear", ["set", "replace", "excavate", "clearcube", "drain", "overlay", "tapestry"]),
+        (0, "Walls & floors", ["walls", "floor", "ceiling", "outline", "hollow", "path"]),
+        (1, "Solid shapes", ["sphere", "hollowsphere", "ellipsoid", "cyl", "cone", "pyramid", "arch", "line"]),
+        (1, "Rooms & boxes", ["masonry.BoxSolid", "masonry.BoxWalls", "masonry.BoxFloor", "masonry.RoundSolid", "masonry.RoundWalls", "masonry.RoundFloor"]),
+        (2, "Brushes", ["add", "dig", "smooth", "flatten", "paint", "replace"]),
+        (2, "Whole area", ["area.smooth", "area.flatten", "area.raise", "area.lower"]),
+    ];
+
+    private static string RenderGrouped(int width, int height, float ts, int? open)
+    {
+        const int sector = 1;
+        var l = new ShaperUiLayout(width, height, Math.Min(width / 1920f, height / 1080f), ts);
+        var svg = new Svg(width, height);
+        float u = l.Unit;
+        DrawSlices(svg, l, sector, before: false, ts);
+        var job = ShaperJobs.Ring[sector];
+        var groups = Groups.Where(gr => gr.Sector == sector).ToArray();
+        string centreTitle, centreCaption;
+        if (open is not { } g)
+        {
+            // Level 2: the section's groups, two wide tiles.
+            const float sweep = 40, gap = 2;
+            for (int i = 0; i < groups.Length; i++)
+            {
+                float centre = PaletteGeometry.SectorDegrees(sector) + (i - (groups.Length - 1) / 2f) * (sweep + gap);
+                var arc = new PaletteArc(centre, sweep, PaletteGeometry.ToolInnerRadius, PaletteGeometry.ToolOuterRadius);
+                bool focus = i == 1;
+                svg.Arc(l, arc, u, focus ? Cream : Slate, focus ? Gold : Edge, focus ? 2.5f * u : u);
+                var c = ToolArcContent.Layout(arc, groups[i].Name + " ›", $"{groups[i].Ids.Length} tools", M, ts);
+                var ink = focus ? DarkInk : Ink;
+                var first = job.Fan.First(v => v.Id == job.Id + "." + groups[i].Ids[0]);
+                svg.Picture(l, c.Icon, u, first.Icon, ink);
+                foreach (var line in c.NameLines) svg.TextTop(l, line.Bounds, line.Text, line.Size, u, ink);
+                if (c.CaptionLine is { } cap) svg.TextTop(l, cap.Bounds, cap.Text, cap.Size, u, ink);
+            }
+            centreCaption = "SHAPES"; centreTitle = groups[1].Name;
+        }
+        else
+        {
+            // Level 3: the group's tools in 30° tiles, the group's name in the centre's caption.
+            const float sweep = 30, gap = 2;
+            var tools = groups[g].Ids.Select(id => job.Fan.First(v => v.Id == job.Id + "." + id)).ToArray();
+            for (int i = 0; i < tools.Length; i++)
+            {
+                float centre = PaletteGeometry.SectorDegrees(sector) + (i - (tools.Length - 1) / 2f) * (sweep + gap);
+                var arc = new PaletteArc(centre, sweep, PaletteGeometry.ToolInnerRadius, PaletteGeometry.ToolOuterRadius);
+                bool focus = i == 4;
+                svg.Arc(l, arc, u, focus ? Cream : Slate, focus ? Gold : Edge, focus ? 2.5f * u : u);
+                var c = ToolArcContent.Layout(arc, tools[i].Label, RingTextScaleTests.Kind(tools[i]), M, ts);
+                var ink = focus ? DarkInk : Ink;
+                svg.Picture(l, c.Icon, u, tools[i].Icon, ink);
+                foreach (var line in c.NameLines) svg.TextTop(l, line.Bounds, line.Text, line.Size, u, ink);
+                if (c.CaptionLine is { } cap) svg.TextTop(l, cap.Bounds, cap.Text, cap.Size, u, ink);
+            }
+            centreCaption = groups[g].Name.ToUpperInvariant(); centreTitle = tools[4].Label;
+        }
+        DrawCentre(svg, l, RingTextLayout.Centre(centreCaption, centreTitle, job.Description, "2", false, false, ts, M));
+        DrawHud(svg, l, ts, "Round room", before: false);
+        string group = open is null ? "level 2: the section's groups" : "level 3: one group's tools in wider tiles";
+        svg.Label(width, height, $"Option B MOCK (not built): busy sections split into groups · {group} · Text size {ts:P0} · {width}×{height}");
+        return svg.Finish();
+    }
+
+    private sealed class Svg
+    {
+        private readonly StringBuilder text;
+        public float Width { get; }
+        public float Height { get; }
+        public Svg(int width, int height)
+        {
+            Width = width; Height = height;
+            text = new(FormattableString.Invariant($"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'><rect width='100%' height='100%' fill='#172b34'/><g font-family='Liberation Sans'>"));
+        }
+        public void Box(ShaperRect b, Color fill, Color edge) => text.Append($"<rect x='{N(b.X)}' y='{N(b.Y)}' width='{N(b.Width)}' height='{N(b.Height)}' rx='3' fill='{Hex(fill)}' stroke='{Hex(edge)}'/>");
+        public void Circle(float x, float y, float r, Color? fill, Color edge, float line) =>
+            text.Append($"<circle cx='{N(x)}' cy='{N(y)}' r='{N(r)}' fill='{(fill is { } f ? Hex(f) : "none")}' stroke='{Hex(edge)}' stroke-width='{N(line)}'/>");
+        /// <summary>Top-origin text (RenderDraw's), anchored at <paramref name="x"/>.</summary>
+        public void Text(float x, float y, string value, float size, Color ink, string anchor = "middle") =>
+            text.Append($"<text x='{N(x)}' y='{N(y)}' font-size='{N(size)}' dominant-baseline='text-before-edge' text-anchor='{anchor}' fill='{Hex(ink)}'>{System.Security.SecurityElement.Escape(value)}</text>");
+        /// <summary>A ring line: its bounds in ring units, centred on them, as the panel draws it.</summary>
+        public void TextTop(ShaperUiLayout l, ShaperRect b, string value, float size, float u, Color ink) =>
+            Text(l.CentreX + (b.X + b.Width / 2) * u, l.CentreY + b.Y * u, value, size * u, ink);
+        public void Picture(ShaperUiLayout l, ShaperRect b, float u, string id, Color ink) => Glyph(l.CentreX + b.X * u, l.CentreY + b.Y * u, b.Width * u, id, ink);
+        public void Glyph(float x, float y, float size, string id, Color ink)
+        {
+            if (size <= 0) return;
+            // A shape's tile shows the shape's own model, as VariantPicture does.
+            var shape = id.StartsWith("shape.", StringComparison.Ordinal) ? ShapeChoices.All.FirstOrDefault(s => "shape." + (s.Masonry?.ToString() ?? s.Id) == id) : null;
+            byte[] png = shape is not null ? ShaperPanel.ShapeThumbnail(shape) : PanelArt.Glyph(id, ink.R, ink.G, ink.B);
+            text.Append($"<image x='{N(x)}' y='{N(y)}' width='{N(size)}' height='{N(size)}' href='data:image/png;base64,{Convert.ToBase64String(png)}'/>");
+        }
+        public void Arc(ShaperUiLayout layout, PaletteArc arc, float unit, Color fill, Color edge, float line)
+        {
+            var points = new List<string>();
+            void Point(float radius, float angle) { var p = PaletteGeometry.Point(radius, angle); points.Add($"{N(layout.CentreX + p.X * unit)},{N(layout.CentreY + p.Y * unit)}"); }
+            for (int i = 0; i <= 12; i++) Point(arc.Outer, arc.Start + arc.SweepDegrees * i / 12);
+            for (int i = 12; i >= 0; i--) Point(arc.Inner, arc.Start + arc.SweepDegrees * i / 12);
+            text.Append($"<polygon points='{string.Join(" ", points)}' fill='{Hex(fill)}' stroke='{Hex(edge)}' stroke-width='{N(line)}'/>");
+        }
+        public void Label(int width, int height, string value) =>
+            text.Append($"<text x='{N(width / 2f)}' y='{N(height - 14f)}' font-size='{N(Math.Max(11, height / 70f))}' text-anchor='middle' fill='#8fa3ad'>{System.Security.SecurityElement.Escape(value)}</text>");
+        public string Finish() => text.Append("</g></svg>").ToString();
+    }
+}

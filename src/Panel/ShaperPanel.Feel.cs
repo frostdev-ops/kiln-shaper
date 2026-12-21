@@ -103,10 +103,10 @@ public sealed partial class ShaperPanel
         float flash = ShaperUiMotion.Pulse(now, flashAt, ShaperUiMotion.PulseMs * 2);
         float breathe = kind == PanelStatusKind.Ready ? ShaperUiMotion.Breathe(now, FeelLook.BreatheMs) : 0;
         var c = ui.Cursor;
-        float left = c.ScreenX, y = c.ScreenY, h = k.U(26), icon = k.U(16), pad = k.U(10);
+        float size = Sz(k, 14), left = c.ScreenX, y = c.ScreenY, h = k.U(26) * k.TextGrow, icon = k.U(16), pad = k.U(10);
         float x = left + k.U(1) + (kind == PanelStatusKind.Refused ? k.U(PanelStatus.Shake(now, flashAt)) : 0);
-        string text = k.Fit(StatusText(kind, now), GameTextStyle.UiSecondary, 14, Math.Max(1, c.AvailWidth - icon - pad * 3));
-        float x1 = x + pad + icon + k.U(8) + k.Measure(text, GameTextStyle.UiSecondary, 14).Width + pad;
+        string text = k.Fit(StatusText(kind, now), GameTextStyle.UiSecondary, size, Math.Max(1, c.AvailWidth - icon - pad * 3));
+        float x1 = x + pad + icon + k.U(8) + k.Measure(text, GameTextStyle.UiSecondary, size).Width + pad;
         if (kind == PanelStatusKind.Ready) FeelDraw.Glow(ui, x, y, x1, y + h, .35f + .65f * breathe, Gold);
         ui.DrawRect(UiLayer.Window, x, y, x1, y + h, FeelLook.Fade(tone, .14f + .3f * flash + .1f * breathe), h / 2);
         if (kind == PanelStatusKind.Applying)
@@ -133,7 +133,7 @@ public sealed partial class ShaperPanel
                 FeelDraw.Cross(ui, ix, iy, icon * .7f, Math.Max(1, k.U(2)), DarkInk);
                 break;
         }
-        k.Text(ix + icon / 2 + k.U(8), y + (h - k.LineHeight(GameTextStyle.UiSecondary, 14)) / 2 + k.U(1), text, GameTextStyle.UiSecondary, 14, ink);
+        k.Text(ix + icon / 2 + k.U(8), y + (h - k.LineHeight(GameTextStyle.UiSecondary, size)) / 2 + k.U(1), text, GameTextStyle.UiSecondary, size, ink);
         PanelLayout.Block(ui, k, left, y, Math.Max(left + 1, x1), y + h + k.U(4));
     }
 

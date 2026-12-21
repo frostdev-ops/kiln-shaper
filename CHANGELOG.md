@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 — Bigger text in the tool ring
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- The tool ring, the tool strip, the Shaper mode badge, the hint row and Shaper's cards now follow Kiln's Text size setting. When a tile is tight, its picture gets smaller first, then the name takes two lines, and only then is a long name shortened with "…". The middle of the ring always shows the full name of the tool under the pointer. Thanks to HadToRegister for the request.
+
 ## 1.6.0 — Building on slopes, Paint and Blueprints
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

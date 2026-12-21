@@ -588,7 +588,8 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
                 bindings.Current.Label(PlanViewAction.Focus),
                 EdgePanEnabled,
                 (int)Math.Round(rig.Distance),
-                sink.MeasureTextWidth);
+                sink.MeasureTextWidth,
+                ShaperTextScale.Current);
         }
         else
         {

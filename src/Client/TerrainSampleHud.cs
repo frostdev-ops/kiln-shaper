@@ -95,8 +95,9 @@ public static class TerrainSampleHud
         return TerrainSwatches[(material - 1) % TerrainSwatches.Length];
     }
 
-    internal static SampleBannerLayout LayBanner(float width, float u, float textWidth, bool toastShowing)
+    internal static SampleBannerLayout LayBanner(float width, float u, float textWidth, bool toastShowing, float textScale = 1)
     {
+        float ts = ShaperTextScale.Of(textScale);
         float pad = 12 * u, swatch = SwatchSize * u, gap = 8 * u;
         float total = pad + swatch + gap + textWidth + pad;
         float maxW = Math.Min(width, Math.Max(64 * u, width - 24 * u));
@@ -105,12 +106,12 @@ public static class TerrainSampleHud
             textWidth = Math.Max(0, maxW - (pad + swatch + gap + pad));
             total = maxW;
         }
-        float topUnits = ShaperModeHud.BadgeTop + ShaperModeHud.BadgeHeight + BannerGap
-            + (toastShowing ? ShaperModeHud.ToastHeight + ShaperModeHud.ToastGap : 0);
-        float x = width / 2 - total / 2, top = topUnits * u, bottom = top + BannerHeight * u, mid = (top + bottom) / 2;
+        float topUnits = ShaperModeHud.BadgeTop + ShaperModeHud.BadgeHeightAt(ts) + BannerGap
+            + (toastShowing ? ShaperModeHud.ToastHeightAt(ts) + ShaperModeHud.ToastGap : 0);
+        float x = width / 2 - total / 2, top = topUnits * u, bottom = top + BannerHeight * ShaperTextScale.Grow(ts) * u, mid = (top + bottom) / 2;
         var box = new HudRect(x, top, x + total, bottom);
         var swatchRect = new HudRect(x + pad, mid - swatch / 2, x + pad + swatch, mid + swatch / 2);
-        var textRect = new HudRect(swatchRect.X1 + gap, mid - TextSize * u / 2, Math.Max(swatchRect.X1 + gap, box.X1 - pad), mid + TextSize * u / 2);
+        var textRect = new HudRect(swatchRect.X1 + gap, mid - TextSize * ts * u / 2, Math.Max(swatchRect.X1 + gap, box.X1 - pad), mid + TextSize * ts * u / 2);
         return new(box, swatchRect, textRect);
     }
 
@@ -121,8 +122,9 @@ public static class TerrainSampleHud
     {
         if (width <= 0 || !float.IsFinite(width) || u <= 0 || !float.IsFinite(u) || alpha <= 0 || !float.IsFinite(alpha)) return;
         string text = notice.BannerText;
-        float textW = d.MeasureText(text, TextSize * u).Width;
-        var lay = LayBanner(width, u, textW, toastShowing);
+        float ts = ShaperTextScale.Current, size = TextSize * ts;
+        float textW = d.MeasureText(text, size * u).Width;
+        var lay = LayBanner(width, u, textW, toastShowing, ts);
         float lift = (1 - alpha) * 4 * u;
         var border = notice.MixPreserved ? Amber : Gold;
         d.FillRect(lay.Box.X0, lay.Box.Y0 - lift, lay.Box.X1, lay.Box.Y1 - lift, Fade(Slate, alpha), 4 * u);
@@ -133,19 +135,12 @@ public static class TerrainSampleHud
             d.Image(icon, lay.Swatch.X0 + u, lay.Swatch.Y0 - lift + u, lay.Swatch.X1 - u, lay.Swatch.Y1 - lift - u);
         d.Rect(lay.Swatch.X0, lay.Swatch.Y0 - lift, lay.Swatch.X1, lay.Swatch.Y1 - lift, Fade(Frame, alpha), u, 3 * u);
         d.Text(lay.Text.X0, (lay.Text.Y0 + lay.Text.Y1) / 2 - lift,
-            FitText(d, text, TextSize * u, lay.Text.X1 - lay.Text.X0), Fade(Ink, alpha), TextSize * u,
+            FitText(d, text, size * u, lay.Text.X1 - lay.Text.X0), Fade(Ink, alpha), size * u,
             TextAlign.Left, TextStyle.Shadow, middle: true);
     }
 
-    private static string FitText(RenderDraw draw, string text, float size, float width)
-    {
-        while (text.Length > 0 && draw.MeasureText(text, size).Width > width)
-        {
-            text = text[..^1];
-            if (text.Length > 0 && char.IsHighSurrogate(text[^1])) text = text[..^1];
-        }
-        return text;
-    }
+    private static string FitText(RenderDraw draw, string text, float size, float width) =>
+        Panel.RingWords.Shorten(text, size, width, (t, s) => (draw.MeasureText(t, s).Width, 0));
 
     private static Color Fade(Color c, float alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * alpha, 0, 255));
 }

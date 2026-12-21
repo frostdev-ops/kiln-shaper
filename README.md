@@ -44,6 +44,10 @@ hand, press <kbd>T</kbd>, and the world is yours to shape.
   left click point by point, or hold the button and sweep to draw it freehand. It can be a round tube, or a flat band
   (`//sel curve flat`) for a road that stays level across, a path up a hill, or a curved wall. Close it into a loop for
   a ring road or a round moat. Every fill, replace, cut, copy, walls and Blueprint save works on it.
+  For an even ramp up a hill, place just two points, one at the bottom and one at the top: every point sets the path's
+  height there, so extra points copy the bumps. The band's top climbs in whole-cell steps, and the band sits a fixed
+  height above the line, so it can float over dips. Thicken it down to the ground with `//expand <cells> down`, then
+  fill it and use `//smooth` or **Smooth area** to soften the steps.
 - **Fill and replace:** fill the area, swap one material for another, build walls, a floor, a ceiling or a hollow
   shell, cover the top with a layer, recolour blocks, or clear it out.
 - **Clearing takes the objects too.** `//set air`, **Clear** (`//excavate`) and the <kbd>Delete</kbd> key also remove
@@ -218,6 +222,10 @@ The outer band shows every tool, with no More wedge, extending farther around th
 brushes and whole-area tools have a wider gap between them; the area tools say **Smooth area**, **Level area**,
 **Raise area** and **Lower area**. Move through the job's slice before following its band around the circle.
 Letting go of Tab in a gap leaves your current tool unchanged.
+
+The ring, its tool band, the strip, the badge and the hints follow Kiln's **Text size** setting. In a tight tile the
+picture gets smaller first, then the name takes two lines, and only then is a long name shortened with "…". The middle
+of the ring always shows the full name of the tool under the pointer.
 
 The larger cards have focused pages at the top (a choice menu in narrow cards). **Props** separates choosing a prop,
 its position and turn, moving or copying existing props, and the hammer. **Loot chests** separates Look, Loot,

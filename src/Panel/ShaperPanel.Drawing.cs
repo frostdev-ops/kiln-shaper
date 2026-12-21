@@ -10,6 +10,9 @@ namespace KilnShaper.Panel;
 /// Blueprints (900) and Settings (940). Admin areas host their own tabs (IShaperPanelTab) unchanged.</summary>
 public sealed partial class ShaperPanel
 {
+    /// <summary>A kit text size in units at Kiln's Text size (the kit draws an explicit size as given): Kiln's Creative menu's rule.</summary>
+    private static float Sz(UiKit k, float units) => Client.ShaperTextScale.Sz(k, units);
+
     private readonly UiKit kit = new(), flyoutKit = new();
     private readonly PanelPictureCache<UiImage> art = new(96);
     private readonly Dictionary<string, byte[]?> artPng = [];
@@ -145,12 +148,18 @@ public sealed partial class ShaperPanel
         }
         if (tile.Clicked) { if (Palette.Open) Palette.Escape(); else Palette.Browse(); }
         // a new job or variant: its title slides in from the left
-        float tx = x + side + k.U(14) - k.U(FeelLook.TitleSlideUnits) * (1 - BodyEntered(now)), keyWidth = k.U(CompactCard ? 100 : 170);
+        // Kiln's Text size: the caption, the title and the key line grow; the title moves down under a taller caption and
+        // the header grows to hold it.
+        float captionSize = Sz(k, 12), titleSize = Sz(k, 22), keySize = Sz(k, 14);
+        string world = CompactCard ? ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings")) : ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings"));
+        float tx = x + side + k.U(14) - k.U(FeelLook.TitleSlideUnits) * (1 - BodyEntered(now));
+        float keyWidth = Math.Max(k.U(CompactCard ? 100 : 170), k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
         string title = armedTool is not null && VariantOf(job) is null ? armedTool.Name : VariantOf(job)?.Label ?? job.Title;
-        if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, 12);
-        k.Text(tx, y + k.U(CompactCard ? 4 : 18), k.Fit(title, GameTextStyle.UiSubsection, 22, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, 22);
-        k.Text(right, y + k.U(8), CompactCard ? ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings")) : ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings")), GameTextStyle.UiSecondary, 14, null, TextAlign.Right);
-        PanelLayout.Block(ui, k, x, y, right, y + side + k.U(4));
+        float titleY = CompactCard ? y + k.U(4) : y + k.U(2) + k.LineHeight(GameTextStyle.UiCaption, captionSize) + k.U(1.6f);
+        if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, captionSize);
+        k.Text(tx, titleY, k.Fit(title, GameTextStyle.UiSubsection, titleSize, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, titleSize);
+        k.Text(right, y + k.U(8), world, GameTextStyle.UiSecondary, keySize, null, TextAlign.Right);
+        PanelLayout.Block(ui, k, x, y, right, Math.Max(y + side, titleY + k.LineHeight(GameTextStyle.UiSubsection, titleSize)) + k.U(4));
     }
 
     private void DrawBody(UiDraw ui, UiKit k)
@@ -200,7 +209,7 @@ public sealed partial class ShaperPanel
         bool moreTile = group.Count > job.Main + 1;
         var shown = moreTile && !moreVariants ? group.Take(job.Main).ToArray() : group;
         var c = ui.Cursor;
-        float x0 = c.ScreenX, y0 = c.ScreenY, side = k.U(74), gap = k.U(8), label = k.U(22);
+        float x0 = c.ScreenX, y0 = c.ScreenY, side = k.U(74), gap = k.U(8), label = k.U(22) * k.TextGrow;
         int columns = Math.Max(1, (int)((c.AvailWidth + gap) / (side + gap)));
         int count = shown.Count + (moreTile ? 1 : 0);
         for (int i = 0; i < count; i++)
@@ -219,7 +228,7 @@ public sealed partial class ShaperPanel
             if (picture is not null) PanelLayout.Picture(ui, k, picture, tile.X0 + k.U(9), tile.Y0 + k.U(5), tile.Width - k.U(18));
             FeelDraw.TileFront(k, tile);
             string name = more ? (moreVariants ? ShaperLocale.Get("panel.card.fewer") : ShaperLocale.Get("panel.card.more")) : v!.Label;
-            k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, 14, side + gap), GameTextStyle.UiControl, 14,
+            k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), side + gap), GameTextStyle.UiControl, Sz(k, 14),
                 picked ? UiToken.Gold : !allowed ? UiToken.Muted : null, TextAlign.Center);
             string? why = allowed ? null : waterDenied ?? ShaperJobs.Why(job, session.Grant);
             if (item.Hovered && why is not null) k.Tip(x, y - k.U(24), why, c.ScreenX + c.AvailWidth);
@@ -265,7 +274,7 @@ public sealed partial class ShaperPanel
         if (swap)
         {
             MaterialSlot(k, "slot.from", x, y, side, fromMaterial is { } f ? (byte)f : (byte)0, ShaperLocale.Get("panel.material.change"), true);
-            k.Text(x + side + gap, y + side / 2 - k.U(12), "→", GameTextStyle.UiSubsection, 22);
+            k.Text(x + side + gap, y + side / 2 - k.LineHeight(GameTextStyle.UiSubsection, Sz(k, 22)) / 2, "→", GameTextStyle.UiSubsection, Sz(k, 22));
             x += side + gap * 3;
         }
         MaterialSlot(k, "slot.into", x, y, side, material, swap ? ShaperLocale.Get("panel.material.into") : air ? AirName : water ? WaterName : Materials.Choices.FirstOrDefault(m => m.Material == material)?.Name ?? ShaperLocale.Get("panel.material.pick_one"), false, water, air);
@@ -279,7 +288,7 @@ public sealed partial class ShaperPanel
             if (clicked) SetMaterial(m);
             rx += small + k.U(6);
         }
-        PanelLayout.Block(ui, k, c.ScreenX, y, c.ScreenX + c.AvailWidth, y + side + k.U(20));
+        PanelLayout.Block(ui, k, c.ScreenX, y, c.ScreenX + c.AvailWidth, y + side + k.U(3.2f) + k.LineHeight(GameTextStyle.UiControl, Sz(k, 14)));
         if (mix.Count == 0) return;
         PanelLayout.Note(ui, ShaperLocale.Get("panel.material.mix", string.Join(" · ", mix.OrderBy(x => x.Key).Select(x => $"{Materials.Choices.FirstOrDefault(m => m.Material == x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}"))));
         if (Chip(ui, "mix.clear", ShaperLocale.Get("panel.material.clear_mix"), beside: true)) { mix.Clear(); OptionsChanged(); }
@@ -296,7 +305,7 @@ public sealed partial class ShaperPanel
         if (MaterialShown(id, shown)) feel.PickAt = Math.Max(1, now);
         bool open = flyoutOpen && !siteSupportSlot && fromSlot == from;
         var (clicked, item) = FeelDraw.Slot(k, slotId, x, y, x + side, y + side, isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), open, now: now, badge: false);
-        k.Text(x + side / 2, y + side + k.U(2), k.Fit(caption, GameTextStyle.UiControl, 14, side + k.U(40)), GameTextStyle.UiControl, 14, open ? UiToken.Gold : null, TextAlign.Center);
+        k.Text(x + side / 2, y + side + k.U(2), k.Fit(caption, GameTextStyle.UiControl, Sz(k, 14), side + k.U(40)), GameTextStyle.UiControl, Sz(k, 14), open ? UiToken.Gold : null, TextAlign.Center);
         if (item.Hovered && (isWater || isAir || choice is not null)) k.Tip(x, y - k.U(24), isAir ? AirName : isWater ? WaterName : choice!.Name, x + k.U(420));
         if (item.Hovered) Hint(from ? ShaperLocale.Get("panel.feel.hint.pick_from") : ShaperLocale.Get("panel.feel.hint.pick_material"));
         if (clicked) OpenFlyout(from);
@@ -365,8 +374,8 @@ public sealed partial class ShaperPanel
         if (compact && !string.IsNullOrWhiteSpace(hint ?? Message))
         {
             var c = ui.Cursor;
-            k.Paragraph(c.ScreenX, c.ScreenY, c.AvailWidth, hint ?? Message, GameTextStyle.UiSecondary, 13, hint is null ? UiToken.Sub : UiToken.Ink, maxLines: 2);
-            PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(36));
+            float said = k.Paragraph(c.ScreenX, c.ScreenY, c.AvailWidth, hint ?? Message, GameTextStyle.UiSecondary, Sz(k, 13), hint is null ? UiToken.Sub : UiToken.Ink, maxLines: 2);
+            PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + Math.Max(k.U(36), said));
         }
         else DrawFooterLine(ui, k);
     }
@@ -714,9 +723,10 @@ public sealed partial class ShaperPanel
             long now = Clock();
             flyoutOpening.Drawn(now);
             var c = ui.Cursor;
-            k.Text(c.ScreenX, c.ScreenY, siteSupportSlot ? ShaperLocale.Get("site.panel.support_picker_caption") : fromSlot ? ShaperLocale.Get("panel.picker.caption_change") : ShaperLocale.Get("panel.picker.caption_material"), GameTextStyle.UiCaption, 12);
-            k.Text(c.ScreenX, c.ScreenY + k.U(16), ShaperLocale.Get("panel.picker.title"), GameTextStyle.UiSubsection, 22);
-            PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(42));
+            k.Text(c.ScreenX, c.ScreenY, siteSupportSlot ? ShaperLocale.Get("site.panel.support_picker_caption") : fromSlot ? ShaperLocale.Get("panel.picker.caption_change") : ShaperLocale.Get("panel.picker.caption_material"), GameTextStyle.UiCaption, Sz(k, 12));
+            float pickerTitle = c.ScreenY + k.LineHeight(GameTextStyle.UiCaption, Sz(k, 12)) + k.U(1.6f);
+            k.Text(c.ScreenX, pickerTitle, ShaperLocale.Get("panel.picker.title"), GameTextStyle.UiSubsection, Sz(k, 22));
+            PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, pickerTitle + k.LineHeight(GameTextStyle.UiSubsection, Sz(k, 22)));
             ui.SearchField("##shaper.material.search", ref materialSearch, ShaperLocale.Get("panel.picker.search"));
             var tabs = new List<string> { "Recent" };
             tabs.AddRange(Materials.Categories);
@@ -755,7 +765,7 @@ public sealed partial class ShaperPanel
                 float x = tile.X, y = tile.Y;
                 var t = FeelDraw.Tile(k, "##material.air", x, y, x + side, y + side, air, now: now);
                 if (AirPicture() is { } empty) PanelLayout.Picture(ui, k, empty, t.X0 + t.Width * .2f, t.Y0 + t.Height * .06f, t.Width * .6f);
-                k.Text(t.X0 + t.Width / 2, t.Y1 - k.U(22), ShaperLocale.Get("panel.picker.air_tile"), GameTextStyle.UiControl, 13, t.Cream ? UiToken.FocusInk : null, TextAlign.Center);
+                k.Text(t.X0 + t.Width / 2, t.Y1 - k.U(6.4f) - k.LineHeight(GameTextStyle.UiControl, Sz(k, 13)), ShaperLocale.Get("panel.picker.air_tile"), GameTextStyle.UiControl, Sz(k, 13), t.Cream ? UiToken.FocusInk : null, TextAlign.Center);
                 FeelDraw.TileFront(k, t);
                 hoveredAir = t.Item.Hovered;
                 if (t.Clicked) PickAir();
