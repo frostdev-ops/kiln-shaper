@@ -720,7 +720,8 @@
     "select_first_corners": "먼저 영역을 선택하세요. 왼쪽 클릭과 오른쪽 클릭으로 모서리를 정합니다.",
     "brush_ready": "{0} 브러시 준비됨",
     "tool_ready": "{0} 준비됨",
-    "area_tool_selected": "{0} 선택됨 · 표시한 영역 사용"
+    "area_tool_selected": "{0} 선택됨 · 표시한 영역 사용",
+    "area_shape_ready": "{0} 준비됨 · {1}"
   },
   "tools": {
     "fill": {

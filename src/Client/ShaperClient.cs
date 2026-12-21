@@ -1251,8 +1251,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (e.PlayHudShown) DrawHud(e);
         if (!e.World.Ready) return;
         bool wand = wandActive, active = modeOn || wand || brushActive;
-        // The area, its corners and points and the next corner's ghost show only with the Shaper Wand in hand; the tools'
-        // own targeting (brush, aimed and paste ghosts) shows in Shaper mode too. The card, a game menu or no play HUD hide both.
+        // The area, its corners and points and the next corner's ghost show in Shaper mode, and out of it only with the Shaper
+        // Wand in hand; so do the tools' own targeting (brush, aimed and paste ghosts). The card, a game menu or no play HUD hide both.
         var shown = Tools.SelectionDisplay.Frame(modeOn, wand, brushActive, panel?.IsOpen == true,
             Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
         var style = shown.Area;

@@ -9,7 +9,7 @@ public enum SelectionStyle
 {
     /// <summary>Not drawn.</summary>
     Hidden,
-    /// <summary>The Shaper Wand in hand: full colour, with the size label and the corners.</summary>
+    /// <summary>Shaper mode or the Shaper Wand in hand: full colour, with the size label and the corners.</summary>
     Bright,
 }
 
@@ -19,24 +19,24 @@ public enum SelectionStyle
 public readonly record struct SelectionFrame(SelectionStyle Area, bool Targeting);
 
 /// <summary>When the selection shows in the world. Pure rules, read by <see cref="ShaperClient"/> every frame: the area, its
-/// corners and points (a curve's, an outline's) and the ghost of the next corner show only while the player holds the Shaper
-/// Wand (owner 2026-12-21). Shaper mode without the wand and leaving the mode show none of it. Tool targeting that is not the
-/// area (brush footprints, aimed and paste ghosts, the prop highlight, the crosshair) and edit previews follow their own
-/// rules; Plan View draws its own overlay of the area while it is on, so its corner picking is never blind.</summary>
+/// corners and points (a curve's, an outline's) and the ghost of the next corner show in Shaper mode, and out of it only while
+/// the player holds the Shaper Wand (owner 2026-12-21: "the player has to be holding the wand", then "I cannot see selections
+/// in shaper mode"). Leaving the mode without the wand shows none of it. Tool targeting that is not the area (brush footprints,
+/// aimed and paste ghosts, the prop highlight, the crosshair) and edit previews follow their own rules; Plan View draws its own
+/// overlay of the area while it is on, so its corner picking is never blind.</summary>
 public static class SelectionDisplay
 {
-    /// <summary>The style for this frame: bright with the wand in hand, else hidden (the card, a game menu or no play HUD hide
-    /// it too: <c>PanelChrome.Outline</c>).</summary>
-    public static SelectionStyle For(bool wandHeld) => wandHeld ? SelectionStyle.Bright : SelectionStyle.Hidden;
+    /// <summary>The style for this frame: bright in Shaper mode or with the wand in hand, else hidden (the card, a game menu or
+    /// no play HUD hide it too: <c>PanelChrome.Outline</c>).</summary>
+    public static SelectionStyle For(bool modeOn, bool wandHeld) => modeOn || wandHeld ? SelectionStyle.Bright : SelectionStyle.Hidden;
 
     /// <summary>This frame's whole rule: how the area shows (<see cref="For"/>, hidden while the card or a game menu is up or the
-    /// play HUD is not), and whether the tools' own targeting draws (Shaper mode or the wand, under the same conditions; a
-    /// Shaper Brush in hand out of the mode with the play HUD up).</summary>
+    /// play HUD is not), and whether the tools' own targeting draws (under the same conditions, or a Shaper Brush in hand out of
+    /// the mode with the play HUD up).</summary>
     public static SelectionFrame Frame(bool modeOn, bool wandHeld, bool brushHeld, bool cardOpen, bool menuOpen, bool playHudShown)
     {
-        var area = Panel.PanelChrome.Outline(For(wandHeld), cardOpen, menuOpen, playHudShown);
-        var tools = Panel.PanelChrome.Outline(modeOn || wandHeld ? SelectionStyle.Bright : SelectionStyle.Hidden, cardOpen, menuOpen, playHudShown);
-        return new(area, tools != SelectionStyle.Hidden || (brushHeld && !modeOn && playHudShown));
+        var area = Panel.PanelChrome.Outline(For(modeOn, wandHeld), cardOpen, menuOpen, playHudShown);
+        return new(area, area != SelectionStyle.Hidden || (brushHeld && !modeOn && playHudShown));
     }
 
     /// <summary>A colour for a style: as it is when bright, clear when hidden.</summary>

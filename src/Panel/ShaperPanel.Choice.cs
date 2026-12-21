@@ -125,7 +125,16 @@ public sealed partial class ShaperPanel
             OpenJob(j.Id);
             return;
         }
-        Choose(j, j.Fan[tile]);
+        var v = j.Fan[tile];
+        if (!Choose(j, v)) return;
+        // An area shape picked on the ring goes straight to the world, as an aimed tool's pick does: the panel closes and the
+        // toast says the clicks. Its options stay on the Area card (owner 2026-12-21: the pick opened the card instead of
+        // letting the player use the tool).
+        if (AreaTileShape(v) is { } shape)
+        {
+            Close();
+            EscapeToast(ShaperLocale.Get("toasts.area_shape_ready", v.Label, Selections.AreaGuide.Short(shape)));
+        }
     }
 
     /// <summary>Opens a job's card (ring sector, pill or number key). False when the player's group can't use it.</summary>

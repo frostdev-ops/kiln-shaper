@@ -641,21 +641,30 @@ public sealed partial class ShaperPanel
         switch (area.Chosen)
         {
             case Selections.AreaForm.Outline:
-                if (Chip(ui, "outline.add", ShaperLocale.Get("panel.area.point_here"))) RequestFromUi("pos1");
+                if (Chip(ui, "outline.add", ShaperLocale.Get("panel.area.point_here"))) AtAim("pos1");
                 if (Chip(ui, "outline.finish", ShaperLocale.Get("panel.area.finish"), disabled: !area.Drawing, beside: true)) RequestFromUi("pos2");
                 if (Chip(ui, "outline.undo", ShaperLocale.Get("panel.area.undo_point"), disabled: !area.Drawing || area.Points.Length == 0, beside: true))
                     RequestFromUi(Selections.PolygonOperation.ClientOp, new ShaperArgs().Set("#0", "undo"));
                 break;
             case Selections.AreaForm.Sphere:
-                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.centre_here"))) RequestFromUi("pos1");
-                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.edge_here"), beside: true)) RequestFromUi("pos2");
+                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.centre_here"))) AtAim("pos1");
+                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.edge_here"), beside: true)) AtAim("pos2");
                 break;
             default:
-                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.corner1"))) RequestFromUi("pos1");
-                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.corner2"), beside: true)) RequestFromUi("pos2");
+                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.corner1"))) AtAim("pos1");
+                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.corner2"), beside: true)) AtAim("pos2");
                 break;
         }
         if (held && Chip(ui, "area.clear", ShaperLocale.Get("panel.area.clear"), beside: true)) { Drop(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
+    }
+
+    /// <summary>A "… where I aim" button: the corner, centre, edge or outline point goes on the cell under the crosshair, as a
+    /// click in the world puts it, never where the player stands. With nothing aimed at (the sky, out of reach) it says so and
+    /// sends nothing.</summary>
+    internal void AtAim(string op)
+    {
+        if (session.Aim is { } aim) RequestFromUi(op, new ShaperArgs().Set("pos", aim));
+        else { Message = ShaperLocale.Get("toasts.aim_first"); Signals.Raise(Client.UiSignal.Refused, Clock(), Message); }
     }
 
     private void DrawAreaResizeActions(UiDraw ui)

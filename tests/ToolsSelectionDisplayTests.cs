@@ -7,27 +7,30 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>The area shows only while the Shaper Wand is in hand (owner 2026-12-21): its outline, corners, points and the next
-/// corner's ghost. The tools' own targeting keeps its rules.</summary>
+/// <summary>The area shows in Shaper mode, and out of it only while the Shaper Wand is in hand (owner 2026-12-21): its outline,
+/// corners, points and the next corner's ghost. The tools' own targeting keeps its rules.</summary>
 public sealed class ToolsSelectionDisplayTests
 {
     [Theory]
     // mode, wand, brush, card open, menu, play HUD → the area's style, the tools' targeting
-    [InlineData(true, false, false, false, false, true, SelectionStyle.Hidden, true)]   // Shaper mode without the wand: no area
+    [InlineData(true, false, false, false, false, true, SelectionStyle.Bright, true)]   // Shaper mode without the wand: the area shows
     [InlineData(false, false, false, false, false, true, SelectionStyle.Hidden, false)] // out of the mode: nothing, no dim outline
     [InlineData(false, true, false, false, false, true, SelectionStyle.Bright, true)]   // the wand in hand
     [InlineData(true, true, false, false, false, true, SelectionStyle.Bright, true)]    // the wand in Shaper mode
-    [InlineData(true, true, false, true, false, true, SelectionStyle.Hidden, false)]    // the card open hides it
+    [InlineData(true, false, false, true, false, true, SelectionStyle.Hidden, false)]   // the card open hides it in the mode
+    [InlineData(true, true, false, true, false, true, SelectionStyle.Hidden, false)]    // and with the wand
+    [InlineData(true, false, false, false, true, true, SelectionStyle.Hidden, false)]   // a game menu in the mode
     [InlineData(false, true, false, false, true, true, SelectionStyle.Hidden, false)]   // a game menu
+    [InlineData(true, false, false, false, false, false, SelectionStyle.Hidden, false)] // no play HUD in the mode
     [InlineData(false, true, false, false, false, false, SelectionStyle.Hidden, false)] // no play HUD
     [InlineData(false, false, true, false, false, true, SelectionStyle.Hidden, true)]   // a Shaper Brush in hand: its footprint only
     [InlineData(true, false, true, true, false, true, SelectionStyle.Hidden, false)]    // a brush in the mode with the card open
-    public void The_area_shows_only_with_the_wand_in_hand(bool mode, bool wand, bool brush, bool card, bool menu, bool hud,
+    public void The_area_shows_in_the_mode_and_with_the_wand_in_hand(bool mode, bool wand, bool brush, bool card, bool menu, bool hud,
         SelectionStyle area, bool targeting) =>
         Assert.Equal(new SelectionFrame(area, targeting), SelectionDisplay.Frame(mode, wand, brush, card, menu, hud));
 
     [Fact]
-    public void Without_the_wand_the_corner_and_outline_markers_go_and_the_tools_stay()
+    public void With_the_area_hidden_the_corner_and_outline_markers_go_and_the_tools_stay()
     {
         var target = new ShaperTarget(new CellPos(4, 5, 6), false, null);
         Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Corners, target, false, false, false, showArea: false));
