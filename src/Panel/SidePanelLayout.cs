@@ -16,8 +16,10 @@ internal sealed record SideWords(
         var ground = ShaperJobs.ById("ground")!;
         return new(
             ShaperLocale.Get("side_panel.tabs.terrain"), ShaperLocale.Get("side_panel.tabs.blueprints"), ShaperLocale.Get("side_panel.tab"),
-            ShaperLocale.Get("side_panel.fold"), ShaperLocale.Get("panel.ground.brush"), ShaperLocale.Get("side_panel.area"),
-            ground.Group("").Select(v => v.Label).ToArray(), ground.Group("area").Select(v => v.Label).ToArray(),
+            // the Brush | Area switch and the tiles use the ring's own words: its group names (Brushes, Area) and the names its
+            // groups show (an area tool without "area", which its group already says)
+            ShaperLocale.Get("side_panel.fold"), ShaperLocale.Get("tools.ground.groups.brushes"), ShaperLocale.Get("tools.ground.groups.area"),
+            ground.Group("").Select(v => v.InGroupLabel).ToArray(), ground.Group("area").Select(v => v.InGroupLabel).ToArray(),
             ShaperLocale.Get("side_panel.size"), ShaperLocale.Get("side_panel.strength"), ShaperLocale.Get("panel.ground.level_row"),
             ShaperLocale.Get("panel.ground.move_cells"), ShaperLocale.Get("panel.material.heading"), ShaperLocale.Get("panel.material.change_into"),
             ShaperLocale.Get("side_panel.more_materials"), ShaperLocale.Get("side_panel.eyedropper"),
@@ -25,7 +27,7 @@ internal sealed record SideWords(
             ShaperLocale.Get("side_panel.brush_hint", ShaperLocale.Key("size_pair"), ShaperLocale.Key("strength_pair")),
             ShaperLocale.Get("side_panel.area_hint", ShaperLocale.Key("confirm")), ShaperLocale.Get("side_panel.area_note"),
             ShaperLocale.Get("side_panel.use_key", key), ShaperLocale.Get("side_panel.back_key", key, ShaperLocale.Key("back")),
-            ShaperLocale.Get("side_panel.blueprints_empty", ShaperLocale.Key("settings")), ShaperLocale.Get("side_panel.open_blueprints"),
+            ShaperLocale.Get("side_panel.blueprints_empty"), ShaperLocale.Get("side_panel.open_blueprints"),
             ShaperLocale.Get("side_panel.all_blueprints"));
     }
 }
@@ -119,12 +121,14 @@ internal sealed class SidePanelLayout
 
     /// <summary>The space beside Shaper's own HUD for a panel on <paramref name="dock"/>: under the mode badge and toast (and
     /// Kiln's top-right status box), over the hint row (and the tool strip where it is under the room), and clear of every card in its first place (the
-    /// widest card, the narrow card with its material picker), the ring with its whole outer band, and the ring's tool list.</summary>
-    public static ShaperRect RoomFor(float width, float height, float scale, float textScale, SideDock dock)
+    /// widest card, the narrow card with its material picker), the ring with its whole outer band, and the ring's tool list.
+    /// <paramref name="tall"/>: up to the mode badge and toast instead, over the top-right status box's line (the panel grows up
+    /// into it only when its body would scroll otherwise: <see cref="Build(in SideLayoutInput, SideWords, IReadOnlyList{string}, string?, Measure)"/>).</summary>
+    public static ShaperRect RoomFor(float width, float height, float scale, float textScale, SideDock dock, bool tall = false)
     {
         var hud = new ShaperUiLayout(width, height, scale, textScale);
         float hu = hud.HudUnit, gap = Gap * hu, margin = Margin * hu;
-        float top = Math.Max(hud.BadgeZone.Bottom, ShaperPanel.TopRightHudBottom * hu) + gap;
+        float top = (tall ? hud.BadgeZone.Bottom : Math.Max(hud.BadgeZone.Bottom, ShaperPanel.TopRightHudBottom * hu)) + gap;
         var obstacles = Obstacles(width, height, scale, textScale).ToArray();
         float inner = dock == SideDock.Right ? obstacles.Max(o => o.Right) : obstacles.Min(o => o.X);
         float x0 = dock == SideDock.Right ? inner + gap : margin;
@@ -160,21 +164,35 @@ internal sealed class SidePanelLayout
     public static SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
         Measure measure)
     {
-        var narrow = Build(input, words, blueprintNames, otherLine, measure, wide: false);
-        if (input.Folded || narrow.BodyHeight <= narrow.Body.Height + .5f || narrow.Room.Width <= narrow.Window.Width + 1) return narrow;
+        var best = Fit(input, words, blueprintNames, otherLine, measure, tall: false);
+        if (input.Folded || !Scrolls(best)) return best;
+        // Still taller than its room (1280 × 720, a big Text size): the panel grows up from where it sits, over the top-right
+        // status box's line as far as the mode badge and toast, before its body scrolls.
+        var tall = Fit(input, words, blueprintNames, otherLine, measure, tall: true);
+        return Overflow(tall) < Overflow(best) - .5f ? tall : best;
+    }
+
+    private static float Overflow(SidePanelLayout l) => Math.Max(0, l.BodyHeight - l.Body.Height);
+    private static bool Scrolls(SidePanelLayout l) => l.BodyHeight > l.Body.Height + .5f;
+
+    private static SidePanelLayout Fit(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
+        Measure measure, bool tall)
+    {
+        var narrow = Build(input, words, blueprintNames, otherLine, measure, wide: false, tall);
+        if (input.Folded || !Scrolls(narrow) || narrow.Room.Width <= narrow.Window.Width + 1) return narrow;
         // Taller than its room: where the room is wider (beside the ring at 1920 × 1080), lay the tools and materials out in
         // single rows instead of scrolling.
-        var wide = Build(input, words, blueprintNames, otherLine, measure, wide: true);
-        return wide.BodyHeight - wide.Body.Height < narrow.BodyHeight - narrow.Body.Height ? wide : narrow;
+        var wide = Build(input, words, blueprintNames, otherLine, measure, wide: true, tall);
+        return Overflow(wide) < Overflow(narrow) ? wide : narrow;
     }
 
     private static SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
-        Measure measure, bool wide)
+        Measure measure, bool wide, bool tall)
     {
         float u = Math.Max(.001f, float.IsFinite(input.Scale) && input.Scale > 0 ? input.Scale : 1);
         float ts = ShaperTextScale.Of(input.TextScale), grow = ShaperTextScale.Grow(ts);
         float title = TitleUnits * ts * u, text = TextUnits * ts * u, small = SmallUnits * ts * u;
-        var room = RoomFor(input.Width, input.Height, input.Scale, ts, input.Dock);
+        var room = RoomFor(input.Width, input.Height, input.Scale, ts, input.Dock, tall);
         float pad = Pad * u, space = Space * u;
 
         if (input.Folded)
@@ -291,7 +309,8 @@ internal sealed class SidePanelLayout
         IReadOnlyList<SideLine> bodyHints = hintsInBody ? body.Note(hint) : [];
         if (hintsInBody) want = headerHeight + body.Height + footerFixed;
         float height = Math.Min(want, room.Height);
-        float y0 = room.Y + Math.Max(0, (room.Height - height) / 2);
+        // centred in its room; in the tall room it keeps its bottom and grows up only as far as it needs
+        float y0 = tall ? room.Bottom - height : room.Y + Math.Max(0, (room.Height - height) / 2);
         var window = new ShaperRect(x0, y0, width, height);
         float bodyTop = y0 + headerHeight, footerTop = y0 + height - footerFixed - footerHints;
         var bodyRect = new ShaperRect(x0 + pad, bodyTop, inner, Math.Max(0, footerTop - bodyTop));
@@ -455,6 +474,8 @@ internal sealed class SidePanelLayout
         {
             int columns = Math.Clamp((int)((width + space) / (most + space)), 4, 8);
             float side = Math.Min(most, (width - (columns - 1) * space) / columns);
+            // rows of even length (8 in two rows: 4 + 4, not 7 + 1), the tiles keeping their size
+            if (count > columns) { int rows = (count + columns - 1) / columns; columns = (count + rows - 1) / rows; }
             var tiles = new ShaperRect[count];
             float y = Next;
             for (int i = 0; i < count; i++) tiles[i] = new(i % columns * (side + space), y + i / columns * (side + space), side, side);

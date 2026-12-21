@@ -3790,7 +3790,6 @@
     // the folded panel's tab at the screen's edge
     "tab": "Tools",
     "fold": "Fold the panel",
-    "area": "Area",
     "size": "Size",
     "strength": "Strength",
     "more_materials": "More materials",
@@ -3808,8 +3807,7 @@
     "use_key": "Press {0} to use this panel",
     // {0} the side panel's key, {1} the back key (Esc)
     "back_key": "{0} or {1}: back to the world",
-    // {0} the Shaper menu key (G)
-    "blueprints_empty": "No saved blueprints yet. Mark an area, press {0} and save it on the Blueprints card.",
+    "blueprints_empty": "No saved blueprints yet. Mark an area, then save it on the Blueprints card's Save Blueprint page.",
     "open_blueprints": "Open the Blueprints card",
     "all_blueprints": "All blueprints",
     // {0} the tool in hand

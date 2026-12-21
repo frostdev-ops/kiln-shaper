@@ -1482,7 +1482,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private sealed class ShaperClientPlanSink(ShaperClient client) : PlanView.IPlanActionSink
     {
-        public bool PanelOpen => client.panel?.IsOpen == true || client.panel?.PickerOpen == true;
+        // side-panel: the side panel in use (its key) holds the pointer as a card does, so Plan View waits for it too
+        public bool PanelOpen => client.panel?.IsOpen == true || client.panel?.PickerOpen == true || client.panel is Panel.ShaperPanel { SideFocus: true };
 
         public bool HasPendingEscapeLayer =>
             client.NextEscape(out _) is EscapeStep.CancelSample or EscapeStep.Disarm or EscapeStep.DropPreview or EscapeStep.ClosePanel;

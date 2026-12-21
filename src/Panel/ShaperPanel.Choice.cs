@@ -315,6 +315,7 @@ public sealed partial class ShaperPanel
         {
             modeOn = on;
             if (!on) tabHeld = false;
+            if (!on) DropSideFocus(); // side-panel: the freed pointer goes back now, not a tick later
             if (!on && !disposed && State.Open) Close();
         }
     }

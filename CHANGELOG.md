@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0 — Groups in the tool ring
+## 1.7.0 — Groups in the tool ring and a side panel
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
@@ -14,6 +14,9 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - The Area slice of the ring is now called MARK AREA. Its card is still called Area.
 - Round column is now called Cylinder everywhere, zones included.
 - Thanks to HadToRegister for the design and the Back button.
+- New: a side panel at the edge of the screen in Shaper mode. Its Terrain tab has the ground brushes (Raise, Dig, Smooth, Level, Paint, Swap material) and the area tools, with their Size and Strength, materials, the eyedropper, and Undo and Redo. Its Blueprints tab shows your saved blueprints: click one to place it. It uses the tool ring's names, and a pick on either one shows on the other.
+- The side panel never takes the mouse while you play. Press F2 to use it, and F2, Esc or the mouse's Back button to go back (change the key on Kiln's Keys page). With a Shaper card open you can click it straight away. Fold it to a small tab, move it to the left edge, or turn it off under Settings → Display → Side panel.
+- Thanks to Echo D. Void for the idea.
 
 ## 1.6.1 — Bigger text in the tool ring
 
