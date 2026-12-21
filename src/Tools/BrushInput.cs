@@ -213,6 +213,7 @@ internal sealed class BrushController : IDisposable
     private int sampleContextVersion;
     private string? shownStatus;
     private bool published;
+    private bool running; // in the hand and ticking: only then is the end of its input news for the sample
     private volatile bool qDown, sampleKeyDown;
 
     private KeyChord ActiveSampleKey
@@ -368,6 +369,7 @@ internal sealed class BrushController : IDisposable
             Stop();
             return;
         }
+        running = true;
         if (sampleKey is not null && !sampleKeyDown && !qDown && !clicks.Holding && !input.IsDown(ShaperInput.Left))
         {
             var nextSample = sampleKey();
@@ -499,13 +501,21 @@ internal sealed class BrushController : IDisposable
     private void OnEnd(ToolInputEnd why) => post(() =>
     {
         input.Ended();
+        LetGo();
+    });
+
+    // The input is gone: no click, Q or sample key counts as held any more. The sample is only told while this brush ran:
+    // the client asks a brush that isn't in the hand to stop every tick, and Shaper mode's own sample must survive that.
+    private void LetGo()
+    {
         clicks.Stop();
         qDown = false;
         bool wasSampleDown = sampleKeyDown;
         sampleKeyDown = false;
+        if (!running) return;
         if (wasSampleDown) onSampleKey?.Invoke(false, false);
         onInputEnded?.Invoke();
-    });
+    }
 
     // A refused dab: the ground hint is the game's own (once per stroke); Busy never comes here; the rest once in a while.
     private void Refused(ShaperRefusal r)
@@ -519,12 +529,8 @@ internal sealed class BrushController : IDisposable
     public void Stop()
     {
         input.Stop();
-        clicks.Stop();
-        qDown = false;
-        bool wasSampleDown = sampleKeyDown;
-        sampleKeyDown = false;
-        if (wasSampleDown) onSampleKey?.Invoke(false, false);
-        onInputEnded?.Invoke();
+        LetGo();
+        running = false;
         if (shownStatus is not null) hints.Hide(BrushInput.HintOwner);
         shownStatus = null;
         if (published) HeldBrush.Set(false, false, preset, tool.Settings, tool.Lift, null, tool.Stroke);

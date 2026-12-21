@@ -1,0 +1,153 @@
+using System.Numerics;
+using Kiln;
+using Kiln.TestKit;
+using KilnShaper.Client;
+using KilnShaper.Ops;
+using KilnShaper.Panel;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
+using KilnShaper.Tools;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>audit-client: the real client with its own wand and brush wiring (<see cref="ShaperClient.StartHands"/>). The
+/// other rigs leave the two out, so what an idle wand or brush does to Shaper mode each tick was not covered.</summary>
+[Collection(HeldBrushCollection.Name)]
+public sealed class ClientHandsTests
+{
+    private static readonly ShaperGrant Admin = new(true, true, "admin", ShaperTabs.All, 4_000_000, 0, 10, false,
+        true, true, true, true, false, 64, "Ready");
+
+    private sealed class Hands : IWandHeldSource
+    {
+        public bool Held { get; set; }
+        public bool BrushHeld { get; set; }
+        public bool ReadsHand => true;
+        public void Dispose() { }
+    }
+
+    private sealed class Transport : IShaperTransport
+    {
+        public bool CanSend => true;
+        public List<ShaperRequest> Sent { get; } = [];
+        public List<uint> Canceled { get; } = [];
+        public void Hello(ShaperHello hello) { }
+        public void Request(ShaperRequest request) => Sent.Add(request);
+        public void Cancel(uint id) => Canceled.Add(id);
+    }
+
+    private sealed class ModeInput(ToolInputOptions options) : IModeInput
+    {
+        private readonly HashSet<uint> down = [];
+        public bool Ok => true;
+        public string? Reason => null;
+        public bool Active { get; private set; } = true;
+        public bool IsDown(uint code) => Active && down.Contains(code);
+        public ToolInputOptions Options => options;
+        public void Press(uint code, KeyMods mods = KeyMods.None) { down.Add(code); options.OnKey!(new KeyPress(code, 0, mods, true, false, false, false)); }
+        public void Release(uint code) { down.Remove(code); options.OnKey!(new KeyPress(code, 0, KeyMods.None, false, false, false, false)); }
+        public void Dispose() => Active = false;
+    }
+
+    private sealed class Rig : IDisposable
+    {
+        public readonly KilnHarness Kiln = new();
+        public readonly Transport Transport = new();
+        public readonly Hands Hands = new();
+        public readonly BrushControllerTests.FakeInputs HandInputs = new() { Exclusive = true };
+        public readonly List<ModeInput> ModeInputs = [];
+        public readonly List<string?> Toasts = [];
+        public readonly ShaperClient Client;
+        public readonly ShaperPanel Panel;
+        public long Now = 1_000;
+
+        public Rig(string name)
+        {
+            HeldBrush.Reset();
+            var config = Kiln.Run(() => Config.Register<ShaperClientSettings>(ConfigKind.Client, "client-hands-" + name));
+            Client = Kiln.Run(() => new ShaperClient(null!, Transport, config)
+            {
+                TickPost = a => Kiln.Run(a),
+                BeginSession = o => { var i = new ModeInput(o); ModeInputs.Add(i); return i; },
+                EvadeHoldAvailable = () => true,
+                Post = a => a(),
+                Hints = new ShaperHintBoard(),
+                Say = Toasts.Add,
+                Alert = Toasts.Add,
+                WarnLine = Toasts.Add,
+                Clock = () => Now,
+                TestFeatures = [],
+            });
+            Panel = new ShaperPanel(Client) { Clock = () => Now };
+            Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(120, 124, 130, 255)), new(12, "Limestone", "Ground", new(88), new(190, 180, 152, 255))]);
+            typeof(ShaperClient).GetField("panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(Client, Panel);
+            Client.StartHands(Hands, HandInputs);
+            Client.OnWelcome(new(ShaperProtocol.Version, Admin, .5));
+            Client.SetTarget(new ShaperTarget(new CellPos(4, 0, 0), InAir: false,
+                Ray: new AimRay(new WorldPosition(0.25, 0.25, 0.25), Vector3.UnitX, Solid: new CellPos(4, 0, 0), Outside: new(3, 0, 0)), Kind: ShaperTargetKind.Terrain));
+        }
+
+        /// <summary>The client tick's parts that need no world (the harness has none), in the client's order.</summary>
+        public void Tick()
+        {
+            Now += 17;
+            Client.TickHands();
+            Client.TickHeldClick();
+            Client.TickMode();
+        }
+
+        public void Answer(uint id) => Client.OnResult(new ShaperResult(id, BrushSampleKeys.OperationId, true, 0, 0, "Sampled", new ShaperArgs()
+            .Set(BrushSampleKeys.Material, 12).Set(BrushSampleKeys.Name, "Limestone").Set(BrushSampleKeys.Category, "Ground").Set(BrushSampleKeys.Cell, new CellPos(4, 0, 0))));
+
+        public void AnswerDab() => Client.OnResult(new ShaperResult(Transport.Sent.Last(r => r.Op == "brush").Id, "brush", true, 1, 1, "Painted", new ShaperArgs()));
+
+        public void Dispose()
+        {
+            try { Kiln.Run(Client.Dispose); }
+            finally
+            {
+                HeldBrush.Reset();
+                Kiln.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public void A_sample_in_Shaper_mode_survives_the_ticks_until_the_server_answers()
+    {
+        using var rig = new Rig("sample");
+        rig.Client.SwitchMode(true);
+        rig.Panel.SetMaterial(9);
+        rig.Panel.Choose("ground", "ground.paint");
+        for (int i = 0; i < 3; i++) rig.Tick();
+
+        rig.ModeInputs[^1].Press(ShaperInput.Middle);
+        uint id = Assert.Single(rig.Transport.Sent, r => r.Op == BrushSampleKeys.OperationId).Id;
+        for (int i = 0; i < 6; i++) rig.Tick(); // a server's answer takes a few ticks
+        Assert.Empty(rig.Transport.Canceled);
+        Assert.True(rig.Client.TerrainSample.Pending);
+        Assert.True(rig.Client.TerrainSample.BlocksPaint); // still held: no paint until it is let go
+        rig.ModeInputs[^1].Release(ShaperInput.Middle);
+        rig.Tick();
+
+        rig.Answer(id);
+        Assert.Equal((byte)12, rig.Panel.CurrentMaterial);
+    }
+
+    [Fact]
+    public void A_brush_that_leaves_the_hand_still_ends_its_own_sample()
+    {
+        using var rig = new Rig("held-sample");
+        rig.Hands.BrushHeld = true;
+        rig.Tick();
+        rig.HandInputs.Key(ShaperInput.Middle, down: true);
+        uint id = Assert.Single(rig.Transport.Sent, r => r.Op == BrushSampleKeys.OperationId).Id;
+        rig.Tick();
+        Assert.True(rig.Client.TerrainSample.Pending);
+        rig.Hands.BrushHeld = false;
+        rig.Tick();
+        Assert.Equal([id], rig.Transport.Canceled);
+        Assert.False(rig.Client.TerrainSample.BlocksPaint);
+    }
+}

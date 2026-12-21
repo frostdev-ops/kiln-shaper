@@ -392,22 +392,30 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         features = ShaperFeatures.StartClient(context, this, () => modeOn, (t, e) => Warn($"{t.Name} failed to start", e));
         hologram = features.OfType<KilnShaper.Preview.BrushHologram>().FirstOrDefault();
         PlanView.PlanViewClientBridge.Attach(this, new ShaperClientPlanSink(this));
-        var held = hands ??= Tools.WandHeld.Create();
         curveFeature = features.OfType<CurveClientFeature>().FirstOrDefault();
         areaFeature = features.OfType<AreaShapeClientFeature>().FirstOrDefault();
+        StartHands(hands ?? Tools.WandHeld.Create());
+        GameClient.Tick += OnTick;
+    }
+
+    /// <summary>Makes the Shaper Wand and the Shaper Brush with the client's own wiring (the tests pass a hand and a fake
+    /// tool input, so what the two do to the rest of the client is tested too).</summary>
+    internal void StartHands(Tools.IWandHeldSource held, Tools.IToolInputSource? inputs = null)
+    {
+        hands = held;
         wand = new Tools.WandController(held, () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
             () => wand?.Tool() is { } tool ? Tools.WandInput.ToolHints(tool, selection, modeKeyText) : Tools.WandInput.Hints(selection, modeKeyText, areaFeature?.View.Chosen ?? AreaForm.Box),
-            () => settings.Value.ShowHud, m => context.Log.Debug(m),
-            tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast));
+            () => settings.Value.ShowHud, m => context.Log.Debug(m), Hints, inputs,
+            tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast, a => Post(a), () => Clock()));
         brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
             Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Info, SaveBrush, m => context.Log.Debug(m),
+            inputs, Hints, a => Post(a), () => Clock(),
             sampleKey: () => Shortcuts.Current["sample"],
             onSampleKey: (down, repeat) => { if (down) terrainSample.KeyDown(forHeldBrush: true, repeat); else terrainSample.KeyUp(); },
             sampleBlocksPaint: () => terrainSample.BlocksPaint,
             onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); },
             onInputEnded: () => terrainSample.Invalidate(clearHold: true),
             modeKey: () => modeKeyText);
-        GameClient.Tick += OnTick;
     }
 
     private IShaperPanel? MakePanel()
