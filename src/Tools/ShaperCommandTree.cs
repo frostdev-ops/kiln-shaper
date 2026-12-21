@@ -225,7 +225,7 @@ public sealed class ShaperCommandTree : IDisposable
         {
             // //sel [box|sphere|ellipsoid|cylinder|outline|curve|clear] [round|flat|keep]
             root.Then(Commands.Argument("shape", Suggesting((typed, _) => CommandSuggestions.SelShapes(typed))).Executes(handler)
-                .Then(Commands.Argument("section", Suggesting((typed, _) => CommandSuggestions.CurveSections(typed))).Executes(handler)
+                .Then(Commands.Argument("section", Suggesting((typed, _) => CommandSuggestions.SelOptions(typed))).Executes(handler)
                     .Then(Rest("more", handler)))
                 .Then(Rest("rest", handler)));
         }

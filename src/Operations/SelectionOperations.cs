@@ -22,6 +22,10 @@ public abstract class CornerOperation : ShaperOperation
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
+        var state = ctx.State;
+        // An outline is drawn point by point: corner 1 adds a point where a left click would, corner 2 finishes it, as a
+        // right click does (the same for clicks and typed commands; finishing needs no cell).
+        if (state.Area == AreaForm.Outline && Corner == 2) return PolygonOperation.Finish(ctx);
         var cell = OperationArgs.Cell(ctx.Args, out bool bad);
         if (bad) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.pos.bad_cell"));
         if (cell is null)
@@ -31,11 +35,7 @@ public abstract class CornerOperation : ShaperOperation
                 return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.pos.no_position"));
             cell = ctx.World.CellOf(where);
         }
-        var state = ctx.State;
-        // An outline is drawn point by point: corner 1 adds a point where a left click would, corner 2 finishes it, as a
-        // right click does (the same for clicks and typed commands).
-        if (state.Area == AreaForm.Outline)
-            return Corner == 1 ? PolygonOperation.Add(ctx, cell.Value) : PolygonOperation.Finish(ctx);
+        if (state.Area == AreaForm.Outline) return PolygonOperation.Add(ctx, cell.Value);
         var area = state.Area;
         var (p1, p2) = state.CornersAfter(Corner, cell.Value);
         string set = SetText(ctx.Language, area, Corner, cell.Value);
@@ -54,7 +54,13 @@ public abstract class CornerOperation : ShaperOperation
         }
         ISelection? made = null;
         string why;
-        try { made = SelectionFactory.TryCreate(AreaShapes.CornerWire(area, a, b), out why, out _, ctx.Language); }
+        try
+        {
+            var wire = AreaShapes.CornerWire(area, a, b);
+            // An oval or column 2 cells across holds no cells (core's shapes pass through the outer cells' centres).
+            if (AreaShapes.HoldsNoCells(wire)) why = ShaperLocale.In(ctx.Language, "ops.sel.no_cells");
+            else made = SelectionFactory.TryCreate(wire, out why, out _, ctx.Language);
+        }
         catch (OverflowException) { why = ShaperLocale.In(ctx.Language, "ops.resize.past_edge"); }
         if (made is not null && SelectionLimits.TooBig(made, ctx.Grant, ctx.Language) is { } tooBig) { why = tooBig; made = null; }
         if (made is not null && ctx.ChargeCount(made) is { } busy) { why = busy; made = null; }
@@ -163,7 +169,7 @@ public sealed class SelOperation : ShaperOperation
                 ctx.State.ClearSelection();
                 OutlineDraft.Close(ctx.State);
                 string cleared = ShaperLocale.In(ctx.Language, "ops.sel.cleared");
-                return drawing ? Task.FromResult(PolygonOperation.Answer(ctx, cleared, [], false)) : Done(cleared);
+                return drawing ? Task.FromResult(PolygonOperation.Answer(ctx, cleared, [], false, ctx.State.Revision)) : Done(cleared);
             }
             case "curve" or "curves" or "path":
                 return CurveMode(ctx);
@@ -180,6 +186,8 @@ public sealed class SelOperation : ShaperOperation
         if (shape == AreaForm.Outline || keep || state.Selection is null)
         {
             Choose(state, shape);
+            // The held area stays: its corners become that shape's (a sphere's centre and edge, or none), as the client shows them.
+            state.FitCorners();
             return Task.FromResult(ClientCommand.Forward(ctx, ShaperLocale.In(ctx.Language, "ops.sel.next." + AreaShapes.Word(shape)))); // text-keys: ops.sel.next.*
         }
         // Picking a shape with an area held turns that area into it (its bounds; a sphere is the largest that fits in them).
@@ -198,6 +206,7 @@ public sealed class SelOperation : ShaperOperation
             else wire = new SelectionWire(wireShape, b, 1, []);
         }
         catch (OverflowException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
+        if (AreaShapes.HoldsNoCells(wire)) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.sel.no_cells"));
         // box-cap: a shape over a big box is refused before anything counts it; the held selection and shape stay.
         var made = SelectionFactory.TryCreate(wire, out var why, out bool spread, ctx.Language);
         if (made is null) return No(spread ? RefusalCode.TooLarge : RefusalCode.BadArguments, why);
@@ -240,6 +249,8 @@ public sealed class SelOperation : ShaperOperation
             settings = settings with { Section = section };
         }
         ctx.State.Shape = SelectionShape.Curve;
+        // Another shape picked: an outline being drawn is finished, as Choose does.
+        OutlineDraft.Close(ctx.State);
         settings.Keep(ctx.State);
         if (CurveSelections.Held(ctx.State) is { } held)
         {
@@ -278,6 +289,10 @@ public abstract class ResizeOperation : ShaperOperation
     /// selection (<see cref="Server.PlayerShaperState.SetSelection"/>).</summary>
     protected virtual (CellPos? Pos1, CellPos? Pos2)? CornersAfter(Server.PlayerShaperState state, ShaperFace? face, int cells) => null;
 
+    /// <summary>Whether an outline being drawn stays open when this makes it taller or shorter (grow and shrink; a move
+    /// finishes it).</summary>
+    protected virtual bool KeepsOutlineOpen => true;
+
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
@@ -288,6 +303,7 @@ public abstract class ResizeOperation : ShaperOperation
         if (bad) return No(RefusalCode.BadArguments, AllowsAll ? ShaperLocale.In(ctx.Language, "ops.resize.which_way_or_all") : ShaperLocale.In(ctx.Language, "ops.resize.which_way_bad"));
         if (all && !AllowsAll) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.one_way"));
         if (!all && face is null) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.which_way"));
+        var drawing = KeepsOutlineOpen ? OutlineDraft.Open(ctx.State) : null;
         ISelection changed;
         try { changed = Change(s, all ? null : face, n); }
         catch (OverflowException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
@@ -296,8 +312,12 @@ public abstract class ResizeOperation : ShaperOperation
         if (SelectionLimits.TooBig(changed, ctx.Grant, ctx.Language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         if (ctx.ChargeCount(changed) is { } busy) return No(RefusalCode.RateLimited, busy);
         ctx.State.SetSelection(changed, CornersAfter(ctx.State, all ? null : face, n));
-        return SelOperation.Counted(ctx, changed, c =>
-            OperationOutcome.Done($"{Said(ctx.Language, all ? null : face, n)} {ShaperText.Selection(ctx.Language, c, ctx.World.CellSize)}{ShaperText.OverLimit(ctx.Language, c, ctx.Grant)}"));
+        // An outline being drawn made taller or shorter (Shift + wheel) stays open at its new height; its points go back to the
+        // client with the answer, so its ghost and the card keep them.
+        var kept = drawing is null ? null : OutlineDraft.AfterHeight(ctx.State, drawing, all ? null : face, changed);
+        return SelOperation.Counted(ctx, changed, c => OperationOutcome.Done(
+            $"{Said(ctx.Language, all ? null : face, n)} {ShaperText.Selection(ctx.Language, c, ctx.World.CellSize)}{ShaperText.OverLimit(ctx.Language, c, ctx.Grant)}",
+            data: kept is null ? null : PolygonOperation.Data(kept.Points, true, kept.Revision)));
     }
 
     /// <summary>"Grew the selection 5 cells up." / "... 1 cell on all sides.": <paramref name="verb"/> is grew, shrank or
@@ -369,6 +389,9 @@ public sealed class ShiftOperation : ResizeOperation
 
     /// <inheritdoc/>
     protected override ISelection Change(ISelection s, ShaperFace? face, int cells) => s.Shift(face!.Value, cells);
+
+    /// <inheritdoc/>
+    protected override bool KeepsOutlineOpen => false;
 
     /// <inheritdoc/>
     /// <remarks>A moved sphere keeps its centre and edge corners, so the next corner click builds on the same sphere. An

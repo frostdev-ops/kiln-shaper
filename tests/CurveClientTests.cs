@@ -491,7 +491,8 @@ public sealed class CurveClientTests
     public async Task Tab_offers_the_curve_words_and_help_explains_curves()
     {
         Assert.Equal(["clear", "cylinder", "curve"], CommandSuggestions.SelShapes("c"));
-        Assert.Equal(["flat"], CommandSuggestions.CurveSections("F"));
+        Assert.Equal(["flat"], CommandSuggestions.SelOptions("F"));
+        Assert.Equal(["keep"], CommandSuggestions.SelOptions("k"));
         Assert.Equal(["thicker", "thinner"], CommandSuggestions.CurveWords("th"));
         Assert.Contains("radius=", CommandSuggestions.CurveWords("r"));
         Assert.Contains("round", CommandSuggestions.CurveWords("r"));

@@ -74,7 +74,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
 
     private static readonly HelpGroup[] Groups =
     [
-        new("select", ShaperTabs.Select, ["pos1", "pos2", "sel", "curve", "wand", "expand", "contract", "shift"]),
+        new("select", ShaperTabs.Select, ["pos1", "pos2", "sel", "polygon", "curve", "wand", "expand", "contract", "shift"]),
         new("fill", ShaperTabs.Shape, ["set", "replace", "fill", "clearcube", "path", "drain", "sphere", "cyl", "walls", "outline"]),
         new("brushes", ShaperTabs.Brush, ["brush"]),
         new("clipboard", ShaperTabs.Clipboard, ["copy", "paste", "cut", "rotate", "flip", "stack", "move"]),

@@ -242,8 +242,9 @@ internal static class AimRules
         if (ownMarker || kind == AimToolKind.None) return AimMarker.None;
         if (target is not { IsAvailable: true }) return AimMarker.None;
         if (sampling) return AimMarker.SampleReticle;
-        // The area's markers (the corner dot, the next corner's ghost, the outline being drawn) show only with the wand in hand.
-        if (!showArea && kind is AimToolKind.Corners or AimToolKind.Outline) return AimMarker.None;
+        // The area's markers (the corner dot, the next corner's ghost, the outline being drawn, a curve point's dot) show only with
+        // the wand in hand.
+        if (!showArea && kind is AimToolKind.Corners or AimToolKind.Outline or AimToolKind.Curve) return AimMarker.None;
         return kind switch
         {
             // In the air a brush still follows its view ray to the ground (the server's reach): the footprint shows dashed.

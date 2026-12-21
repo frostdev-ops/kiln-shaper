@@ -33,6 +33,8 @@ public sealed class ToolsSelectionDisplayTests
         Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Corners, target, false, false, false, showArea: false));
         Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Corners, target, true, false, false, showArea: false));
         Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Outline, target, false, false, false, showArea: false));
+        Assert.Equal(AimMarker.None, AimRules.Marker(AimToolKind.Curve, target, false, false, false, showArea: false));
+        Assert.Equal(AimMarker.ToolDot, AimRules.Marker(AimToolKind.Curve, target, false, false, false, showArea: true));
         Assert.Equal(AimMarker.AimDot, AimRules.Marker(AimToolKind.Corners, target, false, false, false, showArea: true));
         Assert.Equal(AimMarker.CornerGhost, AimRules.Marker(AimToolKind.Corners, target, true, false, false, showArea: true));
         Assert.Equal(AimMarker.OutlineGhost, AimRules.Marker(AimToolKind.Outline, target, false, false, false, showArea: true));

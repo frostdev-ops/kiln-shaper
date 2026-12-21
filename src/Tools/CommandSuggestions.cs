@@ -80,8 +80,9 @@ public sealed class CommandSuggestions(ShaperServices services, Func<EntityId, b
     /// <summary>s7-curve: <c>//sel</c>'s shape words.</summary>
     public static IReadOnlyList<string> SelShapes(string prefix) => Filter(Operations.SelOperation.Words, prefix);
 
-    /// <summary>s7-curve: a curve's cross-sections, after <c>//sel curve</c>.</summary>
-    public static IReadOnlyList<string> CurveSections(string prefix) => Filter(["round", "flat"], prefix);
+    /// <summary>The word after <c>//sel &lt;shape&gt;</c>: a curve's cross-section (s7-curve, after <c>//sel curve</c>), or
+    /// <c>keep</c> (pick the shape, keep the held area as it is).</summary>
+    public static IReadOnlyList<string> SelOptions(string prefix) => Filter(["round", "flat", "keep"], prefix);
 
     /// <summary>s7-curve: <c>//curve</c>'s actions and settings.</summary>
     public static IReadOnlyList<string> CurveWords(string prefix) =>

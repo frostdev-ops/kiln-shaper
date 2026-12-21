@@ -135,6 +135,24 @@ public static class AreaShapes
         _ => new SelectionWire(SelectionShape.Cuboid, CellBox.FromCorners(a, b), 1, []),
     };
 
+    /// <summary>Whether a shape holds no cells at all. Core's ovals and columns pass through the extreme cell centres of their
+    /// box, so one 2 cells across with another even side misses every cell (2 × 2, 2 × 4, ...). A box or a sphere always holds
+    /// one.</summary>
+    public static bool HoldsNoCells(SelectionWire wire)
+    {
+        // The cell nearest the middle along a side, in the shape's units (0 in the middle, 1 at the outer cell's centre).
+        static double Least(int size) => size <= 1 || size % 2 == 1 ? 0 : 1.0 / (size - 1);
+        var b = wire.Bounds;
+        double x = Least(b.SizeX), y = Least(b.SizeY), z = Least(b.SizeZ);
+        double scale = double.IsFinite(wire.RadiusScale) && wire.RadiusScale > 0 ? wire.RadiusScale : 1;
+        return wire.Shape switch
+        {
+            SelectionShape.Ellipsoid => x * x + y * y + z * z > scale * scale + 1e-12,
+            SelectionShape.Cylinder => x * x + z * z > 1 + 1e-12,
+            _ => false,
+        };
+    }
+
     /// <summary>Where the sphere's edge corner goes when a new centre is set while both corners are there: it moves along, so
     /// the sphere keeps its radius (left click moves a sphere, right click sizes it).</summary>
     public static CellPos? EdgeAfterNewCentre(CellPos? oldCentre, CellPos? edge, CellPos newCentre)
@@ -156,9 +174,11 @@ public static class AreaShapes
     public const int MaxOutlinePoints = 64;
 
     /// <summary>The outline through <paramref name="points"/> on the wire: their x/z corners, as tall as the points reach (from the
-    /// lowest point's cell to the highest's, both included). Null with fewer than <see cref="MinOutlinePoints"/>.</summary>
+    /// lowest point's cell to the highest's, both included), with <paramref name="below"/> more cells under it and
+    /// <paramref name="above"/> more on top (negative: fewer; never under one cell tall). Null with fewer than
+    /// <see cref="MinOutlinePoints"/>.</summary>
     /// <exception cref="OverflowException">It reaches past the edge of the world.</exception>
-    public static SelectionWire? OutlineWire(IReadOnlyList<CellPos> points)
+    public static SelectionWire? OutlineWire(IReadOnlyList<CellPos> points, int below = 0, int above = 0)
     {
         if (points.Count < MinOutlinePoints) return null;
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
@@ -171,7 +191,9 @@ public static class AreaShapes
             minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z);
             corners[i] = (p.X, p.Z);
         }
-        var box = new CellBox(minX, minY, minZ, checked(maxX - minX + 1), checked(maxY - minY + 1), checked(maxZ - minZ + 1));
+        long low = (long)minY - below, high = Math.Max(low, (long)maxY + above);
+        var box = new CellBox(minX, checked((int)low), minZ, checked(maxX - minX + 1), checked((int)(high - low + 1)), checked(maxZ - minZ + 1));
+        _ = checked(box.Y + box.SizeY);
         return new SelectionWire(SelectionShape.PolygonPrism, box, 1, corners);
     }
 
@@ -213,10 +235,13 @@ public static class AreaShapes
 }
 
 /// <summary>The outline a player is drawing (kept for the session in <see cref="Server.PlayerShaperState.Extra"/>): its points in
-/// order, and the selection revision it last made, so an outline grown, moved or replaced since is finished.</summary>
+/// order, and the selection revision it last made, so an outline moved, widened or replaced since is finished. Making it taller
+/// or shorter keeps it open (<see cref="AfterHeight"/>).</summary>
 /// <param name="Points">The points so far.</param>
 /// <param name="Revision">The player's selection revision after this outline's last change.</param>
-public sealed record OutlineDraft(IReadOnlyList<CellPos> Points, uint Revision)
+/// <param name="Below">Cells added under the lowest point (negative: taken off).</param>
+/// <param name="Above">Cells added over the highest point (negative: taken off).</param>
+public sealed record OutlineDraft(IReadOnlyList<CellPos> Points, uint Revision, int Below = 0, int Above = 0)
 {
     /// <summary>The key in <see cref="Server.PlayerShaperState.Extra"/>.</summary>
     public const string Key = "area.outline";
@@ -227,4 +252,26 @@ public sealed record OutlineDraft(IReadOnlyList<CellPos> Points, uint Revision)
 
     /// <summary>Finishes the outline being drawn (the next point starts a new one).</summary>
     public static void Close(Server.PlayerShaperState state) => state.Extra.Remove(Key);
+
+    /// <summary>The outline being drawn was made taller or shorter (<paramref name="changed"/>, grown or shrunk up or down): it
+    /// stays open with that height, so the next point keeps it. Null when the change was anything else (the outline is
+    /// finished).</summary>
+    public static OutlineDraft? AfterHeight(Server.PlayerShaperState state, OutlineDraft draft, ShaperFace? face, ISelection changed)
+    {
+        if (face is not (ShaperFace.Up or ShaperFace.Down) || changed.Shape != SelectionShape.PolygonPrism ||
+            draft.Points.Count < AreaShapes.MinOutlinePoints)
+            return null;
+        long low = long.MaxValue, high = long.MinValue;
+        foreach (var p in draft.Points)
+        {
+            low = Math.Min(low, p.Y);
+            high = Math.Max(high, p.Y);
+        }
+        var b = changed.Bounds;
+        long below = low - b.Y, above = (long)b.Y + b.SizeY - 1 - high;
+        if (below is < int.MinValue or > int.MaxValue || above is < int.MinValue or > int.MaxValue) return null;
+        var kept = draft with { Revision = state.Revision, Below = (int)below, Above = (int)above };
+        state.Extra[Key] = kept;
+        return kept;
+    }
 }

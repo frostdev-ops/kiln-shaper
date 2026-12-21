@@ -139,6 +139,69 @@ public sealed class AreaShapeTests
         Assert.Equal(SelectionShape.Ellipsoid, State.Selection!.Shape);
     }
 
+    [Fact]
+    public async Task With_the_sphere_picked_and_another_area_kept_the_next_click_starts_a_new_sphere()
+    {
+        // A box held, the sphere picked for the next areas: its corners aren't a centre and an edge, so the next left click is
+        // the new centre (not a sphere as big as the box's diagonal).
+        await f.Select(0, 0, 0, 8, 8, 8);
+        Assert.True((await Run("sel", "sphere", "keep")).Ok);
+        Assert.IsType<CuboidSelection>(State.Selection);
+        Assert.Equal(((CellPos?)null, (CellPos?)null), (State.Pos1, State.Pos2));
+        var centre = await Run("pos1", "20,0,0");
+        Assert.Contains("Now right click a point on the edge.", centre.Text);
+        Assert.Null(State.Selection);
+        Assert.True((await Run("pos2", "23,4,0")).Ok);
+        Assert.Equal((new CellPos(20, 0, 0), 5d), Ball(State.Selection!.ToWire()));
+        // grown on one side it is an oval, not a sphere: the next click starts a new sphere again
+        Assert.True((await Run("expand", "2", "up")).Ok);
+        Assert.Equal(((CellPos?)null, (CellPos?)null), (State.Pos1, State.Pos2));
+        Assert.True((await Run("pos1", "40,0,0")).Ok);
+        Assert.Equal(((CellPos?)new CellPos(40, 0, 0), (CellPos?)null), (State.Pos1, State.Pos2));
+        // grown on all sides it is still a sphere around the same centre: a new centre keeps its size
+        Assert.True((await Run("pos2", "42,0,0")).Ok);
+        Assert.True((await Run("expand", "1", "all")).Ok);
+        Assert.Equal((new CellPos(40, 0, 0), 3d), Ball(State.Selection!.ToWire()));
+        Assert.Equal((new CellPos(40, 0, 0), new CellPos(43, 0, 0)), (State.Pos1, State.Pos2));
+        Assert.True((await Run("pos1", "50,0,0")).Ok);
+        Assert.Equal((new CellPos(50, 0, 0), 3d), Ball(State.Selection!.ToWire()));
+    }
+
+    [Fact]
+    public void Only_ovals_and_columns_with_a_side_of_two_and_another_even_side_hold_no_cells()
+    {
+        // The rule against core's own count, for every size up to 6 a side.
+        for (int x = 1; x <= 6; x++)
+            for (int y = 1; y <= 6; y++)
+                for (int z = 1; z <= 6; z++)
+                    foreach (var shape in new[] { SelectionShape.Ellipsoid, SelectionShape.Cylinder })
+                    {
+                        var wire = new SelectionWire(shape, new CellBox(0, 0, 0, x, y, z), 1, []);
+                        long cells = SelectionFactory.TryCreate(wire, out _)!.CellCount;
+                        Assert.True(AreaShapes.HoldsNoCells(wire) == (cells == 0), $"{shape} {x}×{y}×{z}: {cells} cells");
+                    }
+        Assert.False(AreaShapes.HoldsNoCells(AreaShapes.SphereWire(new CellPos(0, 0, 0), 2.5)));
+        Assert.False(AreaShapes.HoldsNoCells(AreaShapes.SphereWire(new CellPos(0, 0, 0), 0)));
+    }
+
+    [Fact]
+    public async Task An_oval_or_column_that_would_hold_no_cells_is_a_box_for_now()
+    {
+        Assert.True((await Run("sel", "cylinder")).Ok);
+        Assert.True((await Run("pos1", "0,0,0")).Ok);
+        var r = await Run("pos2", "1,5,1");
+        Assert.True(r.Ok, r.Text);
+        Assert.Contains("That shape would hold no cells. Make it at least 3 cells across. The area is a box for now, not a round column.", r.Text);
+        Assert.IsType<CuboidSelection>(State.Selection);
+        Assert.True((await Run("pos2", "2,5,2")).Ok);
+        Assert.Equal(SelectionShape.Cylinder, State.Selection!.Shape);
+        // a held box that thin isn't turned into one either: the box stays
+        await f.Select(0, 0, 0, 1, 1, 1);
+        var convert = await Run("sel", "ellipsoid");
+        Assert.Equal(RefusalCode.BadArguments, convert.Code);
+        Assert.IsType<CuboidSelection>(State.Selection);
+    }
+
     // ---- the outline ----
 
     [Fact]
@@ -198,6 +261,37 @@ public sealed class AreaShapeTests
     }
 
     [Fact]
+    public async Task An_outline_made_taller_or_shorter_while_drawn_stays_open_and_a_move_finishes_it()
+    {
+        Assert.True((await Run("sel", "outline")).Ok);
+        await Run("pos1", "0,0,0");
+        await Run("pos1", "8,0,0");
+        await Run("pos1", "8,0,8");
+        Assert.Equal(1, State.Selection!.Bounds.SizeY);
+        var taller = await Run("expand", "2", "up");
+        Assert.True(taller.Ok, taller.Text);
+        Assert.Equal(3, State.Selection!.Bounds.SizeY);
+        // the points go back to the client with the answer, still being drawn
+        Assert.Equal("0,0,0;8,0,0;8,0,8", Points(taller));
+        Assert.True(Open(taller));
+        Assert.Equal(State.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture), taller.Data!.Get(PolygonOperation.RevisionKey));
+        // the next point keeps the height
+        var fourth = await Run("pos1", "0,0,8");
+        Assert.Equal("0,0,0;8,0,0;8,0,8;0,0,8", Points(fourth));
+        Assert.Equal(new CellBox(0, 0, 0, 9, 3, 9), State.Selection!.Bounds);
+        Assert.True((await Run("contract", "1", "up")).Ok);
+        Assert.True((await Run("expand", "1", "down")).Ok);
+        Assert.Equal("0,0,0;8,0,0;8,0,8", Points(await Run("polygon", "undo")));
+        Assert.Equal(new CellBox(0, -1, 0, 9, 3, 9), State.Selection!.Bounds);
+        // a move finishes it: the next point starts a new outline
+        var moved = await Run("shift", "1", "east");
+        Assert.True(moved.Ok, moved.Text);
+        Assert.Equal("-", Points(moved));
+        Assert.Null(OutlineDraft.Open(State));
+        Assert.Equal("5,5,5", Points(await Run("pos1", "5,5,5")));
+    }
+
+    [Fact]
     public async Task Clearing_or_picking_another_shape_ends_the_outline_being_drawn()
     {
         Assert.True((await Run("sel", "outline")).Ok);
@@ -210,6 +304,13 @@ public sealed class AreaShapeTests
         Assert.True((await Run("sel", "box", "keep")).Ok);
         Assert.Null(OutlineDraft.Open(State));
         Assert.Equal(AreaForm.Box, State.Area);
+        // curve mode too
+        Assert.True((await Run("sel", "outline")).Ok);
+        await Run("pos1", "0,0,0");
+        Assert.NotNull(OutlineDraft.Open(State));
+        Assert.True((await Run("sel", "curve")).Ok);
+        Assert.Null(OutlineDraft.Open(State));
+        Assert.Equal(AreaForm.Curve, State.Area);
     }
 
     // ---- the client ----
@@ -350,6 +451,35 @@ public sealed class AreaShapeTests
         await session.Settle();
         Assert.False(feature.View.Drawing);
         Assert.Empty(feature.View.Points);
+    }
+
+    [Fact]
+    public async Task The_client_drops_an_outline_another_change_finished_and_keeps_one_made_taller()
+    {
+        var session = new AreaSession(f);
+        using var feature = new AreaShapeClientFeature(session, () => true, _ => { }, _ => { });
+        session.Send("sel", new ShaperArgs().Set("shape", "outline"));
+        foreach (var p in new[] { "0,0,0", "8,0,0", "8,0,8" }) session.Send("polygon", new ShaperArgs().Set("pos", p));
+        await session.Settle();
+        Assert.True(feature.View.Drawing);
+        Assert.Equal(3, feature.View.Points.Length);
+        // made taller (the card's Grow up, a typed //expand): still drawing, the points stay
+        session.Send("expand", new ShaperArgs().Set("cells", 2).Set("face", "up"));
+        await session.Settle();
+        Assert.True(feature.View.Drawing);
+        Assert.Equal(3, feature.View.Points.Length);
+        Assert.Equal(session.Selection.Revision, feature.View.Revision);
+        // moved: the server finished it, so the ghost and the card let the points go
+        session.Send("shift", new ShaperArgs().Set("cells", 1).Set("face", "east"));
+        await session.Settle();
+        Assert.False(feature.View.Drawing);
+        Assert.Empty(feature.View.Points);
+        Assert.Equal(AreaForm.Outline, feature.View.Chosen);
+        // an answer that arrives after a later one changes nothing
+        CellPos[] two = [new(0, 0, 0), new(4, 0, 0)], three = [new(0, 0, 0), new(4, 0, 0), new(4, 0, 4)];
+        session.Hear(900, "polygon", OperationOutcome.Done("", data: PolygonOperation.Data(three, true, session.Selection.Revision + 2)));
+        session.Hear(901, "polygon", OperationOutcome.Done("", data: PolygonOperation.Data(two, true, session.Selection.Revision + 1)));
+        Assert.Equal(three, feature.View.Points);
     }
 
     // ---- the card's guide ----

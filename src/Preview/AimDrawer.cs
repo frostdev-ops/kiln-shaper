@@ -244,8 +244,22 @@ internal sealed class AimDrawer
         switch (wire.Shape)
         {
             case SelectionShape.Ellipsoid:
+            {
+                // A sphere's radius can be less than its box (radius 2.5 in a 7-cell cube): its rings are drawn at its radius,
+                // plus the half cell its outer cells reach past their centres, as the ghost was.
+                double scale = double.IsFinite(wire.RadiusScale) && wire.RadiusScale is > 0 and < 1 ? wire.RadiusScale : 1;
+                if (scale < 1)
+                {
+                    var b = wire.Bounds;
+                    double hx = ((b.SizeX - 1) / 2.0 * scale + .5) * g.CellSize, hy = ((b.SizeY - 1) / 2.0 * scale + .5) * g.CellSize,
+                        hz = ((b.SizeZ - 1) / 2.0 * scale + .5) * g.CellSize;
+                    double cx = (min.X + max.X) / 2, cy = (min.Y + max.Y) / 2, cz = (min.Z + max.Z) / 2;
+                    min = new WorldPosition(cx - hx, cy - hy, cz - hz);
+                    max = new WorldPosition(cx + hx, cy + hy, cz + hz);
+                }
                 Shape(w, cylinder: false, min, max, colour, thickness);
                 break;
+            }
             case SelectionShape.Cylinder:
                 Shape(w, cylinder: true, min, max, colour, thickness);
                 break;

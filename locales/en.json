@@ -965,7 +965,6 @@
       // {0} the tool's name, {1} points placed
       "summary_one": "{0} · {1} point",
       "summary_other": "{0} · {1} points",
-      "click_hint": "Left click: add a point · Right click: finish",
       // the hint row: a word or two each
       "hints": {
         "add_point": "Add point",
@@ -974,7 +973,8 @@
         "height": "Height"
       },
       "none_to_remove": "There is no point to remove.",
-      "start_first": "Left click to place the first point.",
+      // {0} the left button in the player's words (panel.area.guide.left, or their own key)
+      "start_first": "{0} to place the first point.",
       "one_more": "One more point makes an outline.",
       // {0} points still needed
       "more": "{0} more points make an outline."
@@ -1375,7 +1375,7 @@
       // {0} the topic, {1} this page, {2} pages, {3} the page's lines, {4} chat.help.next_* (with a space before it) or nothing
       "page": "Kiln Shaper help - {0} ({1}/{2}): {3}{4} Every /sh action also works as //action.",
       "no_actions": "There are no actions to show.",
-      "area": "Area shapes: //sel box, sphere, ellipsoid, cylinder or outline picks what your clicks make; with an area held it changes that area's shape (add keep to leave it as it is). Box, ellipsoid and cylinder: left click one corner, right click the opposite one (or //pos1 and //pos2). Sphere: left click the centre, right click a point on its edge; the radius is the distance between them. Outline: left click each corner, then right click (or //polygon finish) to end it; Shift + left click (or //polygon undo) removes the last point. It is as tall as the points reach; Shift + wheel makes it taller.",
+      "area": "Area shapes: //sel box, sphere, ellipsoid, cylinder or outline picks what your clicks make; with an area held it changes that area's shape (add keep to leave it as it is). Box, ellipsoid and cylinder: left click one corner, right click the opposite one (or //pos1 and //pos2). Sphere: left click the centre, right click a point on its edge; the radius is the distance between them. Outline: left click each corner, then right click (or //polygon finish) to end it; Shift + left click (or //polygon undo) removes the last point. It is as tall as the points reach; Shift + wheel makes it taller or shorter.",
       "curve": "A Curve selection bends through points you place: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it freehand. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and Blueprint save all work on it.",
       "brush": "//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to apply one dab there at once.",
       "wand": "//wand gives you a Shaper Wand (left click: corner 1, right click: corner 2, Shift+wheel: grow or shrink). You can also use /sh wand [mode|off] as an alternate, or //wand mode / /sh wand mode to turn Shaper mode on directly (use off to turn it off).",
@@ -2057,6 +2057,8 @@
       "cleared": "Selection cleared.",
       // box, sphere, ellipsoid, cylinder, outline, curve, clear and keep are words players type: keep them
       "pick_shape": "Pick a shape: box, sphere, ellipsoid, cylinder, outline or curve. Or say clear.",
+      // an oval or column 2 cells across misses every cell
+      "no_cells": "That shape would hold no cells. Make it at least 3 cells across.",
       // {0} ops.words.shape_name.*
       "shape_not_ready": "{0} selections aren't ready yet.",
       // what the clicks make now

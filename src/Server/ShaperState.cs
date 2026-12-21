@@ -164,39 +164,48 @@ public sealed class PlayerShaperState
         if (a is not { } p || b is not { } q) return null;
         try
         {
-            if (AreaShapes.FromCorners(Area) && Area != AreaForm.Box &&
-                SelectionFactory.TryCreate(AreaShapes.CornerWire(Area, p, q), out _) is { } shaped)
+            if (AreaShapes.FromCorners(Area) && Area != AreaForm.Box && AreaShapes.CornerWire(Area, p, q) is var wire &&
+                !AreaShapes.HoldsNoCells(wire) && SelectionFactory.TryCreate(wire, out _) is { } shaped)
                 return shaped;
         }
         catch (OverflowException) { }
         return CuboidSelection.Between(p, q);
     }
 
-    /// <summary>Replaces the selection (an expand, a shift, a sphere from the panel). The corners follow it: a box's and a
-    /// fitted shape's are its bounds' corners, a sphere's (while <see cref="Area"/> is a sphere) its centre and a cell on its
-    /// edge, an outline has none (its points are its own); a curve's stay as they were. <paramref name="corners"/> sets them
-    /// exactly instead (a shift moves them along).</summary>
+    /// <summary>Replaces the selection (an expand, a shift, a sphere from the panel). The corners follow it
+    /// (<see cref="CornersOf"/>); <paramref name="corners"/> sets them exactly instead (a shift moves them along).</summary>
     public void SetSelection(ISelection? selection, (CellPos? Pos1, CellPos? Pos2)? corners = null)
     {
         Selection = selection;
-        if (corners is { } given) (Pos1, Pos2) = given;
-        else if (selection is null) Pos1 = Pos2 = null;
-        else if (selection.Shape == SelectionShape.PolygonPrism) Pos1 = Pos2 = null;
-        else if (selection.Shape != SelectionShape.Curve)
-        {
-            var b = selection.Bounds;
-            if (Area == AreaForm.Sphere && AreaShapes.SphereOf(selection.ToWire()) is var (centre, radius))
-            {
-                Pos1 = centre;
-                Pos2 = new CellPos(centre.X + (int)Math.Floor(radius), centre.Y, centre.Z);
-            }
-            else
-            {
-                Pos1 = b.Min;
-                Pos2 = new CellPos(b.End.X - 1, b.End.Y - 1, b.End.Z - 1);
-            }
-        }
+        (Pos1, Pos2) = corners ?? CornersOf(selection);
         Revision++;
+    }
+
+    /// <summary>Another shape was picked and the held area stays (<c>sel &lt;shape&gt; keep</c>, an outline picked): the corners
+    /// become the held area's corners for that shape (<see cref="CornersOf"/>), so the next click builds on what the player
+    /// sees. No change, no new revision.</summary>
+    public void FitCorners()
+    {
+        if (Selection is null) return;
+        var corners = CornersOf(Selection);
+        if (corners == (Pos1, Pos2)) return;
+        (Pos1, Pos2) = corners;
+        Revision++;
+    }
+
+    // The corners of a held selection for the chosen shape: a box's and a fitted shape's are its bounds' corners; while a sphere
+    // is chosen, a sphere's are its centre and a cell on its edge, and any other area has none (the next click starts a new
+    // sphere, as the guide says); an outline has none (its points are its own); a curve's stay as they were.
+    private (CellPos? Pos1, CellPos? Pos2) CornersOf(ISelection? selection)
+    {
+        if (selection is null || selection.Shape == SelectionShape.PolygonPrism) return (null, null);
+        if (selection.Shape == SelectionShape.Curve) return (Pos1, Pos2);
+        if (Area == AreaForm.Sphere)
+            return AreaShapes.SphereOf(selection.ToWire()) is { } sphere
+                ? (sphere.Centre, new CellPos(sphere.Centre.X + (int)Math.Floor(sphere.Radius), sphere.Centre.Y, sphere.Centre.Z))
+                : (null, null);
+        var b = selection.Bounds;
+        return (b.Min, new CellPos(b.End.X - 1, b.End.Y - 1, b.End.Z - 1));
     }
 
     /// <summary>Drops the corners and the selection.</summary>

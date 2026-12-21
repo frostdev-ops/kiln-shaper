@@ -27,6 +27,10 @@ public sealed class PolygonOperation : ShaperOperation
     /// <summary>Answer data: "1" while the outline is being drawn, "0" once it is finished or dropped.</summary>
     public const string OpenKey = "open";
 
+    /// <summary>Answer data: the player's selection revision these points go with. Any later change to the area finishes the
+    /// outline unless the server answers with its points again (the client drops a drawing older than its area).</summary>
+    public const string RevisionKey = "rev";
+
     /// <inheritdoc/>
     public override string Id => "polygon";
 
@@ -89,12 +93,12 @@ public sealed class PolygonOperation : ShaperOperation
         var draft = OutlineDraft.Open(state);
         var points = draft?.Points.ToList() ?? [];
         if (points.Count >= AreaShapes.MinOutlinePoints && points[0] == cell) return Finish(ctx);
-        if (points.Count > 0 && points[^1] == cell)
-            return Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.already_there"), points, true));
+        if (draft is not null && points.Count > 0 && points[^1] == cell)
+            return Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.already_there"), points, true, draft.Revision));
         if (points.Count >= AreaShapes.MaxOutlinePoints)
             return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.polygon.max_points", AreaShapes.MaxOutlinePoints));
         points.Add(cell);
-        return Apply(ctx, points, ShaperLocale.In(ctx.Language, "ops.polygon.added", points.Count, ShaperText.Cell(cell)));
+        return Apply(ctx, points, draft, ShaperLocale.In(ctx.Language, "ops.polygon.added", points.Count, ShaperText.Cell(cell)));
     }
 
     /// <summary>Removes the last point of the outline being drawn.</summary>
@@ -103,7 +107,7 @@ public sealed class PolygonOperation : ShaperOperation
         if (OutlineDraft.Open(ctx.State) is not { Points.Count: > 0 } draft)
             return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.polygon.nothing_to_undo"));
         var points = draft.Points.Take(draft.Points.Count - 1).ToList();
-        return Apply(ctx, points, points.Count == 0 ? ShaperLocale.In(ctx.Language, "ops.polygon.removed_all") : ShaperLocale.In(ctx.Language, "ops.polygon.removed"));
+        return Apply(ctx, points, draft, points.Count == 0 ? ShaperLocale.In(ctx.Language, "ops.polygon.removed_all") : ShaperLocale.In(ctx.Language, "ops.polygon.removed"));
     }
 
     /// <summary>Finishes the outline being drawn: it stays the area, and the next point starts a new one. Fewer than three
@@ -113,7 +117,7 @@ public sealed class PolygonOperation : ShaperOperation
         var state = ctx.State;
         if (OutlineDraft.Open(state) is not { } draft)
             return state.Selection is { Shape: SelectionShape.PolygonPrism }
-                ? Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.already_finished"), [], false))
+                ? Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.already_finished"), [], false, state.Revision))
                 : No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.polygon.no_points"));
         int missing = AreaShapes.MinOutlinePoints - draft.Points.Count;
         if (missing > 0)
@@ -122,24 +126,27 @@ public sealed class PolygonOperation : ShaperOperation
         if (state.Selection is not { Shape: SelectionShape.PolygonPrism } made)
             return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.polygon.in_line"));
         OutlineDraft.Close(state);
+        uint revision = state.Revision;
         return SelOperation.Counted(ctx, made, s => Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.finished",
-            ShaperText.Selection(ctx.Language, s, ctx.World.CellSize)), [], false));
+            ShaperText.Selection(ctx.Language, s, ctx.World.CellSize)), [], false, revision));
     }
 
     /// <summary>Drops the outline being drawn (and the area it made).</summary>
     public static Task<OperationOutcome> Clear(OperationContext ctx)
     {
         var state = ctx.State;
-        if (OutlineDraft.Open(state) is null) return Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.nothing_to_clear"), [], false));
+        if (OutlineDraft.Open(state) is null)
+            return Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.nothing_to_clear"), [], false, state.Revision));
         OutlineDraft.Close(state);
         state.ClearSelection();
         state.Area = AreaForm.Outline;
-        return Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.cleared"), [], false));
+        return Task.FromResult(Answer(ctx, ShaperLocale.In(ctx.Language, "ops.polygon.cleared"), [], false, state.Revision));
     }
 
     // The outline through the points becomes the area: none with one or two points (the held area goes at the first point), the
-    // outline from three. A shape far over the player's limit is refused and nothing changes.
-    private static Task<OperationOutcome> Apply(OperationContext ctx, List<CellPos> points, string said)
+    // outline from three, at the height the drawing was given (OutlineDraft.AfterHeight). A shape far over the player's limit is
+    // refused and nothing changes.
+    private static Task<OperationOutcome> Apply(OperationContext ctx, List<CellPos> points, OutlineDraft? draft, string said)
     {
         var state = ctx.State;
         ISelection? made = null;
@@ -150,7 +157,7 @@ public sealed class PolygonOperation : ShaperOperation
         else
         {
             SelectionWire? wire;
-            try { wire = AreaShapes.OutlineWire(points); }
+            try { wire = AreaShapes.OutlineWire(points, draft?.Below ?? 0, draft?.Above ?? 0); }
             catch (OverflowException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
             made = wire is null ? null : SelectionFactory.TryCreate(wire, out _, out _, ctx.Language);
             // Points in a line enclose nothing: they stay, and the next point off the line makes the area.
@@ -163,12 +170,13 @@ public sealed class PolygonOperation : ShaperOperation
         }
         state.Area = AreaForm.Outline;
         state.SetSelection(made);
+        uint revision = state.Revision;
         if (points.Count == 0) OutlineDraft.Close(state);
-        else state.Extra[OutlineDraft.Key] = new OutlineDraft(points.ToArray(), state.Revision);
+        else state.Extra[OutlineDraft.Key] = new OutlineDraft(points.ToArray(), revision, draft?.Below ?? 0, draft?.Above ?? 0);
         bool open = points.Count > 0;
-        if (made is null) return Task.FromResult(Answer(ctx, notYet is null ? said : said + " " + notYet, points, open));
+        if (made is null) return Task.FromResult(Answer(ctx, notYet is null ? said : said + " " + notYet, points, open, revision));
         return SelOperation.Counted(ctx, made, s => Answer(ctx, said + " " + ShaperText.Selection(ctx.Language, s, ctx.World.CellSize) + " " +
-            ShaperLocale.In(ctx.Language, "ops.polygon.finish_how") + ShaperText.OverLimit(ctx.Language, s, ctx.Grant), points, open));
+            ShaperLocale.In(ctx.Language, "ops.polygon.finish_how") + ShaperText.OverLimit(ctx.Language, s, ctx.Grant), points, open, revision));
     }
 
     private static OperationOutcome Status(OperationContext ctx)
@@ -177,18 +185,20 @@ public sealed class PolygonOperation : ShaperOperation
         var points = draft?.Points ?? [];
         string text = points.Count == 0 ? ShaperLocale.In(ctx.Language, "ops.polygon.status_none")
             : ShaperLocale.In(ctx.Language, "ops.polygon.status", points.Count);
-        return Answer(ctx, text, points, points.Count > 0);
+        return Answer(ctx, text, points, points.Count > 0, ctx.State.Revision);
     }
 
-    /// <summary>An answer that also hands the outline's points to the player's client (<see cref="ClientCommand"/>).</summary>
-    internal static OperationOutcome Answer(OperationContext ctx, string text, IReadOnlyList<CellPos> points, bool open)
-    {
-        var data = new ShaperArgs()
-            .Set(ClientCommand.Key, ClientOp)
-            .Set(PointsKey, AreaShapes.FormatPoints(points))
-            .Set(OpenKey, open ? "1" : "0");
-        return OperationOutcome.Done(text, data: data);
-    }
+    /// <summary>An answer that also hands the outline's points to the player's client (<see cref="ClientCommand"/>), with the
+    /// selection <paramref name="revision"/> they go with.</summary>
+    internal static OperationOutcome Answer(OperationContext ctx, string text, IReadOnlyList<CellPos> points, bool open, uint revision) =>
+        OperationOutcome.Done(text, data: Data(points, open, revision));
+
+    /// <summary>The answer data that hands an outline's points to the player's client.</summary>
+    internal static ShaperArgs Data(IReadOnlyList<CellPos> points, bool open, uint revision) => new ShaperArgs()
+        .Set(ClientCommand.Key, ClientOp)
+        .Set(PointsKey, AreaShapes.FormatPoints(points))
+        .Set(OpenKey, open ? "1" : "0")
+        .Set(RevisionKey, revision.ToString(CultureInfo.InvariantCulture));
 
     // A cell from pos=, or the positional words from index on (three whole numbers or one x,y,z word).
     private static CellPos? CellAfter(ShaperArgs args, int start, out bool bad)

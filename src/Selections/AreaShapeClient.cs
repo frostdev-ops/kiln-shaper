@@ -1,3 +1,4 @@
+using System.Globalization;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Operations;
@@ -10,7 +11,8 @@ namespace KilnShaper.Selections;
 /// <param name="Chosen">The shape new areas take (the server's <c>PlayerShaperState.Area</c>).</param>
 /// <param name="Points">The outline being drawn, its points in order (empty: none).</param>
 /// <param name="Drawing">An outline is being drawn (its next point adds to it).</param>
-public sealed record AreaView(AreaForm Chosen, CellPos[] Points, bool Drawing)
+/// <param name="Revision">The selection revision the outline's points go with (0: not known).</param>
+public sealed record AreaView(AreaForm Chosen, CellPos[] Points, bool Drawing, uint Revision = 0)
 {
     /// <summary>Box corners, nothing drawn: a new session's.</summary>
     public static AreaView Default { get; } = new(AreaForm.Box, [], false);
@@ -79,13 +81,9 @@ public sealed class AreaShapeClientFeature : IShaperClientFeature
     public void Deselect() { }
 
     /// <inheritdoc/>
-    /// <remarks>Outline answers are this feature's. A shape change (<c>sel</c>) is noted and left to curve mode's feature, which
-    /// answers every <c>sel</c>.</remarks>
-    public bool TryCommand(string op, ShaperArgs args)
-    {
-        Apply(op, args);
-        return op == PolygonOperation.ClientOp;
-    }
+    /// <remarks>Outline answers are this feature's (it takes them, like every answer, as they arrive: <see cref="Answered"/>). A
+    /// shape change (<c>sel</c>) is left to curve mode's feature, which answers every <c>sel</c>.</remarks>
+    public bool TryCommand(string op, ShaperArgs args) => op == PolygonOperation.ClientOp;
 
     /// <summary>Takes a shape change or an outline answer the server handed this client.</summary>
     internal void Apply(string op, ShaperArgs args)
@@ -95,33 +93,56 @@ public sealed class AreaShapeClientFeature : IShaperClientFeature
             if (AreaShapes.Parse(args.NamedOr("shape", 0)) is { } shape) view = new AreaView(shape, [], false);
         }
         else if (op == PolygonOperation.ClientOp && AreaShapes.TryParsePoints(args.Get(PolygonOperation.PointsKey), out var points))
-            view = new AreaView(AreaForm.Outline, points, args.Get(PolygonOperation.OpenKey) == "1" && points.Length > 0);
+        {
+            uint revision = uint.TryParse(args.Get(PolygonOperation.RevisionKey), NumberStyles.None, CultureInfo.InvariantCulture, out uint r) ? r : 0;
+            // An answer that arrives after a later one (counting a big outline takes a moment) changes nothing.
+            if (view is { Chosen: AreaForm.Outline, Revision: not 0 and var seen } && Later(seen, revision)) return;
+            view = new AreaView(AreaForm.Outline, points, args.Get(PolygonOperation.OpenKey) == "1" && points.Length > 0, revision);
+        }
+    }
+
+    // Whether revision a comes after b (0: not known; they wrap, as the selection's do).
+    private static bool Later(uint a, uint b) => b != 0 && unchecked(a - b) is > 0 and < 1_000_000u;
+
+    // The area changed after the outline's last answer and nothing this feature sent is still on its way: something else (a typed
+    // //shift, the card's Move, a paste) finished the outline on the server, so its points leave the ghost and the card.
+    private void DropStaleDrawing()
+    {
+        var v = view;
+        if (v.Drawing && sent.Count == 0 && Later(session.Selection.Revision, v.Revision)) view = v with { Points = [], Drawing = false };
     }
 
     private void Answered(ShaperResult r)
     {
+        bool mine = sent.Remove(r.Id);
+        bool loud = mine && !quiet.Remove(r.Id);
         // Every answer the server hands the client (typed commands too) says the shape: the panel's tiles and //sel alike.
         if (r.Ok && r.Data?.Get(ClientCommand.Key) is { Length: > 0 } && ClientCommand.IsForward(r.Data, out var op, out var args)) Apply(op, args);
-        if (!sent.Remove(r.Id)) return;
-        if (!quiet.Remove(r.Id) && !string.IsNullOrWhiteSpace(r.Text)) info(r.Text);
+        DropStaleDrawing();
+        if (loud && !string.IsNullOrWhiteSpace(r.Text)) info(r.Text);
     }
 
     private void Refused(ShaperRefusal r)
     {
         quiet.Remove(r.Id);
         if (sent.Remove(r.Id) && !string.IsNullOrWhiteSpace(r.Text)) warn(r.Text);
+        DropStaleDrawing();
     }
 
     private void GrantChanged(ShaperGrant grant)
     {
-        // A new session (or none): the server starts with boxes again.
-        if (!session.Connected) view = AreaView.Default;
+        // A new session (or none): the server starts with boxes again, and no answer to this one will come.
+        if (session.Connected) return;
+        view = AreaView.Default;
+        sent.Clear();
+        quiet.Clear();
     }
 
     private void SelectionChanged(ShaperSelectionState s)
     {
         // A curve made some other way (a typed //curve add) is curve mode.
         if (s.Selection?.Shape == SelectionShape.Curve && view.Chosen != AreaForm.Curve) view = new AreaView(AreaForm.Curve, [], false);
+        else DropStaleDrawing();
     }
 
     private void Sent(uint id, bool quietResult)
@@ -178,7 +199,8 @@ public sealed class OutlineTool : IShaperTool
         : Name;
 
     /// <inheritdoc/>
-    public string ClickHint => ShaperLocale.Get("tools.outline.click_hint");
+    /// <remarks>The player's own buttons, as the Area card's guide says them.</remarks>
+    public string ClickHint => AreaGuide.Strip(AreaForm.Outline);
 
     /// <inheritdoc/>
     public IReadOnlyList<ShaperHint> Hints =>
@@ -208,7 +230,7 @@ public sealed class OutlineTool : IShaperTool
         {
             // Nothing being drawn: say how to start (a finished outline stays; the server says so).
             if (session.Selection.Selection?.Shape == SelectionShape.PolygonPrism) Send(Act("finish"), quiet: false);
-            else say(ShaperLocale.Get("tools.outline.start_first"));
+            else say(ShaperLocale.Get("tools.outline.start_first", AreaGuide.Left));
             return true;
         }
         int missing = AreaShapes.MinOutlinePoints - v.Points.Length;
