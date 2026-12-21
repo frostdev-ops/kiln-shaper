@@ -21,6 +21,10 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - New: a side panel at the edge of the screen in Shaper mode. Its Terrain tab has the ground brushes (Raise, Dig, Smooth, Level, Paint, Swap material) and the area tools, with their Size and Strength, materials, the eyedropper, and Undo and Redo. Its Blueprints tab shows your saved blueprints: click one to place it. It uses the tool ring's names, and a pick on either one shows on the other.
 - The side panel never takes the mouse while you play. Press F2 to use it, and F2, Esc or the mouse's Back button to go back (change the key on Kiln's Keys page). With a Shaper card open you can click it straight away. Fold it to a small tab, move it to the left edge, or turn it off under Settings → Display → Side panel.
 - Thanks to Echo D. Void for the idea.
+- A curve or round area no longer refuses because a Flame Altar, a full chest or someone else's base sits near it but outside the area. Only what the change really reaches counts. When something is in the way, the message says how far and which way it is. Thanks to Wulfhram for the report.
+- A Flame Altar or a full chest whose middle is just outside the area, but whose body reaches into it, is now protected too. Masonry still checks the whole box around a curve or round area, because it builds in all of it.
+- For admins, that message now says how to change it anyway: in the panel, "Include protected objects in this change" under More options on the tool's card (it turns off after each change, and now says so); in a typed command, add -p.
+- The Curve card says how to build your road or wall and has a button to fill it. Thanks to Wulfhram.
 
 ## 1.6.1 — Bigger text in the tool ring
 

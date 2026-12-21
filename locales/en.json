@@ -311,7 +311,9 @@
       "mask_blocks": "Blocks only",
       "temporary_note": "Your changes are temporary: they go at the next restart (Settings).",
       "temporary_once": "Temporary: this change goes at the next restart",
-      "include_protected": "Include protected objects in this change"
+      "include_protected": "Include protected objects in this change",
+      // under that switch: it is for one change only
+      "include_protected_once": "Turns off after each change."
     },
     "footer": {
       "cancel": "Cancel",
@@ -608,6 +610,12 @@
       "metres_round": "{0:0.##} m across",
       "path_heading": "Follow-ground path",
       "path_note": "Paint a path that hugs hills and valleys between your markers, using the curve's width.",
+      // the curve only marks where: how to build the road or wall, and a button that opens Fill
+      "build_heading": "Build it",
+      "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it:",
+      "fill_it": "Fill it with a material",
+      // admins only: where the switch for Flame Altars and full chests is (panel.options.more, panel.options.include_protected)
+      "protected_note": "Flame Altars and chests with items are left alone. To change them too, open \"More options\" on the Fill card and tick \"Include protected objects in this change\".",
       "make_path": "Make path along ground"
     },
     "path": {
@@ -1356,9 +1364,29 @@
       "chest_with_items": "{0} with items in it",
       // {0} one protected object's name, {1} how many more
       "and_more": "{0} and {1} more",
-      // {0} what is in the way; "include protected" is the panel's switch: use its words
-      "in_the_way_admin": "{0} is in the way. Kiln Shaper leaves it alone; tick \"include protected\" to change it anyway.",
-      "in_the_way": "{0} is in the way. Kiln Shaper leaves it alone; move the selection."
+      // {0} what is in the way. Says where the admin's switch is: its words are panel.options.more and
+      // panel.options.include_protected
+      "in_the_way_admin": "{0} is in the way. Kiln Shaper leaves it alone. To change it anyway, open the card of the tool you used, choose \"More options\" and tick \"Include protected objects in this change\" (it turns off after each change).",
+      // the same for an admin's typed command: -p is the command's word for the switch (players type it as is)
+      "in_the_way_admin_typed": "{0} is in the way. Kiln Shaper leaves it alone. To change it anyway, add -p to the command.",
+      "in_the_way": "{0} is in the way. Kiln Shaper leaves it alone; move the selection.",
+      // where a protected object is from the player: {0} its name, {1} metres (whole), {2} a direction (errors.protected.dir.*)
+      "where": "{0} (about {1:N0} m {2})",
+      // {0} its name, when it is within a couple of metres of the player
+      "here": "{0} (right next to you)",
+      "dir": {
+        "north": "north",
+        "north_east": "north-east",
+        "east": "east",
+        "south_east": "south-east",
+        "south": "south",
+        "south_west": "south-west",
+        "west": "west",
+        "north_west": "north-west",
+        // more under or over the player than to one side
+        "below": "below you",
+        "above": "above you"
+      }
     },
     "grant": {
       "no_access": "You can't use Kiln Shaper on this server. Ask an admin for access."

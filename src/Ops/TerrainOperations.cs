@@ -66,6 +66,10 @@ public sealed class ExcavateOperation : KernelOperation
     public override string Usage => "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]";
 
     /// <inheritdoc/>
+    /// <remarks>protect-review: core's Excavate empties only selected cells; objects it takes are added to the scope.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
+
+    /// <inheritdoc/>
     /// <remarks>Clearing everything (no mask) empties the selection, so its objects go too (<see cref="AreaObjects"/>);
     /// ground or blocks only leave them.</remarks>
     protected override bool EmptiesArea(OperationContext ctx) =>
@@ -111,6 +115,10 @@ public sealed class SmoothOperation : KernelOperation
 
     /// <inheritdoc/>
     public override string Usage => "smooth [strength 0.01-1] [material=...] [fragments=yes]";
+
+    /// <inheritdoc/>
+    /// <remarks>protect-review: core's Smooth and RepairGround read neighbours but write only selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
     protected override long CountShown(OperationContext ctx, long changed, long visible) => ctx.Args.GetBool("fragments") ? changed : visible;
@@ -159,6 +167,10 @@ public sealed class FlattenOperation : KernelOperation
     public override string Usage => "flatten [height in cells above the bottom] [y=<cell height>] [strength=0.01-1]";
 
     /// <inheritdoc/>
+    /// <remarks>protect-review: core's Flatten writes only selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -195,6 +207,10 @@ public abstract class RaiseLowerOperation : KernelOperation
 {
     /// <summary>+1 raises, -1 lowers.</summary>
     protected abstract int Sign { get; }
+
+    /// <inheritdoc/>
+    /// <remarks>protect-review: core's RaiseLower moves each column's top only within selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
@@ -259,6 +275,10 @@ public sealed class TapestryOperation : KernelOperation
 
     /// <inheritdoc/>
     public override string Usage => "tapestry <material or mix> [from=<material>]";
+
+    /// <inheritdoc/>
+    /// <remarks>protect-review: core's Tapestry repaints only selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)

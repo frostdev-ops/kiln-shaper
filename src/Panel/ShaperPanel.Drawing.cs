@@ -344,7 +344,12 @@ public sealed partial class ShaperPanel
         }
         if (temporary) PanelLayout.Note(ui, ShaperLocale.Get("panel.options.temporary_note"));
         else changed |= ui.Toggle(ShaperLocale.Get("panel.options.temporary_once"), ref temporaryOnce);
-        if (session.Grant.Admin) changed |= ui.Toggle(ShaperLocale.Get("panel.options.include_protected"), ref includeProtected);
+        if (session.Grant.Admin)
+        {
+            changed |= ui.Toggle(ShaperLocale.Get("panel.options.include_protected"), ref includeProtected);
+            // protect-scope (Wulfhram): the switch is one change only (it turns off when a change is made); say so.
+            PanelLayout.Note(ui, ShaperLocale.Get("panel.options.include_protected_once"));
+        }
         if (changed) OptionsChanged();
     }
 

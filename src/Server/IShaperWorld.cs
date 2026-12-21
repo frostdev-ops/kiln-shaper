@@ -317,4 +317,9 @@ public sealed record TouchedBase(string Name, CellBox Area, bool MayBuild, strin
 /// <param name="Entity">Its entity.</param>
 /// <param name="Name">Its name for players ("Flame Altar").</param>
 /// <param name="Position">Where it is.</param>
-public sealed record GuardedObject(EntityId Entity, string Name, WorldPosition Position);
+public sealed record GuardedObject(EntityId Entity, string Name, WorldPosition Position)
+{
+    /// <summary>protect-scope: the object's body in world metres (Kiln's collider bounds), or null when unknown. The pipeline
+    /// pads it, or uses a fixed reach around <see cref="Position"/> without it (<see cref="FootprintReach"/>).</summary>
+    public WorldAabb? Extent { get; init; }
+}
