@@ -2393,8 +2393,9 @@
         "height": "Height",
         "undo": "Undo",
         "redo": "Redo",
-        // level-grass: the typed //brush has no tool ring; the mode key (its key cap) turns Shaper mode on, where it is
-        "ring": "Tool ring: Shaper mode"
+        // level-grass: the typed //brush has no tool ring; the mode key (its key cap) opens Shaper mode, where it is, but only
+        // while the Shaper Wand is in the hand
+        "ring": "Tool ring (hold the Shaper Wand)"
       }
     },
     "materials": {
