@@ -178,13 +178,13 @@
       // followed by Kiln's reason
       "preview_not_saved": "The preview setting could not be saved.",
       // the Settings card
-      // Shaper's own text size: a heading, then chips "Same as Kiln", "80 %" … "140 %"
+      // Shaper's own text size: a heading, then chips "Same as Kiln", "80%" … "140%"
       "text_heading": "Text size",
       "text_same": "Same as Kiln",
       // {0} a percent step (80, 100, 120 or 140)
-      "text_step": "{0} %",
-      // {0} Kiln's own Text size in percent
-      "text_note": "Changes the text of the tool ring, the Shaper line and Shaper's cards, not the rest of Kiln. Kiln's Text size is {0} %.",
+      "text_step": "{0}%",
+      // {0} Kiln's own Text size in percent. Kiln's buttons, switches and notes (this note too) cannot follow Shaper's size.
+      "text_note": "Changes the text Shaper draws itself: the tool ring, the tool strip, the mode badge and hints, and the names on its cards. Kiln's own buttons, switches and notes (like this one) keep Kiln's Text size, now {0}%.",
       "preview_heading": "Preview and outlines",
       "preview_detail": "Preview detail",
       "preview_detail_note": "Lower detail helps when your game cannot draw see-through faces.",

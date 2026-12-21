@@ -88,13 +88,13 @@ public sealed partial class ShaperPanel
         ui.SectionDivider(ShaperLocale.Get("panel.settings.text_heading"));
         int own = ShaperTextScale.OwnPercent;
         var steps = ShaperTextScale.Steps;
-        for (int i = 0; i < steps.Length; i++)
+        for (int i = 0; i < steps.Count; i++)
         {
             int step = steps[i];
             string label = step == 0 ? ShaperLocale.Get("panel.settings.text_same") : ShaperLocale.Get("panel.settings.text_step", step);
             if (Chip(ui, "text." + step, label, own == step, beside: i > 0) && own != step) SetTextSize(step);
         }
-        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.text_note", (int)MathF.Round(ShaperTextScale.Kiln * 100)));
+        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.text_note", (int)MathF.Round(ShaperTextScale.KilnScale * 100)));
     }
 
     /// <summary>Shaper's own Text size: <paramref name="percent"/> (0 for "Same as Kiln") applies now and is saved in the client

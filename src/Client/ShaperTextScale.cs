@@ -17,7 +17,7 @@ public static class ShaperTextScale
     public const float Min = .8f, Max = 1.4f;
 
     /// <summary>The steps of Shaper's own setting, in percent: 0 is "Same as Kiln".</summary>
-    public static readonly int[] Steps = [0, 80, 100, 120, 140];
+    public static IReadOnlyList<int> Steps { get; } = [0, 80, 100, 120, 140];
 
     private static Func<int>? setting;
     private static int chosen = -1;
@@ -53,7 +53,7 @@ public static class ShaperTextScale
 
     /// <summary>The player picked <paramref name="percent"/> on the Settings card: it applies now, before the settings file has it
     /// (the write waits for Kiln's tick thread), and gives way to the file once the file says the same.</summary>
-    public static void Choose(int percent) => chosen = Percent(percent);
+    public static void Choose(int percent) => Volatile.Write(ref chosen, Percent(percent));
 
     /// <summary>Shaper's own Text size in percent (80, 100, 120 or 140), or 0 for "Same as Kiln".</summary>
     public static int OwnPercent
@@ -61,9 +61,10 @@ public static class ShaperTextScale
         get
         {
             int saved = setting is { } read ? Percent(read()) : 0;
-            int pick = chosen;
+            int pick = Volatile.Read(ref chosen);
             if (pick < 0) return saved;
-            if (pick == saved && setting is not null) chosen = -1;
+            // Read on the render thread and the panel's input thread: let go only of this pick, never of a newer one made meanwhile.
+            if (pick == saved && setting is not null) Interlocked.CompareExchange(ref chosen, -1, pick);
             return pick;
         }
     }
@@ -74,11 +75,11 @@ public static class ShaperTextScale
 
     /// <summary>Kiln's own Text size now (<c>UiGameLook.Tokens.TextScale</c>); 1 without Kiln's game look (a server, an older
     /// Kiln, the host tests).</summary>
-    public static float Kiln => UiGameLook.Available ? Of(UiGameLook.Tokens.TextScale) : 1;
+    public static float KilnScale => UiGameLook.Available ? Of(UiGameLook.Tokens.TextScale) : 1;
 
     /// <summary>The Text size Shaper draws at now: Shaper's own setting, or Kiln's when it says "Same as Kiln". Any thread; cheap
     /// to ask every frame.</summary>
-    public static float Current => OwnPercent is > 0 and var own ? own / 100f : Kiln;
+    public static float Current => OwnPercent is > 0 and var own ? own / 100f : KilnScale;
 
     /// <summary>The Text size for text drawn with kit <paramref name="k"/>: Shaper's own setting, or the kit's Text size (its
     /// tokens when the frame began) when it says "Same as Kiln".</summary>

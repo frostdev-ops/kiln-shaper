@@ -19,10 +19,10 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
     public void The_setting_is_Same_as_Kiln_by_default_and_then_Shaper_reads_Kiln_s_Text_size()
     {
         Assert.Equal(0, new ShaperClientSettings().TextSize);
-        Assert.Equal([0, 80, 100, 120, 140], ShaperTextScale.Steps);
+        Assert.Equal(new[] { 0, 80, 100, 120, 140 }, ShaperTextScale.Steps);
         ShaperTextScale.Use(() => new ShaperClientSettings().TextSize);
         Assert.Equal(0, ShaperTextScale.OwnPercent);
-        Assert.Equal(ShaperTextScale.Kiln, ShaperTextScale.Current); // 1 in the host tests (no game look)
+        Assert.Equal(ShaperTextScale.KilnScale, ShaperTextScale.Current); // 1 in the host tests (no game look)
         Assert.Equal(1, ShaperTextScale.Current);
     }
 
@@ -39,7 +39,7 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
             Assert.Equal(Math.Max(1, step / 100f), ShaperTextScale.Grow(ShaperTextScale.Current), 4);
         }
         saved = 0;
-        Assert.Equal(ShaperTextScale.Kiln, ShaperTextScale.Current);
+        Assert.Equal(ShaperTextScale.KilnScale, ShaperTextScale.Current);
         // A hand-edited file snaps to a step; nothing above 0 is "Same as Kiln".
         Assert.Equal(0, ShaperTextScale.Percent(-5));
         Assert.Equal(80, ShaperTextScale.Percent(50));
@@ -93,6 +93,46 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
     }
 
     [Fact]
+    public void An_old_settings_file_is_Same_as_Kiln_and_a_hand_edited_value_snaps_to_a_step()
+    {
+        var range = typeof(ShaperClientSettings).GetProperty(nameof(ShaperClientSettings.TextSize))!
+            .GetCustomAttributes(typeof(RangeAttribute), false).Cast<RangeAttribute>().Single();
+        // Kiln's own settings form moves in the setting's steps (20 to 60 read as 80%).
+        Assert.Equal(0.0, range.Min);
+        Assert.Equal(140.0, range.Max);
+        Assert.Equal(20.0, range.Step);
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Run(() =>
+        {
+            var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "text-size-file");
+            Assert.True(ShaperTextScale.Save(config, 120, out var error), error);
+            string written = File.ReadAllText(config.FilePath);
+            var entry = new System.Text.RegularExpressions.Regex("\"textSize\"\\s*:\\s*120");
+            Assert.Matches(entry, written);
+            // A file from before 1.6.1 has no textSize: the default, "Same as Kiln".
+            string before = string.Join('\n', written.Split('\n').Where(l => !l.Contains("\"textSize\"", StringComparison.Ordinal)));
+            var hud = new System.Text.RegularExpressions.Regex("\"showHud\"\\s*:\\s*true");
+            Assert.Matches(hud, before);
+            before = hud.Replace(before, "\"showHud\": false");
+            string oldPath = config.FilePath.Replace("text-size-file", "text-size-old", StringComparison.Ordinal);
+            File.WriteAllText(oldPath, before);
+            var old = Config.Register<ShaperClientSettings>(ConfigKind.Client, "text-size-old");
+            Assert.False(old.Value.ShowHud); // the old file was read
+            Assert.Equal(0, old.Value.TextSize);
+            ShaperTextScale.Use(() => old.Value.TextSize);
+            Assert.Equal(0, ShaperTextScale.OwnPercent);
+            Assert.Equal(ShaperTextScale.KilnScale, ShaperTextScale.Current);
+            // Hand-edited while the game runs: Kiln reads the file again and Shaper follows, snapped to a step.
+            File.WriteAllText(config.FilePath, entry.Replace(written, "\"textSize\": 110"));
+            config.Reload();
+            Assert.Equal(110, config.Value.TextSize);
+            ShaperTextScale.Use(() => config.Value.TextSize);
+            Assert.Equal(120, ShaperTextScale.OwnPercent);
+            Assert.Equal(1.2f, ShaperTextScale.Current, 4);
+        });
+    }
+
+    [Fact]
     public void The_Settings_card_pick_applies_now_and_is_saved_on_the_tick()
     {
         using var kiln = new Kiln.TestKit.KilnHarness();
@@ -109,13 +149,13 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
             panel.SetTextSize(0);
             panel.Tick();
             Assert.Equal(0, config.Value.TextSize);
-            Assert.Equal(ShaperTextScale.Kiln, ShaperTextScale.Current);
+            Assert.Equal(ShaperTextScale.KilnScale, ShaperTextScale.Current);
         });
         // The picker: a chip per step on the Settings card's first page, labelled from en.json.
         string tab = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.Tools.Settings.cs"));
         Assert.Contains("DrawTextSize(ui);", tab);
         Assert.Equal("Same as Kiln", ShaperLocale.Get("panel.settings.text_same"));
-        Assert.Equal("140 %", ShaperLocale.Get("panel.settings.text_step", 140));
+        Assert.Equal("140%", ShaperLocale.Get("panel.settings.text_step", 140));
     }
 
     [Fact]
@@ -143,7 +183,7 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
     [Fact]
     public void The_ring_and_HUD_stay_inside_and_apart_with_Shaper_at_140_while_Kiln_is_at_100()
     {
-        Assert.Equal(1, ShaperTextScale.Kiln);
+        Assert.Equal(1, ShaperTextScale.KilnScale);
         ShaperTextScale.Use(() => 140);
         float ts = ShaperTextScale.Current;
         Assert.Equal(1.4f, ts, 4);
@@ -161,24 +201,31 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
     public void At_100_percent_no_tool_name_in_any_section_is_drawn_smaller_than_its_size(string language)
     {
         using var locale = language == "en-us" ? null : ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), language));
+        int tiles = 0;
         foreach (Func<int>? setting in new Func<int>?[] { null, () => 100 })
         {
             ShaperTextScale.Use(setting);
-            float ts = ShaperTextScale.Current;
-            Assert.Equal(1, ts);
+            Assert.Equal(1, ShaperTextScale.Current);
+            // The ring's own path (Text size read as DrawRing reads it, its tile cache, its kind captions), not a copy of it.
+            using var panel = new ShaperPanel(new PanelSessionTests.Session());
             for (int s = 0; s < PaletteGeometry.Sectors; s++)
             {
                 var j = ShaperJobs.Ring[s];
                 for (int i = 0; i < j.FanCount; i++)
                 {
                     var v = j.Fan[i];
-                    var arc = PaletteGeometry.TileArc(s, i, j.FanCount);
-                    var tile = ToolArcContent.Layout(arc, ToolArcContent.Words(arc, v.Label, RingTextScaleTests.Kind(v), M, ts));
+                    var tile = panel.RingTextNow(s, i, M).Tile;
                     Assert.Equal(ToolArcContent.NameText, tile.NameSize, 3);
+                    Assert.NotEmpty(tile.NameLines);
                     Assert.All(tile.NameLines, l => Assert.Equal(ToolArcContent.NameText, l.Size, 3));
                     Assert.False(tile.Shortened, $"{language} {j.Id}: {v.Label} is cut at 100 %");
+                    // Whole: the drawn lines put back together are the tool's full name.
+                    Assert.Equal(v.Label.Replace(" ", "", StringComparison.Ordinal),
+                        string.Concat(tile.NameLines.Select(l => l.Text)).Replace(" ", "", StringComparison.Ordinal));
+                    tiles++;
                 }
             }
         }
+        Assert.True(tiles >= 2 * 40, $"only {tiles} tiles checked");
     }
 }

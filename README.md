@@ -225,7 +225,7 @@ brushes and whole-area tools have a wider gap between them; the area tools say *
 Letting go of Tab in a gap leaves your current tool unchanged.
 
 The ring, its tool band, the strip, the badge, the hints, Plan View's bar and the names and labels on Shaper's cards
-follow Shaper's own **Text size** (Settings → Display: **Same as Kiln**, the default, or 80 % to 140 %), so you can make
+follow Shaper's own **Text size** (Settings → Display: **Same as Kiln**, the default, or 80% to 140%), so you can make
 Shaper's text bigger without changing the rest of Kiln. Kiln's own buttons, switches and notes on the cards keep Kiln's
 Text size. At a bigger size the ring gets a little smaller to leave the taller rows room. Tool names
 never get smaller to fit: in a tight tile the picture gets smaller

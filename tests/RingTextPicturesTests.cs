@@ -506,7 +506,7 @@ public sealed class RingTextPicturesTests
         svg.Text(right, y, "2000", 15, Ink, "end");
         y += 34;
         svg.Text(x0, y, ShaperLocale.Get("panel.settings.hologram"), 15, Ink, "start");
-        svg.Label(width, height, "Shaper's Settings card, Text size picker (140 % picked, Kiln at 100 %) · Kiln's widgets approximated; not a game screenshot");
+        svg.Label(width, height, "Shaper's Settings card, Text size picker (140% picked, Kiln at 100%) · Kiln's widgets approximated; not a game screenshot");
         return svg.Finish();
     }
 
