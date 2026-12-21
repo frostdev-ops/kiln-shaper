@@ -103,18 +103,22 @@ bits and thin patches left in the air by older versions.
 ### The side panel
 
 In Shaper mode a panel sits at the right edge of the screen, beside the tool ring and the cards. It never covers the
-ring; where the screen has no room for both, it may cover the spot where a card first opens (drag the card away).
-**Terrain** has the six ground brushes, a **Brushes | Area** switch (the tool ring's two Ground groups), and the picked tool's Size and Strength, its
-materials (with **More materials** for the full picker) and the eyedropper. **Blueprints** lists your saved
-blueprints; click one to place it. Undo and Redo sit at the bottom.
+ring; where the screen has little room, it may cover the spot where a card first opens (drag the card away) or use the
+other edge.
+
+**Terrain** has the six ground brushes, a **Brushes | Area** switch (the tool ring's two Ground groups), and the picked
+tool's Size and Strength, its materials (with **More materials** for the full picker) and the eyedropper.
+**Blueprints** lists your saved blueprints; click one to place it. Undo and Redo sit at the bottom.
 
 While you play, the panel is only a picture and never takes the mouse, so brushing is not affected. Press
 <kbd>F2</kbd> to use it, and <kbd>F2</kbd>, <kbd>Esc</kbd> or the mouse's Back button to go back to the world. Picking
 a tool also sends you back. With a Shaper card open you can click it straight away. Change the key on Kiln's **Keys**
-page (**Shaper: use the side panel**). <kbd>Shift</kbd>+<kbd>F2</kbd> shows or hides the panel, the same switch as
-**Settings → Display → Side panel** (rebind it as **Shaper: show or hide the side panel**). A pick on the panel is the same as a pick on the ring, and the ring's picks show on the
-panel. The arrow at the top folds it to a small tab at the edge, and Shaper remembers that. Turn it off or move
-it to the left edge under **Settings → Display → Side panel**.
+page (**Shaper: use the side panel**). A pick on the panel is the same as a pick on the ring, and the ring's picks show
+on the panel.
+
+The arrow at the top folds the panel to a small tab at the edge, and Shaper remembers that. In Shaper mode,
+<kbd>Shift</kbd>+<kbd>F2</kbd> shows or hides it (**Shaper: show or hide the side panel** on the Keys page). Turn it off
+or move it to the left edge under **Settings → Display → Side panel**.
 
 ### Copy and paste
 
@@ -236,7 +240,7 @@ buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
 | <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south). With the Wedge aimed, <kbd>R</kbd> turns its low side |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo your own changes |
 | <kbd>F2</kbd> | Use the [side panel](#the-side-panel) with the mouse; <kbd>F2</kbd> or <kbd>Esc</kbd> goes back to the world |
-| <kbd>Shift</kbd>+<kbd>F2</kbd> | Show or hide the [side panel](#the-side-panel) |
+| <kbd>Shift</kbd>+<kbd>F2</kbd> | Show or hide the [side panel](#the-side-panel) in Shaper mode |
 
 A job's tools open in a curved band just outside its slice of the ring. The ready tool has a gold mark and a short
 confirmation when you pick it. The band unfolds smoothly; a fast Tab flick still picks immediately. The badge shows what

@@ -9,7 +9,7 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - Where there is little room, the side panel keeps as much of your Text size as fits. It may cover the spot where a card first opens (you can drag the card away) or use the other edge of the screen.
 - With a Shaper card open, the side panel says "Pick a ground tool here" instead of naming the card as if it were the tool in your hand.
 - New: Shift+F2 shows or hides the side panel in Shaper mode, and a message says how to get it back. Change the key on Kiln's Keys page (Shaper: show or hide the side panel). Thanks to Echo D. Void for the idea.
-- Undo and redo now say when something was left behind, such as an object that changed since or a container with items in it.
+- Undo and redo now say when something was left behind, such as an object that changed since, a container with items in it, or items that didn't come back into a container.
 
 ## 1.7.0 — Tool ring groups, the Wedge and a side panel
 
