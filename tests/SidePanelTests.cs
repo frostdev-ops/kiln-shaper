@@ -107,7 +107,41 @@ public sealed class SidePanelTests : IDisposable
         Assert.False(panel.SideFocus);
     }
 
+    [Fact]
+    public void Leaving_Shaper_mode_gives_the_pointer_back_at_once_not_a_tick_later()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = Panel(session);
+        panel.SideHooks = new(() => { }, () => { }, () => { }, () => false);
+        panel.ModeChanged(true);
+        panel.TickSidePanel();
+        panel.ToggleSideFocus();
+        panel.TickSidePanel();
+        Assert.True(panel.SideState.Clickable);
+        panel.ModeChanged(false); // death, a game menu, T: no tick in between
+        Assert.False(panel.SideFocus);
+        Assert.False(panel.SideState.Clickable);
+    }
+
     // ---------------------------------------------------------------- picks: the ring's path, both ways
+
+    [Fact]
+    public void The_panel_names_the_ground_tools_and_their_groups_as_the_ring_does()
+    {
+        // panel-review: the switch said "Brush" and the area tiles "Smooth area" while the ring's groups say Brushes and Area
+        // with "Smooth" inside.
+        var words = SideWords.Read("F2");
+        var ground = ShaperJobs.ById("ground")!;
+        var groups = ground.RingGroups;
+        Assert.Equal(groups.Single(g => g.Id == "brushes").Name, words.Brush);
+        Assert.Equal(groups.Single(g => g.Id == "area").Name, words.Area);
+        string[] Shown(string id) => groups.Single(g => g.Id == id).Tools.Select(t => ground.Variants.Single(v => v.Id == t))
+            .Select(v => groups.Single(g => g.Id == id).NamesKind ? v.InGroupLabel : v.Label).ToArray();
+        Assert.Equal(Shown("brushes"), words.BrushNames);
+        Assert.Equal(Shown("area"), words.AreaNames);
+        Assert.Equal(["Raise", "Dig", "Smooth", "Level", "Paint", "Swap material"], words.BrushNames);
+        Assert.Equal(["Smooth", "Level", "Raise", "Lower"], words.AreaNames);
+    }
 
     private static (string? Variant, string? Tool, bool Open, string[] Sent, string? Message) Snapshot(ShaperPanel p, PanelSessionTests.Session s) =>
         (p.CurrentVariant?.Id, p.ToolName, p.State.Open, s.Sent.Select(x => x.Op).ToArray(), p.Message);
@@ -253,7 +287,14 @@ public sealed class SidePanelTests : IDisposable
         Assert.False(Overlaps(w, hud.BadgeZone), $"{where}: covers the mode badge {w} {hud.BadgeZone}");
         Assert.False(Overlaps(w, hud.Strip), $"{where}: covers the tool strip {w} {hud.Strip}");
         Assert.False(Overlaps(w, hud.Hint), $"{where}: covers the hint row {w} {hud.Hint}");
-        Assert.True(w.Y >= ShaperPanel.TopRightHudBottom * hud.HudUnit, $"{where}: under Kiln's top-right status box");
+        // Under Kiln's top-right status box, unless the body would scroll there: then it grows up from the same bottom, no further
+        // than the mode badge and toast (checked above).
+        var normal = SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ShaperTextScale.Of(i.TextScale), i.Dock);
+        if (w.Y < ShaperPanel.TopRightHudBottom * hud.HudUnit - .5f)
+        {
+            Assert.False(i.Folded, $"{where}: a folded tab over Kiln's top-right status box");
+            Assert.True(w.Height > normal.Height + .5f && w.Bottom <= normal.Bottom + .5f, $"{where}: over Kiln's top-right status box without needing to be {w} {normal}");
+        }
         if (i.Folded) return;
         Assert.True(l.Body.Height > 0, $"{where}: no room for the body");
         Assert.True(l.Footer.Bottom <= w.Bottom + .5f && l.Body.Bottom <= l.Footer.Y + .5f && l.Body.Y >= l.Tabs.Max(t => t.Box.Bottom), $"{where}: header, body and footer overlap");
@@ -325,6 +366,25 @@ public sealed class SidePanelTests : IDisposable
     }
 
     [Fact]
+    public void At_1280x720_and_140_percent_the_panel_grows_up_before_its_body_scrolls()
+    {
+        // panel-review: the body scrolled while the space above the panel stayed empty (raise-1280x720-text140).
+        var words = SideWords.Read("F2");
+        float scale = 720f / 1080;
+        foreach (var dock in new[] { SideDock.Right, SideDock.Left })
+        {
+            var normal = SidePanelLayout.RoomFor(1280, 720, scale, 1.4f, dock);
+            var raise = SidePanelLayout.Build(new(1280, 720, scale, 1.4f, dock, false, SideTab.Terrain, new(false, 0, false), false, 8, 0, 1), words, [], null, M);
+            Assert.True(raise.Body.Height >= raise.BodyHeight - .5f, $"{dock}: Raise still scrolls {raise.Body.Height} < {raise.BodyHeight}");
+            Assert.True(raise.Window.Height > normal.Height, $"{dock}: no taller than before");
+            Assert.Equal(normal.Bottom, raise.Window.Bottom, 1); // it keeps its bottom and grows up
+            // a page that fits its room stays centred in it, under the status box
+            var dig = SidePanelLayout.Build(raise.Input with { TextScale = 1, Tool = new(false, 1, false) }, words, [], null, M);
+            Assert.True(dig.Window.Y >= ShaperPanel.TopRightHudBottom * new ShaperUiLayout(1280, 720, scale, 1).HudUnit);
+        }
+    }
+
+    [Fact]
     public void Wrapping_keeps_every_letter_and_breaks_a_word_wider_than_the_line()
     {
         foreach (string text in new[] { "Supercalifragilisticexpialidocious", "Pick up the material you aim at", "모든설계도를한번에보기", "A B" })
@@ -338,6 +398,28 @@ public sealed class SidePanelTests : IDisposable
     }
 
     // ---------------------------------------------------------------- steady frames
+
+    [Fact]
+    public void Drawing_the_panel_makes_no_enumerator_a_frame()
+    {
+        // panel-review: a foreach over the layout's IReadOnlyList made an enumerator per list per frame.
+        string code = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.SidePanel.cs"));
+        int from = code.IndexOf("// ---- drawing (render thread) ----", StringComparison.Ordinal), to = code.IndexOf("private void HideSide()", StringComparison.Ordinal);
+        Assert.True(from > 0 && to > from);
+        Assert.DoesNotContain("foreach (", code[from..to]);
+    }
+
+    [Fact]
+    public void The_panel_slides_in_from_its_edge_with_the_strip_s_tokens_and_settles()
+    {
+        float u = 1.5f;
+        Assert.Equal(RingLook.StripSlideUnits * u, ShaperPanel.SideSlide(1000, 1000, u, SideDock.Right), 3);
+        Assert.Equal(-RingLook.StripSlideUnits * u, ShaperPanel.SideSlide(1000, 1000, u, SideDock.Left), 3);
+        float half = ShaperPanel.SideSlide(1000 + RingLook.StripEnterMs / 2, 1000, u, SideDock.Right);
+        Assert.InRange(half, .01f, RingLook.StripSlideUnits * u / 2); // eased out: most of the way in by half time
+        Assert.Equal(0, ShaperPanel.SideSlide(1000 + RingLook.StripEnterMs, 1000, u, SideDock.Right));
+        Assert.Equal(0, ShaperPanel.SideSlide(1000, long.MinValue / 4, u, SideDock.Right)); // never shown: nothing moves
+    }
 
     [Fact]
     public void A_steady_frame_lays_out_nothing_and_a_steady_tick_allocates_nothing()
@@ -420,7 +502,7 @@ public sealed class SidePanelTests : IDisposable
         var ko = JsonLocale.FromFolder(Path.Combine(root, "locales"), "ko-kr");
         string[] keys =
         [
-            "side_panel.tabs.terrain", "side_panel.tabs.blueprints", "side_panel.tab", "side_panel.fold", "side_panel.area",
+            "side_panel.tabs.terrain", "side_panel.tabs.blueprints", "side_panel.tab", "side_panel.fold",
             "side_panel.size", "side_panel.strength", "side_panel.more_materials", "side_panel.eyedropper", "side_panel.undo",
             "side_panel.redo", "side_panel.brush_hint", "side_panel.area_hint", "side_panel.area_note", "side_panel.use_key", "side_panel.back_key",
             "side_panel.blueprints_empty", "side_panel.open_blueprints", "side_panel.all_blueprints", "side_panel.other_tool",

@@ -100,14 +100,14 @@ bits and thin patches left in the air by older versions.
 ### The side panel
 
 In Shaper mode a panel sits at the right edge of the screen, beside the tool ring and the cards, never over them.
-**Terrain** has the six ground brushes, a **Brush | Area** switch, and the picked tool's Size and Strength, its
+**Terrain** has the six ground brushes, a **Brushes | Area** switch (the tool ring's two Ground groups), and the picked tool's Size and Strength, its
 materials (with **More materials** for the full picker) and the eyedropper. **Blueprints** lists your saved
 blueprints; click one to place it. Undo and Redo sit at the bottom.
 
 While you play, the panel is only a picture and never takes the mouse, so brushing is not affected. Press
-<kbd>F2</kbd> to use it, and <kbd>F2</kbd> or <kbd>Esc</kbd> to go back to the world. Picking a tool also sends
-you back. With a Shaper card open you can click it straight away. Change the key on Kiln's **Keys** page
-(**Use the side panel**). A pick on the panel is the same as a pick on the ring, and the ring's picks show on the
+<kbd>F2</kbd> to use it, and <kbd>F2</kbd>, <kbd>Esc</kbd> or the mouse's Back button to go back to the world. Picking
+a tool also sends you back. With a Shaper card open you can click it straight away. Change the key on Kiln's **Keys**
+page (**Shaper: use the side panel**). A pick on the panel is the same as a pick on the ring, and the ring's picks show on the
 panel. The arrow at the top folds it to a small tab at the edge, and Shaper remembers that. Turn it off or move
 it to the left edge under **Settings → Display → Side panel**.
 

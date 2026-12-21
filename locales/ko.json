@@ -3249,7 +3249,6 @@
     // the folded panel's tab at the screen's edge
     "tab": "도구",
     "fold": "패널 접기",
-    "area": "영역",
     "size": "크기",
     "strength": "세기",
     "more_materials": "재료 더 보기",
@@ -3267,8 +3266,7 @@
     "use_key": "{0} 키를 눌러 이 패널 사용",
     // {0} the side panel's key, {1} the back key (Esc)
     "back_key": "{0} 또는 {1}: 월드로 돌아가기",
-    // {0} the Shaper menu key (G)
-    "blueprints_empty": "저장한 설계도가 아직 없습니다. 영역을 표시하고 {0} 키를 눌러 설계도 카드에서 저장하세요.",
+    "blueprints_empty": "저장한 설계도가 아직 없습니다. 영역을 표시한 뒤 설계도 카드의 설계도 저장 페이지에서 저장하세요.",
     "open_blueprints": "설계도 카드 열기",
     "all_blueprints": "모든 설계도",
     // {0} the tool in hand

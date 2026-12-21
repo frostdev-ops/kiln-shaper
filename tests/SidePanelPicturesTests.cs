@@ -7,8 +7,9 @@ using Xunit;
 namespace KilnShaper.Tests;
 
 /// <summary>Opt-in pictures of the side panel drawn from the real layout code (SidePanelLayout, ShaperUiLayout,
-/// PanelChromeLayout) with Liberation Sans standing in for the game's font (RingTextFont). Not a game screenshot: tool icons and
-/// material swatches are plain shapes. Set SHAPER_SIDE_PICTURES to a directory (relative: under the checkout) to write SVGs;
+/// PanelChromeLayout) with Liberation Sans standing in for the game's font (RingTextFont). Not a game screenshot. The tool icons
+/// are Shaper's own art (PanelArt, the ring's icons, drawn as the panel draws them); the material tiles are flat colours, as
+/// their pictures are the game's item icons, which only the game can load. Set SHAPER_SIDE_PICTURES to a directory (relative: under the checkout) to write SVGs;
 /// never commit the output.</summary>
 public sealed class SidePanelPicturesTests
 {
@@ -108,7 +109,7 @@ public sealed class SidePanelPicturesTests
         const string ink = "#efe6d2", sub = "#bfb5a0", gold = "#f2d28a";
         if (l.Input.Folded)
         {
-            Icon(svg, l.TabIcon.X, l.TabIcon.Y, l.TabIcon.Width, gold);
+            Icon(svg, l.TabIcon.X, l.TabIcon.Y, l.TabIcon.Width, "ground");
             Lines(svg, l.TabLabel, l.SmallSize, ink);
             return;
         }
@@ -136,7 +137,8 @@ public sealed class SidePanelPicturesTests
         {
             bool on = l.Input.Tool.Picked && l.Input.Tool.Index == i;
             Box(svg, ox + b.Box.X, oy + b.Box.Y, b.Box.Width, b.Box.Height, on ? "#3a301c" : "#231f17", 1, on ? "#c9a75a" : "#4a4030", 4 * u);
-            Icon(svg, ox + b.Box.X + (b.Box.Width - l.ToolIcon) / 2, oy + b.Box.Y + 6 * u, l.ToolIcon, on ? gold : ink);
+            Icon(svg, ox + b.Box.X + (b.Box.Width - l.ToolIcon) / 2, oy + b.Box.Y + 6 * u, l.ToolIcon,
+                ShaperJobs.ById("ground")!.Group(l.Input.Tool.Area ? "area" : "")[i].Icon);
             Lines(svg, b.Lines, l.SmallSize, on ? gold : ink, ox, oy);
         }
         Lines(svg, l.AreaNote, l.TextSize, sub, ox, oy);
@@ -193,8 +195,9 @@ public sealed class SidePanelPicturesTests
     private static void Box(StringBuilder svg, float x, float y, float w, float h, string fill, float opacity, string stroke, float radius, float strokeWidth = 1) =>
         svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{N(x)}\" y=\"{N(y)}\" width=\"{N(Math.Max(0, w))}\" height=\"{N(Math.Max(0, h))}\" rx=\"{N(radius)}\" fill=\"{fill}\" fill-opacity=\"{N(opacity)}\" stroke=\"{stroke}\" stroke-width=\"{N(strokeWidth)}\"/>\n");
 
-    private static void Icon(StringBuilder svg, float x, float y, float size, string colour) =>
-        svg.Append(CultureInfo.InvariantCulture, $"<circle cx=\"{N(x + size / 2)}\" cy=\"{N(y + size / 2)}\" r=\"{N(size * .38f)}\" fill=\"none\" stroke=\"{colour}\" stroke-width=\"{N(Math.Max(1, size * .08f))}\"/>\n");
+    // the panel's own icon: the PanelArt line icon in the panel's ink (ShaperPanel.SidePanel ReadSideWords: 255, 251, 236)
+    private static void Icon(StringBuilder svg, float x, float y, float size, string glyph) =>
+        svg.Append(CultureInfo.InvariantCulture, $"<image x=\"{N(x)}\" y=\"{N(y)}\" width=\"{N(size)}\" height=\"{N(size)}\" href=\"data:image/png;base64,{Convert.ToBase64String(PanelArt.Glyph(glyph, 255, 251, 236))}\"/>\n");
 
     private static void Lines(StringBuilder svg, IReadOnlyList<SideLine> lines, float size, string colour, float ox = 0, float oy = 0)
     {

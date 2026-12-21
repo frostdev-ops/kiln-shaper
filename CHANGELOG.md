@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0 — Groups in the tool ring
+## 1.7.0 — Tool ring groups, the Wedge and a side panel
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
@@ -18,6 +18,9 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - The Wedge's slope is **Free** (make it taller or shorter for a steeper or gentler slope) or 15°, 30°, 45° or 60°. With an angle, it climbs at that angle and then runs flat to the back once it reaches the top, like the roof options in the building tool. While you size it, the tool strip shows the slope, for example "Slope 27° · rises 0.5 per block". To sink a wedge into the ground, move it down with Q + wheel before you place it.
 - Typed: `//wedge <material> [radius] [height] [facing=north|east|south|west] [angle=free|15|30|45|60]`. Any whole angle from 1 to 89 works too. Thanks to HadToRegister and Wulfhram for the idea.
 - Names under the picture tiles in Shaper's cards are no longer cut short at bigger Text sizes: the tiles spread out to make room.
+- New: a side panel at the edge of the screen in Shaper mode. Its Terrain tab has the ground brushes (Raise, Dig, Smooth, Level, Paint, Swap material) and the area tools, with their Size and Strength, materials, the eyedropper, and Undo and Redo. Its Blueprints tab shows your saved blueprints: click one to place it. It uses the tool ring's names, and a pick on either one shows on the other.
+- The side panel never takes the mouse while you play. Press F2 to use it, and F2, Esc or the mouse's Back button to go back (change the key on Kiln's Keys page). With a Shaper card open you can click it straight away. Fold it to a small tab, move it to the left edge, or turn it off under Settings → Display → Side panel.
+- Thanks to Echo D. Void for the idea.
 
 ## 1.6.1 — Bigger text in the tool ring
 

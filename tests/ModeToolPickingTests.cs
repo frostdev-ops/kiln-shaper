@@ -977,6 +977,21 @@ public sealed class ModeToolPickingTests
     });
 
     [Fact]
+    public void Mouse4_gives_the_world_back_from_the_side_panel_in_use_as_one_layer() => Run(r =>
+    {
+        // panel-review: with the side panel freed by its key (no card open) Mouse4 did nothing.
+        r.Client.Shortcuts.Register();
+        r.Tick();
+        r.Panel.ToggleSideFocus();
+        Assert.True(r.Panel.SideFocus);
+        Mouse4(r);
+        Assert.False(r.Panel.SideFocus);
+        Assert.False(r.Panel.IsOpen);                      // one layer: nothing else closed or opened
+        Mouse4(r);                                         // nothing left for it: still nothing
+        Assert.False(r.Panel.SideFocus);
+    });
+
+    [Fact]
     public void Mouse4_does_nothing_when_it_is_one_of_Shapers_own_keys() => Run(r =>
     {
         r.Client.Shortcuts.Register();

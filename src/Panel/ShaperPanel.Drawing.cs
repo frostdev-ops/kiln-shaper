@@ -904,7 +904,15 @@ public sealed partial class ShaperPanel
         if (action is null) return false;
         incoming.Enqueue(() =>
         {
-            if (!State.Open || MenuOpen() || UiWidgets.Input.TextActive) return;
+            if (MenuOpen() || UiWidgets.Input.TextActive) return;
+            // side-panel: with the panel in use (its key) and no card, Back gives the world back and G opens the tool's card,
+            // as they do from a card (the panel's window has the keys, so Shaper mode's own input doesn't see them).
+            if (!State.Open)
+            {
+                if (action is MouseBackAction || action == "back" && map.Changed("back")) SideBack();
+                else if (action == "settings" && sideFocus) OpenToolSettings();
+                return;
+            }
             switch (action)
             {
                 case "tools":
