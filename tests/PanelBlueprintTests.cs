@@ -156,6 +156,26 @@ public sealed class PanelBlueprintTests
         Assert.Equal("my own tag", BlueprintBrowser.TagText("my own tag"));
     }
 
+    [Fact] public void A_name_from_a_file_or_a_server_is_shown_short_and_on_one_line()
+    {
+        var b = new BlueprintBrowser();
+        string book = string.Concat(Enumerable.Repeat("word ", 40_000));
+        b.SetLocal([Local("Hut", 1) with { Name = book, Author = book, Tags = [book] }, Local("mill", 2) with { Name = "Mill\r\nby the\triver" },
+            Local("blank", 3) with { Name = "\u0001\u0002" }]);
+        b.SetServer(true, [new(new string('x', 5_000), book, 1, 1)]);
+        Assert.All(b.Items, c => Assert.InRange(c.Name.Length, 1, BlueprintBrowser.ShownMax));
+        Assert.All(b.Items, c => Assert.InRange(c.Author.Length, 0, BlueprintBrowser.ShownMax));
+        Assert.All(b.Items, c => Assert.DoesNotContain(c.Name, char.IsControl));
+        Assert.Contains(b.Items, c => c.Name.StartsWith("word word", StringComparison.Ordinal) && c.Name.EndsWith('…'));
+        Assert.Contains(b.Items, c => c.Name == "blank"); // nothing to show: the file's own name
+        Assert.InRange(BlueprintBrowser.TagText(book).Length, 1, BlueprintBrowser.ShownMax);
+        // the server is still asked for the building by its whole name
+        Assert.Equal(5_000, b.Items.Single(c => c.Source == BlueprintSource.ServerLibrary).ServerName!.Length);
+        string whole = new('가', BlueprintBrowser.ShownMax);
+        Assert.Same(whole, BlueprintBrowser.Shown(whole));
+        Assert.DoesNotContain(BlueprintBrowser.Shown(new string('a', BlueprintBrowser.ShownMax - 2) + "😀😀"), char.IsSurrogate); // no half of an emoji
+    }
+
     /// <summary>A server with <paramref name="held"/> blueprints that lets a player read as often as the real one.</summary>
     private sealed class ListServer(PanelSessionTests.Session session, int held)
     {

@@ -194,7 +194,8 @@ public sealed class BlueprintBrowser
             if (code is null && ShareGalleryClient.TryCode(Path.GetFileNameWithoutExtension(e.Path), out var fileCode))
                 code = fileCode;
             return new BlueprintCard("pc:" + e.Path, BlueprintSource.ThisPc,
-                e.Name, author, SizeText(e.Size), PropsText(e.PropCount), e.Tags, e.ModifiedUtc.Ticks)
+                Shown(e.Name) is { Length: > 0 } name ? name : Shown(Path.GetFileNameWithoutExtension(e.Path)), Shown(author),
+                SizeText(e.Size), PropsText(e.PropCount), e.Tags, e.ModifiedUtc.Ticks)
             {
                 Local = e,
                 ThumbnailPng = e.ThumbnailPng,
@@ -227,10 +228,24 @@ public sealed class BlueprintBrowser
     public void SetServer(bool serverLibrary, IEnumerable<BlueprintServerRow> rows)
     {
         var source = serverLibrary ? BlueprintSource.ServerLibrary : BlueprintSource.ServerCopy;
-        var cards = rows.Select(r => new BlueprintCard((serverLibrary ? "lib:" : "copy:") + r.Name, source, r.Name.Replace('_', ' '), r.Author,
+        var cards = rows.Select(r => new BlueprintCard((serverLibrary ? "lib:" : "copy:") + r.Name, source, Shown(r.Name.Replace('_', ' ')), Shown(r.Author),
             ShaperLocale.Get("panel.blueprints.size_unknown"), "", [], r.SavedMs) { ServerName = r.Name }).OrderByDescending(c => c.Newest).ToArray();
         if (serverLibrary) library = cards; else copies = cards;
         Changed();
+    }
+
+    /// <summary>The most letters shown of a name or a builder that came with a file or from a server.</summary>
+    internal const int ShownMax = 160;
+
+    /// <summary>A name or builder as the panels show it. A file's header sets no limit and allows line breaks, and every letter of
+    /// a name is measured to lay it out: a damaged or malicious file could freeze the panel or push it past the screen.</summary>
+    internal static string Shown(string text)
+    {
+        bool cut = text.Length > ShownMax;
+        if (!cut && !text.Any(char.IsControl)) return text;
+        string kept = cut ? text[..(char.IsHighSurrogate(text[ShownMax - 2]) ? ShownMax - 2 : ShownMax - 1)] : text;
+        kept = string.Concat(kept.Select(c => char.IsControl(c) ? ' ' : c)).Trim();
+        return cut ? kept + "…" : kept;
     }
 
     public void SetGallery(IEnumerable<ShareGalleryEntry> entries) => SetGallery(entries, false, null);
@@ -317,7 +332,7 @@ public sealed class BlueprintBrowser
     };
     /// <summary>A Crucible tag in the player's language; a tag of a player's own file that Crucible doesn't have stays as it is.</summary>
     public static string TagText(string tag) => ShareGalleryClient.AllowedTags.Contains(tag)
-        ? ShaperLocale.Get("panel.blueprints.tag_names." + tag) : tag; // text-keys: panel.blueprints.tag_names.*
+        ? ShaperLocale.Get("panel.blueprints.tag_names." + tag) : Shown(tag); // text-keys: panel.blueprints.tag_names.*
     private static string PropsText(int props) => props switch { <= 0 => ShaperLocale.Get("panel.blueprints.props_none"), 1 => ShaperLocale.Get("panel.blueprints.props_one"), _ => ShaperLocale.Get("panel.blueprints.props", props) };
 
     private bool Matches(BlueprintCard c)
