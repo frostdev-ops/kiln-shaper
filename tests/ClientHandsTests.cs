@@ -255,4 +255,26 @@ public sealed class ClientHandsTests
         rig.Tick();
         Assert.Equal(2, rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey)));
     }
+
+    [Fact]
+    public void With_Shaper_idle_a_client_tick_allocates_nothing()
+    {
+        // The tick runs 60 times a second in every world, whether or not the player ever touches Shaper.
+        using var rig = new Rig("idle");
+        Assert.True(rig.Client.Connected);
+        // Without two parts: "hello" asks Kiln for its client, and the harness has none, which costs a lookup each time; the
+        // panel's own tick is the panel's.
+        var costly = rig.Client.TickSteps.Where(p => p.Name is not ("hello" or "panel"))
+            .Select(p => (p.Name, Bytes: Allocated(p.Step))).Where(p => p.Bytes != 0).ToArray();
+        Assert.Empty(costly);
+    }
+
+    /// <summary>What one call allocates on this thread once warm, in bytes.</summary>
+    private static long Allocated(Action step)
+    {
+        for (int i = 0; i < 200; i++) step();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1_000; i++) step();
+        return (GC.GetAllocatedBytesForCurrentThread() - before) / 1_000;
+    }
 }

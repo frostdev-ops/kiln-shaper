@@ -86,7 +86,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private volatile ShaperSelectionState selection = Empty;
     private volatile ShaperGrant grant = ShaperGrant.None;
     private ShaperGrid grid = ShaperGrid.Default;
-    private double airDistance;
+    private double airDistance, airDistanceSetting; // the wheel moves the first; the setting starts it, and again when it is changed
     private readonly ShaperClickRouter clicks;
     private readonly HotkeyStager staged;
     private readonly HashSet<uint> toastResults = [];
@@ -177,12 +177,17 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         this.context = context;
         this.transport = transport;
         this.settings = settings;
-        airDistance = settings.Value.AirDistance;
+        airDistance = airDistanceSetting = settings.Value.AirDistance;
         textSizeSource = () => this.settings.Value.TextSize;
         ShaperTextScale.Use(textSizeSource); // Shaper's own Text size (Settings card), read each time Shaper draws text
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed));
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
+        tickParts = [("hello", TickHello), ("panel", TickPanel), ("turns", SettleTurns), ("wand and brush", TickHands),
+            ("pointer", TickPointer), ("held click", TickHeldClick), ("mode", TickMode), ("aim", PublishAim)];
+        Action tickWand = () => wand?.Tick(), tickBrush = () => brush?.Tick();
+        wandStep = () => tickGuard.Run("wand", tickWand);
+        brushStep = () => tickGuard.Run("brush", tickBrush);
         terrainSample = new TerrainSampleController(
             this,
             CurrentTarget,
@@ -442,19 +447,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// is logged once with its stack and the rest still run. Never throws.</summary>
     internal void TickParts()
     {
-        tickGuard.Run("hello", TickHello);
-        tickGuard.Run("panel", TickPanel);
-        tickGuard.Run("turns", SettleTurns);
-        tickGuard.Run("wand and brush", TickHands);
-        tickGuard.Run("pointer", TickPointer);
-        tickGuard.Run("held click", TickHeldClick);
-        tickGuard.Run("mode", () =>
-        {
-            SyncModeKey();
-            TickMode();
-        });
-        tickGuard.Run("aim", PublishAim);
+        foreach (var (name, step) in tickParts) tickGuard.Run(name, step);
     }
+
+    // Made once: this runs 60 times a second in every world, whether or not the player ever touches Shaper.
+    private readonly (string Name, Action Step)[] tickParts;
+    private readonly Action wandStep, brushStep;
+    /// <summary>The tick's parts, for the tests.</summary>
+    internal IReadOnlyList<(string Name, Action Step)> TickSteps => tickParts;
 
     /// <summary>ui-target, each client tick: what has the clicks and how it looks, for the render thread's aim drawing. A new
     /// box only when it changed.</summary>
@@ -532,8 +532,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // s3-brush: the Shaper Brush in the hand dabs with no mode. The item that left the hand lets go of the mouse first.
         // Each item on its own too: a brush that throws must not stop the wand (or the other way round).
         bool wasBrush = brushActive;
-        Tools.ShaperHands.Tick(hands?.BrushHeld == true, () => tickGuard.Run("wand", () => wand?.Tick()),
-            () => tickGuard.Run("brush", () => brush?.Tick()));
+        Tools.ShaperHands.Tick(hands?.BrushHeld == true, wandStep, brushStep);
         wandActive = wand?.Held == true;
         brushActive = brush?.Held == true;
         if (wasBrush && !brushActive) terrainSample.Invalidate(clearHold: true);
@@ -578,6 +577,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (Clock() - modeOffToastAt <= ModeOffToastMs) Say(ShaperModeText.Off);
             modeOffToastAt = -1;
         }
+        if (settings.Value.AirDistance is var air && air != airDistanceSetting) airDistance = airDistanceSetting = air;
         SyncModeKey();
         if (!modeOn) return;
         if (modeSuspended)
@@ -1177,7 +1177,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// since the last rebuild has passed) once no turn is in flight.</summary>
     internal void SettleTurns()
     {
-        if (turnRequests.Count == 0 && rebuildDue is null && !turnedSinceRebuild) return;
+        if (turnRequests.Count > 0 || rebuildDue is not null || turnedSinceRebuild) SettleWaitingTurns();
+    }
+
+    // Apart from the check above: the lambda below costs an object as soon as its method starts, 60 times a second.
+    private void SettleWaitingTurns()
+    {
         long now = Clock();
         foreach (var id in turnRequests.Where(t => now - t.Value > TurnWaitMs).Select(t => t.Key).ToList()) turnRequests.Remove(id);
         if (turnRequests.Count > 0) return;
@@ -1430,10 +1435,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         float u = ShaperHints.Scale(e.Width, e.Height);
         bool show = settings.Value.ShowHud;
         if (show) Hints.Draw(e.PlayHud, e.Width, e.Height, u);
-        bool ownMarker = SourceDrawsOwnMarker(ActiveTargetSource()) || CurrentTarget()?.DrawsOwnMarker == true;
         if (show && modeOn)
         {
-            if (!ownMarker)
+            if (!SourceDrawsOwnMarker(ActiveTargetSource()) && CurrentTarget()?.DrawsOwnMarker != true)
             {
                 ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeLeaveText, modIcon is { } icon ? ModIcons.Image(icon) : null);
                 aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64,
@@ -1530,7 +1534,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         brushActive = false;
         Tools.HeldBrush.Reset();
         PlanView.PlanViewClientBridge.Detach(this);
-        ShaperFeatures.Stop(features, (t, e) => Warn($"{t.Name} failed to stop", e));
+        // A new list first: the render thread may still be going through this one, and Stop empties it.
+        var stopping = features;
+        features = [];
+        ShaperFeatures.Stop(stopping, (t, e) => Warn($"{t.Name} failed to stop", e));
         try { panel?.Dispose(); }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to close", e); }
         panel = null;

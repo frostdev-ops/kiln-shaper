@@ -215,6 +215,7 @@ internal sealed class BrushController : IDisposable
     private int sampleContextVersion;
     private string? shownStatus;
     private bool published;
+    private readonly Func<BrushPreset, uint> sendSync; // made once: Tick runs 60 times a second, the brush in the hand or not
     private bool running; // in the hand and ticking: only then is the end of its input news for the sample
     private volatile bool qDown, sampleKeyDown;
 
@@ -265,6 +266,7 @@ internal sealed class BrushController : IDisposable
         this.onInputEnded = onInputEnded;
         ActiveSampleKey = sampleKey?.Invoke() ?? KeyChord.None;
         sync = new BrushSync(this.clock);
+        sendSync = SendSync;
         session.Result += SyncAnswered;
         session.Refusal += SyncRefused;
         gate = new BrushDabGate(session, this.clock, Refused);
@@ -366,7 +368,7 @@ internal sealed class BrushController : IDisposable
     {
         Held = held() && allowed();
         gate.Tick();
-        sync.Tick(SendSync);
+        sync.Tick(sendSync);
         if (!Held)
         {
             Stop();
