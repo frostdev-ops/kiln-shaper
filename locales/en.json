@@ -1216,8 +1216,11 @@
     "rule_off": "Kiln's server rules have this switched off. Saving On here cannot override that rule.",
     "multiplier": "Size multiplier",
     "limit": "Kiln's server limit is ×{0:0.##}. Higher saved values are limited to that size.",
+    // {0} "On" or "Off" (tuning.on, tuning.off), or a size like ×1.5
     "active_group": "This group's active value: {0}",
     "active_server": "Server's active value: {0}",
+    "on": "On",
+    "off": "Off",
     "fields": {
       "dig_radius": "Pickaxe size and damage",
       "rake_radius": "Rake strength",

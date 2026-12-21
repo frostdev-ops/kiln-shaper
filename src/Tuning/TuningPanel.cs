@@ -169,9 +169,13 @@ public sealed class TuningPanelTab : IShaperPanelTab
             PanelLayout.Note(ui, ShaperLocale.Get("tuning.limit", values.GetDouble("max", 4)));
         }
         if (compact) PanelLayout.Note(ui, ShaperLocale.Get("tuning.keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
-        PanelLayout.Note(ui, group ? ShaperLocale.Get("tuning.active_group", values.GetString(field + ".effective")) : ShaperLocale.Get("tuning.active_server", values.GetString(field + ".effective")));
+        PanelLayout.Note(ui, group ? ShaperLocale.Get("tuning.active_group", Active(values, field)) : ShaperLocale.Get("tuning.active_server", Active(values, field)));
         PanelLayout.Note(ui, model.Message);
     }
+    /// <summary>A setting's active value for players: "On", "Off" or "×1.5".</summary>
+    internal static string Active(ShaperArgs values, string field) => field is "mineAnyMaterial" or "buildInShroud"
+        ? values.GetBool(field + ".effective") ? ShaperLocale.Get("tuning.on") : ShaperLocale.Get("tuning.off")
+        : "×" + values.GetString(field + ".effective", "1");
     private void Adopt(ShaperArgs values)
     {
         if (ReferenceEquals(loaded, values) && loadedTier == values.GetString("tier") && loadedField == field) return;

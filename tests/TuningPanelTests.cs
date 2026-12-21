@@ -36,6 +36,15 @@ public sealed class TuningPanelTests
     }
 
     [Fact]
+    public void The_active_value_is_said_in_words_not_as_True_or_False()
+    {
+        var values = new ShaperArgs().Set("mineAnyMaterial.effective", "True").Set("buildInShroud.effective", "False").Set("digRadius.effective", "1.5");
+        Assert.Equal("On", TuningPanelTab.Active(values, "mineAnyMaterial"));
+        Assert.Equal("Off", TuningPanelTab.Active(values, "buildInShroud"));
+        Assert.Equal("×1.5", TuningPanelTab.Active(values, "digRadius"));
+    }
+
+    [Fact]
     public void A_staged_setting_has_frozen_arguments_and_explicit_confirmation()
     {
         var session = new PanelSessionTests.Session();
