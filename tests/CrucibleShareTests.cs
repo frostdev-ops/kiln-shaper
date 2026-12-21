@@ -241,6 +241,61 @@ public sealed class CrucibleShareTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Fact] public void An_unreadable_key_file_is_never_overwritten()
+    {
+        // Each key is the only way to take a signed-out share back, so a file Shaper can't read right now must survive the next share.
+        string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "owner-keys-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string path = Path.Combine(root, "crucible-keys.json");
+            var first = new FileShareOwnerKeys(path); string kept = first.Begin("Hut"); first.Bind(kept, Code);
+            byte[] before = File.ReadAllBytes(path);
+            FileShareOwnerKeys store;
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // a backup or virus scan holds it
+            {
+                store = new FileShareOwnerKeys(path); Assert.Empty(store.All);
+                Assert.ThrowsAny<IOException>(() => store.Begin("Tower"));
+            }
+            Assert.Equal(before, File.ReadAllBytes(path));
+            string second = store.Begin("Tower");   // readable again: the earlier key is still there
+            Assert.Equal([kept, second], new FileShareOwnerKeys(path).All.Select(k => k.Key));
+
+            File.WriteAllText(path, "[{\"Key\":\"" + kept + "\",");   // cut off by a crash
+            new FileShareOwnerKeys(path).Begin("Barn");
+            string aside = Assert.Single(Directory.GetFiles(root), f => f != path);
+            Assert.Contains(kept, File.ReadAllText(aside));
+            Assert.Equal("Barn", Assert.Single(new FileShareOwnerKeys(path).All).Name);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact] public void Two_games_on_one_PC_keep_each_others_keys()
+    {
+        string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "owner-keys-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string path = Path.Combine(root, "crucible-keys.json");
+            var one = new FileShareOwnerKeys(path); var two = new FileShareOwnerKeys(path);
+            string a = one.Begin("Hut"), b = two.Begin("Tower"); one.Bind(a, Code);
+            Assert.Equal([a, b], new FileShareOwnerKeys(path).All.Select(k => k.Key));
+            two.Forget(a); Assert.Equal([b], new FileShareOwnerKeys(path).All.Select(k => k.Key));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact] public void A_full_key_list_with_long_names_is_read_back()
+    {
+        string root = Path.Combine(Path.GetDirectoryName(typeof(ShareTests).Assembly.Location)!, "owner-keys-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root); string path = Path.Combine(root, "crucible-keys.json"), name = new('성', 100);
+            var all = Enumerable.Range(0, MemoryShareOwnerKeys.Max).Select(i => new ShareOwnerKey(i.ToString("x64"), Code, DateTimeOffset.UtcNow, name)).ToArray();
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(all));
+            Assert.Equal(MemoryShareOwnerKeys.Max, new FileShareOwnerKeys(path).All.Count);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     private sealed class FailingKeys(bool begin = false, bool bind = false, bool forget = false) : MemoryShareOwnerKeys
     {
         public int Saves;
