@@ -22,6 +22,7 @@ public sealed partial class ShaperPanel
     private const long ListPauseMs = 1_500;
     private const long GallerySearchPauseMs = 400;
     private readonly BlueprintBrowser blueprints = new();
+    private readonly BlueprintTexts blueprintTexts = new();
     private readonly BlueprintLocalIndex localBlueprintIndex = new();
     private readonly CancellationTokenSource blueprintLife = new();
     private readonly List<BlueprintServerRow> libraryRows = [], copyRows = [];
@@ -1098,7 +1099,14 @@ public sealed partial class ShaperPanel
             : ShaperLocale.Get("panel.blueprints.page", blueprints.Page + 1, blueprints.PageCount));
 
         var c = ui.Cursor;
-        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, Client.ShaperTextScale.Grow(k));
+        blueprintTexts.Begin(k);
+        // Both operation messages get a bounded, full-width status band of their own, away from the code field and from the
+        // outer card's Message/footer: as high as they need to be read whole.
+        string status = string.Join(" · ", new[] { blueprintStatus, actions?.Status }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
+        float statusSize = Sz(k, 13), statusLine = k.LineHeight(GameTextStyle.UiSecondary, statusSize);
+        var said = status.Length == 0 ? null : blueprintTexts.Fit(status, GameTextStyle.UiSecondary, statusSize, statusSize, c.AvailWidth, float.MaxValue, 12);
+        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, Client.ShaperTextScale.Grow(k),
+            said is null ? 0 : said.Lines.Count * statusLine);
         if (blueprints.Tab == BlueprintTab.Gallery && galleryTools && actions?.Available == true && session.Grant.Share)
         {
             // The legacy sharing view has its own selection and actions. Give it the whole width, not a second browser
@@ -1112,11 +1120,10 @@ public sealed partial class ShaperPanel
             ui.SameLine(0, k.U(10));
             PanelLayout.Region(ui, k, "##blueprints.detail", layout.Detail.Width, layout.Detail.Height, () => DrawBlueprintDetail(ui, k, actions));
         }
-        // Both operation messages get a bounded, full-width status band of their own, away from the code field and from
-        // the outer card's Message/footer. Claim the band with an item even when the text is empty.
-        string status = string.Join(" · ", new[] { blueprintStatus, actions?.Status }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
-        k.Paragraph(layout.Status.X, layout.Status.Y, layout.Status.Width, status, GameTextStyle.UiSecondary, Sz(k, 13), UiToken.Sub,
-            maxLines: Math.Clamp(k.LinesIn(layout.Status.Height, GameTextStyle.UiSecondary, Sz(k, 13)), 1, 2));
+        if (said is not null)
+            BlueprintTexts.Draw(k, blueprintTexts.Fit(status, GameTextStyle.UiSecondary, statusSize, Math.Min(statusSize, 13 * BlueprintTileLayout.Smallest),
+                layout.Status.Width, layout.Status.Height, 12), layout.Status.X, layout.Status.Y, GameTextStyle.UiSecondary, UiToken.Sub);
+        // Claim the band with an item even when the text is empty.
         PanelLayout.Block(ui, k, layout.Status.X, layout.Status.Y, layout.Status.Right, layout.Status.Bottom);
     }
 
@@ -1143,21 +1150,16 @@ public sealed partial class ShaperPanel
             var card = items[i]; var b = grid.Tile(i);
             var tile = FeelDraw.Tile(k, "##blueprint." + card.Key, b.X, b.Y, b.Right, b.Bottom, card.Key == selected, now: now);
             bool cream = tile.Cream, clicked = tile.Clicked;
-            b = new ShaperRect(tile.X0, tile.Y0, tile.Width, tile.Height);
-            // A short card shrinks its words with it (fit); Kiln's Text size grows them and the picture gives them the room.
-            float unit = Math.Min(k.Scale, b.Height / (8 + 64 * Client.ShaperTextScale.Grow(k))), fit = unit / k.Scale;
-            float nameSize = Sz(k, 15) * fit, badgeSize = Sz(k, 10) * fit, sizeSize = Sz(k, 12) * fit;
-            float sizeTop = b.Bottom - 3.6f * unit - k.LineHeight(GameTextStyle.UiSecondary, sizeSize);
-            float badgeTop = sizeTop - 4 * unit - k.LineHeight(GameTextStyle.UiCaption, badgeSize);
-            float nameTop = badgeTop - 2 * unit - k.LineHeight(GameTextStyle.UiControl, nameSize);
-            var artArea = new ShaperRect(b.X + 8 * unit, b.Y + 6 * unit, b.Width - 16 * unit, Math.Max(0, nameTop - 4 * unit - (b.Y + 6 * unit)));
-            DrawBlueprintPicture(ui, k, card, artArea, placeholderNote: false);
+            // laid out for the tile at rest and moved with it: a hover or a press never wraps a name again
+            float lift = (tile.Y0 + tile.Y1) / 2 - (b.Y + b.Bottom) / 2;
+            var words = BlueprintTileLayout.Of(b, k.Scale, Client.ShaperTextScale.Of(k), card.Name, card.Badge.ToUpperInvariant(), card.Author.Trim(), card.Size, blueprintTexts.Fit);
+            DrawBlueprintPicture(ui, k, card, words.Picture with { Y = words.Picture.Y + lift }, placeholderNote: false);
             var ink = cream ? UiToken.FocusInk : UiToken.Ink;
-            k.Text(b.X + 8 * unit, nameTop, k.Fit(card.Name, GameTextStyle.UiControl, nameSize, b.Width - 16 * unit), GameTextStyle.UiControl, nameSize, ink);
-            string subBadge = !string.IsNullOrWhiteSpace(card.Author) ? $"{card.Badge.ToUpperInvariant()} · {card.Author.Trim()}" : card.Badge.ToUpperInvariant();
-            k.Text(b.X + 8 * unit, badgeTop, k.Fit(subBadge, GameTextStyle.UiCaption, badgeSize, b.Width - 16 * unit), GameTextStyle.UiCaption, badgeSize, cream ? UiToken.FocusSub : UiToken.Sub);
-            k.Text(b.X + 8 * unit, sizeTop, k.Fit(card.Size, GameTextStyle.UiSecondary, sizeSize, b.Width - 16 * unit), GameTextStyle.UiSecondary, sizeSize, ink);
+            BlueprintTexts.Draw(k, words.Name, words.X, words.NameTop + lift, GameTextStyle.UiControl, ink);
+            BlueprintTexts.Draw(k, words.Source, words.X, words.SourceTop + lift, GameTextStyle.UiCaption, cream ? UiToken.FocusSub : UiToken.Sub);
+            BlueprintTexts.Draw(k, words.Size, words.X, words.SizeTop + lift, GameTextStyle.UiSecondary, ink);
             FeelDraw.TileFront(k, tile);
+            if (words.Name.Cut && (tile.Item.Hovered || tile.Item.Focused)) k.Tip(b.X, b.Bottom + k.U(2), card.Name, ui.Width);
             if (clicked) { blueprints.Select(card.Key); blueprintConfirm = null; blueprintConflict = null; }
         }
         PanelLayout.Block(ui, k, area.X, area.Y, area.Right, area.Bottom);
@@ -1172,10 +1174,17 @@ public sealed partial class ShaperPanel
         }
         var c = ui.Cursor;
         var list = BlueprintBrowser.Actions(card, session.Grant);
-        var layout = new BlueprintDetailLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, list.Count, Client.ShaperTextScale.Grow(k));
-        // A short card shrinks its words with its rows (Unit); Kiln's Text size grows them and the rows with them (Grow).
-        float sizeScale = layout.Unit / k.Scale * Client.ShaperTextScale.Of(k);
-        k.Text(layout.Name.X, layout.Name.Y, k.Fit(card.Name, GameTextStyle.UiSubsection, 20 * sizeScale, layout.Name.Width), GameTextStyle.UiSubsection, 20 * sizeScale);
+        string line1 = string.Join(" · ", new[]
+        {
+            BlueprintBrowser.AttributionText(card),
+            ShareGalleryClient.StateText(card.CrucibleState),
+            BlueprintBrowser.LocalStatusText(card),
+        }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        string line2 = string.Join(" · ", new[] { card.Size, card.TerrainText, BlueprintBrowser.PropsDisplay(card) }.Concat(card.Tags.Take(ShareGalleryClient.AllowedTags.Length).Select(BlueprintBrowser.TagText)).Where(x => x.Length > 0));
+        var words = new BlueprintDetailText(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, Client.ShaperTextScale.Of(k), list.Count,
+            card.Name, line1, line2, blueprintTexts.Fit);
+        var layout = words.Layout;
+        BlueprintTexts.Draw(k, words.Name, layout.Name.X, layout.Name.Y, GameTextStyle.UiSubsection, step: layout.NameStep);
         for (int i = 0; i < list.Count; i++)
         {
             var action = list[i]; var b = layout.Action(i);
@@ -1185,23 +1194,18 @@ public sealed partial class ShaperPanel
             bool cream = tile.Cream, clicked = tile.Clicked;
             // the first action is the one to take: a gold bar on its left, not the selected look
             if (i == 0 && why is null) ui.DrawRect(UiLayer.Window, tile.X0, tile.Y0, tile.X0 + k.U(FeelLook.BarUnits), tile.Y1, FeelLook.Gold);
-            string label = why is null ? BlueprintBrowser.Label(action) : ShaperLocale.Get("panel.blueprints.unavailable", BlueprintBrowser.Label(action));
+            string plain = BlueprintBrowser.Label(action);
+            var label = words.Action(i, plain, why is null ? plain : ShaperLocale.Get("panel.blueprints.unavailable", plain));
+            float labelHeight = label.Lines.Count * k.LineHeight(GameTextStyle.UiControl, label.Size);
             var ink = cream ? UiToken.FocusInk : why is not null ? UiToken.Muted : action == BlueprintAction.Remove ? UiToken.Bad : UiToken.Ink;
-            k.Text(tile.X0 + 10 * layout.Unit, tile.Y0 + (tile.Height - k.LineHeight(GameTextStyle.UiControl, 15 * sizeScale)) / 2, k.Fit(label, GameTextStyle.UiControl, 15 * sizeScale, b.Width - 20 * layout.Unit), GameTextStyle.UiControl, 15 * sizeScale, ink);
+            BlueprintTexts.Draw(k, label, tile.X0 + 10 * layout.Unit, tile.Y0 + (tile.Height - labelHeight) / 2, GameTextStyle.UiControl, ink);
             FeelDraw.TileFront(k, tile);
-            if (item.Hovered || item.Focused) k.Tip(b.X, b.Bottom + k.U(2), why ?? BlueprintBrowser.Label(action), layout.Area.Right);
-            if (item.Hovered) Hint(why ?? BlueprintBrowser.Label(action));
+            if (item.Hovered || item.Focused) k.Tip(b.X, b.Bottom + k.U(2), why ?? plain, layout.Area.Right);
+            if (item.Hovered) Hint(why ?? plain);
             if (clicked && why is null) RunBlueprintAction(action, card, actions);
         }
-        string line1 = string.Join(" · ", new[]
-        {
-            BlueprintBrowser.AttributionText(card),
-            ShareGalleryClient.StateText(card.CrucibleState),
-            BlueprintBrowser.LocalStatusText(card),
-        }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        string line2 = string.Join(" · ", new[] { card.Size, card.TerrainText, BlueprintBrowser.PropsDisplay(card) }.Concat(card.Tags).Where(x => x.Length > 0));
-        k.Text(layout.Metadata.X, layout.Metadata.Y, k.Fit(line1, GameTextStyle.UiSecondary, 12 * sizeScale, layout.Metadata.Width), GameTextStyle.UiSecondary, 12 * sizeScale, UiToken.Sub);
-        k.Text(layout.Metadata.X, layout.Metadata.Y + 16 * layout.Grow * layout.Unit, k.Fit(line2, GameTextStyle.UiSecondary, 12 * sizeScale, layout.Metadata.Width), GameTextStyle.UiSecondary, 12 * sizeScale);
+        if (words.From is { } from) BlueprintTexts.Draw(k, from, layout.Metadata.X, layout.Metadata.Y, GameTextStyle.UiSecondary, UiToken.Sub, layout.MetadataStep);
+        if (words.Holds is { } holds) BlueprintTexts.Draw(k, holds, layout.Metadata.X, words.HoldsTop, GameTextStyle.UiSecondary, step: layout.MetadataStep);
         if (blueprintConflict is { } conflict && conflict.Card.Key == card.Key)
         {
             PanelLayout.For(ui, k).MoveTo(layout.Picture.X, layout.Picture.Y);
@@ -1282,7 +1286,8 @@ public sealed partial class ShaperPanel
             if (GlyphImage("blueprints", 255, 251, 236) is { } glyph)
             { b = BlueprintCardLayout.FitPicture(b, glyph.Width, glyph.Height, k.Scale); PanelLayout.For(ui, k).MoveTo(b.X, b.Y); ui.Image(glyph, b.Width, b.Height); }
             if (placeholderNote && area.Height >= side + k.U(40))
-                k.Paragraph(area.X, b.Bottom + k.U(6), area.Width, ShaperLocale.Get("panel.blueprints.no_picture"), GameTextStyle.UiSecondary, Sz(k, 12), UiToken.Sub, maxLines: 2);
+                k.Paragraph(area.X, b.Bottom + k.U(6), area.Width, ShaperLocale.Get("panel.blueprints.no_picture"), GameTextStyle.UiSecondary, Sz(k, 12), UiToken.Sub,
+                    maxLines: Math.Max(2, k.LinesIn(area.Bottom - b.Bottom - k.U(6), GameTextStyle.UiSecondary, Sz(k, 12))));
         }
     }
 

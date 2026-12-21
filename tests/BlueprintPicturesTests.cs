@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using KilnShaper.Client;
 using KilnShaper.Core.Schematics;
 using KilnShaper.Panel;
 using Xunit;
@@ -17,7 +18,12 @@ public sealed class BlueprintPicturesTests
         Directory.CreateDirectory(output);
         const string phase = "after";
         foreach (var (w, h, scale) in new[] { (1011, 705, 1f), (1280, 720, 1.5f), (1920, 1080, 1f), (3440, 1440, 1.5f) })
-            File.WriteAllText(Path.Combine(output, $"{phase}-{w}x{h}.svg"), Render(w, h, scale));
+            foreach (string lang in new[] { "en-us", "ko-kr" })
+                foreach (float text in new[] { 1f, 1.4f })
+                {
+                    using var locale = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), lang));
+                    File.WriteAllText(Path.Combine(output, $"{phase}-{w}x{h}-{lang[..2]}-{text * 100:0}.svg"), Render(w, h, scale, text));
+                }
     }
 
     internal static byte[] Tavern()
@@ -33,7 +39,7 @@ public sealed class BlueprintPicturesTests
         return SchematicThumbnails.Render(size, cells, new Dictionary<byte, ThumbnailColor> { [1] = new(174, 167, 148), [2] = new(129, 87, 59) }).Png;
     }
 
-    private static string Render(int width, int height, float u)
+    private static string Render(int width, int height, float u, float ts)
     {
         var card = PanelChromeLayout.Options(width, height, u, 900, ShaperPanel.HeightFor("blueprints"), false).Card;
         bool compact = PanelChromeLayout.Compact(card.Height - 40 * u, u);
@@ -43,11 +49,11 @@ public sealed class BlueprintPicturesTests
         var rooms = PanelLayout.BodyAndFooter(card.Height - 40 * u - header - navigation,
             CardFooterLayout.Build(CardFooterTests.Input(900 - 40, u, 1, compact, null), new CardFooterTests.Font(u, 1)).Height, 8 * u, u);
         float browserTop = bodyTop + (compact ? 72 : 222) * u;
-        var layout = new BlueprintCardLayout(new(x, browserTop, available, Math.Max(1, bodyTop + rooms.Body - browserTop)), u);
+        var layout = new BlueprintCardLayout(new(x, browserTop, available, Math.Max(1, bodyTop + rooms.Body - browserTop)), u, ts);
         var svg = new StringBuilder($"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}'>");
         string N(float n) => n.ToString("0.##", CultureInfo.InvariantCulture);
         void Box(ShaperRect b, string fill = "#292d3e", string edge = "#837555") => svg.Append($"<rect x='{N(b.X)}' y='{N(b.Y)}' width='{N(b.Width)}' height='{N(b.Height)}' rx='3' fill='{fill}' stroke='{edge}'/>");
-        void Text(float x, float y, string t, float size = 15, string ink = "#fffbec") => svg.Append($"<text x='{N(x)}' y='{N(y + size)}' font-family='DejaVu Sans' font-size='{N(size)}' fill='{ink}'>{System.Security.SecurityElement.Escape(t)}</text>");
+        void Text(float x, float y, string t, float size = 15, string ink = "#fffbec") => svg.Append($"<text x='{N(x)}' y='{N(y + size)}' font-family='Liberation Sans, Noto Sans CJK KR' font-size='{N(size)}' fill='{ink}'>{System.Security.SecurityElement.Escape(t)}</text>");
         void Picture(ShaperRect b, byte[] png) => svg.Append($"<image x='{N(b.X)}' y='{N(b.Y)}' width='{N(b.Width)}' height='{N(b.Height)}' href='data:image/png;base64,{Convert.ToBase64String(png)}'/>");
         void Clip(string id, ShaperRect b) => svg.Append($"<defs><clipPath id='{id}'><rect x='{N(b.X)}' y='{N(b.Y)}' width='{N(b.Width)}' height='{N(b.Height)}'/></clipPath></defs><g clip-path='url(#{id})'>");
         Box(new(0, 0, width, height), "#172b34", "#172b34");
@@ -75,30 +81,43 @@ public sealed class BlueprintPicturesTests
         byte[] png = Tavern();
         Box(layout.Browser); Box(layout.Detail);
         Clip("browser", layout.Browser);
-        string[] names = ["tavern", "Garden shed", "Stone cottage", "Village well", "Arch bridge", "Garden wall"];
-        var grid = new BlueprintGridLayout(layout.Browser, u, names.Length);
+        // the words go through the card's own classes, with Liberation Sans' widths standing in for the game's font
+        BlueprintFitter fit = (t, _, size, smallest, w, h, most) => BlueprintText.Fit(t, size, smallest, w, h, most, u, (x, z) => RingTextFont.Measure(x, z * u));
+        void Words(BlueprintText? t, float x, float y, string ink = "#fffbec", float step = 0)
+        {
+            for (int i = 0; t is not null && i < t.Lines.Count; i++)
+                Text(x, y + i * (step > 0 ? step : t.Size * BlueprintText.LineEm * u), t.Lines[i], t.Size * u, ink);
+        }
+        string[] names = ["tavern", "Garden shed", "The old watermill by the river", "Village well", "my_very_long_castle_name_v12", "Garden wall"];
+        string size = ShaperLocale.Get("panel.blueprints.size", 12, 8, 20);
+        var pane = new ShaperRect(layout.Browser.X + 8 * u, layout.Browser.Y + 8 * u, layout.Browser.Width - 16 * u, layout.Browser.Height - 16 * u);
+        var grid = new BlueprintGridLayout(pane, u, names.Length);
         for (int i = 0; i < names.Length; i++)
         {
             var b = grid.Tile(i); Box(b, i == 0 ? "#33394b" : "#292d3e", i == 0 ? "#edc774" : "#837555");
-            float unit = Math.Min(u, b.Height / 72);
-            var artArea = new ShaperRect(b.X + 8 * unit, b.Y + 6 * unit, b.Width - 16 * unit, Math.Max(0, b.Height - 64 * unit));
-            Picture(BlueprintCardLayout.FitPicture(artArea, 128, 128, u), png);
-            Text(b.X + 8 * unit, b.Bottom - 54 * unit, names[i], (int)(15 * unit));
-            Text(b.X + 8 * unit, b.Bottom - 34 * unit, i == 0 ? "YOUR SERVER COPY" : "ON THIS PC", (int)(10 * unit), "#c3b898");
-            Text(b.X + 8 * unit, b.Bottom - 18 * unit, "12 × 8 × 20 cells", (int)(12 * unit), "#b3bec8");
+            string source = ShaperLocale.Get(i == 0 ? "panel.blueprints.source.server_copy" : "panel.blueprints.source.pc").ToUpperInvariant();
+            var t = BlueprintTileLayout.Of(b, u, ts, names[i], source, i % 2 == 0 ? "" : "Builder", size, fit);
+            Picture(BlueprintCardLayout.FitPicture(t.Picture, 128, 128, u), png);
+            Words(t.Name, t.X, t.NameTop); Words(t.Source, t.X, t.SourceTop, "#c3b898"); Words(t.Size, t.X, t.SizeTop, "#b3bec8");
         }
         svg.Append("</g>");
         Clip("detail", layout.Detail);
-        var detail = new BlueprintDetailLayout(layout.Detail, u, 3);
-        Text(detail.Name.X, detail.Name.Y, "tavern", 20 * detail.Unit);
-        int action = 0;
-        foreach (string label in new[] { "Place it", "Save to this PC", "Add to server library" })
+        BlueprintAction[] actions = [BlueprintAction.Place, BlueprintAction.SaveToPc, BlueprintAction.AddToServerLibrary];
+        pane = new(layout.Detail.X + 8 * u, layout.Detail.Y + 8 * u, layout.Detail.Width - 16 * u, layout.Detail.Height - 16 * u);
+        var words = new BlueprintDetailText(pane, u, ts, actions.Length, names[2],
+            ShaperLocale.Get("panel.blueprints.by", ShaperLocale.Get("panel.blueprints.source.server_copy"), "Builder") + " · " + ShaperLocale.Get("panel.blueprints.local_remote_changed"),
+            string.Join(" · ", size, BlueprintBrowser.TerrainText(true), ShaperLocale.Get("panel.blueprints.props", 12), BlueprintBrowser.TagText("village"), BlueprintBrowser.TagText("decoration")), fit);
+        var detail = words.Layout;
+        Words(words.Name, detail.Name.X, detail.Name.Y, step: detail.NameStep);
+        for (int i = 0; i < actions.Length; i++)
         {
-            var b = detail.Action(action++);
-            Box(b, "#31374a", label == "Place it" ? "#edc774" : "#837555"); Text(b.X + 10 * detail.Unit, b.Y + 7 * detail.Unit, label, 15 * detail.Unit);
+            var b = detail.Action(i); string plain = BlueprintBrowser.Label(actions[i]);
+            var label = words.Action(i, plain, i == 1 ? ShaperLocale.Get("panel.blueprints.unavailable", plain) : plain);
+            Box(b, "#31374a", i == 0 ? "#edc774" : "#837555");
+            Words(label, b.X + 10 * detail.Unit, b.Y + (b.Height - label.Lines.Count * label.Size * BlueprintText.LineEm * u) / 2, i == 1 ? "#a8b2c2" : "#fffbec");
         }
-        Text(detail.Metadata.X, detail.Metadata.Y, "Your server copy · by Builder", 12 * detail.Unit, "#c3b898");
-        Text(detail.Metadata.X, detail.Metadata.Y + 16 * detail.Unit, "12 × 8 × 20 cells · no props", 12 * detail.Unit);
+        Words(words.From, detail.Metadata.X, detail.Metadata.Y, "#c3b898", detail.MetadataStep);
+        Words(words.Holds, detail.Metadata.X, words.HoldsTop, step: detail.MetadataStep);
         Picture(BlueprintCardLayout.FitPicture(detail.Picture, 128, 128, u), png);
         svg.Append("</g>");
         Text(layout.Status.X, layout.Status.Y, "Blueprint ready. Save a server copy to your PC to keep one.", 13 * u, "#b3bec8");

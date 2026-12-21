@@ -1,3 +1,5 @@
+using Kiln;
+using KilnShaper.Client;
 using KilnShaper.Panel;
 using Xunit;
 
@@ -67,5 +69,90 @@ public sealed class BlueprintCardLayoutTests
         Within(glyph, area); Assert.True(glyph.Width <= 64 && glyph.Height <= 64);
         var picture = BlueprintCardLayout.FitPicture(area, 256, 128, scale);
         Within(picture, area); Assert.Equal(2, picture.Width / picture.Height, 3);
+    }
+
+    /// <summary>The card's own words are whole in both languages at 100 % and 140 %, on the smallest and the biggest screens:
+    /// what a tile says, the name, the buttons (also greyed out) and what is known about a blueprint.</summary>
+    [Fact]
+    public void No_word_of_Shaper_s_own_is_cut_on_a_tile_or_in_the_detail_pane()
+    {
+        foreach (string lang in new[] { "en-us", "ko-kr" })
+        {
+            using var locale = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), lang));
+            foreach (var (w, h, u) in new[] { (1280f, 720f, 1f), (1280f, 720f, 1.5f), (1920f, 1080f, 1f), (2560f, 1440f, 1.333f), (3840f, 2160f, 2f) })
+            foreach (float ts in new[] { 1f, 1.4f })
+            {
+                BlueprintFitter fit = (t, _, size, smallest, width, height, most) => BlueprintText.Fit(t, size, smallest, width, height, most, u, (x, s) => RingTextFont.Measure(x, s * u));
+                string where = $"{lang} {w}x{h} @{u} text {ts}";
+                float card = Math.Min(900 * u, w - 48 * u) - 40 * u;
+                var layout = new BlueprintCardLayout(new(24, 24, card, Math.Min(576 * u, h - 48 * u) * .62f), u, ts);
+                var browser = Inside(layout.Browser, 8 * u); var detail = Inside(layout.Detail, 8 * u);
+                foreach (var source in Enum.GetValues<BlueprintSource>())
+                {
+                    var blueprint = new BlueprintCard("k", source, "Old mill", "", ShaperLocale.Get("panel.blueprints.size", 128, 64, 128), "", [], 0);
+                    string badge = blueprint.Badge.ToUpperInvariant();
+                    var tile = BlueprintTileLayout.Of(new BlueprintGridLayout(browser, u, 6).Tile(0), u, ts, blueprint.Name, badge, "", blueprint.Size, fit);
+                    Whole(tile.Name, blueprint.Name, where); Whole(tile.Source, badge, where); Whole(tile.Size, blueprint.Size, where);
+                    Assert.True(tile.Picture.Height >= 0 && tile.NameTop >= tile.Picture.Bottom, where);
+
+                    string from = BlueprintBrowser.AttributionText(blueprint) + " · " + ShaperLocale.Get("panel.blueprints.local_remote_changed");
+                    string holds = string.Join(" · ", blueprint.Size, ShaperLocale.Get("panel.blueprints.terrain_unknown"), ShaperLocale.Get("panel.blueprints.props_unknown"),
+                        BlueprintBrowser.TagText("decoration"), BlueprintBrowser.TagText("village"));
+                    var actions = Enum.GetValues<BlueprintAction>();
+                    foreach (int count in new[] { 2, 3, 5 })
+                    {
+                        var text = new BlueprintDetailText(detail, u, ts, count, blueprint.Name, from, holds, fit);
+                        Whole(text.Name, blueprint.Name, where);
+                        for (int i = 0; i < count; i++)
+                            foreach (var action in actions)
+                            {
+                                string plain = BlueprintBrowser.Label(action);
+                                Assert.False(text.Action(i, plain, plain).Cut, $"{where}: {plain}");
+                                var greyed = text.Action(i, plain, ShaperLocale.Get("panel.blueprints.unavailable", plain));
+                                Assert.False(greyed.Cut, $"{where}: {plain} (greyed out)");
+                                Assert.True(greyed.Lines.Count * greyed.Size * BlueprintText.LineEm * u <= text.Layout.Action(i).Height, where);
+                            }
+                        // where the picture can spare the room, what is known about the blueprint is whole too, and never over the picture
+                        if (text.Layout.Picture.Height < 48 * text.Layout.Grow * text.Layout.Unit + text.Layout.MetadataStep) continue;
+                        Whole(text.From!, from, where); Whole(text.Holds!, holds, where);
+                        Assert.True(text.HoldsTop + text.Holds!.Lines.Count * text.Layout.MetadataStep <= text.Layout.Picture.Y + .5f, where);
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void A_long_name_takes_more_lines_then_smaller_letters_and_only_then_is_cut()
+    {
+        BlueprintText Fit(string t, float width, float height, int most) => BlueprintText.Fit(t, 15, 12, width, height, most, 1, RingTextFont.Measure);
+        var one = Fit("Old mill", 200, 18, 1);
+        Assert.Equal(["Old mill"], one.Lines); Assert.Equal(15, one.Size); Assert.False(one.Cut);
+        var two = Fit("The old mill by the long river", 120, 36, 3);
+        Assert.Equal(2, two.Lines.Count); Assert.Equal(15, two.Size);
+        Assert.Equal("The old mill by the long river", string.Join(" ", two.Lines));
+        var smaller = Fit("Old mill by the sea", 118, 18, 1);
+        Assert.False(smaller.Cut); Assert.InRange(smaller.Size, 12, 14.99f);
+        var cut = Fit(string.Concat(Enumerable.Repeat("windmill", 40)), 120, 36, 2);
+        Assert.True(cut.Cut); Assert.Equal(2, cut.Lines.Count); Assert.EndsWith("…", cut.Lines[1]);
+        Assert.All(cut.Lines, l => Assert.True(RingTextFont.Width(l, cut.Size) <= 120));
+    }
+
+    [Fact]
+    public void A_long_status_gets_its_lines_from_the_panes_and_never_more_than_two_fifths_of_the_card()
+    {
+        var area = new ShaperRect(0, 0, 800, 400);
+        Assert.Equal(new BlueprintCardLayout(area, 1).Status, new BlueprintCardLayout(area, 1, statusText: 30).Status);
+        var four = new BlueprintCardLayout(area, 1, statusText: 4 * 13 * 1.2f);
+        Assert.Equal(4 * 13 * 1.2f, four.Status.Height, 3);
+        Assert.False(four.Detail.Overlaps(four.Status));
+        Assert.Equal(160, new BlueprintCardLayout(area, 1, statusText: 4000).Status.Height, 3);
+    }
+
+    private static ShaperRect Inside(ShaperRect r, float pad) => new(r.X + pad, r.Y + pad, r.Width - 2 * pad, r.Height - 2 * pad);
+    private static void Whole(BlueprintText shown, string text, string where)
+    {
+        Assert.False(shown.Cut, $"{where}: \"{text}\" is cut: {string.Join(" | ", shown.Lines)}");
+        Assert.Equal(text.Replace(" ", ""), string.Concat(shown.Lines).Replace(" ", ""));
     }
 }
