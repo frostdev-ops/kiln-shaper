@@ -118,7 +118,8 @@ public sealed class AimTargetingTests : IDisposable
     {
         var tool = new BrushDabTool(new PanelSessionTests.Session(), new PanelDraft("brush", Parameters: new Dictionary<string, string> { ["radius"] = "4" }));
         var before = ((IAimLookTool)tool).AimLook;
-        Assert.Same(before.Brush!.Value.Kind, ((IAimLookTool)tool).AimLook.Brush!.Value.Kind); // unchanged: the cached look
+        Assert.Equal(new BrushLook("add", 4, 1, "none", 0, 0), before.Brush);
+        Assert.Equal(before, ((IAimLookTool)tool).AimLook); // no wheel: the same look
         tool.TryWheel(2, KeyMods.Shift, vertical: false);
         tool.TryWheel(1, KeyMods.None, vertical: true);
         var after = ((IAimLookTool)tool).AimLook.Brush!.Value;
@@ -246,6 +247,25 @@ public sealed class AimTargetingTests : IDisposable
         Assert.Equal(0, CrosshairLook.Press(999, 1000));
         Assert.Equal(1, CrosshairLook.Press(1000 + ShaperUiMotion.PressMs, 1000), 3);
         Assert.Equal(0, CrosshairLook.Press(1000 + ShaperUiMotion.PulseMs, 1000), 3);
+    }
+
+    [Fact]
+    public void The_crosshair_colour_arrives_exactly_at_any_frame_rate()
+    {
+        foreach (long frame in new long[] { 4, 7, 16, 33 })
+        {
+            var colour = new EasedColour(TargetLook.Muted);
+            colour.Update(TargetLook.Muted, 1000, TargetLook.CrossTauMs);
+            Color now = default;
+            for (long t = 1000 + frame; t <= 2000; t += frame) now = colour.Update(TargetLook.Gold, t, TargetLook.CrossTauMs);
+            Assert.Equal(TargetLook.Gold, now);
+        }
+        var first = new EasedColour(TargetLook.Ember);
+        Assert.Equal(TargetLook.Warm, first.Update(TargetLook.Warm, 500, TargetLook.CrossTauMs)); // the first frame lands at once
+        var half = new EasedColour(TargetLook.Muted);
+        half.Update(TargetLook.Muted, 1000, TargetLook.CrossTauMs);
+        var mid = half.Update(TargetLook.Gold, 1000 + (long)TargetLook.CrossTauMs, TargetLook.CrossTauMs);
+        Assert.InRange(mid.R, TargetLook.Muted.R + 1, TargetLook.Gold.R - 1); // eases, doesn't jump
     }
 
     // ---- moments from the client ----

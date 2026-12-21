@@ -65,8 +65,9 @@ internal readonly record struct HudRect(float X0, float Y0, float X1, float Y1);
 internal readonly record struct BadgeLayout(HudRect Box, HudRect Icon, HudRect Text, HudRect Key, HudRect Leave);
 
 /// <summary>Shaper mode's badge at the top centre (panel-fix): the mod's icon, "Shaper mode · tool" and "T to leave", with the
-/// frostdev ember and gold, under the game's compass; Shaper's toast under it; a faint ember ring on the crosshair. Drawn by
-/// the client on the play HUD (the game's menus hide it). Layout is pure for the host tests.</summary>
+/// frostdev ember and gold, under the game's compass; Shaper's toast under it. Drawn by the client on the play HUD (the
+/// game's menus hide it); the crosshair ring is <see cref="KilnShaper.Preview.AimDrawer.DrawCrosshair"/>. Layout is pure for
+/// the host tests.</summary>
 public static class ShaperModeHud
 {
     private static readonly UiTextMotion badgeText = new(), toastText = new();
@@ -205,13 +206,6 @@ public static class ShaperModeHud
                 FitText(d, layer.Text, ToastSize * u, r.X1 - r.X0 - 28 * u), Fade(Ink, envelope * layer.Alpha), ToastSize * u, TextAlign.Center, TextStyle.Shadow, middle: true);
     }
 
-    /// <summary>A faint ember ring around the screen's centre, where the game's crosshair is: Shaper mode at a glance.</summary>
-    public static void DrawCrosshair(RenderDraw d, float width, float height, float u)
-    {
-        if (u <= 0 || !float.IsFinite(u)) return;
-        d.Circle(width / 2, height / 2, 11 * u, CrossTint, 1.5f * u, 32);
-    }
-
     private static string FitText(RenderDraw draw, string text, float size, float width)
     {
         while (text.Length > 0 && draw.MeasureText(text, size).Width > width) text = text[..^1];
@@ -222,5 +216,5 @@ public static class ShaperModeHud
 
     private static readonly Color Slate = new(24, 26, 38, 225), Gold = new(214, 172, 92, 255), Ember = new(236, 120, 44, 255),
         Ink = new(255, 248, 232, 255), Sub = new(214, 206, 190, 255), Cream = new(236, 228, 206, 240), DarkInk = new(30, 30, 38, 255),
-        CrossTint = new(236, 132, 52, 150), White = new(255, 255, 255, 255);
+        White = new(255, 255, 255, 255);
 }

@@ -178,8 +178,6 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
 /// <summary>Everything the aim drawing needs to know about the tool in use, from one client tick.</summary>
 internal readonly record struct AimToolState(AimToolKind Kind, BrushLook? Brush = null, AimShape? Shape = null)
 {
-    public static AimToolState Nothing => default;
-
     public static AimToolState ForBrush(BrushLook brush) => new(AimToolKind.Brush, Brush: brush);
 
     public static AimToolState ForShape(AimShape shape) => new(AimToolKind.Aimed, Shape: shape);
@@ -229,7 +227,7 @@ internal static class AimRules
     public static AimMarker Marker(AimToolKind kind, ShaperTarget? target, bool oneCorner, bool sampling, bool ownMarker)
     {
         if (ownMarker || kind == AimToolKind.None) return AimMarker.None;
-        if (target is not { IsAvailable: true } t) return AimMarker.None;
+        if (target is not { IsAvailable: true }) return AimMarker.None;
         if (sampling) return AimMarker.SampleReticle;
         return kind switch
         {
@@ -358,6 +356,26 @@ internal sealed class EasedNumber
     }
 
     public void Reset() => has = false;
+}
+
+/// <summary>A colour gliding toward its target, time-based (the crosshair ring's). It eases in floats and lands exactly: a
+/// byte-by-byte mix would stop a few units short of its target, further at higher frame rates. Render thread.</summary>
+internal sealed class EasedColour(Color start)
+{
+    private double r = start.R, g = start.G, b = start.B, a = start.A;
+    private long at;
+
+    /// <summary>Glides toward <paramref name="target"/> at <paramref name="now"/>; the first frame lands at once.</summary>
+    public Color Update(Color target, long now, double tauMs)
+    {
+        double dt = at == 0 || now < at ? double.PositiveInfinity : now - at;
+        at = Math.Max(1, now);
+        r = Follow.Step(r, target.R, dt, tauMs, settle: .5); g = Follow.Step(g, target.G, dt, tauMs, settle: .5);
+        b = Follow.Step(b, target.B, dt, tauMs, settle: .5); a = Follow.Step(a, target.A, dt, tauMs, settle: .5);
+        return new Color(Byte(r), Byte(g), Byte(b), Byte(a));
+    }
+
+    private static byte Byte(double v) => (byte)Math.Clamp(Math.Round(v), 0, 255);
 }
 
 /// <summary>When the corners and the selection last changed, for their pulse and the selection's outline sweep. The first

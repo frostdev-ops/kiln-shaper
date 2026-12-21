@@ -32,20 +32,15 @@ internal sealed class AimDrawer
     private string? sizeLabel;
     private (int X, int Y, int Z) labelSize;
     private string? boxLabel;
-    private Color crossColour = TargetLook.Ember;
-    private long crossAt;
+    private readonly EasedColour crossColour = new(TargetLook.Ember);
 
     /// <summary>When the corners and the selection last changed (their pulses and the sweep).</summary>
     public SelectionMoments Moments { get; } = new();
-
-    /// <summary>What the last <see cref="DrawWorld"/> showed (tests and the owner's debugging).</summary>
-    public AimMarker LastMarker { get; private set; }
 
     /// <summary>The aim, by the tool in use (<see cref="AimRules.Marker"/>).</summary>
     public void DrawWorld(WorldDraw w, in AimFrame f)
     {
         var marker = AimRules.Marker(f.Tool.Kind, f.Target, AimRules.OneCorner(f.Selection), f.Sampling, f.OwnMarker);
-        LastMarker = marker;
         if (f.Tool.Brush is { } brush) NoteBrush(brush, f.Now);
         else lastBrush = null;
         if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); ringRadius.Reset(); }
@@ -268,13 +263,11 @@ internal sealed class AimDrawer
         var state = CrosshairLook.For(target);
         var (rest, goal) = CrosshairLook.Rest(state);
         float r = (float)crossRadius.Update(rest, now, TargetLook.CrossTauMs);
-        double dt = crossAt == 0 || now < crossAt ? 1000 : now - crossAt;
-        crossAt = now;
-        crossColour = TargetLook.Mix(crossColour, goal, (float)(1 - Math.Exp(-dt / TargetLook.CrossTauMs)));
+        var eased = crossColour.Update(goal, now, TargetLook.CrossTauMs);
         float press = CrosshairLook.Press(now, pressAt);
         long refusedAge = now - refusedAt;
         float refused = refusedAt > 0 && refusedAge >= 0 && refusedAge < TargetLook.RefusedFlashMs ? 1 - (float)refusedAge / TargetLook.RefusedFlashMs : 0;
-        var colour = TargetLook.Mix(TargetLook.Mix(crossColour, TargetLook.Cream, .6f * press), TargetLook.Warm, refused);
+        var colour = TargetLook.Mix(TargetLook.Mix(eased, TargetLook.Cream, .6f * press), TargetLook.Warm, refused);
         float cx = width / 2, cy = height / 2;
         r -= TargetLook.CrossPressShrink * press;
         d.Circle(cx, cy, r * u, colour, TargetLook.CrossLine * u, 32);

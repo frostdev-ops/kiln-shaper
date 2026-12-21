@@ -455,9 +455,6 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>The aim's published tool state (tests).</summary>
     internal KilnShaper.Preview.AimToolState AimTool => aimTool.State;
 
-    /// <summary>The aim drawing (tests read what it showed).</summary>
-    internal KilnShaper.Preview.AimDrawer AimDrawing => aimDrawer;
-
     private void TickHello()
     {
         // A new world (or none): forget the old session's answers; say hello again when there is a server to reach.
