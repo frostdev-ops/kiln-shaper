@@ -100,6 +100,29 @@ public sealed class RingMotionTests
     }
 
     [Fact]
+    public void The_ring_stays_drawn_until_a_picks_close_ends_and_no_longer_after()
+    {
+        var job = ShaperJobs.Ring[2];
+        var m = Opened(1000, new(2, 1));
+        m.Update(1300, true, new(2, 1), true);
+        var signals = new UiSignals();
+        signals.Raise(UiSignal.ToolPicked, 1305, job.Fan[1].Id);
+        m.Update(1316, false, PaletteHover.None, true);
+        m.Chosen(signals, 1316);
+        // Late in the close the chosen tool is still on screen (its own fade ends with the close, not with Open's tween).
+        long late = 1316 + RingLook.PickCloseMs * 9 / 10 + 5;
+        Assert.True(m.Ring(late).Chosen > .1f);
+        Assert.True(m.Visible(late), "the ring is still drawn while the chosen tool shows");
+        Assert.False(m.Visible(1316 + RingLook.PickCloseMs));
+        // A plain close is drawn for its own (shorter) length.
+        var plain = Opened(5000);
+        plain.Update(5100, false, PaletteHover.None, true);
+        Assert.True(plain.Visible(5100 + RingLook.CloseMs - 1));
+        Assert.False(plain.Visible(5100 + RingLook.CloseMs));
+        Assert.False(new PanelMotion().Visible(10));
+    }
+
+    [Fact]
     public void A_sector_click_without_a_variant_id_contracts_toward_the_last_hovered_sector()
     {
         var m = Opened(1000, new(5, -1));
@@ -202,6 +225,12 @@ public sealed class RingMotionTests
         Assert.Equal(UiSignal.Refused, StripLight.Result(signals, 1300)!.Value.Signal);
         Assert.Null(StripLight.Result(signals, 1200 + RingLook.ResultFlashMs));
         signals.Raise(UiSignal.ToolArmed, 4000);
+        // Like the card's status chip: a preview that Enter can't place yet is not "ready", and a newer preview ends a flash.
+        Assert.Equal(StripStatus.Idle, StripLight.Status(PreviewPhase.Ready, false, readyUsable: false));
+        signals.Raise(UiSignal.Applied, 5000);
+        Assert.NotNull(StripLight.Result(signals, 5100));
+        signals.Raise(UiSignal.PreviewBuilding, 5150);
+        Assert.Null(StripLight.Result(signals, 5200));
         Assert.Equal(4000, StripLight.SweepAt(signals, 3000));
         Assert.Equal(4500, StripLight.SweepAt(signals, 4500));
     }

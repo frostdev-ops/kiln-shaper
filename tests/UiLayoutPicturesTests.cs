@@ -32,7 +32,7 @@ public sealed class UiLayoutPicturesTests
         var l = new ShaperUiLayout(width, height, scale ?? Math.Min(width / 1920f, height / 1080f));
         var motion = new PanelMotion();
         motion.Update(0, true, new(2, 2), true);
-        motion.Tool("hover.2", true, 0); motion.Tool("selected.2", true, 0);
+        motion.TileFocus[2].To(1, 0); motion.TileReady[2].To(1, 0);
         motion.Update(elapsed, true, new(2, 2), true);
         float open = motion.Open.At(elapsed), unit = l.Unit * (.96f + .04f * open), hud = l.HudUnit;
         float reveal = motion.ArcReveal.At(elapsed), contents = motion.Contents[2].At(elapsed);
@@ -62,8 +62,8 @@ public sealed class UiLayoutPicturesTests
         for (int i = 0; i < job.FanCount; i++)
         {
             var arc = PaletteGeometry.AnimatedTileArc(motion.ArcAngle.At(elapsed), i, motion.ArcCount.At(elapsed), reveal, PaletteGeometry.GroupOffset(2, i, job.FanCount) * contents);
-            float focus = motion.Tool("hover." + i, i == 2, elapsed);
-            float ready = motion.Tool("selected." + i, i == 2, elapsed);
+            motion.TileFocus[i].To(i == 2 ? 1 : 0, elapsed); motion.TileReady[i].To(i == 2 ? 1 : 0, elapsed);
+            float focus = motion.TileFocus[i].At(elapsed), ready = motion.TileReady[i].At(elapsed);
             float alpha = open * reveal * contents;
             svg.Arc(l, arc, unit, Mix(new(47, 50, 69), new(214, 213, 198), focus), i == 2 ? "#f5c558" : "#b0945c", alpha, i == 2 ? 2.5f * unit : unit);
             string caption = job.Fan[i].Kind == JobKind.Brush ? "Brush" : "Whole area";

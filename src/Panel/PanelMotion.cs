@@ -38,7 +38,9 @@ internal static class RingLook
     public const float CentreSlideUnits = 8;
 
     // The tool strip.
-    public const long StripEnterMs = 200, StripExitMs = 160, StripSweepMs = 560, ResultFlashMs = 900, SpinMs = 900, ShakeMs = 360;
+    public const long StripEnterMs = 200, StripExitMs = 160, StripSweepMs = 560, ResultFlashMs = 900;
+    /// <summary>The strip's spinner and refusal shake: the same beats as the card's status chip.</summary>
+    public const long SpinMs = ShaperUiMotion.SpinMs, ShakeMs = ShaperUiMotion.ShakeMs;
     public const float StripSlideUnits = 26, StripShakeUnits = 4, StripTitleSlideUnits = 12;
 
     // The mode badge.
@@ -98,7 +100,6 @@ internal sealed class PanelMotion
     public UiTween Meter { get; } = new();
     public UiTextMotion StripTitle { get; } = new();
     public UiTextMotion StripSettings { get; } = new();
-    private readonly Dictionary<string, UiTween> tool = [];
     private bool hadArc, wasOpen;
     private int arcTarget = -1;
     private float closeFrom, closeScaleFrom = 1;
@@ -115,7 +116,10 @@ internal sealed class PanelMotion
     public long PickAt { get; private set; }
     public int PickSector { get; private set; } = -1;
     public int PickTile { get; private set; } = -1;
-    public bool RingOpen => wasOpen;
+    /// <summary>Whether the ring shows anything at <paramref name="now"/>: open, or still playing its close (a pick's chosen
+    /// tool stays until the very end of it, so this follows the close's own length, not <see cref="Open"/>).</summary>
+    public bool Visible(long now) => wasOpen || ClosedAt > 0 && now - ClosedAt < ClosingMs;
+    private long ClosingMs => PickSector >= 0 && PickAt >= OpenedAt && PickAt > 0 ? RingLook.PickCloseMs : RingLook.CloseMs;
 
     /// <summary>The whole opening choreography's length, after which a reopening during the close shows everything at once.</summary>
     public static long Choreography => Math.Max(RingLook.OpenScaleMs,
@@ -126,7 +130,7 @@ internal sealed class PanelMotion
         if (open && !wasOpen)
         {
             // Reopened while still fading out: keep what is visible rather than restart from nothing.
-            OpenedAt = Open.At(now) > .001f ? now - Choreography : now;
+            OpenedAt = Visible(now) ? now - Choreography : now;
             PickAt = 0; PickSector = PickTile = -1;
         }
         else if (!open && wasOpen)
@@ -209,7 +213,7 @@ internal sealed class PanelMotion
             return new(alpha, OpenScale(now), 0, 0, centre, alpha, 0, 0, -1, -1, false);
         }
         bool picked = PickSector >= 0 && PickAt >= OpenedAt && PickAt > 0;
-        float t = RingLook.Linear(now, ClosedAt, picked ? RingLook.PickCloseMs : RingLook.CloseMs), k = ShaperUiMotion.Ease(t);
+        float t = RingLook.Linear(now, ClosedAt, ClosingMs), k = ShaperUiMotion.Ease(t);
         float fade = closeFrom * (1 - t * t); // accelerates away: never a pop at the end
         float scale = closeScaleFrom + ((picked ? RingLook.PickCloseScale : RingLook.CloseToScale) - closeScaleFrom) * k;
         if (!picked) return new(fade, scale, 0, 0, fade, fade, 0, 0, -1, -1, true);
@@ -224,11 +228,6 @@ internal sealed class PanelMotion
             ShaperUiMotion.Pulse(now, PickAt, RingLook.PickFlashMs), PickSector, PickTile, true);
     }
 
-    public float Tool(string id, bool lit, long now)
-    {
-        if (!tool.TryGetValue(id, out var tween)) tool[id] = tween = new();
-        tween.To(lit ? 1 : 0, now); return tween.At(now);
-    }
     public static Color Fade(Color c, float alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * alpha, 0, 255));
     public static Color Mix(Color a, Color b, float t) => new((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t),
         (byte)(a.B + (b.B - a.B) * t), (byte)(a.A + (b.A - a.A) * t));
@@ -237,20 +236,26 @@ internal sealed class PanelMotion
 /// <summary>What the tool strip's small light shows: the preview being built, ready for Enter, or an edit being placed.</summary>
 internal enum StripStatus { Idle, Building, Ready, Applying }
 
-/// <summary>The tool strip's state light, from the panel's preview phase, its job and its signals. Pure.</summary>
+/// <summary>The tool strip's state light, from the panel's preview phase, its job and its signals. Pure. It follows the same
+/// rules as the card's status chip (<see cref="PanelStatus.Choose"/>): "ready" only when Enter would really place it, and a
+/// result's flash ends when a newer preview starts building.</summary>
 internal static class StripLight
 {
-    public static StripStatus Status(PreviewPhase phase, bool jobActive) =>
+    /// <param name="phase">The panel's preview phase.</param>
+    /// <param name="jobActive">An edit is being placed.</param>
+    /// <param name="readyUsable">A ready preview may be placed now (not out of date, not a blocked site fit).</param>
+    public static StripStatus Status(PreviewPhase phase, bool jobActive, bool readyUsable = true) =>
         jobActive || phase == PreviewPhase.Applying ? StripStatus.Applying
         : phase == PreviewPhase.Loading ? StripStatus.Building
-        : phase == PreviewPhase.Ready ? StripStatus.Ready : StripStatus.Idle;
+        : phase == PreviewPhase.Ready && readyUsable ? StripStatus.Ready : StripStatus.Idle;
 
     /// <summary>The newest result flash showing at <paramref name="now"/> (Applied or Refused) and its 0..1..0 pulse; null when
-    /// none is showing.</summary>
+    /// none is showing or a newer preview has started building since.</summary>
     public static (UiSignal Signal, float Pulse, long At)? Result(UiSignals signals, long now)
     {
         if (signals.Latest(UiSignal.Applied, UiSignal.Refused) is not { } latest) return null;
         long at = signals.At(latest);
+        if (signals.At(UiSignal.PreviewBuilding) > at) return null;
         float pulse = ShaperUiMotion.Pulse(now, at, RingLook.ResultFlashMs);
         return pulse > 0 ? (latest, pulse, at) : null;
     }

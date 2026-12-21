@@ -134,7 +134,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             long now = Clock();
             bool ring = State.Open && Palette.Open;
             motion.Update(now, ring, Palette.Hover, modeOn && (!State.Open || Palette.Open));
-            if (ring || motion.Open.At(now) > .001f) DrawRing(frame.Draw, frame.Width, frame.Height);
+            if (ring || motion.Visible(now)) DrawRing(frame.Draw, frame.Width, frame.Height);
             if (frame.PlayHudShown && motion.Strip.At(now) > .001f)
                 DrawToolStrip(ring ? frame.Draw : frame.PlayHud, frame.Width, frame.Height);
             if (frame.PlayHudShown) Client.ShaperModeHud.DrawLeaving(frame.PlayHud, modeOn);

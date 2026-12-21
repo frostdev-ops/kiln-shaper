@@ -55,22 +55,20 @@ public sealed partial class ShaperPanel
         var (title, settings) = StripText();
         if (stripTitleSeen is not null && stripTitleSeen != title) stripTitleChangedAt = now;
         stripTitleSeen = title;
-        var status = StripLight.Status(State.Phase, Job.Active);
+        // The same rules as the card's status chip: "ready" only when Enter would really place it.
+        var status = StripLight.Status(State.Phase, Job.Active, !PreviewStale() && !SiteApplyBlocked);
         var result = StripLight.Result(Signals, now);
         bool refused = result is { Signal: UiSignal.Refused };
         float flash = result?.Pulse ?? 0;
         var flashColor = refused ? Warm : Good;
         // Slides up into place (and back down when it leaves); a refusal gives it a short shake.
-        float dy = (1 - alpha) * RingLook.StripSlideUnits * u, dx = 0;
-        if (refused && result is { At: var refusedAt } && now - refusedAt < RingLook.ShakeMs)
-        {
-            float t = (float)(now - refusedAt) / RingLook.ShakeMs;
-            dx = MathF.Sin(t * MathF.PI * 6) * (1 - t) * RingLook.StripShakeUnits * u;
-        }
+        float dy = (1 - alpha) * RingLook.StripSlideUnits * u;
+        float dx = refused && result is { At: var refusedAt } ? ShaperUiMotion.Shake(now, refusedAt, RingLook.ShakeMs) * RingLook.StripShakeUnits * u : 0;
         var b = layout.Strip with { X = layout.Strip.X + dx, Y = layout.Strip.Y + dy };
         Color Show(Color c, float a = 1) => PanelMotion.Fade(c, alpha * a);
-        float sweep = RingLook.Linear(now, StripLight.SweepAt(Signals, stripTitleChangedAt), RingLook.StripSweepMs);
-        bool sweeping = sweep < 1 && StripLight.SweepAt(Signals, stripTitleChangedAt) > 0;
+        long sweepAt = StripLight.SweepAt(Signals, stripTitleChangedAt);
+        float sweep = RingLook.Linear(now, sweepAt, RingLook.StripSweepMs);
+        bool sweeping = sweep < 1 && sweepAt > 0;
         var edge = PanelMotion.Mix(Edge, sweeping ? Gold : flashColor, sweeping ? 1 - sweep : flash);
         d.FillRect(b.X, b.Y, b.Right, b.Bottom, Show(PanelMotion.Mix(SlateDark, flashColor, .22f * flash)), 4 * u);
         if (sweeping) DrawStripSweep(d, b, u, ShaperUiMotion.EaseInOut(sweep), alpha);

@@ -308,13 +308,7 @@ public sealed partial class ShaperPanel
         float reveal = motion.ArcReveal.At(now), angle = motion.ArcAngle.At(now), count = motion.ArcCount.At(now);
         bool chosenShown = f.ChosenTile >= 0 && f.Chosen > .001f;
         if (reveal <= .001f && !chosenShown) return;
-        // One measuring function for the whole band this frame (not one closure per tool).
-        float unit = u;
-        Func<string, float, (float, float)> measure = (text, size) =>
-        {
-            var measured = d.MeasureText(text, size * unit);
-            return (measured.Width / unit, measured.Height / unit);
-        };
+        var measure = BandMeasure(d, u);
         int target = motion.FanSector;
         string ready = ShaperLocale.Get("panel.ring.ready");
         for (int i = 0; i < PanelMotion.MaxTiles; i++)
@@ -420,6 +414,20 @@ public sealed partial class ShaperPanel
             d.FillPolygon(quad, fill);
         }
         d.Polyline(outline, edge, line, true);
+    }
+
+    // The band's measuring function, made once (not a closure per frame or per tool): it reads this frame's draw and unit.
+    private RenderDraw? measureDraw;
+    private float measureUnit = 1;
+    private Func<string, float, (float, float)>? bandMeasure;
+    private Func<string, float, (float, float)> BandMeasure(RenderDraw d, float u)
+    {
+        measureDraw = d; measureUnit = u;
+        return bandMeasure ??= (text, size) =>
+        {
+            var measured = measureDraw!.MeasureText(text, size * measureUnit);
+            return (measured.Width / measureUnit, measured.Height / measureUnit);
+        };
     }
 
     // The centre's description is wrapped once per text, not every frame.
