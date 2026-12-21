@@ -154,6 +154,10 @@
     "settings": {
       "file_not_loaded": "Kiln Shaper 설정 파일을 불러오지 못했습니다.",
       "preview_not_saved": "미리보기 설정을 저장할 수 없습니다.",
+      "text_heading": "글자 크기",
+      "text_same": "Kiln과 같게",
+      "text_step": "{0}%",
+      "text_note": "도구 링, 셰이퍼 안내 줄, 셰이퍼 카드의 글자 크기를 바꿉니다. Kiln의 다른 화면은 바뀌지 않습니다. Kiln의 글자 크기는 {0}%입니다.",
       "preview_heading": "미리보기 및 외곽선",
       "preview_detail": "미리보기 세부 수준",
       "preview_detail_note": "게임에서 반투명 면이 표시되지 않으면 세부 수준을 낮추세요.",
