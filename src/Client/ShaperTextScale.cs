@@ -85,6 +85,10 @@ public static class ShaperTextScale
     /// tokens when the frame began) when it says "Same as Kiln".</summary>
     public static float Of(UiKit k) => OwnPercent is > 0 and var own ? own / 100f : Of(k.Tokens.TextScale);
 
+    /// <summary>Kiln's own Text size in kit <paramref name="k"/> (its tokens when the frame began), whatever Shaper's own setting
+    /// says: Kiln's kit text (its buttons' words) grows with it (footer-review: the card footer's layout key).</summary>
+    public static float KilnOf(UiKit k) => Of(k.Tokens.TextScale);
+
     /// <summary>How much rows and boxes that hold text grow in kit <paramref name="k"/> (in place of <c>UiKit.TextGrow</c>).</summary>
     public static float Grow(UiKit k) => Math.Max(1, Of(k));
 

@@ -110,7 +110,7 @@ public sealed partial class ShaperPanel
             // card-footer: the footer is laid out from its words before the body (never last frame's height), so the body
             // takes exactly what is left and the footer never scrolls or cuts its message.
             var foot = job.Id != "settings"
-                ? FooterLayout(area.Width, k.Scale, ui.Cursor.FontSize, Client.ShaperTextScale.Of(k), CompactCard, footerMeasure.For(ui, k), k.Tokens.TextScale)
+                ? FooterLayout(area.Width, k.Scale, ui.Cursor.FontSize, Client.ShaperTextScale.Of(k), CompactCard, footerMeasure.For(ui, k), Client.ShaperTextScale.KilnOf(k))
                 : null;
             var rooms = PanelLayout.BodyAndFooter(area.Height, foot?.Height ?? k.U(8), k.U(8), k.Scale,
                 CompactCard ? PanelLayout.CompactBodyFloorUnits : PanelLayout.BodyFloorUnits);
