@@ -39,6 +39,9 @@ public sealed record EditSettings(string Owner, EntityId Actor, bool Temporary, 
 /// <param name="Cancel">Cancels it (Kiln.Build puts back what it wrote).</param>
 public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSource Cancel)
 {
+    /// <summary>Kiln told which cells this job wrote (<see cref="RequestPipeline.Wrote"/>), so nobody has to guess.</summary>
+    internal bool WritesKnown { get; set; }
+
     // A release can arrive while a dab is still reading/planning, before it has borrowed an edit group.
     internal long BrushStroke { get; init; }
     internal bool BrushReleased { get; set; }
@@ -101,6 +104,9 @@ public sealed class PlayerShaperState
     /// <summary>perf-mod: a request still in its warm-up (<see cref="Operations.IShaperWarmUp"/>, reading before its
     /// checks), so a cancel, leaving or a stopping server reaches it too.</summary>
     public ActiveJob? WarmingUp { get; set; }
+
+    /// <summary>The player's SteamID64 as their last request gave it (0: unknown).</summary>
+    internal ulong SteamId { get; set; }
 
     /// <summary>Requests that run without holding the edit slot (a copy, a Blueprint save, a preview), oldest first, so a
     /// cancel, leaving or a stopping server reaches them too.</summary>

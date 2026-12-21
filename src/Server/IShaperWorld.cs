@@ -66,6 +66,10 @@ public interface IShaperWorld
     /// restart. Returns the kept chunks released.</summary>
     long Release(CellBox box);
 
+    /// <summary>The 16 m chunks Kiln keeps in the save, every mod's (<c>Build.KeptChunks</c>), or null when it can't
+    /// tell.</summary>
+    IReadOnlyList<KeptChunk>? KeptChunks() => null;
+
     /// <summary>Reads the cells of a box (x fastest, then y, then z), loading its tiles first (Kiln.Build's
     /// <c>ReadAsync</c>). Tick thread.</summary>
     Task<Voxel[]> ReadAsync(CellBox box) => throw new NotSupportedException("this world can't read cells");

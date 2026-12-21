@@ -144,6 +144,7 @@ public sealed class RequestPipeline
             return No(RefusalCode.Busy, ShaperLocale.In(said, "errors.edit_still_finishing"));
         }
         var state = StateOf(player);
+        if (caller.SteamId != 0) state.SteamId = caller.SteamId;
         string language = state.Language ?? ShaperLocale.English;
         // A client that said hello with another protocol version can't read what the answer may carry (a curve, since 2):
         // nothing runs for it, and it hears what to do. 0 is a player whose client never said hello (a typed command).
@@ -407,11 +408,21 @@ public sealed class RequestPipeline
             Services.Log($"Shaper {op.Id}: {tooMany.Count} result fields (at most {ShaperProtocol.MaxArgs}); sent without them.");
             outcome = outcome with { Data = null };
         }
-        if (outcome.Ok && holdsJob && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
-            Services.Kept.Record(box, caller.SteamId, baseAreas);
+        // Also when it failed partway: what it wrote is kept all the same.
+        if (holdsJob && !job.WritesKnown && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
+            Services.Kept.Record(box, caller.SteamId, baseAreas, FootprintReach.For(footprint));
         // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
         if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());
         return outcome;
+    }
+
+    /// <summary>Kiln wrote <paramref name="box"/> for an edit of <paramref name="player"/>'s and keeps it in the save: the
+    /// chunks there are theirs too (<see cref="KeptAreas"/>). Tick thread.</summary>
+    public void Wrote(EntityId player, CellBox box)
+    {
+        if (!states.TryGetValue(player.Value, out var state) && !retiring.TryGetValue(player.Value, out state)) return;
+        if (state.Job is { } job) job.WritesKnown = true;
+        Services.Kept.Record(box, state.SteamId);
     }
 
     /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: their edit, else a request

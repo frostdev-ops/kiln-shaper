@@ -43,7 +43,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         Registry = new OperationRegistry();
         var world = new KilnBuildWorld();
         Services = new ShaperServices(world, new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
-            new KeptAreas(), line => context.Log.Info(line))
+            log: line => context.Log.Info(line))
         {
             Water = new WaterOps.KilnWater(),
             Tasks = new KilnShaperTasks(context),

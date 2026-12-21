@@ -5,8 +5,10 @@ namespace KilnShaper.Server;
 /// <summary><see cref="IShaperWorld"/> on Kiln.Build (K2: transactions, sliced jobs, redo, per-owner history).
 /// Every edit names the player as its actor, so it lands in the player's own history (<c>player:&lt;id&gt;</c>).</summary>
 [ServerOnly]
-internal sealed partial class KilnBuildWorld : IShaperWorld
+internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null) : IShaperWorld
 {
+    private readonly Func<CellBox, long> release = release ?? (static box => Build.Available ? Build.Release(box) : 0); // a test's own
+
     public bool Available => Build.Available && Build.TransactionsAvailable && Build.JobsAvailable && Build.Grid is not null;
 
     public string WhyUnavailable => WhyUnavailableIn(ShaperLocale.English);
@@ -74,7 +76,21 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
         Build.ConfigureHistory(depth, owner);
     }
 
-    public long Release(CellBox box) => Build.Available ? Build.Release(box) : 0;
+    public long Release(CellBox box) => release(box);
+
+    public IReadOnlyList<KeptChunk>? KeptChunks()
+    {
+        if (!Build.Available) return null;
+        try { return WithBases(Build.KeptChunks(), Build.Bases.Where(b => !b.Abandoned).Select(KilnGuardSource.AreaOf).ToArray()); }
+        // No list on this build, or no world: Shaper goes by its own marks.
+        catch (Exception e) when (e is KilnUnavailableException or BuildException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Kiln learns which chunks a base saves at the next world save. Until then the bases' areas tell, so an edit in
+    /// one's own base doesn't show as a kept area for a while.</summary>
+    internal static IReadOnlyList<KeptChunk> WithBases(IReadOnlyList<KeptChunk> chunks, IReadOnlyList<CellBox> bases) =>
+        bases.Count == 0 || chunks.All(c => c.SavedByBase is not null) ? chunks
+            : chunks.Select(c => c.SavedByBase is null && bases.Any(b => KeptAreas.Inside(c.Bounds, b)) ? c with { SavedByBase = true } : c).ToArray();
 
     public Task<Voxel[]> ReadAsync(CellBox box) => Build.Available ? Build.ReadAsync(box, TimeSpan.FromSeconds(30)) : throw Off();
 

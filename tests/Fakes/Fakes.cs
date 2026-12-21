@@ -299,6 +299,9 @@ public sealed class FakeWorld : IShaperWorld
     public void ConfigureHistory(string owner, int entries, long cells) => Depths.Add((owner, entries, cells));
     public void ForgetHistory(string owner) { Forgotten.Add(owner); CellHistory?.Forget(owner); }
     public long Release(CellBox box) { Released.Add(box); return 1; }
+    /// <summary>Kiln's kept chunks; null: this Kiln can't tell.</summary>
+    public List<KeptChunk>? Kept { get; set; }
+    public IReadOnlyList<KeptChunk>? KeptChunks() => Kept;
 }
 
 /// <summary>s8-1218: Kiln 32.18's BuildPatchSet as the fake world applies it: cells binned into blocks of

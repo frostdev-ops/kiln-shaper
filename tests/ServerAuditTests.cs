@@ -97,6 +97,10 @@ public sealed class UploadTests
         Assert.False(server.Pipeline.TryGetState(ada, out _));
     });
 
+    [Fact]
+    public void The_server_asks_Kiln_which_areas_it_keeps() => With("shaper.admin", (server, _, _) =>
+        Assert.True(server.Services.Kept.AsksKiln));
+
     private sealed class OtherShape
     {
         public string Chunks { get; set; } = "from a newer version";
@@ -155,7 +159,7 @@ public sealed class ServerStateTests
     private static void Edit(ModHandle mod, ulong owner)
     {
         var record = Kept(mod).GetType().GetMethod(nameof(KeptAreas.Record))!;
-        record.Invoke(Kept(mod), [Activator.CreateInstance(record.GetParameters()[0].ParameterType, 0, 0, 0, 4, 4, 4), owner, null]);
+        record.Invoke(Kept(mod), [Activator.CreateInstance(record.GetParameters()[0].ParameterType, 0, 0, 0, 4, 4, 4), owner, null, null]);
     }
 
     private static FakePlayer Join(KilnHarness kiln, string permissions = Admin)

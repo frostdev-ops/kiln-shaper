@@ -115,6 +115,12 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
     private void OnWorldSaving(WorldSavingEvent e) => server?.WorldSaving();
 
     [Subscribe]
+    private void OnBuilt(BuildEditEvent e)
+    {
+        if (e.Origin == Context.Info.Id && e.Result is { Changed: true, Kept: true } && !e.Actor.IsNone) server?.Pipeline.Wrote(e.Actor, e.Box);
+    }
+
+    [Subscribe]
     private void OnPermissionsChanged(PermissionsChangedEvent e) => server?.PermissionsChanged();
 
     [Subscribe]

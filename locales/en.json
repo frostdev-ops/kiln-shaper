@@ -1947,9 +1947,9 @@
       "name": "Kept areas",
       "usage": "kept [offset=<n>] [limit=<n>]",
       // /sh kept: the areas kept edits hold outside bases; {0} how many
-      "none": "Kiln Shaper's kept edits hold no areas outside bases.",
-      "areas_one": "Kiln Shaper's kept edits hold {0} area outside bases; each shows as one extra Flame Altar in the world list.",
-      "areas_other": "Kiln Shaper's kept edits hold {0} areas outside bases; each shows as one extra Flame Altar in the world list.",
+      "none": "No changed ground is kept in the save outside bases.",
+      "areas_one": "This world's save keeps {0} changed area outside bases. It shows as one extra Flame Altar in the world list.",
+      "areas_other": "This world's save keeps {0} changed areas outside bases. Each shows as one extra Flame Altar in the world list.",
       // {0} how many of the areas are the player's own
       "yours": "{0} of them are yours.",
       "release_hint": "Release an area you no longer need (/sh release <number>)."
