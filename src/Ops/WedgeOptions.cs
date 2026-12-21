@@ -33,18 +33,18 @@ public static class WedgeOptions
     {
         low = null;
         if (string.IsNullOrWhiteSpace(word)) return true;
-        var w = word.Trim();
-        if (w.Equals(Me, StringComparison.OrdinalIgnoreCase) || w.Equals("look", StringComparison.OrdinalIgnoreCase)) return true;
-        low = w.ToLowerInvariant() switch
-        {
-            "north" or "n" => ShaperFace.North,
-            "east" or "e" => ShaperFace.East,
-            "south" or "s" => ShaperFace.South,
-            "west" or "w" => ShaperFace.West,
-            _ => null,
-        };
+        // No new strings: the aimed ghost reads this every client tick (performance floor).
+        var w = word.AsSpan().Trim();
+        if (Is(w, Me) || Is(w, "look")) return true;
+        low = Is(w, "north") || Is(w, "n") ? ShaperFace.North
+            : Is(w, "east") || Is(w, "e") ? ShaperFace.East
+            : Is(w, "south") || Is(w, "s") ? ShaperFace.South
+            : Is(w, "west") || Is(w, "w") ? ShaperFace.West
+            : null;
         return low is not null;
     }
+
+    private static bool Is(ReadOnlySpan<char> word, string name) => word.Equals(name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Reads an angle: none or <c>free</c> is <see cref="WedgeSlope.Free"/>; otherwise whole degrees 1–89 (a
     /// trailing ° is fine). False for anything else.</summary>
@@ -52,8 +52,8 @@ public static class WedgeOptions
     {
         degrees = WedgeSlope.Free;
         if (string.IsNullOrWhiteSpace(word)) return true;
-        var w = word.Trim().TrimEnd('°').Trim();
-        if (w.Equals(FreeWord, StringComparison.OrdinalIgnoreCase)) return true;
+        var w = word.AsSpan().Trim().TrimEnd('°').Trim();
+        if (Is(w, FreeWord)) return true;
         return int.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out degrees) &&
             degrees is >= WedgeSlope.MinDegrees and <= WedgeSlope.MaxDegrees;
     }
