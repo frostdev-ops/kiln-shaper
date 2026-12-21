@@ -2739,6 +2739,17 @@
       "redid_parts": "Redid {0}: {1}.",
       "kept_one": "{0:N0} cell was left alone because someone changed them since.",
       "kept_other": "{0:N0} cells were left alone because someone changed them since.",
+      // what an undo or redo did not do with placed objects (furniture, plants, debris, containers); added after the lines above
+      "objects_changed": "Some placed objects changed since, so they were left in place.",
+      "objects_unchecked": "Some placed objects couldn't be checked, so they were left in place.",
+      "objects_not_removed": "Some placed objects couldn't be removed.",
+      "objects_not_back": "Some removed objects couldn't be put back.",
+      "objects_own_size": "Some objects came back at their normal size.",
+      "containers_kept": "Containers with items in them, or whose items changed since, were left in place.",
+      "containers_unchecked": "Some containers couldn't be checked for items, so they were left in place.",
+      // an undo or redo that left something, with no reason known
+      "part_not_undone": "Part of it couldn't be undone.",
+      "part_not_redone": "Part of it couldn't be redone.",
       // {0} steps done, {1} steps asked for
       "stopped_after": "Stopped after {0} of {1}."
     }
