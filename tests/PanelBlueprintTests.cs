@@ -155,4 +155,63 @@ public sealed class PanelBlueprintTests
         }
         Assert.Equal("my own tag", BlueprintBrowser.TagText("my own tag"));
     }
+
+    /// <summary>A server with <paramref name="held"/> blueprints that lets a player read as often as the real one.</summary>
+    private sealed class ListServer(PanelSessionTests.Session session, int held)
+    {
+        private readonly KilnShaper.Server.TokenBucket reads = new();
+        private int answered;
+        public int Refused { get; private set; }
+        public int Asked { get; private set; }
+
+        public void Serve(long now)
+        {
+            reads.Configure(KilnShaper.Server.RequestPipeline.ReadBurst, KilnShaper.Server.RequestPipeline.ReadsPerMinute / 60.0);
+            while (answered < session.Sent.Count)
+            {
+                var (id, op, args, _, _, _) = session.Sent[answered++];
+                bool library = op == "share.library" && args.GetString("action") == "list";
+                if (!library && !(op == "share.transfer" && args.GetString("phase") == "list")) continue;
+                Asked++;
+                if (!reads.TryTake(now)) { Refused++; session.Refuse(id, RefusalCode.RateLimited, "Too fast."); continue; }
+                int total = library ? held : 1, offset = args.GetInt("offset"), count = Math.Clamp(total - offset, 0, 12);
+                var data = new ShaperArgs().Set("offset", offset).Set("count", count).Set("total", total);
+                for (int i = 0; i < count; i++)
+                    data.Set($"row.{i}.name", (library ? "lib" : "copy") + (offset + i)).Set($"row.{i}.author", "Mina").Set($"row.{i}.bytes", 1L).Set($"row.{i}.saved", 1L);
+                session.Answer(id, data: data);
+            }
+        }
+    }
+
+    [Fact] public void Every_blueprint_of_a_long_server_library_is_listed_within_the_server_s_read_limit()
+    {
+        long now = 1_000; var session = new PanelSessionTests.Session(); var server = new ListServer(session, held: 300);
+        using var panel = new ShaperPanel(session) { Clock = () => now };
+        void Pass(int seconds) { for (int i = 0; i < seconds * 4; i++) { now += 250; server.Serve(now); panel.Tick(); } }
+        panel.OpenJob("blueprints");
+        Pass(60);
+        Assert.Equal(300, panel.Blueprints.Count(BlueprintTab.ThisServer));
+        Assert.Equal(1, panel.Blueprints.Count(BlueprintTab.Mine));
+        Assert.Equal(0, server.Refused);
+        int asked = server.Asked;
+        Pass(30);
+        Assert.Equal(asked, server.Asked); // the end of the list is the end of the questions
+    }
+
+    [Fact] public void A_list_the_server_s_read_limit_refused_is_asked_for_again_and_a_closed_library_is_not()
+    {
+        long now = 1_000; var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session) { Clock = () => now };
+        panel.OpenJob("blueprints");
+        var library = session.Sent.Last(x => x.Op == "share.library"); var copies = session.Sent.Last(x => x.Op == "share.transfer" && x.Args.GetString("phase") == "list");
+        session.Refuse(copies.Id, RefusalCode.RateLimited, "Too fast.");
+        session.Refuse(library.Id, RefusalCode.NoPermission, "Closed.");
+        int Lists(string op) => session.Sent.Count(x => x.Op == op && (x.Args.GetString("action") == "list" || x.Args.GetString("phase") == "list"));
+        int libraries = Lists("share.library"), mine = Lists("share.transfer");
+        panel.Tick();
+        Assert.Equal(mine, Lists("share.transfer"));
+        now += 2_000; panel.Tick(); now += 2_000; panel.Tick();
+        Assert.Equal(mine + 1, Lists("share.transfer"));
+        Assert.Equal(libraries, Lists("share.library"));
+    }
 }

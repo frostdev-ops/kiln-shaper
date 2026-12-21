@@ -13,7 +13,13 @@ namespace KilnShaper.Panel;
 /// blueprint into your clipboard on the server, then arms Paste.</summary>
 public sealed partial class ShaperPanel
 {
-    private const int ServerRowsMax = 96, GalleryPicturesMax = 64;
+    private const int GalleryPicturesMax = 64;
+    // a server library has no size limit of its own: this only ends a list whose server never stops counting
+    private const int ServerRowsMax = 9_600;
+    // The server answers twelve reads in a row, then one a second (RequestPipeline.ReadBurst), and the tools read too: a long
+    // library's first pages come at once, the others one by one.
+    private const int ListPagesAtOnce = 8, ListPageRows = 12;
+    private const long ListPauseMs = 1_500;
     private const long GallerySearchPauseMs = 400;
     private readonly BlueprintBrowser blueprints = new();
     private readonly BlueprintLocalIndex localBlueprintIndex = new();
@@ -27,6 +33,7 @@ public sealed partial class ShaperPanel
     private readonly HashSet<int> galleryOffsetsInFlight = [];
     private readonly List<CancellationTokenSource> activeGalleryCts = [], activeLookupCts = [], activeImportCts = [];
     private uint libraryListId, copyListId, blueprintLoadId;
+    private long libraryListAt, copyListAt; // when to ask for that list's next page; 0: no page waits
     private int libraryListOffset, copyListOffset, galleryGeneration, lookupGeneration, importGeneration;
     private int? galleryNextOffset, pendingAdvanceToPage;
     private string blueprintSearch = "", shareCodeText = "", blueprintStatus = "";
@@ -137,8 +144,29 @@ public sealed partial class ShaperPanel
         if (!session.Connected) return;
         ResetBlueprintPictures();
         libraryRows.Clear(); copyRows.Clear(); libraryListOffset = copyListOffset = 0;
-        libraryListId = session.Send("share.library", new ShaperArgs().Set("action", "list").Set("offset", 0));
-        copyListId = session.Send("share.transfer", new ShaperArgs().Set("action", "pull").Set("phase", "list").Set("offset", 0));
+        AskServerList(true); AskServerList(false);
+    }
+
+    /// <summary>Asks for the next page of the server library or of this player's copies.</summary>
+    private void AskServerList(bool serverLibrary)
+    {
+        if (serverLibrary)
+        {
+            libraryListAt = 0;
+            libraryListId = session.Send("share.library", new ShaperArgs().Set("action", "list").Set("offset", libraryListOffset));
+        }
+        else
+        {
+            copyListAt = 0;
+            copyListId = session.Send("share.transfer", new ShaperArgs().Set("action", "pull").Set("phase", "list").Set("offset", copyListOffset));
+        }
+    }
+
+    /// <summary>The pages that waited for the server's read limit.</summary>
+    private void TickServerLists()
+    {
+        if (libraryListAt != 0 && Clock() >= libraryListAt) AskServerList(true);
+        if (copyListAt != 0 && Clock() >= copyListAt) AskServerList(false);
     }
 
     private static void CancelActive(List<CancellationTokenSource> list)
@@ -778,6 +806,7 @@ public sealed partial class ShaperPanel
     /// <summary>Every client tick: the gallery search after a pause, deduplicated Crucible imports, and the Place it steps.</summary>
     private void TickBlueprints()
     {
+        TickServerLists();
         TickBlueprintPictures();
         if (gallerySearchAt >= 0 && Clock() - gallerySearchAt >= GallerySearchPauseMs) RefreshGallery();
         if (refreshAfter is { IsCompleted: true })
@@ -933,32 +962,34 @@ public sealed partial class ShaperPanel
         if (fromLibrary) libraryListId = 0; else copyListId = 0;
         if (!r.Ok) return true;
         var rows = fromLibrary ? libraryRows : copyRows;
-        int count = Math.Clamp(r.Data.GetInt("count"), 0, 12);
+        int count = Math.Clamp(r.Data.GetInt("count"), 0, ListPageRows);
         for (int i = 0; i < count && rows.Count < ServerRowsMax; i++)
         {
             string name = r.Data.GetString($"row.{i}.name");
             if (name.Length == 0 || rows.Any(x => x.Name == name)) continue;
             rows.Add(new(name, r.Data.GetString($"row.{i}.author"), r.Data.GetLong($"row.{i}.bytes"), r.Data.GetLong($"row.{i}.saved")));
         }
-        blueprints.SetServer(fromLibrary, rows);
         int next = (fromLibrary ? libraryListOffset : copyListOffset) + count, total = r.Data.GetInt("total");
-        if (count > 0 && next < total && rows.Count < ServerRowsMax)
-        {
-            if (fromLibrary)
-            { libraryListOffset = next; libraryListId = session.Send("share.library", new ShaperArgs().Set("action", "list").Set("offset", next)); }
-            else
-            { copyListOffset = next; copyListId = session.Send("share.transfer", new ShaperArgs().Set("action", "pull").Set("phase", "list").Set("offset", next)); }
-        }
+        bool more = count > 0 && next < total && rows.Count < ServerRowsMax;
+        // read again from its start, a long list keeps what it shows until the new one is as long
+        if (!more || !fromLibrary || rows.Count >= blueprints.ServerLibraryCount) blueprints.SetServer(fromLibrary, rows);
+        if (!more) return true;
+        if (fromLibrary) libraryListOffset = next; else copyListOffset = next;
+        if (next < ListPagesAtOnce * ListPageRows) AskServerList(fromLibrary);
+        else if (fromLibrary) libraryListAt = Clock() + ListPauseMs;
+        else copyListAt = Clock() + ListPauseMs;
         return true;
     }
 
-    /// <summary>A refused list (the server library may be closed to this group) leaves that source empty, silently.</summary>
+    /// <summary>A refused list (the server library may be closed to this group) leaves that source empty, silently. One the
+    /// server's read limit stopped is asked for again.</summary>
     private bool ReadBlueprintRefusal(ShaperRefusal r)
     {
         if (ReadBlueprintPictureRefusal(r)) return true;
-        if (r.Id == blueprintLoadId && blueprintLoadId != 0) { blueprintLoadId = 0; blueprintStatus = r.Text; return true; }
-        if (r.Id == libraryListId && libraryListId != 0) { libraryListId = 0; return true; }
-        if (r.Id == copyListId && copyListId != 0) { copyListId = 0; return true; }
+        if (r.Id == blueprintLoadId && blueprintLoadId != 0) { blueprintLoadId = 0; PlaceFailed(r.Text); return true; }
+        long again = r.Code == RefusalCode.RateLimited ? Clock() + ListPauseMs : 0;
+        if (r.Id == libraryListId && libraryListId != 0) { libraryListId = 0; libraryListAt = again; return true; }
+        if (r.Id == copyListId && copyListId != 0) { copyListId = 0; copyListAt = again; return true; }
         return false;
     }
 
@@ -966,6 +997,7 @@ public sealed partial class ShaperPanel
     {
         ResetBlueprintPictures();
         libraryListId = copyListId = blueprintLoadId = 0;
+        libraryListAt = copyListAt = 0;
         libraryRows.Clear(); copyRows.Clear(); galleryPng.Clear(); galleryPngMeta.Clear(); galleryPngOrder.Clear();
         galleryPages.Clear(); galleryPageNext.Clear(); galleryOffsetsInFlight.Clear();
         galleryNextOffset = pendingAdvanceToPage = null;
