@@ -24,6 +24,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private readonly Func<ShaperServerSettings> settings;
     private readonly Dictionary<uint, ChunkJoiner> uploads = [];
     private readonly HashSet<uint> uploadsReported = [];
+    private readonly Dictionary<uint, long> owedNextMs = []; // when to look again for items owed to a player
     private readonly HashSet<string> commandNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CommandRegistration> commands = [];
     private Tools.ShaperCommandTree? trees;
@@ -230,11 +231,33 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             TellChat(caller.Player, outcome.Text);
     }
 
+    /// <summary>Gives a player the materials of an edit that ended after they left. Looked up with a request of theirs, at
+    /// most once a minute (their bag may have been too full for all of it).</summary>
+    private async Task ReturnOwed(EntityId player)
+    {
+        long now = Environment.TickCount64;
+        if (player.IsNone || owedNextMs.TryGetValue(player.Value, out long next) && now < next) return;
+        owedNextMs[player.Value] = now + 60_000;
+        try
+        {
+            var back = await Services.Materials.ReturnOwedAsync(player);
+            if (back.Count == 0) return;
+            string language = Pipeline.TryGetState(player, out var state) ? state.Language ?? ShaperLocale.English : ShaperLocale.English;
+            string list = string.Join(", ", back.Select(g => ShaperLocale.In(language, "ops.cost.item_count", g.Name, g.Count)));
+            TellChat(player, ShaperLocale.In(language, "ops.cost.owed_returned", list));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            context.Log.Warn($"Kiln Shaper: materials owed to player {player.Value} could not be returned: {e.Message}");
+        }
+    }
+
     /// <summary>Runs a request through the pipeline, with the kept-area list of the world that is open.</summary>
     private async Task<OperationOutcome> Submit(ShaperCaller caller, ShaperRequest request)
     {
         LoadKept();
         var outcome = await Pipeline.Submit(caller, request);
+        _ = ReturnOwed(caller.Player);
         // The player may have left meanwhile: their state must not come back.
         if (request.Payload != 0 && Pipeline.TryGetState(caller.Player, out var state)) state.Extra.Remove(PayloadKey(request.Payload));
         return outcome;
@@ -463,6 +486,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         Pipeline.Forget(player);
         uploads.Remove(player.Value);
         uploadsReported.Remove(player.Value);
+        owedNextMs.Remove(player.Value);
         Services.Schematics.Forget(player);
     }
 
@@ -493,6 +517,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         Pipeline.Clear();
         uploads.Clear();
         uploadsReported.Clear();
+        owedNextMs.Clear();
         keptWorld = null;
         Services.Kept.Clear();
     }

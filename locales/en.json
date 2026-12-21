@@ -1394,8 +1394,7 @@
       "unplaceable": "Can't place {0} (#{1}) in survival mode because it has no building item.",
       // {0} formatted missing materials list
       "short": "Not enough materials (checked backpack and base Magic chests): {0}.",
-      // {0} inventory error reason
-      "charge_failed": "Couldn't take the required materials ({0}). Nothing was changed.",
+      "charge_failed": "Couldn't take the required materials. Your items may have moved meanwhile. Nothing was changed. Try again.",
       "world_changed": "the world changed beyond your paid material budget"
     },
     "select_first": "Select an area first.",
@@ -2233,7 +2232,9 @@
       "preview_short": "Missing materials: {0}.",
       "refunded": "Materials were returned.",
       // {0} count of items that could not be refunded
-      "refund_partial": "Couldn't return {0:N0} items (check your inventory space)."
+      "refund_partial": "Couldn't return {0:N0} items (check your inventory space).",
+      // {0} formatted list of items
+      "owed_returned": "Unused materials from a build you left are back in your bag: {0}."
     },
     "survival": {
       "name": "Survival materials",
