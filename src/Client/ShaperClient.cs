@@ -145,6 +145,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
     /// <summary>The game's language as the player reads it (Kiln's <c>Game.Language</c>; tests set it).</summary>
     internal Func<string> GameLanguage { get; init; } = () => Game.Language;
+    /// <summary>Whether Kiln's menu or a window has the mouse. A game screen ends Kiln's tool input; these don't, so a button held
+    /// from before would go on painting behind them. Tests set it.</summary>
+    internal Func<bool> OverlayOpen { get; init; } = () => Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured;
     /// <summary>Whether the play HUD shows now (null: drawn in the last quarter second). Tests set it.</summary>
     internal Func<bool>? HudVisible { get; init; }
     /// <summary>The panel, for the tests (Start finds the real one).</summary>
@@ -407,7 +410,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         wand = new Tools.WandController(held, () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
             () => wand?.Tool() is { } tool ? Tools.WandInput.ToolHints(tool, selection, modeKeyText) : Tools.WandInput.Hints(selection, modeKeyText, areaFeature?.View.Chosen ?? AreaForm.Box),
             () => settings.Value.ShowHud, m => context.Log.Debug(m), Hints, inputs,
-            tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast, a => Post(a), () => Clock()));
+            tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast, a => Post(a), () => Clock(), () => OverlayOpen()));
         brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
             Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Info, SaveBrush, m => context.Log.Debug(m),
             inputs, Hints, a => Post(a), () => Clock(),
@@ -416,6 +419,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             sampleBlocksPaint: () => terrainSample.BlocksPaint,
             onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); },
             onInputEnded: () => terrainSample.Invalidate(clearHold: true),
+            overlayOpen: () => OverlayOpen(),
             modeKey: () => modeKey is { Key.IsNone: true } ? null : modeKeyText);
     }
 
@@ -555,7 +559,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (clicks.Holding)
         {
             bool planHolding = ActiveTargetSource() is PlanView.PlanViewClientFeature { IsPrimaryWorldHeld: true };
-            clicks.Tick(Clock(), modeOn && !pointerYielded && (planHolding || input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft)), ToolClick);
+            clicks.Tick(Clock(), modeOn && !pointerYielded && (planHolding || !OverlayOpen() && (input?.IsDown(VkLeft) == true || modeKeys.Down(VkLeft))), ToolClick);
         }
     }
 
@@ -1055,7 +1059,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     private void Wheel(ToolInputWheel w, bool q)
     {
-        if (!modeOn) return;
+        if (!modeOn || modeSuspended) return;
         bool shift = (w.Mods & KeyMods.Shift) != 0, ctrl = (w.Mods & KeyMods.Ctrl) != 0;
         if (ctrl)
         {
@@ -1323,12 +1327,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (e.PlayHudShown) Volatile.Write(ref playHudSeenAt, Environment.TickCount64);
         // Shaper's hint row (wand, mode, items): the play HUD only, and only while the player shows Shaper's line.
         if (e.PlayHudShown) DrawHud(e);
-        if (!e.World.Ready) return;
+        if (!e.World.Ready)
+        {
+            SetTarget(null); // nothing is aimed at while the world can't be drawn: a click must not land on the last spot
+            return;
+        }
         bool wand = wandActive, active = modeOn || wand || brushActive;
         // The area, its corners and points and the next corner's ghost show in Shaper mode, and out of it only with the Shaper
         // Wand in hand; so do the tools' own targeting (brush, aimed and paste ghosts). The card, a game menu or no play HUD hide both.
         var shown = Tools.SelectionDisplay.Frame(modeOn, wand, brushActive, panel?.IsOpen == true,
-            Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured, e.PlayHudShown);
+            OverlayOpen(), e.PlayHudShown);
         var style = shown.Area;
         var g = grid;
         SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height, e.Scale, e.Capturing, e.MenuOpen, e.Frame) : null);

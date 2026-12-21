@@ -61,6 +61,7 @@ public sealed class ClientHandsTests
         public readonly ShaperClient Client;
         public readonly ShaperPanel Panel;
         public long Now = 1_000;
+        public bool Overlay;
 
         public Rig(string name)
         {
@@ -77,6 +78,7 @@ public sealed class ClientHandsTests
                 Alert = Toasts.Add,
                 WarnLine = Toasts.Add,
                 Clock = () => Now,
+                OverlayOpen = () => Overlay,
                 TestFeatures = [],
             });
             Panel = new ShaperPanel(Client) { Clock = () => Now };
@@ -220,5 +222,37 @@ public sealed class ClientHandsTests
             Assert.Empty(rig.Transport.Sent); // and nothing else happened
             rig.Client.TestModeKey = null;
         });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Opening_Kiln_s_menu_ends_a_held_stroke_instead_of_painting_on_behind_it(bool inShaperMode)
+    {
+        using var rig = new Rig(inShaperMode ? "overlay-mode" : "overlay-brush");
+        rig.Panel.SetMaterial(9);
+        if (inShaperMode)
+        {
+            rig.Client.SwitchMode(true);
+            rig.Panel.Choose("ground", "ground.paint");
+        }
+        else rig.Hands.BrushHeld = true;
+        rig.Tick();
+        if (inShaperMode) rig.ModeInputs[^1].Press(ShaperInput.Left);
+        else { rig.HandInputs.Session!.Down.Add(ShaperInput.Left); rig.HandInputs.Key(ShaperInput.Left, down: true); }
+        rig.AnswerDab();
+        rig.Now += 1_000;
+        rig.Tick();
+        Assert.Equal(2, rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey))); // it repeats while held
+        rig.AnswerDab();
+
+        rig.Overlay = true; // the button is still down
+        for (int i = 0; i < 5; i++) { rig.Now += 1_000; rig.Tick(); }
+        Assert.Equal("1", rig.Transport.Sent[^1].Args.Get(BrushAim.EndKey));
+        Assert.Equal(2, rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey)));
+        rig.Overlay = false; // and closing it doesn't start again by itself
+        rig.Now += 1_000;
+        rig.Tick();
+        Assert.Equal(2, rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey)));
     }
 }

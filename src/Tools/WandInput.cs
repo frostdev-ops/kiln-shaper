@@ -103,8 +103,10 @@ public static class WandInput
 /// <param name="Say">Tells the player something ("Aim at a spot first.").</param>
 /// <param name="Post">Runs on the client main thread (null: <c>Client.Post</c>; tests: now).</param>
 /// <param name="Clock">Milliseconds.</param>
+/// <param name="OverlayOpen">Whether Kiln's menu or a window has the mouse: a held sweep ends (null: never).</param>
 internal sealed record WandToolHooks(Func<KilnShaper.Client.IShaperTool?> Tool, Func<KeyMods, KilnShaper.Client.ShaperToolClick?> Aim,
-    Func<int> StrokesPerSecond, Action<string> Say, Action<Action>? Post = null, Func<long>? Clock = null);
+    Func<int> StrokesPerSecond, Action<string> Say, Action<Action>? Post = null, Func<long>? Clock = null,
+    Func<bool>? OverlayOpen = null);
 
 /// <summary>Runs the wand while it is held and Shaper mode is off: takes the mouse buttons (K1 tool input), listens for
 /// Shift+wheel, shows the wand's hint row (<see cref="KilnShaper.Client.ShaperHints"/>, owner "wand"). Started again after a game menu closes; stopped when the wand leaves the hand or
@@ -171,7 +173,8 @@ internal sealed class WandController : IDisposable
         else HideHints();
         input.Ensure();
         toolOut = Tool() is not null;
-        if (toolClicks is { Holding: true } r) r.Tick(Now(), input.IsDown(KilnShaper.Client.ShaperInput.Left), () => toolHooks!.Aim(KeyMods.None));
+        if (toolClicks is { Holding: true } r)
+            r.Tick(Now(), input.IsDown(KilnShaper.Client.ShaperInput.Left) && toolHooks!.OverlayOpen?.Invoke() != true, () => toolHooks!.Aim(KeyMods.None));
     }
 
     /// <summary>s7-curve: the feature's wand tool, while one is out.</summary>

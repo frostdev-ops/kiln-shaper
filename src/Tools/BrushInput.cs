@@ -205,6 +205,7 @@ internal sealed class BrushController : IDisposable
     private readonly HashSet<uint> historyRequests = [];
     private readonly Func<KeyChord>? sampleKey;
     private readonly Func<string?>? modeKey; // level-grass: the Shaper mode key, for the ring hint
+    private readonly Func<bool>? overlayOpen; // Kiln's menu or a window has the mouse: a held stroke ends
     private readonly Action<bool, bool>? onSampleKey;
     private readonly Func<bool>? sampleBlocksPaint;
     private readonly Action? onPaintStart;
@@ -243,9 +244,10 @@ internal sealed class BrushController : IDisposable
         Action<string> say, Action<BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
         Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
         Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null,
-        Action? onInputEnded = null, Func<string?>? modeKey = null)
+        Action? onInputEnded = null, Func<string?>? modeKey = null, Func<bool>? overlayOpen = null)
     {
         this.modeKey = modeKey;
+        this.overlayOpen = overlayOpen;
         this.held = held;
         this.allowed = allowed;
         this.session = session;
@@ -385,7 +387,7 @@ internal sealed class BrushController : IDisposable
         if (clicks.Holding)
         {
             if (sampleBlocksPaint?.Invoke() == true) clicks.Stop();
-            else clicks.Tick(clock(), input.IsDown(ShaperInput.Left), aim);
+            else clicks.Tick(clock(), input.IsDown(ShaperInput.Left) && overlayOpen?.Invoke() != true, aim);
         }
         Publish();
     }
