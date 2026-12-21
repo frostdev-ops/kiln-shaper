@@ -209,6 +209,22 @@ public sealed class SitePanelPreviewTests
     }
 
     [Fact]
+    public void ResetSiteFit_gives_back_the_support_the_card_started_with_not_the_first_block_by_name()
+    {
+        using var panel = new ShaperPanel(new PanelSessionTests.Session());
+        panel.SetMaterials([
+            new MaterialChoice(143, "Adobe Block", "Blocks", new(101), new(140, 100, 60, 255)),
+            new MaterialChoice(SiteArgs.DefaultSupportMaterial, "Stone Block", "Blocks", new(102), new(120, 120, 120, 255)),
+        ]);
+        var paste = ShaperJobs.ById("copy")!.Variants.First(v => v.Op == "paste");
+        panel.SetSiteFit(true);
+        string first = panel.DraftFor(paste).Parameters![SiteArgs.Material];
+        panel.SetSiteSupportMaterial(143);
+        panel.ResetSiteFit();
+        Assert.Equal(first, panel.DraftFor(paste).Parameters![SiteArgs.Material]);
+    }
+
+    [Fact]
     public void ResetSiteFit_and_site_option_changes_drop_stale_and_blocked_staged_previews()
     {
         var session = new PanelSessionTests.Session();
