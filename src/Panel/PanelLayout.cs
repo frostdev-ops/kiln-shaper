@@ -158,7 +158,9 @@ internal static class PanelLayout
     {
         float w = Math.Min(ButtonUnits(k, label, compact), Math.Max(1, ui.Cursor.AvailWidth / Math.Max(.01f, k.Scale) - 2));
         if (beside) Beside(ui, k, w);
-        return ui.ActionButton(label, kind, new() { Compact = compact, Selected = selected, Disabled = disabled, Width = w });
+        bool clicked = ui.ActionButton(label, kind, new() { Compact = compact, Selected = selected, Disabled = disabled, Width = w });
+        FeelDraw.AfterButton(ui, label, clicked, selected, disabled);
+        return clicked;
     }
 
     private sealed class KilnTarget(UiDraw ui, UiKit k) : IPanelLayoutTarget
@@ -179,20 +181,24 @@ internal readonly record struct PanelButton(string Label, UiButtonKind Kind = Ui
 /// wide as its words (or <see cref="PanelButton.Units"/>), and one that doesn't fit beside the last goes under it.</summary>
 internal static class PanelButtonRow
 {
-    /// <summary>Draws the buttons; answers the index of the one clicked, or -1.</summary>
-    public static int Draw(UiDraw ui, UiKit k, IReadOnlyList<PanelButton> buttons)
+    /// <summary>Draws the buttons; answers the index of the one clicked, or -1. <paramref name="drawn"/> (when given, at
+    /// least as long as <paramref name="buttons"/>) gets each button's item: where it is, hovered, held.</summary>
+    public static int Draw(UiDraw ui, UiKit k, IReadOnlyList<PanelButton> buttons, UiItem[]? drawn = null)
     {
         if (buttons.Count == 0) return -1;
         float available = Math.Max(1, ui.Cursor.AvailWidth / Math.Max(.01f, k.Scale)), spacing = 8;
-        var widths = buttons.Select(b => b.Units > 0 ? b.Units : PanelLayout.ButtonUnits(k, b.Label, b.Compact)).ToArray();
+        var widths = new float[buttons.Count];
+        for (int i = 0; i < widths.Length; i++) widths[i] = buttons[i].Units > 0 ? buttons[i].Units : PanelLayout.ButtonUnits(k, buttons[i].Label, buttons[i].Compact);
         var breaks = PanelLayout.Wrap(widths, available - 2, spacing, out var fitted);
         int clicked = -1;
         for (int i = 0; i < buttons.Count; i++)
         {
             var b = buttons[i];
             if (i > 0 && !breaks[i]) ui.SameLine(0, k.U(spacing));
-            if (ui.ActionButton(b.Label, b.Kind, new() { Compact = b.Compact, Selected = b.Selected, Disabled = b.Disabled, Width = fitted[i] }))
-                clicked = i;
+            bool hit = ui.ActionButton(b.Label, b.Kind, new() { Compact = b.Compact, Selected = b.Selected, Disabled = b.Disabled, Width = fitted[i] });
+            if (drawn is not null && i < drawn.Length) drawn[i] = ui.LastItem;
+            FeelDraw.AfterButton(ui, b.Label, hit, b.Selected, b.Disabled);
+            if (hit) clicked = i;
         }
         return clicked;
     }

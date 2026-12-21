@@ -3,7 +3,8 @@ using Kiln;
 namespace KilnShaper.Panel;
 
 /// <summary>Focused pages and label-first numbers for the small tool cards. Uses the normal Kiln controls (and their
-/// feedback), not another window or motion system. Pure grid/number geometry is also used by the layout evidence.</summary>
+/// feedback) with Shaper's feel over them (<see cref="FeelDraw"/>): the chosen page's gold underline slides between pages,
+/// and a number's value pulses when it changes. Pure grid/number geometry is also used by the layout evidence.</summary>
 internal static class TabCardControls
 {
     internal static string[] PropsPages =>
@@ -43,10 +44,14 @@ internal static class TabCardControls
         if (ui.ActionButton("−##" + id + ".less", UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true }))
         { value = Math.Clamp(value - step, min, max); changed = true; }
         ui.SameLine(0, kit.U(8));
+        FeelDraw.AfterButton(ui, "−##" + id + ".less", changed, false, false);
         changed |= ui.ValueSlider("##" + id + ".slider", ref value, min, max, step, format, new() { Width = widths.Slider });
+        var slider = ui.LastItem;
         ui.SameLine(0, kit.U(8));
-        if (ui.ActionButton("+##" + id + ".more", UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true }))
-        { value = Math.Clamp(value + step, min, max); changed = true; }
+        bool more = ui.ActionButton("+##" + id + ".more", UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true });
+        FeelDraw.AfterButton(ui, "+##" + id + ".more", more, false, false);
+        if (more) { value = Math.Clamp(value + step, min, max); changed = true; }
+        FeelDraw.ValuePulse(ui, id, slider, changed);
         return changed;
     }
 

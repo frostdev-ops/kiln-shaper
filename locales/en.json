@@ -134,7 +134,58 @@
       "hologram_note": "While you hold the Shaper Brush, a see-through shape shows what it would change: blue for ground it adds or repaints, red for ground it takes away.",
       // followed by the reason
       "not_saved": "The setting could not be saved.",
-      "saved": "Setting saved."
+      "saved": "Setting saved.",
+      "plan_heading": "Plan View",
+      // a button; {0} is Plan View's key (F6)
+      "plan_open": "Open Plan View · {0}",
+      "plan_leave": "Leave Plan View · {0}",
+      "plan_note": "An overhead camera: aim and click with the mouse instead of the crosshair. The card closes while you use it."
+    },
+    "feel": {
+      // the card's status chip, beside what Enter will do
+      "status": {
+        "needs": "Not ready yet",
+        "building": "Building preview",
+        // {0} the key that makes the change (Enter)
+        "ready": "{0} to place",
+        // {0} how much is done (45%)
+        "applying": "Placing · {0}",
+        "done": "Done",
+        "refused": "Turned down"
+      },
+      // why Make change can't be clicked yet (shown when it is hovered)
+      "why": {
+        "building": "The preview is still building. It will be ready in a moment.",
+        "no_preview": "Nothing to place yet. Aim and click in the world, or mark an area, to see a preview."
+      },
+      // the footer line while the pointer is on a control: what clicking it does
+      "hint": {
+        // {0} a tile's name, {1} what it does (panel.feel.about.*) or why it can't be used
+        "variant": "{0}: {1}",
+        // {0} a tile's name
+        "use": "Use {0}",
+        // {0} a material
+        "recent": "Use {0} again",
+        "pick_material": "Choose the material: opens the material picker.",
+        "pick_from": "Choose what to change: opens the material picker.",
+        "undo": "Preview undoing your last change."
+      },
+      // what each Fill & replace tile does, for its hover line
+      "about": {
+        "set": "fills the whole area",
+        "replace": "changes one material into another",
+        "walls": "fills only the sides of the area",
+        "floor": "fills only the bottom layer",
+        "ceiling": "fills only the top layer",
+        "outline": "fills only the edges of the area",
+        "hollow": "empties the inside and keeps a shell",
+        "overlay": "lays a layer on top of the ground",
+        "tapestry": "repaints the surface without changing its shape",
+        "excavate": "empties the whole area",
+        "clearcube": "clears a cube where you aim",
+        "drain": "takes the water out of the area",
+        "path": "digs a path along the curve"
+      }
     },
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
     "card": {

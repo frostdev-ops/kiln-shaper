@@ -112,8 +112,7 @@ public sealed partial class ShaperPanel
         {
             float x = c.ScreenX + i % cols * (side + gap), y = c.ScreenY + i / cols * (side + gap);
             string id = choice.Material.ToString(CultureInfo.InvariantCulture);
-            var (click, item) = k.Hit("##external.material." + id, x, y, x + side, y + side);
-            k.ItemSlot(x, y, x + side, y + side, Ui.ItemImage(choice.Icon), values.GetValueOrDefault("material") == id || values.GetValueOrDefault("pattern") == id, item);
+            var (click, item) = FeelDraw.Slot(k, "##external.material." + id, x, y, x + side, y + side, Ui.ItemImage(choice.Icon), values.GetValueOrDefault("material") == id || values.GetValueOrDefault("pattern") == id);
             if (item.Hovered) k.Tip(x, y, choice.Name, c.ScreenX + c.AvailWidth);
             if (click) { values["material"] = id; values.Remove("pattern"); changed = true; }
             i++;

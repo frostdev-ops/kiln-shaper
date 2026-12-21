@@ -74,8 +74,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             {
                 var choice = state.Choices[i];
                 float px = x + i % columns * (side + gap), py = y + i / columns * rowHeight;
-                var (clicked, item) = kit.Hit("##props." + choice.Id.ToString("N"), px, py, px + side, py + side);
-                kit.ItemSlot(px, py, px + side, py + side, choice.ItemId == 0 ? null : Ui.ItemImage(new(choice.ItemId)), tool.Template?.Id == choice.Id, item);
+                var (clicked, item) = Panel.FeelDraw.Slot(kit, "##props." + choice.Id.ToString("N"), px, py, px + side, py + side, choice.ItemId == 0 ? null : Ui.ItemImage(new(choice.ItemId)), tool.Template?.Id == choice.Id);
                 if (choice.ItemId == 0) kit.IconOr("icons.genericIcons.build", px + side * .2f, py + side * .2f, side * .6f, Color.White);
                 kit.Text(px, py + side + kit.U(2), kit.Fit(choice.DisplayName, GameTextStyle.UiControl, 15, side), GameTextStyle.UiControl, 15);
                 if (item.Hovered) kit.Tip(px, py - kit.U(22), choice.DisplayName, container.Area.X + container.Area.Width);
@@ -291,8 +290,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             {
                 var material = choices[i];
                 float px = mx + i % columns * (side + gap), py = my + i / columns * rowHeight;
-                var (clicked, item) = kit.Hit("##props.material." + material.Material, px, py, px + side, py + side);
-                kit.ItemSlot(px, py, px + side, py + side, material.Icon == 0 ? null : Ui.ItemImage(new(material.Icon)), tool.Material == material.Material, item);
+                var (clicked, item) = Panel.FeelDraw.Slot(kit, "##props.material." + material.Material, px, py, px + side, py + side, material.Icon == 0 ? null : Ui.ItemImage(new(material.Icon)), tool.Material == material.Material);
                 if (material.Icon == 0) kit.IconOr("icons.genericIcons.build", px + side * .2f, py + side * .2f, side * .6f, Color.White);
                 kit.Text(px, py + side + kit.U(2), kit.Fit(material.DisplayName, GameTextStyle.UiControl, 15, side), GameTextStyle.UiControl, 15);
                 if (clicked) { tool = tool with { Material = material.Material }; Commit(); }
