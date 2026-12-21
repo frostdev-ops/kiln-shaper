@@ -6,7 +6,17 @@ internal static class ShaperUiMotion
     public const long OpenMs = 160, HoverMs = 120, ArcMs = 180, TextMs = 140;
     /// <summary>A press going down (fast) and a click's pulse or ripple (one beat the eye can follow), in milliseconds.</summary>
     public const long PressMs = 70, PulseMs = 420, BreatheMs = 1600;
+    /// <summary>A busy spinner's turn and a refusal's shake: the card's status chip and the tool strip share them.</summary>
+    public const long SpinMs = 900, ShakeMs = 380;
     public static float Ease(float t) { t = Math.Clamp(t, 0, 1); return 1 - (1 - t) * (1 - t) * (1 - t); }
+    /// <summary>A refusal's shake, -1..1: three quick swings that die out over <paramref name="duration"/> from
+    /// <paramref name="start"/>; 0 before and after. Callers scale it by their own distance.</summary>
+    public static float Shake(long now, long start, long duration = ShakeMs)
+    {
+        if (start <= 0 || now < start || now - start >= duration) return 0;
+        float t = (float)(now - start) / Math.Max(1, duration);
+        return MathF.Sin(t * 3 * MathF.Tau) * (1 - t);
+    }
     /// <summary>Ease-out with a small overshoot past 1 before settling (a pop): <paramref name="overshoot"/> 0 is a plain ease.</summary>
     public static float EaseOutBack(float t, float overshoot = 1.4f)
     {
@@ -87,7 +97,7 @@ internal sealed class UiSignals
     /// <summary>The signal's pulse right now (<see cref="ShaperUiMotion.Pulse"/>).</summary>
     public float Pulse(UiSignal signal, long now, long duration = ShaperUiMotion.PulseMs) => ShaperUiMotion.Pulse(now, At(signal), duration);
     /// <summary>The newest of <paramref name="signals"/>, or null when none fired.</summary>
-    public UiSignal? Latest(params UiSignal[] signals)
+    public UiSignal? Latest(params ReadOnlySpan<UiSignal> signals)
     {
         UiSignal? best = null; long when = 0;
         foreach (var s in signals) if (At(s) > when) { when = At(s); best = s; }
@@ -101,8 +111,12 @@ internal readonly record struct UiTextLayer(string Text, float Alpha);
 internal sealed class UiTextMotion
 {
     private readonly Dictionary<string, UiTween> layers = [];
+    private readonly List<UiTextLayer> shown = [];
+    private readonly List<string> gone = [];
     private string? target;
-    public IReadOnlyList<UiTextLayer> Sample(string text, long now)
+    /// <summary>The layers showing at <paramref name="now"/>. Called every frame, so it allocates nothing once warm: the list
+    /// is this motion's own and is refilled by the next call (read it before sampling again).</summary>
+    public List<UiTextLayer> Sample(string text, long now)
     {
         if (text != target)
         {
@@ -110,13 +124,15 @@ internal sealed class UiTextMotion
             if (!layers.TryGetValue(text, out var next)) layers[text] = next = new();
             next.To(1, now, ShaperUiMotion.TextMs); target = text;
         }
-        var result = new List<UiTextLayer>();
-        foreach (var (value, tween) in layers.ToArray())
+        shown.Clear();
+        foreach (var (value, tween) in layers)
         {
             float alpha = tween.At(now);
-            if (alpha > .001f) result.Add(new(value, alpha));
-            else if (tween.Target == 0) layers.Remove(value);
+            if (alpha > .001f) shown.Add(new(value, alpha));
+            else if (tween.Target == 0) gone.Add(value);
         }
-        return result;
+        foreach (var value in gone) layers.Remove(value);
+        gone.Clear();
+        return shown;
     }
 }
