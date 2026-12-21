@@ -196,6 +196,19 @@ public sealed class ShaperClientSettings
     [Comment("Show the Shaper line at the bottom of the screen in Shaper mode.")]
     public bool ShowHud { get; set; } = true;
 
+    /// <summary>side-panel: show the side panel in Shaper mode (the common ground tools, always on screen). On by default, so
+    /// new players see it (Panel.SidePanelSettings).</summary>
+    [Comment("Show the side panel in Shaper mode: the common ground tools and your blueprints, always on screen.")]
+    public bool SidePanel { get; set; } = true;
+
+    /// <summary>side-panel: the side panel docks to the screen's left edge instead of its right.</summary>
+    [Comment("Dock the side panel to the left edge of the screen instead of the right.")]
+    public bool SidePanelLeft { get; set; }
+
+    /// <summary>side-panel: the side panel is folded to a small tab at the screen's edge.</summary>
+    [Comment("The side panel is folded to a small tab at the edge of the screen (click the tab to open it again).")]
+    public bool SidePanelFolded { get; set; }
+
     /// <summary>Show a see-through preview of what a held Shaper Brush would do where it lands (s5-holo draws it).</summary>
     [Comment("Show a see-through preview of what your Shaper Brush would do where you aim it.")]
     public bool ShowBrushHologram { get; set; } = true;

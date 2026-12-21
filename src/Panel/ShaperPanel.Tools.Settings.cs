@@ -24,6 +24,7 @@ public sealed partial class ShaperPanel
                 if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.preview_detail_note"));
                 DrawBrushHologram(ui);
                 DrawPlanViewEntry(ui, k);
+                DrawSidePanelSettings(ui); // side-panel
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.tips_heading"));
                 ui.Toggle(ShaperLocale.Get("panel.settings.tips"), ref showTips);
                 break;

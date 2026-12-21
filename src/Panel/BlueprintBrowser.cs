@@ -306,6 +306,8 @@ public sealed class BlueprintBrowser
 
     public IReadOnlyList<BlueprintCard> Items => Of(Tab).Where(Matches).Select(WithPreview).ToArray();
     public int Count(BlueprintTab tab) => Of(tab).Count(Matches);
+    /// <summary>side-panel: the player's own blueprints (this PC and their server copies), whatever the card's tab and search.</summary>
+    public IReadOnlyList<BlueprintCard> Mine => Of(BlueprintTab.Mine).Select(WithPreview).ToArray();
     public int PageCount => Math.Max(1, (Items.Count + PageSize - 1) / PageSize);
     public int Page { get => Math.Clamp(page, 0, PageCount - 1); set => page = Math.Clamp(value, 0, PageCount - 1); }
     public IReadOnlyList<BlueprintCard> PageItems => Items.Skip(Page * PageSize).Take(PageSize).ToArray();

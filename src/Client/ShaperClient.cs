@@ -373,7 +373,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         try { modIcon = ModIcons.Of(context.Info.Id); }
         catch (Exception e) when (e is not OutOfMemoryException) { modIcon = null; }
         panel = MakePanel();
-        if (panel is Panel.ShaperPanel shaperPanel) shaperPanel.Say = Info;
+        if (panel is Panel.ShaperPanel shaperPanel)
+        {
+            shaperPanel.Say = Info;
+            // side-panel: the panel's Undo/Redo and eyedropper buttons run the same paths as Ctrl+Z, Ctrl+Y and the middle button.
+            shaperPanel.SideHooks = new(
+                Undo: () => Post(() => { if (modeOn && !modeSuspended) Hotkey(ShaperHotkeys.Map(ShaperInput.Z, KeyMods.Ctrl)); }),
+                Redo: () => Post(() => { if (modeOn && !modeSuspended) Hotkey(ShaperHotkeys.Map(ShaperInput.Y, KeyMods.Ctrl)); }),
+                Sample: () => Post(() => { if (modeOn && !modeSuspended) { terrainSample.KeyDown(forHeldBrush: false); terrainSample.KeyUp(); } }),
+                Stroking: () => clicks.Holding || terrainSample.Holding);
+        }
         try
         {
             panel?.SetLibraryDirectory(Path.Combine(Config.Directory, "kiln-shaper", "schematics"));

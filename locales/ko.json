@@ -3239,5 +3239,48 @@
       "ready_summary": "부지 준비됨: 추가 {0:N0}칸, 정리 {1:N0}칸, 지지대 {2:N0}칸, 오브젝트 {3:N0}개.",
       "unsupported_span": "바닥 기둥 {0:N0}개가 {1}칸 이내에 지지할 바닥을 찾지 못했습니다."
     }
+  },
+  // side-panel: the panel docked to the screen's edge in Shaper mode
+  "side_panel": {
+    "tabs": {
+      "terrain": "지형",
+      "blueprints": "설계도"
+    },
+    // the folded panel's tab at the screen's edge
+    "tab": "도구",
+    "fold": "패널 접기",
+    "area": "영역",
+    "size": "크기",
+    "strength": "세기",
+    "more_materials": "재료 더 보기",
+    "eyedropper": "조준한 재료 가져오기",
+    // {0} the undo key (Ctrl+Z)
+    "undo": "실행 취소 ({0})",
+    // {0} the redo key (Ctrl+Y)
+    "redo": "다시 실행 ({0})",
+    // {0} the size keys (Shift + wheel), {1} the strength keys (Alt + wheel)
+    "brush_hint": "{0}: 크기 · {1}: 세기",
+    // {0} the confirm key (Enter)
+    "area_hint": "월드에서 영역을 표시한 뒤 {0} 키로 적용하세요.",
+    "area_note": "영역 도구는 표시한 영역 전체에 한 번에 적용됩니다.",
+    // {0} the side panel's key
+    "use_key": "{0} 키를 눌러 이 패널 사용",
+    // {0} the side panel's key, {1} the back key (Esc)
+    "back_key": "{0} 또는 {1}: 월드로 돌아가기",
+    // {0} the Shaper menu key (G)
+    "blueprints_empty": "저장한 설계도가 아직 없습니다. 영역을 표시하고 {0} 키를 눌러 설계도 카드에서 저장하세요.",
+    "open_blueprints": "설계도 카드 열기",
+    "all_blueprints": "모든 설계도",
+    // {0} the tool in hand
+    "other_tool": "{0} 사용 중 · 여기서 땅 도구를 고르세요",
+    // the Keys page: what the side panel's key does
+    "key": "셰이퍼: 사이드 패널 사용 (또는 월드로 돌아가기)",
+    "settings_heading": "사이드 패널",
+    "on": "켜기",
+    "off": "끄기",
+    "right": "오른쪽 가장자리",
+    "left": "왼쪽 가장자리",
+    // {0} the side panel's key
+    "settings_note": "셰이퍼 모드에서 자주 쓰는 땅 도구를 화면 가장자리에 표시합니다. {0} 키를 눌러 사용하고, 도구를 고르면 월드로 돌아갑니다."
   }
 }

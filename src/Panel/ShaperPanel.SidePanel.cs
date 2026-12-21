@@ -1,0 +1,609 @@
+using Kiln;
+using KilnShaper.Client;
+
+namespace KilnShaper.Panel;
+
+/// <summary>What the side panel asks of Shaper mode (the client hands these over, as it hands over <see cref="ShaperPanel.Say"/>):
+/// the same undo and redo as Ctrl+Z and Ctrl+Y, the eyedropper's one sample where the player aims (as a tap of its key), and
+/// whether a stroke is in progress (a Shaper mouse button or the eyedropper held), when the panel's key does nothing.</summary>
+internal sealed record SidePanelHooks(Action Undo, Action Redo, Action Sample, Func<bool> Stroking);
+
+/// <summary>side-panel (Echo D. Void's idea): a panel docked to the screen's edge in Shaper mode, with the common ground tools
+/// (Terrain) and the player's saved blueprints (Blueprints). Picks go through the ring's own path (<c>Choose</c>), so the badge,
+/// strip, toasts, hotkeys and the ring agree; the ring's picks show here. Pointer scheme: <see cref="SidePanelRules"/>. It is
+/// laid out once per change (<see cref="SidePanelLayout"/>) and draws from that layout every frame without measuring.</summary>
+public sealed partial class ShaperPanel
+{
+    private UiWindow? sideView, sideInput;
+    private readonly UiKit sideKit = new();
+    private KeyBinding? sideKey;
+    private bool sideKeyTried, sideSettingsRead, sideOn = true, sideFolded, sideFocus;
+    private SideDock sideDock;
+    private SideTab sideTab;
+    private SidePanelState sideState;
+    private SidePanelLayout? sideLayout;
+    private SideWords? sideWords;
+    private int sideWordsVersion;
+    private string? sideWordsProbe;
+    // "never read": far enough back that now minus it is still a big positive number (long.MinValue would overflow)
+    private const long SideNever = long.MinValue / 4;
+    private long sideWordsAt = SideNever, sideBlueprintsAt = SideNever, sideUiAt = SideNever;
+    private bool sideUi;
+    private bool sideKeyEnabled, sideViewOpen, sideInputOpen, sideAlphaRead;
+    private float? sideAlpha;
+    private float sideAlphaNow;
+    private ShaperRect? sideGiven;
+    // what the Terrain tab shows: re-read only when the job, variant or armed tool changes (reference checks, no words read)
+    private object? sideSeenJob, sideSeenVariant, sideSeenArmed;
+    private SideTool sideTool = SideTool.None;
+    private string? sideOtherLine;
+    private UiImage?[] sideBrushIcons = new UiImage?[6], sideAreaIcons = new UiImage?[4];
+    private UiImage? sideTabIcon;
+    // the material tiles (recent picks first, then the ground's own materials) and the blueprints, re-read at most once a second
+    private MaterialChoice[] sideMaterials = [];
+    private UiImage?[] sideMaterialIcons = [];
+    private MaterialPicker? sideMaterialsFrom;
+    private int sideRecentSeen = -1;
+    private BlueprintCard[] sideBlueprints = [];
+    private string[] sideBlueprintNames = [];
+    private UiImage?[] sideBlueprintPictures = [];
+    private bool sideAreaAllowed;
+    private static readonly IReadOnlyList<JobVariant> GroundBrushes = ShaperJobs.ById("ground")!.Group(""),
+        GroundAreas = ShaperJobs.ById("ground")!.Group("area");
+    private static readonly string[] SideMaterialIds = Enumerable.Range(0, 8).Select(i => "##side.material." + i).ToArray();
+
+    /// <summary>The client's part of the side panel (undo, redo, the eyedropper, strokes); null in host tests without one.</summary>
+    internal SidePanelHooks? SideHooks { get; set; }
+
+    /// <summary>The side panel's state this tick (tests).</summary>
+    internal SidePanelState SideState { get { lock (gate) return sideState; } }
+    /// <summary>The player pressed the side panel's key to use it (tests).</summary>
+    internal bool SideFocus { get { lock (gate) return sideFocus; } }
+    /// <summary>What the Terrain tab shows (tests).</summary>
+    internal SideTool SideTool { get { lock (gate) { ReadSideTool(); return sideTool; } } }
+    internal string? SideOtherLine { get { lock (gate) { ReadSideTool(); return sideOtherLine; } } }
+    internal SideTab SideTabShown { get { lock (gate) return sideTab; } }
+    internal bool SideWordsRead { get { lock (gate) return sideWords is not null; } }
+    internal (bool On, SideDock Dock, bool Folded) SideChoices { get { lock (gate) return (sideOn, sideDock, sideFolded); } }
+    /// <summary>Whether Kiln's menu is open (tests replace it).</summary>
+    internal Func<bool>? SideMenuOpen { get; init; }
+
+    // ---- the tick (client main thread, under the gate) ----
+
+    /// <summary>One tick of the side panel: its settings, key, rules and windows. Called from <see cref="Tick"/>.</summary>
+    internal void TickSidePanel()
+    {
+        ReadSideSettings();
+        long now = Clock();
+        if (now - sideUiAt >= 1000)
+        {
+            // Kiln's UI is asked about once a second, never every tick: whether it is up (the key and windows wait for it)
+            sideUiAt = now;
+            sideUi = Ui.Available;
+            if (sideUi) EnsureSideKey();
+        }
+        bool cardOpen = State.Open && !Palette.Open, ring = State.Open && Palette.Open;
+        if (!modeOn || ring || cardOpen || !sideOn || !session.Grant.CanUse) sideFocus = false;
+        // Kiln objects are written only on a change and read at most once a second (ReadSideWords), never every tick.
+        bool keyEnabled = modeOn && sideOn;
+        if (sideKey is not null && keyEnabled != sideKeyEnabled) { sideKey.Enabled = keyEnabled; sideKeyEnabled = keyEnabled; }
+        sideState = SidePanelRules.Decide(new(modeOn, sideOn, session.Grant.CanUse, (SideMenuOpen ?? MenuOpen)(), sideFolded, cardOpen, ring, sideFocus));
+        bool shown = sideState.Show != SideShow.Hidden;
+        if (shown)
+        {
+            ReadSideTool();
+            sideAreaAllowed = false;
+            for (int i = 0; i < GroundAreas.Count; i++) sideAreaAllowed |= ShaperJobs.Allowed(GroundAreas[i], session.Grant);
+            if (now - sideWordsAt >= 1000) ReadSideWords(now);
+            if (sideTab == SideTab.Blueprints && now - sideBlueprintsAt >= 1000) ReadSideBlueprints(now);
+        }
+        if (!sideUi) return;
+        if (sideAlphaRead && sideAlpha is { } before && sideAlphaNow != before) { sideView?.Dispose(); sideInput?.Dispose(); sideView = sideInput = null; }
+        if (sideAlphaRead) sideAlpha = sideAlphaNow;
+        sideAlphaRead = false;
+        if (sideView is null && shown)
+        {
+            // Two windows with one drawing: a picture that never takes input while the player plays, and a clickable copy shown
+            // instead only while the pointer is free for it (SidePanelRules). Options are fixed when a window is made.
+            sideView = Ui.Window("Shaper side panel", ui => DrawSide(ui, false), SideOptions(false));
+            sideInput = Ui.Window("Shaper side panel (in use)", ui => DrawSide(ui, true), SideOptions(true));
+            sideGiven = null;
+            sideViewOpen = sideInputOpen = false;
+        }
+        bool view = shown && !sideState.Clickable, use = shown && sideState.Clickable;
+        if (sideView is not null && sideViewOpen != view) { sideView.Open = sideViewOpen = view; if (view) sideGiven = null; }
+        if (sideInput is not null && sideInputOpen != use) { sideInput.Open = sideInputOpen = use; if (use) sideGiven = null; }
+    }
+
+    private static UiWindowOptions SideOptions(bool interactive) => new()
+    {
+        Interactive = interactive, Backdrop = false, TitleBar = false, ClassicLook = true, BackgroundAlpha = 0, StartOpen = false,
+        Width = 300, Height = 400, PlacementId = interactive ? "kiln-shaper.side.use" : "kiln-shaper.side.view",
+    };
+
+    private void ReadSideSettings()
+    {
+        if (sideSettingsRead) return;
+        sideSettingsRead = true;
+        var settings = Config.Find("kiln-shaper-client") is ModConfig<ShaperClientSettings> c ? c.Value : null;
+        (sideOn, sideDock, sideFolded) = SidePanelSettings.Read(settings);
+    }
+
+    private void EnsureSideKey()
+    {
+        if (sideKeyTried) return;
+        sideKeyTried = true;
+        try
+        {
+            sideKey = KeyBindings.Register(SidePanelRules.KeyId, SidePanelRules.DefaultKey, () => incoming.Enqueue(ToggleSideFocus),
+                ShaperLocale.Get("side_panel.key"), "Kiln Shaper");
+            sideKey.Enabled = sideKeyEnabled = false; // only in Shaper mode: outside it the key is the game's (and other mods')
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException) { sideKey = null; }
+    }
+
+    /// <summary>The side panel's key: frees the pointer for the panel, or gives it back to the world. Nothing during a stroke,
+    /// with the ring open, or while a card already gives the pointer.</summary>
+    internal void ToggleSideFocus()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            if (sideFocus) { sideFocus = false; return; }
+            bool ring = State.Open && Palette.Open, cardOpen = State.Open && !Palette.Open;
+            if (cardOpen || !SidePanelRules.MayFocus(modeOn, sideOn, session.Grant.CanUse, ring, SideHooks?.Stroking() == true)) return;
+            sideFocus = true;
+            if (sideFolded) SetSideFolded(false);
+        }
+    }
+
+    // ---- what the Terrain tab shows ----
+
+    private void ReadSideTool()
+    {
+        var variant = VariantOf(job);
+        if (ReferenceEquals(job, sideSeenJob) && ReferenceEquals(variant, sideSeenVariant) && ReferenceEquals(armedTool, sideSeenArmed)) return;
+        sideSeenJob = job; sideSeenVariant = variant; sideSeenArmed = armedTool;
+        (sideTool, sideOtherLine) = SideToolOf(job, variant, armedTool);
+        if (sideTool.Picked && !sideTool.Area) SyncArmedSettings();
+    }
+
+    /// <summary>The Terrain tab's page for the tool in hand: a ground brush, an area tool of Ground, nothing picked yet, or
+    /// another tool (with "Using {tool} · pick a ground tool here").</summary>
+    internal static (SideTool Tool, string? OtherLine) SideToolOf(ShaperJob? job, JobVariant? variant, IShaperTool? armed)
+    {
+        if (job?.Id == "ground" && variant is not null)
+        {
+            bool area = variant.Group == "area";
+            int index = IndexIn(job.Group(variant.Group), variant);
+            if (index >= 0) return (new(area, index, false), null);
+        }
+        string? name = armed?.Name ?? (job is null ? null : variant?.Label ?? job.Title);
+        return name is null ? (SideTool.None, null) : (new(false, -1, true), ShaperLocale.Get("side_panel.other_tool", name));
+    }
+
+    private static int IndexIn(IReadOnlyList<JobVariant> list, JobVariant v)
+    {
+        for (int i = 0; i < list.Count; i++) if (ReferenceEquals(list[i], v)) return i;
+        return -1;
+    }
+
+    private void ReadSideWords(long now)
+    {
+        sideWordsAt = now;
+        string key = SideKeyName;
+        // A language or key change: read every word again (one text read a second otherwise, never per frame).
+        string probe = ShaperLocale.Get("side_panel.tabs.terrain") + "|" + key + "|" + ShaperLocale.Key("undo") + "|" + ShaperLocale.Key("settings");
+        if (probe != sideWordsProbe || sideWords is null)
+        {
+            sideWordsProbe = probe;
+            sideWords = SideWords.Read(key);
+            sideWordsVersion++;
+        }
+        ReadSideMaterials();
+        if (!sideUi) return;
+        sideAlphaNow = PanelChrome.BackgroundAlpha(Ui.Themes.Player); // the player's opacity: windows are made again on a change
+        sideAlphaRead = true;
+        // the art cache may have let a picture go since: ask again (cheap, once a second)
+        for (int i = 0; i < GroundBrushes.Count && i < sideBrushIcons.Length; i++) sideBrushIcons[i] = VariantPicture(GroundBrushes[i], 255, 251, 236).Image;
+        for (int i = 0; i < GroundAreas.Count && i < sideAreaIcons.Length; i++) sideAreaIcons[i] = VariantPicture(GroundAreas[i], 255, 251, 236).Image;
+        sideTabIcon = GlyphImage("ground", 255, 251, 236);
+    }
+
+    /// <summary>The material tiles: the player's recent picks first, then the ground's own materials (the game's terrain set,
+    /// in the game's order), eight at most; "More materials" opens the full picker.</summary>
+    private void ReadSideMaterials()
+    {
+        int recentKey = recent.Count == 0 ? 0 : HashCode.Combine(recent.Count, recent[0], recent[^1]);
+        if (ReferenceEquals(sideMaterialsFrom, Materials) && recentKey == sideRecentSeen) return;
+        sideMaterialsFrom = Materials; sideRecentSeen = recentKey;
+        sideMaterials = SideMaterialChoices(Materials.Choices, recent, 8);
+        sideMaterialIcons = sideUi ? sideMaterials.Select(m => (UiImage?)Ui.ItemImage(m.Icon)).ToArray() : new UiImage?[sideMaterials.Length];
+        sideLayout = null;
+    }
+
+    internal static MaterialChoice[] SideMaterialChoices(IReadOnlyList<MaterialChoice> all, IReadOnlyList<byte> recentPicks, int most)
+    {
+        var picked = new List<MaterialChoice>();
+        foreach (byte m in recentPicks)
+            if (all.FirstOrDefault(c => c.Material == m) is { } c && !picked.Contains(c)) picked.Add(c);
+        foreach (var c in all.Where(c => c.Category == "Ground").OrderBy(c => c.Material))
+            if (!picked.Contains(c)) picked.Add(c);
+        foreach (var c in all.OrderBy(c => c.Material))
+            if (!picked.Contains(c)) picked.Add(c);
+        return picked.Take(most).ToArray();
+    }
+
+    private void ReadSideBlueprints(long now)
+    {
+        sideBlueprintsAt = now;
+        var mine = blueprints.Mine;
+        bool same = mine.Count == sideBlueprints.Length;
+        for (int i = 0; same && i < mine.Count; i++) same = mine[i].Key == sideBlueprints[i].Key && mine[i].Name == sideBlueprints[i].Name;
+        if (!same)
+        {
+            sideBlueprints = mine.Take(12).ToArray();
+            sideBlueprintNames = sideBlueprints.Select(c => c.Name).ToArray();
+        }
+        sideBlueprintPictures = sideUi ? sideBlueprints.Select(BlueprintPicture).ToArray() : new UiImage?[sideBlueprints.Length];
+    }
+
+    // ---- choices ----
+
+    /// <summary>A tool tile on the Terrain tab: exactly what picking it on the ring does (<c>Choose</c>), then the world gets the
+    /// pointer back, so the player can start shaping (an area tool: marking the area).</summary>
+    internal bool SidePick(bool area, int index)
+    {
+        lock (gate)
+        {
+            var ground = ShaperJobs.ById("ground")!;
+            var list = area ? GroundAreas : GroundBrushes;
+            if (index < 0 || index >= list.Count) return false;
+            var v = list[index];
+            if (!Allowed(ground) || !ShaperJobs.Allowed(v, session.Grant)) { Message = ShaperJobs.Why(ground, session.Grant); Say?.Invoke(Message); return false; }
+            if (!Choose(ground, v)) return false;
+            sideFocus = false;
+            return true;
+        }
+    }
+
+    /// <summary>The Brush | Area switch: the group's first tool, as the Ground card's own switch does (the pointer stays).</summary>
+    internal bool SideSwitch(bool area)
+    {
+        lock (gate)
+        {
+            var ground = ShaperJobs.ById("ground")!;
+            ReadSideTool();
+            if (sideTool.Picked && sideTool.Area == area) return false;
+            var first = (area ? GroundAreas : GroundBrushes).FirstOrDefault(x => ShaperJobs.Allowed(x, session.Grant));
+            return first is not null && Choose(ground, first, close: false);
+        }
+    }
+
+    internal void SetSideTab(SideTab tab)
+    {
+        lock (gate)
+        {
+            if (sideTab == tab) return;
+            sideTab = tab;
+            if (tab == SideTab.Blueprints) { RefreshBlueprints(); sideBlueprintsAt = SideNever; }
+        }
+    }
+
+    /// <summary>A blueprint on the Blueprints tab: what its Place button on the Blueprints card does.</summary>
+    internal bool SidePlace(int index)
+    {
+        lock (gate)
+        {
+            if (index < 0 || index >= sideBlueprints.Length) return false;
+            blueprints.Select(sideBlueprints[index].Key);
+            bool placed = RunBlueprintAction(BlueprintAction.Place);
+            if (!placed && blueprintStatus.Length > 0) Say?.Invoke(blueprintStatus);
+            if (placed) sideFocus = false;
+            return placed;
+        }
+    }
+
+    internal void SetSideFolded(bool folded)
+    {
+        lock (gate)
+        {
+            sideFolded = folded;
+            SaveSide(SidePanelSettings.FoldedKey, folded);
+        }
+    }
+
+    internal void SetSideOn(bool on)
+    {
+        lock (gate)
+        {
+            sideOn = on;
+            if (!on) sideFocus = false;
+            SaveSide(SidePanelSettings.OnKey, on);
+        }
+    }
+
+    internal void SetSideDock(SideDock dock)
+    {
+        lock (gate)
+        {
+            sideDock = dock;
+            SaveSide(SidePanelSettings.LeftKey, dock == SideDock.Left);
+        }
+    }
+
+    /// <summary>Settings → Display: "Side panel: On · Off" and its edge, "Right · Left" (chips, as Text size).</summary>
+    private void DrawSidePanelSettings(UiDraw ui)
+    {
+        ui.SectionDivider(ShaperLocale.Get("side_panel.settings_heading"));
+        if (Chip(ui, "side.on", ShaperLocale.Get("side_panel.on"), sideOn) && !sideOn) SetSideOn(true);
+        if (Chip(ui, "side.off", ShaperLocale.Get("side_panel.off"), !sideOn, beside: true) && sideOn) SetSideOn(false);
+        if (Chip(ui, "side.right", ShaperLocale.Get("side_panel.right"), sideDock == SideDock.Right, disabled: !sideOn) && sideDock != SideDock.Right) SetSideDock(SideDock.Right);
+        if (Chip(ui, "side.left", ShaperLocale.Get("side_panel.left"), sideDock == SideDock.Left, disabled: !sideOn, beside: true) && sideDock != SideDock.Left) SetSideDock(SideDock.Left);
+        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("side_panel.settings_note", SideKeyName));
+    }
+
+    private string SideKeyName => sideKey is { } b ? KeyBindings.HintKey(b) ?? b.Key.ToString() : SidePanelRules.DefaultKey;
+
+    private void SaveSide(string key, bool value) =>
+        SaveOnTick((out string error) => SidePanelSettings.Save(Config.Find("kiln-shaper-client"), key, value, out error), ShaperLocale.Get("panel.settings.not_saved"));
+
+    /// <summary>A Size or Strength step on the panel: the same fields and re-arm the card's sliders use.</summary>
+    internal void SideNumber(string id, int value)
+    {
+        lock (gate)
+        {
+            switch (id)
+            {
+                case "size": radius = Math.Clamp(value, 0, Math.Max(64, radius)); break;
+                case "strength": strength = Math.Clamp(value, sideTool.Area ? 1 : 0, 100); break;
+                case "level": height = Math.Clamp(value, 1, 256); break;
+                case "cells": amount = Math.Clamp(value, 1, 256); break;
+                default: return;
+            }
+            OptionsChanged();
+            sideLayout = null;
+        }
+    }
+
+    private (int Value, int Min, int Max) SideNumberRange(string id) => id switch
+    {
+        "size" => (radius, 0, Math.Max(64, radius)),
+        "strength" => (strength, sideTool.Area ? 1 : 0, 100),
+        "level" => (height, 1, 256),
+        "cells" => (amount, 1, 256),
+        _ => (0, 0, 1),
+    };
+
+    /// <summary>"More materials": the Ground card with the material picker open, the picker every card uses.</summary>
+    private void SideMoreMaterials()
+    {
+        sideFocus = false;
+        OpenJob("ground");
+        OpenFlyout(false);
+    }
+
+    // ---- drawing (render thread) ----
+
+    private void DrawSide(UiDraw ui, bool clickable)
+    {
+        lock (gate)
+        {
+            if (disposed || sideState.Show == SideShow.Hidden || sideState.Clickable != clickable) return;
+            if (!ui.HasLayout || !UiWidgets.Available || sideWords is null) return;
+            using var look = ui.Look(UiStyle.Game);
+            var k = sideKit.Begin(ui);
+            if (clickable && sideFocus && ui.KeyPressed(UiKey.Escape, claim: true)) { sideFocus = false; return; }
+            var input = new SideLayoutInput(ui.Width, ui.Height, k.Scale, ShaperTextScale.Of(k), sideDock, sideState.Show == SideShow.Tab,
+                sideTab, sideTool, clickable, sideMaterials.Length, sideBlueprints.Length, sideWordsVersion);
+            if (sideLayout is null || sideLayout.Input != input)
+            {
+                var kit = k;
+                sideLayout = SidePanelLayout.Build(input, sideWords, sideBlueprintNames, sideOtherLine,
+                    (text, size) => { var m = kit.Measure(text, GameTextStyle.UiControl, size / Math.Max(.001f, kit.Scale)); return (m.Width, m.Height); });
+            }
+            var l = sideLayout;
+            PlaceSide(ui, clickable ? sideInput : sideView, l);
+            long now = Clock();
+            var w = l.Window;
+            k.Rect(w.X, w.Y, w.Right, w.Bottom, PanelArt.Surface(PanelChrome.BackgroundAlpha(Ui.Themes.Player)));
+            k.Rect(w.X, w.Y, w.Right, w.Bottom, k.TokenColor(UiToken.Edge), Math.Max(1, k.U(1)));
+            if (l.Input.Folded) DrawSideTab(k, l, now);
+            else
+            {
+                DrawSideHeader(k, l, now);
+                DrawSideBody(ui, k, l, now);
+                DrawSideFooter(k, l, now);
+            }
+            PanelLayout.End(ui);
+        }
+    }
+
+    /// <summary>Docks the window where the layout says (pixels), and again only when it is somewhere else: a new layout, or the
+    /// player dragged it (the panel is docked, so it goes back). Kiln applies a move on the window's next frame.</summary>
+    private void PlaceSide(UiDraw ui, UiWindow? window, SidePanelLayout l)
+    {
+        if (window is null) return;
+        float outset = 8 * l.Unit;
+        var want = new ShaperRect(l.Window.X - outset, l.Window.Y - outset, l.Window.Width + 2 * outset, l.Window.Height + 2 * outset);
+        if (PanelPlacement.Drawn(window.Placement, ui.Width, ui.Height, ui.Scale) is { } d &&
+            MathF.Abs(d.X - want.X) <= 2 && MathF.Abs(d.Y - want.Y) <= 2 && MathF.Abs(d.Width - want.Width) <= 2 && MathF.Abs(d.Height - want.Height) <= 2)
+            return;
+        if (sideGiven == want && sideGivenFrames++ < 3) return; // given: Kiln applies it on the next frame
+        sideGiven = want; sideGivenFrames = 0;
+        PanelPlacement.Give(window, want, ui.Width, ui.Height, ui.Scale);
+    }
+    private int sideGivenFrames;
+
+    private void DrawSideTab(UiKit k, SidePanelLayout l, long now)
+    {
+        var w = l.Window;
+        var tile = FeelDraw.Tile(k, "##side.unfold", w.X, w.Y, w.Right, w.Bottom, false, now: now);
+        if (sideTabIcon is { } icon) PanelLayout.Picture(k.Draw, k, icon, l.TabIcon.X, l.TabIcon.Y, l.TabIcon.Width);
+        foreach (var line in l.TabLabel) k.Text(line.X, line.Y, line.Text, GameTextStyle.UiControl, l.SmallSize / l.Unit);
+        FeelDraw.TileFront(k, tile);
+        if (tile.Clicked) SetSideFolded(false);
+    }
+
+    private void DrawSideHeader(UiKit k, SidePanelLayout l, long now)
+    {
+        for (int i = 0; i < l.Tabs.Count; i++)
+        {
+            var t = l.Tabs[i];
+            bool selected = (int)sideTab == i;
+            var tile = FeelDraw.Tile(k, t.Id, t.Box.X, t.Box.Y, t.Box.Right, t.Box.Bottom, selected, now: now);
+            DrawSideLines(k, t, l.TitleSize / l.Unit, selected ? UiToken.Gold : null, 4 * l.Unit);
+            FeelDraw.TileFront(k, tile);
+            if (tile.Clicked) SetSideTab((SideTab)i);
+        }
+        var f = l.FoldButton;
+        var fold = FeelDraw.Tile(k, "##side.fold", f.X, f.Y, f.Right, f.Bottom, false, now: now);
+        float cx = (f.X + f.Right) / 2, cy = (f.Y + f.Bottom) / 2, s = f.Width * .18f, dir = sideDock == SideDock.Right ? 1 : -1;
+        var ink = k.TokenColor(UiToken.Ink);
+        FeelDraw.Stroke(k.Draw, cx - s * dir, cy - s * 1.4f, cx + s * dir, cy, Math.Max(1.5f, 2 * l.Unit), ink);
+        FeelDraw.Stroke(k.Draw, cx + s * dir, cy, cx - s * dir, cy + s * 1.4f, Math.Max(1.5f, 2 * l.Unit), ink);
+        FeelDraw.TileFront(k, fold);
+        if (fold.Item.Hovered) k.Tip(f.X, f.Bottom + k.U(4), sideWords!.Fold, l.Window.Right);
+        if (fold.Clicked) SetSideFolded(true);
+    }
+
+    private void DrawSideBody(UiDraw ui, UiKit k, SidePanelLayout l, long now)
+    {
+        bool shown = PanelLayout.BeginChildAt(ui, k, "##side.body", l.Body);
+        try
+        {
+            if (!shown) return;
+            var c = ui.Cursor;
+            float ox = c.ScreenX, oy = c.ScreenY;
+            DrawSideBodyParts(k, l, ox, oy, now);
+            PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width, Math.Max(1, l.BodyHeight));
+        }
+        finally { PanelLayout.EndChildAt(ui, k, l.Body); }
+    }
+
+    private void DrawSideBodyParts(UiKit k, SidePanelLayout l, float ox, float oy, long now)
+    {
+        float text = l.TextSize / l.Unit, small = l.SmallSize / l.Unit;
+        for (int i = 0; i < l.Switch.Count; i++)
+        {
+            var b = l.Switch[i];
+            bool selected = sideTool.Picked && sideTool.Area == (i == 1);
+            bool disabled = i == 1 && !sideAreaAllowed;
+            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, selected, disabled, now);
+            DrawSideLines(k, b, small, selected ? UiToken.Gold : disabled ? UiToken.Muted : null, 0, ox, oy);
+            FeelDraw.TileFront(k, tile);
+            if (tile.Clicked && !disabled) SideSwitch(i == 1);
+        }
+        foreach (var line in l.OtherNote) k.Text(ox + line.X, oy + line.Y, line.Text, GameTextStyle.UiControl, text, UiToken.Gold);
+        var group = l.Input.Tool.Area ? GroundAreas : GroundBrushes;
+        var icons = l.Input.Tool.Area ? sideAreaIcons : sideBrushIcons;
+        for (int i = 0; i < l.Tools.Count && i < group.Count; i++)
+        {
+            var b = l.Tools[i];
+            bool picked = sideTool.Picked && sideTool.Index == i, allowed = ShaperJobs.Allowed(group[i], session.Grant);
+            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, picked, !allowed, now);
+            if (i < icons.Length && icons[i] is { } icon)
+                PanelLayout.Picture(k.Draw, k, icon, ox + b.Box.X + (b.Box.Width - l.ToolIcon) / 2, oy + b.Box.Y + 6 * l.Unit, l.ToolIcon);
+            DrawSideLines(k, b, small, picked ? UiToken.Gold : allowed ? null : UiToken.Muted, 0, ox, oy);
+            FeelDraw.TileFront(k, tile);
+            if (tile.Clicked && allowed) SidePick(l.Input.Tool.Area, i);
+        }
+        foreach (var line in l.AreaNote) k.Text(ox + line.X, oy + line.Y, line.Text, GameTextStyle.UiControl, text, UiToken.Sub);
+        foreach (var n in l.Numbers) DrawSideNumber(k, n, l, ox, oy, now);
+        foreach (var line in l.MaterialHeading) k.Text(ox + line.X, oy + line.Y, line.Text, GameTextStyle.UiControl, text, UiToken.Sub);
+        for (int i = 0; i < l.MaterialTiles.Count && i < sideMaterials.Length; i++)
+        {
+            var r = l.MaterialTiles[i];
+            var m = sideMaterials[i];
+            bool chosen = !water && !air && material == m.Material;
+            var (clicked, item) = FeelDraw.Slot(k, SideMaterialIds[i], ox + r.X, oy + r.Y, ox + r.Right, oy + r.Bottom, sideMaterialIcons[i], chosen, now: now);
+            if (item.Hovered) k.Tip(ox + r.X, oy + r.Bottom + k.U(4), m.Name, l.Window.Right);
+            if (clicked) SetMaterial(m.Material);
+        }
+        if (l.MoreMaterials is { } more && SideButton(k, more, ox, oy, small, now)) SideMoreMaterials();
+        if (l.Eyedropper is { } eye && SideButton(k, eye, ox, oy, small, now)) SideHooks?.Sample();
+        for (int i = 0; i < l.BlueprintTiles.Count && i < sideBlueprints.Length; i++)
+        {
+            var b = l.BlueprintTiles[i];
+            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now);
+            float picture = b.Box.Width - 8 * l.Unit;
+            if (i < sideBlueprintPictures.Length && sideBlueprintPictures[i] is { } image)
+                PanelLayout.Picture(k.Draw, k, image, ox + b.Box.X + 4 * l.Unit, oy + b.Box.Y + 4 * l.Unit, picture);
+            DrawSideLines(k, b, small, null, 0, ox, oy);
+            FeelDraw.TileFront(k, tile);
+            if (tile.Clicked) SidePlace(i);
+        }
+        foreach (var line in l.BlueprintsEmpty) k.Text(ox + line.X, oy + line.Y, line.Text, GameTextStyle.UiControl, text, UiToken.Sub);
+        if (l.BlueprintsButton is { } card && SideButton(k, card, ox, oy, small, now)) { sideFocus = false; OpenJob("blueprints"); }
+        foreach (var line in l.BodyHints) k.Text(ox + line.X, oy + line.Y, line.Text, GameTextStyle.UiControl, text, UiToken.Sub);
+    }
+
+    private void DrawSideNumber(UiKit k, SideNumber n, SidePanelLayout l, float ox, float oy, long now)
+    {
+        string id = n.Key;
+        var (value, min, max) = SideNumberRange(id);
+        float text = l.TextSize / l.Unit;
+        foreach (var line in n.Label) k.Text(ox + line.X, oy + line.Y, line.Text, GameTextStyle.UiControl, text);
+        var less = FeelDraw.Tile(k, n.LessId, ox + n.Less.X, oy + n.Less.Y, ox + n.Less.Right, oy + n.Less.Bottom, false, value <= min, now);
+        DrawSideSign(k, less, false, l.Unit);
+        FeelDraw.TileFront(k, less);
+        var more = FeelDraw.Tile(k, n.MoreId, ox + n.More.X, oy + n.More.Y, ox + n.More.Right, oy + n.More.Bottom, false, value >= max, now);
+        DrawSideSign(k, more, true, l.Unit);
+        FeelDraw.TileFront(k, more);
+        float v = value;
+        PanelLayout.MoveTo(k, ox + n.Slider.X, oy + n.Slider.Y);
+        bool changed = k.Draw.ValueSlider(n.SliderId, ref v, min, max, 1, "%.0f", new() { Width = n.Slider.Width / Math.Max(.001f, k.Scale) });
+        if (less.Clicked && value > min) SideNumber(id, value - 1);
+        else if (more.Clicked && value < max) SideNumber(id, value + 1);
+        else if (changed && (int)MathF.Round(v) != value) SideNumber(id, (int)MathF.Round(v));
+    }
+
+    private static void DrawSideSign(UiKit k, in FeelTile t, bool plus, float u)
+    {
+        float cx = (t.X0 + t.X1) / 2, cy = (t.Y0 + t.Y1) / 2, s = Math.Min(t.Width, t.Height) * .22f, width = Math.Max(1.5f, 2 * u);
+        var ink = k.TokenColor(t.Disabled ? UiToken.Muted : UiToken.Ink);
+        FeelDraw.Stroke(k.Draw, cx - s, cy, cx + s, cy, width, ink);
+        if (plus) FeelDraw.Stroke(k.Draw, cx, cy - s, cx, cy + s, width, ink);
+    }
+
+    private bool SideButton(UiKit k, SideBox b, float ox, float oy, float size, long now)
+    {
+        var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now);
+        DrawSideLines(k, b, size, null, 0, ox, oy);
+        FeelDraw.TileFront(k, tile);
+        return tile.Clicked;
+    }
+
+    private void DrawSideFooter(UiKit k, SidePanelLayout l, long now)
+    {
+        float small = l.SmallSize / l.Unit;
+        k.Rect(l.Footer.X + l.Unit * SidePanelLayout.Pad, l.Footer.Y, l.Footer.Right - l.Unit * SidePanelLayout.Pad, l.Footer.Y + Math.Max(1, k.U(1)), k.TokenColor(UiToken.Edge));
+        if (l.Undo is { } undo && SideButton(k, undo, 0, 0, small, now)) SideHooks?.Undo();
+        if (l.Redo is { } redo && SideButton(k, redo, 0, 0, small, now)) SideHooks?.Redo();
+        foreach (var line in l.Hints) k.Text(line.X, line.Y, line.Text, GameTextStyle.UiControl, small, UiToken.Sub);
+        foreach (var line in l.KeyLine) k.Text(line.X, line.Y, line.Text, GameTextStyle.UiControl, small, UiToken.Gold);
+    }
+
+    private static void DrawSideLines(UiKit k, SideBox b, float sizeUnits, UiToken? colour, float dy, float ox = 0, float oy = 0)
+    {
+        foreach (var line in b.Lines) k.Text(ox + line.X, oy + line.Y + dy, line.Text, GameTextStyle.UiControl, sizeUnits, colour);
+    }
+
+    /// <summary>Out of the world (a menu, loading, leaving): the panel closes and forgets the world's blueprints and pictures.</summary>
+    private void HideSide()
+    {
+        sideFocus = false;
+        sideState = default;
+        sideBlueprints = []; sideBlueprintNames = []; sideBlueprintPictures = [];
+        sideMaterialsFrom = null; sideBrushIcons = new UiImage?[6]; sideAreaIcons = new UiImage?[4]; sideTabIcon = null;
+        sideLayout = null;
+        if (sideView is not null && sideViewOpen) sideView.Open = sideViewOpen = false;
+        if (sideInput is not null && sideInputOpen) sideInput.Open = sideInputOpen = false;
+    }
+
+    private void DisposeSide()
+    {
+        sideView?.Dispose(); sideInput?.Dispose(); sideView = sideInput = null;
+        sideKey?.Dispose(); sideKey = null;
+    }
+}
