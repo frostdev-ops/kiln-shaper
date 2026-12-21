@@ -38,7 +38,8 @@ public sealed partial class ShaperPanel
     internal static string VariantHint(JobVariant v, string? why)
     {
         if (why is not null) return ShaperLocale.Get("panel.feel.hint.variant", v.Label, why);
-        if (AreaTileShape(v) is { } shape) return ShaperLocale.Get("panel.feel.hint.variant", v.Label, Selections.AreaGuide.Short(shape));
+        // card-footer: an area tile's name is right under it; the hint says only its clicks, so it fits two lines
+        if (AreaTileShape(v) is { } shape) return Selections.AreaGuide.Short(shape);
         return AboutOps.Contains(v.Op) && v.Group != "area"
             ? ShaperLocale.Get("panel.feel.hint.variant", v.Label, ShaperLocale.Get("panel.feel.about." + v.Op)) // text-keys: panel.feel.about.*
             : ShaperLocale.Get("panel.feel.hint.use", v.Label);
@@ -169,25 +170,6 @@ public sealed partial class ShaperPanel
             k.Tip(it.MinX, it.MinY - k.U(34), why, c.ScreenX + c.AvailWidth);
         }
         if (footerButtons[2].Hovered) Hint(ShaperLocale.Get("panel.feel.hint.undo"));
-    }
-
-    /// <summary>The footer's line: the hover hint while a control is hovered, else the message, crossfading between them.
-    /// Drawn wrapped in the region's width; its block holds the tallest line showing.</summary>
-    private void DrawFooterLine(UiDraw ui, UiKit k)
-    {
-        long now = Clock();
-        string? hint = CurrentHint(now);
-        string shown = hint ?? Message ?? "";
-        var c = ui.Cursor;
-        float x = c.ScreenX, y = c.ScreenY, wrap = Math.Max(1, c.AvailWidth - k.U(2)), tallest = 0;
-        foreach (var layer in footerText.Sample(shown, now))
-        {
-            if (layer.Text.Length == 0) continue;
-            var color = layer.Text == hoverHint ? Cream : k.TokenColor(UiToken.Ink);
-            ui.DrawText(UiLayer.Window, x, y, layer.Text, FeelLook.Fade(color, layer.Alpha), 0, wrap);
-            tallest = Math.Max(tallest, ui.MeasureText(layer.Text, 0, wrap).Height);
-        }
-        if (tallest > 0) PanelLayout.Block(ui, k, x, y, x + wrap, y + tallest);
     }
 
     private readonly Dictionary<string, long> slotShown = [];

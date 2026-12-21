@@ -188,7 +188,7 @@ public sealed partial class ShaperPanel
             // Opening a card that arms nothing (Props, Blueprints, or Area while a curve is drawn) puts only the panel's
             // tool away. A feature's own tool (the chosen prop, curve mode) stays: its card is where it is adjusted.
             if (variant is not null) Choose(j, variant, close: false, runAction: false);
-            else { Disarm(); Drop(); debounce.Cancel(); }
+            else { ForgetOtherToolsMessage(null); Disarm(); Drop(); debounce.Cancel(); }
             return true;
         }
     }
@@ -215,7 +215,9 @@ public sealed partial class ShaperPanel
         SyncArmedSettings();
         var kind = KindOf(v);
         if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
+        if (job != j) moreOpen = false;
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
+        ForgetOtherToolsMessage(v);
         Drop(); debounce.Cancel();
         Signals.Raise(UiSignal.ToolPicked, Clock(), v.Id);
         if (kind is not (JobKind.Aimed or JobKind.Brush)) Disarm();
@@ -282,7 +284,15 @@ public sealed partial class ShaperPanel
         }
     }
 
-    private PanelBack BackStep() => PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen, armedTool is not null, HasPreview, Palette.Group >= 0);
+    private PanelBack BackStep() => PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen && DrawsMoreOptions(job), armedTool is not null, HasPreview, Palette.Group >= 0);
+
+    /// <summary>card-footer: the cards that draw the More options fold (Fill, Shapes, Ground, Copy). On any other card (Area,
+    /// History, Settings, Blueprints, a feature's tab, an external brush) an open fold left from an earlier card is not on
+    /// screen, so Esc skips that step and its button says what Esc really does next.</summary>
+    internal static bool DrawsMoreOptions(ShaperJob? j) => j?.Id is "fill" or "shapes" or "ground" or "copy";
+
+    /// <summary>Opens or folds More options (its chip; the host tests).</summary>
+    internal void ToggleMoreOptions() { lock (gate) moreOpen = !moreOpen; }
 
     /// <summary>The footer's Esc button: what the next Esc in the card does ("Esc · Drop preview").</summary>
     internal string EscapeLabel() { lock (gate) return PanelEscape.Label(BackStep()); }

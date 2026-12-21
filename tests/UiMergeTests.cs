@@ -152,6 +152,6 @@ public sealed class UiMergeTests
         // branch, with a one-line navigation menu and compact footer, so the tab's page and primary action are visible.
         Assert.Contains("CompactCard", Source("src/Panel/ShaperPanel.Drawing.cs"));
         Assert.Contains("CompactCard", Source("src/Panel/ShaperPanel.Chrome.cs"));
-        Assert.Contains("Compact: compact", Source("src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("Compact: input.Compact", Source("src/Panel/CardFooterLayout.cs")); // card-footer: the footer's layout
     }
 }

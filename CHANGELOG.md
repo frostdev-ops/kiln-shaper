@@ -18,6 +18,7 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - The Wedge's slope is **Free** (make it taller or shorter for a steeper or gentler slope) or 15°, 30°, 45° or 60°. With an angle, it climbs at that angle and then runs flat to the back once it reaches the top, like the roof options in the building tool. While you size it, the tool strip shows the slope, for example "Slope 27° · rises 0.5 per block". To sink a wedge into the ground, move it down with Q + wheel before you place it.
 - Typed: `//wedge <material> [radius] [height] [facing=north|east|south|west] [angle=free|15|30|45|60]`. Any whole angle from 1 to 89 works too. Thanks to HadToRegister and Wulfhram for the idea.
 - Names under the picture tiles in Shaper's cards are no longer cut short at bigger Text sizes: the tiles spread out to make room.
+- The bottom of every card fits its words: no more scrolling or half-cut messages, and the messages there are shorter. Esc's button says what Esc really does next, and a message about another tool goes away when you switch cards. The material picker's Done button stays in view while its materials scroll.
 
 ## 1.6.1 — Bigger text in the tool ring
 

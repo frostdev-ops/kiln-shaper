@@ -24,6 +24,7 @@ public sealed partial class ShaperPanel
             session.PutOtherToolsAway();
             // An external draft (//brush) owns its settings. An old card must not describe it or rebuild it as a shape.
             job = null;
+            ForgetOtherToolsMessage(null);
             debounce.Cancel();
             return Arm(draft, name, repeatsPerSecond, close: true);
         }

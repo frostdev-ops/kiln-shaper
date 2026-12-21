@@ -40,7 +40,27 @@ public sealed partial class ShaperPanel : IShaperPanel
     public JobView Job { get; } = new();
     /// <summary>The moments the card, ring and tool strip animate from (preview ready, applied, refused, tool picked...).</summary>
     internal UiSignals Signals { get; } = new();
-    public string Message { get; private set; } = ShaperLocale.Get("panel.messages.start");
+    private string message = ShaperLocale.Get("panel.messages.start");
+    private JobVariant? messageFor;
+
+    /// <summary>What the footer says: the last result, refusal or state of the tool it was said for
+    /// (<see cref="ForgetOtherToolsMessage"/>).</summary>
+    public string Message
+    {
+        get => message;
+        private set { message = value; messageFor = VariantOf(job); }
+    }
+
+    /// <summary>card-footer (owner 12-21: "Make path would change nothing here" stayed on the Curve card): a card or tool
+    /// switch to <paramref name="next"/> clears a message said for another tool, so the footer never talks about a tool the
+    /// player isn't using. A running change keeps its words (its result is still to come); nothing but the shown message
+    /// changes.</summary>
+    private void ForgetOtherToolsMessage(JobVariant? next)
+    {
+        if (Job.Active || applyId != 0 || ReferenceEquals(messageFor, next) || message.Length == 0) return;
+        message = "";
+        messageFor = next;
+    }
     public MaterialPicker Materials { get; private set; } = new([]);
     public PanelHistory History { get; } = new();
     public Color PatternColour { get; set; } = new(130, 200, 140, 180);
