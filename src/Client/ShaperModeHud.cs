@@ -12,6 +12,13 @@ public static class ShaperModeText
     public static string Badge(string? tool) =>
         ShaperLocale.Get("badge.mode", string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("badge.select") : tool.Trim());
 
+    /// <summary>What turns Shaper mode on and what leaves it, as the badge and the hint rows show it: the mode key, or the chat
+    /// commands when the player took its key away ("None to leave" said nothing).</summary>
+    public static (string Enter, string Leave) Keys(KeyChord key) =>
+        key.IsNone ? (EnterCommand, LeaveCommand) : (key.ToString(), key.ToString());
+    /// <summary>The commands that do what the mode key does.</summary>
+    public const string EnterCommand = "/sh wand mode", LeaveCommand = "/sh wand off";
+
     /// <summary>"T to leave", with the mode key as the player bound it.</summary>
     public static string Leave(string key) => (string.IsNullOrWhiteSpace(key) ? "T" : key) + " " + ShaperLocale.Get("badge.leave");
 }

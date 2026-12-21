@@ -99,8 +99,11 @@ internal sealed class ShortcutMap
     public ShortcutMap(KeyChord[] keys) => this.keys = keys;
     public KeyChord this[string action] => keys[Index[action]];
     public bool Changed(string action) => this[action] != Rows[Index[action]].Original;
+    /// <summary>The key's name for a sentence or a key cap. An action without a key says so: "None makes the change" read as
+    /// if a key had that name (a hint row leaves such an action out).</summary>
     public string Label(string action, string? unchanged = null) =>
-        Changed(action) ? this[action].ToString() : unchanged ?? Rows[Index[action]].Default;
+        this[action].IsNone ? NoKey : Changed(action) ? this[action].ToString() : unchanged ?? Rows[Index[action]].Default;
+    private static string NoKey => ShaperLocale.Get("shortcuts.no_key");
     public string Card(int n) => n is >= 1 and <= 8 && !this[Rows[Cards + n - 1].Id].IsNone
         ? Label(Rows[Cards + n - 1].Id) : "";
     public string CardKeys => Enumerable.Range(1, 8).All(n => !Changed(Rows[Cards + n - 1].Id))
@@ -112,7 +115,7 @@ internal sealed class ShortcutMap
         if (hasUp && hasDown) return $"{Label(up)} / {Label(down)}";
         if (hasUp) return Label(up);
         if (hasDown) return Label(down);
-        return "None";
+        return NoKey;
     }
 
     public ShaperHint? Hint(ShaperHint hint)
@@ -129,13 +132,13 @@ internal sealed class ShortcutMap
         };
         if (action == "size_pair")
         {
-            string text = Pair("grow", "shrink", ShaperLocale.Get("wheel_keys.size"));
-            return text == "None" ? null : ShaperHint.Press(text, hint.Label);
+            return this["grow"].IsNone && this["shrink"].IsNone ? null
+                : ShaperHint.Press(Pair("grow", "shrink", ShaperLocale.Get("wheel_keys.size")), hint.Label);
         }
         if (action == "strength_pair")
         {
-            string text = Pair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength"));
-            return text == "None" ? null : ShaperHint.Press(text, hint.Label);
+            return this["stronger"].IsNone && this["weaker"].IsNone ? null
+                : ShaperHint.Press(Pair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength")), hint.Label);
         }
         return action is not null && !this[action].IsNone ? ShaperHint.Press(Label(action), hint.Label) : hint;
     }
@@ -165,7 +168,7 @@ internal sealed class ShortcutMap
         return null;
     }
 
-    internal ModeKeys ForMode(bool escape, bool confirm, bool yieldPointer = false)
+    internal ModeKeys ForMode(bool escape, bool confirm, bool yieldPointer = false, Func<KeyChord, bool>? modeKey = null)
     {
         var actions = new Dictionary<KeyChord, KeyChord>();
         var plain = new HashSet<uint>();
@@ -197,14 +200,19 @@ internal sealed class ShortcutMap
         var mouseBack = new KeyChord(ShaperInput.MouseBack, KeyMods.None);
         if (escape && !Changed("back") && !Binds(mouseBack) && actions.TryAdd(mouseBack, Rows[Index["back"]].Original))
             chords.Add(mouseBack);
-        return new ModeKeys(this, actions, plain, chords);
+        return new ModeKeys(this, actions, plain, chords, modeKey);
     }
 }
 
 /// <summary>Translate physical inputs to the existing tool commands. A release belongs to the press even if
 /// its modifier has since been lifted, or the player picked a different binding while the key was down.</summary>
+/// <param name="map">The shortcuts these keys were made from.</param>
+/// <param name="actions">What each key does, as the key the tool commands know.</param>
+/// <param name="plain">Keys taken with any modifier.</param>
+/// <param name="chords">Keys taken with exactly these modifiers.</param>
+/// <param name="modeKey">Offered every new press first: true when it was the mode key, which then does nothing else.</param>
 internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> actions, HashSet<uint> plain,
-    HashSet<KeyChord> chords)
+    HashSet<KeyChord> chords, Func<KeyChord, bool>? modeKey = null)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, KeyChord> pressed = new();
     public ShortcutMap Map => map;
@@ -225,6 +233,7 @@ internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> a
         if (input.Down)
         {
             if (input.Repeat || input.Captured || input.TextInput) return;
+            if (modeKey?.Invoke(input.Chord) == true) return;
             if (!actions.TryGetValue(input.Chord, out target))
             {
                 if (!plain.Contains(input.Code)) return;
@@ -245,6 +254,7 @@ internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> a
     {
         if (input.Delta == 0) return;
         uint code = input.Horizontal ? (input.Delta > 0 ? 0x103u : 0x102u) : (input.Delta > 0 ? 0x100u : 0x101u);
+        if (modeKey?.Invoke(new KeyChord(code, input.Mods)) == true) return;
         // A modifier held as part of the height key belongs to it, e.g. Ctrl+Numpad5 and wheel must not cycle tools.
         var mods = Down(ShaperInput.Q) ? input.Mods & ~map["height"].Mods : input.Mods;
         if (!actions.TryGetValue(new KeyChord(code, mods), out var target))

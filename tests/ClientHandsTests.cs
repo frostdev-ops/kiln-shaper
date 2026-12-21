@@ -200,4 +200,25 @@ public sealed class ClientHandsTests
         rig.ModeInputs[^1].Press(ShaperInput.Enter);
         Assert.Single(rig.Transport.Sent, r => r.Op == "paste");
     }
+
+    [Theory]
+    [InlineData("G")] // a key Shaper mode takes with any modifier
+    [InlineData("Ctrl+Z")] // one it takes with exactly these
+    public void The_mode_key_leaves_Shaper_mode_even_when_it_is_one_of_Shaper_s_own_keys(string key)
+    {
+        using var rig = new Rig("clash" + key.Length);
+        rig.Kiln.Run(() =>
+        {
+            using var binding = KeyBindings.Register(ShaperClient.ModeKeyId + ".clash" + key.Length, key, () => rig.Client.ToggleMode(), "test", "Kiln Shaper");
+            rig.Client.TestModeKey = binding;
+            rig.Client.SwitchMode(true);
+            var input = rig.ModeInputs[^1];
+            // Kiln gives the press to Shaper mode's input, never to the binding.
+            Assert.True(input.Options.Keys.Contains(binding.Key.VirtualKey) || input.Options.Chords.Contains(binding.Key));
+            input.Press(binding.Key.VirtualKey, binding.Key.Mods);
+            Assert.False(rig.Client.ModeOn);
+            Assert.Empty(rig.Transport.Sent); // and nothing else happened
+            rig.Client.TestModeKey = null;
+        });
+    }
 }

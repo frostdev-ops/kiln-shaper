@@ -911,6 +911,8 @@ public sealed class ModeToolPickingTests
         Assert.Null(unbound.Hint(ShaperHint.Wheel("Size", "Shift")));
         Assert.Equal("", unbound.Card(1));
         Assert.Equal("", unbound.CardKeys);
+        // in a sentence ("{0} makes the change") the missing key is said, not a key called None
+        Assert.Equal(("(no key)", "(no key)", "(no key)"), (unbound.Label("confirm"), unbound.Label("back", "Esc"), unbound.Pair("grow", "shrink", "Shift + wheel")));
         Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
 
         var modeHints = ShaperHud.ModeRow(r.Client.Selection, false, true, true, new ShaperGrid(0.5, default), null, null,

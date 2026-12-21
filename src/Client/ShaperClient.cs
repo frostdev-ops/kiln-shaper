@@ -105,7 +105,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private readonly HashSet<uint> previewRequests = [];
     private const int MaxPreviewRequests = 256;
     // panel-fix: Shaper mode's badge and hints, and Esc
-    private volatile string badgeTool = ShaperLocale.Get("badge.select"), modeKeyText = "T";
+    private volatile string badgeTool = ShaperLocale.Get("badge.select"), modeKeyText = "T", modeLeaveText = "T";
+    private KeyChord? modeKeyNamed; // the mode key those two name
     private ModIcon? modIcon;
     private bool escapeOwned, enterOwned;
     internal bool ConfirmationPending
@@ -415,7 +416,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             sampleBlocksPaint: () => terrainSample.BlocksPaint,
             onPaintStart: () => { if (terrainSample.Pending) terrainSample.Cancel(showToast: false); },
             onInputEnded: () => terrainSample.Invalidate(clearHold: true),
-            modeKey: () => modeKeyText);
+            modeKey: () => modeKey is { Key.IsNone: true } ? null : modeKeyText);
     }
 
     private IShaperPanel? MakePanel()
@@ -445,7 +446,6 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         tickGuard.Run("held click", TickHeldClick);
         tickGuard.Run("mode", () =>
         {
-            if (modeKey is { } k) modeKeyText = k.Key.ToString();
             SyncModeKey();
             TickMode();
         });
@@ -564,6 +564,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal void TickMode()
     {
         Shortcuts.Refresh();
+        if (modeKey is { } k && k.Key is var bound && bound != modeKeyNamed)
+        {
+            (modeKeyText, modeLeaveText) = ShaperModeText.Keys(bound);
+            modeKeyNamed = bound;
+        }
         if (modeOffToastAt >= 0 && (HudVisible?.Invoke() ?? Environment.TickCount64 - Volatile.Read(ref playHudSeenAt) < PlayHudFreshMs))
         {
             if (Clock() - modeOffToastAt <= ModeOffToastMs) Say(ShaperModeText.Off);
@@ -888,7 +893,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         escapeOwned = NextEscape(out _) != EscapeStep.None;
         enterOwned = ConfirmationPending;
         Shortcuts.Refresh();
-        modeKeys = Shortcuts.Current.ForMode(escapeOwned, enterOwned, pointerYielded);
+        modeKeys = Shortcuts.Current.ForMode(escapeOwned, enterOwned, pointerYielded, LeavesMode);
         bool holdEvade = !evadeHoldRefused && EvadeHoldAvailable();
         var session = BeginSession(ShaperInput.Options(modeKeys, pointerYielded, ToolInput.HotbarAvailable, OnKey, OnWheel,
             why => Post(() => InputEnded(generation, why)), holdEvade));
@@ -969,6 +974,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (!modeOn) return;
         ModeLost();
         modeOffToastAt = Clock();
+    }
+
+    /// <summary>Any thread: whether <paramref name="pressed"/> is the mode key, put on one of Shaper's own keys (G, say). Shaper
+    /// mode's input gets that press before the mode key's binding does, so the mode is left from here: it can always be left.</summary>
+    private bool LeavesMode(KeyChord pressed)
+    {
+        if (modeKey is not { } key || pressed.IsNone || pressed != key.Key) return false;
+        Post(() => { if (modeOn) SwitchMode(false); });
+        return true;
     }
 
     /// <summary>One of the session's keys is down: its release must reach this session.</summary>
@@ -1413,7 +1427,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         {
             if (!ownMarker)
             {
-                ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeKeyText, modIcon is { } icon ? ModIcons.Image(icon) : null);
+                ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeLeaveText, modIcon is { } icon ? ModIcons.Image(icon) : null);
                 aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64,
                     Volatile.Read(ref lastPressAt), Volatile.Read(ref lastClickRefusedAt));
             }

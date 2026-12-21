@@ -110,7 +110,7 @@ public sealed class ShaperHintBoard
             if (line.Count > 0) x += between;
             if (h.Input == ShaperHintInput.Key || h.Key.Length > 0)
             {
-                string text = h.Key.ToUpperInvariant();
+                string text = h.Key.StartsWith('/') ? h.Key : h.Key.ToUpperInvariant(); // a chat command is shown as it is typed
                 float w = Math.Max(capHeight, measure(text, cap) + 10 * u);
                 line.Add(new(HintPiece.Key, x, mid - capHeight / 2, x + w, mid + capHeight / 2, text, ShaperHintInput.Key, cap));
                 x += w + gap;

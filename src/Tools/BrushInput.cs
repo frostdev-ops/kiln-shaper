@@ -203,7 +203,7 @@ internal sealed class BrushController : IDisposable
     private readonly HintOnce refusals = new(quietMs: 1500);
     private readonly HashSet<uint> historyRequests = [];
     private readonly Func<KeyChord>? sampleKey;
-    private readonly Func<string>? modeKey; // level-grass: the Shaper mode key, for the ring hint
+    private readonly Func<string?>? modeKey; // level-grass: the Shaper mode key, for the ring hint
     private readonly Action<bool, bool>? onSampleKey;
     private readonly Func<bool>? sampleBlocksPaint;
     private readonly Action? onPaintStart;
@@ -242,7 +242,7 @@ internal sealed class BrushController : IDisposable
         Action<string> say, Action<BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
         Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
         Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null,
-        Action? onInputEnded = null, Func<string>? modeKey = null)
+        Action? onInputEnded = null, Func<string?>? modeKey = null)
     {
         this.modeKey = modeKey;
         this.held = held;

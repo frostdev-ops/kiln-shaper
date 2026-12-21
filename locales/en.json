@@ -98,7 +98,9 @@
     "card5": "Open tool card 5",
     "card6": "Open tool card 6",
     "card7": "Open tool card 7",
-    "card8": "Open tool card 8"
+    "card8": "Open tool card 8",
+    // stands in a sentence or on a button where the key's name goes, when the player took the action's key away
+    "no_key": "(no key)"
   },
   "wheel_keys": {
     "size": "Shift + wheel",
