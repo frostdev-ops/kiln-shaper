@@ -133,7 +133,7 @@ public sealed class RingTextScaleTests
         Apart(slices, $"the slices at {ts}");
         foreach (var w in CentreWords())
         {
-            var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, w.Locked, ts, M);
+            var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, ts, M);
             var lines = (c.Caption is { } cap ? new[] { cap } : []).Concat(c.Title).Concat(c.Description).Concat(c.Key is { } k ? [k] : []).ToArray();
             Assert.NotEmpty(c.Title);
             Assert.DoesNotContain(RingWords.Ellipsis, string.Join(' ', c.Title.Select(l => l.Text))); // the centre names a tool whole
@@ -238,7 +238,7 @@ public sealed class RingTextScaleTests
                     Assert.EndsWith(RingWords.Ellipsis, shown);
                     Assert.All(c.NameLines.SkipLast(1), l => Assert.False(l.Text.EndsWith(RingWords.Ellipsis, StringComparison.Ordinal), $"{name}: only the last line is cut"));
                     Assert.Null(c.CaptionLine); // the caption gave its room first
-                    var centre = RingTextLayout.Centre(caption.ToUpperInvariant(), name, j.Description, "1", false, false, ts, M);
+                    var centre = RingTextLayout.Centre(caption.ToUpperInvariant(), name, j.Description, "1", false, ts, M);
                     Assert.Equal(name, string.Join(' ', centre.Title.Select(l => l.Text)));
                 }
             }
@@ -251,14 +251,16 @@ public sealed class RingTextScaleTests
         foreach (float ts in TextSizes)
             foreach (var w in CentreWords())
             {
-                var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, w.Locked, ts, M);
+                var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, ts, M);
                 Assert.Equal(w.Title, string.Join(' ', c.Title.Select(l => l.Text)));
                 if (c.Caption is { } caption) Assert.Equal(w.Caption, caption.Text);
                 else Assert.True(c.Shortened);
             }
-        // 1.6.0's "Swap material" at 140 %: the name takes two lines and the caption stays whole ("BRUSH", not "BRU…").
-        var swap = RingTextLayout.Centre("BRUSH", "Swap material", ShaperJobs.Ring[2].Description, "3", false, false, 1.4f, M);
-        Assert.Equal("BRUSH", swap.Caption?.Text);
+        // 1.6.0's "Swap material" at 140 %: the name takes two lines and the caption is never cut ("BRU…"); since 1.7.0 the
+        // description reads whole first, so where the disc has no room for all three the caption gives way (key cap first).
+        var swap = RingTextLayout.Centre("BRUSH", "Swap material", ShaperJobs.Ring[2].Description, "3", false, 1.4f, M);
+        Assert.True(swap.Caption is null || swap.Caption.Value.Text == "BRUSH");
+        Assert.Equal(ShaperJobs.Ring[2].Description.Replace(" ", ""), string.Concat(swap.Description.Select(l => l.Text)).Replace(" ", ""));
     }
 
     [Fact]

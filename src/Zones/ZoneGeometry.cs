@@ -21,7 +21,7 @@ public static class ZoneGeometry
         var center = Mid(min, max);
         var z = new RuleZone { Min = min, Max = max, Center = center };
         if (selection.Shape == SelectionShape.Cuboid) return z;
-        // s7-curve: a curve isn't a round column, however square its box.
+        // s7-curve: a curve isn't a cylinder, however square its box.
         if (selection.Shape is SelectionShape.PolygonPrism or SelectionShape.Curve)
             throw new ArgumentException(ShaperLocale.In(language, "zones.refusals.wrong_shape"));
         if (b.SizeX != b.SizeZ || (selection.Shape == SelectionShape.Ellipsoid && b.SizeX != b.SizeY))

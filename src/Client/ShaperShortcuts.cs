@@ -148,6 +148,14 @@ internal sealed class ShortcutMap
     }
 
     // Text boxes own letters and numbers. The caller also filters non-presses, repeats and the game's uncaptured input.
+    /// <summary>Whether any of Shaper's actions has <paramref name="key"/>.</summary>
+    public bool Binds(KeyChord key)
+    {
+        if (key.IsNone) return false;
+        foreach (var k in keys) if (k == key) return true;
+        return false;
+    }
+
     public string? PanelKey(KeyChord key)
     {
         if (key.IsNone) return null;

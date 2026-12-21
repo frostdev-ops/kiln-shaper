@@ -868,6 +868,9 @@ public sealed partial class ShaperPanel
 
     private Client.ShortcutMap Shortcuts => (session as Client.ShaperClient)?.Shortcuts.Current ?? Client.ShortcutMap.Default;
 
+    // Not a shortcut's id: the mouse's Back button doing Back by default (OnPanelKey).
+    private const string MouseBackAction = "mouse4.back";
+
     private bool OnPanelKey(KeyPress k)
     {
         var map = Shortcuts;
@@ -884,6 +887,11 @@ public sealed partial class ShaperPanel
             incoming.Enqueue(() => { if (State.Open && PickerOpen && !MenuOpen()) StepBand(steps); });
             return false;
         }
+        // The mouse's Back button (Mouse4), as in Kiln's own menus: one layer back per press, as Esc (an open group, the ring,
+        // the picker, ...). Only while "back" keeps Esc (a rebound "back" is the player's one Back key, as for Esc) and plain
+        // Mouse4 is none of Shaper's own keys; a "back" rebound to Mouse4 comes as "back" below, so one press is one step.
+        if (action is null && k.Code == Client.ShaperInput.MouseBack && k.Mods == KeyMods.None && !map.Changed("back") && !map.Binds(k.Chord))
+            action = MouseBackAction;
         if (action is null) return false;
         incoming.Enqueue(() =>
         {
@@ -897,6 +905,7 @@ public sealed partial class ShaperPanel
                 case "settings": OpenToolSettings(); break;
                 // With their original keys these are taken by the card's own UiDraw keyboard navigation.
                 case "back" when map.Changed("back"): Back(); break;
+                case MouseBackAction: Back(); break;
                 case "confirm" when map.Changed("confirm") && !PickerOpen: Apply(); break;
                 default:
                     if (action.StartsWith("card", StringComparison.Ordinal)) JumpTo(action[^1] - '0');

@@ -6,12 +6,14 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 
 - The tool ring's outer band is shorter. Fill & replace, Shapes and Ground show groups first: Fill & clear and Walls & floors, Solids and Rooms, Brushes and Area. Opening a group shows its tools in the same band, in place of the groups. There is no third ring.
 - To go back to the groups, pick Back at the start of the band, or press Esc (B on a controller). With the ring open, the mouse wheel (LB and RB on a controller) moves along the band.
+- The mouse's Back button goes back one step in the tool ring and Shaper's cards, like Esc.
 - Letting go of Tab on a job's slice still picks its first tool, and the number keys still open each job's card.
 - Inside Ground's groups the tiles say Raise, Lower, Smooth and Level, and the middle of the ring says which kind (GROUND · AREA or GROUND · BRUSHES). The badge, toasts, strip, undo and cards keep the full names.
-- Pointing at Fill & clear or Walls & floors, the middle of the ring says they hold separate tools: for the whole area, or for only part of it.
+- Pointing at a group or a tool in it, the middle of the ring says what that group does. Fill & clear and Walls & floors hold separate tools: for the whole area, or for only part of it.
+- The middle of the ring no longer cuts its description short at bigger Text sizes. Where room is short, the number key under it makes way first.
 - The Area slice of the ring is now called MARK AREA. Its card is still called Area.
-- Round column is now called Cylinder.
-- Thanks to HadToRegister for the design.
+- Round column is now called Cylinder everywhere, zones included.
+- Thanks to HadToRegister for the design and the Back button.
 
 ## 1.6.1 — Bigger text in the tool ring
 

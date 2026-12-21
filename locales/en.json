@@ -410,7 +410,7 @@
         // {0} {1} {2} the size in cells
         "corner2_set": "Corner 2 set: {0} × {1} × {2} cells.",
         "ellipsoid_note": "The oval fills the box between the two corners.",
-        "cylinder_note": "The column stands upright and fills the box between the two corners.",
+        "cylinder_note": "The cylinder stands upright and fills the box between the two corners.",
         "centre": "{0} the centre.",
         "centre_set": "Centre set.",
         "edge": "{0} a point on the edge.",
@@ -868,7 +868,7 @@
     "fill": {
       // a job: its name on the ring and its card; .summary says what it does; .variants are its tiles
       "name": "Fill & replace",
-      "summary": "Fill, swap or empty the marked area.",
+      "summary": "Fill, swap or empty the area.",
       // the section's two groups on the tool ring
       "groups": {
         "clear": "Fill & clear",
@@ -897,11 +897,16 @@
     },
     "shapes": {
       "name": "Shapes",
-      "summary": "Place a ball, column, arch or room where you aim.",
+      "summary": "Place a ball, cylinder, arch or room where you aim.",
       // the section's two groups on the tool ring: solid shapes, and rooms and boxes
       "groups": {
         "solids": "Solids",
         "rooms": "Rooms"
+      },
+      // the ring's centre over each group and its tools
+      "group_summaries": {
+        "solids": "Place a solid shape where you aim.",
+        "rooms": "Place a room where you aim."
       },
       "variants": {
         // the Shapes tiles
@@ -928,6 +933,11 @@
       "groups": {
         "brushes": "Brushes",
         "area": "Area"
+      },
+      // the ring's centre over each group and its tools: the brushes work where you aim, the area tools on the whole marked area
+      "group_summaries": {
+        "brushes": "Shape the ground where you aim.",
+        "area": "Change the ground in the whole marked area."
       },
       // the whole-area tools' names inside the Area group, which already says the kind
       "in_group": {
@@ -964,7 +974,7 @@
     "blueprints": {
       "name": "Blueprints",
       "caption": "Yours · This server · Crucible",
-      "summary": "Place a saved build: yours, this server's or Crucible's."
+      "summary": "Place a saved build."
     },
     "copy": {
       "name": "Copy & paste",
@@ -990,12 +1000,13 @@
         "cylinder": "Cylinder",
         "polygon": "Outline"
       },
-      // how each shape is made, in one line (the ring, the tiles): {0} {1} the left and right buttons in the player's words
+      // how each shape is made, in one short line (the ring's centre reads it whole at 140 %, the tiles, the toast): {0} {1} the left
+      // and right buttons in the player's words
       "how": {
         "cuboid": "{0}: one corner. {1}: the opposite corner.",
         "sphere": "{0}: the centre. {1}: a point on the edge.",
-        "ellipsoid": "{0}: one corner. {1}: the opposite corner. The oval fills the box between them.",
-        "cylinder": "{0}: one corner. {1}: the opposite corner. An upright column fills the box between them.",
+        "ellipsoid": "{0}: one corner. {1}: the opposite corner.",
+        "cylinder": "{0}: one corner. {1}: the opposite corner.",
         "polygon": "{0}: each corner of the outline. {1}: finish.",
         "curve": "{0}: the points the curve bends through."
       },
@@ -2106,7 +2117,7 @@
       "cleared": "Selection cleared.",
       // box, sphere, ellipsoid, cylinder, outline, curve, clear and keep are words players type: keep them
       "pick_shape": "Pick a shape: box, sphere, ellipsoid, cylinder, outline or curve. Or say clear.",
-      // an oval or column 2 cells across misses every cell
+      // an oval or cylinder 2 cells across misses every cell
       "no_cells": "That shape would hold no cells. Make it at least 3 cells across.",
       // {0} ops.words.shape_name.*
       "shape_not_ready": "{0} selections aren't ready yet.",
@@ -2115,7 +2126,7 @@
         "box": "New areas are boxes: left click one corner, right click the opposite corner.",
         "sphere": "New areas are spheres: left click the centre, right click a point on the edge.",
         "ellipsoid": "New areas are ovals: left click one corner, right click the opposite corner.",
-        "cylinder": "New areas are upright columns: left click one corner, right click the opposite corner.",
+        "cylinder": "New areas are upright cylinders: left click one corner, right click the opposite corner.",
         "outline": "Draw an outline: left click each corner, right click to finish."
       },
       // {0} ops.words.area.*, {1} ops.words.selection
@@ -3401,13 +3412,13 @@
     "altar_gone": "That zone's Flame Altar is no longer here.",
     "refusals": {
       "no_area": "Select an area first.",
-      "wrong_shape": "Zones need a box, a ball or a round column. Change the selection first.",
-      "oval": "This selection is oval. Zones need a round ball or column; make its round sides the same size.",
+      "wrong_shape": "Zones need a box, a ball or a cylinder. Change the selection first.",
+      "oval": "This selection is oval. Zones need a round ball or cylinder; make its round sides the same size.",
       "too_thin": "Make the round selection at least two cells wide.",
       "pick_action": "Choose create, edit or remove for the zone.",
       "confirm_reserved": "The word confirm is reserved for confirming changes. Choose another zone name.",
       "bad_key": "Give the zone a name of 1 to 100 letters.",
-      "no_selection": "Select a box, a ball or a round column first.",
+      "no_selection": "Select a box, a ball or a cylinder first.",
       "aim_altar": "Aim at a nearby Flame Altar first.",
       "pick_source": "Choose the selection or the aimed Flame Altar for the zone.",
       "long_name": "Keep the zone's name to 100 letters on one line.",
@@ -3564,7 +3575,7 @@
       "keep_area": "Keep this zone's area",
       "use_selection": "Use current selection",
       "follow_altar": "Follow aimed Flame Altar",
-      "shapes_note": "Selections can be boxes, round balls or round columns. Oval and outline selections aren't zones.",
+      "shapes_note": "Selections can be boxes, round balls or cylinders. Oval and outline selections aren't zones.",
       "rules": {
         "no_building": "No building or dismantling",
         "no_terraforming": "No ground changes",

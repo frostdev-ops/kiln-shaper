@@ -133,7 +133,7 @@ straight away, or sign in to list it for everyone.
 you want them, even in the air. Move, turn, copy or remove the ones in your area. <b>Pick one up or copy it by
 hand</b> and put it down like a new prop, or aim at one and <b>place more</b> of it. Place the hammer's pieces in the
 air, build them in any ground material, and see the game's invisible walls.</td>
-<td width="50%" valign="top"><b>Zones.</b> Mark a box, ball or round column, or a Flame Altar's area, with its own
+<td width="50%" valign="top"><b>Zones.</b> Mark a box, ball or cylinder, or a Flame Altar's area, with its own
 rules: no building, no ground changes, no gliding, no respawning, or visit without taking. <b>Architect altars</b> can
 stay out of the altar count, be hidden from other players, or be closed to fast travel.</td>
 </tr>
@@ -203,7 +203,7 @@ buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
 | <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open; each ring slice shows its job's number), also with a group open |
 | <kbd>G</kbd> | Open the current tool's settings without holding Tab; press again, or click Back to world, to keep working |
 | <kbd>Enter</kbd> / Return | Confirm a waiting preview. With nothing pending, open the game's chat without leaving Shaper mode |
-| <kbd>Esc</kbd> | Step back: from an open group back to its job's groups, put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
+| <kbd>Esc</kbd> | Step back (in the ring and cards the mouse's Back button does too): from an open group back to its job's groups, put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
 | <kbd>Delete</kbd> | Clear the area to air, objects included (preview first, then <kbd>Enter</kbd>) |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
 | <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
@@ -225,9 +225,9 @@ opening a group shows its tools in the same band in place of the groups: **Fill 
 **Rooms**, and **Ground** has **Brushes** and **Area**. Inside Ground's groups the tiles drop the kind (**Raise**,
 **Lower**, **Smooth**, **Level**) and the middle of the ring names it (GROUND · AREA); everywhere else the tools keep
 their full names, such as **Raise area**. To go back to the groups, pick the **Back** tile at the start of the band or
-press <kbd>Esc</kbd> (a controller's B). Letting go of Tab on a job's slice still picks its first tool. With the ring
-open, the mouse wheel (a controller's LB and RB) moves along the band, and a click, letting go of Tab, or A picks what is lit. The
-other jobs show all their tools at once. Letting go of Tab in a gap leaves your current tool unchanged. The Area job's
+press <kbd>Esc</kbd> (the mouse's Back button, a controller's B). Letting go of Tab on a job's slice still picks its
+first tool. With the ring open, the mouse wheel (a controller's LB and RB) moves along the band, and a click, letting go
+of Tab, or A picks what is lit. The other jobs show all their tools at once. Letting go of Tab in a gap leaves your current tool unchanged. The Area job's
 slice is called **MARK AREA**; its card is still **Area**, as it also resizes and moves the area.
 
 The ring, its tool band, the strip, the badge, the hints, Plan View's bar and the names and labels on Shaper's cards
@@ -515,7 +515,7 @@ The server library lives in `kiln/data/kiln-shaper/schematics/`, and each player
   once: split it into shorter curves. Base and kept-area checks use that box too.
 - **Sweeping a free curve** reads where you aim up to 30 times a second (fewer for players with a lower brush rate),
   so sweep slowly through tight bends.
-- **Zones** can be a box, a ball or a round column, not an oval, an outline or a curve. Props are placed at their mirrored
+- **Zones** can be a box, a ball or a cylinder, not an oval, an outline or a curve. Props are placed at their mirrored
   spot and turn, but a lopsided object can't be truly mirrored.
 
 ## FAQ

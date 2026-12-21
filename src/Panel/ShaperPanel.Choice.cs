@@ -123,9 +123,12 @@ public sealed partial class ShaperPanel
     // The highlight was moved by the wheel or a shoulder button, not by the pointer: the resting mouse and a stick held on the
     // same section leave it where it is (RingInput, RingPointerInput).
     private bool bandSteered;
-    // When the band last changed level (a group opened or closed): a click that lands right after it (the second click of a
-    // double click on a group) must not pick whatever tool has just appeared under the pointer.
+    // When and where (the mouse, in pixels) the band last changed level (a group opened or closed): a click that lands right
+    // after it on the same spot (the second click of a double click on a group) must not pick whatever tool has just
+    // appeared under the pointer.
     private long groupChangedAt = long.MinValue / 2;
+    private System.Numerics.Vector2 groupChangedPointer;
+    private void GroupChanged() { groupChangedAt = Clock(); groupChangedPointer = lastPointer; bandSteered = false; }
 
     private void Handle(PaletteResult r)
     {
@@ -133,7 +136,7 @@ public sealed partial class ShaperPanel
         {
             case PaletteOutcome.Pick: Pick(r.Sector, r.Tile); break;
             case PaletteOutcome.OpenCard: OpenJob(ShaperJobs.Ring[r.Sector].Id); break;
-            case PaletteOutcome.OpenGroup or PaletteOutcome.GroupBack: groupChangedAt = Clock(); bandSteered = false; break;
+            case PaletteOutcome.OpenGroup or PaletteOutcome.GroupBack: GroupChanged(); break;
         }
     }
 
@@ -268,7 +271,7 @@ public sealed partial class ShaperPanel
             switch (step)
             {
                 case PanelBack.CloseFlyout: flyoutOpen = false; siteSupportSlot = false; break;
-                case PanelBack.CloseGroup: Palette.Back(); groupChangedAt = Clock(); bandSteered = false; break;
+                case PanelBack.CloseGroup: Palette.Back(); GroupChanged(); break;
                 case PanelBack.ClosePalette: Palette.Escape(); if (job is null) Close(); break;
                 case PanelBack.CloseMore: moreOpen = false; break;
                 case PanelBack.Disarm: Disarm(); break;

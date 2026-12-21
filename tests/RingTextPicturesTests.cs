@@ -192,7 +192,7 @@ public sealed class RingTextPicturesTests
                     var d = M(lines[i], 15 * ts);
                     if (!InDisc(new(-d.Item1 / 2, -2 + i * 17 - (shown > 2 ? 6 : 0), d.Item1, d.Item2))) oldLines++;
                 }
-                var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, w.Locked, ts, M);
+                var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, ts, M);
                 if (c.Title.Count > 1) twoTitle++;
                 if (c.Description.Any(d => d.Text.EndsWith(RingWords.Ellipsis, StringComparison.Ordinal))) cutText++;
                 if (c.Caption is null && w.Caption.Length > 0 || c.Description.Count == 0 && w.Description.Length > 0) leftOut++;
@@ -204,7 +204,7 @@ public sealed class RingTextPicturesTests
         sb.AppendLine();
         foreach (var w in RingTextScaleTests.CentreWords())
         {
-            var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, w.Locked, 1, M);
+            var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, 1, M);
             if (!c.Shortened) continue;
             string shown = string.Join(" / ", c.Description.Select(d => d.Text));
             sb.AppendLine($"- {w.Title}{(w.Locked ? " (locked)" : "")}: caption {(c.Caption is null ? "left out" : "kept")}; \"{shown}\" for \"{w.Description}\"");
@@ -302,7 +302,7 @@ public sealed class RingTextPicturesTests
         var hovered = job.Fan[tile];
         string caption = RingTextScaleTests.Kind(hovered).ToUpperInvariant();
         if (before) Centre160(svg, l, caption, hovered.Label, job.Description, job.Number.ToString(CultureInfo.InvariantCulture));
-        else DrawCentre(svg, l, RingTextLayout.Centre(caption, hovered.Label, job.Description, job.Number.ToString(CultureInfo.InvariantCulture), false, false, ts, M));
+        else DrawCentre(svg, l, RingTextLayout.Centre(caption, hovered.Label, job.Description, job.Number.ToString(CultureInfo.InvariantCulture), false, ts, M));
         DrawHud(svg, l, layoutTs, hovered.Label, before);
         string what = before ? $"1.6.0 (0843b6a): the same at every Text size" : $"1.6.1 option A: Text size {ts:P0}";
         svg.Label(width, height, $"{what} · {width}×{height} · real layout code, Liberation Sans as the game's font; not a game screenshot");
@@ -459,9 +459,13 @@ public sealed class RingTextPicturesTests
         }
         DrawCentre(svg, l, panel.CentreLayoutNow(M));
         DrawHud(svg, l, ts, "Raise area", before: false);
-        svg.Label(width, height, $"1.7.0 ring groups: {what} · Text size {ts:P0} · {width}×{height} · real layout code, Liberation Sans as the game's font; not a game screenshot");
+        svg.Label(width, height, GroupsPictureLabel(what, ts, width, height));
         return svg.Finish();
     }
+
+    /// <summary>The groups pictures' footer. They are shown to players, so they name no version.</summary>
+    internal static string GroupsPictureLabel(string what, float ts, int width, int height) =>
+        $"Tool ring groups: {what} · Text size {ts:P0} · {width}×{height} · real layout code, Liberation Sans as the game's font; not a game screenshot";
 
     /// <summary>The Settings card's first page with Shaper's Text size picker: its heading, a chip per step (the card's own
     /// words and steps, <see cref="ShaperTextScale.Steps"/>; <paramref name="picked"/> lit), its note, and the section after it.

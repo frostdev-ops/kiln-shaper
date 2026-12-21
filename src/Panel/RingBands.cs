@@ -133,12 +133,18 @@ public static class RingBands
         .Where(b => Count(b.s, b.g) > 0);
 
     /// <summary>The next tile from <paramref name="tile"/> by <paramref name="steps"/> (the wheel or a shoulder button), around
-    /// the band; from none, the first (forward) or the last (back).</summary>
+    /// the band; from none, the first tool (forward: past an open group's Back, which is one step back from it) or the last
+    /// tile (back).</summary>
     public static int Step(int sector, int group, int tile, int steps)
     {
         int count = Count(sector, group);
         if (count == 0 || steps == 0) return tile;
-        if (tile < 0 || tile >= count) return steps > 0 ? (steps - 1) % count : ((count + steps % count) % count);
+        if (tile < 0 || tile >= count)
+        {
+            int first = count > 1 && Tile(sector, group, 0).Kind == BandTileKind.Back ? 1 : 0;
+            int at = steps > 0 ? first + steps - 1 : count + steps;
+            return (at % count + count) % count;
+        }
         return ((tile + steps) % count + count) % count;
     }
 }

@@ -34,9 +34,11 @@ internal static class RingLook
     public const long TileStaggerMs = 24, TileRevealMs = 160;
     public const float TileRiseUnits = 18, TileLiftUnits = 8, TilePressUnits = 8;
 
-    /// <summary>A click on the band this soon after a group opened or closed is ignored: the second click of a double click
-    /// on a group would otherwise pick the tool that has just appeared under the pointer.</summary>
+    /// <summary>A click on the band this soon after a group opened or closed, with the pointer still within
+    /// <see cref="GroupClickSlopPixels"/> of where it was, is ignored: the second click of a double click on a group would
+    /// otherwise pick the tool that has just appeared under the pointer. A pointer that moved on is a real, fast pick.</summary>
     public const long GroupClickGuardMs = 350;
+    public const float GroupClickSlopPixels = 8;
 
     /// <summary>The centre's words slide this far up as they change.</summary>
     public const float CentreSlideUnits = 8;

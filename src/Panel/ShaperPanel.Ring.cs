@@ -82,8 +82,10 @@ public sealed partial class ShaperPanel
                 PalettePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
             }
             if (!pressed) return;
-            // The second click of a double click on a group lands on whatever tool just took its place: not a pick.
-            if (Palette.Hover.Tile >= 0 && Clock() - groupChangedAt < RingLook.GroupClickGuardMs) return;
+            // The second click of a double click on a group lands on whatever tool just took its place: not a pick. (A pointer
+            // that moved on since is a real, fast pick.)
+            if (Palette.Hover.Tile >= 0 && Clock() - groupChangedAt < RingLook.GroupClickGuardMs
+                && Vector2.DistanceSquared(raw, groupChangedPointer) <= RingLook.GroupClickSlopPixels * RingLook.GroupClickSlopPixels) return;
             if (Palette.Hover.Tile >= 0 || layout.Ring.Contains(p.X, p.Y)) Handle(Palette.Click(Palette.Hover));
         }
     }
@@ -255,8 +257,26 @@ public sealed partial class ShaperPanel
     private string centreCaptionText = "", centreTitleText = "", centreDescriptionText = "", centreKeyText = "";
     // The caption's shorter form, where the disc has no room for it (a group's tools: the group's name alone).
     private string centreShortCaption = "";
-    private bool centreWholeDescription;
     private bool centreLocked;
+
+    // The centre's words in capitals, made once per text (a steady ring formats nothing per frame).
+    private readonly Dictionary<string, string> upper = new(StringComparer.Ordinal);
+    private string Upper(string text)
+    {
+        if (upper.TryGetValue(text, out var known)) return known;
+        if (upper.Count >= 256) upper.Clear();
+        return upper[text] = text.ToUpperInvariant();
+    }
+
+    // A locked group's reason ("Your group can't use walls & floors"), made once per group name.
+    private readonly Dictionary<string, string> groupWhy = new(StringComparer.Ordinal);
+    private string GroupWhy(RingGroup g)
+    {
+        string name = g.Name;
+        if (groupWhy.TryGetValue(name, out var known)) return known;
+        if (groupWhy.Count >= 64) groupWhy.Clear();
+        return groupWhy[name] = ShaperLocale.Get("panel.why.group_cant_use", name.ToLowerInvariant());
+    }
 
     /// <summary>A line of the ring's text, centred on its bounds (ring units, moved by <paramref name="ox"/>, <paramref name="oy"/>).</summary>
     private void RingText(RenderDraw d, RingLine line, float ox, float oy, float u, Color ink) =>
@@ -391,8 +411,8 @@ public sealed partial class ShaperPanel
 
     // The centre's layout for the words showing now and for the ones before (still fading out), and the layouts made since
     // the ring opened (pointing back at a tool lays nothing out again).
-    private readonly record struct CentreWords(string Caption, string Title, string Description, string Key, bool Locked, bool Reason, float TextScale,
-        string ShortCaption = "", bool WholeDescription = false);
+    private readonly record struct CentreWords(string Caption, string Title, string Description, string Key, bool Locked, float TextScale,
+        string ShortCaption = "");
     private (CentreWords Words, CentreLayout Layout)? centreNow, centreBefore;
     private readonly Dictionary<CentreWords, CentreLayout> centreLayouts = new();
     private CentreLayout CentreFor(in CentreWords words, Func<string, float, (float, float)> measure)
@@ -403,8 +423,8 @@ public sealed partial class ShaperPanel
         if (!centreLayouts.TryGetValue(words, out var layout))
         {
             if (centreLayouts.Count >= 256) centreLayouts.Clear();
-            centreLayouts[words] = layout = RingTextLayout.Centre(words.Caption, words.Title, words.Description, words.Key, words.Locked, words.Reason,
-                words.TextScale, measure, words.ShortCaption, words.WholeDescription);
+            centreLayouts[words] = layout = RingTextLayout.Centre(words.Caption, words.Title, words.Description, words.Key, words.Locked,
+                words.TextScale, measure, words.ShortCaption);
         }
         centreNow = (words, layout);
         return layout;
@@ -437,34 +457,33 @@ public sealed partial class ShaperPanel
         if (v is not null)
         {
             // A tool: its kind, or its section and group ("GROUND · AREA") inside a group (whose tiles may drop the kind).
-            centreCaptionText = g is not null ? GroupCaption(sector, level) : KindCaption(v).ToUpperInvariant();
+            centreCaptionText = g is not null ? GroupCaption(sector, level) : Upper(KindCaption(v));
             if (g is not null) centreShortCaption = GroupShortCaption(sector, level);
             centreTitleText = g is { NamesKind: true } ? v.InGroupLabel : v.Label;
         }
         else if (tile.Kind == BandTileKind.Back)
         {
             // Back: the way to the section's groups.
-            centreCaptionText = j!.RingTitle.ToUpperInvariant();
+            centreCaptionText = Upper(j!.RingTitle);
             centreTitleText = ShaperLocale.Get("panel.ring.back");
         }
         else if (g is not null)
         {
             // A group pointed at, or the open one (over its section, its Back or a gap): the group, under its section.
-            centreCaptionText = j!.RingTitle.ToUpperInvariant();
+            centreCaptionText = Upper(j!.RingTitle);
             centreTitleText = g.Name;
         }
         else
         {
-            centreCaptionText = j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER";
+            centreCaptionText = j is null ? "KILN SHAPER" : Upper(j.KindLine);
             centreTitleText = j?.RingTitle ?? ShaperLocale.Get("panel.pick_tool");
         }
         centreDescriptionText = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools"))
             : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant)
-            : v is null && g is not null && !allowed ? ShaperLocale.Get("panel.why.group_cant_use", g.Name.ToLowerInvariant())
+            : v is null && g is not null && !allowed ? GroupWhy(g)
+            // The most specific words known: an area shape's clicks, else the group's own summary, else the section's.
             : v is not null && AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape)
             : tile.Kind == BandTileKind.Back ? j.Description : g?.Summary ?? j.Description;
-        // A group's summary (Fill's: separate tools, whole area or part) reads whole: the key's cap and the caption give way.
-        centreWholeDescription = allowed && g?.Summary is { } summary && centreDescriptionText == summary;
         centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
     }
 
@@ -474,9 +493,9 @@ public sealed partial class ShaperPanel
         if (!f.Closing) DrawRingCentreWords(grant);
         float alpha = f.CentreAlpha, slide = RingLook.CentreSlideUnits * u;
         // One layout for the words showing (RingTextLayout.Centre): the name wraps, the description takes the lines the disc
-        // has room for at the player's Text size, and a locked tool's reason gets a third line.
-        var layout = CentreFor(new(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, centreLocked, textScale,
-            centreShortCaption, centreWholeDescription), measure);
+        // has room for at the player's Text size (up to three, the key's cap and then the caption giving way before it is cut).
+        var layout = CentreFor(new(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, textScale,
+            centreShortCaption), measure);
         // Incoming words rise from below into place; outgoing ones keep rising as they fade.
         float Rise(UiTextLayer t, string current) => (t.Text == current ? 1 - t.Alpha : -(1 - t.Alpha)) * slide / u;
         foreach (var t in centreCaption.Sample(centreCaptionText, now))
@@ -696,8 +715,8 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             DrawRingCentreWords(session.Grant);
-            return RingTextLayout.Centre(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, centreLocked,
-                ShaperTextScale.Current, measure, centreShortCaption, centreWholeDescription);
+            return RingTextLayout.Centre(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked,
+                ShaperTextScale.Current, measure, centreShortCaption);
         }
     }
 

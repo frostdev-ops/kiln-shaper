@@ -140,7 +140,7 @@ internal static class RingWords
 internal sealed record SectorLabel(ShaperRect Icon, IReadOnlyList<RingLine> Title, RingLine? Key, bool Shortened);
 
 /// <summary>The centre card's lines in ring units from the ring's centre: the kind caption, the tool's name (one or two
-/// lines), its description (up to two lines, three for a locked tool's reason), and the number key's cap or the padlock.</summary>
+/// lines), its description (up to four lines), and the number key's cap or the padlock.</summary>
 internal sealed record CentreLayout(RingLine? Caption, IReadOnlyList<RingLine> Title, IReadOnlyList<RingLine> Description,
     ShaperRect? KeyCap, RingLine? Key, ShaperRect? Lock, bool Shortened);
 
@@ -248,42 +248,47 @@ internal static class RingTextLayout
     private static readonly float[] Offsets = [0, 6, -6, 12, -12, 18, -18, 24, -24, 30, -30];
 
     /// <summary>The centre card: <paramref name="caption"/> (drawn in capitals: pass it so), <paramref name="title"/>,
-    /// <paramref name="description"/> (<paramref name="reason"/>: a locked tool's reason, given a third line), and under them
-    /// the number key's cap (<paramref name="key"/>, empty for none) or the padlock (<paramref name="locked"/>).
+    /// <paramref name="description"/> (a locked tool's reason, when <paramref name="locked"/>), and under them the number key's
+    /// cap (<paramref name="key"/>, empty for none) or the padlock.
     /// <paramref name="shortCaption"/>: a shorter caption saying the same (a group's tools: "AREA" for "GROUND · AREA"), shown
-    /// only where the caption itself doesn't fit the disc. <paramref name="wholeDescription"/>: the description must read whole
-    /// (a Fill group's "separate tools" summary): where it doesn't fit, the key's cap gives way, then the caption, before it
-    /// is cut.</summary>
-    public static CentreLayout Centre(string caption, string title, string description, string key, bool locked, bool reason,
-        float textScale, Func<string, float, (float Width, float Height)> measure, string? shortCaption = null, bool wholeDescription = false)
+    /// only where the caption itself doesn't fit the disc.
+    /// The description reads whole (HadToRegister, 1.6.1 and 1.7.0): it takes up to <see cref="CentreLines"/> lines, and where
+    /// it still doesn't fit, the key's cap gives way, then the caption (its short form first). Only a text too long for the
+    /// disc even then is cut with "…".</summary>
+    public static CentreLayout Centre(string caption, string title, string description, string key, bool locked,
+        float textScale, Func<string, float, (float Width, float Height)> measure, string? shortCaption = null)
     {
         float ts = ShaperTextScale.Of(textScale);
         var titles = new List<string[]> { new[] { title } };
         if (RingWords.TwoLines(title, CentreTitle * ts, measure) is { } two) titles.Add(two);
-        int most = reason ? 3 : 2;
         var captions = caption.Length > 0 && shortCaption is { Length: > 0 } && shortCaption != caption ? new[] { caption, shortCaption } : [caption];
         // Whole words first: the name on one line, then two; the description in as few lines as it needs (with the short
         // caption where the caption is what doesn't fit).
         foreach (var shownCaption in captions)
             foreach (var t in titles)
-                for (int lines = 1; lines <= most; lines++)
+                for (int lines = 1; lines <= CentreLines; lines++)
                     if (TryCentre(shownCaption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
-        if (wholeDescription && description.Trim().Length > 0)
-            foreach (var shownCaption in captions.Append(""))
+        // The description still whole: the key's cap gives way, then the caption.
+        if (description.Trim().Length > 0)
+            foreach (var shownCaption in caption.Length > 0 ? captions.Append("") : [""])
                 foreach (var t in titles)
-                    for (int lines = 1; lines <= most; lines++)
-                        if (TryCentre(shownCaption, t, description, lines, "", locked, ts, 1, measure, cut: false) is { } fit) return fit;
+                    for (int lines = 1; lines <= CentreLines; lines++)
+                        if (TryCentre(shownCaption, t, description, lines, "", locked, ts, 1, measure, cut: false) is { } fit)
+                            return shownCaption.Length < caption.Length ? fit with { Shortened = true } : fit;
         // Then the most description lines that fit, cut with "…", then no description, then the short caption, then no
         // caption. The name and the caption are never cut (the name is where a slice's or tile's cut name shows whole); only a
         // name too long for the disc on two lines shrinks the centre.
         for (float scale = 1; scale > .05f; scale -= .05f)
             foreach (var shownCaption in caption.Length > 0 ? captions.Append("") : [""])
-                for (int lines = most; lines >= 0; lines--)
+                for (int lines = CentreLines; lines >= 0; lines--)
                     foreach (var t in titles)
                         if (TryCentre(shownCaption, t, description, lines, key, locked, ts, scale, measure, cut: true) is { } fit)
                             return shownCaption.Length < caption.Length ? fit with { Shortened = true } : fit;
         return new(null, [], [], null, null, null, true);
     }
+
+    /// <summary>The most lines the centre's description takes.</summary>
+    public const int CentreLines = 4;
 
     /// <summary>The block centred first, then slid down or up a little: the top row (the caption) is often the widest and the
     /// bottom one (the key cap) the narrowest, so the middle is not always where the words fit.</summary>

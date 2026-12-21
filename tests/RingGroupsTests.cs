@@ -209,8 +209,10 @@ public sealed class RingGroupsTests : IDisposable
         panel.TabUp();
         Assert.Equal(1, panel.Palette.BandGroup(Fill));
         Assert.True(panel.PickerOpen);
-        // In the group: Back first, then its tools; A (a click on the highlight) picks Floor.
+        // In the group: the first step lands on its first tool, Back is one step back; A (a click on the highlight) picks Floor.
         Assert.True(panel.StepBand(1));
+        Assert.Equal("fill.walls", ShaperJobs.Ring[Fill].Fan[RingBands.Tile(Fill, 1, panel.Palette.Hover.Tile).Index].Id);
+        Assert.True(panel.StepBand(-1));
         Assert.Equal(BandTileKind.Back, RingBands.Tile(Fill, 1, panel.Palette.Hover.Tile).Kind);
         Assert.True(panel.StepBand(2));
         var r = panel.Palette.Click(panel.Palette.Hover);
@@ -353,7 +355,7 @@ public sealed class RingGroupsTests : IDisposable
             {
                 // Over the group, and over each of its tools: the summary whole (never cut) under the caption and name.
                 // (Where the disc has no room for all of it, the key's cap and then the section's caption give way first.)
-                var over = RingTextLayout.Centre(fill.RingTitle.ToUpperInvariant(), g.Name, g.Summary!, "1", false, false, ts, M, wholeDescription: true);
+                var over = RingTextLayout.Centre(fill.RingTitle.ToUpperInvariant(), g.Name, g.Summary!, "1", false, ts, M);
                 Assert.Equal(g.Name.Replace(" ", ""), string.Concat(over.Title.Select(l => l.Text)).Replace(" ", ""));
                 Assert.Equal(g.Summary, string.Join(' ', over.Description.Select(l => l.Text)));
                 string caption = ShaperLocale.Get("panel.ring.in_group", fill.RingTitle, g.Name).ToUpperInvariant();
@@ -361,7 +363,7 @@ public sealed class RingGroupsTests : IDisposable
                 {
                     var v = fill.Fan.First(x => x.Id == id);
                     // The caption names section and group, or the group alone where the disc has no room for both.
-                    var c = RingTextLayout.Centre(caption, v.Label, g.Summary!, "1", false, false, ts, M, g.Name.ToUpperInvariant(), wholeDescription: true);
+                    var c = RingTextLayout.Centre(caption, v.Label, g.Summary!, "1", false, ts, M, g.Name.ToUpperInvariant());
                     Assert.Contains(c.Caption?.Text, new[] { caption, g.Name.ToUpperInvariant() });
                     Assert.Equal(v.Label.Replace(" ", ""), string.Concat(c.Title.Select(l => l.Text)).Replace(" ", ""));
                     Assert.Equal(g.Summary, string.Join(' ', c.Description.Select(l => l.Text)));

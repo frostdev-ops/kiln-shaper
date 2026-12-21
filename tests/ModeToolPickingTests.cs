@@ -937,4 +937,75 @@ public sealed class ModeToolPickingTests
         Assert.Equal("smooth", r.Transport.Sent[0].Args.Get("kind"));
         Assert.Equal("Shaper mode · Smooth · size 2 · strength 50% · firm edge", r.Badge);
     });
+
+    // ---- the mouse's Back button (Mouse4), HadToRegister's ask (1.7.0) ----
+
+    private static void OpenRooms(Rig r)
+    {
+        r.Panel.TabDown(); r.Panel.TabUp();
+        Assert.True(r.Panel.PickerOpen);
+        var slice = PaletteGeometry.Point(180, PaletteGeometry.SectorDegrees(1));
+        r.Panel.PalettePointer(slice.X, slice.Y);
+        var rooms = PaletteGeometry.Point(PaletteGeometry.ToolRadius, RingBands.Arc(1, -1, 1).CentreDegrees);
+        r.Panel.PalettePointer(rooms.X, rooms.Y);
+        Assert.Equal(PaletteOutcome.OpenGroup, r.Panel.Palette.Click(r.Panel.Palette.Hover).Outcome);
+        Assert.Equal(1, r.Panel.Palette.BandGroup(1));
+    }
+
+    private static void Mouse4(Rig r, KeyMods mods = KeyMods.None)
+    {
+        r.PanelKey(new(ShaperInput.MouseBack, 0, mods, true, false, false, true));
+        r.PanelKey(new(ShaperInput.MouseBack, 0, mods, false, false, false, true));
+        r.Panel.Tick();
+    }
+
+    [Fact]
+    public void Mouse4_goes_back_one_layer_per_press_an_open_group_first() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        r.Tick();
+        OpenRooms(r);
+        Mouse4(r);
+        Assert.Equal(-1, r.Panel.Palette.BandGroup(1));   // the group first
+        Assert.True(r.Panel.PickerOpen);
+        Mouse4(r);
+        Assert.False(r.Panel.PickerOpen);                  // then the ring (with no job picked, the panel with it, as Esc)
+        // A held modifier makes it another chord: not Back.
+        r.Panel.TabDown(); r.Panel.TabUp();
+        Mouse4(r, KeyMods.Shift);
+        Assert.True(r.Panel.PickerOpen);
+    });
+
+    [Fact]
+    public void Mouse4_does_nothing_when_it_is_one_of_Shapers_own_keys() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("sample", "Mouse4");
+        r.Tick();
+        OpenRooms(r);
+        Mouse4(r);
+        Assert.Equal(1, r.Panel.Palette.BandGroup(1));
+        Assert.True(r.Panel.PickerOpen);
+    });
+
+    [Fact]
+    public void A_back_rebound_to_Mouse4_goes_back_once_per_press_and_one_rebound_elsewhere_is_the_only_Back() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Bind("back", "Mouse4");
+        r.Tick();
+        OpenRooms(r);
+        Mouse4(r);
+        Assert.Equal(-1, r.Panel.Palette.BandGroup(1));   // one layer, not two
+        Assert.True(r.Panel.PickerOpen);
+        r.Panel.Back();
+        Assert.False(r.Panel.PickerOpen);
+
+        // "back" on another key: that key is the player's Back, as Esc then is not; Mouse4 is not either.
+        Bind("back", "Backspace");
+        r.Tick();
+        OpenRooms(r);
+        Mouse4(r);
+        Assert.Equal(1, r.Panel.Palette.BandGroup(1));
+    });
 }

@@ -45,15 +45,15 @@ public sealed record JobVariant(string Id, string LabelKey, string Op, JobKind K
 /// <summary>One group of a busy ring section (1.7.0, HadToRegister's design): its name and its tools, by variant id
 /// (<c>fill.walls</c>), in the order the band shows them. <paramref name="NamesKind"/>: the group's name says what kind its
 /// tools are (Ground's Brushes and Area), so its tiles drop the kind (<see cref="JobVariant.InGroupLabel"/>, no kind line)
-/// and the centre's caption names it ("GROUND · AREA").</summary>
-/// <paramref name="SummaryKey"/>: what the group holds, said in the centre over the group and its tools (Fill &amp; replace's
-/// groups: separate tools, for the whole area or only part of it); null: the section's summary.
+/// and the centre's caption names it ("GROUND · AREA"). <paramref name="SummaryKey"/>: what the group holds, said in the
+/// centre over the group and its tools, more exactly than the section's summary (Fill &amp; replace's groups: separate tools,
+/// for the whole area or only part of it); null: the section's.</summary>
 public sealed record RingGroup(string Id, string NameKey, IReadOnlyList<string> Tools, bool NamesKind = false, string? SummaryKey = null)
 {
     /// <summary>The group's name in the game's language ("Solids").</summary>
     public string Name => ShaperLocale.Get(NameKey); // text-keys: tools.*.groups.*
     /// <summary>The group's own summary, or null.</summary>
-    public string? Summary => SummaryKey is null ? null : ShaperLocale.Get(SummaryKey); // text-keys: tools.fill.group_summaries.*
+    public string? Summary => SummaryKey is null ? null : ShaperLocale.Get(SummaryKey); // text-keys: tools.*.group_summaries.*
 }
 
 /// <summary>One sector of the ring (or a World tools entry). The outer band shows every variant, or, for a section with
@@ -125,8 +125,10 @@ public static class ShaperJobs
             Groups:
             [
                 // The solid shapes, then the rooms and boxes (masonry): ShapeChoices' own order.
-                new("solids", "tools.shapes.groups.solids", ShapeChoices.All.Where(s => s.Masonry is null).Select(s => "shapes." + s.Id).ToArray()),
-                new("rooms", "tools.shapes.groups.rooms", ShapeChoices.All.Where(s => s.Masonry is not null).Select(s => "shapes.masonry." + s.Masonry).ToArray()),
+                new("solids", "tools.shapes.groups.solids", ShapeChoices.All.Where(s => s.Masonry is null).Select(s => "shapes." + s.Id).ToArray(),
+                    SummaryKey: "tools.shapes.group_summaries.solids"),
+                new("rooms", "tools.shapes.groups.rooms", ShapeChoices.All.Where(s => s.Masonry is not null).Select(s => "shapes.masonry." + s.Masonry).ToArray(),
+                    SummaryKey: "tools.shapes.group_summaries.rooms"),
             ]),
         new("ground", 3, null, ShaperTabs.Brush, "ground",
         [
@@ -139,8 +141,10 @@ public static class ShaperJobs
             V("ground", "area.lower", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape) with { InGroupKey = "tools.ground.in_group.area_lower" },
         ], Groups:
         [
-            new("brushes", "tools.ground.groups.brushes", ["ground.add", "ground.dig", "ground.smooth", "ground.flatten", "ground.paint", "ground.replace"], NamesKind: true),
-            new("area", "tools.ground.groups.area", ["ground.area.smooth", "ground.area.flatten", "ground.area.raise", "ground.area.lower"], NamesKind: true),
+            new("brushes", "tools.ground.groups.brushes", ["ground.add", "ground.dig", "ground.smooth", "ground.flatten", "ground.paint", "ground.replace"], NamesKind: true,
+                SummaryKey: "tools.ground.group_summaries.brushes"),
+            new("area", "tools.ground.groups.area", ["ground.area.smooth", "ground.area.flatten", "ground.area.raise", "ground.area.lower"], NamesKind: true,
+                SummaryKey: "tools.ground.group_summaries.area"),
         ]),
         new("props", 4, null, ShaperTabs.Props, "props", []),
         new("blueprints", 5, "tools.blueprints.caption", ShaperTabs.Schematics, "blueprints", [], Width: 900),

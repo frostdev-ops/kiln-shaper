@@ -283,7 +283,7 @@ public sealed class CurveSelectionTests
     [Fact]
     public void A_curve_is_not_taken_for_a_round_zone()
     {
-        // Its box is square, like a round column's; zones still need a box, a ball or a round column.
+        // Its box is square, like a cylinder's; zones still need a box, a ball or a cylinder.
         var curve = CoreCurve.Create([new(new SCellPos(0, 0, 0)), new(new SCellPos(10, 0, 10))], radius: 2);
         var e = Assert.Throws<ArgumentException>(() => KilnShaper.Zones.ZoneGeometry.FromSelection(CoreSelection.FromCurve(curve), f.World));
         Assert.StartsWith("Zones need a box", e.Message);
