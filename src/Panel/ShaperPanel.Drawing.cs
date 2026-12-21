@@ -659,12 +659,14 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>A "… where I aim" button: the corner, centre, edge or outline point goes on the cell under the crosshair, as a
-    /// click in the world puts it, never where the player stands. With nothing aimed at (the sky, out of reach) it says so and
-    /// sends nothing.</summary>
+    /// click in the world puts it, never where the player stands. With nothing aimed at it says why, as a click does (the aim's
+    /// own reason, else "aim first"; Plan View's cursor waits while the card is open), and sends nothing.</summary>
     internal void AtAim(string op)
     {
-        if (session.Aim is { } aim) RequestFromUi(op, new ShaperArgs().Set("pos", aim));
-        else { Message = ShaperLocale.Get("toasts.aim_first"); Signals.Raise(Client.UiSignal.Refused, Clock(), Message); }
+        if (session.Aim is { } aim) { RequestFromUi(op, new ShaperArgs().Set("pos", aim)); return; }
+        Message = PlanView.PlanViewClientFeature.For(session) is { Enabled: true } ? ShaperLocale.Get("toasts.plan_aim_card")
+            : session.Target?.UnavailableReason is { Length: > 0 } why ? why : ShaperLocale.Get("toasts.aim_first");
+        Signals.Raise(Client.UiSignal.Refused, Clock(), Message);
     }
 
     private void DrawAreaResizeActions(UiDraw ui)

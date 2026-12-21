@@ -10,7 +10,8 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - Middle-click to sample terrain or building material into Paint. You can rebind the shortcut. An active mix stays in place until you choose to replace it.
 - Browse more than 24 Crucible results, find builds by code, tag or builder, and preview a Blueprint before placing it. Saved copies keep their credits offline. Shaper asks before replacing a changed copy.
 - Sphere, oval and round column areas are now made in their own shape. Before, the corners always made a box. A sphere is its centre (left click) and a point on its edge (right click). Outline areas are drawn point by point. The Area card shows the steps for the chosen shape.
-- The area and its points show only while you hold the Shaper Wand.
+- The area and its points show in Shaper mode, and outside it only while you hold the Shaper Wand.
+- Picking an area shape on the tool ring takes you straight back to the world to make it, and a toast says the clicks. The Area card's "… where I aim" buttons put the corner, centre, edge or outline point where you aim, not where you stand.
 
 ## 1.5.2 — Smooth ground, custom shortcuts and precise turns
 

@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Panel;
@@ -48,6 +49,55 @@ public sealed class AreaRingPickTests
     }
 
     [Fact]
+    public void A_mouse_click_on_an_area_tile_closes_the_ring_and_Tab_opens_it_again()
+    {
+        long now = 1000;
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        using var panel = new ShaperPanel(session) { Clock = () => now, EscapeToast = said.Add };
+        var (sector, tile, count) = AreaTile("sphere");
+        var layout = new ShaperUiLayout(1920, 1080, ShaperHints.Scale(1920, 1080));
+        Vector2 Px(float x, float y) => new(layout.CentreX + x * layout.Unit, layout.CentreY + y * layout.Unit);
+        var job = PaletteGeometry.Point((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2, PaletteGeometry.SectorDegrees(sector));
+        var at = PaletteGeometry.TileCentre(sector, tile, count);
+        panel.TabDown(); panel.TabUp(); // a tap: the ring stays open for the mouse
+        Assert.True(panel.PickerOpen);
+        now += 400;
+        panel.RingPointerInput(1920, 1080, Px(0, 0), false);
+        panel.RingPointerInput(1920, 1080, Px(job.X, job.Y), false);
+        panel.RingPointerInput(1920, 1080, Px(at.X, at.Y), false);
+        panel.RingPointerInput(1920, 1080, Px(at.X, at.Y), true);
+        Assert.False(panel.IsOpen);
+        Assert.False(panel.PickerOpen);
+        Assert.False(panel.TabHeld);
+        Assert.Equal("area", panel.CurrentJob?.Id);
+        Assert.Null(panel.ArmedTool); // Shaper mode's own clicks set the corners
+        panel.Tick();
+        Assert.Equal("sphere", Assert.Single(session.Sent, s => s.Op == "sel").Args.GetString("shape"));
+        Assert.Single(said, t => t.Contains(Selections.AreaGuide.Short(Selections.AreaForm.Sphere), StringComparison.Ordinal));
+        panel.TabDown();
+        Assert.True(panel.IsOpen);
+        Assert.Equal(PaletteMode.Held, panel.Palette.Mode);
+    }
+
+    [Fact]
+    public void Ctrl_wheel_through_the_area_shapes_says_each_one_s_clicks()
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        using var panel = new ShaperPanel(session) { Clock = () => 1, EscapeToast = said.Add };
+        PickOnRing(panel, "cuboid");
+        said.Clear();
+        Assert.True(panel.Wheel(1, KeyMods.Ctrl));
+        Assert.False(panel.IsOpen);
+        var next = panel.CurrentVariant!;
+        Assert.Equal("sphere", next.Value);
+        Assert.Equal(ShaperLocale.Get("toasts.area_shape_ready", next.Label, Selections.AreaGuide.Short(Selections.AreaForm.Sphere)), Assert.Single(said));
+        panel.Tick();
+        Assert.Equal("sphere", session.Sent.Last(s => s.Op == "sel").Args.GetString("shape"));
+    }
+
+    [Fact]
     public void A_tile_in_the_Area_card_keeps_the_card_open()
     {
         var session = new PanelSessionTests.Session();
@@ -79,5 +129,17 @@ public sealed class AreaRingPickTests
         panel.Tick();
         Assert.DoesNotContain(session.Sent, s => s.Op == "pos1");
         Assert.Equal(ShaperLocale.Get("toasts.aim_first"), panel.Message);
+        Assert.Equal(UiSignal.Refused, panel.Signals.Latest(UiSignal.Refused));
+    }
+
+    [Fact]
+    public void Where_I_aim_with_an_unavailable_aim_says_its_reason_as_a_click_does()
+    {
+        var session = new PanelSessionTests.Session { Aim = null, Target = ShaperTarget.Unavailable("Too far away.") };
+        using var panel = new ShaperPanel(session) { Clock = () => 1 };
+        panel.AtAim("pos2");
+        panel.Tick();
+        Assert.DoesNotContain(session.Sent, s => s.Op == "pos2");
+        Assert.Equal("Too far away.", panel.Message);
     }
 }

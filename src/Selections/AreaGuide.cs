@@ -79,13 +79,13 @@ public static class AreaGuide
         : (ShaperLocale.Get("hints.corner1"), ShaperLocale.Get("hints.corner2"));
 
     /// <summary>The Area card's guide for <paramref name="shape"/> with the selection <paramref name="s"/> and the outline
-    /// being drawn (<paramref name="view"/>): a note to hold the Shaper Wand, its numbered steps (the first not done is
+    /// being drawn (<paramref name="view"/>): a note on where the area shows, its numbered steps (the first not done is
     /// <see cref="GuideState.Now"/>), then notes. Curve has its own part of the card: none.</summary>
     public static IReadOnlyList<GuideStep> Steps(AreaForm shape, ShaperSelectionState s, AreaView view, double cellSize)
     {
         var steps = new List<GuideStep>(5);
         if (shape == AreaForm.Curve) return steps;
-        // The area shows only while the Shaper Wand is in hand: the guide says so first.
+        // Where the area shows (Shaper mode, and out of it only with the Shaper Wand in hand): the guide says so first.
         steps.Add(new(0, ShaperLocale.Get("panel.area.guide.wand"), GuideState.Later));
         switch (shape)
         {

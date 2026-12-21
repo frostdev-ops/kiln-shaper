@@ -19,6 +19,7 @@ public sealed class PanelSessionTests
         /// <summary>1.5.1: R or M is on its way to the server (a paste preview must not be applied meanwhile).</summary>
         public bool ClipboardTurnPending { get; set; }
         public CellPos? Aim { get; set; }
+        public ShaperTarget? Target { get; set; }
         public List<(uint Id, string Op, ShaperArgs Args, RequestFlags Flags, SelectionWire? Selection, long Seed)> Sent = [];
         public List<uint> Cancelled = [];
         public uint Send(string op, ShaperArgs? args = null, RequestFlags flags = RequestFlags.None, SelectionWire? selection = null, long seed = 0)

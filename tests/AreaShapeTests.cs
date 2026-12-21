@@ -492,7 +492,7 @@ public sealed class AreaShapeTests
     public void The_guide_shows_the_next_step_for_each_shape()
     {
         var none = Sel(null, null);
-        Assert.Equal("Hold the Shaper Wand to see and set the area.", AreaGuide.Steps(AreaForm.Box, none, AreaView.Default, .5)[0].Text);
+        Assert.Equal("The area shows in Shaper mode, and outside it while you hold the Shaper Wand.", AreaGuide.Steps(AreaForm.Box, none, AreaView.Default, .5)[0].Text);
         var box = Numbered(AreaGuide.Steps(AreaForm.Box, none, AreaView.Default, .5));
         Assert.Equal([GuideState.Now, GuideState.Later], box.Select(s => s.State));
         Assert.Equal("Left click one corner.", box[0].Text);

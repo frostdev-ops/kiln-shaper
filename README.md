@@ -261,13 +261,14 @@ and removes the old one, so only an object with nothing inside and no settings c
 
 **Holding the Shaper Wand** (no Shaper mode needed): left click sets corner 1, right click corner 2, and
 <kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual. The area, its corners and
-its points show only while you hold the wand (Plan View draws its own).
+its points show in Shaper mode, and outside it only while you hold the wand (Plan View draws its own).
 
-**Area shapes** (the Area card's tiles, or `//sel box|sphere|ellipsoid|cylinder|outline`): the corners make the shape you
-picked until you pick another. Box, oval and round column fill the box between the two corners. A sphere is its centre
-(left click) and a point on its edge (right click): the radius is the distance between them. An outline is drawn point by
-point: left click adds a point, <kbd>Shift</kbd> + left click removes the last one, right click (or a click on the first
-point) finishes it; it is as tall as the points reach, and <kbd>Shift</kbd> + wheel makes it taller or shorter. Typed:
+**Area shapes** (the Area tiles on the tool ring or the Area card, or `//sel box|sphere|ellipsoid|cylinder|outline`): the
+corners make the shape you picked until you pick another. A pick on the ring goes straight back to the world. Box, oval
+and round column fill the box between the two corners. A sphere is its centre (left click) and a point on its edge (right
+click): the radius is the distance between them. An outline is drawn point by point: left click adds a point,
+<kbd>Shift</kbd> + left click removes the last one, right click (or a click on the first point) finishes it;
+it is as tall as the points reach, and <kbd>Shift</kbd> + wheel makes it taller or shorter. Typed:
 `//polygon [add [x y z]|undo|finish|clear]`. Picking a shape while an area is held turns that area into it (`keep` leaves
 it as it is).
 

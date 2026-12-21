@@ -133,9 +133,13 @@ public sealed partial class ShaperPanel
         if (AreaTileShape(v) is { } shape)
         {
             Close();
-            EscapeToast(ShaperLocale.Get("toasts.area_shape_ready", v.Label, Selections.AreaGuide.Short(shape)));
+            AreaShapeToast(v, shape);
         }
     }
+
+    // "Ball ready · Left click: the centre. Right click: a point on the edge."
+    private void AreaShapeToast(JobVariant v, Selections.AreaForm shape) =>
+        EscapeToast(ShaperLocale.Get("toasts.area_shape_ready", v.Label, Selections.AreaGuide.Short(shape)));
 
     /// <summary>Opens a job's card (ring sector, pill or number key). False when the player's group can't use it.</summary>
     public bool OpenJob(string id)
@@ -226,7 +230,9 @@ public sealed partial class ShaperPanel
             var list = job.Group(current.Group).Where(v => ShaperJobs.Allowed(v, session.Grant)).ToArray();
             int at = Array.IndexOf(list, current);
             if (list.Length < 2 || at < 0) return false;
-            Choose(job, list[((at + steps) % list.Length + list.Length) % list.Length]);
+            var next = list[((at + steps) % list.Length + list.Length) % list.Length];
+            // An area shape says its clicks, as a ring pick of it does (an aimed tool or brush says "ready" in Choose).
+            if (Choose(job, next) && AreaTileShape(next) is { } shape) AreaShapeToast(next, shape);
             return true;
         }
     }

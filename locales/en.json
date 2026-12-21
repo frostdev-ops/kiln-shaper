@@ -390,8 +390,8 @@
       "corner2": "Corner 2 where I aim",
       // the Area card's steps for the chosen shape; {0} {1} are the buttons in the player's words (left, right, shift_left, or their own keys)
       "guide": {
-        // the guide's first line: the area shows only while the wand is in hand
-        "wand": "Hold the Shaper Wand to see and set the area.",
+        // the guide's first line: where the area shows (Shaper mode, and out of it only with the wand in hand)
+        "wand": "The area shows in Shaper mode, and outside it while you hold the Shaper Wand.",
         "left": "Left click",
         "right": "Right click",
         "shift_left": "Shift + left click",
@@ -824,6 +824,8 @@
       "sample_canceled": "Sample canceled"
     },
     "aim_first": "Aim at a spot first.",
+    // a "… where I aim" button while Plan View is on: its cursor waits while the card is open
+    "plan_aim_card": "Plan View waits while the card is open: close it and click the spot in Plan View.",
     // after the server's preview answer
     "preview_ready_keys": "{0} makes the change; {1} drops it.",
     "feature_missing": "Your game can't do that here: the part of Kiln Shaper that does it is missing.",
@@ -843,7 +845,7 @@
     "tool_ready": "{0} ready",
     // {0} the tool's name
     "area_tool_selected": "{0} selected · uses the marked area",
-    // an area shape picked on the tool ring: {0} the shape (Ball), {1} how its clicks make it
+    // an area shape picked on the tool ring or with Ctrl+wheel: {0} the shape (Ball), {1} how its clicks make it
     "area_shape_ready": "{0} ready · {1}"
   },
   "tools": {
