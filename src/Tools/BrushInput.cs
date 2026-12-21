@@ -301,6 +301,7 @@ internal sealed class BrushController : IDisposable
                 TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: true);
             return TerrainSampleOutcome.PreservedMix(preserved);
         }
+        string before = preset.Kind;
         var next = preset with
         {
             Kind = "paint",
@@ -313,8 +314,11 @@ internal sealed class BrushController : IDisposable
         sync.Changed(next);
         if (Held) ShowHints();
         Publish();
+        // sample-review: the same cue as in Shaper mode when the sample switched the tool ("Now on Paint with Clay."). There
+        // is no Esc step back here: Esc is the game's while Shaper mode is off.
         var notice = new SampledMaterialNotice(sample.Material, sample.Name,
-            TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: false);
+            TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: false,
+            SwitchedFrom: before == "paint" ? null : ShaperToolText.BrushName(before));
         return TerrainSampleOutcome.Ok(notice);
     }
 

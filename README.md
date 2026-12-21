@@ -86,12 +86,15 @@ the whole stroke. See [Known limits](#known-limits) for the exceptions.
 **Middle-click** the ground or a building block to sample its material into **Paint**. Check the name and swatch,
 then release the button before painting. To change the shortcut, open Kiln's **Keys** page and find
 **Sample terrain material into Paint**. Sampling never paints, spends materials or adds an undo step.
+If the sample switched your tool to Paint, the message says so. Press <kbd>Esc</kbd> (or the mouse's Back button) right
+after it to go back to the tool and material you had; once you paint with it, <kbd>Esc</kbd> puts it away as usual.
 
 Press <kbd>Esc</kbd> to cancel a pending sample. If you aim at empty air, unloaded ground, a prop or a material
 you cannot use, Shaper keeps your old selection. An active material mix stays in place until you clear it or
 choose to replace it with the sample.
 
-**Smooth** and **Smooth area** leave level ground alone. They move fill from bumps into supported dips.
+**Smooth** and **Level** (brush and whole area) always use the material that is already there: the material you
+picked for Raise or Paint, or sampled, never goes with them. **Smooth** and **Smooth area** leave level ground alone. They move fill from bumps into supported dips.
 Select both sides of a step and let the brush cover the low spot too. Both ends have to pass the mask.
 A soft edge slows the transfer at the weaker end. A tall cliff or an isolated spike can stop changing
 before it disappears, to keep the surface intact. Use Level for a flat cut. Smoothing still clears loose

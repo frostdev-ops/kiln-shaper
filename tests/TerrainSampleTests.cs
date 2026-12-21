@@ -1933,4 +1933,89 @@ public sealed class TerrainSampleTests
         using (ShaperLocale.Scope(ko))
             Assert.Contains(BrushInput.Hints(BrushPreset.Default, null, "T").Hints, h => h.Input == ShaperHintInput.Key && h.Key == "T" && h.Label == ko.Text("ops.held.brush.ring", []));
     }
+
+    // ---- sample-review (1.7.0): review+fix of level-grass ----
+
+    [Fact]
+    public void A_sample_with_a_card_open_promises_no_Esc_back_because_the_card_s_Esc_puts_the_tool_away()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            Assert.True(rig.Panel.Choose("ground", "ground.add"));
+            Assert.True(rig.Panel.OpenJob("ground"));
+            Assert.True(rig.Panel.IsOpen);
+
+            // The card's Sample button (or a middle click with the card open): the card stays, on Paint.
+            var outcome = rig.Panel.ApplyTerrainSample(new TerrainSampleMatch(15, "Clay", "Ground", new(99), default));
+            Assert.True(outcome.Applied);
+            Assert.True(rig.Panel.IsOpen);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal("Now on Paint with Clay.", outcome.Notice!.FeedbackText);
+
+            // The card has Esc: it puts the tool away, as its footer says.
+            rig.Panel.Back();
+            Assert.Null(rig.Panel.ArmedTool);
+        });
+    }
+
+    [Fact]
+    public void Going_back_after_Replace_mix_gives_the_tool_its_mix_again_and_Mouse4_goes_back_as_Esc()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(9);
+            Assert.True(rig.Panel.Choose("ground", "ground.add"));
+            typeof(ShaperPanel).GetMethod("PickMaterial", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(rig.Panel, [(byte)12, true]);
+            var mix = rig.Panel.CurrentMix.OrderBy(x => x.Key).ToArray();
+            Assert.Equal(2, mix.Length);
+
+            // The sample keeps the mix; "Replace mix with Clay" clears it and switches to Paint.
+            Sample(rig, 15, "Clay", 99);
+            Assert.True(rig.Panel.HasActiveMix);
+            Assert.True(rig.Panel.ApplyPendingSampleReplacingMix().Applied);
+            Assert.False(rig.Panel.HasActiveMix);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+
+            // The mouse's Back button goes back as Esc does: to Raise, with its mix.
+            rig.Tick();
+            rig.Input.Press(ShaperInput.MouseBack);
+            rig.Input.Release(ShaperInput.MouseBack);
+            Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal(mix, rig.Panel.CurrentMix.OrderBy(x => x.Key).ToArray());
+            Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
+            Assert.True(Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Settings.ContainsKey(ShaperToolIds.Pattern));
+        });
+    }
+
+    [Fact]
+    public void The_held_Shaper_Brush_says_when_a_sample_switched_it_to_Paint()
+    {
+        var inputs = new BrushControllerTests.FakeInputs();
+        var session = new PanelSessionTests.Session();
+        using var controller = new BrushController(() => true, () => true, session, () => null, new BrushPreset("flatten", 6, 1, "none"),
+            _ => { }, _ => { }, _ => { }, inputs, new ShaperHintBoard(), a => a(), () => 1_000);
+        var limestone = new TerrainSampleMatch(12, "Limestone", "Ground", new(88), default);
+
+        // Level to Paint: it says so. No Esc step back: Esc is the game's while Shaper mode is off.
+        var first = controller.ApplySampledMaterial(limestone);
+        Assert.Equal("Now on Paint with Limestone.", first.Notice!.FeedbackText);
+        Assert.Equal("paint", controller.Preset.Kind);
+
+        // Already Paint: only the material changed.
+        Assert.Equal("Sampled Limestone for Paint.", controller.ApplySampledMaterial(limestone).Notice!.FeedbackText);
+    }
+
+    [Fact]
+    public void Korean_sample_texts_use_the_glossary_s_words_for_Paint_and_material()
+    {
+        // ko-glossary: paint = 칠하기, material = 재료 (the older sample texts said 페인트 and 재질).
+        string ko = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "locales", "ko.json"));
+        Assert.DoesNotContain("페인트", ko);
+        Assert.DoesNotContain("재질", ko);
+    }
 }

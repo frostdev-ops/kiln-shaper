@@ -100,7 +100,7 @@ public interface IShaperPanel : IDisposable
     void ClearTerrainSample() { }
 
     /// <summary>level-grass: a sample just switched the tool to Paint and that Paint is still in hand, unused: the next Esc goes
-    /// back to the tool from before it. Null: no way back right now.</summary>
+    /// back to the tool from before it. False: no way back right now.</summary>
     bool CanGoBackFromSample => false;
 
     /// <summary>Goes back to the tool (and material) from before the sample; returns its name, or null when there is no way

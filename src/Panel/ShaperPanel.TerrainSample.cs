@@ -19,7 +19,7 @@ public sealed partial class ShaperPanel
     /// before a sample switched it to Paint (<see cref="Paint"/>, set once armed). It lasts while that Paint is in hand and
     /// unused: a dab with it, another tool, a reset or Esc ends it.</summary>
     private sealed record SampleReturn(string Name, ShaperJob? Job, int? JobVariant, int? GroundVariant, bool Armed,
-        PanelDraft? External, byte Material, bool Water, bool Air, Color Colour)
+        PanelDraft? External, byte Material, bool Water, bool Air, Color Colour, IReadOnlyDictionary<byte, int> Mix)
     {
         public IShaperTool? Paint { get; init; }
     }
@@ -41,6 +41,9 @@ public sealed partial class ShaperPanel
             sampleReturn = null;
             if (r is null || disposed) return null;
             material = r.Material; water = r.Water; air = r.Air; PatternColour = r.Colour;
+            // sample-review: "Replace mix with Clay" clears the mix before switching to Paint; the tool before it had that mix.
+            mix.Clear();
+            foreach (var (m, weight) in r.Mix) mix[m] = weight;
             if (r.GroundVariant is { } g) variantOf["ground"] = g; else variantOf.Remove("ground");
             if (r.External is { } draft)
             {
@@ -80,7 +83,8 @@ public sealed partial class ShaperPanel
             ? new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(ext.Settings), includeProtected)
             : null;
         return new SampleReturn(name, job, job is null ? null : variantOf.GetValueOrDefault(job.Id),
-            variantOf.TryGetValue("ground", out int g) ? g : null, armedTool is not null, draft, material, water, air, PatternColour);
+            variantOf.TryGetValue("ground", out int g) ? g : null, armedTool is not null, draft, material, water, air, PatternColour,
+            new Dictionary<byte, int>(mix));
     }
 
     /// <summary>Most recent sampled material notice (localized name, swatch and icon), or null.</summary>
@@ -306,8 +310,10 @@ public sealed partial class ShaperPanel
 
         if (!isAlreadyPaint && !externalPaint) sampleReturn = before is null ? null : before with { Paint = armedTool };
         var back = LiveSampleReturn();
+        // sample-review: with a card still open (a sample from the world while the card stays), the card has Esc, and its Esc
+        // puts the tool away (its footer says so): the toast then promises no Esc. The world's Esc still goes back later.
         var notice = new SampledMaterialNotice(sample.Material, displayName, swatch, icon, MixPreserved: false,
-            SwitchedFrom: back?.Name, BackKey: back is null ? null : BackKeyLabel());
+            SwitchedFrom: back?.Name, BackKey: back is null || State.Open ? null : BackKeyLabel());
         lastTerrainSample = notice;
         Message = notice.FeedbackText;
         return TerrainSampleOutcome.Ok(notice);
