@@ -83,6 +83,34 @@ internal static class PanelLayout
         Block(ui, k, area.X, area.Y, area.X + area.Width, area.Y + area.Height);
     }
 
+    /// <summary>side-panel: a child region at <paramref name="area"/> (screen pixels) without a delegate, for a panel drawn every
+    /// frame that allocates nothing. <see cref="EndChildAt"/> always follows, whatever this answered.</summary>
+    public static bool BeginChildAt(UiDraw ui, UiKit k, string id, ShaperRect area)
+    {
+        k.At(area.X, area.Y);
+        return ui.BeginChild(id, area.Width, area.Height);
+    }
+
+    /// <summary>side-panel: ends <see cref="BeginChildAt"/>'s region with an item, and claims its bounds in the window.</summary>
+    public static void EndChildAt(UiDraw ui, UiKit k, ShaperRect area)
+    {
+        ui.Space(0, 0);
+        ui.EndChild();
+        k.At(area.X, area.Y);
+        ui.Space(Math.Max(1, area.Width), Math.Max(1, area.Height));
+    }
+
+    /// <summary>side-panel: a hand-drawn block's space (as <see cref="Block(UiDraw, UiKit, float, float, float, float)"/>)
+    /// without the layout target's allocation.</summary>
+    public static void ClaimAt(UiDraw ui, UiKit k, float x, float y, float width, float height)
+    {
+        k.At(x, y);
+        ui.Space(Math.Max(1, width), Math.Max(1, height));
+    }
+
+    /// <summary>side-panel: the cursor to (x, y) screen pixels, for a widget placed by a layout (a slider).</summary>
+    public static void MoveTo(UiKit k, float x, float y) => k.At(x, y);
+
     /// <summary>Reserve a footer independently from the scrolling body, in screen pixels.</summary>
     internal static (float Body, float Footer) BodyAndFooter(float available, float requestedFooter, float gap, float scale)
     {

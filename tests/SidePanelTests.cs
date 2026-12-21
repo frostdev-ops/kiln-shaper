@@ -1,0 +1,436 @@
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Panel;
+using KilnShaper.Protocol;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>side-panel (Echo D. Void's idea): the panel docked to the screen's edge in Shaper mode. Its rules (when it shows,
+/// when it takes the pointer), its picks (the ring's own path), its layout at the four screen and Text size combinations in
+/// English and Korean, its steady frames, its settings and its words.</summary>
+public sealed class SidePanelTests : IDisposable
+{
+    private static (float, float) M(string text, float size) => RingTextFont.Measure(text, size);
+
+    public SidePanelTests() => ShaperTextScale.Use(null);
+    public void Dispose() => ShaperTextScale.Use(null);
+
+    // ---------------------------------------------------------------- show and pointer rules
+
+    private static SidePanelInputs On(bool folded = false, bool card = false, bool ring = false, bool focus = false) =>
+        new(ModeOn: true, SettingOn: true, CanUse: true, MenuOpen: false, Folded: folded, CardOpen: card, RingOpen: ring, Focus: focus);
+
+    [Fact]
+    public void It_shows_only_in_Shaper_mode_with_the_setting_on_and_the_player_allowed_and_no_menu_over_it()
+    {
+        Assert.Equal(new SidePanelState(SideShow.Panel, false), SidePanelRules.Decide(On()));
+        Assert.Equal(new SidePanelState(SideShow.Tab, false), SidePanelRules.Decide(On(folded: true)));
+        Assert.Equal(SideShow.Hidden, SidePanelRules.Decide(On() with { ModeOn = false }).Show);
+        Assert.Equal(SideShow.Hidden, SidePanelRules.Decide(On() with { SettingOn = false }).Show);
+        Assert.Equal(SideShow.Hidden, SidePanelRules.Decide(On() with { CanUse = false }).Show);
+        Assert.Equal(SideShow.Hidden, SidePanelRules.Decide(On() with { MenuOpen = true }).Show);
+        // hidden is never clickable
+        Assert.False(SidePanelRules.Decide(On(focus: true, card: true) with { ModeOn = false }).Clickable);
+    }
+
+    [Fact]
+    public void It_is_only_a_picture_while_playing_and_takes_clicks_only_with_a_card_open_or_after_its_key()
+    {
+        Assert.False(SidePanelRules.Decide(On()).Clickable);                       // playing, brushing: never the pointer
+        Assert.True(SidePanelRules.Decide(On(card: true)).Clickable);              // a card already frees the pointer
+        Assert.True(SidePanelRules.Decide(On(focus: true)).Clickable);             // F2 pressed
+        Assert.True(SidePanelRules.Decide(On(folded: true, focus: true)).Clickable);
+        Assert.False(SidePanelRules.Decide(On(ring: true)).Clickable);             // the ring keeps its own input surface
+        Assert.False(SidePanelRules.Decide(On(ring: true, focus: true)).Clickable);
+        Assert.Equal(SideShow.Panel, SidePanelRules.Decide(On(ring: true)).Show);   // but still shows (picks update it)
+    }
+
+    [Fact]
+    public void Its_key_never_takes_the_pointer_during_a_stroke_or_with_the_ring_open()
+    {
+        Assert.True(SidePanelRules.MayFocus(true, true, true, ringOpen: false, stroking: false));
+        Assert.False(SidePanelRules.MayFocus(true, true, true, ringOpen: false, stroking: true));
+        Assert.False(SidePanelRules.MayFocus(true, true, true, ringOpen: true, stroking: false));
+        Assert.False(SidePanelRules.MayFocus(false, true, true, false, false));
+        Assert.False(SidePanelRules.MayFocus(true, false, true, false, false));
+        Assert.False(SidePanelRules.MayFocus(true, true, false, false, false));
+        Assert.Equal("F2", SidePanelRules.DefaultKey);
+    }
+
+    private static ShaperPanel Panel(PanelSessionTests.Session session, long now = 1) =>
+        new(session) { Clock = () => now, SideMenuOpen = () => false, MenuOpen = () => false };
+
+    [Fact]
+    public void The_real_panel_follows_the_rules_and_its_key_is_ignored_while_brushing()
+    {
+        var session = new PanelSessionTests.Session();
+        bool stroking = false;
+        using var panel = Panel(session);
+        panel.SideHooks = new(() => { }, () => { }, () => { }, () => stroking);
+        panel.TickSidePanel();
+        Assert.Equal(SideShow.Hidden, panel.SideState.Show); // mode off
+        panel.ModeChanged(true);
+        panel.TickSidePanel();
+        Assert.Equal(new SidePanelState(SideShow.Panel, false), panel.SideState);
+
+        stroking = true;
+        panel.ToggleSideFocus();
+        panel.TickSidePanel();
+        Assert.False(panel.SideFocus);
+        Assert.False(panel.SideState.Clickable);
+
+        stroking = false;
+        panel.ToggleSideFocus();
+        panel.TickSidePanel();
+        Assert.True(panel.SideFocus);
+        Assert.True(panel.SideState.Clickable);
+        panel.ToggleSideFocus(); // F2 again: back to the world
+        panel.TickSidePanel();
+        Assert.False(panel.SideState.Clickable);
+
+        // With the ring held, the key does nothing and the panel is a picture under it.
+        panel.TabDown();
+        panel.ToggleSideFocus();
+        panel.TickSidePanel();
+        Assert.False(panel.SideFocus);
+        Assert.False(panel.SideState.Clickable);
+        panel.TabLost();
+
+        // A Shaper card open: clickable without the key, and leaving the mode hides it and drops the key's hold.
+        Assert.True(panel.OpenJob("ground"));
+        panel.TickSidePanel();
+        Assert.True(panel.SideState.Clickable);
+        panel.ModeChanged(false);
+        panel.TickSidePanel();
+        Assert.Equal(SideShow.Hidden, panel.SideState.Show);
+        Assert.False(panel.SideFocus);
+    }
+
+    // ---------------------------------------------------------------- picks: the ring's path, both ways
+
+    private static (string? Variant, string? Tool, bool Open, string[] Sent, string? Message) Snapshot(ShaperPanel p, PanelSessionTests.Session s) =>
+        (p.CurrentVariant?.Id, p.ToolName, p.State.Open, s.Sent.Select(x => x.Op).ToArray(), p.Message);
+
+    [Fact]
+    public void A_panel_pick_is_exactly_a_ring_pick_for_every_ground_brush_and_area_tool()
+    {
+        var ground = ShaperJobs.ById("ground")!;
+        foreach (bool area in new[] { false, true })
+        {
+            var list = ground.Group(area ? "area" : "");
+            Assert.Equal(area ? 4 : 6, list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var ringSession = new PanelSessionTests.Session();
+                var sideSession = new PanelSessionTests.Session();
+                using var ring = Panel(ringSession);
+                using var side = Panel(sideSession);
+                ring.ModeChanged(true); side.ModeChanged(true);
+                Assert.True(ring.Choose("ground", list[i].Id));
+                Assert.True(side.SidePick(area, i));
+                Assert.Equal(Snapshot(ring, ringSession), Snapshot(side, sideSession));
+                Assert.Equal(ring.ArmedTool?.GetType(), side.ArmedTool?.GetType());
+                Assert.False(side.SideFocus); // the world gets the pointer back, as after a ring pick
+            }
+        }
+    }
+
+    [Fact]
+    public void A_refused_panel_pick_says_why_like_the_ring_and_changes_nothing()
+    {
+        var session = new PanelSessionTests.Session { Grant = new PanelSessionTests.Session().Grant with { Tabs = ShaperTabs.None } };
+        using var panel = Panel(session);
+        panel.ModeChanged(true);
+        Assert.False(panel.SidePick(false, 0));
+        Assert.Null(panel.CurrentVariant);
+        Assert.Equal(ShaperJobs.Why(ShaperJobs.ById("ground")!, session.Grant), panel.Message);
+        Assert.False(panel.SidePick(false, 99));
+    }
+
+    [Fact]
+    public void A_ring_pick_shows_on_the_panel_and_another_tool_shows_the_using_line()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = Panel(session);
+        panel.ModeChanged(true);
+        Assert.Equal(SideTool.None, panel.SideTool);
+        Assert.Null(panel.SideOtherLine);
+
+        Assert.True(panel.Choose("ground", "ground.paint"));
+        Assert.Equal(new SideTool(false, 4, false), panel.SideTool);
+        Assert.True(panel.SideTool.Materials);
+        Assert.True(panel.Choose("ground", "ground.replace"));
+        Assert.True(panel.SideTool.Replace);
+        Assert.True(panel.Choose("ground", "ground.area.lower"));
+        Assert.Equal(new SideTool(true, 3, false), panel.SideTool);
+        Assert.False(panel.SideTool.Materials);
+
+        // Not a ground tool: the Terrain tab says what is in hand and offers the ground tools.
+        var fill = ShaperJobs.ById("fill")!;
+        Assert.True(panel.Choose("fill", fill.Variants[0].Id));
+        Assert.True(panel.SideTool.Other);
+        Assert.False(panel.SideTool.Picked);
+        string line = panel.SideOtherLine!;
+        Assert.Equal(ShaperLocale.Get("side_panel.other_tool", panel.ToolName ?? fill.Variants[0].Label ?? fill.Title), line);
+        Assert.Contains("pick a ground tool here", line);
+
+        // and the panel's pick replaces it
+        Assert.True(panel.SidePick(false, 2));
+        Assert.Equal(new SideTool(false, 2, false), panel.SideTool);
+        Assert.Null(panel.SideOtherLine);
+    }
+
+    [Fact]
+    public void The_Brush_Area_switch_picks_the_group_s_first_tool_and_keeps_the_pointer()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = Panel(session);
+        panel.ModeChanged(true);
+        Assert.True(panel.SideSwitch(area: true));
+        Assert.Equal("ground.area.smooth", panel.CurrentVariant!.Id);
+        Assert.False(panel.SideSwitch(area: true)); // already there
+        Assert.True(panel.SideSwitch(area: false));
+        Assert.Equal("ground.add", panel.CurrentVariant!.Id);
+    }
+
+    [Fact]
+    public void Materials_on_the_panel_put_recent_picks_first_then_the_ground_s_own()
+    {
+        MaterialChoice C(byte m, string category) => new(m, "m" + m, category, default, default);
+        var all = new[] { C(9, "Stone"), C(3, "Ground"), C(5, "Ground"), C(1, "Wood"), C(12, "Ground") };
+        var tiles = ShaperPanel.SideMaterialChoices(all, [9], 4);
+        Assert.Equal(new byte[] { 9, 3, 5, 12 }, tiles.Select(t => t.Material));
+        Assert.Equal(new byte[] { 3, 5, 12, 1, 9 }, ShaperPanel.SideMaterialChoices(all, [], 8).Select(t => t.Material));
+    }
+
+    // ---------------------------------------------------------------- layout: fits, never covers, never cuts
+
+    private static readonly (float W, float H)[] Screens = [(1920, 1080), (1280, 720)];
+    private static readonly float[] TextSizes = [1f, 1.4f];
+
+    private static IEnumerable<SideTool> AllTools()
+    {
+        yield return SideTool.None;
+        yield return new(false, -1, true);
+        for (int i = 0; i < 6; i++) yield return new(false, i, false);
+        for (int i = 0; i < 4; i++) yield return new(true, i, false);
+    }
+
+    private static readonly string[] LongNames =
+        ["My hill", "Gatehouse with the long stairs and both towers", "Bridge", "Supercalifragilisticexpialidocious-bastion", "A", "Hut"];
+
+    private static IEnumerable<SidePanelLayout> Every(string language)
+    {
+        var words = SideWords.Read("F2");
+        foreach (var (w, h) in Screens)
+        foreach (float ts in TextSizes)
+        foreach (var dock in new[] { SideDock.Right, SideDock.Left })
+        foreach (bool clickable in new[] { false, true })
+        {
+            float scale = Math.Min(w / 1920f, h / 1080f);
+            yield return SidePanelLayout.Build(new(w, h, scale, ts, dock, true, SideTab.Terrain, SideTool.None, clickable, 0, 0, 1), words, [], null, M);
+            foreach (var tool in AllTools())
+                yield return SidePanelLayout.Build(new(w, h, scale, ts, dock, false, SideTab.Terrain, tool, clickable, 8, 0, 1), words, [],
+                    tool.Other ? ShaperLocale.Get("side_panel.other_tool", language == "ko" ? "벽 채우기" : "Fill walls") : null, M);
+            yield return SidePanelLayout.Build(new(w, h, scale, ts, dock, false, SideTab.Blueprints, SideTool.None, clickable, 8, 0, 1), words, [], null, M);
+            yield return SidePanelLayout.Build(new(w, h, scale, ts, dock, false, SideTab.Blueprints, SideTool.None, clickable, 8, LongNames.Length, 1), words, LongNames, null, M);
+        }
+    }
+
+    private static bool Overlaps(ShaperRect a, ShaperRect b) => a.X < b.Right - .5f && b.X < a.Right - .5f && a.Y < b.Bottom - .5f && b.Y < a.Bottom - .5f;
+
+    private static void CheckFits(SidePanelLayout l, string where)
+    {
+        var i = l.Input;
+        var hud = new ShaperUiLayout(i.Width, i.Height, i.Scale, ShaperTextScale.Of(i.TextScale));
+        var w = l.Window;
+        Assert.True(w.Width > 0 && w.Height > 0, $"{where}: empty panel {w}");
+        Assert.True(w.X >= 0 && w.Y >= 0 && w.Right <= i.Width + .5f && w.Bottom <= i.Height + .5f, $"{where}: off screen {w}");
+        Assert.True(w.X >= l.Room.X - .5f && w.Right <= l.Room.Right + .5f && w.Y >= l.Room.Y - .5f && w.Bottom <= l.Room.Bottom + .5f, $"{where}: outside its room {w} {l.Room}");
+        foreach (var o in SidePanelLayout.Obstacles(i.Width, i.Height, i.Scale, ShaperTextScale.Of(i.TextScale)))
+            Assert.False(Overlaps(w, o), $"{where}: covers the ring or a card {w} {o}");
+        Assert.False(Overlaps(w, hud.BadgeZone), $"{where}: covers the mode badge {w} {hud.BadgeZone}");
+        Assert.False(Overlaps(w, hud.Strip), $"{where}: covers the tool strip {w} {hud.Strip}");
+        Assert.False(Overlaps(w, hud.Hint), $"{where}: covers the hint row {w} {hud.Hint}");
+        Assert.True(w.Y >= ShaperPanel.TopRightHudBottom * hud.HudUnit, $"{where}: under Kiln's top-right status box");
+        if (i.Folded) return;
+        Assert.True(l.Body.Height > 0, $"{where}: no room for the body");
+        Assert.True(l.Footer.Bottom <= w.Bottom + .5f && l.Body.Bottom <= l.Footer.Y + .5f && l.Body.Y >= l.Tabs.Max(t => t.Box.Bottom), $"{where}: header, body and footer overlap");
+        foreach (var t in l.Tabs) Assert.True(t.Box.X >= w.X && t.Box.Right <= w.Right + .5f, $"{where}: a tab outside the panel");
+        Assert.True(l.FoldButton.Right <= w.Right + .5f && l.FoldButton.X >= l.Tabs[1].Box.Right, $"{where}: fold button");
+        foreach (var b in new[] { l.Undo!, l.Redo! }) Assert.True(b.Box.X >= w.X && b.Box.Right <= w.Right + .5f && b.Box.Bottom <= w.Bottom + .5f, $"{where}: undo/redo outside");
+        foreach (var r in l.Switch.Concat(l.Tools).Concat(l.BlueprintTiles).Select(b => b.Box).Concat(l.MaterialTiles)
+                     .Concat(l.Numbers.SelectMany(n => new[] { n.Less, n.Slider, n.More })))
+            Assert.True(r.X >= -.5f && r.Right <= l.Body.Width + .5f && r.Width > 0, $"{where}: a body part wider than the body {r} {l.Body.Width}");
+    }
+
+    private static void CheckNothingCut(SidePanelLayout l, string where)
+    {
+        foreach (var (line, room) in l.AllLines())
+        {
+            Assert.DoesNotContain("…", line.Text);
+            Assert.True(line.Width <= room + .5f, $"{where}: \"{line.Text}\" is {line.Width} wide in {room}");
+        }
+    }
+
+    [Fact]
+    public void English_fits_beside_the_ring_cards_badge_hint_and_strip_at_every_screen_and_Text_size_and_nothing_is_cut()
+    {
+        int n = 0;
+        foreach (var l in Every("en"))
+        {
+            string where = $"en {l.Input}";
+            CheckFits(l, where);
+            CheckNothingCut(l, where);
+            n++;
+        }
+        Assert.True(n > 100);
+    }
+
+    [Fact]
+    public void Korean_fits_and_wraps_and_nothing_is_cut()
+    {
+        using var korean = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), "ko-kr"));
+        Assert.Equal("지형", ShaperLocale.Get("side_panel.tabs.terrain"));
+        foreach (var l in Every("ko"))
+        {
+            string where = $"ko {l.Input}";
+            CheckFits(l, where);
+            CheckNothingCut(l, where);
+        }
+    }
+
+    [Fact]
+    public void The_panel_is_never_narrow_where_there_is_room_and_grows_with_Text_size()
+    {
+        var words = SideWords.Read("F2");
+        var at100 = SidePanelLayout.Build(new(1920, 1080, 1, 1, SideDock.Right, false, SideTab.Terrain, new(false, 0, false), false, 8, 0, 1), words, [], null, M);
+        var at140 = SidePanelLayout.Build(new(1920, 1080, 1, 1.4f, SideDock.Right, false, SideTab.Terrain, new(false, 0, false), false, 8, 0, 1), words, [], null, M);
+        Assert.Equal(SidePanelLayout.PreferredUnits, at100.Window.Width, 1);
+        Assert.True(at140.Window.Width > at100.Window.Width);
+        Assert.True(at100.Window.Right <= 1920 - SidePanelLayout.Margin + .5f);
+        // At 1920×1080 the whole Dig page fits without scrolling, and Raise's tools and numbers show above its materials.
+        var dig = SidePanelLayout.Build(at100.Input with { Tool = new(false, 1, false) }, words, [], null, M);
+        Assert.True(dig.Body.Height >= dig.BodyHeight - .5f, $"{dig.Body.Height} < {dig.BodyHeight}");
+        Assert.True(at100.Body.Height >= at100.Numbers[^1].Slider.Bottom, $"{at100.Body.Height} < {at100.Numbers[^1].Slider.Bottom}");
+    }
+
+    [Fact]
+    public void Wrapping_keeps_every_letter_and_breaks_a_word_wider_than_the_line()
+    {
+        foreach (string text in new[] { "Supercalifragilisticexpialidocious", "Pick up the material you aim at", "모든설계도를한번에보기", "A B" })
+        foreach (float width in new[] { 20f, 40f, 80f, 400f })
+        {
+            var lines = SidePanelLayout.Wrap(text, 12, width, M);
+            Assert.Equal(text.Replace(" ", ""), string.Concat(lines).Replace(" ", ""));
+            foreach (string line in lines)
+                Assert.True(M(line, 12).Item1 <= width + .5f || System.Globalization.StringInfo.ParseCombiningCharacters(line).Length == 1, $"{line} in {width}");
+        }
+    }
+
+    // ---------------------------------------------------------------- steady frames
+
+    [Fact]
+    public void A_steady_frame_lays_out_nothing_and_a_steady_tick_allocates_nothing()
+    {
+        var words = SideWords.Read("F2");
+        var input = new SideLayoutInput(1920, 1080, 1, 1, SideDock.Right, false, SideTab.Terrain, new(false, 4, false), false, 8, 0, 1);
+        int measured = 0;
+        var layout = SidePanelLayout.Build(input, words, [], null, (t, s) => { measured++; return M(t, s); });
+        Assert.True(measured > 0);
+        // The draw keeps a layout while its input is equal: comparing the input allocates nothing.
+        var same = input with { };
+        bool changed = layout.Input != same; // the first compare makes the runtime's comparers once
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) changed |= layout.Input != same;
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.False(changed);
+        Assert.NotEqual(input, input with { Tool = new(false, 5, false) });
+        Assert.NotEqual(input, input with { WordsVersion = 2 });
+
+        // The draw builds the layout only on a change (the one call site, guarded by the input).
+        string draw = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.SidePanel.cs"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(draw, @"SidePanelLayout\.Build\("));
+        Assert.Contains("if (sideLayout is null || sideLayout.Input != input)", draw);
+
+        // The tick: once its words are read, ticks at the same time allocate nothing.
+        var session = new PanelSessionTests.Session();
+        using var panel = Panel(session, now: 5_000);
+        panel.ModeChanged(true);
+        Assert.True(panel.Choose("ground", "ground.paint"));
+        for (int i = 0; i < 500; i++) panel.TickSidePanel(); // the first tick reads the words; then the code is warm
+        long[] windows = new long[3];
+        for (int w = 0; w < windows.Length; w++)
+        {
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 500; i++) panel.TickSidePanel();
+            windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Assert.True(windows.Min() == 0, $"a steady tick allocates: {string.Join(", ", windows)} bytes per 500 ticks");
+    }
+
+    // ---------------------------------------------------------------- settings and words
+
+    [Fact]
+    public void The_side_panel_is_on_on_the_right_and_open_by_default_and_its_choices_are_saved_in_the_client_settings_file()
+    {
+        var fresh = new ShaperClientSettings();
+        Assert.True(fresh.SidePanel);
+        Assert.False(fresh.SidePanelLeft);
+        Assert.False(fresh.SidePanelFolded);
+        Assert.Equal((true, SideDock.Right, false), SidePanelSettings.Read(null));
+        Assert.False(SidePanelSettings.Save(null, SidePanelSettings.OnKey, false, out var error));
+        Assert.NotEmpty(error);
+
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Run(() =>
+        {
+            var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "side-panel-test");
+            Assert.Equal((true, SideDock.Right, false), SidePanelSettings.Read(config.Value));
+            Assert.True(SidePanelSettings.Save(config, SidePanelSettings.OnKey, false, out var e1), e1);
+            Assert.True(SidePanelSettings.Save(config, SidePanelSettings.LeftKey, true, out var e2), e2);
+            Assert.True(SidePanelSettings.Save(config, SidePanelSettings.FoldedKey, true, out var e3), e3);
+            Assert.Equal((false, SideDock.Left, true), SidePanelSettings.Read(config.Value));
+            string file = File.ReadAllText(config.FilePath);
+            Assert.Contains("\"sidePanel\"", file);
+            Assert.Contains("\"sidePanelLeft\"", file);
+            Assert.Contains("\"sidePanelFolded\"", file);
+            Assert.True(SidePanelSettings.Save(config, SidePanelSettings.OnKey, true, out var e4), e4);
+            Assert.True(SidePanelSettings.Save(config, SidePanelSettings.FoldedKey, false, out var e5), e5);
+            Assert.Equal((true, SideDock.Left, false), SidePanelSettings.Read(config.Value));
+        });
+    }
+
+    [Fact]
+    public void Every_side_panel_text_is_in_English_and_Korean_with_the_same_placeholders()
+    {
+        string root = TuningTests.FindRoot();
+        var en = JsonLocale.FromFolder(Path.Combine(root, "locales"));
+        var ko = JsonLocale.FromFolder(Path.Combine(root, "locales"), "ko-kr");
+        string[] keys =
+        [
+            "side_panel.tabs.terrain", "side_panel.tabs.blueprints", "side_panel.tab", "side_panel.fold", "side_panel.area",
+            "side_panel.size", "side_panel.strength", "side_panel.more_materials", "side_panel.eyedropper", "side_panel.undo",
+            "side_panel.redo", "side_panel.brush_hint", "side_panel.area_hint", "side_panel.area_note", "side_panel.use_key", "side_panel.back_key",
+            "side_panel.blueprints_empty", "side_panel.open_blueprints", "side_panel.all_blueprints", "side_panel.other_tool",
+            "side_panel.key", "side_panel.settings_heading", "side_panel.on", "side_panel.off", "side_panel.right", "side_panel.left",
+            "side_panel.settings_note",
+        ];
+        var holes = new System.Text.RegularExpressions.Regex(@"\{\d+[^}]*\}");
+        foreach (string key in keys)
+        {
+            string e = en.Text(key, []), k = ko.Text(key, []);
+            Assert.NotEqual(key, e);
+            Assert.NotEqual(key, k);
+            Assert.NotEqual(e, k);
+            Assert.Equal(holes.Matches(e).Select(m => m.Value).Order(), holes.Matches(k).Select(m => m.Value).Order());
+            Assert.DoesNotContain("…", e);
+            Assert.DoesNotContain("…", k);
+        }
+        // Every key the code asks for is one of these (nothing read that no file has).
+        foreach (string file in new[] { "src/Panel/ShaperPanel.SidePanel.cs", "src/Panel/SidePanelLayout.cs" })
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(root, file)), "\"(side_panel\\.[a-z_.]+)\""))
+                Assert.Contains(m.Groups[1].Value, keys);
+    }
+}

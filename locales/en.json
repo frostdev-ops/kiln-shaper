@@ -3698,5 +3698,48 @@
       // {0} unsupported column count, {1} deepest tested drop
       "unsupported_span": "{0:N0} floor columns have no bearing ground within {1} cells."
     }
+  },
+  // side-panel: the panel docked to the screen's edge in Shaper mode
+  "side_panel": {
+    "tabs": {
+      "terrain": "Terrain",
+      "blueprints": "Blueprints"
+    },
+    // the folded panel's tab at the screen's edge
+    "tab": "Tools",
+    "fold": "Fold the panel",
+    "area": "Area",
+    "size": "Size",
+    "strength": "Strength",
+    "more_materials": "More materials",
+    "eyedropper": "Pick up the material you aim at",
+    // {0} the undo key (Ctrl+Z)
+    "undo": "Undo ({0})",
+    // {0} the redo key (Ctrl+Y)
+    "redo": "Redo ({0})",
+    // {0} the size keys (Shift + wheel), {1} the strength keys (Alt + wheel)
+    "brush_hint": "{0}: size · {1}: strength",
+    // {0} the confirm key (Enter)
+    "area_hint": "Mark the area in the world, then {0} to apply.",
+    "area_note": "Area tools work on a whole marked area at once.",
+    // {0} the side panel's key
+    "use_key": "Press {0} to use this panel",
+    // {0} the side panel's key, {1} the back key (Esc)
+    "back_key": "{0} or {1}: back to the world",
+    // {0} the Shaper menu key (G)
+    "blueprints_empty": "No saved blueprints yet. Mark an area, press {0} and save it on the Blueprints card.",
+    "open_blueprints": "Open the Blueprints card",
+    "all_blueprints": "All blueprints",
+    // {0} the tool in hand
+    "other_tool": "Using {0} · pick a ground tool here",
+    // the Keys page: what the side panel's key does
+    "key": "Shaper: use the side panel (or go back to the world)",
+    "settings_heading": "Side panel",
+    "on": "On",
+    "off": "Off",
+    "right": "Right edge",
+    "left": "Left edge",
+    // {0} the side panel's key
+    "settings_note": "The common ground tools at the screen's edge in Shaper mode. Press {0} to use it; picking a tool gives the world back."
   }
 }

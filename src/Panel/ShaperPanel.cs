@@ -121,6 +121,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (flyout is not null && flyout.Open != (State.Open && flyoutOpen)) flyout.Open = State.Open && flyoutOpen;
             screenWasOpen = card?.Open == true;
             SavePlaced();
+            TickSidePanel(); // side-panel
         }
     }
     private void Frame(RenderFrameEvent frame)
@@ -352,6 +353,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
         propBounds.Clear();
         History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();
+        HideSide(); // side-panel
     }
     private void RequestCatalog()
     {
@@ -409,7 +411,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             pendingBrushDabs.Clear();
             session.Preview -= ReceivePreview; session.Result -= ReceiveResult; session.Progress -= ReceiveProgress;
             session.Refusal -= ReceiveRefusal; session.SelectionChanged -= ReceiveSelection; session.GrantChanged -= ReceiveGrant;
-            DisposeChrome();
+            DisposeChrome(); DisposeSide(); // side-panel
             renderSubscription?.Dispose(); card?.Dispose(); flyout?.Dispose(); paletteWindow?.Dispose(); renderer.Dispose(); DisposePictures(); DisposeArt();
             while (incoming.TryDequeue(out _)) { }
         }
