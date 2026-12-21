@@ -135,4 +135,27 @@ internal sealed class UiTextMotion
         gone.Clear();
         return shown;
     }
+    /// <summary>Only <paramref name="text"/>, fully there: what showed before doesn't fade out of it.</summary>
+    public void Snap(string text) { layers.Clear(); layers[text] = new(1); target = text; }
+}
+
+/// <summary>The words in a box that comes and goes (the mode badge, the toast): while it is on screen a change crossfades and the
+/// box follows the words' width. When it comes back after a gap it has its new words and width at once; it used to flash the
+/// words of the last time and cut the new ones with "…" while it grew.</summary>
+internal sealed class UiTextBox
+{
+    private readonly UiTextMotion words = new();
+    private readonly UiTween width = new();
+    private long? seenAt;
+
+    /// <summary>This frame's layers (<see cref="UiTextMotion.Sample"/>) of <paramref name="text"/>, <paramref name="wide"/> units
+    /// wide, and the width the box has now.</summary>
+    public List<UiTextLayer> Sample(string text, float wide, long now, out float shown)
+    {
+        if (seenAt is not { } seen || now - seen > Panel.RingLook.BadgeGapMs) { words.Snap(text); width.Snap(wide); }
+        seenAt = now;
+        width.To(wide, now, ShaperUiMotion.TextMs);
+        shown = width.At(now);
+        return words.Sample(text, now);
+    }
 }
