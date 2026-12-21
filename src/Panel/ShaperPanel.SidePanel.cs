@@ -481,7 +481,8 @@ public sealed partial class ShaperPanel
             { sideFocus = false; return; }
             // side-panel-fit: one unit for the whole panel, the game look's, which Kiln draws its words and slider at (this
             // window's Ui.Scale is the classic look's, the display's DPI rule; the ring's tool list is drawn at it)
-            var input = SideLayoutInput.InWindow(ui.Width, ui.Height, ui.Scale, UiGameLook.Available ? UiGameLook.Scale.Scale : 0, sideCardScale,
+            var game = UiGameLook.Available ? UiGameLook.Scale : default;
+            var input = SideLayoutInput.InWindow(ui.Width, ui.Height, ui.Scale, game.Scale, game.PlayerScale, sideCardScale,
                 ShaperTextScale.Of(k), sideDock, sideState.Show == SideShow.Tab, sideTab, sideTool, clickable, sideMaterials.Length,
                 sideBlueprints.Length, sideWordsVersion);
             if (sideLayout is null || sideLayout.Input != input)

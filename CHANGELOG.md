@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.1 — Side panel fixes
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- The side panel fits its words now. On many screens, for example with Windows display scaling above 100 %, its tabs broke words in two, the Brushes | Area switch, the third column of tools and its messages were cut off on the right, and it scrolled when it did not need to. Thanks to Echo D. Void for the report.
+- The gold frame around the side panel, bigger than the panel itself, is gone, and the check mark no longer covers the words on the tabs.
+- Where there is little room beside the tool ring and the cards, a bigger Text size in the panel first comes down to the normal size. After that the panel may cover the spot where a card first opens (you can drag the card away), then move to the other edge of the screen, and only then make its text smaller than normal.
+- With a Shaper card open, the side panel says "Pick a ground tool here" instead of naming the card as if it were the tool in your hand.
+- New: Shift+F2 shows or hides the side panel in Shaper mode, and a message says how to get it back. Change the key on Kiln's Keys page (Shaper: show or hide the side panel). Thanks to Echo D. Void for the idea.
+- Undo and redo now say when something was left behind, such as an object that changed since or a container with items in it.
+
 ## 1.7.0 — Tool ring groups, the Wedge and a side panel
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

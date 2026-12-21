@@ -39,7 +39,7 @@ public sealed class SidePanelEchoTests : IDisposable
 
         /// <summary>The side panel's input as DrawSide makes it from what this Kiln answers.</summary>
         public SideLayoutInput Input(float textScale, SideDock dock, bool folded, SideTab tab, SideTool tool, bool clickable, int blueprints = 0) =>
-            SideLayoutInput.InWindow(Width, Height, Dpi, Game, Cards, textScale, dock, folded, tab, tool, clickable, 8, blueprints, 1);
+            SideLayoutInput.InWindow(Width, Height, Dpi, Game, KilnSize, Cards, textScale, dock, folded, tab, tool, clickable, 8, blueprints, 1);
 
         public SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> names, string? other) =>
             SidePanelLayout.Build(input, words, names, other, SidePanelLayout.InUnits(Measure, input.Scale));
@@ -49,8 +49,12 @@ public sealed class SidePanelEchoTests : IDisposable
 
     private static readonly KilnModel Echo = new(2560, 1600, 200);
 
-    private static SidePanelLayout EchoPanel(SideTool tool, string? other = null) =>
-        Echo.Build(Echo.Input(1, SideDock.Right, false, SideTab.Terrain, tool, true), SideWords.Read("F2"), [], other);
+    // Echo's picture has the fold button pointing "<" and ground to the panel's right: 1.7.0 draws that for a panel docked
+    // left. Both edges are checked.
+    private static readonly SideDock[] Docks = [SideDock.Left, SideDock.Right];
+
+    private static SidePanelLayout EchoPanel(SideTool tool, SideDock dock, string? other = null) =>
+        Echo.Build(Echo.Input(1, dock, false, SideTab.Terrain, tool, true), SideWords.Read("F2"), [], other);
 
     // ---------------------------------------------------------------- Echo's case
 
@@ -59,7 +63,7 @@ public sealed class SidePanelEchoTests : IDisposable
     {
         Assert.Equal(2f, Echo.Dpi);
         Assert.Equal(2560f / 1920, Echo.Game, 4);
-        var l = EchoPanel(new(false, 0, false));
+        var l = EchoPanel(new(false, 0, false), SideDock.Left);
         Assert.Equal(Echo.Game, l.Unit, 4);
         // DrawSideText hands Kiln TitleSize / Unit units, which Kiln draws at the game look's scale: laid out as tall as drawn
         Assert.Equal(l.TitleSize, l.TitleSize / l.Unit * Echo.Game, 2);
@@ -72,35 +76,41 @@ public sealed class SidePanelEchoTests : IDisposable
     public void At_Echo_s_settings_no_label_breaks_in_the_middle_of_a_word()
     {
         var words = SideWords.Read("F2");
-        var l = EchoPanel(new(false, -1, true), ShaperLocale.Get("side_panel.pick_ground"));
-        Assert.Equal(words.Terrain, Joined(l.Tabs[0]));
-        Assert.Equal(words.Blueprints, Joined(l.Tabs[1]));
-        Assert.Single(l.Tabs[0].Lines);
-        Assert.Single(l.Tabs[1].Lines);
-        Assert.Equal(words.Brush, Joined(l.Switch[0]));
-        Assert.Equal(words.Area, Joined(l.Switch[1]));
-        for (int i = 0; i < l.Tools.Count; i++) Assert.Equal(words.BrushNames[i], Joined(l.Tools[i]));
-        Assert.Equal(1, l.TextScale); // it fits at the player's Text size
+        foreach (var dock in Docks)
+        {
+            var l = EchoPanel(new(false, -1, true), dock, ShaperLocale.Get("side_panel.pick_ground"));
+            Assert.Equal(words.Terrain, Joined(l.Tabs[0]));
+            Assert.Equal(words.Blueprints, Joined(l.Tabs[1]));
+            Assert.Single(l.Tabs[0].Lines);
+            Assert.Single(l.Tabs[1].Lines);
+            Assert.Equal(words.Brush, Joined(l.Switch[0]));
+            Assert.Equal(words.Area, Joined(l.Switch[1]));
+            for (int i = 0; i < l.Tools.Count; i++) Assert.Equal(words.BrushNames[i], Joined(l.Tools[i]));
+            Assert.Equal(1, l.TextScale); // it fits at the player's Text size
+            Assert.Equal(dock, l.Dock);   // and on the player's edge
+        }
     }
 
     [Fact]
     public void At_Echo_s_settings_the_switch_the_tools_and_the_line_fit_inside_the_body_Kiln_shows()
     {
+        foreach (var dock in Docks)
         foreach (var tool in AllTools())
         {
-            var l = EchoPanel(tool, tool.Other ? ShaperLocale.Get("side_panel.pick_ground") : null);
-            CheckInsideBody(l, $"Echo {tool}");
+            var l = EchoPanel(tool, dock, tool.Other ? ShaperLocale.Get("side_panel.pick_ground") : null);
+            string where = $"Echo {dock} {tool}";
+            CheckInsideBody(l, where);
             Assert.True(l.ToolBadge);
             Assert.Equal(SidePanelLayout.Cards.Length, l.CardsKept);
-            CheckBadge(l, $"Echo {tool}");
-            Assert.False(l.Scrolls, $"{tool}: the body scrolls at 2560 × 1600 ({l.BodyHeight} in {l.Body.Height})");
+            CheckBadge(l, where);
+            Assert.False(l.Scrolls, $"{where}: the body scrolls at 2560 × 1600 ({l.BodyHeight} in {l.Body.Height})");
         }
     }
 
     [Fact]
     public void The_window_is_the_panel_s_surface_with_no_frame_or_padding_of_its_own()
     {
-        var l = EchoPanel(new(false, 0, false));
+        var l = EchoPanel(new(false, 0, false), SideDock.Left);
         Assert.Equal(l.Window, SidePanelLayout.WindowRect(l));
         // whole pixels: Kiln places and ImGui clips windows on whole pixels
         foreach (float v in new[] { l.Window.X, l.Window.Y, l.Window.Width, l.Window.Height, l.Body.X, l.Body.Y, l.Body.Width, l.Body.Height, l.BodyHeight })
@@ -140,6 +150,35 @@ public sealed class SidePanelEchoTests : IDisposable
         Assert.Contains("var want = SidePanelLayout.WindowRect(l);", side);
         Assert.Contains("SidePanelLayout.InUnits((text, units) => kit.Measure(text, GameTextStyle.UiControl, units), input.Scale)", side);
         Assert.DoesNotContain("k.U(", side[side.IndexOf("// ---- drawing (render thread) ----", StringComparison.Ordinal)..]);
+    }
+
+    // ---------------------------------------------------------------- what gives way, in order
+
+    [Fact]
+    public void When_the_room_is_too_narrow_the_Text_gives_way_to_its_default_then_the_cards_then_the_edge_then_the_Text_again()
+    {
+        var words = SideWords.Read("F2");
+        int all = SidePanelLayout.Cards.Length;
+        (SideDock Dock, float TextScale, int Cards) On(KilnModel m, float text, SideDock dock, float wider = 1)
+        {
+            var input = m.Input(text, dock, false, SideTab.Terrain, new(false, 0, false), false);
+            return SidePanelLayout.GiveWay(input, words, SidePanelLayout.InUnits((t, units) =>
+            {
+                var (width, height) = m.Measure(t, units);
+                return (width * wider, height);
+            }, input.Scale));
+        }
+        // room enough: nothing gives way
+        Assert.Equal((SideDock.Right, 1f, all), On(Echo, 1, SideDock.Right));
+        // 1: a bigger text than Shaper's default comes down, every card kept
+        Assert.Equal((SideDock.Left, 1f, all), On(Echo, 1.4f, SideDock.Left));
+        // 2: the default text does not: the cards' first places do
+        Assert.Equal((SideDock.Right, 1f, 0), On(new(1920, 1080, 150, Match: false), 1, SideDock.Right));
+        // 3: the ring's tool list leaves the left no room, over every card or none: the right edge
+        Assert.Equal((SideDock.Right, 1f, all), On(new(1920, 1080, 200), 1, SideDock.Left));
+        // 4: only then a smaller text. No screen of the matrix gets here (the words and the room scale together); a font
+        // more than four times as wide does.
+        Assert.Equal((SideDock.Right, .9f, 0), On(new(1920, 1080), 1, SideDock.Right, wider: 4.2f));
     }
 
     // ---------------------------------------------------------------- every screen
@@ -199,25 +238,24 @@ public sealed class SidePanelEchoTests : IDisposable
     private static int Check(string language)
     {
         var words = SideWords.Read("F2");
-        int n = 0, smaller = 0;
-        var broken = new List<string>();
-        var steps = new List<string>();
+        int n = 0;
         foreach (var (m, l) in Every(language))
         {
             string where = $"{language} {m} {l.Input}";
             SidePanelTests.CheckFits(l, where);
             SidePanelTests.CheckNothingCut(l, where);
             n++;
-            if (l.Input.Folded) continue;
+            if (l.Input.Folded)
+            {
+                Assert.Equal(ShaperTextScale.Of(l.Input.TextScale), l.TextScale);
+                continue;
+            }
             Assert.Equal(m.Game, l.Unit, 4);
             Assert.Equal(m.Game * SidePanelLayout.TitleUnits * l.TextScale, l.TitleSize, 2);
-            // The panel's own words are whole at every size there is room for (a smaller Text size only where the player's would
-            // not fit the room).
-            Assert.True(l.TextScale <= ShaperTextScale.Of(l.Input.TextScale) + .001f && l.TextScale >= ShaperTextScale.Min - .001f, where);
-            if (l.TextScale < ShaperTextScale.Of(l.Input.TextScale) - .001f) { smaller++; steps.Add($"{m.Width}x{m.Height} size {m.KilnSize} match {m.Match} Text {l.Input.TextScale}"); }
-            CheckWhole(l, words, $"{m} Text {l.Input.TextScale} {l.Input.Dock}", broken);
+            CheckOrder(m, words, l, where);
+            CheckWhole(l, words, where);
             CheckInsideBody(l, where);
-            CheckBadge(l, $"{m} Text {l.Input.TextScale} {l.Input.Dock} {l.Input.Tool}", broken);
+            CheckBadge(l, where);
             // It grows up into the space above it before its body scrolls.
             if (l.Scrolls)
             {
@@ -225,10 +263,52 @@ public sealed class SidePanelEchoTests : IDisposable
                 Assert.True(l.Window.Height >= MathF.Floor(tall.Height) - 1, $"{where}: the body scrolls with room above the panel ({l.Window} in {tall})");
             }
         }
-        Assert.True(broken.Count == 0, $"{broken.Count} labels broke in a word:\n" + string.Join("\n", broken.Distinct().Take(60)));
-        // The text steps down only on a few cramped screens, never at most.
-        Assert.True(smaller < n / 4, $"{smaller} of {n} smaller:\n" + string.Join("\n", steps.GroupBy(x => x).Select(g => $"{g.Key}: {g.Count()}")));
         return n;
+    }
+
+    /// <summary>What gives way when the room beside the ring and the cards is too narrow for the panel's words, in order:
+    /// the Text size as far as Shaper's default text (Kiln UI size x Text size = 1, never under 80 %), then the widest cards'
+    /// first places, then the player's edge, and only then smaller text. Each only as far as needed.</summary>
+    private static void CheckOrder(KilnModel m, SideWords words, SidePanelLayout l, string where)
+    {
+        var input = l.Input;
+        var mine = input.Dock;
+        var other = mine == SideDock.Right ? SideDock.Left : SideDock.Right;
+        int all = SidePanelLayout.Cards.Length;
+        float want = ShaperTextScale.Of(input.TextScale), ts = l.TextScale;
+        float least = Math.Min(want, Math.Max(ShaperTextScale.Min, 1 / m.KilnSize)); // what the first step may take it to
+        var measure = SidePanelLayout.InUnits(m.Measure, input.Scale);
+        bool Holds(SideDock dock, float text, int cards)
+        {
+            var room = SidePanelLayout.RoomFor(input.Width, input.Height, input.Scale, text, dock, false, input.NavScale, input.CardScale, cards);
+            return MathF.Floor(room.Right) - MathF.Ceiling(room.X) >= MathF.Floor(SidePanelLayout.NeedOf(input, words, text, measure));
+        }
+        bool Anywhere(SideDock dock, float text)
+        {
+            for (int cards = 0; cards <= all; cards++) if (Holds(dock, text, cards)) return true;
+            return false;
+        }
+
+        Assert.True(ts <= want + .001f && ts >= ShaperTextScale.Min - .001f, $"{where}: Text {ts}");
+        Assert.True(Holds(l.Dock, ts, l.CardsKept), $"{where}: the room does not hold the words");
+        // at default settings the Text size never steps down, on any screen
+        if (m.KilnSize == 1 && m.Match && want == 1) Assert.True(ts == 1, $"{where}: Text {ts} at default settings");
+        // under Shaper's default text only where neither edge holds the words, even over every card
+        if (ts < least - .001f) Assert.False(Anywhere(mine, least) || Anywhere(other, least), $"{where}: Text {ts}, under {least} without needing to");
+        // the other edge only where the player's holds them nowhere at this size
+        if (l.Dock != mine) Assert.False(Anywhere(mine, ts), $"{where}: on the other edge without needing to");
+        // a card's first place only where the player's edge does not hold them beside every card at Shaper's default text,
+        // and no more of them than needed
+        if (l.CardsKept < all) Assert.False(Holds(mine, least, all), $"{where}: over a card without needing to");
+        for (int cards = l.CardsKept + 1; cards <= all; cards++) Assert.False(Holds(l.Dock, ts, cards), $"{where}: covers {all - l.CardsKept} cards, {all - cards} would do");
+        // and each Text step only as far as needed: the size above held nothing (beside every card on the player's edge
+        // while the first step runs; anywhere once it has run out)
+        if (ts < want - .001f && ts > least + .001f) Assert.False(Holds(mine, Math.Min(want, ts + .1f), all), $"{where}: a Text step too far");
+        if (ts < least - .001f)
+        {
+            float above = Math.Min(least, ts + .1f);
+            Assert.False(Anywhere(mine, above) || Anywhere(other, above), $"{where}: a Text step too far");
+        }
     }
 
     private static string Joined(SideBox b) => string.Join(" ", b.Lines.Select(x => x.Text));
@@ -236,13 +316,11 @@ public sealed class SidePanelEchoTests : IDisposable
     private static string Normal(string text) => string.Join(" ", text.Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Every label of the panel's own comes out as its words, each word on one line.</summary>
-    private static void CheckWhole(SidePanelLayout l, SideWords words, string where, List<string> broken)
+    private static void CheckWhole(SidePanelLayout l, SideWords words, string where)
     {
-        void Whole(string label, IReadOnlyList<SideLine> lines)
-        {
-            string joined = string.Join(" ", lines.Select(x => x.Text));
-            if (joined != Normal(label)) broken.Add($"{where}: \"{label}\" as {string.Join(" / ", lines.Select(x => x.Text))} (room {l.Room.Width:0}, panel {l.Window.Width})");
-        }
+        void Whole(string label, IReadOnlyList<SideLine> lines) =>
+            Assert.True(string.Join(" ", lines.Select(x => x.Text)) == Normal(label),
+                $"{where}: \"{label}\" broke: {string.Join(" / ", lines.Select(x => x.Text))} (panel {l.Window.Width})");
         Whole(words.Terrain, l.Tabs[0].Lines);
         Whole(words.Blueprints, l.Tabs[1].Lines);
         if (l.Input.Tab == SideTab.Terrain)
@@ -283,7 +361,7 @@ public sealed class SidePanelEchoTests : IDisposable
 
     /// <summary>A chosen tool's check badge (FeelDraw.Selected, overshoot included) is clear of its icon and name; the tabs
     /// and the switch draw none.</summary>
-    private static void CheckBadge(SidePanelLayout l, string where, List<string>? broken = null)
+    private static void CheckBadge(SidePanelLayout l, string where)
     {
         if (!l.ToolBadge) return;
         float lh = SidePanelLayout.Line(l.SmallSize, (t, s) => RingTextFont.Measure(t, s));
@@ -291,10 +369,8 @@ public sealed class SidePanelEchoTests : IDisposable
         {
             var (x0, y0, x1, y1) = FeelDraw.BadgeRect(b.Box.Right, b.Box.Y, l.Unit);
             float ix = b.Box.X + (b.Box.Width - l.ToolIcon) / 2, iy = b.Box.Y + SidePanelLayout.IconTopUnits * l.Unit;
-            bool icon = x0 < ix + l.ToolIcon && ix < x1 && y0 < iy + l.ToolIcon && iy < y1;
-            string badge = $"{where}: the badge ({x0:0}, {y0:0})-({x1:0}, {y1:0}) on the icon at ({ix:0}, {iy:0}) size {l.ToolIcon:0} (room {l.Room.Width:0}, panel {l.Window.Width})";
-            if (icon && broken is not null) { broken.Add(badge); continue; }
-            Assert.False(icon, badge);
+            Assert.False(x0 < ix + l.ToolIcon && ix < x1 && y0 < iy + l.ToolIcon && iy < y1,
+                $"{where}: the badge ({x0:0}, {y0:0})-({x1:0}, {y1:0}) on the icon at ({ix:0}, {iy:0}) size {l.ToolIcon:0}");
             foreach (var line in b.Lines)
                 Assert.False(x0 < line.X + line.Width && line.X < x1 && y0 < line.Y + lh && line.Y < y1, $"{where}: the badge on \"{line.Text}\"");
         }

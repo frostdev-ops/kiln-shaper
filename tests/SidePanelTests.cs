@@ -123,6 +123,97 @@ public sealed class SidePanelTests : IDisposable
         Assert.False(panel.SideState.Clickable);
     }
 
+    // ---------------------------------------------------------------- side-panel-fit: the show or hide key
+
+    private static void Register(ShaperPanel panel) => // what the first tick with Kiln's UI up does (none in host tests)
+        typeof(ShaperPanel).GetMethod("EnsureSideKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(panel, null);
+
+    [Fact]
+    public void The_show_or_hide_key_is_Shift_F2_and_clashes_with_nothing_of_Shaper_s()
+    {
+        Assert.Equal("Shift+F2", SidePanelRules.ShowDefaultKey);
+        var chord = KeyChord.Parse(SidePanelRules.ShowDefaultKey);
+        var taken = ShaperShortcuts.Definitions.Select(d => d.Original)
+            .Concat(PlanView.PlanViewBindings.Definitions.Select(d => d.Original))
+            .Append(KeyChord.Parse("T")).Append(KeyChord.Parse(SidePanelRules.DefaultKey));
+        Assert.DoesNotContain(chord, taken); // F2 alone is another chord: Kiln matches the modifiers exactly
+    }
+
+    [Fact]
+    public void The_show_or_hide_key_flips_the_saved_Side_panel_setting_with_a_toast_and_only_in_Shaper_mode()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Run(() =>
+        {
+            var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "kiln-shaper"); // kiln-shaper-client.json
+            Assert.Same(config, Config.Find("kiln-shaper-client")); // the one the panel saves in
+            var said = new List<string>();
+            using var panel = Panel(new PanelSessionTests.Session(), now: 5_000);
+            panel.Say = t => { if (t is not null) said.Add(t); };
+            Register(panel);
+            var key = Assert.IsType<KeyBinding>(KeyBindings.Find(SidePanelRules.ShowKeyId));
+            var use = Assert.IsType<KeyBinding>(KeyBindings.Find(SidePanelRules.KeyId));
+            Assert.Equal(KeyChord.Parse("Shift+F2"), key.Key);
+            Assert.Equal("Shaper: show or hide the side panel", key.Description);
+            // the press reaches the panel on its own tick, as F2's does
+            void Press() { key.OnPress!(); panel.Tick(); panel.TickSidePanel(); }
+
+            // outside Shaper mode the key is the game's: off, and a press that still arrives does nothing
+            panel.TickSidePanel();
+            Assert.False(key.Enabled);
+            Press();
+            Assert.True(panel.SideChoices.On);
+            Assert.Empty(said);
+
+            panel.ModeChanged(true);
+            panel.ToggleSideFocus(); // in use (F2), so the hide has a pointer to give back
+            panel.TickSidePanel();
+            Assert.True(key.Enabled);
+            Press();
+            Assert.False(panel.SideChoices.On); // Settings → Display → Side panel: Off
+            Assert.False(SidePanelSettings.Read(config.Value).On); // and saved
+            Assert.Equal(SideShow.Hidden, panel.SideState.Show);
+            Assert.False(panel.SideFocus);
+            Assert.Equal("Side panel hidden · Shift+F2 shows it", said[^1]);
+            Assert.True(key.Enabled); // it still answers, to bring the panel back
+            Assert.False(use.Enabled);
+
+            Press();
+            Assert.True(panel.SideChoices.On);
+            Assert.True(SidePanelSettings.Read(config.Value).On);
+            Assert.Equal(SideShow.Panel, panel.SideState.Show);
+            Assert.Equal("Side panel shown", said[^1]);
+            Assert.True(use.Enabled);
+            Assert.Equal(2, said.Count);
+
+            // the toast names the key the player has now, in the game's language
+            Assert.True(KeyBindings.Rebind(key.Id, "F4"));
+            using (ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), "ko-kr")))
+            {
+                Press();
+                Assert.Equal("사이드 패널 숨김 · F4 키로 다시 표시", said[^1]);
+                Press();
+                Assert.Equal("사이드 패널 표시됨", said[^1]);
+            }
+
+            // a tick with the key registered allocates nothing once warm
+            for (int i = 0; i < 500; i++) panel.TickSidePanel();
+            long[] windows = new long[3];
+            for (int w = 0; w < windows.Length; w++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 500; i++) panel.TickSidePanel();
+                windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+            Assert.True(windows.Min() == 0, $"a steady tick allocates: {string.Join(", ", windows)} bytes per 500 ticks");
+
+            panel.ModeChanged(false);
+            panel.TickSidePanel();
+            Assert.False(key.Enabled);
+        });
+    }
+
     // ---------------------------------------------------------------- picks: the ring's path, both ways
 
     [Fact]
@@ -317,11 +408,10 @@ public sealed class SidePanelTests : IDisposable
         // Under Kiln's top-right status box, unless the body would scroll there: then it grows up from the same bottom, no further
         // than the mode badge and toast (checked above).
         var normal = SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ts, l.Dock, false, i.NavScale, i.CardScale, l.CardsKept);
-        Assert.True(l.Dock == i.Dock || SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ShaperTextScale.Min, i.Dock, false, i.NavScale, i.CardScale, 0).Width < l.Window.Width,
-            $"{where}: on the other edge without needing to");
-        // the ring, its tool list and the HUD always; the cards' first places unless even the panel's words need more room
-        Assert.True(l.CardsKept == SidePanelLayout.Cards.Length ||
-            SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ts, l.Dock, false, i.NavScale, i.CardScale).Width < l.Window.Width,
+        // the ring, its tool list and the HUD always; the player's edge and the cards' first places unless the panel's words
+        // need more room (the order: SidePanelEchoTests.CheckOrder)
+        Assert.True(l.Dock == i.Dock || SidePanelLayout.WholeWidth(i, i.Dock, ts, 0) < l.Window.Width, $"{where}: on the other edge without needing to");
+        Assert.True(l.CardsKept == SidePanelLayout.Cards.Length || SidePanelLayout.WholeWidth(i, l.Dock, ts, SidePanelLayout.Cards.Length) < l.Window.Width,
             $"{where}: covers a card's first place without needing to ({l.CardsKept} kept)");
         if (w.Y < ShaperPanel.TopRightHudBottom * hud.HudUnit - .5f)
         {

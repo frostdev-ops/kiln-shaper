@@ -47,20 +47,23 @@ internal readonly record struct SideTool(bool Area, int Index, bool Other)
 /// <paramref name="Scale"/>: the panel's pixels per unit, the game look's (<see cref="SidePanelLayout.UnitOf"/>): Kiln draws
 /// the panel's words and its slider at it, so its boxes are laid out at it too. <paramref name="NavScale"/>: the ring's tool
 /// list's (Shaper's palette window's Ui.Scale), <paramref name="CardScale"/>: Shaper's cards' (their windows' Ui.Scale); 0:
-/// <paramref name="Scale"/>.</summary>
+/// <paramref name="Scale"/>. <paramref name="KilnSize"/>: the player's Kiln UI size (part of <paramref name="Scale"/>), which
+/// says how big Shaper's default text is (<see cref="SidePanelLayout.DefaultTextScale"/>).</summary>
 internal readonly record struct SideLayoutInput(float Width, float Height, float Scale, float TextScale, SideDock Dock, bool Folded,
     SideTab Tab, SideTool Tool, bool Clickable, int MaterialTiles, int BlueprintCount, int WordsVersion, float NavScale = 0,
-    float CardScale = 0)
+    float CardScale = 0, float KilnSize = 1)
 {
     /// <summary>The input from what Kiln answers in the side window this frame: its <paramref name="uiScale"/> (the classic
-    /// look's Ui.Scale, which the ring's tool list is drawn at too), the game look's <paramref name="gameScale"/> (0: none) and
-    /// the cards' Ui.Scale when one last drew (<paramref name="cardScale"/>, 0: none yet: the game look's, Kiln's default).</summary>
-    public static SideLayoutInput InWindow(float width, float height, float uiScale, float gameScale, float cardScale, float textScale,
-        SideDock dock, bool folded, SideTab tab, SideTool tool, bool clickable, int materialTiles, int blueprintCount, int wordsVersion)
+    /// look's Ui.Scale, which the ring's tool list is drawn at too), the game look's <paramref name="gameScale"/> (0: none), the
+    /// player's <paramref name="kilnSize"/> (Kiln's UI size, 0: not known) and the cards' Ui.Scale when one last drew
+    /// (<paramref name="cardScale"/>, 0: none yet: the game look's, Kiln's default).</summary>
+    public static SideLayoutInput InWindow(float width, float height, float uiScale, float gameScale, float kilnSize, float cardScale,
+        float textScale, SideDock dock, bool folded, SideTab tab, SideTool tool, bool clickable, int materialTiles, int blueprintCount,
+        int wordsVersion)
     {
         float unit = SidePanelLayout.UnitOf(uiScale, gameScale);
         return new(width, height, unit, textScale, dock, folded, tab, tool, clickable, materialTiles, blueprintCount, wordsVersion, uiScale,
-            cardScale > 0 && float.IsFinite(cardScale) ? cardScale : unit);
+            cardScale > 0 && float.IsFinite(cardScale) ? cardScale : unit, kilnSize > 0 && float.IsFinite(kilnSize) ? kilnSize : 1);
     }
 }
 
@@ -83,13 +86,14 @@ internal sealed class SidePanelLayout
     public required ShaperRect Window { get; init; }
     /// <summary>The space the panel may use (between the HUD above and below it, beside Shaper's cards and the ring).</summary>
     public required ShaperRect Room { get; init; }
-    /// <summary>The edge it is docked to (<see cref="DockFor"/>: the player's, but for a side with no room at all).</summary>
+    /// <summary>The edge it is docked to: the player's, unless the room there is too narrow (<see cref="GiveWay"/>).</summary>
     public SideDock Dock { get; init; }
     /// <summary>How many of <see cref="Cards"/> the room keeps clear of (all but where the panel's words need more room).</summary>
     public int CardsKept { get; init; }
     /// <summary>Pixels per unit: the game look's, which Kiln draws the panel's words and slider at.</summary>
     public float Unit { get; init; }
-    /// <summary>The panel's Text size: the player's, or smaller where the panel's widest word would not fit whole otherwise.</summary>
+    /// <summary>The panel's Text size: the player's, or smaller where the panel's widest word would not fit whole otherwise
+    /// (<see cref="GiveWay"/>).</summary>
     public float TextScale { get; init; }
     public float TextSize { get; init; }
     public float SmallSize { get; init; }
@@ -219,37 +223,18 @@ internal sealed class SidePanelLayout
     }
 
     /// <summary>The cards' first sizes: the narrow card (488) with its material picker, and the wide ones (the admin cards
-    /// 640, Blueprints 900, Settings 940). In the order the panel keeps clear of them: only where even its narrowest (its words
-    /// whole at Shaper's smallest Text size) is wider than the room beside them all (1280 × 720 at Kiln size 1.5) does it
-    /// cover the first places of the widest ones, the widest first, rather than break a word (a player moves a card where they
-    /// like). Never the ring, its tool list or the HUD.</summary>
+    /// 640, Blueprints 900, Settings 940). In the order the panel keeps clear of them: where the room beside them all is too
+    /// narrow (<see cref="GiveWay"/>) it covers the first places of the widest ones, the widest first (a player moves a card
+    /// where they like). Never the ring, its tool list or the HUD.</summary>
     public static readonly (float Width, float Height, bool Flyout)[] Cards =
     [
         (488, 576, true), (488, 576, false), (488, 440, false), (640, 576, false), (900, 576, false), (940, 576, false),
     ];
 
-    /// <summary>How many of <see cref="Cards"/> (from the first) the panel keeps clear of when it needs <paramref name="need"/>
-    /// pixels: all of them where the room beside them is that wide.</summary>
-    internal static int CardsToKeep(in SideLayoutInput input, SideDock dock, float textScale, float need)
-    {
-        // the most cards with room enough; with room enough for none, the most cards that still give the widest room
-        float widest = -1;
-        int best = Cards.Length;
-        for (int keep = Cards.Length; keep >= 0; keep--)
-        {
-            float w = RoomFor(input.Width, input.Height, input.Scale, textScale, dock, false, input.NavScale, input.CardScale, keep).Width;
-            if (w >= need) return keep;
-            if (w > widest + .5f) (widest, best) = (w, keep);
-        }
-        return best;
-    }
-
     public static SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
         Measure measure)
     {
-        var dock = DockFor(input, words, measure);
-        float ts = TextScaleFor(input, dock, words, measure);
-        int cards = CardsToKeep(input, dock, ts, NeedOf(input, words, ts, measure));
+        var (dock, ts, cards) = GiveWay(input, words, measure);
         var best = Fit(input, dock, ts, cards, words, blueprintNames, otherLine, measure, tall: false);
         if (input.Folded || !best.Scrolls) return best;
         // Still taller than its room (1280 × 720, a big Text size): the panel grows up from where it sits, over the top-right
@@ -260,37 +245,72 @@ internal sealed class SidePanelLayout
 
     private static float Overflow(SidePanelLayout l) => Math.Max(0, l.BodyHeight - l.Body.Height);
 
-    /// <summary>The panel's Text size: the player's, or (only where the panel's widest word would not fit whole even as wide as
-    /// its room) a step of 0.1 smaller at a time, down to Shaper's smallest. A word is never broken in the middle while a
-    /// smaller size fits it (only a player's own long name, a blueprint's, may be).</summary>
-    internal static float TextScaleFor(in SideLayoutInput input, SideDock dock, SideWords words, Measure measure)
+    /// <summary>The Text size at which the panel's words are as big as at Shaper's defaults (Kiln UI size x Text size = 1),
+    /// within Shaper's smallest and largest.</summary>
+    internal static float DefaultTextScale(float kilnSize) =>
+        Math.Clamp(1 / (float.IsFinite(kilnSize) && kilnSize > 0 ? kilnSize : 1), ShaperTextScale.Min, ShaperTextScale.Max);
+
+    /// <summary>The edge, Text size and number of <see cref="Cards"/> kept clear of. Where the room beside the ring and the
+    /// cards is too narrow for the panel's words, they give way in this order (side-panel-fit: the player chose their Text
+    /// size, and a card can be dragged away while a panel's words cannot):
+    /// <list type="number">
+    /// <item>the Text size steps down, but not below the size of Shaper's default text (<see cref="DefaultTextScale"/>; a
+    /// player already at or under it gets no step here);</item>
+    /// <item>then the panel covers first places of the widest cards;</item>
+    /// <item>then it takes the other edge of the screen, on this screen only (the setting stays the player's);</item>
+    /// <item>only then does the Text size step down to Shaper's smallest.</item>
+    /// </list>
+    /// Never the ring, its tool list or the HUD. A word is broken in the middle only where none of these holds it (a player's
+    /// own long name, a blueprint's). Folded, the edge tab keeps the player's Text size.</summary>
+    internal static (SideDock Dock, float TextScale, int Cards) GiveWay(in SideLayoutInput input, SideWords words, Measure measure)
     {
-        float want = ShaperTextScale.Of(input.TextScale);
-        if (input.Folded) return want;
-        float u = UnitIn(input);
-        for (float ts = want; ts > ShaperTextScale.Min + .001f; ts = Math.Max(ShaperTextScale.Min, MathF.Round(ts * 10 - 1) / 10))
-            if (NeedWidth(words, ts, u, measure) <= RoomFor(input.Width, input.Height, input.Scale, ts, dock, false, input.NavScale, input.CardScale).Width + .5f)
-                return ts;
-        return ShaperTextScale.Min;
+        var mine = input.Dock;
+        var other = mine == SideDock.Right ? SideDock.Left : SideDock.Right;
+        float ts = ShaperTextScale.Of(input.TextScale);
+        float floor = input.Folded ? ts : Math.Min(ts, DefaultTextScale(input.KilnSize));
+        float need = NeedOf(input, words, ts, measure);
+        // 1: the Text size, beside every card
+        while (ts > floor && !Holds(input, mine, ts, Cards.Length, need))
+        {
+            ts = StepDown(ts, floor);
+            need = NeedOf(input, words, ts, measure);
+        }
+        while (true)
+        {
+            // 2, then 3: the cards, then the edge
+            for (int side = 0; side < 2; side++)
+                for (int keep = Cards.Length; keep >= 0; keep--)
+                    if (Holds(input, side == 0 ? mine : other, ts, keep, need)) return (side == 0 ? mine : other, ts, keep);
+            if (input.Folded || ts <= ShaperTextScale.Min) break;
+            // 4
+            ts = StepDown(ts, ShaperTextScale.Min);
+            need = NeedOf(input, words, ts, measure);
+        }
+        // Nothing holds it: the edge with more room, beside as many cards as leave that room.
+        var wider = WholeWidth(input, other, ts, 0) > WholeWidth(input, mine, ts, 0) ? other : mine;
+        float widest = WholeWidth(input, wider, ts, 0);
+        int most = 0;
+        while (most < Cards.Length && WholeWidth(input, wider, ts, most + 1) >= widest) most++;
+        return (wider, ts, most);
     }
 
-    /// <summary>The edge the panel docks to: the player's, unless that side has no room for the panel's words even at Shaper's
-    /// smallest Text size and beside no card (the ring's tool list fills the left of a 1280 × 720 screen at Kiln size 1.5)
-    /// while the other side has: then the other, on this screen only (the setting stays the player's).</summary>
-    internal static SideDock DockFor(in SideLayoutInput input, SideWords words, Measure measure)
+    /// <summary>The next Text size down: a step of 0.1, never under <paramref name="floor"/>.</summary>
+    private static float StepDown(float ts, float floor) => Math.Max(floor, MathF.Round(ts * 10 - 1) / 10);
+
+    /// <summary>The room on <paramref name="dock"/>'s side beside the first <paramref name="cards"/> of <see cref="Cards"/>, in
+    /// the whole pixels the window may use.</summary>
+    internal static float WholeWidth(in SideLayoutInput input, SideDock dock, float textScale, int cards)
     {
-        float need = NeedOf(input, words, ShaperTextScale.Min, measure);
-        var other = input.Dock == SideDock.Right ? SideDock.Left : SideDock.Right;
-        return Widest(input, input.Dock) < need && Widest(input, other) >= need ? other : input.Dock;
+        var room = RoomFor(input.Width, input.Height, input.Scale, textScale, dock, false, input.NavScale, input.CardScale, cards);
+        return Math.Max(0, MathF.Floor(room.Right) - MathF.Ceiling(room.X));
     }
 
-    /// <summary>The room on <paramref name="dock"/>'s side beside no card, at Shaper's smallest Text size.</summary>
-    private static float Widest(in SideLayoutInput input, SideDock dock) =>
-        RoomFor(input.Width, input.Height, input.Scale, ShaperTextScale.Min, dock, false, input.NavScale, input.CardScale, 0).Width;
+    private static bool Holds(in SideLayoutInput input, SideDock dock, float textScale, int cards, float need) =>
+        WholeWidth(input, dock, textScale, cards) >= MathF.Floor(need);
 
     /// <summary>The width the panel needs at Text size <paramref name="ts"/>: its words whole (<see cref="NeedWidth"/>), or
     /// folded, its edge tab's icon and label.</summary>
-    private static float NeedOf(in SideLayoutInput input, SideWords words, float ts, Measure measure)
+    internal static float NeedOf(in SideLayoutInput input, SideWords words, float ts, Measure measure)
     {
         float u = UnitIn(input);
         if (!input.Folded) return NeedWidth(words, ts, u, measure);
