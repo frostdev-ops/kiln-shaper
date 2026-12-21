@@ -59,7 +59,8 @@ public sealed partial class ShaperPanel
     /// moves or resizes it, and after that only pulls it back on screen when the display changes (PanelPlacement).</summary>
     private void PlaceCard(UiDraw ui)
     {
-        sideCardScale = ui.Scale; // side-panel-fit: the side panel keeps clear of the cards at the scale they really draw at
+        // side-panel-fit: the side panel keeps clear of the cards at the scale they really draw at
+        sideCardsAtDpi = UiGameLook.Available && MathF.Abs(ui.Scale - UiGameLook.Scale.Scale) > .01f;
         if (card is null || cardPlace is null || PanelPlacement.Drawn(card.Placement, ui.Width, ui.Height, ui.Scale) is not { } drawn) return;
         cardDrawn = drawn;
         var wanted = PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, flyoutOpen).Card;

@@ -169,8 +169,10 @@ public sealed class SidePanelPicturesTests : IDisposable
         svg.Append(CultureInfo.InvariantCulture, $"<polyline points=\"{N(fx - fs * dir)},{N(fy - fs * 1.4f)} {N(fx + fs * dir)},{N(fy)} {N(fx - fs * dir)},{N(fy + fs * 1.4f)}\" fill=\"none\" stroke=\"{Ink}\" stroke-width=\"{N(Math.Max(1.5f, 2 * u))}\"/>\n");
 
         // the child region: what is beyond it (and under its scrollbar) is not shown
-        float ox = l.Body.X, oy = l.Body.Y, shown = l.Body.Width - (l.Scrolls ? l.Scrollbar : 0);
-        svg.Append(CultureInfo.InvariantCulture, $"<clipPath id=\"body\"><rect x=\"{N(ox)}\" y=\"{N(oy)}\" width=\"{N(shown)}\" height=\"{N(l.Body.Height)}\"/></clipPath><g clip-path=\"url(#body)\">\n");
+        float ox = l.Body.X, oy = l.Body.Y;
+        var region = l.BodyRegion;
+        float shown = region.Width - (l.Scrolls ? l.Scrollbar : 0);
+        svg.Append(CultureInfo.InvariantCulture, $"<clipPath id=\"body\"><rect x=\"{N(region.X)}\" y=\"{N(region.Y)}\" width=\"{N(shown)}\" height=\"{N(region.Height)}\"/></clipPath><g clip-path=\"url(#body)\">\n");
         ShaperRect At(ShaperRect r) => r with { X = ox + r.X, Y = oy + r.Y };
         for (int i = 0; i < l.Switch.Count; i++)
         {
@@ -232,9 +234,9 @@ public sealed class SidePanelPicturesTests : IDisposable
         svg.Append("</g>\n");
         if (l.Scrolls)
         {
-            float track = l.Body.Height, thumb = track * l.Body.Height / l.BodyHeight;
-            Box(svg, l.Body.Right - l.Scrollbar, l.Body.Y, l.Scrollbar, track, Field, .8f, "none", 0);
-            Box(svg, l.Body.Right - l.Scrollbar, l.Body.Y, l.Scrollbar, thumb, Thumb, 1, "none", 0);
+            float track = region.Height, thumb = track * l.Body.Height / l.BodyHeight;
+            Box(svg, region.Right - l.Scrollbar, region.Y, l.Scrollbar, track, Field, .8f, "none", 0);
+            Box(svg, region.Right - l.Scrollbar, region.Y, l.Scrollbar, thumb, Thumb, 1, "none", 0);
         }
 
         Box(svg, l.Footer.X + SidePanelLayout.Pad * u, l.Footer.Y, l.Footer.Width - 2 * SidePanelLayout.Pad * u, Math.Max(1, u), Edge, 1, "none", 0);

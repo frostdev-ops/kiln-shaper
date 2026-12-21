@@ -19,8 +19,12 @@ public sealed partial class ShaperPanel
     private KeyBinding? sideKey, sideShowKey;
     private UiTheme? sideTheme;
     private bool sideThemeTried, sideShowKeyEnabled;
-    // the cards' Ui.Scale when one last drew (0: none yet): the panel keeps clear of the cards where they really are
-    private float sideCardScale;
+    // the cards last drew at the display's DPI rule, not the game look's scale (Kiln's "Match the game's UI scale" off): the
+    // panel keeps clear of the cards where they really are, at this frame's scales
+    private bool sideCardsAtDpi;
+    // the panel's words were measured in the font Kiln had then: one word is measured again once a second
+    private long sideFontAt = SideNever;
+    private float sideFontWidth;
     private bool sideKeyTried, sideSettingsRead, sideOn = true, sideFolded, sideFocus;
     private SideDock sideDock;
     private SideTab sideTab;
@@ -482,9 +486,16 @@ public sealed partial class ShaperPanel
             // side-panel-fit: one unit for the whole panel, the game look's, which Kiln draws its words and slider at (this
             // window's Ui.Scale is the classic look's, the display's DPI rule; the ring's tool list is drawn at it)
             var game = UiGameLook.Available ? UiGameLook.Scale : default;
-            var input = SideLayoutInput.InWindow(ui.Width, ui.Height, ui.Scale, game.Scale, game.PlayerScale, sideCardScale,
+            var input = SideLayoutInput.InWindow(ui.Width, ui.Height, ui.Scale, game.Scale, game.PlayerScale, sideCardsAtDpi ? ui.Scale : 0,
                 ShaperTextScale.Of(k), sideDock, sideState.Show == SideShow.Tab, sideTab, sideTool, clickable, sideMaterials.Length,
                 sideBlueprints.Length, sideWordsVersion);
+            long now = Clock();
+            if (now - sideFontAt >= 1000)
+            {
+                sideFontAt = now;
+                float word = k.Measure(sideWords.Blueprints, GameTextStyle.UiControl, SidePanelLayout.TitleUnits).Width;
+                if (word != sideFontWidth) { sideFontWidth = word; sideLayout = null; }
+            }
             if (sideLayout is null || sideLayout.Input != input)
             {
                 var kit = k;
@@ -493,7 +504,6 @@ public sealed partial class ShaperPanel
             }
             var l = sideLayout;
             PlaceSide(ui, clickable ? sideInput : sideView, l);
-            long now = Clock();
             float dx = SideSlide(now, sideSlideAt, l.Unit, l.Dock);
             var w = l.Window;
             k.Rect(w.X + dx, w.Y, w.Right + dx, w.Bottom, PanelArt.Surface(sideAlphaNow)); // the player's opacity, read once a second
@@ -517,13 +527,21 @@ public sealed partial class ShaperPanel
     {
         if (window is null) return;
         var want = SidePanelLayout.WindowRect(l);
-        if (PanelPlacement.Drawn(window.Placement, ui.Width, ui.Height, ui.Scale) is { } d &&
-            MathF.Abs(d.X - want.X) <= 2 && MathF.Abs(d.Y - want.Y) <= 2 && MathF.Abs(d.Width - want.Width) <= 2 && MathF.Abs(d.Height - want.Height) <= 2)
-            return;
+        float off = PanelPlacement.Drawn(window.Placement, ui.Width, ui.Height, ui.Scale) is { } d ? SideOff(d, want) : float.MaxValue;
+        // on its pixels, or as near as Kiln puts it once asked (a pixel off would clip the panel's outline)
+        if (off <= .6f || off <= 2 && sideGiven == want && sideGivenFrames >= 3) return;
         if (sideGiven == want && sideGivenFrames++ < 3) return; // given: Kiln applies it on the next frame
         sideGiven = want; sideGivenFrames = 0;
-        PanelPlacement.Give(window, want, ui.Width, ui.Height, ui.Scale);
+        PanelPlacement.Give(window, SideGive(want), ui.Width, ui.Height, ui.Scale);
     }
+
+    /// <summary>How far a window is from where the panel wants it: its largest difference, in pixels.</summary>
+    internal static float SideOff(ShaperRect at, ShaperRect want) =>
+        Math.Max(Math.Max(MathF.Abs(at.X - want.X), MathF.Abs(at.Y - want.Y)), Math.Max(MathF.Abs(at.Width - want.Width), MathF.Abs(at.Height - want.Height)));
+
+    /// <summary>What Kiln is given for a window on whole pixels: a quarter pixel more. Kiln takes fractions of the screen and
+    /// sizes at UI scale 1, and ImGui drops what is behind the point, so 311.99997 would become 311.</summary>
+    internal static ShaperRect SideGive(ShaperRect want) => new(want.X + .25f, want.Y + .25f, want.Width + .25f, want.Height + .25f);
     private int sideGivenFrames;
     private long sideSlideAt = SideNever;
     private bool sideWasShown;
@@ -546,6 +564,9 @@ public sealed partial class ShaperPanel
         if (sideTabIcon is { } icon) PanelLayout.Picture(k.Draw, k, icon, l.TabIcon.X + dx, l.TabIcon.Y, l.TabIcon.Width);
         DrawSideText(k, l.TabLabel, dx, 0, l.SmallSize / l.Unit, null);
         FeelDraw.TileFront(k, tile);
+        // the tab fills its window, which clips the focus ring around it: one more inside its edge
+        float inside = SidePanelLayout.Bleed(l.Unit);
+        if (tile.Item.Focused) k.Focus(w.X + dx + inside, w.Y + inside, w.Right + dx - inside, w.Bottom - inside);
         if (tile.Clicked) SetSideFolded(false);
     }
 
@@ -573,7 +594,10 @@ public sealed partial class ShaperPanel
 
     private void DrawSideBody(UiDraw ui, UiKit k, SidePanelLayout l, float dx, long now)
     {
-        var area = dx == 0 ? l.Body : l.Body with { X = l.Body.X + dx };
+        // the region reaches a little past the body, so focus rings and lifted tiles are whole (SidePanelLayout.BodyRegion)
+        float bleed = SidePanelLayout.Bleed(l.Unit);
+        var area = l.BodyRegion;
+        if (dx != 0) area = area with { X = area.X + dx };
         // its scrollbar is the layout's (the parts beside it), in pixels: Kiln's look's is 14 units at the display's DPI scale
         using var bar = ui.PushVar(UiStyleVar.ScrollbarSize, SidePanelLayout.ScrollbarPixels(l.Unit));
         bool shown = PanelLayout.BeginChildAt(ui, k, "##side.body", area);
@@ -581,9 +605,9 @@ public sealed partial class ShaperPanel
         {
             if (!shown) return;
             var c = ui.Cursor;
-            float ox = c.ScreenX, oy = c.ScreenY;
+            float ox = c.ScreenX + bleed, oy = c.ScreenY + bleed;
             DrawSideBodyParts(k, l, ox, oy, now);
-            PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width - l.Scrollbar, Math.Max(1, l.BodyHeight));
+            PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width - l.Scrollbar, Math.Max(1, l.BodyHeight) + bleed);
         }
         finally { PanelLayout.EndChildAt(ui, k, area); }
     }

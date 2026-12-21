@@ -410,7 +410,8 @@ public sealed class SidePanelTests : IDisposable
         var normal = SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ts, l.Dock, false, i.NavScale, i.CardScale, l.CardsKept);
         // the ring, its tool list and the HUD always; the player's edge and the cards' first places unless the panel's words
         // need more room (the order: SidePanelEchoTests.CheckOrder)
-        Assert.True(l.Dock == i.Dock || SidePanelLayout.WholeWidth(i, i.Dock, ts, 0) < l.Window.Width, $"{where}: on the other edge without needing to");
+        // (a folded tab sits on the open panel's edge: SidePanelEchoTests)
+        Assert.True(i.Folded || l.Dock == i.Dock || SidePanelLayout.WholeWidth(i, i.Dock, ts, 0) < l.Window.Width, $"{where}: on the other edge without needing to");
         Assert.True(l.CardsKept == SidePanelLayout.Cards.Length || SidePanelLayout.WholeWidth(i, l.Dock, ts, SidePanelLayout.Cards.Length) < l.Window.Width,
             $"{where}: covers a card's first place without needing to ({l.CardsKept} kept)");
         if (w.Y < ShaperPanel.TopRightHudBottom * hud.HudUnit - .5f)
@@ -420,7 +421,7 @@ public sealed class SidePanelTests : IDisposable
         }
         if (i.Folded) return;
         Assert.True(l.Body.Height > 0, $"{where}: no room for the body");
-        Assert.True(l.Footer.Bottom <= w.Bottom + .5f && l.Body.Bottom <= l.Footer.Y + .5f && l.Body.Y >= l.Tabs.Max(t => t.Box.Bottom), $"{where}: header, body and footer overlap");
+        Assert.True(l.Footer.Bottom <= w.Bottom + .5f && l.Body.Bottom + SidePanelLayout.Bleed(l.Unit) <= l.Footer.Y + .5f && l.Body.Y >= l.Tabs.Max(t => t.Box.Bottom), $"{where}: header, body and footer overlap");
         foreach (var t in l.Tabs) Assert.True(t.Box.X >= w.X && t.Box.Right <= w.Right + .5f, $"{where}: a tab outside the panel");
         Assert.True(l.FoldButton.Right <= w.Right + .5f && l.FoldButton.X >= l.Tabs[1].Box.Right, $"{where}: fold button");
         foreach (var b in new[] { l.Undo!, l.Redo! }) Assert.True(b.Box.X >= w.X && b.Box.Right <= w.Right + .5f && b.Box.Bottom <= w.Bottom + .5f, $"{where}: undo/redo outside");

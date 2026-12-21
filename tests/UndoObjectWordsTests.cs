@@ -25,6 +25,14 @@ public class UndoObjectWordsTests
         { "a container's items changed since and it was left alone", "Containers with items in them, or whose items changed since, were left in place." },
         { "Small Chest holds items (3 slots), so it was left where it is (BuildOptions.KeepFilledContainers)", "Containers with items in them, or whose items changed since, were left in place." },
         { "a container whose items could not be checked was left alone", "Some containers couldn't be checked for items, so they were left in place." },
+        { "a removed prop's identity exists again and was left alone", "Some removed objects couldn't be put back." },
+        { "3 x Wood Log could not be put back into Small Chest (no room)", "Some items in containers didn't come back, or came back changed." },
+        { "Small Chest came back, but its items, if it held any, are not back: they could not be read when it was removed (no inventory)", "Some items in containers didn't come back, or came back changed." },
+        { "the items of Small Chest could not be put back (Timeout)", "Some items in containers didn't come back, or came back changed." },
+        { "the inventory of Small Chest was not ready in time, so its items were not put back", "Some items in containers didn't come back, or came back changed." },
+        { "Iron Sword was put back into Small Chest at its level and rarity only: this server cannot make its upgrades, dye, wear and gem slot again", "Some items in containers didn't come back, or came back changed." },
+        { "Iron Sword was put back into Small Chest without its maximum durability (120; now 100)", "Some items in containers didn't come back, or came back changed." },
+        { "the water in Waterskin could not be put back (no item entity)", "Some items in containers didn't come back, or came back changed." },
         { Unreadable, "Some containers couldn't be checked for items, so they were left in place." },
     };
 
@@ -75,6 +83,7 @@ public class UndoObjectWordsTests
         Assert.Null(UndoObjectWords.SentenceIn(null, "2 cells changed since and were left alone"));
         Assert.Null(UndoObjectWords.SentenceIn(null, "a loot chest is gone, so its policy was not put back"));
         Assert.False(UndoObjectWords.IsRest("the actor may not edit that base"));
+        Assert.Null(UndoObjectWords.SentenceIn(null, "some water had flowed or drained away since, or could not be restored"));
     }
 
     private static async Task<string> Undo(string reason, long kept, bool complete = false)

@@ -115,6 +115,10 @@ internal sealed class SidePanelLayout
     public float Scrollbar { get; init; }
     /// <summary>The body is taller than its place and scrolls.</summary>
     public bool Scrolls => BodyHeight > Body.Height;
+    /// <summary>The body's child region: <see cref="Body"/> and <see cref="Bleed"/> pixels more on every side (still inside
+    /// the panel), so what a control draws outside its box (the controller's focus ring, a hovered tile's lift) is not cut at
+    /// the body's edges. Its scrollbar is at its right edge.</summary>
+    public ShaperRect BodyRegion => new(Body.X - Bleed(Unit), Body.Y - Bleed(Unit), Body.Width + 2 * Bleed(Unit), Body.Height + 2 * Bleed(Unit));
     public IReadOnlyList<SideBox> Switch { get; init; } = [];
     public IReadOnlyList<SideBox> Tools { get; init; } = [];
     public float ToolIcon { get; init; }
@@ -175,6 +179,10 @@ internal sealed class SidePanelLayout
     /// look's scale): a size in pixels goes to Kiln in the panel's units, the ones it draws its words in.</summary>
     public static Measure InUnits(Func<string, float, (float Width, float Height)> kilnMeasure, float unit) =>
         (text, size) => kilnMeasure(text, size / Math.Max(.001f, unit));
+
+    /// <summary>How far the body's region reaches past the body, and the clear space between the body and the footer's divider,
+    /// in whole pixels at <paramref name="unit"/>. Kiln's focus ring ends 5 units outside its control.</summary>
+    public static float Bleed(float unit) => MathF.Floor(Space * unit);
 
     /// <summary>The body's scrollbar in whole pixels at <paramref name="unit"/>.</summary>
     public static float ScrollbarPixels(float unit) => Math.Max(4, MathF.Round(ScrollbarUnits * unit));
@@ -262,13 +270,22 @@ internal sealed class SidePanelLayout
     /// </list>
     /// Once the edge and the cards are chosen, the Text takes back as much of the player's size as that room holds.
     /// Never the ring, its tool list or the HUD. A word is broken in the middle only where none of these holds it (a player's
-    /// own long name, a blueprint's). Folded, the edge tab keeps the player's Text size.</summary>
+    /// own long name, a blueprint's). Folded, the edge tab keeps the player's Text size and sits on the edge the open panel takes,
+    /// so folding and unfolding never move it across the screen.</summary>
     internal static (SideDock Dock, float TextScale, int Cards) GiveWay(in SideLayoutInput input, SideWords words, Measure measure)
     {
         var mine = input.Dock;
         var other = mine == SideDock.Right ? SideDock.Left : SideDock.Right;
         float want = ShaperTextScale.Of(input.TextScale), ts = want;
-        float floor = input.Folded ? ts : Math.Min(ts, DefaultTextScale(input.KilnSize));
+        if (input.Folded)
+        {
+            var open = GiveWay(input with { Folded = false }, words, measure).Dock;
+            float tab = NeedOf(input, words, want, measure);
+            int kept = Cards.Length;
+            while (kept > 0 && !Holds(input, open, want, kept, tab)) kept--;
+            return (open, want, kept);
+        }
+        float floor = Math.Min(ts, DefaultTextScale(input.KilnSize));
         float need = NeedOf(input, words, ts, measure);
         // 1: the Text size, beside every card
         while (ts > floor && !Holds(input, mine, ts, Cards.Length, need))
@@ -289,7 +306,7 @@ internal sealed class SidePanelLayout
                         if (Holds(input, dock, bigger, keep, NeedOf(input, words, bigger, measure))) return (dock, bigger, keep);
                     return (dock, ts, keep);
                 }
-            if (input.Folded || ts <= ShaperTextScale.Min) break;
+            if (ts <= ShaperTextScale.Min) break;
             // 4
             ts = StepDown(ts, ShaperTextScale.Min);
             need = NeedOf(input, words, ts, measure);
@@ -378,7 +395,7 @@ internal sealed class SidePanelLayout
         float u = UnitIn(input), grow = ShaperTextScale.Grow(ts);
         float title = TitleUnits * ts * u, text = TextUnits * ts * u, small = SmallUnits * ts * u;
         var room = RoomFor(input.Width, input.Height, input.Scale, ts, dock, tall, input.NavScale, input.CardScale, cards);
-        float pad = Pad * u, space = Space * u, bar = ScrollbarPixels(u);
+        float pad = Pad * u, space = Space * u, bar = ScrollbarPixels(u), clear = Bleed(u);
         // the window in whole pixels inside its room: Kiln places and clips windows on whole pixels
         float rx0 = MathF.Ceiling(room.X), rx1 = MathF.Floor(room.Right), ry0 = MathF.Ceiling(room.Y), ry1 = MathF.Floor(room.Bottom);
         float roomW = Math.Max(0, rx1 - rx0), roomH = Math.Max(0, ry1 - ry0);
@@ -443,7 +460,7 @@ internal sealed class SidePanelLayout
         float footerHints = hintLines.Count == 0 ? 0 : space + hintLines.Count * lineSmall;
         float headerHeight = pad + tabHeight + space;
         bool hintsInBody = false;
-        if (headerHeight + body.Height + footerFixed + footerHints > roomH && footerHints > 0 && roomH - headerHeight - footerFixed - footerHints < Math.Min(body.Height, 160 * u))
+        if (headerHeight + body.Height + clear + footerFixed + footerHints > roomH && footerHints > 0 && roomH - headerHeight - clear - footerFixed - footerHints < Math.Min(body.Height, 160 * u))
         {
             hintsInBody = true;
             footerHints = 0;
@@ -451,12 +468,12 @@ internal sealed class SidePanelLayout
         }
         // whole pixels: the header and footer rounded up, the body as tall as it claims (or what is left of the room)
         float headerPixels = Claim(headerHeight), footerPixels = Claim(footerFixed + footerHints);
-        float height = Math.Min(headerPixels + Claim(body.Height) + footerPixels, roomH);
+        float height = Math.Min(headerPixels + Claim(body.Height) + clear + footerPixels, roomH);
         // centred in its room; in the tall room it keeps its bottom and grows up only as far as it needs
         float y0 = tall ? ry1 - height : ry0 + MathF.Floor(Math.Max(0, (roomH - height) / 2));
         var window = new ShaperRect(x0, y0, width, height);
         float bodyTop = y0 + headerPixels, footerTop = y0 + height - footerPixels;
-        var bodyRect = new ShaperRect(bx0, bodyTop, bodyWidth, Math.Max(0, footerTop - bodyTop));
+        var bodyRect = new ShaperRect(bx0, bodyTop, bodyWidth, Math.Max(0, footerTop - clear - bodyTop));
         // Taller than its place: the body scrolls (Kiln's child region shows its scrollbar once what it holds is taller), so its
         // parts are laid out again beside the scrollbar, never under it.
         bool scrolls = Claim(body.Height) > bodyRect.Height;

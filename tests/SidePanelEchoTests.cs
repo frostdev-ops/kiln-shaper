@@ -149,7 +149,28 @@ public sealed class SidePanelEchoTests : IDisposable
         Assert.Contains("k.Draw.PlaceNextWidget(ox + n.Slider.X, oy + n.Slider.Y, ox + n.Slider.Right, oy + n.Slider.Bottom);", side);
         Assert.Contains("var want = SidePanelLayout.WindowRect(l);", side);
         Assert.Contains("SidePanelLayout.InUnits((text, units) => kit.Measure(text, GameTextStyle.UiControl, units), input.Scale)", side);
+        Assert.Contains("var area = l.BodyRegion;", side);
+        Assert.Contains("float ox = c.ScreenX + bleed, oy = c.ScreenY + bleed;", side);
+        Assert.Contains("PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width - l.Scrollbar, Math.Max(1, l.BodyHeight) + bleed);", side);
+        Assert.Contains("PanelPlacement.Give(window, SideGive(want), ui.Width, ui.Height, ui.Scale);", side);
         Assert.DoesNotContain("k.U(", side[side.IndexOf("// ---- drawing (render thread) ----", StringComparison.Ordinal)..]);
+    }
+
+    [Fact]
+    public void The_window_lands_on_its_whole_pixels_through_Kiln_s_fractions()
+    {
+        // Kiln takes the place as a fraction of the screen and the size at UI scale 1; ImGui drops what is behind the point.
+        foreach (var m in Machines())
+        for (int i = 0; i < 400; i++)
+        {
+            var want = new ShaperRect(12 + i, 80 + i, 200 + i, 300 + i);
+            var give = ShaperPanel.SideGive(want);
+            var at = new ShaperRect(MathF.Truncate(give.X / m.Width * m.Width), MathF.Truncate(give.Y / m.Height * m.Height),
+                MathF.Truncate(give.Width / m.Dpi * m.Dpi), MathF.Truncate(give.Height / m.Dpi * m.Dpi));
+            Assert.Equal(want, at);
+            Assert.True(ShaperPanel.SideOff(at, want) <= .6f);
+        }
+        Assert.Equal(3, ShaperPanel.SideOff(new(0, 0, 10, 10), new(1, 0, 10, 13)));
     }
 
     // ---------------------------------------------------------------- what gives way, in order
@@ -250,8 +271,12 @@ public sealed class SidePanelEchoTests : IDisposable
             if (l.Input.Folded)
             {
                 Assert.Equal(ShaperTextScale.Of(l.Input.TextScale), l.TextScale);
+                // folding never moves it across the screen: the tab is on the open panel's edge
+                var open = m.Build(l.Input with { Folded = false, Tool = new(false, 0, false) }, words, [], null);
+                Assert.True(open.Dock == l.Dock, $"{where}: the tab is {l.Dock}, the open panel {open.Dock}");
                 continue;
             }
+            CheckRegion(l, where);
             Assert.Equal(m.Game, l.Unit, 4);
             Assert.Equal(m.Game * SidePanelLayout.TitleUnits * l.TextScale, l.TitleSize, 2);
             CheckOrder(m, words, l, where);
@@ -354,6 +379,20 @@ public sealed class SidePanelEchoTests : IDisposable
         // the number rows' sliders are in their rows, between − and +
         foreach (var n in l.Numbers)
             Assert.True(n.Slider.X >= n.Less.Right && n.Slider.Right <= n.More.X && n.Slider.Height > 0, $"{where}: slider {n.Slider}");
+    }
+
+    /// <summary>The body's child region clips: it leaves room for Kiln's focus ring (window_skin's: 3 units clear, 2 thick)
+    /// round a control at the body's edge, stays inside the panel's outline, and is clear of the tabs and the divider.</summary>
+    private static void CheckRegion(SidePanelLayout l, string where)
+    {
+        var r = l.BodyRegion;
+        float bleed = SidePanelLayout.Bleed(l.Unit), ring = 5 * l.Unit;
+        Assert.True(bleed >= ring - 1 && bleed == MathF.Round(bleed), $"{where}: {bleed} px for a ring of {ring}");
+        Assert.True(r.X >= l.Window.X + 1 && r.Right <= l.Window.Right - 1, $"{where}: the body's region {r} over the outline of {l.Window}");
+        Assert.True(r.Y >= l.Tabs.Max(t => t.Box.Bottom) - .5f && r.Bottom <= l.Footer.Y + .01f, $"{where}: the body's region {r} over the tabs or the divider");
+        Assert.True(l.Body.Height > 0, $"{where}: no body");
+        // it scrolls by the same rule as the body: what it holds is the body's parts and the same reach on both sides
+        Assert.Equal(l.Scrolls, bleed + l.BodyHeight + bleed > r.Height);
     }
 
     /// <summary>A chosen tool's check badge (FeelDraw.Selected, overshoot included) is clear of its icon and name; the tabs

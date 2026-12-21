@@ -2747,6 +2747,7 @@
       "objects_own_size": "Some objects came back at their normal size.",
       "containers_kept": "Containers with items in them, or whose items changed since, were left in place.",
       "containers_unchecked": "Some containers couldn't be checked for items, so they were left in place.",
+      "container_items": "Some items in containers didn't come back, or came back changed.",
       // an undo or redo that left something, with no reason known
       "part_not_undone": "Part of it couldn't be undone.",
       "part_not_redone": "Part of it couldn't be redone.",
