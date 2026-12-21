@@ -88,7 +88,9 @@ internal static class PanelLayout
     public static bool BeginChildAt(UiDraw ui, UiKit k, string id, ShaperRect area)
     {
         k.At(area.X, area.Y);
-        return ui.BeginChild(id, area.Width, area.Height);
+        // side-panel-fit: no outline, so no padding (the 3-argument BeginChild is ImGui's bordered child: the look's window
+        // padding, 14 × 12 units at the display's DPI scale, moved and clipped every part); the panel's surface shows through
+        return ui.BeginChild(id, area.Width, area.Height, UiChildFlags.None, UiWindowFlags.NoBackground);
     }
 
     /// <summary>side-panel: ends <see cref="BeginChildAt"/>'s region with an item, and claims its bounds in the window.</summary>

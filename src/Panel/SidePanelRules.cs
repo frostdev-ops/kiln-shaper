@@ -55,6 +55,14 @@ internal static class SidePanelRules
     /// the middle button, F6), Kiln (F7, F8, F9) nor the game (WASD, Space, Shift, Ctrl, C, E, I, V, B, Q, X, Y, Tab, 1–6, M)
     /// uses. Alt is Shaper's strength key with the wheel, so not Alt.</summary>
     public const string DefaultKey = "F2";
+
+    /// <summary>side-panel-fit (Echo D. Void): the key that shows or hides the panel (Settings → Display → Side panel: On ·
+    /// Off, saved), on Kiln's Keys page as "Shaper: show or hide the side panel". Only in Shaper mode.</summary>
+    public const string ShowKeyId = "kiln-shaper.side_panel.show";
+
+    /// <summary>Its default: Shift with the panel's own key. Kiln matches a key's modifiers exactly (KeyBindings: F2 alone
+    /// does not fire on Shift+F2, nor Shift+F2 on F2), and nothing of Shaper's, Kiln's or the game's is on Shift+F2.</summary>
+    public const string ShowDefaultKey = "Shift+F2";
 }
 
 /// <summary>The side panel's three choices in the client settings file (kiln-shaper-client.json): on or off, which edge, and

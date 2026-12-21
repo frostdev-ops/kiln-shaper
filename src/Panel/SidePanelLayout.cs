@@ -43,9 +43,26 @@ internal readonly record struct SideTool(bool Area, int Index, bool Other)
     public bool Replace => !Area && Index == 5 && !Other;
 }
 
-/// <summary>Everything the layout depends on. Equal inputs give the same layout: the panel lays out again only when one changes.</summary>
+/// <summary>Everything the layout depends on. Equal inputs give the same layout: the panel lays out again only when one changes.
+/// <paramref name="Scale"/>: the panel's pixels per unit, the game look's (<see cref="SidePanelLayout.UnitOf"/>): Kiln draws
+/// the panel's words and its slider at it, so its boxes are laid out at it too. <paramref name="NavScale"/>: the ring's tool
+/// list's (Shaper's palette window's Ui.Scale), <paramref name="CardScale"/>: Shaper's cards' (their windows' Ui.Scale); 0:
+/// <paramref name="Scale"/>.</summary>
 internal readonly record struct SideLayoutInput(float Width, float Height, float Scale, float TextScale, SideDock Dock, bool Folded,
-    SideTab Tab, SideTool Tool, bool Clickable, int MaterialTiles, int BlueprintCount, int WordsVersion);
+    SideTab Tab, SideTool Tool, bool Clickable, int MaterialTiles, int BlueprintCount, int WordsVersion, float NavScale = 0,
+    float CardScale = 0)
+{
+    /// <summary>The input from what Kiln answers in the side window this frame: its <paramref name="uiScale"/> (the classic
+    /// look's Ui.Scale, which the ring's tool list is drawn at too), the game look's <paramref name="gameScale"/> (0: none) and
+    /// the cards' Ui.Scale when one last drew (<paramref name="cardScale"/>, 0: none yet: the game look's, Kiln's default).</summary>
+    public static SideLayoutInput InWindow(float width, float height, float uiScale, float gameScale, float cardScale, float textScale,
+        SideDock dock, bool folded, SideTab tab, SideTool tool, bool clickable, int materialTiles, int blueprintCount, int wordsVersion)
+    {
+        float unit = SidePanelLayout.UnitOf(uiScale, gameScale);
+        return new(width, height, unit, textScale, dock, folded, tab, tool, clickable, materialTiles, blueprintCount, wordsVersion, uiScale,
+            cardScale > 0 && float.IsFinite(cardScale) ? cardScale : unit);
+    }
+}
 
 /// <summary>One line of text placed in a box: its words and its top left, in pixels.</summary>
 internal readonly record struct SideLine(string Text, float X, float Y, float Width);
@@ -66,7 +83,14 @@ internal sealed class SidePanelLayout
     public required ShaperRect Window { get; init; }
     /// <summary>The space the panel may use (between the HUD above and below it, beside Shaper's cards and the ring).</summary>
     public required ShaperRect Room { get; init; }
+    /// <summary>The edge it is docked to (<see cref="DockFor"/>: the player's, but for a side with no room at all).</summary>
+    public SideDock Dock { get; init; }
+    /// <summary>How many of <see cref="Cards"/> the room keeps clear of (all but where the panel's words need more room).</summary>
+    public int CardsKept { get; init; }
+    /// <summary>Pixels per unit: the game look's, which Kiln draws the panel's words and slider at.</summary>
     public float Unit { get; init; }
+    /// <summary>The panel's Text size: the player's, or smaller where the panel's widest word would not fit whole otherwise.</summary>
+    public float TextScale { get; init; }
     public float TextSize { get; init; }
     public float SmallSize { get; init; }
     public float TitleSize { get; init; }
@@ -81,10 +105,18 @@ internal sealed class SidePanelLayout
 
     // the body (relative to its top left)
     public ShaperRect Body { get; init; }
+    /// <summary>What the body holds, in whole pixels; taller than <see cref="Body"/>: it scrolls.</summary>
     public float BodyHeight { get; init; }
+    /// <summary>The body's scrollbar width in pixels, 0 when it does not scroll; the body's parts are laid out beside it.</summary>
+    public float Scrollbar { get; init; }
+    /// <summary>The body is taller than its place and scrolls.</summary>
+    public bool Scrolls => BodyHeight > Body.Height;
     public IReadOnlyList<SideBox> Switch { get; init; } = [];
     public IReadOnlyList<SideBox> Tools { get; init; } = [];
     public float ToolIcon { get; init; }
+    /// <summary>A chosen tool tile shows the check badge in its corner: its icon fits beside it (else the tile is too narrow
+    /// and its gold outline, bar and name say it is chosen).</summary>
+    public bool ToolBadge { get; init; } = true;
     public IReadOnlyList<SideLine> OtherNote { get; init; } = [];
     public IReadOnlyList<SideLine> AreaNote { get; init; } = [];
     public IReadOnlyList<SideNumber> Numbers { get; init; } = [];
@@ -112,25 +144,53 @@ internal sealed class SidePanelLayout
     public const float TitleUnits = 15, TextUnits = 13, SmallUnits = 12;
     /// <summary>A material tile's largest side, a tool icon's largest side, in units.</summary>
     public const float MaterialUnits = 40, IconUnits = 30;
+    /// <summary>A tool icon's smallest side, in units (a tile narrower than this beside the check badge gets fewer columns).</summary>
+    public const float SmallestIconUnits = 12;
     /// <summary>A blueprint tile's width the columns are counted from, in units (a wider panel or a bigger Text size gets more
     /// columns, not bigger pictures).</summary>
     public const float BlueprintUnits = 100;
+    /// <summary>The body's scrollbar, in units (the side panel's own: Kiln's look's is 14 at the display's DPI scale).</summary>
+    public const float ScrollbarUnits = 8;
+    /// <summary>A tool icon's top in its tile, in units.</summary>
+    public const float IconTopUnits = 6;
+
+    /// <summary>The window Shaper gives Kiln for the panel: exactly the panel's surface (no frame around it).</summary>
+    public static ShaperRect WindowRect(SidePanelLayout l) => l.Window;
 
     /// <summary>The panel's measure: a text's width and height in pixels at a size in pixels.</summary>
     public delegate (float Width, float Height) Measure(string text, float size);
+
+    /// <summary>The panel's pixels per unit: the game look's scale (<c>UiGameLook.Scale.Scale</c>), which Kiln draws styled text
+    /// and its widgets at, else (no game look) the window's <paramref name="uiScale"/>. Not the side window's Ui.Scale: that
+    /// window has the classic look, whose Ui.Scale is the display's DPI rule (2 at 2560 × 1600 with Windows at 200 %), while
+    /// its words draw at the game's (1.33 there): 1.7.0 laid the panel out at the one and drew its words at the other.</summary>
+    public static float UnitOf(float uiScale, float gameScale) =>
+        float.IsFinite(gameScale) && gameScale > 0 ? gameScale : float.IsFinite(uiScale) && uiScale > 0 ? uiScale : 1;
+
+    /// <summary>The panel's measure from Kiln's (<c>UiKit.Measure</c>: pixels for a size in units, which Kiln draws at the game
+    /// look's scale): a size in pixels goes to Kiln in the panel's units, the ones it draws its words in.</summary>
+    public static Measure InUnits(Func<string, float, (float Width, float Height)> kilnMeasure, float unit) =>
+        (text, size) => kilnMeasure(text, size / Math.Max(.001f, unit));
+
+    /// <summary>The body's scrollbar in whole pixels at <paramref name="unit"/>.</summary>
+    public static float ScrollbarPixels(float unit) => Math.Max(4, MathF.Round(ScrollbarUnits * unit));
 
     /// <summary>The space beside Shaper's own HUD for a panel on <paramref name="dock"/>: under the mode badge and toast (and
     /// Kiln's top-right status box), over the hint row (and the tool strip where it is under the room), and clear of every card in its first place (the
     /// widest card, the narrow card with its material picker), the ring with its whole outer band, and the ring's tool list.
     /// <paramref name="tall"/>: up to the mode badge and toast instead, over the top-right status box's line (the panel grows up
-    /// into it only when its body would scroll otherwise: <see cref="Build(in SideLayoutInput, SideWords, IReadOnlyList{string}, string?, Measure)"/>).</summary>
-    public static ShaperRect RoomFor(float width, float height, float scale, float textScale, SideDock dock, bool tall = false)
+    /// into it only when its body would scroll otherwise: <see cref="Build(in SideLayoutInput, SideWords, IReadOnlyList{string}, string?, Measure)"/>).
+    /// <paramref name="scale"/>: the HUD's and ring's unit (the game look's, as the panel's); <paramref name="navScale"/> and
+    /// <paramref name="cardScale"/>: as <see cref="SideLayoutInput"/>'s.</summary>
+    public static ShaperRect RoomFor(float width, float height, float scale, float textScale, SideDock dock, bool tall = false,
+        float navScale = 0, float cardScale = 0, int cards = int.MaxValue)
     {
         var hud = new ShaperUiLayout(width, height, scale, textScale);
         float hu = hud.HudUnit, gap = Gap * hu, margin = Margin * hu;
         float top = (tall ? hud.BadgeZone.Bottom : Math.Max(hud.BadgeZone.Bottom, ShaperPanel.TopRightHudBottom * hu)) + gap;
-        var obstacles = Obstacles(width, height, scale, textScale).ToArray();
-        float inner = dock == SideDock.Right ? obstacles.Max(o => o.Right) : obstacles.Min(o => o.X);
+        float inner = dock == SideDock.Right ? float.MinValue : float.MaxValue;
+        foreach (var o in Obstacles(width, height, scale, textScale, navScale, cardScale, cards))
+            inner = dock == SideDock.Right ? Math.Max(inner, o.Right) : Math.Min(inner, o.X);
         float x0 = dock == SideDock.Right ? inner + gap : margin;
         float x1 = dock == SideDock.Right ? width - margin : inner - gap;
         // the hint row spans the screen; the tool strip is centred, so it limits the room only where it is under it
@@ -140,84 +200,184 @@ internal sealed class SidePanelLayout
     }
 
     /// <summary>What the panel must never cover, in pixels: the ring's whole envelope (every outer band), the ring's tool list
-    /// beside it, and Shaper's cards and material picker in their first places.</summary>
-    public static IEnumerable<ShaperRect> Obstacles(float width, float height, float scale, float textScale)
+    /// beside it, and Shaper's cards and material picker in their first places (the first <paramref name="cards"/> of
+    /// <see cref="Cards"/>), each at the scale its window draws at.</summary>
+    public static IEnumerable<ShaperRect> Obstacles(float width, float height, float scale, float textScale, float navScale = 0,
+        float cardScale = 0, int cards = int.MaxValue)
     {
         var hud = new ShaperUiLayout(width, height, scale, textScale);
         yield return hud.Menu;
-        yield return PanelChromeLayout.Navigation(width, height, scale);
-        foreach (var (w, h, flyout) in Cards)
+        yield return PanelChromeLayout.Navigation(width, height, navScale > 0 ? navScale : scale);
+        float cs = cardScale > 0 ? cardScale : scale;
+        for (int i = 0; i < Cards.Length && i < cards; i++)
         {
-            var c = PanelChromeLayout.Options(width, height, scale, w, h, flyout);
+            var (w, h, flyout) = Cards[i];
+            var c = PanelChromeLayout.Options(width, height, cs, w, h, flyout);
             yield return c.Card;
             if (flyout) yield return c.Flyout;
         }
     }
 
-    /// <summary>The cards' first sizes: the narrow card (488) with its material picker, and the wide ones (Settings 940,
-    /// Blueprints 900, the admin cards 640).</summary>
+    /// <summary>The cards' first sizes: the narrow card (488) with its material picker, and the wide ones (the admin cards
+    /// 640, Blueprints 900, Settings 940). In the order the panel keeps clear of them: only where even its narrowest (its words
+    /// whole at Shaper's smallest Text size) is wider than the room beside them all (1280 × 720 at Kiln size 1.5) does it
+    /// cover the first places of the widest ones, the widest first, rather than break a word (a player moves a card where they
+    /// like). Never the ring, its tool list or the HUD.</summary>
     public static readonly (float Width, float Height, bool Flyout)[] Cards =
     [
-        (488, 576, true), (488, 576, false), (940, 576, false), (900, 576, false), (640, 576, false), (488, 440, false),
+        (488, 576, true), (488, 576, false), (488, 440, false), (640, 576, false), (900, 576, false), (940, 576, false),
     ];
+
+    /// <summary>How many of <see cref="Cards"/> (from the first) the panel keeps clear of when it needs <paramref name="need"/>
+    /// pixels: all of them where the room beside them is that wide.</summary>
+    internal static int CardsToKeep(in SideLayoutInput input, SideDock dock, float textScale, float need)
+    {
+        // the most cards with room enough; with room enough for none, the most cards that still give the widest room
+        float widest = -1;
+        int best = Cards.Length;
+        for (int keep = Cards.Length; keep >= 0; keep--)
+        {
+            float w = RoomFor(input.Width, input.Height, input.Scale, textScale, dock, false, input.NavScale, input.CardScale, keep).Width;
+            if (w >= need) return keep;
+            if (w > widest + .5f) (widest, best) = (w, keep);
+        }
+        return best;
+    }
 
     public static SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
         Measure measure)
     {
-        var best = Fit(input, words, blueprintNames, otherLine, measure, tall: false);
-        if (input.Folded || !Scrolls(best)) return best;
+        var dock = DockFor(input, words, measure);
+        float ts = TextScaleFor(input, dock, words, measure);
+        int cards = CardsToKeep(input, dock, ts, NeedOf(input, words, ts, measure));
+        var best = Fit(input, dock, ts, cards, words, blueprintNames, otherLine, measure, tall: false);
+        if (input.Folded || !best.Scrolls) return best;
         // Still taller than its room (1280 × 720, a big Text size): the panel grows up from where it sits, over the top-right
         // status box's line as far as the mode badge and toast, before its body scrolls.
-        var tall = Fit(input, words, blueprintNames, otherLine, measure, tall: true);
+        var tall = Fit(input, dock, ts, cards, words, blueprintNames, otherLine, measure, tall: true);
         return Overflow(tall) < Overflow(best) - .5f ? tall : best;
     }
 
     private static float Overflow(SidePanelLayout l) => Math.Max(0, l.BodyHeight - l.Body.Height);
-    private static bool Scrolls(SidePanelLayout l) => l.BodyHeight > l.Body.Height + .5f;
 
-    private static SidePanelLayout Fit(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
-        Measure measure, bool tall)
+    /// <summary>The panel's Text size: the player's, or (only where the panel's widest word would not fit whole even as wide as
+    /// its room) a step of 0.1 smaller at a time, down to Shaper's smallest. A word is never broken in the middle while a
+    /// smaller size fits it (only a player's own long name, a blueprint's, may be).</summary>
+    internal static float TextScaleFor(in SideLayoutInput input, SideDock dock, SideWords words, Measure measure)
     {
-        var narrow = Build(input, words, blueprintNames, otherLine, measure, wide: false, tall);
-        if (input.Folded || !Scrolls(narrow) || narrow.Room.Width <= narrow.Window.Width + 1) return narrow;
+        float want = ShaperTextScale.Of(input.TextScale);
+        if (input.Folded) return want;
+        float u = UnitIn(input);
+        for (float ts = want; ts > ShaperTextScale.Min + .001f; ts = Math.Max(ShaperTextScale.Min, MathF.Round(ts * 10 - 1) / 10))
+            if (NeedWidth(words, ts, u, measure) <= RoomFor(input.Width, input.Height, input.Scale, ts, dock, false, input.NavScale, input.CardScale).Width + .5f)
+                return ts;
+        return ShaperTextScale.Min;
+    }
+
+    /// <summary>The edge the panel docks to: the player's, unless that side has no room for the panel's words even at Shaper's
+    /// smallest Text size and beside no card (the ring's tool list fills the left of a 1280 × 720 screen at Kiln size 1.5)
+    /// while the other side has: then the other, on this screen only (the setting stays the player's).</summary>
+    internal static SideDock DockFor(in SideLayoutInput input, SideWords words, Measure measure)
+    {
+        float need = NeedOf(input, words, ShaperTextScale.Min, measure);
+        var other = input.Dock == SideDock.Right ? SideDock.Left : SideDock.Right;
+        return Widest(input, input.Dock) < need && Widest(input, other) >= need ? other : input.Dock;
+    }
+
+    /// <summary>The room on <paramref name="dock"/>'s side beside no card, at Shaper's smallest Text size.</summary>
+    private static float Widest(in SideLayoutInput input, SideDock dock) =>
+        RoomFor(input.Width, input.Height, input.Scale, ShaperTextScale.Min, dock, false, input.NavScale, input.CardScale, 0).Width;
+
+    /// <summary>The width the panel needs at Text size <paramref name="ts"/>: its words whole (<see cref="NeedWidth"/>), or
+    /// folded, its edge tab's icon and label.</summary>
+    private static float NeedOf(in SideLayoutInput input, SideWords words, float ts, Measure measure)
+    {
+        float u = UnitIn(input);
+        if (!input.Folded) return NeedWidth(words, ts, u, measure);
+        float label = 0, small = SmallUnits * ts * u;
+        foreach (string word in words.Tab.Split(' ', StringSplitOptions.RemoveEmptyEntries)) label = Math.Max(label, measure(word, small).Width);
+        return MathF.Ceiling(Math.Max(IconUnits * u * ShaperTextScale.Grow(ts), label) + 2 * Pad * u);
+    }
+
+    private static float UnitIn(in SideLayoutInput input) => Math.Max(.001f, float.IsFinite(input.Scale) && input.Scale > 0 ? input.Scale : 1);
+
+    /// <summary>The panel width, in pixels, that holds every word of its own labels whole at Text size <paramref name="ts"/>:
+    /// the tabs beside the fold button, the Brush | Area switch, the tools in their fewest columns, the number labels' column,
+    /// the buttons, the notes and the footer, with the body's scrollbar beside them. Every page's words, so the panel keeps its
+    /// width when the tool changes.</summary>
+    internal static float NeedWidth(SideWords words, float ts, float u, Measure measure)
+    {
+        float title = TitleUnits * ts * u, text = TextUnits * ts * u, small = SmallUnits * ts * u, pad = Pad * u, space = Space * u;
+        float Word(float size, params string[] labels)
+        {
+            float most = 0;
+            foreach (string label in labels)
+                foreach (string word in label.Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                    most = Math.Max(most, measure(word, size).Width);
+            return most;
+        }
+        float fold = Line(title, measure) + 8 * u;
+        float header = 2 * (Word(title, words.Terrain, words.Blueprints) + 2 * space) + 2 * space + fold;
+        float body = 2 * (Word(small, words.Brush, words.Area) + 2 * space) + space;
+        body = Math.Max(body, 3 * (Word(small, [.. words.BrushNames]) + 2 * space) + 2 * space);
+        body = Math.Max(body, 2 * (Word(small, [.. words.AreaNames]) + 2 * space) + space);
+        body = Math.Max(body, Word(text, words.Size, words.Strength, words.Level, words.Cells) / LabelShare);
+        body = Math.Max(body, 2 * (Word(small, words.MoreMaterials, words.Eyedropper) + 2 * space) + space);
+        body = Math.Max(body, Word(small, words.Eyedropper, words.OpenBlueprints, words.AllBlueprints) + 4 * space);
+        body = Math.Max(body, Word(text, words.Material, words.ChangeInto, words.AreaNote, words.BlueprintsEmpty, words.AreaHint, words.BrushHint));
+        float footer = Math.Max(2 * (Word(small, words.Undo, words.Redo) + 2 * space) + space,
+            Word(small, words.BrushHint, words.AreaHint, words.UseKey, words.BackKey));
+        return 2 * pad + Math.Max(header, Math.Max(body + ScrollbarPixels(u) + space, footer)) + 1;
+    }
+
+    /// <summary>The number labels' column: at most this share of the body's width.</summary>
+    private const float LabelShare = .36f;
+
+    private static SidePanelLayout Fit(in SideLayoutInput input, SideDock dock, float ts, int cards, SideWords words,
+        IReadOnlyList<string> blueprintNames, string? otherLine, Measure measure, bool tall)
+    {
+        var narrow = Build(input, dock, ts, cards, words, blueprintNames, otherLine, measure, wide: false, tall);
+        if (input.Folded || !narrow.Scrolls || narrow.Room.Width <= narrow.Window.Width + 1) return narrow;
         // Taller than its room: where the room is wider (beside the ring at 1920 × 1080), lay the tools and materials out in
         // single rows instead of scrolling.
-        var wide = Build(input, words, blueprintNames, otherLine, measure, wide: true, tall);
+        var wide = Build(input, dock, ts, cards, words, blueprintNames, otherLine, measure, wide: true, tall);
         return Overflow(wide) < Overflow(narrow) ? wide : narrow;
     }
 
-    private static SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
-        Measure measure, bool wide, bool tall)
+    private static SidePanelLayout Build(in SideLayoutInput input, SideDock dock, float ts, int cards, SideWords words,
+        IReadOnlyList<string> blueprintNames, string? otherLine, Measure measure, bool wide, bool tall)
     {
-        float u = Math.Max(.001f, float.IsFinite(input.Scale) && input.Scale > 0 ? input.Scale : 1);
-        float ts = ShaperTextScale.Of(input.TextScale), grow = ShaperTextScale.Grow(ts);
+        float u = UnitIn(input), grow = ShaperTextScale.Grow(ts);
         float title = TitleUnits * ts * u, text = TextUnits * ts * u, small = SmallUnits * ts * u;
-        var room = RoomFor(input.Width, input.Height, input.Scale, ts, input.Dock, tall);
-        float pad = Pad * u, space = Space * u;
+        var room = RoomFor(input.Width, input.Height, input.Scale, ts, dock, tall, input.NavScale, input.CardScale, cards);
+        float pad = Pad * u, space = Space * u, bar = ScrollbarPixels(u);
+        // the window in whole pixels inside its room: Kiln places and clips windows on whole pixels
+        float rx0 = MathF.Ceiling(room.X), rx1 = MathF.Floor(room.Right), ry0 = MathF.Ceiling(room.Y), ry1 = MathF.Floor(room.Bottom);
+        float roomW = Math.Max(0, rx1 - rx0), roomH = Math.Max(0, ry1 - ry0);
 
         if (input.Folded)
         {
             float tabIcon = IconUnits * u * grow;
-            float labelWidth = Math.Max(tabIcon, Math.Min(room.Width - 2 * pad, 96 * u * grow));
+            float labelWidth = Math.Max(tabIcon, Math.Min(roomW - 2 * pad, 96 * u * grow));
             var label = Wrap(words.Tab, small, labelWidth, measure);
             float lw = label.Max(l => measure(l, small).Width);
-            float w = Math.Min(room.Width, Math.Max(tabIcon, lw) + 2 * pad);
-            float h = pad + tabIcon + space + label.Count * Line(small, measure) + pad;
-            float x = input.Dock == SideDock.Right ? room.Right - w : room.X;
-            float y = room.Y + Math.Max(0, (room.Height - h) / 2);
-            var tabWindow = new ShaperRect(x, y, w, Math.Min(h, room.Height));
+            float w = Math.Min(roomW, MathF.Ceiling(Math.Max(tabIcon, lw) + 2 * pad));
+            float h = MathF.Ceiling(pad + tabIcon + space + label.Count * Line(small, measure) + pad);
+            float x = dock == SideDock.Right ? rx1 - w : rx0;
+            float y = ry0 + MathF.Floor(Math.Max(0, (roomH - h) / 2));
+            var tabWindow = new ShaperRect(x, y, w, Math.Min(h, roomH));
             float ly = y + pad + tabIcon + space;
             return new()
             {
-                Input = input, Window = tabWindow, Room = room, Unit = u, TextSize = text, SmallSize = small, TitleSize = title,
+                Input = input, Dock = dock, Window = tabWindow, Room = room, CardsKept = cards, Unit = u, TextScale = ts, TextSize = text, SmallSize = small, TitleSize = title,
                 TabIcon = new(x + (w - tabIcon) / 2, y + pad, tabIcon, tabIcon),
                 TabLabel = Lines(label, x + w / 2, ly, small, measure, centre: true),
             };
         }
 
-        float width = Math.Min(room.Width, (wide ? WideUnits : PreferredUnits) * u * grow);
+        float width = MathF.Floor(Math.Min(roomW, Math.Max(NeedWidth(words, ts, u, measure), (wide ? WideUnits : PreferredUnits) * u * grow)));
         float inner = width - 2 * pad;
-        float x0 = input.Dock == SideDock.Right ? room.Right - width : room.X;
+        float x0 = dock == SideDock.Right ? rx1 - width : rx0;
 
         // ---- header: the two tabs and the fold button
         float fold = Line(title, measure) + 8 * u;
@@ -231,7 +391,7 @@ internal sealed class SidePanelLayout
         for (int i = 0; i < 2; i++)
         {
             var box = new ShaperRect(x0 + pad + i * (half + space), 0, half, tabHeight);
-            tabs.Add(new(box, Lines(tabLines[i], box.X + box.Width / 2, 0, title, measure, centre: true), i == 0 ? "##side.tab.terrain" : "##side.tab.blueprints"));
+            tabs.Add(new(box, Lines(tabLines[i], box.X + box.Width / 2, 4 * u, title, measure, centre: true), i == 0 ? "##side.tab.terrain" : "##side.tab.blueprints"));
         }
 
         // ---- footer: undo and redo, then the hints and the key line (relative to the footer's top)
@@ -245,75 +405,36 @@ internal sealed class SidePanelLayout
         var hintLines = hint.Length == 0 ? new List<string>() : Wrap(hint, small, inner, measure);
         var keyLines = Wrap(input.Clickable ? words.BackKey : words.UseKey, small, inner, measure);
 
-        // ---- body (relative to its top left)
-        // the number rows' labels share one column (the page's widest label, at most about a third of the row)
-        string[] numberLabels = !input.Tool.Picked ? [] : !input.Tool.Area ? [words.Size, words.Strength]
-            : input.Tool.Index switch { 0 => [words.Strength], 1 => [words.Level, words.Strength], _ => [words.Cells] };
-        float labelColumn = numberLabels.Length == 0 ? 0 : numberLabels.Max(t => measure(t, text).Width);
-        var body = new BodyBuilder(inner, u, space, text, small, measure, Math.Min(labelColumn, inner * .36f));
-        IReadOnlyList<SideBox> switches = [], tools = [], blueprintTiles = [];
-        IReadOnlyList<SideLine> otherNote = [], areaNote = [], materialHeading = [], empty = [];
-        var numbers = new List<SideNumber>();
-        IReadOnlyList<ShaperRect> materials = [];
-        SideBox? more = null, eyedropper = null, blueprintsButton = null;
-        float icon = Math.Min(IconUnits * u * grow, inner / 3 - 2 * pad);
-        if (input.Tab == SideTab.Terrain)
-        {
-            switches = body.Chips([words.Brush, words.Area], ["##side.brush", "##side.area"]);
-            if (input.Tool.Other && otherLine is not null) otherNote = body.Note(otherLine);
-            var names = input.Tool.Area ? words.AreaNames : words.BrushNames;
-            tools = body.Tiles(names, input.Tool.Area ? "##side.area." : "##side.brush.", icon);
-            if (input.Tool.Picked)
-            {
-                if (input.Tool.Area)
-                {
-                    areaNote = body.Note(words.AreaNote);
-                    if (input.Tool.Index == 1) numbers.Add(body.Number(words.Level, "level"));
-                    if (input.Tool.Index is 2 or 3) numbers.Add(body.Number(words.Cells, "cells"));
-                    if (input.Tool.Index is 0 or 1) numbers.Add(body.Number(words.Strength, "strength"));
-                }
-                else
-                {
-                    numbers.Add(body.Number(words.Size, "size"));
-                    numbers.Add(body.Number(words.Strength, "strength"));
-                    if (input.Tool.Materials)
-                    {
-                        materialHeading = body.Note(input.Tool.Replace ? words.ChangeInto : words.Material);
-                        materials = body.Materials(Math.Clamp(input.MaterialTiles, 0, 8), MaterialUnits * u);
-                        (more, eyedropper) = body.Buttons(words.MoreMaterials, "##side.more", words.Eyedropper, "##side.eyedropper");
-                    }
-                    else eyedropper = body.Button(words.Eyedropper, "##side.eyedropper");
-                }
-            }
-        }
-        else
-        {
-            if (blueprintNames.Count == 0) empty = body.Note(words.BlueprintsEmpty);
-            else blueprintTiles = body.Blueprints(blueprintNames, BlueprintUnits * u);
-            blueprintsButton = body.Button(blueprintNames.Count == 0 ? words.OpenBlueprints : words.AllBlueprints, "##side.blueprints.card");
-        }
+        // ---- body (relative to its top left), first as wide as the panel's inside
+        float bx0 = MathF.Round(x0 + pad), bodyWidth = MathF.Round(x0 + pad + inner) - bx0;
+        var body = BuildBody(input, words, blueprintNames, otherLine, measure, bodyWidth, u, space, text, small, pad, grow, null);
 
         // ---- heights: the body takes what the header and footer leave; when that is short, the hints scroll with the body
         float lineSmall = Line(small, measure);
         float footerFixed = pad + buttonHeight + space + keyLines.Count * lineSmall + pad;
         float footerHints = hintLines.Count == 0 ? 0 : space + hintLines.Count * lineSmall;
         float headerHeight = pad + tabHeight + space;
-        float want = headerHeight + body.Height + footerFixed + footerHints;
         bool hintsInBody = false;
-        if (want > room.Height && footerHints > 0 && room.Height - headerHeight - footerFixed - footerHints < Math.Min(body.Height, 160 * u))
+        if (headerHeight + body.Height + footerFixed + footerHints > roomH && footerHints > 0 && roomH - headerHeight - footerFixed - footerHints < Math.Min(body.Height, 160 * u))
         {
             hintsInBody = true;
-            want -= footerHints;
             footerHints = 0;
+            body = BuildBody(input, words, blueprintNames, otherLine, measure, bodyWidth, u, space, text, small, pad, grow, hint);
         }
-        IReadOnlyList<SideLine> bodyHints = hintsInBody ? body.Note(hint) : [];
-        if (hintsInBody) want = headerHeight + body.Height + footerFixed;
-        float height = Math.Min(want, room.Height);
+        // whole pixels: the header and footer rounded up, the body as tall as it claims (or what is left of the room)
+        float headerPixels = Claim(headerHeight), footerPixels = Claim(footerFixed + footerHints);
+        float height = Math.Min(headerPixels + Claim(body.Height) + footerPixels, roomH);
         // centred in its room; in the tall room it keeps its bottom and grows up only as far as it needs
-        float y0 = tall ? room.Bottom - height : room.Y + Math.Max(0, (room.Height - height) / 2);
+        float y0 = tall ? ry1 - height : ry0 + MathF.Floor(Math.Max(0, (roomH - height) / 2));
         var window = new ShaperRect(x0, y0, width, height);
-        float bodyTop = y0 + headerHeight, footerTop = y0 + height - footerFixed - footerHints;
-        var bodyRect = new ShaperRect(x0 + pad, bodyTop, inner, Math.Max(0, footerTop - bodyTop));
+        float bodyTop = y0 + headerPixels, footerTop = y0 + height - footerPixels;
+        var bodyRect = new ShaperRect(bx0, bodyTop, bodyWidth, Math.Max(0, footerTop - bodyTop));
+        // Taller than its place: the body scrolls (Kiln's child region shows its scrollbar once what it holds is taller), so its
+        // parts are laid out again beside the scrollbar, never under it.
+        bool scrolls = Claim(body.Height) > bodyRect.Height;
+        if (scrolls)
+            body = BuildBody(input, words, blueprintNames, otherLine, measure, Math.Max(1, bodyWidth - bar - space), u, space, text, small, pad, grow,
+                hintsInBody ? hint : null);
 
         // place the header and footer on the window
         tabs = tabs.Select(t => Moved(t, 0, y0 + pad)).ToList();
@@ -326,13 +447,80 @@ internal sealed class SidePanelLayout
         var keyLine = Lines(keyLines, x0 + pad, hy, small, measure);
         return new()
         {
-            Input = input, Window = window, Room = room, Unit = u, TextSize = text, SmallSize = small, TitleSize = title,
-            Tabs = tabs, FoldButton = foldRect, Body = bodyRect, BodyHeight = body.Height,
-            Switch = switches, Tools = tools, ToolIcon = icon, OtherNote = otherNote, AreaNote = areaNote, Numbers = numbers,
-            MaterialHeading = materialHeading, MaterialTiles = materials, MoreMaterials = more, Eyedropper = eyedropper,
-            BlueprintTiles = blueprintTiles, BlueprintsEmpty = empty, BlueprintsButton = blueprintsButton, BodyHints = bodyHints,
+            Input = input, Dock = dock, Window = window, Room = room, CardsKept = cards, Unit = u, TextScale = ts, TextSize = text, SmallSize = small, TitleSize = title,
+            Tabs = tabs, FoldButton = foldRect, Body = bodyRect, BodyHeight = Claim(body.Height), Scrollbar = scrolls ? bar : 0,
+            Switch = body.Switch, Tools = body.Tools, ToolIcon = body.Icon, ToolBadge = body.Badge, OtherNote = body.OtherNote, AreaNote = body.AreaNote, Numbers = body.Numbers,
+            MaterialHeading = body.MaterialHeading, MaterialTiles = body.Materials, MoreMaterials = body.More, Eyedropper = body.Eyedropper,
+            BlueprintTiles = body.BlueprintTiles, BlueprintsEmpty = body.Empty, BlueprintsButton = body.BlueprintsButton, BodyHints = body.Hints,
             Footer = new(x0, footerTop, width, y0 + height - footerTop), Undo = undo, Redo = redo, Hints = hints, KeyLine = keyLine,
         };
+    }
+
+    /// <summary>The height the body claims in its child region, in whole pixels (what Kiln's region compares with its own
+    /// height to show its scrollbar).</summary>
+    private static float Claim(float height) => MathF.Ceiling(height - .01f);
+
+    /// <summary>The body's parts at <paramref name="width"/> pixels (relative to its top left); <paramref name="hints"/>: the
+    /// footer's hints when they scroll with the body.</summary>
+    private static BodyParts BuildBody(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
+        Measure measure, float width, float u, float space, float text, float small, float pad, float grow, string? hints)
+    {
+        // the number rows' labels share one column (the page's widest label, at most about a third of the row)
+        string[] numberLabels = !input.Tool.Picked ? [] : !input.Tool.Area ? [words.Size, words.Strength]
+            : input.Tool.Index switch { 0 => [words.Strength], 1 => [words.Level, words.Strength], _ => [words.Cells] };
+        float labelColumn = numberLabels.Length == 0 ? 0 : numberLabels.Max(t => measure(t, text).Width);
+        var body = new BodyBuilder(width, u, space, text, small, measure, Math.Min(labelColumn, width * LabelShare));
+        var parts = new BodyParts();
+        float icon = Math.Min(IconUnits * u * grow, width / 3 - 2 * pad);
+        if (input.Tab == SideTab.Terrain)
+        {
+            parts.Switch = body.Chips([words.Brush, words.Area], ["##side.brush", "##side.area"]);
+            if (input.Tool.Other && otherLine is not null) parts.OtherNote = body.Note(otherLine);
+            var names = input.Tool.Area ? words.AreaNames : words.BrushNames;
+            (parts.Tools, parts.Icon, parts.Badge) = body.Tiles(names, input.Tool.Area ? "##side.area." : "##side.brush.", icon);
+            if (input.Tool.Picked)
+            {
+                if (input.Tool.Area)
+                {
+                    parts.AreaNote = body.Note(words.AreaNote);
+                    if (input.Tool.Index == 1) parts.Numbers.Add(body.Number(words.Level, "level"));
+                    if (input.Tool.Index is 2 or 3) parts.Numbers.Add(body.Number(words.Cells, "cells"));
+                    if (input.Tool.Index is 0 or 1) parts.Numbers.Add(body.Number(words.Strength, "strength"));
+                }
+                else
+                {
+                    parts.Numbers.Add(body.Number(words.Size, "size"));
+                    parts.Numbers.Add(body.Number(words.Strength, "strength"));
+                    if (input.Tool.Materials)
+                    {
+                        parts.MaterialHeading = body.Note(input.Tool.Replace ? words.ChangeInto : words.Material);
+                        parts.Materials = body.Materials(Math.Clamp(input.MaterialTiles, 0, 8), MaterialUnits * u);
+                        (parts.More, parts.Eyedropper) = body.Buttons(words.MoreMaterials, "##side.more", words.Eyedropper, "##side.eyedropper");
+                    }
+                    else parts.Eyedropper = body.Button(words.Eyedropper, "##side.eyedropper");
+                }
+            }
+        }
+        else
+        {
+            if (blueprintNames.Count == 0) parts.Empty = body.Note(words.BlueprintsEmpty);
+            else parts.BlueprintTiles = body.Blueprints(blueprintNames, BlueprintUnits * u);
+            parts.BlueprintsButton = body.Button(blueprintNames.Count == 0 ? words.OpenBlueprints : words.AllBlueprints, "##side.blueprints.card");
+        }
+        if (hints is not null) parts.Hints = body.Note(hints);
+        parts.Height = body.Height;
+        return parts;
+    }
+
+    private sealed class BodyParts
+    {
+        public IReadOnlyList<SideBox> Switch = [], Tools = [], BlueprintTiles = [];
+        public IReadOnlyList<SideLine> OtherNote = [], AreaNote = [], MaterialHeading = [], Empty = [], Hints = [];
+        public readonly List<SideNumber> Numbers = [];
+        public IReadOnlyList<ShaperRect> Materials = [];
+        public SideBox? More, Eyedropper, BlueprintsButton;
+        public float Icon, Height;
+        public bool Badge = true;
     }
 
     /// <summary>Every text line the layout places, with the width it may take (for the tests' "nothing is cut" check).</summary>
@@ -342,8 +530,9 @@ internal sealed class SidePanelLayout
         foreach (var b in Tabs.Concat(Switch).Concat(Tools).Concat(BlueprintTiles)) foreach (var l in b.Lines) yield return (l, b.Box.Width);
         foreach (var b in new[] { MoreMaterials, Eyedropper, BlueprintsButton, Undo, Redo })
             if (b is not null) foreach (var l in b.Lines) yield return (l, b.Box.Width);
-        foreach (var l in OtherNote.Concat(AreaNote).Concat(MaterialHeading).Concat(BlueprintsEmpty).Concat(BodyHints)) yield return (l, Body.Width);
-        foreach (var n in Numbers) foreach (var l in n.Label) yield return (l, Body.Width);
+        float body = Body.Width - (Scrolls ? Scrollbar : 0);
+        foreach (var l in OtherNote.Concat(AreaNote).Concat(MaterialHeading).Concat(BlueprintsEmpty).Concat(BodyHints)) yield return (l, body);
+        foreach (var n in Numbers) foreach (var l in n.Label) yield return (l, body);
         foreach (var l in Hints.Concat(KeyLine)) yield return (l, Window.Width - 2 * Pad * Unit);
     }
 
@@ -417,16 +606,21 @@ internal sealed class SidePanelLayout
             return boxes;
         }
 
-        public IReadOnlyList<SideBox> Tiles(IReadOnlyList<string> names, string id, float icon)
+        /// <summary>The tool tiles: an icon over each name. The icon stays clear of a selected tile's check badge (in its top
+        /// right corner): it is as big as <paramref name="largest"/> or as the tile leaves beside the badge, whichever is less;
+        /// a tile too narrow for even a small icon beside the badge shows no badge.</summary>
+        public (IReadOnlyList<SideBox> Tiles, float Icon, bool Badge) Tiles(IReadOnlyList<string> names, string id, float largest)
         {
-            // one row when every word of every name fits its tile whole; else two rows (2 or 3 columns)
+            // one row when every word of every name fits its tile whole and the icon keeps its size; else two rows (2 or 3 columns)
             int columns = names.Count;
-            float one = (width - space * (columns - 1)) / columns - 2 * space;
+            float one = (width - space * (columns - 1)) / columns;
             foreach (string n in names)
                 foreach (string word in n.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                    if (measure(word, small).Width > one) columns = names.Count == 4 ? 2 : 3;
-            if (one < icon + 2 * space) columns = names.Count == 4 ? 2 : 3;
+                    if (measure(word, small).Width > one - 2 * space) columns = names.Count == 4 ? 2 : 3;
+            if (one - 2 * BesideBadge(one) < largest - .5f) columns = names.Count == 4 ? 2 : 3;
             float w = (width - space * (columns - 1)) / columns, lh = Line(small, measure);
+            bool badge = w - 2 * BesideBadge(w) >= SmallestIconUnits * u - .01f;
+            float icon = Math.Max(0, Math.Min(largest, badge ? w - 2 * BesideBadge(w) : w - 2 * space));
             var lines = names.Select(n => Wrap(n, small, w - 2 * space, measure)).ToArray();
             var boxes = new SideBox[names.Count];
             float y = Next;
@@ -435,17 +629,21 @@ internal sealed class SidePanelLayout
                 int first = row * columns, last = Math.Min(names.Count, first + columns);
                 int most = 1;
                 for (int i = first; i < last; i++) most = Math.Max(most, lines[i].Count);
-                float h = 6 * u + icon + 3 * u + most * lh + 6 * u;
+                float h = IconTopUnits * u + icon + 3 * u + most * lh + 6 * u;
                 for (int i = first; i < last; i++)
                 {
                     var box = new ShaperRect((i - first) * (w + space), y, w, h);
-                    boxes[i] = new(box, Lines(lines[i], box.X + w / 2, y + 6 * u + icon + 3 * u, small, measure, centre: true), id + i);
+                    boxes[i] = new(box, Lines(lines[i], box.X + w / 2, y + IconTopUnits * u + icon + 3 * u, small, measure, centre: true), id + i);
                 }
                 y += h + space;
             }
             Height = y - space;
-            return boxes;
+            return (boxes, icon, badge);
         }
+
+        /// <summary>How far from a tile's right edge its check badge reaches, and a unit's gap (so a centred icon keeps that far
+        /// from both edges).</summary>
+        private float BesideBadge(float tileWidth) => tileWidth - FeelDraw.BadgeRect(tileWidth, 0, u).X0 + u;
 
         public IReadOnlyList<SideLine> Note(string words)
         {

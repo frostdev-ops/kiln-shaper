@@ -16,7 +16,11 @@ public sealed partial class ShaperPanel
 {
     private UiWindow? sideView, sideInput;
     private readonly UiKit sideKit = new();
-    private KeyBinding? sideKey;
+    private KeyBinding? sideKey, sideShowKey;
+    private UiTheme? sideTheme;
+    private bool sideThemeTried, sideShowKeyEnabled;
+    // the cards' Ui.Scale when one last drew (0: none yet): the panel keeps clear of the cards where they really are
+    private float sideCardScale;
     private bool sideKeyTried, sideSettingsRead, sideOn = true, sideFolded, sideFocus;
     private SideDock sideDock;
     private SideTab sideTab;
@@ -87,6 +91,8 @@ public sealed partial class ShaperPanel
         // Kiln objects are written only on a change and read at most once a second (ReadSideWords), never every tick.
         bool keyEnabled = modeOn && sideOn;
         if (sideKey is not null && keyEnabled != sideKeyEnabled) { sideKey.Enabled = keyEnabled; sideKeyEnabled = keyEnabled; }
+        // the show or hide key: in Shaper mode, the panel on or off (outside it the key is the game's and other mods')
+        if (sideShowKey is not null && modeOn != sideShowKeyEnabled) { sideShowKey.Enabled = modeOn; sideShowKeyEnabled = modeOn; }
         sideState = SidePanelRules.Decide(new(modeOn, sideOn, session.Grant.CanUse, (SideMenuOpen ?? MenuOpen)(), sideFolded, cardOpen, ring, sideFocus));
         bool shown = sideState.Show != SideShow.Hidden;
         if (shown)
@@ -105,8 +111,9 @@ public sealed partial class ShaperPanel
         {
             // Two windows with one drawing: a picture that never takes input while the player plays, and a clickable copy shown
             // instead only while the pointer is free for it (SidePanelRules). Options are fixed when a window is made.
-            sideView = Ui.Window("Shaper side panel", ui => DrawSide(ui, false), SideOptions(false));
-            sideInput = Ui.Window("Shaper side panel (in use)", ui => DrawSide(ui, true), SideOptions(true));
+            EnsureSideTheme();
+            sideView = Ui.Window("Shaper side panel", ui => DrawSide(ui, false), SideOptions(false, sideTheme));
+            sideInput = Ui.Window("Shaper side panel (in use)", ui => DrawSide(ui, true), SideOptions(true, sideTheme));
             sideGiven = null;
             sideViewOpen = sideInputOpen = false;
         }
@@ -121,11 +128,34 @@ public sealed partial class ShaperPanel
         if (sideInput is not null && sideInputOpen != use) { sideInput.Open = sideInputOpen = use; if (use) sideGiven = null; }
     }
 
-    private static UiWindowOptions SideOptions(bool interactive) => new()
+    /// <summary>The side windows: no title bar, no background, the classic look inside (its Ui.Scale is what Kiln places the
+    /// window with), and <paramref name="theme"/>: the window itself without a frame or padding (<see cref="SideThemeSpec"/>).</summary>
+    internal static UiWindowOptions SideOptions(bool interactive, UiTheme? theme) => new()
     {
         Interactive = interactive, Backdrop = false, TitleBar = false, ClassicLook = true, BackgroundAlpha = 0, StartOpen = false,
-        Width = 300, Height = 400, PlacementId = interactive ? "kiln-shaper.side.use" : "kiln-shaper.side.view",
+        Width = 300, Height = 400, PlacementId = interactive ? "kiln-shaper.side.use" : "kiln-shaper.side.view", Theme = theme,
     };
+
+    /// <summary>side-panel-fit: the side windows' own look. 1.7.0's windows had the classic game look: a gold 1-pixel border
+    /// (drawn 8 units outside the panel, where Shaper put the window's edge) and a padding of 14 × 12 units at the display's DPI
+    /// scale (half of it clipped the panel's edges). The window is now exactly the panel's surface, which Shaper draws: no
+    /// border, no padding, no background. Kiln 33.7 has no colour for ImGui's resize grip (UiColorSlot), so the grip in the
+    /// window's corner stays the look's, under the panel's surface (85 % to fully opaque).</summary>
+    internal static UiThemeSpec SideThemeSpec() => new()
+    {
+        Base = UiStyle.Game,
+        Colors = { [UiColorSlot.Border] = new Color(0, 0, 0, 0), [UiColorSlot.WindowBg] = new Color(0, 0, 0, 0) },
+        Vars = { [UiStyleVar.WindowPadding] = (0, 0), [UiStyleVar.WindowBorderSize] = (0, 0) },
+        Background = 0,
+    };
+
+    private void EnsureSideTheme()
+    {
+        if (sideThemeTried) return;
+        sideThemeTried = true;
+        try { sideTheme = Ui.Themes.Define("side-panel", SideThemeSpec()); }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException) { sideTheme = null; }
+    }
 
     private void ReadSideSettings()
     {
@@ -146,6 +176,27 @@ public sealed partial class ShaperPanel
             sideKey.Enabled = sideKeyEnabled = false; // only in Shaper mode: outside it the key is the game's (and other mods')
         }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException) { sideKey = null; }
+        try
+        {
+            sideShowKey = KeyBindings.Register(SidePanelRules.ShowKeyId, SidePanelRules.ShowDefaultKey, () => incoming.Enqueue(ToggleSideShown),
+                ShaperLocale.Get("side_panel.toggle_key"), "Kiln Shaper");
+            sideShowKey.Enabled = sideShowKeyEnabled = false;
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException) { sideShowKey = null; }
+    }
+
+    /// <summary>side-panel-fit (Echo D. Void): the show or hide key turns the panel on or off as Settings → Display → Side panel
+    /// does (saved), with a toast that says how to get it back. Only in Shaper mode.</summary>
+    internal void ToggleSideShown()
+    {
+        lock (gate)
+        {
+            if (disposed || !modeOn) return;
+            ReadSideSettings();
+            bool on = !sideOn;
+            SetSideOn(on);
+            Say?.Invoke(on ? ShaperLocale.Get("side_panel.shown_toast") : ShaperLocale.Get("side_panel.hidden_toast", SideShowKeyName));
+        }
     }
 
     /// <summary>The side panel's key: frees the pointer for the panel, or gives it back to the world. Nothing during a stroke,
@@ -192,7 +243,8 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>The Terrain tab's page for the tool in hand: a ground brush, an area tool of Ground, nothing picked yet, or
-    /// another tool (with "Using {tool} · pick a ground tool here").</summary>
+    /// another tool (with "Using {tool} · pick a ground tool here"). side-panel-fit: a card of its own (Settings, Props,
+    /// Blueprints, the admin cards) is not a tool in hand: "Pick a ground tool here", never "Using Settings".</summary>
     internal static (SideTool Tool, string? OtherLine) SideToolOf(ShaperJob? job, JobVariant? variant, IShaperTool? armed)
     {
         if (job?.Id == "ground" && variant is not null)
@@ -201,8 +253,9 @@ public sealed partial class ShaperPanel
             int index = IndexIn(job.Group(variant.Group), variant);
             if (index >= 0) return (new(area, index, false), null);
         }
-        string? name = armed?.Name ?? (job is null ? null : variant?.Label ?? job.Title);
-        return name is null ? (SideTool.None, null) : (new(false, -1, true), ShaperLocale.Get("side_panel.other_tool", name));
+        string? name = armed?.Name ?? (variant is { Kind: not JobKind.View } ? variant.Label : null);
+        if (name is not null) return (new(false, -1, true), ShaperLocale.Get("side_panel.other_tool", name));
+        return job is null ? (SideTool.None, null) : (new(false, -1, true), ShaperLocale.Get("side_panel.pick_ground"));
     }
 
     private static int IndexIn(IReadOnlyList<JobVariant> list, JobVariant v)
@@ -367,6 +420,7 @@ public sealed partial class ShaperPanel
     }
 
     private string SideKeyName => sideKey is { } b ? KeyBindings.HintKey(b) ?? b.Key.ToString() : SidePanelRules.DefaultKey;
+    private string SideShowKeyName => sideShowKey is { } b ? KeyBindings.HintKey(b) ?? b.Key.ToString() : SidePanelRules.ShowDefaultKey;
 
     private void SaveSide(string key, bool value) =>
         SaveOnTick((out string error) => SidePanelSettings.Save(Config.Find("kiln-shaper-client"), key, value, out error), ShaperLocale.Get("panel.settings.not_saved"));
@@ -416,6 +470,8 @@ public sealed partial class ShaperPanel
             if (disposed || sideState.Show == SideShow.Hidden || sideState.Clickable != clickable) return;
             if (!ui.HasLayout || !UiWidgets.Available || sideWords is null) return;
             using var look = ui.Look(UiStyle.Game);
+            // ImGui's item spacing would add to the body's height (and the hit boxes): the panel places every part itself
+            using var spacing = ui.PushVar(UiStyleVar.ItemSpacing, 0, 0);
             var k = sideKit.Begin(ui);
             // Back gives the world back, as one layer of Esc: Esc (while "back" keeps it, plain), or the pad's B. A rebound
             // "back" and the mouse's Back button come through OnPanelKey.
@@ -423,21 +479,24 @@ public sealed partial class ShaperPanel
             if (clickable && sideFocus && !menu &&
                 ((!Shortcuts.Changed("back") && ui.HeldMods == KeyMods.None && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true)))
             { sideFocus = false; return; }
-            var input = new SideLayoutInput(ui.Width, ui.Height, k.Scale, ShaperTextScale.Of(k), sideDock, sideState.Show == SideShow.Tab,
-                sideTab, sideTool, clickable, sideMaterials.Length, sideBlueprints.Length, sideWordsVersion);
+            // side-panel-fit: one unit for the whole panel, the game look's, which Kiln draws its words and slider at (this
+            // window's Ui.Scale is the classic look's, the display's DPI rule; the ring's tool list is drawn at it)
+            var input = SideLayoutInput.InWindow(ui.Width, ui.Height, ui.Scale, UiGameLook.Available ? UiGameLook.Scale.Scale : 0, sideCardScale,
+                ShaperTextScale.Of(k), sideDock, sideState.Show == SideShow.Tab, sideTab, sideTool, clickable, sideMaterials.Length,
+                sideBlueprints.Length, sideWordsVersion);
             if (sideLayout is null || sideLayout.Input != input)
             {
                 var kit = k;
                 sideLayout = SidePanelLayout.Build(input, sideWords, sideBlueprintNames, sideOtherLine,
-                    (text, size) => { var m = kit.Measure(text, GameTextStyle.UiControl, size / Math.Max(.001f, kit.Scale)); return (m.Width, m.Height); });
+                    SidePanelLayout.InUnits((text, units) => kit.Measure(text, GameTextStyle.UiControl, units), input.Scale));
             }
             var l = sideLayout;
             PlaceSide(ui, clickable ? sideInput : sideView, l);
             long now = Clock();
-            float dx = SideSlide(now, sideSlideAt, l.Unit, sideDock);
+            float dx = SideSlide(now, sideSlideAt, l.Unit, l.Dock);
             var w = l.Window;
             k.Rect(w.X + dx, w.Y, w.Right + dx, w.Bottom, PanelArt.Surface(sideAlphaNow)); // the player's opacity, read once a second
-            k.Rect(w.X + dx, w.Y, w.Right + dx, w.Bottom, k.TokenColor(UiToken.Edge), Math.Max(1, k.U(1)));
+            k.Rect(w.X + dx, w.Y, w.Right + dx, w.Bottom, k.TokenColor(UiToken.Edge), Math.Max(1, l.Unit));
             if (l.Input.Folded) DrawSideTab(k, l, dx, now);
             else
             {
@@ -450,12 +509,13 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>Docks the window where the layout says (pixels), and again only when it is somewhere else: a new layout, or the
-    /// player dragged it (the panel is docked, so it goes back). Kiln applies a move on the window's next frame.</summary>
+    /// player dragged it (the panel is docked, so it goes back). Kiln applies a move on the window's next frame. The window is
+    /// the panel's surface exactly (side-panel-fit: 1.7.0 gave it 8 units more all round, where the classic look drew its gold
+    /// border). Kiln places windows in its Ui.Scale (UiPlacer), which is this window's.</summary>
     private void PlaceSide(UiDraw ui, UiWindow? window, SidePanelLayout l)
     {
         if (window is null) return;
-        float outset = 8 * l.Unit;
-        var want = new ShaperRect(l.Window.X - outset, l.Window.Y - outset, l.Window.Width + 2 * outset, l.Window.Height + 2 * outset);
+        var want = SidePanelLayout.WindowRect(l);
         if (PanelPlacement.Drawn(window.Placement, ui.Width, ui.Height, ui.Scale) is { } d &&
             MathF.Abs(d.X - want.X) <= 2 && MathF.Abs(d.Y - want.Y) <= 2 && MathF.Abs(d.Width - want.Width) <= 2 && MathF.Abs(d.Height - want.Height) <= 2)
             return;
@@ -481,7 +541,7 @@ public sealed partial class ShaperPanel
     private void DrawSideTab(UiKit k, SidePanelLayout l, float dx, long now)
     {
         var w = l.Window;
-        var tile = FeelDraw.Tile(k, "##side.unfold", w.X + dx, w.Y, w.Right + dx, w.Bottom, false, now: now);
+        var tile = FeelDraw.Tile(k, "##side.unfold", w.X + dx, w.Y, w.Right + dx, w.Bottom, false, now: now, unit: l.Unit);
         if (sideTabIcon is { } icon) PanelLayout.Picture(k.Draw, k, icon, l.TabIcon.X + dx, l.TabIcon.Y, l.TabIcon.Width);
         DrawSideText(k, l.TabLabel, dx, 0, l.SmallSize / l.Unit, null);
         FeelDraw.TileFront(k, tile);
@@ -494,25 +554,27 @@ public sealed partial class ShaperPanel
         {
             var t = l.Tabs[i];
             bool selected = (int)sideTab == i;
-            var tile = FeelDraw.Tile(k, t.Id, t.Box.X + dx, t.Box.Y, t.Box.Right + dx, t.Box.Bottom, selected, now: now);
-            DrawSideText(k, t.Lines, dx, 4 * l.Unit, l.TitleSize / l.Unit, selected ? UiToken.Gold : null);
-            FeelDraw.TileFront(k, tile);
+            var tile = FeelDraw.Tile(k, t.Id, t.Box.X + dx, t.Box.Y, t.Box.Right + dx, t.Box.Bottom, selected, now: now, unit: l.Unit);
+            DrawSideText(k, t.Lines, dx, 0, l.TitleSize / l.Unit, selected ? UiToken.Gold : null);
+            FeelDraw.TileFront(k, tile, badge: false); // its gold words, outline and bar say it is chosen: a badge would sit on its words
             if (tile.Clicked) SetSideTab((SideTab)i);
         }
         var f = l.FoldButton;
-        var fold = FeelDraw.Tile(k, "##side.fold", f.X + dx, f.Y, f.Right + dx, f.Bottom, false, now: now);
-        float cx = (f.X + f.Right) / 2 + dx, cy = (f.Y + f.Bottom) / 2, s = f.Width * .18f, dir = sideDock == SideDock.Right ? 1 : -1;
+        var fold = FeelDraw.Tile(k, "##side.fold", f.X + dx, f.Y, f.Right + dx, f.Bottom, false, now: now, unit: l.Unit);
+        float cx = (f.X + f.Right) / 2 + dx, cy = (f.Y + f.Bottom) / 2, s = f.Width * .18f, dir = l.Dock == SideDock.Right ? 1 : -1;
         var ink = k.TokenColor(UiToken.Ink);
         FeelDraw.Stroke(k.Draw, cx - s * dir, cy - s * 1.4f, cx + s * dir, cy, Math.Max(1.5f, 2 * l.Unit), ink);
         FeelDraw.Stroke(k.Draw, cx + s * dir, cy, cx - s * dir, cy + s * 1.4f, Math.Max(1.5f, 2 * l.Unit), ink);
         FeelDraw.TileFront(k, fold);
-        if (fold.Item.Hovered) k.Tip(f.X + dx, f.Bottom + k.U(4), sideWords!.Fold, l.Window.Right);
+        if (fold.Item.Hovered) k.Tip(f.X + dx, f.Bottom + 4 * l.Unit, sideWords!.Fold, l.Window.Right);
         if (fold.Clicked) SetSideFolded(true);
     }
 
     private void DrawSideBody(UiDraw ui, UiKit k, SidePanelLayout l, float dx, long now)
     {
         var area = dx == 0 ? l.Body : l.Body with { X = l.Body.X + dx };
+        // its scrollbar is the layout's (the parts beside it), in pixels: Kiln's look's is 14 units at the display's DPI scale
+        using var bar = ui.PushVar(UiStyleVar.ScrollbarSize, SidePanelLayout.ScrollbarPixels(l.Unit));
         bool shown = PanelLayout.BeginChildAt(ui, k, "##side.body", area);
         try
         {
@@ -520,7 +582,7 @@ public sealed partial class ShaperPanel
             var c = ui.Cursor;
             float ox = c.ScreenX, oy = c.ScreenY;
             DrawSideBodyParts(k, l, ox, oy, now);
-            PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width, Math.Max(1, l.BodyHeight));
+            PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width - l.Scrollbar, Math.Max(1, l.BodyHeight));
         }
         finally { PanelLayout.EndChildAt(ui, k, area); }
     }
@@ -533,9 +595,9 @@ public sealed partial class ShaperPanel
             var b = l.Switch[i];
             bool selected = sideTool.Picked && sideTool.Area == (i == 1);
             bool disabled = i == 1 && !sideAreaAllowed;
-            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, selected, disabled, now);
+            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, selected, disabled, now, l.Unit);
             DrawSideText(k, b.Lines, ox, oy, small, selected ? UiToken.Gold : disabled ? UiToken.Muted : null);
-            FeelDraw.TileFront(k, tile);
+            FeelDraw.TileFront(k, tile, badge: false);
             if (tile.Clicked && !disabled) SideSwitch(i == 1);
         }
         DrawSideText(k, l.OtherNote, ox, oy, text, UiToken.Gold);
@@ -545,11 +607,11 @@ public sealed partial class ShaperPanel
         {
             var b = l.Tools[i];
             bool picked = sideTool.Picked && sideTool.Index == i, allowed = ShaperJobs.Allowed(group[i], session.Grant);
-            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, picked, !allowed, now);
+            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, picked, !allowed, now, l.Unit);
             if (i < icons.Length && icons[i] is { } icon)
-                PanelLayout.Picture(k.Draw, k, icon, ox + b.Box.X + (b.Box.Width - l.ToolIcon) / 2, oy + b.Box.Y + 6 * l.Unit, l.ToolIcon);
+                PanelLayout.Picture(k.Draw, k, icon, ox + b.Box.X + (b.Box.Width - l.ToolIcon) / 2, oy + b.Box.Y + SidePanelLayout.IconTopUnits * l.Unit, l.ToolIcon);
             DrawSideText(k, b.Lines, ox, oy, small, picked ? UiToken.Gold : allowed ? null : UiToken.Muted);
-            FeelDraw.TileFront(k, tile);
+            FeelDraw.TileFront(k, tile, l.ToolBadge);
             if (tile.Clicked && allowed) SidePick(l.Input.Tool.Area, i);
         }
         DrawSideText(k, l.AreaNote, ox, oy, text, UiToken.Sub);
@@ -560,16 +622,16 @@ public sealed partial class ShaperPanel
             var r = l.MaterialTiles[i];
             var m = sideMaterials[i];
             bool chosen = !water && !air && material == m.Material;
-            var (clicked, item) = FeelDraw.Slot(k, SideMaterialIds[i], ox + r.X, oy + r.Y, ox + r.Right, oy + r.Bottom, sideMaterialIcons[i], chosen, now: now);
-            if (item.Hovered) k.Tip(ox + r.X, oy + r.Bottom + k.U(4), m.Name, l.Window.Right);
+            var (clicked, item) = FeelDraw.Slot(k, SideMaterialIds[i], ox + r.X, oy + r.Y, ox + r.Right, oy + r.Bottom, sideMaterialIcons[i], chosen, now: now, unit: l.Unit);
+            if (item.Hovered) k.Tip(ox + r.X, oy + r.Bottom + 4 * l.Unit, m.Name, l.Window.Right);
             if (clicked) SetMaterial(m.Material);
         }
-        if (l.MoreMaterials is { } more && SideButton(k, more, ox, oy, small, now)) SideMoreMaterials();
-        if (l.Eyedropper is { } eye && SideButton(k, eye, ox, oy, small, now)) SideHooks?.Sample();
+        if (l.MoreMaterials is { } more && SideButton(k, l, more, ox, oy, small, now)) SideMoreMaterials();
+        if (l.Eyedropper is { } eye && SideButton(k, l, eye, ox, oy, small, now)) SideHooks?.Sample();
         for (int i = 0; i < l.BlueprintTiles.Count && i < sideBlueprints.Length; i++)
         {
             var b = l.BlueprintTiles[i];
-            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now);
+            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now, unit: l.Unit);
             float picture = b.Box.Width - 8 * l.Unit;
             if (i < sideBlueprintPictures.Length && sideBlueprintPictures[i] is { } image)
                 PanelLayout.Picture(k.Draw, k, image, ox + b.Box.X + 4 * l.Unit, oy + b.Box.Y + 4 * l.Unit, picture);
@@ -578,7 +640,7 @@ public sealed partial class ShaperPanel
             if (tile.Clicked) SidePlace(i);
         }
         DrawSideText(k, l.BlueprintsEmpty, ox, oy, text, UiToken.Sub);
-        if (l.BlueprintsButton is { } card && SideButton(k, card, ox, oy, small, now)) { sideFocus = false; OpenJob("blueprints"); }
+        if (l.BlueprintsButton is { } card && SideButton(k, l, card, ox, oy, small, now)) { sideFocus = false; OpenJob("blueprints"); }
         DrawSideText(k, l.BodyHints, ox, oy, text, UiToken.Sub);
     }
 
@@ -587,15 +649,17 @@ public sealed partial class ShaperPanel
         string id = n.Key;
         var (value, min, max) = SideNumberRange(id);
         DrawSideText(k, n.Label, ox, oy, l.TextSize / l.Unit, null);
-        var less = FeelDraw.Tile(k, n.LessId, ox + n.Less.X, oy + n.Less.Y, ox + n.Less.Right, oy + n.Less.Bottom, false, value <= min, now);
+        var less = FeelDraw.Tile(k, n.LessId, ox + n.Less.X, oy + n.Less.Y, ox + n.Less.Right, oy + n.Less.Bottom, false, value <= min, now, l.Unit);
         DrawSideSign(k, less, false, l.Unit);
         FeelDraw.TileFront(k, less);
-        var more = FeelDraw.Tile(k, n.MoreId, ox + n.More.X, oy + n.More.Y, ox + n.More.Right, oy + n.More.Bottom, false, value >= max, now);
+        var more = FeelDraw.Tile(k, n.MoreId, ox + n.More.X, oy + n.More.Y, ox + n.More.Right, oy + n.More.Bottom, false, value >= max, now, l.Unit);
         DrawSideSign(k, more, true, l.Unit);
         FeelDraw.TileFront(k, more);
         float v = value;
+        // the slider fills its place in the row (Kiln's widgets size in the game look's units, not this window's Ui.Scale)
         PanelLayout.MoveTo(k, ox + n.Slider.X, oy + n.Slider.Y);
-        bool changed = k.Draw.ValueSlider(n.SliderId, ref v, min, max, 1, "%.0f", new() { Width = n.Slider.Width / Math.Max(.001f, k.Scale) });
+        k.Draw.PlaceNextWidget(ox + n.Slider.X, oy + n.Slider.Y, ox + n.Slider.Right, oy + n.Slider.Bottom);
+        bool changed = k.Draw.ValueSlider(n.SliderId, ref v, min, max, 1, "%.0f", new() { Width = n.Slider.Width / Math.Max(.001f, l.Unit) });
         if (less.Clicked && value > min) SideNumber(id, value - 1);
         else if (more.Clicked && value < max) SideNumber(id, value + 1);
         else if (changed && (int)MathF.Round(v) != value) SideNumber(id, (int)MathF.Round(v));
@@ -609,9 +673,9 @@ public sealed partial class ShaperPanel
         if (plus) FeelDraw.Stroke(k.Draw, cx, cy - s, cx, cy + s, width, ink);
     }
 
-    private bool SideButton(UiKit k, SideBox b, float ox, float oy, float size, long now)
+    private bool SideButton(UiKit k, SidePanelLayout l, SideBox b, float ox, float oy, float size, long now)
     {
-        var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now);
+        var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now, unit: l.Unit);
         DrawSideText(k, b.Lines, ox, oy, size, null);
         FeelDraw.TileFront(k, tile);
         return tile.Clicked;
@@ -620,9 +684,9 @@ public sealed partial class ShaperPanel
     private void DrawSideFooter(UiKit k, SidePanelLayout l, float dx, long now)
     {
         float small = l.SmallSize / l.Unit;
-        k.Rect(l.Footer.X + dx + l.Unit * SidePanelLayout.Pad, l.Footer.Y, l.Footer.Right + dx - l.Unit * SidePanelLayout.Pad, l.Footer.Y + Math.Max(1, k.U(1)), k.TokenColor(UiToken.Edge));
-        if (l.Undo is { } undo && SideButton(k, undo, dx, 0, small, now)) SideHooks?.Undo();
-        if (l.Redo is { } redo && SideButton(k, redo, dx, 0, small, now)) SideHooks?.Redo();
+        k.Rect(l.Footer.X + dx + l.Unit * SidePanelLayout.Pad, l.Footer.Y, l.Footer.Right + dx - l.Unit * SidePanelLayout.Pad, l.Footer.Y + Math.Max(1, l.Unit), k.TokenColor(UiToken.Edge));
+        if (l.Undo is { } undo && SideButton(k, l, undo, dx, 0, small, now)) SideHooks?.Undo();
+        if (l.Redo is { } redo && SideButton(k, l, redo, dx, 0, small, now)) SideHooks?.Redo();
         DrawSideText(k, l.Hints, dx, 0, small, UiToken.Sub);
         DrawSideText(k, l.KeyLine, dx, 0, small, UiToken.Gold);
     }
@@ -655,5 +719,7 @@ public sealed partial class ShaperPanel
     {
         sideView?.Dispose(); sideInput?.Dispose(); sideView = sideInput = null;
         sideKey?.Dispose(); sideKey = null;
+        sideShowKey?.Dispose(); sideShowKey = null;
+        sideTheme?.Dispose(); sideTheme = null;
     }
 }

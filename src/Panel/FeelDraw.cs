@@ -4,9 +4,10 @@ using KilnShaper.Client;
 namespace KilnShaper.Panel;
 
 /// <summary>A hand-drawn tile's drawn rectangle this frame (lifted on hover, inset on press) and its state, for the
-/// content drawn in it and for <see cref="FeelDraw.TileFront"/>. The hit rectangle never moves: only the drawing does.</summary>
+/// content drawn in it and for <see cref="FeelDraw.TileFront"/>. The hit rectangle never moves: only the drawing does.
+/// <paramref name="Unit"/>: the pixels per unit its lift, edges, bar, badge and lock were drawn at (0: the kit's).</summary>
 internal readonly record struct FeelTile(bool Clicked, UiItem Item, float X0, float Y0, float X1, float Y1, bool Cream,
-    FeelState State, bool Disabled, long Now)
+    FeelState State, bool Disabled, long Now, float Unit = 0)
 {
     public float Width => X1 - X0;
     public float Height => Y1 - Y0;
@@ -22,8 +23,11 @@ internal static class FeelDraw
     // ---- tiles (UiKit.Tile's place) ----
 
     /// <summary>A clickable tile: <see cref="UiKit.Hit"/> over (x0, y0)-(x1, y1), then its animated ground (shadow, fill,
-    /// edge). Draw the content inside the answer's rectangle, then <see cref="TileFront"/>.</summary>
-    public static FeelTile Tile(UiKit k, string id, float x0, float y0, float x1, float y1, bool selected, bool disabled = false, long now = 0)
+    /// edge). Draw the content inside the answer's rectangle, then <see cref="TileFront"/>. <paramref name="unit"/>: pixels per
+    /// unit for its lift, shadow and edges (0: the kit's <see cref="UiKit.Scale"/>; the side panel passes the game look's,
+    /// which its layout and text are in).</summary>
+    public static FeelTile Tile(UiKit k, string id, float x0, float y0, float x1, float y1, bool selected, bool disabled = false, long now = 0,
+        float unit = 0)
     {
         if (now <= 0) now = PanelFeel.Now;
         var ui = k.Draw;
@@ -31,13 +35,13 @@ internal static class FeelDraw
         var (px, py) = ClickPoint(ui, x0, y0, x1, y1);
         var s = PanelFeel.Ui.Track(id, now, item.Hovered, item.Hovered && item.Active, selected, disabled, clicked, px, py);
         float h = s.Hover.At(now), p = s.Press.At(now), sel = Math.Clamp(s.Selected.At(now), 0, 1);
-        float inset = s.Inset(now) * Math.Min(x1 - x0, y1 - y0), lift = k.U(s.Lift(now));
+        float inset = s.Inset(now) * Math.Min(x1 - x0, y1 - y0), lift = U(k, unit, s.Lift(now));
         float dx0 = x0 + inset, dy0 = y0 + inset - lift, dx1 = x1 - inset, dy1 = y1 - inset - lift;
         bool cream = item.Focused && k.NavVisible;
         if (h > .01f && lift > .01f)
         {
-            float drop = k.U(FeelLook.ShadowUnits) * h;
-            ui.DrawRect(UiLayer.Window, dx0 + k.U(1), dy0 + drop, dx1 + k.U(1), dy1 + drop, FeelLook.Fade(FeelLook.Shadow, FeelLook.ShadowAlpha * .5f * h));
+            float drop = U(k, unit, FeelLook.ShadowUnits) * h;
+            ui.DrawRect(UiLayer.Window, dx0 + U(k, unit, 1), dy0 + drop, dx1 + U(k, unit, 1), dy1 + drop, FeelLook.Fade(FeelLook.Shadow, FeelLook.ShadowAlpha * .5f * h));
             ui.DrawRect(UiLayer.Window, dx0, dy0 + drop * .5f, dx1, dy1 + drop * .5f, FeelLook.Fade(FeelLook.Shadow, FeelLook.ShadowAlpha * h));
         }
         var fill = FeelLook.Mix(k.TokenColor(UiToken.Panel), k.TokenColor(UiToken.Hover), h);
@@ -46,45 +50,49 @@ internal static class FeelDraw
         fill = FeelLook.Darken(fill, FeelLook.PressDarken * p);
         ui.DrawRect(UiLayer.Window, dx0, dy0, dx1, dy1, fill);
         var edge = FeelLook.Mix(k.TokenColor(UiToken.Edge), FeelLook.Gold, FeelLook.HoverEdgeGold * h * (1 - s.Disabled.At(now)));
-        ui.DrawRect(UiLayer.Window, dx0, dy0, dx1, dy1, edge, 0, Math.Max(1, k.U(1)));
-        return new(clicked, item, dx0, dy0, dx1, dy1, cream, s, disabled, now);
+        ui.DrawRect(UiLayer.Window, dx0, dy0, dx1, dy1, edge, 0, Math.Max(1, U(k, unit, 1)));
+        return new(clicked, item, dx0, dy0, dx1, dy1, cream, s, disabled, now, unit);
     }
 
     /// <summary>The tile's front, after its content: the click ripple (warm on an unavailable tile), the selected gold
-    /// outline, bar and check badge, the unavailable veil and lock, and Kiln's focus ring.</summary>
-    public static void TileFront(UiKit k, in FeelTile t)
+    /// outline, bar and check badge (<paramref name="badge"/>: false for a tab or a switch, whose words sit where the badge
+    /// would), the unavailable veil and lock, and Kiln's focus ring.</summary>
+    public static void TileFront(UiKit k, in FeelTile t, bool badge = true)
     {
         var ui = k.Draw;
         var s = t.State;
         Ripple(ui, t.X0, t.Y0, t.X1, t.Y1, s, t.Now, t.Disabled ? FeelLook.Warm : FeelLook.Cream);
         float bar = s.Bar(t.Now);
-        if (bar > .01f) Selected(k, t.X0, t.Y0, t.X1, t.Y1, bar, bar: true);
+        if (bar > .01f) Selected(k, t.X0, t.Y0, t.X1, t.Y1, bar, bar: true, badge, t.Unit);
         float d = s.Disabled.At(t.Now);
         if (d > .01f)
         {
             ui.DrawRect(UiLayer.Window, t.X0, t.Y0, t.X1, t.Y1, FeelLook.Fade(k.TokenColor(UiToken.Panel), FeelLook.DisabledVeil * d));
-            float size = k.U(FeelLook.LockUnits);
-            Lock(ui, t.X1 - k.U(4) - size, t.Y0 + k.U(4), size, FeelLook.Fade(FeelLook.Muted, d));
+            float size = U(k, t.Unit, FeelLook.LockUnits);
+            Lock(ui, t.X1 - U(k, t.Unit, 4) - size, t.Y0 + U(k, t.Unit, 4), size, FeelLook.Fade(FeelLook.Muted, d));
         }
         if (t.Item.Focused) k.Focus(t.X0, t.Y0, t.X1, t.Y1);
     }
 
     /// <summary>The selected look over (x0, y0)-(x1, y1) at <paramref name="strength"/> (it overshoots a little as it
     /// grows in): a gold outline, a gold bar growing from the middle of the left edge (<paramref name="bar"/>) and a check
-    /// badge in the top right corner.</summary>
-    public static void Selected(UiKit k, float x0, float y0, float x1, float y1, float strength, bool bar)
+    /// badge in the top right corner (<paramref name="badge"/>; where: <see cref="BadgeRect"/>). <paramref name="unit"/>: as
+    /// <see cref="Tile"/>'s.</summary>
+    public static void Selected(UiKit k, float x0, float y0, float x1, float y1, float strength, bool bar, bool badge = true, float unit = 0)
     {
         var ui = k.Draw;
         float a = Math.Clamp(strength, 0, 1);
-        ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, FeelLook.Fade(FeelLook.Gold, a), 0, Math.Max(1, k.U(FeelLook.SelectedEdgeUnits)));
+        ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, FeelLook.Fade(FeelLook.Gold, a), 0, Math.Max(1, U(k, unit, FeelLook.SelectedEdgeUnits)));
         if (bar)
         {
             float half = (y1 - y0) / 2 * Math.Clamp(strength, 0, 1), cy = (y0 + y1) / 2;
-            ui.DrawRect(UiLayer.Window, x0, cy - half, x0 + k.U(FeelLook.BarUnits), cy + half, FeelLook.Fade(FeelLook.Gold, a));
+            ui.DrawRect(UiLayer.Window, x0, cy - half, x0 + U(k, unit, FeelLook.BarUnits), cy + half, FeelLook.Fade(FeelLook.Gold, a));
         }
-        float size = k.U(FeelLook.BadgeUnits) * Math.Clamp(strength, 0, 1.25f);
+        if (!badge) return;
+        float u = unit > 0 ? unit : k.Scale;
+        float size = FeelLook.BadgeUnits * u * Math.Clamp(strength, 0, BadgeOvershoot);
         if (size < 2) return;
-        float bx = x1 - k.U(3) - k.U(FeelLook.BadgeUnits) / 2, by = y0 + k.U(3) + k.U(FeelLook.BadgeUnits) / 2;
+        float bx = x1 - BadgeInsetUnits * u - FeelLook.BadgeUnits * u / 2, by = y0 + BadgeInsetUnits * u + FeelLook.BadgeUnits * u / 2;
         Disc(ui, bx, by, size / 2, FeelLook.Fade(FeelLook.Gold, a));
         Check(ui, bx, by, size * .62f, Math.Max(1, size * .14f), FeelLook.Fade(FeelLook.DarkInk, a));
     }
@@ -95,7 +103,8 @@ internal static class FeelDraw
     /// a click ripple and (selected, unless <paramref name="badge"/> is false) a check badge. <paramref name="enter"/> (0–1)
     /// scales it in (the picker's opening).</summary>
     public static (bool Clicked, UiItem Item) Slot(UiKit k, string id, float x0, float y0, float x1, float y1, UiImage? icon,
-        bool selected, bool disabled = false, Color? rarity = null, string? corner = null, long now = 0, float enter = 1, bool badge = true)
+        bool selected, bool disabled = false, Color? rarity = null, string? corner = null, long now = 0, float enter = 1, bool badge = true,
+        float unit = 0)
     {
         if (now <= 0) now = PanelFeel.Now;
         var ui = k.Draw;
@@ -108,10 +117,11 @@ internal static class FeelDraw
         if (scale > .05f) k.ItemSlot(sx0, sy0, sx1, sy1, icon, selected, item, rarity, corner, disabled);
         Ripple(ui, sx0, sy0, sx1, sy1, s, now, disabled ? FeelLook.Warm : FeelLook.Cream);
         float bar = s.Bar(now);
-        if (badge && selected && bar > .01f && x1 - x0 >= k.U(36))
+        float u = unit > 0 ? unit : k.Scale;
+        if (badge && selected && bar > .01f && x1 - x0 >= 36 * u)
         {
-            float size = k.U(FeelLook.BadgeUnits) * Math.Clamp(bar, 0, 1.25f) * Math.Min(1, scale);
-            float bx = sx1 - k.U(3) - k.U(FeelLook.BadgeUnits) / 2, by = sy0 + k.U(3) + k.U(FeelLook.BadgeUnits) / 2;
+            float size = FeelLook.BadgeUnits * u * Math.Clamp(bar, 0, BadgeOvershoot) * Math.Min(1, scale);
+            float bx = sx1 - BadgeInsetUnits * u - FeelLook.BadgeUnits * u / 2, by = sy0 + BadgeInsetUnits * u + FeelLook.BadgeUnits * u / 2;
             Disc(ui, bx, by, size / 2, FeelLook.Gold);
             Check(ui, bx, by, size * .62f, Math.Max(1, size * .14f), FeelLook.DarkInk);
         }
@@ -243,6 +253,22 @@ internal static class FeelDraw
     }
 
     // ---- helpers ----
+
+    /// <summary>The check badge's gap from the tile's top right corner, in units.</summary>
+    public const float BadgeInsetUnits = 3;
+    /// <summary>How far past its size the badge grows as it pops in (<see cref="Selected"/>'s overshoot).</summary>
+    public const float BadgeOvershoot = 1.25f;
+
+    /// <summary>The most a selected tile's check badge covers of (x0, y0)-(x1, y1) at <paramref name="unit"/> pixels per unit,
+    /// overshoot included (for a layout that keeps words and icons clear of it).</summary>
+    public static (float X0, float Y0, float X1, float Y1) BadgeRect(float x1, float y0, float unit)
+    {
+        float r = FeelLook.BadgeUnits * unit * BadgeOvershoot / 2, cx = x1 - BadgeInsetUnits * unit - FeelLook.BadgeUnits * unit / 2,
+            cy = y0 + BadgeInsetUnits * unit + FeelLook.BadgeUnits * unit / 2;
+        return (cx - r, cy - r, cx + r, cy + r);
+    }
+
+    private static float U(UiKit k, float unit, float units) => units * (unit > 0 ? unit : k.Scale);
 
     /// <summary>Where the pointer is in (x0, y0)-(x1, y1), as shares of its size (the middle when it is elsewhere: a key or
     /// controller press).</summary>

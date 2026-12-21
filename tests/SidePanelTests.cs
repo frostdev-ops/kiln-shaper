@@ -208,6 +208,11 @@ public sealed class SidePanelTests : IDisposable
         string line = panel.SideOtherLine!;
         Assert.Equal(ShaperLocale.Get("side_panel.other_tool", panel.ToolName ?? fill.Variants[0].Label ?? fill.Title), line);
         Assert.Contains("pick a ground tool here", line);
+        // side-panel-fit: a card is not a tool in hand ("Using Settings"): the line only offers the ground tools
+        Assert.True(panel.OpenJob("settings"));
+        Assert.True(panel.SideTool.Other);
+        Assert.Equal("Pick a ground tool here", panel.SideOtherLine);
+        Assert.True(panel.Choose("fill", fill.Variants[0].Id));
 
         // and the panel's pick replaces it
         Assert.True(panel.SidePick(false, 2));
@@ -295,22 +300,29 @@ public sealed class SidePanelTests : IDisposable
 
     private static bool Overlaps(ShaperRect a, ShaperRect b) => a.X < b.Right - .5f && b.X < a.Right - .5f && a.Y < b.Bottom - .5f && b.Y < a.Bottom - .5f;
 
-    private static void CheckFits(SidePanelLayout l, string where)
+    internal static void CheckFits(SidePanelLayout l, string where)
     {
         var i = l.Input;
-        var hud = new ShaperUiLayout(i.Width, i.Height, i.Scale, ShaperTextScale.Of(i.TextScale));
+        float ts = l.Input.Folded ? ShaperTextScale.Of(i.TextScale) : l.TextScale;
+        var hud = new ShaperUiLayout(i.Width, i.Height, i.Scale, ts);
         var w = l.Window;
         Assert.True(w.Width > 0 && w.Height > 0, $"{where}: empty panel {w}");
         Assert.True(w.X >= 0 && w.Y >= 0 && w.Right <= i.Width + .5f && w.Bottom <= i.Height + .5f, $"{where}: off screen {w}");
         Assert.True(w.X >= l.Room.X - .5f && w.Right <= l.Room.Right + .5f && w.Y >= l.Room.Y - .5f && w.Bottom <= l.Room.Bottom + .5f, $"{where}: outside its room {w} {l.Room}");
-        foreach (var o in SidePanelLayout.Obstacles(i.Width, i.Height, i.Scale, ShaperTextScale.Of(i.TextScale)))
+        foreach (var o in SidePanelLayout.Obstacles(i.Width, i.Height, i.Scale, ts, i.NavScale, i.CardScale, l.CardsKept))
             Assert.False(Overlaps(w, o), $"{where}: covers the ring or a card {w} {o}");
         Assert.False(Overlaps(w, hud.BadgeZone), $"{where}: covers the mode badge {w} {hud.BadgeZone}");
         Assert.False(Overlaps(w, hud.Strip), $"{where}: covers the tool strip {w} {hud.Strip}");
         Assert.False(Overlaps(w, hud.Hint), $"{where}: covers the hint row {w} {hud.Hint}");
         // Under Kiln's top-right status box, unless the body would scroll there: then it grows up from the same bottom, no further
         // than the mode badge and toast (checked above).
-        var normal = SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ShaperTextScale.Of(i.TextScale), i.Dock);
+        var normal = SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ts, l.Dock, false, i.NavScale, i.CardScale, l.CardsKept);
+        Assert.True(l.Dock == i.Dock || SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ShaperTextScale.Min, i.Dock, false, i.NavScale, i.CardScale, 0).Width < l.Window.Width,
+            $"{where}: on the other edge without needing to");
+        // the ring, its tool list and the HUD always; the cards' first places unless even the panel's words need more room
+        Assert.True(l.CardsKept == SidePanelLayout.Cards.Length ||
+            SidePanelLayout.RoomFor(i.Width, i.Height, i.Scale, ts, l.Dock, false, i.NavScale, i.CardScale).Width < l.Window.Width,
+            $"{where}: covers a card's first place without needing to ({l.CardsKept} kept)");
         if (w.Y < ShaperPanel.TopRightHudBottom * hud.HudUnit - .5f)
         {
             Assert.False(i.Folded, $"{where}: a folded tab over Kiln's top-right status box");
@@ -327,7 +339,7 @@ public sealed class SidePanelTests : IDisposable
             Assert.True(r.X >= -.5f && r.Right <= l.Body.Width + .5f && r.Width > 0, $"{where}: a body part wider than the body {r} {l.Body.Width}");
     }
 
-    private static void CheckNothingCut(SidePanelLayout l, string where)
+    internal static void CheckNothingCut(SidePanelLayout l, string where)
     {
         foreach (var (line, room) in l.AllLines())
         {
@@ -398,7 +410,7 @@ public sealed class SidePanelTests : IDisposable
             var raise = SidePanelLayout.Build(new(1280, 720, scale, 1.4f, dock, false, SideTab.Terrain, new(false, 0, false), false, 8, 0, 1), words, [], null, M);
             Assert.True(raise.Body.Height >= raise.BodyHeight - .5f, $"{dock}: Raise still scrolls {raise.Body.Height} < {raise.BodyHeight}");
             Assert.True(raise.Window.Height > normal.Height, $"{dock}: no taller than before");
-            Assert.Equal(normal.Bottom, raise.Window.Bottom, 1); // it keeps its bottom and grows up
+            Assert.InRange(normal.Bottom - raise.Window.Bottom, 0, 1); // it keeps its bottom (on a whole pixel) and grows up
             // a page that fits its room stays centred in it, under the status box
             var dig = SidePanelLayout.Build(raise.Input with { TextScale = 1, Tool = new(false, 1, false) }, words, [], null, M);
             Assert.True(dig.Window.Y >= ShaperPanel.TopRightHudBottom * new ShaperUiLayout(1280, 720, scale, 1).HudUnit);
@@ -528,7 +540,7 @@ public sealed class SidePanelTests : IDisposable
             "side_panel.redo", "side_panel.brush_hint", "side_panel.area_hint", "side_panel.area_note", "side_panel.use_key", "side_panel.back_key",
             "side_panel.blueprints_empty", "side_panel.open_blueprints", "side_panel.all_blueprints", "side_panel.other_tool",
             "side_panel.key", "side_panel.settings_heading", "side_panel.on", "side_panel.off", "side_panel.right", "side_panel.left",
-            "side_panel.settings_note",
+            "side_panel.settings_note", "side_panel.pick_ground", "side_panel.toggle_key", "side_panel.hidden_toast", "side_panel.shown_toast",
         ];
         var holes = new System.Text.RegularExpressions.Regex(@"\{\d+[^}]*\}");
         foreach (string key in keys)

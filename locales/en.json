@@ -3855,8 +3855,15 @@
     "all_blueprints": "All blueprints",
     // {0} the tool in hand
     "other_tool": "Using {0} · pick a ground tool here",
+    // a card is open, not a tool (Settings, Props, Blueprints...)
+    "pick_ground": "Pick a ground tool here",
     // the Keys page: what the side panel's key does
     "key": "Shaper: use the side panel (or go back to the world)",
+    // the Keys page: the key that shows or hides the panel (Settings → Display → Side panel)
+    "toggle_key": "Shaper: show or hide the side panel",
+    // {0} the show or hide key (Shift+F2)
+    "hidden_toast": "Side panel hidden · {0} shows it",
+    "shown_toast": "Side panel shown",
     "settings_heading": "Side panel",
     "on": "On",
     "off": "Off",

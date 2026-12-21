@@ -3300,8 +3300,15 @@
     "all_blueprints": "모든 설계도",
     // {0} the tool in hand
     "other_tool": "{0} 사용 중 · 여기서 땅 도구를 고르세요",
+    // a card is open, not a tool (Settings, Props, Blueprints...)
+    "pick_ground": "여기서 땅 도구를 고르세요",
     // the Keys page: what the side panel's key does
     "key": "셰이퍼: 사이드 패널 사용 (또는 월드로 돌아가기)",
+    // the Keys page: the key that shows or hides the panel (Settings → Display → Side panel)
+    "toggle_key": "셰이퍼: 사이드 패널 표시 또는 숨기기",
+    // {0} the show or hide key (Shift+F2)
+    "hidden_toast": "사이드 패널 숨김 · {0} 키로 다시 표시",
+    "shown_toast": "사이드 패널 표시됨",
     "settings_heading": "사이드 패널",
     "on": "켜기",
     "off": "끄기",
