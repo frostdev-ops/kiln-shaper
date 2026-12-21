@@ -2561,8 +2561,8 @@
       "yes_or_no": "Use yes or no for {0}.",
       "int": {
         // {0} {1} the smallest and largest numbers
-        "turn": "Choose a turn between {0} and {1} whole cells.",
-        "copies": "Choose copies between {0} and {1} whole cells.",
+        "turn": "Choose a turn from {0} to {1} degrees.",
+        "copies": "Choose between {0} and {1} copies.",
         "distance": "Choose a distance between {0} and {1} whole cells.",
         "east_west": "Choose an east-west offset between {0} and {1} whole cells.",
         "up_down": "Choose an up-down offset between {0} and {1} whole cells.",
