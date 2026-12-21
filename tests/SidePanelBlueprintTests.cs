@@ -213,6 +213,21 @@ public sealed class SidePanelBlueprintTests : IDisposable
     }
 
     [Fact]
+    public void A_server_copy_on_the_panel_gets_its_picture_without_the_Blueprints_card()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = Panel(session, new Bridge());
+        panel.SetSideTab(SideTab.Blueprints);
+        Step(panel); // asks the server
+        ServerCopies(session, "old_mill");
+        Step(panel);
+        Step(panel);
+        Assert.False(panel.State.Open);
+        var ask = Assert.Single(session.Sent, s => s.Op == "share.transfer" && s.Args.GetString("phase") == "picture");
+        Assert.Equal("old_mill", ask.Args.GetString("name"));
+    }
+
+    [Fact]
     public void Back_in_a_world_the_Blueprints_tab_asks_for_the_player_s_server_copies_again()
     {
         var session = new PanelSessionTests.Session();

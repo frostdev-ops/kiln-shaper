@@ -148,10 +148,15 @@ public sealed class PanelBlueprintTests
 
     [Fact] public void Crucible_s_tags_are_words_of_the_language_and_a_player_s_own_tag_stays()
     {
-        foreach (string tag in ShareGalleryClient.AllowedTags)
+        foreach (string lang in new[] { "en-us", "ko-kr" })
         {
-            Assert.False(BlueprintBrowser.TagText(tag).Contains("tag_names"), tag);
-            Assert.NotEqual(ShaperLocale.In("ko", "panel.blueprints.tag_names." + tag), ShaperLocale.In("en", "panel.blueprints.tag_names." + tag)); // text-keys: panel.blueprints.tag_names.*
+            using var locale = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), lang));
+            foreach (string tag in ShareGalleryClient.AllowedTags)
+            {
+                string shown = BlueprintBrowser.TagText(tag);
+                Assert.False(shown.Contains("tag_names"), tag);
+                Assert.True(lang == "en-us" == shown.All(char.IsAscii), $"{lang}: {tag} is \"{shown}\"");
+            }
         }
         Assert.Equal("my own tag", BlueprintBrowser.TagText("my own tag"));
     }
