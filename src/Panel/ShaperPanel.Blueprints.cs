@@ -1009,7 +1009,7 @@ public sealed partial class ShaperPanel
             : ShaperLocale.Get("panel.blueprints.page", blueprints.Page + 1, blueprints.PageCount));
 
         var c = ui.Cursor;
-        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, k.TextGrow);
+        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, Client.ShaperTextScale.Grow(k));
         if (blueprints.Tab == BlueprintTab.Gallery && galleryTools && actions?.Available == true && session.Grant.Share)
         {
             // The legacy sharing view has its own selection and actions. Give it the whole width, not a second browser
@@ -1055,7 +1055,7 @@ public sealed partial class ShaperPanel
             bool cream = tile.Cream, clicked = tile.Clicked;
             b = new ShaperRect(tile.X0, tile.Y0, tile.Width, tile.Height);
             // A short card shrinks its words with it (fit); Kiln's Text size grows them and the picture gives them the room.
-            float unit = Math.Min(k.Scale, b.Height / (8 + 64 * k.TextGrow)), fit = unit / k.Scale;
+            float unit = Math.Min(k.Scale, b.Height / (8 + 64 * Client.ShaperTextScale.Grow(k))), fit = unit / k.Scale;
             float nameSize = Sz(k, 15) * fit, badgeSize = Sz(k, 10) * fit, sizeSize = Sz(k, 12) * fit;
             float sizeTop = b.Bottom - 3.6f * unit - k.LineHeight(GameTextStyle.UiSecondary, sizeSize);
             float badgeTop = sizeTop - 4 * unit - k.LineHeight(GameTextStyle.UiCaption, badgeSize);
@@ -1082,9 +1082,9 @@ public sealed partial class ShaperPanel
         }
         var c = ui.Cursor;
         var list = BlueprintBrowser.Actions(card, session.Grant);
-        var layout = new BlueprintDetailLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, list.Count, k.TextGrow);
+        var layout = new BlueprintDetailLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, list.Count, Client.ShaperTextScale.Grow(k));
         // A short card shrinks its words with its rows (Unit); Kiln's Text size grows them and the rows with them (Grow).
-        float sizeScale = layout.Unit / k.Scale * Client.ShaperTextScale.Of(k.Tokens.TextScale);
+        float sizeScale = layout.Unit / k.Scale * Client.ShaperTextScale.Of(k);
         k.Text(layout.Name.X, layout.Name.Y, k.Fit(card.Name, GameTextStyle.UiSubsection, 20 * sizeScale, layout.Name.Width), GameTextStyle.UiSubsection, 20 * sizeScale);
         for (int i = 0; i < list.Count; i++)
         {

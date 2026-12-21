@@ -428,7 +428,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
         PanelLayout.Note(ui, note);
         if (page.Rows.Count == 0 && note.Length == 0) PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.no_matches"));
         var cursor = ui.Cursor;
-        var grid = TabCardControls.Grid(cursor.AvailWidth, kit.Scale, 64, kit.TextGrow);
+        var grid = TabCardControls.Grid(cursor.AvailWidth, kit.Scale, 64, Client.ShaperTextScale.Grow(kit));
         for (int i = 0; i < page.Rows.Count; i++)
         {
             var row = page.Rows[i];

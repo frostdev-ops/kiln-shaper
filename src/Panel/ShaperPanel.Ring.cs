@@ -520,6 +520,18 @@ public sealed partial class ShaperPanel
         };
     }
 
+    /// <summary>Tests: a settled tile and a slice label as the ring would draw them now (the Text size read as DrawRing reads it,
+    /// through the same caches), with <paramref name="measure"/> standing in for the game's font.</summary>
+    internal (SectorLabel Label, ToolArcContent Tile) RingTextNow(int sector, int tile, Func<string, float, (float, float)> measure)
+    {
+        float textScale = ShaperTextScale.Current;
+        var j = ShaperJobs.Ring[sector];
+        var v = j.Fan[tile];
+        var arc = PaletteGeometry.TileArc(sector, tile, j.FanCount);
+        return (SectorLabelFor(sector, j.Title, Shortcuts.Card(j.Number), textScale, measure),
+            TileContent(sector, tile, j.FanCount, arc, v.Label, KindCaption(v), textScale, measure));
+    }
+
     internal static float RingCentreKeyHalfWidth(float textWidth, float u) =>
         Math.Max(13 * u, textWidth / 2 + 8 * u);
 }

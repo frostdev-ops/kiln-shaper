@@ -17,6 +17,7 @@ public sealed partial class ShaperPanel
         switch (settingsPage)
         {
             case 0:
+                DrawTextSize(ui);
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.preview_heading"));
                 float budget = renderer.FallbackBudget;
                 if (TabCardControls.Number(ui, k, "settings.detail", ShaperLocale.Get("panel.settings.preview_detail"), ref budget, 100, 10_000, 100, "%.0f")) SavePreviewBudget((int)MathF.Round(budget));
@@ -78,6 +79,30 @@ public sealed partial class ShaperPanel
     {
         showHologram = show;
         SaveOnTick((out string error) => Preview.BrushHologram.SaveSetting(Config.Find("kiln-shaper-client"), show, out error), ShaperLocale.Get("panel.settings.not_saved"));
+    }
+
+    // 1.6.1: Shaper's own Text size ("Same as Kiln", 80 %, 100 %, 120 %, 140 %), for players who want a bigger ring without
+    // making all of Kiln bigger (HadToRegister).
+    private void DrawTextSize(UiDraw ui)
+    {
+        ui.SectionDivider(ShaperLocale.Get("panel.settings.text_heading"));
+        int own = ShaperTextScale.OwnPercent;
+        var steps = ShaperTextScale.Steps;
+        for (int i = 0; i < steps.Length; i++)
+        {
+            int step = steps[i];
+            string label = step == 0 ? ShaperLocale.Get("panel.settings.text_same") : ShaperLocale.Get("panel.settings.text_step", step);
+            if (Chip(ui, "text." + step, label, own == step, beside: i > 0) && own != step) SetTextSize(step);
+        }
+        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.text_note", (int)MathF.Round(ShaperTextScale.Kiln * 100)));
+    }
+
+    /// <summary>Shaper's own Text size: <paramref name="percent"/> (0 for "Same as Kiln") applies now and is saved in the client
+    /// settings file (<see cref="ShaperClientSettings.TextSize"/>) on Kiln's tick thread.</summary>
+    internal void SetTextSize(int percent)
+    {
+        ShaperTextScale.Choose(percent);
+        SaveOnTick((out string error) => ShaperTextScale.Save(Config.Find("kiln-shaper-client"), percent, out error), ShaperLocale.Get("panel.settings.not_saved"));
     }
 
     /// <summary>A settings write (<c>ConfigFile.TrySet</c>) is tick-thread only, and the panel runs on the game's main thread

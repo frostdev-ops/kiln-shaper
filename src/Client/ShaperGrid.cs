@@ -187,6 +187,11 @@ public sealed class ShaperClientSettings
     [Comment("Clicks pick the cell in front of the face you look at (where a block would go), instead of the cell itself.")]
     public bool SnapToFace { get; set; }
 
+    /// <summary>Shaper's own Text size in percent for the tool ring, the Shaper HUD and Shaper's cards: 80, 100, 120 or 140;
+    /// 0 (the default) follows Kiln's Text size. Set on the Settings card (<see cref="ShaperTextScale"/>).</summary>
+    [Comment("Text size for Kiln Shaper only (the tool ring, its labels and Shaper's cards): 80, 100, 120 or 140 percent. 0 follows Kiln's Text size."), Range(0, 140)]
+    public int TextSize { get; set; }
+
     /// <summary>Show the HUD line in Shaper mode.</summary>
     [Comment("Show the Shaper line at the bottom of the screen in Shaper mode.")]
     public bool ShowHud { get; set; } = true;

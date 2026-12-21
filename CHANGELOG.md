@@ -4,7 +4,9 @@
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
 
-- The tool ring and the rest of the text Shaper draws itself now follow Kiln's Text size setting: the tool strip, the Shaper mode badge and its messages, the hint row, Plan View's bar and Shaper's cards. At a bigger Text size these rows get taller and the ring gets a little smaller to make room for them. When a tile is tight, its picture gets smaller first, then the name takes two lines, then the small line under the name (such as "Brush") is left out, and only then is a long name shortened with "…". The middle of the ring always shows the full name of the tool under the pointer. Thanks to HadToRegister for the request.
+- Shaper has its own Text size setting (Settings → Display: Same as Kiln, 80 %, 100 %, 120 % or 140 %), so the tool ring and Shaper's text can be bigger without changing the rest of Kiln. By default it follows Kiln's Text size. Thanks to HadToRegister for the request.
+- The tool ring and the rest of the text Shaper draws itself follow that size: the tool strip, the Shaper mode badge and its messages, the hint row, Plan View's bar and the names and labels Shaper draws on its cards (Kiln's own buttons, switches and notes on the cards keep Kiln's Text size). At a bigger size these rows get taller and the ring gets a little smaller to make room for them.
+- Tool names in the ring's outer band no longer get smaller to fit. When a tile is tight, its picture gets smaller first, then the name takes two lines, then the small line under the name (such as "Brush") is left out, and only then is a long name shortened with "…". The middle of the ring always shows the full name of the tool under the pointer.
 
 ## 1.6.0 — Building on slopes, Paint and Blueprints
 

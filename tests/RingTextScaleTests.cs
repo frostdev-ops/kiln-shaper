@@ -136,7 +136,13 @@ public sealed class RingTextScaleTests
     [Fact]
     public void The_ring_and_Shaper_HUD_stay_on_screen_and_apart_at_every_Text_size_resolution_and_UI_Size()
     {
-        foreach (float ts in TextSizes)
+        foreach (float ts in TextSizes) StayOnScreenAndApart(ts);
+    }
+
+    /// <summary>The matrix at one Text size: every screen and UI Size (also run with Shaper's own Text size,
+    /// ShaperTextSizeSettingTests).</summary>
+    internal static void StayOnScreenAndApart(float ts)
+    {
         {
             var text = RingText(ts);
             foreach (var (w, h) in Screens)

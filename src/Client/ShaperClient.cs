@@ -174,6 +174,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         this.transport = transport;
         this.settings = settings;
         airDistance = settings.Value.AirDistance;
+        textSizeSource = () => this.settings.Value.TextSize;
+        ShaperTextScale.Use(textSizeSource); // Shaper's own Text size (Settings card), read each time Shaper draws text
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed));
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
@@ -1428,9 +1430,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         else context?.Log.Warn(line);
     }
 
+    private readonly Func<int> textSizeSource;
+
     public void Dispose()
     {
         GameClient.Tick -= OnTick;
+        ShaperTextScale.Forget(textSizeSource);
         SetMode(false);
         Hints.Clear();
         wand?.Dispose();

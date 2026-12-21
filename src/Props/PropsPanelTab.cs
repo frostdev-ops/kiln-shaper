@@ -49,7 +49,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             if (!compact || why is not null) PanelLayout.Note(ui, why ?? ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
         if (!compact || page != 0 || state.Choices.Length == 0) PanelLayout.Note(ui, state.Shown);
-        var grid = TabCardControls.Grid(ui.Cursor.AvailWidth, kit.Scale, grow: kit.TextGrow);
+        var grid = TabCardControls.Grid(ui.Cursor.AvailWidth, kit.Scale, grow: Client.ShaperTextScale.Grow(kit));
         float nameSize = Client.ShaperTextScale.Sz(kit, 15);
         float side = grid.Side, gap = grid.Gap, rowHeight = grid.RowHeight;
         int columns = grid.Columns;

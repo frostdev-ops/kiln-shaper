@@ -103,7 +103,7 @@ public sealed partial class ShaperPanel
         float flash = ShaperUiMotion.Pulse(now, flashAt, ShaperUiMotion.PulseMs * 2);
         float breathe = kind == PanelStatusKind.Ready ? ShaperUiMotion.Breathe(now, FeelLook.BreatheMs) : 0;
         var c = ui.Cursor;
-        float size = Sz(k, 14), left = c.ScreenX, y = c.ScreenY, h = k.U(26) * k.TextGrow, icon = k.U(16), pad = k.U(10);
+        float size = Sz(k, 14), left = c.ScreenX, y = c.ScreenY, h = k.U(26) * Client.ShaperTextScale.Grow(k), icon = k.U(16), pad = k.U(10);
         float x = left + k.U(1) + (kind == PanelStatusKind.Refused ? k.U(PanelStatus.Shake(now, flashAt)) : 0);
         string text = k.Fit(StatusText(kind, now), GameTextStyle.UiSecondary, size, Math.Max(1, c.AvailWidth - icon - pad * 3));
         float x1 = x + pad + icon + k.U(8) + k.Measure(text, GameTextStyle.UiSecondary, size).Width + pad;

@@ -209,7 +209,7 @@ public sealed partial class ShaperPanel
         bool moreTile = group.Count > job.Main + 1;
         var shown = moreTile && !moreVariants ? group.Take(job.Main).ToArray() : group;
         var c = ui.Cursor;
-        float x0 = c.ScreenX, y0 = c.ScreenY, side = k.U(74), gap = k.U(8), label = k.U(22) * k.TextGrow;
+        float x0 = c.ScreenX, y0 = c.ScreenY, side = k.U(74), gap = k.U(8), label = k.U(22) * Client.ShaperTextScale.Grow(k);
         int columns = Math.Max(1, (int)((c.AvailWidth + gap) / (side + gap)));
         int count = shown.Count + (moreTile ? 1 : 0);
         for (int i = 0; i < count; i++)

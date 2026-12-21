@@ -29,6 +29,11 @@ public sealed class RingTextPicturesTests
         File.WriteAllText(Path.Combine(output, "A-after-1920x1080-text140.svg"), Render(1920, 1080, 1.4f, before: false));
         File.WriteAllText(Path.Combine(output, "A-after-1280x720-text140.svg"), Render(1280, 720, 1.4f, before: false));
         File.WriteAllText(Path.Combine(output, "A-after-1920x1080-text140-shapes.svg"), Render(1920, 1080, 1.4f, before: false, sector: 1, tile: 9));
+        // HadToRegister's sub-ring complaint ("the text gets smaller and smaller"): Shapes at 100 %, before and after.
+        File.WriteAllText(Path.Combine(output, "before-1920x1080-text100-shapes.svg"), Render(1920, 1080, 1, before: true, sector: 1, tile: 9));
+        File.WriteAllText(Path.Combine(output, "A-after-1920x1080-text100-shapes.svg"), Render(1920, 1080, 1, before: false, sector: 1, tile: 9));
+        // Shaper's own Text size on the Settings card, with 140 % picked while Kiln's Text size is 100 %.
+        File.WriteAllText(Path.Combine(output, "settings-text-size.svg"), RenderSettings(140));
         File.WriteAllText(Path.Combine(output, "B-mock-groups-1920x1080-text140.svg"), RenderGrouped(1920, 1080, 1.4f, open: null));
         File.WriteAllText(Path.Combine(output, "B-mock-group-open-1920x1080-text140.svg"), RenderGrouped(1920, 1080, 1.4f, open: 1));
     }
@@ -176,6 +181,37 @@ public sealed class RingTextPicturesTests
             if (!c.Shortened) continue;
             string shown = string.Join(" / ", c.Description.Select(d => d.Text));
             sb.AppendLine($"- {w.Title}{(w.Locked ? " (locked)" : "")}: caption {(c.Caption is null ? "left out" : "kept")}; \"{shown}\" for \"{w.Description}\"");
+        }
+        sb.AppendLine();
+        sb.AppendLine("### Smallest tool name drawn at 100 %, per section (in NameText units: 1 = 14 units, the name's size)");
+        sb.AppendLine();
+        sb.AppendLine("| Section | Tools | 1.6.0, English | A, English | 1.6.0, Korean | A, Korean |");
+        sb.AppendLine("|---|---|---|---|---|---|");
+        var smallest = new Dictionary<(int, string), (float Old, float New)>();
+        foreach (string language in new[] { "en-us", "ko-kr" })
+        {
+            using var scope = language == "en-us" ? null : ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), language));
+            for (int s = 0; s < 8; s++)
+            {
+                var j = ShaperJobs.Ring[s];
+                float old = float.MaxValue, now = float.MaxValue;
+                for (int i = 0; i < j.FanCount; i++)
+                {
+                    var arc = PaletteGeometry.TileArc(s, i, j.FanCount);
+                    string kind = RingTextScaleTests.Kind(j.Fan[i]);
+                    old = Math.Min(old, Tile160(arc, j.Fan[i].Label, kind, 1).NameSize);
+                    now = Math.Min(now, ToolArcContent.Layout(arc, j.Fan[i].Label, kind, M, 1).NameSize);
+                }
+                smallest[(s, language)] = (old / ToolArcContent.NameText, now / ToolArcContent.NameText);
+            }
+        }
+        for (int s = 0; s < 8; s++)
+        {
+            var j = ShaperJobs.Ring[s];
+            if (j.FanCount == 0) continue;
+            var (oe, ne) = smallest[(s, "en-us")];
+            var (ok, nk) = smallest[(s, "ko-kr")];
+            sb.AppendLine($"| {j.Title} | {j.FanCount} | {oe:0.00} | {ne:0.00} | {ok:0.00} | {nk:0.00} |");
         }
         sb.AppendLine();
         sb.AppendLine("### Pixel sizes on screen (slice name / tool name)");
@@ -413,6 +449,64 @@ public sealed class RingTextPicturesTests
         DrawHud(svg, l, ts, "Round room", before: false);
         string group = open is null ? "level 2: the section's groups" : "level 3: one group's tools in wider tiles";
         svg.Label(width, height, $"Option B MOCK (not built): busy sections split into groups · {group} · Text size {ts:P0} · {width}×{height}");
+        return svg.Finish();
+    }
+
+    /// <summary>The Settings card's first page with Shaper's Text size picker: its heading, a chip per step (the card's own
+    /// words and steps, <see cref="ShaperTextScale.Steps"/>; <paramref name="picked"/> lit), its note, and the section after it.
+    /// Drawn at 100 % on a 1920×1080 screen; Kiln's own widgets are approximated, not the game's pixels.</summary>
+    private static string RenderSettings(int picked)
+    {
+        const int width = 760, height = 470;
+        var svg = new Svg(width, height);
+        var card = new ShaperRect(40, 40, 680, 380);
+        svg.Box(card, SlateDark, Edge);
+        float x0 = card.X + 24, right = card.Right - 24, y = card.Y + 20;
+        // the pages (Display · Saving · Kept), Display chosen
+        float px = x0;
+        for (int i = 0; i < TabCardControls.SettingsPages.Length; i++)
+        {
+            string page = TabCardControls.SettingsPages[i];
+            float w = RingTextFont.Width(page, 15) + 28;
+            svg.Box(new(px, y, w, 30), i == 0 ? Cream : Slate, i == 0 ? Gold : Edge);
+            svg.Text(px + w / 2, y + 7, page, 15, i == 0 ? DarkInk : Ink);
+            px += w + 8;
+        }
+        y += 50;
+        void Heading(string words)
+        {
+            svg.Text(x0, y, words, 16, Caption, "start");
+            float w = RingTextFont.Width(words, 16) + 12;
+            svg.Box(new(x0 + w, y + 10, right - x0 - w, 1), Edge, Edge);
+            y += 30;
+        }
+        Heading(ShaperLocale.Get("panel.settings.text_heading"));
+        float cx = x0;
+        foreach (int step in ShaperTextScale.Steps)
+        {
+            string label = step == 0 ? ShaperLocale.Get("panel.settings.text_same") : ShaperLocale.Get("panel.settings.text_step", step);
+            float w = RingTextFont.Width(label, 15) + 30;
+            if (cx + w > right) { cx = x0; y += 40; }
+            bool lit = step == picked;
+            svg.Box(new(cx, y, w, 32), lit ? Cream : Slate, lit ? Gold : Edge);
+            svg.Text(cx + w / 2, y + 8, label, 15, lit ? DarkInk : Ink);
+            cx += w + 8;
+        }
+        y += 46;
+        foreach (string line in RingWords.Wrap(ShaperLocale.Get("panel.settings.text_note", 100), 14, [right - x0, right - x0, right - x0], M, out _))
+        {
+            svg.Text(x0, y, line, 14, Sub, "start");
+            y += 19;
+        }
+        y += 18;
+        Heading(ShaperLocale.Get("panel.settings.preview_heading"));
+        svg.Text(x0, y, ShaperLocale.Get("panel.settings.preview_detail"), 15, Ink, "start");
+        svg.Box(new(x0 + 180, y + 6, right - x0 - 260, 6), Slate, Edge);
+        svg.Circle(x0 + 180 + (right - x0 - 260) * .2f, y + 9, 9, Cream, Gold, 1.5f);
+        svg.Text(right, y, "2000", 15, Ink, "end");
+        y += 34;
+        svg.Text(x0, y, ShaperLocale.Get("panel.settings.hologram"), 15, Ink, "start");
+        svg.Label(width, height, "Shaper's Settings card, Text size picker (140 % picked, Kiln at 100 %) · Kiln's widgets approximated; not a game screenshot");
         return svg.Finish();
     }
 
