@@ -1754,4 +1754,183 @@ public sealed class TerrainSampleTests
             Assert.DoesNotContain(heldHints.Hints, h => h.Label == TerrainSampleText.HintLabel());
         });
     }
+
+    // ---- level-grass (1.7.0, Echo D. Void's report) ----
+
+    private static void Sample(ClientRig rig, byte material, string name, uint icon)
+    {
+        rig.Input.Press(ShaperInput.Middle);
+        rig.Input.Release(ShaperInput.Middle);
+        var request = rig.Transport.Sent[^1];
+        Assert.Equal(BrushSampleKeys.OperationId, request.Op);
+        rig.AnswerSample(request.Id, material, name, icon);
+    }
+
+    private static void Esc(ClientRig rig)
+    {
+        rig.Tick();
+        rig.Input.Press(ShaperInput.Escape);
+        rig.Input.Release(ShaperInput.Escape);
+    }
+
+    [Fact]
+    public void Level_and_Smooth_from_the_panel_level_with_the_ground_s_own_material_never_the_palette_or_a_sample()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            var ground = ShaperJobs.ById("ground")!;
+            JobVariant V(string id) => ground.Variants.First(v => v.Id == id);
+            string[] own = ["ground.flatten", "ground.smooth", "ground.area.flatten", "ground.area.smooth"];
+            void NoMaterial(string when)
+            {
+                foreach (string id in own)
+                {
+                    var p = rig.Panel.DraftFor(V(id)).Parameters!;
+                    Assert.False(p.ContainsKey(ShaperToolIds.Material), $"{id} sends a material {when}");
+                    Assert.False(p.ContainsKey(ShaperToolIds.Pattern), $"{id} sends a pattern {when}");
+                }
+                // Start shaping sets the held Shaper Brush up from the same draft: the ground's own there too ("none"), the
+                // same as a typed //brush flatten.
+                Assert.Equal("none", BrushPreset.PanelSetUp(rig.Panel.DraftFor(V("ground.flatten")).Parameters).Get(ShaperToolIds.Pattern));
+            }
+
+            // The default palette: a material is chosen before the player picks anything (the catalogue's first, or the last
+            // one kept).
+            Assert.NotEqual((byte)0, rig.Panel.CurrentMaterial);
+            NoMaterial("with the default palette");
+
+            // A middle-click sample (from Level) and a mix picked for Paint.
+            Assert.True(rig.Panel.Choose("ground", "ground.flatten"));
+            Sample(rig, 15, "Clay", 99);
+            Assert.Equal((byte)15, rig.Panel.CurrentMaterial);
+            typeof(ShaperPanel).GetMethod("PickMaterial", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(rig.Panel, [(byte)12, true]);
+            Assert.True(rig.Panel.HasActiveMix);
+            NoMaterial("after a sample and a mix");
+
+            // The armed Level and Smooth brushes carry no material either: their dabs use the ground that is there.
+            foreach (string id in new[] { "ground.flatten", "ground.smooth" })
+            {
+                Assert.True(rig.Panel.Choose("ground", id));
+                var brush = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+                Assert.False(brush.Settings.ContainsKey(ShaperToolIds.Material), id);
+                Assert.False(brush.Settings.ContainsKey(ShaperToolIds.Pattern), id);
+            }
+
+            // Raise and Paint show the material slot in their card, so they still use the material the player sees there.
+            foreach (string id in new[] { "ground.add", "ground.paint", "ground.area.raise" })
+                Assert.True(rig.Panel.DraftFor(V(id)).Parameters!.ContainsKey(ShaperToolIds.Pattern), id);
+        });
+    }
+
+    [Fact]
+    public void A_sample_that_switches_to_Paint_says_so_and_Esc_goes_back_to_the_tool_and_material_before_it()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+            rig.Panel.SetMaterial(12);
+            Assert.True(rig.Panel.Choose("ground", "ground.add"));
+            string raise = rig.Panel.ArmedTool!.Name;
+            rig.Tick();
+
+            Sample(rig, 15, "Clay", 99);
+            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
+            // The cue: the toast names Paint, the material and the way back; the strip's title is Paint.
+            string toast = rig.Toasts[^1]!;
+            Assert.Equal($"Now on Paint with Clay. Esc: back to {raise}.", toast);
+            Assert.Equal("Paint", rig.Panel.StripText().Title);
+            rig.Tick();
+            Assert.Equal("Back to the last tool", rig.Panel.GlanceEscape());
+
+            // Esc: back to Raise, with the material it had before the sample.
+            Esc(rig);
+            Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal(raise, Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Name);
+            Assert.Equal((byte)12, rig.Panel.CurrentMaterial);
+            Assert.Equal("12", ((BrushDabTool)rig.Panel.ArmedTool!).Settings[ShaperToolIds.Material]);
+            Assert.Equal($"Back to {raise}", rig.Toasts[^1]);
+
+            // One step only: the next Esc puts the tool away as before.
+            Esc(rig);
+            Assert.Null(rig.Panel.ArmedTool);
+        });
+    }
+
+    [Fact]
+    public void The_way_back_lasts_only_until_Paint_is_used_or_another_tool_is_picked_and_covers_select_and_area_tools()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            using var rig = new ClientRig();
+
+            // From Select: back to Select (nothing in hand).
+            Assert.Null(rig.Panel.ArmedTool);
+            Sample(rig, 15, "Clay", 99);
+            Assert.Contains("Esc: back to Select", rig.Toasts[^1]);
+            Esc(rig);
+            Assert.Null(rig.Panel.ArmedTool);
+            Assert.Equal("Back to Select", rig.Toasts[^1]);
+
+            // From an area tool (Level area): back to it, still waiting for the marked area.
+            Assert.True(rig.Panel.Choose("ground", "ground.area.flatten"));
+            Sample(rig, 12, "Limestone", 88);
+            Assert.NotNull(rig.Panel.ArmedTool);
+            Esc(rig);
+            Assert.Equal("ground.area.flatten", rig.Panel.CurrentVariant?.Id);
+            Assert.Null(rig.Panel.ArmedTool);
+
+            // Already on Paint: a sample only changes the material, no tool changed, so no way back is offered.
+            Assert.True(rig.Panel.Choose("ground", "ground.paint"));
+            Sample(rig, 15, "Clay", 99);
+            Assert.Equal("Sampled Clay for Paint.", rig.Toasts[^1]);
+            rig.Tick();
+            Assert.Equal("Put tool away", rig.Panel.GlanceEscape());
+
+            // Using Paint after the sample: the switch was wanted, so Esc puts it away.
+            Assert.True(rig.Panel.Choose("ground", "ground.flatten"));
+            Sample(rig, 12, "Limestone", 88);
+            rig.Tick();
+            Assert.Equal("Back to the last tool", rig.Panel.GlanceEscape());
+            rig.Panel.ArmedTool!.Primary(rig.Client.CurrentTarget()!.ToToolClick()!.Value);
+            rig.Tick();
+            Assert.Equal("Put tool away", rig.Panel.GlanceEscape());
+
+            // Picking another tool ends it too.
+            Assert.True(rig.Panel.Choose("ground", "ground.flatten"));
+            Sample(rig, 15, "Clay", 99);
+            Assert.True(rig.Panel.Choose("ground", "ground.dig"));
+            Assert.True(rig.Panel.Choose("ground", "ground.paint"));
+            rig.Tick();
+            Assert.Equal("Put tool away", rig.Panel.GlanceEscape());
+        });
+    }
+
+    [Fact]
+    public void The_sample_way_back_and_the_held_brush_s_ring_hint_are_in_English_and_Korean()
+    {
+        string root = TuningTests.FindRoot();
+        var en = JsonLocale.FromFolder(Path.Combine(root, "locales"));
+        var ko = JsonLocale.FromFolder(Path.Combine(root, "locales"), "ko-kr");
+        var holes = new System.Text.RegularExpressions.Regex(@"\{\d+[^}]*\}");
+        foreach (string key in new[] { "sample.switched", "sample.switched_no_key", "hints.escape.back_to_tool", "hints.escape.short.back",
+                     "toasts.escape.back_to", "toasts.escape.back_to_tool", "ops.held.brush.ring" })
+        {
+            string e = en.Text(key, []), k = ko.Text(key, []);
+            Assert.NotEqual(key, e);
+            Assert.NotEqual(key, k);
+            Assert.NotEqual(e, k);
+            Assert.Equal(holes.Matches(e).Select(m => m.Value).Order(), holes.Matches(k).Select(m => m.Value).Order());
+        }
+
+        // The typed //brush has no ring of its own: its hint row says the mode key opens Shaper mode, where the ring is.
+        var row = BrushInput.Hints(BrushPreset.Default, null, "T");
+        Assert.Contains(row.Hints, h => h.Input == ShaperHintInput.Key && h.Key == "T" && h.Label == "Tool ring: Shaper mode");
+        using (ShaperLocale.Scope(ko))
+            Assert.Contains(BrushInput.Hints(BrushPreset.Default, null, "T").Hints, h => h.Input == ShaperHintInput.Key && h.Key == "T" && h.Label == ko.Text("ops.held.brush.ring", []));
+    }
 }

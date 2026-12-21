@@ -43,7 +43,11 @@ public sealed partial class ShaperPanel
             Drop();
             var snapshot = Snapshot(draft);
             armedTool = draft.Operation == "brush"
-                ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs => pendingBrushDabs.Add(dabs))
+                ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs =>
+                {
+                    pendingBrushDabs.Add(dabs);
+                    sampleReturn = null; // level-grass: a dab with the sampled Paint means the switch was wanted
+                })
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
             if (close) Close();
             Signals.Raise(UiSignal.ToolArmed, Clock(), name);

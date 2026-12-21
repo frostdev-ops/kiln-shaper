@@ -25,6 +25,11 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - A Flame Altar or a full chest whose middle is just outside the area, but whose body reaches into it, is now protected too. Masonry still checks the whole box around a curve or round area, because it builds in all of it.
 - For admins, that message now says how to change it anyway: in the panel, "Include protected objects in this change" under More options on the tool's card (it turns off after each change, and now says so); in a typed command, add -p.
 - The Curve card says how to build your road or wall and has a button to fill it. Thanks to Wulfhram.
+- When the middle-click sample switches your tool to Paint, the message now says so plainly: it names Paint and the material, and how to go back ("Esc: back to Level"). Press Esc right after it to go back to the tool and material you had before. Once you paint or pick another tool, Esc puts the tool away as before.
+- Holding the Shaper Brush from `//brush`, the hint row now shows that the mode key (T) opens Shaper mode, where the tool ring and its settings are.
+- Level and Smooth from the ring, the cards or the side panel always reshape the ground with the material already there. A material picked for Paint or Raise, or sampled with the middle click, never goes with them.
+- Hovering a material in the side panel shows its name.
+- Thanks to Echo D. Void for the report.
 
 ## 1.6.1 — Bigger text in the tool ring
 

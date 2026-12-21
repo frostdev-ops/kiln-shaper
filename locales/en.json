@@ -51,9 +51,12 @@
       "close_panel": "Close panel",
       "cancel_sample": "Cancel sample",
       "clear_selection": "Clear selection",
+      // level-grass: a sample just switched to Paint; Esc goes back to the tool before it
+      "back_to_tool": "Back to the last tool",
       "short": {
         // the hint row's one or two words for the next Esc, after the Esc key cap
         "cancel_sample": "Cancel",
+        "back": "Back",
         "put_away": "Put away",
         "drop": "Drop",
         "close": "Close",
@@ -868,7 +871,10 @@
       "groups": "Back to the groups",
       "ring_closed": "Tool ring closed",
       "options_closed": "More options closed",
-      "sample_canceled": "Sample canceled"
+      "sample_canceled": "Sample canceled",
+      // level-grass: Esc went back from Paint to the tool before a sample; {0} that tool ("Raise", "Select")
+      "back_to": "Back to {0}",
+      "back_to_tool": "Back to the last tool"
     },
     "aim_first": "Aim at a spot first.",
     // a "… where I aim" button while Plan View is on: its cursor waits while the card is open
@@ -2382,7 +2388,9 @@
         "strength": "Strength",
         "height": "Height",
         "undo": "Undo",
-        "redo": "Redo"
+        "redo": "Redo",
+        // level-grass: the typed //brush has no tool ring; the mode key (its key cap) turns Shaper mode on, where it is
+        "ring": "Tool ring: Shaper mode"
       }
     },
     "materials": {
@@ -3682,7 +3690,12 @@
     "mix_kept": "Sampled {0} — active mix kept. Clear the mix to paint with it.",
     "mix_kept_banner": "{0} · mix kept",
     "replace_mix": "Replace mix with {0}",
-    "panel_hint": "{0}: sample terrain material into Paint."
+    "panel_hint": "{0}: sample terrain material into Paint.",
+    // level-grass: a sample switched the tool to Paint. {0} the material, {1} the back key's cap ("Esc"), {2} the tool before
+    // the sample ("Raise", "Select")
+    "switched": "Now on Paint with {0}. {1}: back to {2}.",
+    // the same with no back key bound
+    "switched_no_key": "Now on Paint with {0}."
   },
   "site": {
     "errors": {

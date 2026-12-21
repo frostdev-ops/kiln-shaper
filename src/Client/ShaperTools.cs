@@ -87,6 +87,8 @@ public enum EscapeStep
     None,
     /// <summary>Cancel an in-flight terrain sample request without disarming the current tool.</summary>
     CancelSample,
+    /// <summary>level-grass: a sample just switched the tool to Paint; go back to the tool (and material) from before it.</summary>
+    BackToTool,
 }
 
 /// <summary>Esc's words (panel-fix): the short toast after a step, and what the next press will do for the glance card and
@@ -96,10 +98,16 @@ public static class ShaperEscape
     /// <summary>Esc pressed with nothing left to peel, before Shaper let Esc go back to the game (a tick later).</summary>
     public static string Nothing => ShaperLocale.Get("toasts.escape.nothing");
 
+    /// <summary>What Esc just did after going back from a sample: "Back to Raise" (<paramref name="tool"/>), else the plain
+    /// words for <see cref="EscapeStep.BackToTool"/>.</summary>
+    public static string BackTo(string? tool) =>
+        string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("toasts.escape.back_to_tool") : ShaperLocale.Get("toasts.escape.back_to", tool);
+
     /// <summary>What Esc just did ("Preview dropped").</summary>
     public static string? Done(EscapeStep step) => step switch
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeDone(),
+        EscapeStep.BackToTool => ShaperLocale.Get("toasts.escape.back_to_tool"),
         EscapeStep.Disarm => ShaperLocale.Get("toasts.escape.tool_put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("toasts.escape.preview_dropped"),
         EscapeStep.ClosePanel => ShaperLocale.Get("toasts.escape.panel_closed"),
@@ -111,6 +119,7 @@ public static class ShaperEscape
     public static string? Next(EscapeStep step) => step switch
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeNext(),
+        EscapeStep.BackToTool => ShaperLocale.Get("hints.escape.back_to_tool"),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.put_tool_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.drop_preview"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.close_panel"),
@@ -122,6 +131,7 @@ public static class ShaperEscape
     public static string? Short(EscapeStep step) => step switch
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeShort(),
+        EscapeStep.BackToTool => ShaperLocale.Get("hints.escape.short.back"),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.short.put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.short.drop"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.short.close"),
@@ -173,7 +183,13 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
     /// <summary>Which layer Esc peels: an in-flight terrain sample first, then the tool, the preview, the window, the
     /// selection; then none (Esc is the game's).</summary>
     public static EscapeStep Escape(bool sampling, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
+        Escape(sampling, backFromSample: false, toolArmed, panelPreview, panelOpen, anythingSelected);
+
+    /// <summary>As above, with the way back from a sample (level-grass) right after an in-flight sample: while the Paint tool a
+    /// sample switched to is still in hand and unused, Esc goes back to the tool before it instead of putting Paint away.</summary>
+    public static EscapeStep Escape(bool sampling, bool backFromSample, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
         sampling ? EscapeStep.CancelSample
+        : backFromSample ? EscapeStep.BackToTool
         : toolArmed ? EscapeStep.Disarm
         : panelPreview ? EscapeStep.DropPreview
         : panelOpen ? EscapeStep.ClosePanel

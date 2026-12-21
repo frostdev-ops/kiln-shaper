@@ -51,6 +51,12 @@ internal static class TerrainSampleText
     public static string SampledIn(string? language, string name) =>
         Text(ShaperLocale.In(language, "sample.sampled", name), "sample.sampled", "Sampled {0} for Paint.", name);
 
+    /// <summary>level-grass: a sample switched the tool to Paint. <paramref name="backKey"/> is the back key's cap ("Esc"; null
+    /// or empty: unbound), <paramref name="from"/> the tool before the sample.</summary>
+    public static string Switched(string name, string? backKey, string from) => string.IsNullOrWhiteSpace(backKey)
+        ? Text(ShaperLocale.Get("sample.switched_no_key", name), "sample.switched_no_key", "Now on Paint with {0}.", name)
+        : Text(ShaperLocale.Get("sample.switched", name, backKey, from), "sample.switched", "Now on Paint with {0}. {1}: back to {2}.", name, backKey, from);
+
     public static string Banner(string name) =>
         Text(ShaperLocale.Get("sample.banner", name), "sample.banner", "Paint · {0}", name);
 

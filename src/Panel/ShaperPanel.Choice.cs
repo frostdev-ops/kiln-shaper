@@ -458,6 +458,14 @@ public sealed partial class ShaperPanel
         if (!WaterTool(v) && (maskSurface || maskSolid || maskAir || maskCategory != "All"))
             p[ShaperToolIds.Mask] = string.Join(",", new[] { maskSurface ? "surface" : "", maskSolid ? "solid" : "", maskAir ? "air" : "", maskCategory == "All" ? "" : maskCategory.ToLowerInvariant() }.Where(x => x.Length > 0));
         if (!WaterTool(v) && mix.Count > 0) p[ShaperToolIds.Pattern] = string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}"));
+        if (KeepsGroundMaterial(v))
+        {
+            // level-grass (owner 12-21: "Level should level the area with the materials already there"): Level and Smooth
+            // show no material in their card, so the palette's (its default, a pick for Paint, a sample) never goes with them.
+            // The server then fills new cells with the ground that is there, as a typed //brush flatten does.
+            p.Remove(ShaperToolIds.Material);
+            p.Remove(ShaperToolIds.Pattern);
+        }
         if (FragmentRepair(v))
         {
             p["fragments"] = "yes";
@@ -472,6 +480,11 @@ public sealed partial class ShaperPanel
         if (v.Op == "wedge") AddWedgeParameters(p, KindOf(v));
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
     }
+
+    /// <summary>Level and Smooth (brush and whole area): they reshape the ground with its own material and offer no material
+    /// choice (<see cref="JobVariant.NeedsMaterial"/> is false), so their drafts carry none.</summary>
+    internal static bool KeepsGroundMaterial(JobVariant v) =>
+        v.Op is "flatten" or "smooth" || v.Op == "brush" && v.Value is "flatten" or "smooth";
 
     /// <summary>"The side you look at", up or down (no compass words); grow and shrink also take every side.</summary>
     private string Direction(bool allSides) => direction switch

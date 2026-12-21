@@ -57,7 +57,12 @@ public static class BrushInput
     /// <summary>The brush's hint row: left click shapes; Shift, Alt and Q with the wheel; the tool and size as the status.</summary>
     public static ShaperHintRow Hints(BrushPreset preset) => Hints(preset, sampleKey: null);
 
-    internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey)
+    internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey) => Hints(preset, sampleKey, null);
+
+    /// <summary>The row with the mode key's hint last (level-grass, Echo D. Void: "Tab is only for the Shaper tool, not the
+    /// brush?"): the typed //brush has no ring or G of its own; <paramref name="modeKey"/> turns Shaper mode on, where they are.
+    /// Null or empty: no such hint (no mode key known).</summary>
+    internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey, string? modeKey)
     {
         var hints = new List<ShaperHint>
         {
@@ -70,6 +75,7 @@ public static class BrushInput
         };
         if (sampleKey is { IsNone: false, VirtualKey: <= 0x103 } sk)
             hints.Add(ShaperHint.Press(sk.ToString(), TerrainSampleText.HintLabel()));
+        if (!string.IsNullOrWhiteSpace(modeKey)) hints.Add(ShaperHint.Press(modeKey, ShaperLocale.Get("ops.held.brush.ring")));
         return new(hints, Status: preset.Status, Priority: ShaperHints.ItemPriority);
     }
 }
@@ -197,6 +203,7 @@ internal sealed class BrushController : IDisposable
     private readonly HintOnce refusals = new(quietMs: 1500);
     private readonly HashSet<uint> historyRequests = [];
     private readonly Func<KeyChord>? sampleKey;
+    private readonly Func<string>? modeKey; // level-grass: the Shaper mode key, for the ring hint
     private readonly Action<bool, bool>? onSampleKey;
     private readonly Func<bool>? sampleBlocksPaint;
     private readonly Action? onPaintStart;
@@ -234,8 +241,9 @@ internal sealed class BrushController : IDisposable
         Action<string> say, Action<BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
         Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
         Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null,
-        Action? onInputEnded = null)
+        Action? onInputEnded = null, Func<string>? modeKey = null)
     {
+        this.modeKey = modeKey;
         this.held = held;
         this.allowed = allowed;
         this.session = session;
@@ -378,9 +386,10 @@ internal sealed class BrushController : IDisposable
     private void ShowHints()
     {
         var currentSample = ActiveSampleKey;
-        string key = sampleKey is null ? preset.Status : preset.Status + "|" + currentSample;
+        string? mode = modeKey?.Invoke();
+        string key = (sampleKey is null ? preset.Status : preset.Status + "|" + currentSample) + "|" + mode;
         if (shownStatus == key) return;
-        hints.Show(BrushInput.HintOwner, sampleKey is null ? BrushInput.Hints(preset) : BrushInput.Hints(preset, currentSample));
+        hints.Show(BrushInput.HintOwner, BrushInput.Hints(preset, sampleKey is null ? null : currentSample, mode));
         shownStatus = key;
     }
 

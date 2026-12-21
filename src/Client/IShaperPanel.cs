@@ -98,4 +98,12 @@ public interface IShaperPanel : IDisposable
 
     /// <summary>Clears any cached terrain-sample notice and pending mix replacement (on disconnect, world change or permission/survival change).</summary>
     void ClearTerrainSample() { }
+
+    /// <summary>level-grass: a sample just switched the tool to Paint and that Paint is still in hand, unused: the next Esc goes
+    /// back to the tool from before it. Null: no way back right now.</summary>
+    bool CanGoBackFromSample => false;
+
+    /// <summary>Goes back to the tool (and material) from before the sample; returns its name, or null when there is no way
+    /// back any more.</summary>
+    string? BackFromSample() => null;
 }
