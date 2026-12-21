@@ -512,7 +512,7 @@ public sealed class AreaShapeTests
             new AreaView(AreaForm.Outline, [], false), .5));
         Assert.Equal([GuideState.Done, GuideState.Done], finished.Take(2).Select(s => s.State));
         Assert.Empty(AreaGuide.Steps(AreaForm.Curve, none, AreaView.Default, .5));
-        Assert.Equal("Left click: the centre. Right click: a point on the edge.", AreaGuide.Short(AreaForm.Sphere));
+        Assert.Equal("Left click: the centre, Right click: the edge", AreaGuide.Short(AreaForm.Sphere));
         Assert.Equal(("Centre", "Edge"), AreaGuide.Corners(AreaForm.Sphere));
         Assert.Equal(AreaForm.Outline, AreaGuide.OfTile("polygon"));
         Assert.Equal(AreaForm.Box, AreaGuide.OfTile("cuboid"));

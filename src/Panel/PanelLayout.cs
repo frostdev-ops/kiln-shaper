@@ -111,11 +111,46 @@ internal static class PanelLayout
     /// <summary>side-panel: the cursor to (x, y) screen pixels, for a widget placed by a layout (a slider).</summary>
     public static void MoveTo(UiKit k, float x, float y) => k.At(x, y);
 
+    /// <summary>card-footer: a fixed bottom part at the cursor, <paramref name="width"/> × <paramref name="height"/> pixels:
+    /// the card's outline and padding like <see cref="Region(UiDraw, UiKit, string, float, float, Action)"/>'s regions, but
+    /// no scrollbar and no scrolling with the wheel (its height comes from its content: <see cref="CardFooterLayout"/>).
+    /// <see cref="EndFixed"/> always follows, whatever this answered. No delegate: a steady footer allocates nothing.</summary>
+    public static bool BeginFixed(UiDraw ui, string id, float width, float height, bool border = true) =>
+        ui.BeginChild(id, width, height, border ? UiChildFlags.Border : UiChildFlags.None, FixedFlags);
+
+    /// <summary>card-footer: a scrolling region without the outline or padding (the material picker's grid above its fixed
+    /// bottom part); it ends with an item, as <see cref="Region(IPanelLayoutTarget, string, float, float, Action)"/> does.</summary>
+    public static void PlainRegion(UiDraw ui, string id, float width, float height, Action draw)
+    {
+        try
+        {
+            if (ui.BeginChild(id, width, height, UiChildFlags.None))
+            {
+                draw();
+                ui.Space(0, 0);
+            }
+        }
+        finally { ui.EndChild(); }
+    }
+
+    /// <summary>The window flags of a fixed bottom part (<see cref="BeginFixed"/>).</summary>
+    internal const UiWindowFlags FixedFlags = UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse;
+
+    /// <summary>Ends <see cref="BeginFixed"/>'s region with an item, as <see cref="Region(IPanelLayoutTarget, string, float, float, Action)"/> does.</summary>
+    public static void EndFixed(UiDraw ui, bool begun)
+    {
+        if (begun) ui.Space(0, 0);
+        ui.EndChild();
+    }
+
+    /// <summary>The body's least height in UI units when a footer takes the rest (half the room on a very short card).</summary>
+    internal const float BodyFloorUnits = 120;
+
     /// <summary>Reserve a footer independently from the scrolling body, in screen pixels.</summary>
     internal static (float Body, float Footer) BodyAndFooter(float available, float requestedFooter, float gap, float scale)
     {
         float room = Math.Max(2, available - gap);
-        float bodyFloor = Math.Min(room / 2, 40 * scale);
+        float bodyFloor = Math.Min(room / 2, BodyFloorUnits * scale);
         float footer = Math.Clamp(requestedFooter, 1, Math.Max(1, room - bodyFloor));
         return (room - footer, footer);
     }
@@ -226,8 +261,16 @@ internal static class PanelButtonRow
         var widths = new float[buttons.Count];
         for (int i = 0; i < widths.Length; i++) widths[i] = buttons[i].Units > 0 ? buttons[i].Units : PanelLayout.ButtonUnits(k, buttons[i].Label, buttons[i].Compact);
         var breaks = PanelLayout.Wrap(widths, available - 2, spacing, out var fitted);
+        return Draw(ui, k, buttons, fitted, breaks, drawn);
+    }
+
+    /// <summary>card-footer: draws a row laid out before (<see cref="CardFooterLayout"/>: <paramref name="fitted"/> widths in
+    /// units and <paramref name="breaks"/>), measuring and allocating nothing.</summary>
+    public static int Draw(UiDraw ui, UiKit k, IReadOnlyList<PanelButton> buttons, float[] fitted, bool[] breaks, UiItem[]? drawn = null)
+    {
+        const float spacing = 8;
         int clicked = -1;
-        for (int i = 0; i < buttons.Count; i++)
+        for (int i = 0; i < buttons.Count && i < fitted.Length && i < breaks.Length; i++)
         {
             var b = buttons[i];
             if (i > 0 && !breaks[i]) ui.SameLine(0, k.U(spacing));

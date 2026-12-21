@@ -235,8 +235,8 @@
       },
       // why Make change can't be clicked yet (shown when it is hovered)
       "why": {
-        "building": "The preview is still building. It will be ready in a moment.",
-        "no_preview": "Nothing to place yet. Aim and click in the world, or mark an area, to see a preview."
+        "building": "The preview is still building.",
+        "no_preview": "Click in the world or mark an area."
       },
       // the footer line while the pointer is on a control: what clicking it does
       "hint": {
@@ -246,8 +246,8 @@
         "use": "Use {0}",
         // {0} a material
         "recent": "Use {0} again",
-        "pick_material": "Choose the material: opens the material picker.",
-        "pick_from": "Choose what to change: opens the material picker.",
+        "pick_material": "Opens the material picker.",
+        "pick_from": "Pick what to change: opens the picker.",
         "undo": "Preview undoing your last change."
       },
       // what each Fill & replace tile does, for its hover line
@@ -260,7 +260,7 @@
         "outline": "fills only the edges of the area",
         "hollow": "empties the inside and keeps a shell",
         "overlay": "lays a layer on top of the ground",
-        "tapestry": "repaints the surface without changing its shape",
+        "tapestry": "repaints the surface, keeps its shape",
         "excavate": "empties the whole area",
         "clearcube": "clears a cube where you aim",
         "drain": "takes the water out of the area",
@@ -402,7 +402,7 @@
       "copies": "Copies",
       "move_cells": "Move by cells",
       "place": "Place a copy in the world",
-      "copying": "Copying the marked area. {0} places a copy."
+      "copying": "Copying the area. {0} pastes it."
     },
     "area": {
       "pages": {
@@ -481,7 +481,9 @@
       "none_found": "No materials found. Try another search.",
       "air_tile": "Air · empty",
       // {0} panel.picker.air
-      "air_note": "{0} · leaves empty space. Replace removes only the material in Change.",
+      "air_note": "{0} · leaves empty space.",
+      "water_note": "Water · fills open space. Not a brush.",
+      "air_replace": "Replace with Air removes only the material in Change.",
       "pick_change": "Pick the material to change.",
       "pick": "Pick a material. Shift + click adds it to a mix.",
       "done": "Done",
@@ -510,9 +512,9 @@
       "no_mask": "Water can't be mixed. Replace uses the chosen material's cells; Fill and Drain use the open cells.",
       "no_permission": "You don't have permission for water.",
       // {0} the server's reason
-      "not_checked": "Water availability could not be checked. {0}",
+      "not_checked": "Couldn't check water. {0}",
       // {0} the server's reason
-      "not_checked_refused": "Water availability could not be checked. {0} The server will check your water change when you preview it.",
+      "not_checked_refused": "{0} The preview checks water.",
       "server_cant": "This server can't change water.",
       // ends with a space: panel.water.note follows
       "unchecked": "Water availability hasn't been checked yet. The server checks each preview. ",
@@ -529,32 +531,32 @@
       "brush": "Hold left click on the ground",
       "paste": "Left click where it goes · {0} places it",
       "aimed": "Left click where you aim · {0} makes it",
-      "clearcube": "Click in the world to preview the clear cube; click again or press {0} to clear.",
-      "mark_area": "Mark an area first: left click one corner, right click the opposite corner.",
-      "need_curve": "Place Curve points first (Area → Curve, or /sh curve add).",
+      "clearcube": "Click to preview, then {0} clears it.",
+      "mark_area": "Mark an area: left click, then right click.",
+      "need_curve": "Place Curve points first (Area → Curve).",
       // a material the picker can't name
       "the_material": "the material",
       "pick_material": "Pick a material.",
-      "pick_from": "Pick what to change: the Change slot, then a material.",
+      "pick_from": "Pick what to change in the Change slot.",
       // {0} the tool (Fill), {1} the cells it changes
       "cells": "{0} {1:N0} cells",
       // {0} panel.enter.cells, {1} the material to change, {2} what it becomes
-      "replace": "{0} · {1} becomes {2}",
+      "replace": "{0} · {1} → {2}",
       "drain": "Drain water from {0:N0} cells",
       // {0} panel.enter.cells, {1} the material
-      "with": "{0} · with {1}"
+      "with": "{0} · {1}"
     },
     "messages": {
       // the card's message line
       "start": "Pick a tool to see it before making a change.",
       "preview_timeout": "The preview took too long. Please try again.",
-      "no_server": "The server could not be reached. Please try again.",
+      "no_server": "Can't reach the server. Try again.",
       "preparing": "Preparing your preview",
       "waiting": "Waiting for the server",
-      "preview_ready": "Preview ready. {0} makes the change; {1} drops it.",
-      "preview_too_big": "The whole preview could not be shown. Try a smaller selection.",
-      "brush_armed": "Hold left click on the ground to shape it. Each stroke is one undo step.",
-      "tool_armed": "Click to see your change. Click again or press {0} to make it."
+      "preview_ready": "Preview ready: {0} makes it, {1} drops it.",
+      "preview_too_big": "Too big to preview. Mark a smaller area.",
+      "brush_armed": "Hold left click on the ground to shape it.",
+      "tool_armed": "Click to preview, then {0} makes it."
     },
     "strip": {
       // the tool strip: {0} the tool, {1} its size in cells
@@ -681,7 +683,7 @@
       // the tool's name while placing a blueprint; {0} its name
       "place_tool": "Place {0}",
       // {0} the blueprint's name
-      "place_how": "Left click where {0} goes, then {1} places it.",
+      "place_how": "Click where {0} goes. {1} places it.",
       "pages": {
         "browse": "Browse",
         "find": "Find & add",
@@ -802,7 +804,7 @@
     "save": {
       // saving a blueprint
       "unavailable": "Blueprint saving isn't available on this server.",
-      "bad_name": "Use a short name with letters, numbers, spaces, dashes or underscores.",
+      "bad_name": "Use letters, numbers, spaces, - or _ only.",
       "no_area": "Mark an area first, or choose the clipboard.",
       "saving": "Saving Blueprint to this PC…",
       "name": "Blueprint name",
@@ -872,7 +874,7 @@
     },
     "aim_first": "Aim at a spot first.",
     // a "… where I aim" button while Plan View is on: its cursor waits while the card is open
-    "plan_aim_card": "Plan View waits while the card is open: close it and click the spot in Plan View.",
+    "plan_aim_card": "Close the card, then click in Plan View.",
     // after the server's preview answer
     "preview_ready_keys": "{0} makes the change; {1} drops it.",
     "feature_missing": "Your game can't do that here: the part of Kiln Shaper that does it is missing.",
@@ -1035,12 +1037,12 @@
       // how each shape is made, in one short line (the ring's centre reads it whole at 140 %, the tiles, the toast): {0} {1} the left
       // and right buttons in the player's words
       "how": {
-        "cuboid": "{0}: one corner. {1}: the opposite corner.",
-        "sphere": "{0}: the centre. {1}: a point on the edge.",
-        "ellipsoid": "{0}: one corner. {1}: the opposite corner.",
-        "cylinder": "{0}: one corner. {1}: the opposite corner.",
-        "polygon": "{0}: each corner of the outline. {1}: finish.",
-        "curve": "{0}: the points the curve bends through."
+        "cuboid": "{0}: a corner, {1}: the other",
+        "sphere": "{0}: the centre, {1}: the edge",
+        "ellipsoid": "{0}: a corner, {1}: the other",
+        "cylinder": "{0}: a corner, {1}: the other",
+        "polygon": "{0}: each corner, {1}: finish",
+        "curve": "{0}: the points it bends through"
       },
       "refusals": {
         // the server's answers about an area that can't be used
@@ -1640,7 +1642,7 @@
       "cant_combine": "This server can't combine ground and water edits.",
       "unreadable": "Part of the area couldn't be read. Nothing was changed.",
       "nothing": "Replace would change nothing here.",
-      "changed_meantime": "Replace would change nothing here: those cells changed in the meantime.",
+      "changed_meantime": "Nothing to replace: those cells just changed.",
       // a material inside a sentence when the player named none
       "that_material": "that material",
       // {0} cells, {1} the material's name
