@@ -9,8 +9,12 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - Fit a pasted build to a slope. Choose where to clear space and where to add supports, then preview the cost and any blocked areas before placing it.
 - Middle-click to sample terrain or building material into Paint. You can rebind the shortcut. An active mix stays in place until you choose to replace it.
 - Browse more than 24 Crucible results, find builds by code, tag or builder, and preview a Blueprint before placing it. Saved copies keep their credits offline. Shaper asks before replacing a changed copy.
+- Clearer, more responsive menus. Buttons and tiles light up on hover, press in when clicked and mark the chosen option. Locked tools show a padlock and say why. A status light shows when a preview is building, ready for Enter, placing, done or turned down.
+- The tool ring opens, highlights and closes with smooth motion, and its centre names the tool under the pointer. The tool strip slides in and shows the tool's state.
+- No more gold box while brushing. A brush shows a ring on the ground at its size, with its edge and strength, and each dab ripples. Aimed tools show a box that follows your aim, the second corner shows the area it will make, and the prop under the crosshair is highlighted.
+- Plan View can be turned on from Settings → Display.
 - Sphere, oval and round column areas are now made in their own shape. Before, the corners always made a box. A sphere is its centre (left click) and a point on its edge (right click). Outline areas are drawn point by point. The Area card shows the steps for the chosen shape.
-- The area and its points show in Shaper mode, and outside it only while you hold the Shaper Wand.
+- The area and its points show in Shaper mode, and outside it only while you hold the Shaper Wand. The "Keep selection visible" setting is gone.
 - Picking an area shape on the tool ring takes you straight back to the world to make it, and a toast says the clicks. The Area card's "… where I aim" buttons put the corner, centre, edge or outline point where you aim, not where you stand.
 
 ## 1.5.2 — Smooth ground, custom shortcuts and precise turns
