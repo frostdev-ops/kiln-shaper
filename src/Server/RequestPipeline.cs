@@ -198,6 +198,7 @@ public sealed class RequestPipeline
             p => replies.Progress(player, p), p => replies.Preview(player, p), cts.Token, Services, nextTick)
         {
             NodeCheck = node => grant.Admin || Policy.Permissions.Has(player, node),
+            AreaCheck = (area, kind, with) => CheckArea(caller, grant, area, kind, with, language, []),
             // perf-mod (box-cap review): a new shape to count takes from the read budget first; brush-rated requests (curve
             // points) are paced by the stroke rate already.
             CountCharge = (traits & OperationTraits.Brush) != 0 ? null : _ => ChargeCount(state),
@@ -242,58 +243,13 @@ public sealed class RequestPipeline
                 return No(RefusalCode.RateLimited, rate);
             }
 
-            bool inBases = false;
             var baseAreas = new List<CellBox>();
-            if (footprint.Box is { IsEmpty: false } box && (edits || preview))
+            if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas) is { } inTheWay)
             {
-                var touched = Services.Guard.BasesTouching(player, box, language);
-                // protect-scope: a curve, sphere, cylinder or outline is checked by the cells it really reaches, not its
-                // whole box (an altar or base inside the rectangle around a long curve no longer refuses it).
-                var reach = FootprintReach.For(footprint);
-                foreach (var t in touched)
-                {
-                    baseAreas.Add(t.Area);
-                    if (grant.Admin) continue;
-                    if (reach is not null && !reach.Reaches(t.Area)) continue;
-                    if (!grant.Bases)
-                    {
-                        cts.Dispose();
-                        return No(RefusalCode.Base, ShaperLocale.In(language, "errors.bases.reaches_into", t.Name));
-                    }
-                    if (!t.MayBuild)
-                    {
-                        cts.Dispose();
-                        return No(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", t.Name) : t.Reason);
-                    }
-                }
-                if (!grant.Admin && grant.OwnBasesOnly && !(reach?.Covered(OwnAreas(touched)) ?? Covered(box, OwnAreas(touched))))
-                {
-                    cts.Dispose();
-                    return No(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
-                }
-                inBases = touched.Count > 0;
-                bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
-                if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
-                {
-                    // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
-                    bool dab = (traits & OperationTraits.Brush) != 0;
-                    var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
-                    var prot = found.Where(p => p.Entity.IsNone ||
-                        footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity))
-                        .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
-                    if (prot.Length > 0)
-                    {
-                        cts.Dispose();
-                        var first = Nearest(prot, player);
-                        string named = Located(first, player, language);
-                        string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
-                        // protect-scope: a typed command is told about -p, the panel about its switch.
-                        return No(RefusalCode.Protected, grant.Admin
-                            ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
-                            : ShaperLocale.In(language, "errors.protected.in_the_way", what));
-                    }
-                }
+                cts.Dispose();
+                return Task.FromResult(inTheWay);
             }
+            bool inBases = baseAreas.Count > 0;
 
             bool temporary = (flags & RequestFlags.Temporary) != 0;
             ctx.Edit = new EditSettings(caller.HistoryOwner, player, temporary, inBases,
@@ -304,6 +260,55 @@ public sealed class RequestPipeline
             // Keep this player's edit slot for that whole wait, not just for ordinary edits.
             return Run(op, ctx, state, cts, !preview && (edits || op.Id is "undo" or "redo"), footprint, baseAreas, caller);
         }
+    }
+
+    /// <summary>The checks on where an edit works: other players' bases, "own bases only", and the protected objects (Flame
+    /// Altars, chests with items) a <see cref="OperationTraits.Destructive"/> edit would reach. The refusal, or null when
+    /// <paramref name="caller"/> may change <paramref name="footprint"/>; the bases it touches are added to
+    /// <paramref name="baseAreas"/>. Every edit and preview with an area goes through it before it runs, and an operation that learns
+    /// its area later asks it through <see cref="OperationContext.AreaCheck"/>. Tick thread.</summary>
+    private OperationOutcome? CheckArea(ShaperCaller caller, ShaperGrant grant, OperationFootprint footprint, OperationTraits traits,
+        RequestFlags flags, string language, List<CellBox> baseAreas)
+    {
+        if (footprint.Box is not { IsEmpty: false } box) return null;
+        var player = caller.Player;
+        var touched = Services.Guard.BasesTouching(player, box, language);
+        // protect-scope: a curve, sphere, cylinder or outline is checked by the cells it really reaches, not its
+        // whole box (an altar or base inside the rectangle around a long curve no longer refuses it).
+        var reach = FootprintReach.For(footprint);
+        foreach (var t in touched)
+        {
+            baseAreas.Add(t.Area);
+            if (grant.Admin) continue;
+            if (reach is not null && !reach.Reaches(t.Area)) continue;
+            if (!grant.Bases)
+                return OperationOutcome.Refused(RefusalCode.Base, ShaperLocale.In(language, "errors.bases.reaches_into", t.Name));
+            if (!t.MayBuild)
+                return OperationOutcome.Refused(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", t.Name) : t.Reason);
+        }
+        if (!grant.Admin && grant.OwnBasesOnly && !(reach?.Covered(OwnAreas(touched)) ?? Covered(box, OwnAreas(touched))))
+            return OperationOutcome.Refused(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
+        bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
+        if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
+        {
+            // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
+            bool dab = (traits & OperationTraits.Brush) != 0;
+            var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
+            var prot = found.Where(p => p.Entity.IsNone ||
+                footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity))
+                .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
+            if (prot.Length > 0)
+            {
+                var first = Nearest(prot, player);
+                string named = Located(first, player, language);
+                string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
+                // protect-scope: a typed command is told about -p, the panel about its switch.
+                return OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
+                    ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
+                    : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+            }
+        }
+        return null;
     }
 
     /// <summary>perf-mod: the work before a request's checks: its selection's cells counted when it uses the selection and
