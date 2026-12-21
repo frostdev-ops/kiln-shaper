@@ -102,6 +102,20 @@ public sealed class ClientHandsTests
 
         public void AnswerDab() => Client.OnResult(new ShaperResult(Transport.Sent.Last(r => r.Op == "brush").Id, "brush", true, 1, 1, "Painted", new ShaperArgs()));
 
+        /// <summary>The server's channel is there for a new world (or the server's half started again), and it answers.</summary>
+        public void NextServer()
+        {
+            Client.OnReady();
+            Client.OnWelcome(new(ShaperProtocol.Version, Admin, .5));
+        }
+
+        /// <summary>As when the panel failed to load: previews are the client's own then.</summary>
+        public void TakePanelAway()
+        {
+            typeof(ShaperClient).GetField("panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(Client, null);
+            Panel.Dispose();
+        }
+
         public void Dispose()
         {
             try { Kiln.Run(Client.Dispose); }
@@ -112,6 +126,9 @@ public sealed class ClientHandsTests
             }
         }
     }
+
+    private static ShaperSelectionState Box(uint revision, int size) =>
+        new(revision, new SelectionWire(SelectionShape.Cuboid, new CellBox(0, 0, 0, size - 1, size - 1, size - 1), 1, []), new(0, 0, 0), new(size - 1, size - 1, size - 1), size * size * size);
 
     [Fact]
     public void A_sample_in_Shaper_mode_survives_the_ticks_until_the_server_answers()
@@ -149,5 +166,38 @@ public sealed class ClientHandsTests
         rig.Tick();
         Assert.Equal([id], rig.Transport.Canceled);
         Assert.False(rig.Client.TerrainSample.BlocksPaint);
+    }
+
+    [Fact]
+    public void The_next_server_s_selection_counts_although_the_last_one_s_revision_was_higher()
+    {
+        using var rig = new Rig("selection");
+        rig.Client.OnSelection(Box(40, 10));
+        rig.NextServer();
+        Assert.Null(rig.Client.Selection.Selection); // the last world's area is not this one's
+        rig.Client.OnSelection(Box(1, 3));
+        Assert.Equal(27, rig.Client.Selection.Cells);
+    }
+
+    [Theory]
+    [InlineData(true)] // the panel holds the preview, and drops it on its next tick
+    [InlineData(false)] // the panel couldn't take it: the client's own
+    public void A_preview_staged_in_the_last_world_is_not_applied_in_the_next(bool viaPanel)
+    {
+        using var rig = new Rig(viaPanel ? "staged-panel" : "staged");
+        if (!viaPanel) rig.TakePanelAway();
+        rig.Client.SwitchMode(true);
+        rig.ModeInputs[^1].Press(ShaperInput.V, KeyMods.Ctrl);
+        uint id = Assert.Single(rig.Transport.Sent, r => r.Op == "paste").Id;
+        rig.Client.OnResult(new ShaperResult(id, "paste", true, 1, 0, "1 cell", new ShaperArgs()));
+        Assert.True(rig.Client.ConfirmationPending);
+
+        rig.NextServer();
+        rig.Panel.Tick();
+        Assert.False(rig.Client.ConfirmationPending);
+        rig.Client.SwitchMode(true);
+        rig.Tick();
+        rig.ModeInputs[^1].Press(ShaperInput.Enter);
+        Assert.Single(rig.Transport.Sent, r => r.Op == "paste");
     }
 }

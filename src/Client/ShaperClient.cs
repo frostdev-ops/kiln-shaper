@@ -108,7 +108,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private volatile string badgeTool = ShaperLocale.Get("badge.select"), modeKeyText = "T";
     private ModIcon? modIcon;
     private bool escapeOwned, enterOwned;
-    private bool ConfirmationPending
+    internal bool ConfirmationPending
     {
         get
         {
@@ -500,7 +500,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             {
                 helloSession = session;
                 SayLanguage(atHello: true);
-                transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
+                Hello();
             }
         }
         else
@@ -508,7 +508,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             // The game input started or stopped reading the hand in this world: say hello again, so the server polls the hand
             // exactly while this client doesn't read it (otherwise a client that stops reading waits for a word that never comes).
             if (handSaid.Changed(hands?.ReadsHand == true) && transport.CanSend)
-                transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
+                Hello();
             // The player changed the game's language: the server's answers follow (looked at once a second).
             if (transport.CanSend) SayLanguage(atHello: false);
         }
@@ -633,18 +633,25 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null);
     }
 
+    private void Hello() =>
+        transport.Hello(new ShaperHello(ShaperProtocol.Version, context?.Info.Version ?? "", handSaid.Say(hands?.ReadsHand == true)));
+
     /// <summary>The channel reached the server (a joined client): say hello.</summary>
     public void OnReady()
     {
+        // Another server, or its half started again: nothing it said before counts. TickHello can't tell once this has noted
+        // the world, and the old selection's higher revision would keep the new server's first selections out.
+        if (Connected) Reset();
         helloSession = GameClient.ClientWorldSession;
         SayLanguage(atHello: true);
-        transport.Hello(new ShaperHello(ShaperProtocol.Version, context.Info.Version, handSaid.Say(hands?.ReadsHand == true)));
+        Hello();
     }
 
     private void Reset()
     {
         Connected = false;
         languageSaid.Reset();
+        handSaid.Reset();
         terrainSample.Invalidate(clearHold: true, clearBanner: true);
         if (panel is { } resetPanel) Safe(resetPanel.ClearTerrainSample);
         EndMode();
@@ -654,6 +661,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         selection = Empty;
         temporarySet = false;
         previews.Clear();
+        // What the last world still owed an answer, and a preview Enter would have sent to the next world.
+        staged.Drop();
+        modeRequests.Clear();
+        toastResults.Clear();
+        previewRequests.Clear();
         turnRequests.Clear();
         turnedSinceRebuild = false;
         rebuildDue = null;
