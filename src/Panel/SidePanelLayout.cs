@@ -110,8 +110,9 @@ internal sealed class SidePanelLayout
     public const float TitleUnits = 15, TextUnits = 13, SmallUnits = 12;
     /// <summary>A material tile's largest side, a tool icon's largest side, in units.</summary>
     public const float MaterialUnits = 40, IconUnits = 30;
-    /// <summary>A blueprint tile's widest, in units at Text size 100 % (more columns on a wide panel, not bigger pictures).</summary>
-    public const float BlueprintUnits = 124;
+    /// <summary>A blueprint tile's width the columns are counted from, in units (a wider panel or a bigger Text size gets more
+    /// columns, not bigger pictures).</summary>
+    public const float BlueprintUnits = 100;
 
     /// <summary>The panel's measure: a text's width and height in pixels at a size in pixels.</summary>
     public delegate (float Width, float Height) Measure(string text, float size);
@@ -270,7 +271,7 @@ internal sealed class SidePanelLayout
         else
         {
             if (blueprintNames.Count == 0) empty = body.Note(words.BlueprintsEmpty);
-            else blueprintTiles = body.Blueprints(blueprintNames, BlueprintUnits * u * grow);
+            else blueprintTiles = body.Blueprints(blueprintNames, BlueprintUnits * u);
             blueprintsButton = body.Button(blueprintNames.Count == 0 ? words.OpenBlueprints : words.AllBlueprints, "##side.blueprints.card");
         }
 
