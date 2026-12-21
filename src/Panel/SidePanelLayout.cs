@@ -190,6 +190,12 @@ internal sealed class SidePanelLayout
     /// in whole pixels at <paramref name="unit"/>. Kiln's focus ring ends 5 units outside its control.</summary>
     public static float Bleed(float unit) => MathF.Floor(Space * unit);
 
+    /// <summary>The side of the square in each lower corner of the window where ImGui takes a click as a resize, in pixels, at the
+    /// window's Ui.Scale (imgui.cpp, UpdateWindowManualResize; Kiln's 17-pixel font). Kiln can't lock a window's size yet
+    /// (<c>UiWindowOptions.Resizable</c> waits for a release), and it follows Windows' display scaling, not the panel's
+    /// units: at 1920 × 1080 with Windows at 300 % it is 51 pixels, most of Redo.</summary>
+    internal static float ResizeCorner(float uiScale) => MathF.Truncate(MathF.Truncate(17 * 1.35f * uiScale) * .75f);
+
     /// <summary>The body's scrollbar in whole pixels at <paramref name="unit"/>.</summary>
     public static float ScrollbarPixels(float unit) => Math.Max(4, MathF.Round(ScrollbarUnits * unit));
 
@@ -462,14 +468,22 @@ internal sealed class SidePanelLayout
 
         // ---- heights: the body takes what the header and footer leave; when that is short, the hints scroll with the body
         float lineSmall = Line(small, measure);
-        float footerFixed = pad + buttonHeight + space + keyLines.Count * lineSmall + pad;
         float footerHints = hintLines.Count == 0 ? 0 : space + hintLines.Count * lineSmall;
+        // ImGui's resize corners take the clicks in the window's lower corners: undo and redo end above them
+        float corner = ResizeCorner(input.NavScale > 0 ? input.NavScale : input.Scale);
+        float Fixed(float hintsHeight)
+        {
+            float under = space + keyLines.Count * lineSmall;
+            return pad + buttonHeight + under + Math.Max(pad, corner - under - hintsHeight);
+        }
+        float footerFixed = Fixed(footerHints);
         float headerHeight = pad + tabHeight + space;
         bool hintsInBody = false;
         if (headerHeight + body.Height + clear + footerFixed + footerHints > roomH && footerHints > 0 && roomH - headerHeight - clear - footerFixed - footerHints < Math.Min(body.Height, 160 * u))
         {
             hintsInBody = true;
             footerHints = 0;
+            footerFixed = Fixed(0);
             body = BuildBody(input, words, blueprintNames, otherLine, measure, bodyWidth, u, space, text, small, pad, grow, hint);
         }
         // whole pixels: the header and footer rounded up, the body as tall as it claims (or what is left of the room)

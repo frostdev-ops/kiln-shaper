@@ -149,6 +149,19 @@ public sealed class SidePanelEchoTests : IDisposable
     }
 
     [Fact]
+    public void Undo_and_redo_end_above_the_corners_where_ImGui_resizes_the_window()
+    {
+        Assert.Equal(16, SidePanelLayout.ResizeCorner(1)); // imgui.cpp: 17 x 1.35 = 22, three quarters of it
+        Assert.Equal(51, SidePanelLayout.ResizeCorner(3));
+        foreach (var (m, l) in Every("en"))
+        {
+            if (l.Input.Folded) continue;
+            float corner = l.Window.Bottom - SidePanelLayout.ResizeCorner(m.Dpi);
+            Assert.True(l.Undo!.Box.Bottom <= corner + .01f && l.Redo!.Box.Bottom <= corner + .01f, $"{m} {l.Input}: redo {l.Redo!.Box} in the corner from {corner}");
+        }
+    }
+
+    [Fact]
     public void The_window_lands_on_its_whole_pixels_through_Kiln_s_fractions()
     {
         // Kiln takes the place as a fraction of the screen and the size at UI scale 1; ImGui drops what is behind the point.
