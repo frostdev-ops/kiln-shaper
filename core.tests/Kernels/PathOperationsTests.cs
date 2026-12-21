@@ -146,6 +146,27 @@ public sealed class PathOperationsTests
     }
 
     [Fact]
+    public void ClearAbove_keeps_what_the_mask_leaves_out()
+    {
+        // A stone arch over the path and a boulder on it: mask=ground paints and clears ground only, so the arch stays.
+        var curve = Curve.Create([new CurvePoint(new(0, 4, 0)), new CurvePoint(new(6, 4, 0))], CurveSection.Flat, width: 1, height: 1);
+        var box = new CellBox(-2, 0, -2, 11, 12, 5);
+        var cells = MakeTerrain(box, (_, _) => 4).Cells.ToArray();
+        cells[box.Index(new CellPos(2, 6, 0))] = Cell.Of(StoneBlock, 0);
+        cells[box.Index(new CellPos(4, 6, 0))] = Cell.Of(Dirt, 255);
+        var volume = new CellVolume(box, cells);
+        var ground = new CellMask((_, _, c) => c.Class == MaterialClass.Terrain);
+
+        var applied = volume.Apply(PathOperations.FollowGround(volume, curve, ground, new SinglePattern(Cell.Of(Road)), clearAbove: 4));
+        Assert.Equal(Cell.Of(StoneBlock, 0), applied[new CellPos(2, 6, 0)]);
+        Assert.True(applied[new CellPos(4, 6, 0)].IsAir);
+        Assert.Equal(Road, applied[new CellPos(2, 4, 0)].Material);
+        // Without a mask everything in the way goes, as before.
+        applied = volume.Apply(PathOperations.FollowGround(volume, curve, CellMask.All, new SinglePattern(Cell.Of(Road)), clearAbove: 4));
+        Assert.True(applied[new CellPos(2, 6, 0)].IsAir);
+    }
+
+    [Fact]
     public void SearchBounds_expands_vertically_by_searchRange_depth_and_clearAbove()
     {
         var curve = Curve.Create([new CurvePoint(new(0, 10, 0)), new CurvePoint(new(10, 14, 0))], CurveSection.Flat, width: 4, height: 1);

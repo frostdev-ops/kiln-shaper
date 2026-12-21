@@ -41,7 +41,8 @@ public static class PathOperations
     /// vertical steps between neighboring path columns).</item>
     /// <item>Preserves smooth terrain fill when repainting terrain with a terrain material; places full blocks for building
     /// materials or air gaps.</item>
-    /// <item>Optionally clears up to <paramref name="clearAbove"/> cells of obstacles above the surface.</item>
+    /// <item>Optionally clears up to <paramref name="clearAbove"/> cells of obstacles above the surface, as far as the mask
+    /// allows (ground only: a building over the path stays).</item>
     /// </list></summary>
     public static List<CellChange> FollowGround(CellVolume volume, Curve curve, CellMask mask, ICellPattern pattern,
         double? widthOverride = null, int depth = DefaultDepth, int searchRange = DefaultSearchRange, int clearAbove = 0)
@@ -144,7 +145,7 @@ public static class PathOperations
                     {
                         var pos = new CellPos(x, y, z);
                         var before = volume[pos];
-                        if (!before.IsAir) changes.Add(new CellChange(pos, before, Cell.Air));
+                        if (!before.IsAir && mask.Matches(volume, pos, before)) changes.Add(new CellChange(pos, before, Cell.Air));
                     }
                 }
             }
