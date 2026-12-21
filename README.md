@@ -89,6 +89,20 @@ A soft edge slows the transfer at the weaker end. A tall cliff or an isolated sp
 before it disappears, to keep the surface intact. Use Level for a flat cut. Smoothing still clears loose
 bits and thin patches left in the air by older versions.
 
+### The side panel
+
+In Shaper mode a panel sits at the right edge of the screen, beside the tool ring and the cards, never over them.
+**Terrain** has the six ground brushes, a **Brush | Area** switch, and the picked tool's Size and Strength, its
+materials (with **More materials** for the full picker) and the eyedropper. **Blueprints** lists your saved
+blueprints; click one to place it. Undo and Redo sit at the bottom.
+
+While you play, the panel is only a picture and never takes the mouse, so brushing is not affected. Press
+<kbd>F2</kbd> to use it, and <kbd>F2</kbd> or <kbd>Esc</kbd> to go back to the world. Picking a tool also sends
+you back. With a Shaper card open you can click it straight away. Change the key on Kiln's **Keys** page
+(**Use the side panel**). A pick on the panel is the same as a pick on the ring, and the ring's picks show on the
+panel. The arrow at the top folds it to a small tab at the edge, and Shaper remembers that. Turn it off or move
+it to the left edge under **Settings → Display → Side panel**.
+
 ### Copy and paste
 
 <p align="center"><img src="docs/readme/copy-and-paste.webp" alt="A cottage is copied from one hill and its copy appears in green on the next" width="100%"></p>
@@ -208,6 +222,7 @@ buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
 | <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo your own changes |
+| <kbd>F2</kbd> | Use the [side panel](#the-side-panel) with the mouse; <kbd>F2</kbd> or <kbd>Esc</kbd> goes back to the world |
 
 A job's tools open in a curved band just outside its slice of the ring. The ready tool has a gold mark and a short
 confirmation when you pick it. The band unfolds smoothly; a fast Tab flick still picks immediately. The badge shows what

@@ -104,10 +104,14 @@ internal sealed class SidePanelLayout
 
     /// <summary>The panel's preferred width in units at Text size 100 % (it grows with Text size, as far as the room allows).</summary>
     public const float PreferredUnits = 268, Margin = 12, Gap = 16, Pad = 10, Space = 6;
+    /// <summary>The panel's width in units when it would scroll at <see cref="PreferredUnits"/> and the room is wider.</summary>
+    public const float WideUnits = 420;
     /// <summary>Text sizes in units at Text size 100 %.</summary>
     public const float TitleUnits = 15, TextUnits = 13, SmallUnits = 12;
     /// <summary>A material tile's largest side, a tool icon's largest side, in units.</summary>
     public const float MaterialUnits = 40, IconUnits = 30;
+    /// <summary>A blueprint tile's widest, in units at Text size 100 % (more columns on a wide panel, not bigger pictures).</summary>
+    public const float BlueprintUnits = 124;
 
     /// <summary>The panel's measure: a text's width and height in pixels at a size in pixels.</summary>
     public delegate (float Width, float Height) Measure(string text, float size);
@@ -155,6 +159,17 @@ internal sealed class SidePanelLayout
     public static SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
         Measure measure)
     {
+        var narrow = Build(input, words, blueprintNames, otherLine, measure, wide: false);
+        if (input.Folded || narrow.BodyHeight <= narrow.Body.Height + .5f || narrow.Room.Width <= narrow.Window.Width + 1) return narrow;
+        // Taller than its room: where the room is wider (beside the ring at 1920 × 1080), lay the tools and materials out in
+        // single rows instead of scrolling.
+        var wide = Build(input, words, blueprintNames, otherLine, measure, wide: true);
+        return wide.BodyHeight - wide.Body.Height < narrow.BodyHeight - narrow.Body.Height ? wide : narrow;
+    }
+
+    private static SidePanelLayout Build(in SideLayoutInput input, SideWords words, IReadOnlyList<string> blueprintNames, string? otherLine,
+        Measure measure, bool wide)
+    {
         float u = Math.Max(.001f, float.IsFinite(input.Scale) && input.Scale > 0 ? input.Scale : 1);
         float ts = ShaperTextScale.Of(input.TextScale), grow = ShaperTextScale.Grow(ts);
         float title = TitleUnits * ts * u, text = TextUnits * ts * u, small = SmallUnits * ts * u;
@@ -181,7 +196,7 @@ internal sealed class SidePanelLayout
             };
         }
 
-        float width = Math.Min(room.Width, PreferredUnits * u * grow);
+        float width = Math.Min(room.Width, (wide ? WideUnits : PreferredUnits) * u * grow);
         float inner = width - 2 * pad;
         float x0 = input.Dock == SideDock.Right ? room.Right - width : room.X;
 
@@ -205,14 +220,18 @@ internal sealed class SidePanelLayout
         var undoLines = Wrap(words.Undo, small, bw - 2 * space, measure);
         var redoLines = Wrap(words.Redo, small, bw - 2 * space, measure);
         float buttonHeight = Math.Max(undoLines.Count, redoLines.Count) * Line(small, measure) + 10 * u;
-        var undo = new SideBox(new(x0 + pad, 0, bw, buttonHeight), Lines(undoLines, x0 + pad + bw / 2, 0, small, measure, centre: true), "##side.undo");
-        var redo = new SideBox(new(x0 + pad + bw + space, 0, bw, buttonHeight), Lines(redoLines, x0 + pad + bw + space + bw / 2, 0, small, measure, centre: true), "##side.redo");
+        var undo = new SideBox(new(x0 + pad, 0, bw, buttonHeight), Lines(undoLines, x0 + pad + bw / 2, 5 * u, small, measure, centre: true), "##side.undo");
+        var redo = new SideBox(new(x0 + pad + bw + space, 0, bw, buttonHeight), Lines(redoLines, x0 + pad + bw + space + bw / 2, 5 * u, small, measure, centre: true), "##side.redo");
         string hint = input.Tab == SideTab.Blueprints ? "" : input.Tool.Area ? words.AreaHint : input.Tool.Picked ? words.BrushHint : "";
         var hintLines = hint.Length == 0 ? new List<string>() : Wrap(hint, small, inner, measure);
         var keyLines = Wrap(input.Clickable ? words.BackKey : words.UseKey, small, inner, measure);
 
         // ---- body (relative to its top left)
-        var body = new BodyBuilder(inner, u, space, text, small, measure);
+        // the number rows' labels share one column (the page's widest label, at most about a third of the row)
+        string[] numberLabels = !input.Tool.Picked ? [] : !input.Tool.Area ? [words.Size, words.Strength]
+            : input.Tool.Index switch { 0 => [words.Strength], 1 => [words.Level, words.Strength], _ => [words.Cells] };
+        float labelColumn = numberLabels.Length == 0 ? 0 : numberLabels.Max(t => measure(t, text).Width);
+        var body = new BodyBuilder(inner, u, space, text, small, measure, Math.Min(labelColumn, inner * .36f));
         IReadOnlyList<SideBox> switches = [], tools = [], blueprintTiles = [];
         IReadOnlyList<SideLine> otherNote = [], areaNote = [], materialHeading = [], empty = [];
         var numbers = new List<SideNumber>();
@@ -251,7 +270,7 @@ internal sealed class SidePanelLayout
         else
         {
             if (blueprintNames.Count == 0) empty = body.Note(words.BlueprintsEmpty);
-            else blueprintTiles = body.Blueprints(blueprintNames);
+            else blueprintTiles = body.Blueprints(blueprintNames, BlueprintUnits * u * grow);
             blueprintsButton = body.Button(blueprintNames.Count == 0 ? words.OpenBlueprints : words.AllBlueprints, "##side.blueprints.card");
         }
 
@@ -358,7 +377,7 @@ internal sealed class SidePanelLayout
     }
 
     /// <summary>Stacks the body's parts from its top, in body pixels.</summary>
-    private sealed class BodyBuilder(float width, float u, float space, float text, float small, Measure measure)
+    private sealed class BodyBuilder(float width, float u, float space, float text, float small, Measure measure, float labelColumn)
     {
         public float Height { get; private set; }
         private float Next => Height == 0 ? 0 : Height + space;
@@ -380,7 +399,13 @@ internal sealed class SidePanelLayout
 
         public IReadOnlyList<SideBox> Tiles(IReadOnlyList<string> names, string id, float icon)
         {
-            int columns = names.Count == 4 ? 2 : 3;
+            // one row when every word of every name fits its tile whole; else two rows (2 or 3 columns)
+            int columns = names.Count;
+            float one = (width - space * (columns - 1)) / columns - 2 * space;
+            foreach (string n in names)
+                foreach (string word in n.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    if (measure(word, small).Width > one) columns = names.Count == 4 ? 2 : 3;
+            if (one < icon + 2 * space) columns = names.Count == 4 ? 2 : 3;
             float w = (width - space * (columns - 1)) / columns, lh = Line(small, measure);
             var lines = names.Select(n => Wrap(n, small, w - 2 * space, measure)).ToArray();
             var boxes = new SideBox[names.Count];
@@ -415,7 +440,7 @@ internal sealed class SidePanelLayout
         public SideNumber Number(string label, string id)
         {
             float h = Math.Max(26 * u, Line(small, measure) + 8 * u), step = h;
-            float labelWidth = Math.Min(measure(label, text).Width, width * .36f);
+            float labelWidth = labelColumn;
             var lines = Wrap(label, text, labelWidth, measure);
             float y = Next, lh = Line(text, measure), rowHeight = Math.Max(h, lines.Count * lh);
             var placed = Lines(lines, 0, y + (rowHeight - lines.Count * lh) / 2, text, measure);
@@ -427,11 +452,12 @@ internal sealed class SidePanelLayout
 
         public IReadOnlyList<ShaperRect> Materials(int count, float most)
         {
-            float side = Math.Min(most, (width - 3 * space) / 4);
+            int columns = Math.Clamp((int)((width + space) / (most + space)), 4, 8);
+            float side = Math.Min(most, (width - (columns - 1) * space) / columns);
             var tiles = new ShaperRect[count];
             float y = Next;
-            for (int i = 0; i < count; i++) tiles[i] = new(i % 4 * (side + space), y + i / 4 * (side + space), side, side);
-            if (count > 0) Height = y + ((count + 3) / 4) * (side + space) - space;
+            for (int i = 0; i < count; i++) tiles[i] = new(i % columns * (side + space), y + i / columns * (side + space), side, side);
+            if (count > 0) Height = y + ((count + columns - 1) / columns) * (side + space) - space;
             return tiles;
         }
 
@@ -455,17 +481,18 @@ internal sealed class SidePanelLayout
                 new(new(w + space, y, w, h), Lines(b, w + space + w / 2, y + 5 * u, small, measure, centre: true), secondId));
         }
 
-        public IReadOnlyList<SideBox> Blueprints(IReadOnlyList<string> names)
+        public IReadOnlyList<SideBox> Blueprints(IReadOnlyList<string> names, float most)
         {
-            float w = (width - space) / 2, lh = Line(small, measure), picture = w - 8 * u;
+            int columns = Math.Clamp((int)((width + space) / (most + space)), 2, 4);
+            float w = (width - space * (columns - 1)) / columns, lh = Line(small, measure), picture = w - 8 * u;
             var lines = names.Select(n => Wrap(n, small, w - 8 * u, measure)).ToArray();
             var boxes = new SideBox[names.Count];
             float y = Next;
-            for (int row = 0; row * 2 < names.Count; row++)
+            for (int row = 0; row * columns < names.Count; row++)
             {
-                int first = row * 2, last = Math.Min(names.Count, first + 2), most = 1;
-                for (int i = first; i < last; i++) most = Math.Max(most, lines[i].Count);
-                float h = 4 * u + picture + 3 * u + most * lh + 4 * u;
+                int first = row * columns, last = Math.Min(names.Count, first + columns), tallest = 1;
+                for (int i = first; i < last; i++) tallest = Math.Max(tallest, lines[i].Count);
+                float h = 4 * u + picture + 3 * u + tallest * lh + 4 * u;
                 for (int i = first; i < last; i++)
                 {
                     var box = new ShaperRect((i - first) * (w + space), y, w, h);

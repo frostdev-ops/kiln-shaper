@@ -307,13 +307,21 @@ public sealed class SidePanelTests : IDisposable
         var words = SideWords.Read("F2");
         var at100 = SidePanelLayout.Build(new(1920, 1080, 1, 1, SideDock.Right, false, SideTab.Terrain, new(false, 0, false), false, 8, 0, 1), words, [], null, M);
         var at140 = SidePanelLayout.Build(new(1920, 1080, 1, 1.4f, SideDock.Right, false, SideTab.Terrain, new(false, 0, false), false, 8, 0, 1), words, [], null, M);
-        Assert.Equal(SidePanelLayout.PreferredUnits, at100.Window.Width, 1);
-        Assert.True(at140.Window.Width > at100.Window.Width);
-        Assert.True(at100.Window.Right <= 1920 - SidePanelLayout.Margin + .5f);
-        // At 1920×1080 the whole Dig page fits without scrolling, and Raise's tools and numbers show above its materials.
         var dig = SidePanelLayout.Build(at100.Input with { Tool = new(false, 1, false) }, words, [], null, M);
-        Assert.True(dig.Body.Height >= dig.BodyHeight - .5f, $"{dig.Body.Height} < {dig.BodyHeight}");
-        Assert.True(at100.Body.Height >= at100.Numbers[^1].Slider.Bottom, $"{at100.Body.Height} < {at100.Numbers[^1].Slider.Bottom}");
+        Assert.Equal(SidePanelLayout.PreferredUnits, dig.Window.Width, 1);
+        Assert.True(SidePanelLayout.Build(dig.Input with { TextScale = 1.4f }, words, [], null, M).Window.Width > dig.Window.Width);
+        Assert.True(at100.Window.Right <= 1920 - SidePanelLayout.Margin + .5f);
+        // At 1920×1080 every Terrain page fits without scrolling (Raise and Paint lay their tools and materials out in rows
+        // across a wider panel beside the ring); at 140 % the tools and numbers still show above the materials.
+        for (int i = 0; i < 6; i++)
+        {
+            var page = SidePanelLayout.Build(at100.Input with { Tool = new(false, i, false) }, words, [], null, M);
+            Assert.True(page.Body.Height >= page.BodyHeight - .5f, $"brush {i}: {page.Body.Height} < {page.BodyHeight}");
+            var big = SidePanelLayout.Build(at140.Input with { Tool = new(false, i, false) }, words, [], null, M);
+            Assert.True(big.Body.Height >= big.Numbers[^1].Slider.Bottom - .5f, $"brush {i} at 140 %: {big.Body.Height} < {big.Numbers[^1].Slider.Bottom}");
+        }
+        // The number rows' sliders line up.
+        Assert.Equal(at100.Numbers[0].Slider.X, at100.Numbers[1].Slider.X);
     }
 
     [Fact]
@@ -359,7 +367,9 @@ public sealed class SidePanelTests : IDisposable
         using var panel = Panel(session, now: 5_000);
         panel.ModeChanged(true);
         Assert.True(panel.Choose("ground", "ground.paint"));
-        for (int i = 0; i < 500; i++) panel.TickSidePanel(); // the first tick reads the words; then the code is warm
+        panel.TickSidePanel();
+        Assert.True(panel.SideWordsRead); // the first tick reads the words (and a second later, again)
+        for (int i = 0; i < 500; i++) panel.TickSidePanel(); // then the code is warm
         long[] windows = new long[3];
         for (int w = 0; w < windows.Length; w++)
         {

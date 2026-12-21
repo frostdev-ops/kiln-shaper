@@ -25,9 +25,13 @@ public sealed partial class ShaperPanel
     private SideWords? sideWords;
     private int sideWordsVersion;
     private string? sideWordsProbe;
-    private long sideWordsAt = long.MinValue, sideBlueprintsAt = long.MinValue;
-    private KeyChord sideKeyChord;
+    // "never read": far enough back that now minus it is still a big positive number (long.MinValue would overflow)
+    private const long SideNever = long.MinValue / 4;
+    private long sideWordsAt = SideNever, sideBlueprintsAt = SideNever, sideUiAt = SideNever;
+    private bool sideUi;
+    private bool sideKeyEnabled, sideViewOpen, sideInputOpen, sideAlphaRead;
     private float? sideAlpha;
+    private float sideAlphaNow;
     private ShaperRect? sideGiven;
     // what the Terrain tab shows: re-read only when the job, variant or armed tool changes (reference checks, no words read)
     private object? sideSeenJob, sideSeenVariant, sideSeenArmed;
@@ -59,6 +63,7 @@ public sealed partial class ShaperPanel
     internal SideTool SideTool { get { lock (gate) { ReadSideTool(); return sideTool; } } }
     internal string? SideOtherLine { get { lock (gate) { ReadSideTool(); return sideOtherLine; } } }
     internal SideTab SideTabShown { get { lock (gate) return sideTab; } }
+    internal bool SideWordsRead { get { lock (gate) return sideWords is not null; } }
     internal (bool On, SideDock Dock, bool Folded) SideChoices { get { lock (gate) return (sideOn, sideDock, sideFolded); } }
     /// <summary>Whether Kiln's menu is open (tests replace it).</summary>
     internal Func<bool>? SideMenuOpen { get; init; }
@@ -69,17 +74,20 @@ public sealed partial class ShaperPanel
     internal void TickSidePanel()
     {
         ReadSideSettings();
-        EnsureSideKey();
+        long now = Clock();
+        if (now - sideUiAt >= 1000)
+        {
+            // Kiln's UI is asked about once a second, never every tick: whether it is up (the key and windows wait for it)
+            sideUiAt = now;
+            sideUi = Ui.Available;
+            if (sideUi) EnsureSideKey();
+        }
         bool cardOpen = State.Open && !Palette.Open, ring = State.Open && Palette.Open;
         if (!modeOn || ring || cardOpen || !sideOn || !session.Grant.CanUse) sideFocus = false;
-        if (sideKey is not null)
-        {
-            bool enabled = modeOn && sideOn;
-            if (sideKey.Enabled != enabled) sideKey.Enabled = enabled;
-            if (sideKey.Key != sideKeyChord) { sideKeyChord = sideKey.Key; sideWordsAt = long.MinValue; }
-        }
+        // Kiln objects are written only on a change and read at most once a second (ReadSideWords), never every tick.
+        bool keyEnabled = modeOn && sideOn;
+        if (sideKey is not null && keyEnabled != sideKeyEnabled) { sideKey.Enabled = keyEnabled; sideKeyEnabled = keyEnabled; }
         sideState = SidePanelRules.Decide(new(modeOn, sideOn, session.Grant.CanUse, (SideMenuOpen ?? MenuOpen)(), sideFolded, cardOpen, ring, sideFocus));
-        long now = Clock();
         bool shown = sideState.Show != SideShow.Hidden;
         if (shown)
         {
@@ -89,10 +97,10 @@ public sealed partial class ShaperPanel
             if (now - sideWordsAt >= 1000) ReadSideWords(now);
             if (sideTab == SideTab.Blueprints && now - sideBlueprintsAt >= 1000) ReadSideBlueprints(now);
         }
-        if (!Ui.Available) return;
-        float alpha = PanelChrome.BackgroundAlpha(Ui.Themes.Player);
-        if (sideAlpha is { } before && before != alpha) { sideView?.Dispose(); sideInput?.Dispose(); sideView = sideInput = null; }
-        sideAlpha = alpha;
+        if (!sideUi) return;
+        if (sideAlphaRead && sideAlpha is { } before && sideAlphaNow != before) { sideView?.Dispose(); sideInput?.Dispose(); sideView = sideInput = null; }
+        if (sideAlphaRead) sideAlpha = sideAlphaNow;
+        sideAlphaRead = false;
         if (sideView is null && shown)
         {
             // Two windows with one drawing: a picture that never takes input while the player plays, and a clickable copy shown
@@ -100,10 +108,11 @@ public sealed partial class ShaperPanel
             sideView = Ui.Window("Shaper side panel", ui => DrawSide(ui, false), SideOptions(false));
             sideInput = Ui.Window("Shaper side panel (in use)", ui => DrawSide(ui, true), SideOptions(true));
             sideGiven = null;
+            sideViewOpen = sideInputOpen = false;
         }
         bool view = shown && !sideState.Clickable, use = shown && sideState.Clickable;
-        if (sideView is not null && sideView.Open != view) { sideView.Open = view; if (view) sideGiven = null; }
-        if (sideInput is not null && sideInput.Open != use) { sideInput.Open = use; if (use) sideGiven = null; }
+        if (sideView is not null && sideViewOpen != view) { sideView.Open = sideViewOpen = view; if (view) sideGiven = null; }
+        if (sideInput is not null && sideInputOpen != use) { sideInput.Open = sideInputOpen = use; if (use) sideGiven = null; }
     }
 
     private static UiWindowOptions SideOptions(bool interactive) => new()
@@ -122,14 +131,13 @@ public sealed partial class ShaperPanel
 
     private void EnsureSideKey()
     {
-        if (sideKeyTried || !Ui.Available) return;
+        if (sideKeyTried) return;
         sideKeyTried = true;
         try
         {
             sideKey = KeyBindings.Register(SidePanelRules.KeyId, SidePanelRules.DefaultKey, () => incoming.Enqueue(ToggleSideFocus),
                 ShaperLocale.Get("side_panel.key"), "Kiln Shaper");
-            sideKey.Enabled = false; // only in Shaper mode: outside it the key is the game's (and other mods')
-            sideKeyChord = sideKey.Key;
+            sideKey.Enabled = sideKeyEnabled = false; // only in Shaper mode: outside it the key is the game's (and other mods')
         }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException) { sideKey = null; }
     }
@@ -193,7 +201,9 @@ public sealed partial class ShaperPanel
             sideWordsVersion++;
         }
         ReadSideMaterials();
-        if (!Ui.Available) return;
+        if (!sideUi) return;
+        sideAlphaNow = PanelChrome.BackgroundAlpha(Ui.Themes.Player); // the player's opacity: windows are made again on a change
+        sideAlphaRead = true;
         // the art cache may have let a picture go since: ask again (cheap, once a second)
         for (int i = 0; i < GroundBrushes.Count && i < sideBrushIcons.Length; i++) sideBrushIcons[i] = VariantPicture(GroundBrushes[i], 255, 251, 236).Image;
         for (int i = 0; i < GroundAreas.Count && i < sideAreaIcons.Length; i++) sideAreaIcons[i] = VariantPicture(GroundAreas[i], 255, 251, 236).Image;
@@ -208,7 +218,7 @@ public sealed partial class ShaperPanel
         if (ReferenceEquals(sideMaterialsFrom, Materials) && recentKey == sideRecentSeen) return;
         sideMaterialsFrom = Materials; sideRecentSeen = recentKey;
         sideMaterials = SideMaterialChoices(Materials.Choices, recent, 8);
-        sideMaterialIcons = Ui.Available ? sideMaterials.Select(m => (UiImage?)Ui.ItemImage(m.Icon)).ToArray() : new UiImage?[sideMaterials.Length];
+        sideMaterialIcons = sideUi ? sideMaterials.Select(m => (UiImage?)Ui.ItemImage(m.Icon)).ToArray() : new UiImage?[sideMaterials.Length];
         sideLayout = null;
     }
 
@@ -235,7 +245,7 @@ public sealed partial class ShaperPanel
             sideBlueprints = mine.Take(12).ToArray();
             sideBlueprintNames = sideBlueprints.Select(c => c.Name).ToArray();
         }
-        sideBlueprintPictures = Ui.Available ? sideBlueprints.Select(BlueprintPicture).ToArray() : new UiImage?[sideBlueprints.Length];
+        sideBlueprintPictures = sideUi ? sideBlueprints.Select(BlueprintPicture).ToArray() : new UiImage?[sideBlueprints.Length];
     }
 
     // ---- choices ----
@@ -276,7 +286,7 @@ public sealed partial class ShaperPanel
         {
             if (sideTab == tab) return;
             sideTab = tab;
-            if (tab == SideTab.Blueprints) { RefreshBlueprints(); sideBlueprintsAt = long.MinValue; }
+            if (tab == SideTab.Blueprints) { RefreshBlueprints(); sideBlueprintsAt = SideNever; }
         }
     }
 
@@ -587,8 +597,8 @@ public sealed partial class ShaperPanel
         sideBlueprints = []; sideBlueprintNames = []; sideBlueprintPictures = [];
         sideMaterialsFrom = null; sideBrushIcons = new UiImage?[6]; sideAreaIcons = new UiImage?[4]; sideTabIcon = null;
         sideLayout = null;
-        if (sideView is { Open: true }) sideView.Open = false;
-        if (sideInput is { Open: true }) sideInput.Open = false;
+        if (sideView is not null && sideViewOpen) sideView.Open = sideViewOpen = false;
+        if (sideInput is not null && sideInputOpen) sideInput.Open = sideInputOpen = false;
     }
 
     private void DisposeSide()
