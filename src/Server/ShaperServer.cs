@@ -20,6 +20,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private readonly ModContext context;
     private readonly Func<ShaperServerSettings> settings;
     private readonly Dictionary<uint, ChunkJoiner> uploads = [];
+    private readonly HashSet<uint> uploadsReported = [];
     private readonly HashSet<string> commandNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CommandRegistration> commands = [];
     private Tools.ShaperCommandTree? trees;
@@ -137,16 +138,35 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     public void OnCancel(ShaperCancel cancel, NetContext net) => Pipeline.Cancel(net.Player, cancel.Id);
 
-    public void OnChunk(ShaperChunk chunk, NetContext net)
+    public void OnChunk(ShaperChunk chunk, NetContext net) => Upload(net.Player, chunk);
+
+    /// <summary>One part of a payload a request will name. No request answers for it, so it is checked here: only a player who
+    /// may import may upload (anyone else's parts are dropped; their request hears why), one finished payload waits per
+    /// player (a newer one replaces it), and a broken upload is logged once per player.</summary>
+    internal void Upload(EntityId player, ShaperChunk chunk)
     {
-        if (!uploads.TryGetValue(net.Player.Value, out var joiner)) uploads[net.Player.Value] = joiner = new ChunkJoiner();
+        if (player.IsNone || Pipeline.Grant(player) is not { CanUse: true, Import: true })
+        {
+            uploads.Remove(player.Value);
+            return;
+        }
+        if (!uploads.TryGetValue(player.Value, out var joiner)) uploads[player.Value] = joiner = new ChunkJoiner();
         var payload = joiner.Add(chunk, out var error);
-        if (error is not null) context.Log.Warn($"Kiln Shaper: upload from player {net.Player.Value} dropped: {error}");
-        if (payload is not null) Pipeline.StateOf(net.Player).Extra[PayloadKey(chunk.Id)] = payload;
+        if (error is not null && uploadsReported.Add(player.Value))
+            context.Log.Warn($"Kiln Shaper: upload from player {player.Value} dropped: {error}");
+        if (payload is null) return;
+        var extra = Pipeline.StateOf(player).Extra;
+        foreach (string old in extra.Keys.Where(k => k.StartsWith(PayloadPrefix, StringComparison.Ordinal)).ToArray()) extra.Remove(old);
+        extra[PayloadKey(chunk.Id)] = payload;
     }
 
+    /// <summary>The memory a player's uploads hold, in bytes (tests).</summary>
+    internal long UploadBytes(EntityId player) => uploads.TryGetValue(player.Value, out var joiner) ? joiner.Buffered : 0;
+
     /// <summary>The <see cref="PlayerShaperState.Extra"/> key of a finished upload (a request's <c>Payload</c>).</summary>
-    public static string PayloadKey(uint id) => "payload." + id;
+    public static string PayloadKey(uint id) => PayloadPrefix + id;
+
+    private const string PayloadPrefix = "payload.";
 
     /// <summary>The hosting game's own client: hello.</summary>
     public void LocalHello(EntityId player, ShaperHello hello)
@@ -206,8 +226,8 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         LoadKept();
         int before = Services.Kept.Chunks;
         var outcome = await Pipeline.Submit(caller, request);
-        if (Services.Kept.Chunks != before) SaveKept();
-        if (request.Payload != 0) Pipeline.StateOf(caller.Player).Extra.Remove(PayloadKey(request.Payload));
+        // The player may have left meanwhile: their state must not come back.
+        if (request.Payload != 0 && Pipeline.TryGetState(caller.Player, out var state)) state.Extra.Remove(PayloadKey(request.Payload));
         return outcome;
     }
 
@@ -433,6 +453,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     {
         Pipeline.Forget(player);
         uploads.Remove(player.Value);
+        uploadsReported.Remove(player.Value);
         Services.Schematics.Forget(player);
     }
 
@@ -448,6 +469,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         SaveKept();
         Pipeline.Clear();
         uploads.Clear();
+        uploadsReported.Clear();
         keptWorld = null;
         Services.Kept.Clear();
     }
