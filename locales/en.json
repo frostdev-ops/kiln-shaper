@@ -2920,6 +2920,8 @@
       "pick_share": "Choose a blueprint to share first.",
       "sharing": "Sharing on Crucible…",
       "share_stopped": "Sharing stopped before Crucible answered. Try again.",
+      // added after a share or export of a blueprint saved with site settings
+      "site_left_out": "That copy leaves out the site settings.",
       // {0} the blueprint file, {1} its picture file
       "list_how": "On Crucible's page, sign in and choose this file: {0}. Picture, if it asks: {1}",
       "nothing_to_remove": "Nothing to remove.",

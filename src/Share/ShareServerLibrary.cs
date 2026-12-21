@@ -100,7 +100,7 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
                 {
                     NoLink(path); var info = new FileInfo(path); if (info.Length > ShareFiles.MaxFileBytes) continue;
                     HeaderReads++; Core.Schematics.SchematicHeader header;
-                    using (var input = File.OpenRead(path)) header = Core.Schematics.SchematicHeaders.Read(input);
+                    using (var input = File.OpenRead(path)) header = Core.Schematics.SchematicSitePackage.ReadBlueprintHeader(input);
                     string author = header.Shaper?.Author ?? header.Author; DateTimeOffset saved = info.LastWriteTimeUtc;
                     try
                     {

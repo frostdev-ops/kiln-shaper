@@ -22,6 +22,7 @@ public static class SharePersonalFiles
     }
     public static byte[] Thumbnail(byte[] bytes)
     {
+        bytes = ShareFiles.Ordinary(bytes);
         var header = ShareFiles.Validate(bytes);
         if (header.Shaper?.ThumbnailPng is { } embedded)
         {

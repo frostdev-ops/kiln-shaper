@@ -435,6 +435,28 @@ public static class SchematicSitePackage
         }
     }
 
+    /// <summary>The header of a blueprint file of either kind: an ordinary <c>.kschem</c>, or the one inside a site
+    /// package. For listings: the site settings are skipped, not checked (<see cref="Read"/> checks them). Leaves the
+    /// stream, which must be seekable, at the first packed cell byte.</summary>
+    public static SchematicHeader ReadBlueprintHeader(Stream input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        long start = input.Position;
+        Span<byte> prefix = stackalloc byte[16];
+        int got = input.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+        if (got < prefix.Length || !IsPackage(prefix)) { input.Position = start; return SchematicHeaders.Read(input); }
+        if (BinaryPrimitives.ReadUInt32LittleEndian(prefix[8..12]) != BinaryVersion)
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
+        uint metaLen = BinaryPrimitives.ReadUInt32LittleEndian(prefix[12..16]);
+        if (metaLen == 0 || metaLen > SchematicSiteMetadata.MaxMetadataBytes || metaLen + 4L > input.Length - input.Position)
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+        input.Position += metaLen;
+        input.ReadExactly(prefix[..4]);
+        if (BinaryPrimitives.ReadUInt32LittleEndian(prefix[..4]) != input.Length - input.Position)
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "The site blueprint package is incomplete or has extra bytes.");
+        return SchematicHeaders.Read(input);
+    }
+
     private static void WriteUInt(Stream output, uint value)
     {
         Span<byte> bytes = stackalloc byte[4];

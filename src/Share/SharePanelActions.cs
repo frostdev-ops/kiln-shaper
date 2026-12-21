@@ -235,7 +235,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         {
             if (prefetchedBytes is not null)
             {
-                ShareFiles.Validate(prefetchedBytes);
+                ShareFiles.ValidateOrdinary(prefetchedBytes, out _);
                 bytes = prefetchedBytes;
             }
             else
@@ -518,9 +518,11 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             var tags = entry.Tags.Where(ShareGalleryClient.AllowedTags.Contains).Distinct().Take(8).ToArray();
             var receipt = await gallery.ShareAsync(bytes, entry.Name, tags, SharePersonalFiles.Thumbnail(bytes), cancel).ConfigureAwait(false);
             lock (gate) { sharedCode = receipt.Code; toolsWanted = true; toolMode = "receipt"; }
-            Say(receipt.Code + " · " + receipt.Message);
+            Say(receipt.Code + " · " + receipt.Message + SiteNote(bytes));
         }, ShaperLocale.Get("share.panel.share_stopped"));
     }
+    /// <summary>What a share of a blueprint with site settings leaves out, else nothing.</summary>
+    private static string SiteNote(byte[] bytes) => SchematicSitePackage.IsPackage(bytes) ? " " + ShaperLocale.Get("share.panel.site_left_out") : "";
     /// <summary>To list the build for everyone: a signed-in player shares its file on Crucible's Blueprints page. This
     /// opens that page and saves a picture next to the file for the form (the page reads the picture saved in the
     /// build when it has one).</summary>
@@ -534,8 +536,11 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             byte[] bytes = ReadPersonal(entry);
             string folder = Path.Combine(exportDirectory, "share-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
             string picture = Path.Combine(folder, "preview.png"); File.WriteAllBytes(picture, SharePersonalFiles.Thumbnail(bytes));
-            lock (gate) { uploadPath = entry.Path; thumbnailPath = picture; }
-            Say(ShaperLocale.Get("share.panel.list_how", entry.Path, picture));
+            // Crucible's form takes ordinary blueprints: one saved with site settings gets an ordinary copy to pick there.
+            string file = entry.Path;
+            if (SchematicSitePackage.IsPackage(bytes)) { file = Path.Combine(folder, Path.GetFileName(entry.Path)); File.WriteAllBytes(file, ShareFiles.Ordinary(bytes)); }
+            lock (gate) { uploadPath = file; thumbnailPath = picture; }
+            Say(ShaperLocale.Get("share.panel.list_how", file, picture) + SiteNote(bytes));
             await desktop.OpenUrlAsync(ShareGalleryClient.SharePage).WaitAsync(cancel).ConfigureAwait(false);
         });
     }

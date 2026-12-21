@@ -10,7 +10,9 @@ using SCellPos = KilnShaper.Core.CellPos;
 namespace KilnShaper.Share;
 
 /// <summary>Untrusted schematic boundary. M4 reads the header; this boundary also checks exact framing, group size,
-/// Kiln v1 encoding and the complete bounded cell payload before any import, export or byte hand-off.</summary>
+/// Kiln v1 encoding and the complete bounded cell payload before any import, export or byte hand-off. A blueprint saved
+/// with site settings (a <see cref="SchematicSitePackage"/>) is checked whole: its settings, its checksum and the
+/// ordinary blueprint inside.</summary>
 public static class ShareFiles
 {
     // s8-1218 (owner: no size caps): a blueprint file may be as large as one .NET byte array holds; the checks below are
@@ -18,17 +20,48 @@ public static class ShareFiles
     public const int MaxFileBytes = 0x7FFFFFC7; // Array.MaxLength
     public const int MaxHeaderBytes = MaxFileBytes - 20;
 
+    /// <summary>The bytes before the cells: what a transfer sends first. A site package's starts with its site settings.</summary>
     public static byte[] Prefix(byte[] file)
     {
-        if (file.Length < 20 || !file.AsSpan(0, 8).SequenceEqual("KSCHEM\r\n"u8) || BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(8)) != 1)
-            throw TextErrors.InvalidData(TextRef.Of("share.files.not_kiln"), "This is not a Kiln blueprint file.");
-        uint json = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12));
-        if (json == 0 || json > MaxHeaderBytes || json + 20L > file.Length) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.header_incomplete"), "The blueprint header is too large or incomplete.");
-        return file[..((int)json + 20)];
+        int start = SchematicSitePackage.IsPackage(file) ? InnerStart(file) : 0;
+        return file[..(start + PrefixLength(file.AsSpan(start)))];
     }
 
+    private static int PrefixLength(ReadOnlySpan<byte> file)
+    {
+        if (file.Length < 20 || !file[..8].SequenceEqual("KSCHEM\r\n"u8) || BinaryPrimitives.ReadUInt32LittleEndian(file[8..]) != 1)
+            throw TextErrors.InvalidData(TextRef.Of("share.files.not_kiln"), "This is not a Kiln blueprint file.");
+        uint json = BinaryPrimitives.ReadUInt32LittleEndian(file[12..]);
+        if (json == 0 || json > MaxHeaderBytes || json + 20L > file.Length) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.header_incomplete"), "The blueprint header is too large or incomplete.");
+        return (int)json + 20;
+    }
+
+    /// <summary>Where the ordinary blueprint starts in a site package (after its site settings and its own length).</summary>
+    private static int InnerStart(ReadOnlySpan<byte> package)
+    {
+        if (package.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian(package[8..]) != SchematicSitePackage.BinaryVersion)
+            throw TextErrors.InvalidData(TextRef.Of("share.files.not_kiln"), "This is not a Kiln blueprint file.");
+        uint settings = BinaryPrimitives.ReadUInt32LittleEndian(package[12..]);
+        if (settings == 0 || settings > SchematicSiteMetadata.MaxMetadataBytes || settings + 20L > package.Length)
+            throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.header_incomplete"), "The blueprint header is too large or incomplete.");
+        return (int)settings + 20;
+    }
+
+    /// <summary>The ordinary blueprint of a file: the one inside a site package, else the file itself. Crucible and data
+    /// packs take only this one; the site settings stay behind.</summary>
+    public static byte[] Ordinary(byte[] file) => SchematicSitePackage.IsPackage(file) ? SchematicSitePackage.Read(file).SchematicBytes : file;
+
+    /// <summary>Checks the bytes before the cells. A site package's settings are only measured here: their masks can be
+    /// large, and this runs on the server tick for an upload. <see cref="Validate(byte[], long)"/> checks them.</summary>
     public static SchematicHeader Header(byte[] prefix, int fileLength, long maxCells = 0)
     {
+        if (SchematicSitePackage.IsPackage(prefix))
+        {
+            int start = InnerStart(prefix);
+            if (BinaryPrimitives.ReadUInt32LittleEndian(prefix.AsSpan(start - 4)) != (long)fileLength - start)
+                throw TextErrors.InvalidData(TextRef.Of("share.files.bytes"), "The blueprint file has missing or extra bytes.");
+            return Header(prefix[start..], fileLength - start, maxCells);
+        }
         if (fileLength is < 20 or > MaxFileBytes || Prefix(prefix).Length != prefix.Length)
             throw TextErrors.InvalidData(TextRef.Of("share.files.incomplete"), "The blueprint file is too large or incomplete.");
         using var raw = new MemoryStream(prefix, false);
@@ -75,12 +108,21 @@ public static class ShareFiles
     /// <summary>Validates framing, header and exact DEFLATE cell payload, also reporting whether any cell holds occupied
     /// terrain (material 1-127 with non-zero fill) during the single streaming pass.</summary>
     public static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells = 0) =>
-        Validate(file, out hasTerrain, maxCells, included: null);
+        SchematicSitePackage.IsPackage(file) ? ValidatePackage(file, out hasTerrain, maxCells) : ValidateOrdinary(file, out hasTerrain, maxCells);
 
-    /// <summary>Validates framing, header and exact DEFLATE cell payload, checking occupied terrain only on cells
-    /// included by <paramref name="included"/> when present (for site packages).</summary>
-    internal static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells, bool[]? included)
+    /// <summary>A site package: its size first, then its settings and checksum, then the whole blueprint inside.</summary>
+    private static SchematicHeader ValidatePackage(byte[] file, out bool hasTerrain, long maxCells)
     {
+        Header(Prefix(file), file.Length, maxCells);
+        var (settings, ordinary) = SchematicSitePackage.Read(file);
+        return ValidateOrdinary(ordinary, out hasTerrain, maxCells, settings.Included);
+    }
+
+    /// <summary>Checks an ordinary blueprint only: a site package is refused. Occupied terrain counts only on cells
+    /// included by <paramref name="included"/> when present (the settings of the package it came in).</summary>
+    internal static SchematicHeader ValidateOrdinary(byte[] file, out bool hasTerrain, long maxCells = 0, bool[]? included = null)
+    {
+        if (SchematicSitePackage.IsPackage(file)) throw TextErrors.InvalidData(TextRef.Of("share.files.not_kiln"), "This is not a Kiln blueprint file.");
         var prefix = Prefix(file); var header = Header(prefix, file.Length, maxCells);
         // A one-byte source prevents DeflateStream read-ahead from hiding trailing compressed streams or junk.
         using var packed = new ExactDeflateSource(file, prefix.Length, file.Length - prefix.Length);
@@ -224,6 +266,7 @@ public static class ShareExports
 {
     public static byte[] FilterSchematic(byte[] bytes, bool includeTerrain, bool includeProps)
     {
+        bytes = ShareFiles.Ordinary(bytes);
         var header = ShareFiles.Validate(bytes);
         if (includeTerrain && includeProps) return bytes;
         using var stream = new MemoryStream(bytes, writable: false);
@@ -258,6 +301,7 @@ public static class ShareExports
 
     public static StructureExportResult Export(string directory, byte[] bytes, StructureExportRule rule)
     {
+        bytes = ShareFiles.Ordinary(bytes);
         ShareFiles.Validate(bytes);
         return SchematicDataPacks.Export(directory, "building", bytes, rule);
     }

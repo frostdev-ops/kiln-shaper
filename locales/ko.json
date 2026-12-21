@@ -2463,6 +2463,7 @@
       "pick_share": "먼저 공유할 설계도를 고르세요.",
       "sharing": "Crucible에 공유하는 중…",
       "share_stopped": "Crucible이 응답하기 전에 공유가 중단되었습니다. 다시 시도하세요.",
+      "site_left_out": "이 복사본에는 부지 설정이 포함되지 않습니다.",
       "list_how": "Crucible 페이지에서 로그인한 뒤 이 파일을 고르세요: {0}. 그림을 요청하면: {1}",
       "nothing_to_remove": "제거할 것이 없습니다.",
       "removing": "Crucible에서 제거하는 중…",

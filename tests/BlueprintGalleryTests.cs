@@ -1351,7 +1351,7 @@ public sealed class BlueprintGalleryTests : IDisposable
         using var actionsB = new SharePanelActions(new PanelSessionTests.Session(), new(httpB), dirB, Path.Combine(dirB, "exports"), new Desktop());
         var libB = new SchematicLibrary(dirB);
         libB.Rescan();
-        Assert.Empty(libB.Entries); // SchematicLibrary skips KLSITE v1 files
+        Assert.Equal(Path.GetFullPath(klsitePath), Path.GetFullPath(Assert.Single(libB.Entries).Path)); // listed like any blueprint
         var resB = await actionsB.ImportFromCrucibleAsync(null, siteCode, libB.Entries, BlueprintImportConflictMode.Ask, cancel: TestContext.Current.CancellationToken);
         Assert.Equal(BlueprintImportOutcomeKind.ConflictPending, resB.Kind);
         Assert.Equal(BlueprintLocalMatchKind.LocallyEdited, resB.MatchKind);
