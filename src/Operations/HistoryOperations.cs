@@ -102,6 +102,7 @@ public abstract class HistoryStepOperation : ShaperOperation
         string text = cellFree
             ? Forward ? ShaperLocale.In(language, "ops.history_step.redid", said) : ShaperLocale.In(language, "ops.history_step.undid", said)
             : Forward ? ShaperLocale.In(language, "ops.history_step.redid_parts", said, joined) : ShaperLocale.In(language, "ops.history_step.undid_parts", said, joined);
+        int whole = text.Length;
         if (kept > 0)
             text += " " + (kept == 1 ? ShaperLocale.In(language, "ops.history_step.kept_one", kept) : ShaperLocale.In(language, "ops.history_step.kept_other", kept));
         foreach (var reason in water.Where(s => !s.Complete && !string.IsNullOrWhiteSpace(s.Reason))
@@ -110,6 +111,9 @@ public abstract class HistoryStepOperation : ShaperOperation
         foreach (var reason in done.Where(s => !s.Complete && !s.HasWater && !string.IsNullOrWhiteSpace(s.Reason))
                      .SelectMany(s => s.Reason.Split("; ")).Select(r => Chests.ChestWords.SentenceIn(language, r) ?? UndoObjectWords.SentenceIn(language, r)).OfType<string>().Distinct())
             text += " " + reason;
+        // Never looks whole when it wasn't: Kiln gives no reason for cells whose write back was refused or did not read back.
+        if (text.Length == whole && done.Any(s => !s.Complete))
+            text += " " + (Forward ? ShaperLocale.In(language, "ops.history_step.part_not_redone") : ShaperLocale.In(language, "ops.history_step.part_not_undone"));
         if (done.Count < count) text += " " + ShaperLocale.In(language, "ops.history_step.stopped_after", done.Count, count);
         var data = new ShaperArgs().Set("steps", done.Count).Set("cells", restored).Set("kept", kept);
         return OperationOutcome.Done(text, restored, done[^1].JournalId, data);

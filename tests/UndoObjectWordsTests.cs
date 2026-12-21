@@ -59,6 +59,16 @@ public class UndoObjectWordsTests
             await Undo("2 cells changed since and were left alone; a placed prop changed since and was left alone; a placed prop could not be removed", 2));
     }
 
+    [Theory]
+    [InlineData("")] // Kiln.Build's Journal.cs: a block whose cells could not be written back has no reason
+    [InlineData("a reason Shaper does not know")]
+    public async Task An_undo_that_left_something_never_looks_whole(string reason)
+    {
+        Assert.Equal("Undid Paste: 40 cells back as they were. Part of it couldn't be undone.", await Undo(reason, 0));
+        Assert.Equal("Undid Paste: 40 cells back as they were. 2 cells were left alone because someone changed them since.", await Undo(reason, 2));
+        Assert.Equal("Undid Paste: 40 cells back as they were.", await Undo("", 0, complete: true));
+    }
+
     [Fact]
     public void Other_reasons_stay_unsaid()
     {
@@ -67,9 +77,9 @@ public class UndoObjectWordsTests
         Assert.False(UndoObjectWords.IsRest("the actor may not edit that base"));
     }
 
-    private static async Task<string> Undo(string reason, long kept)
+    private static async Task<string> Undo(string reason, long kept, bool complete = false)
     {
-        var world = new FakeWorld { NextUndo = new HistoryStep(9, "Paste", 40, kept, false, reason) };
+        var world = new FakeWorld { NextUndo = new HistoryStep(9, "Paste", 40, kept, complete, reason) };
         world.HistoryList.Clear();
         world.HistoryList.Add(new(9, "Paste", 40, DateTimeOffset.UnixEpoch));
         var perms = new FakePermissions();

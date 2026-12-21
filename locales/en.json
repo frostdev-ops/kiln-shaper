@@ -2747,6 +2747,9 @@
       "objects_own_size": "Some objects came back at their normal size.",
       "containers_kept": "Containers with items in them, or whose items changed since, were left in place.",
       "containers_unchecked": "Some containers couldn't be checked for items, so they were left in place.",
+      // an undo or redo that left something, with no reason known
+      "part_not_undone": "Part of it couldn't be undone.",
+      "part_not_redone": "Part of it couldn't be redone.",
       // {0} steps done, {1} steps asked for
       "stopped_after": "Stopped after {0} of {1}."
     }
