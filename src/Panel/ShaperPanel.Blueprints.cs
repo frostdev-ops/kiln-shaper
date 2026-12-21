@@ -50,10 +50,20 @@ public sealed partial class ShaperPanel
     private string? placeCode, placeName;
     private int placeLoadsBefore, pendingImportGeneration;
     private Task? placeTask, refreshAfter;
-    private Task<BlueprintImportResult>? pendingImportTask;
+    private Task<(BlueprintImportResult Result, Dictionary<string, BlueprintLocalFileInfo?>? Files)>? pendingImportTask;
     private BlueprintCard? pendingImportCard;
     private ShareGalleryEntry? pendingImportRemote;
     private bool pendingImportForPlace;
+    private long blueprintLoadAt;
+    private const long BlueprintLoadWaitMs = 30_000; // as the share bridge waits for its answers
+    // this PC's library: read, hashed and unpacked by a worker, never by the tick or a frame
+    private Dictionary<string, BlueprintLocalFileInfo?>? libraryFiles;
+    private bool libraryReading, libraryReadAgain;
+
+    /// <summary>Runs the library's file work off the game's threads (tests hold it back).</summary>
+    internal Func<Action, Task> LibraryWork { get; init; } = work => Task.Run(work);
+    /// <summary>This PC's blueprints are being read: an empty list is not the answer yet.</summary>
+    internal bool LibraryReading { get { lock (gate) return libraryReading; } }
 
     public BlueprintBrowser Blueprints => blueprints;
     internal ISchematicPanelActions? BlueprintActionsOverride { get; set; }
@@ -66,13 +76,61 @@ public sealed partial class ShaperPanel
     private void RefreshBlueprints()
     {
         if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(RefreshBlueprints); return; }
-        if (library is { } lib) incoming.Enqueue(() => { lib.Rescan(); RefreshLocal(); });
-        RefreshLocal();
-        RefreshServerBlueprints();
+        RefreshOwnBlueprints();
         RefreshGallery();
     }
 
-    private void RefreshLocal() => blueprints.SetLocal(library?.Search(maxCells: session.Grant.MaxCells) ?? [], localBlueprintIndex);
+    /// <summary>This PC's blueprints and the server's lists, without asking Crucible (all the side panel shows).</summary>
+    private void RefreshOwnBlueprints()
+    {
+        ReadLibrary();
+        RefreshServerBlueprints();
+    }
+
+    /// <summary>Reads this PC's blueprint folder again and shows what is in it. A new or changed file is hashed and unpacked
+    /// whole (50 ms for 66 files on a fast PC), so a worker does that and the tick only takes the result. One read at a time,
+    /// and one more after it when something asked meanwhile.</summary>
+    private void ReadLibrary()
+    {
+        if (library is not { } lib) { RefreshLocal(); return; }
+        if (libraryReading) { libraryReadAgain = true; return; }
+        libraryReading = true;
+        var stop = blueprintLife.Token;
+        _ = LibraryWork(() =>
+        {
+            Dictionary<string, BlueprintLocalFileInfo?>? files = null;
+            try { files = ReadLibraryFiles(lib, localBlueprintIndex, stop); }
+            catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }
+            finally
+            {
+                incoming.Enqueue(() =>
+                {
+                    libraryReading = false;
+                    if (files is not null) libraryFiles = files;
+                    RefreshLocal();
+                    if (!libraryReadAgain) return;
+                    libraryReadAgain = false;
+                    ReadLibrary();
+                });
+            }
+        });
+    }
+
+    /// <summary>The folder's files with their hash, terrain and origin. A worker's job: it reads the disk.</summary>
+    private static Dictionary<string, BlueprintLocalFileInfo?> ReadLibraryFiles(SchematicLibrary lib, BlueprintLocalIndex index, CancellationToken stop)
+    {
+        lib.Rescan();
+        var files = new Dictionary<string, BlueprintLocalFileInfo?>(StringComparer.Ordinal);
+        foreach (var entry in lib.Entries)
+        {
+            stop.ThrowIfCancellationRequested();
+            files[entry.Path] = index.Inspect(entry);
+        }
+        return files;
+    }
+
+    private void RefreshLocal() =>
+        blueprints.SetLocal(library?.Search(maxCells: session.Grant.MaxCells) ?? [], localBlueprintIndex, libraryFiles);
 
     private void RefreshServerBlueprints()
     {
@@ -239,12 +297,6 @@ public sealed partial class ShaperPanel
         }, CancellationToken.None);
     }
 
-    private void RefreshLocalMatchesOnGallery()
-    {
-        if (galleryPages.Count > 0) RebuildGalleryFromPages();
-        if (lookupEntry is { } entry) blueprints.SetLookup(entry, localBlueprintIndex);
-    }
-
     private void RebuildGalleryFromPages()
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -299,8 +351,11 @@ public sealed partial class ShaperPanel
 
     private void RemoveGalleryPicture(string code)
     {
-        galleryPng.Remove(code);
+        if (!galleryPng.Remove(code)) return;
         galleryPngMeta.Remove(code);
+        // out of the queue too: kept, the code would stand in it twice after its next picture and push that one out early
+        for (int left = galleryPngOrder.Count; left > 0; left--)
+            if (galleryPngOrder.Dequeue() is { } kept && kept != code) galleryPngOrder.Enqueue(kept);
     }
 
     private bool CanLoadMoreGallery() =>
@@ -557,10 +612,8 @@ public sealed partial class ShaperPanel
 
     private bool TrySelectLocalByCode(string canonicalCode, bool offlineNotice)
     {
-        library?.Rescan();
-        RefreshLocal();
-        var entries = library?.Entries ?? [];
-        var (entry, _) = localBlueprintIndex.FindLocalByCode(canonicalCode, entries);
+        if (libraryFiles is null) { library?.Rescan(); RefreshLocal(); } // asked before the first read finished
+        var (entry, _) = localBlueprintIndex.FindLocalByCode(canonicalCode, blueprints.LocalFilesFor(canonicalCode, null));
         if (entry is null) return false;
         if (blueprints.Tab is BlueprintTab.ThisServer or BlueprintTab.Gallery)
             blueprints.Tab = BlueprintTab.Mine;
@@ -629,8 +682,9 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (blueprintConflict is not { } conflict) return false;
-            blueprintConflict = null;
             var actions = ActiveSchematicActions;
+            if (BridgeBusy(actions)) { blueprintStatus = ShaperLocale.Get("share.panel.wait"); return false; } // the choice stays open
+            blueprintConflict = null;
             if (choice == BlueprintImportConflictMode.KeepLocal)
             {
                 string localDisplayName = conflict.Local?.Name ?? Path.GetFileNameWithoutExtension(conflict.LocalPath);
@@ -686,9 +740,9 @@ public sealed partial class ShaperPanel
         bool forPlace, BlueprintImportConflictMode conflictMode, byte[]? prefetchedBytes,
         string? expectedReplacePath = null, string? expectedReplaceSha256 = null)
     {
-        library?.Rescan(force: true);
-        RefreshLocal();
-        var localEntries = (library?.Entries ?? []).ToArray();
+        // The import reads the whole folder again itself, on its worker, before it writes or answers "already saved".
+        var lib = library;
+        var localEntries = (lib?.Entries ?? []).ToArray();
         CancelActive(activeImportCts);
         int gen = Interlocked.Increment(ref importGeneration);
         var requestCts = CancellationTokenSource.CreateLinkedTokenSource(blueprintLife.Token);
@@ -701,13 +755,17 @@ public sealed partial class ShaperPanel
         pendingImportForPlace = forPlace;
         placeCode = canonicalCode;
         placeName = card.Name;
-        if (forPlace) placeStep = PlaceStep.Importing;
-        pendingImportTask = Task.Run(async () =>
+        // no earlier Place's finished load may stand in for this one: its old local copy would be placed instead
+        if (forPlace) { placeStep = PlaceStep.Importing; placeTask = null; }
+        pendingImportTask = Task.Run<(BlueprintImportResult Result, Dictionary<string, BlueprintLocalFileInfo?>? Files)>(async () =>
         {
             try
             {
-                return await share.ImportFromCrucibleAsync(remote, canonicalCode, localEntries, conflictMode, prefetchedBytes,
+                var result = await share.ImportFromCrucibleAsync(remote, canonicalCode, localEntries, conflictMode, prefetchedBytes,
                     token, expectedReplacePath, expectedReplaceSha256).ConfigureAwait(false);
+                if (result.SavedPath is null || lib is null) return (result, null);
+                localBlueprintIndex.Invalidate(result.SavedPath);
+                return (result, ReadLibraryFiles(lib, localBlueprintIndex, CancellationToken.None));
             }
             finally
             {
@@ -723,9 +781,12 @@ public sealed partial class ShaperPanel
         TickBlueprintPictures();
         if (gallerySearchAt >= 0 && Clock() - gallerySearchAt >= GallerySearchPauseMs) RefreshGallery();
         if (refreshAfter is { IsCompleted: true })
-        { refreshAfter = null; library?.Rescan(); RefreshLocal(); RefreshServerBlueprints(); }
+        { refreshAfter = null; RefreshOwnBlueprints(); }
+        if (blueprintLoadId != 0 && Clock() - blueprintLoadAt > BlueprintLoadWaitMs)
+        { blueprintLoadId = 0; PlaceFailed(ShaperLocale.Get("share.panel.server_slow")); }
 
-        if (pendingImportTask is { IsCompleted: true } finishedImport)
+        // An import to place waits for the bridge's other job (a share, an export): it takes one at a time.
+        if (pendingImportTask is { IsCompleted: true } finishedImport && !(pendingImportForPlace && BridgeBusy(ActiveSchematicActions)))
         {
             pendingImportTask = null;
             int finishedGen = pendingImportGeneration;
@@ -738,34 +799,30 @@ public sealed partial class ShaperPanel
             if (finishedGen != Volatile.Read(ref importGeneration)) return;
 
             BlueprintImportResult result;
-            try { result = finishedImport.GetAwaiter().GetResult(); }
+            try
+            {
+                (result, var files) = finishedImport.GetAwaiter().GetResult();
+                if (files is not null) { libraryFiles = files; RefreshLocal(); }
+            }
             catch (Exception e)
             {
-                placeStep = PlaceStep.None;
-                blueprintStatus = e is ShareGalleryException or InvalidDataException
+                string failed = e is ShareGalleryException or InvalidDataException
                     ? SharePanelActions.Words(e)
                     : ShaperLocale.Get("panel.blueprints.not_saved");
+                if (forPlace) PlaceFailed(failed); else blueprintStatus = failed;
                 return;
-            }
-
-            if (result.Kind is BlueprintImportOutcomeKind.SavedNew or BlueprintImportOutcomeKind.UpdatedExisting or BlueprintImportOutcomeKind.SavedSeparateCopy)
-            {
-                if (result.SavedPath is not null) localBlueprintIndex.Invalidate(result.SavedPath);
-                library?.Rescan(true);
-                RefreshLocal();
-                RefreshLocalMatchesOnGallery();
             }
 
             if (result.Kind == BlueprintImportOutcomeKind.ConflictPending && card is not null &&
                 (result.ExistingEntry is not null || result.ExistingPath is not null))
             {
-                placeStep = PlaceStep.None;
                 string existingPath = result.ExistingPath ?? result.ExistingEntry!.Path;
                 blueprintConflict = new(card, remote, result.ExistingEntry, existingPath, result.ExistingSha256,
                     result.MatchKind, forPlace, result.PendingBytes, result.FileSha256);
-                blueprintStatus = result.MatchKind == BlueprintLocalMatchKind.LocallyEdited
+                string asks = result.MatchKind == BlueprintLocalMatchKind.LocallyEdited
                     ? ShaperLocale.Get("panel.blueprints.conflict_local_edited", card.Name)
                     : ShaperLocale.Get("panel.blueprints.conflict_remote_changed", card.Name);
+                if (forPlace) PlaceFailed(asks); else blueprintStatus = asks;
                 return;
             }
 
@@ -786,27 +843,10 @@ public sealed partial class ShaperPanel
             if (result.Kind is BlueprintImportOutcomeKind.SavedNew or BlueprintImportOutcomeKind.AlreadySameVersion or BlueprintImportOutcomeKind.UpdatedExisting or BlueprintImportOutcomeKind.SavedSeparateCopy
                 && result.SavedPath is not null && actionsForPlace is not null)
             {
-                library?.Rescan(true);
-                RefreshLocal();
-                RefreshLocalMatchesOnGallery();
-                bool stillAllowed = session.Connected && session.Grant.CanUse &&
-                    (session.Grant.Tabs & ShaperTabs.Clipboard) != 0 && session.Grant.Import;
-                if (!stillAllowed)
-                {
-                    placeStep = PlaceStep.None;
-                    blueprintStatus = !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline")
-                        : !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0 ? ShaperLocale.Get("panel.blueprints.why.no_place")
-                        : ShaperLocale.Get("panel.blueprints.why.no_import");
-                    return;
-                }
+                if (CannotPlaceLocal() is { } denied) { PlaceFailed(denied); return; }
                 var saved = library?.Entries.FirstOrDefault(e => string.Equals(Path.GetFullPath(e.Path), Path.GetFullPath(result.SavedPath), StringComparison.Ordinal))
                     ?? result.ExistingEntry;
-                if (saved is null)
-                {
-                    placeStep = PlaceStep.None;
-                    blueprintStatus = ShaperLocale.Get("panel.blueprints.not_saved");
-                    return;
-                }
+                if (saved is null) { PlaceFailed(ShaperLocale.Get("panel.blueprints.not_saved")); return; }
                 if (result.Kind == BlueprintImportOutcomeKind.AlreadySameVersion && card is not null)
                     blueprintStatus = ShaperLocale.Get("panel.blueprints.reused_local_preview", card.Name);
                 placeLoadsBefore = (actionsForPlace as SharePanelActions)?.LoadsDone ?? 0;
@@ -816,8 +856,7 @@ public sealed partial class ShaperPanel
                 return;
             }
 
-            placeStep = PlaceStep.None;
-            blueprintStatus = result.Status;
+            PlaceFailed(result.Status);
             return;
         }
 
@@ -825,31 +864,41 @@ public sealed partial class ShaperPanel
         var actions = ActiveSchematicActions;
         if (placeStep == PlaceStep.Importing)
         {
+            // (a bridge other than the share bridge: it saves the code's file itself)
             library?.Rescan(true);
             RefreshLocal();
-            bool stillAllowed = session.Connected && session.Grant.CanUse &&
-                (session.Grant.Tabs & ShaperTabs.Clipboard) != 0 && session.Grant.Import;
-            if (!stillAllowed)
-            {
-                placeStep = PlaceStep.None;
-                blueprintStatus = !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline")
-                    : !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0 ? ShaperLocale.Get("panel.blueprints.why.no_place")
-                    : ShaperLocale.Get("panel.blueprints.why.no_import");
-                return;
-            }
+            if (CannotPlaceLocal() is { } denied) { PlaceFailed(denied); return; }
             var saved = library?.Entries.FirstOrDefault(e => string.Equals(Path.GetFileNameWithoutExtension(e.Path), placeCode, StringComparison.OrdinalIgnoreCase));
-            if (saved is null || actions is null) { placeStep = PlaceStep.None; blueprintStatus = actions?.Status ?? ShaperLocale.Get("panel.blueprints.not_saved"); return; }
+            if (saved is null || actions is null) { PlaceFailed(actions?.Status ?? ShaperLocale.Get("panel.blueprints.not_saved")); return; }
             placeLoadsBefore = (actions as SharePanelActions)?.LoadsDone ?? 0;
             actions.Load(saved);
             placeTask = (actions as SharePanelActions)?.Completion ?? Task.CompletedTask;
             placeStep = PlaceStep.Loading;
             return;
         }
-        placeStep = PlaceStep.None;
+        placeStep = PlaceStep.None; placeTask = null;
         if (!session.Connected || !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0)
-            blueprintStatus = !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline") : ShaperLocale.Get("panel.blueprints.why.no_place");
+            PlaceFailed(!session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline") : ShaperLocale.Get("panel.blueprints.why.no_place"));
         else if (LoadedForPlace(actions, placeLoadsBefore)) ArmPlace(placeName ?? ShaperLocale.Get("panel.blueprints.unnamed"));
-        else blueprintStatus = actions?.Status ?? "";
+        else PlaceFailed(actions?.Status ?? "");
+    }
+
+    /// <summary>Why a blueprint of this PC can't be placed now (the player's rights may have changed while it was fetched), or null.</summary>
+    private string? CannotPlaceLocal() =>
+        !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline")
+        : !session.Grant.CanUse || (session.Grant.Tabs & ShaperTabs.Clipboard) == 0 ? ShaperLocale.Get("panel.blueprints.why.no_place")
+        : !session.Grant.Import ? ShaperLocale.Get("panel.blueprints.why.no_import") : null;
+
+    /// <summary>The share bridge does one job at a time and turns a second one away: ask before giving it one.</summary>
+    private static bool BridgeBusy(ISchematicPanelActions? actions) => actions is SharePanelActions { Completion.IsCompleted: false };
+
+    /// <summary>A Place that ended without a blueprint in hand, and why: on the Blueprints card, or as a toast when that card
+    /// isn't open to show it (a tile on the side panel, the card closed while it loaded).</summary>
+    private void PlaceFailed(string why)
+    {
+        placeStep = PlaceStep.None; placeTask = null;
+        blueprintStatus = why;
+        if (why.Length > 0 && !(State.Open && !Palette.Open && job?.Id == "blueprints")) Say?.Invoke(why);
     }
 
     /// <summary>True when the share bridge's load finished and the blueprint is in your clipboard on the server.</summary>
@@ -860,7 +909,14 @@ public sealed partial class ShaperPanel
     private void ArmPlace(string name)
     {
         var paste = ShaperJobs.ById("copy")!.Variants.First(v => v.Op == "paste");
-        if (Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close: true)) Message = ShaperLocale.Get("panel.blueprints.place_how", name, ShaperLocale.Key("confirm"));
+        // It replaces the tool in hand like a pick does. From the side panel that is often a ground brush: were Ground still
+        // the chosen job, the panel would show its brush as picked, and its next slider step would arm it over the blueprint.
+        session.PutOtherToolsAway();
+        debounce.Cancel();
+        if (job?.Id != "blueprints") { job = ShaperJobs.ById("blueprints"); FoldMoreOptionsOnSwitch(); }
+        if (!Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close: true)) { PlaceFailed(Message); return; }
+        armedTab = paste.Tab; // put away if the player's group loses it
+        Message = ShaperLocale.Get("panel.blueprints.place_how", name, ShaperLocale.Key("confirm"));
     }
 
     private bool ReadBlueprintResult(ShaperResult r)
@@ -869,7 +925,7 @@ public sealed partial class ShaperPanel
         if (r.Id == blueprintLoadId && blueprintLoadId != 0)
         {
             blueprintLoadId = 0;
-            if (r.Ok) ArmPlace(placeName ?? ShaperLocale.Get("panel.blueprints.unnamed")); else blueprintStatus = r.Text;
+            if (r.Ok) ArmPlace(placeName ?? ShaperLocale.Get("panel.blueprints.unnamed")); else PlaceFailed(r.Text);
             return true;
         }
         bool fromLibrary = r.Id == libraryListId && libraryListId != 0, fromCopies = r.Id == copyListId && copyListId != 0;
@@ -924,6 +980,7 @@ public sealed partial class ShaperPanel
         placeStep = PlaceStep.None; placeTask = refreshAfter = null;
         pendingImportTask = null; pendingImportCard = null; pendingImportRemote = null; pendingImportForPlace = false;
         blueprintConfirm = null; blueprintConflict = null;
+        blueprintStatus = ""; // it was about the world that is gone
     }
 
     // ---- the card ----
@@ -972,7 +1029,7 @@ public sealed partial class ShaperPanel
                 PanelLayout.Note(ui, actions?.Available != true ? ShaperLocale.Get("panel.blueprints.code_not_ready") : ShaperLocale.Get("panel.blueprints.code_bad"));
 
             // Tag filter and active builder filter / navigation
-            string[] tagLabels = [ShaperLocale.Get("panel.blueprints.filter_all_tags"), .. ShareGalleryClient.AllowedTags];
+            string[] tagLabels = [ShaperLocale.Get("panel.blueprints.filter_all_tags"), .. ShareGalleryClient.AllowedTags.Select(BlueprintBrowser.TagText)];
             int tagIndex = blueprints.TagFilter is null ? 0 : Array.IndexOf(ShareGalleryClient.AllowedTags, blueprints.TagFilter) + 1;
             ui.NextItemWidth(Math.Min(k.U(160), ui.Cursor.AvailWidth / 3));
             if (ui.Combo("##blueprints.tag", ref tagIndex, tagLabels))
@@ -1038,7 +1095,8 @@ public sealed partial class ShaperPanel
         var area = new ShaperRect(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight));
         if (items.Count == 0)
         {
-            PanelLayout.Note(ui, blueprints.Tab == BlueprintTab.Gallery && (galleryLoading || lookupLoading) ? ShaperLocale.Get("panel.blueprints.looking")
+            PanelLayout.Note(ui, blueprints.Tab is BlueprintTab.All or BlueprintTab.Mine && libraryReading ? ShaperLocale.Get("panel.blueprints.reading")
+                : blueprints.Tab is BlueprintTab.All or BlueprintTab.Gallery && (galleryLoading || lookupLoading) ? ShaperLocale.Get("panel.blueprints.looking")
                 : blueprints.Search.Length > 0 || blueprints.TagFilter is not null || blueprints.BuilderFilter is not null ? ShaperLocale.Get("panel.blueprints.no_match")
                 : blueprints.Tab == BlueprintTab.ThisServer ? ShaperLocale.Get("panel.blueprints.server_empty")
                 : blueprints.Tab == BlueprintTab.Gallery ? ShaperLocale.Get("panel.blueprints.crucible_empty")
@@ -1144,6 +1202,7 @@ public sealed partial class ShaperPanel
                     : ShaperLocale.Get("panel.blueprints.confirm_add", card.Name));
                 if (Chip(ui, "blueprint.confirm", ShaperLocale.Get("panel.blueprints.yes")))
                 {
+                    if (BridgeBusy(actions)) { blueprintStatus = ShaperLocale.Get("share.panel.wait"); return; } // it would be dropped: ask again
                     (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
                     refreshAfter = (actions as SharePanelActions)?.Completion; blueprintConfirm = null;
                 }
@@ -1166,7 +1225,10 @@ public sealed partial class ShaperPanel
         BlueprintAction.SaveToPc when pendingImportTask is not null => ShaperLocale.Get("panel.blueprints.why.loading"),
         BlueprintAction.SaveToPc when card.Source == BlueprintSource.Gallery && card.IsUnavailable => ShaperLocale.Get("panel.blueprints.why.unavailable_crucible"),
         BlueprintAction.SaveToPc when card.Source is BlueprintSource.ServerCopy or BlueprintSource.ServerLibrary && !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
-        BlueprintAction.CopyCode => card.Code is null ? ShaperLocale.Get("panel.blueprints.why.no_code") : null,
+        BlueprintAction.CopyCode when card.Code is not null => null,
+        BlueprintAction.CopyCode => ShaperLocale.Get("panel.blueprints.why.no_code"),
+        // the share bridge would drop it with nothing to show for it (a gallery save has its own path)
+        _ when !(action == BlueprintAction.SaveToPc && card.Code is not null) && BridgeBusy(actions) => ShaperLocale.Get("share.panel.wait"),
         BlueprintAction.DataPack when SchematicExportRequested is not null => null,
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when !session.Connected => ShaperLocale.Get("panel.blueprints.why.offline"),
         BlueprintAction.AddToServerLibrary or BlueprintAction.Remove when actions is not SharePanelActions => ShaperLocale.Get("panel.blueprints.why.library_not_ready"),
@@ -1209,11 +1271,8 @@ public sealed partial class ShaperPanel
                 {
                     if (share is not null)
                     {
-                        library?.Rescan(force: true);
-                        RefreshLocal();
                         var remote = blueprints.FindGalleryEntry(code);
-                        var localEntries = library?.Entries ?? [];
-                        var match = remote is not null ? localBlueprintIndex.MatchFresh(remote, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
+                        var match = LocalMatchOf(remote);
                         if (match.Kind == BlueprintLocalMatchKind.SameVersion && match.Entry is { } existingLocal)
                         {
                             // Existing local copy of the exact same version: load directly without re-downloading or duplicating.
@@ -1241,7 +1300,11 @@ public sealed partial class ShaperPanel
                     }
                 }
                 else if (card.ServerName is { } name)
+                {
+                    blueprintLoadAt = Clock();
                     blueprintLoadId = session.Send("schem", new ShaperArgs().Set("action", "load").Set("name", name).Set("#0", "load").Set("#1", name));
+                    if (blueprintLoadId == 0) PlaceFailed(ShaperLocale.Get("panel.messages.no_server"));
+                }
                 break;
             case BlueprintAction.Share when card.Local is { } mine: actions?.Share(mine); break;
             case BlueprintAction.DataPack when card.Local is { } packed:
@@ -1252,11 +1315,8 @@ public sealed partial class ShaperPanel
                 {
                     if (share is not null)
                     {
-                        library?.Rescan(force: true);
-                        RefreshLocal();
                         var remote = blueprints.FindGalleryEntry(galleryCode);
-                        var localEntries = library?.Entries ?? [];
-                        var match = remote is not null ? localBlueprintIndex.MatchFresh(remote, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
+                        var match = LocalMatchOf(remote);
                         if (match.Kind == BlueprintLocalMatchKind.SameVersion && match.Entry is not null)
                         {
                             blueprintStatus = ShaperLocale.Get("panel.blueprints.already_saved_local", card.Name);
@@ -1290,6 +1350,12 @@ public sealed partial class ShaperPanel
                 break;
         }
     }
+
+    /// <summary>This PC's copy of a Crucible blueprint, from what the last read of the library found. No file is hashed here (a
+    /// click, on the render thread) unless it changed since; the import reads them all again before it writes anything.</summary>
+    private BlueprintLocalMatch LocalMatchOf(ShareGalleryEntry? remote) => remote is null
+        ? new(BlueprintLocalMatchKind.None, null, null)
+        : localBlueprintIndex.Match(remote, blueprints.LocalFilesFor(remote.Code, remote.Sha256));
 
     private UiImage? BlueprintPicture(BlueprintCard card) => card switch
     {

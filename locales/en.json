@@ -712,6 +712,21 @@
       "shares": "Your shares & tag filters",
       "page": "Page {0} of {1}",
       "looking": "Looking on Crucible…",
+      // the first look at the blueprints saved on this PC
+      "reading": "Reading your blueprints…",
+      // Crucible's fixed tags for a blueprint
+      "tag_names": {
+        "house": "House",
+        "castle": "Castle",
+        "tower": "Tower",
+        "village": "Village",
+        "garden": "Garden",
+        "bridge": "Bridge",
+        "dungeon": "Dungeon",
+        "decoration": "Decoration",
+        "terrain": "Terrain",
+        "other": "Other"
+      },
       "no_match": "Nothing matches that search.",
       "server_empty": "This server has no blueprints yet.",
       "crucible_empty": "Nothing on Crucible yet, or it's out of reach.",

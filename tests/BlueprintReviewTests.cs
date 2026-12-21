@@ -44,7 +44,7 @@ public sealed class BlueprintReviewTests
     }
 
     [Fact]
-    public void Finishing_save_to_PC_refreshes_the_local_cards_without_making_the_player_press_Refresh()
+    public async Task Finishing_save_to_PC_refreshes_the_local_cards_without_making_the_player_press_Refresh()
     {
         string root = Path.Combine(Path.GetDirectoryName(typeof(BlueprintReviewTests).Assembly.Location)!, "bp-refresh-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -55,7 +55,8 @@ public sealed class BlueprintReviewTests
             Assert.Empty(panel.Blueprints.Items);
             File.WriteAllBytes(Path.Combine(root, "tavern.kschem"), new Schematic(1, 1, 1, [Voxel.Of(5)]) { Name = "tavern" }.ToBytes());
             typeof(ShaperPanel).GetField("refreshAfter", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(panel, Task.CompletedTask);
-            panel.Tick();
+            // the folder is read by a worker: the card comes a few ticks later
+            for (int i = 0; i < 800 && panel.Blueprints.Items.Count == 0; i++) { panel.Tick(); await Task.Delay(5, TestContext.Current.CancellationToken); }
             Assert.Contains(panel.Blueprints.Items, c => c.Name == "tavern");
         }
         finally { Directory.Delete(root, true); }

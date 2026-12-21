@@ -49,6 +49,9 @@ public sealed class BlueprintBrowser
     public const int PageSize = 6, MaxSearch = 100;
     private IReadOnlyList<BlueprintCard> local = [], copies = [], library = [], gallery = [];
     private IReadOnlyList<SchematicLibraryEntry> localEntries = [];
+    // what each local file holds, in the same order, and every hash and code among them: most Crucible entries match none
+    private BlueprintLocalFileInfo?[] localFiles = [];
+    private readonly HashSet<string> localHashes = new(StringComparer.OrdinalIgnoreCase), localCodes = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<ShareGalleryEntry> galleryEntries = [];
     private ShareGalleryEntry? lookupEntry;
     private BlueprintCard? lookupCard;
@@ -56,7 +59,18 @@ public sealed class BlueprintBrowser
     private string? selected;
     private readonly Dictionary<string, (SchematicSize Size, int? Props, byte[]? Png, string Key, bool? HasTerrain)> previews = [];
 
-    public void ClearPreviews() => previews.Clear();
+    // The list under the tabs, its page and the tabs' counts, kept until something changes: a frame of the card asks for them a
+    // dozen times.
+    private IReadOnlyList<BlueprintCard>? items, pageItems;
+    private int pageItemsOf = -1;
+    private readonly int[] counts = [-1, -1, -1, -1];
+    private void Changed() { items = pageItems = null; pageItemsOf = -1; Array.Fill(counts, -1); }
+
+    /// <summary>How often a local file was looked at on disk for the list (tests: once per file and refresh, not once per
+    /// Crucible entry).</summary>
+    internal int FileChecks { get; private set; }
+
+    public void ClearPreviews() { previews.Clear(); Changed(); }
     public void SetPreview(string key, SchematicSize size, int props, byte[]? png) => SetPreview(key, size, (int?)props, png, null);
     public void SetPreview(string key, SchematicSize size, int props, byte[]? png, bool? hasTerrain) => SetPreview(key, size, (int?)props, png, hasTerrain);
     public void SetPreview(string key, SchematicSize size, int? props, byte[]? png, bool? hasTerrain)
@@ -65,11 +79,13 @@ public sealed class BlueprintBrowser
             throw new ArgumentException("Invalid blueprint dimensions.");
         if (previews.Count >= 192) previews.Clear();
         previews[key] = (size, props, png, png is null ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)), hasTerrain);
+        Changed();
     }
     private BlueprintCard WithPreview(BlueprintCard card) => previews.TryGetValue(card.Key, out var p)
         ? card with { Size = SizeText(p.Size), Props = p.Props is { } count ? PropsText(count) : card.Props, ThumbnailPng = p.Png, PictureKey = p.Key, HasTerrain = p.HasTerrain ?? card.HasTerrain }
         : card;
-    public BlueprintTab Tab { get; set; }
+    private BlueprintTab tab;
+    public BlueprintTab Tab { get => tab; set { if (tab != value) { tab = value; Changed(); } } }
     public string Search { get; private set; } = "";
     public string? TagFilter { get; private set; }
     public string? BuilderFilter { get; private set; }
@@ -86,6 +102,7 @@ public sealed class BlueprintBrowser
         if (term == Search) return false;
         Search = term; page = 0;
         lookupEntry = null; lookupCard = null;
+        Changed();
         return true;
     }
 
@@ -97,6 +114,7 @@ public sealed class BlueprintBrowser
         if (string.Equals(normalized, TagFilter, StringComparison.Ordinal)) return false;
         TagFilter = normalized; page = 0;
         lookupEntry = null; lookupCard = null;
+        Changed();
         return true;
     }
 
@@ -115,6 +133,7 @@ public sealed class BlueprintBrowser
         BuilderIdFilter = normalizedId;
         lookupEntry = null; lookupCard = null;
         page = 0;
+        Changed();
         return true;
     }
 
@@ -129,6 +148,7 @@ public sealed class BlueprintBrowser
         lookupEntry = null;
         lookupCard = null;
         page = 0;
+        Changed();
         return changed;
     }
 
@@ -147,12 +167,28 @@ public sealed class BlueprintBrowser
 
     public void SetLocal(IEnumerable<SchematicLibraryEntry> entries) => SetLocal(entries, null);
 
-    public void SetLocal(IEnumerable<SchematicLibraryEntry> entries, BlueprintLocalIndex? index)
+    public void SetLocal(IEnumerable<SchematicLibraryEntry> entries, BlueprintLocalIndex? index) => SetLocal(entries, index, null);
+
+    /// <summary><paramref name="files"/>: what a worker already read of the files (by path). A file it doesn't have is read here.</summary>
+    internal void SetLocal(IEnumerable<SchematicLibraryEntry> entries, BlueprintLocalIndex? index,
+        IReadOnlyDictionary<string, BlueprintLocalFileInfo?>? files)
     {
         localEntries = entries.ToArray();
-        local = localEntries.Select(e =>
+        localFiles = new BlueprintLocalFileInfo?[localEntries.Count];
+        localHashes.Clear(); localCodes.Clear();
+        for (int i = 0; i < localFiles.Length; i++)
         {
-            var info = index?.Inspect(e);
+            var e = localEntries[i];
+            if (files is not null && files.TryGetValue(e.Path, out var known)) localFiles[i] = known;
+            else if (index is not null) { localFiles[i] = index.Inspect(e); FileChecks++; }
+            if (localFiles[i] is not { } file) continue;
+            localHashes.Add(file.FileSha256);
+            localCodes.Add(Path.GetFileNameWithoutExtension(e.Path));
+            if (file.Provenance?.Code is { Length: > 0 } from) localCodes.Add(from);
+        }
+        local = localEntries.Select((e, i) =>
+        {
+            var info = localFiles[i];
             string author = !string.IsNullOrWhiteSpace(e.Author) ? e.Author : info?.Provenance?.Author ?? "";
             string? code = info?.SourceCode;
             if (code is null && ShareGalleryClient.TryCode(Path.GetFileNameWithoutExtension(e.Path), out var fileCode))
@@ -171,6 +207,21 @@ public sealed class BlueprintBrowser
             };
         }).OrderByDescending(c => c.Newest).ToArray();
         if (index is not null) RefreshGalleryMatches(index);
+        Changed();
+    }
+
+    /// <summary>The local files that can be a copy of the Crucible blueprint <paramref name="code"/>: those with its hash or its
+    /// code, in the library's order. The index decides which one is; it need not look at any other file.</summary>
+    internal IReadOnlyList<SchematicLibraryEntry> LocalFilesFor(string code, string? sha256)
+    {
+        if (!localCodes.Contains(code) && (sha256 is null || !localHashes.Contains(sha256))) return [];
+        var found = new List<SchematicLibraryEntry>();
+        for (int i = 0; i < localFiles.Length; i++)
+            if (localFiles[i] is { } file && (string.Equals(file.FileSha256, sha256, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(file.Provenance?.Code, code, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Path.GetFileNameWithoutExtension(localEntries[i].Path), code, StringComparison.OrdinalIgnoreCase)))
+                found.Add(localEntries[i]);
+        return found;
     }
 
     public void SetServer(bool serverLibrary, IEnumerable<BlueprintServerRow> rows)
@@ -179,6 +230,7 @@ public sealed class BlueprintBrowser
         var cards = rows.Select(r => new BlueprintCard((serverLibrary ? "lib:" : "copy:") + r.Name, source, r.Name.Replace('_', ' '), r.Author,
             ShaperLocale.Get("panel.blueprints.size_unknown"), "", [], r.SavedMs) { ServerName = r.Name }).OrderByDescending(c => c.Newest).ToArray();
         if (serverLibrary) library = cards; else copies = cards;
+        Changed();
     }
 
     public void SetGallery(IEnumerable<ShareGalleryEntry> entries) => SetGallery(entries, false, null);
@@ -189,6 +241,7 @@ public sealed class BlueprintBrowser
         HasMoreGallery = hasMore;
         gallery = galleryEntries.Select(e => BuildGalleryCard(e, index)).ToArray();
         if (lookupEntry is not null && index is not null) lookupCard = BuildGalleryCard(lookupEntry, index);
+        Changed();
     }
 
     /// <summary>Pins or clears a direct Crucible code lookup result so unlisted or paged entries inspect immediately.</summary>
@@ -196,6 +249,7 @@ public sealed class BlueprintBrowser
     {
         lookupEntry = entry;
         lookupCard = entry is null ? null : BuildGalleryCard(entry, index);
+        Changed();
     }
 
     public ShareGalleryEntry? FindGalleryEntry(string code)
@@ -213,7 +267,9 @@ public sealed class BlueprintBrowser
 
     private BlueprintCard BuildGalleryCard(ShareGalleryEntry entry, BlueprintLocalIndex? index)
     {
-        var match = index is not null && localEntries.Count > 0 ? index.Match(entry, localEntries) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
+        var copies = index is null ? [] : LocalFilesFor(entry.Code, entry.Sha256);
+        FileChecks += copies.Count;
+        var match = copies.Count > 0 ? index!.Match(entry, copies) : new BlueprintLocalMatch(BlueprintLocalMatchKind.None, null, null);
         bool? hasTerrain = entry.HasTerrain ?? (match.Kind == BlueprintLocalMatchKind.SameVersion ? match.FileInfo?.HasTerrain : null);
         string? crucibleState = entry.State
             ?? (string.Equals(entry.Visibility, "link", StringComparison.Ordinal) || ShareGalleryClient.IsUnavailableState(entry.Visibility)
@@ -259,6 +315,9 @@ public sealed class BlueprintBrowser
         BlueprintSource.ThisPc when card.Code is { Length: > 0 } code => ShaperLocale.Get("panel.blueprints.local_from_code", code),
         _ => null,
     };
+    /// <summary>A Crucible tag in the player's language; a tag of a player's own file that Crucible doesn't have stays as it is.</summary>
+    public static string TagText(string tag) => ShareGalleryClient.AllowedTags.Contains(tag)
+        ? ShaperLocale.Get("panel.blueprints.tag_names." + tag) : tag; // text-keys: panel.blueprints.tag_names.*
     private static string PropsText(int props) => props switch { <= 0 => ShaperLocale.Get("panel.blueprints.props_none"), 1 => ShaperLocale.Get("panel.blueprints.props_one"), _ => ShaperLocale.Get("panel.blueprints.props", props) };
 
     private bool Matches(BlueprintCard c)
@@ -304,13 +363,23 @@ public sealed class BlueprintBrowser
         _ => local.Concat(copies).Concat(library).Concat(GalleryWithLookup()),
     };
 
-    public IReadOnlyList<BlueprintCard> Items => Of(Tab).Where(Matches).Select(WithPreview).ToArray();
-    public int Count(BlueprintTab tab) => Of(tab).Count(Matches);
+    public IReadOnlyList<BlueprintCard> Items => items ??= Of(Tab).Where(Matches).Select(WithPreview).ToArray();
+    public int Count(BlueprintTab tab) => counts[(int)tab] >= 0 ? counts[(int)tab] : counts[(int)tab] = Of(tab).Count(Matches);
+    /// <summary>Everything the server library is known to hold, whatever the search and filters.</summary>
+    internal int ServerLibraryCount => library.Count;
     /// <summary>side-panel: the player's own blueprints (this PC and their server copies), whatever the card's tab and search.</summary>
     public IReadOnlyList<BlueprintCard> Mine => Of(BlueprintTab.Mine).Select(WithPreview).ToArray();
     public int PageCount => Math.Max(1, (Items.Count + PageSize - 1) / PageSize);
     public int Page { get => Math.Clamp(page, 0, PageCount - 1); set => page = Math.Clamp(value, 0, PageCount - 1); }
-    public IReadOnlyList<BlueprintCard> PageItems => Items.Skip(Page * PageSize).Take(PageSize).ToArray();
+    public IReadOnlyList<BlueprintCard> PageItems
+    {
+        get
+        {
+            int shown = Page;
+            if (pageItems is null || pageItemsOf != shown) { pageItems = Items.Skip(shown * PageSize).Take(PageSize).ToArray(); pageItemsOf = shown; }
+            return pageItems;
+        }
+    }
     public BlueprintCard? Selected => selected is null ? null : Items.FirstOrDefault(c => c.Key == selected);
     public void Select(string? key) => selected = key;
 

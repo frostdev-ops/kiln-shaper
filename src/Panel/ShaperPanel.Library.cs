@@ -24,7 +24,8 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             library = new(path);
-            incoming.Enqueue(() => { library.Rescan(); });
+            var lib = library;
+            incoming.Enqueue(() => LibraryWork(() => lib.Rescan())); // the headers, so the first look at the list is quick; not on the tick
         }
     }
     /// <summary>Uses the same core geometry as the edit and M4's isometric renderer, rather than generic icon artwork.</summary>

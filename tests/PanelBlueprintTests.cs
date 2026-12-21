@@ -1,3 +1,4 @@
+using Kiln;
 using KilnShaper.Core.Schematics;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
@@ -87,5 +88,71 @@ public sealed class PanelBlueprintTests
         Assert.Equal(key, b.Selected?.Key);
         b.SetServer(true, []); Assert.Null(b.Selected);
         Assert.Equal("15 × 8 × 3 cells", BlueprintBrowser.SizeText(new(15, 8, 3)));
+    }
+
+    /// <summary>PERF-4: every page of Crucible results looked at every local file again (76 ms for 66 files and 120 results).</summary>
+    [Fact] public void A_refresh_looks_at_each_local_file_once_however_many_Crucible_results_are_loaded()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "bp-checks-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            const string code = "KS-AAAA-2345";
+            for (int i = 0; i < 20; i++)
+                File.WriteAllBytes(Path.Combine(root, (i == 7 ? code : "build" + i) + ".kschem"), new Schematic(1, 1, 1, [Voxel.Of(5)]) { Name = "Build " + i }.ToBytes());
+            var library = new SchematicLibrary(root); library.Rescan();
+            var index = new BlueprintLocalIndex();
+            var results = Enumerable.Range(0, 120).Select(i => new ShareGalleryEntry("KS-BBBB-" + (1000 + i), "Remote " + i, "Mina", new(1, 1, 1), 0, [], 0))
+                .Append(new ShareGalleryEntry(code, "Build 7", "Mina", new(1, 1, 1), 0, [], 0)).ToArray();
+
+            var browser = new BlueprintBrowser();
+            browser.SetGallery(results, false, index);
+            browser.SetLocal(library.Entries, index);
+            Assert.Equal(21, browser.FileChecks); // each file, and the one that can be a copy
+            Assert.Equal(BlueprintLocalMatchKind.SameCodeUnverified, Assert.Single(browser.Items, c => c.Code == code && c.Source == BlueprintSource.Gallery).LocalMatch);
+            Assert.All(browser.Items.Where(c => c.Name.StartsWith("Remote")), c => Assert.Equal(BlueprintLocalMatchKind.None, c.LocalMatch));
+
+            // read by a worker beforehand: nothing left to look at but the possible copy
+            var read = library.Entries.ToDictionary(e => e.Path, index.Inspect);
+            var again = new BlueprintBrowser();
+            again.SetGallery(results, false, index);
+            again.SetLocal(library.Entries, index, read);
+            Assert.Equal(1, again.FileChecks);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact] public void A_frame_gets_the_same_list_until_something_in_it_changes()
+    {
+        var browser = new BlueprintBrowser();
+        browser.SetServer(false, Enumerable.Range(0, 9).Select(i => new BlueprintServerRow("copy" + i, "Mina", 1, i)));
+        Assert.Same(browser.Items, browser.Items);
+        Assert.Same(browser.PageItems, browser.PageItems);
+        var first = browser.PageItems;
+        browser.Page = 1;
+        Assert.Equal(3, browser.PageItems.Count);
+        browser.Page = 0;
+        Assert.Equal(first, browser.PageItems);
+        browser.SetSearch("copy3");
+        Assert.Single(browser.Items);
+        Assert.Equal(1, browser.Count(BlueprintTab.Mine));
+        browser.ClearFilters();
+        Assert.Equal(9, browser.Count(BlueprintTab.Mine));
+        browser.Tab = BlueprintTab.ThisServer;
+        Assert.Empty(browser.Items);
+        browser.SetServer(true, [new("shared", "Mina", 1, 1)]);
+        Assert.Single(browser.Items);
+        browser.SetPreview("lib:shared", new(2, 3, 4), 1, null);
+        Assert.Equal(BlueprintBrowser.SizeText(new(2, 3, 4)), browser.Items[0].Size);
+    }
+
+    [Fact] public void Crucible_s_tags_are_words_of_the_language_and_a_player_s_own_tag_stays()
+    {
+        foreach (string tag in ShareGalleryClient.AllowedTags)
+        {
+            Assert.False(BlueprintBrowser.TagText(tag).Contains("tag_names"), tag);
+            Assert.NotEqual(ShaperLocale.In("ko", "panel.blueprints.tag_names." + tag), ShaperLocale.In("en", "panel.blueprints.tag_names." + tag)); // text-keys: panel.blueprints.tag_names.*
+        }
+        Assert.Equal("my own tag", BlueprintBrowser.TagText("my own tag"));
     }
 }
