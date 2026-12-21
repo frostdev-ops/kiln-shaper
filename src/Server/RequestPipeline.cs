@@ -159,7 +159,7 @@ public sealed class RequestPipeline
         var grant = Grant(player);
         if (!grant.CanUse && (traits & OperationTraits.Public) == 0) return No(RefusalCode.NoPermission, grant.Text);
         if (op.Tab != ShaperTabs.None && (grant.Tabs & op.Tab) == 0 && (traits & OperationTraits.Public) == 0)
-            return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "errors.tab_not_allowed", OperationText.Name(op, language), TabName(op.Tab, language)));
+            return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "errors.tab_not_allowed", OperationText.Name(op, language)));
         if (op.PermissionNode is { } node && !grant.Admin && !Policy.Permissions.Has(player, node))
             return No(RefusalCode.NoPermission, ShaperLocale.In(language, "errors.no_permission", OperationText.Name(op, language)));
         var flags = request.Flags;
@@ -575,18 +575,6 @@ public sealed class RequestPipeline
             4 => "south", 5 => "south_west", 6 => "west", _ => "north_west",
         };
     }
-
-    /// <summary>A tab's name for players, in English.</summary>
-    public static string TabName(ShaperTabs tab) => TabName(tab, ShaperLocale.English);
-
-    /// <summary>A tab's name for players, in <paramref name="language"/> (<c>errors.tabs.*</c>).</summary>
-    public static string TabName(ShaperTabs tab, string? language) => tab switch
-    {
-        ShaperTabs.Select or ShaperTabs.Shape or ShaperTabs.Brush or ShaperTabs.Clipboard or ShaperTabs.Schematics or ShaperTabs.Props
-            or ShaperTabs.Chests or ShaperTabs.Zones or ShaperTabs.Tuning or ShaperTabs.History or ShaperTabs.Settings =>
-            ShaperLocale.In(language, "errors.tabs." + tab.ToString().ToLowerInvariant()), // text-keys: errors.tabs.*
-        _ => tab.ToString(),
-    };
 
     /// <summary>The language a player reads (their client's; English when it never said one).</summary>
     private string LanguageOf(EntityId player) => TryGetState(player, out var s) ? s.Language ?? ShaperLocale.English : ShaperLocale.English;

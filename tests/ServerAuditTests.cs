@@ -371,6 +371,26 @@ public sealed class PipelineStateTests
     }
 
     [Fact]
+    public async Task Refusals_say_what_to_do()
+    {
+        Waiting("slowedit", Fill);
+        _ = Send("slowedit", 1);
+        Assert.Contains("/sh cancel", (await Send("slowedit", 2)).Text);
+        foreach (string language in new[] { "en", "ko" })
+            Assert.DoesNotContain("{", ShaperLocale.In(language, "errors.tab_not_allowed", "Dig out"));
+        Assert.Equal("Your group can't use Dig out on this server. Ask its owner.",
+            ShaperLocale.In("en", "errors.tab_not_allowed", "Dig out"));
+    }
+
+    [Fact]
+    public void The_most_preview_faces_a_server_can_set_is_what_a_client_draws()
+    {
+        var range = typeof(ShaperServerSettings).GetProperty(nameof(ShaperServerSettings.PreviewFaces))!
+            .GetCustomAttributes(typeof(RangeAttribute), false).Cast<RangeAttribute>().Single();
+        Assert.Equal(KilnShaper.Preview.SurfacePreview.FaceLimit, range.Max);
+    }
+
+    [Fact]
     public async Task A_new_world_never_waits_for_an_edit_of_the_last_one()
     {
         Waiting("slowedit", Fill);

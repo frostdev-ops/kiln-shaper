@@ -1304,8 +1304,8 @@
     "edit_still_finishing": "An earlier change is still finishing. Try again in a moment.",
     // {0} the word the player typed; /sh help is a command: keep it
     "unknown_action": "There's no Shaper action called \"{0}\". Try /sh help.",
-    // {0} the action's name (ops.*.name), {1} its panel tab (errors.tabs.*)
-    "tab_not_allowed": "Your group can't use {0} (the {1} tab).",
+    // {0} the action's name (ops.*.name)
+    "tab_not_allowed": "Your group can't use {0} on this server. Ask its owner.",
     // {0} the action's name
     "no_permission": "You don't have permission to use {0}.",
     // {0} the action's name
@@ -1316,7 +1316,8 @@
     "include_protected_admins_only": "Only admins can include protected things like Flame Altars.",
     // {0} cells in the change, {1} the most the player may change at once
     "too_many_cells": "That's {0:N0} cells. You can change up to {1:N0} at once.",
-    "still_running": "Your last change is still running. Wait for it, or cancel it.",
+    // /sh cancel is a command: keep it as it is
+    "still_running": "Your last change is still running. Wait for it, or type /sh cancel.",
     // {0} seconds to wait
     "too_fast_one": "Too fast. Try again in {0} second.",
     "too_fast_other": "Too fast. Try again in {0} seconds.",
@@ -1326,20 +1327,6 @@
       "replaced": "A newer preview replaced this one.",
       "stopped": "Preview stopped.",
       "failed": "The preview couldn't be made. Try again."
-    },
-    // the panel's tabs, inside errors.tab_not_allowed
-    "tabs": {
-      "select": "Select",
-      "shape": "Shape",
-      "brush": "Brush",
-      "clipboard": "Clipboard",
-      "schematics": "Blueprints",
-      "props": "Props",
-      "chests": "Chests",
-      "zones": "Zones",
-      "tuning": "Tuning",
-      "history": "History",
-      "settings": "Settings"
     },
     "no_library": "This server has no blueprint library.",
     // a player whose Kiln Shaper speaks another protocol version than the server's

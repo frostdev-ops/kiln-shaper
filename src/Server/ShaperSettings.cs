@@ -62,7 +62,7 @@ public sealed class ShaperServerSettings
     public long HistoryCells { get; set; } = 24L << 20;
 
     /// <summary>The most faces one preview sends (thinned beyond).</summary>
-    [Comment("The most faces one preview sends; larger previews are thinned."), Range(1000, 500000)]
+    [Comment("The most faces one preview sends (at most 50000); larger previews are thinned."), Range(1000, Preview.SurfacePreview.FaceLimit)]
     public int PreviewFaces { get; set; } = 50_000;
 
     /// <summary>perf-mod: milliseconds of each server tick one edit may spend reading and writing cells (Kiln Shaper picks

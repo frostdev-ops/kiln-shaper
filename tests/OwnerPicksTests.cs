@@ -29,7 +29,6 @@ public sealed class OwnerPicksTests
         Assert.DoesNotContain("schematic", help.Text, StringComparison.OrdinalIgnoreCase);
         var list = await f.Run("schem", "list");
         Assert.Contains("blueprint", list.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("Blueprints", RequestPipeline.TabName(ShaperTabs.Schematics));
     }
 
     [Fact]
