@@ -132,28 +132,20 @@ public sealed class SidePanelEchoTests : IDisposable
     }
 
     [Fact]
-    public void The_drawing_path_opens_the_body_as_the_model_has_it()
+    public void The_body_s_region_scrolls_exactly_when_the_layout_says_so()
     {
-        // The body is a child region without an outline (so without the look's padding), its scrollbar the layout's, and the
-        // panel's items without ImGui's spacing (which 1.7.0's trailing item added to the body's height): checked in the code,
-        // as Kiln's ImGui cannot run in a host test.
-        string root = TuningTests.FindRoot();
-        string layout = File.ReadAllText(Path.Combine(root, "src/Panel/PanelLayout.cs"));
-        int at = layout.IndexOf("public static bool BeginChildAt(", StringComparison.Ordinal);
-        Assert.True(at > 0);
-        string begin = layout[at..layout.IndexOf("    }", at, StringComparison.Ordinal)];
-        Assert.Contains("ui.BeginChild(id, area.Width, area.Height, UiChildFlags.None, UiWindowFlags.NoBackground)", begin);
-        string side = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.SidePanel.cs"));
-        Assert.Contains("using var spacing = ui.PushVar(UiStyleVar.ItemSpacing, 0, 0);", side);
-        Assert.Contains("using var bar = ui.PushVar(UiStyleVar.ScrollbarSize, SidePanelLayout.ScrollbarPixels(l.Unit));", side);
-        Assert.Contains("k.Draw.PlaceNextWidget(ox + n.Slider.X, oy + n.Slider.Y, ox + n.Slider.Right, oy + n.Slider.Bottom);", side);
-        Assert.Contains("var want = SidePanelLayout.WindowRect(l);", side);
-        Assert.Contains("SidePanelLayout.InUnits((text, units) => kit.Measure(text, GameTextStyle.UiControl, units), input.Scale)", side);
-        Assert.Contains("var area = l.BodyRegion;", side);
-        Assert.Contains("float ox = c.ScreenX + bleed, oy = c.ScreenY + bleed;", side);
-        Assert.Contains("PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width - l.Scrollbar, Math.Max(1, l.BodyHeight) + bleed);", side);
-        Assert.Contains("PanelPlacement.Give(window, SideGive(want), ui.Width, ui.Height, ui.Scale);", side);
-        Assert.DoesNotContain("k.U(", side[side.IndexOf("// ---- drawing (render thread) ----", StringComparison.Ordinal)..]);
+        // Kiln's child region shows its scrollbar once what it holds is taller than it. 1.7.0's body was taller than its claim.
+        int scrolling = 0;
+        foreach (var (m, l) in Every("en"))
+        {
+            if (l.Input.Folded) continue;
+            float bleed = SidePanelLayout.Bleed(l.Unit);
+            var (width, height) = l.BodyClaim;
+            Assert.True(bleed + height > l.BodyRegion.Height == l.Scrolls, $"{m} {l.Input}: {bleed + height} in {l.BodyRegion.Height}");
+            Assert.True(bleed + width + l.Scrollbar <= l.BodyRegion.Width, $"{m} {l.Input}");
+            if (l.Scrolls) scrolling++;
+        }
+        Assert.True(scrolling > 0);
     }
 
     [Fact]

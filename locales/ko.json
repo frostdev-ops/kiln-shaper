@@ -3314,6 +3314,8 @@
     // {0} the confirm key (Enter)
     "area_hint": "월드에서 영역을 표시한 뒤 {0} 키로 적용하세요.",
     "area_note": "영역 도구는 표시한 영역 전체에 한 번에 적용됩니다.",
+    "no_brushes": "이 서버에서 내 그룹은 땅 브러시를 사용할 수 없습니다.",
+    "no_area_tools": "이 서버에서 내 그룹은 영역 도구를 사용할 수 없습니다.",
     // {0} the side panel's key
     "use_key": "{0} 키를 눌러 이 패널 사용",
     // {0} the side panel's key, {1} the back key (Esc)

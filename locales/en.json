@@ -3873,6 +3873,9 @@
     // {0} the confirm key (Enter)
     "area_hint": "Mark the area in the world, then {0} to apply.",
     "area_note": "Area tools work on a whole marked area at once.",
+    // the tips of the greyed out tiles when the group may use only the brushes, or only the area tools
+    "no_brushes": "Your group can't use the ground brushes on this server.",
+    "no_area_tools": "Your group can't use the area tools on this server.",
     // {0} the side panel's key
     "use_key": "Press {0} to use this panel",
     // {0} the side panel's key, {1} the back key (Esc)
