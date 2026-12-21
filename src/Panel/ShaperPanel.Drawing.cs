@@ -476,9 +476,10 @@ public sealed partial class ShaperPanel
         {
             Number(ui, ShaperLocale.Get("panel.shapes.radius"), ref radius, 1, 128);
             PanelLayout.Note(ui, ShaperLocale.Get("panel.shapes.across", 2 * radius + 1));
-            if (v.Op is "cyl" or "cone" or "pyramid" or "arch" or "ellipsoid" or "masonry") Number(ui, ShaperLocale.Get("panel.shapes.height"), ref height, 1, 256);
+            if (v.Op is "cyl" or "cone" or "pyramid" or "wedge" or "arch" or "ellipsoid" or "masonry") Number(ui, ShaperLocale.Get("panel.shapes.height"), ref height, 1, 256);
         }
         if (v.Op is "hollowsphere" or "arch" or "line") Number(ui, ShaperLocale.Get("panel.shapes.thickness"), ref thickness, 1, 32);
+        if (v.Op == "wedge") DrawWedgeOptions(ui, k);
         DrawMaterialSlot(ui, k, v);
         DrawMoreOptions(ui);
         if (!useSelectionSize && Primary(ui, ShaperLocale.Get("panel.shapes.place"))) Arm(MakeDraft(v), v.Label, 0, close: true);

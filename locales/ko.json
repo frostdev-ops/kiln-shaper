@@ -300,7 +300,22 @@
       "across": "지름 {0}칸.",
       "height": "높이(칸)",
       "thickness": "두께(칸)",
-      "place": "세계에 배치"
+      "place": "세계에 배치",
+      "wedge_low_side": "낮은 쪽",
+      "wedge_face_me": "나를 향해",
+      "wedge_north": "북쪽",
+      "wedge_east": "동쪽",
+      "wedge_south": "남쪽",
+      "wedge_west": "서쪽",
+      "wedge_low_side_note": "나를 향해는 낮은 쪽을 플레이어 쪽으로 돌려, 서 있는 곳에서 걸어 올라갈 수 있게 합니다. 조준하는 동안 {0}로 돌립니다.",
+      "wedge_slope": "경사",
+      "wedge_free": "자유",
+      "wedge_degrees": "{0}°",
+      "wedge_free_note": "자유: 뒤쪽 벽이 전체 높이라서, 쐐기를 높이거나 낮추면 경사가 가팔라지거나 완만해집니다.",
+      "wedge_angle_note": "이 각도로 올라가다가 위쪽 끝에 닿으면 뒤쪽까지 평평하게 이어집니다.",
+      "wedge_sink_note": "땅에 묻으려면 배치하기 전에 {0}로 아래로 내리세요.",
+      "wedge_wheel": "{0} + 휠",
+      "wedge_turned": "낮은 쪽: {0}"
     },
     "ground": {
       "brush": "브러시",
@@ -471,7 +486,8 @@
       "brush_help": "{0} 또는 {1}으로 세계로 돌아갑니다. {2}로 크기, {3}로 세기를 바꿉니다.",
       "brush_size": "크기(칸)",
       "brush_strength": "세기",
-      "ground_material": "땅 원래 재료 사용"
+      "ground_material": "땅 원래 재료 사용",
+      "slope": "경사 {0}° · 칸마다 {1}칸 오름"
     },
     "fragments": {
       "name": "떠 있는 조각 지우기",
@@ -786,7 +802,8 @@
         "box_floor": "상자 바닥",
         "round_solid": "원형 방",
         "round_walls": "원형 벽",
-        "round_floor": "원형 바닥"
+        "round_floor": "원형 바닥",
+        "wedge": "쐐기"
       }
     },
     "ground": {
@@ -1918,6 +1935,13 @@
     "water_status": {
       "name": "물",
       "usage": "water.status"
+    },
+    "wedge": {
+      "name": "쐐기",
+      "usage": "wedge <재료 또는 혼합> [반경] [높이] [facing=north|east|south|west] [angle=free|15|30|45|60]",
+      "doesnt_fit": "이 크기로는 쐐기를 만들 수 없습니다.",
+      "bad_facing": "\"{0}\"은(는) 낮은 쪽 방향이 아닙니다. facing=north, east, south, west(또는 n, e, s, w)를 쓰거나, 비워 두면 플레이어 쪽을 향합니다.",
+      "bad_angle": "\"{0}\"은(는) 경사가 아닙니다. angle=free 또는 1에서 89 사이의 정수 각도(15, 30, 45, 60)를 쓰세요."
     },
     "zone": {
       "name": "구역",

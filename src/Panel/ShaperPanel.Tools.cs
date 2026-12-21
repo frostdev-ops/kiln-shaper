@@ -92,9 +92,18 @@ public sealed partial class ShaperPanel
     private void DabRefused(ShaperRefusal r) => incoming.Enqueue(() => Message = r.Text);
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
     { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };
-    private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats) : IShaperTool, KilnShaper.Preview.IAimLookTool
+    private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats) : IShaperTool, KilnShaper.Preview.IAimLookTool,
+        IShaperTurnTool
     {
-        public KilnShaper.Preview.AimToolState AimLook => KilnShaper.Preview.AimToolState.ForShape(KilnShaper.Preview.AimShape.Of(draft.Operation, draft.Parameters, offsetY));
+        public KilnShaper.Preview.AimToolState AimLook
+        {
+            get
+            {
+                var shown = draft;
+                return KilnShaper.Preview.AimToolState.ForShape(KilnShaper.Preview.AimShape.Of(shown.Operation, shown.Parameters, offsetY,
+                    shown.Operation == "wedge" ? panel.SafeWedgeLook() : null));
+            }
+        }
         private PanelDraft draft = original;
         private CellPos? last;
         private uint previewId;
@@ -106,11 +115,53 @@ public sealed partial class ShaperPanel
         /// <summary>Q+wheel asks the server for a moved preview at most this often (the server's previews are 3 a second).</summary>
         internal const long LiftGapMs = 350;
         public string Name => name;
-        public string Summary => draft.Operation == "paste" ? Name
+        public string Summary => draft.Operation == "wedge" ? WedgeSummary() : draft.Operation == "paste" ? Name
             : draft.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(draft.Parameters))
             : ShaperLocale.Get("panel.strip.size", Name, draft.Parameters?.GetValueOrDefault("radius") ?? "4") +
             (draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch" or "ellipsoid" ? ShaperLocale.Get("panel.strip.height", draft.Parameters?.GetValueOrDefault("height") ?? "8") : "");
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
+        // The Wedge's strip line with its slope readout, made when its draft changes (never per frame).
+        private PanelDraft? wedgeSummaryOf;
+        // The side the Wedge's last staged preview faces (Face me resolved at its click).
+        private string? shownFacing;
+        private string wedgeSummary = "";
+        private string WedgeSummary()
+        {
+            var shown = draft;
+            if (ReferenceEquals(wedgeSummaryOf, shown)) return wedgeSummary;
+            var p = shown.Parameters ?? new Dictionary<string, string>();
+            int r = Radius(p), h = int.TryParse(p.GetValueOrDefault("height", "8"), out int parsed) ? Math.Clamp(parsed, 1, KernelArgs.NoMax) : 8;
+            WedgeOptions.TryAngle(p.GetValueOrDefault(ShaperToolIds.Angle), out int degrees);
+            string sized = ShaperLocale.Get("panel.strip.size", Name, p.GetValueOrDefault("radius") ?? "4") +
+                ShaperLocale.Get("panel.strip.height", p.GetValueOrDefault("height") ?? "8");
+            string slope = WedgeReadout.Text(checked(2 * r + 1), h, degrees);
+            wedgeSummaryOf = shown;
+            return wedgeSummary = slope.Length == 0 ? sized : sized + " · " + slope;
+        }
+        /// <summary>R while the Wedge is aimed: its low side a quarter turn on (from the camera's side for Face me). A preview on
+        /// screen is built again at the same spot; false for every other tool (R turns the clipboard).</summary>
+        public bool Turn(int quarters)
+        {
+            lock (panel.gate)
+            {
+                if (panel.disposed || draft.Operation != "wedge" || quarters % 4 == 0) return false;
+                var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+                // Face me turns from the side the preview on screen shows (resolved at its click), else from the camera's now.
+                string? word = parameters.GetValueOrDefault(ShaperToolIds.Facing);
+                if (WedgeOptions.TryFacing(word, out var fixedSide) && fixedSide is null && OwnPreviewShown) word = shownFacing;
+                var from = panel.WedgeFacingNow(word) ?? WedgeOperation.FallbackFacing;
+                var side = WedgeOptions.Turn(from, quarters);
+                parameters[ShaperToolIds.Facing] = panel.wedgeFacing = KilnShaper.Operations.ShaperText.Face(side);
+                draft = draft with { Parameters = parameters };
+                panel.EscapeToast(ShaperLocale.Get("panel.shapes.wedge_turned", WedgeFacingLabel(KilnShaper.Operations.ShaperText.Face(side))));
+                if (OwnPreviewShown && !panel.Job.Active)
+                {
+                    if (!StageWanted()) { panel.Drop(); last = null; }
+                }
+                else { liftPending = false; panel.Drop(); last = null; }
+                return true;
+            }
+        }
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         public void Primary(ShaperToolClick click)
         {
@@ -172,12 +223,13 @@ public sealed partial class ShaperPanel
         {
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
             parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
+            if (draft.Operation == "wedge") { panel.ResolveWedgeAtClick(parameters); shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing); }
             SelectionWire? footprint = null;
             if (draft.Operation == "brush" || ShapeChoices.All.Any(s => s.Id == draft.Operation))
             {
                 int radius = Math.Clamp(Radius(parameters), 1, BrushPreset.MaxSize);
                 int height = int.TryParse(parameters.GetValueOrDefault("height", "8"), out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
-                bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch";
+                bool column = draft.Operation is "cyl" or "masonry" or "cone" or "pyramid" or "wedge" or "arch";
                 try
                 {
                     footprint = new(SelectionShape.Cuboid, new CellBox(checked(at.X - radius), checked(at.Y - (column ? 0 : radius)), checked(at.Z - radius),

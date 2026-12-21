@@ -163,10 +163,34 @@ internal sealed class AimDrawer
         var (min, max) = g.Corners(box);
         var eased = aimedGhost.Update(min, max, f.Now, TargetLook.AimedFollowTauMs);
         w.Box(eased.Min, eased.Max, TargetLook.Fade(colour, .55f), TargetLook.AimedLine);
+        if (shape.WedgeLow is { } low) WedgeSlope(w, eased.Min, eased.Max, low, box, shape.WedgeDegrees, colour);
         // The grid cells it will really take: crisp corner brackets on the snapped box, the ghost glides into them.
         Brackets(w, min, max, colour);
         w.Marker(g.CenterOf(shape.Lifted(t.Cell)), colour, TargetLook.AimDot, MarkerShape.Diamond);
         w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Fade(Color.White, .85f));
+    }
+
+    /// <summary>The Wedge's slope inside its ghost box: both side profiles (low edge on the floor, up the slope, flat to the rear)
+    /// and the edges across, so the low side and the angle show before the click.</summary>
+    private static void WedgeSlope(WorldDraw w, WorldPosition min, WorldPosition max, ShaperFace low, CellBox box, int degrees, Color colour)
+    {
+        bool alongX = low is ShaperFace.East or ShaperFace.West;
+        double a0 = low switch { ShaperFace.West => min.X, ShaperFace.East => max.X, ShaperFace.North => max.Z, _ => min.Z };
+        double a1 = low switch { ShaperFace.West => max.X, ShaperFace.East => min.X, ShaperFace.North => min.Z, _ => max.Z };
+        double b0 = alongX ? min.Z : min.X, b1 = alongX ? max.Z : max.X;
+        var (runAt, topAt) = WedgeGhost.Profile(alongX ? box.SizeX : box.SizeZ, box.SizeY, degrees);
+        double am = a0 + (a1 - a0) * runAt, top = min.Y + (max.Y - min.Y) * topAt;
+        WorldPosition At(double a, double y, double b) => alongX ? new(a, y, b) : new(b, y, a);
+        void Side(double b)
+        {
+            w.Line(At(a0, min.Y, b), At(am, top, b), colour, TargetLook.AimedLine);
+            if (runAt < 1) w.Line(At(am, top, b), At(a1, top, b), colour, TargetLook.AimedLine);
+        }
+        Side(b0);
+        Side(b1);
+        w.Line(At(a0, min.Y, b0), At(a0, min.Y, b1), colour, TargetLook.BracketLine);
+        w.Line(At(am, top, b0), At(am, top, b1), colour, TargetLook.AimedLine);
+        if (runAt < 1) w.Line(At(a1, top, b0), At(a1, top, b1), colour, TargetLook.AimedLine);
     }
 
     /// <summary>Short brackets at a box's eight corners, along its edges.</summary>

@@ -126,13 +126,16 @@ internal readonly record struct BrushLook(string Kind, double Size, double Stren
 internal enum AimShapeKind { Point, Shape, Column, ClearCube }
 
 /// <summary>An aimed tool's footprint rule (<see cref="Box"/>).</summary>
-internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int Height = 0, int Size = 0, bool Centered = false, int Lift = 0)
+/// <param name="WedgeLow">The Wedge's low side (null for every other tool, or a Face-me wedge with no camera).</param>
+/// <param name="WedgeDegrees">The Wedge's preset angle, 0 for Free.</param>
+internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int Height = 0, int Size = 0, bool Centered = false, int Lift = 0,
+    Selections.ShaperFace? WedgeLow = null, int WedgeDegrees = 0)
 {
     private static readonly HashSet<string> Shapes = new(ShapeChoices.All.Select(s => s.Id), StringComparer.Ordinal);
 
     /// <summary>The footprint rule of <paramref name="operation"/> with <paramref name="parameters"/> and a Q+wheel
-    /// <paramref name="lift"/> (cells).</summary>
-    public static AimShape Of(string operation, IReadOnlyDictionary<string, string>? parameters, int lift)
+    /// <paramref name="lift"/> (cells). <paramref name="look"/>: the side toward the camera, for a Face-me wedge.</summary>
+    public static AimShape Of(string operation, IReadOnlyDictionary<string, string>? parameters, int lift, Selections.ShaperFace? look = null)
     {
         if (operation == "clearcube")
         {
@@ -147,7 +150,13 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
                 double.IsFinite(v) ? Math.Clamp(Math.Ceiling(v), 0, BrushPreset.MaxSize) : 4;
             int radius = Math.Clamp((int)r, 1, BrushPreset.MaxSize);
             int height = int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Height) ?? "8", out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
-            bool column = operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch";
+            bool column = operation is "cyl" or "masonry" or "cone" or "pyramid" or "wedge" or "arch";
+            if (operation == "wedge")
+            {
+                bool facing = WedgeOptions.TryFacing(parameters?.GetValueOrDefault(ShaperToolIds.Facing), out var low);
+                WedgeOptions.TryAngle(parameters?.GetValueOrDefault(ShaperToolIds.Angle), out int degrees);
+                return new(AimShapeKind.Column, radius, height, Lift: lift, WedgeLow: facing ? low ?? look : look, WedgeDegrees: degrees);
+            }
             return new(column ? AimShapeKind.Column : AimShapeKind.Shape, radius, height, Lift: lift);
         }
         return new(AimShapeKind.Point, Lift: lift);
@@ -518,5 +527,18 @@ internal static class CrosshairLook
         long age = now - pressAt;
         if (age < ShaperUiMotion.PressMs) return ShaperUiMotion.Ease((float)age / ShaperUiMotion.PressMs);
         return 1 - ShaperUiMotion.Progress(now, pressAt + ShaperUiMotion.PressMs, ShaperUiMotion.PulseMs - ShaperUiMotion.PressMs);
+    }
+}
+
+/// <summary>The aimed Wedge ghost's slope, pure: where along its run (0 low side, 1 rear) the slope reaches its highest point,
+/// and how high that is (a share of the box's height). Free: (1, 1). A preset that reaches the top early: (where, 1), then
+/// flat to the rear. One that never reaches it: (1, how far it gets).</summary>
+internal static class WedgeGhost
+{
+    public static (double RunAt, double TopAt) Profile(int run, int height, int degrees)
+    {
+        if (run <= 0 || height <= 0 || degrees == Core.Ops.WedgeSlope.Free || !Core.Ops.WedgeSlope.Valid(degrees)) return (1, 1);
+        double rise = Core.Ops.WedgeSlope.Rise(run, height, degrees), reach = rise * run;
+        return reach >= height ? (height / reach, 1) : (1, reach / height);
     }
 }
