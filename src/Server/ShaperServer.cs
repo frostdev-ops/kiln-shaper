@@ -197,6 +197,13 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     private ShaperWelcome Welcome(EntityId player, int protocol)
     {
+        var welcome = WelcomeNow(player, protocol);
+        if (Pipeline.TryGetState(player, out var state)) state.Welcomed = welcome;
+        return welcome;
+    }
+
+    private ShaperWelcome WelcomeNow(EntityId player, int protocol)
+    {
         if (protocol != ShaperProtocol.Version)
             return new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with { Text = ShaperProtocol.MismatchIn(LanguageOf(player)) });
         var world = Services.World;
@@ -466,6 +473,17 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
                 SendTo(player, Welcome(player, s.Protocol));
     }
 
+    /// <summary>kiln-shaper-server.json was edited, or a setting was changed in the game: players who are online hear their
+    /// new limits (their panel shows them). Those whose limits stay the same hear nothing, so what they have open stays as it
+    /// is. Every check reads the settings itself.</summary>
+    public void SettingsChanged()
+    {
+        foreach (var player in Players.Available ? Players.All.Select(p => p.Entity).ToArray() : [])
+            if (Pipeline.TryGetState(player, out var s) && s.Protocol != 0 && s.Welcomed != WelcomeNow(player, s.Protocol))
+                SendTo(player, Welcome(player, s.Protocol));
+    }
+
+    /// <summary>The world is about to be saved: the kept-area list goes with it. Kiln stores mod data with the world file, so
     /// once per save is enough, and a brush dab or an edit never pays for it.</summary>
     public void WorldSaving() => SaveKept();
 
@@ -545,8 +563,12 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         return new ShaperCaller(player, name ?? p?.Name ?? $"player {player.Value}", p?.SteamId ?? 0, fromCommand);
     }
 
+    /// <summary>Tests: sees every message sent to a player.</summary>
+    internal Action<EntityId, object>? OnSend { get; set; }
+
     private void SendTo<T>(EntityId player, T message) where T : INetMessage<T>
     {
+        OnSend?.Invoke(player, message);
         if (LocalClient is { } local && GameClient.IsHosting && player == GameClient.LocalPlayer)
         {
             object boxed = message;

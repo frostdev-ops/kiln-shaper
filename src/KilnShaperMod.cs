@@ -33,6 +33,7 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
         Tools.ShaperBrushItem.Define(Log);
         var serverSettings = Config.Register<ShaperServerSettings>(ConfigKind.Server);
         server = new ShaperServer(Context, () => serverSettings.Value);
+        serverSettings.Changed += _ => server?.SettingsChanged();
         if (GameClient.IsClient)
             client = new ShaperClient(Context, this, Config.Register<ShaperClientSettings>(ConfigKind.Client));
 

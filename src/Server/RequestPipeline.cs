@@ -454,10 +454,12 @@ public sealed class RequestPipeline
 
     private void EnsureHistory(PlayerShaperState state)
     {
-        if (state.HistoryConfigured || !Services.World.Available) return;
-        var s = Services.Settings;
-        Services.World.ConfigureHistory(state.HistoryOwner, s.HistoryEntries, s.HistoryCells);
-        state.HistoryConfigured = true;
+        if (!Services.World.Available) return;
+        // Again when the server's settings changed: a changed depth counts for players who are already online.
+        var depth = (Services.Settings.HistoryEntries, Services.Settings.HistoryCells);
+        if (state.HistoryDepth == depth) return;
+        Services.World.ConfigureHistory(state.HistoryOwner, depth.HistoryEntries, depth.HistoryCells);
+        state.HistoryDepth = depth;
     }
 
     private bool TakeRate(PlayerShaperState state, OperationTraits traits, bool preview, out string why)

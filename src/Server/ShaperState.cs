@@ -105,7 +105,13 @@ public sealed class PlayerShaperState
     public bool GivingItem { get; set; }
 
     /// <summary>Whether the player's history depth was set in Kiln.Build (on their first edit).</summary>
-    public bool HistoryConfigured { get; internal set; }
+    public bool HistoryConfigured => HistoryDepth is not null;
+
+    /// <summary>What the player was last told about their rights and limits.</summary>
+    internal ShaperWelcome? Welcomed { get; set; }
+
+    /// <summary>The history depth set in Kiln.Build for the player, or null before their first edit.</summary>
+    internal (int Entries, long Cells)? HistoryDepth { get; set; }
 
     /// <summary>Operations per minute.</summary>
     public TokenBucket Ops { get; } = new();

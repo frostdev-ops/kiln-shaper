@@ -167,6 +167,29 @@ public sealed class ServerStateTests
     }
 
     [Fact]
+    public void A_changed_setting_reaches_the_players_who_are_online()
+    {
+        using var kiln = new KilnHarness();
+        var server = Get(Load(kiln).Instance!, "Server");
+        var ada = Join(kiln, """{ "players": { "7656119": { "name": "Ada", "nodes": ["shaper.use"] } } }""");
+        var hello = server.GetType().GetMethod(nameof(ShaperServer.LocalHello), Any)!;
+        kiln.Run(() => hello.Invoke(server, [ada.Entity, Activator.CreateInstance(hello.GetParameters()[1].ParameterType, ShaperProtocol.Version, "test", false)]));
+        var limits = new List<object>();
+        server.GetType().GetProperty(nameof(ShaperServer.OnSend), Any)!.SetValue(server,
+            (Action<EntityId, object>)((_, m) => { if (m.GetType().Name == nameof(ShaperWelcome)) limits.Add(Get(m, "Grant.MaxCells")); }));
+        void Set(string path, object value)
+        {
+            string? error = kiln.Run(() => Config.All.First(f => f.ModId == "kiln-shaper" && f.Kind == ConfigKind.Server).TrySet(path, value, out var e) ? null : e);
+            Assert.Null(error);
+            kiln.Step();
+        }
+        Set("previewFaces", 2000); // not one of the player's limits: nothing to hear
+        Assert.Empty(limits);
+        Set("builder.maxSelectionCells", 1234L);
+        Assert.Equal(1234L, Convert.ToInt64(Assert.Single(limits)));
+    }
+
+    [Fact]
     public void New_owners_of_a_known_kept_chunk_are_saved_with_the_world()
     {
         string folder;
@@ -238,6 +261,21 @@ public sealed class PipelineStateTests
 
     private Task<OperationOutcome> Send(string op, uint id = 1) =>
         pipe.Submit(new ShaperCaller(Ada, "Ada"), new ShaperRequest(id, op, null, new ShaperArgs(), RequestFlags.None));
+
+    [Fact]
+    public async Task A_changed_history_depth_counts_from_the_next_edit()
+    {
+        registry.Register(new TestOp("fill", Fill));
+        pipe.StateOf(Ada).SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 2, 2, 2)));
+        Assert.True((await Send("fill")).Ok);
+        Assert.True((await Send("fill")).Ok);
+        Assert.Single(world.Depths);
+        settings.HistoryEntries = 3;
+        settings.HistoryCells = 1000;
+        Assert.True((await Send("fill")).Ok);
+        Assert.Equal(("player:3", 3, 1000L), world.Depths[^1]);
+        Assert.Equal(2, world.Depths.Count);
+    }
 
     [Fact]
     public void Many_separate_areas_are_grouped_quickly()

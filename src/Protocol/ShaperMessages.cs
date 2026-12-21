@@ -168,10 +168,10 @@ public sealed record ShaperWelcome(int Protocol, ShaperGrant Grant, double CellS
 }
 
 /// <summary>A player's rights and limits, as the server decided them (permission nodes and the group's limits in
-/// <c>kiln-shaper.json</c>).</summary>
+/// <c>kiln-shaper-server.json</c>).</summary>
 /// <param name="CanUse">The player may use Shaper at all (<c>shaper.use</c>).</param>
 /// <param name="Admin">The player has <c>shaper.admin</c>: any base, "include protected", every tab.</param>
-/// <param name="Group">The limits group that applies (its name in <c>kiln-shaper.json</c>).</param>
+/// <param name="Group">The limits group that applies (its name in <c>kiln-shaper-server.json</c>).</param>
 /// <param name="Tabs">The tabs the player may use.</param>
 /// <param name="MaxCells">The largest selection in cells.</param>
 /// <param name="OpsPerMinute">Operations per minute (0: no limit).</param>
