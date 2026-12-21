@@ -54,6 +54,7 @@ public sealed class PanelAReviewTests
         {
             ["ShareClientRuntime"] = "blueprints", ["PropsClientRuntime"] = "props", ["TuningClientRuntime"] = "tuning",
             ["BrushClientRuntime"] = "ground", ["ZonesClientRuntime"] = "zones", ["BrushHologram"] = "ground", ["CurveClientFeature"] = "area",
+            ["PlanViewClientFeature"] = "settings",
         };
         var features = OperationRegistry.DiscoverTypes<IShaperClientFeature>(Mod).Select(t => t.Name).ToArray();
         Assert.NotEmpty(features);

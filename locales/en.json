@@ -97,6 +97,72 @@
     "strength": "Alt + wheel",
     "direction": "Wheel"
   },
+  "plan": {
+    // Plan View: the optional overhead camera (its keys on Kiln's Keys page, its HUD, hints and messages)
+    "keys": {
+      "toggle": "Toggle Plan View (overhead camera)",
+      "pan_forward": "Plan View: pan forward",
+      "pan_back": "Plan View: pan backward",
+      "pan_left": "Plan View: pan left",
+      "pan_right": "Plan View: pan right",
+      "turn_left": "Plan View: turn left",
+      "turn_right": "Plan View: turn right",
+      "focus": "Plan View: return to selection",
+      "zoom_in": "Plan View: zoom in",
+      "zoom_out": "Plan View: zoom out"
+    },
+    "hud": {
+      "title": "Plan View",
+      // {0} the key
+      "exit": "Exit ({0})",
+      // {0} the key
+      "center": "Center ({0})",
+      "edge_pan_on": "Edge pan: On",
+      "edge_pan_off": "Edge pan: Off",
+      // {0} metres above the ground
+      "height": "{0} m"
+    },
+    "hints": {
+      "pan": "Pan",
+      "turn": "Turn",
+      "zoom": "Zoom",
+      "center": "Center",
+      "exit": "Exit Plan View"
+    },
+    "cursor": {
+      "surface": "Surface",
+      "outside_face": "Face",
+      // {0} metres
+      "air": "Air · {0} m"
+    },
+    "reasons": {
+      "unavailable": "Terrain unavailable here.",
+      "unloaded": "Terrain isn't loaded here.",
+      "busy": "Terrain query busy — hold steady.",
+      // {0} metres
+      "out_of_reach": "Out of permitted reach ({0} m max).",
+      // {0} what protects it
+      "protected": "Protected: {0}.",
+      "outside_viewport": "Cursor is outside the view."
+    },
+    "toasts": {
+      // {0} the key that leaves
+      "entered": "Plan View on — press {0} to exit.",
+      "exited": "Plan View off — back to crosshair.",
+      "camera_unavailable": "Plan View needs Kiln's local visual camera on this build.",
+      "camera_busy": "Another camera view is active right now.",
+      "camera_superseded": "Plan View ended because another camera took over.",
+      "camera_lost": "Plan View ended because the camera override stopped.",
+      "needs_mode": "Enter Shaper mode first to use Plan View.",
+      "centered": "Plan View centered."
+    },
+    "ops": {
+      // {0} the action (on, off, toggle, center, reset)
+      "forwarded": "Plan View: {0}.",
+      "bad_action": "Use /sh plan [on|off|toggle|center|reset].",
+      "bad_ray": "Invalid Plan View cursor ray."
+    }
+  },
   "panel": {
     // the mode key's name in the game's key bindings
     "mode_key": "Shaper mode: select and shape the world",
@@ -138,7 +204,58 @@
       "hologram_note": "While you hold the Shaper Brush, a see-through shape shows what it would change: blue for ground it adds or repaints, red for ground it takes away.",
       // followed by the reason
       "not_saved": "The setting could not be saved.",
-      "saved": "Setting saved."
+      "saved": "Setting saved.",
+      "plan_heading": "Plan View",
+      // a button; {0} is Plan View's key (F6)
+      "plan_open": "Open Plan View · {0}",
+      "plan_leave": "Leave Plan View · {0}",
+      "plan_note": "An overhead camera: aim and click with the mouse instead of the crosshair. The card closes while you use it."
+    },
+    "feel": {
+      // the card's status chip, beside what Enter will do
+      "status": {
+        "needs": "Not ready yet",
+        "building": "Building preview",
+        // {0} the key that makes the change (Enter)
+        "ready": "{0} to place",
+        // {0} how much is done (45%)
+        "applying": "Placing · {0}",
+        "done": "Done",
+        "refused": "Turned down"
+      },
+      // why Make change can't be clicked yet (shown when it is hovered)
+      "why": {
+        "building": "The preview is still building. It will be ready in a moment.",
+        "no_preview": "Nothing to place yet. Aim and click in the world, or mark an area, to see a preview."
+      },
+      // the footer line while the pointer is on a control: what clicking it does
+      "hint": {
+        // {0} a tile's name, {1} what it does (panel.feel.about.*) or why it can't be used
+        "variant": "{0}: {1}",
+        // {0} a tile's name
+        "use": "Use {0}",
+        // {0} a material
+        "recent": "Use {0} again",
+        "pick_material": "Choose the material: opens the material picker.",
+        "pick_from": "Choose what to change: opens the material picker.",
+        "undo": "Preview undoing your last change."
+      },
+      // what each Fill & replace tile does, for its hover line
+      "about": {
+        "set": "fills the whole area",
+        "replace": "changes one material into another",
+        "walls": "fills only the sides of the area",
+        "floor": "fills only the bottom layer",
+        "ceiling": "fills only the top layer",
+        "outline": "fills only the edges of the area",
+        "hollow": "empties the inside and keeps a shell",
+        "overlay": "lays a layer on top of the ground",
+        "tapestry": "repaints the surface without changing its shape",
+        "excavate": "empties the whole area",
+        "clearcube": "clears a cube where you aim",
+        "drain": "takes the water out of the area",
+        "path": "digs a path along the curve"
+      }
     },
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
     "card": {
@@ -1704,6 +1821,14 @@
     "pos2": {
       "name": "Corner 2",
       "usage": "pos2 [x y z]"
+    },
+    "plan": {
+      "name": "Plan View",
+      "usage": "plan [on|off|toggle|center|reset]"
+    },
+    "plan_pick": {
+      "name": "Plan View cursor pick",
+      "usage": "plan.pick ray=x,y,z,dx,dy,dz near=0.1 far=500 [air=8] [snap=0|1]"
     },
     "prop_delete": {
       "name": "Remove props",

@@ -1055,8 +1055,9 @@ public sealed partial class ShaperPanel
         for (int i = 0; i < items.Count; i++)
         {
             var card = items[i]; var b = grid.Tile(i);
-            var (clicked, item) = k.Hit("##blueprint." + card.Key, b.X, b.Y, b.Right, b.Bottom);
-            bool cream = k.Tile(b.X, b.Y, b.Right, b.Bottom, card.Key == selected, item);
+            var tile = FeelDraw.Tile(k, "##blueprint." + card.Key, b.X, b.Y, b.Right, b.Bottom, card.Key == selected, now: now);
+            bool cream = tile.Cream, clicked = tile.Clicked;
+            b = new ShaperRect(tile.X0, tile.Y0, tile.Width, tile.Height);
             float unit = Math.Min(k.Scale, b.Height / 72), textScale = unit / k.Scale;
             var artArea = new ShaperRect(b.X + 8 * unit, b.Y + 6 * unit, b.Width - 16 * unit, Math.Max(0, b.Height - 64 * unit));
             DrawBlueprintPicture(ui, k, card, artArea, placeholderNote: false);
@@ -1065,8 +1066,7 @@ public sealed partial class ShaperPanel
             string subBadge = !string.IsNullOrWhiteSpace(card.Author) ? $"{card.Badge.ToUpperInvariant()} · {card.Author.Trim()}" : card.Badge.ToUpperInvariant();
             k.Text(b.X + 8 * unit, b.Bottom - 34 * unit, k.Fit(subBadge, GameTextStyle.UiCaption, 10 * textScale, b.Width - 16 * unit), GameTextStyle.UiCaption, 10 * textScale, cream ? UiToken.FocusSub : UiToken.Sub);
             k.Text(b.X + 8 * unit, b.Bottom - 18 * unit, k.Fit(card.Size, GameTextStyle.UiSecondary, 12 * textScale, b.Width - 16 * unit), GameTextStyle.UiSecondary, 12 * textScale, ink);
-            if (card.Key == selected)
-                ui.DrawRect(b.X, b.Y, b.Right, b.Bottom, k.TokenColor(UiToken.Gold, blueprintSelection.At(now)), k.U(1));
+            FeelDraw.TileFront(k, tile);
             if (clicked) { blueprints.Select(card.Key); blueprintConfirm = null; blueprintConflict = null; }
         }
         PanelLayout.Block(ui, k, area.X, area.Y, area.Right, area.Bottom);
@@ -1088,12 +1088,17 @@ public sealed partial class ShaperPanel
         {
             var action = list[i]; var b = layout.Action(i);
             string? why = BlueprintActionUnavailable(action, card, actions);
-            var (clicked, item) = k.Hit("##blueprint.action." + i, b.X, b.Y, b.Right, b.Bottom);
-            bool cream = k.Tile(b.X, b.Y, b.Right, b.Bottom, i == 0 && why is null, item);
+            var tile = FeelDraw.Tile(k, "##blueprint.action." + i, b.X, b.Y, b.Right, b.Bottom, false, why is not null, Clock());
+            var item = tile.Item;
+            bool cream = tile.Cream, clicked = tile.Clicked;
+            // the first action is the one to take: a gold bar on its left, not the selected look
+            if (i == 0 && why is null) ui.DrawRect(UiLayer.Window, tile.X0, tile.Y0, tile.X0 + k.U(FeelLook.BarUnits), tile.Y1, FeelLook.Gold);
             string label = why is null ? BlueprintBrowser.Label(action) : ShaperLocale.Get("panel.blueprints.unavailable", BlueprintBrowser.Label(action));
             var ink = cream ? UiToken.FocusInk : why is not null ? UiToken.Muted : action == BlueprintAction.Remove ? UiToken.Bad : UiToken.Ink;
-            k.Text(b.X + 10 * layout.Unit, b.Y + 7 * layout.Unit, k.Fit(label, GameTextStyle.UiControl, 15 * sizeScale, b.Width - 20 * layout.Unit), GameTextStyle.UiControl, 15 * sizeScale, ink);
+            k.Text(tile.X0 + 10 * layout.Unit, tile.Y0 + 7 * layout.Unit, k.Fit(label, GameTextStyle.UiControl, 15 * sizeScale, b.Width - 20 * layout.Unit), GameTextStyle.UiControl, 15 * sizeScale, ink);
+            FeelDraw.TileFront(k, tile);
             if (item.Hovered || item.Focused) k.Tip(b.X, b.Bottom + k.U(2), why ?? BlueprintBrowser.Label(action), layout.Area.Right);
+            if (item.Hovered) Hint(why ?? BlueprintBrowser.Label(action));
             if (clicked && why is null) RunBlueprintAction(action, card, actions);
         }
         string line1 = string.Join(" · ", new[]

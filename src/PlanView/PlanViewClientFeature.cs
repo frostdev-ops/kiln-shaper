@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Protocol;
@@ -116,7 +117,13 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             if (listener.Ok) keyListener = listener;
             else listener.Dispose();
         }
+        Register();
     }
+
+    // ui-feel: the card's way in (Settings → Display): the running Plan View of a session.
+    private static readonly ConditionalWeakTable<IShaperSession, PlanViewClientFeature> Running = new();
+    internal void Register() { lock (Running) Running.AddOrUpdate(session, this); }
+    internal static PlanViewClientFeature? For(IShaperSession session) { lock (Running) return Running.TryGetValue(session, out var f) && !f.disposed ? f : null; }
 
     /// <summary>Deterministic offline constructor for unit and integration tests.</summary>
     internal PlanViewClientFeature(
@@ -1059,6 +1066,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     {
         if (disposed) return;
         disposed = true;
+        lock (Running) if (Running.TryGetValue(session, out var f) && ReferenceEquals(f, this)) Running.Remove(session);
         planOn = false;
         suspended = false;
         pausedForPanel = false;
