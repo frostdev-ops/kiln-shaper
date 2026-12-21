@@ -190,6 +190,12 @@ public static class PanelArt
             ["close"] = [P(6, 6, 18, 18), P(18, 6, 6, 18)],
             ["arrow"] = [P(3, 12, 20, 12), P(14, 6, 20, 12, 14, 18)],
             ["search"] = [Circle(10, 10, 6), P(14.5f, 14.5f, 21, 21)],
+            // The Wedge's low side: toward the player (a head and shoulders), or an arrow to that side on a map (north up).
+            ["wedge.me"] = [Circle(12, 7.5f, 4), P(4, 21, 4, 18, 7, 14.5f, 17, 14.5f, 20, 18, 20, 21)],
+            ["wedge.north"] = [P(12, 21, 12, 4), P(6, 10, 12, 4, 18, 10)],
+            ["wedge.east"] = [P(3, 12, 20, 12), P(14, 6, 20, 12, 14, 18)],
+            ["wedge.south"] = [P(12, 3, 12, 20), P(6, 14, 12, 20, 18, 14)],
+            ["wedge.west"] = [P(21, 12, 4, 12), P(10, 6, 4, 12, 10, 18)],
         };
     }
 }

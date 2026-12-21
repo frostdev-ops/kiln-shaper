@@ -12,7 +12,9 @@ public static class ShaperToolIds
         Merge = "merge", Air = "air", Props = "props", Mask = "mask", Pattern = "pattern";
     public static IReadOnlyList<string> ShapeTools { get; } =
         ["set", "replace", "walls", "outline", "floor", "ceiling", "hollow", "overlay", "excavate", "clearcube", "path", "smooth", "flatten", "raise", "lower", "tapestry",
-         "sphere", "hollowsphere", "ellipsoid", "cyl", "cone", "pyramid", "arch", "line", "masonry"];
+         "sphere", "hollowsphere", "ellipsoid", "cyl", "cone", "pyramid", "wedge", "arch", "line", "masonry"];
+    /// <summary>The Wedge's low side and slope (<see cref="Ops.WedgeOptions"/>).</summary>
+    public const string Facing = Ops.WedgeOptions.Facing, Angle = Ops.WedgeOptions.Angle;
     public static IReadOnlyList<string> CommonParameters { get; } =
         [Material, From, Radius, Size, Height, Thickness, Strength, Kind, Count, Cells, Direction, Merge, Air, Props];
     // from is absent until explicitly picked. Generated shapes omit radius/size/height when using the selection size.

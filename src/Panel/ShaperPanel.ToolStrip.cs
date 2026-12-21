@@ -220,7 +220,7 @@ public sealed partial class ShaperPanel
         {
             var tool = armedTool ?? featureTool;
             string title = tool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? ShaperLocale.Get("panel.strip.marked_area", AreaToolLabel(v)) : ShaperLocale.Get("badge.select"));
-            string settings = tool?.Summary ?? (HasPreview ? Message : Selections.AreaGuide.Strip(session.Area.Chosen));
+            string settings = tool?.Summary ?? (HasPreview ? Message : WedgeAreaReadout() ?? Selections.AreaGuide.Strip(session.Area.Chosen));
             if (armedTool is null && tool is not null && settings == title) settings = tool.ClickHint; // a feature's tool: its click
             else if (tool is not null && settings.StartsWith(title + " · ", StringComparison.Ordinal)) settings = settings[(title.Length + 3)..];
             return (title, settings);

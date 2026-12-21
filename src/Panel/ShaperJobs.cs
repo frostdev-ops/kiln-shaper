@@ -30,7 +30,7 @@ public sealed record JobVariant(string Id, string LabelKey, string Op, JobKind K
     public string? Text { get; init; }
 
     public bool NeedsMaterial => Op is "set" or "replace" or "walls" or "outline" or "floor" or "ceiling" or "overlay" or "path" or "tapestry" or "raise"
-        or "sphere" or "hollowsphere" or "ellipsoid" or "cyl" or "cone" or "pyramid" or "arch" or "line" or "masonry"
+        or "sphere" or "hollowsphere" or "ellipsoid" or "cyl" or "cone" or "pyramid" or "wedge" or "arch" or "line" or "masonry"
         || Op == "brush" && Value is "add" or "paint" or "replace";
 }
 

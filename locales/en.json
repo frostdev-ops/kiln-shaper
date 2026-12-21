@@ -348,7 +348,28 @@
       "across": "{0} cells across.",
       "height": "Height in cells",
       "thickness": "Thickness in cells",
-      "place": "Place it in the world"
+      "place": "Place it in the world",
+      // the Wedge's card: which side is low
+      "wedge_low_side": "Low side",
+      "wedge_face_me": "Face me",
+      "wedge_north": "North",
+      "wedge_east": "East",
+      "wedge_south": "South",
+      "wedge_west": "West",
+      // {0} the turn key (R)
+      "wedge_low_side_note": "Face me turns the low end toward you, so you walk up it from where you stand. {0} turns it while you aim.",
+      "wedge_slope": "Slope",
+      "wedge_free": "Free",
+      // a slope chip: {0} whole degrees
+      "wedge_degrees": "{0}°",
+      "wedge_free_note": "Free: the back wall is the full height, so a taller or shorter wedge makes the slope steeper or gentler.",
+      "wedge_angle_note": "The slope rises at this angle and runs flat to the back once it reaches the top.",
+      // {0} the up/down key with the wheel ("Q + wheel")
+      "wedge_sink_note": "To sink it into the ground, move it down with {0} before you place it.",
+      // {0} the height key (Q)
+      "wedge_wheel": "{0} + wheel",
+      // a toast after R turns the aimed Wedge: {0} the side (North)
+      "wedge_turned": "Low side: {0}"
     },
     "ground": {
       "brush": "Brush",
@@ -549,7 +570,9 @@
       "brush_help": "{0} or {1} returns to the world. {2} changes size; {3} changes strength.",
       "brush_size": "Size in cells",
       "brush_strength": "Strength",
-      "ground_material": "Use the ground's own material"
+      "ground_material": "Use the ground's own material",
+      // the Wedge's slope while sizing: {0} whole degrees, {1} cells it rises per cell along ("0.5")
+      "slope": "Slope {0}° · rises {1} per block"
     },
     "fragments": {
       // Smooth area's repair option
@@ -894,7 +917,8 @@
         "box_floor": "Box floor",
         "round_solid": "Round room",
         "round_walls": "Round walls",
-        "round_floor": "Round floor"
+        "round_floor": "Round floor",
+        "wedge": "Wedge"
       }
     },
     "ground": {
@@ -2199,6 +2223,15 @@
     "water_status": {
       "name": "Water",
       "usage": "water.status"
+    },
+    "wedge": {
+      "name": "Wedge",
+      "usage": "wedge <material or mix> [radius] [height] [facing=north|east|south|west] [angle=free|15|30|45|60]",
+      "doesnt_fit": "That wedge doesn't fit these sizes.",
+      // {0} the word the player typed after facing=
+      "bad_facing": "\"{0}\" isn't a side for the low end. Use facing=north, east, south or west (or n, e, s, w), or leave it out to face you.",
+      // {0} the word the player typed after angle=
+      "bad_angle": "\"{0}\" isn't a slope. Use angle=free, or a whole number of degrees from 1 to 89 (15, 30, 45, 60)."
     },
     "zone": {
       "name": "Zone",

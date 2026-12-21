@@ -443,6 +443,7 @@ public sealed partial class ShaperPanel
             p[ShaperToolIds.Strength] = "0";
         }
         if (v.Op == "paste") AppendSiteDraftParameters(p);
+        if (v.Op == "wedge") AddWedgeParameters(p, KindOf(v));
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
     }
 

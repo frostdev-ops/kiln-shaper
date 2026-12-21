@@ -245,3 +245,12 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
     /// <summary>Stops a held repeat (mode off, tool put away).</summary>
     public void Stop() => EndHold();
 }
+
+/// <summary>An armed tool the rotate key (R) turns instead of the clipboard: the Wedge turns which side is low a quarter at
+/// a time while it is aimed. Other tools leave R to the clipboard.</summary>
+public interface IShaperTurnTool
+{
+    /// <summary>Turns the tool <paramref name="quarters"/> quarter turns; false when it has nothing to turn (R then turns the
+    /// clipboard as before).</summary>
+    bool Turn(int quarters);
+}

@@ -40,6 +40,7 @@ public static class ShapeChoices
         new("sphere", "tools.shapes.variants.sphere", GenerateKind.Sphere), new("hollowsphere", "tools.shapes.variants.hollowsphere", GenerateKind.HollowSphere),
         new("ellipsoid", "tools.shapes.variants.ellipsoid", GenerateKind.Ellipsoid), new("cyl", "tools.shapes.variants.cyl", GenerateKind.Cylinder),
         new("cone", "tools.shapes.variants.cone", GenerateKind.Cone), new("pyramid", "tools.shapes.variants.pyramid", GenerateKind.Pyramid),
+        new("wedge", "tools.shapes.variants.wedge", GenerateKind.Wedge),
         new("arch", "tools.shapes.variants.arch", GenerateKind.Arch), new("line", "tools.shapes.variants.line", GenerateKind.Line),
         new("masonry", "tools.shapes.variants.box_solid", Masonry: MasonryKind.BoxSolid),
         new("masonry", "tools.shapes.variants.box_walls", Masonry: MasonryKind.BoxWalls),

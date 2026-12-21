@@ -3,6 +3,7 @@ using KilnShaper.Adapters;
 using KilnShaper.Core.Ops;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using Ids = KilnShaper.Panel.ShaperToolIds;
 using SCellBox = KilnShaper.Core.CellBox;
 using SCellPos = KilnShaper.Core.CellPos;
@@ -221,5 +222,76 @@ public sealed class LineOperation : GenerateOperation
         var a = ctx.State.Pos1 is { } p1 && b.Contains(p1) ? p1 : new CellPos(b.X, b.Y, b.Z);
         var z = ctx.State.Pos2 is { } p2 && b.Contains(p2) ? p2 : new CellPos(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1);
         return Generation.Line(new SCellPos(a.X, a.Y, a.Z), new SCellPos(z.X, z.Y, z.Z), Math.Max(1, thickness));
+    }
+}
+
+/// <summary><c>wedge &lt;pattern&gt; [radius] [height] [facing=north|east|south|west] [angle=free|15|30|45|60]</c>: a ramp, low
+/// at <c>facing=</c> and full height at the rear (<see cref="Generation.Wedge"/>). With no facing (or <c>me</c>) the low side
+/// faces the player: the panel sends the side it resolved from the camera; a typed command uses the player's aim, then where
+/// they stand. Sized (<c>radius=</c>) it stands on the area's floor like a column; otherwise it fills the area, and moving the
+/// area down (Q + wheel) before placing sinks it into the ground.</summary>
+public sealed class WedgeOperation : GenerateOperation
+{
+    /// <summary>The low side when nothing better is known (no facing, no aim, no position).</summary>
+    public const ShaperFace FallbackFacing = ShaperFace.South;
+
+    /// <inheritdoc/>
+    public override string Id => "wedge";
+
+    /// <inheritdoc/>
+    public override string DisplayName => "Wedge";
+
+    /// <inheritdoc/>
+    public override string Usage => "wedge <material or mix> [radius] [height] [facing=north|east|south|west] [angle=free|15|30|45|60]";
+
+    /// <inheritdoc/>
+    protected override GenerateKind Kind => GenerateKind.Wedge;
+
+    /// <inheritdoc/>
+    protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
+    {
+        var facing = ctx.Args.Get(WedgeOptions.Facing);
+        if (!WedgeOptions.TryFacing(facing, out _))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.wedge.bad_facing", facing!.Trim()));
+            return null;
+        }
+        var angle = ctx.Args.Get(WedgeOptions.Angle);
+        if (!WedgeOptions.TryAngle(angle, out _))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.wedge.bad_angle", angle!.Trim()));
+            return null;
+        }
+        return base.Prepare(ctx, out refusal);
+    }
+
+    /// <inheritdoc/>
+    protected override Generation Shape(OperationContext ctx, CellBox b, bool sized, int radius, int height, int thickness)
+    {
+        WedgeOptions.TryFacing(ctx.Args.Get(WedgeOptions.Facing), out var low);
+        WedgeOptions.TryAngle(ctx.Args.Get(WedgeOptions.Angle), out int degrees);
+        int cx = b.X + (b.SizeX - 1) / 2, cz = b.Z + (b.SizeZ - 1) / 2, d = checked(2 * radius + 1);
+        var box = sized ? new SCellBox(checked(cx - radius), b.Y, checked(cz - radius), d, height, d) : b.ToCore();
+        return Generation.Wedge(box, (low ?? DefaultFacing(ctx, box)).ToCore(), degrees);
+    }
+
+    /// <summary>The low side toward the player: from their aim (opposite where they look), else from where they stand, else
+    /// <see cref="FallbackFacing"/>.</summary>
+    internal static ShaperFace DefaultFacing(OperationContext ctx, SCellBox box)
+    {
+        if (ctx.Services?.Players is { } players)
+        {
+            if (players.TryGetAim(ctx.Caller.Player, out _, out var look) && WedgeOptions.FromLook(look.X, look.Z) is { } seen) return seen;
+            try
+            {
+                if (players.TryGetPosition(ctx.Caller.Player, out var at))
+                {
+                    var cell = ctx.World.CellOf(at);
+                    if (WedgeOptions.Toward(cell.X - (box.X + (box.SizeX - 1) / 2.0), cell.Z - (box.Z + (box.SizeZ - 1) / 2.0)) is { } toward) return toward;
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { } // the world is off (KilnUnavailableException): fall back
+        }
+        return FallbackFacing;
     }
 }

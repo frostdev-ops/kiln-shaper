@@ -1056,6 +1056,18 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>A hotkey: world changes are staged as a preview (Enter applies), the rest go at once.</summary>
     private void Hotkey(Hotkey key)
     {
+        // R with the Wedge aimed turns its low side (the clipboard stays as it is).
+        if (key.Op == "rotate" && ArmedTool() is IShaperTurnTool turning)
+        {
+            try
+            {
+                if (turning.Turn(1)) return;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Warn($"{turning.GetType().Name} failed to turn", e);
+            }
+        }
         switch (key.Kind)
         {
             case HotkeyKind.Immediate:
