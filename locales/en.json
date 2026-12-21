@@ -608,6 +608,8 @@
       "metres_round": "{0:0.##} m across",
       "path_heading": "Follow-ground path",
       "path_note": "Paint a path that hugs hills and valleys between your markers, using the curve's width.",
+      // admins only: where the switch for Flame Altars and full chests is (panel.options.more, panel.options.include_protected)
+      "protected_note": "Flame Altars and chests with items are left alone. To change them too, tick \"Include protected objects in this change\" under \"More options\" on the card of the tool you use.",
       "make_path": "Make path along ground"
     },
     "path": {
@@ -1356,9 +1358,24 @@
       "chest_with_items": "{0} with items in it",
       // {0} one protected object's name, {1} how many more
       "and_more": "{0} and {1} more",
-      // {0} what is in the way; "include protected" is the panel's switch: use its words
-      "in_the_way_admin": "{0} is in the way. Kiln Shaper leaves it alone; tick \"include protected\" to change it anyway.",
-      "in_the_way": "{0} is in the way. Kiln Shaper leaves it alone; move the selection."
+      // {0} what is in the way. Says where the admin's switch is: its words are panel.options.more and
+      // panel.options.include_protected
+      "in_the_way_admin": "{0} is in the way. Kiln Shaper leaves it alone. To change it anyway, open the card of the tool you used, choose \"More options\" and tick \"Include protected objects in this change\".",
+      "in_the_way": "{0} is in the way. Kiln Shaper leaves it alone; move the selection.",
+      // where a protected object is from the player: {0} its name, {1} metres (whole), {2} a direction (errors.protected.dir.*)
+      "where": "{0} (about {1:N0} m {2})",
+      // {0} its name, when it is within a couple of metres of the player
+      "here": "{0} (right next to you)",
+      "dir": {
+        "north": "north",
+        "north_east": "north-east",
+        "east": "east",
+        "south_east": "south-east",
+        "south": "south",
+        "south_west": "south-west",
+        "west": "west",
+        "north_west": "north-west"
+      }
     },
     "grant": {
       "no_access": "You can't use Kiln Shaper on this server. Ask an admin for access."

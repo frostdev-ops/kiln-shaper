@@ -42,12 +42,25 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
     /// set checks only those entities. Unknown protected objects always refuse the edit unless the admin opts in.</summary>
     public IReadOnlySet<EntityId>? ProtectedTargets { get; init; }
 
+    /// <summary>protect-scope: the cells this edit really reaches when they are fewer than <see cref="Box"/>'s (a curve,
+    /// sphere, cylinder or outline fills only part of its box). Null: every cell of the box. The pipeline then counts a base
+    /// or a protected object only when these cells reach it, and "own bases only" needs every one of them covered.</summary>
+    public FootprintScope? Scope { get; init; }
+
     /// <summary>No world change.</summary>
     public static OperationFootprint None => new(null, 0);
 
     /// <summary>A selection's footprint.</summary>
     public static OperationFootprint Of(ISelection s) => new(s.Bounds, s.CellCount);
 }
+
+/// <summary>protect-scope: the cells an edit on a shaped selection can change: the selection's cells grown by
+/// <paramref name="Border"/> on every side and kept inside the selection's bounds, plus <paramref name="Extra"/> (the boxes
+/// of objects the edit takes, which may lie past the bounds).</summary>
+/// <param name="Selection">The selection the edit acts on.</param>
+/// <param name="Border">Cells around the selection the edit may also change (a kernel's read border).</param>
+/// <param name="Extra">More boxes the edit reaches, or null.</param>
+public sealed record FootprintScope(ISelection Selection, int Border, IReadOnlyList<CellBox>? Extra = null);
 
 /// <summary>What an operation answers: a result for the client, or a refusal with a code and plain words.</summary>
 /// <param name="Ok">It ran.</param>

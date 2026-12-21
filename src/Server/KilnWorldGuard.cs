@@ -76,22 +76,33 @@ internal sealed class KilnWorldGuard : IWorldGuard
             };
         }
 #endif
+        bool colliders = Capabilities.Is("build.prop_collider_bounds");
         foreach (var p in props)
         {
             if (altars.Contains(p.Entity.Value))
             {
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position));
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, colliders) });
                 continue;
             }
             if (IsLivingProp(p, familyOf)) continue;
             if (p.TemplateName.Contains("Altar", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position));
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, colliders) });
                 continue;
             }
-            if (IsOccupiedChest(p)) result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.chest_with_items", p.DisplayName), p.Position));
+            if (IsOccupiedChest(p))
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.chest_with_items", p.DisplayName), p.Position) { Extent = Body(p, colliders) });
         }
         return result;
+    }
+
+    // protect-scope: the object's collider box (Kiln 33.3+ build.prop_collider_bounds), so a shaped edit is checked against
+    // its whole body. Null when Kiln can't measure it: the pipeline then uses a fixed reach around its position.
+    private static WorldAabb? Body(PlacedProp p, bool colliders)
+    {
+        if (!colliders) return null;
+        try { return Build.PropColliderBounds(p.Entity)?.Collider; }
+        catch (Exception e) when (e is KilnUnavailableException or BuildException) { return null; }
     }
 
     private static bool IsOccupiedChest(PlacedProp p)

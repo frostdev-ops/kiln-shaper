@@ -494,11 +494,13 @@ public sealed class TestOp(string id, OperationTraits traits, ShaperTabs tab = S
     public int Runs { get; private set; }
     public OperationContext? Last { get; private set; }
     public Func<OperationContext, Task<OperationOutcome>>? Body { get; set; }
+    /// <summary>protect-scope: the footprint a test sets (the selection's box by default).</summary>
+    public Func<KilnShaper.Selections.ISelection, OperationFootprint>? FootprintOf { get; set; }
 
     public OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
         refusal = null;
-        return context.Selection is { } s ? OperationFootprint.Of(s) : OperationFootprint.None;
+        return context.Selection is { } s ? FootprintOf?.Invoke(s) ?? OperationFootprint.Of(s) : OperationFootprint.None;
     }
 
     public Task<OperationOutcome> RunAsync(OperationContext context)

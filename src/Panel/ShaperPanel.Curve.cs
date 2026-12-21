@@ -57,6 +57,8 @@ public sealed partial class ShaperPanel
         PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.path_note"));
         if (Chip(ui, "curve.make_path", ShaperLocale.Get("panel.curve.make_path"), disabled: points == 0))
             Choose("fill", "fill.path");
+        // protect-scope (Wulfhram, 12-21): the curve itself has no "include protected" switch; tell admins where it is.
+        if (session.Grant.Admin) PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.protected_note"));
     }
 }
 

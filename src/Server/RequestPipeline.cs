@@ -244,10 +244,14 @@ public sealed class RequestPipeline
             if (footprint.Box is { IsEmpty: false } box && (edits || preview))
             {
                 var touched = Services.Guard.BasesTouching(player, box, language);
+                // protect-scope: a curve, sphere, cylinder or outline is checked by the cells it really reaches, not its
+                // whole box (an altar or base inside the rectangle around a long curve no longer refuses it).
+                var reach = FootprintReach.For(footprint);
                 foreach (var t in touched)
                 {
                     baseAreas.Add(t.Area);
                     if (grant.Admin) continue;
+                    if (reach is not null && !reach.Reaches(t.Area)) continue;
                     if (!grant.Bases)
                     {
                         cts.Dispose();
@@ -259,7 +263,7 @@ public sealed class RequestPipeline
                         return No(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", t.Name) : t.Reason);
                     }
                 }
-                if (!grant.Admin && grant.OwnBasesOnly && !Covered(box, touched.Where(t => t.MayBuild).Select(t => t.Area).ToList()))
+                if (!grant.Admin && grant.OwnBasesOnly && !(reach?.Covered(OwnAreas(touched)) ?? Covered(box, OwnAreas(touched))))
                 {
                     cts.Dispose();
                     return No(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
@@ -269,11 +273,14 @@ public sealed class RequestPipeline
                 if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
                 {
                     var prot = Services.Guard.ProtectedIn(box, language).Where(p => p.Entity.IsNone ||
-                        footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity)).ToArray();
+                        footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity))
+                        .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
                     if (prot.Length > 0)
                     {
                         cts.Dispose();
-                        string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", prot[0].Name, prot.Length - 1) : prot[0].Name;
+                        var first = Nearest(prot, player);
+                        string named = Located(first, player, language);
+                        string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
                         return No(RefusalCode.Protected, grant.Admin
                             ? ShaperLocale.In(language, "errors.protected.in_the_way_admin", what)
                             : ShaperLocale.In(language, "errors.protected.in_the_way", what));
@@ -465,7 +472,11 @@ public sealed class RequestPipeline
     }
 
     /// <summary>Whether <paramref name="areas"/> together cover every cell of <paramref name="box"/>.</summary>
-    public static bool Covered(CellBox box, IReadOnlyList<CellBox> areas)
+    public static bool Covered(CellBox box, IReadOnlyList<CellBox> areas) => Uncovered(box, areas).Count == 0;
+
+    /// <summary>The parts of <paramref name="box"/> that <paramref name="areas"/> leave uncovered, as boxes that share no
+    /// cell (none when covered).</summary>
+    public static IReadOnlyList<CellBox> Uncovered(CellBox box, IReadOnlyList<CellBox> areas)
     {
         var left = new List<CellBox> { box };
         foreach (var a in areas)
@@ -473,9 +484,9 @@ public sealed class RequestPipeline
             var next = new List<CellBox>();
             foreach (var piece in left) next.AddRange(Subtract(piece, a));
             left = next;
-            if (left.Count == 0) return true;
+            if (left.Count == 0) break;
         }
-        return left.Count == 0;
+        return left;
     }
 
     private static IEnumerable<CellBox> Subtract(CellBox b, CellBox a)
@@ -495,6 +506,42 @@ public sealed class RequestPipeline
     }
 
     private static Task<OperationOutcome> No(RefusalCode code, string text) => Task.FromResult(OperationOutcome.Refused(code, text));
+
+    private static List<CellBox> OwnAreas(IReadOnlyList<TouchedBase> touched) => touched.Where(t => t.MayBuild).Select(t => t.Area).ToList();
+
+    /// <summary>protect-scope: the protected object nearest the player (the first one when the player can't be found).</summary>
+    private GuardedObject Nearest(GuardedObject[] found, EntityId player)
+    {
+        if (found.Length == 1 || !Services.Players.TryGetPosition(player, out var at)) return found[0];
+        return found.MinBy(o => o.Entity.IsNone ? double.MaxValue : Flat(o.Position, at))!;
+    }
+
+    /// <summary>protect-scope: "Flame Altar (about 12 m north-east)": where the object is from the player, in
+    /// <paramref name="language"/>. Just its name when the player can't be found or the object can't be placed.</summary>
+    private string Located(GuardedObject o, EntityId player, string? language)
+    {
+        if (o.Entity.IsNone || !Services.Players.TryGetPosition(player, out var at)) return o.Name;
+        double metres = Flat(o.Position, at);
+        if (!double.IsFinite(metres)) return o.Name;
+        if (metres < 2) return ShaperLocale.In(language, "errors.protected.here", o.Name);
+        return ShaperLocale.In(language, "errors.protected.where", o.Name, Math.Round(metres),
+            ShaperLocale.In(language, "errors.protected.dir." + Compass(o.Position.X - at.X, o.Position.Z - at.Z)));
+    }
+
+    private static double Flat(WorldPosition a, WorldPosition b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+
+    /// <summary>One of eight compass words for a flat offset: north is +z and east +x, as Shaper's faces
+    /// (<see cref="ShaperFace.North"/>, <see cref="ShaperFace.East"/>).</summary>
+    internal static string Compass(double east, double north)
+    {
+        double degrees = Math.Atan2(east, north) * 180 / Math.PI;
+        int sector = (int)Math.Round((degrees + 360) % 360 / 45) % 8;
+        return sector switch
+        {
+            0 => "north", 1 => "north_east", 2 => "east", 3 => "south_east",
+            4 => "south", 5 => "south_west", 6 => "west", _ => "north_west",
+        };
+    }
 
     /// <summary>A tab's name for players, in English.</summary>
     public static string TabName(ShaperTabs tab) => TabName(tab, ShaperLocale.English);

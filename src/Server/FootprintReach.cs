@@ -1,0 +1,149 @@
+using Kiln;
+using KilnShaper.Adapters;
+using KilnShaper.Operations;
+using KilnShaper.Selections;
+
+namespace KilnShaper.Server;
+
+/// <summary>protect-scope (Wulfhram, 12-21): which bases and protected objects an edit on a shaped selection (a curve,
+/// sphere, cylinder or outline) really reaches. The pipeline used to check the selection's whole bounding box, so a Flame
+/// Altar or a base inside the rectangle around a long winding curve, nowhere near the curve itself, refused the change.
+/// <para>The reached cells are the selection's cells grown by the edit's border on every side, kept inside the selection's
+/// bounds (a kernel writes nothing past them), plus the boxes of objects the edit takes (<see cref="FootprintScope"/>).</para>
+/// <para>Every answer errs toward protecting: a test that would cost more than what is left of the budget counts as
+/// reaching (so a huge shape is never worse than the box check), and an object counts by its padded body, not its centre.
+/// Each test walks only the cells of the small box asked about (the object's body, a base's part of the box), never the
+/// whole selection, without allocating per cell. Tick thread, one request.</para></summary>
+public sealed class FootprintReach
+{
+    /// <summary>Cell tests one request may spend (on the tick) before every further test counts as reaching.</summary>
+    public const long DefaultBudget = 8_000_000;
+
+    /// <summary>Metres added on every side of an object's measured body (the ground it stands on, a rounding cell).</summary>
+    public const double BodyPadding = 1.0;
+
+    /// <summary>Without a measured body: metres around the object's position, sideways, below and above. A Flame Altar is
+    /// about three metres across and four tall from its foot; this covers it with room to spare.</summary>
+    public const double FallbackSide = 4.0, FallbackBelow = 4.0, FallbackAbove = 8.0;
+
+    private readonly ISelection selection;
+    private readonly CellBox box, bounds;
+    private readonly int border;
+    private readonly IReadOnlyList<CellBox> extra;
+    private long budget;
+
+    private FootprintReach(ISelection selection, CellBox box, int border, IReadOnlyList<CellBox> extra, long budget)
+    {
+        this.selection = selection;
+        this.box = box;
+        bounds = selection.Bounds;
+        this.border = border;
+        this.extra = extra;
+        this.budget = budget;
+    }
+
+    /// <summary>Cell tests spent so far.</summary>
+    public long Tested { get; private set; }
+
+    /// <summary>Whether a test ran out of budget (and so counted as reaching).</summary>
+    public bool OutOfBudget { get; private set; }
+
+    /// <summary>The reach of <paramref name="footprint"/>, or null when its whole box counts (no scope, a plain box, or a
+    /// scope whose selection pokes out of the box: the box check stays as it always was).</summary>
+    public static FootprintReach? For(OperationFootprint footprint, long budget = DefaultBudget)
+    {
+        if (footprint.Box is not { IsEmpty: false } box || footprint.Scope is not { } scope) return null;
+        var s = scope.Selection;
+        if (s.Shape == SelectionShape.Cuboid || s.Bounds.IsEmpty || Intersect(s.Bounds, box) != s.Bounds) return null;
+        return new(s, box, Math.Max(1, scope.Border), scope.Extra ?? [], budget);
+    }
+
+    /// <summary>Whether any reached cell lies in <paramref name="area"/> (true when the budget runs out).</summary>
+    public bool Reaches(CellBox area)
+    {
+        if (Intersect(area, box) is not { } clip) return false;
+        foreach (var e in extra)
+            if (BoxMath.Overlaps(e, clip)) return true;
+        if (Intersect(clip, bounds) is not { } inside) return false;
+        // A selected cell within the border of the part inside the bounds reaches it.
+        var search = Intersect(Grow(inside, border), bounds)!.Value;
+        long cost = search.Count;
+        if (cost > budget)
+        {
+            budget = 0;
+            OutOfBudget = true;
+            return true;
+        }
+        budget -= cost;
+        if (selection is CoreSelection core)
+        {
+            // Core's walk skips the empty parts of a curve's box and allocates nothing per cell.
+            Tested += cost;
+            foreach (var _ in core.Core.Cells(search.ToCore())) return true;
+            return false;
+        }
+        var end = search.End;
+        for (int z = search.Z; z < end.Z; z++)
+            for (int y = search.Y; y < end.Y; y++)
+                for (int x = search.X; x < end.X; x++)
+                {
+                    Tested++;
+                    if (selection.Contains(new CellPos(x, y, z))) return true;
+                }
+        return false;
+    }
+
+    /// <summary>Whether the edit reaches <paramref name="o"/>'s body (<see cref="BodyCells"/>).</summary>
+    public bool Reaches(GuardedObject o, IShaperWorld world) => Reaches(BodyCells(o, world));
+
+    /// <summary>Whether <paramref name="areas"/> together cover every reached cell: no reached cell lies in the part of the
+    /// box they leave uncovered. Out of budget: not covered.</summary>
+    public bool Covered(IReadOnlyList<CellBox> areas)
+    {
+        foreach (var piece in RequestPipeline.Uncovered(box, areas))
+            if (Reaches(piece)) return false;
+        return true;
+    }
+
+    /// <summary>The cells of an object's body: its measured collider padded by <see cref="BodyPadding"/> (and holding its
+    /// position), else a fixed reach around its position (<see cref="FallbackSide"/>, <see cref="FallbackBelow"/>,
+    /// <see cref="FallbackAbove"/>).</summary>
+    public static CellBox BodyCells(GuardedObject o, IShaperWorld world)
+    {
+        var p = o.Position;
+        WorldPosition lo, hi;
+        if (o.Extent is { } e && Finite(e.Min) && Finite(e.Max) && e.Min.X <= e.Max.X && e.Min.Y <= e.Max.Y && e.Min.Z <= e.Max.Z)
+        {
+            lo = new(Math.Min(e.Min.X, p.X) - BodyPadding, Math.Min(e.Min.Y, p.Y) - BodyPadding, Math.Min(e.Min.Z, p.Z) - BodyPadding);
+            hi = new(Math.Max(e.Max.X, p.X) + BodyPadding, Math.Max(e.Max.Y, p.Y) + BodyPadding, Math.Max(e.Max.Z, p.Z) + BodyPadding);
+        }
+        else
+        {
+            lo = new(p.X - FallbackSide, p.Y - FallbackBelow, p.Z - FallbackSide);
+            hi = new(p.X + FallbackSide, p.Y + FallbackAbove, p.Z + FallbackSide);
+        }
+        return CellBox.FromCorners(world.CellOf(lo), world.CellOf(hi));
+
+        static bool Finite(WorldPosition w) => double.IsFinite(w.X) && double.IsFinite(w.Y) && double.IsFinite(w.Z);
+    }
+
+    private static CellBox? Intersect(CellBox a, CellBox b)
+    {
+        if (!BoxMath.Overlaps(a, b)) return null;
+        int x0 = Math.Max(a.X, b.X), y0 = Math.Max(a.Y, b.Y), z0 = Math.Max(a.Z, b.Z);
+        long x1 = Math.Min((long)a.X + a.SizeX, (long)b.X + b.SizeX), y1 = Math.Min((long)a.Y + a.SizeY, (long)b.Y + b.SizeY),
+            z1 = Math.Min((long)a.Z + a.SizeZ, (long)b.Z + b.SizeZ);
+        return new CellBox(x0, y0, z0, (int)(x1 - x0), (int)(y1 - y0), (int)(z1 - z0));
+    }
+
+    // Grown and clamped to the grid; only ever intersected with the bounds afterwards.
+    private static CellBox Grow(CellBox b, int n)
+    {
+        long x0 = Math.Max(int.MinValue, (long)b.X - n), y0 = Math.Max(int.MinValue, (long)b.Y - n), z0 = Math.Max(int.MinValue, (long)b.Z - n);
+        long x1 = Math.Min(int.MaxValue, (long)b.X + b.SizeX + n), y1 = Math.Min(int.MaxValue, (long)b.Y + b.SizeY + n),
+            z1 = Math.Min(int.MaxValue, (long)b.Z + b.SizeZ + n);
+        return new CellBox((int)x0, (int)y0, (int)z0, Size(x1 - x0), Size(y1 - y0), Size(z1 - z0));
+
+        static int Size(long n) => (int)Math.Min(int.MaxValue, n);
+    }
+}

@@ -111,8 +111,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "ops.kernel.cant", NameIn(context.Language), ShaperLocale.In(context.Language, "ops.kernel.why.settings")));
             return OperationFootprint.None;
         }
+        // protect-scope: an edit on the selection's own bounds changes only the selection's cells and those within its
+        // border; the pipeline checks bases and protected objects against those, not the whole box. A widened box
+        // (PathOperation) keeps the box check.
         var footprint = bounds == s.Bounds
-            ? OperationFootprint.Of(s)
+            ? OperationFootprint.Of(s) with { Scope = new FootprintScope(s, Border) }
             : new OperationFootprint(bounds, FootprintCells(context, s, bounds));
         if (objects is null || !EmptiesArea(context)) return footprint;
         var scoped = WithSelection(context, s);
@@ -130,7 +133,14 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         picks.AddOrUpdate(context, pick);
         return pick.Taken.Length == 0 ? footprint
-            : footprint with { Box = ClipboardProps.Envelope(context, bounds, pick.Taken.Select(p => p.Position)) };
+            : footprint with
+            {
+                Box = ClipboardProps.Envelope(context, bounds, pick.Taken.Select(p => p.Position)),
+                // The objects it takes are reached too, wherever they stand.
+                Scope = footprint.Scope is { } scope
+                    ? scope with { Extra = pick.Taken.Select(p => ClipboardProps.Envelope(context, CellBox.FromCorners(context.World.CellOf(p.Position), context.World.CellOf(p.Position)), [p.Position])).ToArray() }
+                    : null,
+            };
     }
 
     /// <summary>The name a player reads for this change (replies, progress, its undo entry), in <paramref name="language"/>.</summary>
