@@ -137,6 +137,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (ring || motion.Open.At(now) > .001f) DrawRing(frame.Draw, frame.Width, frame.Height);
             if (frame.PlayHudShown && motion.Strip.At(now) > .001f)
                 DrawToolStrip(ring ? frame.Draw : frame.PlayHud, frame.Width, frame.Height);
+            if (frame.PlayHudShown) Client.ShaperModeHud.DrawLeaving(frame.PlayHud, modeOn);
         }
     }
     public void Toggle() { lock (gate) { if (disposed) return; if (State.Open) Close(); else OpenPanel(); } }

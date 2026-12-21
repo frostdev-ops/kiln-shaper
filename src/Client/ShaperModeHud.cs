@@ -104,28 +104,88 @@ public static class ShaperModeHud
         return new(width / 2 - w / 2, top, width / 2 + w / 2, top + ToastHeight * u);
     }
 
-    /// <summary>The badge (render thread, play HUD).</summary>
+    // The badge's motion (render thread only): when it was last drawn, when it entered and when it began to leave, and what
+    // it last showed, so it can play its way out after the client stops drawing it.
+    private static long badgeSeenAt, badgeEnterAt, badgeLeaveAt, badgeTextAt;
+    private static bool badgeLeaving;
+    private static string badgeLastText = "", badgeLastKey = "";
+    private static UiImage? badgeLastIcon;
+    private static float badgeLastWidth, badgeLastU;
+
+    /// <summary>The badge (render thread, play HUD). After a gap (Shaper mode just turned on) it drops in from above.</summary>
     public static void DrawBadge(RenderDraw d, float width, float u, string text, string key, UiImage? icon)
     {
         if (u <= 0 || !float.IsFinite(u)) return;
-        string leave = ShaperLocale.Get("badge.leave");
         long now = Environment.TickCount64;
+        if (badgeSeenAt == 0 || now - badgeSeenAt > Panel.RingLook.BadgeGapMs) badgeEnterAt = now;
+        else if (badgeLeaving) badgeEnterAt = now - (long)(Panel.RingLook.BadgeEnterMs * LeaveAlpha(now)); // back before it left
+        badgeLeaving = false; badgeSeenAt = now; badgeDraws++;
+        if (text != badgeLastText) { if (badgeLastText.Length > 0) badgeTextAt = now; badgeLastText = text; }
+        badgeLastKey = key; badgeLastIcon = icon; badgeLastWidth = width; badgeLastU = u;
+        float t = Panel.RingLook.Linear(now, badgeEnterAt, Panel.RingLook.BadgeEnterMs);
+        DrawBadgeAt(d, width, u, text, key, icon, now, ShaperUiMotion.Ease(t),
+            -(1 - ShaperUiMotion.EaseOutBack(t)) * Panel.RingLook.BadgeSlideUnits * u);
+    }
+
+    /// <summary>Plays the badge out after Shaper mode turns off (<paramref name="modeOn"/> false): it lifts and fades with what
+    /// it last showed. Draws nothing in Shaper mode, when the badge was not on screen just before (ShowHud off, a target that
+    /// draws its own marker), or while the client still draws the badge itself (a game menu's pause, which the panel also
+    /// hears as "off"). Render thread, play HUD, once a frame.</summary>
+    public static void DrawLeaving(RenderDraw d, bool modeOn)
+    {
+        long now = Environment.TickCount64;
+        bool drawnSince = badgeDraws != badgeDrawsChecked, turnedOff = badgeModeWasOn && !modeOn;
+        badgeDrawsChecked = badgeDraws; badgeModeWasOn = modeOn;
+        if (modeOn) { badgeLeaving = false; return; }
+        if (badgeLeaving && drawnSince && !turnedOff) { badgeLeaving = false; return; } // the client is still drawing it
+        if (!badgeLeaving)
+        {
+            if (!turnedOff && drawnSince) return;
+            if (badgeSeenAt == 0 || now - badgeSeenAt > Panel.RingLook.BadgeGapMs || badgeLeaveAt >= badgeSeenAt) return;
+            badgeLeaving = true; badgeLeaveAt = now;
+        }
+        float t = Panel.RingLook.Linear(now, badgeLeaveAt, Panel.RingLook.BadgeExitMs);
+        if (t >= 1 || badgeLastU <= 0) return;
+        DrawBadgeAt(d, badgeLastWidth, badgeLastU, badgeLastText, badgeLastKey, badgeLastIcon, now, LeaveAlpha(now),
+            -ShaperUiMotion.Ease(t) * Panel.RingLook.BadgeSlideUnits * badgeLastU);
+    }
+    private static long badgeDraws, badgeDrawsChecked;
+    private static bool badgeModeWasOn;
+
+    private static float LeaveAlpha(long now)
+    {
+        float t = Panel.RingLook.Linear(now, badgeLeaveAt, Panel.RingLook.BadgeExitMs);
+        return 1 - t * t;
+    }
+
+    private static void DrawBadgeAt(RenderDraw d, float width, float u, string text, string key, UiImage? icon, long now, float alpha, float dy)
+    {
+        if (alpha <= .001f) return;
+        string leave = ShaperLocale.Get("badge.leave");
         var layers = badgeText.Sample(text, now);
         // Store widths in UI units, so a resolution or UI-scale change does not distort an in-flight text transition.
         badgeWidth.To(d.MeasureText(text, TextSize * u).Width / u, now, ShaperUiMotion.TextMs);
         var b = LayBadge(width, u, badgeWidth.At(now) * u, d.MeasureText(key, KeySize * u).Width,
             d.MeasureText(leave, KeySize * u).Width);
         u = (b.Icon.Y1 - b.Icon.Y0) / 28;
-        d.FillRect(b.Box.X0, b.Box.Y0, b.Box.X1, b.Box.Y1, Slate, 4 * u);
-        d.Rect(b.Box.X0, b.Box.Y0, b.Box.X1, b.Box.Y1, Gold, 1.5f * u, 4 * u);
-        d.FillRect(b.Box.X0 + 6 * u, b.Box.Y1 - 3 * u, b.Box.X1 - 6 * u, b.Box.Y1 - 1 * u, Ember, u);
-        if (icon is not null) d.Image(icon, b.Icon.X0, b.Icon.Y0, b.Icon.X1, b.Icon.Y1);
-        else d.FillCircle((b.Icon.X0 + b.Icon.X1) / 2, (b.Icon.Y0 + b.Icon.Y1) / 2, 7 * u, Ember);
+        // A tool change brightens the ember line and the edge for a beat.
+        float changed = ShaperUiMotion.Pulse(now, badgeTextAt, ShaperUiMotion.PulseMs);
+        d.FillRect(b.Box.X0, b.Box.Y0 + dy, b.Box.X1, b.Box.Y1 + dy, Fade(Slate, alpha), 4 * u);
+        d.Rect(b.Box.X0, b.Box.Y0 + dy, b.Box.X1, b.Box.Y1 + dy, Fade(Gold, alpha), (1.5f + changed) * u, 4 * u);
+        float glow = 1 + 2 * changed;
+        d.FillRect(b.Box.X0 + 6 * u, b.Box.Y1 + dy - (2 + glow) * u, b.Box.X1 - 6 * u, b.Box.Y1 + dy - 1 * u, Fade(Ember, alpha), u);
+        if (icon is not null) d.Image(icon, b.Icon.X0, b.Icon.Y0 + dy, b.Icon.X1, b.Icon.Y1 + dy, Fade(White, alpha));
+        else d.FillCircle((b.Icon.X0 + b.Icon.X1) / 2, (b.Icon.Y0 + b.Icon.Y1) / 2 + dy, 7 * u, Fade(Ember, alpha));
         foreach (var layer in layers)
-            d.Text(b.Text.X0, (b.Text.Y0 + b.Text.Y1) / 2, FitText(d, layer.Text, TextSize * u, b.Text.X1 - b.Text.X0), Fade(Ink, layer.Alpha), TextSize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
-        d.FillRect(b.Key.X0, b.Key.Y0, b.Key.X1, b.Key.Y1, Cream, 3 * u);
-        d.Text((b.Key.X0 + b.Key.X1) / 2, (b.Key.Y0 + b.Key.Y1) / 2, key, DarkInk, KeySize * u, TextAlign.Center, TextStyle.Plain, middle: true);
-        d.Text(b.Leave.X0, (b.Leave.Y0 + b.Leave.Y1) / 2, leave, Sub, KeySize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
+        {
+            // The new tool's name slides in from the right; the old one slides out to the left.
+            float slide = (layer.Text == text ? 1 - layer.Alpha : -(1 - layer.Alpha)) * Panel.RingLook.BadgeTextSlideUnits * u;
+            d.Text(b.Text.X0 + slide, (b.Text.Y0 + b.Text.Y1) / 2 + dy, FitText(d, layer.Text, TextSize * u, b.Text.X1 - b.Text.X0),
+                Fade(Ink, alpha * layer.Alpha), TextSize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
+        }
+        d.FillRect(b.Key.X0, b.Key.Y0 + dy, b.Key.X1, b.Key.Y1 + dy, Fade(Cream, alpha), 3 * u);
+        d.Text((b.Key.X0 + b.Key.X1) / 2, (b.Key.Y0 + b.Key.Y1) / 2 + dy, key, Fade(DarkInk, alpha), KeySize * u, TextAlign.Center, TextStyle.Plain, middle: true);
+        d.Text(b.Leave.X0, (b.Leave.Y0 + b.Leave.Y1) / 2 + dy, leave, Fade(Sub, alpha), KeySize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
     }
 
     /// <summary>The toast under the badge (render thread, play HUD).</summary>
@@ -162,5 +222,5 @@ public static class ShaperModeHud
 
     private static readonly Color Slate = new(24, 26, 38, 225), Gold = new(214, 172, 92, 255), Ember = new(236, 120, 44, 255),
         Ink = new(255, 248, 232, 255), Sub = new(214, 206, 190, 255), Cream = new(236, 228, 206, 240), DarkInk = new(30, 30, 38, 255),
-        CrossTint = new(236, 132, 52, 150);
+        CrossTint = new(236, 132, 52, 150), White = new(255, 255, 255, 255);
 }

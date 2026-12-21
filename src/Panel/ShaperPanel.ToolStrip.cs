@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Globalization;
 using Kiln;
 using KilnShaper.Client;
@@ -39,22 +40,159 @@ public sealed partial class ShaperPanel
         brushFalloff = p.GetValueOrDefault("falloff", "none");
     }
 
+    // The strip's last title, and when it changed (a feature's tool, such as a prop being copied, changes it without a pick).
+    private string? stripTitleSeen;
+    private long stripTitleChangedAt;
+
+    /// <summary>The bottom line in Shaper mode: the tool in hand and its settings, a small light for the preview (building,
+    /// ready for Enter, being placed, placed, refused), and the keys. It slides in and out; a tool change sweeps gold across.</summary>
     private void DrawToolStrip(RenderDraw d, float width, float height, ShaperUiLayout? layout = null)
     {
         layout ??= new(width, height, ShaperHints.Scale(width, height));
         long now = Clock();
         float u = layout.HudUnit, alpha = motion.Strip.At(now);
-        var b = layout.Strip;
-        d.FillRect(b.X, b.Y, b.Right, b.Bottom, PanelMotion.Fade(SlateDark, alpha), 4 * u);
-        d.Rect(b.X, b.Y, b.Right, b.Bottom, PanelMotion.Fade(Edge, alpha), 4 * u, u);
+        if (alpha <= .001f) return;
         var (title, settings) = StripText();
+        if (stripTitleSeen is not null && stripTitleSeen != title) stripTitleChangedAt = now;
+        stripTitleSeen = title;
+        var status = StripLight.Status(State.Phase, Job.Active);
+        var result = StripLight.Result(Signals, now);
+        bool refused = result is { Signal: UiSignal.Refused };
+        float flash = result?.Pulse ?? 0;
+        var flashColor = refused ? Warm : Good;
+        // Slides up into place (and back down when it leaves); a refusal gives it a short shake.
+        float dy = (1 - alpha) * RingLook.StripSlideUnits * u, dx = 0;
+        if (refused && result is { At: var refusedAt } && now - refusedAt < RingLook.ShakeMs)
+        {
+            float t = (float)(now - refusedAt) / RingLook.ShakeMs;
+            dx = MathF.Sin(t * MathF.PI * 6) * (1 - t) * RingLook.StripShakeUnits * u;
+        }
+        var b = layout.Strip with { X = layout.Strip.X + dx, Y = layout.Strip.Y + dy };
+        Color Show(Color c, float a = 1) => PanelMotion.Fade(c, alpha * a);
+        float sweep = RingLook.Linear(now, StripLight.SweepAt(Signals, stripTitleChangedAt), RingLook.StripSweepMs);
+        bool sweeping = sweep < 1 && StripLight.SweepAt(Signals, stripTitleChangedAt) > 0;
+        var edge = PanelMotion.Mix(Edge, sweeping ? Gold : flashColor, sweeping ? 1 - sweep : flash);
+        d.FillRect(b.X, b.Y, b.Right, b.Bottom, Show(PanelMotion.Mix(SlateDark, flashColor, .22f * flash)), 4 * u);
+        if (sweeping) DrawStripSweep(d, b, u, ShaperUiMotion.EaseInOut(sweep), alpha);
+        d.Rect(b.X, b.Y, b.Right, b.Bottom, Show(edge), (1 + (sweeping ? 1 - sweep : flash)) * u, 4 * u);
+
+        float cx = b.X + 22 * u, cy = b.Y + b.Height / 2, textX = b.X + 40 * u;
+        DrawStripLight(d, cx, cy, u, now, status, result, alpha);
+
+        // The title slides in from the right as the old one slides out to the left.
+        float titleWidth = 0;
         foreach (var t in motion.StripTitle.Sample(title, now))
-            d.Text(b.X + 14 * u, b.Y + 8 * u, t.Text, PanelMotion.Fade(Gold, alpha * t.Alpha), 16 * u);
+        {
+            float slide = (t.Text == title ? 1 - t.Alpha : -(1 - t.Alpha)) * RingLook.StripTitleSlideUnits * u;
+            d.Text(textX + slide, b.Y + 8 * u, t.Text, Show(Gold, t.Alpha), 16 * u);
+            if (t.Text == title) titleWidth = d.MeasureText(t.Text, 16 * u).Width;
+        }
+        if (status == StripStatus.Ready && titleWidth > 0)
+        {
+            // Ready: the confirm key, breathing gold, right after the title.
+            string key = ShaperLocale.Key("confirm");
+            float breathe = ShaperUiMotion.Breathe(now), kw = d.MeasureText(key, 12 * u).Width + 12 * u;
+            float kx = textX + titleWidth + 10 * u, ky = b.Y + 8 * u;
+            if (kx + kw < b.Right - 160 * u)
+            {
+                d.FillRect(kx, ky, kx + kw, ky + 18 * u, Show(Cream), 3 * u);
+                d.Rect(kx - u, ky - u, kx + kw + u, ky + 19 * u, Show(Gold, .35f + .65f * breathe), 1.5f * u, 3 * u);
+                d.Text(kx + kw / 2, ky + 2 * u, key, Show(DarkInk), 12 * u, TextAlign.Center);
+            }
+        }
         // The key legends get their own reserved column; fit by measured pixels, not a character count.
         foreach (var t in motion.StripSettings.Sample(settings, now))
-            d.Text(b.X + 14 * u, b.Y + 29 * u, FitPixels(d, t.Text, 13 * u, b.Width - 245 * u), PanelMotion.Fade(Sub, alpha * t.Alpha), 13 * u);
-        d.Text(b.Right - 14 * u, b.Y + 10 * u, ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings")), PanelMotion.Fade(Ink, alpha), 15 * u, TextAlign.Right);
-        if (showTips) d.Text(b.Right - 14 * u, b.Y + 30 * u, ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools")), PanelMotion.Fade(Sub, alpha), 12 * u, TextAlign.Right);
+            d.Text(textX, b.Y + 29 * u, FitPixels(d, t.Text, 13 * u, b.Width - 271 * u), Show(Sub, t.Alpha), 13 * u);
+        d.Text(b.Right - 14 * u, b.Y + 10 * u, ShaperLocale.Get("panel.strip.settings_key", ShaperLocale.Key("settings")), Show(Ink), 15 * u, TextAlign.Right);
+        if (showTips) d.Text(b.Right - 14 * u, b.Y + 30 * u, ShaperLocale.Get("panel.strip.tools_key", ShaperLocale.Key("tools")), Show(Sub), 12 * u, TextAlign.Right);
+
+        // Placing an edit: a thin meter along the bottom (a travelling segment while the server has not counted yet).
+        if (status == StripStatus.Applying)
+        {
+            motion.Meter.To(Job.Fraction, now, ShaperUiMotion.HoverMs);
+            float x0 = b.X + 6 * u, x1 = b.Right - 6 * u, y = b.Bottom - 4 * u, fraction = motion.Meter.At(now);
+            d.FillRect(x0, y, x1, y + 2 * u, Show(Divider), u);
+            if (fraction > .005f) d.FillRect(x0, y, x0 + (x1 - x0) * fraction, y + 2 * u, Show(Gold), u);
+            else
+            {
+                float p = (float)(now % RingLook.SpinMs) / RingLook.SpinMs, seg = (x1 - x0) * .2f, at = x0 + (x1 - x0 + seg) * p - seg;
+                d.FillRect(Math.Max(x0, at), y, Math.Min(x1, at + seg), y + 2 * u, Show(Gold), u);
+            }
+        }
+        else motion.Meter.Snap(0);
+    }
+
+    /// <summary>A soft gold band crossing the strip (left to right as <paramref name="t"/> goes 0 → 1), in a few steps.</summary>
+    private static void DrawStripSweep(RenderDraw d, ShaperRect b, float u, float t, float alpha)
+    {
+        const int steps = 6;
+        float band = 90 * u, step = band / steps, centre = b.X - band / 2 + (b.Width + band) * t;
+        for (int i = 0; i < steps; i++)
+        {
+            float x0 = centre - band / 2 + i * step, x1 = x0 + step;
+            float weight = 1 - MathF.Abs((i + .5f) / steps * 2 - 1); // peaks in the middle of the band
+            x0 = Math.Max(x0, b.X + 2 * u); x1 = Math.Min(x1, b.Right - 2 * u);
+            if (x1 <= x0) continue;
+            d.FillRect(x0, b.Y + 2 * u, x1, b.Bottom - 2 * u, PanelMotion.Fade(Gold, alpha * .28f * weight * (1 - t * .5f)));
+        }
+    }
+
+    /// <summary>The strip's light at (<paramref name="x"/>, <paramref name="y"/>): a result's tick or cross while it flashes,
+    /// else a spinner while building, a breathing gold dot when ready, a progress ring while placing, a faint dot at rest.</summary>
+    private static void DrawStripLight(RenderDraw d, float x, float y, float u, long now, StripStatus status,
+        (UiSignal Signal, float Pulse, long At)? result, float alpha)
+    {
+        Color Show(Color c, float a = 1) => PanelMotion.Fade(c, alpha * a);
+        if (result is { } r)
+        {
+            float pop = ShaperUiMotion.EaseOutBack(RingLook.Linear(now, r.At, 220)), s = 7 * u * pop;
+            float fade = Math.Min(1, r.Pulse * 3);
+            if (r.Signal == UiSignal.Applied)
+            {
+                d.FillCircle(x, y, 10 * u * pop, Show(Good, .25f * fade), 24);
+                Span<Vector2> tick = stackalloc Vector2[3];
+                tick[0] = new(x - s, y); tick[1] = new(x - s * .3f, y + s * .7f); tick[2] = new(x + s, y - s * .7f);
+                d.Polyline(tick, Show(Good, fade), 2.2f * u, false);
+            }
+            else
+            {
+                d.FillCircle(x, y, 10 * u * pop, Show(Warm, .25f * fade), 24);
+                d.Line(x - s * .7f, y - s * .7f, x + s * .7f, y + s * .7f, Show(Warm, fade), 2.2f * u);
+                d.Line(x - s * .7f, y + s * .7f, x + s * .7f, y - s * .7f, Show(Warm, fade), 2.2f * u);
+            }
+            return;
+        }
+        switch (status)
+        {
+            case StripStatus.Building:
+                StripArc(d, x, y, 7 * u, (float)(now % RingLook.SpinMs) / RingLook.SpinMs * 360, 110, Show(Caption), 2 * u);
+                break;
+            case StripStatus.Ready:
+            {
+                float breathe = ShaperUiMotion.Breathe(now);
+                d.FillCircle(x, y, (6 + 4 * breathe) * u, Show(Gold, .18f + .12f * (1 - breathe)), 24);
+                d.FillCircle(x, y, 4.5f * u, Show(Gold), 16);
+                break;
+            }
+            case StripStatus.Applying:
+                d.Circle(x, y, 7 * u, Show(Divider), 2 * u, 24);
+                StripArc(d, x, y, 7 * u, (float)(now % RingLook.SpinMs) / RingLook.SpinMs * 360, 70, Show(Gold), 2 * u);
+                break;
+            default:
+                d.FillCircle(x, y, 2.5f * u, Show(Edge, .7f), 12);
+                break;
+        }
+    }
+
+    private static void StripArc(RenderDraw d, float x, float y, float radius, float startDegrees, float sweepDegrees, Color color, float thickness)
+    {
+        Span<Vector2> arc = stackalloc Vector2[9];
+        for (int i = 0; i < arc.Length; i++)
+        {
+            float a = (startDegrees + sweepDegrees * i / (arc.Length - 1)) * MathF.PI / 180;
+            arc[i] = new(x + radius * MathF.Cos(a), y + radius * MathF.Sin(a));
+        }
+        d.Polyline(arc, color, thickness, false);
     }
 
     private IShaperTool? featureTool;

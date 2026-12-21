@@ -1,5 +1,6 @@
 using System.Numerics;
 using Kiln;
+using KilnShaper.Client;
 
 namespace KilnShaper.Panel;
 
@@ -34,6 +35,7 @@ public sealed partial class ShaperPanel
             {
                 padSteering = true;
                 var at = Vector2.Normalize(new(stick.X, -stick.Y)) * ((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2);
+                NotePointer(at.X, at.Y);
                 PalettePointer(at.X, at.Y);
             }
             bool a = pad.IsDown(PadButtons.A);
@@ -66,7 +68,11 @@ public sealed partial class ShaperPanel
                 if (pressed) OpenToolSettings();
                 return;
             }
-            if (!padSteering) PalettePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
+            if (!padSteering)
+            {
+                NotePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
+                PalettePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
+            }
             if (!pressed) return;
             if (Palette.Hover.Tile >= 0 || layout.Ring.Contains(p.X, p.Y)) Handle(Palette.Click(Palette.Hover));
         }
@@ -98,134 +104,308 @@ public sealed partial class ShaperPanel
         }
     }
 
+    // Where the ring is drawn this frame (scaled and shifted by its motion). Input never reads these: ringX, ringY and
+    // ringUnit stay the final layout, so a flick picks right before the opening has drawn a single frame.
+    private float drawUnit, drawX, drawY;
     private Vector2 R(float units, double degrees) =>
-        new(ringX + ringUnit * units * (float)Math.Cos(degrees * Math.PI / 180), ringY + ringUnit * units * (float)Math.Sin(degrees * Math.PI / 180));
+        new(drawX + drawUnit * units * (float)Math.Cos(degrees * Math.PI / 180), drawY + drawUnit * units * (float)Math.Sin(degrees * Math.PI / 180));
+
+    // The pointer's direction from the ring's centre (degrees, screen) and reach (UI units), for the needle; per opening.
+    private float pointerDegrees, pointerReach;
+    private int pointerOpening = -1;
+    private void NotePointer(float dx, float dy)
+    {
+        if (!float.IsFinite(dx) || !float.IsFinite(dy)) return;
+        pointerReach = MathF.Sqrt(dx * dx + dy * dy);
+        if (pointerReach > 1) pointerDegrees = MathF.Atan2(dy, dx) * 180 / MathF.PI;
+        pointerOpening = Palette.Opening;
+    }
+
+    /// <summary>One sector's look this frame.</summary>
+    private struct SectorLook
+    {
+        public float Alpha, Lit, Pop, Outer, Press, Flash;
+        public bool Allowed, Chosen;
+    }
 
     private void DrawRing(RenderDraw d, float width, float height)
     {
         var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height));
-        ringAlpha = motion.Open.At(Clock());
-        ringUnit = layout.Unit * (.96f + .04f * ringAlpha); ringX = layout.CentreX; ringY = layout.CentreY;
-        float u = ringUnit;
+        long now = Clock();
+        motion.Chosen(Signals, now);
+        var f = motion.Ring(now);
+        if (f.Alpha <= .001f && f.Chosen <= .001f) return;
+        ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
+        drawUnit = layout.Unit * f.Scale; drawX = ringX + f.ShiftX * layout.Unit; drawY = ringY + f.ShiftY * layout.Unit;
+        ringAlpha = f.Alpha;
+        float u = drawUnit;
         var hover = Palette.Hover;
         var grant = session.Grant;
-        Span<Vector2> quad = stackalloc Vector2[4];
-        // The band: each sector in short convex pieces (an annulus wedge is not convex).
+        int pointed = hover.Sector >= 0 ? hover.Sector : pointedSector;
+        float dim = motion.AnyHover.At(now) * RingLook.HoverDim;
+        Span<SectorLook> looks = stackalloc SectorLook[PaletteGeometry.Sectors];
         for (int s = 0; s < PaletteGeometry.Sectors; s++)
         {
-            var j = ShaperJobs.Ring[s];
-            bool allowed = ShaperJobs.Allowed(j, grant);
-            var fill = RingInk(PanelMotion.Mix(allowed ? Slate : SlateDark, Cream, motion.Slice[s].At(Clock())));
-            float a0 = PaletteGeometry.SectorDegrees(s) - 22.5f;
-            for (int piece = 0; piece < 6; piece++)
-            {
-                float from = a0 + piece * 7.5f, to = from + 7.5f;
-                quad[0] = R(PaletteGeometry.InnerRadius, from); quad[1] = R(PaletteGeometry.OuterRadius, from);
-                quad[2] = R(PaletteGeometry.OuterRadius, to); quad[3] = R(PaletteGeometry.InnerRadius, to);
-                d.FillPolygon(quad, fill);
-            }
-            d.Line(R(PaletteGeometry.InnerRadius, a0), R(PaletteGeometry.OuterRadius, a0), RingInk(Divider), 2 * u);
+            ref var l = ref looks[s];
+            l.Allowed = ShaperJobs.Allowed(ShaperJobs.Ring[s], grant);
+            l.Chosen = f.ChosenSector == s;
+            l.Lit = motion.Slice[s].At(now);
+            l.Pop = Math.Max(0, motion.Pop[s].At(now));
+            float reveal = motion.SectorReveal(s, now);
+            l.Press = l.Chosen && f.ChosenTile < 0 ? f.Press : 0;
+            l.Flash = l.Chosen && f.ChosenTile < 0 ? f.Flash : 0;
+            l.Alpha = (l.Chosen ? f.Chosen / Math.Max(.001f, f.Alpha) : 1) * reveal * (1 - dim * (1 - l.Lit));
+            l.Outer = PaletteGeometry.InnerRadius + (PaletteGeometry.OuterRadius - PaletteGeometry.InnerRadius) *
+                (RingLook.SectorRevealFrom + (1 - RingLook.SectorRevealFrom) * reveal) + RingLook.PopUnits * l.Pop - RingLook.PressUnits * l.Press;
         }
-        d.Circle(ringX, ringY, PaletteGeometry.OuterRadius * u, RingInk(Edge), 2.5f * u, 96);
-        d.Circle(ringX, ringY, (PaletteGeometry.OuterRadius + 6) * u, RingInk(Edge), 1f * u, 96);
-        d.FillCircle(ringX, ringY, (PaletteGeometry.InnerRadius - 6) * u, RingInk(SlateDark), 64);
-        d.Circle(ringX, ringY, (PaletteGeometry.InnerRadius - 6) * u, RingInk(Edge), 2f * u, 64);
-        Span<Vector2> arc = stackalloc Vector2[13];
-        for (int sector = 0; sector < 8; sector++)
-        {
-            float lit = motion.Slice[sector].At(Clock());
-            if (lit <= .001f) continue;
-            float a0 = PaletteGeometry.SectorDegrees(sector) - 22.5f;
-            for (int i = 0; i <= 12; i++) arc[i] = R(PaletteGeometry.OuterRadius, a0 + i * 3.75f);
-            d.Polyline(arc, RingInk(Gold, lit), 3 * u, false);
-        }
+        // The band, flat sectors first; the ring's edges over them; then the raised (hovered or chosen) sector on top.
+        for (int s = 0; s < PaletteGeometry.Sectors; s++)
+            if (!Raised(looks[s])) DrawSector(d, s, looks[s], u, pointed == s);
+        d.Circle(drawX, drawY, PaletteGeometry.OuterRadius * u, RingInk(Edge), 2.5f * u, 96);
+        d.Circle(drawX, drawY, (PaletteGeometry.OuterRadius + 6) * u, RingInk(Edge, .7f), 1f * u, 96);
+        d.FillCircle(drawX, drawY, (PaletteGeometry.InnerRadius - 6) * u, RingInk(SlateDark), 64);
+        d.Circle(drawX, drawY, (PaletteGeometry.InnerRadius - 6) * u, RingInk(Edge), 2f * u, 64);
+        for (int s = 0; s < PaletteGeometry.Sectors; s++)
+            if (Raised(looks[s])) DrawSector(d, s, looks[s], u, pointed == s);
+        if (!f.Closing) DrawNeedle(d, u, now, pointed, pointed >= 0 && looks[pointed].Allowed);
         // Icons and names.
         for (int s = 0; s < PaletteGeometry.Sectors; s++)
         {
             var j = ShaperJobs.Ring[s];
-            bool allowed = ShaperJobs.Allowed(j, grant);
-            var at = R((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2, PaletteGeometry.SectorDegrees(s));
-            var ink = RingInk(PanelMotion.Mix(allowed ? Ink : Muted, DarkInk, motion.Slice[s].At(Clock())));
-            if (GlyphImage(j.Icon, 255, 255, 255) is { } icon) d.Image(icon, at.X - 20 * u, at.Y - 34 * u, at.X + 20 * u, at.Y + 6 * u, ink);
+            var l = looks[s];
+            float mid = (PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2 + (RingLook.PopUnits * l.Pop - RingLook.PressUnits * l.Press) / 2;
+            var at = R(mid, PaletteGeometry.SectorDegrees(s));
+            var ink = RingInk(PanelMotion.Mix(l.Allowed ? Ink : Muted, DarkInk, l.Lit), l.Alpha);
+            float grow = 1 + (RingLook.HoverIconScale - 1) * l.Pop, half = 20 * u * grow;
+            float iconTop = at.Y - 14 * u - half;
+            if (GlyphImage(j.Icon, 255, 255, 255) is { } icon) d.Image(icon, at.X - half, iconTop, at.X + half, iconTop + 2 * half, ink);
+            if (!l.Allowed) DrawLock(d, at.X + 17 * u, at.Y - 30 * u, u, RingInk(pointed == s ? Warm : Muted, l.Alpha));
             d.Text(at.X, at.Y + 12 * u, j.Title.ToUpperInvariant(), ink, 15 * u, TextAlign.Center);
             string cardKey = Shortcuts.Card(j.Number);
             if (cardKey.Length > 0) d.Text(at.X, at.Y + 29 * u, cardKey, ink, 12 * u, TextAlign.Center);
         }
-        DrawRingCentre(d, u, grant);
-        DrawFan(d, u, hover);
+        DrawRingCentre(d, u, grant, f);
+        DrawFan(d, u, hover, f);
+
+        static bool Raised(SectorLook l) => l.Pop > .02f || l.Chosen;
     }
 
-    private void DrawRingCentre(RenderDraw d, float u, Protocol.ShaperGrant grant)
+    private void DrawSector(RenderDraw d, int s, SectorLook l, float u, bool pointed)
     {
-        int sector = Palette.Hover.Sector >= 0 ? Palette.Hover.Sector : pointedSector;
-        var j = sector >= 0 ? ShaperJobs.Ring[sector] : null;
-        long now = Clock();
-        string caption = j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER", title = j?.Title ?? ShaperLocale.Get("panel.pick_tool");
-        string description = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools")) : ShaperJobs.Allowed(j, grant) ? j.Description : ShaperJobs.Why(j, grant);
-        foreach (var t in centreCaption.Sample(caption, now)) d.Text(ringX, ringY - 52 * u, t.Text, RingInk(Caption, t.Alpha), 12 * u, TextAlign.Center);
-        foreach (var t in centreTitle.Sample(title, now)) d.Text(ringX, ringY - 32 * u, t.Text, RingInk(Ink, t.Alpha), 22 * u, TextAlign.Center);
-        foreach (var t in centreDescription.Sample(description, now))
+        if (l.Alpha <= .001f) return;
+        Span<Vector2> quad = stackalloc Vector2[4];
+        var fill = PanelMotion.Mix(l.Allowed ? Slate : SlateDark, Cream, l.Lit);
+        if (l.Flash > 0) fill = PanelMotion.Mix(fill, Gold, .7f * l.Flash);
+        var ink = RingInk(fill, l.Alpha);
+        float a0 = PaletteGeometry.SectorDegrees(s) - 22.5f;
+        for (int piece = 0; piece < 6; piece++)
         {
-            int i = 0;
-            foreach (var line in Wrap(t.Text, 26).Take(2)) d.Text(ringX, ringY - 2 * u + i++ * 18 * u, line, RingInk(Sub, t.Alpha), 15 * u, TextAlign.Center);
+            float from = a0 + piece * 7.5f, to = from + 7.5f;
+            quad[0] = R(PaletteGeometry.InnerRadius, from); quad[1] = R(l.Outer, from);
+            quad[2] = R(l.Outer, to); quad[3] = R(PaletteGeometry.InnerRadius, to);
+            d.FillPolygon(quad, ink);
         }
-        foreach (var t in centreKey.Sample(j is null ? "" : Shortcuts.Card(j.Number), now))
+        d.Line(R(PaletteGeometry.InnerRadius, a0), R(l.Outer, a0), RingInk(Divider, l.Alpha), 2 * u);
+        if (l.Pop > .02f || l.Chosen) d.Line(R(PaletteGeometry.InnerRadius, a0 + 45), R(l.Outer, a0 + 45), RingInk(Divider, l.Alpha), 2 * u);
+        // The gold arc sweeps out from the sector's middle along its outer edge as it lights; a locked one shows Warm instead.
+        float sweep = Math.Max(l.Lit, l.Flash);
+        var edge = !l.Allowed && pointed ? Warm : Gold;
+        if (!l.Allowed && pointed) sweep = 1;
+        if (sweep <= .001f) return;
+        Span<Vector2> arc = stackalloc Vector2[13];
+        float centre = a0 + 22.5f, half = 22.5f * ShaperUiMotion.EaseInOut(sweep);
+        for (int i = 0; i <= 12; i++) arc[i] = R(l.Outer, centre - half + i * half / 6);
+        d.Polyline(arc, RingInk(edge, l.Alpha * Math.Min(1, sweep * 1.5f)), 3 * u, false);
+    }
+
+    /// <summary>A small wedge on the centre's rim pointing where the pointer or stick points: gold over a tool, Warm over a
+    /// locked one, faint while still in the middle.</summary>
+    private void DrawNeedle(RenderDraw d, float u, long now, int pointed, bool allowed)
+    {
+        bool live = pointerOpening == Palette.Opening && pointerReach >= PaletteGeometry.DeadZone;
+        float target = pointed >= 0 ? 1 : live ? RingLook.NeedleLeast : 0;
+        float show = motion.NeedleShow.At(now);
+        motion.NeedleShow.To(target, now, ShaperUiMotion.HoverMs);
+        float aim = live ? pointerDegrees : pointed >= 0 ? PaletteGeometry.SectorDegrees(pointed) : motion.NeedleAngle.Target;
+        if (show <= .01f) motion.NeedleAngle.Snap(aim);
+        else motion.NeedleAngle.To(ShaperUiMotion.NearestAngle(motion.NeedleAngle.At(now), aim), now, RingLook.NeedleMs);
+        if (show <= .01f) return;
+        float angle = motion.NeedleAngle.At(now), rim = PaletteGeometry.InnerRadius - 9;
+        var color = RingInk(pointed < 0 ? Caption : allowed ? Gold : Warm, show);
+        d.FillTriangle(R(rim, angle), R(rim - RingLook.NeedleUnits, angle - RingLook.NeedleHalfDegrees),
+            R(rim - RingLook.NeedleUnits, angle + RingLook.NeedleHalfDegrees), color);
+        Span<Vector2> arc = stackalloc Vector2[7];
+        for (int i = 0; i < 7; i++) arc[i] = R(PaletteGeometry.InnerRadius - 6, angle - 15 + i * 5);
+        d.Polyline(arc, color, 2.5f * u, false);
+    }
+
+    // The centre's words last shown, held while the ring closes (a pick must not flash "Pick a tool" on its way out).
+    private string centreCaptionText = "", centreTitleText = "", centreDescriptionText = "", centreKeyText = "";
+    private bool centreLocked;
+
+    private void DrawRingCentre(RenderDraw d, float u, Protocol.ShaperGrant grant, RingFrame f)
+    {
+        long now = Clock();
+        if (!f.Closing)
+        {
+            var hover = Palette.Hover;
+            int sector = hover.Sector >= 0 ? hover.Sector : pointedSector;
+            var j = sector >= 0 ? ShaperJobs.Ring[sector] : null;
+            var v = j is not null && hover.Sector == sector && hover.Tile >= 0 && hover.Tile < j.FanCount ? j.Fan[hover.Tile] : null;
+            bool jobAllowed = j is null || ShaperJobs.Allowed(j, grant), allowed = jobAllowed && (v is null || ShaperJobs.Allowed(v, grant));
+            centreLocked = !allowed;
+            centreCaptionText = v is not null ? KindCaption(v).ToUpperInvariant() : j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER";
+            centreTitleText = v?.Label ?? j?.Title ?? ShaperLocale.Get("panel.pick_tool");
+            centreDescriptionText = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools"))
+                : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant) : j.Description;
+            centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
+        }
+        float alpha = f.CentreAlpha, slide = RingLook.CentreSlideUnits * u;
+        // Incoming words rise from below into place; outgoing ones keep rising as they fade.
+        float Rise(UiTextLayer t, string current) => (t.Text == current ? 1 - t.Alpha : -(1 - t.Alpha)) * slide;
+        foreach (var t in centreCaption.Sample(centreCaptionText, now))
+            d.Text(drawX, drawY - 52 * u + Rise(t, centreCaptionText), t.Text, RingInk(centreLocked ? Warm : Caption, alpha * t.Alpha), 12 * u, TextAlign.Center);
+        foreach (var t in centreTitle.Sample(centreTitleText, now))
+            d.Text(drawX, drawY - 32 * u + Rise(t, centreTitleText), t.Text, RingInk(centreLocked ? Sub : Ink, alpha * t.Alpha), 22 * u, TextAlign.Center);
+        foreach (var t in centreDescription.Sample(centreDescriptionText, now))
+        {
+            // A locked tool's reason gets a third line and the warm colour, so it reads in full.
+            bool reason = centreLocked && t.Text == centreDescriptionText;
+            var lines = WrapCached(t.Text, 26);
+            int shown = Math.Min(lines.Length, reason ? 3 : 2);
+            float top = drawY - 2 * u + Rise(t, centreDescriptionText) - (shown > 2 ? 6 * u : 0);
+            for (int i = 0; i < shown; i++)
+                d.Text(drawX, top + i * 17 * u, lines[i], RingInk(reason ? PanelMotion.Mix(Sub, Warm, .75f) : Sub, alpha * t.Alpha), 15 * u, TextAlign.Center);
+        }
+        if (centreLocked) DrawLock(d, drawX, drawY + 52 * u, 1.3f * u, RingInk(Warm, alpha));
+        foreach (var t in centreKey.Sample(centreKeyText, now))
         {
             if (t.Text.Length == 0) continue;
-            float y = ringY + 40 * u;
+            float y = drawY + 40 * u + Rise(t, centreKeyText);
             string shown = FitPixels(d, t.Text, 15 * u, 160 * u);
             float half = RingCentreKeyHalfWidth(d.MeasureText(shown, 15 * u).Width, u);
-            d.FillRect(ringX - half, y, ringX + half, y + 26 * u, RingInk(Cream, t.Alpha), 3 * u);
-            d.Text(ringX, y + 3 * u, shown, RingInk(DarkInk, t.Alpha), 15 * u, TextAlign.Center);
+            d.FillRect(drawX - half, y, drawX + half, y + 26 * u, RingInk(Cream, alpha * t.Alpha), 3 * u);
+            d.Text(drawX, y + 3 * u, shown, RingInk(DarkInk, alpha * t.Alpha), 15 * u, TextAlign.Center);
         }
     }
 
-    private void DrawFan(RenderDraw d, float u, PaletteHover hover)
+    private static string KindCaption(JobVariant v) => v.Kind switch
+    {
+        JobKind.Brush => ShaperLocale.Get("panel.ring.kind_brush"),
+        JobKind.Area => ShaperLocale.Get("panel.ring.kind_area"),
+        JobKind.Aimed => ShaperLocale.Get("panel.ring.kind_aimed"),
+        _ => ShaperLocale.Get("panel.ring.kind_action"),
+    };
+
+    /// <summary>Why one tool of an allowed job is greyed out (its own tab is not the group's).</summary>
+    internal static string WhyVariant(JobVariant v, Protocol.ShaperGrant grant) =>
+        !grant.CanUse ? (string.IsNullOrWhiteSpace(grant.Text) ? ShaperLocale.Get("panel.why.not_available") : grant.Text)
+        : ShaperJobs.Allowed(v, grant) ? "" : ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant());
+
+    private void DrawFan(RenderDraw d, float u, PaletteHover hover, RingFrame f)
     {
         long now = Clock();
         float reveal = motion.ArcReveal.At(now), angle = motion.ArcAngle.At(now), count = motion.ArcCount.At(now);
-        if (reveal <= .001f) return;
-        for (int i = 0; i < ShaperJobs.Ring.Max(j => j.FanCount); i++)
+        bool chosenShown = f.ChosenTile >= 0 && f.Chosen > .001f;
+        if (reveal <= .001f && !chosenShown) return;
+        // One measuring function for the whole band this frame (not one closure per tool).
+        float unit = u;
+        Func<string, float, (float, float)> measure = (text, size) =>
         {
-            float weight = 0;
-            for (int s = 0; s < 8; s++) if (i < ShaperJobs.Ring[s].FanCount) weight += motion.Contents[s].At(now);
-            if (weight <= .001f) continue;
-            float groupOffset = Enumerable.Range(0, 8).Sum(s => motion.Contents[s].At(now) *
-                PaletteGeometry.GroupOffset(s, i, ShaperJobs.Ring[s].FanCount));
-            var arc = PaletteGeometry.AnimatedTileArc(angle, i, count, reveal, groupOffset);
+            var measured = d.MeasureText(text, size * unit);
+            return (measured.Width / unit, measured.Height / unit);
+        };
+        int target = motion.FanSector;
+        string ready = ShaperLocale.Get("panel.ring.ready");
+        for (int i = 0; i < PanelMotion.MaxTiles; i++)
+        {
+            float weight = 0, groupOffset = 0;
+            for (int s = 0; s < 8; s++)
+            {
+                float c = motion.Contents[s].At(now);
+                if (c <= .001f) continue;
+                int fanCount = ShaperJobs.Ring[s].FanCount;
+                if (i < fanCount) weight += c;
+                groupOffset += c * PaletteGeometry.GroupOffset(s, i, fanCount);
+            }
             bool selected = hover.Sector >= 0 && i < ShaperJobs.Ring[hover.Sector].Fan.Count && IsPicked(ShaperJobs.Ring[hover.Sector].Fan[i]);
-            float focus = motion.Tool("hover." + i, hover.Tile == i, now), ready = motion.Tool("selected." + i, selected, now);
-            DrawToolArc(d, arc, RingInk(PanelMotion.Mix(Slate, Cream, focus), reveal * weight),
-                RingInk(PanelMotion.Mix(Edge, Gold, Math.Max(focus, ready)), reveal * weight), (1 + Math.Max(focus, ready) * 1.5f) * u);
+            motion.TileFocus[i].To(hover.Tile == i ? 1 : 0, now); motion.TileReady[i].To(selected ? 1 : 0, now);
+            // The picked tool stays put and lit while the ring closes toward it; the others fold back with the band.
+            bool chosen = chosenShown && f.ChosenTile == i && f.ChosenSector == target;
+            if (weight <= .001f && !chosen) continue;
+            float focus = motion.TileFocus[i].At(now), readyLit = motion.TileReady[i].At(now);
+            float stagger = motion.TileReveal(i, now), press = chosen ? f.Press : 0, flash = chosen ? f.Flash : 0;
+            // Tools rise out of the ring as they unfold; hover lifts one outward, a pick presses it in.
+            float shift = focus * RingLook.TileLiftUnits - press * RingLook.TilePressUnits - (1 - stagger) * RingLook.TileRiseUnits;
+            var a = chosen ? PaletteGeometry.AnimatedTileArc(angle, i, count, 1, PaletteGeometry.GroupOffset(target, i, count))
+                : PaletteGeometry.AnimatedTileArc(angle, i, count, reveal, groupOffset);
+            var arc = a with { Inner = a.Inner + shift, Outer = a.Outer + shift };
+            bool tileAllowed = target < 0 || i >= ShaperJobs.Ring[target].FanCount || ShaperJobs.Allowed(ShaperJobs.Ring[target].Fan[i], session.Grant);
+            float tileAlpha = chosen ? f.Chosen / Math.Max(.001f, f.Alpha) : reveal * weight * stagger;
+            var fill = PanelMotion.Mix(tileAllowed ? Slate : SlateDark, Cream, focus);
+            if (flash > 0) fill = PanelMotion.Mix(fill, Gold, .7f * flash);
+            var edge = !tileAllowed && focus > .01f ? Warm : PanelMotion.Mix(Edge, Gold, Math.Max(Math.Max(focus, readyLit), flash));
+            DrawToolArc(d, arc, RingInk(fill, tileAlpha), RingInk(edge, tileAlpha), (1 + Math.Max(Math.Max(focus, readyLit), flash) * 1.5f) * u);
             for (int sector = 0; sector < 8; sector++)
             {
                 var j = ShaperJobs.Ring[sector];
-                float alpha = motion.Contents[sector].At(now) * reveal;
+                float alpha = chosen ? (sector == target ? f.Chosen / Math.Max(.001f, f.Alpha) : 0) : motion.Contents[sector].At(now) * reveal * stagger;
                 if (alpha <= .001f || i >= j.FanCount) continue;
                 var v = j.Fan[i];
                 bool allowed = ShaperJobs.Allowed(v, session.Grant);
                 var ink = RingInk(PanelMotion.Mix(allowed ? Ink : Muted, DarkInk, focus), alpha);
-                string caption = v.Kind == JobKind.Brush ? ShaperLocale.Get("panel.ring.kind_brush") : v.Kind == JobKind.Area ? ShaperLocale.Get("panel.ring.kind_area") : v.Kind == JobKind.Aimed ? ShaperLocale.Get("panel.ring.kind_aimed") : ShaperLocale.Get("panel.ring.kind_action");
-                var content = ToolArcContent.Layout(arc, v.Label, caption, (text, size) =>
-                {
-                    var measured = d.MeasureText(text, size * u);
-                    return (measured.Width / u, measured.Height / u);
-                });
+                string caption = KindCaption(v);
+                var content = ToolArcContent.Layout(arc, v.Label, caption, measure);
                 var image = content.Icon;
                 var (picture, glyph) = VariantPicture(v, 255, 255, 255);
-                if (picture is not null) d.Image(picture, ringX + image.X * u, ringY + image.Y * u,
-                    ringX + image.Right * u, ringY + image.Bottom * u, glyph ? ink : RingInk(Color.White, alpha));
+                if (picture is not null) d.Image(picture, drawX + image.X * u, drawY + image.Y * u,
+                    drawX + image.Right * u, drawY + image.Bottom * u, glyph ? ink : RingInk(allowed ? Color.White : Muted, alpha));
+                if (!allowed) DrawLock(d, drawX + image.Right * u, drawY + image.Y * u + 2 * u, .8f * u, RingInk(focus > .01f ? Warm : Muted, alpha));
                 void Text(ShaperRect bounds, string text, float size, Color color) =>
-                    d.Text(ringX + bounds.X * u, ringY + bounds.Y * u, text, color, size * u);
+                    d.Text(drawX + bounds.X * u, drawY + bounds.Y * u, text, color, size * u);
                 Text(content.Name, v.Label, content.NameSize, ink);
                 Text(content.Caption, caption, content.CaptionSize, ink);
-                if (IsPicked(v)) Text(content.Ready, ShaperLocale.Get("panel.ring.ready"), content.ReadySize, RingInk(Gold, alpha * ready));
+                if (IsPicked(v))
+                {
+                    var gold = RingInk(Gold, alpha * Math.Max(readyLit, .35f));
+                    var r = content.Ready;
+                    float tick = r.Height * u;
+                    DrawTick(d, drawX + r.X * u - tick - 2 * u, drawY + r.Y * u, tick, gold, 1.6f * u);
+                    Text(content.Ready, ready, content.ReadySize, gold);
+                }
             }
         }
     }
 
+    /// <summary>A small padlock centred on (<paramref name="x"/>, <paramref name="y"/>), about 14 × 16 units at
+    /// <paramref name="u"/>.</summary>
+    private static void DrawLock(RenderDraw d, float x, float y, float u, Color color)
+    {
+        if (color.A == 0) return;
+        d.FillRect(x - 6 * u, y - 1 * u, x + 6 * u, y + 7 * u, color, 1.5f * u);
+        Span<Vector2> shackle = stackalloc Vector2[11];
+        shackle[0] = new(x - 3.6f * u, y - 1 * u);
+        for (int i = 0; i <= 8; i++)
+        {
+            double a = Math.PI + Math.PI * i / 8;
+            shackle[i + 1] = new(x + 3.6f * u * (float)Math.Cos(a), y - 3.5f * u + 3.6f * u * (float)Math.Sin(a));
+        }
+        shackle[10] = new(x + 3.6f * u, y - 1 * u);
+        d.Polyline(shackle, color, 1.8f * u, false);
+    }
+
+    /// <summary>A tick mark in the <paramref name="size"/> square at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    private static void DrawTick(RenderDraw d, float x, float y, float size, Color color, float thickness)
+    {
+        if (color.A == 0) return;
+        Span<Vector2> tick = stackalloc Vector2[3];
+        tick[0] = new(x, y + size * .55f); tick[1] = new(x + size * .38f, y + size * .9f); tick[2] = new(x + size, y + size * .12f);
+        d.Polyline(tick, color, thickness, false);
+    }
+
     private void DrawToolArc(RenderDraw d, PaletteArc arc, Color fill, Color edge, float line)
     {
+        if (fill.A == 0 && edge.A == 0) return;
         const int pieces = 8;
         Span<Vector2> quad = stackalloc Vector2[4];
         Span<Vector2> outline = stackalloc Vector2[2 * (pieces + 1)];
@@ -240,6 +420,15 @@ public sealed partial class ShaperPanel
             d.FillPolygon(quad, fill);
         }
         d.Polyline(outline, edge, line, true);
+    }
+
+    // The centre's description is wrapped once per text, not every frame.
+    private readonly Dictionary<string, string[]> wrapped = new(StringComparer.Ordinal);
+    private string[] WrapCached(string text, int width)
+    {
+        if (wrapped.TryGetValue(text, out var lines)) return lines;
+        if (wrapped.Count > 32) wrapped.Clear();
+        return wrapped[text] = Wrap(text, width).ToArray();
     }
 
     internal static float RingCentreKeyHalfWidth(float textWidth, float u) =>

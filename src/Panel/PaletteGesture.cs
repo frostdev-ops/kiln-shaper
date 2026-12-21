@@ -27,10 +27,13 @@ public static class PaletteGeometry
     /// <summary>Four extra degrees between a job's groups; keep the complete band centred on its slice.</summary>
     public static float GroupOffset(int sector, int tile, float count)
     {
-        var variants = ShaperJobs.Ring[sector].Variants;
-        int split = variants.TakeWhile(v => v.Group == variants.FirstOrDefault()?.Group).Count();
-        return split > 0 && split < count && split < variants.Count ? (tile < split ? -2 : 2) : 0;
+        // Read every frame for every tool while the band animates: the splits are worked out once (the jobs never change).
+        var splits = groupSplits ??= ShaperJobs.Ring.Select(j =>
+            j.Variants.TakeWhile(v => v.Group == j.Variants.FirstOrDefault()?.Group).Count()).ToArray();
+        int split = splits[sector], variants = ShaperJobs.Ring[sector].Variants.Count;
+        return split > 0 && split < count && split < variants ? (tile < split ? -2 : 2) : 0;
     }
+    private static int[]? groupSplits;
 
     /// <summary>Visual unfolding only. Hit-testing always uses TileArc with reveal=1.</summary>
     public static PaletteArc AnimatedTileArc(float centreDegrees, int tile, float count, float reveal, float groupOffset = 0) =>
