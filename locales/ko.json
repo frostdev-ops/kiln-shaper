@@ -307,7 +307,7 @@
       "wedge_east": "동쪽",
       "wedge_south": "남쪽",
       "wedge_west": "서쪽",
-      "wedge_low_side_note": "나를 향해는 낮은 쪽을 플레이어 쪽으로 돌려, 서 있는 곳에서 걸어 올라갈 수 있게 합니다. 조준하는 동안 {0}로 돌립니다.",
+      "wedge_low_side_note": "'나를 향해'는 낮은 쪽을 플레이어 쪽으로 돌려, 서 있는 곳에서 걸어 올라갈 수 있게 합니다. 조준하는 동안 {0}로 돌립니다.",
       "wedge_slope": "경사",
       "wedge_free": "자유",
       "wedge_degrees": "{0}°",

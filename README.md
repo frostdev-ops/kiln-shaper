@@ -63,7 +63,8 @@ hand, press <kbd>T</kbd>, and the world is yours to shape.
   shorter wedge makes the slope steeper or gentler; **15°, 30°, 45° or 60°** keeps that angle and runs flat to the back once
   it reaches the top, like a ramp up onto a plateau. Ground materials make a smooth slope, building blocks even steps. To
   sink it into the ground, move the area down with <kbd>Q</kbd> + wheel before placing (an aimed Wedge moves down the same
-  way). Typed: `//wedge <material> [facing=north|east|south|west] [angle=free|15|30|45|60]`.
+  way). Typed: `//wedge <material> [facing=north|east|south|west] [angle=free|15|30|45|60]` (any whole angle from 1
+  to 89 works too; with no facing, the low end faces you).
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
 - **Water:** `//set water` fills the open space in the area with water, `//fill water` fills the hole around your feet,
   and `//replace stone water` turns only the Stone cells in your area into water. Existing air, such as a cave below

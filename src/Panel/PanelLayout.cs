@@ -120,6 +120,14 @@ internal static class PanelLayout
         return breaks;
     }
 
+    /// <summary>The step from one picture tile to the next in a row of <paramref name="side"/>-wide tiles with their names
+    /// centred under them (the card's tool tiles, the Wedge's sides): never less than the tile and its
+    /// <paramref name="gap"/>, and wide enough for the widest name and a gap, so no name is cut with "…" at a bigger Text
+    /// size (HTR: no cut words in Shaper's cards). Only a name wider than the whole row (<paramref name="available"/>) is
+    /// still fitted to it. Pure, for the host tests.</summary>
+    public static float TilePitch(float side, float gap, float widestName, float available) =>
+        Math.Max(side + gap, Math.Min(widestName + gap, Math.Max(side + gap, available + gap)));
+
     /// <summary>The width in UI units a Kiln button needs for <paramref name="label"/> (the "##id" part is not shown): its
     /// words and the stone's padding (19 units a side), with room to spare.</summary>
     public static float ButtonUnits(UiKit k, string label, bool compact)
