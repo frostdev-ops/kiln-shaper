@@ -180,6 +180,7 @@ public sealed partial class ShaperPanel
         if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         Drop(); debounce.Cancel();
+        Signals.Raise(UiSignal.ToolPicked, Clock(), v.Id);
         if (kind is not (JobKind.Aimed or JobKind.Brush)) Disarm();
         switch (kind)
         {
@@ -288,6 +289,7 @@ public sealed partial class ShaperPanel
             material = value; water = air = false;
             if (Materials.Choices.FirstOrDefault(c => c.Material == value) is { } c) PatternColour = c.Swatch;
             recent.Remove(value); recent.Insert(0, value); if (recent.Count > 5) recent.RemoveAt(5);
+            Signals.Raise(UiSignal.MaterialPicked, Clock(), value.ToString(System.Globalization.CultureInfo.InvariantCulture));
             OptionsChanged();
         }
     }

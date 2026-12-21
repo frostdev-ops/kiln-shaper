@@ -49,6 +49,7 @@ public sealed partial class ShaperPanel
             if (WaterDenied(waterFill) is { } why) { Message = why; return; }
             water = true; air = false;
             mix.Clear();
+            Signals.Raise(Client.UiSignal.MaterialPicked, Clock(), "water");
             PatternColour = WaterColour;
             flyoutOpen = false;
             OptionsChanged();

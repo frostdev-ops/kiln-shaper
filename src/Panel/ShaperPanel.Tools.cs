@@ -46,6 +46,7 @@ public sealed partial class ShaperPanel
                 ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs => pendingBrushDabs.Add(dabs))
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
             if (close) Close();
+            Signals.Raise(UiSignal.ToolArmed, Clock(), name);
             Message = draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
                 : ShaperLocale.Get("panel.messages.tool_armed", ShaperLocale.Key("confirm"));
             return true;

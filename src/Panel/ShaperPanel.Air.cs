@@ -16,6 +16,7 @@ public sealed partial class ShaperPanel
         {
             if (disposed) return;
             air = true; water = false; mix.Clear(); flyoutOpen = false;
+            Signals.Raise(Client.UiSignal.MaterialPicked, Clock(), "air");
             PatternColour = new Color(232, 140, 120, 180);
             OptionsChanged();
         }

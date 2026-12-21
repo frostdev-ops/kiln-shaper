@@ -38,6 +38,8 @@ public sealed partial class ShaperPanel : IShaperPanel
     void IShaperPanel.Apply() => Apply();
     public PanelState State { get; } = new();
     public JobView Job { get; } = new();
+    /// <summary>The moments the card, ring and tool strip animate from (preview ready, applied, refused, tool picked...).</summary>
+    internal UiSignals Signals { get; } = new();
     public string Message { get; private set; } = ShaperLocale.Get("panel.messages.start");
     public MaterialPicker Materials { get; private set; } = new([]);
     public PanelHistory History { get; } = new();
@@ -179,6 +181,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (id == 0) { Message = ShaperLocale.Get("panel.messages.no_server"); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
+            Signals.Raise(UiSignal.PreviewBuilding, Clock());
             previewSucceeded = surfaceReceived = historyPreview = false;
             Message = ShaperLocale.Get("panel.messages.preparing");
             return true;
@@ -269,8 +272,9 @@ public sealed partial class ShaperPanel : IShaperPanel
                 new(origin.X + ((long)b.X + b.SizeX) * cellSize, origin.Y + ((long)b.Y + b.SizeY) * cellSize, origin.Z + ((long)b.Z + b.SizeZ) * cellSize), PatternColour);
         }
         else if (!surfaceReceived && Marker is null && !historyPreview && SitePreview is null) return;
-        if (State.Ready(State.PreviewId))
-            Message = SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite ? blockedSite.Refusal
+        if (!State.Ready(State.PreviewId)) return;
+        Signals.Raise(UiSignal.PreviewReady, Clock());
+        Message = SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite ? blockedSite.Refusal
                 : SitePreview is { Ok: true } ? SiteConfirmationLabel() + " · " + ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
                 : historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
                 : ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
@@ -287,7 +291,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
         {
-            if (!r.Ok) { Drop(); Message = r.Text; return; }
+            if (!r.Ok) { Drop(); Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); return; }
             historyPreview = State.Draft?.Operation is "undo" or "redo" && r.Data.GetInt("steps") > 0 && r.Data.Has("to");
             if (historyPreview) previewBindings["to"] = r.Data.GetString("to");
             Marker = PreviewMarker.Read(r.Data);
@@ -301,6 +305,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (r.Id != applyId || applyId == 0) return;
         Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text;
         if (r.Ok && r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
+        Signals.Raise(r.Ok ? UiSignal.Applied : UiSignal.Refused, Clock(), r.Text);
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
@@ -318,8 +323,8 @@ public sealed partial class ShaperPanel : IShaperPanel
             return;
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
-        if (r.Id == State.PreviewId) { Drop(); Message = r.Text; }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text; }
+        if (r.Id == State.PreviewId) { Drop(); Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
