@@ -225,6 +225,25 @@ public sealed class ProtectScopeTests
     }
 
     [Fact]
+    public void An_admins_typed_command_is_told_about_dash_p_and_the_panel_about_its_switch()
+    {
+        Shaped();
+        Put(Altar, "Flame Altar", 200, 10, 100, measured: true);
+        Select(Root, LCurve());
+        var typed = pipe.Submit(new ShaperCaller(Root, "root", 0, FromCommand: true), new ShaperRequest(nextId++, "dig", null, new ShaperArgs(), RequestFlags.None))
+            .GetAwaiter().GetResult();
+        Assert.Equal(RefusalCode.Protected, typed.Code);
+        Assert.Contains("add -p to the command", typed.Text);
+        Assert.DoesNotContain(ShaperLocale.In("en", "panel.options.include_protected"), typed.Text);
+        var panel = Run(Root);
+        Assert.Contains(ShaperLocale.In("en", "panel.options.include_protected"), panel.Text);
+        Assert.DoesNotContain("-p", panel.Text);
+        // A non-admin is told to move the selection either way.
+        Select(Ada, LCurve());
+        Assert.Contains("move the selection", Run(Ada).Text);
+    }
+
+    [Fact]
     public void The_refusal_says_how_far_and_which_way_the_object_is()
     {
         Shaped();

@@ -57,7 +57,12 @@ public sealed partial class ShaperPanel
         PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.path_note"));
         if (Chip(ui, "curve.make_path", ShaperLocale.Get("panel.curve.make_path"), disabled: points == 0))
             Choose("fill", "fill.path");
-        // protect-scope (Wulfhram, 12-21): the curve itself has no "include protected" switch; tell admins where it is.
+        // protect-scope (Wulfhram, 12-21): the curve only marks where; say how to build the road or wall, with a button for it,
+        // and (admins) where the switch for Flame Altars and full chests is: on the card of the tool used, not here.
+        ui.SectionDivider(ShaperLocale.Get("panel.curve.build_heading"));
+        PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.build_note"));
+        if (Chip(ui, "curve.fill", ShaperLocale.Get("panel.curve.fill_it"), disabled: points == 0))
+            Choose("fill", "fill.set");
         if (session.Grant.Admin) PanelLayout.Note(ui, ShaperLocale.Get("panel.curve.protected_note"));
     }
 }

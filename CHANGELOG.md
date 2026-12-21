@@ -14,6 +14,9 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - The Area slice of the ring is now called MARK AREA. Its card is still called Area.
 - Round column is now called Cylinder everywhere, zones included.
 - Thanks to HadToRegister for the design and the Back button.
+- A curve or round area no longer refuses because a Flame Altar, a full chest or someone else's base sits near it but outside the area. Only what the change really reaches counts. When something is in the way, the message says how far and which way it is. Thanks to Wulfhram for the report.
+- For admins, that message now says how to change it anyway: in the panel, "Include protected objects in this change" under More options on the tool's card (it turns off after each change, and now says so); in a typed command, add -p.
+- The Curve card says how to build your road or wall and has a button to fill it. Thanks to Wulfhram.
 
 ## 1.6.1 — Bigger text in the tool ring
 

@@ -281,8 +281,9 @@ public sealed class RequestPipeline
                         var first = Nearest(prot, player);
                         string named = Located(first, player, language);
                         string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
+                        // protect-scope: a typed command is told about -p, the panel about its switch.
                         return No(RefusalCode.Protected, grant.Admin
-                            ? ShaperLocale.In(language, "errors.protected.in_the_way_admin", what)
+                            ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
                             : ShaperLocale.In(language, "errors.protected.in_the_way", what));
                     }
                 }
@@ -525,7 +526,7 @@ public sealed class RequestPipeline
         if (!double.IsFinite(metres)) return o.Name;
         if (metres < 2) return ShaperLocale.In(language, "errors.protected.here", o.Name);
         return ShaperLocale.In(language, "errors.protected.where", o.Name, Math.Round(metres),
-            ShaperLocale.In(language, "errors.protected.dir." + Compass(o.Position.X - at.X, o.Position.Z - at.Z)));
+            ShaperLocale.In(language, "errors.protected.dir." + Compass(o.Position.X - at.X, o.Position.Z - at.Z))); // text-keys: errors.protected.dir.*
     }
 
     private static double Flat(WorldPosition a, WorldPosition b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
