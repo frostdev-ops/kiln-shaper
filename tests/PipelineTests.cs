@@ -355,9 +355,10 @@ public sealed class PipelineTests
         _ = pipe.Submit(Caller(Ada), Req("fill"));
         pipe.Forget(Ada);
         Assert.True(seen.IsCancellationRequested);
-        Assert.Equal(["player:3"], world.Forgotten);
         Assert.False(pipe.TryGetState(Ada, out _));
+        // The history goes when the job has ended: until then a canceled move may still need it to put the build back.
         gate.SetResult(OperationOutcome.Done("late"));
+        Assert.Equal(["player:3"], world.Forgotten);
     }
 
     [Fact]

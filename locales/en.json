@@ -1301,7 +1301,7 @@
     "something_went_wrong": "Something went wrong. The server's log has the details.",
     // {0} the action's name (ops.*.name)
     "action_failed": "{0} failed. The server's log has the details.",
-    "water_still_finishing": "A previous water change is still finishing. Try again in a moment.",
+    "edit_still_finishing": "An earlier change is still finishing. Try again in a moment.",
     // {0} the word the player typed; /sh help is a command: keep it
     "unknown_action": "There's no Shaper action called \"{0}\". Try /sh help.",
     // {0} the action's name (ops.*.name), {1} its panel tab (errors.tabs.*)

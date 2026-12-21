@@ -32,8 +32,11 @@ public interface IShaperReplies
 public sealed class RequestPipeline
 {
     private readonly Dictionary<uint, PlayerShaperState> states = [];
-    // Do not lend a departed actor id to another request while an old composed edit can still commit into its history.
+    // Players who left while an edit, undo or redo of theirs still ran: it can still commit into the history of their entity
+    // id, which the next player gets, or put itself back from it. That id's requests wait until it ended and its history was
+    // dropped (Run).
     private readonly Dictionary<uint, PlayerShaperState> retiring = [];
+    private int session; // grows when the server stops: what still ends then belongs to no world's kept-area list
     private readonly Dictionary<uint, AutomaticPreviewQueue> automaticPreviews = [];
     private readonly IShaperReplies replies;
     private readonly Func<long> clockMs;
@@ -138,7 +141,7 @@ public sealed class RequestPipeline
         if (retiring.TryGetValue(player.Value, out var leaving))
         {
             string said = TryGetState(player, out var joined) ? joined.Language ?? ShaperLocale.English : leaving.Language ?? ShaperLocale.English;
-            return No(RefusalCode.Busy, ShaperLocale.In(said, "errors.water_still_finishing"));
+            return No(RefusalCode.Busy, ShaperLocale.In(said, "errors.edit_still_finishing"));
         }
         var state = StateOf(player);
         string language = state.Language ?? ShaperLocale.English;
@@ -345,16 +348,24 @@ public sealed class RequestPipeline
             warming.Cancel.Dispose();
             return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(state.Language, "errors.canceled_nothing_changed"));
         }
-        return await then();
+        // Submit's own catch is long gone here: a check that throws must still answer the player.
+        try { return await then(); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            warming.Cancel.Dispose();
+            Services.Log($"Shaper request '{warming.Op}' from player {player.Value} failed: {e}");
+            return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(state.Language, "errors.something_went_wrong"));
+        }
     }
 
     private async Task<OperationOutcome> Run(IShaperOperation op, OperationContext ctx, PlayerShaperState state,
         CancellationTokenSource cts, bool holdsJob, OperationFootprint footprint, List<CellBox> baseAreas, ShaperCaller caller)
     {
         uint revision = state.Revision;
-        var job = holdsJob ? new ActiveJob(ctx.Request.Id, op.Id, cts)
-        { BrushStroke = BrushStrokeHistory.StrokeOf(ctx.Request) } : null;
-        if (job is not null) state.Job = job;
+        int startedIn = session;
+        var job = new ActiveJob(ctx.Request.Id, op.Id, cts) { BrushStroke = holdsJob ? BrushStrokeHistory.StrokeOf(ctx.Request) : 0 };
+        if (holdsJob) state.Job = job;
+        else state.Reading.Add(job);
         OperationOutcome outcome;
         try { outcome = await op.RunAsync(ctx); }
         catch (OperationCanceledException) { FinishBrushQuietly(state); outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.canceled")); }
@@ -366,13 +377,14 @@ public sealed class RequestPipeline
         }
         finally
         {
-            if (job is not null && ReferenceEquals(state.Job, job)) state.Job = null;
-            if (job is { BrushReleased: true }) FinishBrushQuietly(state);
+            if (ReferenceEquals(state.Job, job)) state.Job = null;
+            state.Reading.Remove(job);
+            if (job.BrushReleased) FinishBrushQuietly(state);
             cts.Dispose();
-            if (retiring.TryGetValue(caller.Player.Value, out var old) && ReferenceEquals(old, state))
+            if (state.Job is null && retiring.TryGetValue(caller.Player.Value, out var old) && ReferenceEquals(old, state))
             {
-                // Forget ran before Water.Run's pending lease could finish. Drop that final commit too, before the
-                // actor id can edit again (or a later player could inherit this water in their undo history).
+                // Its player left before this edit ended (a put-back waiting its turn, a water lease, an undo under way). Now
+                // it is over: drop their history, before the actor id can edit again (or a later player could undo it as theirs).
                 if (state.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(state.HistoryOwner);
                 retiring.Remove(caller.Player.Value);
             }
@@ -383,19 +395,21 @@ public sealed class RequestPipeline
             Services.Log($"Shaper {op.Id}: {tooMany.Count} result fields (at most {ShaperProtocol.MaxArgs}); sent without them.");
             outcome = outcome with { Data = null };
         }
-        if (outcome.Ok && holdsJob && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
+        if (outcome.Ok && holdsJob && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
             Services.Kept.Record(box, caller.SteamId, baseAreas);
         // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
         if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());
         return outcome;
     }
 
-    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs).</summary>
+    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: their edit, else a request
+    /// getting ready, else the newest copy, save or preview).</summary>
     public bool Cancel(EntityId player, uint id)
     {
         if (!states.TryGetValue(player.Value, out var s)) return false;
         var job = s.Job is { } running && (id == 0 || running.RequestId == id) ? running
-            : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming : null;
+            : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming
+            : s.Reading.LastOrDefault(r => id == 0 || r.RequestId == id);
         if (job is null)
         {
             if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return false;
@@ -417,28 +431,33 @@ public sealed class RequestPipeline
         catch (AggregateException e) { Services.Log($"Shaper: canceling a request: {e.InnerException?.Message ?? e.Message}"); }
     }
 
+    private void CancelAll(PlayerShaperState s)
+    {
+        CancelQuietly(s.Job);
+        CancelQuietly(s.WarmingUp);
+        foreach (var reading in s.Reading.ToArray()) CancelQuietly(reading);
+        FinishBrushQuietly(s);
+    }
+
     /// <summary>A player left: cancel their job, drop their history (their entity id goes to the next player) and state.</summary>
     public void Forget(EntityId player)
     {
         if (automaticPreviews.Remove(player.Value, out var previews)) previews.Dispose();
         if (!states.Remove(player.Value, out var s)) return;
-        if (s.Job is { HistoryPending: true }) retiring[player.Value] = s;
-        CancelQuietly(s.Job);
-        CancelQuietly(s.WarmingUp);
-        FinishBrushQuietly(s);
-        if (s.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(s.HistoryOwner);
+        CancelAll(s);
+        // Still running after the cancel: a cut or move may be waiting for its turn to put the build back, which needs its
+        // history entry. Run drops the history when it ends.
+        if (s.Job is not null) retiring[player.Value] = s;
+        else if (s.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(s.HistoryOwner);
     }
 
     /// <summary>The server stops: cancel every job, drop every state.</summary>
     public void Clear()
     {
-        foreach (var s in states.Values)
-        {
-            CancelQuietly(s.Job);
-            CancelQuietly(s.WarmingUp);
-            FinishBrushQuietly(s);
-        }
+        session++;
+        foreach (var s in states.Values.ToArray()) CancelAll(s);
         states.Clear();
+        retiring.Clear(); // Kiln drops every history with the world; the next world's players wait for nothing
         foreach (var previews in automaticPreviews.Values) previews.Dispose();
         automaticPreviews.Clear();
     }

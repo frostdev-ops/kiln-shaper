@@ -42,7 +42,8 @@ public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSourc
     // A release can arrive while a dab is still reading/planning, before it has borrowed an edit group.
     internal long BrushStroke { get; init; }
     internal bool BrushReleased { get; set; }
-    // A composed edit can still hold a water lease after cancellation; its history must be forgotten after it closes.
+    // Set by the water replace, whose edit can still hold a water lease after a cancel. The pipeline treats every job that
+    // is still running when its player leaves that way (RequestPipeline.Forget), so nothing reads this any more.
     internal bool HistoryPending { get; set; }
 }
 
@@ -100,6 +101,10 @@ public sealed class PlayerShaperState
     /// <summary>perf-mod: a request still in its warm-up (<see cref="Operations.IShaperWarmUp"/>, reading before its
     /// checks), so a cancel, leaving or a stopping server reaches it too.</summary>
     public ActiveJob? WarmingUp { get; set; }
+
+    /// <summary>Requests that run without holding the edit slot (a copy, a Blueprint save, a preview), oldest first, so a
+    /// cancel, leaving or a stopping server reaches them too.</summary>
+    internal List<ActiveJob> Reading { get; } = [];
 
     /// <summary>One of Shaper's items is being given to the player now (s3-brush: two quick <c>//brush</c> give one brush).</summary>
     public bool GivingItem { get; set; }

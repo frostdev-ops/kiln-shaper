@@ -262,6 +262,125 @@ public sealed class PipelineStateTests
     private Task<OperationOutcome> Send(string op, uint id = 1) =>
         pipe.Submit(new ShaperCaller(Ada, "Ada"), new ShaperRequest(id, op, null, new ShaperArgs(), RequestFlags.None));
 
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(5u)]
+    public void Cancel_reaches_a_running_copy(uint id)
+    {
+        var (_, gate, seen) = Waiting("bigcopy", OperationTraits.Read | OperationTraits.NeedsSelection);
+        _ = Send("bigcopy", 5);
+        Assert.False(pipe.Cancel(Ada, 6));
+        Assert.True(pipe.Cancel(Ada, id));
+        Assert.True(Assert.Single(seen).IsCancellationRequested);
+        gate.SetCanceled();
+        Assert.False(pipe.Cancel(Ada, 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_running_copy_stops_when_the_player_leaves_or_the_server_stops(bool stopping)
+    {
+        var (_, _, seen) = Waiting("bigcopy", OperationTraits.Read | OperationTraits.NeedsSelection);
+        _ = Send("bigcopy");
+        if (stopping) pipe.Clear(); else pipe.Forget(Ada);
+        Assert.True(Assert.Single(seen).IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task An_edit_that_ends_after_its_player_left_leaves_no_history_to_the_next_one()
+    {
+        var (_, gate, _) = Waiting("slowedit", Fill);
+        var running = Send("slowedit");
+        pipe.Forget(Ada);
+        // The next player with this entity id waits until the old edit's last commit is dropped.
+        var busy = await Send("slowedit");
+        Assert.Equal(RefusalCode.Busy, busy.Code);
+        Assert.DoesNotContain("water", busy.Text);
+        gate.SetResult(OperationOutcome.Done("late", 1, 9));
+        await running;
+        Assert.Equal(["player:3"], world.Forgotten);
+        Assert.NotEqual(RefusalCode.Busy, (await Send("slowedit")).Code);
+    }
+
+    [Fact]
+    public async Task A_move_whose_player_left_is_put_back_before_their_history_goes()
+    {
+        var (op, gate, _) = Waiting("move", Fill);
+        var others = new TaskCompletionSource(); // another player's undo holds Kiln's queue
+        world.HistoryTurn = others.Task;
+        HistoryStep? back = null;
+        op.Body = async c =>
+        {
+            Task<HistoryStep?>? putBack = null;
+            using var onCancel = c.Cancel.Register(() => putBack = world.UndoEntry(77));
+            await gate.Task;
+            back = await putBack!;
+            return OperationOutcome.Refused(RefusalCode.Failed, "put back");
+        };
+        var running = Send("move");
+        pipe.Forget(Ada);
+        gate.SetResult(OperationOutcome.Done(""));
+        Assert.Empty(world.Forgotten);
+        others.SetResult();
+        await running;
+        Assert.NotNull(back);
+        Assert.Equal(["player:3"], world.Forgotten);
+    }
+
+    [Fact]
+    public async Task A_copy_that_ends_first_does_not_let_the_next_player_in_early()
+    {
+        var (_, copy, _) = Waiting("bigcopy", OperationTraits.Read | OperationTraits.NeedsSelection);
+        var (_, edit, _) = Waiting("slowedit", Fill);
+        var reading = Send("bigcopy", 1);
+        var editing = Send("slowedit", 2);
+        pipe.Forget(Ada);
+        copy.SetCanceled();
+        await reading;
+        Assert.Equal(RefusalCode.Busy, (await Send("slowedit", 3)).Code);
+        edit.SetResult(OperationOutcome.Done("late", 1, 9));
+        await editing;
+        Assert.NotEqual(RefusalCode.Busy, (await Send("slowedit", 4)).Code);
+    }
+
+    private sealed class SlowThenBroken : ShaperOperation, IShaperWarmUp
+    {
+        public readonly TaskCompletionSource Ready = new();
+        public override string Id => "slowbroken";
+        public override string DisplayName => "Slow and broken";
+        public override ShaperTabs Tab => ShaperTabs.Shape;
+        public override OperationTraits Traits => Fill;
+        public override string Usage => Id;
+        public Task? WarmUp(OperationContext context) => Ready.Task;
+        public override OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal) => throw new FormatException("broken");
+        public override Task<OperationOutcome> RunAsync(OperationContext context) => throw new InvalidOperationException("never runs");
+    }
+
+    [Fact]
+    public async Task A_check_that_throws_after_the_warm_up_still_answers_the_player()
+    {
+        var op = new SlowThenBroken();
+        registry.Register(op);
+        pipe.StateOf(Ada).SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 2, 2, 2)));
+        var running = Send("slowbroken");
+        op.Ready.SetResult();
+        var outcome = await running;
+        Assert.Equal(RefusalCode.Failed, outcome.Code);
+        Assert.Contains("Something went wrong", outcome.Text);
+    }
+
+    [Fact]
+    public async Task A_new_world_never_waits_for_an_edit_of_the_last_one()
+    {
+        Waiting("slowedit", Fill);
+        _ = Send("slowedit");
+        pipe.Forget(Ada);
+        pipe.Clear();
+        registry.Register(new TestOp("quick", OperationTraits.Free));
+        Assert.True((await Send("quick")).Ok);
+    }
+
     [Fact]
     public async Task A_changed_history_depth_counts_from_the_next_edit()
     {

@@ -277,13 +277,14 @@ public sealed class FakeWorld : IShaperWorld
     public bool UndoEntryCompletes { get; set; } = true;
     /// <summary>Commits each new group refuses before one works (a commit off the tick, say).</summary>
     public int FailCommits { get; set; }
-    public Task<HistoryStep?> UndoEntry(long journalId)
+    public async Task<HistoryStep?> UndoEntry(long journalId)
     {
         UndoneEntries.Add(journalId);
+        if (HistoryTurn is { } turn) await turn; // Kiln's one queue for every undo
         // As Kiln.Build: an entry the owner's history no longer holds (ForgetHistory drops them all) isn't found.
-        if (Forgotten.Count > 0) return Task.FromResult<HistoryStep?>(null);
-        if (CellHistory is { } history) return Task.FromResult(history.Reverse("", journalId: journalId));
-        return Task.FromResult<HistoryStep?>(new HistoryStep(journalId, "", 0, 0, UndoEntryCompletes, UndoEntryCompletes ? "" : "Some cells changed."));
+        if (Forgotten.Count > 0) return null;
+        if (CellHistory is { } history) return history.Reverse("", journalId: journalId);
+        return new HistoryStep(journalId, "", 0, 0, UndoEntryCompletes, UndoEntryCompletes ? "" : "Some cells changed.");
     }
     public async Task<HistoryStep?> Redo(string owner)
     {

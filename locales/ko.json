@@ -1101,7 +1101,7 @@
     "canceled": "취소했습니다.",
     "something_went_wrong": "문제가 발생했습니다. 자세한 내용은 서버 로그에 있습니다.",
     "action_failed": "{0}에 실패했습니다. 자세한 내용은 서버 로그에 있습니다.",
-    "water_still_finishing": "이전 물 변경이 아직 끝나지 않았습니다. 잠시 후 다시 시도하세요.",
+    "edit_still_finishing": "이전 변경이 아직 끝나지 않았습니다. 잠시 후 다시 시도하세요.",
     "unknown_action": "\"{0}\"(이)라는 셰이퍼 동작은 없습니다. /sh help를 입력해 보세요.",
     "tab_not_allowed": "소속 그룹은 {0}({1} 탭)을(를) 사용할 수 없습니다.",
     "no_permission": "{0}을(를) 사용할 권한이 없습니다.",
