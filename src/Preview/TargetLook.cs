@@ -75,6 +75,11 @@ internal static class TargetLook
     /// <summary>The ghost box from a corner to the aim: thickness, and how fast its far side follows the aim.</summary>
     public const float GhostLine = 1.6f;
     public const double GhostFollowTauMs = 45;
+    /// <summary>A shape's ghost (sphere, ellipsoid, cylinder): its faint box and its upright rings or sides, as shares of the
+    /// ghost's alpha.</summary>
+    public const float ShapeBoxShare = .35f, ShapeSideShare = .6f;
+    /// <summary>The outline ghost: its points (pixels) and the closing side back to the first point (share of alpha).</summary>
+    public const float OutlinePoint = 6f, ClosingShare = .5f;
     /// <summary>A corner just set: its ripple's time, how far it grows (cells), and the marker's pop.</summary>
     public const long CornerPulseMs = 480;
     public const double CornerPulseCells = 2.5;

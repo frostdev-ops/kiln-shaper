@@ -127,11 +127,12 @@ public static class ShaperHud
     /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
     public static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
         double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false,
-        string? areaTool = null) =>
-        ModeRow(selection, temporary, connected, canUse, grid, airMetres, tool, esc, picking, pickerHeld, confirm, areaTool, ShortcutMap.Default);
+        string? areaTool = null, Selections.AreaForm area = Selections.AreaForm.Box) =>
+        ModeRow(selection, temporary, connected, canUse, grid, airMetres, tool, esc, picking, pickerHeld, confirm, areaTool, ShortcutMap.Default, area);
 
     internal static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
-        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking, bool pickerHeld, bool confirm, string? areaTool, ShortcutMap keys)
+        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking, bool pickerHeld, bool confirm, string? areaTool, ShortcutMap keys,
+        Selections.AreaForm area = Selections.AreaForm.Box)
     {
         if (picking)
         {
@@ -149,8 +150,10 @@ public static class ShaperHud
         else if (tool is not null) hints.Add(ShaperHint.Left(tool.RepeatPerSecond > 0 ? ShaperLocale.Get("hints.shape") : ShaperLocale.Get("hints.place")));
         else
         {
-            hints.Add(ShaperHint.Left(ShaperLocale.Get("hints.corner1")));
-            hints.Add(ShaperHint.Right(ShaperLocale.Get("hints.corner2")));
+            // the two clicks for the chosen shape: corner 1 and 2, or a sphere's centre and edge
+            var (left, right) = Selections.AreaGuide.Corners(area);
+            hints.Add(ShaperHint.Left(left));
+            hints.Add(ShaperHint.Right(right));
         }
         for (int i = hints.Count - 1; i >= 0; i--)
         {
@@ -164,7 +167,7 @@ public static class ShaperHud
         if (confirm && !keys["confirm"].IsNone) hints.Add(ShaperHint.Press(keys.Label("confirm"), ShaperLocale.Get("hints.make_change")));
         if (ShaperEscape.Short(esc) is { } next && !keys["back"].IsNone) hints.Add(ShaperHint.Press(keys.Label("back", "Esc"), next));
         string what = selection.Selection is { } w
-            ? ShaperLocale.Get("hints.status.size", SelectionFactory.ShapeName(w.Shape), w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ)
+            ? ShaperLocale.Get("hints.status.size", Selections.AreaGuide.Label(Selections.AreaGuide.ShapeOf(w)), w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ)
             : selection.Pos1 is not null || selection.Pos2 is not null ? ShaperLocale.Get("hints.status.one_corner") : ShaperLocale.Get("hints.status.nothing");
         if ((tool?.Name ?? areaTool) is { } name) what = name + " · " + what;
         if (airMetres is { } a) what += " · " + ShaperLocale.Get("hints.status.aim", a);

@@ -22,6 +22,8 @@ internal enum AimToolKind
     Props,
     /// <summary>The curve tool (its swept path is drawn as it goes).</summary>
     Curve,
+    /// <summary>The outline tool: clicks add outline points.</summary>
+    Outline,
     /// <summary>Any other armed tool.</summary>
     Other,
 }
@@ -33,8 +35,11 @@ internal enum AimMarker
     None,
     /// <summary>A small aim dot on the aimed cell (corners before the first one, with a faint cell outline).</summary>
     AimDot,
-    /// <summary>A live box from the corner already set to the aim, with its size.</summary>
+    /// <summary>A live ghost of the chosen shape (box, sphere, ellipsoid, cylinder) from the corner already set to the aim,
+    /// with its size or radius (<see cref="AreaGhost"/>).</summary>
     CornerGhost,
+    /// <summary>The outline being drawn: its points, its sides, the side to the aim and the closing side back to the first.</summary>
+    OutlineGhost,
     /// <summary>The brush's footprint ring on the surface at its size, with its strength ring.</summary>
     BrushFootprint,
     /// <summary>The aimed tool's footprint, gliding after the aim and snapped to the grid.</summary>
@@ -176,7 +181,13 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
 }
 
 /// <summary>Everything the aim drawing needs to know about the tool in use, from one client tick.</summary>
-internal readonly record struct AimToolState(AimToolKind Kind, BrushLook? Brush = null, AimShape? Shape = null)
+/// <param name="Kind">What has the clicks.</param>
+/// <param name="Brush">A brush's look.</param>
+/// <param name="Shape">An aimed tool's footprint rule.</param>
+/// <param name="Area">The shape the corners make (corners only).</param>
+/// <param name="Points">The outline being drawn (outline tool only; the client's snapshot, never changed in place).</param>
+internal readonly record struct AimToolState(AimToolKind Kind, BrushLook? Brush = null, AimShape? Shape = null,
+    Selections.AreaForm Area = Selections.AreaForm.Box, CellPos[]? Points = null)
 {
     public static AimToolState ForBrush(BrushLook brush) => new(AimToolKind.Brush, Brush: brush);
 
@@ -210,6 +221,7 @@ internal static class AimRules
     {
         IAimLookTool look => look.AimLook.Kind,
         Selections.CurveTool => AimToolKind.Curve,
+        Selections.OutlineTool => AimToolKind.Outline,
         Props.PropsPlacementTool => AimToolKind.Props,
         _ => AimToolKind.Other,
     };
@@ -235,6 +247,7 @@ internal static class AimRules
             AimToolKind.Brush => AimMarker.BrushFootprint,
             AimToolKind.Aimed => AimMarker.AimedGhost,
             AimToolKind.Corners => oneCorner ? AimMarker.CornerGhost : AimMarker.AimDot,
+            AimToolKind.Outline => AimMarker.OutlineGhost,
             _ => AimMarker.ToolDot,
         };
     }
@@ -244,6 +257,63 @@ internal static class AimRules
 
     /// <summary>Exactly one of the corners is set.</summary>
     public static bool OneCorner(ShaperSelectionState s) => (s.Pos1 is null) != (s.Pos2 is null);
+}
+
+/// <summary>What the corner ghost draws (<see cref="AreaGhost"/>).</summary>
+internal enum GhostShape { Box, Sphere, Ellipsoid, Cylinder }
+
+/// <summary>The corner ghost of a chosen shape, pure: what the next corner click at the aim would make.</summary>
+/// <param name="Shape">How it draws.</param>
+/// <param name="Box">The cells it spans (a sphere: its cube).</param>
+/// <param name="Centre">A sphere's centre cell.</param>
+/// <param name="Radius">A sphere's radius in cells (<see cref="Selections.AreaShapes.Radius"/>).</param>
+internal readonly record struct AreaGhost(GhostShape Shape, CellBox Box, CellPos Centre = default, double Radius = 0)
+{
+    /// <summary>The ghost with one corner set and the aim at <paramref name="aim"/>: a sphere around corner 1 (its centre)
+    /// through the aim, or around the aim through corner 2 when only that one is set; the box, ellipsoid or cylinder between the
+    /// corner and the aim. Null with no corner, or past the world's cell range.</summary>
+    public static AreaGhost? Of(Selections.AreaForm area, CellPos? pos1, CellPos? pos2, CellPos aim)
+    {
+        try
+        {
+            if (area == Selections.AreaForm.Sphere)
+            {
+                if (pos1 is null && pos2 is null) return null;
+                var centre = pos1 ?? aim;
+                var edge = pos1 is null ? pos2!.Value : aim;
+                double r = Selections.AreaShapes.Radius(centre, edge);
+                return new AreaGhost(GhostShape.Sphere, Selections.AreaShapes.SphereWire(centre, r).Bounds, centre, r);
+            }
+            if ((pos1 ?? pos2) is not { } corner) return null;
+            var box = CellBox.FromCorners(corner, aim);
+            _ = (checked(box.X + box.SizeX), checked(box.Y + box.SizeY), checked(box.Z + box.SizeZ));
+            var shape = area switch
+            {
+                Selections.AreaForm.Ellipsoid => GhostShape.Ellipsoid,
+                Selections.AreaForm.Cylinder => GhostShape.Cylinder,
+                _ => GhostShape.Box,
+            };
+            return new AreaGhost(shape, box);
+        }
+        catch (OverflowException) { return null; }
+    }
+
+    /// <summary>The cells an outline would span with the next point at <paramref name="aim"/> (its size label).</summary>
+    public static CellBox OutlineBounds(CellPos[] points, CellPos aim)
+    {
+        int minX = aim.X, minY = aim.Y, minZ = aim.Z, maxX = aim.X, maxY = aim.Y, maxZ = aim.Z;
+        foreach (var p in points)
+        {
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+            minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z);
+        }
+        return new CellBox(minX, minY, minZ, (int)Math.Min(int.MaxValue, (long)maxX - minX + 1), (int)Math.Min(int.MaxValue, (long)maxY - minY + 1),
+            (int)Math.Min(int.MaxValue, (long)maxZ - minZ + 1));
+    }
+
+    /// <summary>Whether the outline ghost closes back to the first point (two points or more, so the aim makes a third).</summary>
+    public static bool OutlineCloses(int points) => points >= 2;
 }
 
 /// <summary>Where a brush footprint sits for a target, pure.</summary>

@@ -25,13 +25,15 @@ internal readonly record struct AimFrame(long Now, ShaperGrid Grid, ShaperTarget
 /// eyedropper) and the crosshair ring, with time-based motion. Render thread only: all its state is its own.</summary>
 internal sealed class AimDrawer
 {
-    private readonly EasedNumber ringRadius = new(), crossRadius = new();
+    private readonly EasedNumber ringRadius = new(), crossRadius = new(), sphereRadius = new();
     private readonly EasedBox brushCentre = new(), aimedGhost = new(), cornerGhost = new();
     private BrushLook? lastBrush;
     private long sizeChangedAt;
     private string? sizeLabel;
     private (int X, int Y, int Z) labelSize;
     private string? boxLabel;
+    private double radiusShown = double.NaN;
+    private string? radiusLabel;
     private readonly EasedColour crossColour = new(TargetLook.Ember);
 
     /// <summary>When the corners and the selection last changed (their pulses and the sweep).</summary>
@@ -45,13 +47,14 @@ internal sealed class AimDrawer
         else lastBrush = null;
         if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); ringRadius.Reset(); }
         if (marker != AimMarker.AimedGhost) aimedGhost.Reset();
-        if (marker != AimMarker.CornerGhost) cornerGhost.Reset();
+        if (marker != AimMarker.CornerGhost) { cornerGhost.Reset(); sphereRadius.Reset(); }
         if (f.Target is not { } t) return;
         switch (marker)
         {
             case AimMarker.BrushFootprint when f.Tool.Brush is { } b: Brush(w, f, t, b); break;
             case AimMarker.AimedGhost: Aimed(w, f, t); break;
             case AimMarker.CornerGhost: Corner(w, f, t); break;
+            case AimMarker.OutlineGhost: Outline(w, f, t); break;
             case AimMarker.AimDot: AimDot(w, f.Grid, t.Cell, f.Now, outline: true); break;
             case AimMarker.ToolDot: w.Marker(f.Grid.CenterOf(t.Cell), TargetLook.Cream, TargetLook.AimDot - 1, MarkerShape.Circle); break;
             case AimMarker.SampleReticle:
@@ -187,13 +190,156 @@ internal sealed class AimDrawer
     private void Corner(WorldDraw w, in AimFrame f, ShaperTarget t)
     {
         var g = f.Grid;
-        var corner = f.Selection.Pos1 ?? f.Selection.Pos2;
-        if (corner is not { } first) { AimDot(w, g, t.Cell, f.Now, outline: true); return; }
-        var box = CellBox.FromCorners(first, t.Cell);
+        if (AreaGhost.Of(f.Tool.Area, f.Selection.Pos1, f.Selection.Pos2, t.Cell) is not { } ghost)
+        {
+            AimDot(w, g, t.Cell, f.Now, outline: true);
+            return;
+        }
+        if (ghost.Shape == GhostShape.Sphere)
+        {
+            SphereGhost(w, f, t, ghost);
+            return;
+        }
+        var box = ghost.Box;
         var (min, max) = g.Corners(box);
         // The far side glides after the aim; the corner already set stays put (it is a cell the player chose).
         var eased = cornerGhost.Update(min, max, f.Now, TargetLook.GhostFollowTauMs);
-        w.Box(eased.Min, eased.Max, TargetLook.CornerGhost, TargetLook.GhostLine);
+        if (ghost.Shape == GhostShape.Box) w.Box(eased.Min, eased.Max, TargetLook.CornerGhost, TargetLook.GhostLine);
+        else
+        {
+            // The shape itself, inside a faint box of the cells it spans.
+            w.Box(eased.Min, eased.Max, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeBoxShare), TargetLook.AimCellLine);
+            Shape(w, ghost.Shape == GhostShape.Cylinder, eased.Min, eased.Max, TargetLook.CornerGhost, TargetLook.GhostLine);
+        }
+        w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Cream);
+        AimDot(w, g, t.Cell, f.Now, outline: false);
+    }
+
+    // A sphere around its centre through the aim: three rings, the radius as a line to the aim, and its length.
+    private void SphereGhost(WorldDraw w, in AimFrame f, ShaperTarget t, AreaGhost ghost)
+    {
+        var g = f.Grid;
+        var c = g.CenterOf(ghost.Centre);
+        // A cell's centre to the edge cell's centre, plus the half cell the edge cell reaches past it.
+        double r = sphereRadius.Update((ghost.Radius + .5) * g.CellSize, f.Now, TargetLook.GhostFollowTauMs);
+        int segments = BrushFootprint.Segments(r);
+        Ring(w, c, r, 0, r, TargetLook.CornerGhost, TargetLook.GhostLine, segments);
+        Ring(w, c, r, r, 0, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeSideShare), TargetLook.AimCellLine, segments);
+        Ring(w, c, 0, r, r, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ShapeSideShare), TargetLook.AimCellLine, segments);
+        // Corner 2 set first: the aim is the centre and corner 2 the edge.
+        var edge = g.CenterOf(f.Selection.Pos1 is null && f.Selection.Pos2 is { } p2 ? p2 : t.Cell);
+        w.Line(c, edge, TargetLook.Gold, TargetLook.AimCellLine);
+        w.Marker(c, TargetLook.Success, TargetLook.AimDot, MarkerShape.Diamond);
+        w.Label(new WorldPosition(c.X, c.Y + r, c.Z), RadiusLabel(ghost.Radius, g.CellSize), TargetLook.Cream);
+        AimDot(w, g, t.Cell, f.Now, outline: false);
+    }
+
+    /// <summary>A held ellipsoid, cylinder or outline selection's own shape (the box draws as before): rings for an ellipsoid,
+    /// top and bottom rings with four sides for a cylinder, the outline at the bottom and the top with its corners joined for an
+    /// outline. No allocations: the render thread draws it every frame.</summary>
+    public static void DrawShape(WorldDraw w, ShaperGrid g, SelectionWire wire, Color colour, float thickness)
+    {
+        var (min, max) = g.Corners(wire.Bounds);
+        switch (wire.Shape)
+        {
+            case SelectionShape.Ellipsoid:
+                Shape(w, cylinder: false, min, max, colour, thickness);
+                break;
+            case SelectionShape.Cylinder:
+                Shape(w, cylinder: true, min, max, colour, thickness);
+                break;
+            case SelectionShape.PolygonPrism when wire.Polygon.Count >= 2:
+            {
+                var poly = wire.Polygon;
+                var last = poly[^1];
+                for (int i = 0; i < poly.Count; i++)
+                {
+                    var (x, z) = poly[i];
+                    var a = g.CenterOf(new CellPos(last.X, wire.Bounds.Y, last.Z));
+                    var b = g.CenterOf(new CellPos(x, wire.Bounds.Y, z));
+                    w.Line(new WorldPosition(a.X, min.Y, a.Z), new WorldPosition(b.X, min.Y, b.Z), colour, thickness);
+                    w.Line(new WorldPosition(a.X, max.Y, a.Z), new WorldPosition(b.X, max.Y, b.Z), colour, thickness);
+                    w.Line(new WorldPosition(b.X, min.Y, b.Z), new WorldPosition(b.X, max.Y, b.Z), colour, thickness * .6f);
+                    last = (x, z);
+                }
+                break;
+            }
+        }
+    }
+
+    // An ellipsoid's three rings, or a cylinder's top and bottom rings with four sides, filling a box.
+    private static void Shape(WorldDraw w, bool cylinder, WorldPosition min, WorldPosition max, Color colour, float thickness)
+    {
+        var c = new WorldPosition((min.X + max.X) / 2, (min.Y + max.Y) / 2, (min.Z + max.Z) / 2);
+        double rx = (max.X - min.X) / 2, ry = (max.Y - min.Y) / 2, rz = (max.Z - min.Z) / 2;
+        int segments = BrushFootprint.Segments(Math.Max(rx, rz));
+        if (cylinder)
+        {
+            Ring(w, new WorldPosition(c.X, min.Y, c.Z), rx, 0, rz, colour, thickness, segments);
+            Ring(w, new WorldPosition(c.X, max.Y, c.Z), rx, 0, rz, colour, thickness, segments);
+            var side = TargetLook.Fade(colour, TargetLook.ShapeSideShare);
+            w.Line(new WorldPosition(min.X, min.Y, c.Z), new WorldPosition(min.X, max.Y, c.Z), side, thickness);
+            w.Line(new WorldPosition(max.X, min.Y, c.Z), new WorldPosition(max.X, max.Y, c.Z), side, thickness);
+            w.Line(new WorldPosition(c.X, min.Y, min.Z), new WorldPosition(c.X, max.Y, min.Z), side, thickness);
+            w.Line(new WorldPosition(c.X, min.Y, max.Z), new WorldPosition(c.X, max.Y, max.Z), side, thickness);
+            return;
+        }
+        Ring(w, c, rx, 0, rz, colour, thickness, segments);
+        var faint = TargetLook.Fade(colour, TargetLook.ShapeSideShare);
+        Ring(w, c, rx, ry, 0, faint, thickness * .7f, segments);
+        Ring(w, c, 0, ry, rz, faint, thickness * .7f, segments);
+    }
+
+    /// <summary>An ellipse around <paramref name="c"/> in the plane of the two non-zero radii (x and z: level; x and y, or z and
+    /// y: upright). Line by line, nothing kept.</summary>
+    private static void Ring(WorldDraw w, WorldPosition c, double rx, double ry, double rz, Color colour, float thickness, int segments)
+    {
+        bool level = ry == 0;
+        double a = level ? rx : rx != 0 ? rx : rz, b = level ? rz : ry;
+        WorldPosition At(double t)
+        {
+            double u = Math.Cos(t) * a, v = Math.Sin(t) * b;
+            return level ? new WorldPosition(c.X + u, c.Y, c.Z + v)
+                : rx != 0 ? new WorldPosition(c.X + u, c.Y + v, c.Z) : new WorldPosition(c.X, c.Y + v, c.Z + u);
+        }
+        var prev = At(0);
+        for (int i = 1; i <= segments; i++)
+        {
+            var next = At(i * Math.Tau / segments);
+            w.Line(prev, next, colour, thickness);
+            prev = next;
+        }
+    }
+
+    // ---- outlines ----
+
+    // The outline being drawn: its points (the first green), its sides, the side to the aim and the closing side back.
+    private void Outline(WorldDraw w, in AimFrame f, ShaperTarget t)
+    {
+        var g = f.Grid;
+        var points = f.Tool.Points ?? [];
+        var aim = g.CenterOf(t.Cell);
+        if (points.Length == 0)
+        {
+            AimDot(w, g, t.Cell, f.Now, outline: true);
+            return;
+        }
+        var prev = g.CenterOf(points[0]);
+        var first = prev;
+        for (int i = 1; i < points.Length; i++)
+        {
+            var next = g.CenterOf(points[i]);
+            w.Line(prev, next, TargetLook.Gold, TargetLook.GhostLine);
+            prev = next;
+        }
+        w.Line(prev, aim, TargetLook.CornerGhost, TargetLook.GhostLine);
+        if (AreaGhost.OutlineCloses(points.Length))
+            w.Line(aim, first, TargetLook.Fade(TargetLook.CornerGhost, TargetLook.ClosingShare), TargetLook.AimCellLine);
+        for (int i = 0; i < points.Length; i++)
+            w.Marker(g.CenterOf(points[i]), i == 0 ? TargetLook.Success : TargetLook.Cream, TargetLook.OutlinePoint,
+                i == 0 ? MarkerShape.Diamond : MarkerShape.Circle);
+        var box = AreaGhost.OutlineBounds(points, t.Cell);
+        var (min, max) = g.Corners(box);
         w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Cream);
         AimDot(w, g, t.Cell, f.Now, outline: false);
     }
@@ -205,6 +351,17 @@ internal sealed class AimDrawer
         if (outline && TargetLook.AimCellAlpha > 0)
             w.Box(g.CornerOf(cell), g.CornerOf(new CellPos(cell.X + 1, cell.Y + 1, cell.Z + 1)),
                 TargetLook.Cream.WithAlpha(TargetLook.AimCellAlpha), TargetLook.AimCellLine);
+    }
+
+    /// <summary>"Radius 3 m", made again only when the radius changes.</summary>
+    private string RadiusLabel(double cells, double cellSize)
+    {
+        if (radiusLabel is null || cells != radiusShown)
+        {
+            radiusShown = cells;
+            radiusLabel = ShaperLocale.Get("aim.sphere_radius", cells * cellSize);
+        }
+        return radiusLabel;
     }
 
     /// <summary>"4 × 2 × 6 cells", made again only when the size changes.</summary>

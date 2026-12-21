@@ -140,6 +140,8 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
             if (WaterHelp(action.Id, fillWater, drainWater, language) is { } water) entries.Add(water);
             if (ObjectHelp(action.Id, language) is { } objects) entries.Add(objects);
             // s7-curve: how a curve is drawn, in plain words.
+            // How each area shape is made (corners, the sphere's centre and edge, outline points).
+            if (action.Id is "sel" or "polygon" or "pos1" or "pos2") entries.Add(ShaperLocale.In(language, "chat.help.area"));
             if (action.Id is "curve" or "sel") entries.Add(ShaperLocale.In(language, "chat.help.curve"));
             if (action.Id == "brush")
                 entries.Add(ShaperLocale.In(language, "chat.help.brush"));

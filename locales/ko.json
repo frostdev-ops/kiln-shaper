@@ -1,7 +1,8 @@
 // Kiln Shaper in Korean: machine-drafted from en.json, review welcome. Keys and placeholders follow en.json.
 {
   "aim": {
-    "brush_size": "크기 {0} · 세기 {1}%"
+    "brush_size": "크기 {0} · 세기 {1}%",
+    "sphere_radius": "반지름 {0:0.#}m"
   },
   "badge": {
     "mode": "셰이퍼 모드 · {0}",
@@ -11,6 +12,8 @@
   "hints": {
     "corner1": "모서리 1",
     "corner2": "모서리 2",
+    "centre": "중심",
+    "edge": "가장자리",
     "shape": "도형",
     "place": "배치",
     "sample": "추출",
@@ -333,9 +336,36 @@
       "size": "{0} × {1} × {2}칸 · 총 {3:N0}칸",
       "metres": "{0:0.#} × {1:0.#} × {2:0.#}미터",
       "clear": "영역 해제",
-      "how": "한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭하거나, 아래 버튼을 사용하세요.",
+      "centre_here": "조준한 곳에 중심",
+      "edge_here": "조준한 곳에 가장자리",
+      "point_here": "조준한 곳에 점 추가",
+      "finish": "외곽선 완료",
+      "undo_point": "마지막 점 지우기",
       "corner1": "조준한 곳에 모서리 1",
       "corner2": "조준한 곳에 모서리 2",
+      "guide": {
+        "left": "왼쪽 클릭",
+        "right": "오른쪽 클릭",
+        "shift_left": "Shift + 왼쪽 클릭",
+        "corner1": "{0}으로 한 모서리를 지정하세요.",
+        "corner1_set": "모서리 1 지정됨.",
+        "corner2": "{0}으로 반대쪽 모서리를 지정하세요.",
+        "corner2_set": "모서리 2 지정됨: {0} × {1} × {2}칸.",
+        "ellipsoid_note": "타원체가 두 모서리 사이의 상자를 채웁니다.",
+        "cylinder_note": "원기둥이 똑바로 서서 두 모서리 사이의 상자를 채웁니다.",
+        "centre": "{0}으로 중심을 지정하세요.",
+        "centre_set": "중심 지정됨.",
+        "edge": "{0}으로 가장자리의 한 점을 지정하세요.",
+        "edge_set": "가장자리 지정됨: {0}.",
+        "radius": "반지름 {0:0.#}m",
+        "sphere_again": "다시 {0}하면 크기는 그대로 두고 중심을 옮깁니다. 다시 {1}하면 크기를 바꿉니다.",
+        "outline_add": "{0}으로 외곽선의 각 모서리를 찍으세요.",
+        "outline_add_one": "{0}으로 다음 모서리를 찍으세요(지금까지 점 {1}개).",
+        "outline_add_other": "{0}으로 다음 모서리를 찍으세요(지금까지 점 {1}개).",
+        "outline_finish": "{0}으로 완료하세요.",
+        "outline_finished": "외곽선 완료.",
+        "outline_note": "{0}은 마지막 점을 지웁니다. 높이는 점들이 닿는 만큼이며, {1}로 높이거나 낮춥니다."
+      },
       "resize_heading": "늘리기, 줄이기, 이동",
       "cells": "칸",
       "all_sides_note": "영역을 이동하려면 한 면을 고르세요. 모든 면을 고르면 늘리거나 줄이기만 합니다.",
@@ -398,6 +428,8 @@
       "pick_tool": "도구를 고르세요.",
       "group_cant": "이 서버에서 내 그룹은 이 도구를 사용할 수 없습니다.",
       "corners": "왼쪽 클릭: 모서리 1 · 오른쪽 클릭: 모서리 2",
+      "sphere": "{0}: 중심 · {1}: 가장자리",
+      "outline": "{0}: 점 추가 · {1}: 완료",
       "brush": "땅에 대고 왼쪽 클릭 유지",
       "paste": "놓을 곳을 왼쪽 클릭 · {0}로 배치",
       "aimed": "조준한 곳을 왼쪽 클릭 · {0}로 적용",
@@ -784,12 +816,35 @@
         "cylinder": "원기둥",
         "polygon": "외곽선"
       },
+      "how": {
+        "cuboid": "{0}으로 한 모서리, {1}으로 반대쪽 모서리.",
+        "sphere": "{0}으로 중심, {1}으로 가장자리의 한 점.",
+        "ellipsoid": "{0}으로 한 모서리, {1}으로 반대쪽 모서리: 타원체가 그 사이 상자를 채웁니다.",
+        "cylinder": "{0}으로 한 모서리, {1}으로 반대쪽 모서리: 똑바로 선 원기둥이 그 사이 상자를 채웁니다.",
+        "polygon": "{0}으로 외곽선의 각 모서리, {1}으로 완료.",
+        "curve": "{0}으로 곡선이 지나갈 점을 찍습니다."
+      },
       "refusals": {
         "empty": "선택 영역이 비어 있습니다.",
         "not_ready": "{0} 선택은 아직 준비되지 않았습니다.",
         "broken": "선택 영역이 제대로 이어지지 않습니다.",
         "too_big": "이 {0}은(는) 한 번에 바꿀 수 있는 양({1:N0}칸)보다 훨씬 큽니다. 더 작게 만드세요."
       }
+    },
+    "outline": {
+      "summary_one": "{0} · 점 {1}개",
+      "summary_other": "{0} · 점 {1}개",
+      "click_hint": "왼쪽 클릭: 점 추가 · 오른쪽 클릭: 완료",
+      "hints": {
+        "add_point": "점 추가",
+        "finish": "완료",
+        "undo_point": "점 지우기",
+        "height": "높이"
+      },
+      "none_to_remove": "지울 점이 없습니다.",
+      "start_first": "왼쪽 클릭으로 첫 점을 찍으세요.",
+      "one_more": "점 하나만 더 찍으면 외곽선이 됩니다.",
+      "more": "점 {0}개를 더 찍으면 외곽선이 됩니다."
     },
     "curve": {
       "too_big": "이 곡선은 한 번에 바꿀 수 있는 양({0:N0}칸)보다 훨씬 커집니다. 더 가늘거나 짧게 만드세요.",
@@ -1119,6 +1174,7 @@
       "next_page": "다음: /sh help page={0}",
       "page": "Kiln Shaper 도움말 - {0} ({1}/{2}): {3}{4} 모든 /sh 동작은 //action 형태로도 쓸 수 있습니다.",
       "no_actions": "표시할 동작이 없습니다.",
+      "area": "영역 모양: //sel box, sphere, ellipsoid, cylinder 또는 outline으로 클릭이 만들 모양을 고릅니다. 영역이 있으면 그 영역의 모양을 바꿉니다(그대로 두려면 keep을 붙이세요). 상자, 타원체, 원기둥: 한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭합니다(또는 //pos1, //pos2). 구: 중심을 왼쪽 클릭하고 가장자리의 한 점을 오른쪽 클릭합니다. 반지름은 두 점 사이의 거리입니다. 외곽선: 각 모서리를 왼쪽 클릭한 다음 오른쪽 클릭(또는 //polygon finish)으로 끝냅니다. Shift + 왼쪽 클릭(또는 //polygon undo)은 마지막 점을 지웁니다. 높이는 점들이 닿는 만큼이며, Shift + 휠로 높일 수 있습니다.",
       "curve": "곡선 선택은 직접 찍은 점들을 지나며 휘어집니다. //sel curve(평평한 길이나 벽은 //sel curve flat)를 입력한 다음, 지나갈 곳을 한 점씩 왼쪽 클릭하거나 버튼을 누른 채 쓸어 자유롭게 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮기고, Shift + 왼쪽 클릭은 마지막 점을 지우며, Shift + 오른쪽 클릭(또는 첫 점 클릭)은 곡선을 닫아 고리로 만듭니다. Shift + 휠로 두께를, Alt + 휠로 조준한 점 주변의 크기를 조절합니다. 입력 명령: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. 채우기, 바꾸기, 잘라내기, 복사, 벽, 설계도 저장 모두 곡선 선택에서 작동합니다.",
       "brush": "//brush는 셰이퍼 브러시를 (한 번) 지급하고 동작을 설정합니다. 바꾸고 싶은 항목만 입력하거나, //brush만 입력해 현재 설정을 확인하세요. 크기는 칸 단위 반경입니다(0 이상, 서버가 정하지 않으면 제한 없음). 세기는 0~1 또는 백분율입니다(0.5 또는 50%). 가장자리: edge=firm, fading 또는 soft. 평탄화는 y=행을 지정하면 그 높이로 맞춥니다(y=none: 각 획을 시작한 높이). 브러시를 들고 왼쪽 클릭하면 조준한 곳을 다듬습니다. Shift, Alt, Q와 마우스 휠로 크기, 세기, 높이를 바꿉니다. 누른 채 그은 한 획이 실행 취소 한 단계입니다(Ctrl+Z 실행 취소, Ctrl+Y 다시 실행). at=x,y,z를 붙이면 그 위치에 한 번 즉시 적용합니다.",
       "wand": "//wand는 셰이퍼 지팡이를 지급합니다(왼쪽 클릭: 모서리 1, 오른쪽 클릭: 모서리 2, Shift+휠: 늘리기/줄이기). 대체 명령으로 /sh wand [mode|off]를 사용할 수 있으며, //wand mode 또는 /sh wand mode로 셰이퍼 모드를 바로 켤 수 있습니다(끄려면 off 사용).",
@@ -1557,6 +1613,32 @@
       "name": "붙여넣기",
       "usage": "paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"
     },
+    "polygon": {
+      "name": "외곽선",
+      "usage": "polygon [add|undo|finish|clear] [x y z]",
+      "bad_point": "점을 정수 세 개로 지정하세요: x y z.",
+      "no_position": "월드 안에 서 있거나, 점을 x y z로 지정하세요.",
+      "bad_action": "add, undo, finish 또는 clear를 입력하거나, 점을 x y z로 지정하세요.",
+      "already_there": "그 점은 이미 있습니다.",
+      "max_points": "외곽선의 점은 최대 {0}개입니다.",
+      "added": "점 {0}을(를) {1}에 추가했습니다.",
+      "nothing_to_undo": "지울 점이 없습니다.",
+      "removed_all": "마지막 점을 지웠습니다. 남은 점이 없습니다.",
+      "removed": "마지막 점을 지웠습니다.",
+      "already_finished": "이 외곽선은 이미 완료되었습니다.",
+      "no_points": "그리는 중인 외곽선이 없습니다. 먼저 점을 추가하세요.",
+      "finish_needs_one": "외곽선에는 점이 하나 더 필요합니다.",
+      "finish_needs_other": "외곽선에는 점이 {0}개 더 필요합니다.",
+      "in_line": "점들이 한 줄 위에 있습니다. 줄 밖에 점을 하나 추가하세요.",
+      "finished": "외곽선을 완료했습니다. {0}",
+      "nothing_to_clear": "지울 외곽선이 없습니다.",
+      "cleared": "외곽선을 지웠습니다.",
+      "more_one": "점을 하나 더 추가하세요.",
+      "more_other": "점을 {0}개 더 추가하세요.",
+      "finish_how": "점을 더 추가하거나 완료하세요.",
+      "status_none": "그리는 중인 외곽선이 없습니다. //polygon add는 서 있는 곳에 점을 찍습니다.",
+      "status": "외곽선을 그리는 중입니다. 지금까지 점: {0}개."
+    },
     "pos1": {
       "name": "모서리 1",
       "usage": "pos1 [x y z]"
@@ -1680,11 +1762,18 @@
     },
     "sel": {
       "name": "선택",
-      "usage": "sel [clear|box|sphere|cylinder|outline|curve [round|flat]]",
+      "usage": "sel [clear|box|sphere|ellipsoid|cylinder|outline|curve [round|flat]] [keep]",
       "cleared": "선택을 해제했습니다.",
-      "pick_shape": "도형을 고르세요: box, sphere, cylinder, outline 또는 curve. 또는 clear를 입력하세요.",
+      "pick_shape": "도형을 고르세요: box, sphere, ellipsoid, cylinder, outline 또는 curve. 또는 clear를 입력하세요.",
       "shape_not_ready": "{0} 선택은 아직 준비되지 않았습니다.",
-      "next_shape": "새 선택은 {0}(으)로 만들어집니다. 모서리 두 개를 지정하세요.",
+      "next": {
+        "box": "새 영역은 상자입니다: 한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭하세요.",
+        "sphere": "새 영역은 구입니다: 중심을 왼쪽 클릭하고 가장자리의 한 점을 오른쪽 클릭하세요.",
+        "ellipsoid": "새 영역은 타원체입니다: 한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭하세요.",
+        "cylinder": "새 영역은 똑바로 선 원기둥입니다: 한 모서리를 왼쪽 클릭하고 반대쪽 모서리를 오른쪽 클릭하세요.",
+        "outline": "외곽선 그리기: 각 모서리를 왼쪽 클릭하고 오른쪽 클릭으로 완료하세요."
+      },
+      "converted": "영역을 {0}(으)로 바꿨습니다. {1}",
       "pick_section": "round(관) 또는 flat(길이나 벽)을 고르세요.",
       "curve": "곡선: {0}.",
       "curve_mode": "곡선 모드({0}): 왼쪽 클릭으로 조준한 곳에 점을 추가하거나, 누른 채 쓸어 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮깁니다. 나머지 기능은 //curve에 있습니다."
@@ -2035,6 +2124,14 @@
         "curve": "곡선",
         "unknown": "알 수 없음"
       },
+      "area": {
+        "box": "상자",
+        "sphere": "구",
+        "ellipsoid": "타원체",
+        "cylinder": "원기둥",
+        "outline": "외곽선",
+        "curve": "곡선"
+      },
       "face": {
         "west": "west",
         "east": "east",
@@ -2055,7 +2152,16 @@
     "pos": {
       "bad_cell": "모서리를 정수 세 개로 지정하세요: x y z.",
       "no_position": "월드 안에 서 있거나, 모서리를 x y z로 지정하세요.",
-      "set": "모서리 {0}을(를) {1}에 지정했습니다."
+      "set": "모서리 {0}을(를) {1}에 지정했습니다.",
+      "centre_set": "중심을 {0}에 지정했습니다.",
+      "edge_set": "가장자리를 {0}에 지정했습니다.",
+      "made_box": "{1} 그래서 지금은 {0} 대신 상자입니다.",
+      "next": {
+        "edge": "이제 가장자리의 한 점을 오른쪽 클릭하세요.",
+        "centre": "이제 중심을 왼쪽 클릭하세요.",
+        "corner2": "이제 반대쪽 모서리를 오른쪽 클릭하세요.",
+        "corner1": "이제 반대쪽 모서리를 왼쪽 클릭하세요."
+      }
     },
     "resize": {
       "bad_cells": "칸 수를 정수로 지정하세요.",

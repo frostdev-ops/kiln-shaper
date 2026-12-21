@@ -134,8 +134,12 @@ public sealed class OperationTests
         Assert.True(Sh(Ada, "sel", "sphere").Ok);
         Assert.Equal(SelectionShape.Ellipsoid, pipe.StateOf(Ada).Selection!.Shape);
         Assert.True(pipe.StateOf(Ada).Selection!.CellCount < 125);
+        Assert.True(Sh(Ada, "sel", "cylinder").Ok);
+        Assert.Equal(SelectionShape.Cylinder, pipe.StateOf(Ada).Selection!.Shape);
+        // an outline is drawn point by point: picking it keeps the held area until the first point
         Assert.True(Sh(Ada, "sel", "outline").Ok);
-        Assert.Equal(SelectionShape.PolygonPrism, pipe.StateOf(Ada).Selection!.Shape);
+        Assert.Equal(KilnShaper.Selections.AreaForm.Outline, pipe.StateOf(Ada).Area);
+        Assert.Equal(SelectionShape.Cylinder, pipe.StateOf(Ada).Selection!.Shape);
         Assert.Equal(RefusalCode.BadArguments, Sh(Ada, "sel", "blob").Code);
         Assert.True(Sh(Ada, "sel", "clear").Ok);
         Assert.Null(pipe.StateOf(Ada).Selection);

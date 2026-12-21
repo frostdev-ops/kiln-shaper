@@ -38,6 +38,7 @@ public sealed partial class ShaperPanel
     internal static string VariantHint(JobVariant v, string? why)
     {
         if (why is not null) return ShaperLocale.Get("panel.feel.hint.variant", v.Label, why);
+        if (AreaTileShape(v) is { } shape) return ShaperLocale.Get("panel.feel.hint.variant", v.Label, Selections.AreaGuide.Short(shape));
         return AboutOps.Contains(v.Op) && v.Group != "area"
             ? ShaperLocale.Get("panel.feel.hint.variant", v.Label, ShaperLocale.Get("panel.feel.about." + v.Op)) // text-keys: panel.feel.about.*
             : ShaperLocale.Get("panel.feel.hint.use", v.Label);

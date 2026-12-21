@@ -36,7 +36,7 @@ public sealed class ShaperCommandTree : IDisposable
     private static readonly string[] SchematicSaveOptions = ["terrain=no", "terrain=yes", "props=no", "noprops", "noterrain"];
 
     /// <summary>s7-curve: <c>//sel</c> and <c>//curve</c> get Tab completion for their words.</summary>
-    public const string SelOp = "sel", CurveOp = "curve";
+    public const string SelOp = "sel", CurveOp = "curve", PolygonOp = "polygon";
 
     /// <summary>Blueprint names to complete for a player (<see cref="EntityId.None"/>: the console, the server's library
     /// only). Null: none. The server sets M11's <c>SchemNames.For</c> here when it registers the commands (unless something
@@ -101,7 +101,7 @@ public sealed class ShaperCommandTree : IDisposable
     {
         doublePrefixUnavailableReason = null;
         if (!services.Registry.TryGet(IsSchematicName(id) ? SchematicOp : id, out var op)) return RegistrationOutcome.NotApplicable;
-        if (!IsSchematicName(id) && op.Id is not (BrushOp or SelOp or CurveOp) && MaterialWords(op.Usage) == 0 && OptionWords(op.Usage).Count == 0)
+        if (!IsSchematicName(id) && op.Id is not (BrushOp or SelOp or CurveOp or PolygonOp) && MaterialWords(op.Usage) == 0 && OptionWords(op.Usage).Count == 0)
             return RegistrationOutcome.NotApplicable;
         return Register(op, id, shAvailable, out doublePrefixUnavailableReason);
     }
@@ -223,7 +223,7 @@ public sealed class ShaperCommandTree : IDisposable
         }
         else if (op.Id.Equals(SelOp, StringComparison.OrdinalIgnoreCase))
         {
-            // //sel [box|sphere|cylinder|outline|curve|clear] [round|flat]
+            // //sel [box|sphere|ellipsoid|cylinder|outline|curve|clear] [round|flat|keep]
             root.Then(Commands.Argument("shape", Suggesting((typed, _) => CommandSuggestions.SelShapes(typed))).Executes(handler)
                 .Then(Commands.Argument("section", Suggesting((typed, _) => CommandSuggestions.CurveSections(typed))).Executes(handler)
                     .Then(Rest("more", handler)))
@@ -233,6 +233,12 @@ public sealed class ShaperCommandTree : IDisposable
         {
             // //curve [add|undo|move|close|open|round|flat|thicker|thinner|clear|radius=|width=|height=|size=] ...
             root.Then(Commands.Argument("action", Suggesting((typed, _) => CommandSuggestions.CurveWords(typed))).Executes(handler)
+                .Then(Rest("rest", handler)));
+        }
+        else if (op.Id.Equals(PolygonOp, StringComparison.OrdinalIgnoreCase))
+        {
+            // //polygon [add|undo|finish|clear] [x y z]
+            root.Then(Commands.Argument("action", Suggesting((typed, _) => CommandSuggestions.PolygonWords(typed))).Executes(handler)
                 .Then(Rest("rest", handler)));
         }
         else if (MaterialWords(op.Usage) is var words and > 0)

@@ -45,6 +45,10 @@ public interface IShaperSession
     /// render thread writes it each frame.</summary>
     Kiln.CellPos? Aim => null;
 
+    /// <summary>The area shape the player picked for new areas and the outline being drawn (the area shapes' client feature):
+    /// the panel's guide reads it. Any thread.</summary>
+    Selections.AreaView Area => Selections.AreaView.Default;
+
     /// <summary>Current world target snapshot from the active <see cref="IShaperTargetSource"/> (crosshair or detached
     /// plan-view cursor), or null when unavailable.</summary>
     ShaperTarget? Target => null;

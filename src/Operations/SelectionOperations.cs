@@ -31,14 +31,53 @@ public abstract class CornerOperation : ShaperOperation
                 return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.pos.no_position"));
             cell = ctx.World.CellOf(where);
         }
-        if (Corner == 1) ctx.State.SetPos1(cell.Value);
-        else ctx.State.SetPos2(cell.Value);
-        var sel = ctx.State.Selection;
-        string text = ShaperLocale.In(ctx.Language, "ops.pos.set", Corner, ShaperText.Cell(cell.Value));
-        if (ctx.State.Pos1 is not null && ctx.State.Pos2 is not null)
-            text += " " + ShaperText.Selection(ctx.Language, sel, ctx.World.CellSize) + ShaperText.OverLimit(ctx.Language, sel, ctx.Grant);
-        return Done(text);
+        var state = ctx.State;
+        // An outline is drawn point by point: corner 1 adds a point where a left click would, corner 2 finishes it, as a
+        // right click does (the same for clicks and typed commands).
+        if (state.Area == AreaForm.Outline)
+            return Corner == 1 ? PolygonOperation.Add(ctx, cell.Value) : PolygonOperation.Finish(ctx);
+        var area = state.Area;
+        var (p1, p2) = state.CornersAfter(Corner, cell.Value);
+        string set = SetText(ctx.Language, area, Corner, cell.Value);
+        if (p1 is not { } a || p2 is not { } b)
+        {
+            state.SetCorners(p1, p2, null);
+            // A box's next step is the one everyone knows; the other shapes say theirs.
+            return Done(area == AreaForm.Box ? set : set + " " + ShaperLocale.In(ctx.Language, NextStepKey(area, Corner))); // text-keys: ops.pos.next.*
+        }
+        // The chosen shape between the corners, with the sel path's checks; a box when it can't be made (and why).
+        var box = CuboidSelection.Between(a, b);
+        if (area is AreaForm.Box || !AreaShapes.FromCorners(area))
+        {
+            state.SetCorners(a, b, box);
+            return Done(set + " " + ShaperText.Selection(ctx.Language, box, ctx.World.CellSize) + ShaperText.OverLimit(ctx.Language, box, ctx.Grant));
+        }
+        ISelection? made = null;
+        string why;
+        try { made = SelectionFactory.TryCreate(AreaShapes.CornerWire(area, a, b), out why, out _, ctx.Language); }
+        catch (OverflowException) { why = ShaperLocale.In(ctx.Language, "ops.resize.past_edge"); }
+        if (made is not null && SelectionLimits.TooBig(made, ctx.Grant, ctx.Language) is { } tooBig) { why = tooBig; made = null; }
+        if (made is not null && ctx.ChargeCount(made) is { } busy) { why = busy; made = null; }
+        if (made is null)
+        {
+            state.SetCorners(a, b, box);
+            return Done(set + " " + ShaperLocale.In(ctx.Language, "ops.pos.made_box", AreaShapes.WordIn(ctx.Language, area), why) + " " +
+                ShaperText.Selection(ctx.Language, box, ctx.World.CellSize) + ShaperText.OverLimit(ctx.Language, box, ctx.Grant));
+        }
+        state.SetCorners(a, b, made);
+        return SelOperation.Counted(ctx, made, s => OperationOutcome.Done(set + " " + ShaperText.Selection(ctx.Language, s, ctx.World.CellSize) +
+            ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
     }
+
+    // "Corner 1 set at x, y, z." / "Centre set at …" / "Edge set at …".
+    private static string SetText(string? language, AreaForm area, int corner, CellPos cell) => area == AreaForm.Sphere
+        ? ShaperLocale.In(language, corner == 1 ? "ops.pos.centre_set" : "ops.pos.edge_set", ShaperText.Cell(cell)) // text-keys: ops.pos.centre_set, ops.pos.edge_set
+        : ShaperLocale.In(language, "ops.pos.set", corner, ShaperText.Cell(cell));
+
+    // What the other click does, with one corner set.
+    private static string NextStepKey(AreaForm area, int corner) => area == AreaForm.Sphere
+        ? corner == 1 ? "ops.pos.next.edge" : "ops.pos.next.centre"
+        : corner == 1 ? "ops.pos.next.corner2" : "ops.pos.next.corner1";
 }
 
 /// <summary><c>pos1</c>: the first corner.</summary>
@@ -86,10 +125,10 @@ public sealed class SelOperation : ShaperOperation
     public override OperationTraits Traits => OperationTraits.Free;
 
     /// <inheritdoc/>
-    public override string Usage => "sel [clear|box|sphere|cylinder|outline|curve [round|flat]]";
+    public override string Usage => "sel [clear|box|sphere|ellipsoid|cylinder|outline|curve [round|flat]] [keep]";
 
     /// <summary>The shape words <c>sel</c> knows (Tab offers them).</summary>
-    public static IReadOnlyList<string> Words { get; } = ["clear", "box", "sphere", "cylinder", "outline", "curve"];
+    public static IReadOnlyList<string> Words { get; } = ["clear", "box", "sphere", "ellipsoid", "cylinder", "outline", "curve"];
 
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
@@ -117,41 +156,71 @@ public sealed class SelOperation : ShaperOperation
             case null:
                 return Done(ShaperText.Selection(ctx.Language, null, ctx.World.CellSize));
             case "clear" or "none" or "off":
+            {
+                // An outline being drawn goes too; its points leave the player's ghost (an outline answer: curve mode's
+                // client feature, which takes every sel, never sees it).
+                bool drawing = OutlineDraft.Open(ctx.State) is not null;
                 ctx.State.ClearSelection();
-                return Done(ShaperLocale.In(ctx.Language, "ops.sel.cleared"));
+                OutlineDraft.Close(ctx.State);
+                string cleared = ShaperLocale.In(ctx.Language, "ops.sel.cleared");
+                return drawing ? Task.FromResult(PolygonOperation.Answer(ctx, cleared, [], false)) : Done(cleared);
+            }
             case "curve" or "curves" or "path":
                 return CurveMode(ctx);
         }
-        SelectionShape? shape = word switch
+        var area = AreaShapes.Parse(word);
+        if (area is not { } shape) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.sel.pick_shape"));
+        var wireShape = AreaShapes.SelectionOf(shape);
+        if (!SelectionFactory.Supports(wireShape))
+            return No(RefusalCode.NotReady, ShaperLocale.In(ctx.Language, "ops.sel.shape_not_ready", ShaperText.ShapeName(ctx.Language, wireShape)));
+        var state = ctx.State;
+        // s7-curve: shape changes go on to the player's client too (it shows the shape's ghost, arms the outline tool, leaves
+        // curve mode). An outline is drawn point by point: the held area stays until the first point replaces it.
+        bool keep = Keep(ctx.Args);
+        if (shape == AreaForm.Outline || keep || state.Selection is null)
         {
-            "box" or "cuboid" or "cube" => SelectionShape.Cuboid,
-            "sphere" or "ellipsoid" or "ball" => SelectionShape.Ellipsoid,
-            "cyl" or "cylinder" => SelectionShape.Cylinder,
-            "outline" or "poly" or "polygon" => SelectionShape.PolygonPrism,
-            _ => null,
-        };
-        if (shape is null) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.sel.pick_shape"));
-        if (!SelectionFactory.Supports(shape.Value))
-            return No(RefusalCode.NotReady, ShaperLocale.In(ctx.Language, "ops.sel.shape_not_ready", ShaperText.ShapeName(ctx.Language, shape.Value)));
-        // s7-curve: shape changes go on to the player's client too, which leaves curve mode for any other shape.
-        if (ctx.State.Selection is not { } current)
-        {
-            ctx.State.Shape = shape.Value;
-            return Task.FromResult(ClientCommand.Forward(ctx, ShaperLocale.In(ctx.Language, "ops.sel.next_shape", ShaperText.Shape(ctx.Language, shape.Value))));
+            Choose(state, shape);
+            return Task.FromResult(ClientCommand.Forward(ctx, ShaperLocale.In(ctx.Language, "ops.sel.next." + AreaShapes.Word(shape)))); // text-keys: ops.sel.next.*
         }
+        // Picking a shape with an area held turns that area into it (its bounds; a sphere is the largest that fits in them).
+        var current = state.Selection;
         var b = current.Bounds;
-        IReadOnlyList<(int X, int Z)> outline = shape == SelectionShape.PolygonPrism
-            ? [(b.X, b.Z), (b.X + b.SizeX - 1, b.Z), (b.X + b.SizeX - 1, b.Z + b.SizeZ - 1), (b.X, b.Z + b.SizeZ - 1)]
-            : [];
+        SelectionWire wire;
+        (CellPos? Pos1, CellPos? Pos2)? corners = null;
+        try
+        {
+            if (shape == AreaForm.Sphere)
+            {
+                var (centre, edge) = AreaShapes.SphereIn(b);
+                wire = AreaShapes.CornerWire(shape, centre, edge);
+                corners = (centre, edge);
+            }
+            else wire = new SelectionWire(wireShape, b, 1, []);
+        }
+        catch (OverflowException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
         // box-cap: a shape over a big box is refused before anything counts it; the held selection and shape stay.
-        var made = SelectionFactory.TryCreate(new SelectionWire(shape.Value, b, 1, outline), out var why, out bool spread, ctx.Language);
+        var made = SelectionFactory.TryCreate(wire, out var why, out bool spread, ctx.Language);
         if (made is null) return No(spread ? RefusalCode.TooLarge : RefusalCode.BadArguments, why);
         if (SelectionLimits.TooBig(made, ctx.Grant, ctx.Language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         if (ctx.ChargeCount(made) is { } spent) return No(RefusalCode.RateLimited, spent);
-        ctx.State.Shape = shape.Value;
-        ctx.State.SetSelection(made);
-        return Counted(ctx, made, s => ClientCommand.Forward(ctx, ShaperText.Selection(ctx.Language, s, ctx.World.CellSize)));
+        Choose(state, shape);
+        state.SetSelection(made, corners);
+        return Counted(ctx, made, s => ClientCommand.Forward(ctx, ShaperLocale.In(ctx.Language, "ops.sel.converted",
+            AreaShapes.WordIn(ctx.Language, shape), ShaperText.Selection(ctx.Language, s, ctx.World.CellSize)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
     }
+
+    // A newly chosen shape: an outline being drawn is finished when another shape is picked (and a new one starts at the first
+    // point when the outline is picked again).
+    private static void Choose(Server.PlayerShaperState state, AreaForm shape)
+    {
+        OutlineDraft.Close(state);
+        state.Area = shape;
+    }
+
+    /// <summary><c>sel &lt;shape&gt; keep</c>: only the next areas take the shape; the held area stays as it is (Esc leaving the
+    /// outline tool).</summary>
+    internal static bool Keep(ShaperArgs args) =>
+        args.GetBool("keep") || string.Equals(args.Positional(1), "keep", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>perf-mod: the answer once the new selection's cells are counted off the tick (it is the player's selection
     /// at once, so a quick next action still builds on it).</summary>
@@ -205,6 +274,10 @@ public abstract class ResizeOperation : ShaperOperation
     /// <summary>The result's first words ("Grew the selection 5 cells up."), in <paramref name="language"/>.</summary>
     protected abstract string Said(string? language, ShaperFace? face, int cells);
 
+    /// <summary>The corners after the change, when they follow it exactly (a shift moves them along); null: they follow the new
+    /// selection (<see cref="Server.PlayerShaperState.SetSelection"/>).</summary>
+    protected virtual (CellPos? Pos1, CellPos? Pos2)? CornersAfter(Server.PlayerShaperState state, ShaperFace? face, int cells) => null;
+
     /// <inheritdoc/>
     public override Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
@@ -222,7 +295,7 @@ public abstract class ResizeOperation : ShaperOperation
         // box-cap: checked before the reply counts it.
         if (SelectionLimits.TooBig(changed, ctx.Grant, ctx.Language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         if (ctx.ChargeCount(changed) is { } busy) return No(RefusalCode.RateLimited, busy);
-        ctx.State.SetSelection(changed);
+        ctx.State.SetSelection(changed, CornersAfter(ctx.State, all ? null : face, n));
         return SelOperation.Counted(ctx, changed, c =>
             OperationOutcome.Done($"{Said(ctx.Language, all ? null : face, n)} {ShaperText.Selection(ctx.Language, c, ctx.World.CellSize)}{ShaperText.OverLimit(ctx.Language, c, ctx.Grant)}"));
     }
@@ -296,6 +369,18 @@ public sealed class ShiftOperation : ResizeOperation
 
     /// <inheritdoc/>
     protected override ISelection Change(ISelection s, ShaperFace? face, int cells) => s.Shift(face!.Value, cells);
+
+    /// <inheritdoc/>
+    /// <remarks>A moved sphere keeps its centre and edge corners, so the next corner click builds on the same sphere. An
+    /// outline has no corners.</remarks>
+    protected override (CellPos? Pos1, CellPos? Pos2)? CornersAfter(Server.PlayerShaperState state, ShaperFace? face, int cells)
+    {
+        if (face is not { } f || state.Selection?.Shape is SelectionShape.PolygonPrism or SelectionShape.Curve) return null;
+        var step = f.Step();
+        CellPos? Moved(CellPos? p) => p is { } c ? new CellPos(checked(c.X + step.X * cells), checked(c.Y + step.Y * cells), checked(c.Z + step.Z * cells)) : null;
+        try { return (Moved(state.Pos1), Moved(state.Pos2)); }
+        catch (OverflowException) { return null; }
+    }
 
     /// <inheritdoc/>
     protected override string Said(string? language, ShaperFace? face, int cells) =>

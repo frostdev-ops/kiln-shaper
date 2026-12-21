@@ -76,8 +76,17 @@ public sealed class PlayerShaperState
     /// <summary>The current selection, or null.</summary>
     public ISelection? Selection { get; private set; }
 
-    /// <summary>The shape the corners make (a cuboid until a core shape is chosen).</summary>
-    public SelectionShape Shape { get; set; } = SelectionShape.Cuboid;
+    /// <summary>The shape the player chose for new areas (box until another is picked): the corners make it
+    /// (<see cref="AreaShapes.CornerWire"/>), or the outline or curve points do. It stays until another shape is picked.</summary>
+    public AreaForm Area { get; set; } = AreaForm.Box;
+
+    /// <summary>The wire shape of <see cref="Area"/>; setting it picks that shape (an ellipsoid is
+    /// <see cref="AreaForm.Ellipsoid"/>: a sphere is picked by <see cref="Area"/>).</summary>
+    public SelectionShape Shape
+    {
+        get => AreaShapes.SelectionOf(Area);
+        set => Area = AreaShapes.Of(value);
+    }
 
     /// <summary>Grows with every selection change (<see cref="ShaperSelectionState.Revision"/>).</summary>
     public uint Revision { get; private set; }
@@ -117,32 +126,75 @@ public sealed class PlayerShaperState
     /// <summary>Values other lanes keep per player for the session (brush settings, the last paste offset), by key.</summary>
     public Dictionary<string, object> Extra { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Sets corner 1; with both corners the selection becomes the box between them.</summary>
+    /// <summary>Sets corner 1; with both corners the selection becomes the chosen shape between them (<see cref="Area"/>,
+    /// <see cref="AreaShapes.CornerWire"/>; a box when that shape can't be made). No limits: the <c>pos1</c> operation checks
+    /// them first.</summary>
     public void SetPos1(CellPos cell)
     {
-        Pos1 = cell;
-        FromCorners();
+        var (a, b) = CornersAfter(1, cell);
+        SetCorners(a, b, Made(a, b));
     }
 
-    /// <summary>Sets corner 2; with both corners the selection becomes the box between them.</summary>
+    /// <summary>Sets corner 2; with both corners the selection becomes the chosen shape between them.</summary>
     public void SetPos2(CellPos cell)
     {
-        Pos2 = cell;
-        FromCorners();
+        var (a, b) = CornersAfter(2, cell);
+        SetCorners(a, b, Made(a, b));
     }
 
-    /// <summary>Replaces the selection (an expand, a shift, a sphere from the panel). The corners follow a cuboid's.</summary>
-    public void SetSelection(ISelection? selection)
+    /// <summary>The corners after setting <paramref name="corner"/> (1 or 2) to <paramref name="cell"/>: a sphere's new centre
+    /// takes its edge along, so the sphere keeps its radius (<see cref="AreaShapes.EdgeAfterNewCentre"/>).</summary>
+    public (CellPos? Pos1, CellPos? Pos2) CornersAfter(int corner, CellPos cell) =>
+        corner == 1
+            ? (cell, Area == AreaForm.Sphere && Selection is not null ? AreaShapes.EdgeAfterNewCentre(Pos1, Pos2, cell) : Pos2)
+            : (Pos1, cell);
+
+    /// <summary>Sets both corners and the selection they made (null: one corner only, no selection).</summary>
+    public void SetCorners(CellPos? pos1, CellPos? pos2, ISelection? made)
+    {
+        Pos1 = pos1;
+        Pos2 = pos2;
+        Selection = made;
+        Revision++;
+    }
+
+    // The chosen shape between two corners, else the box (no corners: nothing).
+    private ISelection? Made(CellPos? a, CellPos? b)
+    {
+        if (a is not { } p || b is not { } q) return null;
+        try
+        {
+            if (AreaShapes.FromCorners(Area) && Area != AreaForm.Box &&
+                SelectionFactory.TryCreate(AreaShapes.CornerWire(Area, p, q), out _) is { } shaped)
+                return shaped;
+        }
+        catch (OverflowException) { }
+        return CuboidSelection.Between(p, q);
+    }
+
+    /// <summary>Replaces the selection (an expand, a shift, a sphere from the panel). The corners follow it: a box's and a
+    /// fitted shape's are its bounds' corners, a sphere's (while <see cref="Area"/> is a sphere) its centre and a cell on its
+    /// edge, an outline has none (its points are its own); a curve's stay as they were. <paramref name="corners"/> sets them
+    /// exactly instead (a shift moves them along).</summary>
+    public void SetSelection(ISelection? selection, (CellPos? Pos1, CellPos? Pos2)? corners = null)
     {
         Selection = selection;
-        if (selection is CuboidSelection c)
+        if (corners is { } given) (Pos1, Pos2) = given;
+        else if (selection is null) Pos1 = Pos2 = null;
+        else if (selection.Shape == SelectionShape.PolygonPrism) Pos1 = Pos2 = null;
+        else if (selection.Shape != SelectionShape.Curve)
         {
-            Pos1 = c.Bounds.Min;
-            Pos2 = new CellPos(c.Bounds.End.X - 1, c.Bounds.End.Y - 1, c.Bounds.End.Z - 1);
-        }
-        else if (selection is null)
-        {
-            Pos1 = Pos2 = null;
+            var b = selection.Bounds;
+            if (Area == AreaForm.Sphere && AreaShapes.SphereOf(selection.ToWire()) is var (centre, radius))
+            {
+                Pos1 = centre;
+                Pos2 = new CellPos(centre.X + (int)Math.Floor(radius), centre.Y, centre.Z);
+            }
+            else
+            {
+                Pos1 = b.Min;
+                Pos2 = new CellPos(b.End.X - 1, b.End.Y - 1, b.End.Z - 1);
+            }
         }
         Revision++;
     }
@@ -154,11 +206,6 @@ public sealed class PlayerShaperState
     public ShaperSelectionState Snapshot() =>
         new(Revision, Selection?.ToWire(), Pos1, Pos2, Selection?.CellCount ?? 0);
 
-    private void FromCorners()
-    {
-        if (Pos1 is { } a && Pos2 is { } b) Selection = CuboidSelection.Between(a, b);
-        Revision++;
-    }
 }
 
 /// <summary>A token bucket: <see cref="Capacity"/> tokens, refilled at <see cref="PerSecond"/>. Zero capacity means no

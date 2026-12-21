@@ -64,12 +64,14 @@ public static class WandInput
     /// <summary>The wand's hint row (panel-fix, <see cref="KilnShaper.Client.ShaperHints"/>): Corner 1 and Corner 2 on the
     /// mouse, Shift + wheel to grow once there is an area, the mode key for Shaper mode; the status apart ("Nothing
     /// selected", "6 × 4 × 10 cells").</summary>
-    public static KilnShaper.Client.ShaperHintRow Hints(ShaperSelectionState s, string modeKey)
+    public static KilnShaper.Client.ShaperHintRow Hints(ShaperSelectionState s, string modeKey,
+        Selections.AreaForm area = Selections.AreaForm.Box)
     {
+        // a sphere is made from its centre and a point on its edge; every other corner shape from two corners
         var hints = new List<KilnShaper.Client.ShaperHint>
         {
-            KilnShaper.Client.ShaperHint.Left(ShaperLocale.Get("ops.held.corner1")),
-            KilnShaper.Client.ShaperHint.Right(ShaperLocale.Get("ops.held.corner2")),
+            KilnShaper.Client.ShaperHint.Left(area == Selections.AreaForm.Sphere ? ShaperLocale.Get("hints.centre") : ShaperLocale.Get("ops.held.corner1")),
+            KilnShaper.Client.ShaperHint.Right(area == Selections.AreaForm.Sphere ? ShaperLocale.Get("hints.edge") : ShaperLocale.Get("ops.held.corner2")),
         };
         if (s.Selection is not null) hints.Add(KilnShaper.Client.ShaperHint.Wheel(ShaperLocale.Get("ops.held.grow"), "Shift"));
         hints.Add(KilnShaper.Client.ShaperHint.Press(string.IsNullOrWhiteSpace(modeKey) ? "T" : modeKey, ShaperLocale.Get("ops.held.shaper_mode")));

@@ -1,0 +1,230 @@
+using System.Globalization;
+using System.Text;
+using Kiln;
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Selections;
+
+/// <summary>The shape the player chose for new areas (the Area job's tiles, <c>//sel &lt;shape&gt;</c>). Box, Sphere, Ellipsoid
+/// and Cylinder come from the two corner clicks; Outline is drawn point by point (<see cref="PolygonOperation"/>); Curve is
+/// curve mode (s7-curve). The selection on the wire knows only <see cref="SelectionShape"/>, where a sphere is an ellipsoid
+/// in an odd cube (<see cref="AreaShapes.SphereOf"/>).</summary>
+public enum AreaForm : byte
+{
+    /// <summary>The box between the two corners.</summary>
+    Box = 0,
+    /// <summary>A true sphere: corner 1 is its centre, corner 2 a point on its edge (<see cref="AreaShapes.Radius"/>).</summary>
+    Sphere = 1,
+    /// <summary>The ellipsoid that fills the box between the two corners.</summary>
+    Ellipsoid = 2,
+    /// <summary>The upright (elliptical) cylinder that fills the box between the two corners.</summary>
+    Cylinder = 3,
+    /// <summary>An outline drawn point by point, as tall as its points reach.</summary>
+    Outline = 4,
+    /// <summary>Curve mode (s7-curve).</summary>
+    Curve = 5,
+}
+
+/// <summary>The rules that turn corners and outline points into selections, and the shape words players type. Pure: the server's
+/// operations, the client's ghost and the panel's guide all use them.</summary>
+public static class AreaShapes
+{
+    /// <summary>The shape a typed word names, or null ("ball" is a sphere, "oval" an ellipsoid, "poly" an outline).</summary>
+    public static AreaForm? Parse(string? word) => word?.Trim().ToLowerInvariant() switch
+    {
+        "box" or "cuboid" or "cube" => AreaForm.Box,
+        "sphere" or "ball" => AreaForm.Sphere,
+        "ellipsoid" or "oval" or "egg" => AreaForm.Ellipsoid,
+        "cyl" or "cylinder" or "column" => AreaForm.Cylinder,
+        "outline" or "poly" or "polygon" => AreaForm.Outline,
+        "curve" or "curves" or "path" => AreaForm.Curve,
+        _ => null,
+    };
+
+    /// <summary>The word <c>sel</c> takes for a shape (what the panel's tiles send).</summary>
+    public static string Word(AreaForm shape) => shape switch
+    {
+        AreaForm.Sphere => "sphere",
+        AreaForm.Ellipsoid => "ellipsoid",
+        AreaForm.Cylinder => "cylinder",
+        AreaForm.Outline => "outline",
+        AreaForm.Curve => "curve",
+        _ => "box",
+    };
+
+    /// <summary>The wire shape a chosen shape makes.</summary>
+    public static SelectionShape SelectionOf(AreaForm shape) => shape switch
+    {
+        AreaForm.Sphere or AreaForm.Ellipsoid => SelectionShape.Ellipsoid,
+        AreaForm.Cylinder => SelectionShape.Cylinder,
+        AreaForm.Outline => SelectionShape.PolygonPrism,
+        AreaForm.Curve => SelectionShape.Curve,
+        _ => SelectionShape.Cuboid,
+    };
+
+    /// <summary>The chosen shape for a wire shape (an ellipsoid stays an ellipsoid: a sphere is chosen by name).</summary>
+    public static AreaForm Of(SelectionShape shape) => shape switch
+    {
+        SelectionShape.Ellipsoid => AreaForm.Ellipsoid,
+        SelectionShape.Cylinder => AreaForm.Cylinder,
+        SelectionShape.PolygonPrism => AreaForm.Outline,
+        SelectionShape.Curve => AreaForm.Curve,
+        _ => AreaForm.Box,
+    };
+
+    /// <summary>Whether the two corner clicks make this shape (box, sphere, ellipsoid, cylinder).</summary>
+    public static bool FromCorners(AreaForm shape) => shape is AreaForm.Box or AreaForm.Sphere or AreaForm.Ellipsoid or AreaForm.Cylinder;
+
+    // ---- the sphere's rule ----
+
+    /// <summary>The sphere's radius rule: the straight-line distance, in cells, from the centre cell's centre to the edge cell's
+    /// centre. Every cell whose centre is that close to the centre is in the sphere, so the clicked edge cell always is. Same
+    /// cell: radius 0, the one cell.</summary>
+    public static double Radius(CellPos centre, CellPos edge)
+    {
+        double dx = (double)edge.X - centre.X, dy = (double)edge.Y - centre.Y, dz = (double)edge.Z - centre.Z;
+        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /// <summary>The sphere of <paramref name="radius"/> cells around <paramref name="centre"/> on the wire: an ellipsoid in the
+    /// odd cube 2 × ⌈r⌉ + 1 wide, its radius scale r / ⌈r⌉ (core's <c>Selection.Sphere</c>).</summary>
+    /// <exception cref="OverflowException">It reaches past the edge of the world.</exception>
+    public static SelectionWire SphereWire(CellPos centre, double radius)
+    {
+        if (!double.IsFinite(radius) || radius < 0 || radius > int.MaxValue / 2 - 1) throw new OverflowException();
+        int extent = (int)Math.Ceiling(radius);
+        int side = checked(extent * 2 + 1);
+        var box = new CellBox(checked(centre.X - extent), checked(centre.Y - extent), checked(centre.Z - extent), side, side, side);
+        // Its far corner must be a cell too.
+        _ = checked(box.X + side);
+        _ = checked(box.Y + side);
+        _ = checked(box.Z + side);
+        return new SelectionWire(SelectionShape.Ellipsoid, box, extent == 0 ? 1 : radius / extent, []);
+    }
+
+    /// <summary>A wire that is a true sphere: its centre cell and radius in cells; null for any other shape. A sphere is an
+    /// ellipsoid whose box is an odd cube.</summary>
+    public static (CellPos Centre, double Radius)? SphereOf(SelectionWire? wire)
+    {
+        if (wire is not { Shape: SelectionShape.Ellipsoid, Bounds: var b } || b.SizeX != b.SizeY || b.SizeY != b.SizeZ || b.SizeX % 2 != 1) return null;
+        int extent = b.SizeX / 2;
+        double scale = double.IsFinite(wire.RadiusScale) && wire.RadiusScale > 0 ? wire.RadiusScale : 1;
+        return (new CellPos(b.X + extent, b.Y + extent, b.Z + extent), extent * scale);
+    }
+
+    /// <summary>The largest sphere that fits in a box, around its middle cell, with a whole radius (so its two corners make it
+    /// again): what <c>sel sphere</c> turns a held area into. Its centre and a cell on its edge (east of the centre).</summary>
+    public static (CellPos Centre, CellPos Edge) SphereIn(CellBox box)
+    {
+        int r = (Math.Min(box.SizeX, Math.Min(box.SizeY, box.SizeZ)) - 1) / 2;
+        var centre = new CellPos(box.X + (box.SizeX - 1) / 2, box.Y + (box.SizeY - 1) / 2, box.Z + (box.SizeZ - 1) / 2);
+        return (centre, new CellPos(centre.X + r, centre.Y, centre.Z));
+    }
+
+    // ---- corners ----
+
+    /// <summary>The selection two corners make for <paramref name="shape"/>: a box, the sphere around <paramref name="a"/>
+    /// through <paramref name="b"/>, or the ellipsoid or cylinder filling the box between them. Outline and curve aren't made
+    /// from corners: the box.</summary>
+    /// <exception cref="OverflowException">It reaches past the edge of the world.</exception>
+    public static SelectionWire CornerWire(AreaForm shape, CellPos a, CellPos b) => shape switch
+    {
+        AreaForm.Sphere => SphereWire(a, Radius(a, b)),
+        AreaForm.Ellipsoid => new SelectionWire(SelectionShape.Ellipsoid, CellBox.FromCorners(a, b), 1, []),
+        AreaForm.Cylinder => new SelectionWire(SelectionShape.Cylinder, CellBox.FromCorners(a, b), 1, []),
+        _ => new SelectionWire(SelectionShape.Cuboid, CellBox.FromCorners(a, b), 1, []),
+    };
+
+    /// <summary>Where the sphere's edge corner goes when a new centre is set while both corners are there: it moves along, so
+    /// the sphere keeps its radius (left click moves a sphere, right click sizes it).</summary>
+    public static CellPos? EdgeAfterNewCentre(CellPos? oldCentre, CellPos? edge, CellPos newCentre)
+    {
+        if (oldCentre is not { } c || edge is not { } e) return edge;
+        try
+        {
+            return new CellPos(checked(e.X + (newCentre.X - c.X)), checked(e.Y + (newCentre.Y - c.Y)), checked(e.Z + (newCentre.Z - c.Z)));
+        }
+        catch (OverflowException) { return edge; }
+    }
+
+    // ---- outlines ----
+
+    /// <summary>The fewest points an outline takes.</summary>
+    public const int MinOutlinePoints = 3;
+
+    /// <summary>The most points one outline takes (they travel back to the client in one argument).</summary>
+    public const int MaxOutlinePoints = 64;
+
+    /// <summary>The outline through <paramref name="points"/> on the wire: their x/z corners, as tall as the points reach (from the
+    /// lowest point's cell to the highest's, both included). Null with fewer than <see cref="MinOutlinePoints"/>.</summary>
+    /// <exception cref="OverflowException">It reaches past the edge of the world.</exception>
+    public static SelectionWire? OutlineWire(IReadOnlyList<CellPos> points)
+    {
+        if (points.Count < MinOutlinePoints) return null;
+        int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
+        var corners = new (int X, int Z)[points.Count];
+        for (int i = 0; i < points.Count; i++)
+        {
+            var p = points[i];
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+            minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z);
+            corners[i] = (p.X, p.Z);
+        }
+        var box = new CellBox(minX, minY, minZ, checked(maxX - minX + 1), checked(maxY - minY + 1), checked(maxZ - minZ + 1));
+        return new SelectionWire(SelectionShape.PolygonPrism, box, 1, corners);
+    }
+
+    /// <summary>Outline points as one argument: <c>x,y,z;x,y,z;…</c>.</summary>
+    public static string FormatPoints(IReadOnlyList<CellPos> points)
+    {
+        var sb = new StringBuilder();
+        foreach (var p in points)
+        {
+            if (sb.Length > 0) sb.Append(';');
+            sb.Append(ShaperArgs.FormatCell(p));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Reads <see cref="FormatPoints"/>; false when a part is not a cell or there are too many.</summary>
+    public static bool TryParsePoints(string? text, out CellPos[] points)
+    {
+        points = [];
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        var list = new List<CellPos>();
+        foreach (var item in text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!ShaperArgs.TryParseCell(item, out var c) || list.Count >= MaxOutlinePoints) return false;
+            list.Add(c);
+        }
+        points = [.. list];
+        return true;
+    }
+
+    // ---- words ----
+
+    /// <summary>A chosen shape as a word inside a sentence, in <paramref name="language"/> ("sphere").</summary>
+    public static string WordIn(string? language, AreaForm shape) =>
+        ShaperLocale.In(language, "ops.words.area." + Word(shape)); // text-keys: ops.words.area.*
+
+    /// <summary>Metres for a radius in cells ("3"), for sentences.</summary>
+    public static string Metres(double cells, double cellSize) => (cells * cellSize).ToString("0.#", CultureInfo.InvariantCulture);
+}
+
+/// <summary>The outline a player is drawing (kept for the session in <see cref="Server.PlayerShaperState.Extra"/>): its points in
+/// order, and the selection revision it last made, so an outline grown, moved or replaced since is finished.</summary>
+/// <param name="Points">The points so far.</param>
+/// <param name="Revision">The player's selection revision after this outline's last change.</param>
+public sealed record OutlineDraft(IReadOnlyList<CellPos> Points, uint Revision)
+{
+    /// <summary>The key in <see cref="Server.PlayerShaperState.Extra"/>.</summary>
+    public const string Key = "area.outline";
+
+    /// <summary>The outline the player is drawing now, or null: none, or the selection changed some other way since.</summary>
+    public static OutlineDraft? Open(Server.PlayerShaperState state) =>
+        state.Extra.TryGetValue(Key, out var v) && v is OutlineDraft d && d.Revision == state.Revision ? d : null;
+
+    /// <summary>Finishes the outline being drawn (the next point starts a new one).</summary>
+    public static void Close(Server.PlayerShaperState state) => state.Extra.Remove(Key);
+}

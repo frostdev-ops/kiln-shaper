@@ -563,19 +563,18 @@ public sealed partial class ShaperPanel
         {
             DrawVariantTiles(ui, k);
             var s = session.Selection;
-            bool curve = VariantOf(job) is { Op: "sel", Value: "curve" } || s.Selection?.Shape == Selections.SelectionShape.Curve;
+            var area = session.Area;
+            bool curve = area.Chosen == Selections.AreaForm.Curve || s.Selection?.Shape == Selections.SelectionShape.Curve;
             if (curve) DrawCurveArea(ui, k);
-            else if (s.Selection is { } sel)
+            else
             {
-                PanelLayout.Note(ui, ShaperLocale.Get("panel.area.size", sel.Bounds.SizeX, sel.Bounds.SizeY, sel.Bounds.SizeZ, s.Cells));
-                if (cellSize > 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.area.metres", sel.Bounds.SizeX * cellSize, sel.Bounds.SizeY * cellSize, sel.Bounds.SizeZ * cellSize));
-                if (Chip(ui, "area.clear", ShaperLocale.Get("panel.area.clear"))) { Drop(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
-            }
-            else PanelLayout.Note(ui, ShaperLocale.Get("panel.area.how"));
-            if (!curve)
-            {
-                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.corner1"))) RequestFromUi("pos1");
-                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.corner2"), beside: true)) RequestFromUi("pos2");
+                DrawAreaGuide(ui, k, area, s);
+                if (s.Selection is { } sel)
+                {
+                    PanelLayout.Note(ui, ShaperLocale.Get("panel.area.size", sel.Bounds.SizeX, sel.Bounds.SizeY, sel.Bounds.SizeZ, s.Cells));
+                    if (cellSize > 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.area.metres", sel.Bounds.SizeX * cellSize, sel.Bounds.SizeY * cellSize, sel.Bounds.SizeZ * cellSize));
+                }
+                DrawAreaButtons(ui, area, s.Selection is not null);
             }
         }
         if (CompactCard && areaPage == 0) return;
@@ -585,6 +584,78 @@ public sealed partial class ShaperPanel
         DrawDirections(ui, true);
         if (direction == "all") PanelLayout.Note(ui, ShaperLocale.Get("panel.area.all_sides_note"));
         if (!CompactCard) DrawAreaResizeActions(ui);
+    }
+
+    // The Area card's step guide, kept while nothing it shows changed (the card draws every frame; the guide's words only
+    // change on a click, an answer, a new binding or language).
+    private IReadOnlyList<Selections.GuideStep> areaGuide = [];
+    private (Selections.AreaForm Shape, ShaperSelectionState? Selection, Selections.AreaView? View, double Cell, object? Keys, long Minute) areaGuideFor;
+
+    /// <summary>The chosen shape's steps: a gold disc with its number for the next step, a green disc with a check for a done
+    /// one, a muted disc for a later one; notes under them in muted words.</summary>
+    private void DrawAreaGuide(UiDraw ui, UiKit k, Selections.AreaView area, ShaperSelectionState s)
+    {
+        var key = (area.Chosen, s, area, cellSize, (object?)Client.ShaperShortcuts.Display, Clock() / 60_000);
+        if (key != areaGuideFor) { areaGuideFor = key; areaGuide = Selections.AreaGuide.Steps(area.Chosen, s, area, cellSize); }
+        if (areaGuide.Count == 0) return;
+        var c = ui.Cursor;
+        float x = c.ScreenX, y = c.ScreenY, disc = k.U(18), gap = k.U(8), line = k.U(4);
+        float wrap = Math.Max(1, c.AvailWidth - disc - gap - k.U(2));
+        foreach (var step in areaGuide)
+        {
+            float h = ui.MeasureText(step.Text, 0, wrap).Height, row = Math.Max(disc, h);
+            float cx = x + disc / 2, cy = y + Math.Min(row, disc) / 2;
+            if (step.Number > 0)
+            {
+                switch (step.State)
+                {
+                    case Selections.GuideState.Done:
+                        FeelDraw.Disc(ui, cx, cy, disc / 2, FeelLook.Good);
+                        FeelDraw.Check(ui, cx, cy, disc * .64f, Math.Max(1, k.U(2)), FeelLook.DarkInk);
+                        break;
+                    default:
+                        string number = step.Number.ToString(CultureInfo.InvariantCulture);
+                        bool now = step.State == Selections.GuideState.Now;
+                        FeelDraw.Disc(ui, cx, cy, disc / 2, now ? FeelLook.Gold : FeelLook.Fade(FeelLook.Muted, .55f));
+                        var size = ui.MeasureText(number, 0, 0);
+                        ui.DrawText(UiLayer.Window, cx - size.Width / 2, cy - size.Height / 2, number, FeelLook.DarkInk, 0, 0);
+                        break;
+                }
+            }
+            var ink = step.State switch
+            {
+                Selections.GuideState.Now when step.Number > 0 => k.TokenColor(UiToken.Ink),
+                Selections.GuideState.Done => k.TokenColor(UiToken.Sub),
+                _ => FeelLook.Muted,
+            };
+            ui.DrawText(UiLayer.Window, x + disc + gap, y + Math.Max(0, (disc - Math.Min(h, disc)) / 2), step.Text, ink, 0, wrap);
+            y += row + line;
+        }
+        PanelLayout.Block(ui, k, x, c.ScreenY, x + c.AvailWidth, y);
+    }
+
+    /// <summary>The card's buttons for the chosen shape: the two corners (a sphere's centre and edge) where I aim, or an
+    /// outline's point, finish and remove; then Clear.</summary>
+    private void DrawAreaButtons(UiDraw ui, Selections.AreaView area, bool held)
+    {
+        switch (area.Chosen)
+        {
+            case Selections.AreaForm.Outline:
+                if (Chip(ui, "outline.add", ShaperLocale.Get("panel.area.point_here"))) RequestFromUi("pos1");
+                if (Chip(ui, "outline.finish", ShaperLocale.Get("panel.area.finish"), disabled: !area.Drawing, beside: true)) RequestFromUi("pos2");
+                if (Chip(ui, "outline.undo", ShaperLocale.Get("panel.area.undo_point"), disabled: !area.Drawing || area.Points.Length == 0, beside: true))
+                    RequestFromUi(Selections.PolygonOperation.ClientOp, new ShaperArgs().Set("#0", "undo"));
+                break;
+            case Selections.AreaForm.Sphere:
+                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.centre_here"))) RequestFromUi("pos1");
+                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.edge_here"), beside: true)) RequestFromUi("pos2");
+                break;
+            default:
+                if (Chip(ui, "corner1", ShaperLocale.Get("panel.area.corner1"))) RequestFromUi("pos1");
+                if (Chip(ui, "corner2", ShaperLocale.Get("panel.area.corner2"), beside: true)) RequestFromUi("pos2");
+                break;
+        }
+        if (held && Chip(ui, "area.clear", ShaperLocale.Get("panel.area.clear"), beside: true)) { Drop(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
     }
 
     private void DrawAreaResizeActions(UiDraw ui)

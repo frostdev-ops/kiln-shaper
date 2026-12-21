@@ -87,6 +87,9 @@ public sealed class CommandSuggestions(ShaperServices services, Func<EntityId, b
     public static IReadOnlyList<string> CurveWords(string prefix) =>
         Filter([.. Selections.CurveOperation.Actions, "toggle", "radius=", "width=", "height=", "size="], prefix);
 
+    /// <summary><c>//polygon</c>'s actions (drawing an outline point by point).</summary>
+    public static IReadOnlyList<string> PolygonWords(string prefix) => Filter(Selections.PolygonOperation.Actions, prefix);
+
     /// <summary>The brush's tools (<c>add</c>, <c>smooth</c>, ...).</summary>
     public static IReadOnlyList<string> BrushTools(string prefix) => Filter(Ops.BrushPreset.Kinds, prefix);
 

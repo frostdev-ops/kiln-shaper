@@ -9,6 +9,7 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - Fit a pasted build to a slope. Choose where to clear space and where to add supports, then preview the cost and any blocked areas before placing it.
 - Middle-click to sample terrain or building material into Paint. You can rebind the shortcut. An active mix stays in place until you choose to replace it.
 - Browse more than 24 Crucible results, find builds by code, tag or builder, and preview a Blueprint before placing it. Saved copies keep their credits offline. Shaper asks before replacing a changed copy.
+- Sphere, oval and round column areas are now made in their own shape. Before, the corners always made a box. A sphere is its centre (left click) and a point on its edge (right click). Outline areas are drawn point by point. The Area card shows the steps for the chosen shape.
 
 ## 1.5.2 — Smooth ground, custom shortcuts and precise turns
 

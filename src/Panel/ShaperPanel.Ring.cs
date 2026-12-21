@@ -257,7 +257,8 @@ public sealed partial class ShaperPanel
             centreCaptionText = v is not null ? KindCaption(v).ToUpperInvariant() : j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER";
             centreTitleText = v?.Label ?? j?.Title ?? ShaperLocale.Get("panel.pick_tool");
             centreDescriptionText = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools"))
-                : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant) : j.Description;
+                : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant)
+                : v is not null && AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape) : j.Description;
             centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
         }
         float alpha = f.CentreAlpha, slide = RingLook.CentreSlideUnits * u;

@@ -63,6 +63,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private volatile bool wandActive, playHudShown;
     // s7-curve: curve mode's feature (its swept path and the curve's drawing), and the drawing of the last curve selection.
     private CurveClientFeature? curveFeature;
+    // The area shapes' feature: the chosen shape (the corners' ghost) and the outline being drawn.
+    private volatile AreaShapeClientFeature? areaFeature;
     private (SelectionWire Wire, ShaperGrid Grid, CurveDisplay? Display)? curveDrawn;
     private readonly CrosshairTargetSource defaultTargetSource = new();
     private volatile AimSnapshot? aim;
@@ -207,6 +209,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     /// <inheritdoc/>
     public ShaperTarget? Target => CurrentTarget();
+
+    /// <inheritdoc/>
+    public AreaView Area => areaFeature?.View ?? AreaView.Default;
 
     internal ShaperTarget? CurrentTarget()
     {
@@ -378,8 +383,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         PlanView.PlanViewClientBridge.Attach(this, new ShaperClientPlanSink(this));
         var held = hands ??= Tools.WandHeld.Create();
         curveFeature = features.OfType<CurveClientFeature>().FirstOrDefault();
+        areaFeature = features.OfType<AreaShapeClientFeature>().FirstOrDefault();
         wand = new Tools.WandController(held, () => Connected && grant.CanUse && !modeOn, Corner, WandGrow,
-            () => wand?.Tool() is { } tool ? Tools.WandInput.ToolHints(tool, selection, modeKeyText) : Tools.WandInput.Hints(selection, modeKeyText),
+            () => wand?.Tool() is { } tool ? Tools.WandInput.ToolHints(tool, selection, modeKeyText) : Tools.WandInput.Hints(selection, modeKeyText, areaFeature?.View.Chosen ?? AreaForm.Box),
             () => settings.Value.ShowHud, m => context.Log.Debug(m),
             tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast));
         brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
@@ -449,7 +455,15 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             var held = Tools.HeldBrush.Snapshot();
             return KilnShaper.Preview.AimToolState.ForBrush(KilnShaper.Preview.BrushLook.Of(held.Preset, held.Lift));
         }
-        return armed is not null ? KilnShaper.Preview.AimRules.LookOf(armed) : new KilnShaper.Preview.AimToolState(kind);
+        var look = armed is not null ? KilnShaper.Preview.AimRules.LookOf(armed) : new KilnShaper.Preview.AimToolState(kind);
+        // The corners' ghost takes the chosen shape; the outline's shows the points drawn so far.
+        var area = areaFeature?.View;
+        return look.Kind switch
+        {
+            KilnShaper.Preview.AimToolKind.Corners when area is not null => look with { Area = area.Chosen },
+            KilnShaper.Preview.AimToolKind.Outline when area is not null => look with { Area = AreaForm.Outline, Points = area.Points },
+            _ => look,
+        };
     }
 
     /// <summary>The aim's published tool state (tests).</summary>
@@ -568,10 +582,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             try { name = q.ToolSummary; areaName = q.ToolName; }
             catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
         }
+        // no tool: the badge names the shape the corners make ("Shaper mode · Ball"), Box staying plain Select
+        if (name is null && areaFeature?.View.Chosen is { } chosen && chosen is not (AreaForm.Box or AreaForm.Curve)) name = AreaGuide.Label(chosen);
         badgeTool = ShaperModeText.Badge(name);
         Hints.Show(ModeHintOwner, ShaperHud.ModeRow(selection, Temporary, Connected, grant.CanUse, grid,
             CurrentTarget() is { IsAvailable: true, InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm,
-            areaTool: areaName, keys: modeKeys.Map));
+            areaTool: areaName, keys: modeKeys.Map, area: areaFeature?.View.Chosen ?? AreaForm.Box));
     }
 
     /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>
@@ -1264,6 +1280,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             var (min, max) = g.Corners(w.Bounds);
             var color = w.Shape == SelectionShape.Cuboid ? SelectionColor : ShapeBoundsColor;
             e.World.Box(min, max, Tools.SelectionDisplay.Tint(color, style), (bright ? 2 : 1.5f) + 1.5f * aimDrawer.SweepGlow(now));
+            // A sphere, cylinder or outline shows its own shape inside the box of the cells it spans.
+            if (w.Shape != SelectionShape.Cuboid)
+                KilnShaper.Preview.AimDrawer.DrawShape(e.World, g, w, Tools.SelectionDisplay.Tint(SelectionColor, style), bright ? 2 : 1.5f);
             var top = new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2);
             if (bright) e.World.Label(top, Tools.SelectionDisplay.Label(w.Bounds), LabelColor);
         }
@@ -1417,6 +1436,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         wand?.Dispose();
         wand = null;
         curveFeature = null;
+        areaFeature = null;
         curveDrawn = null;
         wandActive = false;
         brush?.Dispose();

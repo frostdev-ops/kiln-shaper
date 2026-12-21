@@ -27,8 +27,14 @@ public sealed partial class ShaperPanel
         }
     }
 
-    internal bool IsPicked(JobVariant v) => VariantOf(job)?.Id == v.Id &&
-        (KindOf(v) is not (JobKind.Aimed or JobKind.Brush) || armedTool is not null);
+    internal bool IsPicked(JobVariant v) => AreaTileShape(v) is { } shape
+        ? job?.Id == "area" && shape == session.Area.Chosen
+        : VariantOf(job)?.Id == v.Id && (KindOf(v) is not (JobKind.Aimed or JobKind.Brush) || armedTool is not null);
+
+    /// <summary>The shape an Area tile picks (its <c>sel shape=</c> value); null for any other tile. The Area tiles show the
+    /// shape the server holds, so a typed <c>//sel sphere</c> lights the Ball tile.</summary>
+    internal static Selections.AreaForm? AreaTileShape(JobVariant v) =>
+        v is { Kind: JobKind.Action, Op: "sel" } ? Selections.AreaGuide.OfTile(v.Value) : null;
 
     // Wheel changes live on the armed tool, not in the last card. Never revert them on opening settings or cycling tools.
     private void SyncArmedSettings()
@@ -207,7 +213,7 @@ public sealed partial class ShaperPanel
         {
             var tool = armedTool ?? featureTool;
             string title = tool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? ShaperLocale.Get("panel.strip.marked_area", AreaToolLabel(v)) : ShaperLocale.Get("badge.select"));
-            string settings = tool?.Summary ?? (HasPreview ? Message : ShaperLocale.Get("panel.enter.corners"));
+            string settings = tool?.Summary ?? (HasPreview ? Message : Selections.AreaGuide.Strip(session.Area.Chosen));
             if (armedTool is null && tool is not null && settings == title) settings = tool.ClickHint; // a feature's tool: its click
             else if (tool is not null && settings.StartsWith(title + " · ", StringComparison.Ordinal)) settings = settings[(title.Length + 3)..];
             return (title, settings);

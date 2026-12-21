@@ -3,7 +3,9 @@
 {
   "aim": {
     // ui-target: the label over the brush footprint after a wheel change: {0} the size in cells, {1} the strength in percent
-    "brush_size": "Size {0} · {1}%"
+    "brush_size": "Size {0} · {1}%",
+    // the radius label of a sphere being placed: {0} metres
+    "sphere_radius": "Radius {0:0.#} m"
   },
   "badge": {
     // Shaper mode's badge at the top of the screen: {0} is the tool in use (or badge.select)
@@ -16,6 +18,9 @@
     // the hint row at the bottom of the screen in Shaper mode; the key names before them (Tab, G, Esc, 1–8) are not texts
     "corner1": "Corner 1",
     "corner2": "Corner 2",
+    // a sphere's two clicks: its centre and a point on its edge
+    "centre": "Centre",
+    "edge": "Edge",
     "shape": "Shape",
     "place": "Place",
     "sample": "Sample",
@@ -378,9 +383,42 @@
       "size": "{0} × {1} × {2} cells · {3:N0} cells",
       "metres": "{0:0.#} × {1:0.#} × {2:0.#} metres",
       "clear": "Clear the area",
-      "how": "Left click one corner, right click the opposite corner, or use the buttons below.",
+      "centre_here": "Centre where I aim",
+      "edge_here": "Edge where I aim",
+      "point_here": "Add a point where I aim",
+      "finish": "Finish the outline",
+      "undo_point": "Remove the last point",
       "corner1": "Corner 1 where I aim",
       "corner2": "Corner 2 where I aim",
+      // the Area card's steps for the chosen shape; {0} {1} are the buttons in the player's words (left, right, shift_left, or their own keys)
+      "guide": {
+        "left": "Left click",
+        "right": "Right click",
+        "shift_left": "Shift + left click",
+        "corner1": "{0} one corner.",
+        "corner1_set": "Corner 1 set.",
+        "corner2": "{0} the opposite corner.",
+        // {0} {1} {2} the size in cells
+        "corner2_set": "Corner 2 set: {0} × {1} × {2} cells.",
+        "ellipsoid_note": "The oval fills the box between the two corners.",
+        "cylinder_note": "The column stands upright and fills the box between the two corners.",
+        "centre": "{0} the centre.",
+        "centre_set": "Centre set.",
+        "edge": "{0} a point on the edge.",
+        // {0} panel.area.guide.radius
+        "edge_set": "Edge set: {0}.",
+        // {0} metres
+        "radius": "radius {0:0.#} m",
+        "sphere_again": "{0} again moves the centre and keeps the size. {1} again changes the size.",
+        "outline_add": "{0} each corner of the outline.",
+        // {0} the button, {1} how many points so far
+        "outline_add_one": "{0} the next corner ({1} point so far).",
+        "outline_add_other": "{0} the next corner ({1} points so far).",
+        "outline_finish": "{0} to finish.",
+        "outline_finished": "Outline finished.",
+        // {0} the button, {1} the grow/shrink keys ("Shift + wheel")
+        "outline_note": "{0} removes the last point. It is as tall as the points reach; {1} makes it taller or shorter."
+      },
       "resize_heading": "Grow, shrink or move",
       "cells": "Cells",
       "all_sides_note": "Choose one side to move the area. All sides only grows or shrinks it.",
@@ -453,6 +491,9 @@
       "pick_tool": "Pick a tool.",
       "group_cant": "Your group can't use this tool on this server.",
       "corners": "Left click: corner 1 · Right click: corner 2",
+      // {0} {1} the left and right buttons in the player's words (panel.area.guide.left/right)
+      "sphere": "{0}: centre · {1}: edge",
+      "outline": "{0}: add a point · {1}: finish",
       "brush": "Hold left click on the ground",
       "paste": "Left click where it goes · {0} places it",
       "aimed": "Left click where you aim · {0} makes it",
@@ -900,6 +941,15 @@
         "cylinder": "Round column",
         "polygon": "Outline"
       },
+      // how each shape is made, in one line (the ring, the tiles): {0} {1} the left and right buttons in the player's words
+      "how": {
+        "cuboid": "{0}: one corner. {1}: the opposite corner.",
+        "sphere": "{0}: the centre. {1}: a point on the edge.",
+        "ellipsoid": "{0}: one corner. {1}: the opposite corner. The oval fills the box between them.",
+        "cylinder": "{0}: one corner. {1}: the opposite corner. An upright column fills the box between them.",
+        "polygon": "{0}: each corner of the outline. {1}: finish.",
+        "curve": "{0}: the points the curve bends through."
+      },
       "refusals": {
         // the server's answers about an area that can't be used
         "empty": "That selection is empty.",
@@ -909,6 +959,25 @@
         // {0} the shape (units.shape_word), {1} the most cells this player may change
         "too_big": "That {0} spans far more than you can change at once ({1:N0} cells). Make it smaller."
       }
+    },
+    // the Outline tool (Area → Outline): points placed one by one
+    "outline": {
+      // {0} the tool's name, {1} points placed
+      "summary_one": "{0} · {1} point",
+      "summary_other": "{0} · {1} points",
+      "click_hint": "Left click: add a point · Right click: finish",
+      // the hint row: a word or two each
+      "hints": {
+        "add_point": "Add point",
+        "finish": "Finish",
+        "undo_point": "Remove point",
+        "height": "Height"
+      },
+      "none_to_remove": "There is no point to remove.",
+      "start_first": "Left click to place the first point.",
+      "one_more": "One more point makes an outline.",
+      // {0} points still needed
+      "more": "{0} more points make an outline."
     },
     "curve": {
       // {0} the most cells this player may change
@@ -1306,6 +1375,7 @@
       // {0} the topic, {1} this page, {2} pages, {3} the page's lines, {4} chat.help.next_* (with a space before it) or nothing
       "page": "Kiln Shaper help - {0} ({1}/{2}): {3}{4} Every /sh action also works as //action.",
       "no_actions": "There are no actions to show.",
+      "area": "Area shapes: //sel box, sphere, ellipsoid, cylinder or outline picks what your clicks make; with an area held it changes that area's shape (add keep to leave it as it is). Box, ellipsoid and cylinder: left click one corner, right click the opposite one (or //pos1 and //pos2). Sphere: left click the centre, right click a point on its edge; the radius is the distance between them. Outline: left click each corner, then right click (or //polygon finish) to end it; Shift + left click (or //polygon undo) removes the last point. It is as tall as the points reach; Shift + wheel makes it taller.",
       "curve": "A Curve selection bends through points you place: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it freehand. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and Blueprint save all work on it.",
       "brush": "//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to apply one dab there at once.",
       "wand": "//wand gives you a Shaper Wand (left click: corner 1, right click: corner 2, Shift+wheel: grow or shrink). You can also use /sh wand [mode|off] as an alternate, or //wand mode / /sh wand mode to turn Shaper mode on directly (use off to turn it off).",
@@ -1814,6 +1884,40 @@
       "name": "Paste",
       "usage": "paste [merge=yes] [air=yes] [props=no] [at=x,y,z] [dx=0 dy=0 dz=0]"
     },
+    "polygon": {
+      "name": "Outline",
+      "usage": "polygon [add|undo|finish|clear] [x y z]",
+      "bad_point": "Give the point as three whole numbers: x y z.",
+      "no_position": "Stand in the world, or give the point as x y z.",
+      // add, undo, finish and clear are words players type: keep them
+      "bad_action": "Say add, undo, finish or clear, or give a point as x y z.",
+      "already_there": "That point is already there.",
+      // {0} the most points
+      "max_points": "An outline can have at most {0} points.",
+      // {0} the point's number, {1} its cell "x, y, z"
+      "added": "Point {0} added at {1}.",
+      "nothing_to_undo": "There is no point to remove.",
+      "removed_all": "Removed the last point. No points left.",
+      "removed": "Removed the last point.",
+      "already_finished": "That outline is already finished.",
+      "no_points": "No outline is being drawn. Add a point first.",
+      "finish_needs_one": "An outline needs one more point.",
+      // {0} points still needed
+      "finish_needs_other": "An outline needs {0} more points.",
+      "in_line": "The points are in a line. Add one off the line.",
+      // {0} ops.words.selection
+      "finished": "Outline finished. {0}",
+      "nothing_to_clear": "There is no outline to clear.",
+      "cleared": "Outline cleared.",
+      "more_one": "Add one more point.",
+      // {0} points still needed
+      "more_other": "Add {0} more points.",
+      "finish_how": "Add more points, or finish it.",
+      // //polygon add is typed as it is
+      "status_none": "No outline is being drawn. //polygon add puts a point where you stand.",
+      // {0} points placed
+      "status": "Drawing an outline. Points so far: {0}."
+    },
     "pos1": {
       "name": "Corner 1",
       "usage": "pos1 [x y z]"
@@ -1949,14 +2053,22 @@
     },
     "sel": {
       "name": "Selection",
-      "usage": "sel [clear|box|sphere|cylinder|outline|curve [round|flat]]",
+      "usage": "sel [clear|box|sphere|ellipsoid|cylinder|outline|curve [round|flat]] [keep]",
       "cleared": "Selection cleared.",
-      // box, sphere, cylinder, outline, curve and clear are words players type: keep them
-      "pick_shape": "Pick a shape: box, sphere, cylinder, outline or curve. Or say clear.",
+      // box, sphere, ellipsoid, cylinder, outline, curve, clear and keep are words players type: keep them
+      "pick_shape": "Pick a shape: box, sphere, ellipsoid, cylinder, outline or curve. Or say clear.",
       // {0} ops.words.shape_name.*
       "shape_not_ready": "{0} selections aren't ready yet.",
-      // {0} ops.words.shape.*
-      "next_shape": "New selections will be a {0}. Set two corners.",
+      // what the clicks make now
+      "next": {
+        "box": "New areas are boxes: left click one corner, right click the opposite corner.",
+        "sphere": "New areas are spheres: left click the centre, right click a point on the edge.",
+        "ellipsoid": "New areas are ovals: left click one corner, right click the opposite corner.",
+        "cylinder": "New areas are upright columns: left click one corner, right click the opposite corner.",
+        "outline": "Draw an outline: left click each corner, right click to finish."
+      },
+      // {0} ops.words.area.*, {1} ops.words.selection
+      "converted": "The area is now {0}. {1}",
       // round and flat are words players type: keep them
       "pick_section": "Pick round (a tube) or flat (a road or wall).",
       // {0} the curve described (points, thickness, size)
@@ -2386,6 +2498,15 @@
         "curve": "Curve",
         "unknown": "Unknown"
       },
+      // an area's shape with its article, inside a sentence ("The area is now a sphere.")
+      "area": {
+        "box": "a box",
+        "sphere": "a sphere",
+        "ellipsoid": "an oval",
+        "cylinder": "a round column",
+        "outline": "an outline",
+        "curve": "a curve"
+      },
       // directions inside a sentence ("3 cells west"); players type the English words: those stay
       "face": {
         "west": "west",
@@ -2412,7 +2533,19 @@
       "bad_cell": "Give the corner as three whole numbers: x y z.",
       "no_position": "Stand in the world, or give the corner as x y z.",
       // {0} the corner (1 or 2), {1} its cell "x, y, z"
-      "set": "Corner {0} set at {1}."
+      "set": "Corner {0} set at {1}.",
+      // a sphere's clicks: {0} the cell "x, y, z"
+      "centre_set": "Centre set at {0}.",
+      "edge_set": "Edge set at {0}.",
+      // {0} ops.words.area.*, {1} why that shape couldn't be made (a sentence)
+      "made_box": "{1} The area is a box for now, not {0}.",
+      // after one click: the other one
+      "next": {
+        "edge": "Now right click a point on the edge.",
+        "centre": "Now left click the centre.",
+        "corner2": "Now right click the opposite corner.",
+        "corner1": "Now left click the opposite corner."
+      }
     },
     // expand, contract and shift: growing, shrinking and moving the selection
     "resize": {
