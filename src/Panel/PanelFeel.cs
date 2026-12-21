@@ -33,8 +33,8 @@ internal static class FeelLook
     public const long HintHoldMs = 160;
     /// <summary>"Done" and "Turned down" stay on the status chip this long.</summary>
     public const long StatusFlashMs = 2200;
-    /// <summary>A refusal's shake.</summary>
-    public const long ShakeMs = 380;
+    /// <summary>A refusal's shake (the tool strip's too).</summary>
+    public const long ShakeMs = ShaperUiMotion.ShakeMs;
     /// <summary>The card body's veil and slide when the job or variant changes, and when the card opens.</summary>
     public const long SlideMs = 200;
     /// <summary>The picker's slide in from the card's side, and its first tiles popping in one after another.</summary>
@@ -45,8 +45,8 @@ internal static class FeelLook
     public const long ReopenGapMs = 250;
     /// <summary>The ready button's slow gold breath.</summary>
     public const long BreatheMs = ShaperUiMotion.BreatheMs;
-    /// <summary>The building spinner's turn.</summary>
-    public const long SpinMs = 900;
+    /// <summary>The building spinner's turn (the tool strip's too).</summary>
+    public const long SpinMs = ShaperUiMotion.SpinMs;
 
     // ---- distances (UI units) ----
     /// <summary>Hover lifts a tile this far up, over a soft shadow this far down.</summary>
@@ -159,6 +159,7 @@ internal sealed class PanelFeel
 
     private readonly Dictionary<string, FeelState> states = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GroupLine> underlines = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> groups = new(StringComparer.Ordinal);
     private readonly List<string> stale = [];
     private long sweptAt;
 
@@ -212,20 +213,17 @@ internal sealed class PanelFeel
         s.ClickY = float.IsFinite(y) ? Math.Clamp(y, 0, 1) : .5f;
     }
 
-    /// <summary>Marks <paramref name="id"/> as just picked (its pop).</summary>
-    public void Picked(string id, long now) => Get(id, now).PickAt = Math.Max(1, now);
-
-    /// <summary>Marks <paramref name="id"/>'s value as just changed (its pulse).</summary>
-    public void Changed(string id, long now) => Get(id, now).ChangedAt = Math.Max(1, now);
-
-    /// <summary>Where a choice group's underline is now, given where its chosen button is (in the window's content
-    /// coordinates, so scrolling and moving the window never make it lag). It slides from the last choice; a group not
-    /// drawn lately, or new, snaps.</summary>
-    public (float X0, float X1, float Y) Underline(string group, float x0, float x1, float y, long now)
+    /// <summary>Where a choice group's underline is now, given where its chosen button <paramref name="label"/> is (in the
+    /// window's content coordinates, so scrolling and moving the window never make it lag). It slides from the last choice
+    /// when <paramref name="justSelected"/>; a group not drawn lately, or new, snaps. A second button of the group that is
+    /// selected at the same time (a toggle beside a choice, such as a curve's Loop beside Round and Flat) gets a still line of
+    /// its own, so the sliding one never jumps between the two every frame.</summary>
+    public (float X0, float X1, float Y) Underline(string group, string label, bool justSelected, float x0, float x1, float y, long now)
     {
         if (!underlines.TryGetValue(group, out var u)) underlines[group] = u = new();
         bool snap = !u.Known || now - u.SeenAt > FeelLook.UnderlineForgetMs;
-        u.Known = true; u.SeenAt = now;
+        if (!snap && !justSelected && !string.Equals(u.Label, label, StringComparison.Ordinal)) return (x0, x1, y);
+        u.Known = true; u.SeenAt = now; u.Label = label;
         if (snap) { u.X0.Snap(x0); u.X1.Snap(x1); u.Y.Snap(y); return (x0, x1, y); }
         u.X0.To(x0, now, FeelLook.UnderlineMs); u.X1.To(x1, now, FeelLook.UnderlineMs); u.Y.To(y, now, FeelLook.UnderlineMs);
         return (u.X0.At(now), u.X1.At(now), u.Y.At(now));
@@ -245,6 +243,14 @@ internal sealed class PanelFeel
         stale.Clear();
     }
 
+    /// <summary><see cref="GroupOf"/>, worked out once per label (selected buttons ask every frame).</summary>
+    public string GroupFor(string label)
+    {
+        if (groups.TryGetValue(label, out var group)) return group;
+        if (groups.Count >= 256) groups.Clear();
+        return groups[label] = GroupOf(label);
+    }
+
     /// <summary>The group a button belongs to from its label's id: "##direction.up" → "direction"; no dot: the id itself.</summary>
     public static string GroupOf(string label)
     {
@@ -257,6 +263,7 @@ internal sealed class PanelFeel
     private sealed class GroupLine
     {
         public readonly UiTween X0 = new(), X1 = new(), Y = new();
+        public string? Label;
         public bool Known;
         public long SeenAt;
     }
@@ -302,12 +309,7 @@ internal static class PanelStatus
 
     /// <summary>A refusal's shake in units at <paramref name="now"/>: three quick swings that die out over
     /// <see cref="FeelLook.ShakeMs"/>; 0 before and after.</summary>
-    public static float Shake(long now, long refusedAt)
-    {
-        if (refusedAt <= 0 || now < refusedAt || now - refusedAt >= FeelLook.ShakeMs) return 0;
-        float t = (float)(now - refusedAt) / FeelLook.ShakeMs;
-        return MathF.Sin(t * 3 * MathF.Tau) * FeelLook.ShakeUnits * (1 - t);
-    }
+    public static float Shake(long now, long refusedAt) => ShaperUiMotion.Shake(now, refusedAt, FeelLook.ShakeMs) * FeelLook.ShakeUnits;
 
     /// <summary>How far an opening or a change has come (0 → 1, eased) since <paramref name="at"/>; 1 when long done.</summary>
     public static float Entered(long now, long at, long duration) =>

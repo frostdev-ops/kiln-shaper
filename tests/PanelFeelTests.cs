@@ -92,14 +92,39 @@ public sealed class PanelFeelTests
     [Fact] public void A_choice_groups_underline_slides_to_the_new_choice_and_snaps_when_the_group_was_away()
     {
         var feel = new PanelFeel();
-        Assert.Equal((0f, 50f, 10f), feel.Underline("direction", 0, 50, 10, 1000));        // new: snaps
-        Assert.Equal(0, feel.Underline("direction", 100, 150, 10, 1010).X0, 2);              // starts where it was
-        var mid = feel.Underline("direction", 100, 150, 10, 1010 + FeelLook.UnderlineMs / 2);
+        Assert.Equal((0f, 50f, 10f), feel.Underline("direction", "Down##direction.down", false, 0, 50, 10, 1000)); // new: snaps
+        Assert.Equal(0, feel.Underline("direction", "Up##direction.up", true, 100, 150, 10, 1010).X0, 2);           // starts where it was
+        var mid = feel.Underline("direction", "Up##direction.up", false, 100, 150, 10, 1010 + FeelLook.UnderlineMs / 2);
         Assert.True(mid.X0 < 100 && mid.X0 > 0, "slides from the last choice");
-        var end = feel.Underline("direction", 100, 150, 10, 1010 + FeelLook.UnderlineMs);
+        var end = feel.Underline("direction", "Up##direction.up", false, 100, 150, 10, 1010 + FeelLook.UnderlineMs);
         Assert.Equal(100, end.X0, 2);
-        var back = feel.Underline("direction", 0, 50, 10, 1010 + FeelLook.UnderlineMs + FeelLook.UnderlineForgetMs + 1);
+        var back = feel.Underline("direction", "Down##direction.down", false, 0, 50, 10, 1010 + FeelLook.UnderlineMs + FeelLook.UnderlineForgetMs + 1);
         Assert.Equal((0f, 50f, 10f), back);                                                // the group was away: snaps
+    }
+
+    [Fact] public void Two_buttons_of_one_group_selected_together_each_keep_a_still_underline()
+    {
+        // A curve's Round (a choice) and Loop (a toggle beside it) are both "curve": the line must not jump between them.
+        var feel = new PanelFeel();
+        const string round = "Round##curve.round", loop = "Loop##curve.loop", flat = "Flat##curve.flat";
+        for (long t = 1000; t <= 1100; t += 16)
+        {
+            Assert.Equal((0f, 50f, 10f), feel.Underline("curve", round, false, 0, 50, 10, t));
+            Assert.Equal((200f, 250f, 10f), feel.Underline("curve", loop, false, 200, 250, 10, t));
+        }
+        // Flat is chosen: the group's line slides from Round to Flat; Loop's stays put.
+        var start = feel.Underline("curve", flat, true, 100, 150, 10, 1120);
+        Assert.Equal(0, start.X0, 2);
+        Assert.Equal((200f, 250f, 10f), feel.Underline("curve", loop, false, 200, 250, 10, 1120));
+        Assert.Equal(100, feel.Underline("curve", flat, false, 100, 150, 10, 1120 + FeelLook.UnderlineMs).X0, 2);
+    }
+
+    [Fact] public void A_buttons_group_is_worked_out_once()
+    {
+        var feel = new PanelFeel();
+        string label = string.Concat("Walls", "##direction.up");
+        Assert.Same(feel.GroupFor(label), feel.GroupFor(string.Concat("Walls", "##direction.up")));
+        Assert.Equal("direction", feel.GroupFor(label));
     }
 
     [Theory]
@@ -212,7 +237,7 @@ public sealed class PanelFeelTests
         public Task<CameraResult> SetLocal(CameraOverride request) => throw new NotSupportedException();
         public Task<CameraResult> Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing) => throw new NotSupportedException();
         public Task<CameraResult> End(CameraLease lease) => throw new NotSupportedException();
-        public CameraVisualResult GetVisual() => default;
+        public CameraVisualResult GetVisual() => new(false, "no camera in tests", CameraReason.NoCameraFrame, null);
         public event Action<CameraChange>? Changed { add { } remove { } }
     }
 

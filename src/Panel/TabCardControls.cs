@@ -41,17 +41,18 @@ internal static class TabCardControls
         PanelLayout.Note(ui, label);
         var widths = NumberWidths(ui.Cursor.AvailWidth, kit.Scale);
         bool changed = false;
-        if (ui.ActionButton("−##" + id + ".less", UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true }))
+        string less = "−##" + id + ".less", sliderId = "##" + id + ".slider", more = "+##" + id + ".more";
+        if (ui.ActionButton(less, UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true }))
         { value = Math.Clamp(value - step, min, max); changed = true; }
+        FeelDraw.AfterButton(ui, less, changed, false, false);
         ui.SameLine(0, kit.U(8));
-        FeelDraw.AfterButton(ui, "−##" + id + ".less", changed, false, false);
-        changed |= ui.ValueSlider("##" + id + ".slider", ref value, min, max, step, format, new() { Width = widths.Slider });
+        changed |= ui.ValueSlider(sliderId, ref value, min, max, step, format, new() { Width = widths.Slider });
         var slider = ui.LastItem;
         ui.SameLine(0, kit.U(8));
-        bool more = ui.ActionButton("+##" + id + ".more", UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true });
-        FeelDraw.AfterButton(ui, "+##" + id + ".more", more, false, false);
-        if (more) { value = Math.Clamp(value + step, min, max); changed = true; }
-        FeelDraw.ValuePulse(ui, id, slider, changed);
+        bool up = ui.ActionButton(more, UiButtonKind.Secondary, new() { Width = widths.Stepper, Compact = true });
+        FeelDraw.AfterButton(ui, more, up, false, false);
+        if (up) { value = Math.Clamp(value + step, min, max); changed = true; }
+        FeelDraw.ValuePulse(ui, sliderId, slider, changed);
         return changed;
     }
 

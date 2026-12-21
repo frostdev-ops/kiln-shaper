@@ -118,13 +118,6 @@ internal static class FeelDraw
         return (clicked, item);
     }
 
-    /// <summary>A slot that only shows (no input): the pop and ripple of <paramref name="id"/> recorded elsewhere.</summary>
-    public static (float X0, float Y0, float X1, float Y1) Popped(string id, float x0, float y0, float x1, float y1, long now = 0)
-    {
-        if (now <= 0) now = PanelFeel.Now;
-        return Scaled(x0, y0, x1, y1, PanelFeel.Ui.Get(id, now).Pop(now));
-    }
-
     // ---- Kiln's own buttons ----
 
     /// <summary>After a Kiln button (<see cref="UiDraw.LastItem"/>): a ripple and an edge flash from where it was clicked,
@@ -140,26 +133,27 @@ internal static class FeelDraw
         Ripple(ui, it.MinX, it.MinY, it.MaxX, it.MaxY, s, now, FeelLook.Cream);
         float flash = ShaperUiMotion.Pulse(now, s.ClickAt, FeelLook.RippleMs);
         if (flash > .01f) ui.DrawRect(UiLayer.Window, it.MinX, it.MinY, it.MaxX, it.MaxY, FeelLook.Fade(FeelLook.Gold, .8f * flash), 0, Math.Max(1, 2 * ui.Scale));
-        if (selected) Underline(ui, PanelFeel.GroupOf(label), it, now);
+        if (selected) Underline(ui, PanelFeel.Ui.GroupFor(label), label, s.SelectedAt == now, it, now);
     }
 
-    /// <summary>The choice group's gold underline under <paramref name="chosen"/>, sliding from the group's last choice.
-    /// Kept in the window's content coordinates, so it never lags a scroll or a moved window.</summary>
-    public static void Underline(UiDraw ui, string group, in UiItem chosen, long now)
+    /// <summary>The choice group's gold underline under <paramref name="chosen"/> (<paramref name="label"/>), sliding from the
+    /// group's last choice when it was <paramref name="justSelected"/>. Kept in the window's content coordinates, so it never
+    /// lags a scroll or a moved window.</summary>
+    public static void Underline(UiDraw ui, string group, string label, bool justSelected, in UiItem chosen, long now)
     {
         var c = ui.Cursor;
         float ox = c.WindowX, oy = c.WindowY - c.ScrollY, s = ui.Scale;
-        var (x0, x1, y) = PanelFeel.Ui.Underline(group, chosen.MinX - ox, chosen.MaxX - ox, chosen.MaxY - oy, now);
+        var (x0, x1, y) = PanelFeel.Ui.Underline(group, label, justSelected, chosen.MinX - ox, chosen.MaxX - ox, chosen.MaxY - oy, now);
         float top = y + oy + FeelLook.UnderlineGapUnits * s;
         ui.DrawRect(UiLayer.Window, x0 + ox + 2 * s, top, x1 + ox - 2 * s, top + Math.Max(1, FeelLook.UnderlineUnits * s), FeelLook.Gold);
     }
 
-    /// <summary>A number's value pulse over its slider (<paramref name="slider"/>), <paramref name="changed"/> this frame
-    /// or lately.</summary>
+    /// <summary>A number's value pulse over its slider (<paramref name="slider"/>, whose label is <paramref name="id"/>),
+    /// <paramref name="changed"/> this frame or lately.</summary>
     public static void ValuePulse(UiDraw ui, string id, in UiItem slider, bool changed, long now = 0)
     {
         if (now <= 0) now = PanelFeel.Now;
-        var s = PanelFeel.Ui.Get("value." + id, now);
+        var s = PanelFeel.Ui.Get(id, now);
         if (changed) s.ChangedAt = Math.Max(1, now);
         float p = s.ValuePulse(now);
         if (p <= .01f || !slider.Visible) return;

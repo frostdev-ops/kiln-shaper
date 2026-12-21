@@ -289,12 +289,13 @@ public sealed partial class ShaperPanel
     {
         var choice = isWater || isAir ? null : Materials.Choices.FirstOrDefault(m => m.Material == value);
         long now = Clock();
+        string slotId = "##" + id;
         // a new material in the slot (picked in the picker, a recent one, a number key): the slot pops
-        var feel = PanelFeel.Ui.Get("##" + id, now);
+        var feel = PanelFeel.Ui.Get(slotId, now);
         long shown = isAir ? -1 : isWater ? -2 : value;
         if (MaterialShown(id, shown)) feel.PickAt = Math.Max(1, now);
         bool open = flyoutOpen && !siteSupportSlot && fromSlot == from;
-        var (clicked, item) = FeelDraw.Slot(k, "##" + id, x, y, x + side, y + side, isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), open, now: now, badge: false);
+        var (clicked, item) = FeelDraw.Slot(k, slotId, x, y, x + side, y + side, isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), open, now: now, badge: false);
         k.Text(x + side / 2, y + side + k.U(2), k.Fit(caption, GameTextStyle.UiControl, 14, side + k.U(40)), GameTextStyle.UiControl, 14, open ? UiToken.Gold : null, TextAlign.Center);
         if (item.Hovered && (isWater || isAir || choice is not null)) k.Tip(x, y - k.U(24), isAir ? AirName : isWater ? WaterName : choice!.Name, x + k.U(420));
         if (item.Hovered) Hint(from ? ShaperLocale.Get("panel.feel.hint.pick_from") : ShaperLocale.Get("panel.feel.hint.pick_material"));
@@ -353,7 +354,7 @@ public sealed partial class ShaperPanel
             new((compact ? ShaperLocale.Get("panel.footer.back_short", ShaperLocale.Key("back")) : EscapeLabel()) + "##footer.esc", Compact: compact),
             new(ShaperLocale.Get("panel.footer.undo") + "##footer.undo"),
         ], footerButtons);
-        FeelPrimary(ui, k, toWorld, applyDisabled, VariantOf(job) is { } current && EnterLineFor(current) is { Ready: true } ready ? ready.Text : null);
+        FeelPrimary(ui, k, toWorld, applyDisabled);
         switch (clicked)
         {
             case 0: if (toWorld) Close(); else Apply(); break;

@@ -928,9 +928,6 @@ public sealed partial class ShaperPanel
 
     // ---- the card ----
 
-    private readonly KilnShaper.Client.UiTween blueprintSelection = new(1);
-    private string? blueprintSelectionKey;
-
     private int compactBlueprintPage;
     private void DrawCompactBlueprints(UiDraw ui, UiKit k)
     {
@@ -1050,8 +1047,6 @@ public sealed partial class ShaperPanel
         var grid = new BlueprintGridLayout(area, k.Scale, items.Count);
         string? selected = blueprints.Selected?.Key;
         long now = Clock();
-        if (selected != blueprintSelectionKey)
-        { blueprintSelectionKey = selected; blueprintSelection.Snap(0); blueprintSelection.To(1, now, KilnShaper.Client.ShaperUiMotion.OpenMs); }
         for (int i = 0; i < items.Count; i++)
         {
             var card = items[i]; var b = grid.Tile(i);

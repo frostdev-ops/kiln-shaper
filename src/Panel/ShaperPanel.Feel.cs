@@ -57,8 +57,21 @@ public sealed partial class ShaperPanel
         State.Phase == PreviewPhase.Ready && SiteApplyBlocked, lineReady, now,
         Signals.At(UiSignal.Applied), Signals.At(UiSignal.Refused), Signals.At(UiSignal.PreviewBuilding));
 
+    // The chip's last words: formatted again only when the state or the share done changes (and twice a second, for a
+    // rebound key or a new language), not every frame.
+    private (PanelStatusKind Kind, int Percent, long At, string? Text) statusWords;
+
     /// <summary>The chip's words for <paramref name="kind"/>.</summary>
-    private string StatusText(PanelStatusKind kind) => kind switch
+    private string StatusText(PanelStatusKind kind, long now)
+    {
+        int percent = kind == PanelStatusKind.Applying ? (int)MathF.Round(Math.Clamp(Job.Fraction, 0, 1) * 100) : -1;
+        if (statusWords is { Text: { } shown } w && w.Kind == kind && w.Percent == percent && now - w.At is >= 0 and < 500) return shown;
+        string text = StatusWords(kind);
+        statusWords = (kind, percent, now, text);
+        return text;
+    }
+
+    private string StatusWords(PanelStatusKind kind) => kind switch
     {
         PanelStatusKind.Needs => ShaperLocale.Get("panel.feel.status.needs"),
         PanelStatusKind.Building => ShaperLocale.Get("panel.feel.status.building"),
@@ -91,7 +104,7 @@ public sealed partial class ShaperPanel
         var c = ui.Cursor;
         float left = c.ScreenX, y = c.ScreenY, h = k.U(26), icon = k.U(16), pad = k.U(10);
         float x = left + k.U(1) + (kind == PanelStatusKind.Refused ? k.U(PanelStatus.Shake(now, flashAt)) : 0);
-        string text = k.Fit(StatusText(kind), GameTextStyle.UiSecondary, 14, Math.Max(1, c.AvailWidth - icon - pad * 3));
+        string text = k.Fit(StatusText(kind, now), GameTextStyle.UiSecondary, 14, Math.Max(1, c.AvailWidth - icon - pad * 3));
         float x1 = x + pad + icon + k.U(8) + k.Measure(text, GameTextStyle.UiSecondary, 14).Width + pad;
         if (kind == PanelStatusKind.Ready) FeelDraw.Glow(ui, x, y, x1, y + h, .35f + .65f * breathe, Gold);
         ui.DrawRect(UiLayer.Window, x, y, x1, y + h, FeelLook.Fade(tone, .14f + .3f * flash + .1f * breathe), h / 2);
@@ -135,9 +148,9 @@ public sealed partial class ShaperPanel
         return ShaperLocale.Get("panel.feel.why.no_preview");
     }
 
-    /// <summary>The primary button after it is drawn: a slow gold breath while the preview is ready to place; while it
-    /// can't be clicked, hovering it says why (a tip and the footer's hint).</summary>
-    private void FeelPrimary(UiDraw ui, UiKit k, bool toWorld, bool disabled, string? readyText)
+    /// <summary>The primary button after it is drawn: a slow gold breath while the preview is ready to place (hovering it says
+    /// what Enter will do); while it can't be clicked, hovering it says why (a tip and the footer's hint).</summary>
+    private void FeelPrimary(UiDraw ui, UiKit k, bool toWorld, bool disabled)
     {
         var it = footerButtons[0];
         if (it.Width <= 0) return;
@@ -145,7 +158,7 @@ public sealed partial class ShaperPanel
         if (!toWorld && !disabled)
         {
             FeelDraw.Glow(ui, it.MinX, it.MinY, it.MaxX, it.MaxY, .3f + .7f * ShaperUiMotion.Breathe(now, FeelLook.BreatheMs), Gold);
-            if (it.Hovered) Hint(readyText);
+            if (it.Hovered && VariantOf(job) is { } current && EnterLineFor(current) is { Ready: true } ready) Hint(ready.Text);
         }
         else if (disabled && FeelDraw.PointerIn(ui, it.MinX, it.MinY, it.MaxX, it.MaxY))
         {
