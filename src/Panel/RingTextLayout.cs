@@ -29,36 +29,73 @@ internal static class ArcRoom
     }
 }
 
-/// <summary>Fitting words into the ring's room by measured width: wrapping, and cutting with "…".</summary>
+/// <summary>Fitting words into the ring's room by measured width: wrapping, and cutting with "…". A line may break at a
+/// space (dropped) or after a middle dot "·" (kept on the first line): Korean joins a name's words with one, "채우기·바꾸기".</summary>
 internal static class RingWords
 {
     public const string Ellipsis = "…";
+    private const char Joiner = '·';
 
     /// <summary><paramref name="text"/>, or its start and "…" when wider than <paramref name="width"/> units at
     /// <paramref name="size"/>; "…" alone when not even one letter fits.</summary>
-    public static string Shorten(string text, float size, float width, Func<string, float, (float Width, float Height)> measure)
+    public static string Shorten(string text, float size, float width, Func<string, float, (float Width, float Height)> measure) =>
+        Shorten(text, size, width, measure, static (m, t, s) => m(t, s).Width);
+
+    /// <summary>The same, measuring a text's width with <paramref name="measure"/>(<paramref name="state"/>, text, size): a
+    /// static function and its state, so a caller drawing every frame makes no closure. Allocates only when the text is cut.</summary>
+    public static string Shorten<T>(string text, float size, float width, T state, Func<T, string, float, float> measure)
     {
-        if (measure(text, size).Width <= width) return text;
+        if (measure(state, text, size) <= width) return text;
         int lo = 0, hi = text.Length;
         while (lo < hi)
         {
             int mid = (lo + hi + 1) / 2;
-            if (measure(text[..mid].TrimEnd() + Ellipsis, size).Width <= width) lo = mid; else hi = mid - 1;
+            if (measure(state, text[..mid].TrimEnd() + Ellipsis, size) <= width) lo = mid; else hi = mid - 1;
         }
         if (lo > 0 && char.IsHighSurrogate(text[lo - 1])) lo--; // never half a character
         return lo == 0 ? Ellipsis : text[..lo].TrimEnd() + Ellipsis;
     }
 
-    /// <summary>The split of <paramref name="text"/> into two lines at a space that makes the wider line narrowest; null for
-    /// a single word.</summary>
+    // The pieces a line may break between: the words (a space before each but the first) and, inside a word, the parts
+    // after each middle dot (nothing before them: "채우기·" + "바꾸기").
+    private static List<(string Text, bool Spaced)> Pieces(string text)
+    {
+        var pieces = new List<(string, bool)>();
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int start = 0;
+            bool spaced = true;
+            for (int i = word.IndexOf(Joiner, 1); i > 0 && i < word.Length - 1; i = word.IndexOf(Joiner, start + 1))
+            {
+                pieces.Add((word[start..(i + 1)], spaced));
+                (start, spaced) = (i + 1, false);
+            }
+            pieces.Add((word[start..], spaced));
+        }
+        return pieces;
+    }
+
+    private static string Join(List<(string Text, bool Spaced)> pieces, int from, int to, bool leading = false)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = from; i < to; i++)
+        {
+            if ((i > from || leading) && pieces[i].Spaced) sb.Append(' ');
+            sb.Append(pieces[i].Text);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>The split of <paramref name="text"/> into two lines at a space or after a "·" that makes the wider line
+    /// narrowest; null for a single word.</summary>
     public static string[]? TwoLines(string text, float size, Func<string, float, (float Width, float Height)> measure)
     {
+        var pieces = Pieces(text);
         string[]? best = null;
         float bestWidth = float.MaxValue;
-        for (int i = text.IndexOf(' '); i > 0; i = text.IndexOf(' ', i + 1))
+        for (int k = 1; k < pieces.Count; k++)
         {
-            string a = text[..i].TrimEnd(), b = text[(i + 1)..].TrimStart();
-            if (a.Length == 0 || b.Length == 0) continue;
+            string a = Join(pieces, 0, k), b = Join(pieces, k, pieces.Count);
             float w = Math.Max(measure(a, size).Width, measure(b, size).Width);
             if (w < bestWidth) (best, bestWidth) = ([a, b], w);
         }
@@ -71,23 +108,28 @@ internal static class RingWords
         Func<string, float, (float Width, float Height)> measure, out bool complete)
     {
         var lines = new List<string>();
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var pieces = Pieces(text);
         complete = true;
         int w = 0;
-        for (int line = 0; line < widths.Count && w < words.Length; line++)
+        for (int line = 0; line < widths.Count && w < pieces.Count; line++)
         {
             float room = widths[line];
-            string current = words[w++];
-            while (w < words.Length && measure(current + " " + words[w], size).Width <= room) current += " " + words[w++];
-            if (line == widths.Count - 1 && w < words.Length)
+            string current = pieces[w++].Text;
+            while (w < pieces.Count)
             {
-                current += " " + string.Join(' ', words[w..]);
-                w = words.Length;
+                string longer = current + Join(pieces, w, w + 1, leading: true);
+                if (measure(longer, size).Width > room) break;
+                (current, w) = (longer, w + 1);
+            }
+            if (line == widths.Count - 1 && w < pieces.Count)
+            {
+                current += Join(pieces, w, pieces.Count, leading: true);
+                w = pieces.Count;
             }
             if (measure(current, size).Width > room) { complete = false; current = Shorten(current, size, room, measure); }
             lines.Add(current);
         }
-        if (w < words.Length) complete = false;
+        if (w < pieces.Count) complete = false;
         return lines;
     }
 }
@@ -261,40 +303,30 @@ internal static class RingTextLayout
             return far >= r ? 0 : 2 * MathF.Sqrt(r * r - far * far);
         }
         bool shortened = hasDescription && lines == 0;
-        RingLine Line(string text, float size, float height)
+        // The caption and the name are never cut, and the key's cap or the padlock goes under the words: those rows are
+        // checked first (cheap), and the description is wrapped only when they all fit.
+        RingLine? Whole(string text, float size, float height)
         {
-            float room = Room(y, y + height);
-            string shown = text;
-            if (measure(text, size).Width > room) { shown = RingWords.Shorten(text, size, room, measure); shortened = true; }
-            float w = measure(shown, size).Width;
-            var line = new RingLine(shown, new(-w / 2, y, w, height), size);
+            float w = measure(text, size).Width;
+            if (w > Room(y, y + height)) return null;
+            var line = new RingLine(text, new(-w / 2, y, w, height), size);
             y += height;
             return line;
         }
         RingLine? captionLine = null;
         if (ch > 0)
         {
-            captionLine = Line(caption, cs, ch);
+            if (Whole(caption, cs, ch) is not { } shown) return null;
+            captionLine = shown;
             y += gapCaption;
         }
-        var titleLines = title.Select(t => Line(t, tsz, th)).ToArray();
+        var titleLines = new RingLine[title.Length];
+        for (int i = 0; i < title.Length; i++)
+            if (Whole(title[i], tsz, th) is { } shown) titleLines[i] = shown;
+            else return null;
         y += gapTitle;
-        var widths = new float[lines];
-        for (int i = 0; i < lines; i++) widths[i] = Room(y + i * dh, y + (i + 1) * dh);
-        bool complete = true;
-        var words = lines > 0 ? RingWords.Wrap(description, ds, widths, measure, out complete) : [];
-        if (!complete) shortened = true;
-        // Lines a pitch apart; each line's box a hair shorter than the pitch, so neighbours never touch.
-        var descriptionLines = new RingLine[words.Count];
-        float top = y;
-        for (int i = 0; i < words.Count; i++, top += dh)
-        {
-            float w = measure(words[i], ds).Width;
-            descriptionLines[i] = new(words[i], new(-w / 2, top, w, dh * .98f), ds);
-        }
+        float descriptionTop = y;
         y += dh * lines + gapFoot;
-        if (!cut && shortened) return null;
-        if ((captionLine is { } c && c.Text != caption) || titleLines.Where((l, i) => l.Text != title[i]).Any()) return null;
         ShaperRect? capBox = null, lockBox = null;
         RingLine? keyLine = null;
         if (capH > 0)
@@ -310,6 +342,20 @@ internal static class RingTextLayout
             float lw = 16 * scale;
             if (lw > Room(y, y + lockH)) return null;
             lockBox = new(-lw / 2, y, lw, lockH);
+        }
+        var widths = new float[lines];
+        for (int i = 0; i < lines; i++) widths[i] = Room(descriptionTop + i * dh, descriptionTop + (i + 1) * dh);
+        bool complete = true;
+        var words = lines > 0 ? RingWords.Wrap(description, ds, widths, measure, out complete) : [];
+        if (!complete) shortened = true;
+        if (!cut && shortened) return null;
+        // Lines a pitch apart; each line's box a hair shorter than the pitch, so neighbours never touch.
+        var descriptionLines = new RingLine[words.Count];
+        float top = descriptionTop;
+        for (int i = 0; i < words.Count; i++, top += dh)
+        {
+            float w = measure(words[i], ds).Width;
+            descriptionLines[i] = new(words[i], new(-w / 2, top, w, dh * .98f), ds);
         }
         return new(captionLine, titleLines, descriptionLines, capBox, keyLine, lockBox, shortened);
     }

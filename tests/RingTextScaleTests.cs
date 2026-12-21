@@ -10,13 +10,16 @@ namespace KilnShaper.Tests;
 public sealed class RingTextScaleTests
 {
     internal static readonly float[] TextSizes = [.8f, 1f, 1.4f];
-    internal static readonly (int W, int H)[] Screens = [(1280, 720), (1920, 1080), (2560, 1440), (3440, 1440)];
+    /// <summary>16:9 from 720p up, 21:9 and 32:9 ultrawide, 4:3 and 16:10.</summary>
+    internal static readonly (int W, int H)[] Screens =
+        [(1280, 720), (1920, 1080), (2560, 1440), (3440, 1440), (5120, 1440), (3840, 1080), (1024, 768), (1600, 1200), (1920, 1200), (2560, 1600)];
     /// <summary>Kiln's Size setting: 75 %, 100 % and 150 % (Settings &gt; Kiln).</summary>
     internal static readonly float[] UiSizes = [.75f, 1f, 1.5f];
 
     private static (float, float) M(string text, float size) => RingTextFont.Measure(text, size);
 
-    /// <summary>Every set of words the centre can show: idle, each slice, each tool and each locked tool's reason.</summary>
+    /// <summary>Every set of words the centre can show: idle, each slice, each tool (an Area tile says how its shape is
+    /// made) and each locked one's reasons.</summary>
     internal static IEnumerable<(string Caption, string Title, string Description, string Key, bool Locked)> CentreWords()
     {
         yield return ("KILN SHAPER", ShaperLocale.Get("panel.pick_tool"), ShaperLocale.Get("panel.ring.how", "Tab"), "", false);
@@ -25,9 +28,11 @@ public sealed class RingTextScaleTests
             string key = j.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
             yield return (j.KindLine.ToUpperInvariant(), j.Title, j.Description, key, false);
             yield return (j.KindLine.ToUpperInvariant(), j.Title, ShaperLocale.Get("panel.why.group_cant_use", j.Title.ToLowerInvariant()), "", true);
+            yield return (j.KindLine.ToUpperInvariant(), j.Title, ShaperLocale.Get("panel.why.not_available"), "", true);
             foreach (var v in j.Fan)
             {
-                yield return (Kind(v).ToUpperInvariant(), v.Label, j.Description, key, false);
+                string description = ShaperPanel.AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape) : j.Description;
+                yield return (Kind(v).ToUpperInvariant(), v.Label, description, key, false);
                 yield return (Kind(v).ToUpperInvariant(), v.Label, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
             }
         }
@@ -242,6 +247,51 @@ public sealed class RingTextScaleTests
     }
 
     [Fact]
+    public void Korean_ring_text_fits_at_every_Text_size_with_no_slice_name_cut_and_every_word_at_its_size()
+    {
+        // The shipped ko.json (the game in Korean): wide letters, and names joined with "·" rather than spaces
+        // ("채우기·바꾸기"), which take two lines at the dot rather than being cut.
+        using var korean = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), "ko-kr"));
+        Assert.Equal("채우기·바꾸기", ShaperJobs.Ring[0].Title);
+        foreach (float ts in TextSizes.Append(1.2f))
+        {
+            foreach (var (_, size, unit, where) in RingText(ts))
+                Assert.True(Math.Abs(size - unit * ts) < .01f, $"ko {where}: drawn at {size}, not {unit} × {ts}");
+            for (int s = 0; s < PaletteGeometry.Sectors; s++)
+            {
+                var j = ShaperJobs.Ring[s];
+                var label = RingTextLayout.Sector(s, j.Title.ToUpperInvariant(), "1", ts, M);
+                Assert.False(label.Shortened, $"ko {j.Title} is cut at {ts}");
+                Assert.Equal(j.Title.ToUpperInvariant().Replace(" ", ""), string.Concat(label.Title.Select(l => l.Text)).Replace(" ", ""));
+            }
+        }
+    }
+
+    [Fact]
+    public void Placing_a_tiles_words_measures_nothing_so_the_ring_places_its_tiles_every_frame_from_words_chosen_once()
+    {
+        int calls = 0;
+        (float, float) Counting(string text, float size) { calls++; return M(text, size); }
+        var j = ShaperJobs.Ring[1]; // Shapes, the busiest band
+        for (int i = 0; i < j.FanCount; i++)
+        {
+            var settled = PaletteGeometry.TileArc(1, i, j.FanCount);
+            var words = ToolArcContent.Words(settled, j.Fan[i].Label, Kind(j.Fan[i]), Counting, 1.4f);
+            int chosen = calls;
+            var at = ToolArcContent.Layout(settled, words);
+            Assert.Equal(ToolArcContent.Layout(settled, j.Fan[i].Label, Kind(j.Fan[i]), M, 1.4f).NameLines, at.NameLines);
+            for (int frame = 1; frame <= 12; frame++)
+            {
+                var arc = PaletteGeometry.AnimatedTileArc(PaletteGeometry.SectorDegrees(1), i, j.FanCount, frame / 12f, PaletteGeometry.GroupOffset(1, i, j.FanCount));
+                var c = ToolArcContent.Layout(arc with { Inner = arc.Inner + 6, Outer = arc.Outer + 6 }, words);
+                foreach (var r in new[] { c.Ready, c.Icon }.Concat(c.NameLines.Select(l => l.Bounds)))
+                    Assert.True(ArcRoom.Holds(arc with { Inner = arc.Inner + 6, Outer = arc.Outer + 6 }, r, 0), $"{j.Fan[i].Label} leaves its unfolding tile");
+            }
+            Assert.Equal(chosen, calls);
+        }
+    }
+
+    [Fact]
     public void Text_size_is_read_as_Kiln_rule_steps_and_rows_never_shrink()
     {
         Assert.Equal(1f, ShaperTextScale.Of(float.NaN));
@@ -283,6 +333,13 @@ public sealed class RingTextScaleTests
         float first = RingTextFont.Width("Move towards a tool,", 15) + 1;
         Assert.Equal(["Move towards a tool,", "then let go of Tab."], RingWords.Wrap("Move towards a tool, then let go of Tab.", 15, [first, first], M, out complete));
         Assert.True(complete);
+        // A middle dot joins words in Korean: a line may break after it, and it stays on the first line.
+        Assert.Equal(new[] { "채우기·", "바꾸기" }, RingWords.TwoLines("채우기·바꾸기", 15, M));
+        Assert.Null(RingWords.TwoLines("·바꾸기·", 15, M));
+        float dot = RingTextFont.Width("채우기·", 15) + 1;
+        Assert.Equal(["채우기·", "바꾸기"], RingWords.Wrap("채우기·바꾸기", 15, [dot, dot], M, out complete));
+        Assert.True(complete);
+        Assert.Equal(["채우기·바꾸기 끝"], RingWords.Wrap("채우기·바꾸기 끝", 15, [500], M, out complete));
     }
 
     [Fact]

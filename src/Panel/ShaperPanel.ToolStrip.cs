@@ -230,7 +230,7 @@ public sealed partial class ShaperPanel
     /// <summary><paramref name="text"/>, or its start and "…" when wider than <paramref name="width"/> pixels at
     /// <paramref name="size"/> pixels.</summary>
     internal static string FitPixels(RenderDraw d, string text, float size, float width) =>
-        RingWords.Shorten(text, size, width, (t, s) => (d.MeasureText(t, s).Width, 0));
+        RingWords.Shorten(text, size, width, d, static (draw, t, s) => draw.MeasureText(t, s).Width);
 
     // Typed brushes retain their own draft (including fractional sizes, mixes, masks and fixed level). Edit their live
     // dictionary rather than rebuilding them from a stale ring card. All choices are visual; never a text box.

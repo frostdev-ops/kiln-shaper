@@ -140,7 +140,7 @@ public static class TerrainSampleHud
     }
 
     private static string FitText(RenderDraw draw, string text, float size, float width) =>
-        Panel.RingWords.Shorten(text, size, width, (t, s) => (draw.MeasureText(t, s).Width, 0));
+        Panel.RingWords.Shorten(text, size, width, draw, static (d, t, s) => d.MeasureText(t, s).Width);
 
     private static Color Fade(Color c, float alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * alpha, 0, 255));
 }

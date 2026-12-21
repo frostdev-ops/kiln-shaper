@@ -2,7 +2,7 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed; hotfix-101: 1.0.1; 1.1.0: perf, curves, objects, hands-on props; s8-1218: 1.2.0 on Kiln 32.18 (Ctrl evade hold, bulk writes, filled containers kept, template families, no size limit); 1.2.1: top-down drain; 1.3.0: whole-stroke undo, tool picks; 1.3.1: floating-bit cleanup; 1.3.2: Tab hold; 1.3.3: building paint 0; 1.4.0: Kiln 32.23, shipped as one .kiln package; 1.4.1: the tool window stays where the player put it (Nexus 484); 1.5.0: survival costs, //path, //clearcube, wand gate, smooth ghost-voxel fix, and blueprint terrain=no; 1.5.1: T without the wand says to hold it. 1.5.2 includes GitHub updates and the pasted loot setting. 1.6.1: ring text follows Kiln's Text size.</summary>
+/// <summary>s6-adopt item 6: Kiln Shaper 1.0.0, released with Kiln 32.17 and built from its public SDK feed; hotfix-101: 1.0.1; 1.1.0: perf, curves, objects, hands-on props; s8-1218: 1.2.0 on Kiln 32.18 (Ctrl evade hold, bulk writes, filled containers kept, template families, no size limit); 1.2.1: top-down drain; 1.3.0: whole-stroke undo, tool picks; 1.3.1: floating-bit cleanup; 1.3.2: Tab hold; 1.3.3: building paint 0; 1.4.0: Kiln 32.23, shipped as one .kiln package; 1.4.1: the tool window stays where the player put it (Nexus 484); 1.5.0: survival costs, //path, //clearcube, wand gate, smooth ghost-voxel fix, and blueprint terrain=no; 1.5.1: T without the wand says to hold it. 1.5.2 includes GitHub updates and the pasted loot setting. 1.6.0: building on slopes, Paint and Blueprints; 1.6.1: ring text follows Kiln's Text size.</summary>
 public sealed class ReleaseTests
 {
     private static string Root => TuningTests.FindRoot();
@@ -60,7 +60,8 @@ public sealed class ReleaseTests
     {
         // the needles are split so this file does not match itself
         string[] needles = ["/mnt" + "/", "/home" + "/"];
-        string[] skip = ["bin", "obj", ".git", "dist", "TestResults"];
+        // node_modules: never this repo's (a shared build checkout can keep another project's ignored packages there)
+        string[] skip = ["bin", "obj", ".git", "dist", "TestResults", "node_modules"];
         var files = Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories)
             .Where(f => !Path.GetRelativePath(Root, f).Split(Path.DirectorySeparatorChar).Any(skip.Contains))
             .Where(f => Path.GetExtension(f) is ".cs" or ".csproj" or ".config" or ".json" or ".md" or ".props" or ".targets" or ".txt");
