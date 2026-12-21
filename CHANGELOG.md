@@ -25,7 +25,7 @@ Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer
 - A Flame Altar or a full chest whose middle is just outside the area, but whose body reaches into it, is now protected too. Masonry still checks the whole box around a curve or round area, because it builds in all of it.
 - For admins, that message now says how to change it anyway: in the panel, "Include protected objects in this change" under More options on the tool's card (it turns off after each change, and now says so); in a typed command, add -p.
 - The Curve card says how to build your road or wall and has a button to fill it. Thanks to Wulfhram.
-- The bottom of every card fits its words: no more scrolling or half-cut messages, and the messages there are shorter. Esc's button says what Esc really does next, and a message about another tool goes away when you switch cards. The material picker's Done button stays in view while its materials scroll.
+- The bottom of every card fits its words: no more scrolling or half-cut messages, and the messages there are shorter. Esc's button says what Esc really does next, and a message about another tool goes away when you switch cards. The material picker's Done button stays in view while its materials scroll, and each material in it shows its name when you point at it (thanks to Echo D. Void). More options stays open when you switch cards while one of its choices is on.
 
 ## 1.6.1 — Bigger text in the tool ring
 

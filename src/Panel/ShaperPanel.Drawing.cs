@@ -110,9 +110,10 @@ public sealed partial class ShaperPanel
             // card-footer: the footer is laid out from its words before the body (never last frame's height), so the body
             // takes exactly what is left and the footer never scrolls or cuts its message.
             var foot = job.Id != "settings"
-                ? FooterLayout(area.Width, k.Scale, ui.Cursor.FontSize, Client.ShaperTextScale.Of(k), CompactCard, footerMeasure.For(ui, k))
+                ? FooterLayout(area.Width, k.Scale, ui.Cursor.FontSize, Client.ShaperTextScale.Of(k), CompactCard, footerMeasure.For(ui, k), k.Tokens.TextScale)
                 : null;
-            var rooms = PanelLayout.BodyAndFooter(area.Height, foot?.Height ?? k.U(8), k.U(8), k.Scale);
+            var rooms = PanelLayout.BodyAndFooter(area.Height, foot?.Height ?? k.U(8), k.U(8), k.Scale,
+                CompactCard ? PanelLayout.CompactBodyFloorUnits : PanelLayout.BodyFloorUnits);
             PanelLayout.Region(ui, k, "##shaper.card.body", area.Width, rooms.Body, () =>
             {
                 DrawBody(ui, kit);
@@ -725,9 +726,14 @@ public sealed partial class ShaperPanel
             var below = ui.Cursor;
             float noteWrap = Math.Max(1, below.AvailWidth - k.U(2));
             float footHeight;
+            // Echo D. Void (12-21): "when hovering over the material it doesnt show the name": each tile says its name in a tip
+            // over everything (no item, so nothing moves), as the slot does, while hovered or focused (a gamepad); the same cached
+            // names as the line under the grid.
+            var names = PickerTileNames();
             using (ui.PushVar(UiStyleVar.ItemSpacing, k.U(CardFooterLayout.SpacingXUnits), k.U(CardFooterLayout.SpacingYUnits)))
             {
-                footHeight = CardFooterLayout.NoteAndButton(ui.MeasureText(note, 0, noteWrap).Height, ui.MeasureText("Ag", 0, noteWrap).Height, k.ButtonHeight(true), k.Scale);
+                float noteHeight = Math.Max(ui.MeasureText(note, 0, noteWrap).Height, ui.MeasureText("Ag", 0, noteWrap).Height);
+                footHeight = CardFooterLayout.NoteAndButton(noteHeight, noteHeight, k.ButtonHeight(true), k.Scale);
                 // the grid, a spacing, the bottom part, a spacing and the window's closing item: the window itself never scrolls
                 float gridHeight = Math.Max(k.U(60), below.AvailHeight - footHeight - 2 * k.U(CardFooterLayout.SpacingYUnits));
                 PanelLayout.PlainRegion(ui, "##shaper.material.grid", below.AvailWidth, gridHeight, () =>
@@ -743,6 +749,7 @@ public sealed partial class ShaperPanel
                         var (clicked, item) = FeelDraw.Slot(k, "##material.water", x, y, x + side, y + side, WaterPicture(), water,
                             disabled: WaterDenied(waterFill) is not null, now: now, enter: PickerTileEnter(0, now));
                         hoveredWater = item.Hovered;
+                        if (item.Hovered || item.Focused) k.Tip(x, y - k.U(24), PickerTileTip(null, true, false, names), grid.ScreenX + grid.AvailWidth);
                         if (clicked) PickWater();                            // Shift too: water is never mixed
                     }
                     if (showAir)
@@ -754,6 +761,7 @@ public sealed partial class ShaperPanel
                         k.Text(t.X0 + t.Width / 2, t.Y1 - k.U(6.4f) - k.LineHeight(GameTextStyle.UiControl, Sz(k, 13)), ShaperLocale.Get("panel.picker.air_tile"), GameTextStyle.UiControl, Sz(k, 13), t.Cream ? UiToken.FocusInk : null, TextAlign.Center);
                         FeelDraw.TileFront(k, t);
                         hoveredAir = t.Item.Hovered;
+                        if (hoveredAir || t.Item.Focused) k.Tip(x, y - k.U(24), PickerTileTip(null, false, true, names), grid.ScreenX + grid.AvailWidth);
                         if (t.Clicked) PickAir();
                     }
                     for (int i = 0; i < list.Count && i < 64; i++)
@@ -765,6 +773,8 @@ public sealed partial class ShaperPanel
                         var (clicked, item) = FeelDraw.Slot(k, "##material." + choice.Material, x, y, x + side, y + side, Ui.ItemImage(choice.Icon),
                             current == choice.Material || (!fromSlot && !siteSupportSlot && mix.ContainsKey(choice.Material)), now: now, enter: PickerTileEnter(at, now));
                         if (item.Hovered) hovered = choice;
+                        // a gamepad's focus names the tile too
+                        if (item.Hovered || item.Focused) k.Tip(x, y - k.U(24), PickerTileTip(choice, false, false, names), grid.ScreenX + grid.AvailWidth);
                         if (clicked) PickMaterial(choice.Material, (ui.HeldMods & KeyMods.Shift) != 0);
                     }
                     if (count > 0)
@@ -772,12 +782,12 @@ public sealed partial class ShaperPanel
                             grid.ScreenY + (count + 3) / 4 * (side + gap) - gap);
                 });
                 flyoutHovered = hovered; flyoutHoveredWater = hoveredWater; flyoutHoveredAir = hoveredAir;
-                bool begun = PanelLayout.BeginFixed(ui, "##shaper.material.foot", below.AvailWidth, footHeight, border: false);
+                bool begun = PanelLayout.BeginFixed(ui, "##shaper.material.foot", below.AvailWidth, footHeight, border: false, flat: true);
                 if (begun)
                 {
                     var at = ui.Cursor;
                     ui.DrawText(UiLayer.Window, at.ScreenX, at.ScreenY, note, k.TokenColor(UiToken.Ink), 0, noteWrap);
-                    PanelLayout.ClaimAt(ui, k, at.ScreenX, at.ScreenY, noteWrap, Math.Max(ui.MeasureText(note, 0, noteWrap).Height, ui.MeasureText("Ag", 0, noteWrap).Height));
+                    PanelLayout.ClaimAt(ui, k, at.ScreenX, at.ScreenY, noteWrap, noteHeight);
                     if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.picker.done") + "##flyout.done")) { flyoutOpen = false; siteSupportSlot = false; }
                 }
                 PanelLayout.EndFixed(ui, begun);

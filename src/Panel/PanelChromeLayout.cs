@@ -47,7 +47,6 @@ internal static class PanelChromeLayout
     }
 
     internal static bool Compact(float availableHeight, float scale) => availableHeight / Unit(scale) < 480;
-    internal static float CompactFooterUnits(string? message) => string.IsNullOrWhiteSpace(message) ? 40 : 72;
 
     private static float Unit(float scale) => float.IsFinite(scale) && scale > 0 ? scale : 1;
 }

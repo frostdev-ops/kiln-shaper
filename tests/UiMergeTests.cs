@@ -129,9 +129,20 @@ public sealed class UiMergeTests
             float content = card.Height - 40 * scale; // conservative native window padding
             Assert.True(PanelChromeLayout.Compact(content, scale));
             float remaining = content - (36 + 34 + 8) * scale; // compact header and World tools menu
-            var rooms = PanelLayout.BodyAndFooter(remaining, PanelChromeLayout.CompactFooterUnits("Result") * scale, 8 * scale, scale);
-            Assert.True(rooms.Body >= 150 * scale, $"{job.Id}: only {rooms.Body / scale} UI units remain");
-            Assert.True(TabCardControls.CompactPages(card.Width - 40 * scale, scale, 4, rooms.Body));
+            // footer-review: the real compact footer (CardFooterLayout) with a two-line message, at 100 % and 140 % Text size
+            foreach (float ts in new[] { 1f, 1.4f })
+            {
+                // the compact card's labels: Apply · Enter, Back · Esc, Undo
+                var foot = CardFooterLayout.Build(CardFooterTests.Input(card.Width / scale - 40, scale, ts, true, "Make path would change nothing here.",
+                    apply: "Apply · Enter##footer.apply", esc: "Back · Esc##footer.esc"), new CardFooterTests.Font(scale, ts));
+                Assert.True(foot.Lines <= 2);
+                var rooms = PanelLayout.BodyAndFooter(remaining, foot.Height, 8 * scale, scale, PanelLayout.CompactBodyFloorUnits);
+                Assert.True(foot.FitsIn(rooms.Footer), $"{job.Id} {ts}: the footer gets {rooms.Footer / scale} of {foot.Height / scale} units");
+                // the old 150 came from a 72-unit footer guess that was ~50 units short (the footer scrolled); the real footer fits,
+                // and the body keeps its floor and room for the page choice, the primary action and the reason
+                Assert.True(rooms.Body >= PanelLayout.CompactBodyFloorUnits * scale - .01f, $"{job.Id} {ts}: only {rooms.Body / scale} UI units remain");
+                Assert.True(TabCardControls.CompactPages(card.Width - 40 * scale, scale, 4, rooms.Body));
+            }
         }
     }
 

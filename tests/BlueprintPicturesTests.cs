@@ -41,7 +41,7 @@ public sealed class BlueprintPicturesTests
         float header = (compact ? 36 : 52) * u, navigation = (compact ? 34 : 68) * u;
         float bodyTop = y + header + navigation;
         var rooms = PanelLayout.BodyAndFooter(card.Height - 40 * u - header - navigation,
-            (compact ? PanelChromeLayout.CompactFooterUnits("") : 100) * u, 8 * u, u);
+            CardFooterLayout.Build(CardFooterTests.Input(900 - 40, u, 1, compact, null), new CardFooterTests.Font(u, 1)).Height, 8 * u, u);
         float browserTop = bodyTop + (compact ? 72 : 222) * u;
         var layout = new BlueprintCardLayout(new(x, browserTop, available, Math.Max(1, bodyTop + rooms.Body - browserTop)), u);
         var svg = new StringBuilder($"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}'>");

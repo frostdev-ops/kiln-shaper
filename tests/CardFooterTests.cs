@@ -23,13 +23,13 @@ public sealed class CardFooterTests : IDisposable
     private const float BodyUnits = 24, ControlUnits = 21;
 
     /// <summary>The narrowest card: 488 units, less the card window's padding (24 a side, more than Kiln's real one).</summary>
-    private const float NarrowCardUnits = 488 - 48;
+    internal const float NarrowCardUnits = 488 - 48;
 
     private static (float, float) M(string text, float size) => RingTextFont.Measure(text, size);
 
     /// <summary>Measures as the game would, at <see cref="RingTextFont"/>'s widths: whole words, ImGui's line height (the font's
     /// size), a button's words plus Kiln's stone padding, Kiln's button heights (49 units, 40 compact).</summary>
-    private sealed class Font(float scale, float textScale) : IFooterMeasure
+    internal sealed class Font(float scale, float textScale) : IFooterMeasure
     {
         public int Texts;
         public float FontPixels => BodyUnits * textScale * scale;
@@ -49,7 +49,7 @@ public sealed class CardFooterTests : IDisposable
         public int Lines(string text, float size, float wrap) => SidePanelLayout.Wrap(text, size > 0 ? size : FontPixels, wrap, M).Count;
     }
 
-    private static FooterInput Input(float widthUnits, float scale, float textScale, bool compact, string? message, string? hint = null,
+    internal static FooterInput Input(float widthUnits, float scale, float textScale, bool compact, string? message, string? hint = null,
         string apply = "Make change · Enter##footer.apply", string esc = "Esc · Fewer options##footer.esc", bool active = false) =>
         new(widthUnits * scale, scale, compact, active, apply, "Apply · Enter##footer.apply", active ? null : esc, active ? null : "Back · Esc##footer.esc",
             active ? null : "Undo##footer.undo", message, hint, CardFooterLayout.TextSizeFor(compact, scale, textScale), BodyUnits * textScale * scale,
@@ -482,5 +482,204 @@ public sealed class CardFooterTests : IDisposable
         Assert.DoesNotContain("footUnits", drawing);
         Assert.Contains("UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse", layout);
         Assert.Equal(UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse, PanelLayout.FixedFlags);
+    }
+
+    // ---------------------------------------------------------------- 6. footer-review
+
+    /// <summary>The Fill card's content height in units, less its padding, header and navigation (as the body floor test above
+    /// takes the shortest card's).</summary>
+    private const float FillCardAreaUnits = 576 - 40 - 120;
+
+    /// <summary>A protection refusal as the server composes it (RequestPipeline: the nearest object with how far and which way,
+    /// "and N more", then the player's or the admin's words).</summary>
+    private static string Protected(string lang, bool admin, bool several)
+    {
+        string name = ShaperLocale.In(lang, several ? "errors.protected.chest_with_items" : "errors.protected.flame_altar", lang == "ko" ? "상자" : "Chest");
+        string where = ShaperLocale.In(lang, "errors.protected.where", name, several ? 120 : 14,
+            ShaperLocale.In(lang, several ? "errors.protected.dir.south_west" : "errors.protected.dir.north_east"));
+        string what = several ? ShaperLocale.In(lang, "errors.protected.and_more", where, 12) : where;
+        return ShaperLocale.In(lang, admin ? "errors.protected.in_the_way_admin" : "errors.protected.in_the_way", what);
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void A_protection_refusal_fits_the_footer_of_the_tool_s_card_at_100_percent(string lang)
+    {
+        // the protection fix (merged with this lane) made these the footer's longest words: they grow it and must not cut
+        foreach (bool admin in new[] { false, true })
+            foreach (bool several in new[] { false, true })
+            {
+                // an admin's refusal for a dozen objects may still be a line over on the narrowest card: it scrolls, never cuts
+                // (A_footer_that_cannot_get_all_it_asks_scrolls_rather_than_cutting_its_words)
+                if (admin && several) continue;
+                string text = Protected(lang, admin, several);
+                Assert.DoesNotContain("{", text);
+                var font = new Font(1, 1);
+                var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1, false, text, esc: "Esc · Close##footer.esc"), font);
+                var rooms = PanelLayout.BodyAndFooter(FillCardAreaUnits, l.Height, 8, 1);
+                Assert.True(l.FitsIn(rooms.Footer), $"{lang} admin={admin} several={several}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
+            }
+        // at 140 % a player's usual refusal (one object) still fits
+        var big = new Font(1, 1.4f);
+        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, Protected(lang, false, false), esc: "Esc · Close##footer.esc"), big);
+        Assert.True(one.FitsIn(PanelLayout.BodyAndFooter(FillCardAreaUnits, one.Height, 8, 1).Footer), $"{lang}: {one.Lines} lines at 140 %");
+    }
+
+    [Fact]
+    public void A_footer_that_cannot_get_all_it_asks_scrolls_rather_than_cutting_its_words()
+    {
+        // an admin's refusal at 140 % on the narrowest card: more than the body's floor leaves the footer
+        var font = new Font(1, 1.4f);
+        var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, Protected("en", true, true)), font);
+        var rooms = PanelLayout.BodyAndFooter(FillCardAreaUnits, l.Height, 8, 1);
+        Assert.True(rooms.Body >= PanelLayout.BodyFloorUnits - .01f);
+        Assert.False(l.FitsIn(rooms.Footer));
+        // a usual footer gets all it asks
+        var usual = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, "Make path would change nothing here."), font);
+        Assert.True(usual.FitsIn(PanelLayout.BodyAndFooter(FillCardAreaUnits, usual.Height, 8, 1).Footer));
+        // the draw: a squeezed footer's region scrolls (no NoScrollbar), its line wraps inside what is left and claims what it drew
+        string root = TuningTests.FindRoot();
+        string footer = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.Footer.cs"));
+        string layout = File.ReadAllText(Path.Combine(root, "src/Panel/PanelLayout.cs"));
+        Assert.Contains("bool squeezed = !foot.FitsIn(height);", footer);
+        Assert.Contains("PanelLayout.BeginFixed(ui, \"##shaper.card.footer\", width, height, scroll: squeezed)", footer);
+        Assert.Contains("scroll ? UiWindowFlags.None : FixedFlags", layout);
+        Assert.Contains("PanelLayout.ClaimAt(ui, k, x, y, wrap, block);", footer);
+        // the compact card's body gives the footer a little more before it would scroll (720p at Kiln's largest Size)
+        string drawing = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.Drawing.cs"));
+        Assert.Contains("CompactCard ? PanelLayout.CompactBodyFloorUnits : PanelLayout.BodyFloorUnits", drawing);
+    }
+
+    [Fact]
+    public void A_job_switch_keeps_More_options_open_while_one_of_its_choices_is_on()
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        using var p = Panel(session, said);
+        Assert.True(p.OpenJob("fill"));
+        Assert.True(p.Choose("fill", "fill.path"));
+        p.ToggleMoreOptions();
+        p.SetTemporaryOnce(true);                                          // a one-off temporary change: it applies to the next change
+        Assert.True(p.MoreOptionsSet);
+        Assert.True(p.Choose("area", "area.curve"));                        // Edit curve
+        Assert.True(p.MoreOptionsOpen);
+        Assert.NotEqual("Esc · Fewer options", p.EscapeLabel());           // the Curve card doesn't draw the fold: Esc skips it
+        Assert.True(p.Choose("fill", "fill.path"));                         // Make path: the switch that applies is still in view
+        Assert.True(p.MoreOptionsOpen);
+        Assert.Equal("Esc · Fewer options", p.EscapeLabel());
+        Assert.True(p.OpenJob("shapes"));
+        Assert.True(p.MoreOptionsOpen);
+        // nothing chosen in it: another card folds it, as before
+        p.SetTemporaryOnce(false);
+        Assert.False(p.MoreOptionsSet);
+        Assert.True(p.Choose("area", "area.curve"));
+        Assert.False(p.MoreOptionsOpen);
+        Assert.True(p.OpenJob("fill"));
+        p.ToggleMoreOptions();
+        Assert.True(p.OpenJob("shapes"));
+        Assert.False(p.MoreOptionsOpen);
+    }
+
+    /// <summary>A measure whose button height can change (another look).</summary>
+    private sealed class Tall(IFooterMeasure inner, float button) : IFooterMeasure
+    {
+        public float ButtonUnits(string label, bool compact) => inner.ButtonUnits(label, compact);
+        public float ButtonHeight(bool compact) => button;
+        public float TextHeight(string text, float size, float wrap) => inner.TextHeight(text, size, wrap);
+    }
+
+    [Fact]
+    public void The_footer_is_laid_out_again_when_Kiln_s_Text_size_or_its_buttons_change()
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        using var p = Panel(session, said);
+        Assert.True(p.OpenJob("fill"));
+        var font = new Font(1, 1);
+        var first = p.FooterLayout(440, 1, 24, 1, false, font, 1);
+        Assert.Same(first, p.FooterLayout(440, 1, 24, 1, false, font, 1));
+        // Kiln's Text size grows the buttons' words (Kiln's kit text) even if the current font's size says nothing of it
+        var bigger = p.FooterLayout(440, 1, 24, 1, false, font, 1.4f);
+        Assert.NotSame(first, bigger);
+        // another look: taller buttons
+        var tall = p.FooterLayout(440, 1, 24, 1, false, new Tall(font, 60), 1.4f);
+        Assert.NotSame(bigger, tall);
+        Assert.True(tall.Height > bigger.Height);
+    }
+
+    [Fact]
+    public void Until_the_meter_is_drawn_the_footer_keeps_at_least_its_line_and_padding_for_it()
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        using var p = Panel(session, said);
+        p.SetGrid(.5, default);
+        Assert.True(p.OpenJob("fill"));
+        Assert.True(p.Choose("fill", "fill.set"));
+        Assert.True(p.Stage(new("set", false, 1)));
+        session.Answer(session.Sent[^1].Id);
+        p.Tick();
+        Assert.True(p.Apply());
+        Assert.True(p.Job.Active);
+        // 140 % at UI scale 1.5: the meter's 50-pixel line and a frame's padding are taller than a button (49 units, 73.5 pixels)
+        float scale = 1.5f, font = 24 * 1.4f * scale;
+        var l = p.FooterLayout(440 * scale, scale, font, 1.4f, false, new Font(scale, 1.4f), 1.4f);
+        Assert.True(l.Input.MeterHeight >= font + ShaperPanel.MeterPadUnits * scale, $"{l.Input.MeterHeight} for a {font} px line");
+        Assert.True(l.Input.MeterHeight >= 49 * scale);
+    }
+
+    [Fact]
+    public void Every_material_tile_in_the_picker_names_its_material_in_a_tip_without_allocating()
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        using var p = Panel(session, said);
+        var stone = new MaterialChoice(9, "Stone Block", "Blocks", new(77), new(1, 2, 3, 4));
+        var names = p.PickerTileNames();
+        Assert.Equal(ShaperLocale.Get("panel.picker.water"), names.Water);
+        Assert.Equal(ShaperLocale.Get("panel.picker.air"), names.Air);
+        // the material's own name: the very string the line under the grid shows for it
+        Assert.Same(stone.Name, ShaperPanel.PickerTileTip(stone, false, false, names));
+        Assert.Same(names.Water, ShaperPanel.PickerTileTip(null, true, false, names));
+        Assert.Same(names.Air, ShaperPanel.PickerTileTip(null, false, true, names));
+        for (int i = 0; i < 100; i++) { names = p.PickerTileNames(); ShaperPanel.PickerTileTip(stone, false, false, names); } // warm
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            names = p.PickerTileNames();
+            ShaperPanel.PickerTileTip(stone, false, false, names);
+            ShaperPanel.PickerTileTip(null, true, false, names);
+            ShaperPanel.PickerTileTip(null, false, true, names);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Same(names.Water, p.PickerTileNames().Water);                // read once, kept
+
+        // the draw: every tile of the grid (Water, Air, each material) shows its tip while hovered, a tip over everything (no
+        // item, and no footer hint), so neither the picker nor the card's footer moves; the grid and Done are flat for a gamepad
+        string drawing = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.Drawing.cs"));
+        int start = drawing.IndexOf("PanelLayout.PlainRegion(ui, \"##shaper.material.grid\"", StringComparison.Ordinal);
+        int end = drawing.IndexOf("flyoutHovered = hovered;", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start);
+        string grid = drawing[start..end];
+        Assert.Equal(3, Regex.Matches(grid, @"k\.Tip\(x, y - k\.U\(24\), PickerTileTip\(").Count);
+        Assert.DoesNotContain("Hint(", grid);
+        Assert.Contains("PanelLayout.BeginFixed(ui, \"##shaper.material.foot\", below.AvailWidth, footHeight, border: false, flat: true)", drawing);
+        Assert.Equal(UiChildFlags.NavFlattened, PanelLayout.ChildFlags(false, true));
+        Assert.Equal(UiChildFlags.Border, PanelLayout.ChildFlags(true, false));
+    }
+
+    [Fact]
+    public void The_picker_s_new_lines_are_in_both_languages_and_say_the_same()
+    {
+        foreach (string key in new[] { "panel.picker.water_note", "panel.picker.air_replace" })
+            foreach (string lang in new[] { "en", "ko" })
+                Assert.NotEqual(key, ShaperLocale.In(lang, key));
+        // the water line says it is not a brush in both
+        Assert.Contains("brush", ShaperLocale.In("en", "panel.picker.water_note"), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("브러시", ShaperLocale.In("ko", "panel.picker.water_note"));
+        // the Korean trims kept what they say: the tool a group can't use, and what to do with a preview too big to show
+        Assert.Contains("도구", ShaperLocale.In("ko", "panel.enter.group_cant"));
+        Assert.Contains("작게", ShaperLocale.In("ko", "panel.messages.preview_too_big"));
     }
 }

@@ -37,8 +37,12 @@ internal interface IFooterMeasure
 /// <param name="FontSize">The current font's size in pixels (Kiln's Text size and the UI scale are in it).</param>
 /// <param name="MeterHeight">The progress meter's height in pixels (while a job runs).</param>
 /// <param name="Words">The panel's words version: the language or a key binding changed.</param>
+/// <param name="KilnTextScale">Kiln's own Text size (footer-review): the buttons' words are Kiln's kit text, which grows with it
+/// even where the current font's size does not say so.</param>
+/// <param name="ButtonPixels">A Kiln button's height in pixels now (footer-review): another look or theme changes it.</param>
 internal readonly record struct FooterInput(float Width, float Scale, bool Compact, bool Active, string Apply, string? ApplyShort,
-    string? Esc, string? EscShort, string? Undo, string? Message, string? Hint, float TextSize, float FontSize, float MeterHeight, int Words);
+    string? Esc, string? EscShort, string? Undo, string? Message, string? Hint, float TextSize, float FontSize, float MeterHeight, int Words,
+    float KilnTextScale = 1, float ButtonPixels = 0);
 
 /// <summary>card-footer (owner 12-21: "I hate that the bottom part of pages have a scroll. Trim the text and make them fit."):
 /// the card's footer is laid out from its content before it is drawn, so it is exactly as tall as its buttons and its
@@ -163,6 +167,10 @@ internal sealed class CardFooterLayout
         layout.Height = MathF.Ceiling(2 * PadYUnits * s + rows + gapY + layout.LineHeight + gapY + Slack);
         return layout;
     }
+
+    /// <summary>footer-review: whether the region gets all it asks (<paramref name="given"/> pixels, what the body left it). When it
+    /// doesn't (a tiny or player-shrunk card, a very long refusal), the footer scrolls rather than cutting its words.</summary>
+    public bool FitsIn(float given) => given + .5f >= Height;
 
     /// <summary>A fixed bottom part of a note over one button (the material picker's name line and Done) without padding: its
     /// height in pixels for a note <paramref name="note"/> pixels tall (at least one line, <paramref name="line"/>).</summary>

@@ -114,17 +114,26 @@ internal static class PanelLayout
     /// <summary>card-footer: a fixed bottom part at the cursor, <paramref name="width"/> × <paramref name="height"/> pixels:
     /// the card's outline and padding like <see cref="Region(UiDraw, UiKit, string, float, float, Action)"/>'s regions, but
     /// no scrollbar and no scrolling with the wheel (its height comes from its content: <see cref="CardFooterLayout"/>).
-    /// <see cref="EndFixed"/> always follows, whatever this answered. No delegate: a steady footer allocates nothing.</summary>
-    public static bool BeginFixed(UiDraw ui, string id, float width, float height, bool border = true) =>
-        ui.BeginChild(id, width, height, border ? UiChildFlags.Border : UiChildFlags.None, FixedFlags);
+    /// <see cref="EndFixed"/> always follows, whatever this answered. No delegate: a steady footer allocates nothing.
+    /// footer-review: <paramref name="scroll"/> (the region got less than its content: a tiny card, a very long refusal) lets it
+    /// scroll as a last resort instead of cutting its words; <paramref name="flat"/> lets the gamepad move into and out of it
+    /// like plain widgets (the material picker's Done, beside its grid).</summary>
+    public static bool BeginFixed(UiDraw ui, string id, float width, float height, bool border = true, bool scroll = false, bool flat = false) =>
+        ui.BeginChild(id, width, height, ChildFlags(border, flat), scroll ? UiWindowFlags.None : FixedFlags);
+
+    /// <summary>A child region's flags: its outline and padding, and (<paramref name="flat"/>) flat gamepad navigation.</summary>
+    internal static UiChildFlags ChildFlags(bool border, bool flat) =>
+        (border ? UiChildFlags.Border : UiChildFlags.None) | (flat ? UiChildFlags.NavFlattened : UiChildFlags.None);
 
     /// <summary>card-footer: a scrolling region without the outline or padding (the material picker's grid above its fixed
-    /// bottom part); it ends with an item, as <see cref="Region(IPanelLayoutTarget, string, float, float, Action)"/> does.</summary>
+    /// bottom part); it ends with an item, as <see cref="Region(IPanelLayoutTarget, string, float, float, Action)"/> does.
+    /// footer-review: flat for the gamepad, so the tiles and the fixed Done under them are reached as before the grid had its
+    /// own region (no extra press to enter it).</summary>
     public static void PlainRegion(UiDraw ui, string id, float width, float height, Action draw)
     {
         try
         {
-            if (ui.BeginChild(id, width, height, UiChildFlags.None))
+            if (ui.BeginChild(id, width, height, ChildFlags(border: false, flat: true)))
             {
                 draw();
                 ui.Space(0, 0);
@@ -146,11 +155,17 @@ internal static class PanelLayout
     /// <summary>The body's least height in UI units when a footer takes the rest (half the room on a very short card).</summary>
     internal const float BodyFloorUnits = 120;
 
-    /// <summary>Reserve a footer independently from the scrolling body, in screen pixels.</summary>
-    internal static (float Body, float Footer) BodyAndFooter(float available, float requestedFooter, float gap, float scale)
+    /// <summary>footer-review: the compact card's body floor (a short screen at Kiln's largest Size): its body already pages its
+    /// controls and scrolls, so it gives the footer room for its buttons and a two-line message at 140 % before the footer
+    /// would have to scroll.</summary>
+    internal const float CompactBodyFloorUnits = 96;
+
+    /// <summary>Reserve a footer independently from the scrolling body, in screen pixels; the body keeps at least
+    /// <paramref name="floorUnits"/> (default <see cref="BodyFloorUnits"/>), or half the room on a tiny card.</summary>
+    internal static (float Body, float Footer) BodyAndFooter(float available, float requestedFooter, float gap, float scale, float floorUnits = BodyFloorUnits)
     {
         float room = Math.Max(2, available - gap);
-        float bodyFloor = Math.Min(room / 2, BodyFloorUnits * scale);
+        float bodyFloor = Math.Min(room / 2, floorUnits * scale);
         float footer = Math.Clamp(requestedFooter, 1, Math.Max(1, room - bodyFloor));
         return (room - footer, footer);
     }

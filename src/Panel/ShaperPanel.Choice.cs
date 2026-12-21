@@ -172,7 +172,7 @@ public sealed partial class ShaperPanel
         {
             if (disposed || ShaperJobs.ById(id) is not { } j || !Allowed(j)) return false;
             Palette.Escape(); flyoutOpen = moreVariants = siteSupportSlot = false;
-            if (job != j) { job = j; moreOpen = false; }
+            if (job != j) { job = j; FoldMoreOptionsOnSwitch(); }
             OpenPanel();
             switch (j.Id)
             {
@@ -215,7 +215,7 @@ public sealed partial class ShaperPanel
         SyncArmedSettings();
         var kind = KindOf(v);
         if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
-        if (job != j) moreOpen = false;
+        if (job != j) FoldMoreOptionsOnSwitch();
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         ForgetOtherToolsMessage(v);
         Drop(); debounce.Cancel();
@@ -290,6 +290,24 @@ public sealed partial class ShaperPanel
     /// History, Settings, Blueprints, a feature's tab, an external brush) an open fold left from an earlier card is not on
     /// screen, so Esc skips that step and its button says what Esc really does next.</summary>
     internal static bool DrawsMoreOptions(ShaperJob? j) => j?.Id is "fill" or "shapes" or "ground" or "copy";
+
+    /// <summary>footer-review: whether a choice in the More options fold is on (a mask, a one-off temporary change, protected
+    /// objects included). They apply to the next change on any card that draws the fold.</summary>
+    internal bool MoreOptionsSet { get { lock (gate) return maskSurface || maskSolid || maskAir || maskCategory != "All" || temporaryOnce || includeProtected; } }
+
+    /// <summary>Another card: More options folds, unless one of its choices is on. A choice that applies stays in view when
+    /// the player comes back to a card that draws the fold (an admin's "include protected" must never apply unseen); Esc
+    /// skips the open fold on a card that doesn't draw it (<see cref="BackStep"/>).</summary>
+    private void FoldMoreOptionsOnSwitch()
+    {
+        if (!MoreOptionsSet) moreOpen = false;
+    }
+
+    /// <summary>The fold's one-off temporary switch, as its toggle sets it (the host tests).</summary>
+    internal void SetTemporaryOnce(bool on) { lock (gate) temporaryOnce = on; }
+
+    /// <summary>Whether More options is open (the host tests).</summary>
+    internal bool MoreOptionsOpen { get { lock (gate) return moreOpen; } }
 
     /// <summary>Opens or folds More options (its chip; the host tests).</summary>
     internal void ToggleMoreOptions() { lock (gate) moreOpen = !moreOpen; }
