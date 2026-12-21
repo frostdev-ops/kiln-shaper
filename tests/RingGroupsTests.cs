@@ -33,7 +33,7 @@ public sealed class RingGroupsTests : IDisposable
         Assert.Equal(["fill.walls", "fill.floor", "fill.ceiling", "fill.outline", "fill.hollow", "fill.path"], Ids(Fill, 1));
 
         Assert.Equal(["Solids", "Rooms"], ShaperJobs.Ring[Shapes].RingGroups.Select(g => g.Name));
-        // Solids: every solid shape (ShapeChoices without a masonry kind, so a new shape joins it by itself), 8 in 1.7.0.
+        // Solids: every solid shape (ShapeChoices without a masonry kind, so a new shape joins it by itself), 9 in 1.7.0 with the Wedge.
         Assert.Equal(ShapeChoices.All.Count(c => c.Masonry is null), Ids(Shapes, 0).Length);
         Assert.True(Ids(Shapes, 0).Length >= 8);
         Assert.Equal(6, Ids(Shapes, 1).Length);
@@ -76,7 +76,7 @@ public sealed class RingGroupsTests : IDisposable
             float span = RingBands.Arc(s, g, count - 1).End - RingBands.Arc(s, g, 0).Start;
             Assert.True(span < 360 - PaletteGeometry.ToolGapDegrees, $"section {s} level {g} wraps around ({span}°)");
         }
-        // The busiest band now is a group's (in 1.7.0 Solids: Back and 8 tools), shorter than 1.6.1's Shapes band of 14.
+        // The busiest band now is a group's (in 1.7.0 Solids: Back and 9 tools), shorter than 1.6.1's Shapes band of 14.
         Assert.Equal(RingBands.All().Max(b => RingBands.Count(b.Sector, b.Group)), RingBands.MaxTiles);
         Assert.True(RingBands.MaxTiles < 14, $"{RingBands.MaxTiles} tiles");
         // The ring's room on screen is 1.6.1's: the same outer radius decides the ring's fit.
@@ -283,7 +283,7 @@ public sealed class RingGroupsTests : IDisposable
         // Other groups keep their tools' kind line ("At aim").
         Assert.Equal(ShaperLocale.Get("panel.ring.kind_aimed"), ShaperPanel.BandWords(Shapes, 0, 1).Caption);
         Assert.Equal("Back", ShaperPanel.BandWords(Shapes, 0, 0).Name);
-        Assert.Equal(("Solids", "8 tools"), ShaperPanel.BandWords(Shapes, -1, 0));
+        Assert.Equal(("Solids", "9 tools"), ShaperPanel.BandWords(Shapes, -1, 0));
 
         using var panel = Panel();
         panel.TabDown(); panel.TabUp();
