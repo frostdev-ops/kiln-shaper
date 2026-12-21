@@ -12,6 +12,10 @@ namespace KilnShaper;
 public sealed class KilnShaperMod : Mod, IShaperTransport
 {
     private ShaperServer? server;
+
+    /// <summary>The server half (tests).</summary>
+    internal ShaperServer? Server => server;
+
     private ShaperClient? client;
     private NetChannel? channel;
     private IDisposable? texts;
@@ -105,6 +109,9 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
 
     [Subscribe]
     private void OnServerStopping(ServerStoppingEvent e) => server?.Stopping();
+
+    [Subscribe]
+    private void OnWorldSaving(WorldSavingEvent e) => server?.WorldSaving();
 
     [Subscribe]
     private void OnPermissionsChanged(PermissionsChangedEvent e) => server?.PermissionsChanged();

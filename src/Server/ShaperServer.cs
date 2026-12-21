@@ -17,6 +17,9 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     /// <summary>The WorldData key of the kept-area list.</summary>
     public const string KeptKey = "kept-areas";
 
+    /// <summary>Where a kept-area list that couldn't be read is put, so the next save doesn't overwrite it.</summary>
+    public const string UnreadableKeptKey = "kept-areas-unreadable";
+
     private readonly ModContext context;
     private readonly Func<ShaperServerSettings> settings;
     private readonly Dictionary<uint, ChunkJoiner> uploads = [];
@@ -220,11 +223,10 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             TellChat(caller.Player, outcome.Text);
     }
 
-    /// <summary>Runs a request through the pipeline, keeping the kept-area list per world and saved.</summary>
+    /// <summary>Runs a request through the pipeline, with the kept-area list of the world that is open.</summary>
     private async Task<OperationOutcome> Submit(ShaperCaller caller, ShaperRequest request)
     {
         LoadKept();
-        int before = Services.Kept.Chunks;
         var outcome = await Pipeline.Submit(caller, request);
         // The player may have left meanwhile: their state must not come back.
         if (request.Payload != 0 && Pipeline.TryGetState(caller.Player, out var state)) state.Extra.Remove(PayloadKey(request.Payload));
@@ -464,6 +466,9 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
                 SendTo(player, Welcome(player, s.Protocol));
     }
 
+    /// once per save is enough, and a brush dab or an edit never pays for it.</summary>
+    public void WorldSaving() => SaveKept();
+
     public void Stopping()
     {
         SaveKept();
@@ -481,11 +486,35 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         string? world;
         try { world = WorldData.WorldId; }
         catch (KilnUnavailableException) { return; }
+        LoadKept(world, StoredKept);
+    }
+
+    private static KeptAreasData? StoredKept()
+    {
+        if (!Capabilities.Is("kiln.saves")) return null;
+        try { return WorldData.TryGet<KeptAreasData>(KeptKey, out var data) ? data : null; }
+        catch (InvalidDataException e)
+        {
+            if (!WorldData.TryGet<System.Text.Json.Nodes.JsonNode>(KeptKey, out var raw)) throw;
+            WorldData.Set(UnreadableKeptKey, raw);
+            throw new InvalidDataException($"{e.Message} It stays in the world's data as \"{UnreadableKeptKey}\"", e);
+        }
+    }
+
+    internal void LoadKept(string? world, Func<KeptAreasData?> stored)
+    {
         if (world is null || world == keptWorld) return;
+        // A new world has no id before its first save: what was edited until then is this world's (a stopping server clears
+        // the list), so it stays when nothing is stored.
+        bool first = keptWorld is null;
         keptWorld = world;
         Services.Kept.UseCellSize(Services.World.CellSize);
-        try { Services.Kept.Load(WorldData.TryGet<KeptAreasData>(KeptKey, out var data) ? data : null); }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or System.Text.Json.JsonException)
+        try
+        {
+            var data = stored();
+            if (data is not null || !first) Services.Kept.Load(data);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
         {
             context.Log.Warn($"Kiln Shaper: the kept-area list could not be read ({e.Message}); starting a new one.");
             Services.Kept.Clear();
@@ -494,8 +523,14 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     private void SaveKept()
     {
+        if (!Services.Kept.Unsaved) return;
+        LoadKept(); // a new world's first save: it has an id now
         if (keptWorld is null) return;
-        try { WorldData.Set(KeptKey, Services.Kept.Data()); }
+        try
+        {
+            WorldData.Set(KeptKey, Services.Kept.Data());
+            Services.Kept.Saved();
+        }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
         {
             context.Log.Warn($"Kiln Shaper: the kept-area list could not be saved ({e.Message}).");
@@ -539,5 +574,6 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         doubledCount = 0;
         doublePrefixUnavailable = false;
         Pipeline.Clear();
+        SaveKept(); // a mod reload: the next instance reads it back
     }
 }

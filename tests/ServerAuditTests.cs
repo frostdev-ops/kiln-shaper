@@ -97,5 +97,175 @@ public sealed class UploadTests
         Assert.False(server.Pipeline.TryGetState(ada, out _));
     });
 
+    private sealed class OtherShape
+    {
+        public string Chunks { get; set; } = "from a newer version";
+    }
+
+    [Fact]
+    public void A_kept_list_that_cannot_be_read_is_put_aside_not_overwritten() => With("shaper.admin", (server, ada, kiln) =>
+    {
+        WorldData.Set(ShaperServer.KeptKey, new OtherShape());
+        server.LocalRequest(ada, new ShaperRequest(1, "kept", null, new ShaperArgs(), RequestFlags.None));
+        server.Services.Kept.Record(new CellBox(0, 0, 0, 4, 4, 4), 11);
+        server.WorldSaving();
+        Assert.Single(WorldData.Get<KeptAreasData>(ShaperServer.KeptKey).Chunks);
+        Assert.Equal("from a newer version", WorldData.Get<OtherShape>(ShaperServer.UnreadableKeptKey).Chunks);
+        Assert.Contains(ShaperServer.UnreadableKeptKey, kiln.DumpLogs());
+    });
+
+    [Fact]
+    public void Edits_before_a_new_worlds_first_save_stay_in_the_kept_list() => With("shaper.admin", (server, _, _) =>
+    {
+        server.LoadKept(null, () => null);
+        server.Services.Kept.Record(new CellBox(0, 0, 0, 4, 4, 4), 11);
+        server.LoadKept("a-new-world", () => null);
+        Assert.Equal(1, server.Services.Kept.Chunks);
+        // Another world never inherits them.
+        server.LoadKept("another-world", () => null);
+        Assert.Equal(0, server.Services.Kept.Chunks);
+    });
 }
 
+/// <summary>Settings and the kept-area list, through Kiln's real loader, config and world data. Kiln loads the mod into its own
+/// load context, so its types aren't this assembly's: the tests reach it through <see cref="Get"/>.</summary>
+public sealed class ServerStateTests
+{
+    private const string Admin = """{ "players": { "7656119": { "name": "Ada", "nodes": ["shaper.admin"] } } }""";
+    private const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
+        System.Reflection.BindingFlags.NonPublic;
+
+    private static object Get(object of, string path)
+    {
+        foreach (string name in path.Split('.')) of = of.GetType().GetProperty(name, Any)!.GetValue(of)!;
+        return of;
+    }
+
+    private static ModHandle Load(KilnHarness kiln)
+    {
+        var mod = kiln.Load<KilnShaperMod>();
+        kiln.Step();
+        Assert.True(mod.IsLoaded, mod.Error ?? kiln.DumpLogs());
+        return mod;
+    }
+
+    private static object Kept(ModHandle mod) => Get(mod.Instance!, "Server.Services.Kept");
+
+    /// <summary>A kept edit of the world's first chunk.</summary>
+    private static void Edit(ModHandle mod, ulong owner)
+    {
+        var record = Kept(mod).GetType().GetMethod(nameof(KeptAreas.Record))!;
+        record.Invoke(Kept(mod), [Activator.CreateInstance(record.GetParameters()[0].ParameterType, 0, 0, 0, 4, 4, 4), owner, null]);
+    }
+
+    private static FakePlayer Join(KilnHarness kiln, string permissions = Admin)
+    {
+        kiln.WritePermissions(permissions);
+        var ada = kiln.Players.Join("Ada", 7656119);
+        kiln.Step();
+        return ada;
+    }
+
+    [Fact]
+    public void New_owners_of_a_known_kept_chunk_are_saved_with_the_world()
+    {
+        string folder;
+        using (var kiln = new KilnHarness(new KilnHarnessOptions { KeepFolder = true }))
+        {
+            folder = kiln.ServerDirectory;
+            var mod = Load(kiln);
+            Assert.True(kiln.RunCommand(Join(kiln), "/sh kept").Ok);
+            Edit(mod, 11);
+            kiln.World.Save();
+            Edit(mod, 22);
+            kiln.World.Save();
+            kiln.Kill();
+        }
+        try
+        {
+            using var again = new KilnHarness(new KilnHarnessOptions { ServerDirectory = folder });
+            var mod = Load(again);
+            Assert.True(again.RunCommand(Join(again), "/sh kept").Ok);
+            var area = Assert.Single(((System.Collections.IEnumerable)Kept(mod).GetType().GetMethod(nameof(KeptAreas.Areas))!.Invoke(Kept(mod), null)!).Cast<object>());
+            Assert.Equal([11UL, 22UL], (IEnumerable<ulong>)Get(area, "Owners"));
+        }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+    }
+
+    [Fact]
+    public void A_mod_reload_keeps_the_kept_areas()
+    {
+        using var kiln = new KilnHarness();
+        var mod = Load(kiln);
+        var ada = Join(kiln);
+        Assert.True(kiln.RunCommand(ada, "/sh kept").Ok);
+        Edit(mod, 11);
+        kiln.Reload(mod, checkCollected: false);
+        kiln.Step();
+        Assert.True(kiln.RunCommand(ada, "/sh kept").Ok);
+        Assert.Equal(1, Get(mod.Instance!, "Server.Services.Kept.Chunks"));
+    }
+}
+
+/// <summary>The pipeline's own state: what runs, what a cancel or a player leaving reaches, and history depth.</summary>
+public sealed class PipelineStateTests
+{
+    private static readonly EntityId Ada = new(3);
+    private readonly FakeWorld world = new();
+    private readonly FakePermissions perms = new();
+    private readonly OperationRegistry registry = new();
+    private readonly ShaperServerSettings settings = new();
+    private readonly RequestPipeline pipe;
+
+    public PipelineStateTests()
+    {
+        var services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
+        perms.Grant(Ada, ShaperNodes.Admin);
+    }
+
+    private const OperationTraits Fill = OperationTraits.Edits | OperationTraits.NeedsSelection | OperationTraits.Destructive;
+
+    private (TestOp Op, TaskCompletionSource<OperationOutcome> Gate, List<CancellationToken> Seen) Waiting(string id, OperationTraits traits)
+    {
+        var gate = new TaskCompletionSource<OperationOutcome>();
+        var seen = new List<CancellationToken>();
+        var op = new TestOp(id, traits) { Body = c => { seen.Add(c.Cancel); return gate.Task; } };
+        registry.Register(op);
+        pipe.StateOf(Ada).SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 2, 2, 2)));
+        return (op, gate, seen);
+    }
+
+    private Task<OperationOutcome> Send(string op, uint id = 1) =>
+        pipe.Submit(new ShaperCaller(Ada, "Ada"), new ShaperRequest(id, op, null, new ShaperArgs(), RequestFlags.None));
+
+    [Fact]
+    public void Many_separate_areas_are_grouped_quickly()
+    {
+        // PERF-8: no two chunks touch. Quadratic work took over 6 s for this many; it is well under one now.
+        var kept = new KeptAreas();
+        int step = kept.ChunkCells * 2;
+        for (int x = 0; x < 100; x++)
+        for (int y = 0; y < 10; y++)
+        for (int z = 0; z < 100; z++)
+            kept.Record(new CellBox(x * step, y * step, z * step, 1, 1, 1), 1);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(100_000, kept.Count);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 4);
+    }
+
+    [Fact]
+    public void Areas_are_worked_out_once_until_the_list_changes()
+    {
+        var kept = new KeptAreas();
+        kept.Record(new CellBox(0, 0, 0, 200, 4, 200), 1);
+        var first = kept.Areas();
+        Assert.Same(first, kept.Areas());
+        kept.Record(new CellBox(0, 0, 0, 4, 4, 4), 1);
+        Assert.Same(first, kept.Areas());
+        kept.Record(new CellBox(0, 0, 0, 4, 4, 4), 2);
+        Assert.Equal([1UL, 2UL], Assert.Single(kept.Areas()).Owners);
+        kept.Forget(new CellBox(0, 0, 0, 200, 4, 200));
+        Assert.Empty(kept.Areas());
+    }
+}

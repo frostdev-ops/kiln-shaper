@@ -15,6 +15,7 @@ public sealed class KeptAreas
 
     private readonly Dictionary<(int X, int Y, int Z), HashSet<ulong>> chunks = [];
     private double cellSize = 0.5;
+    private IReadOnlyList<KeptArea>? areas; // worked out once per change: the panel's pages ask for the count each time
 
     /// <summary>Cells along a chunk's edge (32 at 0.5 m cells).</summary>
     public int ChunkCells => Math.Max(1, (int)Math.Round(ChunkMetres / cellSize));
@@ -28,32 +29,44 @@ public sealed class KeptAreas
     /// <summary>Kept chunks known.</summary>
     public int Chunks => chunks.Count;
 
+    /// <summary>The list changed (a chunk or an owner) since it was last saved or loaded.</summary>
+    public bool Unsaved { get; private set; }
+
+    private void Changed()
+    {
+        areas = null;
+        Unsaved = true;
+    }
+
     /// <summary>Records a kept edit of <paramref name="box"/> by <paramref name="owner"/> (a SteamID64, 0 when unknown);
     /// chunks wholly inside one of <paramref name="baseAreas"/> are left out. Returns the chunks added.</summary>
     public int Record(CellBox box, ulong owner, IReadOnlyList<CellBox>? baseAreas = null)
     {
         if (box.IsEmpty) return 0;
         int added = 0;
+        bool changed = false;
         foreach (var c in ChunksOf(box))
         {
             var area = ChunkBox(c);
             if (baseAreas is not null && baseAreas.Any(b => Inside(area, b))) continue;
             if (!chunks.TryGetValue(c, out var owners)) { chunks[c] = owners = []; added++; }
-            owners.Add(owner);
+            changed |= owners.Add(owner);
         }
+        if (changed) Changed();
         return added;
     }
 
     /// <summary>The areas: groups of neighbouring kept chunks (sharing a face, an edge or a corner), each as its bounds in
     /// cells, the chunks in it and who edited them; largest first.</summary>
-    public IReadOnlyList<KeptArea> Areas()
+    public IReadOnlyList<KeptArea> Areas() => areas ??= Group();
+
+    private KeptArea[] Group()
     {
         var left = new HashSet<(int, int, int)>(chunks.Keys);
         var result = new List<KeptArea>();
-        while (left.Count > 0)
+        foreach (var start in chunks.Keys)
         {
-            var start = left.First();
-            left.Remove(start);
+            if (!left.Remove(start)) continue; // in an area already
             var queue = new Queue<(int X, int Y, int Z)>([start]);
             var members = new List<(int X, int Y, int Z)>();
             while (queue.Count > 0)
@@ -84,11 +97,12 @@ public sealed class KeptAreas
         int n = 0;
         foreach (var c in ChunksOf(box))
             if (chunks.Remove(c)) n++;
+        if (n > 0) Changed();
         return n;
     }
 
     /// <summary>Forgets everything (a new world).</summary>
-    public void Clear() => chunks.Clear();
+    public void Clear() => Load(null);
 
     /// <summary>The list as saved data.</summary>
     public KeptAreasData Data() => new()
@@ -97,10 +111,15 @@ public sealed class KeptAreas
             .OrderBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Z).ToList(),
     };
 
+    /// <summary>The list was saved as it is now.</summary>
+    public void Saved() => Unsaved = false;
+
     /// <summary>Replaces the list with saved data.</summary>
     public void Load(KeptAreasData? data)
     {
         chunks.Clear();
+        areas = null;
+        Unsaved = false;
         if (data?.Chunks is null) return;
         foreach (var c in data.Chunks) chunks[(c.X, c.Y, c.Z)] = [.. c.Owners ?? []];
     }
