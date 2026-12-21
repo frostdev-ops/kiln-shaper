@@ -1,0 +1,430 @@
+using System.Globalization;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Ops;
+using KilnShaper.Panel;
+using KilnShaper.Protocol;
+
+namespace KilnShaper.Preview;
+
+/// <summary>What has the clicks, as far as the world's aim drawing cares.</summary>
+internal enum AimToolKind
+{
+    /// <summary>Nothing of Shaper's is in use (no mode, no wand, no brush in hand): no aim is drawn.</summary>
+    None,
+    /// <summary>Shaper mode with no tool armed, or the Shaper Wand: clicks set the area's corners.</summary>
+    Corners,
+    /// <summary>A brush: the Shaper Brush in hand or a brush armed from the panel (ring, card, <c>//brush</c>).</summary>
+    Brush,
+    /// <summary>A tool whose ghost follows the aim: shapes, clear cube, paste and blueprint placement.</summary>
+    Aimed,
+    /// <summary>The props placement tool (it draws its own ghost and highlights the aimed object).</summary>
+    Props,
+    /// <summary>The curve tool (its swept path is drawn as it goes).</summary>
+    Curve,
+    /// <summary>Any other armed tool.</summary>
+    Other,
+}
+
+/// <summary>What the world shows at the aim this frame (<see cref="AimRules.Marker"/>).</summary>
+internal enum AimMarker
+{
+    /// <summary>Nothing (no tool, no target, or the target source draws its own).</summary>
+    None,
+    /// <summary>A small aim dot on the aimed cell (corners before the first one, with a faint cell outline).</summary>
+    AimDot,
+    /// <summary>A live box from the corner already set to the aim, with its size.</summary>
+    CornerGhost,
+    /// <summary>The brush's footprint ring on the surface at its size, with its strength ring.</summary>
+    BrushFootprint,
+    /// <summary>The aimed tool's footprint, gliding after the aim and snapped to the grid.</summary>
+    AimedGhost,
+    /// <summary>A small dot only: the tool draws its own ghost (props, curve).</summary>
+    ToolDot,
+    /// <summary>The terrain eyedropper's reticle while a sample is being taken.</summary>
+    SampleReticle,
+}
+
+/// <summary>A tool that tells the aim drawing how it looks (the panel's brush and aimed tools). Read on the client tick.</summary>
+internal interface IAimLookTool
+{
+    /// <summary>What the aim should show for this tool now (size, strength and lift included).</summary>
+    AimToolState AimLook { get; }
+}
+
+/// <summary>A brush as the footprint draws it.</summary>
+/// <param name="Kind">add, dig, smooth, paint, flatten or replace.</param>
+/// <param name="Size">Radius in cells.</param>
+/// <param name="Strength">0..1.</param>
+/// <param name="Falloff">none (firm), linear (fading) or smooth (soft).</param>
+/// <param name="Material">The paint or add material (0: the ground's own).</param>
+/// <param name="Lift">Q+wheel cells above (below) the landing.</param>
+internal readonly record struct BrushLook(string Kind, double Size, double Strength, string Falloff, byte Material, int Lift)
+{
+    /// <summary>A brush that adds lands in front of the face it meets; every other kind lands in the ground.</summary>
+    public bool Adds => Kind == "add";
+
+    /// <summary>The ring's colour: blue for add/raise, red for dig, neutral for smooth/flatten, the material's swatch for
+    /// paint and replace (blue-tinted when no material is set).</summary>
+    public Color Colour => Kind switch
+    {
+        "dig" => TargetLook.BrushDig,
+        "smooth" or "flatten" => TargetLook.BrushNeutral,
+        "paint" or "replace" => Material == 0 ? TargetLook.Mix(TargetLook.BrushAdd, TargetLook.BrushNeutral, .5f)
+            : TerrainSampleHud.SwatchFor(Material).WithAlpha(TargetLook.BrushAdd.A),
+        _ => TargetLook.BrushAdd,
+    };
+
+    /// <summary>The inner (full-strength) ring's share of the radius.</summary>
+    public double Core => Falloff switch
+    {
+        "linear" => TargetLook.CoreFading,
+        "smooth" => TargetLook.CoreSoft,
+        _ => TargetLook.CoreFirm,
+    };
+
+    /// <summary>The held Shaper Brush's preset.</summary>
+    public static BrushLook Of(BrushPreset preset, int lift) =>
+        new(preset.Kind, Finite(preset.Size, 4), Math.Clamp(Finite(preset.Strength, 1), 0, 1), preset.Falloff, FirstMaterial(preset.Pattern), lift);
+
+    /// <summary>A panel brush's settings (the request keys <see cref="BrushDabTool"/> dabs with).</summary>
+    public static BrushLook Of(IReadOnlyDictionary<string, string> settings, int lift)
+    {
+        string kind = settings.GetValueOrDefault(ShaperToolIds.Kind) ?? "add";
+        double size = Number(settings, ShaperToolIds.Radius, Number(settings, ShaperToolIds.Size, 4));
+        double strength = Math.Clamp(Number(settings, ShaperToolIds.Strength, 1), 0, 1);
+        string falloff = settings.GetValueOrDefault("falloff") ?? BrushPreset.EdgeToFalloff(settings.GetValueOrDefault("edge")) ?? "none";
+        byte material = FirstMaterial(settings.GetValueOrDefault(ShaperToolIds.Pattern));
+        if (material == 0) material = FirstMaterial(settings.GetValueOrDefault(ShaperToolIds.Material));
+        return new(kind, size, strength, falloff, material, lift);
+    }
+
+    /// <summary>The first material number of a pattern ("9", "9:2,12:1"); 0 for none or "none".</summary>
+    internal static byte FirstMaterial(string? pattern)
+    {
+        if (string.IsNullOrWhiteSpace(pattern)) return 0;
+        var s = pattern.AsSpan().Trim();
+        int end = s.IndexOfAny(':', ',');
+        if (end >= 0) s = s[..end];
+        return byte.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out byte m) ? m : (byte)0;
+    }
+
+    private static double Number(IReadOnlyDictionary<string, string> p, string key, double fallback) =>
+        double.TryParse(p.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) ? v : fallback;
+
+    private static double Finite(double v, double fallback) => double.IsFinite(v) ? v : fallback;
+}
+
+/// <summary>How an aimed tool's footprint follows from its aim cell: the same boxes the panel's aimed tool sends as its
+/// footprint (shapes, columns, clear cube); <see cref="AimShapeKind.Point"/> where the size is only known after the preview
+/// (paste, blueprints).</summary>
+internal enum AimShapeKind { Point, Shape, Column, ClearCube }
+
+/// <summary>An aimed tool's footprint rule (<see cref="Box"/>).</summary>
+internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int Height = 0, int Size = 0, bool Centered = false, int Lift = 0)
+{
+    private static readonly HashSet<string> Shapes = new(ShapeChoices.All.Select(s => s.Id), StringComparer.Ordinal);
+
+    /// <summary>The footprint rule of <paramref name="operation"/> with <paramref name="parameters"/> and a Q+wheel
+    /// <paramref name="lift"/> (cells).</summary>
+    public static AimShape Of(string operation, IReadOnlyDictionary<string, string>? parameters, int lift)
+    {
+        if (operation == "clearcube")
+        {
+            int size = int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Size), NumberStyles.Integer, CultureInfo.InvariantCulture, out int s)
+                ? Math.Clamp(s, ClearCubeOperation.MinSize, ClearCubeOperation.MaxSize) : ClearCubeOperation.DefaultSize;
+            bool centered = parameters?.GetValueOrDefault("anchor") is "center" or "centre";
+            return new(AimShapeKind.ClearCube, Size: size, Centered: centered, Lift: lift);
+        }
+        if (operation == "brush" || Shapes.Contains(operation))
+        {
+            double r = double.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Radius) ?? "4", NumberStyles.Float, CultureInfo.InvariantCulture, out double v) &&
+                double.IsFinite(v) ? Math.Clamp(Math.Ceiling(v), 0, BrushPreset.MaxSize) : 4;
+            int radius = Math.Clamp((int)r, 1, BrushPreset.MaxSize);
+            int height = int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Height) ?? "8", out int h) ? Math.Clamp(h, 1, KernelArgs.NoMax) : 8;
+            bool column = operation is "cyl" or "masonry" or "cone" or "pyramid" or "arch";
+            return new(column ? AimShapeKind.Column : AimShapeKind.Shape, radius, height, Lift: lift);
+        }
+        return new(AimShapeKind.Point, Lift: lift);
+    }
+
+    /// <summary>The cells the tool would cover when clicked at <paramref name="aim"/> (lift applied), or null for a point
+    /// or a box past the world's cell range.</summary>
+    public CellBox? Box(CellPos aim)
+    {
+        try
+        {
+            var at = new CellPos(aim.X, checked(aim.Y + Lift), aim.Z);
+            CellBox? box = Kind switch
+            {
+                AimShapeKind.Shape => new CellBox(checked(at.X - Radius), checked(at.Y - Radius), checked(at.Z - Radius),
+                    checked(2 * Radius + 1), checked(2 * Radius + 1), checked(2 * Radius + 1)),
+                AimShapeKind.Column => new CellBox(checked(at.X - Radius), at.Y, checked(at.Z - Radius),
+                    checked(2 * Radius + 1), Height, checked(2 * Radius + 1)),
+                AimShapeKind.ClearCube => ClearCubeOperation.CubeBox(at, Size, Size, Centered),
+                _ => null,
+            };
+            // Its far corner must be a cell too, or the drawing would wrap round the world.
+            if (box is { } b) _ = (checked(b.X + b.SizeX), checked(b.Y + b.SizeY), checked(b.Z + b.SizeZ));
+            return box;
+        }
+        catch (OverflowException) { return null; }
+    }
+
+    /// <summary>The aim cell with the lift, for a point tool's dot.</summary>
+    public CellPos Lifted(CellPos aim) => new(aim.X, (int)Math.Clamp((long)aim.Y + Lift, int.MinValue, int.MaxValue), aim.Z);
+}
+
+/// <summary>Everything the aim drawing needs to know about the tool in use, from one client tick.</summary>
+internal readonly record struct AimToolState(AimToolKind Kind, BrushLook? Brush = null, AimShape? Shape = null)
+{
+    public static AimToolState Nothing => default;
+
+    public static AimToolState ForBrush(BrushLook brush) => new(AimToolKind.Brush, Brush: brush);
+
+    public static AimToolState ForShape(AimShape shape) => new(AimToolKind.Aimed, Shape: shape);
+}
+
+/// <summary>Holds one <see cref="AimToolState"/> so it crosses from the client tick to the render thread whole.</summary>
+internal sealed class AimToolBox(AimToolState state)
+{
+    public AimToolState State { get; } = state;
+}
+
+/// <summary>The targeting rules, pure: which tool kind has the clicks and what the world shows at the aim.</summary>
+internal static class AimRules
+{
+    /// <summary>What has the clicks: outside Shaper mode the Shaper Brush in hand (a brush), else the wand (corners, or
+    /// its curve tool); in Shaper mode the armed tool, or corners with none.</summary>
+    public static AimToolKind Classify(bool modeOn, bool heldBrush, bool wandHeld, IShaperTool? armed, IShaperTool? wandTool)
+    {
+        if (!modeOn)
+        {
+            if (heldBrush) return AimToolKind.Brush;
+            if (wandHeld) return wandTool is null ? AimToolKind.Corners : KindOf(wandTool);
+            return AimToolKind.None;
+        }
+        return armed is null ? AimToolKind.Corners : KindOf(armed);
+    }
+
+    /// <summary>The kind of an armed tool.</summary>
+    public static AimToolKind KindOf(IShaperTool tool) => tool switch
+    {
+        IAimLookTool look => look.AimLook.Kind,
+        Selections.CurveTool => AimToolKind.Curve,
+        Props.PropsPlacementTool => AimToolKind.Props,
+        _ => AimToolKind.Other,
+    };
+
+    /// <summary>The look of an armed tool (a brush's size and strength, an aimed tool's footprint).</summary>
+    public static AimToolState LookOf(IShaperTool tool) => tool is IAimLookTool look ? look.AimLook : new(KindOf(tool));
+
+    /// <summary>What the world shows at the aim. A brush always shows its footprint and never the aimed cell's box (owner
+    /// 12-20: "when brushing the gold box needs to not be there"), whichever way it was armed and whatever the target source.</summary>
+    /// <param name="kind">The tool in use.</param>
+    /// <param name="target">This frame's target (null: none).</param>
+    /// <param name="oneCorner">Exactly one corner is set (the next corner click makes the area).</param>
+    /// <param name="sampling">The terrain eyedropper is taking a sample.</param>
+    /// <param name="ownMarker">The target source draws its own marker (plan view).</param>
+    public static AimMarker Marker(AimToolKind kind, ShaperTarget? target, bool oneCorner, bool sampling, bool ownMarker)
+    {
+        if (ownMarker || kind == AimToolKind.None) return AimMarker.None;
+        if (target is not { IsAvailable: true } t) return AimMarker.None;
+        if (sampling) return AimMarker.SampleReticle;
+        return kind switch
+        {
+            // In the air a brush still follows its view ray to the ground (the server's reach): the footprint shows dashed.
+            AimToolKind.Brush => AimMarker.BrushFootprint,
+            AimToolKind.Aimed => AimMarker.AimedGhost,
+            AimToolKind.Corners => oneCorner ? AimMarker.CornerGhost : AimMarker.AimDot,
+            _ => AimMarker.ToolDot,
+        };
+    }
+
+    /// <summary>Whether <paramref name="marker"/> outlines the aimed cell (only the corner dot does, faintly).</summary>
+    public static bool OutlinesAimCell(AimMarker marker) => marker == AimMarker.AimDot && TargetLook.AimCellAlpha > 0;
+
+    /// <summary>Exactly one of the corners is set.</summary>
+    public static bool OneCorner(ShaperSelectionState s) => (s.Pos1 is null) != (s.Pos2 is null);
+}
+
+/// <summary>Where a brush footprint sits for a target, pure.</summary>
+internal static class BrushFootprint
+{
+    /// <summary>Where the ring goes: on the surface the crosshair meets (the face between the solid cell and the one in front
+    /// of it), over the cell the brush lands in, raised by its lift. <paramref name="onSurface"/> is false when the aim met no
+    /// surface in reach: the ring then sits at the air point (the server may still find ground further along the ray).</summary>
+    public static WorldPosition Place(ShaperTarget target, ShaperGrid grid, BrushLook brush, out bool onSurface, out WorldPosition surface)
+    {
+        double lift = brush.Lift * grid.CellSize;
+        if (target.Ray is { Solid: { } solid, Outside: { } outside })
+        {
+            surface = Mid(grid.CenterOf(solid), grid.CenterOf(outside));
+            var landing = grid.CenterOf(brush.Adds ? outside : solid);
+            onSurface = true;
+            return new WorldPosition(landing.X, surface.Y + lift, landing.Z);
+        }
+        if (!target.InAir && target.Kind != ShaperTargetKind.Air)
+        {
+            var cell = grid.CenterOf(target.Cell);
+            surface = target.SolidCell is { } s && s != target.Cell ? Mid(grid.CenterOf(s), cell) : cell;
+            onSurface = true;
+            return new WorldPosition(cell.X, surface.Y + lift, cell.Z);
+        }
+        surface = grid.CenterOf(target.Cell);
+        onSurface = false;
+        return new WorldPosition(surface.X, surface.Y + lift, surface.Z);
+    }
+
+    /// <summary>The ring's radius in metres: the brush radius, at least half a cell (a size 0 brush still shows one), as the
+    /// hologram's ring.</summary>
+    public static double Radius(double size, ShaperGrid grid) =>
+        Math.Max((double.IsFinite(size) ? Math.Max(0, size) : 0) * grid.CellSize, grid.CellSize / 2);
+
+    /// <summary>Segments for a circle of <paramref name="metres"/>: smooth when big, cheap when small.</summary>
+    public static int Segments(double metres) =>
+        Math.Clamp((int)(metres * TargetLook.SegmentsPerMetre), TargetLook.MinSegments, TargetLook.MaxSegments);
+
+    /// <summary>The size label: "Size 4 · 60%".</summary>
+    public static string Label(BrushLook b) =>
+        ShaperLocale.Get("aim.brush_size", b.Size.ToString("0.#", CultureInfo.InvariantCulture), (int)Math.Round(b.Strength * 100));
+
+    private static WorldPosition Mid(WorldPosition a, WorldPosition b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2);
+}
+
+/// <summary>Exponential follow in time (not frames): a value eases toward its target with time constant tau.</summary>
+internal static class Follow
+{
+    /// <summary><paramref name="current"/> moved toward <paramref name="target"/> over <paramref name="dtMs"/>; tau 0 or a
+    /// step past <paramref name="jump"/> snaps, and it lands exactly once within <paramref name="settle"/>.</summary>
+    public static double Step(double current, double target, double dtMs, double tauMs, double jump = double.PositiveInfinity, double settle = 1e-3)
+    {
+        if (!double.IsFinite(current) || !double.IsFinite(target)) return target;
+        if (tauMs <= 0 || Math.Abs(target - current) > jump) return target;
+        if (dtMs <= 0) return current;
+        double next = target + (current - target) * Math.Exp(-dtMs / tauMs);
+        return Math.Abs(next - target) <= settle ? target : next;
+    }
+}
+
+/// <summary>A box (two world corners) gliding after a target box, time-based. Render thread.</summary>
+internal sealed class EasedBox
+{
+    private WorldPosition min, max;
+    private long at;
+    private bool has;
+
+    /// <summary>Forget the last place: the next <see cref="Update"/> starts at its target.</summary>
+    public void Reset() => has = false;
+
+    /// <summary>Glides toward the target box at <paramref name="now"/>; a first frame, a stale one (a pause of over half a
+    /// second) or a far jump lands at once.</summary>
+    public (WorldPosition Min, WorldPosition Max) Update(WorldPosition targetMin, WorldPosition targetMax, long now, double tauMs)
+    {
+        if (!has || now - at > 500 || now < at)
+        {
+            min = targetMin; max = targetMax; at = now; has = true;
+            return (min, max);
+        }
+        double dt = now - at;
+        at = now;
+        double j = TargetLook.JumpMetres;
+        min = new(Follow.Step(min.X, targetMin.X, dt, tauMs, j), Follow.Step(min.Y, targetMin.Y, dt, tauMs, j), Follow.Step(min.Z, targetMin.Z, dt, tauMs, j));
+        max = new(Follow.Step(max.X, targetMax.X, dt, tauMs, j), Follow.Step(max.Y, targetMax.Y, dt, tauMs, j), Follow.Step(max.Z, targetMax.Z, dt, tauMs, j));
+        return (min, max);
+    }
+
+    /// <summary>Whether it sits on <paramref name="targetMin"/>/<paramref name="targetMax"/> (snapped).</summary>
+    public bool Settled(WorldPosition targetMin, WorldPosition targetMax) => has && min == targetMin && max == targetMax;
+}
+
+/// <summary>A number gliding after its target, time-based (the brush ring's radius). Render thread.</summary>
+internal sealed class EasedNumber
+{
+    private double value;
+    private long at;
+    private bool has;
+
+    public double Update(double target, long now, double tauMs)
+    {
+        if (!has || now - at > 500 || now < at)
+        {
+            value = target; at = now; has = true;
+            return value;
+        }
+        value = Follow.Step(value, target, now - at, tauMs);
+        at = now;
+        return value;
+    }
+
+    public void Reset() => has = false;
+}
+
+/// <summary>When the corners and the selection last changed, for their pulse and the selection's outline sweep. The first
+/// state seen only sets the baseline (joining a world never pulses). Render thread.</summary>
+internal sealed class SelectionMoments
+{
+    private bool seen;
+    private CellPos? pos1, pos2;
+    private CellBox? bounds;
+
+    /// <summary>When corner 1, corner 2 and the selection were last set (0: not since the baseline).</summary>
+    public long Pos1At { get; private set; }
+    public long Pos2At { get; private set; }
+    public long SweepAt { get; private set; }
+
+    public void Observe(ShaperSelectionState s, long now)
+    {
+        var b = s.Selection?.Bounds;
+        if (seen)
+        {
+            if (s.Pos1 is { } p1 && p1 != pos1) Pos1At = Math.Max(1, now);
+            if (s.Pos2 is { } p2 && p2 != pos2) Pos2At = Math.Max(1, now);
+            if (b is { } nb && nb != bounds) SweepAt = Math.Max(1, now);
+        }
+        seen = true;
+        pos1 = s.Pos1; pos2 = s.Pos2; bounds = b;
+    }
+}
+
+/// <summary>The crosshair ring's three looks.</summary>
+internal enum CrossState
+{
+    /// <summary>Aimed at something the tool acts on: a tight gold ring with a dot.</summary>
+    Valid,
+    /// <summary>Aimed at nothing (the sky past reach): a wider muted ring.</summary>
+    Nothing,
+    /// <summary>No target (over a window, no camera) or the target says why not: warm.</summary>
+    Unavailable,
+}
+
+/// <summary>The crosshair ring's rules, pure.</summary>
+internal static class CrosshairLook
+{
+    /// <summary>The ring's state for <paramref name="target"/>.</summary>
+    public static CrossState For(ShaperTarget? target) => target switch
+    {
+        null => CrossState.Unavailable,
+        { IsAvailable: false } => CrossState.Unavailable,
+        { InAir: true } => CrossState.Nothing,
+        _ => CrossState.Valid,
+    };
+
+    /// <summary>The ring's resting radius (UI units) and colour for a state.</summary>
+    public static (float Radius, Color Colour) Rest(CrossState state) => state switch
+    {
+        CrossState.Valid => (TargetLook.CrossValid, TargetLook.Gold),
+        CrossState.Nothing => (TargetLook.CrossNothing, TargetLook.Muted),
+        _ => (TargetLook.CrossUnavailable, TargetLook.Warm),
+    };
+
+    /// <summary>How far (0..1) the ring is pressed in at <paramref name="now"/> after a press at <paramref name="pressAt"/>:
+    /// down fast, back out over the pulse.</summary>
+    public static float Press(long now, long pressAt)
+    {
+        if (pressAt <= 0 || now < pressAt) return 0;
+        long age = now - pressAt;
+        if (age < ShaperUiMotion.PressMs) return ShaperUiMotion.Ease((float)age / ShaperUiMotion.PressMs);
+        return 1 - ShaperUiMotion.Progress(now, pressAt + ShaperUiMotion.PressMs, ShaperUiMotion.PulseMs - ShaperUiMotion.PressMs);
+    }
+}

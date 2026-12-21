@@ -8,7 +8,7 @@ namespace KilnShaper.Ops;
 
 /// <summary>A held brush in either wand or Shaper mode. Each click/repeat applies one fresh-seeded dab immediately,
 /// through the normal server pipeline. One press and all its repeats share one undo entry; release closes it.</summary>
-public sealed class BrushDabTool : IShaperTool
+public sealed class BrushDabTool : IShaperTool, KilnShaper.Preview.IAimLookTool
 {
     private readonly IShaperSession session;
     private readonly PanelDraft draft;
@@ -57,6 +57,22 @@ public sealed class BrushDabTool : IShaperTool
         if (!dabbing) return;
         dabbing = false;
         session.Send("brush", new ShaperArgs().Set(BrushAim.EndKey, "1").Set(BrushAim.StrokeKey, stroke));
+    }
+
+    private (Dictionary<string, string> Settings, int Lift, KilnShaper.Preview.AimToolState Look)? look;
+
+    /// <summary>How the aim shows this brush (its footprint's kind, size, strength, edge, material and lift), worked out again
+    /// only when the wheel or a <c>//brush</c> changed them. Client tick.</summary>
+    KilnShaper.Preview.AimToolState KilnShaper.Preview.IAimLookTool.AimLook
+    {
+        get
+        {
+            var settings = parameters;
+            if (look is { } l && ReferenceEquals(l.Settings, settings) && l.Lift == offsetY) return l.Look;
+            var state = KilnShaper.Preview.AimToolState.ForBrush(KilnShaper.Preview.BrushLook.Of(settings, offsetY));
+            look = (settings, offsetY, state);
+            return state;
+        }
     }
 
     /// <summary>The settings this tool dabs with, wheel changes included.</summary>

@@ -92,8 +92,9 @@ public sealed partial class ShaperPanel
     private void DabRefused(ShaperRefusal r) => incoming.Enqueue(() => Message = r.Text);
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
     { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };
-    private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats) : IShaperTool
+    private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats) : IShaperTool, KilnShaper.Preview.IAimLookTool
     {
+        public KilnShaper.Preview.AimToolState AimLook => KilnShaper.Preview.AimToolState.ForShape(KilnShaper.Preview.AimShape.Of(draft.Operation, draft.Parameters, offsetY));
         private PanelDraft draft = original;
         private CellPos? last;
         private uint previewId;
