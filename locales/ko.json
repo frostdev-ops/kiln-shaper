@@ -1163,7 +1163,9 @@
         "south": "남쪽",
         "south_west": "남서쪽",
         "west": "서쪽",
-        "north_west": "북서쪽"
+        "north_west": "북서쪽",
+        "below": "아래쪽",
+        "above": "위쪽"
       }
     },
     "grant": {

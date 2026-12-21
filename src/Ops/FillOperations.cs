@@ -28,6 +28,10 @@ public abstract class PatternKernelOperation : KernelOperation
     protected virtual int PatternWord => 0;
 
     /// <inheritdoc/>
+    /// <remarks>protect-review: core's Set under a mask (walls, outline, floor, ceiling and overlay narrow it) writes only selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -173,6 +177,10 @@ public sealed class ReplaceOperation : KernelOperation
     public override string Usage => "replace <from material> <material or mix>";
 
     /// <inheritdoc/>
+    /// <remarks>protect-review: core's Replace writes only selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
+
+    /// <inheritdoc/>
     public override string? HandOff(ShaperRequest request) => WaterOps.WaterReplaceOperation.NamesWater(request.Args) ? "water.replace" : null;
 
     /// <inheritdoc/>
@@ -204,6 +212,10 @@ public sealed class HollowOperation : KernelOperation
 
     /// <inheritdoc/>
     public override string Usage => "hollow [wall thickness in cells]";
+
+    /// <inheritdoc/>
+    /// <remarks>protect-review: core's Hollow empties only selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)

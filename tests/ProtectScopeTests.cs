@@ -413,6 +413,88 @@ public sealed class ProtectScopeTests
         Assert.False(reach.Reaches(new CellBox(40, 8, 150, 5, 5, 5)));
     }
 
+    // ---- protect-review ----
+
+    [Fact]
+    public void An_object_well_below_or_above_says_so_and_is_not_right_next_to_you()
+    {
+        Shaped();
+        Put(Altar, "Flame Altar", 200, 10, 100, measured: true); // (100, 5, 50) m
+        locator.Positions[Ada.Value] = new WorldPosition(100, 30, 50.5);
+        Select(Ada, LCurve());
+        var r = Run(Ada);
+        Assert.Equal(RefusalCode.Protected, r.Code);
+        Assert.Contains("Flame Altar (about 25 m below you)", r.Text);
+
+        locator.Positions[Ada.Value] = new WorldPosition(103, -20, 50);
+        Assert.Contains("Flame Altar (about 25 m above you)", Run(Ada).Text);
+    }
+
+    [Theory]
+    [InlineData(0, -5, 1, "below")]
+    [InlineData(1, 5, 0, "above")]
+    [InlineData(4, -3, 0, "east")]
+    [InlineData(-3, 2, -3, "south_west")]
+    public void Direction_is_below_or_above_when_more_up_or_down_than_to_one_side(double east, double up, double north, string word)
+    {
+        Assert.Equal(word, RequestPipeline.Direction(east, up, north));
+        Assert.NotEqual("errors.protected.dir." + word, ShaperLocale.In("ko", "errors.protected.dir." + word));
+    }
+
+    [Fact]
+    public void An_outlines_cell_tests_cost_a_quarter_of_its_corners_each()
+    {
+        // 64 corners on a circle: core's outline test looks at every edge, a quarter of its corners per cell.
+        var corners = Enumerable.Range(0, 64)
+            .Select(i => ((int)Math.Round(100 + 90 * Math.Cos(i * Math.PI / 32)), (int)Math.Round(100 + 90 * Math.Sin(i * Math.PI / 32))))
+            .ToArray();
+        var outline = Make(new SelectionWire(SelectionShape.PolygonPrism, new CellBox(0, 0, 0, 1, 4, 1), 1, corners));
+        var footprint = OperationFootprint.Of(outline) with { Scope = new FootprintScope(outline, 1) };
+        // 12 x 4 x 12 = 576 cells to search: 9,216 in edge tests.
+        var area = new CellBox(95, 0, 95, 10, 4, 10);
+        var tight = FootprintReach.For(footprint, budget: 5_000)!;
+        Assert.True(tight.Reaches(area));
+        Assert.True(tight.OutOfBudget);
+        var enough = FootprintReach.For(footprint, budget: 10_000)!;
+        Assert.True(enough.Reaches(area));
+        Assert.False(enough.OutOfBudget);
+    }
+
+    [Fact]
+    public void The_boxes_of_objects_an_edit_takes_are_counted_in_the_budget()
+    {
+        var curve = LCurve();
+        var taken = Enumerable.Range(0, 100).Select(i => new CellBox(i, 10, 0, 1, 1, 1)).ToArray();
+        var footprint = new OperationFootprint(curve.Bounds, 1) { Scope = new FootprintScope(curve, 1, taken) };
+        var reach = FootprintReach.For(footprint, budget: 50)!;
+        // Far from the curve and from every taken object, but 100 box tests don't fit in 50: counted as reaching.
+        Assert.True(reach.Reaches(new CellBox(40, 8, 150, 5, 5, 5)));
+        Assert.True(reach.OutOfBudget);
+    }
+
+    [Fact]
+    public void The_guard_adds_objects_whose_body_meets_the_box_though_their_centre_is_outside()
+    {
+        var inside = Prop(1, new(1, 1, 1));
+        var outside = Prop(2, new(-2, 1, 1));
+        var body = new WorldAabb(new(-3, 0, 0), new(0.5, 3, 2));
+        var overlapping = new List<PropGeometry>
+        {
+            new(inside, null, null, "") { Collider = new WorldAabb(new(0.5, 0, 0.5), new(1.5, 2, 1.5)), ColliderKnown = true },
+            new(outside, null, null, "") { Collider = body, ColliderKnown = true },
+        };
+        IReadOnlyList<PlacedProp> byPosition = [inside];
+        var all = KilnWorldGuard.WithOverlapping(byPosition, overlapping, out var bodies);
+        Assert.Equal(new uint[] { 1, 2 }, all.Select(p => p.Entity.Value).ToArray());
+        Assert.Equal(body, bodies[2]);
+        // Nothing overlapping: the props found by position, as they were.
+        Assert.Same(byPosition, KilnWorldGuard.WithOverlapping(byPosition, [], out var none));
+        Assert.Empty(none);
+
+        static PlacedProp Prop(uint id, WorldPosition at) =>
+            new(new(id), Guid.Empty, "Altar", at, System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One, 0u, TemplateKind.Other, PropFlags.Placed);
+    }
+
     /// <summary>A shape given by a rule, counting the cells asked about.</summary>
     private sealed class CountingSelection(CellBox bounds, Func<CellPos, bool> inside) : ISelection
     {
@@ -474,6 +556,38 @@ public sealed class ProtectScopeKernelTests
 
         guard.Protected.Add((new CellBox(60, 0, 3, 1, 1, 1), new GuardedObject(new EntityId(98), "Flame Altar", new WorldPosition(30, 0, 1.5))));
         Assert.Equal(RefusalCode.Protected, Smooth(Curve()).Code);
+    }
+
+    private OperationOutcome Preview(ISelection s, string op, params string[] words)
+    {
+        pipe.StateOf(Root).SetSelection(s);
+        var p = KilnShaper.CommandLine.ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new InvalidOperationException(error);
+        return pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(1, p.Op, null, p.Args, p.Flags | RequestFlags.Preview, 1)).GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public void Masonry_on_a_curve_builds_in_its_whole_box_so_the_whole_box_is_checked()
+    {
+        // protect-review: masonry fits a box or a cylinder to the curve's bounds, not the curve: an altar far from the curve
+        // but in its box is in the way. Fill on the same curve changes only the curve's cells and passes it.
+        guard.Protected.Add((new CellBox(10, 0, 110, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(5, 0, 55))));
+        Assert.Equal(RefusalCode.Protected, Preview(Curve(), "masonry", "210").Code);
+        Assert.Equal(RefusalCode.Protected, Preview(Curve(), "masonry", "210", "roundwalls").Code);
+        Assert.NotEqual(RefusalCode.Protected, Preview(Curve(), "set", "210").Code);
+        Assert.NotEqual(RefusalCode.Protected, Preview(Curve(), "walls", "210").Code);
+    }
+
+    [Fact]
+    public async Task Masonry_on_a_curve_is_refused_by_a_base_in_its_box_away_from_the_curve()
+    {
+        var ada = new EntityId(3);
+        perms.Grant(ada, ShaperNodes.Use);
+        guard.Bases.Add(new("Bo's base", new CellBox(20, -2, 60, 30, 5, 30), false, ""));
+        pipe.StateOf(ada).SetSelection(Curve());
+        Task<OperationOutcome> Try(string op) => pipe.Submit(new ShaperCaller(ada, "ada"),
+            new ShaperRequest(2, op, null, new ShaperArgs().Set("#0", "210"), RequestFlags.Preview, 1));
+        Assert.Equal(RefusalCode.Base, (await Try("masonry")).Code);
+        Assert.NotEqual(RefusalCode.Base, (await Try("set")).Code);
     }
 
     [Fact]

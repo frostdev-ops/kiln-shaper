@@ -514,22 +514,30 @@ public sealed class RequestPipeline
     private GuardedObject Nearest(GuardedObject[] found, EntityId player)
     {
         if (found.Length == 1 || !Services.Players.TryGetPosition(player, out var at)) return found[0];
-        return found.MinBy(o => o.Entity.IsNone ? double.MaxValue : Flat(o.Position, at))!;
+        return found.MinBy(o => o.Entity.IsNone ? double.MaxValue : Distance(o.Position, at))!;
     }
 
     /// <summary>protect-scope: "Flame Altar (about 12 m north-east)": where the object is from the player, in
-    /// <paramref name="language"/>. Just its name when the player can't be found or the object can't be placed.</summary>
+    /// <paramref name="language"/>. Just its name when the player can't be found or the object can't be placed.
+    /// protect-review: the distance is the real one (an altar 30 m under the player is not "right next to you"), and an
+    /// object more below or above than to one side says so instead of a compass word.</summary>
     private string Located(GuardedObject o, EntityId player, string? language)
     {
         if (o.Entity.IsNone || !Services.Players.TryGetPosition(player, out var at)) return o.Name;
-        double metres = Flat(o.Position, at);
+        double metres = Distance(o.Position, at);
         if (!double.IsFinite(metres)) return o.Name;
         if (metres < 2) return ShaperLocale.In(language, "errors.protected.here", o.Name);
         return ShaperLocale.In(language, "errors.protected.where", o.Name, Math.Round(metres),
-            ShaperLocale.In(language, "errors.protected.dir." + Compass(o.Position.X - at.X, o.Position.Z - at.Z))); // text-keys: errors.protected.dir.*
+            ShaperLocale.In(language, "errors.protected.dir." + Direction(o.Position.X - at.X, o.Position.Y - at.Y, o.Position.Z - at.Z))); // text-keys: errors.protected.dir.*
     }
 
-    private static double Flat(WorldPosition a, WorldPosition b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+    private static double Distance(WorldPosition a, WorldPosition b) =>
+        Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
+
+    /// <summary>protect-review: "below" or "above" when the offset is more up or down than to the side, else
+    /// <see cref="Compass"/>.</summary>
+    internal static string Direction(double east, double up, double north) =>
+        Math.Abs(up) > Math.Sqrt(east * east + north * north) ? up < 0 ? "below" : "above" : Compass(east, north);
 
     /// <summary>One of eight compass words for a flat offset: north is +z and east +x, as Shaper's faces
     /// (<see cref="ShaperFace.North"/>, <see cref="ShaperFace.East"/>).</summary>

@@ -1382,7 +1382,10 @@
         "south": "south",
         "south_west": "south-west",
         "west": "west",
-        "north_west": "north-west"
+        "north_west": "north-west",
+        // more under or over the player than to one side
+        "below": "below you",
+        "above": "above you"
       }
     },
     "grant": {

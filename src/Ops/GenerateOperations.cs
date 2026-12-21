@@ -27,6 +27,10 @@ public abstract class GenerateOperation : KernelOperation
     protected override int Border => 0;
 
     /// <inheritdoc/>
+    /// <remarks>protect-review: core's Generate keeps the shape (a wedge's partial fills too) to selected cells.</remarks>
+    protected override bool ChangesOnlySelectedCells => true;
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;

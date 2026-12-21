@@ -58,6 +58,13 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <summary>Cells of border the kernel reads around the selection (surface masks, smoothing, overlay).</summary>
     protected virtual int Border => 1;
 
+    /// <summary>protect-review: true when this kernel changes only cells the selection holds (core's per-cell passes over
+    /// <c>selection.Cells</c>: fill, walls, replace, smooth, the shape generators...). Only then does its footprint carry a
+    /// <see cref="FootprintScope"/>, so bases, Flame Altars and full chests are checked by the selection's cells instead of its
+    /// whole box. Off by default, so a new kernel keeps the box check until someone has made sure: masonry builds its own box
+    /// or cylinder in the bounds, and a path follows the ground, whatever the selection's shape.</summary>
+    protected virtual bool ChangesOnlySelectedCells => false;
+
     /// <summary>Reads the request's arguments; null with <paramref name="refusal"/> stops it before anything is read.</summary>
     protected abstract KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal);
 
@@ -111,11 +118,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "ops.kernel.cant", NameIn(context.Language), ShaperLocale.In(context.Language, "ops.kernel.why.settings")));
             return OperationFootprint.None;
         }
-        // protect-scope: an edit on the selection's own bounds changes only the selection's cells and those within its
-        // border; the pipeline checks bases and protected objects against those, not the whole box. A widened box
-        // (PathOperation) keeps the box check.
+        // protect-scope: a kernel that changes only the selection's own cells (ChangesOnlySelectedCells) is checked for
+        // bases and protected objects by those cells and its border, not the whole box. Any other kernel (masonry fills the
+        // box, a path follows the ground) and a widened box (PathOperation) keep the box check.
         var footprint = bounds == s.Bounds
-            ? OperationFootprint.Of(s) with { Scope = new FootprintScope(s, Border) }
+            ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
             : new OperationFootprint(bounds, FootprintCells(context, s, bounds));
         if (objects is null || !EmptiesArea(context)) return footprint;
         var scoped = WithSelection(context, s);

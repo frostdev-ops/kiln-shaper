@@ -30,6 +30,7 @@ public sealed class FootprintReach
     private readonly CellBox box, bounds;
     private readonly int border;
     private readonly IReadOnlyList<CellBox> extra;
+    private readonly long weight;
     private long budget;
 
     private FootprintReach(ISelection selection, CellBox box, int border, IReadOnlyList<CellBox> extra, long budget)
@@ -40,6 +41,33 @@ public sealed class FootprintReach
         this.border = border;
         this.extra = extra;
         this.budget = budget;
+        weight = TestWeight(selection);
+    }
+
+    /// <summary>protect-review: what one cell test costs in budget units. An outline's test looks at every edge (core's
+    /// <c>ScanCells</c> counts a quarter of its corners per cell), so 8M tests of a 64-corner outline would be 128M edge
+    /// checks on the tick; a sphere, a cylinder and a curve (its walk skips empty buckets) cost one.</summary>
+    private static long TestWeight(ISelection s)
+    {
+        if (s is not CoreSelection { Core: { Kind: KilnShaper.Core.Selections.SelectionKind.PolygonPrism } core }) return 1;
+        long cells = core.Bounds.Count;
+        return cells <= 0 ? 1 : Math.Max(1, core.ScanCells / cells);
+    }
+
+    // Takes tests from the budget; false (and out of budget from then on) when they don't fit.
+    private bool Spend(long tests)
+    {
+        if (tests > budget) return !Exhausted();
+        budget -= tests;
+        return true;
+    }
+
+    // Out of budget: this test and every later one count as reaching (true).
+    private bool Exhausted()
+    {
+        budget = 0;
+        OutOfBudget = true;
+        return true;
     }
 
     /// <summary>Cell tests spent so far.</summary>
@@ -62,19 +90,20 @@ public sealed class FootprintReach
     public bool Reaches(CellBox area)
     {
         if (Intersect(area, box) is not { } clip) return false;
-        foreach (var e in extra)
-            if (BoxMath.Overlaps(e, clip)) return true;
+        // protect-review: the boxes of objects the edit takes are tests too (one each), so many protected objects or base
+        // pieces times many taken objects stay inside the budget.
+        if (extra.Count > 0)
+        {
+            if (!Spend(extra.Count)) return true;
+            foreach (var e in extra)
+                if (BoxMath.Overlaps(e, clip)) return true;
+        }
         if (Intersect(clip, bounds) is not { } inside) return false;
         // A selected cell within the border of the part inside the bounds reaches it.
         var search = Intersect(Grow(inside, border), bounds)!.Value;
         long cost = search.Count;
-        if (cost > budget)
-        {
-            budget = 0;
-            OutOfBudget = true;
-            return true;
-        }
-        budget -= cost;
+        if (cost > budget / weight) return Exhausted();
+        budget -= cost * weight;
         if (selection is CoreSelection core)
         {
             // Core's walk skips the empty parts of a curve's box and allocates nothing per cell.

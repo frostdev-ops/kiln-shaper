@@ -61,6 +61,19 @@ internal sealed class KilnWorldGuard : IWorldGuard
             // Props cannot be read: count the selection as holding something protected (fail closed).
             return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), Build.CornerOf(box.Min))];
         }
+        // protect-review: one collider query for the whole box (one scan of the loaded entities, not one per object). It adds
+        // the props whose body meets the box though their centre is outside it, and gives each one's body for the pipeline's
+        // reach test. Without it, each protected prop is measured on its own (below), or gets the fixed reach.
+        Dictionary<uint, WorldAabb?>? bodies = null;
+        if (Capabilities.Is("build.props_overlap_collider"))
+        {
+            try
+            {
+                var overlap = Build.PropsOverlapping(Build.CornerOf(box.Min), FarCorner(box), PropExtent.Collider, PropFilter.All);
+                props = WithOverlapping(props, overlap.Matches, out bodies);
+            }
+            catch (Exception e) when (e is KilnUnavailableException or BuildException or ArgumentException) { bodies = null; }
+        }
         if (props.Count == 0) return result;
         Func<Guid, string>? familyOf = null;
 #if KILN_3218
@@ -76,31 +89,60 @@ internal sealed class KilnWorldGuard : IWorldGuard
             };
         }
 #endif
-        bool colliders = Capabilities.Is("build.prop_collider_bounds");
+        bool measure = bodies is null && Capabilities.Is("build.prop_collider_bounds");
         foreach (var p in props)
         {
             if (altars.Contains(p.Entity.Value))
             {
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, colliders) });
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, bodies, measure) });
                 continue;
             }
             if (IsLivingProp(p, familyOf)) continue;
             if (p.TemplateName.Contains("Altar", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, colliders) });
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, bodies, measure) });
                 continue;
             }
             if (IsOccupiedChest(p))
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.chest_with_items", p.DisplayName), p.Position) { Extent = Body(p, colliders) });
+                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.chest_with_items", p.DisplayName), p.Position) { Extent = Body(p, bodies, measure) });
         }
         return result;
     }
 
-    // protect-scope: the object's collider box (Kiln 33.3+ build.prop_collider_bounds), so a shaped edit is checked against
-    // its whole body. Null when Kiln can't measure it: the pipeline then uses a fixed reach around its position.
-    private static WorldAabb? Body(PlacedProp p, bool colliders)
+    /// <summary>protect-review: the props found by position in a box plus those whose body meets it
+    /// (<paramref name="overlapping"/>, Kiln's collider query), each once, and every overlapping prop's body by entity
+    /// (null: Kiln couldn't measure it).</summary>
+    internal static IReadOnlyList<PlacedProp> WithOverlapping(IReadOnlyList<PlacedProp> byPosition, IReadOnlyList<PropGeometry> overlapping,
+        out Dictionary<uint, WorldAabb?> bodies)
     {
-        if (!colliders) return null;
+        bodies = new Dictionary<uint, WorldAabb?>(overlapping.Count);
+        if (overlapping.Count == 0) return byPosition;
+        var seen = new HashSet<uint>(byPosition.Count);
+        foreach (var p in byPosition) seen.Add(p.Entity.Value);
+        List<PlacedProp>? more = null;
+        foreach (var g in overlapping)
+        {
+            uint id = g.Prop.Entity.Value;
+            bodies[id] = g.Collider;
+            if (seen.Add(id)) (more ??= []).Add(g.Prop);
+        }
+        return more is null ? byPosition : [.. byPosition, .. more];
+    }
+
+    // The box's far corner, a hair inside it, so a body that only touches the box's outer face doesn't count.
+    private static WorldPosition FarCorner(CellBox box)
+    {
+        var far = Build.CornerOf(new CellPos(box.X + box.SizeX, box.Y + box.SizeY, box.Z + box.SizeZ));
+        return new WorldPosition(far.X - 1e-3, far.Y - 1e-3, far.Z - 1e-3);
+    }
+
+    // protect-scope: the object's collider box, so a shaped edit is checked against its whole body: from the box's collider
+    // query, else measured on its own (Kiln 33.3+ build.prop_collider_bounds; each measurement scans the loaded entities).
+    // Null when Kiln can't measure it: the pipeline then uses a fixed reach around its position.
+    private static WorldAabb? Body(PlacedProp p, Dictionary<uint, WorldAabb?>? bodies, bool measure)
+    {
+        if (bodies is not null) return bodies.GetValueOrDefault(p.Entity.Value);
+        if (!measure) return null;
         try { return Build.PropColliderBounds(p.Entity)?.Collider; }
         catch (Exception e) when (e is KilnUnavailableException or BuildException) { return null; }
     }
