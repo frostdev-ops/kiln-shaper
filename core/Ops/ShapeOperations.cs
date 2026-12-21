@@ -23,6 +23,37 @@ public enum GenerateKind
     Arch,
     /// <summary>A capsule around an inclusive segment.</summary>
     Line,
+    /// <summary>A right-triangle prism: nothing at its low side, full height at the rear, full width across
+    /// (<see cref="Generation.Wedge"/>).</summary>
+    Wedge,
+}
+
+/// <summary>The Wedge's slope (HTR and Wulfhram, 12-21). Free (0) runs from nothing at the low side to the area's full height at
+/// the rear, so the area's height sets the slope. A preset angle (1–89°) rises at that angle from the low side and runs flat
+/// to the rear once it reaches the area's top; above a slope that never reaches the top, the area stays untouched.</summary>
+public static class WedgeSlope
+{
+    /// <summary>The free slope: rear wall at the area's full height.</summary>
+    public const int Free = 0;
+    /// <summary>The smallest and largest preset angle in whole degrees.</summary>
+    public const int MinDegrees = 1, MaxDegrees = 89;
+    /// <summary>The card's chips: Free, 15°, 30°, 45°, 60°.</summary>
+    public static IReadOnlyList<int> Presets { get; } = [Free, 15, 30, 45, 60];
+    /// <summary>Whether <paramref name="degrees"/> is Free or a whole angle from 1 to 89.</summary>
+    public static bool Valid(int degrees) => degrees == Free || degrees is >= MinDegrees and <= MaxDegrees;
+    /// <summary>How many cells the slope rises per cell along its run (<paramref name="run"/> cells long,
+    /// <paramref name="height"/> high).</summary>
+    public static double Rise(int run, int height, int degrees)
+    {
+        if (!Valid(degrees)) throw new ArgumentOutOfRangeException(nameof(degrees));
+        if (degrees != Free) return Math.Round(Math.Tan(degrees * Math.PI / 180), 12); // 45° is exactly 1
+        if (run <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(run));
+        return (double)height / run;
+    }
+    /// <summary>The slope's angle in degrees: the preset, or the free slope's.</summary>
+    public static double Degrees(int run, int height, int degrees) =>
+        degrees != Free ? Valid(degrees) ? degrees : throw new ArgumentOutOfRangeException(nameof(degrees))
+        : Math.Atan(Rise(run, height, Free)) * 180 / Math.PI;
 }
 
 /// <summary>Immutable generation geometry, in cell-center coordinates. Sphere bounds must be cubic. Cone/pyramid
@@ -35,6 +66,13 @@ public sealed class Generation
     public CellBox Bounds { get; }
     /// <summary>Shell thickness in cells for hollow spheres and arches.</summary>
     public int ShellThickness { get; }
+    /// <summary>A wedge's low side: <see cref="Face.West"/>, <see cref="Face.East"/>, <see cref="Face.North"/> (-z) or
+    /// <see cref="Face.South"/> (+z). Unused by other shapes.</summary>
+    public Face WedgeLow { get; }
+    /// <summary>A wedge's preset angle in whole degrees, or <see cref="WedgeSlope.Free"/>.</summary>
+    public int WedgeDegrees { get; }
+    /// <summary>A wedge's rise per cell along its run.</summary>
+    public double WedgeRise { get; }
     private readonly CellPos start, end;
     private readonly double thickness;
     private readonly Selection outer;
@@ -48,6 +86,7 @@ public sealed class Generation
         if (kind is GenerateKind.Sphere or GenerateKind.HollowSphere && (bounds.SizeX != bounds.SizeY || bounds.SizeX != bounds.SizeZ))
             throw new ArgumentException("Sphere bounds must be cubic.", nameof(bounds));
         Kind = kind; Bounds = bounds; ShellThickness = shellThickness;
+        if (kind == GenerateKind.Wedge) { WedgeLow = Face.North; WedgeRise = WedgeSlope.Rise(bounds.SizeZ, bounds.SizeY, WedgeSlope.Free); }
         outer = kind == GenerateKind.Cylinder ? Selection.Cylinder(bounds) : Selection.Ellipsoid(bounds);
         if (kind == GenerateKind.HollowSphere && (long)shellThickness * 2 < bounds.SizeX)
         {
@@ -57,6 +96,43 @@ public sealed class Generation
     }
     private Generation(CellPos start, CellPos end, double thickness, CellBox bounds)
     { Kind = GenerateKind.Line; Bounds = bounds; this.start = start; this.end = end; this.thickness = thickness; outer = Selection.Cuboid(bounds); ShellThickness = 1; }
+    private Generation(CellBox bounds, Face low, int degrees) : this(GenerateKind.Wedge, bounds)
+    {
+        WedgeLow = low; WedgeDegrees = degrees;
+        WedgeRise = WedgeSlope.Rise(WedgeRun, bounds.SizeY, degrees);
+    }
+    /// <summary>A wedge filling <paramref name="bounds"/>: nothing at the <paramref name="low"/> side, rising along the run to the
+    /// rear, full width across. <paramref name="degrees"/>: <see cref="WedgeSlope.Free"/> (the rear wall is the full height) or
+    /// a preset angle 1–89 (flat to the rear once it reaches the top). Column <c>i</c> (0 at the low side) stands
+    /// <see cref="WedgeTop"/> cells high: the slope's height at the column's rear edge, so the rear column is the rear wall.</summary>
+    public static Generation Wedge(CellBox bounds, Face low, int degrees = WedgeSlope.Free)
+    {
+        if (low is not (Face.West or Face.East or Face.North or Face.South)) throw new ArgumentOutOfRangeException(nameof(low));
+        if (!WedgeSlope.Valid(degrees)) throw new ArgumentOutOfRangeException(nameof(degrees));
+        if (bounds.IsEmpty) throw new ArgumentException("Shape bounds must not be empty.", nameof(bounds));
+        return new(bounds, low, degrees);
+    }
+    /// <summary>A wedge's length along its slope, in cells.</summary>
+    public int WedgeRun => WedgeLow is Face.West or Face.East ? Bounds.SizeX : Bounds.SizeZ;
+    /// <summary>A wedge column's top in cells above the floor; <paramref name="column"/> counts from the low side (0).</summary>
+    public double WedgeTop(int column) =>
+        WedgeDegrees == WedgeSlope.Free ? (double)Bounds.SizeY * (column + 1) / WedgeRun : Math.Min(Bounds.SizeY, WedgeRise * (column + 1));
+    /// <summary>How much of a wedge's cell lies under its slope, 0–1 (0 outside the bounds or for other shapes).</summary>
+    public double Coverage(CellPos p)
+    {
+        if (Kind != GenerateKind.Wedge || !Bounds.Contains(p)) return 0;
+        int column = WedgeLow switch
+        {
+            Face.West => p.X - Bounds.X,
+            Face.East => Bounds.X + Bounds.SizeX - 1 - p.X,
+            Face.North => p.Z - Bounds.Z,
+            _ => Bounds.Z + Bounds.SizeZ - 1 - p.Z,
+        };
+        return Math.Clamp(WedgeTop(column) - ((long)p.Y - Bounds.Y), 0, 1);
+    }
+    /// <summary>A wedge's terrain fill for the cell (0–255): its share under the slope, so the top cell of every column carries
+    /// the rest of the slope and terrain reads as an even ramp, not stairs.</summary>
+    public byte TerrainFill(CellPos p) => (byte)Math.Clamp(Math.Round(Coverage(p) * 255), 0, 255);
     /// <summary>A capsule centered on an inclusive segment; thickness is its diameter in cells.</summary>
     public static Generation Line(CellPos start, CellPos end, double thickness)
     {
@@ -89,6 +165,9 @@ public sealed class Generation
                 double ix = rx - ShellThickness, iy = ry - ShellThickness;
                 return ix < 0 || iy < 0 || SquareRatio(dx, ix) + SquareRatio(dy, iy) > 1 + 1e-12;
             }
+            case GenerateKind.Wedge:
+                // Whole cells (building blocks, the preview): half or more of the cell under the slope.
+                return Coverage(p) >= 0.5 - 1e-9;
             case GenerateKind.Line:
             {
                 double ax = (double)end.X - start.X, ay = (double)end.Y - start.Y, az = (double)end.Z - start.Z;
@@ -111,6 +190,24 @@ public static class ShapeOperations
     {
         ArgumentNullException.ThrowIfNull(shape); ArgumentNullException.ThrowIfNull(pattern);
         var candidates = Selection.Cuboid(shape.Bounds.Intersect(selection.Bounds));
-        return EditOperations.Compute(volume, candidates, mask.And(new((_, p, _) => selection.Contains(p))), (p, c) => shape.Contains(p) ? pattern.Sample(p) : c);
+        var inside = mask.And(new((_, p, _) => selection.Contains(p)));
+        if (shape.Kind == GenerateKind.Wedge) return EditOperations.Compute(volume, candidates, inside, (p, c) => WedgeCell(shape, pattern, p, c));
+        return EditOperations.Compute(volume, candidates, inside, (p, c) => shape.Contains(p) ? pattern.Sample(p) : c);
+    }
+
+    /// <summary>One cell of a wedge. Cells wholly under the slope take the pattern. A terrain material fills the slope's top cell
+    /// partly (<see cref="Generation.TerrainFill"/>) for a smooth ramp, and never takes matter away there: existing ground keeps
+    /// the larger fill, and a building block is left as it is. Building materials (whose fill byte is paint) and air get whole
+    /// cells, as <see cref="Generation.Contains"/> says, with the pattern's own paint (0).</summary>
+    internal static Cell WedgeCell(Generation shape, ICellPattern pattern, CellPos p, Cell c)
+    {
+        byte fill = shape.TerrainFill(p);
+        if (fill == 0) return c;
+        var s = pattern.Sample(p);
+        if (fill == 255) return s;
+        if (s.Class != MaterialClass.Terrain) return shape.Contains(p) ? s : c;
+        if (c.Class == MaterialClass.Block) return c;
+        int old = c.Class == MaterialClass.Terrain ? c.Fill : 0;
+        return Cell.Of(s.Material, (byte)Math.Max(old, fill));
     }
 }
