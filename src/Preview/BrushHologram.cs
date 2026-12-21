@@ -394,18 +394,15 @@ public sealed class BrushHologram : IShaperClientFeature
         }
     }
 
-    /// <summary>Each frame (render thread): the cells and the ring.</summary>
+    /// <summary>Each frame (render thread): the cells. ui-target: the ring is no longer drawn here; Shaper's brush footprint
+    /// (<see cref="AimDrawer"/>) draws one ring for every brush, and takes this <see cref="Ring"/>'s landing (the server's own)
+    /// to place it, so the hologram and the footprint never show two rings.</summary>
     internal void Frame(RenderFrameEvent frame)
     {
         lock (gate)
         {
             if (disposed) return;
             renderer.Frame(frame);
-            if (ring is { } r && frame.PlayHudShown && frame.World.Ready)
-            {
-                frame.World.Circle(r.Centre, r.Radius, r.Colour, 1.5f, 64);
-                frame.World.Marker(r.Centre, r.Colour, 6, MarkerShape.Diamond);
-            }
         }
     }
 

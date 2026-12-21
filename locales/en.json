@@ -1,6 +1,10 @@
 // Kiln Shaper's English texts: the source every translation follows. Keys by area (locales/README.md, not shipped).
 // Placeholders: {0} {1} in order, {name} by name; keep every one in a translation. Key names on the left stay English.
 {
+  "aim": {
+    // ui-target: the label over the brush footprint after a wheel change: {0} the size in cells, {1} the strength in percent
+    "brush_size": "Size {0} · {1}%"
+  },
   "badge": {
     // Shaper mode's badge at the top of the screen: {0} is the tool in use (or badge.select)
     "mode": "Shaper mode · {0}",

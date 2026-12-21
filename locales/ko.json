@@ -1,5 +1,8 @@
 // Kiln Shaper in Korean: machine-drafted from en.json, review welcome. Keys and placeholders follow en.json.
 {
+  "aim": {
+    "brush_size": "크기 {0} · 세기 {1}%"
+  },
   "badge": {
     "mode": "셰이퍼 모드 · {0}",
     "select": "선택",

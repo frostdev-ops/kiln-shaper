@@ -214,13 +214,40 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         if (disposed || !frame.World.Ready) return;
         var (snapshot, tool, held) = Model.ReadPreviewState();
         if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(frame.World, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
+        if (modeOn && held is null && snapshot.Look is { } look) DrawLook(frame.World, look, snapshot.Walls, Environment.TickCount64);
         if (!modeOn || snapshot.Target is not { } at) return;
         if (tool.FreeHammer || (held?.Template ?? tool.Template) is not { } template ||
             !double.IsFinite(tool.Yaw) || !double.IsFinite(tool.Pitch) || !double.IsFinite(tool.Roll)) return;
         var turn = held?.Turned(tool) ?? PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
         PropPreviewLookup.Draw(frame.World, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), Color.Yellow);
     }
-    public static void DrawOutline(WorldDraw draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color)
+    /// <summary>ui-target: the object under the crosshair that the hands-on keys would act on, highlighted: its outline when
+    /// it is a building piece Shaper knows, else a ring at its foot; gold when it can be picked up, copied or placed again,
+    /// warm when it can't (the hint row says why).</summary>
+    internal static void DrawLook(WorldDraw draw, PropLook look, PropWallOutline[] walls, long now)
+    {
+        if (!double.IsFinite(look.Position.X) || !double.IsFinite(look.Position.Y) || !double.IsFinite(look.Position.Z)) return;
+        var colour = LookColour(look);
+        colour = KilnShaper.Preview.TargetLook.Fade(colour, .75f + .25f * ShaperUiMotion.Breathe(now, KilnShaper.Preview.TargetLook.PropBreathMs));
+        foreach (var wall in walls)
+        {
+            if (wall.Entity.Value != look.Entity) continue;
+            DrawOutline(draw, wall.Position, wall.Rotation, wall.Size, colour, KilnShaper.Preview.TargetLook.PropLine);
+            return;
+        }
+        double radius = .75 * (float.IsFinite(look.Size) && look.Size > 0 ? Math.Clamp(look.Size, .25f, 8f) : 1);
+        draw.Circle(look.Position, radius, colour, KilnShaper.Preview.TargetLook.PropLine, 40);
+        draw.Marker(look.Position, colour, 6, MarkerShape.Diamond);
+    }
+
+    /// <summary>Gold when the hands-on keys can do something with <paramref name="look"/>, warm when not.</summary>
+    internal static Color LookColour(PropLook look) =>
+        look.CanMove || look.CanCopy || look.CanPlace ? KilnShaper.Preview.TargetLook.Gold : KilnShaper.Preview.TargetLook.Warm;
+
+    public static void DrawOutline(WorldDraw draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color) =>
+        DrawOutline(draw, center, rotation, size, color, 2);
+
+    internal static void DrawOutline(WorldDraw draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color, float thickness)
     {
         Span<WorldPosition> points = stackalloc WorldPosition[8];
         for (int i = 0; i < 8; i++)
@@ -228,7 +255,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             var p = Vector3.Transform(new Vector3((i & 1) == 0 ? -.5f : .5f, (i & 2) == 0 ? -.5f : .5f, (i & 4) == 0 ? -.5f : .5f) * size, rotation);
             points[i] = new(center.X + p.X, center.Y + p.Y, center.Z + p.Z);
         }
-        for (int i = 0; i < 8; i++) for (int bit = 1; bit <= 4; bit <<= 1) if ((i & bit) == 0) draw.Line(points[i], points[i | bit], color);
+        for (int i = 0; i < 8; i++) for (int bit = 1; bit <= 4; bit <<= 1) if ((i & bit) == 0) draw.Line(points[i], points[i | bit], color, thickness);
     }
     public void Dispose()
     {

@@ -69,6 +69,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private volatile ShaperTarget? unavailableTarget;
     private volatile Type? faultedTargetSource;
     private readonly TerrainSampleController terrainSample;
+    // ui-target: what has the clicks and how it looks at the aim (client tick -> render thread), and the moments the aim
+    // animates from (monotonic ms): a dab sent, a click pressed or refused, an aimed tool's preview refused, a brush miss.
+    private volatile KilnShaper.Preview.AimToolBox aimTool = new(default);
+    private volatile bool aimSampling, aimStroke;
+    private long lastDabAt, lastPressAt, lastClickRefusedAt, aimedRefusedAt, reasonAt;
+    private volatile string? reasonText;
+    private readonly KilnShaper.Preview.AimDrawer aimDrawer = new();
+    private KilnShaper.Preview.BrushHologram? hologram;
     /// <summary>Optional target source override (plan view #35 or tests). When active, it owns targeting instead of the crosshair.</summary>
     internal IShaperTargetSource? TargetSource { get; set; }
     /// <summary>Terrain eyedropper state machine and HUD swatch slot.</summary>
@@ -317,6 +325,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         uint id = ++nextId & 0x7FFF_FFFFu;
         if (id == 0) id = nextId = 1;
         if (Temporary) flags |= RequestFlags.Temporary;
+        if (op == "brush" && (flags & RequestFlags.Preview) == 0 && args is not null && IsDab(args))
+            Volatile.Write(ref lastDabAt, Environment.TickCount64);
         if ((flags & RequestFlags.Preview) != 0)
         {
             // A lost answer must not grow this for ever.
@@ -328,6 +338,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     }
 
     public void Cancel(uint id) => transport.Cancel(id);
+
+    /// <summary>A brush request that lands somewhere (not a set-up, a sync or a stroke's end): the footprint pulses.</summary>
+    private static bool IsDab(ShaperArgs args) =>
+        !args.Has(Ops.BrushAim.EndKey) && !args.Has(Ops.BrushPreset.SetKey) && (args.Has(Ops.BrushAim.RayKey) || args.Has("at"));
 
     public void PutOtherToolsAway(IShaperClientFeature? keep = null) => Post(() =>
     {
@@ -360,6 +374,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed to start", e); }
         features = ShaperFeatures.StartClient(context, this, () => modeOn, (t, e) => Warn($"{t.Name} failed to start", e));
+        hologram = features.OfType<KilnShaper.Preview.BrushHologram>().FirstOrDefault();
         PlanView.PlanViewClientBridge.Attach(this, new ShaperClientPlanSink(this));
         var held = hands ??= Tools.WandHeld.Create();
         curveFeature = features.OfType<CurveClientFeature>().FirstOrDefault();
@@ -408,7 +423,40 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             SyncModeKey();
             TickMode();
         });
+        tickGuard.Run("aim", PublishAim);
     }
+
+    /// <summary>ui-target, each client tick: what has the clicks and how it looks, for the render thread's aim drawing. A new
+    /// box only when it changed.</summary>
+    internal void PublishAim()
+    {
+        var state = ReadAimTool();
+        if (aimTool.State != state) aimTool = new KilnShaper.Preview.AimToolBox(state);
+        aimSampling = terrainSample.Holding || terrainSample.Pending;
+        aimStroke = state.Kind == KilnShaper.Preview.AimToolKind.Brush && (modeOn ? clicks.Holding : Tools.HeldBrush.Dabbing);
+    }
+
+    /// <summary>The tool whose aim the world shows: the Shaper Brush in hand (mode off), the wand's corners or curve, or in
+    /// Shaper mode the armed tool (corners with none). A brush armed any way is a brush.</summary>
+    internal KilnShaper.Preview.AimToolState ReadAimTool()
+    {
+        bool mode = modeOn && !modeSuspended;
+        bool heldBrush = !modeOn && (brushActive || Tools.HeldBrush.Active);
+        var armed = mode ? ArmedTool() : null;
+        var kind = KilnShaper.Preview.AimRules.Classify(mode, heldBrush, wandActive, armed, !mode && wandActive ? WandTool() : null);
+        if (kind == KilnShaper.Preview.AimToolKind.Brush && heldBrush)
+        {
+            var held = Tools.HeldBrush.Snapshot();
+            return KilnShaper.Preview.AimToolState.ForBrush(KilnShaper.Preview.BrushLook.Of(held.Preset, held.Lift));
+        }
+        return armed is not null ? KilnShaper.Preview.AimRules.LookOf(armed) : new KilnShaper.Preview.AimToolState(kind);
+    }
+
+    /// <summary>The aim's published tool state (tests).</summary>
+    internal KilnShaper.Preview.AimToolState AimTool => aimTool.State;
+
+    /// <summary>The aim drawing (tests read what it showed).</summary>
+    internal KilnShaper.Preview.AimDrawer AimDrawing => aimDrawer;
 
     private void TickHello()
     {
@@ -673,6 +721,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         bool preview = previewRequests.Remove(r.Id);
         bool wasStaged = staged.HasPreview;
         staged.Answer(r.Id, false);
+        // ui-target: a brush that found no ground labels its dashed footprint; an aimed tool's refused preview flashes its ghost.
+        long now = Environment.TickCount64;
+        if (r.Op == "brush" && r.Code == RefusalCode.Nothing)
+        {
+            reasonText = r.Text;
+            Volatile.Write(ref reasonAt, now);
+        }
+        else if (r.Op != "brush" && preview) Volatile.Write(ref aimedRefusedAt, now);
         if (modeRequests.Remove(r.Id) || (wasStaged && !staged.HasPreview)) Toast(r.Text);
         // A brush whose view ray met nothing in reach: once per stroke, not once per repeat.
         else if (!preview && r.Op == "brush" && r.Code == RefusalCode.Nothing && groundHint.Show(r.Text, Environment.TickCount64)) Info(r.Text);
@@ -897,12 +953,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 break;
             case VkLeft or VkRight:
                 if (k.Code == VkLeft && terrainSample.BlocksPaint) break;
+                Volatile.Write(ref lastPressAt, Environment.TickCount64);
                 if (terrainSample.Pending) terrainSample.Cancel(showToast: false);
                 var click = ToolClick(k.Mods);
                 if (click is null && ArmedTool() is not null &&
                     CurrentTarget() is { IsAvailable: false, UnavailableReason.Length: > 0 } unavailable)
                 {
                     if (k.Code == VkLeft) clicks.Release(VkLeft);
+                    Volatile.Write(ref lastClickRefusedAt, Environment.TickCount64);
                     Toast(unavailable.UnavailableReason);
                     break;
                 }
@@ -1169,7 +1227,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     // ---- drawing (render thread) ----
 
-    /// <summary>Each frame: works out the aim point, draws the selection and the aim cell.</summary>
+    /// <summary>Each frame: works out the aim point, draws the selection (with its corner pulses and new-area sweep) and what
+    /// the tool in use shows at the aim (<see cref="KilnShaper.Preview.AimDrawer"/>): never a box on the aimed cell while a brush has the
+    /// clicks, however it was armed.</summary>
     public void OnFrame(RenderFrameEvent e)
     {
         playHudShown = e.PlayHudShown;
@@ -1185,25 +1245,38 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         var g = grid;
         SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height, e.Scale, e.Capturing, e.MenuOpen, e.Frame) : null);
         bool ownMarker = SourceDrawsOwnMarker(ActiveTargetSource()) || CurrentTarget()?.DrawsOwnMarker == true;
-        if (style == Tools.SelectionStyle.Hidden || ownMarker) return;
+        long now = Environment.TickCount64;
         var s = selection;
+        aimDrawer.Moments.Observe(s, now);
+        if (ownMarker) return;
+        if (style != Tools.SelectionStyle.Hidden) DrawSelection(e, g, s, style, now);
+        // The Shaper Brush in hand shows its footprint even when the selection is hidden (mode off, outline not kept).
+        if (style == Tools.SelectionStyle.Hidden && !(brushActive && !modeOn && e.PlayHudShown)) return;
+        var tool = aimTool.State;
+        aimDrawer.DrawWorld(e.World, new KilnShaper.Preview.AimFrame(now, g, CurrentTarget(), tool, s, aimSampling, ownMarker, aimStroke,
+            Volatile.Read(ref lastDabAt), Volatile.Read(ref aimedRefusedAt), reasonText, Volatile.Read(ref reasonAt),
+            tool.Kind == KilnShaper.Preview.AimToolKind.Brush ? hologram?.Ring : null));
+    }
+
+    private void DrawSelection(RenderFrameEvent e, ShaperGrid g, ShaperSelectionState s, Tools.SelectionStyle style, long now)
+    {
         bool bright = style == Tools.SelectionStyle.Bright;
         if (s.Selection is { Shape: SelectionShape.Curve } cw) DrawCurve(e, g, cw, s.Cells, style);
         else if (s.Selection is { } w)
         {
             var (min, max) = g.Corners(w.Bounds);
             var color = w.Shape == SelectionShape.Cuboid ? SelectionColor : ShapeBoundsColor;
-            e.World.Box(min, max, Tools.SelectionDisplay.Tint(color, style), bright ? 2 : 1.5f);
+            e.World.Box(min, max, Tools.SelectionDisplay.Tint(color, style), (bright ? 2 : 1.5f) + 1.5f * aimDrawer.SweepGlow(now));
             var top = new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2);
             if (bright) e.World.Label(top, Tools.SelectionDisplay.Label(w.Bounds), LabelColor);
         }
-        if (curveFeature?.Tool.Pending is { Count: > 1 } sweep) DrawSweep(e, g, sweep);
-        if (s.Pos1 is { } p1) e.World.Marker(g.CenterOf(p1), Tools.SelectionDisplay.Tint(Corner1Color, style), bright ? 10 : 7, MarkerShape.Diamond);
-        if (s.Pos2 is { } p2) e.World.Marker(g.CenterOf(p2), Tools.SelectionDisplay.Tint(Corner2Color, style), bright ? 10 : 7, MarkerShape.Square);
-        // s5-holo's hologram and detached target sources (such as plan view) draw their own world marker.
-        var drawnTarget = CurrentTarget();
-        if (drawnTarget is { IsAvailable: true, DrawsOwnMarker: false } && !(Tools.HeldBrush.Active && Tools.HeldBrush.HologramShowing))
-            e.World.Box(g.CornerOf(drawnTarget.Cell), g.CornerOf(new CellPos(drawnTarget.Cell.X + 1, drawnTarget.Cell.Y + 1, drawnTarget.Cell.Z + 1)), AimColor, 1.5f);
+        if (curveFeature?.Tool.Pending is { Count: > 1 } sweep) DrawSweep(e, g, sweep, now);
+        var moments = aimDrawer.Moments;
+        if (s.Pos1 is { } p1)
+            e.World.Marker(g.CenterOf(p1), Tools.SelectionDisplay.Tint(Corner1Color, style), (bright ? 10 : 7) + aimDrawer.CornerPop(moments.Pos1At, now), MarkerShape.Diamond);
+        if (s.Pos2 is { } p2)
+            e.World.Marker(g.CenterOf(p2), Tools.SelectionDisplay.Tint(Corner2Color, style), (bright ? 10 : 7) + aimDrawer.CornerPop(moments.Pos2At, now), MarkerShape.Square);
+        if (bright) aimDrawer.DrawMoments(e.World, g, s, now);
     }
 
     // s7-curve: a curve selection draws its path, its points (the first one green) and four rails along its edges; the drawing
@@ -1235,7 +1308,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     }
 
     // s7-curve: the path a held sweep has recorded so far.
-    private static void DrawSweep(RenderFrameEvent e, ShaperGrid g, IReadOnlyList<CellPos> sweep)
+    private static void DrawSweep(RenderFrameEvent e, ShaperGrid g, IReadOnlyList<CellPos> sweep, long now)
     {
         int stride = Math.Max(1, sweep.Count / CurveDisplay.MaxSegments);
         var last = g.CenterOf(sweep[0]);
@@ -1247,6 +1320,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             last = next;
             if (j == sweep.Count - 1) break;
         }
+        // ui-target: the sweep's head breathes, so the player sees where the path is being drawn now.
+        e.World.Marker(last, AimColor, 6 + 2 * ShaperUiMotion.Breathe(now, 600), MarkerShape.Circle);
     }
 
     /// <summary>The play HUD (render thread): the hint row and, in Shaper mode, the badge at the top centre and the ember ring
@@ -1263,7 +1338,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (!ownMarker)
             {
                 ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeKeyText, modIcon is { } icon ? ModIcons.Image(icon) : null);
-                ShaperModeHud.DrawCrosshair(e.PlayHud, e.Width, e.Height, u);
+                aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64,
+                    Volatile.Read(ref lastPressAt), Volatile.Read(ref lastClickRefusedAt));
             }
         }
         var toast = ShaperToasts.Slot.At(Environment.TickCount64);
