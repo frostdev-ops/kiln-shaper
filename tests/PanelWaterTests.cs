@@ -60,7 +60,7 @@ public sealed class PanelWaterTests
         Assert.Equal("9", session.Sent[^1].Args.Get("material"));
         p.PickWater(); later(); p.Tick();
         Assert.True(p.WaterChosen);
-        Assert.Equal(new PanelEnterLine("Fill 8 cells · with Water", "", true), p.EnterLine());
+        Assert.Equal(new PanelEnterLine("Fill 8 cells · Water", "", true), p.EnterLine());
         var preview = session.Sent[^1];
         Assert.Equal("set", preview.Op);
         Assert.Equal("water", preview.Args.Get("material"));
