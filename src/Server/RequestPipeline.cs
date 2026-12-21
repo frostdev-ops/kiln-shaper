@@ -27,7 +27,7 @@ public interface IShaperReplies
 /// "include protected" are theirs → there is a selection when
 /// it needs one → the operation's own footprint check → the world can be edited → the size limit → no job of theirs is
 /// running → the rate limit → every base it touches is one they may build in (K12), and inside them with "own bases
-/// only" → no protected object in the way. Then it runs the operation with the player's history owner and the
+/// only" → no protected zone and no protected object in the way. Then it runs the operation with the player's history owner and the
 /// request's Kept/Temporary switch. Tick thread.</summary>
 public sealed class RequestPipeline
 {
@@ -262,8 +262,8 @@ public sealed class RequestPipeline
         }
     }
 
-    /// <summary>The checks on where an edit works: other players' bases, "own bases only", and the protected objects (Flame
-    /// Altars, chests with items) a <see cref="OperationTraits.Destructive"/> edit would reach. The refusal, or null when
+    /// <summary>The checks on where an edit works: other players' bases, "own bases only", and the protected zones and objects
+    /// (Flame Altars, chests with items) a <see cref="OperationTraits.Destructive"/> edit would reach. The refusal, or null when
     /// <paramref name="caller"/> may change <paramref name="footprint"/>; the bases it touches are added to
     /// <paramref name="baseAreas"/>. Every edit and preview with an area goes through it before it runs, and an operation that learns
     /// its area later asks it through <see cref="OperationContext.AreaCheck"/>. Tick thread.</summary>
@@ -291,6 +291,11 @@ public sealed class RequestPipeline
         bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
         if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
         {
+            // Kiln checks each write against the zones too; asked first, an edit that only partly reaches into one changes
+            // nothing and costs nothing. Objects are checked one by one where they are placed (IPropWorld.MayChange).
+            if ((traits & OperationTraits.Props) == 0 &&
+                Services.Guard.ZoneDenying(player, box, reach is null ? null : FootprintReach.For(footprint), language) is { } zone)
+                return InTheWay(zone);
             // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
             bool dab = (traits & OperationTraits.Brush) != 0;
             var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
@@ -302,13 +307,15 @@ public sealed class RequestPipeline
                 var first = Nearest(prot, player);
                 string named = Located(first, player, language);
                 string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
-                // protect-scope: a typed command is told about -p, the panel about its switch.
-                return OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
-                    ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
-                    : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+                return InTheWay(what);
             }
         }
         return null;
+
+        // protect-scope: a typed command is told about -p, the panel about its switch.
+        OperationOutcome InTheWay(string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
+            ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
+            : ShaperLocale.In(language, "errors.protected.in_the_way", what));
     }
 
     /// <summary>perf-mod: the work before a request's checks: its selection's cells counted when it uses the selection and

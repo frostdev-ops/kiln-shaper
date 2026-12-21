@@ -436,6 +436,11 @@ public sealed class FakeGuard : IWorldGuard
         return ProtectedIn(box);
     }
 
+    /// <summary>Protected zones: what a player reads as their name, and where.</summary>
+    public List<(string Name, CellBox Area)> Zones { get; } = [];
+    public string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language) =>
+        Zones.Where(z => Selections.BoxMath.Overlaps(z.Area, box) && reach?.Reaches(z.Area) != false).Select(z => z.Name).FirstOrDefault();
+
     public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) =>
         Bases.Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
 

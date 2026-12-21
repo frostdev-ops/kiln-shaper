@@ -1360,6 +1360,9 @@
       "flame_altar": "Flame Altar",
       // {0} the chest's name from the game
       "chest_with_items": "{0} with items in it",
+      // {0} the zone's name as its maker typed it; zone_unnamed when it has none. Both inside the same sentence as above
+      "zone": "The zone \"{0}\"",
+      "zone_unnamed": "This area",
       // {0} one protected object's name, {1} how many more
       "and_more": "{0} and {1} more",
       // {0} what is in the way. Says where the admin's switch is: its words are panel.options.more and

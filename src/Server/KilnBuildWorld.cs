@@ -31,7 +31,7 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
     public BuildOptions OptionsFor(EditSettings s) => new()
     {
         Actor = s.Actor,
-        Flags = Flags(s),
+        Flags = Flags(s, Gameplay.Available),
         Journal = true,
         Label = s.Label,
     };
@@ -94,7 +94,12 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
         ReadOnlySpan<bool> mask)
     {
         if (!Build.Available) throw Off();
-        var r = Build.WriteIfUnchanged(box, cells, expected, options, mask);
+        return Written(Build.WriteIfUnchanged(box, cells, expected, options, mask));
+    }
+
+    /// <summary>Kiln's answer to a write, as Shaper's.</summary>
+    internal static CellWrite Written(BuildResult r)
+    {
         var refusal = r.Refusal switch
         {
             BuildRefusal.None or BuildRefusal.DryRun => CellWriteRefusal.None,
@@ -137,9 +142,13 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
 
     private KilnUnavailableException Off() => new("kiln.build", WhyUnavailable);
 
-    internal static BuildFlags Flags(EditSettings s)
+    /// <summary>What Kiln checks for an edit. Protected zones stop everyone except an admin who included protected objects,
+    /// the rule water edits have too. <paramref name="zones"/> false: Kiln.Gameplay is off, so no zone is in force anywhere, and
+    /// Kiln would refuse every edit that asks for the check.</summary>
+    internal static BuildFlags Flags(EditSettings s, bool zones = true)
     {
         var f = BuildFlags.None;
+        if (zones && !s.IncludeProtected) f |= BuildFlags.RespectZones;
         if (s.Temporary) f |= BuildFlags.Transient;
         if (s.InBases) f |= BuildFlags.InBases;
         return f;
@@ -185,7 +194,7 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
         public BuildOptions OptionsFor(EditSettings call) => new()
         {
             Actor = call.Actor,
-            Flags = Flags(call),
+            Flags = Flags(call, Gameplay.Available),
             Journal = true,
             Label = call.Label,
             Transaction = tx,
@@ -200,7 +209,7 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
             ClearProps = from?.ClearProps ?? false,
             LoadTimeout = from?.LoadTimeout ?? TimeSpan.FromSeconds(30),
             Actor = settings.Actor,
-            Flags = (from?.Flags ?? BuildFlags.None) | Flags(settings),
+            Flags = (from?.Flags ?? BuildFlags.None) | Flags(settings, Gameplay.Available),
             Journal = true,
             Label = settings.Label,
             Transaction = tx,

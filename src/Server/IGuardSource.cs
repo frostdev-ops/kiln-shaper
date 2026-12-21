@@ -1,0 +1,138 @@
+using Kiln;
+
+namespace KilnShaper.Server;
+
+/// <summary>What <see cref="KilnWorldGuard"/> asks Kiln. Only the questions are here (<see cref="KilnGuardSource"/>); what an
+/// answer means for an edit is decided in the guard, so tests can check it without a game.</summary>
+internal interface IGuardSource
+{
+    /// <summary>Kiln.Build works.</summary>
+    bool Available { get; }
+
+    /// <summary>Every base: its name, its area, and whether <paramref name="player"/> may build there (asked only for the
+    /// bases an edit touches).</summary>
+    IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player);
+
+    /// <summary>The bases' Flame Altars.</summary>
+    IEnumerable<EntityId> Altars { get; }
+
+    /// <summary>The objects whose position is in <paramref name="box"/> (one pass over the loaded entities).</summary>
+    IReadOnlyList<PlacedProp> Props(CellBox box);
+
+    /// <summary>Kiln finds every object whose body meets a box in one query.</summary>
+    bool FindsBodies { get; }
+
+    /// <summary>The objects whose body meets <paramref name="box"/> (reads every loaded object's shapes: once per edit, never
+    /// for a brush dab).</summary>
+    IReadOnlyList<PropGeometry> Overlapping(CellBox box);
+
+    /// <summary>Kiln measures one object's body.</summary>
+    bool MeasuresBodies { get; }
+
+    /// <summary>One object's body, or null when Kiln can't tell.</summary>
+    WorldAabb? Body(EntityId entity);
+
+    /// <summary>An object's inventory, or null when it has none.</summary>
+    InventoryContents? Contents(EntityId entity);
+
+    /// <summary>A template's family in the game ("Container", "Animal"), or null when this Kiln doesn't tell.</summary>
+    Func<Guid, string>? FamilyOf { get; }
+
+    /// <summary>A cell's low corner in the world.</summary>
+    WorldPosition CornerOf(CellPos cell);
+
+    /// <summary>The protected zones in force.</summary>
+    IReadOnlyList<ProtectionZone> Zones { get; }
+
+    /// <summary>The zone that stops <paramref name="player"/> from building or changing ground at a point, or null.</summary>
+    ProtectionZone? DeniedAt(EntityId player, WorldPosition at);
+}
+
+/// <summary>A player's right to build in a base.</summary>
+internal enum BaseRight
+{
+    /// <summary>They may.</summary>
+    Allowed,
+    /// <summary>They may not.</summary>
+    Denied,
+    /// <summary>The player isn't in the world.</summary>
+    NoPlayer,
+    /// <summary>Kiln can't tell: counts as no.</summary>
+    Unknown,
+}
+
+/// <summary><see cref="IGuardSource"/> on Kiln: bases from Kiln.Blocks (<c>Bases.All</c>, <c>Bases.MayBuild</c>, K12) or
+/// Kiln.Build's base list, objects from Kiln.Build, inventories from Kiln.Items, zones from Kiln.Gameplay.</summary>
+[ServerOnly]
+internal sealed class KilnGuardSource : IGuardSource
+{
+    public bool Available => Build.Available;
+
+    public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player)
+    {
+        var who = Players.Available ? Players.Find(player) : null;
+        if (Kiln.Bases.Available && Capabilities.Is("stations.read"))
+        {
+            foreach (var b in Kiln.Bases.All)
+                yield return (b.Name, BoxOf(b.Min, b.Max), () => who is null ? BaseRight.NoPlayer
+                    : !Kiln.Bases.MayBuildAvailable ? BaseRight.Unknown
+                    : Kiln.Bases.MayBuild(who, b).Allowed ? BaseRight.Allowed : BaseRight.Denied);
+            yield break;
+        }
+        // Kiln.Blocks' bases unavailable: Kiln.Build's own list (no rights).
+        if (!Build.Available) yield break;
+        foreach (var b in Build.Bases)
+            if (!b.Abandoned) yield return (null, AreaOf(b), static () => BaseRight.Unknown);
+    }
+
+    public IEnumerable<EntityId> Altars => Build.Available ? Build.Bases.Select(b => b.Altar) : [];
+
+    public IReadOnlyList<PlacedProp> Props(CellBox box) => Build.Available ? Build.Props(box, PropFilter.All) : throw Off();
+
+    public bool FindsBodies => Capabilities.Is("build.props_overlap_collider");
+
+    public IReadOnlyList<PropGeometry> Overlapping(CellBox box)
+    {
+        if (!Build.Available) throw Off();
+        // The far corner a hair inside the box, so a body that only touches the box's outer face doesn't count.
+        var far = Build.CornerOf(box.End);
+        return Build.PropsOverlapping(Build.CornerOf(box.Min), new(far.X - 1e-3, far.Y - 1e-3, far.Z - 1e-3), PropExtent.Collider, PropFilter.All).Matches;
+    }
+
+    public bool MeasuresBodies => Capabilities.Is("build.prop_collider_bounds");
+
+    public WorldAabb? Body(EntityId entity) => Build.Available ? Build.PropColliderBounds(entity)?.Collider : null;
+
+    public InventoryContents? Contents(EntityId entity) => Items.Available ? Items.Read(entity) : throw new KilnUnavailableException("kiln.items", "Kiln can't read inventories on this server right now.");
+
+    public Func<Guid, string>? FamilyOf
+    {
+        get
+        {
+#if KILN_3218
+            if (Spawn.Available) return static template => Spawn.Template(template)?.Family ?? "";
+#endif
+            return null;
+        }
+    }
+
+    public WorldPosition CornerOf(CellPos cell) => Build.Available ? Build.CornerOf(cell) : throw Off();
+
+    // Without kiln.gameplay nobody can register a zone, so none is in force (KilnBuildWorld.Flags goes by the same rule).
+    public IReadOnlyList<ProtectionZone> Zones => Gameplay.Available ? Gameplay.Zones.Select(z => z.Zone).ToArray() : [];
+
+    public ProtectionZone? DeniedAt(EntityId player, WorldPosition at)
+    {
+        if (!Gameplay.Available || !Gameplay.IsDenied(player, at, ZoneCheck.CellEdits, out uint id)) return null;
+        return Gameplay.Zones.FirstOrDefault(z => z.Id == id)?.Zone ?? new ProtectionZone(); // a zone Kiln names no owner for
+    }
+
+    /// <summary>A base's area in cells.</summary>
+    internal static CellBox AreaOf(PlayerBase b) => BoxOf(new(b.Center.X - b.Half.X, b.Center.Y - b.Half.Y, b.Center.Z - b.Half.Z),
+        new(b.Center.X + b.Half.X, b.Center.Y + b.Half.Y, b.Center.Z + b.Half.Z));
+
+    private static CellBox BoxOf(WorldPosition min, WorldPosition max) =>
+        Build.Available ? CellBox.FromCorners(Build.CellOf(min), Build.CellOf(max)) : throw Off();
+
+    private static KilnUnavailableException Off() => new("kiln.build", "Kiln can't read the world on this server right now.");
+}

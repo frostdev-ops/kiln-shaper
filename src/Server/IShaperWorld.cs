@@ -311,6 +311,12 @@ public interface IWorldGuard
     /// object. An object whose body reaches into the box from outside is not found. Don't use it for a footprint with a
     /// <see cref="FootprintScope"/>: its reach test needs the body. Defaults to the full check.</summary>
     IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => ProtectedIn(box, language);
+
+    /// <summary>The protected zone (Shaper's Zones card, or any mod's <c>Gameplay.Protect</c>) that stops
+    /// <paramref name="player"/> from building or changing ground somewhere in <paramref name="box"/>, as its name for players
+    /// in <paramref name="language"/>, or null. <paramref name="reach"/>: the cells a shaped edit really reaches. Cheap with no
+    /// zone near (a held brush asks for every dab). Defaults to none.</summary>
+    string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language) => null;
 }
 
 /// <summary>A base an edit reaches into.</summary>
