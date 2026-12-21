@@ -144,18 +144,6 @@ public sealed class ToolsWandTests : IDisposable
         Assert.Null(WandInput.CornerFor(0x04));
     }
 
-    [Fact]
-    public void The_wand_line_says_the_size_and_what_the_buttons_do()
-    {
-        var none = new ShaperSelectionState(1, null, null, null, 0);
-        Assert.Equal("Shaper Wand · nothing selected · Left click: corner 1 · Right click: corner 2", WandInput.HudLine(none));
-        var one = new ShaperSelectionState(2, null, new CellPos(1, 2, 3), null, 0);
-        Assert.Equal("Shaper Wand · one corner set · Right click: corner 2", WandInput.HudLine(one));
-        var box = new ShaperSelectionState(3, new SelectionWire(SelectionShape.Cuboid, new CellBox(0, 0, 0, 12, 4, 9), 1, []),
-            new CellPos(0, 0, 0), new CellPos(11, 3, 8), 432);
-        Assert.Equal("Shaper Wand · 12 × 4 × 9 cells · Left/right click: move a corner · Shift+wheel: grow or shrink", WandInput.HudLine(box));
-    }
-
     // ---- the wand command ----
 
     private sealed class Rig

@@ -51,16 +51,6 @@ public static class WandInput
         _ => null,
     };
 
-    /// <summary>"Shaper Wand · 12 × 4 × 9 cells · Left/right click: move a corner · Shift+wheel: grow or shrink".</summary>
-    public static string HudLine(ShaperSelectionState s)
-    {
-        if (s.Selection is { } w)
-            return ShaperLocale.Get("ops.held.wand_hud.selected", SelectionDisplay.Label(w.Bounds));
-        if (s.Pos1 is not null && s.Pos2 is null) return ShaperLocale.Get("ops.held.wand_hud.corner1_set");
-        if (s.Pos2 is not null && s.Pos1 is null) return ShaperLocale.Get("ops.held.wand_hud.corner2_set");
-        return ShaperLocale.Get("ops.held.wand_hud.nothing");
-    }
-
     /// <summary>The wand's hint row (panel-fix, <see cref="KilnShaper.Client.ShaperHints"/>): Corner 1 and Corner 2 on the
     /// mouse, Shift + wheel to grow once there is an area, the mode key for Shaper mode; the status apart ("Nothing
     /// selected", "6 × 4 × 10 cells").</summary>

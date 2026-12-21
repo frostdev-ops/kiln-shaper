@@ -2378,14 +2378,6 @@
       // {0} the tool's name
       "tool_nothing_yet": "{0}: nothing yet",
       "server_unreachable": "The server can't be reached.",
-      // the wand's line at the top of the screen (Shift is a key cap: keep it)
-      "wand_hud": {
-        // {0} the selection's size (ops.held.size_*)
-        "selected": "Shaper Wand · {0} · Left/right click: move a corner · Shift+wheel: grow or shrink",
-        "corner1_set": "Shaper Wand · one corner set · Right click: corner 2",
-        "corner2_set": "Shaper Wand · one corner set · Left click: corner 1",
-        "nothing": "Shaper Wand · nothing selected · Left click: corner 1 · Right click: corner 2"
-      },
       "brush": {
         "shape": "Shape",
         "size": "Size",

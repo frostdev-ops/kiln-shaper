@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using Kiln;
 using KilnShaper.Operations;
@@ -98,30 +97,6 @@ public static class ShaperAim
 /// <summary>The HUD line's words.</summary>
 public static class ShaperHud
 {
-    /// <summary>"Shaper · Box 4 × 3 × 2 cells (2 × 1.5 × 1 m) · 24 cells · Left click: corner 1 · Right click: corner 2".</summary>
-    public static string Line(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
-        double? airMetres, string? tool = null)
-    {
-        if (!connected) return "Shaper · waiting for the server";
-        if (!canUse) return "Shaper · you can't use Kiln Shaper on this server";
-        string what;
-        if (selection.Selection is { } w)
-        {
-            var (mx, my, mz) = w.Bounds.Metres(grid.CellSize);
-            what = string.Create(CultureInfo.InvariantCulture,
-                $"{SelectionFactory.Describe(w.Shape)} {w.Bounds.SizeX} × {w.Bounds.SizeY} × {w.Bounds.SizeZ} cells ({M(mx)} × {M(my)} × {M(mz)} m) · {selection.Cells:N0} cells");
-        }
-        else if (selection.Pos1 is not null || selection.Pos2 is not null) what = "one corner set";
-        else what = "nothing selected";
-        string next = tool is not null ? $"{tool} · Esc: put it away"
-            : selection.Pos1 is null ? "Left click: corner 1" : selection.Pos2 is null ? "Right click: corner 2"
-            : "Left/right click: move a corner · Tab: panel";
-        string air = airMetres is { } a ? string.Create(CultureInfo.InvariantCulture, $" · aim {a:0} m") : "";
-        return $"Shaper · {what} · {next}{air}{(temporary ? " · Temporary" : "")}";
-    }
-
-    private static string M(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
-
     /// <summary>Shaper mode's hint row (panel-fix, <see cref="ShaperHints"/>): what the buttons and keys do in a word or two
     /// (the armed tool's click, else the corners; Tab for the tools; Esc when it has a layer to peel), and the status apart:
     /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
@@ -192,8 +167,8 @@ public sealed class ShaperClientSettings
     [Comment("Text size for Kiln Shaper only (the tool ring, its labels and Shaper's cards): 80, 100, 120 or 140 percent. 0 follows Kiln's Text size."), Range(0, 140, 20)]
     public int TextSize { get; set; }
 
-    /// <summary>Show the HUD line in Shaper mode.</summary>
-    [Comment("Show the Shaper line at the bottom of the screen in Shaper mode.")]
+    /// <summary>Show the hint row (Shaper mode, wand, brush), and in Shaper mode the badge and the crosshair ring.</summary>
+    [Comment("Show Shaper's hint row at the bottom of the screen, and in Shaper mode the badge at the top and the ring on the crosshair.")]
     public bool ShowHud { get; set; } = true;
 
     /// <summary>side-panel: show the side panel in Shaper mode (the common ground tools, always on screen). On by default, so
