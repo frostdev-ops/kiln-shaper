@@ -85,6 +85,63 @@
     "strength": "Alt + 휠",
     "direction": "휠"
   },
+  "plan": {
+    "keys": {
+      "toggle": "평면 보기 켜기/끄기 (위에서 보는 카메라)",
+      "pan_forward": "평면 보기: 앞으로 이동",
+      "pan_back": "평면 보기: 뒤로 이동",
+      "pan_left": "평면 보기: 왼쪽으로 이동",
+      "pan_right": "평면 보기: 오른쪽으로 이동",
+      "turn_left": "평면 보기: 왼쪽으로 회전",
+      "turn_right": "평면 보기: 오른쪽으로 회전",
+      "focus": "평면 보기: 선택 영역으로 돌아가기",
+      "zoom_in": "평면 보기: 확대",
+      "zoom_out": "평면 보기: 축소"
+    },
+    "hud": {
+      "title": "평면 보기",
+      "exit": "나가기 ({0})",
+      "center": "가운데로 ({0})",
+      "edge_pan_on": "가장자리 이동: 켬",
+      "edge_pan_off": "가장자리 이동: 끔",
+      "height": "{0} m"
+    },
+    "hints": {
+      "pan": "이동",
+      "turn": "회전",
+      "zoom": "확대/축소",
+      "center": "가운데로",
+      "exit": "평면 보기 끝내기"
+    },
+    "cursor": {
+      "surface": "표면",
+      "outside_face": "면",
+      "air": "공중 · {0} m"
+    },
+    "reasons": {
+      "unavailable": "이곳의 지형을 사용할 수 없습니다.",
+      "unloaded": "이곳의 지형을 아직 불러오지 않았습니다.",
+      "busy": "지형을 확인하는 중입니다. 잠시 그대로 두세요.",
+      "out_of_reach": "허용된 거리를 벗어났습니다 (최대 {0} m).",
+      "protected": "보호됨: {0}.",
+      "outside_viewport": "커서가 화면 밖에 있습니다."
+    },
+    "toasts": {
+      "entered": "평면 보기 켬. {0} 키로 나갑니다.",
+      "exited": "평면 보기 끔. 조준선으로 돌아갑니다.",
+      "camera_unavailable": "평면 보기에는 이 빌드의 Kiln 로컬 시점 카메라가 필요합니다.",
+      "camera_busy": "다른 카메라 시점이 지금 사용 중입니다.",
+      "camera_superseded": "다른 카메라가 넘겨받아 평면 보기가 끝났습니다.",
+      "camera_lost": "카메라 재정의가 멈춰 평면 보기가 끝났습니다.",
+      "needs_mode": "평면 보기를 쓰려면 먼저 셰이퍼 모드를 켜세요.",
+      "centered": "평면 보기를 가운데로 옮겼습니다."
+    },
+    "ops": {
+      "forwarded": "평면 보기: {0}.",
+      "bad_action": "/sh plan [on|off|toggle|center|reset] 형식으로 쓰세요.",
+      "bad_ray": "평면 보기 커서 광선이 올바르지 않습니다."
+    }
+  },
   "panel": {
     "mode_key": "셰이퍼 모드: 세계 선택 및 변형",
     "refresh": "새로고침",
@@ -1504,6 +1561,14 @@
     "pos2": {
       "name": "모서리 2",
       "usage": "pos2 [x y z]"
+    },
+    "plan": {
+      "name": "평면 보기",
+      "usage": "plan [on|off|toggle|center|reset]"
+    },
+    "plan_pick": {
+      "name": "평면 보기 커서 선택",
+      "usage": "plan.pick ray=x,y,z,dx,dy,dz near=0.1 far=500 [air=8] [snap=0|1]"
     },
     "prop_delete": {
       "name": "소품 제거",
