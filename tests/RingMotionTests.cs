@@ -140,10 +140,11 @@ public sealed class RingMotionTests
         Assert.Equal(1, m.TileReveal(PanelMotion.MaxTiles - 1, m.FanShownAt + RingLook.TileStaggerMs * PanelMotion.MaxTiles + RingLook.TileRevealMs));
         m.Update(1500, true, new(2, -1), true);
         long shown = m.FanShownAt;
-        m.Update(1520, true, new(3, -1), true);
+        int other = Enumerable.Range(0, 8).First(s => s != 2 && ShaperJobs.Ring[s].FanCount > 0);
+        m.Update(1520, true, new(other, -1), true);
         Assert.Equal(1520, m.FanShownAt);
         Assert.NotEqual(shown, m.FanShownAt);
-        Assert.Equal(3, m.FanSector);
+        Assert.Equal(other, m.FanSector);
     }
 
     [Fact]
