@@ -264,7 +264,7 @@ public sealed class PlanPickOperation : ShaperOperation
             bool includeProtected = ctx.Grant.Admin && (ctx.Request.Flags & RequestFlags.IncludeProtected) != 0;
             if (!includeProtected)
             {
-                var prot = services.Guard.ProtectedIn(box, ctx.Language);
+                var prot = services.Guard.ProtectedAt(box, ctx.Language); // brush-stutter: asked as the pointer moves
                 if (prot.Count > 0)
                     return (PlanPickKeys.BlockProtected, PlanViewText.ReasonProtectedIn(ctx.Language, prot[0].Name));
             }

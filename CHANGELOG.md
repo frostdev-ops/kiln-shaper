@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.2 — Brush stutter fix
+
+Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.
+
+- Brushes do much less work for each stroke. Since 1.7.0, every dab of a held brush measured all the objects in the loaded world to look for Flame Altars and full chests, which could make the game stutter, most of all while moving. Thanks to Wulfhram for the report.
+- A brush looks for Flame Altars and full chests in its reach by where they stand, as it did before 1.7.0. Area tools, shapes and pastes still count their whole body.
+
 ## 1.7.1 — Side panel fixes
 
 Update the server and every player's game together. Kiln 0.2.0-dev.33.7 or newer is required.

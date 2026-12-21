@@ -590,6 +590,45 @@ public sealed class ProtectScopeKernelTests
         Assert.NotEqual(RefusalCode.Base, (await Try("set")).Code);
     }
 
+    private OperationOutcome Dab(string kind, CellPos at, RequestFlags flags = RequestFlags.None) =>
+        pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(1, "brush", null,
+            new ShaperArgs().Set("kind", kind).Set("size", 2).Set("material", 9).Set("at", at).Set(KilnShaper.Ops.BrushAim.StrokeKey, 7), flags, 1))
+            .GetAwaiter().GetResult();
+
+    [Theory]
+    [InlineData("add")]
+    [InlineData("dig")]
+    [InlineData("smooth")]
+    [InlineData("paint")]
+    [InlineData("flatten")]
+    public void Brush_dabs_and_their_previews_never_measure_bodies(string kind)
+    {
+        // brush-stutter (Wulfhram, 12-21): measuring bodies reads every loaded entity; a held brush asks up to 60 times a second.
+        for (int i = 0; i < 5; i++) Assert.NotEqual(RefusalCode.Protected, Dab(kind, new(i, 0, 0)).Code);
+        Dab(kind, new(9, 0, 0), RequestFlags.Preview);
+        Assert.Equal(6, guard.ProtectedCalls);
+        Assert.Equal(6, guard.LightCalls);
+    }
+
+    [Fact]
+    public void A_brush_dab_still_stops_at_an_altar_in_its_box()
+    {
+        guard.Protected.Add((new CellBox(1, 0, 1, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(0.5, 0, 0.5))));
+        Assert.Equal(RefusalCode.Protected, Dab("flatten", new(0, 0, 0)).Code);
+        Assert.Empty(world.Jobs);
+        Assert.NotEqual(RefusalCode.Protected, Dab("flatten", new(20, 0, 0)).Code);
+        Assert.NotEqual(RefusalCode.Protected, Dab("flatten", new(0, 0, 0), RequestFlags.IncludeProtected).Code);
+    }
+
+    [Fact]
+    public void An_area_edit_still_measures_bodies()
+    {
+        Smooth(Curve());
+        Smooth(new CuboidSelection(new CellBox(0, -2, 0, 4, 4, 4)));
+        Assert.Equal(2, guard.ProtectedCalls);
+        Assert.Equal(0, guard.LightCalls);
+    }
+
     [Fact]
     public void Smooth_on_a_box_still_checks_the_whole_box()
     {

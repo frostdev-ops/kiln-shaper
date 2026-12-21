@@ -304,6 +304,12 @@ public interface IWorldGuard
     /// <summary><see cref="ProtectedIn(CellBox)"/> with names in <paramref name="language"/> (the player's). Defaults to the
     /// plain one.</summary>
     IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language) => ProtectedIn(box);
+
+    /// <summary>brush-stutter: <see cref="ProtectedIn(CellBox, string?)"/> for a check that runs again and again (a held
+    /// brush's dabs, up to 60 a second; Plan View's pointer). It finds objects by their position only and measures no body
+    /// (<see cref="GuardedObject.Extent"/> stays null), because measuring reads every loaded entity. Defaults to the full
+    /// check.</summary>
+    IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => ProtectedIn(box, language);
 }
 
 /// <summary>A base an edit reaches into.</summary>

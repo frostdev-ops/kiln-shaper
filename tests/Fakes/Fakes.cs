@@ -426,6 +426,14 @@ public sealed class FakeGuard : IWorldGuard
     public List<TouchedBase> Bases { get; } = [];
     public List<(CellBox Box, GuardedObject Object)> Protected { get; } = [];
     public int ProtectedCalls { get; private set; }
+    /// <summary>brush-stutter: how many of <see cref="ProtectedCalls"/> were the light check (no bodies measured).</summary>
+    public int LightCalls { get; private set; }
+
+    public IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language)
+    {
+        LightCalls++;
+        return ProtectedIn(box);
+    }
 
     public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) =>
         Bases.Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();

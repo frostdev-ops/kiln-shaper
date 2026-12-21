@@ -49,7 +49,14 @@ internal sealed class KilnWorldGuard : IWorldGuard
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box) => ProtectedIn(box, ShaperLocale.English);
 
-    public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language)
+    public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box, string? language) => Protected(box, language, measureBodies: true);
+
+    public IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => Protected(box, language, measureBodies: false);
+
+    // measureBodies false (brush-stutter): Kiln's collider query and PropColliderBounds each read every loaded entity and
+    // every template's shapes, on the tick. That is meant for once per edit; 1.7.0 and 1.7.1 also did it for every brush dab
+    // (up to 60 a second), which holds up the tick (Wulfhram, 12-21: stutters while moving with the Level brush).
+    private static IReadOnlyList<GuardedObject> Protected(CellBox box, string? language, bool measureBodies)
     {
         var result = new List<GuardedObject>();
         if (!Build.Available) return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), default)];
@@ -65,7 +72,7 @@ internal sealed class KilnWorldGuard : IWorldGuard
         // the props whose body meets the box though their centre is outside it, and gives each one's body for the pipeline's
         // reach test. Without it, each protected prop is measured on its own (below), or gets the fixed reach.
         Dictionary<uint, WorldAabb?>? bodies = null;
-        if (Capabilities.Is("build.props_overlap_collider"))
+        if (measureBodies && Capabilities.Is("build.props_overlap_collider"))
         {
             try
             {
@@ -89,7 +96,7 @@ internal sealed class KilnWorldGuard : IWorldGuard
             };
         }
 #endif
-        bool measure = bodies is null && Capabilities.Is("build.prop_collider_bounds");
+        bool measure = measureBodies && bodies is null && Capabilities.Is("build.prop_collider_bounds");
         foreach (var p in props)
         {
             if (altars.Contains(p.Entity.Value))

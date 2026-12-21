@@ -272,7 +272,10 @@ public sealed class RequestPipeline
                 bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
                 if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
                 {
-                    var prot = Services.Guard.ProtectedIn(box, language).Where(p => p.Entity.IsNone ||
+                    // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
+                    bool dab = (traits & OperationTraits.Brush) != 0;
+                    var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
+                    var prot = found.Where(p => p.Entity.IsNone ||
                         footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity))
                         .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
                     if (prot.Length > 0)
