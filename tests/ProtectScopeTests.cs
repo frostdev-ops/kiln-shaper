@@ -592,7 +592,7 @@ public sealed class ProtectScopeKernelTests
 
     private OperationOutcome Dab(string kind, CellPos at, RequestFlags flags = RequestFlags.None) =>
         pipe.Submit(new ShaperCaller(Root, "root"), new ShaperRequest(1, "brush", null,
-            new ShaperArgs().Set("kind", kind).Set("size", 2).Set("material", 9).Set("at", at).Set(KilnShaper.Ops.BrushAim.StrokeKey, 7), flags, 1))
+            new ShaperArgs().Set("kind", kind).Set("size", 2).Set("material", 9).Set("from", 3).Set("at", at).Set(KilnShaper.Ops.BrushAim.StrokeKey, 7), flags, 1))
             .GetAwaiter().GetResult();
 
     [Theory]
@@ -601,6 +601,7 @@ public sealed class ProtectScopeKernelTests
     [InlineData("smooth")]
     [InlineData("paint")]
     [InlineData("flatten")]
+    [InlineData("replace")]
     public void Brush_dabs_and_their_previews_never_measure_bodies(string kind)
     {
         // brush-stutter (Wulfhram, 12-21): measuring bodies reads every loaded entity; a held brush asks up to 60 times a second.

@@ -307,8 +307,9 @@ public interface IWorldGuard
 
     /// <summary>brush-stutter: <see cref="ProtectedIn(CellBox, string?)"/> for a check that runs again and again (a held
     /// brush's dabs, up to 60 a second; Plan View's pointer). It finds objects by their position only and measures no body
-    /// (<see cref="GuardedObject.Extent"/> stays null), because measuring reads every loaded entity. Defaults to the full
-    /// check.</summary>
+    /// (<see cref="GuardedObject.Extent"/> stays null), because measuring reads the parts and collision shapes of every loaded
+    /// object. An object whose body reaches into the box from outside is not found. Don't use it for a footprint with a
+    /// <see cref="FootprintScope"/>: its reach test needs the body. Defaults to the full check.</summary>
     IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => ProtectedIn(box, language);
 }
 

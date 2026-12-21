@@ -920,6 +920,9 @@ public sealed class PlanViewTests
         rig.StepPick(pxProtected, snapToFace: false);
         Assert.Equal(PlanBlockReason.Protected, rig.Feature.CurrentPlanTarget.Block);
         Assert.Contains("Flame Altar", rig.Feature.CurrentPlanTarget.Reason ?? "");
+        // brush-stutter: a pick is asked every time the pointer or camera moves, so it never measures bodies.
+        Assert.True(rig.Guard.LightCalls > 0);
+        Assert.Equal(rig.Guard.ProtectedCalls, rig.Guard.LightCalls);
         var drawProtected = new RecordingDrawSink();
         rig.Feature.RenderFrame(drawProtected, 1920, 1080, 1f, true);
         Assert.Contains(drawProtected.Lines, l => l.Color == PlanViewRenderer.BlockedColor);

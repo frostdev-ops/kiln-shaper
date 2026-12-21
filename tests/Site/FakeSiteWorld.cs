@@ -380,10 +380,20 @@ internal sealed class SitePropsBackendFake : IPropWorld, ISitePropBoundsProvider
         return Task.FromResult(SuppressLootResult);
     }
 
-    public WorldAabb? MeasureCollider(EntityId entity) => Colliders.TryGetValue(entity, out var b) ? b : null;
+    /// <summary>brush-stutter-review: how often one object was measured on its own, and how often a whole box was asked (each
+    /// reads every loaded entity in Kiln).</summary>
+    public int MeasureCalls { get; private set; }
+    public int OverlapCalls { get; private set; }
+
+    public WorldAabb? MeasureCollider(EntityId entity)
+    {
+        MeasureCalls++;
+        return Colliders.TryGetValue(entity, out var b) ? b : null;
+    }
 
     public PropOverlap OverlapsCollider(WorldPosition min, WorldPosition max)
     {
+        OverlapCalls++;
         var query = new WorldAabb(
             new(Math.Min(min.X, max.X), Math.Min(min.Y, max.Y), Math.Min(min.Z, max.Z)),
             new(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z)));

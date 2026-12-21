@@ -246,6 +246,28 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     /// <summary>A paste source whose cells can wait (a blueprint not decoded yet), or null to use <see cref="Source"/>.</summary>
     protected virtual PendingSource? Pending(OperationContext ctx) => null;
 
+    /// <summary>brush-stutter-review: every object's collider box by entity, or null when one can't be measured (a clipboard keeps
+    /// bounds for all its objects or none). Measuring one object reads every loaded entity, so the area is asked once for all
+    /// of them; only an object whose body lies wholly outside the area it stands in is measured on its own.</summary>
+    private Dictionary<ulong, WorldAabb>? MeasureColliders(OperationContext ctx, ISitePropBoundsProvider provider, CellBox area, PlacedProp[] objects)
+    {
+        var found = new Dictionary<ulong, WorldAabb>(objects.Length);
+        foreach (var hit in provider.OverlapsCollider(ctx.World.CornerOf(area.Min), ctx.World.CornerOf(area.End)).Matches)
+            if (hit.Collider is { } body) found[hit.Prop.Entity.Value] = body;
+        var measured = new Dictionary<ulong, WorldAabb>(objects.Length);
+        foreach (var o in objects)
+        {
+            if (Props.Get(o.Entity) != o) return null;
+            if (!found.TryGetValue(o.Entity.Value, out var body))
+            {
+                if (provider.MeasureCollider(o.Entity) is not { } alone) return null;
+                body = alone;
+            }
+            measured[o.Entity.Value] = body;
+        }
+        return measured;
+    }
+
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
         if (ActionFor(ctx.Args) == "paste")
@@ -301,12 +323,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 var records = w.Originals.Select(p => ClipboardProps.Record(ctx, p)).ToArray();
                 Dictionary<ulong, WorldAabb>? measuredColliders = null;
                 if (w.Action is "copy" or "cut" or "save" && w.Originals.Length > 0 && Props is ISitePropBoundsProvider boundsProvider)
-                {
-                    measuredColliders = new Dictionary<ulong, WorldAabb>(w.Originals.Length);
-                    foreach (var orig in w.Originals)
-                        if (Props.Get(orig.Entity) == orig && boundsProvider.MeasureCollider(orig.Entity) is { } box)
-                            measuredColliders[orig.Entity.Value] = box;
-                }
+                    measuredColliders = MeasureColliders(ctx, boundsProvider, w.ReadBox, w.Originals);
                 double cellSize = ctx.World.CellSize;
                 var selectionLowCorner = ctx.Selection is { } selBox ? ctx.World.CornerOf(selBox.Bounds.Min) : default;
                 var selection = ctx.Selection is { } held ? KernelOperation.CoreOf(held) : null;

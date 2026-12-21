@@ -635,6 +635,43 @@ public sealed class SitePlacementTests
     }
 
     [Fact]
+    public async Task A_copy_measures_all_its_objects_with_one_question()
+    {
+        // brush-stutter-review: in Kiln each measurement reads every loaded entity, so a copy of many objects asks once.
+        var f = new SiteFixture();
+        void Add(uint id, double x, WorldAabb? body)
+        {
+            f.Props.Live[new(id)] = SitePropsBackendFake.MakeProp(new(id), SitePropsBackendFake.ChairGuid, "Prop_Chair", new WorldPosition(x, 10.6, 5.3));
+            if (body is { } b) f.Props.Colliders[new(id)] = b;
+        }
+        async Task<CellClipboard> Copy()
+        {
+            await f.Select(10, 20, 10, 14, 23, 14);
+            var copied = await f.Run("copy");
+            Assert.True(copied.Ok, copied.Text);
+            return ((ClipboardStore)f.Pipe.StateOf(Player1).Clipboard!).Value!;
+        }
+        for (uint i = 0; i < 4; i++) Add(41 + i, 5.2 + i * 0.4, new WorldAabb(new(5.1 + i * 0.4, 10.5, 5.2), new(5.3 + i * 0.4, 11, 5.4)));
+        var clip = await Copy();
+        Assert.Equal(4, clip.Props.Length);
+        Assert.Equal(4, clip.PropBounds!.Count);
+        Assert.Equal((1, 0), (f.Props.OverlapCalls, f.Props.MeasureCalls));
+
+        // One whose body lies wholly outside the area it stands in isn't in that answer: it alone is measured on its own.
+        Add(50, 6.9, new WorldAabb(new(9, 10.5, 5.2), new(10, 11, 5.4)));
+        clip = await Copy();
+        Assert.Equal(5, clip.PropBounds!.Count);
+        Assert.Equal((2, 1), (f.Props.OverlapCalls, f.Props.MeasureCalls));
+
+        // Ones that can't be measured: the clipboard keeps no bounds (as before), and the first of them ends the asking.
+        for (uint i = 0; i < 3; i++) Add(60 + i, 5.4 + i * 0.4, null);
+        clip = await Copy();
+        Assert.Equal(8, clip.Props.Length);
+        Assert.Null(clip.PropBounds);
+        Assert.Equal((3, 3), (f.Props.OverlapCalls, f.Props.MeasureCalls));
+    }
+
+    [Fact]
     public async Task Site_paste_refuses_temporary_scaled_props_and_unmeasured_prop_bounds_fail_closed()
     {
         var f = new SiteFixture();

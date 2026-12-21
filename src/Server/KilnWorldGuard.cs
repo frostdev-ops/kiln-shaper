@@ -53,9 +53,11 @@ internal sealed class KilnWorldGuard : IWorldGuard
 
     public IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => Protected(box, language, measureBodies: false);
 
-    // measureBodies false (brush-stutter): Kiln's collider query and PropColliderBounds each read every loaded entity and
-    // every template's shapes, on the tick. That is meant for once per edit; 1.7.0 and 1.7.1 also did it for every brush dab
-    // (up to 60 a second), which holds up the tick (Wulfhram, 12-21: stutters while moving with the Level brush).
+    // measureBodies false (brush-stutter): Kiln's collider query and PropColliderBounds each read every loaded entity's
+    // record, parts and collision shapes, on the tick. That is meant for once per edit; 1.7.0 and 1.7.1 also did it for every
+    // brush dab (up to 60 a second), the likely cause of Wulfhram's report (12-21: pulled back while moving with the Level
+    // brush; not measured in a game). Build.Props below is not free either: it walks the loaded entities once, but reads only
+    // each one's position, then details for those near the box.
     private static IReadOnlyList<GuardedObject> Protected(CellBox box, string? language, bool measureBodies)
     {
         var result = new List<GuardedObject>();
