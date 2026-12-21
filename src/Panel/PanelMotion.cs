@@ -34,6 +34,10 @@ internal static class RingLook
     public const long TileStaggerMs = 24, TileRevealMs = 160;
     public const float TileRiseUnits = 18, TileLiftUnits = 8, TilePressUnits = 8;
 
+    /// <summary>A click on the band this soon after a group opened or closed is ignored: the second click of a double click
+    /// on a group would otherwise pick the tool that has just appeared under the pointer.</summary>
+    public const long GroupClickGuardMs = 350;
+
     /// <summary>The centre's words slide this far up as they change.</summary>
     public const float CentreSlideUnits = 8;
 
@@ -80,13 +84,15 @@ internal readonly record struct RingFrame(float Alpha, float Scale, float ShiftX
 /// nothing here moves where a sector or a tool is for the pointer, only where it is drawn.</summary>
 internal sealed class PanelMotion
 {
-    /// <summary>The most tools any job's band shows.</summary>
-    public static readonly int MaxTiles = ShaperJobs.Ring.Max(j => j.FanCount);
+    /// <summary>The most tiles any band shows (RingBands: a section's tools, its groups, or a group's tools and Back).</summary>
+    public static readonly int MaxTiles = RingBands.MaxTiles;
     public UiTween Open { get; } = new();
     public UiTween Strip { get; } = new();
     public UiTween ArcReveal { get; } = new();
     public UiTween ArcAngle { get; } = new(-90);
     public UiTween ArcCount { get; } = new(6);
+    /// <summary>The band's tile width in degrees: a tool's, or a group's (wider).</summary>
+    public UiTween ArcDegrees { get; } = new(PaletteGeometry.ToolDegrees);
     public UiTween[] Slice { get; } = Enumerable.Range(0, 8).Select(_ => new UiTween()).ToArray();
     public UiTween[] Contents { get; } = Enumerable.Range(0, 8).Select(_ => new UiTween()).ToArray();
     /// <summary>Each sector's hover pop (overshoots as it rises).</summary>
@@ -102,6 +108,11 @@ internal sealed class PanelMotion
     public UiTextMotion StripSettings { get; } = new();
     private bool hadArc, wasOpen;
     private int arcTarget = -1;
+    // The level each section's band last showed while it was the one open (its open group, or -1), so a band fading out
+    // keeps its words.
+    private readonly int[] levels = [-1, -1, -1, -1, -1, -1, -1, -1];
+    /// <summary>The level section <paramref name="sector"/>'s band shows (or last showed): its open group, or -1.</summary>
+    public int Level(int sector) => sector is >= 0 and < PaletteGeometry.Sectors ? levels[sector] : -1;
     private float closeFrom, closeScaleFrom = 1;
     private long pickSeen;
     private PaletteHover lastHover = PaletteHover.None;
@@ -125,7 +136,8 @@ internal sealed class PanelMotion
     public static long Choreography => Math.Max(RingLook.OpenScaleMs,
         Math.Max(RingLook.CentreDelayMs + ShaperUiMotion.TextMs, 7 * RingLook.SectorStaggerMs + RingLook.SectorRevealMs));
 
-    public void Update(long now, bool open, PaletteHover hover, bool strip)
+    /// <param name="group">The open group of <paramref name="hover"/>'s section (PaletteGesture.BandGroup), or -1.</param>
+    public void Update(long now, bool open, PaletteHover hover, bool strip, int group = -1)
     {
         if (open && !wasOpen)
         {
@@ -142,7 +154,9 @@ internal sealed class PanelMotion
         Open.To(open ? 1 : 0, now, open ? ShaperUiMotion.OpenMs : RingLook.PickCloseMs);
         Strip.To(strip ? 1 : 0, now, strip ? RingLook.StripEnterMs : RingLook.StripExitMs);
         int sector = open ? hover.Sector : -1;
-        int count = sector >= 0 ? ShaperJobs.Ring[sector].FanCount : 0;
+        int level = RingBands.Level(sector, group), count = sector >= 0 ? RingBands.Count(sector, level) : 0;
+        bool levelChanged = sector >= 0 && levels[sector] != level;
+        if (sector >= 0) levels[sector] = level;
         for (int i = 0; i < 8; i++)
         {
             Slice[i].To(sector == i ? 1 : 0, now);
@@ -152,13 +166,19 @@ internal sealed class PanelMotion
         AnyHover.To(sector >= 0 ? 1 : 0, now);
         if (count > 0)
         {
-            float angle = PaletteGeometry.SectorDegrees(sector);
+            float angle = PaletteGeometry.SectorDegrees(sector), degrees = RingBands.Degrees(sector, level);
             // Invisible state can be seeded without a visible pop; all subsequent moves retarget from the current angle.
-            if (!hadArc || ArcReveal.At(now) < .001f) { ArcAngle.Snap(angle); ArcCount.Snap(count); FanShownAt = now; }
+            if (!hadArc || ArcReveal.At(now) < .001f) { ArcAngle.Snap(angle); ArcCount.Snap(count); ArcDegrees.Snap(degrees); FanShownAt = now; }
             else if (arcTarget != sector)
             {
                 ArcAngle.To(ShaperUiMotion.NearestAngle(ArcAngle.At(now), angle), now, ShaperUiMotion.ArcMs); ArcCount.To(count, now, ShaperUiMotion.ArcMs);
+                ArcDegrees.To(degrees, now, ShaperUiMotion.ArcMs);
                 FanShownAt = now;
+            }
+            else if (levelChanged)
+            {
+                // A group opened or closed: the new level's tiles take the band's place and unfold again, staggered.
+                ArcCount.Snap(count); ArcDegrees.Snap(degrees); FanShownAt = now;
             }
             hadArc = true; arcTarget = sector;
         }
@@ -173,13 +193,18 @@ internal sealed class PanelMotion
         if (at <= 0 || at == pickSeen || OpenedAt == 0 || at < OpenedAt || at > now) return;
         pickSeen = at;
         int sector = -1, tile = -1;
-        if (picked >= OpenedAt && signals.Text(UiSignal.ToolPicked) is { } id) (sector, tile) = Locate(id);
+        if (picked >= OpenedAt && signals.Text(UiSignal.ToolPicked) is { } id)
+        {
+            (sector, tile) = Locate(id);
+            // The tile showing that tool in the band as it was: its own, or its group's while the groups showed.
+            if (sector >= 0) tile = RingBands.TileOf(sector, Level(sector), tile);
+        }
         if (sector < 0) (sector, tile) = (lastHover.Sector, lastHover.Tile);
         if (sector < 0) return;
         PickAt = at; PickSector = sector; PickTile = tile;
     }
 
-    /// <summary>The ring sector and band tool of variant <paramref name="id"/>, or (-1, -1).</summary>
+    /// <summary>The ring sector and tool (an index into its Fan) of variant <paramref name="id"/>, or (-1, -1).</summary>
     public static (int Sector, int Tile) Locate(string id)
     {
         for (int s = 0; s < ShaperJobs.Ring.Count; s++)
@@ -217,8 +242,8 @@ internal sealed class PanelMotion
         float fade = closeFrom * (1 - t * t); // accelerates away: never a pop at the end
         float scale = closeScaleFrom + ((picked ? RingLook.PickCloseScale : RingLook.CloseToScale) - closeScaleFrom) * k;
         if (!picked) return new(fade, scale, 0, 0, fade, fade, 0, 0, -1, -1, true);
-        float degrees = PickTile >= 0 && PickTile < ShaperJobs.Ring[PickSector].FanCount
-            ? PaletteGeometry.TileArc(PickSector, PickTile, ShaperJobs.Ring[PickSector].FanCount).CentreDegrees
+        float degrees = PickTile >= 0 && PickTile < RingBands.Count(PickSector, Level(PickSector))
+            ? RingBands.Arc(PickSector, Level(PickSector), PickTile).CentreDegrees
             : PaletteGeometry.SectorDegrees(PickSector);
         var (x, y) = PaletteGeometry.Point(RingLook.PickShiftUnits * k, degrees);
         // Held, then fading faster and faster: always at least as visible as the rest of the ring.

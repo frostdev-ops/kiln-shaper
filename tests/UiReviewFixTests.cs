@@ -49,8 +49,9 @@ public sealed class UiReviewFixTests
         var tool = panel.ArmedTool;
         panel.TabDown();
         panel.PalettePointer(180, 0);
-        var before = PaletteGeometry.TileArc(2, 5, ShaperJobs.Ring[2].FanCount);
-        var after = PaletteGeometry.TileArc(2, 6, ShaperJobs.Ring[2].FanCount);
+        // Ground's band shows its two groups (Brushes, Area): the gap between them.
+        var before = RingBands.Arc(2, -1, 0);
+        var after = RingBands.Arc(2, -1, 1);
         var gap = PaletteGeometry.Point(PaletteGeometry.ToolRadius, (before.End + after.Start) / 2);
         panel.PalettePointer(gap.X, gap.Y);
         Assert.Equal(2, panel.Palette.Hover.Sector); // Keep the band while crossing the gap.

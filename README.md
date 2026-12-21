@@ -39,7 +39,7 @@ hand, press <kbd>T</kbd>, and the world is yours to shape.
 <p align="center"><img src="docs/readme/select-and-fill.webp" alt="A builder marks a box over a broken castle wall with the Shaper Wand; the new wall shows in green before it is made" width="100%"></p>
 
 - **Mark an area** with two clicks: left click for one corner, right click for the opposite one. It can be a box, a
-  ball, a round column or an outline. Turn the mouse wheel while you look at a side to push or pull it.
+  ball, a cylinder or an outline. Turn the mouse wheel while you look at a side to push or pull it.
 - **Curves:** `//sel curve` (or the **Curve** tile in the Area card) marks an area that bends through points you place:
   left click point by point, or hold the button and sweep to draw it freehand. It can be a round tube, or a flat band
   (`//sel curve flat`) for a road that stays level across, a path up a hill, or a curved wall. Close it into a loop for
@@ -55,7 +55,7 @@ hand, press <kbd>T</kbd>, and the world is yours to shape.
   the furniture, props, crafting stations, chests, trees, bushes, rocks and loose pickups in the area, in the same undo
   step. The preview marks each one with a red post. Add `props=no` to leave them where they are. A chest or station
   with items in it stays unless you add `confirm`, because its items go with it (undo brings the items back).
-- **Shapes:** a ball, hollow ball, oval, round column, cone, pyramid, arch, thick line, or a room (solid, four walls or
+- **Shapes:** a ball, hollow ball, oval, cylinder, cone, pyramid, arch, thick line, or a room (solid, four walls or
   a floor, square or round), in any material or a mix of materials.
 - **Ground:** smooth, level, raise or lower the ground in the area. `//fill` fills the hole around your feet.
 - **Water:** `//set water` fills the open space in the area with water, `//fill water` fills the hole around your feet,
@@ -199,11 +199,11 @@ buttons still work. Shaper's tool shortcuts are active only in Shaper mode.
 | <kbd>Q</kbd> + wheel | Move the area up or down (a paste, brush or prop: its height) |
 | <kbd>Alt</kbd> + wheel | A brush's strength |
 | <kbd>Ctrl</kbd> + wheel | The next or previous tool of the same job |
-| Hold <kbd>Tab</kbd> | The tool ring: move towards a job, let go on a tool. A quick tap keeps the ring open for clicks |
-| <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open; each ring slice shows its job's number) |
+| Hold <kbd>Tab</kbd> | The tool ring: move towards a job, let go on a tool, or on a group to open it. A quick tap keeps the ring open for clicks |
+| <kbd>1</kbd> to <kbd>8</kbd> | Open a job's card (while the panel is open; each ring slice shows its job's number), also with a group open |
 | <kbd>G</kbd> | Open the current tool's settings without holding Tab; press again, or click Back to world, to keep working |
 | <kbd>Enter</kbd> / Return | Confirm a waiting preview. With nothing pending, open the game's chat without leaving Shaper mode |
-| <kbd>Esc</kbd> | Step back: put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
+| <kbd>Esc</kbd> | Step back: from an open group back to its job's groups, put the tool down, drop the preview, close the panel, clear the area. With nothing left to close, it goes to the game; <kbd>T</kbd> leaves Shaper mode |
 | <kbd>Delete</kbd> | Clear the area to air, objects included (preview first, then <kbd>Enter</kbd>) |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy / cut / paste |
 | <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it (east–west, then north–south) |
@@ -219,10 +219,16 @@ card, not under the ring. First-use tips stay inside those cards: **Got it** dis
 those tips automatically for your local player. Cards stay readable with Kiln's see-through look without blurring the
 world; the selection's blue outline returns when you close the UI.
 
-The outer band shows every tool, with no More wedge, extending farther around the circle when needed. Ground's
-brushes and whole-area tools have a wider gap between them; the area tools say **Smooth area**, **Level area**,
-**Raise area** and **Lower area**. Move through the job's slice before following its band around the circle.
-Letting go of Tab in a gap leaves your current tool unchanged.
+The outer band shows a job's tools, with no More wedge and no third ring. Three jobs show groups there first, and
+opening a group shows its tools in the same band in place of the groups: **Fill & replace** has **Fill & clear** and
+**Walls & floors** (separate tools for the whole area, or for only part of it), **Shapes** has **Solids** and
+**Rooms**, and **Ground** has **Brushes** and **Area**. Inside Ground's groups the tiles drop the kind (**Raise**,
+**Lower**, **Smooth**, **Level**) and the middle of the ring names it (GROUND · AREA); everywhere else the tools keep
+their full names, such as **Raise area**. To go back to the groups, pick the **Back** tile at the start of the band or
+press <kbd>Esc</kbd> (a controller's B). Letting go of Tab on a job's slice still picks its first tool. With the ring
+open, the mouse wheel (a controller's LB and RB) moves along the band, and a click, letting go of Tab, or A picks what is lit. The
+other jobs show all their tools at once. Letting go of Tab in a gap leaves your current tool unchanged. The Area job's
+slice is called **MARK AREA**; its card is still **Area**, as it also resizes and moves the area.
 
 The ring, its tool band, the strip, the badge, the hints, Plan View's bar and the names and labels on Shaper's cards
 follow Shaper's own **Text size** (Settings → Display: **Same as Kiln**, the default, or 80% to 140%), so you can make
@@ -276,9 +282,9 @@ and removes the old one, so only an object with nothing inside and no settings c
 <kbd>Shift</kbd> + wheel grows or shrinks the area. Everything else goes to the game as usual. The area, its corners and
 its points show in Shaper mode, and outside it only while you hold the wand (Plan View draws its own).
 
-**Area shapes** (the Area tiles on the tool ring or the Area card, or `//sel box|sphere|ellipsoid|cylinder|outline`): the
+**Area shapes** (the MARK AREA tiles on the tool ring or the Area card, or `//sel box|sphere|ellipsoid|cylinder|outline`): the
 corners make the shape you picked until you pick another. A pick on the ring goes straight back to the world. Box, oval
-and round column fill the box between the two corners. A sphere is its centre (left click) and a point on its edge (right
+and cylinder fill the box between the two corners. A sphere is its centre (left click) and a point on its edge (right
 click): the radius is the distance between them. An outline is drawn point by point: left click adds a point,
 <kbd>Shift</kbd> + left click removes the last one, right click (or a click on the first point) finishes it;
 it is as tall as the points reach, and <kbd>Shift</kbd> + wheel makes it taller or shorter. Typed:

@@ -49,18 +49,40 @@ public sealed class UiMergeTests
     [Fact]
     public void Every_ring_variant_is_reachable_even_before_the_animation()
     {
+        static (float X, float Y) On(int sector, int group, int tile) =>
+            PaletteGeometry.Point(PaletteGeometry.ToolRadius, RingBands.Arc(sector, group, tile).CentreDegrees);
+        var layout = new ShaperUiLayout(1920, 1080, ShaperHints.Scale(1920, 1080));
+        System.Numerics.Vector2 Px((float X, float Y) p) => new(layout.CentreX + p.X * layout.Unit, layout.CentreY + p.Y * layout.Unit);
         for (int sector = 0; sector < 8; sector++)
         for (int tile = 0; tile < ShaperJobs.Ring[sector].Variants.Count; tile++)
         {
-            using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1 };
+            long now = 1;
+            using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => now };
             panel.TabDown();
             // Crossing the parent slice first keeps its band active even when it wraps behind other jobs.
             var slice = PaletteGeometry.Point(180, PaletteGeometry.SectorDegrees(sector));
             panel.PalettePointer(slice.X, slice.Y);
-            var target = PaletteGeometry.TileCentre(sector, tile, ShaperJobs.Ring[sector].FanCount);
-            panel.PalettePointer(target.X, target.Y);
-            Assert.Equal(new PaletteHover(sector, tile), panel.Palette.Hover);
-            panel.TabUp();
+            int group = RingBands.GroupOf(sector, tile), shown = RingBands.TileOf(sector, group, tile);
+            if (group < 0)
+            {
+                var target = On(sector, group, shown);
+                panel.PalettePointer(target.X, target.Y);
+                Assert.Equal(new PaletteHover(sector, shown), panel.Palette.Hover);
+                panel.TabUp();
+            }
+            else
+            {
+                // A grouped section: released over its group, the group opens in the band; then a click on the tool.
+                var g = On(sector, -1, group);
+                panel.PalettePointer(g.X, g.Y);
+                panel.TabUp();
+                Assert.Equal(group, panel.Palette.BandGroup(sector));
+                now += 1000;
+                panel.RingPointerInput(1920, 1080, Px(slice), false); // where the cursor rests: its own section keeps the group
+                panel.RingPointerInput(1920, 1080, Px(On(sector, group, shown)), false);
+                Assert.Equal(new PaletteHover(sector, shown), panel.Palette.Hover);
+                panel.RingPointerInput(1920, 1080, Px(On(sector, group, shown)), true);
+            }
             Assert.Equal(ShaperJobs.Ring[sector].Variants[tile].Id, panel.CurrentVariant?.Id);
         }
     }

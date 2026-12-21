@@ -96,7 +96,8 @@ internal sealed class ToolArcContent
         string ready = ShaperLocale.Get("panel.ring.ready");
         var names = new List<string[]> { new[] { name } };
         if (RingWords.TwoLines(name, NameText * ts, measure) is { } two) names.Add(two);
-        foreach (bool keepCaption in new[] { true, false })
+        // No caption (a tile whose group names its kind, a group's Back): only the layouts without one.
+        foreach (bool keepCaption in caption.Length > 0 ? new[] { true, false } : new[] { false })
             foreach (float icon in new[] { IconSize, 22f, IconLeast })
                 foreach (var lines in names)
                 {

@@ -69,10 +69,14 @@ public sealed class OuterArcMotionTests
     [Fact]
     public void A_fast_flick_picks_the_final_arc_even_before_the_open_animation_draws()
     {
+        // Copy & paste (no groups): its third tool, Paste.
         using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1 };
-        var p = PaletteGeometry.TileCentre(2, 2, ShaperJobs.Ring[2].FanCount);
-        panel.TabDown(); panel.PalettePointer(180, 0); panel.PalettePointer(p.X, p.Y); panel.TabUp();
-        Assert.Equal("Smooth", panel.ArmedTool?.Name); Assert.False(panel.IsOpen);
+        var slice = PaletteGeometry.Point(180, PaletteGeometry.SectorDegrees(5));
+        var p = PaletteGeometry.Point(PaletteGeometry.ToolRadius, RingBands.Arc(5, -1, 2).CentreDegrees);
+        panel.TabDown(); panel.PalettePointer(slice.X, slice.Y); panel.PalettePointer(p.X, p.Y);
+        Assert.Equal(new PaletteHover(5, 2), panel.Palette.Hover);
+        panel.TabUp();
+        Assert.Equal("copy.paste", panel.CurrentVariant?.Id); Assert.False(panel.PickerOpen);
     }
 
     [Fact]

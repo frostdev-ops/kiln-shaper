@@ -278,6 +278,7 @@
       "undo": "실행 취소",
       "esc": {
         "close_picker": "{0} · 선택기 닫기",
+        "groups": "{0} · 묶음으로 돌아가기",
         "close_tools": "{0} · 도구 닫기",
         "fewer_options": "{0} · 옵션 접기",
         "put_tool_away": "{0} · 도구 넣기",
@@ -537,7 +538,10 @@
       "kind_action": "동작",
       "uses_area": "표시한 영역 사용",
       "where_you_aim": "조준한 곳에 작동",
-      "ready": "준비됨"
+      "ready": "준비됨",
+      "group_tools": "도구 {0}개",
+      "back": "뒤로",
+      "in_group": "{0} · {1}"
     },
     "why": {
       "not_available": "여기서는 Kiln Shaper를 사용할 수 없습니다.",
@@ -707,6 +711,7 @@
       "panel_closed": "패널을 닫았습니다",
       "selection_cleared": "선택을 해제했습니다",
       "picker_closed": "재료 선택기를 닫았습니다",
+      "groups": "묶음 목록으로 돌아갔습니다",
       "ring_closed": "도구 링을 닫았습니다",
       "options_closed": "추가 옵션을 닫았습니다",
       "sample_canceled": "재질 추출 취소됨"
@@ -732,6 +737,14 @@
     "fill": {
       "name": "채우기·바꾸기",
       "summary": "표시한 영역을 채우거나, 바꾸거나, 비웁니다.",
+      "groups": {
+        "clear": "채우기·지우기",
+        "walls": "벽·바닥"
+      },
+      "group_summaries": {
+        "clear": "영역 전체용 개별 도구",
+        "walls": "영역 일부용 개별 도구"
+      },
       "variants": {
         "set": "채우기",
         "replace": "바꾸기",
@@ -751,6 +764,10 @@
     "shapes": {
       "name": "도형",
       "summary": "조준한 곳에 공, 기둥, 아치, 방을 배치합니다.",
+      "groups": {
+        "solids": "입체",
+        "rooms": "방"
+      },
       "variants": {
         "sphere": "구",
         "hollowsphere": "속 빈 구",
@@ -771,6 +788,16 @@
     "ground": {
       "name": "땅",
       "summary": "땅을 올리거나, 파거나, 다듬거나, 칠합니다.",
+      "groups": {
+        "brushes": "브러시",
+        "area": "영역"
+      },
+      "in_group": {
+        "area_smooth": "다듬기",
+        "area_flatten": "평탄화",
+        "area_raise": "올리기",
+        "area_lower": "내리기"
+      },
       "variants": {
         "add": "올리기",
         "dig": "파기",
@@ -812,6 +839,7 @@
     },
     "area": {
       "name": "영역",
+      "ring_name": "영역 표시",
       "summary": "표시한 영역의 모양이나 크기를 바꿉니다.",
       "variants": {
         "curve": "곡선",

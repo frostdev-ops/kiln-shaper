@@ -189,6 +189,8 @@ public static class PanelArt
             ["box"] = cube,
             ["close"] = [P(6, 6, 18, 18), P(18, 6, 6, 18)],
             ["arrow"] = [P(3, 12, 20, 12), P(14, 6, 20, 12, 14, 18)],
+            // The ring's Back tile (an open group's way back to the section's groups).
+            ["back"] = [P(21, 12, 4, 12), P(10, 6, 4, 12, 10, 18)],
             ["search"] = [Circle(10, 10, 6), P(14.5f, 14.5f, 21, 21)],
         };
     }

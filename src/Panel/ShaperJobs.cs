@@ -29,20 +29,50 @@ public sealed record JobVariant(string Id, string LabelKey, string Op, JobKind K
     /// <summary>A name of its own instead of <see cref="LabelKey"/> (a bare operation's draft).</summary>
     public string? Text { get; init; }
 
+    /// <summary>The tile's name inside a ring group that already names its kind (Ground → Area: "Raise", not "Raise area");
+    /// null: <see cref="Label"/>. Only the ring's group tiles and the centre under them use it (1.7.0, HadToRegister's
+    /// design): the badge, toast, strip, undo labels and card titles keep <see cref="Label"/>.</summary>
+    public string? InGroupKey { get; init; }
+
+    /// <summary>The name inside its ring group (<see cref="InGroupKey"/>), else <see cref="Label"/>.</summary>
+    public string InGroupLabel => InGroupKey is null ? Label : ShaperLocale.Get(InGroupKey); // text-keys: tools.ground.in_group.*
+
     public bool NeedsMaterial => Op is "set" or "replace" or "walls" or "outline" or "floor" or "ceiling" or "overlay" or "path" or "tapestry" or "raise"
         or "sphere" or "hollowsphere" or "ellipsoid" or "cyl" or "cone" or "pyramid" or "arch" or "line" or "masonry"
         || Op == "brush" && Value is "add" or "paint" or "replace";
 }
 
-/// <summary>One sector of the ring (or a World tools entry). The outer band shows every variant;
+/// <summary>One group of a busy ring section (1.7.0, HadToRegister's design): its name and its tools, by variant id
+/// (<c>fill.walls</c>), in the order the band shows them. <paramref name="NamesKind"/>: the group's name says what kind its
+/// tools are (Ground's Brushes and Area), so its tiles drop the kind (<see cref="JobVariant.InGroupLabel"/>, no kind line)
+/// and the centre's caption names it ("GROUND · AREA").</summary>
+/// <paramref name="SummaryKey"/>: what the group holds, said in the centre over the group and its tools (Fill &amp; replace's
+/// groups: separate tools, for the whole area or only part of it); null: the section's summary.
+public sealed record RingGroup(string Id, string NameKey, IReadOnlyList<string> Tools, bool NamesKind = false, string? SummaryKey = null)
+{
+    /// <summary>The group's name in the game's language ("Solids").</summary>
+    public string Name => ShaperLocale.Get(NameKey); // text-keys: tools.*.groups.*
+    /// <summary>The group's own summary, or null.</summary>
+    public string? Summary => SummaryKey is null ? null : ShaperLocale.Get(SummaryKey); // text-keys: tools.fill.group_summaries.*
+}
+
+/// <summary>One sector of the ring (or a World tools entry). The outer band shows every variant, or, for a section with
+/// <paramref name="Groups"/>, its groups first and then one group's tools (<see cref="RingBands"/>);
 /// <paramref name="Main"/> only limits the card's first row of tiles.
 /// The words come from <c>tools.&lt;Id&gt;.name</c> and <c>.summary</c>; the caption from <paramref name="CaptionKey"/>, else the
-/// title.</summary>
+/// title. <paramref name="RingNameKey"/>: the ring slice's own name, when it differs from the card's (Area's "Mark area").</summary>
 public sealed record ShaperJob(string Id, int Number, string? CaptionKey, ShaperTabs Tab,
-    string Icon, IReadOnlyList<JobVariant> Variants, int Main = ShaperJobs.MainVariants, float Width = 488)
+    string Icon, IReadOnlyList<JobVariant> Variants, int Main = ShaperJobs.MainVariants, float Width = 488,
+    IReadOnlyList<RingGroup>? Groups = null, string? RingNameKey = null)
 {
     /// <summary>The job's name ("Fill &amp; replace").</summary>
     public string Title => ShaperLocale.Get("tools." + Id + ".name"); // text-keys: tools.*.name
+    /// <summary>The name on the ring's slice and in the centre over it: <see cref="RingNameKey"/>, else <see cref="Title"/>.</summary>
+    public string RingTitle => RingNameKey is null ? Title : ShaperLocale.Get(RingNameKey); // text-keys: tools.area.ring_name
+    /// <summary>The slice's own name (MARK AREA) goes on two lines, set like COPY &amp; PASTE.</summary>
+    public bool RingTwoLines => RingNameKey is not null;
+    /// <summary>The section's groups on the ring; empty: the band shows every tool at once.</summary>
+    public IReadOnlyList<RingGroup> RingGroups => Groups ?? [];
     /// <summary>The ring's centre caption when the job has no kind line.</summary>
     public string Caption => CaptionKey is null ? Title : ShaperLocale.Get(CaptionKey); // text-keys: tools.*.caption, tools.world_admin
     /// <summary>What the job does, in one sentence.</summary>
@@ -82,18 +112,35 @@ public static class ShaperJobs
             V("fill", "outline", "outline", JobKind.Area, "op.outline"), V("fill", "hollow", "hollow", JobKind.Area, "op.hollow"),
             V("fill", "overlay", "overlay", JobKind.Area, "op.overlay"), V("fill", "path", "path", JobKind.Area, "op.path"),
             V("fill", "tapestry", "tapestry", JobKind.Area, "op.tapestry"),
+        ], Groups:
+        [
+            // HadToRegister read the names as combined actions at first: the summaries say they are separate tools.
+            new("clear", "tools.fill.groups.clear", ["fill.set", "fill.replace", "fill.excavate", "fill.clearcube", "fill.drain", "fill.overlay", "fill.tapestry"],
+                SummaryKey: "tools.fill.group_summaries.clear"),
+            new("walls", "tools.fill.groups.walls", ["fill.walls", "fill.floor", "fill.ceiling", "fill.outline", "fill.hollow", "fill.path"],
+                SummaryKey: "tools.fill.group_summaries.walls"),
         ]),
         new("shapes", 2, null, ShaperTabs.Shape, "shapes",
-            ShapeChoices.All.Select(s => V("shapes", s.Masonry is { } m ? "masonry." + m : s.Id, s.Id, JobKind.Aimed, "shape." + (s.Masonry?.ToString() ?? s.Id), s.Masonry?.ToString(), labelKey: s.NameKey)).ToArray()),
+            ShapeChoices.All.Select(s => V("shapes", s.Masonry is { } m ? "masonry." + m : s.Id, s.Id, JobKind.Aimed, "shape." + (s.Masonry?.ToString() ?? s.Id), s.Masonry?.ToString(), labelKey: s.NameKey)).ToArray(),
+            Groups:
+            [
+                // The solid shapes, then the rooms and boxes (masonry): ShapeChoices' own order.
+                new("solids", "tools.shapes.groups.solids", ShapeChoices.All.Where(s => s.Masonry is null).Select(s => "shapes." + s.Id).ToArray()),
+                new("rooms", "tools.shapes.groups.rooms", ShapeChoices.All.Where(s => s.Masonry is not null).Select(s => "shapes.masonry." + s.Masonry).ToArray()),
+            ]),
         new("ground", 3, null, ShaperTabs.Brush, "ground",
         [
             V("ground", "add", "brush", JobKind.Brush, "brush.add", "add"), V("ground", "dig", "brush", JobKind.Brush, "brush.dig", "dig"),
             V("ground", "smooth", "brush", JobKind.Brush, "brush.smooth", "smooth"), V("ground", "flatten", "brush", JobKind.Brush, "brush.flatten", "flatten"),
             V("ground", "paint", "brush", JobKind.Brush, "brush.paint", "paint"), V("ground", "replace", "brush", JobKind.Brush, "brush.replace", "replace"),
-            V("ground", "area.smooth", "smooth", JobKind.Area, "brush.smooth", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.flatten", "flatten", JobKind.Area, "brush.flatten", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.raise", "raise", JobKind.Area, "brush.add", group: "area", tab: ShaperTabs.Shape),
-            V("ground", "area.lower", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape),
+            V("ground", "area.smooth", "smooth", JobKind.Area, "brush.smooth", group: "area", tab: ShaperTabs.Shape) with { InGroupKey = "tools.ground.in_group.area_smooth" },
+            V("ground", "area.flatten", "flatten", JobKind.Area, "brush.flatten", group: "area", tab: ShaperTabs.Shape) with { InGroupKey = "tools.ground.in_group.area_flatten" },
+            V("ground", "area.raise", "raise", JobKind.Area, "brush.add", group: "area", tab: ShaperTabs.Shape) with { InGroupKey = "tools.ground.in_group.area_raise" },
+            V("ground", "area.lower", "lower", JobKind.Area, "brush.dig", group: "area", tab: ShaperTabs.Shape) with { InGroupKey = "tools.ground.in_group.area_lower" },
+        ], Groups:
+        [
+            new("brushes", "tools.ground.groups.brushes", ["ground.add", "ground.dig", "ground.smooth", "ground.flatten", "ground.paint", "ground.replace"], NamesKind: true),
+            new("area", "tools.ground.groups.area", ["ground.area.smooth", "ground.area.flatten", "ground.area.raise", "ground.area.lower"], NamesKind: true),
         ]),
         new("props", 4, null, ShaperTabs.Props, "props", []),
         new("blueprints", 5, "tools.blueprints.caption", ShaperTabs.Schematics, "blueprints", [], Width: 900),
@@ -109,7 +156,7 @@ public static class ShaperJobs
             V("area", "ellipsoid", "sel", JobKind.Action, "sel.ellipsoid", "ellipsoid"), V("area", "cylinder", "sel", JobKind.Action, "sel.cylinder", "cylinder"),
             V("area", "polygon", "sel", JobKind.Action, "sel.polygon", "polygon"),
             V("area", "curve", "sel", JobKind.Action, "sel.curve", "curve"),
-        ]),
+        ], RingNameKey: "tools.area.ring_name"),
         new("history", 8, null, ShaperTabs.History, "history",
         [
             V("history", "undo", "undo", JobKind.Action, "op.undo"), V("history", "redo", "redo", JobKind.Action, "op.redo"),

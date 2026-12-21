@@ -100,12 +100,32 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (!Palette.Open) return;
-            var hover = PaletteGeometry.Resolve(dx, dy, Palette.Hover.Sector, s => ShaperJobs.Ring[s].FanCount);
+            // Each section's band as it shows now: its tools, its groups, or its open group's tools (RingBands).
+            var hover = PaletteGeometry.Resolve(dx, dy, Palette.Hover.Sector, bandTileAt ??= (s, x, y) => RingBands.TileAt(x, y, s, Palette.BandGroup(s)));
             pointedSector = hover.Sector;
             Palette.Move(hover.Sector >= 0 && !Allowed(ShaperJobs.Ring[hover.Sector]) ? PaletteHover.None : hover);
         }
     }
     private int pointedSector = -1;
+    private Func<int, float, float, int>? bandTileAt;
+
+    /// <summary>The wheel (a notch: 1 down, -1 up) or a shoulder button: the highlight moves along the pointed section's band;
+    /// a click, A or Tab's release then uses it (opens a group, goes back, picks a tool). The mouse steers again once it moves.</summary>
+    internal bool StepBand(int steps)
+    {
+        lock (gate)
+        {
+            if (disposed || !Palette.Open || !Palette.Step(steps)) return false;
+            bandSteered = true;
+            return true;
+        }
+    }
+    // The highlight was moved by the wheel or a shoulder button, not by the pointer: the resting mouse and a stick held on the
+    // same section leave it where it is (RingInput, RingPointerInput).
+    private bool bandSteered;
+    // When the band last changed level (a group opened or closed): a click that lands right after it (the second click of a
+    // double click on a group) must not pick whatever tool has just appeared under the pointer.
+    private long groupChangedAt = long.MinValue / 2;
 
     private void Handle(PaletteResult r)
     {
@@ -113,6 +133,7 @@ public sealed partial class ShaperPanel
         {
             case PaletteOutcome.Pick: Pick(r.Sector, r.Tile); break;
             case PaletteOutcome.OpenCard: OpenJob(ShaperJobs.Ring[r.Sector].Id); break;
+            case PaletteOutcome.OpenGroup or PaletteOutcome.GroupBack: groupChangedAt = Clock(); bandSteered = false; break;
         }
     }
 
@@ -247,6 +268,7 @@ public sealed partial class ShaperPanel
             switch (step)
             {
                 case PanelBack.CloseFlyout: flyoutOpen = false; siteSupportSlot = false; break;
+                case PanelBack.CloseGroup: Palette.Back(); groupChangedAt = Clock(); bandSteered = false; break;
                 case PanelBack.ClosePalette: Palette.Escape(); if (job is null) Close(); break;
                 case PanelBack.CloseMore: moreOpen = false; break;
                 case PanelBack.Disarm: Disarm(); break;
@@ -257,7 +279,7 @@ public sealed partial class ShaperPanel
         }
     }
 
-    private PanelBack BackStep() => PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen, armedTool is not null, HasPreview);
+    private PanelBack BackStep() => PanelEscape.Step(flyoutOpen, Palette.Open, moreOpen, armedTool is not null, HasPreview, Palette.Group >= 0);
 
     /// <summary>The footer's Esc button: what the next Esc in the card does ("Esc · Drop preview").</summary>
     internal string EscapeLabel() { lock (gate) return PanelEscape.Label(BackStep()); }

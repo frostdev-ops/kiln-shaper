@@ -327,6 +327,8 @@
       "esc": {
         // the footer's Esc button: what the next Esc does (Esc is the key cap)
         "close_picker": "{0} · Close picker",
+        // with a group of the tool ring open (Shapes → Solids): back to the section's groups
+        "groups": "{0} · Back to groups",
         "close_tools": "{0} · Close tools",
         "fewer_options": "{0} · Fewer options",
         "put_tool_away": "{0} · Put tool away",
@@ -625,7 +627,13 @@
       "uses_area": "Uses the marked area",
       "where_you_aim": "Works where you aim",
       // over the tool on the ring that is in hand
-      "ready": "READY"
+      "ready": "READY",
+      // a busy section's group on the ring (Shapes → Solids): its tile's second line, {0} how many tools it holds
+      "group_tools": "{0} tools",
+      // the tile that leads from an open group back to the section's groups
+      "back": "Back",
+      // the ring's centre caption over a tool inside a group: {0} the section, {1} the group ("Ground · Area")
+      "in_group": "{0} · {1}"
     },
     "why": {
       // why a tool is greyed out
@@ -826,6 +834,7 @@
       "panel_closed": "Panel closed",
       "selection_cleared": "Selection cleared",
       "picker_closed": "Material picker closed",
+      "groups": "Back to the groups",
       "ring_closed": "Tool ring closed",
       "options_closed": "More options closed",
       "sample_canceled": "Sample canceled"
@@ -860,6 +869,16 @@
       // a job: its name on the ring and its card; .summary says what it does; .variants are its tiles
       "name": "Fill & replace",
       "summary": "Fill, swap or empty the marked area.",
+      // the section's two groups on the tool ring
+      "groups": {
+        "clear": "Fill & clear",
+        "walls": "Walls & floors"
+      },
+      // the ring's centre under each group: its tools are separate ones, for the whole area or only part of it
+      "group_summaries": {
+        "clear": "Separate tools: whole area",
+        "walls": "Separate tools: only part"
+      },
       "variants": {
         "set": "Fill",
         "replace": "Replace",
@@ -879,12 +898,17 @@
     "shapes": {
       "name": "Shapes",
       "summary": "Place a ball, column, arch or room where you aim.",
+      // the section's two groups on the tool ring: solid shapes, and rooms and boxes
+      "groups": {
+        "solids": "Solids",
+        "rooms": "Rooms"
+      },
       "variants": {
         // the Shapes tiles
         "sphere": "Ball",
         "hollowsphere": "Hollow ball",
         "ellipsoid": "Oval",
-        "cyl": "Round column",
+        "cyl": "Cylinder",
         "cone": "Cone",
         "pyramid": "Pyramid",
         "arch": "Arch",
@@ -900,6 +924,18 @@
     "ground": {
       "name": "Ground",
       "summary": "Raise, dig, smooth or paint the ground.",
+      // the section's two groups on the tool ring: the brushes, and the tools for the whole marked area
+      "groups": {
+        "brushes": "Brushes",
+        "area": "Area"
+      },
+      // the whole-area tools' names inside the Area group, which already says the kind
+      "in_group": {
+        "area_smooth": "Smooth",
+        "area_flatten": "Level",
+        "area_raise": "Raise",
+        "area_lower": "Lower"
+      },
       "variants": {
         // the Ground tool's brushes (also the brush's name in the hint row)
         "add": "Raise",
@@ -943,13 +979,15 @@
     },
     "area": {
       "name": "Area",
+      // the section's name on the tool ring's slice (the card keeps "Area")
+      "ring_name": "Mark area",
       "summary": "Change the marked area's shape or size.",
       "variants": {
         "curve": "Curve",
         "cuboid": "Box",
         "sphere": "Ball",
         "ellipsoid": "Oval",
-        "cylinder": "Round column",
+        "cylinder": "Cylinder",
         "polygon": "Outline"
       },
       // how each shape is made, in one line (the ring, the tiles): {0} {1} the left and right buttons in the player's words
@@ -1757,9 +1795,9 @@
       "usage": "cut [props=no] [confirm]"
     },
     "cyl": {
-      "name": "Round column",
+      "name": "Cylinder",
       "usage": "cyl <material or mix> [radius] [height]",
-      "doesnt_fit": "That round column doesn't fit these sizes."
+      "doesnt_fit": "That cylinder doesn't fit these sizes."
     },
     "drain": {
       "name": "Drain water",
@@ -2515,7 +2553,7 @@
         "box": "a box",
         "sphere": "a sphere",
         "ellipsoid": "an oval",
-        "cylinder": "a round column",
+        "cylinder": "a cylinder",
         "outline": "an outline",
         "curve": "a curve"
       },

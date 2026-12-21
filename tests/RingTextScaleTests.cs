@@ -26,14 +26,31 @@ public sealed class RingTextScaleTests
         foreach (var j in ShaperJobs.Ring)
         {
             string key = j.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            yield return (j.KindLine.ToUpperInvariant(), j.Title, j.Description, key, false);
-            yield return (j.KindLine.ToUpperInvariant(), j.Title, ShaperLocale.Get("panel.why.group_cant_use", j.Title.ToLowerInvariant()), "", true);
-            yield return (j.KindLine.ToUpperInvariant(), j.Title, ShaperLocale.Get("panel.why.not_available"), "", true);
+            yield return (j.KindLine.ToUpperInvariant(), j.RingTitle, j.Description, key, false);
+            yield return (j.KindLine.ToUpperInvariant(), j.RingTitle, ShaperLocale.Get("panel.why.group_cant_use", j.Title.ToLowerInvariant()), "", true);
+            yield return (j.KindLine.ToUpperInvariant(), j.RingTitle, ShaperLocale.Get("panel.why.not_available"), "", true);
             foreach (var v in j.Fan)
             {
                 string description = ShaperPanel.AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape) : j.Description;
                 yield return (Kind(v).ToUpperInvariant(), v.Label, description, key, false);
                 yield return (Kind(v).ToUpperInvariant(), v.Label, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
+            }
+            // 1.7.0's groups: a group (pointed at, or open), its Back, and each of its tools under "SECTION · GROUP".
+            string section = j.RingTitle.ToUpperInvariant();
+            if (j.RingGroups.Count > 0) yield return (section, ShaperLocale.Get("panel.ring.back"), j.Description, key, false);
+            foreach (var g in j.RingGroups)
+            {
+                string summary = g.Summary ?? j.Description;
+                yield return (section, g.Name, summary, key, false);
+                yield return (section, g.Name, ShaperLocale.Get("panel.why.group_cant_use", g.Name.ToLowerInvariant()), "", true);
+                string caption = ShaperLocale.Get("panel.ring.in_group", j.RingTitle, g.Name).ToUpperInvariant();
+                foreach (var id in g.Tools)
+                {
+                    var v = j.Fan.First(x => x.Id == id);
+                    string title = g.NamesKind ? v.InGroupLabel : v.Label;
+                    yield return (caption, title, summary, key, false);
+                    yield return (caption, title, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
+                }
             }
         }
     }
@@ -67,7 +84,7 @@ public sealed class RingTextScaleTests
         for (int s = 0; s < PaletteGeometry.Sectors; s++)
         {
             var j = ShaperJobs.Ring[s];
-            var label = RingTextLayout.Sector(s, j.Title.ToUpperInvariant(), j.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), ts, M);
+            var label = RingTextLayout.Sector(s, j.RingTitle.ToUpperInvariant(), j.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), ts, M, j.RingTwoLines);
             var mine = new List<ShaperRect> { label.Icon };
             Assert.True(ArcRoom.Holds(Slice(s), label.Icon, 0), $"slice {j.Id} icon leaves its slice at {ts}");
             foreach (var line in label.Title.Concat(label.Key is { } k ? [k] : []))
@@ -79,13 +96,20 @@ public sealed class RingTextScaleTests
             }
             Apart(mine, $"slice {j.Id} at {ts}");
             slices.AddRange(mine);
-            // The tools of the slice's band: every tile's words inside its own wedge, apart from each other and the next tile's.
+        }
+        // Every band the ring shows (1.7.0: each section's tools, or its groups, and each group's Back and tools): every tile's
+        // words inside its own wedge, apart from each other and the next tile's.
+        foreach (var (s, g) in RingBands.All())
+        {
+            var j = ShaperJobs.Ring[s];
             var band = new List<ShaperRect>();
-            for (int i = 0; i < j.FanCount; i++)
+            for (int i = 0; i < RingBands.Count(s, g); i++)
             {
-                var v = j.Fan[i];
-                var arc = PaletteGeometry.TileArc(s, i, j.FanCount);
-                var c = ToolArcContent.Layout(arc, v.Label, Kind(v), M, ts);
+                var (name, caption) = ShaperPanel.BandWords(s, g, i);
+                var v = new { Id = $"{j.Id}[{g}].{i} {name}" };
+                var arc = RingBands.Arc(s, g, i);
+                Assert.True(arc.Outer <= PaletteGeometry.ToolOuterRadius && arc.Inner >= PaletteGeometry.ToolInnerRadius, $"{v.Id} reaches past 1.6.1's band");
+                var c = ToolArcContent.Layout(arc, name, caption, M, ts);
                 var parts = new List<ShaperRect> { c.Ready, c.Icon };
                 foreach (var line in c.NameLines)
                 {
@@ -104,7 +128,7 @@ public sealed class RingTextScaleTests
                 Apart(parts, $"{v.Id} at {ts}");
                 band.AddRange(parts);
             }
-            Apart(band, $"{j.Id}'s band at {ts}");
+            Apart(band, $"{j.Id}'s band {g} at {ts}");
         }
         Apart(slices, $"the slices at {ts}");
         foreach (var w in CentreWords())
@@ -198,23 +222,24 @@ public sealed class RingTextScaleTests
         for (int s = 0; s < PaletteGeometry.Sectors; s++)
         {
             var j = ShaperJobs.Ring[s];
-            Assert.False(RingTextLayout.Sector(s, j.Title.ToUpperInvariant(), "1", 1, M).Shortened, $"{j.Id} is cut at 100 %");
+            Assert.False(RingTextLayout.Sector(s, j.RingTitle.ToUpperInvariant(), "1", 1, M, j.RingTwoLines).Shortened, $"{j.Id} is cut at 100 %");
             foreach (float ts in TextSizes)
             {
-                var label = RingTextLayout.Sector(s, j.Title.ToUpperInvariant(), "1", ts, M);
-                if (!label.Shortened) Assert.Equal(j.Title.ToUpperInvariant(), string.Join(' ', label.Title.Select(l => l.Text)));
-                for (int i = 0; i < j.FanCount; i++)
+                var label = RingTextLayout.Sector(s, j.RingTitle.ToUpperInvariant(), "1", ts, M, j.RingTwoLines);
+                if (!label.Shortened) Assert.Equal(j.RingTitle.ToUpperInvariant(), string.Join(' ', label.Title.Select(l => l.Text)));
+                foreach (var (bs, g) in RingBands.All().Where(b => b.Sector == s))
+                for (int i = 0; i < RingBands.Count(bs, g); i++)
                 {
-                    var v = j.Fan[i];
-                    var c = ToolArcContent.Layout(PaletteGeometry.TileArc(s, i, j.FanCount), v.Label, Kind(v), M, ts);
+                    var (name, caption) = ShaperPanel.BandWords(bs, g, i);
+                    var c = ToolArcContent.Layout(RingBands.Arc(bs, g, i), name, caption, M, ts);
                     string shown = string.Join(' ', c.NameLines.Select(l => l.Text));
-                    Assert.Equal(c.Shortened, shown != v.Label);
+                    Assert.Equal(c.Shortened, shown != name);
                     if (!c.Shortened) continue;
                     Assert.EndsWith(RingWords.Ellipsis, shown);
-                    Assert.All(c.NameLines.SkipLast(1), l => Assert.False(l.Text.EndsWith(RingWords.Ellipsis, StringComparison.Ordinal), $"{v.Label}: only the last line is cut"));
+                    Assert.All(c.NameLines.SkipLast(1), l => Assert.False(l.Text.EndsWith(RingWords.Ellipsis, StringComparison.Ordinal), $"{name}: only the last line is cut"));
                     Assert.Null(c.CaptionLine); // the caption gave its room first
-                    var centre = RingTextLayout.Centre(Kind(v).ToUpperInvariant(), v.Label, j.Description, "1", false, false, ts, M);
-                    Assert.Equal(v.Label, string.Join(' ', centre.Title.Select(l => l.Text)));
+                    var centre = RingTextLayout.Centre(caption.ToUpperInvariant(), name, j.Description, "1", false, false, ts, M);
+                    Assert.Equal(name, string.Join(' ', centre.Title.Select(l => l.Text)));
                 }
             }
         }
@@ -266,9 +291,9 @@ public sealed class RingTextScaleTests
             for (int s = 0; s < PaletteGeometry.Sectors; s++)
             {
                 var j = ShaperJobs.Ring[s];
-                var label = RingTextLayout.Sector(s, j.Title.ToUpperInvariant(), "1", ts, M);
-                Assert.False(label.Shortened, $"ko {j.Title} is cut at {ts}");
-                Assert.Equal(j.Title.ToUpperInvariant().Replace(" ", ""), string.Concat(label.Title.Select(l => l.Text)).Replace(" ", ""));
+                var label = RingTextLayout.Sector(s, j.RingTitle.ToUpperInvariant(), "1", ts, M, j.RingTwoLines);
+                Assert.False(label.Shortened, $"ko {j.RingTitle} is cut at {ts}");
+                Assert.Equal(j.RingTitle.ToUpperInvariant().Replace(" ", ""), string.Concat(label.Title.Select(l => l.Text)).Replace(" ", ""));
             }
         }
     }

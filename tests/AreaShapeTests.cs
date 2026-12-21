@@ -191,7 +191,7 @@ public sealed class AreaShapeTests
         Assert.True((await Run("pos1", "0,0,0")).Ok);
         var r = await Run("pos2", "1,5,1");
         Assert.True(r.Ok, r.Text);
-        Assert.Contains("That shape would hold no cells. Make it at least 3 cells across. The area is a box for now, not a round column.", r.Text);
+        Assert.Contains("That shape would hold no cells. Make it at least 3 cells across. The area is a box for now, not a cylinder.", r.Text);
         Assert.IsType<CuboidSelection>(State.Selection);
         Assert.True((await Run("pos2", "2,5,2")).Ok);
         Assert.Equal(SelectionShape.Cylinder, State.Selection!.Shape);

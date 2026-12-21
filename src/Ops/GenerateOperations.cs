@@ -143,7 +143,7 @@ public sealed class CylinderOperation : GenerateOperation
     public override string Id => "cyl";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Round column";
+    public override string DisplayName => "Cylinder";
 
     /// <inheritdoc/>
     public override string Usage => "cyl <material or mix> [radius] [height]";

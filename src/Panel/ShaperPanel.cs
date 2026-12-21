@@ -133,7 +133,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             DrawSiteOverlay(frame);
             long now = Clock();
             bool ring = State.Open && Palette.Open;
-            motion.Update(now, ring, Palette.Hover, modeOn && (!State.Open || Palette.Open));
+            motion.Update(now, ring, Palette.Hover, modeOn && (!State.Open || Palette.Open), Palette.BandGroup(Palette.Hover.Sector));
             if (ring || motion.Visible(now)) DrawRing(frame.Draw, frame.Width, frame.Height);
             if (frame.PlayHudShown && motion.Strip.At(now) > .001f)
                 DrawToolStrip(ring ? frame.Draw : frame.PlayHud, frame.Width, frame.Height);

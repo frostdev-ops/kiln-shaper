@@ -165,19 +165,20 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
         (float, float) Counting(string text, float size) { calls++; return M(text, size); }
         ShaperTextScale.Use(() => saved);
         using var panel = new ShaperPanel(new PanelSessionTests.Session());
-        var at100 = panel.RingTextNow(1, 9, Counting);
+        // Shapes → Solids, its fourth tool (Cylinder).
+        var at100 = panel.RingTextNow(1, 0, 4, Counting);
         Assert.Equal(ToolArcContent.NameText, at100.Tile.NameSize, 3);
         Assert.Equal(RingTextLayout.SectorTitle, at100.Label.Title[0].Size, 3);
         calls = 0;
-        panel.RingTextNow(1, 9, Counting);
+        panel.RingTextNow(1, 0, 4, Counting);
         Assert.Equal(0, calls); // the same Text size: the cached words, nothing measured
         saved = 140;
-        var at140 = panel.RingTextNow(1, 9, Counting);
+        var at140 = panel.RingTextNow(1, 0, 4, Counting);
         Assert.True(calls > 0);
         Assert.Equal(ToolArcContent.NameText * 1.4f, at140.Tile.NameSize, 3);
         Assert.Equal(RingTextLayout.SectorTitle * 1.4f, at140.Label.Title[0].Size, 3);
         saved = 0;
-        Assert.Equal(ToolArcContent.NameText, panel.RingTextNow(1, 9, Counting).Tile.NameSize, 3);
+        Assert.Equal(ToolArcContent.NameText, panel.RingTextNow(1, 0, 4, Counting).Tile.NameSize, 3);
     }
 
     [Fact]
@@ -193,8 +194,9 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
     }
 
     /// <summary>HadToRegister, 12-21: in 1.6.0's sub-ring "the text gets smaller and smaller" (a long name shrank to fit its
-    /// tile). Now a settled tile's name is never drawn below its size: at 100 % (Kiln's, or Shaper's own) every tool's name in
-    /// every section is 14 units, in English and Korean; a long name takes two lines, drops its caption or is cut instead.</summary>
+    /// tile). Now a settled tile's name is never drawn below its size: at 100 % (Kiln's, or Shaper's own) every tile's name in
+    /// every band (1.7.0: each section's tools, groups, and each group's Back and tools) is 14 units, in English and Korean,
+    /// and whole; a long name takes two lines or drops its caption instead.</summary>
     [Theory]
     [InlineData("en-us")]
     [InlineData("ko-kr")]
@@ -208,24 +210,24 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
             Assert.Equal(1, ShaperTextScale.Current);
             // The ring's own path (Text size read as DrawRing reads it, its tile cache, its kind captions), not a copy of it.
             using var panel = new ShaperPanel(new PanelSessionTests.Session());
-            for (int s = 0; s < PaletteGeometry.Sectors; s++)
+            foreach (var (s, g) in RingBands.All())
             {
                 var j = ShaperJobs.Ring[s];
-                for (int i = 0; i < j.FanCount; i++)
+                for (int i = 0; i < RingBands.Count(s, g); i++)
                 {
-                    var v = j.Fan[i];
-                    var tile = panel.RingTextNow(s, i, M).Tile;
+                    string name = ShaperPanel.BandLabel(s, g, i);
+                    var tile = panel.RingTextNow(s, g, i, M).Tile;
                     Assert.Equal(ToolArcContent.NameText, tile.NameSize, 3);
                     Assert.NotEmpty(tile.NameLines);
                     Assert.All(tile.NameLines, l => Assert.Equal(ToolArcContent.NameText, l.Size, 3));
-                    Assert.False(tile.Shortened, $"{language} {j.Id}: {v.Label} is cut at 100 %");
-                    // Whole: the drawn lines put back together are the tool's full name.
-                    Assert.Equal(v.Label.Replace(" ", "", StringComparison.Ordinal),
+                    Assert.False(tile.Shortened, $"{language} {j.Id}: {name} is cut at 100 %");
+                    // Whole: the drawn lines put back together are the tile's full name.
+                    Assert.Equal(name.Replace(" ", "", StringComparison.Ordinal),
                         string.Concat(tile.NameLines.Select(l => l.Text)).Replace(" ", "", StringComparison.Ordinal));
                     tiles++;
                 }
             }
         }
-        Assert.True(tiles >= 2 * 40, $"only {tiles} tiles checked");
+        Assert.True(tiles >= 2 * 50, $"only {tiles} tiles checked");
     }
 }

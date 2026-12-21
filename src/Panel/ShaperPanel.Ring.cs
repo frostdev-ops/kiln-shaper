@@ -19,7 +19,7 @@ public sealed partial class ShaperPanel
     private readonly PanelMotion motion = new();
     private readonly Client.UiTextMotion centreTitle = new(), centreDescription = new(), centreCaption = new(), centreKey = new();
     private Color RingInk(Color c, float alpha = 1) => PanelMotion.Fade(c, ringAlpha * alpha);
-    private bool leftWasHeld, padAWas, padSteering;
+    private bool leftWasHeld, padAWas, padLbWas, padRbWas, padSteering;
     private Vector2 lastPointer;
 
     /// <summary>The ring's pointer and clicks, read in the card window's draw (the only place with the free pointer).</summary>
@@ -36,8 +36,14 @@ public sealed partial class ShaperPanel
                 padSteering = true;
                 var at = Vector2.Normalize(new(stick.X, -stick.Y)) * ((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2);
                 NotePointer(at.X, at.Y);
-                PalettePointer(at.X, at.Y);
+                // A stick held on the section keeps the tile LB / RB chose; turning it to another section moves on.
+                if (!bandSteered || PaletteGeometry.SectorAt(at.X, at.Y) != Palette.Hover.Sector) { bandSteered = false; PalettePointer(at.X, at.Y); }
             }
+            // LB / RB: along the pointed section's band (its tools, its groups, or the open group's Back and tools); A uses it.
+            bool lb = pad.IsDown(PadButtons.LB), rb = pad.IsDown(PadButtons.RB);
+            if (lb && !padLbWas && StepBand(-1)) padSteering = true;
+            if (rb && !padRbWas && StepBand(1)) padSteering = true;
+            (padLbWas, padRbWas) = (lb, rb);
             bool a = pad.IsDown(PadButtons.A);
             if (a && !padAWas && padSteering) { Handle(Palette.Click(Palette.Hover)); padAWas = a; return; }
             padAWas = a;
@@ -55,25 +61,29 @@ public sealed partial class ShaperPanel
             var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), ShaperTextScale.Current);
             ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
             if (!Palette.Open || ringUnit <= 0 || pointer is not { } raw) return;
-            if (Vector2.DistanceSquared(raw, lastPointer) > 4) padSteering = false;
+            if (Vector2.DistanceSquared(raw, lastPointer) > 4) padSteering = bandSteered = false;
             lastPointer = raw;
+            // The stick, the wheel or a shoulder button steers until the mouse moves.
+            bool steered = padSteering || bandSteered;
             if (ringPointer.Follow(Palette.Opening, raw, pressed) is not { } p)
             {
-                if (!padSteering) pointedSector = -1;
+                if (!steered) pointedSector = -1;
                 return;
             }
             if (layout.Strip.Contains(p.X, p.Y))
             {
-                if (!padSteering) { Palette.Move(PaletteHover.None); pointedSector = -1; }
+                if (!steered) { Palette.Move(PaletteHover.None); pointedSector = -1; }
                 if (pressed) OpenToolSettings();
                 return;
             }
-            if (!padSteering)
+            if (!steered)
             {
                 NotePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
                 PalettePointer((p.X - ringX) / ringUnit, (p.Y - ringY) / ringUnit);
             }
             if (!pressed) return;
+            // The second click of a double click on a group lands on whatever tool just took its place: not a pick.
+            if (Palette.Hover.Tile >= 0 && Clock() - groupChangedAt < RingLook.GroupClickGuardMs) return;
             if (Palette.Hover.Tile >= 0 || layout.Ring.Contains(p.X, p.Y)) Handle(Palette.Click(Palette.Hover));
         }
     }
@@ -175,7 +185,7 @@ public sealed partial class ShaperPanel
         {
             var j = ShaperJobs.Ring[s];
             var l = looks[s];
-            var label = SectorLabelFor(s, j.Title, Shortcuts.Card(j.Number), textScale, measure);
+            var label = SectorLabelFor(s, j.RingTitle, Shortcuts.Card(j.Number), textScale, measure);
             var (ox, oy) = PaletteGeometry.Point((RingLook.PopUnits * l.Pop - RingLook.PressUnits * l.Press) / 2, PaletteGeometry.SectorDegrees(s));
             var ink = RingInk(PanelMotion.Mix(l.Allowed ? Ink : Muted, DarkInk, l.Lit), l.Alpha);
             float iconUnits = label.Icon.Width, grow = 1 + (RingLook.HoverIconScale - 1) * l.Pop, half = iconUnits / 2 * u * grow;
@@ -243,6 +253,9 @@ public sealed partial class ShaperPanel
 
     // The centre's words last shown, held while the ring closes (a pick must not flash "Pick a tool" on its way out).
     private string centreCaptionText = "", centreTitleText = "", centreDescriptionText = "", centreKeyText = "";
+    // The caption's shorter form, where the disc has no room for it (a group's tools: the group's name alone).
+    private string centreShortCaption = "";
+    private bool centreWholeDescription;
     private bool centreLocked;
 
     /// <summary>A line of the ring's text, centred on its bounds (ring units, moved by <paramref name="ox"/>, <paramref name="oy"/>).</summary>
@@ -255,40 +268,131 @@ public sealed partial class ShaperPanel
     private SectorLabel SectorLabelFor(int sector, string title, string key, float textScale, Func<string, float, (float, float)> measure)
     {
         if (sectorLabels[sector] is { } known && known.TextScale == textScale && known.Title == title && known.Key == key) return known.Label;
-        var label = RingTextLayout.Sector(sector, title.ToUpperInvariant(), key, textScale, measure);
+        var label = RingTextLayout.Sector(sector, title.ToUpperInvariant(), key, textScale, measure, ShaperJobs.Ring[sector].RingTwoLines);
         sectorLabels[sector] = (title, key, textScale, label);
         return label;
     }
 
-    // The tool tiles' words, chosen and measured once per tile, name, caption and Text size (ToolArcContent.Words, the costly
-    // part), and each tile's last placement: a band at rest is placed again only when its wedge moves (unfolding, a hover's
-    // lift, a pick), and then without measuring.
+    // The band tiles' words, chosen and measured once per tile (of each section's every level: RingBands.Slot), name and
+    // Text size (ToolArcContent.Words, the costly part), and each tile's last placement: a band at rest is placed again only
+    // when its wedge moves (unfolding, a hover's lift, a pick), and then without measuring. Opening a group or going back
+    // shows another level's tiles, each laid out once.
     private sealed class TileText
     {
-        public string Label = "", Caption = "";
+        public string Label = "";
         public float TextScale;
         public ToolArcWords? Words;
         public PaletteArc Arc;
         public ToolArcContent? Content;
     }
-    private readonly TileText?[] tileTexts = new TileText?[PaletteGeometry.Sectors * PanelMotion.MaxTiles];
-    private ToolArcContent TileContent(int sector, int tile, int count, PaletteArc arc, string label, string caption, float textScale,
-        Func<string, float, (float, float)> measure)
+    private readonly TileText?[] tileTexts = new TileText?[RingBands.Slots];
+    private ToolArcContent TileContent(int sector, int group, int tile, PaletteArc arc, float textScale, Func<string, float, (float, float)> measure)
     {
-        var t = tileTexts[sector * PanelMotion.MaxTiles + tile] ??= new();
-        if (t.Words is null || t.TextScale != textScale || t.Label != label || t.Caption != caption)
+        var t = tileTexts[RingBands.Slot(sector, group, tile)] ??= new();
+        // The tile's name as it reads now (no formatting, so a settled band allocates nothing); a change of language changes it.
+        string label = BandLabel(sector, group, tile);
+        if (t.Words is null || t.TextScale != textScale || t.Label != label)
         {
-            (t.Label, t.Caption, t.TextScale) = (label, caption, textScale);
-            t.Words = ToolArcContent.Words(PaletteGeometry.TileArc(sector, tile, count), label, caption, measure, textScale);
+            var (name, caption) = BandWords(sector, group, tile);
+            (t.Label, t.TextScale) = (label, textScale);
+            t.Words = ToolArcContent.Words(RingBands.Arc(sector, group, tile), name, caption, measure, textScale);
             t.Content = null;
         }
         if (t.Content is null || t.Arc != arc) (t.Arc, t.Content) = (arc, ToolArcContent.Layout(arc, t.Words));
         return t.Content;
     }
 
+    /// <summary>A band tile's name: a tool's (without its kind inside a group that names it: "Raise"), a group's, or Back.</summary>
+    internal static string BandLabel(int sector, int group, int tile)
+    {
+        var j = ShaperJobs.Ring[sector];
+        var t = RingBands.Tile(sector, group, tile);
+        return t.Kind switch
+        {
+            BandTileKind.Tool => InGroup(j, group) is { NamesKind: true } ? j.Fan[t.Index].InGroupLabel : j.Fan[t.Index].Label,
+            BandTileKind.Group => j.RingGroups[t.Index].Name,
+            BandTileKind.Back => ShaperLocale.Get("panel.ring.back"),
+            _ => "",
+        };
+    }
+
+    /// <summary>A band tile's words: its name and the line under it (a tool's kind, unless its group names it; a group's tool
+    /// count; none for Back). Formats, so only for a tile being laid out.</summary>
+    internal static (string Name, string Caption) BandWords(int sector, int group, int tile)
+    {
+        var j = ShaperJobs.Ring[sector];
+        var t = RingBands.Tile(sector, group, tile);
+        string name = BandLabel(sector, group, tile);
+        return t.Kind switch
+        {
+            BandTileKind.Tool => (name, InGroup(j, group) is { NamesKind: true } ? "" : KindCaption(j.Fan[t.Index])),
+            BandTileKind.Group => (name, ShaperLocale.Get("panel.ring.group_tools", RingBands.Tools(sector, t.Index).Count)),
+            _ => (name, ""),
+        };
+    }
+
+    private static RingGroup? InGroup(ShaperJob j, int group) => group >= 0 && group < j.RingGroups.Count ? j.RingGroups[group] : null;
+
+    // The centre's caption over a group's tools ("GROUND · AREA"), made once per section, group and language.
+    private readonly (string Section, string Group, string Caption)?[] groupCaptions = new (string, string, string)?[RingBands.Slots];
+    private string GroupCaption(int sector, int group)
+    {
+        var j = ShaperJobs.Ring[sector];
+        string section = j.RingTitle, name = j.RingGroups[group].Name;
+        ref var known = ref groupCaptions[RingBands.Slot(sector, -1, group)];
+        if (known is { } k && k.Section == section && k.Group == name) return k.Caption;
+        string caption = ShaperLocale.Get("panel.ring.in_group", section, name).ToUpperInvariant();
+        known = (section, name, caption);
+        return caption;
+    }
+
+    // The same caption's short form, the group's name alone ("AREA"), for a disc too small for the whole caption.
+    private readonly (string Group, string Caption)?[] groupShortCaptions = new (string, string)?[RingBands.Slots];
+    private string GroupShortCaption(int sector, int group)
+    {
+        string name = ShaperJobs.Ring[sector].RingGroups[group].Name;
+        ref var known = ref groupShortCaptions[RingBands.Slot(sector, -1, group)];
+        if (known is { } k && k.Group == name) return k.Caption;
+        known = (name, name.ToUpperInvariant());
+        return known.Value.Caption;
+    }
+
+    /// <summary>Whether a band tile can be used: a tool by its own tab, a group when any of its tools can, Back always.</summary>
+    private bool TileAllowed(int sector, int group, int tile)
+    {
+        var j = ShaperJobs.Ring[sector];
+        var t = RingBands.Tile(sector, group, tile);
+        switch (t.Kind)
+        {
+            case BandTileKind.Tool: return ShaperJobs.Allowed(j.Fan[t.Index], session.Grant);
+            case BandTileKind.Group:
+                var tools = RingBands.Tools(sector, t.Index);
+                for (int i = 0; i < tools.Count; i++) if (ShaperJobs.Allowed(j.Fan[tools[i]], session.Grant)) return true;
+                return false;
+            default: return true;
+        }
+    }
+
+    /// <summary>Whether a band tile holds the tool in hand: the tool's own tile, or the group it is in.</summary>
+    private bool TileHoldsPicked(int sector, int group, int tile)
+    {
+        var j = ShaperJobs.Ring[sector];
+        var t = RingBands.Tile(sector, group, tile);
+        switch (t.Kind)
+        {
+            case BandTileKind.Tool: return IsPicked(j.Fan[t.Index]);
+            case BandTileKind.Group:
+                var tools = RingBands.Tools(sector, t.Index);
+                for (int i = 0; i < tools.Count; i++) if (IsPicked(j.Fan[tools[i]])) return true;
+                return false;
+            default: return false;
+        }
+    }
+
     // The centre's layout for the words showing now and for the ones before (still fading out), and the layouts made since
     // the ring opened (pointing back at a tool lays nothing out again).
-    private readonly record struct CentreWords(string Caption, string Title, string Description, string Key, bool Locked, bool Reason, float TextScale);
+    private readonly record struct CentreWords(string Caption, string Title, string Description, string Key, bool Locked, bool Reason, float TextScale,
+        string ShortCaption = "", bool WholeDescription = false);
     private (CentreWords Words, CentreLayout Layout)? centreNow, centreBefore;
     private readonly Dictionary<CentreWords, CentreLayout> centreLayouts = new();
     private CentreLayout CentreFor(in CentreWords words, Func<string, float, (float, float)> measure)
@@ -300,7 +404,7 @@ public sealed partial class ShaperPanel
         {
             if (centreLayouts.Count >= 256) centreLayouts.Clear();
             centreLayouts[words] = layout = RingTextLayout.Centre(words.Caption, words.Title, words.Description, words.Key, words.Locked, words.Reason,
-                words.TextScale, measure);
+                words.TextScale, measure, words.ShortCaption, words.WholeDescription);
         }
         centreNow = (words, layout);
         return layout;
@@ -314,28 +418,65 @@ public sealed partial class ShaperPanel
         return null;
     }
 
+    /// <summary>The centre's words for what the pointer is on: nothing, a section, a tool, a group or the open group's Back.</summary>
+    private void DrawRingCentreWords(Protocol.ShaperGrant grant)
+    {
+        var hover = Palette.Hover;
+        int sector = hover.Sector >= 0 ? hover.Sector : pointedSector;
+        var j = sector >= 0 ? ShaperJobs.Ring[sector] : null;
+        int level = Palette.BandGroup(sector);
+        var tile = j is not null && hover.Sector == sector ? RingBands.Tile(sector, level, hover.Tile) : BandTile.None;
+        var v = tile.Kind == BandTileKind.Tool ? j!.Fan[tile.Index] : null;
+        // The group the centre speaks of: the one pointed at in the band, else the one open.
+        var g = j is null ? null : tile.Kind == BandTileKind.Group ? j.RingGroups[tile.Index] : InGroup(j, level);
+        bool jobAllowed = j is null || ShaperJobs.Allowed(j, grant);
+        bool tileAllowed = j is null || tile.Kind == BandTileKind.None || TileAllowed(sector, level, hover.Tile);
+        bool allowed = jobAllowed && tileAllowed;
+        centreLocked = !allowed;
+        centreShortCaption = "";
+        if (v is not null)
+        {
+            // A tool: its kind, or its section and group ("GROUND · AREA") inside a group (whose tiles may drop the kind).
+            centreCaptionText = g is not null ? GroupCaption(sector, level) : KindCaption(v).ToUpperInvariant();
+            if (g is not null) centreShortCaption = GroupShortCaption(sector, level);
+            centreTitleText = g is { NamesKind: true } ? v.InGroupLabel : v.Label;
+        }
+        else if (tile.Kind == BandTileKind.Back)
+        {
+            // Back: the way to the section's groups.
+            centreCaptionText = j!.RingTitle.ToUpperInvariant();
+            centreTitleText = ShaperLocale.Get("panel.ring.back");
+        }
+        else if (g is not null)
+        {
+            // A group pointed at, or the open one (over its section, its Back or a gap): the group, under its section.
+            centreCaptionText = j!.RingTitle.ToUpperInvariant();
+            centreTitleText = g.Name;
+        }
+        else
+        {
+            centreCaptionText = j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER";
+            centreTitleText = j?.RingTitle ?? ShaperLocale.Get("panel.pick_tool");
+        }
+        centreDescriptionText = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools"))
+            : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant)
+            : v is null && g is not null && !allowed ? ShaperLocale.Get("panel.why.group_cant_use", g.Name.ToLowerInvariant())
+            : v is not null && AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape)
+            : tile.Kind == BandTileKind.Back ? j.Description : g?.Summary ?? j.Description;
+        // A group's summary (Fill's: separate tools, whole area or part) reads whole: the key's cap and the caption give way.
+        centreWholeDescription = allowed && g?.Summary is { } summary && centreDescriptionText == summary;
+        centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
+    }
+
     private void DrawRingCentre(RenderDraw d, float u, Protocol.ShaperGrant grant, RingFrame f, float textScale, Func<string, float, (float, float)> measure)
     {
         long now = Clock();
-        if (!f.Closing)
-        {
-            var hover = Palette.Hover;
-            int sector = hover.Sector >= 0 ? hover.Sector : pointedSector;
-            var j = sector >= 0 ? ShaperJobs.Ring[sector] : null;
-            var v = j is not null && hover.Sector == sector && hover.Tile >= 0 && hover.Tile < j.FanCount ? j.Fan[hover.Tile] : null;
-            bool jobAllowed = j is null || ShaperJobs.Allowed(j, grant), allowed = jobAllowed && (v is null || ShaperJobs.Allowed(v, grant));
-            centreLocked = !allowed;
-            centreCaptionText = v is not null ? KindCaption(v).ToUpperInvariant() : j?.KindLine.ToUpperInvariant() ?? "KILN SHAPER";
-            centreTitleText = v?.Label ?? j?.Title ?? ShaperLocale.Get("panel.pick_tool");
-            centreDescriptionText = j is null ? ShaperLocale.Get("panel.ring.how", ShaperLocale.Key("tools"))
-                : !jobAllowed ? ShaperJobs.Why(j, grant) : v is not null && !allowed ? WhyVariant(v, grant)
-                : v is not null && AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape) : j.Description;
-            centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
-        }
+        if (!f.Closing) DrawRingCentreWords(grant);
         float alpha = f.CentreAlpha, slide = RingLook.CentreSlideUnits * u;
         // One layout for the words showing (RingTextLayout.Centre): the name wraps, the description takes the lines the disc
         // has room for at the player's Text size, and a locked tool's reason gets a third line.
-        var layout = CentreFor(new(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, centreLocked, textScale), measure);
+        var layout = CentreFor(new(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, centreLocked, textScale,
+            centreShortCaption, centreWholeDescription), measure);
         // Incoming words rise from below into place; outgoing ones keep rising as they fade.
         float Rise(UiTextLayer t, string current) => (t.Text == current ? 1 - t.Alpha : -(1 - t.Alpha)) * slide / u;
         foreach (var t in centreCaption.Sample(centreCaptionText, now))
@@ -381,10 +522,12 @@ public sealed partial class ShaperPanel
     private void DrawFan(RenderDraw d, float u, PaletteHover hover, RingFrame f, float textScale, Func<string, float, (float, float)> measure)
     {
         long now = Clock();
-        float reveal = motion.ArcReveal.At(now), angle = motion.ArcAngle.At(now), count = motion.ArcCount.At(now);
+        float reveal = motion.ArcReveal.At(now), angle = motion.ArcAngle.At(now), count = motion.ArcCount.At(now), degrees = motion.ArcDegrees.At(now);
         bool chosenShown = f.ChosenTile >= 0 && f.Chosen > .001f;
         if (reveal <= .001f && !chosenShown) return;
-        int target = motion.FanSector;
+        // Each section's band at the level it shows (or last showed, while fading): its tools, its groups, or a group's.
+        int target = motion.FanSector, targetLevel = motion.Level(target), targetCount = target >= 0 ? RingBands.Count(target, targetLevel) : 0;
+        int hovered = hover.Sector, hoveredLevel = Palette.BandGroup(hovered);
         string ready = ShaperLocale.Get("panel.ring.ready");
         for (int i = 0; i < PanelMotion.MaxTiles; i++)
         {
@@ -393,11 +536,11 @@ public sealed partial class ShaperPanel
             {
                 float c = motion.Contents[s].At(now);
                 if (c <= .001f) continue;
-                int fanCount = ShaperJobs.Ring[s].FanCount;
-                if (i < fanCount) weight += c;
-                groupOffset += c * PaletteGeometry.GroupOffset(s, i, fanCount);
+                int level = motion.Level(s), bandCount = RingBands.Count(s, level);
+                if (i < bandCount) weight += c;
+                groupOffset += c * RingBands.Offset(s, level, i, bandCount);
             }
-            bool selected = hover.Sector >= 0 && i < ShaperJobs.Ring[hover.Sector].Fan.Count && IsPicked(ShaperJobs.Ring[hover.Sector].Fan[i]);
+            bool selected = hovered >= 0 && i < RingBands.Count(hovered, hoveredLevel) && TileHoldsPicked(hovered, hoveredLevel, i);
             motion.TileFocus[i].To(hover.Tile == i ? 1 : 0, now); motion.TileReady[i].To(selected ? 1 : 0, now);
             // The picked tool stays put and lit while the ring closes toward it; the others fold back with the band.
             bool chosen = chosenShown && f.ChosenTile == i && f.ChosenSector == target;
@@ -406,10 +549,10 @@ public sealed partial class ShaperPanel
             float stagger = motion.TileReveal(i, now), press = chosen ? f.Press : 0, flash = chosen ? f.Flash : 0;
             // Tools rise out of the ring as they unfold; hover lifts one outward, a pick presses it in.
             float shift = focus * RingLook.TileLiftUnits - press * RingLook.TilePressUnits - (1 - stagger) * RingLook.TileRiseUnits;
-            var a = chosen ? PaletteGeometry.AnimatedTileArc(angle, i, count, 1, PaletteGeometry.GroupOffset(target, i, count))
-                : PaletteGeometry.AnimatedTileArc(angle, i, count, reveal, groupOffset);
+            var a = chosen ? PaletteGeometry.BandArc(angle, i, count, degrees, 1, RingBands.Offset(target, targetLevel, i, count))
+                : PaletteGeometry.BandArc(angle, i, count, degrees, reveal, groupOffset);
             var arc = a with { Inner = a.Inner + shift, Outer = a.Outer + shift };
-            bool tileAllowed = target < 0 || i >= ShaperJobs.Ring[target].FanCount || ShaperJobs.Allowed(ShaperJobs.Ring[target].Fan[i], session.Grant);
+            bool tileAllowed = target < 0 || i >= targetCount || TileAllowed(target, targetLevel, i);
             float tileAlpha = chosen ? f.Chosen / Math.Max(.001f, f.Alpha) : reveal * weight * stagger;
             var fill = PanelMotion.Mix(tileAllowed ? Slate : SlateDark, Cream, focus);
             if (flash > 0) fill = PanelMotion.Mix(fill, Gold, .7f * flash);
@@ -418,16 +561,22 @@ public sealed partial class ShaperPanel
             for (int sector = 0; sector < 8; sector++)
             {
                 var j = ShaperJobs.Ring[sector];
+                int level = motion.Level(sector);
                 float alpha = chosen ? (sector == target ? f.Chosen / Math.Max(.001f, f.Alpha) : 0) : motion.Contents[sector].At(now) * reveal * stagger;
-                if (alpha <= .001f || i >= j.FanCount) continue;
-                var v = j.Fan[i];
-                bool allowed = ShaperJobs.Allowed(v, session.Grant);
+                if (alpha <= .001f || i >= RingBands.Count(sector, level)) continue;
+                var t = RingBands.Tile(sector, level, i);
+                bool allowed = TileAllowed(sector, level, i);
                 var ink = RingInk(PanelMotion.Mix(allowed ? Ink : Muted, DarkInk, focus), alpha);
-                string caption = KindCaption(v);
                 // The words are chosen for the tile once unfolded, so they do not change while it unfolds.
-                var content = TileContent(sector, i, j.FanCount, arc, v.Label, caption, textScale, measure);
+                var content = TileContent(sector, level, i, arc, textScale, measure);
                 var image = content.Icon;
-                var (picture, glyph) = VariantPicture(v, 255, 255, 255);
+                // A tool shows its picture; a group its first tool's; Back an arrow.
+                var (picture, glyph) = t.Kind switch
+                {
+                    BandTileKind.Tool => VariantPicture(j.Fan[t.Index], 255, 255, 255),
+                    BandTileKind.Group => VariantPicture(j.Fan[RingBands.Tools(sector, t.Index)[0]], 255, 255, 255),
+                    _ => (GlyphImage("back", 255, 255, 255), true),
+                };
                 if (picture is not null) d.Image(picture, drawX + image.X * u, drawY + image.Y * u,
                     drawX + image.Right * u, drawY + image.Bottom * u, glyph ? ink : RingInk(allowed ? Color.White : Muted, alpha));
                 if (!allowed) DrawLock(d, drawX + image.Right * u, drawY + image.Y * u + 2 * u, .8f * u, RingInk(focus > .01f ? Warm : Muted, alpha));
@@ -435,7 +584,7 @@ public sealed partial class ShaperPanel
                     d.Text(drawX + bounds.X * u, drawY + bounds.Y * u, text, color, size * u);
                 for (int n = 0; n < content.NameLines.Count; n++) Text(content.NameLines[n].Bounds, content.NameLines[n].Text, content.NameLines[n].Size, ink);
                 if (content.CaptionLine is { } captionLine) Text(captionLine.Bounds, captionLine.Text, captionLine.Size, ink);
-                if (IsPicked(v))
+                if (t.Kind == BandTileKind.Tool && IsPicked(j.Fan[t.Index]))
                 {
                     var gold = RingInk(Gold, alpha * Math.Max(readyLit, .35f));
                     var r = content.Ready;
@@ -520,16 +669,36 @@ public sealed partial class ShaperPanel
         };
     }
 
-    /// <summary>Tests: a settled tile and a slice label as the ring would draw them now (the Text size read as DrawRing reads it,
-    /// through the same caches), with <paramref name="measure"/> standing in for the game's font.</summary>
-    internal (SectorLabel Label, ToolArcContent Tile) RingTextNow(int sector, int tile, Func<string, float, (float, float)> measure)
+    /// <summary>Tests: a settled tile of the band at level <paramref name="group"/> (-1: the section's first level) and a slice
+    /// label as the ring would draw them now (the Text size read as DrawRing reads it, through the same caches), with
+    /// <paramref name="measure"/> standing in for the game's font.</summary>
+    internal (SectorLabel Label, ToolArcContent Tile) RingTextNow(int sector, int group, int tile, Func<string, float, (float, float)> measure)
     {
         float textScale = ShaperTextScale.Current;
         var j = ShaperJobs.Ring[sector];
-        var v = j.Fan[tile];
-        var arc = PaletteGeometry.TileArc(sector, tile, j.FanCount);
-        return (SectorLabelFor(sector, j.Title, Shortcuts.Card(j.Number), textScale, measure),
-            TileContent(sector, tile, j.FanCount, arc, v.Label, KindCaption(v), textScale, measure));
+        return (SectorLabelFor(sector, j.RingTitle, Shortcuts.Card(j.Number), textScale, measure),
+            TileContent(sector, group, tile, RingBands.Arc(sector, group, tile), textScale, measure));
+    }
+
+    /// <summary>Tests: the centre's caption, name and description as the ring would show them now.</summary>
+    internal (string Caption, string Title, string Description) CentreNow()
+    {
+        lock (gate)
+        {
+            DrawRingCentreWords(session.Grant);
+            return (centreCaptionText, centreTitleText, centreDescriptionText);
+        }
+    }
+
+    /// <summary>Tests: the centre as the ring would lay it out now (<paramref name="measure"/> standing in for the game's font).</summary>
+    internal CentreLayout CentreLayoutNow(Func<string, float, (float, float)> measure)
+    {
+        lock (gate)
+        {
+            DrawRingCentreWords(session.Grant);
+            return RingTextLayout.Centre(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, centreLocked,
+                ShaperTextScale.Current, measure, centreShortCaption, centreWholeDescription);
+        }
     }
 
     internal static float RingCentreKeyHalfWidth(float textWidth, float u) =>

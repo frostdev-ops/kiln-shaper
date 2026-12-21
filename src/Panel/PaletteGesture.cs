@@ -37,8 +37,14 @@ public static class PaletteGeometry
 
     /// <summary>Visual unfolding only. Hit-testing always uses TileArc with reveal=1.</summary>
     public static PaletteArc AnimatedTileArc(float centreDegrees, int tile, float count, float reveal, float groupOffset = 0) =>
-        new(centreDegrees + ((tile - (count - 1) / 2) * (ToolDegrees + ToolGapDegrees) + groupOffset) * reveal,
-            ToolDegrees * reveal, ToolInnerRadius, ToolOuterRadius);
+        BandArc(centreDegrees, tile, count, ToolDegrees, reveal, groupOffset);
+
+    /// <summary>Tile <paramref name="tile"/> of a band of <paramref name="count"/> tiles <paramref name="degrees"/> wide each
+    /// (two-degree gaps), centred on <paramref name="centreDegrees"/>, at <paramref name="reveal"/> of its unfolding. Every
+    /// band (tools, groups, a group's tools: <see cref="RingBands"/>) sits on the same radii.</summary>
+    public static PaletteArc BandArc(float centreDegrees, int tile, float count, float degrees, float reveal, float offset = 0) =>
+        new(centreDegrees + ((tile - (count - 1) / 2) * (degrees + ToolGapDegrees) + offset) * reveal,
+            degrees * reveal, ToolInnerRadius, ToolOuterRadius);
 
     public static (float X, float Y) Point(float radius, float degrees) =>
         (radius * MathF.Cos(degrees * MathF.PI / 180), radius * MathF.Sin(degrees * MathF.PI / 180));
@@ -71,7 +77,12 @@ public static class PaletteGeometry
     /// of the band outside it. The centre disc is a dead zone, as in Kiln's own wheel, so a hold released there cancels;
     /// a pointer far past the tools (the screen's edge, another monitor) chooses nothing either. The open job stays
     /// selected outside the ring, including the gutter and the outer band's gaps.</summary>
-    public static PaletteHover Resolve(float dx, float dy, int openSector, Func<int, int> fanCount)
+    public static PaletteHover Resolve(float dx, float dy, int openSector, Func<int, int> fanCount) =>
+        Resolve(dx, dy, openSector, (sector, x, y) => TileAt(x, y, sector, fanCount(sector)));
+
+    /// <inheritdoc cref="Resolve(float, float, int, Func{int, int})"/>
+    /// <param name="tileAt">The tile of a section's band (as it shows now: <see cref="RingBands.TileAt"/>) under a point, or -1.</param>
+    public static PaletteHover Resolve(float dx, float dy, int openSector, Func<int, float, float, int> tileAt)
     {
         float distance = dx * dx + dy * dy;
         if (!float.IsFinite(distance) || distance < InnerRadius * InnerRadius) return PaletteHover.None;
@@ -82,12 +93,12 @@ public static class PaletteGeometry
         if (sector < 0) return PaletteHover.None;
         if (!outside) return new(sector, -1);
         // A fast flick straight onto a tool still picks it (final hit regions); anywhere else outside is nobody's choice.
-        int tile = TileAt(dx, dy, sector, fanCount(sector));
+        int tile = tileAt(sector, dx, dy);
         return tile >= 0 ? new(sector, tile) : PaletteHover.None;
 
         PaletteHover Outside(int parent)
         {
-            int count = fanCount(parent), tile = TileAt(dx, dy, parent, count);
+            int tile = tileAt(parent, dx, dy);
             return new(parent, tile) { ToolGap = tile < 0 };
         }
     }
@@ -108,12 +119,18 @@ public readonly record struct PaletteArc(float CentreDegrees, float SweepDegrees
 }
 
 public enum PaletteMode { Closed, Held, Browsing }
-public enum PaletteOutcome { None, Opened, Pick, OpenCard, Stay, Cancel, Close }
+/// <summary>What a gesture did. <see cref="OpenGroup"/> (Tile: the group) and <see cref="GroupBack"/> change the band and keep the
+/// ring open for clicks.</summary>
+public enum PaletteOutcome { None, Opened, Pick, OpenCard, Stay, Cancel, Close, OpenGroup, GroupBack }
 public readonly record struct PaletteResult(PaletteOutcome Outcome, int Sector = -1, int Tile = -1);
 
 /// <summary>Hold Tab: the ring opens; release over a sector picks its hovered tile (or its first variant); a tap (released
 /// within <see cref="TapMs"/> over nothing) keeps it open for clicks; a long hold released in the middle cancels.
-/// Mirrors Kiln's own wheel (UiWheel HoldKey). Times are milliseconds from the caller's clock.</summary>
+/// Mirrors Kiln's own wheel (UiWheel HoldKey). Times are milliseconds from the caller's clock.
+/// A busy section's band (1.7.0, <see cref="RingBands"/>) shows its groups: releasing over a group or clicking it opens it
+/// (its tools take the band's place and the ring stays open for clicks); its Back tile, Esc or pad B go back to the groups.
+/// A hover's <see cref="PaletteHover.Tile"/> is a tile of the band as it shows now; a pick's
+/// <see cref="PaletteResult.Tile"/> is always the tool (an index into the job's Fan).</summary>
 public sealed class PaletteGesture
 {
     public const long TapMs = 300;
@@ -123,29 +140,63 @@ public sealed class PaletteGesture
     public int Opening { get; private set; }
     public PaletteHover Hover { get; private set; } = PaletteHover.None;
     public bool Open => Mode != PaletteMode.Closed;
+    /// <summary>The open group of <see cref="GroupSector"/>'s band, or -1 (every band shows its first level).</summary>
+    public int Group { get; private set; } = -1;
+    public int GroupSector { get; private set; } = -1;
+    /// <summary>The level section <paramref name="sector"/>'s band shows now: its open group, or -1.</summary>
+    public int BandGroup(int sector) => sector >= 0 && sector == GroupSector ? Group : -1;
 
     public PaletteResult TabDown(long now)
     {
         switch (Mode)
         {
-            case PaletteMode.Closed: Mode = PaletteMode.Held; openedAt = now; Hover = PaletteHover.None; Opening++; return new(PaletteOutcome.Opened);
+            case PaletteMode.Closed: Mode = PaletteMode.Held; openedAt = now; Hover = PaletteHover.None; CloseGroup(); Opening++; return new(PaletteOutcome.Opened);
             case PaletteMode.Browsing: Reset(); return new(PaletteOutcome.Close);
             default: return new(PaletteOutcome.None);
         }
     }
 
     /// <summary>Opens the ring for clicks (the card's tool button).</summary>
-    public void Browse() { if (Mode == PaletteMode.Closed) Opening++; Mode = PaletteMode.Browsing; Hover = PaletteHover.None; }
+    public void Browse() { if (Mode == PaletteMode.Closed) { Opening++; CloseGroup(); } Mode = PaletteMode.Browsing; Hover = PaletteHover.None; }
 
-    public void Move(PaletteHover hover) { if (Mode != PaletteMode.Closed) Hover = hover; }
+    /// <summary>The pointer moved. Pointing at another section closes the open group (that band shows its first level again);
+    /// pointing back at the group's own section keeps it, so a stick that always points at the section keeps it too.</summary>
+    public void Move(PaletteHover hover)
+    {
+        if (Mode == PaletteMode.Closed) return;
+        if (hover.Sector >= 0 && hover.Sector != GroupSector) CloseGroup();
+        Hover = hover;
+    }
+
+    /// <summary>The wheel or a shoulder button: the highlight moves <paramref name="steps"/> tiles along the pointed section's
+    /// band (around its end). False when no section is pointed at.</summary>
+    public bool Step(int steps)
+    {
+        if (Mode == PaletteMode.Closed || Hover.Sector < 0 || steps == 0) return false;
+        int sector = Hover.Sector, group = BandGroup(sector);
+        if (RingBands.Count(sector, group) == 0) return false;
+        Hover = new(sector, RingBands.Step(sector, group, Hover.ToolGap ? -1 : Hover.Tile, steps));
+        return true;
+    }
+
+    /// <summary>Esc or pad B with a group open: back to the section's groups (the ring stays open). False when no group is open.</summary>
+    public bool Back()
+    {
+        if (Mode == PaletteMode.Closed || Group < 0) return false;
+        int sector = GroupSector;
+        CloseGroup();
+        if (Hover.Sector == sector) Hover = new(sector, -1);
+        return true;
+    }
 
     public PaletteResult TabUp(long now)
     {
         if (Mode != PaletteMode.Held) return new(PaletteOutcome.None);
         if (Hover.ToolGap) { Reset(); return new(PaletteOutcome.Cancel); }
+        if (Hover.Sector >= 0 && Hover.Tile >= 0) return Activate(Hover);
         if (Hover.Sector >= 0)
         {
-            var pick = new PaletteResult(PaletteOutcome.Pick, Hover.Sector, Math.Max(0, Hover.Tile));
+            var pick = new PaletteResult(PaletteOutcome.Pick, Hover.Sector, 0);
             Reset(); return pick;
         }
         if (now - openedAt < TapMs) { Mode = PaletteMode.Browsing; return new(PaletteOutcome.Stay); }
@@ -156,8 +207,32 @@ public sealed class PaletteGesture
     public PaletteResult Click(PaletteHover at)
     {
         if (Mode == PaletteMode.Closed || at.Sector < 0 || at.ToolGap) return new(PaletteOutcome.None);
+        if (at.Tile >= 0) return Activate(at);
         Reset();
-        return at.Tile >= 0 ? new(PaletteOutcome.Pick, at.Sector, at.Tile) : new(PaletteOutcome.OpenCard, at.Sector);
+        return new(PaletteOutcome.OpenCard, at.Sector);
+    }
+
+    // A band tile chosen (released over, clicked, or A on it): a tool picks and closes; a group opens and the Back tile goes
+    // back, and both keep the ring open for clicks.
+    private PaletteResult Activate(PaletteHover at)
+    {
+        var tile = RingBands.Tile(at.Sector, BandGroup(at.Sector), at.Tile);
+        switch (tile.Kind)
+        {
+            case BandTileKind.Group:
+                Mode = PaletteMode.Browsing; GroupSector = at.Sector; Group = tile.Index; Hover = new(at.Sector, -1);
+                return new(PaletteOutcome.OpenGroup, at.Sector, tile.Index);
+            case BandTileKind.Back:
+                Mode = PaletteMode.Browsing; CloseGroup(); Hover = new(at.Sector, -1);
+                return new(PaletteOutcome.GroupBack, at.Sector);
+            case BandTileKind.Tool:
+                Reset();
+                return new(PaletteOutcome.Pick, at.Sector, tile.Index);
+            default:
+                // A tile index past the band (an older hover): the section's first tool, as a release over the section.
+                Reset();
+                return new(PaletteOutcome.Pick, at.Sector, 0);
+        }
     }
 
     public PaletteResult Escape()
@@ -166,7 +241,8 @@ public sealed class PaletteGesture
         Reset(); return new(PaletteOutcome.Cancel);
     }
 
-    private void Reset() { Mode = PaletteMode.Closed; Hover = PaletteHover.None; }
+    private void Reset() { Mode = PaletteMode.Closed; Hover = PaletteHover.None; CloseGroup(); }
+    private void CloseGroup() { Group = -1; GroupSector = -1; }
 }
 
 /// <summary>The mouse pointer as the ring may use it. Where the pointer happens to be as the ring opens is nobody's choice:
@@ -208,20 +284,21 @@ public sealed class PreviewDebounce
     public void Cancel() => Pending = false;
 }
 
-public enum PanelBack { CloseFlyout, ClosePalette, CloseMore, Disarm, DropPreview, ClosePanel }
+public enum PanelBack { CloseFlyout, ClosePalette, CloseMore, Disarm, DropPreview, ClosePanel, CloseGroup }
 
-/// <summary>Esc inside the panel steps back one level: the material picker, the ring, the More options fold, an armed
-/// tool, the preview, then the panel itself.</summary>
+/// <summary>Esc inside the panel steps back one level: the material picker, the ring's open group, the ring, the More options
+/// fold, an armed tool, the preview, then the panel itself.</summary>
 public static class PanelEscape
 {
-    public static PanelBack Step(bool flyout, bool palette, bool more, bool armed, bool preview) =>
-        flyout ? PanelBack.CloseFlyout : palette ? PanelBack.ClosePalette : more ? PanelBack.CloseMore
+    public static PanelBack Step(bool flyout, bool palette, bool more, bool armed, bool preview, bool group = false) =>
+        flyout ? PanelBack.CloseFlyout : palette && group ? PanelBack.CloseGroup : palette ? PanelBack.ClosePalette : more ? PanelBack.CloseMore
         : armed ? PanelBack.Disarm : preview ? PanelBack.DropPreview : PanelBack.ClosePanel;
 
     /// <summary>The footer's Esc button: what the next Esc does (panel-fix).</summary>
     public static string Label(PanelBack step) => step switch
     {
         PanelBack.CloseFlyout => ShaperLocale.Get("panel.footer.esc.close_picker", ShaperLocale.Key("back")),
+        PanelBack.CloseGroup => ShaperLocale.Get("panel.footer.esc.groups", ShaperLocale.Key("back")),
         PanelBack.ClosePalette => ShaperLocale.Get("panel.footer.esc.close_tools", ShaperLocale.Key("back")),
         PanelBack.CloseMore => ShaperLocale.Get("panel.footer.esc.fewer_options", ShaperLocale.Key("back")),
         PanelBack.Disarm => ShaperLocale.Get("panel.footer.esc.put_tool_away", ShaperLocale.Key("back")),
@@ -234,6 +311,7 @@ public static class PanelEscape
     public static string Done(PanelBack step, bool panelCloses = false) => step switch
     {
         PanelBack.CloseFlyout => ShaperLocale.Get("toasts.escape.picker_closed"),
+        PanelBack.CloseGroup => ShaperLocale.Get("toasts.escape.groups"),
         PanelBack.ClosePalette => panelCloses ? ShaperLocale.Get("toasts.escape.panel_closed") : ShaperLocale.Get("toasts.escape.ring_closed"),
         PanelBack.CloseMore => ShaperLocale.Get("toasts.escape.options_closed"),
         PanelBack.Disarm => ShaperLocale.Get("toasts.escape.tool_put_away"),

@@ -73,8 +73,9 @@ public sealed class PanelPaletteTests
 
     [Fact] public void Releasing_on_a_fan_tile_picks_that_variant()
     {
-        var g = new PaletteGesture(); g.TabDown(0); g.Move(new(0, 3));
-        Assert.Equal(new PaletteResult(PaletteOutcome.Pick, 0, 3), g.TabUp(900));
+        // Copy & paste: a section without groups, its band shows its tools.
+        var g = new PaletteGesture(); g.TabDown(0); g.Move(new(5, 3));
+        Assert.Equal(new PaletteResult(PaletteOutcome.Pick, 5, 3), g.TabUp(900));
     }
 
     [Fact] public void A_tap_keeps_the_palette_open_for_clicks_and_a_long_hold_released_in_the_middle_cancels()
@@ -86,7 +87,7 @@ public sealed class PanelPaletteTests
         Assert.Equal(new PaletteResult(PaletteOutcome.OpenCard, 4, -1), g.Click(new(4, -1)));
         Assert.Equal(PaletteMode.Closed, g.Mode);
 
-        g.TabDown(0); g.TabUp(10); Assert.Equal(new PaletteResult(PaletteOutcome.Pick, 1, 2), g.Click(new(1, 2)));
+        g.TabDown(0); g.TabUp(10); Assert.Equal(new PaletteResult(PaletteOutcome.Pick, 5, 2), g.Click(new(5, 2)));
         g.TabDown(0); g.TabUp(10); Assert.Equal(PaletteOutcome.None, g.Click(new(-1, -1)).Outcome);
         Assert.Equal(PaletteOutcome.Close, g.TabDown(20).Outcome);          // Tab again: back to the world
         Assert.Equal(PaletteMode.Closed, g.Mode);

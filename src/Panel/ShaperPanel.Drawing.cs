@@ -876,6 +876,14 @@ public sealed partial class ShaperPanel
             incoming.Enqueue(TabUp);
         if (!k.Down || k.Repeat || k.TextInput || !k.Captured || k.IsPad || k.IsPointer || MenuOpen()) return false;
         var action = map.PanelKey(k.Chord);
+        // The bare wheel over the open ring (not bound to a panel key): the highlight steps along the pointed section's band,
+        // down clockwise, up back; a click or Tab's release uses it (opens a group, goes back, picks a tool).
+        if (action is null && k.Mods == KeyMods.None && k.Code is 0x100 or 0x101)
+        {
+            int steps = k.Code == 0x101 ? 1 : -1;
+            incoming.Enqueue(() => { if (State.Open && PickerOpen && !MenuOpen()) StepBand(steps); });
+            return false;
+        }
         if (action is null) return false;
         incoming.Enqueue(() =>
         {

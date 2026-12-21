@@ -78,14 +78,15 @@ public sealed class RingMotionTests
     {
         var job = ShaperJobs.Ring[2];
         var m = Opened(1000, new(2, 1));
-        m.Update(1300, true, new(2, 1), true);
+        // Ground's Brushes group open: Back, Raise, Dig…; Dig (the fan's second tool) is the band's third tile.
+        m.Update(1300, true, new(2, 2), true, 0);
         var signals = new UiSignals();
         signals.Raise(UiSignal.ToolPicked, 1305, job.Fan[1].Id);
         m.Update(1316, false, PaletteHover.None, true);
         m.Chosen(signals, 1316);
-        Assert.Equal((2, 1), (m.PickSector, m.PickTile));
+        Assert.Equal((2, 2), (m.PickSector, m.PickTile));
         var f = m.Ring(1316 + RingLook.PickCloseMs / 2);
-        Assert.Equal(2, f.ChosenSector); Assert.Equal(1, f.ChosenTile);
+        Assert.Equal(2, f.ChosenSector); Assert.Equal(2, f.ChosenTile);
         Assert.True(f.Chosen >= f.Alpha, "the chosen tool outlasts the rest");
         Assert.True(f.Press > 0);
         // Sector 2 points right (0°): the drawn ring moves toward it.
@@ -241,16 +242,25 @@ public sealed class RingMotionTests
         long now = 1000;
         using var p = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => now };
         var layout = new ShaperUiLayout(1920, 1080, ShaperHints.Scale(1920, 1080));
-        var tile = PaletteGeometry.TileCentre(2, 2, ShaperJobs.Ring[2].FanCount);
+        // Ground's band shows its groups; the flick lands on the second, Area.
+        var tile = PaletteGeometry.Point(PaletteGeometry.ToolRadius, RingBands.Arc(2, -1, 1).CentreDegrees);
         Vector2 Px(float x, float y) => new(layout.CentreX + x * layout.Unit, layout.CentreY + y * layout.Unit);
         p.TabDown();
         p.RingPointerInput(1920, 1080, Px(0, 0), false);       // where the cursor rested: not a choice
         p.RingPointerInput(1920, 1080, Px(180, 0), false);     // onto Ground
-        p.RingPointerInput(1920, 1080, Px(tile.X, tile.Y), false); // straight onto its third tool
-        Assert.Equal(new PaletteHover(2, 2), p.Palette.Hover);
+        p.RingPointerInput(1920, 1080, Px(tile.X, tile.Y), false); // straight onto its second group
+        Assert.Equal(new PaletteHover(2, 1), p.Palette.Hover);
         now += 20;
         p.TabUp();
-        Assert.Equal("Smooth", p.ArmedTool?.Name);
+        Assert.True(p.PickerOpen);
+        Assert.Equal(1, p.Palette.BandGroup(2));
+        // Then its third tile (Back, Smooth, Level…) from the group's final layout too, on the band's first frame.
+        now += 400;
+        var level = PaletteGeometry.Point(PaletteGeometry.ToolRadius, RingBands.Arc(2, 1, 2).CentreDegrees);
+        p.RingPointerInput(1920, 1080, Px(level.X, level.Y), false);
+        Assert.Equal(new PaletteHover(2, 2), p.Palette.Hover);
+        p.RingPointerInput(1920, 1080, Px(level.X, level.Y), true);
+        Assert.Equal("ground.area.flatten", p.CurrentVariant?.Id);
         Assert.Equal(UiSignal.ToolPicked, p.Signals.Latest(UiSignal.ToolPicked));
     }
 }

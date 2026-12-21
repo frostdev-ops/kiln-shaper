@@ -165,15 +165,20 @@ internal static class RingTextLayout
         Math.Max(size * 1.2f, measure(text, size).Height);
 
     /// <summary>Slice <paramref name="sector"/>'s label: <paramref name="title"/> (drawn in capitals: pass it so) and
-    /// <paramref name="key"/> (its number key, empty for none).</summary>
+    /// <paramref name="key"/> (its number key, empty for none). <paramref name="twoLines"/>: a name of two or more words goes
+    /// on two lines even where one would fit (MARK AREA, set like COPY &amp; PASTE).</summary>
     public static SectorLabel Sector(int sector, string title, string key, float textScale,
-        Func<string, float, (float Width, float Height)> measure)
+        Func<string, float, (float Width, float Height)> measure, bool twoLines = false)
     {
         float ts = ShaperTextScale.Of(textScale), titleSize = SectorTitle * ts, keySize = SectorKey * ts;
         float axis = PaletteGeometry.SectorDegrees(sector);
         var arc = new PaletteArc(axis, 360f / PaletteGeometry.Sectors, PaletteGeometry.InnerRadius, PaletteGeometry.OuterRadius);
         var options = new List<string[]> { new[] { title } };
-        if (RingWords.TwoLines(title, titleSize, measure) is { } two) options.Add(two);
+        if (RingWords.TwoLines(title, titleSize, measure) is { } two)
+        {
+            if (twoLines) options.Insert(0, two);
+            else options.Add(two);
+        }
         foreach (float icon in new[] { SectorIcon, 34f, 28f, SectorIconLeast })
             foreach (var lines in options)
                 if (TryLabel(arc, axis, icon, lines, titleSize, key, keySize, 1, measure, false) is { } fit) return fit;
@@ -244,23 +249,35 @@ internal static class RingTextLayout
 
     /// <summary>The centre card: <paramref name="caption"/> (drawn in capitals: pass it so), <paramref name="title"/>,
     /// <paramref name="description"/> (<paramref name="reason"/>: a locked tool's reason, given a third line), and under them
-    /// the number key's cap (<paramref name="key"/>, empty for none) or the padlock (<paramref name="locked"/>).</summary>
+    /// the number key's cap (<paramref name="key"/>, empty for none) or the padlock (<paramref name="locked"/>).
+    /// <paramref name="shortCaption"/>: a shorter caption saying the same (a group's tools: "AREA" for "GROUND · AREA"), shown
+    /// only where the caption itself doesn't fit the disc. <paramref name="wholeDescription"/>: the description must read whole
+    /// (a Fill group's "separate tools" summary): where it doesn't fit, the key's cap gives way, then the caption, before it
+    /// is cut.</summary>
     public static CentreLayout Centre(string caption, string title, string description, string key, bool locked, bool reason,
-        float textScale, Func<string, float, (float Width, float Height)> measure)
+        float textScale, Func<string, float, (float Width, float Height)> measure, string? shortCaption = null, bool wholeDescription = false)
     {
         float ts = ShaperTextScale.Of(textScale);
         var titles = new List<string[]> { new[] { title } };
         if (RingWords.TwoLines(title, CentreTitle * ts, measure) is { } two) titles.Add(two);
         int most = reason ? 3 : 2;
-        // Whole words first: the name on one line, then two; the description in as few lines as it needs.
-        foreach (var t in titles)
-            for (int lines = 1; lines <= most; lines++)
-                if (TryCentre(caption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
-        // Then the most description lines that fit, cut with "…", then no description, then no caption. The name and the
-        // caption are never cut (the name is where a slice's or tile's cut name shows whole); only a name too long for the
-        // disc on two lines shrinks the centre.
+        var captions = caption.Length > 0 && shortCaption is { Length: > 0 } && shortCaption != caption ? new[] { caption, shortCaption } : [caption];
+        // Whole words first: the name on one line, then two; the description in as few lines as it needs (with the short
+        // caption where the caption is what doesn't fit).
+        foreach (var shownCaption in captions)
+            foreach (var t in titles)
+                for (int lines = 1; lines <= most; lines++)
+                    if (TryCentre(shownCaption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
+        if (wholeDescription && description.Trim().Length > 0)
+            foreach (var shownCaption in captions.Append(""))
+                foreach (var t in titles)
+                    for (int lines = 1; lines <= most; lines++)
+                        if (TryCentre(shownCaption, t, description, lines, "", locked, ts, 1, measure, cut: false) is { } fit) return fit;
+        // Then the most description lines that fit, cut with "…", then no description, then the short caption, then no
+        // caption. The name and the caption are never cut (the name is where a slice's or tile's cut name shows whole); only a
+        // name too long for the disc on two lines shrinks the centre.
         for (float scale = 1; scale > .05f; scale -= .05f)
-            foreach (var shownCaption in caption.Length > 0 ? new[] { caption, "" } : [""])
+            foreach (var shownCaption in caption.Length > 0 ? captions.Append("") : [""])
                 for (int lines = most; lines >= 0; lines--)
                     foreach (var t in titles)
                         if (TryCentre(shownCaption, t, description, lines, key, locked, ts, scale, measure, cut: true) is { } fit)
