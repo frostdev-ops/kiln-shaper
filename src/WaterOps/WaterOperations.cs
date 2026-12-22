@@ -511,7 +511,7 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
     private static long OpenCells(Voxel[] voxels, CellBox box, Selections.ISelection s, CancellationToken cancel)
     {
         long open = 0;
-        bool cuboid = s.CellCount == box.Count;
+        bool cuboid = s.CellCount == SafeCells.Count(box);
         int i = 0;
         for (int z = box.Z; z < box.Z + box.SizeZ; z++)
         for (int y = box.Y; y < box.Y + box.SizeY; y++)

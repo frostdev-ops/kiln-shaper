@@ -27,7 +27,8 @@ public interface IServerSchematicInbox
 }
 
 /// <summary>The default inbox: in memory, at most <see cref="MaxPerPlayer"/> schematics and <see cref="MaxBytesPerPlayer"/>
-/// bytes per player, except that one larger schematic is kept on its own. The server-wide budget
+/// bytes per player, except that one larger schematic is kept on its own. Blueprints loaded from the player's PC make room
+/// before copies that are only here. The server-wide budget
 /// (<c>schematicMemoryMiB</c>) is shared: an upload drops only that player's oldest entries, never another player's.
 /// An item that cannot fit even after dropping the uploader's older entries is refused without changing the inbox.</summary>
 public sealed class MemorySchematicInbox : IServerSchematicInbox
@@ -43,6 +44,9 @@ public sealed class MemorySchematicInbox : IServerSchematicInbox
 
     /// <summary>The longest name.</summary>
     public const int MaxName = 64;
+
+    /// <summary>How the panel's names for Blueprints it loads from the player's PC begin.</summary>
+    internal const string PersonalPrefix = "personal-";
 
     private readonly object gate = new();
     private readonly Dictionary<uint, List<Entry>> players = [];
@@ -100,7 +104,12 @@ public sealed class MemorySchematicInbox : IServerSchematicInbox
             total += validated.Length;
             // Only this player's oldest entries can make room, including for a blueprint over their usual share.
             while (list.Count > MaxPerPlayer || (list.Count > 1 &&
-                (list.Sum(e => (long)e.Bytes.Length) > MaxBytesPerPlayer || total > cap))) Drop(list, list.Count - 1);
+                (list.Sum(e => (long)e.Bytes.Length) > MaxBytesPerPlayer || total > cap)))
+            {
+                // Personal Blueprints the panel loaded go first: they are on the player's PC. The new entry stays in any case.
+                int sent = list.FindLastIndex(e => e.Name.StartsWith(PersonalPrefix, StringComparison.OrdinalIgnoreCase));
+                Drop(list, sent > 0 ? sent : list.Count - 1);
+            }
             return true;
         }
     }

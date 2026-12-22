@@ -15,7 +15,7 @@ namespace KilnShaper.Tools;
 /// <c>pos=x,y,z</c> starts at that cell instead of the feet. The panel uses it to pin a preview.
 /// It works like the kernels: one plan from the read, a preview of K3 pages from that plan, and an apply that writes it as one
 /// Kiln.Build job (one undo entry), leaving any cell that changed since the read. A typed command applies at once.
-/// It is capped at Kiln's largest read box and the player's cells at once. With a size limit it also looks through no more
+/// It has no size limit of its own, only what one array holds. With a player's size limit it looks through no more
 /// than <see cref="Selections.SelectionLimits.SizeHeadroom"/> times that limit, from the top down.</summary>
 public sealed class FillHoleOperation : ShaperOperation
 {
@@ -81,7 +81,11 @@ public sealed class FillHoleOperation : ShaperOperation
         if (FloodFill.IsAirOnly(pattern, start.ToCore()))
             return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.not_air"), out refusal);
         CellBox box;
-        try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
+        try
+        {
+            depth = start.Y - WaterOps.WaterSpans.Bottom(start.Y, depth); // the world's cells begin at 0
+            box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln();
+        }
         catch (OverflowException) { return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.past_edge"), out refusal); }
         long cells = SafeCells.Count(box);
         // s8-1218: no size limit of Shaper's own; the fill plans its whole box at once, which one array must hold (and, on

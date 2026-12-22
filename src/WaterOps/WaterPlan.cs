@@ -17,7 +17,7 @@ public static class WaterSpans
     {
         ArgumentNullException.ThrowIfNull(s);
         var b = s.Bounds;
-        if (s.CellCount == b.Count)
+        if (s.CellCount == SafeCells.Count(b))
         {
             // s8-1218: a row longer than one Kiln call takes (4,096 cells across, 4,194,304 in all) goes in pieces.
             int piece = (int)Math.Clamp(Ops.CellIo.KilnBoxCells / Math.Max(1, b.SizeY), 1, Ops.CellIo.KilnAxisCells);

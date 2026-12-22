@@ -43,6 +43,23 @@ public sealed class SharingSeamTests
         Assert.False(inbox.TryGet(Bo, "Tower", out _));
     }
 
+    // Loading Blueprints from the PC doesn't push out what "schem save" keeps here.
+    [Fact]
+    public void Blueprints_loaded_from_the_pc_make_room_before_copies_that_are_only_on_the_server()
+    {
+        var inbox = new MemorySchematicInbox(maxPerPlayer: 3);
+        Assert.True(inbox.Accept(Ada, "Tower", [1]));
+        Assert.True(inbox.Accept(Ada, "personal-1", [1]));
+        Assert.True(inbox.Accept(Ada, "personal-2", [1]));
+        Assert.True(inbox.Accept(Ada, "personal-3", [1]));
+        Assert.Equal(["personal-3", "personal-2", "Tower"], inbox.Names(Ada));
+        Assert.True(inbox.Accept(Ada, "Hall", [1]));
+        Assert.True(inbox.Accept(Ada, "Bridge", [1]));
+        Assert.Equal(["Bridge", "Hall", "Tower"], inbox.Names(Ada));
+        Assert.True(inbox.Accept(Ada, "personal-4", [1])); // the new one stays: the oldest goes
+        Assert.Equal(["personal-4", "Bridge", "Hall"], inbox.Names(Ada));
+    }
+
     [Fact]
     public void The_inbox_has_a_server_wide_budget_and_drops_only_the_uploaders_oldest()
     {

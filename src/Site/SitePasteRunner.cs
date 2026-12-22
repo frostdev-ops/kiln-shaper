@@ -216,6 +216,7 @@ internal static class SitePasteRunner
             return costRefusal;
         paymentCharged = true;
 
+        HistoryAreas.Note(ctx, evaluated.Plan.Footprint);
         SchematicSiteResult applied;
         var before = StoppedWrite.Entries(ctx);
         try

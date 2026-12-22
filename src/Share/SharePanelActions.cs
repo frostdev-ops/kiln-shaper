@@ -130,7 +130,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         Run(async cancel =>
         {
             Say(ShaperLocale.Get("share.panel.checking")); byte[] bytes = ReadPersonal(entry); ShareFiles.Validate(bytes, max);
-            string name = "personal-" + Convert.ToHexString(SHA256.HashData(bytes))[..16].ToLowerInvariant();
+            string name = MemorySchematicInbox.PersonalPrefix + Convert.ToHexString(SHA256.HashData(bytes))[..16].ToLowerInvariant();
             await UploadAsync(name, bytes, cancel).ConfigureAwait(false);
             await SendAsync("schem", new ShaperArgs().Set("action", "load").Set("name", name).Set("#0", "load").Set("#1", name), cancel).ConfigureAwait(false);
             Interlocked.Increment(ref loadsDone);

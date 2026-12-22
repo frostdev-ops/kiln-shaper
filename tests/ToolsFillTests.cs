@@ -272,6 +272,22 @@ public sealed class ToolsFillTests
         Assert.Single(world.Jobs);
     }
 
+    // The world's cells begin at 0: a depth past that only looks at what is there.
+    [Fact]
+    public async Task A_fill_near_the_bottom_of_the_world_never_looks_below_it()
+    {
+        for (int x = -8; x <= 8; x++)
+        for (int z = -8; z <= 8; z++)
+        for (int y = 0; y < 5; y++)
+            if (!(x is >= 2 and <= 3 && z is >= 0 and <= 1 && y >= 2))
+                world.Cells[new CellPos(x, y, z)] = Voxel.Of(Dirt, 255);
+        locator.Positions[Root.Value] = new WorldPosition(0.25, 2.5, 0.25); // stands on level 5
+        var r = await Fill(Root, RequestFlags.None, "7", "8", "60");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(2 * 2 * 3, world.Cells.Count(c => c.Value.Material == Sand));
+        Assert.All(world.Reads, b => Assert.True(b.Y >= 0, b.ToString()));
+    }
+
     [Fact]
     public async Task With_a_size_limit_a_hole_too_deep_to_look_through_is_refused()
     {

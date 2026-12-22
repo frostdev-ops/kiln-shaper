@@ -4,7 +4,7 @@ namespace KilnShaper.Operations;
 /// player's inbox, the server and the player's PC). Shaper's <c>schem load</c> and <c>paste</c> look in the player's
 /// <see cref="IServerSchematicInbox"/> first, then <see cref="TryLoad"/>. Until a lane swaps one in
 /// (<c>ShaperServices.Library</c>, from its server feature), <see cref="UnavailableSchematicLibrary"/> refuses everything
-/// in plain words. Tick thread.</summary>
+/// in plain words. Any thread; an implementation locks its own files.</summary>
 public interface IServerSchematicLibrary
 {
     /// <summary>Whether the library works on this server.</summary>
