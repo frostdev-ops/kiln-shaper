@@ -130,6 +130,28 @@ public sealed class LongWorkTests : IDisposable
         await Jobs[job].Run(this);
     }
 
+    [Fact]
+    public void Work_that_has_to_run_on_the_tick_never_rests()
+    {
+        // A Kiln without a task pool, or a full one: the tick does the work itself, and pauses would only make it longer.
+        long rests = -1;
+        var tick = new Thread(() =>
+        {
+            var ctx = new OperationContext(new ShaperCaller(Player, "p"), new ShaperRequest(1, "x", null, new ShaperArgs(), RequestFlags.None),
+                new PlayerShaperState(Player), new FakeWorld(), ShaperGrant.None, null, null, null, CancellationToken.None);
+            long before = CoreLongWork.Rests;
+            ctx.OffTick("x", cancel =>
+            {
+                for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < 40;) CoreLongWork.Step(cancel);
+                return 0;
+            }).GetAwaiter().GetResult();
+            rests = CoreLongWork.Rests - before;
+        });
+        tick.Start();
+        tick.Join();
+        Assert.Equal(0, rests);
+    }
+
     private Task Start(Func<LongWorkTests, Task> run)
     {
         CoreSelection.Register();

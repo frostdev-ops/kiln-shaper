@@ -228,6 +228,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         // drain-order: a drain empties the area slab by slab from the top down (DrainPlan says why and at what pace); it
         // first finds where the water starts in each column so the slabs of air above it are skipped.
         DrainPlan? drain = null;
+        (IReadOnlyList<CellBox> Columns, long All) sample = default; // where it looks for water that flowed back
         if (Drains)
         {
             drain = await WaterSpans.Over(ctx, spans, () => DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep));
@@ -238,6 +239,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
                 return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed"));
             }
             if (!drain.AnyWater) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.no_water_drained"));
+            sample = await WaterSpans.Over(ctx, spans, drain.Spread);
         }
         var pour = Drains ? null : await WaterSpans.Over(ctx, spans, () => DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep, bottomUp: true));
         var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, admin || ctx.Grant.Bases,
@@ -286,7 +288,8 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             ? ShaperLocale.In(lang, "water.drained", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back)
             : ShaperLocale.In(lang, "water.poured", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back);
         // A wide lake flows back behind the drain: about two fifths of one 200 m wide were still there (lab, 12-22).
-        if (drain is not null && await drain.Left(Services.Water.WaterIn, ctx.NextTick, ctx.Cancel) is { } left && left >= Math.Max(8, volume / 10))
+        if (drain is not null &&
+            await drain.Left(sample, Services.Water.WaterIn, ctx.NextTick, ctx.Cancel) is { } left && left >= Math.Max(8, volume / 10))
             text += " " + ShaperLocale.In(lang, "water.still_there", WaterWords.Volume(lang, left));
         if (ctx.Edit.Temporary)
             text += " " + ShaperLocale.In(lang, "water.temporary");

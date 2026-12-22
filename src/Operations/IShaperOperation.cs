@@ -321,7 +321,7 @@ public sealed class OperationContext
     /// without one) and continues on the tick with its result. The work gets the request's cancellation and may only touch
     /// what it was handed: no Kiln tick-only API, no player state.</summary>
     public Task<T> OffTick<T>(string name, Func<CancellationToken, T> work) =>
-        (Services?.Tasks ?? InlineShaperTasks.Instance).Run(name, cancel => Core.LongWork.Job(() => work(cancel)), Cancel);
+        (Services?.Tasks ?? InlineShaperTasks.Instance).Run(name, work, Cancel);
 
     /// <summary>perf-mod: how many <see cref="OffTick"/> calls may run at once (Kiln runs two tasks per mod; 1 inline).</summary>
     public int Parallelism => Services?.Tasks is { OffTick: true } tasks ? Math.Max(1, tasks.Parallelism) : 1;

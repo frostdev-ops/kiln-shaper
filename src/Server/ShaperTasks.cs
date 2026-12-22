@@ -73,7 +73,8 @@ internal sealed class KilnShaperTasks(ModContext context) : IShaperTasks
             task = context.Tasks.Run(name, k =>
             {
                 using var both = CancellationTokenSource.CreateLinkedTokenSource(k.Cancellation, cancel);
-                try { return Task.FromResult(new Result<T>(work(both.Token), null)); }
+                // Only here: work that has to run inline is on the tick, which never rests.
+                try { return Task.FromResult(new Result<T>(Core.LongWork.Job(() => work(both.Token)), null)); }
                 catch (Exception e) when (e is not OutOfMemoryException) { return Task.FromResult(new Result<T>(default!, ExceptionDispatchInfo.Capture(e))); }
             });
         }

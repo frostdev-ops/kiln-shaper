@@ -952,12 +952,13 @@ public sealed class WaterTests
         var plan = DrainPlan.Of(rows, .5, true, 64);
         var seen = new HashSet<CellBox>();
         int ticks = 0;
-        double? left = await plan.Left(b => { Assert.True(seen.Add(b)); return 2; }, () => { ticks++; return Task.CompletedTask; }, default);
+        var spread = plan.Spread();
+        double? left = await plan.Left(spread, b => { Assert.True(seen.Add(b)); return 2; }, () => { ticks++; return Task.CompletedTask; }, default);
         Assert.Equal(2 * (7 + 1 + 900 + 200), left!.Value, 6);
         Assert.All(seen, b => Assert.Contains(rows, r => b.Y == r.Y && b.SizeY == r.SizeY && b.X >= r.X && b.X < r.X + r.SizeX && b.Z >= r.Z && b.Z < r.Z + r.SizeZ));
         bool first = true;
-        Assert.NotNull(await plan.Left(_ => { bool failed = first; first = false; return failed ? null : 2; }, () => { ticks++; return Task.CompletedTask; }, default));
-        Assert.Null(await plan.Left(_ => null, () => { ticks++; return Task.CompletedTask; }, default));
+        Assert.NotNull(await plan.Left(spread, _ => { bool failed = first; first = false; return failed ? null : 2; }, () => { ticks++; return Task.CompletedTask; }, default));
+        Assert.Null(await plan.Left(spread, _ => null, () => { ticks++; return Task.CompletedTask; }, default));
         Assert.InRange(ticks, 2, 20);
     }
 
