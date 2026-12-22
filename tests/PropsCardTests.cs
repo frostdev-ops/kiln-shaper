@@ -6,7 +6,7 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>ux-library: the pictures on the Props card and the world tools' cards, and what the Props card starts with.</summary>
+/// <summary>The pictures on the Props card and the world tools' cards, and what the Props card starts with.</summary>
 public sealed class PropsCardTests
 {
     // a stand-in for the game's face: a letter is a little over half as wide as it is tall

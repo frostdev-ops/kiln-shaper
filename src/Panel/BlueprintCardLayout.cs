@@ -4,7 +4,7 @@ namespace KilnShaper.Panel;
 
 /// <summary>Blueprint geometry in screen pixels, shared by the real card and its offline picture exporter: the pictures on the
 /// left and the chosen blueprint on the right, straight on the card. The caller has already laid out the rows above; what
-/// the card has to say goes to the footer's line (ux-library), so nothing takes room from the pictures.</summary>
+/// the card has to say goes to the footer's line, so nothing takes room from the pictures.</summary>
 internal sealed class BlueprintCardLayout
 {
     /// <summary>What a region needs under its last item, in units: ImGui counts the space after an item (8 units). A region even

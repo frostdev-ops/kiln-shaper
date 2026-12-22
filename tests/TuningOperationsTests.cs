@@ -55,7 +55,7 @@ public sealed class TuningOperationsTests
         Assert.False(result.Ok); Assert.Single(writes);
     }
 
-    /// <summary>ux-library: a group's own value took two saves, the value and then the group's switch.</summary>
+    /// <summary>A group's own value took two saves, the value and then the group's switch.</summary>
     [Fact]
     public async Task One_save_gives_a_group_its_own_value_and_makes_it_use_it()
     {

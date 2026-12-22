@@ -1559,7 +1559,7 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Contains(panel.Blueprints.Items, c => c.Source == BlueprintSource.ThisPc && c.Code == code);
     }
 
-    /// <summary>ux-library: a code was fetched and then had to be found among all the others.</summary>
+    /// <summary>A code was fetched and then had to be found among all the others.</summary>
     [Fact]
     public async Task A_blueprint_fetched_by_its_code_is_chosen_and_offered_to_be_placed()
     {
@@ -1591,7 +1591,7 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Equal(ShaperPanel.BlueprintRows.None, panel.ShownBlueprintRows); // the code has done its work: more room for the pictures
     }
 
-    /// <summary>ux-library: the card opened on empty rows and an empty right half.</summary>
+    /// <summary>The card opened on empty rows and an empty right half.</summary>
     [Fact]
     public async Task The_card_opens_on_the_first_blueprint_and_keeps_saving_and_codes_behind_their_buttons()
     {
@@ -1616,9 +1616,17 @@ public sealed class BlueprintGalleryTests : IDisposable
         panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save); Assert.Equal(ShaperPanel.BlueprintRows.Save, panel.ShownBlueprintRows);
         panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code); Assert.Equal(ShaperPanel.BlueprintRows.Code, panel.ShownBlueprintRows);
         panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code); Assert.Equal(ShaperPanel.BlueprintRows.None, panel.ShownBlueprintRows);
+
+        // one button of the row is lit: "All" stayed lit beside "Save Blueprint", and the player couldn't tell where they were
+        Assert.Equal(0, panel.LitBlueprintTab);
+        panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save); Assert.Equal(-1, panel.LitBlueprintTab);
+        panel.ShowBlueprintTab(BlueprintTab.Mine); // a list is what is asked for now
+        Assert.Equal(1, panel.LitBlueprintTab); Assert.Equal(ShaperPanel.BlueprintRows.None, panel.ShownBlueprintRows);
+        panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code); Assert.Equal(-1, panel.LitBlueprintTab);
+        panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code); Assert.Equal(1, panel.LitBlueprintTab);
     }
 
-    /// <summary>ux-library: fitting a blueprint to the ground was only on the Copy card, and a blueprint already in hand kept the
+    /// <summary>Fitting a blueprint to the ground was only on the Copy card, and a blueprint already in hand kept the
     /// choice it was picked up with.</summary>
     [Fact]
     public async Task Fit_it_to_the_ground_also_counts_for_the_blueprint_already_in_hand_whose_size_is_told()

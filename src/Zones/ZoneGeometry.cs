@@ -118,6 +118,9 @@ public static class ZonesText
     /// <summary>That zone changes have no undo, in the game's language.</summary>
     public static string NoUndo => ShaperLocale.Get("zones.no_undo");
 
+    /// <summary>The same for a Flame Altar's switches.</summary>
+    public static string AltarNoUndo => ShaperLocale.Get("zones.no_undo_altar");
+
     /// <summary>How many more altars can be left out of the base count, in the game's language.</summary>
     public static string Room(int? remaining, string? reason = null) => remaining is not { } n ? ShaperLocale.Get("zones.room.unknown") :
         n == 0 && !string.IsNullOrWhiteSpace(reason) ? reason : n == 1 ? ShaperLocale.Get("zones.room.one", n) : ShaperLocale.Get("zones.room.other", n);

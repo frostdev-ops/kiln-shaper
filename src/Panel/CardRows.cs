@@ -11,7 +11,7 @@ internal interface ICardMeasure
     float Width(string words, float size, bool button);
 }
 
-/// <summary>ux-library: how the rows of the Blueprints, Props, Settings and world tools cards are laid out: a label, its choices or
+/// <summary>How the rows of the Blueprints, Props, Settings and world tools cards are laid out: a label, its choices or
 /// its number and the value on one row, and only where that doesn't fit the label on a line of its own. Pure, in UI units,
 /// for the host tests.</summary>
 internal static class CardRowRules
@@ -93,7 +93,7 @@ internal static class CardRowRules
     }
 }
 
-/// <summary>ux-library: draws the rows of <see cref="CardRowRules"/> with Kiln's own controls at a size that leaves room for the
+/// <summary>Draws the rows of <see cref="CardRowRules"/> with Kiln's own controls at a size that leaves room for the
 /// card: buttons smaller than the footer's, words as tall as the footer's line. A row is laid out once and again only when its
 /// words, its room or the look change. Render thread, inside <see cref="Begin"/>.</summary>
 internal static class CardRows
@@ -255,6 +255,14 @@ internal static class CardRows
         if (clicked < 0 || clicked == selected) return false;
         selected = clicked;
         return true;
+    }
+
+    /// <summary>The words of a row of choices, always in the same array: a steady row makes nothing.</summary>
+    public static string[] Fill<T>(ref string[]? words, IReadOnlyList<T> of, Func<T, string> word)
+    {
+        if (words is null || words.Length != of.Count) words = new string[of.Count];
+        for (int i = 0; i < words.Length; i++) words[i] = word(of[i]);
+        return words;
     }
 
     /// <summary>A number on one row: its label, −, the slider with its value, +. True when it changed.</summary>

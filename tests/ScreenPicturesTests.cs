@@ -99,6 +99,7 @@ public sealed class ScreenPicturesTests
             ("23c-zones-altars", true, s => { s.ModeOn(); s.Calm(); s.Open("zones"); s.Run(300); s.SetTab(ShaperTabs.Zones, "page", 2); }),
             ("24-tuning", true, s => { s.ModeOn(); s.Calm(); s.Open("tuning"); }),
             ("25-save-blueprint", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save)); }),
+            ("25c-save-replace", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => { p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save); p.BlueprintSaveName = p.Blueprints.Items[0].Name; p.PressSaveBlueprint(); }); }),
             ("25b-blueprint-code", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code)); }),
             ("12b-copy-save", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); s.Run(300); s.Set("blueprintSaveOpen", true); }),
             ("26c-side-raise", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.add"); }),

@@ -8,6 +8,9 @@ namespace KilnShaper.Panel;
 /// model, but must not retain this per-frame object or call UiDraw outside Build.</summary>
 public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func<PanelDraft, bool> Preview, Action Drop)
 {
+    /// <summary>The card's fixed foot: the page's main buttons go there, not into the body, where they could scroll out of view.</summary>
+    internal PageFoot Foot { get; init; } = new();
+
     /// <summary>The shared card navigation uses native game buttons: the same spacing, hover, keyboard/controller focus,
     /// selected and disabled states as the tab contents. Button rows wrap instead of squeezing their labels.</summary>
     internal static string? Navigation(UiDraw ui, UiKit kit, string? current, Protocol.ShaperGrant grant, bool compact = false)

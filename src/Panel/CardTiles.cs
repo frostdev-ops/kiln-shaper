@@ -3,7 +3,7 @@ using KilnShaper.Client;
 
 namespace KilnShaper.Panel;
 
-/// <summary>ux-library: pictures with their names under them, evenly over the card's width. Pure, in UI units, for the host
+/// <summary>Pictures with their names under them, evenly over the card's width. Pure, in UI units, for the host
 /// tests. A bigger Text size gets wider places, fewer in a row, before a name gets smaller.</summary>
 internal readonly record struct CardTileGrid(int Columns, float Side, float Place, float NameHeight, float Row)
 {

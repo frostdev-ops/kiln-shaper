@@ -6,13 +6,14 @@ namespace KilnShaper.Panel;
 
 /// <summary>One Save Blueprint control shared by Copy & Paste and Blueprints. The share bridge owns the IO and reports
 /// completion back to the panel tick; drawing never writes files or sends a world edit.
-/// <para>ux-library: the name starts as the next free one, and a name that is taken asks first: the button then reads
-/// "Replace my_build", and only a second press saves over it.</para></summary>
+/// <para>The name starts as the next free one, and a name that is taken asks first: the button then reads "Replace my_build", and
+/// only a second press saves over it.</para></summary>
 public sealed partial class ShaperPanel
 {
     private string blueprintSaveName = "my_build", blueprintSaveBase = "my_build";
     private bool blueprintSaveTyped, blueprintSaveOpen, blueprintSaveTerrain = true, blueprintSaveProps = true;
     private string? blueprintSaveAsks, blueprintJustSaved;
+    private long blueprintSaveAskedAt;
     private int blueprintNames, blueprintNamesFor = -1; // counts the lists read, and the count the suggested name is for
     private SelectionWire? blueprintSaveCopyOver;
     private Task? blueprintSaveTask;
@@ -21,7 +22,7 @@ public sealed partial class ShaperPanel
     internal string BlueprintSaveName
     {
         get { lock (gate) { SuggestSaveName(); return blueprintSaveName; } }
-        set { lock (gate) { blueprintSaveName = value; blueprintSaveTyped = true; blueprintSaveAsks = null; } }
+        set { lock (gate) { blueprintSaveName = value; blueprintSaveTyped = true; ForgetSaveAsk(); } }
     }
 
     /// <summary>The taken name the next press replaces; null while a press only saves under a free one.</summary>
@@ -33,16 +34,18 @@ public sealed partial class ShaperPanel
 
     internal void SaveFromCopy(bool copy)
     {
-        lock (gate) { blueprintSaveCopyOver = copy ? session.Selection.Selection : null; blueprintSaveAsks = null; }
+        lock (gate) { blueprintSaveCopyOver = copy ? session.Selection.Selection : null; ForgetSaveAsk(); }
     }
 
-    /// <summary>The Save button: saves under a free name; a taken one only asks, and the press after that replaces it.</summary>
+    /// <summary>The Save button: saves under a free name; a taken one only asks, and the press after that replaces it. The second half
+    /// of a double click is no such press: the button said "Save" when it began.</summary>
     internal bool PressSaveBlueprint()
     {
         lock (gate)
         {
-            string plain = ShareServerLibrary.PlainName(BlueprintSaveName);
-            return SaveBlueprint(blueprintSaveName, SavesMarkedArea, blueprintSaveTerrain, blueprintSaveProps, replace: blueprintSaveAsks is { } asked && asked == plain);
+            bool replace = blueprintSaveAsks is { } asked && asked == BlueprintNames.Plain(BlueprintSaveName);
+            if (replace && Clock() - blueprintSaveAskedAt < SeenMs) return false;
+            return SaveBlueprint(blueprintSaveName, SavesMarkedArea, blueprintSaveTerrain, blueprintSaveProps, replace);
         }
     }
 
@@ -50,7 +53,7 @@ public sealed partial class ShaperPanel
     {
         if (ActiveSchematicActions is not { CanSave: true } actions)
         { Message = ShaperLocale.Get("panel.save.unavailable"); return false; }
-        string plain = ShareServerLibrary.PlainName(name);
+        string plain = BlueprintNames.Plain(name);
         if (!ShareServerLibrary.SafeName(plain))
         { Message = ShaperLocale.Get("panel.save.bad_name"); return false; }
         if (fromSelection && session.Selection.Selection is null)
@@ -63,7 +66,7 @@ public sealed partial class ShaperPanel
         if (actions is SharePanelActions share)
         {
             blueprintSaveTask = share.Completion;
-            _ = RefreshSavedBlueprint(share.Completion, actions);
+            _ = RefreshSavedBlueprint(share.Completion, actions, plain);
         }
         blueprintStatus = ShaperLocale.Get("panel.save.saving");
         return true;
@@ -71,8 +74,18 @@ public sealed partial class ShaperPanel
 
     private void AskToReplace(string plain)
     {
-        blueprintSaveAsks = plain;
+        blueprintSaveAsks = plain; blueprintSaveAskedAt = Clock();
         Message = blueprintStatus = ShaperLocale.Get("panel.save.taken", plain);
+    }
+
+    /// <summary>The question goes with what it was about: another name, another area, the card's rows closed. "castle already exists"
+    /// would be read as an answer to the next name.</summary>
+    private void ForgetSaveAsk()
+    {
+        if (blueprintSaveAsks is null) return;
+        blueprintSaveAsks = null;
+        if (Message == blueprintStatus) Message = "";
+        blueprintStatus = "";
     }
 
     /// <summary>A Blueprint of this name is on this PC, or among the player's copies on the server: a save would replace both.</summary>
@@ -81,9 +94,9 @@ public sealed partial class ShaperPanel
         if (plain == blueprintJustSaved) return true; // on the server now, and the list of this PC may still be read
         if (library is { } lib)
             foreach (var entry in lib.Entries)
-                if (ShareServerLibrary.PlainName(Path.GetFileNameWithoutExtension(entry.Path)) == plain) return true;
+                if (Path.GetFileNameWithoutExtension(entry.Path).Equals(plain, StringComparison.OrdinalIgnoreCase)) return true;
         foreach (var row in copyRows)
-            if (ShareServerLibrary.PlainName(row.Name) == plain) return true;
+            if (BlueprintNames.Plain(row.Name) == plain) return true;
         return false;
     }
 
@@ -99,19 +112,25 @@ public sealed partial class ShaperPanel
         blueprintSaveName = BlueprintNames.Next(blueprintSaveBase, BlueprintNameTaken);
     }
 
-    private async Task RefreshSavedBlueprint(Task task, ISchematicPanelActions actions)
+    /// <param name="plain">The name that is being saved: the player may type another one meanwhile, and that one stays.</param>
+    private async Task RefreshSavedBlueprint(Task task, ISchematicPanelActions actions, string plain)
     {
         await task.ConfigureAwait(false);
         incoming.Enqueue(() =>
         {
             if (disposed) return;
             blueprintStatus = actions.Status; blueprintSaveTask = null;
-            if (actions is SharePanelActions { TakenName: { } taken }) AskToReplace(taken);
+            bool same = BlueprintNames.Plain(blueprintSaveName) == plain;
+            if (actions is SharePanelActions { TakenName: { } taken })
+            {
+                if (same) AskToReplace(taken);
+                else blueprintStatus = "";
+            }
             else if (actions is SharePanelActions { SavedName: { } saved })
             {
                 // the next one: "castle" was saved, so "castle_2" is suggested
                 blueprintJustSaved = blueprintSaveBase = saved;
-                blueprintSaveTyped = false;
+                if (same) blueprintSaveTyped = false;
                 blueprintNames++;
                 Message = blueprintStatus = ShaperLocale.Get("panel.save.saved", saved);
             }
@@ -137,6 +156,7 @@ public sealed partial class ShaperPanel
         if (open)
         {
             blueprintSaveOpen = !blueprintSaveOpen;
+            ForgetSaveAsk();
             if (blueprintSaveOpen) RefreshOwnBlueprints(); // the names that are taken
         }
         if (!blueprintSaveOpen || actions is null) return;
@@ -147,18 +167,22 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>The name and its button, what to save, and what goes with it.</summary>
-    private void DrawSaveRows(UiDraw ui, UiKit k, ISchematicPanelActions actions)
+    /// <param name="foot">Where the button goes on a page of its own; null: beside the name.</param>
+    private void DrawSaveRows(UiDraw ui, UiKit k, ISchematicPanelActions actions, PageFoot? foot = null)
     {
         SuggestSaveName();
         string called = ShaperLocale.Get("panel.save.name"), source = ShaperLocale.Get("panel.save.source");
         float column = CardRows.Column(k, "blueprint.save.column", [called, source]);
-        string save = blueprintSaveAsks is { } asks ? SaveReplaceLabel(asks) : ChipLabel(ShaperLocale.Get("panel.blueprints.actions.save_to_pc"), "blueprint.save.pc");
+        var (save, shorter) = blueprintSaveAsks is { } asks ? SaveReplaceLabel(asks) : (ChipLabel(ShaperLocale.Get("panel.blueprints.actions.save_to_pc"), "blueprint.save.pc"), null);
         CardRows.Label(ui, k, called, over: false, column, field: true);
-        float room = CardRows.Room(ui, k), button = CardRows.ButtonUnits(k, save);
-        if (ui.TextBox("##blueprint.save.name", ref blueprintSaveName, "my_build", maxBytes: 64,
-                new() { Width = room - button - CardRowRules.GapUnits >= 150 ? Math.Min(320, room - button - CardRowRules.GapUnits - 2) : room }))
-        { blueprintSaveTyped = true; blueprintSaveAsks = null; }
-        if (CardRows.Button(ui, k, save, blueprintSaveAsks is null ? UiButtonKind.Primary : UiButtonKind.Destructive, disabled: BridgeBusy(actions), beside: true))
+        float room = CardRows.Room(ui, k);
+        if (foot is null && shorter is not null && CardRows.ButtonUnits(k, save) > room) save = shorter; // a very long name
+        float left = foot is null ? room - CardRows.ButtonUnits(k, save) - CardRowRules.GapUnits - 2 : room;
+        if (ui.TextBox("##blueprint.save.name", ref blueprintSaveName, "my_build", maxBytes: 64, new() { Width = left >= 150 ? Math.Min(320, left) : room }))
+        { blueprintSaveTyped = true; ForgetSaveAsk(); }
+        var kind = blueprintSaveAsks is null ? UiButtonKind.Primary : UiButtonKind.Destructive;
+        if (foot is null ? CardRows.Button(ui, k, save, kind, disabled: BridgeBusy(actions), beside: true)
+            : foot.Press(save, BridgeBusy(actions) ? actions.Status : null, kind, shorter))
             PressSaveBlueprint();
         bool marked = session.Selection.Selection is not null;
         int picked = CardRows.Choice(ui, k, "blueprint.save.source", source, [ShaperLocale.Get("panel.save.from_area"), ShaperLocale.Get("panel.save.from_clipboard")],
@@ -166,14 +190,14 @@ public sealed partial class ShaperPanel
         if (picked >= 0) SaveFromCopy(picked == 1);
         if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.save.include_terrain"), "blueprint.save.terrain"), ref blueprintSaveTerrain)
             | CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.save.include_props"), "blueprint.save.props"), ref blueprintSaveProps, beside: true))
-            blueprintSaveAsks = null;
+            ForgetSaveAsk();
     }
 
-    private (string Name, int Words, string Label)? saveReplaceLabel;
-    private string SaveReplaceLabel(string name)
+    private (string Name, int Words, string Label, string? Short)? saveReplaceLabel;
+    private (string Label, string? Short) SaveReplaceLabel(string name)
     {
         if (saveReplaceLabel is not { } kept || kept.Name != name || kept.Words != footerWords)
-            saveReplaceLabel = kept = (name, footerWords, ShaperLocale.Get("panel.save.replace", name) + "##blueprint.save.pc");
-        return kept.Label;
+            saveReplaceLabel = kept = (name, footerWords, ShaperLocale.Get("panel.save.replace", name) + "##blueprint.save.pc", ShaperLocale.Get("panel.save.replace_short") + "##blueprint.save.pc");
+        return (kept.Label, kept.Short);
     }
 }

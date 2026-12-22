@@ -10,7 +10,7 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>ux-library: a save never replaces another Blueprint unless the player said so, and the card says what it takes.</summary>
+/// <summary>A save never replaces another Blueprint unless the player said so, and the card says what it takes.</summary>
 public sealed class SaveBlueprintTests : IDisposable
 {
     private readonly string root = Path.Combine(AppContext.BaseDirectory, "save-names-" + Guid.NewGuid().ToString("N"));
@@ -102,7 +102,8 @@ public sealed class SaveBlueprintTests : IDisposable
         byte[] old = ShareTests.FileBytes(8), made = ShareTests.FileBytes(9);
         SharePersonalFiles.Save(root, "castle", old, default);
         var session = new PanelSessionTests.Session(); using var actions = Actions(session);
-        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        long now = 1000;
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions, Clock = () => now };
         panel.BlueprintSaveName = "Castle";
         Assert.False(panel.PressSaveBlueprint());
         Assert.Equal("castle", panel.BlueprintSaveAsks);
@@ -110,7 +111,11 @@ public sealed class SaveBlueprintTests : IDisposable
         Assert.Contains("castle", panel.BlueprintStatus);
 
         panel.BlueprintSaveName = "castle2"; Assert.Null(panel.BlueprintSaveAsks); // another name: nothing to replace
+        Assert.Equal("", panel.BlueprintStatus);
         panel.BlueprintSaveName = "Castle"; Assert.False(panel.PressSaveBlueprint());
+        Assert.False(panel.PressSaveBlueprint()); // the second half of a double click on Save is no "Replace castle"
+        Assert.Equal("castle", panel.BlueprintSaveAsks); Assert.Empty(session.Sent);
+        now += ShaperPanel.SeenMs;
         Assert.True(panel.PressSaveBlueprint());
         await Serve(actions, session, made, "castle");
         Assert.Equal(made, File.ReadAllBytes(Path.Combine(root, "castle.kschem")));
@@ -121,7 +126,8 @@ public sealed class SaveBlueprintTests : IDisposable
     public async Task A_copy_only_the_server_still_has_asks_too_and_nothing_is_sent_to_save()
     {
         var session = new PanelSessionTests.Session(); using var actions = Actions(session);
-        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        long now = 1000;
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions, Clock = () => now };
         panel.BlueprintSaveName = "castle";
         Assert.True(panel.PressSaveBlueprint()); // the panel hasn't read the server's list yet
         await Serve(actions, session, ShareTests.FileBytes(8), "Castle");
@@ -129,9 +135,47 @@ public sealed class SaveBlueprintTests : IDisposable
         Assert.Equal("castle", actions.TakenName); Assert.Null(actions.SavedName);
         await TickUntil(panel, () => panel.BlueprintSaveAsks is not null);
         Assert.Equal("castle", panel.BlueprintSaveAsks);
+        now += ShaperPanel.SeenMs;
         Assert.True(panel.PressSaveBlueprint());
         await Serve(actions, session, ShareTests.FileBytes(8), "Castle");
         Assert.True(File.Exists(Path.Combine(root, "castle.kschem")));
+    }
+
+    /// <summary>The server reads "_" as a space and drops spaces at the ends: "_castle" was sent as a new name and replaced
+    /// "castle" without a word.</summary>
+    [Theory]
+    [InlineData("_castle", "Castle")]
+    [InlineData("my__ build ", "my build")]
+    [InlineData("MY BUILD_", "my build")]
+    public async Task A_name_the_server_reads_as_a_taken_one_asks_too(string typed, string there)
+    {
+        var session = new PanelSessionTests.Session(); using var actions = Actions(session);
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.BlueprintSaveName = typed;
+        Assert.True(panel.PressSaveBlueprint());
+        await Serve(actions, session, ShareTests.FileBytes(8), there);
+        Assert.DoesNotContain(session.Sent, s => s.Op == "schem");
+        await TickUntil(panel, () => panel.BlueprintSaveAsks is not null);
+        Assert.Equal(there.ToLowerInvariant().Replace(' ', '_'), panel.BlueprintSaveAsks);
+    }
+
+    [Fact]
+    public async Task A_name_typed_while_the_last_one_is_saved_stays_and_is_never_asked_about()
+    {
+        var session = new PanelSessionTests.Session(); using var actions = Actions(session);
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.BlueprintSaveName = "castle"; Assert.True(panel.PressSaveBlueprint());
+        panel.BlueprintSaveName = "tower";
+        await Serve(actions, session, ShareTests.FileBytes(8));
+        await TickUntil(panel, () => panel.BlueprintStatus.Contains("castle", StringComparison.Ordinal));
+        Assert.Equal("tower", panel.BlueprintSaveName);
+
+        panel.BlueprintSaveName = "keep"; Assert.True(panel.PressSaveBlueprint());
+        panel.BlueprintSaveName = "tower";
+        await Serve(actions, session, ShareTests.FileBytes(8), "Keep");
+        Assert.Equal("keep", actions.TakenName);
+        await TickUntil(panel, () => panel.BlueprintStatus.Length == 0);
+        Assert.Null(panel.BlueprintSaveAsks);
     }
 
     [Fact]
