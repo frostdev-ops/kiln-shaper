@@ -26,7 +26,7 @@ public sealed class SitePlacementTests
     private static readonly EntityId Player1 = new(5);
     private static readonly EntityId Player2 = new(6);
 
-    private sealed class SiteFixture
+    internal sealed class SiteFixture
     {
         public SitePropsBackendFake Props { get; } = new();
         public FakeSiteWorld World { get; }

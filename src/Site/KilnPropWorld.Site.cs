@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Numerics;
 using Kiln;
 using KilnShaper.Site;
 
@@ -14,6 +16,24 @@ internal sealed partial class KilnPropWorld : ISitePropBoundsProvider
             return Build.PropColliderBounds(entity)?.Collider;
         }
         catch (Exception e) when (e is KilnUnavailableException or BuildException)
+        {
+            return null;
+        }
+    }
+
+    // The box the game's own build cursor tests for the item that places this object.
+    public (Vector3 Min, Vector3 Max)? MeasureTemplate(PropTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        if (template.ItemId == 0 || !Build.Available || !Build.PlacementAvailable) return null;
+        try
+        {
+            var at = Build.CheckPlacement("0x" + template.ItemId.ToString("x8", CultureInfo.InvariantCulture), default, Quaternion.Identity);
+            var min = new Vector3((float)at.BoundsMin.X, (float)at.BoundsMin.Y, (float)at.BoundsMin.Z);
+            var max = new Vector3((float)at.BoundsMax.X, (float)at.BoundsMax.Y, (float)at.BoundsMax.Z);
+            return (max - min).LengthSquared() > 1e-6f ? (min, max) : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or BuildException or ArgumentException or KeyNotFoundException or InvalidOperationException)
         {
             return null;
         }

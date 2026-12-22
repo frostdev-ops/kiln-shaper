@@ -323,7 +323,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             file = BuildSchematicBytes(clipboard, name, ctx.Caller.Name, ctx.World.CellSize, offset);
             if (SiteArgs.IsSiteMode(ctx.Args, clipboard))
             {
-                var (siteToSave, _) = SitePasteRunner.ResolveEffectiveSite(ctx, clipboard, includeTerrain: true);
+                var (siteToSave, _) = SitePasteRunner.ResolveEffectiveSite(ctx.Args, clipboard, includeTerrain: true);
                 file = SchematicSitePackage.Write(file, siteToSave, clipboard.Included);
             }
         }

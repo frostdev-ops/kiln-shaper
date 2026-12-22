@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using Kiln;
 using KilnShaper.Adapters;
@@ -21,6 +24,7 @@ namespace KilnShaper.Site;
 internal static class SitePasteRunner
 {
     private const string SavedKey = "m34.site.preview";
+    private const string RefusedKey = "m34.site.refused";
     private const string PolicyId = "kiln-shaper.site/v1";
     private const int MaxWireMarkers = 48;
     private const int MaxWireMarkersChars = 3200;
@@ -34,7 +38,7 @@ internal static class SitePasteRunner
         string Selection,
         long Expires,
         long SourceRevision,
-        string PlanId,
+        string Fingerprint,
         CellBox Footprint,
         CellBox Bounds,
         int WritesCount);
@@ -144,9 +148,8 @@ internal static class SitePasteRunner
             }
         }
 
-        var (effectiveSite, includedMask) = ResolveEffectiveSite(ctx, clipboard, includeTerrain);
-        var schematic = BuildKilnSchematic(clipboard, ctx.World.CellSize, includeProps);
-        var propBounds = BuildPropBounds(clipboard, ctx.World.CellSize, includeProps);
+        var prepared = await PrepareAsync(ctx, clipboard, includeTerrain, includeProps, props);
+        var (effectiveSite, schematic) = (prepared.Site, prepared.Schematic);
 
         // Compute anchor offset so Box.Min always lands at 'at' for all quarter turns 0..3.
         var turnOffset = turns switch
@@ -161,15 +164,15 @@ internal static class SitePasteRunner
         bool paymentCharged = false;
         var options = new SchematicSiteOptions
         {
-            Included = includedMask,
-            Clearance = effectiveSite.Clearance.ToArray(),
-            Supports = effectiveSite.Supports.ToArray(),
+            Included = prepared.Included,
+            Clearance = prepared.Clearance,
+            Supports = prepared.Supports,
             MaxDepth = effectiveSite.MaxDepth,
             SupportMaterial = effectiveSite.SupportMaterial,
             Rotation = turns,
             Offset = turnOffset,
             Props = includeProps && schematic.Props.Count > 0,
-            PropBounds = propBounds,
+            PropBounds = prepared.PropBounds,
             MaxWrites = ctx.Grant.MaxCells > 0 ? (int)Math.Min(int.MaxValue, ctx.Grant.MaxCells) : int.MaxValue,
             MaxProps = PropLimits.MaxPerEdit(ctx) is > 0 and var maxProps ? maxProps : int.MaxValue,
             ReplaceBuildings = effectiveSite.ReplaceBuildings,
@@ -179,20 +182,30 @@ internal static class SitePasteRunner
             Authorize = plan => AuthorizePlan(ctx, plan, props, authDiagnostics, checkStock: !paymentCharged),
         };
 
-        var evaluated = await siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel);
+        // A preview is planned off the tick, up to three times a second while the player aims. Applying, and a preview that
+        // plan can't answer for sure, asks Kiln.Build.
+        ShaperSitePlan? evaluated = null;
+        InTheWay? inTheWay = null;
+        if (ctx.PreviewOnly) (evaluated, inTheWay) = await PlanPreviewAsync(ctx, siteWorld, schematic, at, options, props);
         ctx.Cancel.ThrowIfCancellationRequested();
+        evaluated ??= await siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel);
+        ctx.Cancel.ThrowIfCancellationRequested();
+        evaluated = InPlayersWords(ctx, evaluated, props, effectiveSite.MaxDepth, prepared.Unmeasured);
 
         var materialCounts = MaterialCountsOf(evaluated.Plan);
         var costEval = MaterialCostGate.Evaluate(ctx, materialCounts, evaluated.Plan.Footprint);
 
         if (ctx.PreviewOnly)
-            return await BuildPreviewOutcomeAsync(ctx, opId, evaluated, effectiveSite.MaxDepth, materialCounts, costEval, props, authDiagnostics, sourceRevision, propNote);
+        {
+            inTheWay ??= await FindInTheWayAsync(ctx, evaluated.Plan, props);
+            return await BuildPreviewOutcomeAsync(ctx, opId, evaluated, effectiveSite.MaxDepth, materialCounts, costEval, props, inTheWay, authDiagnostics, sourceRevision, propNote);
+        }
 
         // Apply path: fail closed on any conflict, stale preview Plan.Id mismatch, or survival cost failure.
         if (!evaluated.Ok)
             return RefusalFromConflict(ctx, evaluated.AllConflicts[0], authDiagnostics);
 
-        if (confirmed is not null && !string.Equals(evaluated.Plan.Id, confirmed.PlanId, StringComparison.Ordinal))
+        if (confirmed is not null && await ctx.OffTick("shaper.site.compare", _ => Fingerprint(evaluated.Plan)) != confirmed.Fingerprint)
             return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(ctx.Language, "site.errors.preview_stale"));
 
         if (evaluated.Plan.Writes.Count == 0 && evaluated.Plan.Props.Count == 0)
@@ -204,9 +217,15 @@ internal static class SitePasteRunner
         paymentCharged = true;
 
         SchematicSiteResult applied;
+        var before = StoppedWrite.Entries(ctx);
         try
         {
             applied = await siteWorld.ApplySiteAsync(evaluated, ctx.Cancel);
+        }
+        catch (Exception e) when (StoppedWrite.Is(e))
+        {
+            RecordKeptArea(ctx, evaluated.Plan);
+            return await StoppedWrite.OutcomeAsync(ctx, e, before, payment!, tracker: null, objects: 0);
         }
         catch
         {
@@ -262,7 +281,7 @@ internal static class SitePasteRunner
             if (applied.Applied.Count > 0 || applied.Unverified.Count > 0)
                 RecordKeptArea(ctx, evaluated.Plan);
             var code = RefusalCodeFor(applied.Conflict?.Code, authDiagnostics);
-            string reason = FormatApplyFailure(ctx, applied) + refundNote;
+            string reason = FormatApplyFailure(ctx, applied, applied.Conflict is { } why ? Words(ctx, evaluated.Plan, why, props, effectiveSite.MaxDepth, prepared.Unmeasured) : null) + refundNote;
             ShaperArgs? partialData = applied.JournalId != 0 || applied.Applied.Count > 0 || applied.Props.Count > 0 || applied.Unverified.Count > 0
                 ? new ShaperArgs()
                     .Set(SiteArgs.ResultMode, 1)
@@ -300,7 +319,247 @@ internal static class SitePasteRunner
         services.Kept.Record(box, ctx.Caller.SteamId, baseAreas);
     }
 
-    internal static (ClipboardSite Site, bool[] Included) ResolveEffectiveSite(OperationContext ctx, CellClipboard clipboard, bool includeTerrain)
+    /// <summary>What a clipboard and the site options make, the same wherever it is aimed: the site, its masks and Kiln's
+    /// schematic.</summary>
+    private sealed record Prepared(string Options, ClipboardSite Site, bool[] Included, bool[] Clearance, bool[] Supports,
+        Schematic Schematic, WorldAabb[]? PropBounds)
+    {
+        /// <summary>The name of an object whose room isn't known (then <see cref="PropBounds"/> is null).</summary>
+        public string? Unmeasured { get; init; }
+        public long Used { get; set; } = Environment.TickCount64;
+    }
+
+    // The last one per clipboard (clipboards never change), gone with it.
+    private static readonly ConditionalWeakTable<CellClipboard, Prepared> PreparedSites = new();
+    private static readonly string[] SiteOptionKeys = [SiteArgs.Clear, SiteArgs.Support, SiteArgs.Drop, SiteArgs.Material, SiteArgs.ReplaceBuildings];
+
+    /// <summary>Lets go of what no site used since <paramref name="since"/> (a clipboard can stay for hours).</summary>
+    internal static void ForgetIdle(long since)
+    {
+        foreach (var (clipboard, prepared) in PreparedSites)
+            if (prepared.Used < since) PreparedSites.Remove(clipboard);
+    }
+
+    private static async Task<Prepared> PrepareAsync(OperationContext ctx, CellClipboard clipboard, bool includeTerrain, bool includeProps,
+        IPropWorld props)
+    {
+        double cellSize = ctx.World.CellSize;
+        var args = ctx.Args;
+        string key = string.Join('\n', SiteOptionKeys.Select(k => args.Get(k) ?? "\0")
+            .Append($"{includeTerrain} {includeProps} {cellSize.ToString("R", CultureInfo.InvariantCulture)}"));
+        if (PreparedSites.TryGetValue(clipboard, out var known) && known.Options == key)
+        {
+            known.Used = Environment.TickCount64;
+            return known;
+        }
+        // A copy brings the bodies measured in the world. A blueprint from a file, or a mirrored copy, has none: the server's own
+        // game data says how much room each kind of object takes.
+        var rooms = new Dictionary<Guid, (Vector3 Min, Vector3 Max)>();
+        string? unmeasured = null;
+        if (includeProps && clipboard.Props.Length > 0 && clipboard.PropBounds?.Count != clipboard.Props.Length)
+        {
+            var provider = props as ISitePropBoundsProvider;
+            var pace = new CellIo.Pacer(ctx, CellIo.ObjectsPerTick(ctx));
+            foreach (var id in clipboard.Props.ToArray().Select(p => p.Template).Distinct())
+            {
+                await pace.Step();
+                var template = props.Catalogue.ResolveObject(id);
+                if (template is not null && provider?.MeasureTemplate(template) is { } room) { rooms[id] = room; continue; }
+                unmeasured = template?.DisplayName ?? "";
+                break;
+            }
+        }
+        var made = await ctx.OffTick("shaper.site.prepare", _ =>
+        {
+            var (site, included) = ResolveEffectiveSite(args, clipboard, includeTerrain);
+            return new Prepared(key, site, included, site.Clearance.ToArray(), site.Supports.ToArray(),
+                BuildKilnSchematic(clipboard, cellSize, includeProps), BuildPropBounds(clipboard, cellSize, includeProps, rooms)) { Unmeasured = unmeasured };
+        });
+        // Without every object's room (the game's data may still be loading) it is asked again next time.
+        if (unmeasured is null) PreparedSites.AddOrUpdate(clipboard, made);
+        return made;
+    }
+
+    /// <summary>Objects standing where the site goes. <paramref name="Certain"/> false: an object's body isn't known, so only
+    /// Kiln.Build's own check may call the site clear.</summary>
+    private sealed record InTheWay(IReadOnlyList<(PlacedProp Prop, CellPos Cell)> Objects, bool Certain);
+
+    /// <summary>A preview's plan, made off the tick from a copy of the cells, with the checks a server plan adds; null when
+    /// only <see cref="IShaperSiteWorld.PlanSiteAsync"/> can answer (part of the area isn't loaded, a zone or a protected place
+    /// may be in reach, an object's body isn't known). Applying always asks Kiln.Build again.</summary>
+    private static async Task<(ShaperSitePlan? Plan, InTheWay? InTheWay)> PlanPreviewAsync(OperationContext ctx, IShaperSiteWorld siteWorld,
+        Schematic schematic, CellPos at, SchematicSiteOptions options, IPropWorld props)
+    {
+        if (props is not ISitePropBoundsProvider || siteWorld.SiteGrid is not { } grid ||
+            siteWorld.SiteReach(schematic, at, options) is not { IsEmpty: false } reach) return default;
+        Voxel[] cells;
+        try { cells = await CellIo.ReadAsync(ctx, reach); }
+        catch (Exception e) when (e is TimeoutException or BuildException or ArgumentException) { return default; }
+        if (cells.LongLength != reach.Count) return default;
+        // The world's height isn't in the grid; cells above it can't be read, which ended this above.
+        var plan = await ctx.OffTick("shaper.site.plan", _ => SchematicSitePlan.Create(schematic, at, options, grid, int.MaxValue,
+            p => reach.Contains(p) ? cells[reach.Index(p.X - reach.X, p.Y - reach.Y, p.Z - reach.Z)] : null));
+        ctx.Cancel.ThrowIfCancellationRequested();
+        if (!plan.Ok) return plan.Conflicts.Any(c => c.Code is "Unloaded" or "Grid") ? default : (new(plan, [], ServerBound: false), null);
+        if (options.Authorize?.Invoke(plan) is { } denied) return (new(plan, [new("Denied", denied)], ServerBound: false), null);
+        if (!siteWorld.SiteLooksClear(plan) || ctx.Services is { Settings.HistoryCells: var kept } && kept < plan.Bounds.Count) return default;
+        var inTheWay = await FindInTheWayAsync(ctx, plan, props);
+        if (!inTheWay.Certain) return (null, inTheWay);
+        return inTheWay.Objects.Count == 0
+            ? (new(plan, [], ServerBound: true), inTheWay)
+            : (new(plan, [.. inTheWay.Objects.Take(1).Select(o => new SiteConflict("Occupied", ObjectAt(ctx, props, o.Prop, o.Cell), o.Cell, o.Prop.Entity))], ServerBound: false), inTheWay);
+    }
+
+    /// <summary>The plan with every conflict said to the player: Kiln.Build's reasons are English notes for developers.</summary>
+    private static ShaperSitePlan InPlayersWords(OperationContext ctx, ShaperSitePlan evaluated, IPropWorld props, int maxDepth, string? unmeasured) =>
+        evaluated.AllConflicts.Count == 0 ? evaluated
+            : evaluated with { Said = evaluated.AllConflicts.Select(c => c with { Reason = Words(ctx, evaluated.Plan, c, props, maxDepth, unmeasured) }).ToArray() };
+
+    private static string Words(OperationContext ctx, SchematicSitePlan plan, SiteConflict conflict, IPropWorld props, int maxDepth, string? unmeasured)
+    {
+        string Say(string key, params object?[] values) => ShaperLocale.In(ctx.Language, "site.conflict." + key, values); // text-keys: site.conflict.*
+        var at = conflict.Cell ?? plan.Box.Min;
+        switch (conflict.Code)
+        {
+            case "Denied": return conflict.Reason; // the server's own checks, in the player's language already
+            case "Occupied" when !conflict.Prop.IsNone:
+                return props.Get(conflict.Prop) is { } prop ? ObjectAt(ctx, props, prop, at) : Say("object", at.X, at.Y, at.Z);
+            case "Occupied":
+                return plan.Cells.Any(c => c.Cell == at && c.Before is { IsBuilding: true })
+                    ? Say("building", at.X, at.Y, at.Z) : Say("object_room", at.X, at.Y, at.Z);
+            case "Depth": return Say("depth", maxDepth, at.X, at.Y, at.Z);
+            case "Uncertain": return Say("uncertain", at.X, at.Y, at.Z);
+            case "Cost" when ctx.Grant.MaxCells > 0 && plan.Writes.Count > ctx.Grant.MaxCells:
+                return ShaperLocale.In(ctx.Language, "errors.too_many_cells", plan.Writes.Count, ctx.Grant.MaxCells);
+            case "PropBounds" when !string.IsNullOrEmpty(unmeasured): return Say("object_size", unmeasured);
+            case "PropBounds" or "Coverage": return Say("coverage");
+            case "Outside": return Say("outside");
+            case "Unloaded": return Say("unloaded");
+            case "Protected": return Say("protected");
+            case "Changed" or "Session" or "Actor": return Say("changed");
+            case "History": return Say("history");
+        }
+        // Previews ask again and again while the player aims: the same reason is logged once.
+        string note = $"{conflict.Code}: {conflict.DisplayName}";
+        if (ctx.State.Extra.GetValueOrDefault(RefusedKey) as string != note)
+        {
+            ctx.State.Extra[RefusedKey] = note;
+            ctx.Services?.Log($"Kiln Shaper: a site for {ctx.Caller.Name} was refused ({note})");
+        }
+        return Say("refused");
+    }
+
+    private static string ObjectAt(OperationContext ctx, IPropWorld props, PlacedProp prop, CellPos cell) =>
+        ShaperLocale.In(ctx.Language, "site.preview.prop_at_cell", props.NameOf(prop), cell.X, cell.Y, cell.Z);
+
+    /// <summary>The objects whose bodies reach the cells or objects of <paramref name="plan"/>: one question to the world, the
+    /// comparing off the tick.</summary>
+    private static async Task<InTheWay> FindInTheWayAsync(OperationContext ctx, SchematicSitePlan plan, IPropWorld props)
+    {
+        if (props is not ISitePropBoundsProvider provider || plan.Footprint.IsEmpty) return new([], Certain: false);
+        var min = ctx.World.CornerOf(plan.Footprint.Min);
+        var max = ctx.World.CornerOf(plan.Footprint.End);
+        foreach (var p in plan.Props)
+        {
+            min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
+            max = new(Math.Max(max.X, p.Bounds.Max.X), Math.Max(max.Y, p.Bounds.Max.Y), Math.Max(max.Z, p.Bounds.Max.Z));
+        }
+        var overlap = provider.OverlapsCollider(min, max);
+        bool certain = overlap.Complete;
+        var seen = new HashSet<uint>();
+        var bodies = new List<(PlacedProp Prop, WorldAabb Body)>();
+        foreach (var hit in overlap.Matches)
+        {
+            if (hit.Collider is not { } body) { certain = false; continue; }
+            if (seen.Add(hit.Prop.Entity.Value)) bodies.Add((hit.Prop, body));
+        }
+        // An object known to have no body still stands at its own spot.
+        foreach (var prop in props.Query(plan.Footprint))
+            if (seen.Add(prop.Entity.Value)) bodies.Add((prop, new(prop.Position, prop.Position)));
+        if (bodies.Count == 0) return new([], certain);
+        double size = ctx.World.CellSize;
+        var origin = ctx.World.Origin;
+        var reached = await ctx.OffTick("shaper.site.objects", cancel =>
+        {
+            var planned = new HashSet<CellPos>(plan.Cells.Count);
+            foreach (var c in plan.Cells) if (c.Before.HasValue) planned.Add(c.Cell);
+            var found = new List<int>();
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (Reaches(plan, planned, bodies[i].Body, origin, size)) found.Add(i);
+            }
+            return found;
+        });
+        return new(reached.Select(i => (bodies[i].Prop, ctx.World.CellOf(bodies[i].Prop.Position))).ToArray(), certain);
+    }
+
+    // Whether a body touches a planned cell or a planned object (touching faces count, as in Kiln.Build's own check).
+    private static bool Reaches(SchematicSitePlan plan, HashSet<CellPos> planned, WorldAabb body, WorldPosition origin, double size)
+    {
+        static (double Lo, double Hi) Span(double min, double max, double origin, double size, int low, int count) =>
+            (Math.Max(low, Math.Floor((min - origin) / size) - 1), Math.Min((double)low + count - 1, Math.Floor((max - origin) / size) + 1));
+        bool Touches(CellPos c) => body.Intersects(new(
+            new(origin.X + c.X * size, origin.Y + c.Y * size, origin.Z + c.Z * size),
+            new(origin.X + (c.X + 1) * size, origin.Y + (c.Y + 1) * size, origin.Z + (c.Z + 1) * size)));
+        var area = plan.Footprint;
+        var x = Span(body.Min.X, body.Max.X, origin.X, size, area.X, area.SizeX);
+        var y = Span(body.Min.Y, body.Max.Y, origin.Y, size, area.Y, area.SizeY);
+        var z = Span(body.Min.Z, body.Max.Z, origin.Z, size, area.Z, area.SizeZ);
+        if (x.Lo <= x.Hi && y.Lo <= y.Hi && z.Lo <= z.Hi)
+        {
+            if ((x.Hi - x.Lo + 1) * (y.Hi - y.Lo + 1) * (z.Hi - z.Lo + 1) > planned.Count)
+            {
+                foreach (var c in planned) if (Touches(c)) return true;
+            }
+            else
+            {
+                for (int cz = (int)z.Lo; cz <= (int)z.Hi; cz++)
+                for (int cy = (int)y.Lo; cy <= (int)y.Hi; cy++)
+                for (int cx = (int)x.Lo; cx <= (int)x.Hi; cx++)
+                    if (planned.Contains(new(cx, cy, cz)) && Touches(new(cx, cy, cz))) return true;
+            }
+        }
+        foreach (var p in plan.Props) if (body.Intersects(p.Bounds)) return true;
+        return false;
+    }
+
+    /// <summary>What a plan found and would do, in one word: the plan made when applying must match its preview. (Kiln's own
+    /// <see cref="SchematicSitePlan.Id"/> also covers the world's height, which only Kiln.Build knows.) Any thread.</summary>
+    internal static string Fingerprint(SchematicSitePlan plan)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var bytes = new MemoryStream();
+        using var w = new BinaryWriter(bytes);
+        void Cell(CellPos p) { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); }
+        void Point(WorldPosition p) { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); }
+        void Flush(bool always = false)
+        {
+            if (!always && bytes.Length < 1 << 16) return;
+            hash.AppendData(bytes.GetBuffer(), 0, (int)bytes.Length);
+            bytes.SetLength(0);
+        }
+        Cell(plan.Box.Min); w.Write(plan.Actor.Value); w.Write(plan.Cells.Count);
+        foreach (var c in plan.Cells)
+        {
+            if (c.Before is not { } before) continue;
+            Cell(c.Cell); w.Write((byte)c.Kind); w.Write(before.Raw); w.Write(c.After?.Raw ?? 0);
+            Flush();
+        }
+        w.Write(plan.Columns.Count);
+        foreach (var c in plan.Columns) { Cell(c.Floor); Cell(c.End); w.Write(c.Ground?.Raw ?? 0); Flush(); }
+        w.Write(plan.Props.Count);
+        foreach (var p in plan.Props)
+        {
+            w.Write(p.Template.ToByteArray()); w.Write(p.ItemId); Point(p.Position); Point(p.Bounds.Min); Point(p.Bounds.Max);
+            w.Write(p.Rotation.X); w.Write(p.Rotation.Y); w.Write(p.Rotation.Z); w.Write(p.Rotation.W);
+            Flush();
+        }
+        Flush(always: true);
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    internal static (ClipboardSite Site, bool[] Included) ResolveEffectiveSite(ShaperArgs args, CellClipboard clipboard, bool includeTerrain)
     {
         var cells = clipboard.Cells;
         var baseInc = clipboard.Included;
@@ -318,21 +577,21 @@ internal static class SitePasteRunner
         }
 
         var site = clipboard.Site;
-        bool hasExplicitClear = ctx.Args.Has(SiteArgs.Clear);
-        bool hasExplicitSupport = ctx.Args.Has(SiteArgs.Support);
-        bool hasExplicitDrop = ctx.Args.Has(SiteArgs.Drop);
-        bool hasExplicitMat = ctx.Args.Has(SiteArgs.Material);
-        bool hasExplicitReplace = ctx.Args.Has(SiteArgs.ReplaceBuildings);
+        bool hasExplicitClear = args.Has(SiteArgs.Clear);
+        bool hasExplicitSupport = args.Has(SiteArgs.Support);
+        bool hasExplicitDrop = args.Has(SiteArgs.Drop);
+        bool hasExplicitMat = args.Has(SiteArgs.Material);
+        bool hasExplicitReplace = args.Has(SiteArgs.ReplaceBuildings);
 
         if (site is null)
         {
-            var clearPreset = SiteArgs.ParseClearPreset(ctx.Args.Get(SiteArgs.Clear), SiteClearancePreset.InteriorAndDoors);
-            var supportPreset = SiteArgs.ParseSupportPreset(ctx.Args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter);
+            var clearPreset = SiteArgs.ParseClearPreset(args.Get(SiteArgs.Clear), SiteClearancePreset.InteriorAndDoors);
+            var supportPreset = SiteArgs.ParseSupportPreset(args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter);
             bool hasSupports = supportPreset != SiteSupportPreset.None;
-            int drop = SiteArgs.ParseDrop(ctx.Args.Get(SiteArgs.Drop), hasSupports ? SiteArgs.DefaultDrop : 0);
+            int drop = SiteArgs.ParseDrop(args.Get(SiteArgs.Drop), hasSupports ? SiteArgs.DefaultDrop : 0);
             byte fallbackMat = hasSupports ? SiteArgs.InferSupportMaterial(evalClip) : (byte)0;
-            byte mat = SiteArgs.ParseSupportMaterial(ctx.Args.Get(SiteArgs.Material), fallbackMat);
-            bool replaceBuildings = ClipboardArgs.Bool(ctx.Args, SiteArgs.ReplaceBuildings, false);
+            byte mat = SiteArgs.ParseSupportMaterial(args.Get(SiteArgs.Material), fallbackMat);
+            bool replaceBuildings = ClipboardArgs.Bool(args, SiteArgs.ReplaceBuildings, false);
 
             site = ClipboardSite.Empty(evalClip.Bounds)
                 .WithClearancePreset(evalClip, clearPreset)
@@ -362,21 +621,21 @@ internal static class SitePasteRunner
             if (hasExplicitClear || hasExplicitSupport || hasExplicitDrop || hasExplicitMat || hasExplicitReplace)
             {
                 var supportPreset = hasExplicitSupport
-                    ? SiteArgs.ParseSupportPreset(ctx.Args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter)
+                    ? SiteArgs.ParseSupportPreset(args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter)
                     : (SiteSupportPreset?)null;
                 bool turningSupportsOff = supportPreset == SiteSupportPreset.None;
                 byte mat = hasExplicitMat
-                    ? SiteArgs.ParseSupportMaterial(ctx.Args.Get(SiteArgs.Material), site.SupportMaterial)
+                    ? SiteArgs.ParseSupportMaterial(args.Get(SiteArgs.Material), site.SupportMaterial)
                     : turningSupportsOff ? site.SupportMaterial
                     : site.SupportMaterial != 0 ? site.SupportMaterial : SiteArgs.InferSupportMaterial(evalClip);
                 int drop = hasExplicitDrop
-                    ? SiteArgs.ParseDrop(ctx.Args.Get(SiteArgs.Drop), site.MaxDepth)
+                    ? SiteArgs.ParseDrop(args.Get(SiteArgs.Drop), site.MaxDepth)
                     : turningSupportsOff ? site.MaxDepth
                     : hasExplicitSupport && site.MaxDepth == 0 ? SiteArgs.DefaultDrop : site.MaxDepth;
-                bool replace = hasExplicitReplace ? ClipboardArgs.Bool(ctx.Args, SiteArgs.ReplaceBuildings, site.ReplaceBuildings) : site.ReplaceBuildings;
+                bool replace = hasExplicitReplace ? ClipboardArgs.Bool(args, SiteArgs.ReplaceBuildings, site.ReplaceBuildings) : site.ReplaceBuildings;
 
                 if (hasExplicitClear)
-                    site = site.WithClearancePreset(evalClip, SiteArgs.ParseClearPreset(ctx.Args.Get(SiteArgs.Clear), SiteClearancePreset.InteriorAndDoors));
+                    site = site.WithClearancePreset(evalClip, SiteArgs.ParseClearPreset(args.Get(SiteArgs.Clear), SiteClearancePreset.InteriorAndDoors));
                 if (turningSupportsOff)
                 {
                     site = site.WithSupportPreset(evalClip, SiteSupportPreset.None)
@@ -417,18 +676,24 @@ internal static class SitePasteRunner
         return new Schematic(bounds.SizeX, bounds.SizeY, bounds.SizeZ, voxels, props, anchor: new CellPos(0, 0, 0), cellSize: cellSize);
     }
 
-    private static WorldAabb[]? BuildPropBounds(CellClipboard clipboard, double cellSize, bool includeProps)
+    /// <summary>Each object's room in metres from the clipboard's low corner: its measured body, else its template's room
+    /// (<paramref name="rooms"/>) turned with it; null when one isn't known.</summary>
+    private static WorldAabb[]? BuildPropBounds(CellClipboard clipboard, double cellSize, bool includeProps,
+        IReadOnlyDictionary<Guid, (Vector3 Min, Vector3 Max)> rooms)
     {
         if (!includeProps || clipboard.Props.Length == 0) return null;
-        if (clipboard.PropBounds is not { Count: > 0 } stored || stored.Count != clipboard.Props.Length)
-            return null;
+        var stored = clipboard.PropBounds is { } bodies && bodies.Count == clipboard.Props.Length ? bodies : null;
 
-        var result = new WorldAabb[stored.Count];
-        for (int i = 0; i < stored.Count; i++)
+        var result = new WorldAabb[clipboard.Props.Length];
+        for (int i = 0; i < result.Length; i++)
         {
             var p = clipboard.Props[i];
             var origin = p.Position * (float)cellSize;
-            var b = stored[i].ExpandedToInclude(origin.X, origin.Y, origin.Z);
+            SitePropBounds b;
+            if (stored is not null) b = stored[i];
+            else if (rooms.TryGetValue(p.Template, out var room)) b = Turned(room, origin, ClipboardProps.Rotation(p));
+            else return null;
+            b = b.ExpandedToInclude(origin.X, origin.Y, origin.Z);
             // Ensure strictly positive volume even for degenerate point boxes.
             const double eps = 1e-4;
             double maxX = b.MaxX > b.MinX ? b.MaxX : b.MinX + eps;
@@ -437,6 +702,17 @@ internal static class SitePasteRunner
             result[i] = new WorldAabb(new(b.MinX, b.MinY, b.MinZ), new(maxX, maxY, maxZ));
         }
         return result;
+    }
+
+    private static SitePropBounds Turned((Vector3 Min, Vector3 Max) room, Vector3 origin, Quaternion rotation)
+    {
+        var (lo, hi) = (new Vector3(float.PositiveInfinity), new Vector3(float.NegativeInfinity));
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = Vector3.Transform(new((i & 1) == 0 ? room.Min.X : room.Max.X, (i & 2) == 0 ? room.Min.Y : room.Max.Y, (i & 4) == 0 ? room.Min.Z : room.Max.Z), rotation);
+            (lo, hi) = (Vector3.Min(lo, corner), Vector3.Max(hi, corner));
+        }
+        return new(origin.X + lo.X, origin.Y + lo.Y, origin.Z + lo.Z, origin.X + hi.X, origin.Y + hi.Y, origin.Z + hi.Z);
     }
 
     private static string? AuthorizePlan(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, AuthDiagnostics diag, bool checkStock)
@@ -543,6 +819,7 @@ internal static class SitePasteRunner
         Dictionary<byte, long> materialCounts,
         MaterialEvaluation costEval,
         IPropWorld props,
+        InTheWay inTheWay,
         AuthDiagnostics diag,
         long sourceRevision,
         string propNote)
@@ -571,27 +848,11 @@ internal static class SitePasteRunner
                 riskCells.Add(ctx.World.CellOf(g.Position));
             }
         }
-        if (props is ISitePropBoundsProvider boundsProvider && !plan.Footprint.IsEmpty)
+        foreach (var (prop, cell) in inTheWay.Objects)
         {
-            var min = ctx.World.CornerOf(plan.Footprint.Min);
-            var max = ctx.World.CornerOf(plan.Footprint.End);
-            foreach (var p in plan.Props)
-            {
-                min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
-                max = new(Math.Max(max.X, p.Bounds.Max.X), Math.Max(max.Y, p.Bounds.Max.Y), Math.Max(max.Z, p.Bounds.Max.Z));
-            }
-            var overlap = boundsProvider.OverlapsCollider(min, max);
-            foreach (var hit in overlap.Matches)
-            {
-                if (seenEntities.Contains(hit.Prop.Entity.Value)) continue;
-                var hitCell = ctx.World.CellOf(hit.Prop.Position);
-                if (hit.Collider is { } col && OverlapsPlannedCells(ctx.World, plan, col))
-                {
-                    seenEntities.Add(hit.Prop.Entity.Value);
-                    riskNames.Add(ShaperLocale.In(ctx.Language, "site.preview.prop_at_cell", props.NameOf(hit.Prop), hitCell.X, hitCell.Y, hitCell.Z));
-                    riskCells.Add(hitCell);
-                }
-            }
+            if (!seenEntities.Add(prop.Entity.Value)) continue;
+            riskNames.Add(ObjectAt(ctx, props, prop, cell));
+            riskCells.Add(cell);
         }
 
         // Gather unsupported column diagnostics.
@@ -602,7 +863,7 @@ internal static class SitePasteRunner
             : ShaperLocale.In(ctx.Language, "site.preview.unsupported_span", unsupportedCols.Length, configuredMaxDepth);
 
         // Send 4-layer colored K3 surface preview (Added=green, Removed=red, Repainted=blue supports, Touched=yellow blocked).
-        int faces = await SendSitePreviewFacesAsync(ctx, plan, conflicts, unsupportedCols, riskCells);
+        var (faces, markers) = await SendSitePreviewFacesAsync(ctx, plan, conflicts, unsupportedCols, riskCells);
 
         // Assemble bounded result metadata.
         var data = new ShaperArgs()
@@ -630,7 +891,6 @@ internal static class SitePasteRunner
 
         string costNote = MaterialCostGate.IsActive(ctx) ? MaterialCostGate.PreviewNote(ctx, costEval, data) : "";
 
-        string markers = EncodeOverlayMarkers(plan, conflicts, unsupportedCols, riskCells);
         if (markers.Length > 0) data.Set(SiteArgs.ResultMarkers, markers);
 
         if (!plan.Footprint.IsEmpty)
@@ -660,7 +920,7 @@ internal static class SitePasteRunner
             SelectionKey(ctx),
             Environment.TickCount64 + 30_000,
             sourceRevision,
-            plan.Id,
+            await ctx.OffTick("shaper.site.compare", _ => Fingerprint(plan)),
             plan.Footprint,
             plan.Bounds,
             plan.Writes.Count);
@@ -674,7 +934,7 @@ internal static class SitePasteRunner
     private static string ClipText(string text, int maxChars) =>
         text.Length <= maxChars ? text : text[..(maxChars - 1)] + "…";
 
-    private static async Task<int> SendSitePreviewFacesAsync(
+    private static async Task<(int Faces, string Markers)> SendSitePreviewFacesAsync(
         OperationContext ctx,
         SchematicSitePlan plan,
         IReadOnlyList<SiteConflict> conflicts,
@@ -686,7 +946,7 @@ internal static class SitePasteRunner
         var origin = ctx.World.Origin;
         uint reqId = ctx.Request.Id;
 
-        var batch = await ctx.OffTick("shaper.site.preview", cancel =>
+        var (batch, markers) = await ctx.OffTick("shaper.site.preview", cancel =>
         {
             var byKind = new Dictionary<PreviewKind, Dictionary<CellPos, (byte Material, BuildBlockKind Kind)>>();
             void Put(PreviewKind k, CellPos c, Voxel v)
@@ -735,10 +995,11 @@ internal static class SitePasteRunner
             }
 
             var thinned = ProposedSurface.Thin(rawFaces, budget);
-            return ProposedSurface.Build(thinned, reqId, cellSize, origin, touched: false);
+            return (ProposedSurface.Build(thinned, reqId, cellSize, origin, touched: false),
+                EncodeOverlayMarkers(plan, conflicts, unsupportedCols, riskCells));
         });
 
-        return ProposedSurface.Send(ctx, batch);
+        return (ProposedSurface.Send(ctx, batch), markers);
     }
 
     private static string EncodeOverlayMarkers(
@@ -798,17 +1059,6 @@ internal static class SitePasteRunner
         return sb.ToString();
     }
 
-    private static bool OverlapsPlannedCells(IShaperWorld world, SchematicSitePlan plan, WorldAabb box)
-    {
-        foreach (var c in plan.Cells)
-            if (c.Before.HasValue && box.Intersects(new WorldAabb(world.CornerOf(c.Cell), world.CornerOf(c.Cell + new CellPos(1, 1, 1)))))
-                return true;
-        foreach (var p in plan.Props)
-            if (box.Intersects(p.Bounds))
-                return true;
-        return false;
-    }
-
     private static Dictionary<byte, long> MaterialCountsOf(SchematicSitePlan plan)
     {
         var counts = new Dictionary<byte, long>(plan.Materials.Count);
@@ -852,9 +1102,9 @@ internal static class SitePasteRunner
         return await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: false, cellsChanged: applied.Applied.Count, writtenCells: written);
     }
 
-    private static string FormatApplyFailure(OperationContext ctx, SchematicSiteResult applied)
+    private static string FormatApplyFailure(OperationContext ctx, SchematicSiteResult applied, string? why)
     {
-        string reason = applied.Conflict?.DisplayName ?? ShaperLocale.In(ctx.Language, "site.errors.apply_failed");
+        string reason = why ?? ShaperLocale.In(ctx.Language, "site.errors.apply_failed");
         if (applied.Applied.Count == 0 && applied.Props.Count == 0 && applied.Unverified.Count == 0)
             return reason;
         if (applied.Unverified.Count > 0)

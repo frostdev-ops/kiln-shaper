@@ -3715,6 +3715,24 @@
     "switched_no_key": "Now on Paint with {0}."
   },
   "site": {
+    // why Site fit can't go here; {0} {1} {2} the place's numbers
+    "conflict": {
+      "outside": "It reaches outside the world.",
+      "unloaded": "Part of the area isn't loaded yet. Move closer and try again.",
+      "building": "A building stands at ({0}, {1}, {2}). Allow replacing existing buildings, or aim somewhere else.",
+      "object": "An object is in the way at ({0}, {1}, {2}).",
+      "object_room": "One of its objects has no room at ({0}, {1}, {2}).",
+      // {0} the support depth in cells, {1} {2} {3} where the search ended
+      "depth": "No ground within {0} cells under the floor, down to ({1}, {2}, {3}). Raise the support drop, or aim somewhere else.",
+      "uncertain": "What is at ({0}, {1}, {2}) can't carry a support.",
+      // {0} the object's name
+      "object_size": "The game doesn't say how much room {0} needs, so Site fit can't check it. Leave objects out, or use ordinary paste.",
+      "coverage": "The room for an object can't be checked here. Leave objects out, or use ordinary paste.",
+      "protected": "It reaches into a protected area.",
+      "changed": "The area changed. Preview again.",
+      "history": "It changes more than Undo can keep in one step.",
+      "refused": "The server refused it here. Its log says why."
+    },
     "errors": {
       "apply_failed": "The site placement could not be applied.",
       // {0} reason, {1} applied cells, {2} placed props

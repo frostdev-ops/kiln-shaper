@@ -32,6 +32,38 @@ internal sealed partial class KilnBuildWorld : IShaperSiteWorld
         return new ShaperSitePlan(plan, [], ServerBound: plan.Ok);
     }
 
+    public VoxelGrid? SiteGrid => Build.Available && SitePlacementAvailable && DirectCells ? Build.Grid : null;
+
+    /// <summary>The most cells one preview reads for its plan (64 MB while it is made); a bigger site is planned by
+    /// Kiln.Build on the tick, as before.</summary>
+    private const long MaxReach = 1L << 25;
+
+    public CellBox? SiteReach(Schematic schematic, CellPos target, SchematicSiteOptions options) =>
+        Build.Available && Build.Grid is { } grid ? PreloadBox(schematic, target, options, grid, MaxReach) : null;
+
+    public bool SiteLooksClear(SchematicSitePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        try
+        {
+            var min = CornerOf(plan.Footprint.Min);
+            var max = CornerOf(plan.Footprint.End);
+            foreach (var p in plan.Props)
+            {
+                min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
+                max = new(Math.Max(max.X, p.Bounds.Max.X), Math.Max(max.Y, p.Bounds.Max.Y), Math.Max(max.Z, p.Bounds.Max.Z));
+            }
+            if (Build.CheckPlacementZones(min, max, min, max) != PlacementZones.None) return false;
+            // One sphere round everything: when it touches a protected place, Kiln.Build finds out whether the site does.
+            var actor = plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor;
+            var center = new WorldAabb(min, max).Center;
+            double radius = center.DistanceTo(max);
+            return !Gameplay.IsDeniedInSphere(actor, center, radius, GameplayActions.Build, out _) &&
+                !Gameplay.IsDeniedInSphere(actor, center, radius, GameplayActions.Terraform, out _);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or BuildException or ArgumentException) { return false; }
+    }
+
     public Task<SchematicSiteResult> ApplySiteAsync(ShaperSitePlan plan, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -43,7 +75,8 @@ internal sealed partial class KilnBuildWorld : IShaperSiteWorld
         return Task.FromResult(Build.ApplySite(plan.Plan));
     }
 
-    internal static CellBox? PreloadBox(Schematic schematic, CellPos target, SchematicSiteOptions options, VoxelGrid grid)
+    internal static CellBox? PreloadBox(Schematic schematic, CellPos target, SchematicSiteOptions options, VoxelGrid grid,
+        long maxCells = 1L << 22)
     {
         if (options.Rotation is < 0 or > 3 || !double.IsFinite(grid.CellSize) || grid.CellSize <= 0 || grid.CellsX <= 0 || grid.CellsZ <= 0)
             return null;
@@ -122,7 +155,7 @@ internal sealed partial class KilnBuildWorld : IShaperSiteWorld
         }
 
         long dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
-        if (dx <= 0 || dy <= 0 || dz <= 0 || dx > 4096 || dy > 4096 || dz > 4096 || dx * dy * dz > (1L << 22))
+        if (dx <= 0 || dy <= 0 || dz <= 0 || dx > 4096 || dy > 4096 || dz > 4096 || dx * dy * dz > maxCells)
             return null;
         return new CellBox((int)minX, (int)minY, (int)minZ, (int)dx, (int)dy, (int)dz);
     }
