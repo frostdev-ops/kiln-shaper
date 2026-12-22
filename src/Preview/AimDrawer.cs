@@ -152,7 +152,7 @@ internal sealed class AimDrawer
             ? 1 - (float)refusedAge / TargetLook.RefusedFlashMs : 0;
         var colour = TargetLook.Mix(TargetLook.Gold, TargetLook.Warm, refused);
         if (t.InAir) colour = TargetLook.Fade(colour, TargetLook.AimedAirAlpha);
-        if (shape.Box(t.Cell) is not { } box)
+        if (shape.Shown(t.Cell) is not { } box)
         {
             // Paste and blueprints: the size comes with the preview; the dot and the snapped cell show where it starts.
             var at = shape.Lifted(t.Cell);

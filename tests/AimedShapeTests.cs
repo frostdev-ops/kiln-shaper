@@ -88,6 +88,28 @@ public sealed class AimedShapeTests
     private static CellBox Around(List<CellPos> cells) =>
         CellBox.FromCorners(new(cells.Min(c => c.X), cells.Min(c => c.Y), cells.Min(c => c.Z)), new(cells.Max(c => c.X), cells.Max(c => c.Y), cells.Max(c => c.Z)));
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(6)]
+    public async Task An_aimed_line_is_as_big_as_its_ghost_whatever_is_marked_near_it(int thickness)
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session) { Clock = () => 1000, EscapeToast = _ => { } };
+        panel.SetGrid(.5, default);
+        Assert.True(panel.ArmTool(new("line", false, 1, new Dictionary<string, string> { ["material"] = "9", ["radius"] = "4", ["size"] = "4",
+            ["thickness"] = thickness.ToString(System.Globalization.CultureInfo.InvariantCulture) }), "Thick line"));
+        var ghost = ((IAimLookTool)panel.ArmedTool!).AimLook.Shape!.Value.Shown(At)!.Value;
+        Assert.Equal(9 + 2 * (thickness / 2), ghost.SizeX);
+        panel.ArmedTool!.Primary(new(At, false, KeyMods.None, false));
+        var sent = session.Sent.Last(s => s.Op == "line");
+        ShaperRequest Corner(uint id, string op, CellPos at) => new(id, op, null, new ShaperArgs().Set("pos", at), RequestFlags.None, 0);
+        var cells = await Build(Corner(1, "pos1", At), Corner(2, "pos2", new(At.X + 2, At.Y + 1, At.Z)),
+            new(3, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed));
+        Assert.Equal(ghost, Around(cells));
+    }
+
     [Fact]
     public void A_shape_is_at_least_size_1_after_a_brush_turned_down_to_nothing()
     {

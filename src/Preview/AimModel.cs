@@ -128,8 +128,10 @@ internal enum AimShapeKind { Point, Shape, Column, ClearCube }
 /// <summary>An aimed tool's footprint rule (<see cref="Box"/>).</summary>
 /// <param name="WedgeLow">The Wedge's low side (null for every other tool, or a Face-me wedge with no camera).</param>
 /// <param name="WedgeDegrees">The Wedge's preset angle, 0 for Free.</param>
+/// <param name="Reach">How many cells the tool builds past the box it sends: a Thick line runs between that box's corners and is
+/// thicker than one cell all along (<see cref="Shown"/>).</param>
 internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int Height = 0, int Size = 0, bool Centered = false, int Lift = 0,
-    Selections.ShaperFace? WedgeLow = null, int WedgeDegrees = 0)
+    Selections.ShaperFace? WedgeLow = null, int WedgeDegrees = 0, int Reach = 0)
 {
     private static readonly HashSet<string> Shapes = new(ShapeChoices.All.Select(s => s.Id), StringComparer.Ordinal);
 
@@ -161,7 +163,9 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
                 WedgeOptions.TryAngle(parameters?.GetValueOrDefault(ShaperToolIds.Angle), out int degrees);
                 return new(AimShapeKind.Column, radius, height, Lift: lift, WedgeLow: facing ? low ?? look : look, WedgeDegrees: degrees);
             }
-            return new(column ? AimShapeKind.Column : AimShapeKind.Shape, radius, height, Lift: lift);
+            int reach = operation == "line" && int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Thickness), NumberStyles.Integer, CultureInfo.InvariantCulture, out int thick)
+                ? Math.Max(0, thick / 2) : 0;
+            return new(column ? AimShapeKind.Column : AimShapeKind.Shape, radius, height, Lift: lift, Reach: reach);
         }
         return new(AimShapeKind.Point, Lift: lift);
     }
@@ -184,6 +188,20 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             };
             // Its far corner must be a cell too, or the drawing would wrap round the world.
             if (box is { } b) _ = (checked(b.X + b.SizeX), checked(b.Y + b.SizeY), checked(b.Z + b.SizeZ));
+            return box;
+        }
+        catch (OverflowException) { return null; }
+    }
+
+    /// <summary>The cells the tool builds when clicked at <paramref name="aim"/>: <see cref="Box"/>, and past it on every side by
+    /// <see cref="Reach"/>. This is what the ghost shows.</summary>
+    public CellBox? Shown(CellPos aim)
+    {
+        if (Box(aim) is not { } b || Reach == 0) return Box(aim);
+        try
+        {
+            var box = checked(new CellBox(b.X - Reach, b.Y - Reach, b.Z - Reach, b.SizeX + 2 * Reach, b.SizeY + 2 * Reach, b.SizeZ + 2 * Reach));
+            _ = (checked(box.X + box.SizeX), checked(box.Y + box.SizeY), checked(box.Z + box.SizeZ));
             return box;
         }
         catch (OverflowException) { return null; }

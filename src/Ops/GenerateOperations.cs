@@ -240,10 +240,14 @@ public sealed class LineOperation : GenerateOperation
         return Generation.Line(new SCellPos(a.X, a.Y, a.Z), new SCellPos(z.X, z.Y, z.Z), Math.Max(1, thickness));
     }
 
-    // The corners as they were marked, so the line runs the way the player clicked; the box's own when they moved since.
-    private static (CellPos A, CellPos Z) Ends(OperationContext ctx, CellBox b) =>
-        (ctx.State.Pos1 is { } p1 && b.Contains(p1) ? p1 : b.Min,
-         ctx.State.Pos2 is { } p2 && b.Contains(p2) ? p2 : new CellPos(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1));
+    // The corners as they were marked, so the line runs the way the player clicked; the box's own when they moved since, and for a
+    // line placed by aiming (at=), whose box has nothing to do with corners marked near it.
+    private static (CellPos A, CellPos Z) Ends(OperationContext ctx, CellBox b)
+    {
+        bool aimed = ctx.Args.Has("at");
+        return (!aimed && ctx.State.Pos1 is { } p1 && b.Contains(p1) ? p1 : b.Min,
+            !aimed && ctx.State.Pos2 is { } p2 && b.Contains(p2) ? p2 : new CellPos(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1));
+    }
 
     // The box around every cell of the line; an OverflowException when it is too big to count.
     private static CellBox Around((CellPos A, CellPos Z) ends, int thickness)
