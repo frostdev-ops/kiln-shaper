@@ -31,7 +31,7 @@ public sealed class BrushClientRuntime : IShaperClientFeature
             .ToDictionary(p => p.Key, p => p.Value);
         string kind = args.Get(ShaperToolIds.Kind)!;
         string tool = BrushPreset.Kinds.Contains(kind)
-            ? ShaperLocale.Get("ops.brush.kind_name." + kind) // text-keys: ops.brush.kind_name.*
+            ? Client.ShaperToolText.BrushName(kind)
             : char.ToUpperInvariant(kind[0]) + kind[1..];
         string name = ShaperLocale.Get("ops.brush.draft_name", tool);
         return ShaperPanelStaging.TryArmTool(new PanelDraft("brush", session.Temporary,

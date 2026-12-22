@@ -144,7 +144,7 @@ internal static class SitePasteRunner
                 if (!PropScales.IsNormal(p.Scale))
                     return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "site.errors.scaled_props_unsupported"));
                 if (props.Catalogue.ResolveObject(p.Template) is null)
-                    return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(ctx.Language, "ops.clipboard.unplaceable"));
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(ctx.Language, "ops.clipboard.unplaceable") + AreaObjects.LeaveOutLine(ctx));
             }
         }
 
@@ -782,7 +782,7 @@ internal static class SitePasteRunner
             if (template is null)
             {
                 diag.Code = RefusalCode.WorldRefused;
-                return ShaperLocale.In(ctx.Language, "ops.clipboard.unplaceable");
+                return ShaperLocale.In(ctx.Language, "ops.clipboard.unplaceable") + AreaObjects.LeaveOutLine(ctx);
             }
             if (PastedChestLoot.Applies(template.Name, allowLoot) && !props.LootChestsAvailable)
             {

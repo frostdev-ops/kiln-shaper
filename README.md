@@ -40,7 +40,7 @@ to shape.
 
 - **Mark an area** with two clicks: a box, a ball, an oval or a cylinder. Or draw an outline or a curve point by point.
 - **Fill it** with any material or a mix, swap one material for another, build walls, a floor, a ceiling or a hollow
-  shell, lay a layer on top, recolour it, or clear it out.
+  shell, lay a layer on top, recolour it, clear it out, or take only its objects away.
 - **Build shapes:** balls, ovals, cylinders, cones, pyramids, wedges, arches, thick lines and whole rooms.
 - **Shape the ground:** smooth, level, raise or lower it, lay a path along a curve, or clear a cube where you aim.
 - **Pour and drain water.** It's the game's own water, so it flows.
@@ -57,9 +57,10 @@ firm, fading or soft edge. [More about brushes](#brushes-and-materials).
 
 <p align="center"><img src="docs/readme/copy-and-paste.webp" alt="A cottage is copied from one hill and its copy appears in green on the next" width="100%"></p>
 
-Copy or cut an area with everything in it: ground, blocks, furniture, stations, chests, trees, bushes, rocks and pickups.
-Turn it, mirror it, lift it and paste it anywhere. **Repeat** puts copies in a row, and **Move** moves the area in one
-step. On a slope, **Fit build to site** gives the build supports and [clears only what you choose](#copying-pasting-and-moving).
+Copy or cut an area with everything in it: ground, blocks, furniture, stations, chests, trees, bushes, rocks and
+pickups. Turn it, mirror it, lift it and paste it anywhere. **Repeat** puts copies in a row, and **Move** moves the area
+in one step. On a slope, **Fit it to the ground** gives the build supports and [clears only what you
+choose](#copying-pasting-and-moving).
 
 ### Blueprints
 
@@ -106,7 +107,8 @@ to the ground, blocks or water goes away at the next restart: good for trying th
    server too.
 2. **Turn on Shaper mode.** Type `//wand` for a **Shaper Wand**, hold it, and press <kbd>T</kbd>. A **Shaper Brush** in
    your hand works too. With neither, <kbd>T</kbd> only shows a reminder and the game keeps the key.
-3. **Mark an area.** Left click one corner, right click the opposite corner. Shift and the wheel grow or shrink it.
+3. **Mark an area.** Left click one corner, right click the opposite corner. The wheel makes a flat area taller. Shift
+   and the wheel grow or shrink it on every side.
 4. **Pick a tool.** Hold <kbd>Tab</kbd>, move towards **Fill & replace**, and let go: you have **Fill**. Pick a material
    in its card. The preview shows up by itself.
 5. **Make the change.** Press <kbd>Enter</kbd>. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it. <kbd>T</kbd> leaves Shaper mode.
@@ -135,21 +137,21 @@ Shaper mode; the hotbar doesn't scroll and your weapon isn't drawn.
 
 | Input | Does |
 |---|---|
-| Left click / right click | Corner 1 / corner 2. With a tool picked: use it (hold it for a brush) |
-| Middle click | [Sample](#brushes-and-materials) the material you aim at into **Paint** |
-| Wheel | Push or pull the side of the area you look at. With no area, or aiming at the sky: move the aim point nearer or farther (2 to 64 m) |
-| <kbd>Shift</kbd> + wheel | Grow or shrink the area on every side (a brush: its size) |
-| <kbd>Q</kbd> + wheel | Move the area up or down (a shape, paste, brush or prop: its height) |
+| Left click / right click | Corner 1 / corner 2. With a shape, a copy or a prop in your hand: [preview it there](#copying-pasting-and-moving) / pick it up again. A brush: hold left click |
+| Middle click | [Take the material](#brushes-and-materials) you aim at |
+| Wheel | Push or pull the side of the area you look at. An area marked flat grows up first. With no area yet, or with something in your hand: move the aim point nearer or farther (2 to 64 m) |
+| <kbd>Shift</kbd> + wheel | Grow or shrink the area on every side. With a brush or a shape in your hand: its size |
+| <kbd>Q</kbd> + wheel | Move the area up or down. With something in your hand: its height |
 | <kbd>Alt</kbd> + wheel | A brush's strength |
 | <kbd>Ctrl</kbd> + wheel | The next or previous tool of the same kind |
 | Hold <kbd>Tab</kbd> | [The tool ring](#the-tool-ring-and-the-cards). A quick tap keeps it open for clicks |
 | <kbd>1</kbd> to <kbd>8</kbd> | Open a card while the ring or a card is open (each slice of the ring shows its number) |
 | <kbd>G</kbd> | Open the current tool's settings. Again: back to the world |
 | <kbd>Enter</kbd> | Make the change you see. With nothing waiting, it opens the game's chat |
-| <kbd>Esc</kbd> | One step back: put the tool away, drop the preview, close the card, clear the area. With nothing left, it goes to the game. The mouse's Back button does the same |
+| <kbd>Esc</kbd> | One step back: stop a running change, drop the preview, put the tool away, close the card, unmark the area. With nothing left, it goes to the game. The mouse's Back button does the same |
 | <kbd>Delete</kbd> | Clear the area, objects included (you see it first) |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> | Copy / cut / paste |
-| <kbd>R</kbd> / <kbd>M</kbd> | Turn what you copied a quarter turn / mirror it. <kbd>R</kbd> also turns a Wedge you are aiming |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> | Copy the area / cut it (you see it first) / take your copy in your hand |
+| <kbd>R</kbd> / <kbd>M</kbd> | Turn your copy a quarter turn / mirror it. <kbd>R</kbd> also turns a Wedge, an Arch or a prop in your hand |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> | Undo / redo your own changes |
 | <kbd>F2</kbd> | Use [the side panel](#the-side-panel) with the mouse. Again: back to the world |
 | <kbd>Shift</kbd>+<kbd>F2</kbd> | Show or hide the side panel |
@@ -177,15 +179,18 @@ Three slices show groups first. Let go on a group to open it. The **Back** tile 
 | **Shapes** | **Solids** and **Rooms** |
 | **Ground** | **Brushes** and **Area** (the whole marked area at once) |
 
-Every tool has its settings on a **card**. **World tools**, beside the ring and on every card, holds Loot chests, Zones,
-Tool tuning and Settings. Big cards have pages at the top. The badge at the top of the screen shows the tool in your hand.
+Every tool has its settings on a **card** and keeps its own size and height. **World tools**, beside the ring and at the
+top of their own cards, are Loot chests, Zones, Tool tuning and Settings. Big cards have pages at the top. The badge at
+the top of the screen shows the tool in your hand. The rows at the bottom say what it is set to and what each key does
+right now.
 
 **Settings → Display** has a **Text size** for the text Shaper draws itself: the same as Kiln, or 80% to 140%.
-**Show control reminders** turns the tips on the cards off.
+**Show control reminders** turns off the <kbd>Tab</kbd> reminder at the bottom and the first tip beside the ring.
+**Show the first tip again** brings that tip back.
 
 ### The side panel
 
-In Shaper mode a panel sits at the edge of the screen. **Terrain** has the ground brushes and area tools with their size,
+In Shaper mode a panel sits at the edge of the screen. **Ground** has the ground brushes and area tools with their size,
 strength and materials. **Blueprints** lists your saved ones; click one to place it. Undo and Redo are at the bottom. It
 always shows the same tool as the ring.
 
@@ -247,8 +252,9 @@ If you already have an area, it turns into the shape you pick (typed with `keep`
 | <kbd>C</kbd> | Copy it at the same size and turn |
 | <kbd>E</kbd> | Place more of the same kind and size |
 | Left click | See it where you aim. With <kbd>Shift</kbd> on a copy, you keep copying after it is placed |
-| <kbd>Enter</kbd> | Put it down |
-| <kbd>Esc</kbd> | Put it back: it never moved |
+| <kbd>Enter</kbd>, or a click on the preview | Put it down |
+| Right click | Take it off the spot and aim again |
+| <kbd>Esc</kbd> | Drop the preview. Again: put it back, it never moved |
 
 The rest of the time, <kbd>F</kbd>, <kbd>C</kbd> and <kbd>E</kbd> are the game's.
 
@@ -264,8 +270,10 @@ angles between the 15° marks; turn it off to snap to them again. What you copie
 
 - **Clearing takes the objects too.** `//set air`, **Clear** (`//excavate`) and <kbd>Delete</kbd> also remove the
   furniture, props, stations, chests, trees, bushes, rocks and loose pickups in the area, in the same undo step. The
-  preview marks each one with a red post. `props=no` leaves them all. A chest or station with items in it stays unless you
-  type `confirm`; undo brings the items back.
+  preview marks each one with a red post. `props=no` leaves them all. A chest or station with items in it stays unless
+  you type `confirm`; undo brings the items back. For an admin the card then offers **Also take chests that may hold
+  items**, for that one change.
+- **Only the objects:** **Remove objects** takes the objects out of the area and leaves the ground and the blocks.
 - **Remove one material:** choose **Replace**, pick the material in **Change** and **Air (empty)** in **Into**.
 - **Clear cube** clears a cube where you aim, without marking an area first.
 - **Filling a hole:** `//fill <material> <radius> [depth]` fills the hole around your feet. When your group has a
@@ -276,36 +284,45 @@ angles between the 15° marks; turn it off to snap to them again. What you copie
   loose specks: cells less than half full (fill 1 to 127) that touch no firm ground. The shape of the ground and your
   buildings stay as they are. **Dig**, **Smooth** and **Level** clear such specks by themselves.
 
+- **Raise, lower or level an area:** mark the ground and choose the tool under **Ground → Area**. **Level area** brings
+  it to the height of your first corner. The three follow the ground you marked and leave cellars, caves and cliffs
+  alone.
+
 ### Shapes
 
-Shapes go where you aim, or fill the area you marked with **Fit the marked area**.
+Shapes go where you aim, or fill the area you marked with **Fit the marked area**. **Thick line** goes from one point to
+another: left click where it starts, then where it ends.
 
 **Wedge** is a ramp: nothing at its low side, full height at the back, as wide as the area. **Face me** turns the low side
 toward you; or pick north, east, south or west, and <kbd>R</kbd> turns it a quarter while you aim. **Free** climbs evenly
 to the back. **15°, 30°, 45°** or **60°** keeps that angle and runs flat to the back once it is at full height. Ground
 materials make a smooth slope, building blocks make steps.
 
+**Arch** stands across your view, and <kbd>R</kbd> turns it. **Depth** is how far it goes in from front to back. **Open
+the wall** empties the space under it, so an arch set into a wall makes a doorway.
+
 ### Paths and curves
 
-- **Make path** lays a path of your material on the ground along a Curve, up and down hills. The card sets its depth and
-  how much to clear above it. The Curve sets its width.
+- **Make path** paints a path of your material along a Curve, up and down hills. The ground keeps its shape. The card
+  sets how deep the material goes and how much to clear above it. The Curve sets its width.
 - **A flat Curve** (`//sel curve flat`) keeps its own height instead: a road that stays level across, a ramp or a wall.
   For an even ramp, place one point at the bottom and one at the top. Where the ground dips below it, the band floats:
   `//expand <cells> down` takes it down to the ground.
 
 ### Brushes and materials
 
-Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on the ground. (On the Ground card, press
-**Start shaping** first.) One held stroke is one undo step. `//brush` gives you a **Shaper Brush**, which paints outside
-Shaper mode too.
+Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on the ground. (With its card open, press
+<kbd>G</kbd> first.) One held stroke is one undo step. `//brush`, or **Get it as a Shaper Brush** on the card, gives you a
+**Shaper Brush**, which paints outside Shaper mode too.
 
 - **Smooth** moves ground from bumps into the dips beside them, so let the brush cover the low spot too. Level ground
   stays as it is. For a flat cut, use **Level**.
-- **Smooth** and **Level** always use the material that is already there.
-- **Sampling:** middle click ground or a block to take its material into **Paint**. It changes nothing in the world. If
-  it switched your tool to Paint, <kbd>Esc</kbd> takes you back to the tool and material you had, until you paint. With
-  the **Shaper Brush** in your hand, <kbd>Esc</kbd> takes you back the same way, and is the game's key again once you
-  paint. An active mix stays until you clear it or choose the sample instead.
+- **Smooth** and **Level** always use the material that is already there. **Raise** does too until you pick one.
+- **Taking a material:** middle click ground or a block, and the tool in your hand uses its material. Nothing changes in
+  the world. For **Replace**, **Recolour** and **Swap material** the first click sets **Change**, the next one **Into**.
+  With nothing in your hand, or a tool that needs no material, it goes to **Paint**, and <kbd>Esc</kbd> takes you back
+  to what you had until you paint. The **Shaper Brush** does the same. A mix stays in use until you clear it or choose
+  **Replace mix with** the new material.
 
 ### Water
 
@@ -318,23 +335,28 @@ beside them.
 
 ### Copying, pasting and moving
 
-Your copy follows your crosshair. A click shows it in place; a second click or <kbd>Enter</kbd> makes it.
-**Keep existing blocks** pastes without overwriting. Every object keeps its spot, turn and size. An object belongs to the
-area when the point it stands on is inside; if a big one only reaches in, Shaper says so.
+Your copy follows your crosshair. A click shows it in place. A click on that preview, or <kbd>Enter</kbd>, makes it; a
+click somewhere else moves it there, and a right click picks it up again. Shapes, Blueprints, props and Clear cube work
+the same way.
 
-**Fitting a build to a slope.** Turn on **Fit build to site** in **Copy & paste**, or type `//paste site=yes`. Choose
-which rooms and doorways to clear, which floor cells get supports, their material and how deep they may go. Outside the
-build, the hillside stays. The preview shows additions, clearances, supports and what is in the way, and the card says
-why it can't go somewhere. All of it: [Site placement](docs/SITE-PLACEMENT.md).
+**It replaces** on the card says what a paste may overwrite: **What it touches**, **Its whole box** or **Nothing**.
+Every object keeps its spot, turn and size. An object belongs to the area when the point it stands on is inside; if a
+big one only reaches in, Shaper says so.
+
+**Fitting a build to a slope.** Turn on **Fit it to the ground** in **Copy & paste** or beside a Blueprint, or type
+`//paste site=yes`. Choose what to clear inside it, where its floor gets supports, their material and how deep they may
+go. Outside the build, the hillside stays. The preview shows additions, clearances, supports and what is in the way, and
+the card says why it can't go somewhere. All of it: [Site placement](docs/SITE-PLACEMENT.md).
 
 ### Saving and sharing Blueprints
 
-**Save:** choose **Save Blueprint** in Blueprints or Copy & paste, give it a name, take the **Marked area** or the
-**Clipboard**, and switch **Include terrain** or **Include objects** off if you don't want them. **Save to this PC**
-replaces your own Blueprint of the same name. `//bp save <name>` saves a copy on the server.
+**Save:** choose **Save Blueprint** in Blueprints or Copy & paste, give it a name, take the **Marked area** or **Your
+copy**, and switch **Include terrain** or **Include objects** off if you don't want them. If you already have a
+Blueprint of that name, it asks before it replaces it. `//bp save <name>` saves a copy on the server. It doesn't ask: it
+replaces your copy of the same name there and says "replaced".
 
-**Place:** **Place it** puts one in your hands like a paste. Admins look after the server's library, and every builder can
-place what is in it.
+**Place:** **Place it** puts one in your hand, like your copy. Admins look after the server's library, and every builder
+can place what is in it.
 
 **Share:** **Share** gives you a code to pass on. On Crucible you can also sign in and list the build for everyone.
 Browse Crucible by tag or builder, or look up a code. What you take from there is kept on your PC with its credits. If
@@ -359,7 +381,7 @@ A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=
 |---|---|
 | **Select** | `//pos1 [x y z]` · `//pos2 [x y z]` · `//sel [clear\|box\|sphere\|ellipsoid\|cylinder\|outline\|curve [round\|flat]] [keep]` · `//polygon [add [x y z]\|undo\|finish\|clear]` · `//curve [add [x y z]\|undo\|move [x y z]\|close\|open\|round\|flat\|thicker\|thinner\|clear] [radius=] [width=] [height=] [size=]` · `//wand [mode\|off]` · `//expand <cells> [up\|down\|north\|south\|east\|west\|all]` · `//contract <cells> [direction\|all]` · `//shift <cells> [direction]` · `//plan [on\|off\|toggle\|center\|reset]` |
 | **Fill** | `//set <material or mix> [mask=...] [props=no] [confirm]` · `//replace <from material> <material or mix or water>` · `//fill <material> <radius> [depth]` · `//walls`, `//outline`, `//floor`, `//ceiling`, `//overlay <material>` · `//hollow [wall thickness]` · `//tapestry <material> [from=<material>]` · `//excavate [ground\|blocks\|all] [props=no] [confirm]` · `//clearcube [size] [height=] [anchor=bottom\|center] [at=x,y,z] [props=no] [confirm]` |
-| **Shapes** | In your area, or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//wedge <material> [radius] [height] [facing=n\|e\|s\|w] [angle=free or 1 to 89]` · `//arch <material> [radius] [height] [thickness=]` · `//line <material> [thickness=]` (as thick as you set it, also past the edge of the marked box) · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor] [anchor=x,y,z]` (with an anchor it stands on that cell instead) |
+| **Shapes** | In your area, or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//wedge <material> [radius] [height] [facing=n\|e\|s\|w] [angle=free or 1 to 89]` · `//arch <material> [radius] [height] [thickness=] [facing=n\|e\|s\|w\|me] [depth=] [open=yes] [props=no] [confirm]` (`open=yes` empties the space under it) · `//line <material> [thickness=] [start=x,y,z end=x,y,z]` (as thick as you set it, also past the edge of the marked box) · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor] [anchor=x,y,z]` (with an anchor it stands on that cell instead) |
 | **Ground** | `//smooth [strength 0.01-1] [fragments=yes]` · `//flatten [height]` · `//raise [cells] [material=]` · `//lower [cells]` · `//path <material or mix> [width=] [depth=] [clear=]` (along your Curve) |
 | **Water** | `//set water` (your area) · `//replace <from material> water` · `//fill water [radius] [depth]` (the hole around you) · `//drain [radius]` (your area, or a circle around you). `//set air` leaves water alone |
 | **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` (the size is the radius in cells) |
@@ -453,6 +475,7 @@ free.
 | `snapToFace` | Clicks pick the cell in front of the face you look at | `false` |
 | `textSize` | Shaper's text size: 80, 100, 120 or 140, or 0 to follow Kiln's | 0 |
 | `showHud` | Shaper's hint row, and in Shaper mode the badge at the top and the ring on the crosshair | `true` |
+| `controlReminders` | Show the <kbd>Tab</kbd> reminder at the bottom and the first tip beside the ring | `true` |
 | `sidePanel` / `sidePanelLeft` | Show the side panel / put it at the left edge | `true` / `false` |
 | `showBrushHologram` | Show what the Shaper Brush in your hand would change | `true` |
 | `fallbackFaceBudget` | Preview detail where see-through faces aren't available | 2,000 |
@@ -465,24 +488,25 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 
 ## Safety
 
-- **A preview changes nothing.** A change happens when you press <kbd>Enter</kbd>, click a placed shape or paste again,
-  hold a brush, or type a command.
+- **A preview changes nothing.** A change happens when you press <kbd>Enter</kbd>, click the preview, hold a brush, or
+  type a command.
 - **Undo** puts back what Shaper changed, one step at a time, and leaves alone what someone else changed since. It follows
   the same base and protection rules as any other change: a step you may not make now stays in your history. **Zones,
   altar rules, tool tuning and Release have no undo.**
 - **Bases.** Changing or copying a base needs `shaper.bases` and a base you may build in (admins: any base). Saving it as
   a Blueprint needs the same. A tier with `ownBasesOnly` works only inside such bases.
-- **Zones** stop everyone but the groups you name and a world's host. An admin can change everything in one with *Include
-  protected objects* (typed: `-p`), except with Site fit: exempt a group for that. Releasing a kept area there needs the
-  typed `-p`.
+- **Zones** stop everyone but the groups you name and a world's host. An admin can change everything in one with
+  *Include protected objects* (typed: `-p`), except with Site fit: exempt a group for that. To release a kept area
+  there, an admin presses **Preview releasing it anyway** in Settings or types `-p`.
 - **Flame Altars and chests with items** stop a change that would remove them. An admin can turn on *Include protected
-  objects* for one change (typed: `-p`). Even then, a chest or station with items stays unless you type `confirm`, and
-  Flame Altars always stay. Copies and Blueprints leave altars out.
+  objects and zones* for one change (typed: `-p`). Even then, a chest or station with items stays
+  [unless you say so too](#filling-and-clearing), and Flame Altars always stay. Copies and Blueprints leave altars out.
 - **A change says what it leaves behind:** objects with special settings, objects Shaper can't place again at their size,
   and what is protected.
 - **Water** goes only where you may build. After that it flows like the game's own water.
-- **The server decides.** Your game only asks. Big changes run a slice at a time so the server keeps up. `/sh cancel`
-  stops one; what it already changed stays, as one step `//undo` can take back. A cut or move goes back whole.
+- **The server decides.** Your game only asks. Big changes run a slice at a time so the server keeps up. <kbd>Esc</kbd>
+  or `/sh cancel` stops one; what it already changed stays, as one step `//undo` can take back. A cut or move goes back
+  whole.
 
 ## Known limits
 
@@ -490,7 +514,7 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 
 - **Props outside a base go at the next restart.** The game keeps placed objects only inside a base. Shaper says so when
   you place, move or copy one outside; build a Flame Altar there first if it should stay.
-- **Props, loot chests and Fit build to site can't be temporary.**
+- **Props, loot chests and copies fitted to the ground can't be temporary.**
 - **Picking an object up by hand places a fresh one** where you put it down, so an object with items or special settings
   can't be picked up. The hint says why.
 - **An object can come back without its item.** When you undo or redo a move after the object was taken apart, it comes
@@ -553,8 +577,8 @@ something acts up, try without one of them. ATE blueprints can't be imported.
 ### <kbd>T</kbd> does nothing
 
 Shaper mode's key works only while you hold the **Shaper Wand** or a **Shaper Brush** (and the server lets you use
-Shaper). Without one of them you see "Hold the Shaper Wand to use Shaper mode (type //wand to get one)" and the game gets
-the key. Type `//wand`, take the wand from your bag into your hand, then press <kbd>T</kbd>.
+Shaper). Without one of them you see "Hold the Shaper Wand or the Shaper Brush to use Shaper mode. Type //wand to get a
+wand." and the game gets the key. Type `//wand`, take the wand from your bag into your hand, then press <kbd>T</kbd>.
 
 If you see no reminder at all, the server doesn't have Kiln Shaper, hasn't answered yet, or doesn't let you use it: ask
 the server owner for `shaper.use`.
@@ -628,7 +652,7 @@ shares state across the process.
 | `src/Operations/`, `src/Ops/` | What an action is, the registry and the pipeline's traits; the actions, and reading and writing cells |
 | `src/Panel/`, `src/Preview/` | The ring, cards and side panel; preview pages and faces |
 | `src/Selections/`, `src/Tools/` | Area shapes and curves; the wand, the `//` commands with Tab completion, material names |
-| `src/Site/`, `src/WaterOps/` | Fit build to site; water |
+| `src/Site/`, `src/WaterOps/` | Fit it to the ground; water |
 | `src/Props/`, `src/Chests/`, `src/Zones/`, `src/Tuning/`, `src/Share/` | Props, loot chests, zones and altars, tool tuning, Blueprint files and sharing |
 | `src/Texts/`, `locales/` | Every text a player reads, and [how to add or translate one](locales/README.md) |
 | `core/`, `src/Adapters/` | The game-free library (selections, masks, patterns, the maths of every edit, Blueprint files), and the bridge to it |
@@ -699,7 +723,7 @@ All of them are in Kiln 0.2.0-dev.33.7 (mod API 0.2.63), the oldest version Shap
 | `Build`: `BeginTransaction`, `ApplyPatches`, `ReadInto`, `Load` | Reading the world, and writing a change as one undo step |
 | `Build`: `Undo`, `Redo`, `History`, `Release`, `KeptChunks` | Undo, the History card, kept areas |
 | `Build`: `PlaceProp`, `TryRemoveProp`, `PropsOverlapping`, `PropColliderBounds`; `BuildOptions.Scale` | Objects at their size and turn, and how far they reach |
-| `Build`: `PlanSite`, `ApplySite`, `CheckPlacement`, `CheckPlacementZones` | Fit build to site, and what stands in the way |
+| `Build`: `PlanSite`, `ApplySite`, `CheckPlacement`, `CheckPlacementZones` | Fit it to the ground, and what stands in the way |
 | `Water`: `Fill`, `Clear`, `Column` | Pouring and draining |
 | `Bases`, `RuleZones`, `AltarClasses`, `LootChests`, `Rules` | Base rights, zones, Architect altars, loot chests, tool tuning |
 | `Schematic` | Blueprint files |

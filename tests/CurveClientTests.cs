@@ -365,7 +365,7 @@ public sealed class CurveClientTests
         Assert.Equal(["pos1"], corners);
 
         var row = WandInput.ToolHints(feature.Tool, session.Selection, "T");
-        Assert.Contains(row.Hints, h => h.Label == "Undo point" && h.Key == "Shift");
+        Assert.Contains(row.Hints, h => h.Label == "Remove point" && h.Key == "Shift");
         Assert.StartsWith("Curve · ", row.Status);
     }
 
@@ -388,8 +388,8 @@ public sealed class CurveClientTests
         session.Send("curve", new ShaperArgs().Set("#0", "add").Set("pos", new CellPos(1, 2, 3)));
         await session.Settle();
         var row = Row();
-        Assert.Equal(["Add point", "Move point", "Undo point", "Thickness", "Tools", "Put away"], row.Hints.Select(h => h.Label).ToArray());
-        var parts = ShaperHintBoard.Lay(new ShaperHintRow([ShaperHint.Left("Undo point", "Shift")]), 1920, 1080, 1, (t, s) => t.Length * s / 2);
+        Assert.Equal(["Add point", "Move point", "Remove point", "Thickness", "Tools", "Put away"], row.Hints.Select(h => h.Label).ToArray());
+        var parts = ShaperHintBoard.Lay(new ShaperHintRow([ShaperHint.Left("Remove point", "Shift")]), 1920, 1080, 1, (t, s) => t.Length * s / 2);
         Assert.Contains(parts, p => p.Piece == HintPiece.Key && p.Text == "SHIFT");
         Assert.Contains(parts, p => p.Piece == HintPiece.Mouse && p.Input == ShaperHintInput.LeftClick);
         var plain = ShaperHintBoard.Lay(new ShaperHintRow([ShaperHint.Left("Corner 1")]), 1920, 1080, 1, (t, s) => t.Length * s / 2);

@@ -144,9 +144,9 @@ public sealed class ClipboardSite
         ArgumentNullException.ThrowIfNull(clipboard);
         int count = checked((int)clipboard.Bounds.Count);
         if (!clearance.IsEmpty && clearance.Length != count)
-            throw TextErrors.Argument(TextRef.Of("site.errors.mask_size"), "Site masks must match the blueprint dimensions.");
+            throw TextErrors.Argument(TextRef.Of("site.errors.mask_size"), "These settings are for a build of another size.");
         if (!supports.IsEmpty && supports.Length != count)
-            throw TextErrors.Argument(TextRef.Of("site.errors.mask_size"), "Site masks must match the blueprint dimensions.");
+            throw TextErrors.Argument(TextRef.Of("site.errors.mask_size"), "These settings are for a build of another size.");
         var clearCopy = clearance.IsEmpty ? new bool[count] : clearance.ToArray();
         var supportCopy = supports.IsEmpty ? new bool[count] : supports.ToArray();
         int clearCount = 0, supportCount = 0;
@@ -389,7 +389,7 @@ public sealed class ClipboardSite
     {
         ArgumentNullException.ThrowIfNull(clipboard);
         if (!Bounds.Contains(local))
-            throw TextErrors.Argument(TextRef.Of("site.errors.cell_outside", local.X, local.Y, local.Z), "Cell ({0}, {1}, {2}) is outside the clipboard.");
+            throw TextErrors.Argument(TextRef.Of("site.errors.cell_outside", local.X, local.Y, local.Z), "Cell ({0}, {1}, {2}) is outside your copy.");
         var next = (bool[])clearance.Clone();
         next[Bounds.Index(local)] = clear;
         return Create(clipboard, next, supports, MaxDepth, SupportMaterial, ReplaceBuildings);
@@ -401,7 +401,7 @@ public sealed class ClipboardSite
         ArgumentNullException.ThrowIfNull(clipboard);
         var clipped = Bounds.Intersect(localBox);
         if (clipped.IsEmpty)
-            throw TextErrors.Argument(TextRef.Of("site.errors.box_outside"), "That box does not overlap the clipboard.");
+            throw TextErrors.Argument(TextRef.Of("site.errors.box_outside"), "That box is outside your copy.");
         var next = (bool[])clearance.Clone();
         for (int z = clipped.Z; z < clipped.End.Z; z++)
         for (int y = clipped.Y; y < clipped.End.Y; y++)
@@ -433,7 +433,7 @@ public sealed class ClipboardSite
     {
         ArgumentNullException.ThrowIfNull(clipboard);
         if (!Bounds.Contains(local))
-            throw TextErrors.Argument(TextRef.Of("site.errors.cell_outside", local.X, local.Y, local.Z), "Cell ({0}, {1}, {2}) is outside the clipboard.");
+            throw TextErrors.Argument(TextRef.Of("site.errors.cell_outside", local.X, local.Y, local.Z), "Cell ({0}, {1}, {2}) is outside your copy.");
         var next = (bool[])supports.Clone();
         next[Bounds.Index(local)] = support;
         return Create(clipboard, clearance, next, MaxDepth, SupportMaterial, ReplaceBuildings);
@@ -445,7 +445,7 @@ public sealed class ClipboardSite
         ArgumentNullException.ThrowIfNull(clipboard);
         var clipped = Bounds.Intersect(localBox);
         if (clipped.IsEmpty)
-            throw TextErrors.Argument(TextRef.Of("site.errors.box_outside"), "That box does not overlap the clipboard.");
+            throw TextErrors.Argument(TextRef.Of("site.errors.box_outside"), "That box is outside your copy.");
         var next = (bool[])supports.Clone();
         for (int z = clipped.Z; z < clipped.End.Z; z++)
         for (int x = clipped.X; x < clipped.End.X; x++)

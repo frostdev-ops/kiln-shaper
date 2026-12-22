@@ -290,7 +290,7 @@ public sealed class SitePlacementTests
         // Kiln's site placement respects every zone, so -p changes nothing and an admin isn't told to add it.
         if (!admin) return;
         var included = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50", "-p");
-        Assert.Equal("The zone \"Spawn\" is protected and in the way.", included.Text);
+        Assert.Equal("The zone \"Spawn\" is protected, so nothing was changed.", included.Text);
         Assert.Empty(f.World.Written);
     }
 

@@ -39,7 +39,7 @@ public static class SchematicDataPacks
     {
         ArgumentNullException.ThrowIfNull(rule);
         if (name is null || name == "comment" || !Regex.IsMatch(name, "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\\z", RegexOptions.CultureInvariant))
-            throw TextErrors.Argument(TextRef.Of("errors.data_pack.name"), "Use a structure name with 1–64 letters, digits, dashes, underscores or dots, starting without a dot (not 'comment').");
+            throw TextErrors.Argument(TextRef.Of("errors.data_pack.name"), "Use a structure name of 1 to 64 letters, digits, dashes, underscores or dots. It can't start with a dot or be 'comment'.");
         Validate(rule);
         // Inspect the complete framing; the cells remain byte-for-byte what Kiln wrote.
         ValidateSchematic(schematic);
@@ -86,8 +86,8 @@ public static class SchematicDataPacks
         if (rule.RotationDegrees is not (0 or 90 or 180 or 270)) throw TextErrors.Argument(TextRef.Of("errors.data_pack.turn"), "Turn by 0, 90, 180 or 270 degrees.");
         if (rule.Trigger == StructureTrigger.Once && (rule.At is null || rule.Repeat)) throw TextErrors.Argument(TextRef.Of("errors.data_pack.once"), "Once-per-world structures need a position and cannot repeat.");
         if (rule.Trigger == StructureTrigger.Event && (string.IsNullOrWhiteSpace(rule.Event) || rule.Event.Trim().Length > 128))
-            throw TextErrors.Argument(TextRef.Of("errors.data_pack.event_name"), "Choose an event name of 1–128 characters.");
-        if (rule.Trigger != StructureTrigger.Event && rule.Event is not null) throw TextErrors.Argument(TextRef.Of("errors.data_pack.event_only"), "An event name only applies to placement on an event.");
+            throw TextErrors.Argument(TextRef.Of("errors.data_pack.event_name"), "Choose an event name of 1 to 128 characters.");
+        if (rule.Trigger != StructureTrigger.Event && rule.Event is not null) throw TextErrors.Argument(TextRef.Of("errors.data_pack.event_only"), "An event name is only used when it is placed on an event.");
         if (rule.At is { } at && (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z)))
             throw TextErrors.Argument(TextRef.Of("errors.data_pack.position"), "The position must contain finite numbers.");
         if (rule.DisplayName is not null && string.IsNullOrWhiteSpace(rule.DisplayName)) throw TextErrors.Argument(TextRef.Of("errors.data_pack.display_name"), "The display name cannot be blank.");

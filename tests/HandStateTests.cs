@@ -52,7 +52,7 @@ public sealed class HandStateTests
         string Lend(IShaperTool tool) { r.Features.Add(new Feature(tool)); return tool.Name; }
         switch (kind)
         {
-            case "nothing": return "Select";
+            case "nothing": return "Mark area";
             case "walls": return Pick("fill", "fill.walls", "Walls");
             case "bits":
                 Assert.True(r.Panel.Choose("ground", "ground.area.smooth"));

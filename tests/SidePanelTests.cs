@@ -696,7 +696,7 @@ public sealed class SidePanelTests : IDisposable
     public void Korean_fits_and_wraps_and_nothing_is_cut()
     {
         using var korean = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), "ko-kr"));
-        Assert.Equal("지형", ShaperLocale.Get("side_panel.tabs.terrain"));
+        Assert.Equal("땅", ShaperLocale.Get("side_panel.tabs.terrain"));
         foreach (var l in Every("ko"))
         {
             string where = $"ko {l.Input}";
@@ -750,7 +750,7 @@ public sealed class SidePanelTests : IDisposable
     [Fact]
     public void Wrapping_keeps_every_letter_and_breaks_a_word_wider_than_the_line()
     {
-        foreach (string text in new[] { "Supercalifragilisticexpialidocious", "Pick up the material you aim at", "모든설계도를한번에보기", "A B" })
+        foreach (string text in new[] { "Supercalifragilisticexpialidocious", "Take the material you aim at", "모든설계도를한번에보기", "A B" })
         foreach (float width in new[] { 20f, 40f, 80f, 400f })
         {
             var lines = SidePanelLayout.Wrap(text, 12, width, M);

@@ -77,9 +77,9 @@ public sealed class LocaleLaneBTests
 
             // Bo's client never said a language: the same operations answer in English, byte for byte as before.
             Assert.Equal("Corner 1 set at 0, 0, 0.", Run(pipe, Bo, "pos1", "0", "0", "0").Text);
-            Assert.Equal("Corner 2 set at 3, 3, 3. Selection: box, 4 × 4 × 4 cells (2 × 2 × 2 m), 64 cells.",
+            Assert.Equal("Corner 2 set at 3, 3, 3. Marked: box, 4 × 4 × 4 cells (2 × 2 × 2 m), 64 cells.",
                 Run(pipe, Bo, "pos2", "3", "3", "3").Text);
-            Assert.Equal("Grew the selection 2 cells up. Selection: box, 4 × 6 × 4 cells (2 × 3 × 2 m), 96 cells.",
+            Assert.Equal("The marked area grew 2 cells up. Marked: box, 4 × 6 × 4 cells (2 × 3 × 2 m), 96 cells.",
                 Run(pipe, Bo, "expand", "2", "up").Text);
             Assert.Equal("Undid Fill: 10 cells back as they were.", Run(pipe, Bo, "undo").Text);
             Assert.Equal("Nothing to redo.", Run(pipe, Bo, "redo").Text);

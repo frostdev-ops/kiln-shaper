@@ -270,10 +270,10 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             bool included = inc is null || inc[i];
             if (meta.Clearance[i] && (!included || !isAir))
                 throw TextErrors.InvalidData(TextRef.Of("site.errors.clearance_needs_included_air", x, y, z),
-                    "Cell ({0}, {1}, {2}) must be included air to mark for clearance.");
+                    "Cell ({0}, {1}, {2}) of your copy isn't empty, so it can't be cleared.");
             if (meta.Supports[i] && (!included || y != 0 || !(v.IsBuilding || (v.Material != 0 && v.IsSolid))))
                 throw TextErrors.InvalidData(TextRef.Of("site.errors.support_needs_floor_solid", x, y, z),
-                    "Cell ({0}, {1}, {2}) must be an included solid bottom-layer floor cell to carry a support.");
+                    "Cell ({0}, {1}, {2}) isn't part of your copy's floor, so it can't have a support.");
         }
     }
 

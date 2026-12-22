@@ -187,7 +187,7 @@ public sealed class PropsFixesTests
         f.Props.Live[new(10)] = PropsFixture.Chair(new(10), new(1, 2, 3));
         PropEditOperation op = id == "prop-move" ? new MovePropsOperation(f.Props) : new RotatePropsOperation(f.Props);
         var c = f.Context(id, new ShaperArgs().Set("entity", 10).Set("dx", 1)); op.Footprint(c, out var refusal); Assert.Null(refusal);
-        var r = await op.RunAsync(c); Assert.True(r.Ok, r.Text); Assert.Contains("Couldn't check for holds", r.Text);
+        var r = await op.RunAsync(c); Assert.True(r.Ok, r.Text); Assert.Contains("so that setting won't follow them", r.Text);
     }
 
     [Fact] public async Task Chest_check_availability_is_rechecked_after_preview()

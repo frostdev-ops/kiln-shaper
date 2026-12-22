@@ -289,7 +289,7 @@ public static class ShareExports
         if (!includeTerrain)
         {
             if (!clipboard.TryWithoutTerrain(out var filtered, out delta))
-                throw TextErrors.InvalidData(TextRef.Of("ops.schem.nothing_without_terrain"), "Nothing to save: no building blocks or objects remain without terrain.");
+                throw TextErrors.InvalidData(TextRef.Of("ops.schem.nothing_without_terrain"), "Nothing to save: without the ground, no building blocks or objects are left.");
             clipboard = filtered!;
         }
         SCellPos offset;

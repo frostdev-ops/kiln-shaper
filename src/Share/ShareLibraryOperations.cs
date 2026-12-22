@@ -12,7 +12,7 @@ public sealed class ShareLibraryOperation(ShaperServices services) : ShaperOpera
 {
     public const string Permission = "shaper.schematics.server";
     public override string Id => "share.library";
-    public override string DisplayName => "Server saved blueprints";
+    public override string DisplayName => "Server library";
     public override ShaperTabs Tab => ShaperTabs.Schematics;
     public override OperationTraits Traits => OperationTraits.Read;
     public override OperationTraits TraitsFor(ShaperRequest request) => Action(request.Args) == "list" || Action(request.Args) == "pull" && SharePullOperation.Phase(request.Args) == "list"

@@ -183,7 +183,7 @@ public sealed class ReplaceWaterTests
         gate.SetResult();
         var result = await running;
         Assert.False(result.Ok); Assert.Contains("Canceled", result.Text);
-        Assert.Contains("terrain", result.Text); Assert.Contains("//undo", result.Text);
+        Assert.Equal("Canceled. The ground is back as it was. The water already poured stays (about 1 cell of water). Undo takes back what's still there.", result.Text);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 20, 0)]);
         Assert.Single(water.Calls); Assert.Single(world.Groups); Assert.Equal(1, world.Groups[0].Commits);
@@ -230,7 +230,7 @@ public sealed class ReplaceWaterTests
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 0, 0)]);
         Assert.Single(world.UndoneEntries);
-        Assert.Contains("terrain is back", result.Text);
+        Assert.Contains("ground is back", result.Text);
         Assert.Equal(steps, world.Depths[^1].Entries);
     }
 
@@ -293,7 +293,7 @@ public sealed class ReplaceWaterTests
         Assert.False(result.Ok);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 20, 0)]);
-        Assert.Contains("terrain is back", result.Text);
+        Assert.Contains("ground is back", result.Text);
         Assert.Empty(world.UndoneEntries);
         Assert.Empty(water.Calls);
     }

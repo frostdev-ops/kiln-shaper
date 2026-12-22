@@ -246,7 +246,7 @@ public sealed class TerrainSampleTests
                 .Set(BrushSampleKeys.Category, category)
                 .Set(BrushSampleKeys.Cell, cell);
             if (icon > 0) data.Set(BrushSampleKeys.Icon, icon);
-            Client.OnResult(new ShaperResult(id, BrushSampleKeys.OperationId, true, 0, 0, $"Sampled {name} for Paint.", data));
+            Client.OnResult(new ShaperResult(id, BrushSampleKeys.OperationId, true, 0, 0, $"Paint now uses {name}.", data));
         }
 
         public void RefuseSample(uint id, RefusalCode code, string text) =>
@@ -419,7 +419,7 @@ public sealed class TerrainSampleTests
             Assert.Empty(rig.Transport.Sent);
             Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
             Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
-            Assert.Contains(rig.Toasts, t => t is not null && t.Contains("not terrain", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(rig.Toasts, t => t is not null && t.Contains("That's an object", StringComparison.OrdinalIgnoreCase));
         });
     }
 
@@ -577,7 +577,7 @@ public sealed class TerrainSampleTests
             Assert.True(rig.Client.TerrainSample.Pending);
 
             rig.Tick();
-            Assert.Equal("Cancel sample", rig.Panel.GlanceEscape());
+            Assert.Equal("Back to the old material", rig.Panel.GlanceEscape());
 
             // Pressing Esc cancels the in-flight sample WITHOUT disarming Raise.
             rig.Input.Press(ShaperInput.Escape);
@@ -1131,7 +1131,7 @@ public sealed class TerrainSampleTests
         if (survival)
         {
             Assert.False(undone.Ok);
-            Assert.Contains("survival", undone.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("building costs materials", undone.Text, StringComparison.OrdinalIgnoreCase);
         }
         else
         {
@@ -1198,23 +1198,23 @@ public sealed class TerrainSampleTests
               "short": { "cancel_sample": "Cancel" }
             }
           },
-          "shortcuts": { "sample": "Sample terrain material into Paint" },
-          "toasts": { "escape": { "sample_canceled": "Sample canceled" } },
+          "shortcuts": { "sample": "Take the material you aim at" },
+          "toasts": { "escape": { "sample_canceled": "Back to the old material" } },
           "ops": {
             "brush_sample": {
-              "name": "Sample terrain",
+              "name": "Take material",
               "usage": "brush.sample [ray=x,y,z,dx,dy,dz | at=x,y,z]"
             }
           },
           "sample": {
-            "no_hit": "Aim at terrain or a building block to sample its material.",
-            "not_terrain": "That's an object, not terrain. Previous selection kept.",
-            "unloaded": "That area isn't loaded yet. Move closer and try again.",
-            "invalid_material": "That terrain material (#{0}) can't be painted. Previous selection kept.",
-            "no_permission": "Your group can't use brushes to sample terrain here.",
-            "sampled": "Sampled {0} for Paint.",
+            "no_hit": "Aim at the ground or a building block to take its material.",
+            "not_terrain": "That's an object, and only the ground and building blocks have a material to take. Your material stays.",
+            "unloaded": "That spot isn't loaded yet. Go closer and try again.",
+            "invalid_material": "That ground's material (#{0}) can't be painted. Your material stays.",
+            "no_permission": "Your group can't use brushes here, so you can't take a material.",
+            "sampled": "Paint now uses {0}.",
             "banner": "Paint · {0}",
-            "mix_kept": "Sampled {0} — active mix kept. Clear the mix to paint with it.",
+            "mix_kept": "Took {0}, but your mix stays in use. Clear the mix to paint with {0}.",
             "mix_kept_banner": "{0} · mix kept",
             "replace_mix": "Replace mix with {0}",
             "panel_hint": "{0}: sample terrain material into Paint."
@@ -1241,10 +1241,10 @@ public sealed class TerrainSampleTests
           },
           "sample": {
             "no_hit": "재질을 추출하려면 지형이나 건축 블록을 조준하세요.",
-            "not_terrain": "지형이 아닌 물체입니다. 이전 선택을 유지합니다.",
-            "unloaded": "해당 구역이 아직 불러와지지 않았습니다. 가까이 가서 다시 시도하세요.",
+            "not_terrain": "오브젝트에서는 재료를 가져올 수 없습니다. 땅이나 건축 블록에서만 됩니다. 지금 재료를 유지합니다.",
+            "unloaded": "그곳이 아직 로드되지 않았습니다. 가까이 가서 다시 시도하세요.",
             "invalid_material": "해당 지형 재질(#{0})은 페인트로 칠할 수 없습니다. 이전 선택을 유지합니다.",
-            "no_permission": "현재 권한 그룹에서는 브러시 지형 추출을 사용할 수 없습니다.",
+            "no_permission": "내 그룹은 여기서 브러시를 사용할 수 없어 재료를 가져올 수 없습니다.",
             "sampled": "페인트 재질로 {0} 추출됨.",
             "banner": "페인트 · {0}",
             "mix_kept": "{0} 추출됨 — 현재 재질 혼합을 유지했습니다. 이 재질로 칠하려면 혼합을 비우세요.",
@@ -1889,10 +1889,10 @@ public sealed class TerrainSampleTests
             // From Select: back to Select (nothing in hand).
             Assert.Null(rig.Panel.ArmedTool);
             Sample(rig, 15, "Clay", 99);
-            Assert.Contains("Esc: back to Select", rig.Toasts[^1]);
+            Assert.Contains("Esc: back to Mark area", rig.Toasts[^1]);
             Esc(rig);
             Assert.Null(rig.Panel.ArmedTool);
-            Assert.Equal("Back to Select", rig.Toasts[^1]);
+            Assert.Equal("Back to Mark area", rig.Toasts[^1]);
 
             // From an area tool (Level area): back to it, still waiting for the marked area.
             Assert.True(rig.Panel.Choose("ground", "ground.area.flatten"));
@@ -1905,7 +1905,7 @@ public sealed class TerrainSampleTests
             // Already on Paint: a sample only changes the material, no tool changed, so no way back is offered.
             Assert.True(rig.Panel.Choose("ground", "ground.paint"));
             Sample(rig, 15, "Clay", 99);
-            Assert.Equal("Sampled Clay for Paint.", rig.Toasts[^1]);
+            Assert.Equal("Paint now uses Clay.", rig.Toasts[^1]);
             rig.Tick();
             Assert.Equal("Put tool away", rig.Panel.GlanceEscape());
 

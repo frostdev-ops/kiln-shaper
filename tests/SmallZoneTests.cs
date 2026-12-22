@@ -99,7 +99,7 @@ public sealed class SmallZoneTests
     private void Select(EntityId who, ISelection? s = null) => pipe.StateOf(who).SetSelection(s ?? new CuboidSelection(new CellBox(0, 0, 0, 32, 32, 32)));
 
     private static void Stopped(OperationOutcome r) =>
-        Assert.Equal((RefusalCode.Protected, "The zone \"Shrine\" is protected and in the way."), (r.Code, r.Text));
+        Assert.Equal((RefusalCode.Protected, "The zone \"Shrine\" is protected, so nothing was changed."), (r.Code, r.Text));
 
     // The edit is in the history now, as Kiln would have it.
     private void Recorded(string label) => world.HistoryList.Insert(0, new(world.HistoryList.Count + 1, label, 0, default));
@@ -247,7 +247,7 @@ public sealed class SmallZoneTests
         {
             var r = await Send(who, op, flags, args);
             Assert.False(r.Ok);
-            Assert.Contains("zone", r.Text);
+            Assert.Contains("allow changing objects", r.Text);
         }
         Assert.Empty(props.Placements);
         Assert.Empty(props.Removed);

@@ -169,7 +169,7 @@ public sealed class OwnerPicksTests
             () => KilnShaper.Tools.WandInput.Hints(new(1, null, null, null, 0), "T"), () => show, _ => { }, board);
         kiln.Run(controller.Tick);
         Assert.True(controller.HintsShown);
-        Assert.Equal("Nothing selected", board.Top?.Status);
+        Assert.Equal("Nothing marked", board.Top?.Status);
         show = false;
         kiln.Run(controller.Tick);
         Assert.False(controller.HintsShown);

@@ -370,7 +370,7 @@ public sealed class PerfModTests
         await Select(0, 10, 0, 1999, 609, 1999);
         var r = await Run("smooth", RequestFlags.Preview, 0, "strength=1");
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Equal("Smooth area can't work on an area this big in one piece. Select less, or split it in parts.", r.Text);
+        Assert.Equal("Smooth area can't work on an area this big in one piece. Mark a smaller one, or do it in parts.", r.Text);
         Assert.Empty(world.Loads);
         Assert.Empty(world.Reads);
     }

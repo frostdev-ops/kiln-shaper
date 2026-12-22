@@ -247,14 +247,20 @@ internal static class AreaObjects
         ? ShaperLocale.In(language, "ops.objects.got_items")
         : ShaperLocale.In(language, "ops.objects.cant_check_items");
 
-    /// <summary>The command that goes ahead with what the items check stopped.</summary>
-    public static string GoAheadLine(OperationContext ctx) => " " + ShaperLocale.In(ctx.Language, "ops.objects.go_ahead", ConfirmLine(ctx));
+    /// <summary>The command that goes ahead with what the items check stopped, after a typed one. The panel's next preview shows
+    /// what holds items and has the switch for it.</summary>
+    public static string GoAheadLine(OperationContext ctx) =>
+        ctx.Caller.FromCommand ? " " + ShaperLocale.In(ctx.Language, "ops.objects.go_ahead", ConfirmLine(ctx)) : "";
+
+    /// <summary>After a refusal about objects: how a typed command leaves them out. The panel has a switch for it.</summary>
+    public static string LeaveOutLine(OperationContext ctx) =>
+        ctx.Caller.FromCommand ? " " + ShaperLocale.In(ctx.Language, "ops.objects.leave_out_typed") : "";
 
     /// <summary>The most objects one edit may change for the caller's group (0: no limit), or a refusal past it.</summary>
     public static OperationOutcome? OverLimit(OperationContext ctx, int count)
     {
         return PropLimits.Over(ctx, count, out int limit)
-            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.objects.over_limit", count, limit))
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.objects.over_limit", count, limit) + LeaveOutLine(ctx))
             : null;
     }
 

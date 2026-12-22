@@ -64,7 +64,7 @@ public sealed class ZonePipelineTests
         foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
         {
             var r = await Send(Ada, op, flags, false, words);
-            Assert.Equal((RefusalCode.Protected, "The zone \"Spawn\" is protected and in the way."), (r.Code, r.Text));
+            Assert.Equal((RefusalCode.Protected, "The zone \"Spawn\" is protected, so nothing was changed."), (r.Code, r.Text));
         }
         Assert.Empty(world.Written);
         Assert.Empty(world.Groups);

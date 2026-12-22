@@ -57,7 +57,7 @@ public sealed class BrushHologramTests
         public void Layer(uint id, PreviewKind kind, int faces = 3, double cellSize = .5) => Preview?.Invoke(new(id, kind, cellSize, default,
             Enumerable.Range(0, faces).Select(i => new BuildSurfaceFace(new(i, 4, 2), BuildFaceDirection.PositiveY, 1, BuildBlockKind.Terrain)).ToArray(), false, faces));
         public void Answer(uint id, ShaperArgs? data = null, bool ok = true) =>
-            Result?.Invoke(new(id, "brush", ok, 0, 0, "Brush stroke (one sample) would change 9 cells.", data ?? Landed()));
+            Result?.Invoke(new(id, "brush", ok, 0, 0, "Brush stroke would change 9 cells.", data ?? Landed()));
         public void Refuse(uint id, RefusalCode code, string text = "Aim at the ground to brush.") => Refusal?.Invoke(new(id, "brush", code, text));
         public void Raise(ShaperPreview p) => Preview?.Invoke(p);
         public void Raise(ShaperResult r) => Result?.Invoke(r);

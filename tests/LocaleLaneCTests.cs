@@ -105,7 +105,7 @@ public sealed class LocaleLaneCTests : IDisposable
                 Assert.Equal(RefusalCode.TooLarge, r.Code);
                 Assert.Equal("그 구은(는) 한 번에 바꿀 수 있는 것(2,000칸)보다 훨씬 큽니다. 더 작게 만드세요.", r.Text);
                 var en = await Send(Bo, op, words);
-                Assert.Equal("That sphere spans far more than you can change at once (2,000 cells). Make it smaller.", en.Text);
+                Assert.Equal("That ball or oval spans far more than you can change at once (2,000 cells). Make it smaller.", en.Text);
             }
         }
         Assert.Null(f.Pipe.StateOf(Ada).Selection);
