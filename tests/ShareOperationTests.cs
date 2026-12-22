@@ -36,7 +36,7 @@ public sealed class ShareOperationTests
         Assert.False(services.Schematics.TryGet(new EntityId(4), "Hut", out _));
         Assert.True((await Send(args)).Ok); Assert.True((await Send(head)).Ok); Assert.True((await Send(body)).Ok);
         complete = await Send(new ShaperArgs().Set("action", "finish").Set("token", "test").Set("name", "Hut"));
-        Assert.True(complete.Ok, complete.Text); Assert.Contains("replac", complete.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.True(complete.Ok, complete.Text); Assert.Contains("in place of your copy", complete.Text);
         Assert.Equal(OperationTraits.Free | OperationTraits.Import, new ShareTransferOperation(services).Traits);
     }
 
