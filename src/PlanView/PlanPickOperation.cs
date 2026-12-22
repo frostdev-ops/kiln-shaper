@@ -247,18 +247,19 @@ public sealed class PlanPickOperation : ShaperOperation
             }
 
             var box = new CellBox(targetCell.X, targetCell.Y, targetCell.Z, 1, 1, 1);
+            // The edit's own refusal names nothing farther away than this; neither does the pointer.
+            (string, string) Blocked(string reason) => (PlanPickKeys.BlockProtected,
+                RequestPipeline.MayName(ctx, ctx.World.CornerOf(targetCell)) ? reason : ShaperLocale.In(ctx.Language, "errors.protected.far"));
             if (!ctx.Grant.Admin)
             {
                 var touched = services.Guard.BasesTouching(player, box, ctx.Language);
                 foreach (var t in touched)
                 {
-                    if (!ctx.Grant.Bases)
-                        return (PlanPickKeys.BlockProtected, ShaperLocale.In(ctx.Language, "errors.bases.reaches_into", t.Name));
+                    if (!ctx.Grant.Bases) return Blocked(ShaperLocale.In(ctx.Language, "errors.bases.reaches_into", t.Name));
                     if (!t.MayBuild)
-                        return (PlanPickKeys.BlockProtected,
-                            string.IsNullOrWhiteSpace(t.Reason)
-                                ? ShaperLocale.In(ctx.Language, "errors.bases.cant_build_in", t.Name)
-                                : t.Reason);
+                        return Blocked(string.IsNullOrWhiteSpace(t.Reason)
+                            ? ShaperLocale.In(ctx.Language, "errors.bases.cant_build_in", t.Name)
+                            : t.Reason);
                 }
                 if (ctx.Grant.OwnBasesOnly && !RequestPipeline.Covered(box, touched.Where(t => t.MayBuild).Select(t => t.Area).ToList()))
                     return (PlanPickKeys.BlockProtected, ShaperLocale.In(ctx.Language, "errors.bases.keep_inside"));
@@ -267,9 +268,11 @@ public sealed class PlanPickOperation : ShaperOperation
             bool includeProtected = ctx.Grant.Admin && (ctx.Request.Flags & RequestFlags.IncludeProtected) != 0;
             if (!includeProtected)
             {
+                if (services.Guard.ZoneDenying(player, box, null, ctx.Language) is { } zone)
+                    return Blocked(PlanViewText.ReasonProtectedIn(ctx.Language, zone));
                 var prot = services.Guard.ProtectedAt(box, ctx.Language); // brush-stutter: asked every time the pointer or camera moves
                 if (prot.Count > 0)
-                    return (PlanPickKeys.BlockProtected, PlanViewText.ReasonProtectedIn(ctx.Language, prot[0].Name));
+                    return Blocked(PlanViewText.ReasonProtectedIn(ctx.Language, prot[0].Name));
             }
         }
         return ("", "");
