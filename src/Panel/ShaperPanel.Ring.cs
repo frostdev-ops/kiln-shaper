@@ -350,7 +350,8 @@ public sealed partial class ShaperPanel
         {
             var (name, caption) = BandWords(sector, group, tile);
             (t.Label, t.TextScale) = (label, textScale);
-            t.Words = ToolArcContent.Words(RingBands.Arc(sector, group, tile), name, caption, measure, textScale);
+            t.Words = ToolArcContent.Words(RingBands.Arc(sector, group, tile), name, caption, measure, textScale,
+                RingBands.Tile(sector, group, tile).Kind == BandTileKind.Tool);
             t.Content = null;
         }
         if (t.Content is null || t.Arc != arc) (t.Arc, t.Content) = (arc, ToolArcContent.Layout(arc, t.Words));
@@ -659,11 +660,11 @@ public sealed partial class ShaperPanel
                 if (content.CaptionLine is { } captionLine) Text(captionLine.Bounds, captionLine.Text, captionLine.Size, ink);
                 if (t.Kind == BandTileKind.Tool && IsPicked(j.Fan[t.Index]))
                 {
-                    var gold = RingInk(Gold, alpha * Math.Max(readyLit, .35f));
+                    var gold = RingInk(PanelMotion.Mix(Gold, DarkInk, focus), alpha * Math.Max(readyLit, .35f));
                     var r = content.Ready;
                     float tick = r.Height * u;
-                    DrawTick(d, drawX + r.X * u - tick - 2 * u, drawY + r.Y * u, tick, gold, 1.6f * u);
-                    Text(content.Ready, ready, content.ReadySize, gold);
+                    DrawTick(d, drawX + r.X * u - (content.ReadyWord ? tick + 2 * u : 0), drawY + r.Y * u, tick, gold, 1.6f * u);
+                    if (content.ReadyWord) Text(content.Ready, ready, content.ReadySize, gold);
                 }
             }
         }

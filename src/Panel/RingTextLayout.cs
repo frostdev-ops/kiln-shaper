@@ -163,6 +163,18 @@ internal static class RingTextLayout
     /// <summary>The centre disc's radius: the slices' inner rim (drawn at InnerRadius − 6).</summary>
     public const float CentreRadius = PaletteGeometry.InnerRadius - 6;
 
+    /// <summary>The size in units of a slice's name at a Text size: the longest ("FILL &amp; REPLACE") all but fills its slice at
+    /// 100 %, so past that the names grow by two fifths of the step.</summary>
+    public static float SectorTitleAt(float textScale) => SectorTitle * Grown(textScale, .4f);
+
+    /// <summary>The size in units of the name in the centre at a Text size. The disc is the screen's, so past 100 % the name grows
+    /// by a quarter of the step: a name of two words stays on one line, and the words around it keep their room ("Remove
+    /// objects" at 140 % took two lines, and its group's name was gone).</summary>
+    public static float CentreTitleAt(float textScale) => CentreTitle * Grown(textScale, .25f);
+
+    /// <summary>A Text size as a factor of which only <paramref name="share"/> counts past 100 %.</summary>
+    internal static float Grown(float textScale, float share) => textScale <= 1 ? textScale : 1 + (textScale - 1) * share;
+
     /// <summary>A text line's height: the face's line (1.2 em), or more when the font measures taller.</summary>
     internal static float LineHeight(string text, float size, Func<string, float, (float Width, float Height)> measure) =>
         Math.Max(size * 1.2f, measure(text, size).Height);
@@ -173,7 +185,7 @@ internal static class RingTextLayout
     public static SectorLabel Sector(int sector, string title, string key, float textScale,
         Func<string, float, (float Width, float Height)> measure, bool twoLines = false)
     {
-        float ts = ShaperTextScale.Of(textScale), titleSize = SectorTitle * ts, keySize = SectorKey * ts;
+        float ts = ShaperTextScale.Of(textScale), titleSize = SectorTitleAt(ts), keySize = SectorKey * ts;
         float axis = PaletteGeometry.SectorDegrees(sector);
         var arc = new PaletteArc(axis, 360f / PaletteGeometry.Sectors, PaletteGeometry.InnerRadius, PaletteGeometry.OuterRadius);
         var options = new List<string[]> { new[] { title } };
@@ -256,14 +268,14 @@ internal static class RingTextLayout
     /// <paramref name="shortCaption"/>: a shorter caption saying the same (a group's tools: "AREA" for "GROUND · AREA"), shown
     /// only where the caption itself doesn't fit the disc.
     /// The description reads whole (HadToRegister, 1.6.1 and 1.7.0), in <see cref="CentreFewLines"/> lines where it can: the
-    /// key's cap gives way for that, then the caption (its short form first). A longer one takes up to <see cref="CentreLines"/>
-    /// lines, the same things giving way. Only a text too long for the disc even then is cut with "…".</summary>
+    /// key's cap gives way for that. A longer one takes up to <see cref="CentreLines"/> lines, and the caption gives way last.
+    /// Only a text too long for the disc even then is cut with "…".</summary>
     public static CentreLayout Centre(string caption, string title, string description, string key, bool locked,
         float textScale, Func<string, float, (float Width, float Height)> measure, string? shortCaption = null)
     {
         float ts = ShaperTextScale.Of(textScale);
         var titles = new List<string[]> { new[] { title } };
-        if (RingWords.TwoLines(title, CentreTitle * ts, measure) is { } two) titles.Add(two);
+        if (RingWords.TwoLines(title, CentreTitleAt(ts), measure) is { } two) titles.Add(two);
         var captions = caption.Length > 0 && shortCaption is { Length: > 0 } && shortCaption != caption ? new[] { caption, shortCaption } : [caption];
         foreach (int most in new[] { CentreFewLines, CentreLines })
         {
@@ -273,9 +285,9 @@ internal static class RingTextLayout
                 foreach (var t in titles)
                     for (int lines = 1; lines <= most; lines++)
                         if (TryCentre(shownCaption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
-            // The description still whole: the key's cap gives way, then the caption.
+            // The description still whole: the key's cap gives way, and for a long one the caption as well.
             if (description.Trim().Length > 0)
-                foreach (var shownCaption in caption.Length > 0 ? captions.Append("") : [""])
+                foreach (var shownCaption in most == CentreLines && caption.Length > 0 ? captions.Append("") : captions)
                     foreach (var t in titles)
                         for (int lines = 1; lines <= most; lines++)
                             if (TryCentre(shownCaption, t, description, lines, "", locked, ts, 1, measure, cut: false) is { } fit)
@@ -313,7 +325,7 @@ internal static class RingTextLayout
         float ts, float scale, Func<string, float, (float Width, float Height)> measure, bool cut, float shift)
     {
         float r = CentreRadius - CentreInset;
-        float cs = CentreCaption * ts * scale, tsz = CentreTitle * ts * scale, ds = CentreText * ts * scale, ks = CentreKey * ts * scale;
+        float cs = CentreCaption * ts * scale, tsz = CentreTitleAt(ts) * scale, ds = CentreText * ts * scale, ks = CentreKey * ts * scale;
         float grow = ShaperTextScale.Grow(ts) * scale;
         float ch = caption.Length > 0 ? LineHeight(caption, cs, measure) : 0;
         float th = LineHeight(title[0], tsz, measure), dh = ds * 1.15f;

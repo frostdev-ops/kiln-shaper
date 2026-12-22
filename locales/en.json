@@ -848,7 +848,7 @@
         "fill_clearcube": "Empties a cube where you aim.",
         "fill_objects": "Takes only the objects away.",
         "fill_drain": "Takes the water out of the area.",
-        "fill_overlay": "Lays a layer on top of the ground.",
+        "fill_overlay": "Lays a layer on the ground.",
         "fill_tapestry": "Repaints only the surface.",
         "fill_walls": "Fills only the area's sides.",
         "fill_floor": "Fills only the bottom layer.",
@@ -1101,7 +1101,7 @@
     // T (or the player's key) turns Shaper mode on and off
     "mode_on": "Shaper mode on",
     "mode_off": "Shaper mode off",
-    // T without the Shaper Wand in hand does nothing else: say how to get going (//wand is the chat command, keep it)
+    // T without the Shaper Wand in hand does nothing else: say what to hold
     "mode_key_needs_wand": "Hold the Shaper Wand or the Shaper Brush to use Shaper mode.",
     "escape": {
       // what Esc just did, a short toast
