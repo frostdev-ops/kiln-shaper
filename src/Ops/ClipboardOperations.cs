@@ -386,7 +386,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var plan = w.Plan!;
             var data = plan.Data().Set("props", w.Placing.Count + w.Edit.PropsToRemove.Count);
             int standing = w.Edit.PropsToPlace.Count - w.Placing.Count;
-            string note = w.Note + (standing > 0 ? " " + ShaperLocale.In(ctx.Language, "ops.clipboard.already_there", AreaObjects.Objects(ctx.Language, standing)) : "");
+            string note = w.Note + (standing > 0 ? " " + ShaperLocale.In(ctx.Language, "ops.clipboard.already_there", AreaObjects.Objects(ctx.Language, standing)) : "") +
+                OutsideBases.Note(ctx, w.Placing.Select(p => ClipboardProps.Position(ctx, p)).ToArray());
             if (ctx.PreviewOnly)
             {
                 string costNote = MaterialCostGate.IsActive(ctx)
@@ -750,44 +751,44 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
 
 public sealed class CopyOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public CopyOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public CopyOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "copy";
     public override string DisplayName => "Copy";
     public override OperationTraits Traits => OperationTraits.Read | OperationTraits.NeedsSelection;
 }
 public sealed class CutOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public CutOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public CutOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "cut";
     public override string DisplayName => "Cut";
 }
 public sealed class PasteOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public PasteOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public PasteOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "paste";
     public override string DisplayName => "Paste";
 }
 public sealed class RotateClipboardOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public RotateClipboardOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public RotateClipboardOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "rotate";
     public override string DisplayName => "Turn";
 }
 public sealed class FlipClipboardOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public FlipClipboardOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public FlipClipboardOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "flip";
     public override string DisplayName => "Mirror";
 }
 public sealed class StackOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public StackOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public StackOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "stack";
     public override string DisplayName => "Repeat";
 }
 public sealed class MoveOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public MoveOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public MoveOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "move";
     public override string DisplayName => "Move";
 }

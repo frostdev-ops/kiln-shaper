@@ -66,7 +66,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 PanelLayout.Note(ui, ShaperLocale.Get("props.panel.kept_note"));
             }
             if (compact) ui.NextItemWidth(ui.Cursor.AvailWidth * .55f);
-            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"))) typing.Typed(Environment.TickCount64);
+            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"), options: compact ? null : new() { Width = -1 })) typing.Typed(Environment.TickCount64);
             if (compact) ui.SameLine(0, kit.U(8));
             int categoryIndex = Math.Max(0, Array.IndexOf(state.Categories, category));
             if (TabCardControls.Pages(ui, kit, "props.categories", state.Categories.Select(PropCatalogue.CategoryWord).ToArray(), ref categoryIndex))
@@ -169,7 +169,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             { materialsRequested = true; materialWorld = Kiln.Client.ClientWorldSession; model.LoadMaterials(); }
             if (state.Materials.Length == 0 && ui.ActionButton(ShaperLocale.Get("props.panel.load_materials") + "##props.materials.load", UiButtonKind.Secondary)) model.LoadMaterials();
             if (ui.ActionButton(ShaperLocale.Get("props.panel.own_material") + "##props.materials.own", UiButtonKind.Secondary)) { tool = tool with { Material = 0 }; Commit(); }
-            ui.SearchField("##props.material.find", ref materialSearch, ShaperLocale.Get("props.panel.search_materials"));
+            ui.SearchField("##props.material.find", ref materialSearch, ShaperLocale.Get("props.panel.search_materials"), options: new() { Width = -1 });
             DrawMaterials();
         }
 

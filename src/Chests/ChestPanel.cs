@@ -427,7 +427,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
     {
         using var id = ui.Id("chest-picker-" + kind);
         ui.Separator(label);
-        if (ui.SearchField("search", ref search, searchHint)) typing.Typed(Environment.TickCount64);
+        if (ui.SearchField("search", ref search, searchHint, options: new() { Width = -1 })) typing.Typed(Environment.TickCount64);
         var page = model.Picker(kind);
         string note = model.LoadNote(kind);
         PanelLayout.Note(ui, note);
