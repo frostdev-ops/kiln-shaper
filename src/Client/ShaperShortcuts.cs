@@ -112,7 +112,9 @@ internal sealed class ShortcutMap
     public string? NamedPair(string up, string down, string original) =>
         this[up].IsNone && this[down].IsNone ? null : Pair(up, down, original) + Beside(up) + Beside(down);
     private string Beside(string action) =>
-        pads?[Index[action]] is { IsNone: false } pad && pad != this[action] ? " / " + pad : "";
+        pads?[Index[action]] is { IsNone: false } pad && pad != this[action] ? Between + pad : "";
+    /// <summary>Stands between two keys that do the same.</summary>
+    internal const string Between = " / ";
     public string Card(int n) => n is >= 1 and <= 8 && !this[Rows[Cards + n - 1].Id].IsNone
         ? Label(Rows[Cards + n - 1].Id) : "";
     /// <summary>Whether any card still has a key.</summary>
@@ -129,29 +131,29 @@ internal sealed class ShortcutMap
         return NoKey;
     }
 
+    /// <summary><paramref name="hint"/> as this player does it: a click or a wheel they gave a key names that key, and a controller
+    /// button beside the wheel comes after "or". Null: they took the key away.</summary>
     public ShaperHint? Hint(ShaperHint hint)
     {
-        var action = (hint.Input, hint.Key) switch
+        ShaperHint? Mine(string? key) => key is null ? null : hint with { Input = ShaperHintInput.Key, Key = key };
+        ShaperHint? Turned(string up, string down)
         {
-            (ShaperHintInput.LeftClick, "") => "primary",
-            (ShaperHintInput.RightClick, "") => "secondary",
-            (ShaperHintInput.LeftClick, "Shift") => "shift_primary",
-            (ShaperHintInput.RightClick, "Shift") => "shift_secondary",
-            (ShaperHintInput.Wheel, "Shift") when Changed("grow") || Changed("shrink") => "size_pair",
-            (ShaperHintInput.Wheel, "Alt") when Changed("stronger") || Changed("weaker") => "strength_pair",
-            _ => null,
+            if (Changed(up) || Changed(down)) return Mine(NamedPair(up, down, ""));
+            string pads = Beside(up) + Beside(down);
+            return pads.Length == 0 ? hint : hint with { Or = pads[Between.Length..] };
+        }
+        ShaperHint? Clicked(string action) => this[action].IsNone ? hint : Mine(Named(action));
+        return (hint.Input, hint.Key) switch
+        {
+            (ShaperHintInput.LeftClick, "") => Clicked("primary"),
+            (ShaperHintInput.RightClick, "") => Clicked("secondary"),
+            (ShaperHintInput.LeftClick, "Shift") => Clicked("shift_primary"),
+            (ShaperHintInput.RightClick, "Shift") => Clicked("shift_secondary"),
+            (ShaperHintInput.Wheel, "") => Turned("up", "down"),
+            (ShaperHintInput.Wheel, "Shift") => Turned("grow", "shrink"),
+            (ShaperHintInput.Wheel, "Alt") => Turned("stronger", "weaker"),
+            _ => hint,
         };
-        if (action == "size_pair")
-        {
-            return this["grow"].IsNone && this["shrink"].IsNone ? null
-                : ShaperHint.Press(Pair("grow", "shrink", ShaperLocale.Get("wheel_keys.size")), hint.Label);
-        }
-        if (action == "strength_pair")
-        {
-            return this["stronger"].IsNone && this["weaker"].IsNone ? null
-                : ShaperHint.Press(Pair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength")), hint.Label);
-        }
-        return action is not null && !this[action].IsNone ? ShaperHint.Press(Label(action), hint.Label) : hint;
     }
 
     public bool Matches(List<KeyBinding> bindings)

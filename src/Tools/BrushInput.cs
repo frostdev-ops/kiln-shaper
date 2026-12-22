@@ -200,7 +200,7 @@ internal sealed class BrushController : IDisposable
     private readonly Func<bool> allowed;
     private readonly IShaperSession session;
     private readonly Func<ShaperToolClick?> aim;
-    private readonly Action<string> say;
+    private readonly Action<string> say, tell;
     private readonly Action<BrushPreset> save;
     private readonly BrushSync sync;
     private readonly ShaperHintBoard hints;
@@ -249,7 +249,8 @@ internal sealed class BrushController : IDisposable
     /// <param name="session">Where dabs go.</param>
     /// <param name="aim">This tick's aim, with its view ray; null without one.</param>
     /// <param name="preset">The settings to start with (the settings file's, else the default).</param>
-    /// <param name="say">Tells the player something (a refused dab), in plain words.</param>
+    /// <param name="say">Tells the player why something was turned down (a dab), in plain words.</param>
+    /// <param name="tell">Tells the player what became of an undo or a redo (null: <paramref name="say"/>).</param>
     /// <param name="save">Keeps the settings in the game's settings file (when a wheel change goes to the server).</param>
     /// <param name="log">A debug line.</param>
     /// <param name="inputs">Kiln's tool input (tests: a fake).</param>
@@ -261,7 +262,7 @@ internal sealed class BrushController : IDisposable
         Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
         Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null,
         Action? onInputEnded = null, Func<string?>? modeKey = null, Func<bool>? overlayOpen = null,
-        Func<(KeyChord Key, string Label)>? backKey = null, Action<string>? onBack = null)
+        Func<(KeyChord Key, string Label)>? backKey = null, Action<string>? onBack = null, Action<string>? tell = null)
     {
         this.backKey = backKey;
         this.onBack = onBack;
@@ -273,6 +274,7 @@ internal sealed class BrushController : IDisposable
         this.aim = aim;
         this.preset = preset;
         this.say = say;
+        this.tell = tell ?? say;
         this.save = save;
         this.hints = hints ?? ShaperHints.Board;
         this.post = post ?? (a => GameClient.Post(a));
@@ -392,13 +394,13 @@ internal sealed class BrushController : IDisposable
     private void SyncAnswered(ShaperResult r)
     {
         sync.Answered(r.Id, r.Ok, RefusalCode.None);
-        if (historyRequests.Remove(r.Id)) say(r.Text);
+        if (historyRequests.Remove(r.Id)) (r.Ok ? tell : say)(r.Text);
     }
 
     private void SyncRefused(ShaperRefusal r)
     {
         sync.Answered(r.Id, false, r.Code);
-        if (historyRequests.Remove(r.Id)) say(r.Text);
+        if (historyRequests.Remove(r.Id)) say(ShaperToasts.Words(r));
     }
 
     /// <summary>Dabs with <paramref name="next"/> from now on (a <c>//brush</c>, the panel, the settings file).</summary>

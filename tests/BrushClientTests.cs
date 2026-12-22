@@ -164,9 +164,8 @@ public sealed class BrushClientTests
     public void A_brush_on_the_card_hands_out_a_shaper_brush_only_when_asked_and_says_the_answer()
     {
         var session = new PanelSessionTests.Session();
-        using var panel = new ShaperPanel(session);
-        var said = new List<string>();
-        panel.Say = said.Add;
+        var (said, refused) = (new List<string>(), new List<string>());
+        using var panel = new ShaperPanel(session) { EscapeToast = said.Add, Say = refused.Add };
         Assert.True(panel.Choose("ground", "ground.smooth"));
         panel.SideNumber("size", 6);
         panel.SideNumber("strength", 50);
@@ -187,6 +186,12 @@ public sealed class BrushClientTests
         session.Answer(setUp.Id);
         panel.Tick();
         Assert.Equal(["Done"], said);
+        panel.GiveBrushItem();
+        panel.Tick();
+        session.Refuse(session.Sent[^1].Id);
+        panel.Tick();
+        Assert.Equal(["You cannot build here."], refused); // only a no is said as one
+        Assert.Single(said);
     }
 
     [Fact]

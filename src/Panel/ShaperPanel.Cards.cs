@@ -70,13 +70,13 @@ public sealed partial class ShaperPanel
         if (pendingMixSample is { } pending && HasActiveMix && SmallLine(ui, k, "sample.replace_mix", TerrainSampleText.ReplaceMix(pending.Name))) ApplyPendingSampleReplacingMix();
     }
 
-    /// <summary>"Change" and "Into"; the one the next middle click fills names that key ("Into (Middle mouse)").</summary>
+    /// <summary>"Change" and "Into"; the one the next middle click fills names that key ("Into (Middle button)").</summary>
     internal string SwapCaption(bool from, bool next)
     {
         string words = from ? ShaperLocale.Get("panel.material.change") : ShaperLocale.Get("panel.material.into");
         if (!next || Shortcuts["sample"].IsNone) return words;
         ref var kept = ref swapCaptions[from ? 0 : 1];
-        if (kept.Text is null || kept.Words != footerWords) kept = (footerWords, ShaperLocale.Get("panel.copy.with_key", words, Shortcuts.Label("sample")));
+        if (kept.Text is null || kept.Words != footerWords) kept = (footerWords, ShaperLocale.Get("panel.copy.with_key", words, Client.ShaperHintBoard.KeyName(Shortcuts.Label("sample"))));
         return kept.Text;
     }
     private readonly (int Words, string? Text)[] swapCaptions = new (int, string?)[2];

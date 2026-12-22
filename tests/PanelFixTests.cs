@@ -181,7 +181,7 @@ public sealed class PanelFixTests
         p.Back();
         Assert.Equal("Panel closed", said[^1]);
         Assert.False(p.IsOpen);
-        Assert.Equal(5, said.Count);                                       // Tab closing the card is not Esc: no toast
+        Assert.Equal(4, said.Count);                                       // Tab closing the card is not Esc: no toast; nor is a pick
     }
 
     [Fact] public void Esc_with_the_material_picker_open_closes_it_and_says_so()

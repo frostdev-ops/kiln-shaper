@@ -269,7 +269,7 @@ public sealed class RingGroupsTests : IDisposable
     // ---- the words ----
 
     [Fact]
-    public void Ground_tools_drop_their_kind_inside_a_group_and_the_centre_names_it()
+    public void Ground_tools_drop_their_kind_inside_a_group_and_the_centre_says_the_full_name()
     {
         Assert.Equal(["Raise", "Dig", "Smooth", "Level", "Paint", "Swap material"], Enumerable.Range(1, 6).Select(i => ShaperPanel.BandLabel(Ground, 0, i)));
         Assert.Equal(["Smooth", "Level", "Raise", "Lower"], Enumerable.Range(1, 4).Select(i => ShaperPanel.BandLabel(Ground, 1, i)));
@@ -290,11 +290,11 @@ public sealed class RingGroupsTests : IDisposable
         panel.PalettePointer(OnSection(Ground).X, OnSection(Ground).Y);
         var area = OnTile(Ground, -1, 1);
         panel.PalettePointer(area.X, area.Y);
-        Assert.Equal(("GROUND", "Area"), (panel.CentreNow().Caption, panel.CentreNow().Title));
+        Assert.Equal(("", "Area"), (panel.CentreNow().Caption, panel.CentreNow().Title));
         panel.Palette.Click(panel.Palette.Hover);
         var raise = OnTile(Ground, 1, 3);
         panel.PalettePointer(raise.X, raise.Y);
-        Assert.Equal(("GROUND · AREA", "Raise"), (panel.CentreNow().Caption, panel.CentreNow().Title));
+        Assert.Equal(("", "Raise area"), (panel.CentreNow().Caption, panel.CentreNow().Title));
         var back = OnTile(Ground, 1, 0);
         panel.PalettePointer(back.X, back.Y);
         panel.Palette.Click(panel.Palette.Hover);
@@ -303,14 +303,13 @@ public sealed class RingGroupsTests : IDisposable
         panel.Palette.Click(panel.Palette.Hover);
         var dig = OnTile(Ground, 0, 2);
         panel.PalettePointer(dig.X, dig.Y);
-        Assert.Equal(("GROUND · BRUSHES", "Dig"), (panel.CentreNow().Caption, panel.CentreNow().Title));
-        // As laid out in the disc, at every Text size: the caption names the kind, whole ("GROUND · BRUSHES", or "BRUSHES"
-        // where the disc has no room for both), and the name is whole.
+        Assert.Equal(("", "Dig"), (panel.CentreNow().Caption, panel.CentreNow().Title));
+        // As laid out in the disc, at every Text size: the name is whole, and nothing above it repeats the lit slice.
         foreach (int percent in new[] { 80, 100, 120, 140 })
         {
             ShaperTextScale.Use(() => percent);
             var c = panel.CentreLayoutNow(M);
-            Assert.Contains(c.Caption?.Text, new[] { "GROUND · BRUSHES", "BRUSHES" });
+            Assert.Null(c.Caption);
             Assert.Equal("Dig", string.Join(' ', c.Title.Select(l => l.Text)));
         }
     }
@@ -318,8 +317,7 @@ public sealed class RingGroupsTests : IDisposable
     [Fact]
     public void Outside_the_ring_tools_keep_their_full_names()
     {
-        var toasts = new List<string>();
-        using var panel = Panel(toasts: toasts);
+        using var panel = Panel();
         panel.TabDown(); panel.TabUp();
         panel.PalettePointer(OnSection(Ground).X, OnSection(Ground).Y);
         var area = OnTile(Ground, -1, 1);
@@ -329,23 +327,22 @@ public sealed class RingGroupsTests : IDisposable
         panel.PalettePointer(raise.X, raise.Y);
         var r = panel.Palette.Click(panel.Palette.Hover);
         Assert.Equal(PaletteOutcome.Pick, r.Outcome);
-        // What the ring's pick does with it (Handle → Choose): the toast and the card name the tool in full.
+        // What the ring's pick does with it (Handle → Choose): the card names the tool in full.
         panel.Choose("ground", ShaperJobs.Ring[Ground].Fan[r.Tile].Id);
-        Assert.Contains("Raise area", toasts[^1]);
         Assert.Equal("Raise area", panel.CurrentVariant?.Label);
     }
 
     [Theory]
     [InlineData("en-us")]
     [InlineData("ko-kr")]
-    public void Fill_groups_say_their_tools_are_separate_whole_area_or_part_and_the_words_fit_at_140_percent(string language)
+    public void Fill_groups_say_what_they_are_for_and_the_words_fit_at_140_percent(string language)
     {
         using var locale = language == "en-us" ? null : ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), language));
         var fill = ShaperJobs.Ring[Fill];
         if (language == "en-us")
         {
-            Assert.Equal("Separate tools: whole area", fill.RingGroups[0].Summary);
-            Assert.Equal("Separate tools: only part", fill.RingGroups[1].Summary);
+            Assert.Equal("Fill, empty or recolour an area.", fill.RingGroups[0].Summary);
+            Assert.Equal("Fill only its sides, floor or edges.", fill.RingGroups[1].Summary);
         }
         foreach (var g in fill.RingGroups)
         {
@@ -353,19 +350,15 @@ public sealed class RingGroupsTests : IDisposable
             Assert.NotEqual(g.SummaryKey, g.Summary); // translated, not the key
             foreach (float ts in new[] { 1f, 1.4f })
             {
-                // Over the group: the summary whole (never cut) under the caption and name.
-                // (Where the disc has no room for all of it, the key's cap and then the section's caption give way first.)
-                var over = RingTextLayout.Centre(fill.RingTitle.ToUpperInvariant(), g.Name, g.Summary!, "1", false, ts, M);
+                // Over the group: the summary whole (never cut) under the name.
+                var over = RingTextLayout.Centre("", g.Name, g.Summary!, "1", false, ts, M);
                 Assert.Equal(g.Name.Replace(" ", ""), string.Concat(over.Title.Select(l => l.Text)).Replace(" ", ""));
                 Assert.Equal(g.Summary, string.Join(' ', over.Description.Select(l => l.Text)));
-                // Over a tool: the group's name stays, "Remove objects" at 140 % too.
-                string caption = ShaperLocale.Get("panel.ring.in_group", fill.RingTitle, g.Name).ToUpperInvariant();
+                // Over a tool: its name whole, "Remove objects" at 140 % too.
                 foreach (var id in g.Tools)
                 {
                     var v = fill.Fan.First(x => x.Id == id);
-                    // The caption names section and group, or the group alone where the disc has no room for both.
-                    var c = RingTextLayout.Centre(caption, v.Label, ShaperPanel.Does(v), "1", false, ts, M, g.Name.ToUpperInvariant());
-                    Assert.Contains(c.Caption?.Text, new[] { caption, g.Name.ToUpperInvariant() });
+                    var c = RingTextLayout.Centre("", v.Label, ShaperPanel.Does(v), "1", false, ts, M);
                     Assert.Equal(v.Label.Replace(" ", ""), string.Concat(c.Title.Select(l => l.Text)).Replace(" ", ""));
                 }
             }

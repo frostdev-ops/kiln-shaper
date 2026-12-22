@@ -138,6 +138,9 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
 {
     private static readonly HashSet<string> Shapes = new(ShapeChoices.All.Select(s => s.Id), StringComparer.Ordinal);
 
+    /// <summary>The tool strip says how big it is ("9 cells across · 8 high"), so its ghost doesn't. A Thick line's length is only
+    /// here: the strip says how thick it is.</summary>
+    public bool SizeOnStrip => Kind is not (AimShapeKind.Point or AimShapeKind.Line);
     public AimFigure Figure { get; init; }
     /// <summary>Of <see cref="AimShapeKind.Held"/>: the side toward the player. It goes away from them, starting at the aimed cell.</summary>
     public Selections.ShaperFace Front { get; init; } = Selections.ShaperFace.South;
@@ -454,9 +457,11 @@ internal static class BrushFootprint
     public static int Segments(double metres) =>
         Math.Clamp((int)(metres * TargetLook.SegmentsPerMetre), TargetLook.MinSegments, TargetLook.MaxSegments);
 
-    /// <summary>The size label: "Size 4 · 60%".</summary>
-    public static string Label(BrushLook b) =>
-        ShaperLocale.Get("aim.brush_size", b.Size.ToString("0.#", CultureInfo.InvariantCulture), (int)Math.Round(b.Strength * 100));
+    /// <summary>How many cells a brush or a shape of <paramref name="size"/> cells from its middle is across.</summary>
+    public static int Across(double size) => 2 * (int)Math.Floor(Math.Max(0, size)) + 1;
+
+    /// <summary>The label after a wheel change: "9 across · 60%", as wide as the strip says.</summary>
+    public static string Label(BrushLook b) => ShaperLocale.Get("aim.brush_size", Across(b.Size), (int)Math.Round(b.Strength * 100));
 
     private static WorldPosition Mid(WorldPosition a, WorldPosition b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2);
 }

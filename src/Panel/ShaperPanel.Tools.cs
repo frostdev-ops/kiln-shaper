@@ -129,12 +129,13 @@ public sealed partial class ShaperPanel : IPreviewHost
     /// <summary>Tells the player something with the panel closed (the game's toast).</summary>
     internal Action<string>? Say { get; set; }
     private uint brushSetUpId;
-    private bool ReadBrushSetUp(uint id, string text)
+    private bool ReadBrushSetUp(uint id, bool ok, string text)
     {
         if (id != brushSetUpId || brushSetUpId == 0) return false;
         brushSetUpId = 0;
         Message = text;
-        SayUnseen(text);
+        if (!ok) SayUnseen(text);
+        else if (!FooterShows) EscapeToast(text);
         return true;
     }
     /// <summary>A dab turned down for a reason the player should hear (not Busy): the footer has it, and since brushes work

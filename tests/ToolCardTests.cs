@@ -247,6 +247,16 @@ public sealed class ToolCardTests
     }
 
     [Fact]
+    public void The_row_the_next_middle_click_fills_names_the_button()
+    {
+        using var r = new Rig();
+        Assert.Equal("Into", r.Panel.SwapCaption(from: false, next: false));
+        Assert.Equal($"Into ({ShaperLocale.Get("hints.middle_button")})", r.Panel.SwapCaption(from: false, next: true));
+        Assert.Equal($"Change ({ShaperLocale.Get("hints.middle_button")})", r.Panel.SwapCaption(from: true, next: true));
+        Assert.DoesNotContain("MouseMiddle", r.Panel.SwapCaption(from: true, next: true));
+    }
+
+    [Fact]
     public void A_copy_fitted_to_the_ground_does_not_offer_protected_objects()
     {
         using var r = new Rig();

@@ -87,7 +87,7 @@ public sealed class RingGroupsReviewTests : IDisposable
     [Theory]
     [InlineData("en-us")]
     [InlineData("ko-kr")]
-    public void Inside_a_group_the_kind_still_shows_in_the_caption_over_a_one_line_name_at_every_Text_size(string language)
+    public void Inside_a_group_the_name_alone_says_the_tool_at_every_Text_size(string language)
     {
         using var locale = Language(language);
         foreach (int percent in new[] { 80, 100, 120, 140 })
@@ -96,7 +96,8 @@ public sealed class RingGroupsReviewTests : IDisposable
             foreach (var (where, words, layout) in EveryCentre().Where(c => c.Where.Contains("level 0") || c.Where.Contains("level 1")))
             {
                 if (words.Title == ShaperLocale.Get("panel.ring.back")) continue;
-                Assert.True(layout.Caption is not null, $"{percent}% {where}: the caption gave way");
+                Assert.True(layout.Caption is null, $"{percent}% {where}: \"{layout.Caption?.Text}\" is the lit slice again");
+                Assert.Equal(Bare(words.Title), Bare(string.Concat(layout.Title.Select(l => l.Text))));
             }
         }
     }
@@ -138,8 +139,8 @@ public sealed class RingGroupsReviewTests : IDisposable
         }
         Assert.Equal("Takes the height where you press.", ShaperPanel.Does(ShaperJobs.Ring[Ground].Fan.First(v => v.Id == "ground.flatten")));
         // The owner's example: Ground → Area → Raise no longer says "Raise, dig, smooth or paint the ground."
-        Assert.Equal("Change the ground in the whole marked area.", ShaperJobs.Ring[Ground].RingGroups[1].Summary);
-        Assert.Equal("Shape the ground where you aim.", ShaperJobs.Ring[Ground].RingGroups[0].Summary);
+        Assert.Equal("Change the whole marked area.", ShaperJobs.Ring[Ground].RingGroups[1].Summary);
+        Assert.Equal("Shape or paint where you aim.", ShaperJobs.Ring[Ground].RingGroups[0].Summary);
     }
 
     [Fact]

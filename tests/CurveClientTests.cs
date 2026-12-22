@@ -381,10 +381,13 @@ public sealed class CurveClientTests
         Assert.Equal(steps, WandInput.ToolWheelSteps(key, mods, captured));
 
     [Fact]
-    public void The_mode_row_shows_the_curve_tool_words_with_shift_caps()
+    public async Task The_mode_row_shows_the_curve_tool_words_with_shift_caps()
     {
-        var row = Hands.Row(new ShaperSelectionState(0, null, null, null, 0), true, null, feature.Tool,
-            EscapeStep.Disarm);
+        ShaperHintRow Row() => Hands.Row(new ShaperSelectionState(0, null, null, null, 0), true, null, feature.Tool, EscapeStep.Disarm);
+        Assert.Equal(["Add point", "Tools", "Put away"], Row().Hints.Select(h => h.Label).ToArray()); // nothing to move, undo or thicken yet
+        session.Send("curve", new ShaperArgs().Set("#0", "add").Set("pos", new CellPos(1, 2, 3)));
+        await session.Settle();
+        var row = Row();
         Assert.Equal(["Add point", "Move point", "Undo point", "Thickness", "Tools", "Put away"], row.Hints.Select(h => h.Label).ToArray());
         var parts = ShaperHintBoard.Lay(new ShaperHintRow([ShaperHint.Left("Undo point", "Shift")]), 1920, 1080, 1, (t, s) => t.Length * s / 2);
         Assert.Contains(parts, p => p.Piece == HintPiece.Key && p.Text == "SHIFT");

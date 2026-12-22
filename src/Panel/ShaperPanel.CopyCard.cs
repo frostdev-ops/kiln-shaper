@@ -88,7 +88,7 @@ public sealed partial class ShaperPanel
     private string KeyLabel(string id, string words, string action)
     {
         if (keyLabels.TryGetValue(id, out var kept) && kept.Words == footerWords) return kept.Text;
-        string text = (Shortcuts[action].IsNone ? words : ShaperLocale.Get("panel.copy.with_key", words, Shortcuts.Label(action))) + "##" + id;
+        string text = (Shortcuts[action].IsNone ? words : ShaperLocale.Get("panel.copy.with_key", words, Client.ShaperHintBoard.KeyName(Shortcuts.Label(action)))) + "##" + id;
         keyLabels[id] = (footerWords, text);
         return text;
     }
