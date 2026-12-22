@@ -1,5 +1,5 @@
 """Puts a caption strip under each bare picture of <out>/raw (outside the screen itself) and saves it as <out>/now-*.png."""
-import pathlib, sys
+import os, pathlib, sys
 from PIL import Image, ImageDraw, ImageFont
 
 SCENES = {
@@ -17,8 +17,9 @@ TRUTH = "Real drawing code (Shaper b0f4a19, Kiln 33.7). Not the game's: font (fr
 
 def font(size, bold=False):
     for name in (("DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf") if bold else ("DejaVuSans.ttf", "LiberationSans-Regular.ttf")):
-        try: return ImageFont.truetype(name, size)
-        except OSError: pass
+        for folder in (os.environ.get("SHAPER_SCREEN_FONTS"), None):
+            try: return ImageFont.truetype(os.path.join(folder, name) if folder else name, size)
+            except OSError: pass
     return ImageFont.load_default(size)
 
 out = pathlib.Path(sys.argv[1])
