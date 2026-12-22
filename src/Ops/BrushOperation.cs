@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Adapters;
@@ -92,17 +93,20 @@ public sealed class BrushOperation : ShaperOperation
             p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick)
         { Edit = ctx.Edit with { Label = settings.LabelIn(ctx.Language) }, Names = ctx.Names, OnTop = ctx.OnTop };
         var center = new CellPos(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
-        return Landed(new BrushKernel(settings, center).RunAsync(target), center, settings.Radius);
+        // Only a preview's ring asks which way the surface faces.
+        var front = ctx.PreviewOnly && targets.TryGetValue(ctx, out var aimed) ? aimed.Front : null;
+        return Landed(new BrushKernel(settings, center, front), target, center, settings.Radius);
     }
 
-    // Says where a dab or preview landed (BrushAim.LandedKey/RadiusKey, in cells), so the game can place its outline past
-    // the crosshair's reach.
-    private static async Task<OperationOutcome> Landed(Task<OperationOutcome> run, CellPos center, double radius)
+    // Says where a dab or preview landed (BrushAim.LandedKey/RadiusKey, in cells) and which way the surface there faces
+    // (BrushAim.FacingKey), so the game can lay its outline on it, also past the crosshair's reach.
+    private static async Task<OperationOutcome> Landed(BrushKernel kernel, OperationContext target, CellPos center, double radius)
     {
-        var outcome = await run;
+        var outcome = await kernel.RunAsync(target);
         if (!outcome.Ok) return outcome;
         var data = new ShaperArgs();
         if (outcome.Data is { } known) foreach (var (k, v) in known.Items) data.Set(k, v);
+        if (kernel.Facing is { } facing) data.Set(BrushAim.FacingKey, PlanView.PlanPickKeys.FormatVector(facing));
         return outcome with { Data = data.Set(BrushAim.LandedKey, center).Set(BrushAim.RadiusKey, radius) };
     }
 
@@ -161,7 +165,7 @@ public sealed class BrushOperation : ShaperOperation
 
     // The pipeline asks for the footprint, then runs with the same context: the ray is cast once.
     private static readonly ConditionalWeakTable<OperationContext, Target> targets = [];
-    private sealed record Target(CellBox? Box, int? FlattenY);
+    private sealed record Target(CellBox? Box, int? FlattenY, CellPos? Front); // Front: the cell in front of the face the view ray met
     private sealed record FlattenStroke(long Stroke, int Y);
     private const string FlattenKey = "brush.flatten";
 
@@ -173,7 +177,7 @@ public sealed class BrushOperation : ShaperOperation
             (box, flattenY) = (known.Box, known.FlattenY);
             return true;
         }
-        if (!TryCentre(ctx, settings, out var found, out bool aimed, out refusal))
+        if (!TryCentre(ctx, settings, out var found, out var front, out bool aimed, out refusal))
         {
             (box, flattenY) = (null, null);
             return false;
@@ -206,15 +210,15 @@ public sealed class BrushOperation : ShaperOperation
             { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.outside_world")); return false; }
             box = new CellBox(center.X - extent, center.Y - extent, center.Z - extent, extent * 2 + 1, extent * 2 + 1, extent * 2 + 1);
         }
-        targets.AddOrUpdate(ctx, new Target(box, flattenY));
+        targets.AddOrUpdate(ctx, new Target(box, flattenY, front));
         return true;
     }
 
     /// <summary>The dab's centre: where the view ray lands (<see cref="BrushAim"/>), else a typed or crosshair cell, else the
     /// selection's middle; null for a typed command that sets the brush up.</summary>
-    private static bool TryCentre(OperationContext ctx, BrushSettings settings, out CellPos? center, out bool aimed, out OperationOutcome? refusal)
+    private static bool TryCentre(OperationContext ctx, BrushSettings settings, out CellPos? center, out CellPos? front, out bool aimed, out OperationOutcome? refusal)
     {
-        center = null; refusal = null;
+        center = front = null; refusal = null;
         aimed = ctx.Args.Has(BrushAim.RayKey) || ctx.Args.Has("at") || ctx.Args.Has("center");
         string? at = ctx.Args.Get("center") ?? ctx.Args.Get("at");
         if (ctx.Args.Get(BrushAim.RayKey) is { } rayText)
@@ -239,6 +243,7 @@ public sealed class BrushOperation : ShaperOperation
                 if (y < int.MinValue || y > int.MaxValue)
                 { refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.outside_world")); return false; }
                 center = new CellPos(c.X, (int)y, c.Z);
+                front = outside;
                 return true;
             }
             // The server can't follow the ray here now: the crosshair's own ground cell, when the client had one.
@@ -302,8 +307,13 @@ public sealed class BrushOperation : ShaperOperation
     }
 
     [ShaperDiscoveryIgnore]
-    private sealed class BrushKernel(BrushSettings settings, CellPos center) : KernelOperation
+    private sealed class BrushKernel(BrushSettings settings, CellPos center, CellPos? front) : KernelOperation
     {
+        private int measured;
+
+        /// <summary>Which way the surface behind <c>front</c> faces, over the brush's size; read it after the run.</summary>
+        public Vector3? Facing { get; private set; }
+
         public override string Id => "brush";
         public override string DisplayName => settings.Label;
         public override string NameFor(ShaperRequest request, string? language) => settings.LabelIn(language);
@@ -315,6 +325,8 @@ public sealed class BrushOperation : ShaperOperation
                 settings.From, settings.FlattenY ?? center.Y, unchecked((ulong)ctx.Request.Seed));
             return new KernelCall((volume, _) =>
             {
+                // Once, also when a big dab is planned in two halves: both get the whole volume.
+                if (front is { } f && Interlocked.Exchange(ref measured, 1) == 0) Facing = SurfaceFacing.Of(volume, f.ToCore(), settings.Radius);
                 if (settings.Strength == 0) return [];
                 var pattern = settings.Pattern ?? (settings.Kind == BrushKind.Dig ? new SinglePattern(KilnShaper.Core.Cell.Air)
                     : GroundPattern.Dominant(volume) ?? throw new ArgumentException("This operation requires a terrain pattern."));

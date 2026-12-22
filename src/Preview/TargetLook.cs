@@ -64,6 +64,11 @@ internal static class TargetLook
     public const float BrushDot = 4f;
     /// <summary>The hologram's server landing refines the ring when it lies within this many cells of the client's guess.</summary>
     public const double HologramSnapCells = 1.5;
+    /// <summary>How fast the brush's ring turns with the surface: quick enough to follow, slow enough that bumps don't shake it.</summary>
+    public const double BrushTiltTauMs = 90;
+    /// <summary>From this size (cells from the middle) the ring lies on the ground around it as the server measured it, not on the one
+    /// spot under the crosshair, as long as the two agree to within this much (the cosine of 45°).</summary>
+    public const double BrushTiltMeasuredSize = 3, BrushTiltAgrees = .707;
 
     // ---- area corners ----
 

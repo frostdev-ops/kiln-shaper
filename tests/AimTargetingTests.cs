@@ -151,14 +151,14 @@ public sealed class AimTargetingTests : IDisposable
     public void The_footprint_sits_on_the_surface_over_the_landing_cell_and_rises_with_the_lift()
     {
         var target = Targets().First();
-        var add = BrushFootprint.Place(target, Grid, new BrushLook("add", 4, 1, "none", 0, 0), out bool on, out var surface);
+        var add = BrushFootprint.Place(target, Grid, new BrushLook("add", 4, 1, "none", 0, 0), Vector3.UnitY, null, out bool on, out var surface);
         Assert.True(on);
         Assert.Equal(Grid.CornerOf(new CellPos(4, 5, 6)).Y, surface.Y, 9); // the top face of the solid cell
         Assert.Equal(Grid.CenterOf(new CellPos(4, 5, 6)).X, add.X, 9);
         Assert.Equal(surface.Y, add.Y, 9);
-        var lifted = BrushFootprint.Place(target, Grid, new BrushLook("dig", 4, 1, "none", 0, 3), out _, out _);
+        var lifted = BrushFootprint.Place(target, Grid, new BrushLook("dig", 4, 1, "none", 0, 3), Vector3.UnitY, null, out _, out _);
         Assert.Equal(surface.Y + 3 * Grid.CellSize, lifted.Y, 9);
-        BrushFootprint.Place(Targets().ElementAt(3), Grid, new BrushLook("add", 4, 1, "none", 0, 0), out bool inAir, out _);
+        BrushFootprint.Place(Targets().ElementAt(3), Grid, new BrushLook("add", 4, 1, "none", 0, 0), Vector3.UnitY, null, out bool inAir, out _);
         Assert.False(inAir); // dashed: no surface in reach
         Assert.Equal(2.0, BrushFootprint.Radius(4, Grid), 9);
         Assert.Equal(Grid.CellSize / 2, BrushFootprint.Radius(0, Grid), 9);

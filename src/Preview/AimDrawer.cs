@@ -29,6 +29,7 @@ internal sealed class AimDrawer
 {
     private readonly EasedNumber ringRadius = new(), crossRadius = new(), sphereRadius = new();
     private readonly EasedBox brushCentre = new(), aimedGhost = new(), cornerGhost = new();
+    private readonly BrushTilt brushTilt = new();
     private BrushLook? lastBrush;
     private long sizeChangedAt;
     private string? sizeLabel;
@@ -47,7 +48,7 @@ internal sealed class AimDrawer
         var marker = AimRules.Marker(f.Tool.Kind, f.Target, AimRules.OneCorner(f.Selection, f.Target?.Cell, f.Grid.CellSize), f.Sampling, f.OwnMarker, f.ShowArea);
         if (f.Tool.Brush is { } brush) NoteBrush(brush, f.Now);
         else lastBrush = null;
-        if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); ringRadius.Reset(); }
+        if (marker != AimMarker.BrushFootprint) { brushCentre.Reset(); brushTilt.Reset(); ringRadius.Reset(); }
         if (marker != AimMarker.AimedGhost) aimedGhost.Reset();
         if (marker != AimMarker.CornerGhost) { cornerGhost.Reset(); sphereRadius.Reset(); }
         if (f.Target is not { } t) return;
@@ -82,16 +83,13 @@ internal sealed class AimDrawer
     private void Brush(WorldCanvas w, in AimFrame f, ShaperTarget t, BrushLook b)
     {
         var g = f.Grid;
-        var place = BrushFootprint.Place(t, g, b, out bool onSurface, out var surface);
-        if (f.Hologram is { } h)
-        {
-            // The server's own landing: past the crosshair's reach it is the only one; near the guess it refines it.
-            if (!onSurface) { place = h.Centre; surface = h.Centre; onSurface = true; }
-            else if (Math.Abs(h.Centre.X - place.X) <= TargetLook.HologramSnapCells * g.CellSize &&
-                     Math.Abs(h.Centre.Z - place.Z) <= TargetLook.HologramSnapCells * g.CellSize)
-                place = new WorldPosition(h.Centre.X, place.Y, h.Centre.Z);
-        }
         long now = f.Now;
+        // A brush works in a ball around its middle: a ring lying on the surface is where that ball meets it, on a slope and a wall too.
+        var facing = brushTilt.Facing(t, g, b, f.Hologram);
+        var place = BrushFootprint.Place(t, g, b, facing, f.Hologram?.Centre, out bool onSurface, out _);
+        // The server's own landing: past the crosshair's reach it is the only one; near the guess it refines it.
+        if (!onSurface && f.Hologram is { } h) (place, onSurface) = (h.Centre, true);
+        facing = brushTilt.Turn(facing, now);
         var (c, _) = brushCentre.Update(place, place, now, TargetLook.BrushFollowTauMs);
         double r = ringRadius.Update(BrushFootprint.Radius(b.Size, g), now, TargetLook.RadiusTauMs);
         float dab = ShaperUiMotion.Pulse(now, f.DabAt, TargetLook.DabPulseMs);
@@ -100,25 +98,25 @@ internal sealed class AimDrawer
         var colour = TargetLook.Fade(b.Colour, share);
         float thick = (f.Stroke ? TargetLook.BrushRingStroke : TargetLook.BrushRing) + 1.2f * dab;
         int segments = BrushFootprint.Segments(r);
-        if (onSurface) w.Circle(c, r, colour, thick, segments);
+        if (onSurface) w.Circle(c, facing, r, colour, thick, segments);
         else Dashed(w, c, r, colour, thick);
         double core = r * b.Core;
         if (core >= g.CellSize / 4)
         {
             float inner = TargetLook.InnerAlphaMin + (TargetLook.InnerAlphaMax - TargetLook.InnerAlphaMin) * (float)b.Strength;
-            w.Circle(c, core, TargetLook.Fade(colour, inner), TargetLook.BrushInner, segments);
+            w.Circle(c, facing, core, TargetLook.Fade(colour, inner), TargetLook.BrushInner, segments);
         }
         float ripple = ShaperUiMotion.Since(now, f.DabAt, TargetLook.DabPulseMs);
         if (f.DabAt > 0 && ripple < 1)
-            w.Circle(c, r * (TargetLook.DabPulseFrom + (TargetLook.DabPulseTo - TargetLook.DabPulseFrom) * ripple),
+            w.Circle(c, facing, r * (TargetLook.DabPulseFrom + (TargetLook.DabPulseTo - TargetLook.DabPulseFrom) * ripple),
                 TargetLook.Fade(colour, 1 - ripple), 1.5f, segments);
         w.Marker(c, colour, TargetLook.BrushDot + 2 * dab, MarkerShape.Diamond);
         if (b.Lift != 0 && onSurface)
         {
             // Q+wheel: the ring floats over (or under) the ground; a stem shows where it stands.
-            var foot = new WorldPosition(c.X, surface.Y, c.Z);
+            var foot = c with { Y = c.Y - b.Lift * g.CellSize };
             w.Line(foot, c, TargetLook.Fade(colour, .6f), 1.2f);
-            w.Circle(foot, g.CellSize * .4, TargetLook.Fade(colour, .5f), 1f, 16);
+            w.Circle(foot, facing, g.CellSize * .4, TargetLook.Fade(colour, .5f), 1f, 16);
         }
         long age = now - sizeChangedAt;
         if (sizeChangedAt > 0 && age >= 0 && age < TargetLook.SizeLabelMs && sizeLabel is { } label)

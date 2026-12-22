@@ -226,6 +226,42 @@ public sealed class WorldCanvas
         }
     }
 
+    /// <summary>A ring of <paramref name="radius"/> metres around <paramref name="center"/> that lies on a surface facing
+    /// <paramref name="facing"/> (length 1): level on level ground, upright on a wall.</summary>
+    public void Circle(WorldPosition center, Vector3 facing, double radius, Color color, float thickness = 2, int segments = 48)
+    {
+        if (facing.Y > .9999f)
+        {
+            Circle(center, radius, color, thickness, segments);
+            return;
+        }
+        if (!(radius > 0)) return;
+        segments = Math.Clamp(segments, 8, 256);
+        var (u, v) = Plane(facing);
+        WorldPosition At(double turn)
+        {
+            var (sin, cos) = Math.SinCos(turn);
+            double a = cos * radius, b = sin * radius;
+            return new(center.X + u.X * a + v.X * b, center.Y + u.Y * a + v.Y * b, center.Z + u.Z * a + v.Z * b);
+        }
+        var last = At(0);
+        for (int i = 1; i <= segments; i++)
+        {
+            var next = At(i * Math.Tau / segments);
+            Line(last, next, color, thickness);
+            last = next;
+        }
+    }
+
+    /// <summary>Two directions along a surface facing <paramref name="facing"/>, square to each other: x and z tilted with it, so they
+    /// turn smoothly while it does.</summary>
+    internal static (Vector3 U, Vector3 V) Plane(Vector3 facing)
+    {
+        if (facing.Y < -.9999f) return (Vector3.UnitX, -Vector3.UnitZ);
+        float k = 1 / (1 + facing.Y), cross = -facing.X * facing.Z * k;
+        return (new(1 - facing.X * facing.X * k, -facing.X, cross), new(cross, -facing.Z, 1 - facing.Z * facing.Z * k));
+    }
+
     /// <summary>A marker of <paramref name="size"/> pixels (times the UI scale), with the dark rim <see cref="WorldDraw.Marker"/>
     /// gives it.</summary>
     public void Marker(WorldPosition p, Color color, float size = 10, MarkerShape shape = MarkerShape.Diamond)

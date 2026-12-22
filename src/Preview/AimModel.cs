@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Ops;
@@ -450,29 +451,52 @@ internal readonly record struct AreaGhost(GhostShape Shape, CellBox Box, CellPos
 /// <summary>Where a brush footprint sits for a target, pure.</summary>
 internal static class BrushFootprint
 {
-    /// <summary>Where the ring goes: on the surface the crosshair meets (the face between the solid cell and the one in front
-    /// of it), over the cell the brush lands in, raised by its lift. <paramref name="onSurface"/> is false when the aim met no
-    /// surface in reach: the ring then sits at the air point (the server may still find ground further along the ray).</summary>
-    public static WorldPosition Place(ShaperTarget target, ShaperGrid grid, BrushLook brush, out bool onSurface, out WorldPosition surface)
+    /// <summary>Where the ring's middle goes: on the surface the crosshair meets, over the cell the brush lands in, raised by its
+    /// lift. <paramref name="onSurface"/> is false when the aim met no surface in reach: the ring then sits at the air point (the
+    /// server may still find ground further along the ray).</summary>
+    /// <param name="target">The aim.</param>
+    /// <param name="grid">The server's cells.</param>
+    /// <param name="brush">The brush.</param>
+    /// <param name="facing">Which way the surface faces (length 1).</param>
+    /// <param name="landed">The server's own landing, lift included: it moves the middle along the surface when it is right beside it.</param>
+    /// <param name="onSurface">The aim met a surface in reach.</param>
+    /// <param name="surface">The middle without the lift.</param>
+    public static WorldPosition Place(ShaperTarget target, ShaperGrid grid, BrushLook brush, Vector3 facing, WorldPosition? landed,
+        out bool onSurface, out WorldPosition surface)
     {
         double lift = brush.Lift * grid.CellSize;
+        onSurface = Landing(target, grid, brush, out var landing, out var point);
+        if (!onSurface)
+        {
+            surface = landing;
+            return landing with { Y = landing.Y + lift };
+        }
+        if (landed is { } own)
+        {
+            double dx = own.X - landing.X, dy = own.Y - lift - landing.Y, dz = own.Z - landing.Z;
+            double off = dx * facing.X + dy * facing.Y + dz * facing.Z, near = TargetLook.HologramSnapCells * grid.CellSize;
+            (dx, dy, dz) = (dx - off * facing.X, dy - off * facing.Y, dz - off * facing.Z);
+            if (Math.Abs(dx) <= near && Math.Abs(dy) <= near && Math.Abs(dz) <= near) landing = new(landing.X + dx, landing.Y + dy, landing.Z + dz);
+        }
+        double above = (landing.X - point.X) * facing.X + (landing.Y - point.Y) * facing.Y + (landing.Z - point.Z) * facing.Z;
+        surface = new WorldPosition(landing.X - above * facing.X, landing.Y - above * facing.Y, landing.Z - above * facing.Z);
+        return surface with { Y = surface.Y + lift };
+    }
+
+    /// <summary>The middle of the cell the brush lands in, without its lift, and a point of the surface it meets (the hit itself, else
+    /// the face between the solid cell and the one in front of it); false when the aim met no surface in reach.</summary>
+    public static bool Landing(ShaperTarget target, ShaperGrid grid, BrushLook brush, out WorldPosition landing, out WorldPosition point)
+    {
         if (target.Ray is { Solid: { } solid, Outside: { } outside })
         {
-            surface = Mid(grid.CenterOf(solid), grid.CenterOf(outside));
-            var landing = grid.CenterOf(brush.Adds ? outside : solid);
-            onSurface = true;
-            return new WorldPosition(landing.X, surface.Y + lift, landing.Z);
+            landing = grid.CenterOf(brush.Adds ? outside : solid);
+            point = target.SurfacePoint ?? Mid(grid.CenterOf(solid), grid.CenterOf(outside));
+            return true;
         }
-        if (!target.InAir && target.Kind != ShaperTargetKind.Air)
-        {
-            var cell = grid.CenterOf(target.Cell);
-            surface = target.SolidCell is { } s && s != target.Cell ? Mid(grid.CenterOf(s), cell) : cell;
-            onSurface = true;
-            return new WorldPosition(cell.X, surface.Y + lift, cell.Z);
-        }
-        surface = grid.CenterOf(target.Cell);
-        onSurface = false;
-        return new WorldPosition(surface.X, surface.Y + lift, surface.Z);
+        landing = grid.CenterOf(target.Cell);
+        bool met = !target.InAir && target.Kind != ShaperTargetKind.Air;
+        point = !met ? landing : target.SurfacePoint ?? (target.SolidCell is { } s && s != target.Cell ? Mid(grid.CenterOf(s), landing) : landing);
+        return met;
     }
 
     /// <summary>The ring's radius in metres: the brush radius, at least half a cell (a size 0 brush still shows one), as the
@@ -505,6 +529,45 @@ internal static class Follow
         if (dtMs <= 0) return current;
         double next = target + (current - target) * Math.Exp(-dtMs / tauMs);
         return Math.Abs(next - target) <= settle ? target : next;
+    }
+}
+
+/// <summary>Which way the brush's ring lies. The crosshair knows the one spot it meets, the server the ground over the brush's whole
+/// size (<see cref="HologramRing.Facing"/>), but only once the aim rests: that answer is kept while the brush stays near where it was
+/// measured, so a big ring doesn't tip over every bump, nor when a stroke hides the hologram. Render thread.</summary>
+internal sealed class BrushTilt
+{
+    private (WorldPosition At, Vector3 Facing, double Size)? measured;
+    private Vector3 shown = Vector3.UnitY;
+    private long at;
+    private bool has;
+
+    /// <summary>Forget everything: the next brush starts flat on its own surface.</summary>
+    public void Reset() => (measured, has) = (null, false);
+
+    /// <summary>The surface's direction for this frame, before any easing.</summary>
+    public Vector3 Facing(ShaperTarget target, ShaperGrid grid, BrushLook brush, HologramRing? hologram)
+    {
+        if (hologram is { } h) measured = h.Facing is { } told ? (h.Centre, told, brush.Size) : null;
+        if (!BrushFootprint.Landing(target, grid, brush, out var landing, out _)) return hologram?.Facing ?? Vector3.UnitY;
+        var spot = target.SurfaceNormal;
+        if (measured is { } m && m.Size == brush.Size && (spot is null || brush.Size >= TargetLook.BrushTiltMeasuredSize))
+        {
+            double near = Math.Max(TargetLook.HologramSnapCells, brush.Size / 2) * grid.CellSize;
+            double dx = m.At.X - landing.X, dy = m.At.Y - brush.Lift * grid.CellSize - landing.Y, dz = m.At.Z - landing.Z;
+            if (dx * dx + dy * dy + dz * dz <= near * near && (spot is not { } s || Vector3.Dot(s, m.Facing) >= TargetLook.BrushTiltAgrees)) return m.Facing;
+        }
+        return spot ?? Vector3.UnitY;
+    }
+
+    /// <summary>Turns toward <paramref name="target"/>; a first frame, a pause of over half a second and a turn past 120° land at once.</summary>
+    public Vector3 Turn(Vector3 target, long now)
+    {
+        float dot = Vector3.Dot(shown, target);
+        if (!has || now < at || now - at > 500 || dot < -.5f || dot > .99999f) shown = target;
+        else shown = Vector3.Normalize(Vector3.Lerp(shown, target, (float)(1 - Math.Exp(-(now - at) / TargetLook.BrushTiltTauMs))));
+        (at, has) = (now, true);
+        return shown;
     }
 }
 

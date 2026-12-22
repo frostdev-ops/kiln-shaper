@@ -60,6 +60,10 @@ internal sealed class KilnHeldBrushView : IHeldBrushView
 /// <param name="Colour">Red for dig, blue for the rest.</param>
 public readonly record struct HologramRing(WorldPosition Centre, double Radius, Color Colour)
 {
+    /// <summary>Which way the surface there faces, over the brush's size (<see cref="BrushAim.FacingKey"/>); null when the server
+    /// didn't say.</summary>
+    public System.Numerics.Vector3? Facing { get; init; }
+
     /// <summary>The ring from a preview's answer for a brush of <paramref name="kind"/> on <paramref name="grid"/>; null
     /// without a usable landing.</summary>
     public static HologramRing? Read(ShaperArgs data, string kind, ShaperGrid grid)
@@ -69,7 +73,10 @@ public readonly record struct HologramRing(WorldPosition Centre, double Radius, 
             return null;
         var centre = grid.CenterOf(cell);
         if (!Valid(centre.X) || !Valid(centre.Y) || !Valid(centre.Z)) return null;
-        return new HologramRing(centre, Math.Max(radius * grid.CellSize, grid.CellSize / 2), HologramLook.RingColour(kind));
+        return new HologramRing(centre, Math.Max(radius * grid.CellSize, grid.CellSize / 2), HologramLook.RingColour(kind))
+        {
+            Facing = PlanView.PlanPickKeys.TryParseVector(data.Get(BrushAim.FacingKey), out var facing) ? facing : null,
+        };
     }
 
     private static bool Valid(double v) => double.IsFinite(v) && Math.Abs(v) <= 1e9;

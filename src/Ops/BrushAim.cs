@@ -46,6 +46,10 @@ public static class BrushAim
     /// measured from the middle of the <see cref="LandedKey"/> cell.</summary>
     public const string RadiusKey = "radius";
 
+    /// <summary>Result data of a brush preview: which way the ground or wall it lands on faces, over the brush's size, "x,y,z"
+    /// (length 1). Left out when the server can't tell, and by a server before 1.8.1.</summary>
+    public const string FacingKey = "facing";
+
     /// <summary>"x,y,z,dx,dy,dz" with a millimetre and a 1e-5 direction.</summary>
     public static string FormatRay(WorldPosition origin, Vector3 direction) => string.Create(CultureInfo.InvariantCulture,
         $"{origin.X:0.###},{origin.Y:0.###},{origin.Z:0.###},{direction.X:0.#####},{direction.Y:0.#####},{direction.Z:0.#####}");

@@ -134,12 +134,35 @@ public sealed class HeldBrushTests : IDisposable
         Assert.True(r.Ok, r.Text);
         Assert.Equal("0,-1,0", r.Data!.Get(BrushAim.LandedKey));
         Assert.Equal(1, r.Data.GetDouble("radius"));
+        Assert.Equal("0,1,0", r.Data.Get(BrushAim.FacingKey));
         world.AssertUntouched();
         Assert.NotEmpty(replies.Previews);
         Assert.Equal(255, world.Cells[new(0, -1, 0)].Fill);
         var dab = await pipe.Submit(new ShaperCaller(new EntityId(5), "p"), new ShaperRequest(2, "brush", null, Aimed("dig", 4), RequestFlags.None, 7));
         Assert.True(dab.Ok, dab.Text);
         Assert.Equal("0,-1,0", dab.Data!.Get(BrushAim.LandedKey));
+        Assert.Null(dab.Data.Get(BrushAim.FacingKey)); // only a preview's ring asks for it
+    }
+
+    [Theory]
+    [InlineData("add")]
+    [InlineData("dig")]
+    [InlineData("smooth")]
+    public async Task A_brush_preview_on_a_wall_says_it_faces_sideways(string kind)
+    {
+        var (pipe, world, _) = Server();
+        world.Cells.Clear();
+        world.Solid = c => c.X >= 4 && Math.Abs(c.Y) < 12 && Math.Abs(c.Z) < 12;
+        for (int x = 4; x <= 14; x++)
+        for (int y = -11; y <= 11; y++)
+        for (int z = -11; z <= 11; z++)
+            world.Cells[new(x, y, z)] = Voxel.Of(5, (byte)(kind == "smooth" && x == 4 && (y + z & 1) == 0 ? 200 : 255));
+        var args = new BrushPreset(kind, 5, 1, "none", Pattern: "5").Write(new ShaperArgs())
+            .Set(BrushAim.RayKey, BrushAim.FormatRay(new WorldPosition(-1, .25, .25), Vector3.UnitX)).Set(BrushAim.StrokeKey, 3);
+        var r = await pipe.Submit(new ShaperCaller(new EntityId(5), "p"), new ShaperRequest(1, "brush", null, args, RequestFlags.Preview, 7));
+        Assert.True(r.Ok, r.Text);
+        Assert.True(PlanView.PlanPickKeys.TryParseVector(r.Data!.Get(BrushAim.FacingKey), out var facing), r.Data.Get(BrushAim.FacingKey));
+        Assert.InRange(Vector3.Dot(facing, -Vector3.UnitX), .99f, 1.001f);
     }
 
     [Fact]

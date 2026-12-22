@@ -55,6 +55,13 @@ public sealed record ShaperTarget(
     /// or <see cref="Ray"/> is unavailable.</summary>
     public CellPos? SolidCell { get; init; }
 
+    /// <summary>Where the aim met the ground or a building, in metres; null when only the cell is known.</summary>
+    public WorldPosition? SurfacePoint { get; init; }
+
+    /// <summary>Which way the surface faces at <see cref="SurfacePoint"/> (length 1): up on level ground, sideways on a wall. Null
+    /// when unknown, and for an object, whose own faces say nothing about the ground a brush works on.</summary>
+    public Vector3? SurfaceNormal { get; init; }
+
     /// <summary>Whether this snapshot holds a usable world target.</summary>
     public bool IsAvailable => Kind != ShaperTargetKind.Unavailable;
 
@@ -139,6 +146,8 @@ internal sealed class CrosshairTargetSource : IShaperTargetSource
                 Kind: ShaperTargetKind.Terrain)
             {
                 SolidCell = solid,
+                SurfacePoint = p,
+                SurfaceNormal = hit.Normal is { } n && n.LengthSquared() is > 1e-6f and < float.PositiveInfinity ? Vector3.Normalize(n) : null,
             };
         }
         if (!camera.Valid) return null;
