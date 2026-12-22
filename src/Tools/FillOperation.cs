@@ -118,10 +118,12 @@ public sealed class FillHoleOperation : ShaperOperation
     }
 
     /// <inheritdoc/>
-    /// <remarks>The box is every cell it may change (base and protection checks, the kept-area record). The cell count is
-    /// not known before the read, so the player's cap is checked on the plan.</remarks>
+    /// <remarks>The box is only where it looks: bases, zones and protected objects are checked by the cells it fills
+    /// (<see cref="OperationContext.PlanCheck"/>). The cell count is not known before the read either, so the player's cap is checked
+    /// on the plan.</remarks>
     public override OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal) =>
-        Prepare(context, out refusal) is { } s ? new OperationFootprint(s.Box, 0) : OperationFootprint.None;
+        Prepare(context, out refusal) is not { } s ? OperationFootprint.None
+            : context.PlanCheck is null ? new OperationFootprint(s.Box, 0) { Takes = OnTop.Never } : new OperationFootprint(null, 0) { Searched = s.Box };
 
     /// <inheritdoc/>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
@@ -134,12 +136,22 @@ public sealed class FillHoleOperation : ShaperOperation
             if (!look.Deeper)
             {
                 using var plan = look.Plan;
-                return look.Refusal ?? await FinishAsync(ctx, plan!);
+                return look.Refusal ?? await Checked(ctx, s, plan!) ?? await FinishAsync(ctx, plan!);
             }
             read += look.Read;
             depth = NextLook(ctx, s, depth, read);
             if (depth == 0) return OperationOutcome.Refused(RefusalCode.TooLarge, TooWide(ctx));
         }
+    }
+
+    // The checks its footprint left out, on the cells it fills. It only fills empty ones, so nothing loses the ground it stands on.
+    private static async Task<OperationOutcome?> Checked(OperationContext ctx, Setup s, KernelPlan plan)
+    {
+        if (ctx.PlanCheck is not { } check) return null;
+        var cells = await ctx.OffTick("shaper.reach", cancel => ChangedCells.Of(plan, s.Box, cancel));
+        var b = plan.Box;
+        return check(new OperationFootprint(s.Box, cells.CellCount) { Scope = new FootprintScope(cells, 1), Takes = OnTop.Never },
+            new CellBox(b.X - 1, b.Y - 1, b.Z - 1, b.SizeX + 2, b.SizeY + 2, b.SizeZ + 2));
     }
 
     // What one look found: the plan or a refusal, or that the hole goes on below what was read.

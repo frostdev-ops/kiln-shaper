@@ -83,7 +83,7 @@ internal static class SitePasteRunner
                     refusal = tooMany;
                     return OperationFootprint.None;
                 }
-                return new OperationFootprint(saved.Footprint, saved.WritesCount);
+                return new OperationFootprint(saved.Footprint, saved.WritesCount) { Takes = OnTop.Never }; // AuthorizePlan asks that, with its plan
             }
 
             if (AreaObjects.OverLimit(ctx, includeProps ? sourceProps : 0) is { } overProps)
@@ -221,10 +221,17 @@ internal static class SitePasteRunner
         paymentCharged = true;
 
         HistoryAreas.Note(ctx, evaluated.Plan.Footprint);
+        var tops = HistoryAreas.Writing(ctx);
         SchematicSiteResult applied;
         var before = StoppedWrite.Entries(ctx);
         try
         {
+            await ctx.OffTick("shaper.site.top", _ =>
+            {
+                foreach (var write in evaluated.Plan.Writes)
+                foreach (var top in tops) top.Add(write.Cell, Amounts(write));
+                return true;
+            });
             applied = await siteWorld.ApplySiteAsync(evaluated, ctx.Cancel);
         }
         catch (Exception e) when (StoppedWrite.Is(e))
@@ -465,8 +472,9 @@ internal static class SitePasteRunner
 
         public PropOverlap Round(SchematicSitePlan plan)
         {
-            var min = world.CornerOf(plan.Footprint.Min);
-            var max = world.CornerOf(plan.Footprint.End);
+            var area = OnTop.WithTop(plan.Footprint); // what stands on it counts too, when the site takes its ground
+            var min = world.CornerOf(area.Min);
+            var max = world.CornerOf(area.End);
             foreach (var p in plan.Props)
             {
                 min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
@@ -737,8 +745,17 @@ internal static class SitePasteRunner
         return new(origin.X + lo.X, origin.Y + lo.Y, origin.Z + lo.Z, origin.X + hi.X, origin.Y + hi.Y, origin.Z + hi.Z);
     }
 
+    // How much a cell holds: a block fills it, ground as much as its fill says (Kiln's own site check reads them the same way).
+    private static int Amount(Voxel? cell) => cell is not { } v ? 0 : v.IsBuilding ? byte.MaxValue : v.Fill;
+
+    // How much a site's write finds in its cell and leaves there, or null when nobody knows what was there. A block's material without a
+    // fill may be an unpainted block, or air beside one.
+    private static (int Before, int After)? Amounts(SiteCell write) =>
+        write.Before is not { } before || before is { IsBuilding: true, IsAir: true } ? null : (Amount(before), Amount(write.After));
+
     private static string? AuthorizePlan(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, SiteBodies? bodies, AuthDiagnostics diag, bool checkStock)
     {
+        HashSet<(int X, int Z)>? sinking = null;
         if (ctx.Grant.MaxCells > 0 && plan.Writes.Count > ctx.Grant.MaxCells)
         {
             diag.Code = RefusalCode.TooLarge;
@@ -761,11 +778,12 @@ internal static class SitePasteRunner
             if (denied is null && !ctx.Edit.IncludeProtected)
             {
                 var measured = bodies?.Known(plan);
-                var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language, measured);
+                var guarded = services.Guard.ProtectedIn(OnTop.WithTop(plan.Footprint), ctx.Language, measured)
+                    .Where(o => o.Entity.IsNone || OnTop.Below(o, plan.Footprint, ctx.World) is not { } under || Takes(under)).ToArray();
                 diag.GuardedObjects.AddRange(guarded);
-                if (guarded.Count > 0)
+                if (guarded.Length > 0)
                     denied = ctx.Grant.Admin && !ctx.Caller.FromCommand // the card has no switch for it while the copy is fitted
-                        ? Elsewhere(guarded.Count == 1 ? guarded[0].Name : ShaperLocale.In(ctx.Language, "errors.protected.and_more", guarded[0].Name, guarded.Count - 1))
+                        ? Elsewhere(guarded.Length == 1 ? guarded[0].Name : ShaperLocale.In(ctx.Language, "errors.protected.and_more", guarded[0].Name, guarded.Length - 1))
                         : Denied(OperationTraits.Edits | OperationTraits.Destructive, measured);
             }
             if (denied is not null)
@@ -780,7 +798,19 @@ internal static class SitePasteRunner
             ? ShaperLocale.In(ctx.Language, "site.errors.protected_admin_typed", what) : ShaperLocale.In(ctx.Language, "site.errors.protected_admin", what));
 
         OperationOutcome? Denied(OperationTraits kind, IReadOnlyList<Kiln.PropGeometry>? measured = null) =>
-            ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count) { Bodies = measured }, kind, ctx.Request.Flags);
+            ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count) { Bodies = measured, Takes = Takes }, kind, ctx.Request.Flags);
+
+        // Whether the site takes something out of these cells of its top layer. Only asked when something protected stands on them; the
+        // writes are looked through once, however many objects ask.
+        bool Takes(CellBox under)
+        {
+            sinking ??= [.. plan.Writes.Where(w => w.Cell.Y == plan.Footprint.End.Y - 1 && (w.Before is null || OnTop.Sinks(Amount(w.Before), Amount(w.After))))
+                .Select(w => (w.Cell.X, w.Cell.Z))];
+            for (int z = under.Z; z < under.End.Z; z++)
+            for (int x = under.X; x < under.End.X; x++)
+                if (sinking.Contains((x, z))) return true;
+            return false;
+        }
 
         bool allowLoot = ctx.Services?.Settings.AllowPastedChestLoot == true;
         foreach (var sp in plan.Props)

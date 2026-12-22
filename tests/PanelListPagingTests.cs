@@ -91,7 +91,7 @@ public sealed class PanelListPagingTests
         p.PreviewRelease(3, anyway: true); // only an admin's flag ever goes out
         Assert.False(session.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
         session.Refuse(session.Sent[^1].Id, RefusalCode.Protected, "The zone \"Town\" is protected and in the way."); p.Tick();
-        Assert.Equal("The zone \"Town\" is protected and in the way. Only an admin can release this area.", p.SettingsSaid);
+        Assert.Equal("The zone \"Town\" is protected and in the way. An admin can release this area anyway.", p.SettingsSaid);
     }
 
     /// <summary>The audit's rule: no words offer Undo where it is off or while materials are paid for.</summary>

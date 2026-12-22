@@ -240,6 +240,9 @@ public abstract class RaiseLowerOperation : KernelOperation
     protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
+    protected override bool TakesGround(OperationContext ctx) => Sign < 0;
+
+    /// <inheritdoc/>
     protected override bool ChecksPlan(OperationContext ctx) => MarkedHeights.Given(ctx);
 
     /// <inheritdoc/>
@@ -333,6 +336,9 @@ public sealed class TapestryOperation : KernelOperation
     protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
+    protected override bool TakesGround(OperationContext ctx) => false;
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -388,6 +394,10 @@ public sealed class MasonryOperation : KernelOperation
             : base.NameFor(request, language);
 
     private static string KindWord(ShaperArgs args) => args.Get(Ids.Kind) ?? args.Positional(1) ?? nameof(MasonryKind.BoxSolid);
+
+    /// <inheritdoc/>
+    /// <remarks>It builds in empty cells.</remarks>
+    protected override bool TakesGround(OperationContext ctx) => false;
 
     /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)

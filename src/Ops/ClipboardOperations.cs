@@ -113,7 +113,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (AreaObjects.OverLimit(ctx, ObjectChanges(prepared)) is { } tooMany) { refusal = tooMany; return OperationFootprint.None; }
             work.Remove(ctx); work.Add(ctx, prepared);
             if (prepared.Action is "rotate" or "flip") return OperationFootprint.None;
-            var footprint = new OperationFootprint(prepared.Footprint, prepared.ReadBox.Count);
+            var footprint = new OperationFootprint(prepared.Footprint, prepared.ReadBox.Count) { Takes = OnTop.OncePlanned };
             // Copying a build and saving it as a Blueprint keep to the bases an edit there keeps to (a base's owner decides who
             // takes it along). An edit and a preview are checked by the request itself.
             if (prepared.Action is "copy" or "save" && !ctx.PreviewOnly &&
@@ -385,6 +385,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             w.Placing = w.Action is "paste" or "stack" ? await NotYetThere(ctx, w.Edit!.PropsToPlace) : w.Edit!.PropsToPlace;
             if (await ValidateProps(ctx, w) is { } denied) return OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
             var plan = w.Plan!;
+            if (ctx.OnTop?.Refusal(plan) is { } inTheWay) return inTheWay;
             var data = plan.Data().Set("props", w.Placing.Count + w.Edit.PropsToRemove.Count);
             int standing = w.Edit.PropsToPlace.Count - w.Placing.Count;
             string note = w.Note + (standing > 0 ? " " + ShaperLocale.In(ctx.Language, "ops.clipboard.already_there", AreaObjects.Objects(ctx.Language, standing)) : "") +

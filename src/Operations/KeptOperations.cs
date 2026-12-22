@@ -154,7 +154,8 @@ internal sealed class SeenAreas
 /// <summary><c>release &lt;number&gt;</c>: stops keeping one kept area in the save (Kiln.Build's <c>Release</c>): the
 /// ground there goes back to how the game made it at the next restart, unless a base covers it. Exactly the area's own
 /// chunks go, never what else lies inside its bounds. Players may release areas only their own edits keep; admins any area,
-/// or the selection (<c>release selection</c>: every kept chunk it touches).</summary>
+/// or the selection (<c>release selection</c>: every kept chunk it touches). A protected zone, a Flame Altar or a chest with items there
+/// stops it, as it stops an edit.</summary>
 public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
 {
     /// <inheritdoc/>
@@ -184,7 +185,8 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
         string? what = ctx.Args.NamedOr("area", 0);
         if (what is null) return Which(language);
         CellBox bounds;
-        IEnumerable<CellBox> boxes, chunkBoxes; // what Kiln is given, and the whole chunks that go
+        IEnumerable<CellBox> boxes; // what Kiln is given
+        IReadOnlyList<CellBox> chunkBoxes; // the whole chunks that go
         bool selection = what.Equals("selection", StringComparison.OrdinalIgnoreCase) || what.Equals("here", StringComparison.OrdinalIgnoreCase);
         if (selection)
         {
@@ -192,8 +194,8 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
             if (ctx.State.Selection is not { } sel) return OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(language, "errors.select_first"));
             bounds = sel.Bounds;
             boxes = CellIo.KilnParts(bounds);
-            chunkBoxes = services.Kept.Areas().SelectMany(a => a.Parts).Where(p => BoxMath.Overlaps(p, sel.Bounds)).ToArray();
-            if (await ZoneInTheWay() is { } zone) return zone;
+            chunkBoxes = Merged([.. services.Kept.Areas().SelectMany(a => a.Parts).Where(p => BoxMath.Overlaps(p, sel.Bounds))]);
+            if (await SomethingInTheWay() is { } no) return no;
             if (ctx.PreviewOnly)
                 return OperationOutcome.Done(ShaperLocale.In(language, "ops.release.confirm"),
                     data: PreviewMarkers.Box(bounds, ctx.World, ShaperLocale.In(language, "ops.release.marker")));
@@ -213,7 +215,7 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
             if (!ctx.Grant.Admin && !KeptOperation.Mine(area, ctx.Caller))
                 return OperationOutcome.Refused(RefusalCode.NoPermission, ShaperLocale.In(language, "ops.release.not_yours"));
             boxes = chunkBoxes = Merged(area.Parts);
-            if (await ZoneInTheWay() is { } zone) return zone;
+            if (await SomethingInTheWay() is { } no) return no;
             if (ctx.PreviewOnly)
             {
                 seen.Show(n, area);
@@ -255,19 +257,24 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
 
         string Partly() => ShaperLocale.In(language, "ops.release.stopped");
 
-        // Released ground changes at the next restart, so a zone stops it like an edit there; Kiln's Release asks no zone. The
-        // card has no "include protected" switch: an admin types -p, or takes the card's second step after this refusal.
-        async Task<OperationOutcome?> ZoneInTheWay()
+        // Released ground changes at the next restart, so a zone stops it like an edit there; Kiln's Release asks no zone. So does a
+        // full chest or a Flame Altar in a part that goes, or right on top of it (Kiln's own boxes are no objects). The card has no
+        // "include protected" switch: an admin types -p, or takes the card's second step after this refusal.
+        async Task<OperationOutcome?> SomethingInTheWay()
         {
-            if (ctx.Grant.Admin && (ctx.Request.Flags & RequestFlags.IncludeProtected) != 0) return null;
+            if (chunkBoxes.Count == 0 || ctx.Grant.Admin && (ctx.Request.Flags & RequestFlags.IncludeProtected) != 0) return null;
             var pace = new CellIo.Pacer(ctx, int.MaxValue);
+            // One search around them all: Kiln goes through every loaded object each time.
+            var near = services.Guard.ProtectedIn(OnTop.WithTop(chunkBoxes.Aggregate(BoxMath.Union)), language);
+            var there = new HashSet<GuardedObject>();
             foreach (var box in chunkBoxes)
             {
                 await pace.Step();
                 if (services.Guard.ZoneDenying(ctx.Caller.Player, box, null, language) is { } name)
                     return RequestPipeline.InTheWay(ctx.Grant, typed: true, language, name);
+                there.UnionWith(near.Where(o => o.Entity.IsNone || OnTop.InOrOn(o, box, ctx.World)));
             }
-            return null;
+            return there.Count == 0 ? null : RequestPipeline.ObjectsInTheWay(services, ctx.Caller.Player, ctx.Grant, typed: true, language, [.. there]);
         }
     }
 

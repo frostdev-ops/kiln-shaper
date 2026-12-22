@@ -32,6 +32,9 @@ public abstract class PatternKernelOperation : KernelOperation
     protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
+    protected override bool TakesGround(OperationContext ctx) => KernelArgs.GivesAir(KernelArgs.Pattern(ctx, PatternWord, out _));
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -187,6 +190,9 @@ public sealed class ReplaceOperation : KernelOperation
 
     /// <inheritdoc/>
     public override string? HandOff(ShaperRequest request) => WaterOps.WaterReplaceOperation.NamesWater(request.Args) ? "water.replace" : null;
+
+    /// <inheritdoc/>
+    protected override bool TakesGround(OperationContext ctx) => KernelArgs.GivesAir(KernelArgs.Pattern(ctx, ctx.Args.Has(Ids.From) ? 0 : 1, out _));
 
     /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)

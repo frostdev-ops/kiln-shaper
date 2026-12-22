@@ -299,7 +299,7 @@
       "release_anyway": "Preview releasing it anyway",
       "release_protected_admin": "Something protected is in this area. Releasing it anyway changes the protected part too, for this one release.",
       // {0}: the server's sentence about what is protected ("The zone "Town" is protected and in the way.").
-      "release_protected": "{0} Only an admin can release this area.",
+      "release_protected": "{0} An admin can release this area anyway.",
       "hologram": "Show what the brush will change",
       "hologram_note": "While you hold the Shaper Brush, a see-through shape shows what it would change: blue for ground it adds or repaints, red for ground it takes away.",
       // followed by the reason

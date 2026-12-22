@@ -18,6 +18,9 @@ internal sealed class HistoryAreas
     internal sealed record Part(OperationFootprint Footprint, OperationTraits Traits, bool IncludedProtected)
     {
         public CellBox Box => Footprint.Box!.Value;
+
+        /// <summary>What the edit did to the ground on top.</summary>
+        public TopLayer Top { get; init; } = new(Footprint.Box!.Value);
     }
 
     /// <summary>The most areas one entry keeps. A held brush stroke is one entry of many dabs, each checked by its own area, so
@@ -57,7 +60,7 @@ internal sealed class HistoryAreas
             areas.Settle(state, world);
             areas.stroke = id;
         }
-        if (footprint.Box is { IsEmpty: false }) areas.Add(new Part(footprint, traits, includeProtected));
+        if (footprint.Box is { IsEmpty: false }) areas.Add(new Part(footprint with { Takes = null }, traits, includeProtected));
     }
 
     /// <summary>For an edit that only knows its area once it is planned (its footprint had no box): call it right before the
@@ -69,7 +72,18 @@ internal sealed class HistoryAreas
     /// kind.</summary>
     public static void Note(OperationContext ctx, OperationFootprint footprint, OperationTraits traits)
     {
-        if (footprint.Box is { IsEmpty: false }) Of(ctx.State).Add(new Part(footprint, traits, ctx.Edit.IncludeProtected));
+        if (footprint.Box is { IsEmpty: false }) Of(ctx.State).Add(new Part(footprint with { Takes = null }, traits, ctx.Edit.IncludeProtected));
+    }
+
+    /// <summary>The edit is about to write: it tells these everything it writes. One that never asks may have changed anything on top of
+    /// its area.</summary>
+    public static TopLayer[] Writing(OperationContext ctx)
+    {
+        var areas = Of(ctx.State);
+        // The other areas of a stroke are its earlier dabs'.
+        var tops = (areas.stroke != 0 ? areas.open.TakeLast(1) : areas.open).Select(p => p.Top).ToArray();
+        foreach (var top in tops) top.Begin();
+        return tops;
     }
 
     /// <summary>Gives the areas noted since the last time to the entries that are new in the history, and forgets those of
@@ -78,6 +92,7 @@ internal sealed class HistoryAreas
     {
         var history = world.History(state.HistoryOwner);
         Part[]? noted = null;
+        if (open.Count > 1) ForgetIdleDab(); // a lone one made no entry; if there is a new one all the same, its area is all anybody knows
         foreach (var entry in history)
             if (!byEntry.ContainsKey(entry.JournalId)) byEntry[entry.JournalId] = noted ??= [.. open];
         open.Clear();
@@ -103,7 +118,7 @@ internal sealed class HistoryAreas
             var (from, to) = range;
             bool one = to - from == 1;
             var part = one ? parts[from] : Around(parts.AsSpan(from, to - from));
-            var refusal = part is null ? null : Check(ctx, part);
+            var refusal = part is null ? null : Check(ctx, part, redo);
             if (part is not null && refusal is null) continue;
             if (one) return refusal;
             int middle = from + (to - from) / 2;
@@ -129,15 +144,15 @@ internal sealed class HistoryAreas
     private static RequestFlags Flags(OperationContext ctx, Part part) =>
         ctx.Request.Flags | (part.IncludedProtected ? RequestFlags.IncludeProtected : RequestFlags.None);
 
-    private static OperationOutcome? Check(OperationContext ctx, Part part) =>
-        ctx.AreaCheck?.Invoke(part.Footprint, part.Traits, Flags(ctx, part));
+    private static OperationOutcome? Check(OperationContext ctx, Part part, bool redo) =>
+        ctx.AreaCheck?.Invoke(part.Footprint with { Takes = part.Top.Quiet ? OnTop.Never : under => part.Top.Loses(under, redo) }, part.Traits, Flags(ctx, part));
 
     // One box around several dabs, checked as strictly as the strictest of them. Null: too far apart for one box.
     private static Part? Around(ReadOnlySpan<Part> parts)
     {
         var box = parts[0].Box;
         OperationTraits any = parts[0].Traits, all = any;
-        bool included = parts[0].IncludedProtected;
+        bool included = parts[0].IncludedProtected, quiet = parts[0].Top.Quiet;
         foreach (var part in parts[1..])
         {
             if (Around(box, part.Box) is not { } both) return null;
@@ -145,9 +160,10 @@ internal sealed class HistoryAreas
             any |= part.Traits;
             all &= part.Traits;
             included &= part.IncludedProtected;
+            quiet &= part.Top.Quiet;
         }
         // Brush makes the check lighter, everything else stricter.
-        return new Part(new OperationFootprint(box, 0), any & (all | ~OperationTraits.Brush), included);
+        return new Part(new OperationFootprint(box, 0), any & (all | ~OperationTraits.Brush), included) { Top = TopLayer.Around(box, quiet) };
     }
 
     private static CellBox? Around(CellBox a, CellBox b)
@@ -156,14 +172,22 @@ internal sealed class HistoryAreas
         catch (OverflowException) { return null; }
     }
 
+    // A stroke's last dab that never came to write (it was refused, or had nothing to change) left nothing an undo could take back. Every
+    // dab tells when it writes; other edits don't all do that.
+    private void ForgetIdleDab()
+    {
+        if (stroke != 0 && open.Count > 0 && !open[^1].Top.Begun) open.RemoveAt(open.Count - 1);
+    }
+
     private void Add(Part part)
     {
+        ForgetIdleDab();
         if (stroke != 0 && open.Count > 0 && Holds(open[^1], part)) return;
         open.Add(part);
         if (open.Count <= MostParts) return;
         int best = -1;
         (long Extra, long Size) least = default;
-        for (int i = 0; i + 1 < open.Count; i++)
+        for (int i = 0; i + 2 < open.Count; i++) // not the new one: it is about to tell what it writes
         {
             CellBox a = open[i].Box, b = open[i + 1].Box;
             if (Around(a, b) is not { } both) continue;
