@@ -968,10 +968,10 @@ public sealed class WaterTests
         // Lab, 12-22: 234,714 of 543,870 cells were still in a lake 200 m wide, and the answer didn't say so.
         await Select(Root, "0,0,0", "79,7,49"); // 4,000 columns
         int reads = 0;
-        water.Amount = b => { reads++; return b.X < 40 ? 3 : 0; };
+        water.Amount = b => { reads++; return b.X < 40 ? 4 : 0; };
         var r = await Run(Root, "drain");
         Assert.True(r.Ok, r.Text);
-        Assert.Contains("There's still about 6,000 cells of water here", r.Text);
+        Assert.Contains("There's still about 8,000 cells of water here", r.Text);
         Assert.Equal(DrainPlan.Samples, reads);
 
         // A puddle isn't worth a word, nor is a column that can't be read.
@@ -1025,6 +1025,58 @@ public sealed class WaterTests
         Assert.True(r.Ok, r.Text);
         Assert.Equal(columns, water.Calls.Sum(c => c.Box.SizeX * c.Box.SizeZ));
         Assert.Contains("There's still about", r.Text);
+    }
+
+    [Fact]
+    public async Task A_pool_in_a_wide_area_is_drained_until_it_is_empty_too()
+    {
+        await Select(Root, "0,0,0", "149,6,149"); // 22,500 columns, 3,600 of them the pool
+        double now = 4;
+        int cleared = 0;
+        water.Wet = b => b.X < 60 && b.Z < 60 && now > 0;
+        water.Amount = b => water.Wet(b) == true ? now : 0;
+        water.Answer = (_, box, _) =>
+        {
+            int n = box.Z < 60 ? Math.Clamp(60 - box.X, 0, box.SizeX) : 0;
+            double took = now * n;
+            if ((cleared += n) >= 3_600) (cleared, now) = (0, now * .15);
+            return new WaterCall(true, "", 0, took, box.SizeX, 0);
+        };
+        var r = await Run(Root, "drain");
+        Assert.True(r.Ok, r.Text);
+        Assert.DoesNotContain("still", r.Text);
+        Assert.Equal(22_500 + 2 * 3_600, water.Calls.Sum(c => c.Box.SizeX * c.Box.SizeZ));
+        Assert.Equal(1, water.Commits);
+    }
+
+    [Fact]
+    public async Task A_column_that_can_not_be_read_for_a_moment_is_drained_again_too()
+    {
+        await Select(Root, "0,0,0", "59,6,59");
+        Flowing(3_600, 4, .15);
+        var wet = water.Wet!;
+        bool asked = false;
+        water.Wet = b =>
+        {
+            if (asked) return wet(b);
+            asked = true;
+            return null;
+        };
+        Assert.True((await Run(Root, "drain")).Ok);
+        Assert.Equal(3 * 3_600, water.Calls.Sum(c => c.Box.SizeX * c.Box.SizeZ));
+    }
+
+    [Fact]
+    public async Task Water_that_ran_off_by_itself_is_not_told_as_still_there()
+    {
+        await Select(Root, "0,0,0", "59,6,59");
+        int reads = 0;
+        water.Amount = _ => reads++ < DrainPlan.Samples ? 1 : 0;
+        water.Wet = _ => false;
+        var r = await Run(Root, "drain");
+        Assert.True(r.Ok, r.Text);
+        Assert.DoesNotContain("still", r.Text);
+        Assert.Equal(3_600, water.Calls.Sum(c => c.Box.SizeX * c.Box.SizeZ));
     }
 
     [Fact]

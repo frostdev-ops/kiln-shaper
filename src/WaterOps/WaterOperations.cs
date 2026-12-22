@@ -417,22 +417,30 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     }
 
     /// <summary>Drains, and goes over the area again while water that flowed back behind the drain is there and gets less
-    /// (<see cref="DrainPlan.Sweeps"/>). Where as much comes in as goes, as in the sea, once is enough. With about how much is left, in
-    /// cells (null: not known).</summary>
+    /// (<see cref="DrainPlan.MostAgain"/>). Where as much comes in as goes, as in the sea, once is enough. With about how much is left,
+    /// in cells (null: not known).</summary>
     private async Task<(Pass Pass, double? Left)> DrainAll(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan,
         (IReadOnlyList<CellBox> Columns, long All) sample, int columns, string label)
     {
         var pass = await Drain(ctx, edit, plan, columns, label);
-        double before = pass.Removed;
-        for (int more = DrainPlan.Sweeps(columns); ; more--)
+        double before = pass.Removed, work = DrainPlan.ColumnsAgain;
+        for (int more = DrainPlan.MostAgain; ; more--)
         {
             if (pass.Canceled || pass.Why.Length > 0) return (pass, null);
-            var left = await plan.Left(sample, Services.Water.WaterIn, ctx.NextTick, ctx.Cancel);
-            if (more <= 0 || left is not { } still || still < Math.Max(1, pass.Removed / 200) || still > before * .75) return (pass, left);
+            int wet = 0;
+            var left = await plan.Left(sample, c =>
+            {
+                var water = Services.Water.WaterIn(c);
+                if (water > 0) wet++;
+                return water;
+            }, ctx.NextTick, ctx.Cancel);
+            if (left is not { } still || still < Math.Max(1, pass.Removed / 200) || still > before * .75) return (pass, left);
+            // A pool in a wide area is worth it as well: the dry columns round it are only looked at.
+            work -= columns * (DrainPlan.LookCost + (double)wet / sample.Columns.Count);
+            if (more <= 0 || work < 0) return (pass, left);
             before = still;
-            // A column that can't be read now was drained already.
-            if (!await plan.Scan(c => Services.Water.HasWater(c) ?? false, ctx.NextTick, ctx.Cancel, again: true)) return (pass with { Canceled = true }, null);
-            if (!plan.AnyWater) return (pass, left);
+            if (!await plan.Scan(Services.Water.HasWater, ctx.NextTick, ctx.Cancel, again: true)) return (pass with { Canceled = true }, null);
+            if (!plan.AnyWater) continue; // it ran off meanwhile, or can't be read: the next measuring tells
             var next = await Drain(ctx, edit, plan, columns, label, again: true);
             pass = next with { Removed = pass.Removed + next.Removed, Done = pass.Done };
         }
