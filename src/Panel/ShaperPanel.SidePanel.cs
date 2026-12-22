@@ -471,6 +471,7 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
+            if (sideFolded == folded) return; // (a drag on the folded tab's edge asks on every frame)
             sideFolded = folded;
             SaveSide(SidePanelSettings.FoldedKey, folded);
         }
