@@ -198,8 +198,9 @@ public sealed class ModeToolPickingTests
         Assert.True(r.Panel.Stage(new("sphere"))); r.Tick();
         Assert.Contains(confirm, r.Input.Options.Chords);
         Assert.DoesNotContain(ShaperInput.Enter, r.Input.Options.Keys);
-        Assert.Contains(r.Hints.Top!.Hints, h => h.Key == "Shift+Numpad6");
         r.Ready(Assert.Single(r.Transport.Sent));
+        r.Tick();
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Key == "Shift+Numpad6");
         var current = r.Input;
         current.Press(0x66, KeyMods.Shift);
         Assert.Equal(RequestFlags.None, r.Transport.Sent[^1].Flags);
@@ -347,8 +348,8 @@ public sealed class ModeToolPickingTests
         r.Click();
         var request = Assert.Single(r.Transport.Sent);
         Assert.Equal(op, request.Op);
-        Assert.Equal("Shaper mode · " + r.Panel.ArmedTool!.Summary, r.Badge);
-        Assert.StartsWith(name + " · ", r.Hints.Top!.Status);
+        Assert.Equal("Shaper mode · " + name, r.Badge);
+        Assert.Equal(name, r.Panel.StripNow().Name);
         Assert.DoesNotContain(r.Hints.Top!.Hints, h => h.Label == "Corner 1");
         Assert.Equal(!refused, r.Input.Options.HoldActions.Contains(GameAction.Dodge));
     }, refused);
@@ -492,14 +493,14 @@ public sealed class ModeToolPickingTests
         PanelFragmentRepairTests.SetRepair(r.Panel, true);
         r.Panel.Close();
         r.Tick();
-        Assert.Equal("Shaper mode · Clear floating bits · marked area", r.Badge);
-        Assert.StartsWith("Clear floating bits · ", r.Hints.Top!.Status);
-        Assert.Contains(r.Hints.Top.Hints, h => h.Label == "Corner 1");
+        Assert.Equal("Shaper mode · Clear floating bits", r.Badge);
+        Assert.Equal("Clear floating bits", r.Panel.StripNow().Name);
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Corner 1");
         Assert.Null(r.Panel.ArmedTool);
         Assert.True(r.Panel.Choose("ground", "ground.area.flatten"));
         r.Tick();
         Assert.DoesNotContain("Clear floating bits", r.Badge);
-        Assert.DoesNotContain("Clear floating bits", r.Hints.Top!.Status!);
+        Assert.DoesNotContain("Clear floating bits", r.Panel.StripNow().Name);
     });
 
     [Fact]
@@ -528,11 +529,11 @@ public sealed class ModeToolPickingTests
     {
         Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
         r.Tick();
-        Assert.Equal("Shaper mode · Ball · size 4", r.Badge);
+        Assert.Equal("Shaper mode · Ball", r.Badge);
         r.Input.Press(ShaperInput.Escape);
         r.Input.Release(ShaperInput.Escape);
         r.Tick();
-        Assert.Equal("Shaper mode · Select", r.Badge);
+        Assert.Equal("Shaper mode · Mark area", r.Badge);
         Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Corner 1");
         Assert.Contains("corner", r.Panel.EnterLine().Text);
         r.Click();
@@ -556,7 +557,7 @@ public sealed class ModeToolPickingTests
         r.Click();
         Assert.Equal("brush", r.Transport.Sent[^1].Op);
         Assert.Equal("dig", r.Transport.Sent[^1].Args.Get("kind"));
-        Assert.Equal("Shaper mode · Dig · size 4 · strength 100% · firm edge", r.Badge);
+        Assert.Equal("Shaper mode · Dig", r.Badge);
         Assert.Equal(sessions, r.Inputs.Count);
     }, refused);
 
@@ -660,7 +661,7 @@ public sealed class ModeToolPickingTests
         r.Tick();
         r.Click();
         Assert.Equal("pos1", r.Transport.Sent[^1].Op);
-        Assert.Equal("Shaper mode · Select", r.Badge);
+        Assert.Equal("Shaper mode · Mark area", r.Badge);
     });
 
     [Fact]
@@ -676,7 +677,7 @@ public sealed class ModeToolPickingTests
         r.Tick();
         r.Click();
         Assert.Equal("pos1", r.Transport.Sent[^1].Op);
-        Assert.Equal("Shaper mode · Select", r.Badge);
+        Assert.Equal("Shaper mode · Mark area", r.Badge);
     });
 
     [Fact]
@@ -897,8 +898,9 @@ public sealed class ModeToolPickingTests
         Assert.DoesNotContain(r.Hints.Top!.Hints, h => h.Key == "Enter");
         Assert.True(r.Panel.Stage(new("sphere"))); r.Tick();
         Assert.Contains(ShaperInput.Enter, r.Input.Options.Keys);
-        Assert.Contains(r.Hints.Top!.Hints, h => h.Key == "Enter" && h.Label == "Make change");
-        r.Ready(Assert.Single(r.Transport.Sent));
+        Assert.DoesNotContain(r.Hints.Top!.Hints, h => h.Key == "Enter" || h.Or == "Enter"); // nothing to make yet
+        r.Ready(Assert.Single(r.Transport.Sent)); r.Tick();
+        Assert.Contains(r.Hints.Top!.Hints, h => h is { Key: "Enter", Label: "Place it", Main: true });
         var confirming = r.Input;
         confirming.Press(ShaperInput.Enter); r.Tick();
         Assert.Same(confirming, r.Input); // its release must still reach the session that owned the press
@@ -997,12 +999,10 @@ public sealed class ModeToolPickingTests
         Assert.Equal(("(no key)", "(no key)", "(no key)"), (unbound.Label("confirm"), unbound.Label("back", "Esc"), unbound.Pair("grow", "shrink", "Shift + wheel")));
         Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
 
-        var modeHints = Hands.Row(r.Client.Selection, false, true, true, null, null,
-            EscapeStep.ClearSelection, false, false, true, unbound);
+        var modeHints = Hands.Row(r.Client.Selection, true, null, null, EscapeStep.ClearSelection, keys: unbound);
         Assert.DoesNotContain(modeHints.Hints, h => h.Key == "None" || (h.Input == ShaperHintInput.Key && string.IsNullOrEmpty(h.Key)));
         Assert.All(modeHints.Hints, h => Assert.NotEqual(ShaperHintInput.Key, h.Input));
-        var ringHints = Hands.Row(r.Client.Selection, false, true, true, null, null,
-            EscapeStep.ClearSelection, true, true, false, unbound);
+        var ringHints = Hands.Row(r.Client.Selection, true, null, null, EscapeStep.ClearSelection, picking: true, pickerHeld: true, keys: unbound);
         Assert.DoesNotContain(ringHints.Hints, h => h.Key == "None" || (h.Input == ShaperHintInput.Key && string.IsNullOrEmpty(h.Key)));
         Assert.All(ringHints.Hints, h => Assert.NotEqual(ShaperHintInput.Key, h.Input));
 
@@ -1019,7 +1019,7 @@ public sealed class ModeToolPickingTests
         r.Click();
         Assert.Equal("brush", Assert.Single(r.Transport.Sent).Op);
         Assert.Equal("smooth", r.Transport.Sent[0].Args.Get("kind"));
-        Assert.Equal("Shaper mode · Smooth · size 2 · strength 50% · firm edge", r.Badge);
+        Assert.Equal("Shaper mode · Smooth", r.Badge);
     });
 
     // ---- the mouse's Back button (Mouse4), HadToRegister's ask (1.7.0) ----

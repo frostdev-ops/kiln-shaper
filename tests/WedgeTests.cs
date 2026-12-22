@@ -372,9 +372,9 @@ public sealed class WedgeTests
         Assert.True(p.Choose("shapes", "shapes.wedge"));
         p.Hold();
         var (_, settings) = p.StripText();
-        Assert.Equal("Slope 27° · rises 0.5 per block", settings);
+        Assert.Equal("8 × 4 × 3 cells · Slope 27° · rises 0.5 per block", settings);
         Assert.Same(settings, p.StripText().Settings);
         p.SetWedge("north", 0); // along z the run is 3: atan(4/3)
-        Assert.Equal("Slope 53° · rises 1.33 per block", p.StripText().Settings);
+        Assert.Equal("8 × 4 × 3 cells · Slope 53° · rises 1.33 per block", p.StripText().Settings);
     }
 }

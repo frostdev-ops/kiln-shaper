@@ -257,7 +257,7 @@ public sealed class PipelineGateTests
         var waiting = Send(Ada, "bigcopy");
         Assert.True(waiting.IsCompleted); // one that ran would wait for the gate for ever
         var second = await waiting;
-        Assert.Equal((RefusalCode.Busy, "Your last change is still running. Wait for it, or type /sh cancel."), (second.Code, second.Text));
+        Assert.Equal((RefusalCode.Busy, "Still copying. Wait for it, or press Esc."), (second.Code, second.Text));
         Assert.Equal(1, op.Runs);
         // Another player's, an edit and a list are not held up.
         Select(Root, new CellBox(0, 0, 0, 2, 2, 2));
