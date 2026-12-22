@@ -324,6 +324,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     {
         if (change.Remove && change.Before is { } original && IdentityReason(original, context.Language) is { } identity)
             return identity;
+        if (context.Edit.IncludeProtected) return null; // an admin's "include protected objects": zones don't count
         if ((change.Remove || change.InPlace) && change.Before is { } before && Props.MayChange(context.Caller.Player, before.Position, true) is { Ok: false } remove)
             return remove.TextIn(context.Language);
         if (change.Template is not null && Props.MayChange(context.Caller.Player, change.Position, false) is { Ok: false } place)

@@ -382,9 +382,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
 
     /// <summary>perf-mod: cells and objects on one transaction (one undo entry, named for what it did), paced. Before the
     /// first write, each object is checked again (still as picked, no special settings, no items unless confirmed) and the
-    /// area must let the player remove it, a few hundred a tick; then the removals, at most
-    /// <see cref="ShaperServerSettings.EditObjectsPerTick"/> a tick (a container that got items meanwhile stays), then the
-    /// cells in chunks. A removal that fails puts everything back.</summary>
+    /// area must let the player remove it (unless an admin includes protected objects), a few hundred a tick; then the
+    /// removals, at most <see cref="ShaperServerSettings.EditObjectsPerTick"/> a tick (a container that got items meanwhile
+    /// stays), then the cells in chunks. A removal that fails puts everything back.</summary>
     private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data,
         KernelStream? stream = null, MaterialPayment? payment = null, Func<Task<KernelPlan?>>? nextPart = null,
         MaterialWriteTracker? tracker = null, Func<bool>? budgetExceeded = null)
@@ -401,7 +401,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 await pace.Step();
                 if (world.Get(p.Entity) != p || world.IdentityState(p.Entity) != PropIdentityState.None || !(confirmed || world.ItemsInside(p.Entity) is 0))
                     continue;
-                if (world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
+                if (!ctx.Edit.IncludeProtected && world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
                 {
                     string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
                     return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text + deniedRefund);

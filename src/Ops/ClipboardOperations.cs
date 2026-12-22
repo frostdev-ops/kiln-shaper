@@ -553,6 +553,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     {
         if (w.Edit is null) return null;
         var pace = new CellIo.Pacer(ctx, 4 * CellIo.ObjectsPerTick(ctx));
+        bool zones = !ctx.Edit.IncludeProtected; // an admin's "include protected objects": zones don't count, as for the cells
         foreach (var p in w.Placing)
         {
             await pace.Step();
@@ -560,7 +561,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (!PropScales.IsNormal(p.Scale) && !Props.ScaleAvailable)
                 return ShaperLocale.In(ctx.Language, "ops.clipboard.no_sizes");
             if (!w.Footprint.Contains(ctx.World.CellOf(ClipboardProps.Position(ctx, p)))) return ShaperLocale.In(ctx.Language, "ops.clipboard.outside_checked");
-            if (Props.MayChange(ctx.Caller.Player, ClipboardProps.Position(ctx, p), false) is { Ok: false } denied) return denied.Text;
+            if (zones && Props.MayChange(ctx.Caller.Player, ClipboardProps.Position(ctx, p), false) is { Ok: false } denied) return denied.Text;
         }
         bool confirmed = AreaObjects.Confirmed(ctx);
         var removed = w.Edit.PropsToRemove.Select(r => r.SourceId).ToHashSet();
@@ -572,7 +573,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (Props.IdentityState(p.Entity) != PropIdentityState.None) return ShaperLocale.In(ctx.Language, "ops.clipboard.special_settings");
             // Items put in a container after the preview (or while the area was read) would be destroyed with it.
             if (!confirmed && Props.ItemsInside(p.Entity) is not 0) return ShaperLocale.In(ctx.Language, "ops.clipboard.container_changed");
-            if (Props.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied) return denied.Text;
+            if (zones && Props.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied) return denied.Text;
         }
         return null;
     }

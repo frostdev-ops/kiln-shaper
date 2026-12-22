@@ -796,6 +796,18 @@ public sealed class PropsClearTests
     }
 
     [Fact]
+    public async Task Set_air_takes_a_zones_objects_when_an_admin_includes_protected_objects()
+    {
+        var (f, props) = await Area();
+        props.DenyChanges = true;
+        var result = await f.RunFlags("set", RequestFlags.IncludeProtected, "air");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(Every.OrderBy(e => e.Value), props.Removed.OrderBy(e => e.Value)); // the same objects as without a zone
+        Assert.Single(f.World.Entries);
+        Assert.Equal(default(Voxel), f.World.Cells[new(0, 0, 0)]);
+    }
+
+    [Fact]
     public async Task A_temporary_set_air_leaves_objects_with_a_note()
     {
         var (f, props) = await Area();

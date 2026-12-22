@@ -172,6 +172,31 @@ public sealed class ClipboardPropsTests
     }
 
     [Theory]
+    [InlineData("paste", "at=8,0,0", 1, 0)]
+    [InlineData("stack", "2 east", 2, 0)]
+    [InlineData("move", "8 east", 1, 1)]
+    [InlineData("cut", "", 0, 1)]
+    public async Task An_admin_who_includes_protected_objects_copies_and_moves_in_a_zone_with_the_objects(string action, string args, int placed, int removed)
+    {
+        var props = new PropsBackendFake();
+        var f = WithProps(props);
+        await f.Select(0, 0, 0, 1, 1, 1);
+        f.World.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
+        Assert.True((await f.Run("copy")).Ok);
+        props.DenyChanges = true;
+        string[] words = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var without = await f.Run(action, words);
+        Assert.False(without.Ok);
+        Assert.Contains("zone", without.Text);
+        f.World.AssertUntouched();
+        var result = await f.RunFlags(action, RequestFlags.IncludeProtected, words);
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal((placed, removed), (props.Placements.Count, props.Removed.Count));
+        Assert.Single(f.World.Entries);
+    }
+
+    [Theory]
     [InlineData("east-west")]
     [InlineData("north-south")]
     [InlineData("up-down")]
