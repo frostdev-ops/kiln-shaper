@@ -199,14 +199,19 @@ public sealed class SidePanelEchoTests : IDisposable
         // 1: a bigger text than Shaper's default comes down, every card kept
         Assert.Equal((SideDock.Left, 1f, all), On(Echo, 1.4f, SideDock.Left));
         // 2: the default text does not: the cards' first places do
-        Assert.Equal((SideDock.Right, 1f, 0), On(new(1920, 1080, 150, Match: false), 1, SideDock.Right));
+        Assert.Equal((SideDock.Right, 1f, 0), On(new(1920, 1080, 200, Match: false), 1, SideDock.Right));
+        // (the cards open across from the panel, so they rarely have to: not where they once were in its way)
+        Assert.Equal((SideDock.Right, 1f, all), On(new(1920, 1080, 150, Match: false), 1, SideDock.Right));
         // 3: the ring's tool list leaves the left no room, over every card or none: the right edge
         Assert.Equal((SideDock.Right, 1f, all), On(new(1920, 1080, 200), 1, SideDock.Left));
         // the cards made more room than the default text needs: the text takes it back
-        Assert.Equal((SideDock.Right, 1f, 0), On(new(1920, 1080, 100, 1.5f), 1, SideDock.Right));
+        Assert.Equal((SideDock.Right, 1.4f, 0), On(new(1920, 1080, 150, 1.5f, Match: false), 1.4f, SideDock.Right));
         // 4: only then a smaller text. No screen of the matrix gets here (the words and the room scale together); a font
-        // more than four times as wide does.
-        Assert.Equal((SideDock.Right, .9f, 0), On(new(1920, 1080), 1, SideDock.Right, wider: 4.2f));
+        // about four times as wide does, one step at a time.
+        var texts = Enumerable.Range(0, 21).Select(i => On(new(1920, 1080), 1, SideDock.Right, wider: 2.5f + i * .1f).TextScale).ToList();
+        Assert.Equal(1f, texts[0]);
+        Assert.Contains(texts, t => MathF.Abs(t - .9f) < .001f);
+        Assert.Equal(texts.OrderDescending(), texts);
     }
 
     // ---------------------------------------------------------------- every screen

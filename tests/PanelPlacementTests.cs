@@ -55,7 +55,7 @@ public sealed class PanelPlacementTests
         var p = Placed(out _);
         var resized = Card() with { Height = 300 };                               // smaller than any tool wants
         Assert.Null(p.Decide(resized, Card(), W, H, S, false));                   // no grip flag: told by the bounds alone
-        Assert.Null(p.Decide(resized, Card(440), W, H, S, false));                // the welcome card's height
+        Assert.Null(p.Decide(resized, Card(300), W, H, S, false));                // the welcome card's height
         Assert.Null(p.Decide(resized, PanelChromeLayout.Options(W, H, S, 900, 576, false).Card, W, H, S, false)); // Blueprints
     }
 
@@ -63,7 +63,7 @@ public sealed class PanelPlacementTests
     public void An_untouched_card_still_follows_each_tools_size()
     {
         var p = Placed(out _);
-        var welcome = Card(440);
+        var welcome = Card(300);
         Assert.NotEqual(Card(), welcome);
         Assert.Equal(welcome, p.Decide(Card(), welcome, W, H, S, false));
         Assert.Null(p.Decide(welcome, welcome, W, H, S, false));
@@ -76,7 +76,7 @@ public sealed class PanelPlacementTests
         var p = new PanelPlacement(CardOptions, playerPlaced: true);
         var remembered = new ShaperRect(900, 60, 620, 800);
         Assert.Null(p.Decide(remembered, Card(), W, H, S, false));
-        Assert.Null(p.Decide(remembered, Card(440), W, H, S, false));
+        Assert.Null(p.Decide(remembered, Card(300), W, H, S, false));
         Assert.False(p.Following);
     }
 
@@ -90,7 +90,7 @@ public sealed class PanelPlacementTests
         var back = p.Decide(player, Card(w: 1280, h: 720, s: 1), 1280, 720, 1, false);
         Assert.Equal(new ShaperRect(780, 200, 500, 520), back);
         Assert.False(p.Following);                                                  // still the player's
-        Assert.Null(p.Decide(back!.Value, Card(440, w: 1280, h: 720, s: 1), 1280, 720, 1, false));
+        Assert.Null(p.Decide(back!.Value, Card(300, w: 1280, h: 720, s: 1), 1280, 720, 1, false));
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class PanelPlacementTests
         var kept = at with { X = at.X + 7, Height = at.Height - 5 };              // Kiln kept it inside, ImGui rounded it
         Assert.Null(p.Decide(kept, at, W, H, S, false));
         Assert.True(p.Following);
-        Assert.Equal(Card(440), p.Decide(kept, Card(440), W, H, S, false));
+        Assert.Equal(Card(300), p.Decide(kept, Card(300), W, H, S, false));
     }
 
     [Fact]
@@ -161,7 +161,8 @@ public sealed class PanelPlacementTests
         Assert.Equal(CardOptions.Width, card.Width);
         Assert.Equal(CardOptions.Height, card.Height);
         var at = PanelChromeLayout.Options(1920, 1080, 1, 488, 576, false).Card;
-        Assert.Equal(at, CardOptions.Pixels(1920, 1080, 1));
+        var first = CardOptions.Pixels(1920, 1080, 1);                   // through fractions of the screen and back
+        Assert.True(MathF.Abs(at.X - first.X) + MathF.Abs(at.Y - first.Y) + MathF.Abs(at.Width - first.Width) + MathF.Abs(at.Height - first.Height) < .01f, $"{at} {first}");
     }
 
     [Fact]
@@ -208,6 +209,91 @@ public sealed class PanelPlacementTests
         Assert.Null(p.Decide(blueprints, blueprints, W, H, S, false));            // once, not every frame
     }
 
+    // ---- the card is as tall as its content: a card the player only moved keeps its place and still takes each tool's size ----
+
+    private static PanelPlacement MovedCard(out ShaperRect at, float x = 700, float y = 200)
+    {
+        var p = PanelPlacement.ForCard(CardOptions, "");
+        Assert.Equal(Card(300), p.Decide(CardOptions.Pixels(W, H, S), Card(300), W, H, S, false));
+        Assert.Null(p.Decide(Card(300), Card(300), W, H, S, false));
+        at = Card(300) with { X = x, Y = y };
+        Assert.Null(p.Decide(at, Card(300), W, H, S, playerHolds: true));
+        Assert.Null(p.Decide(at, Card(300), W, H, S, false));
+        Assert.False(p.Following);
+        Assert.True(p.Moved && p.GivesSize);
+        return p;
+    }
+
+    [Fact]
+    public void A_card_the_player_only_moved_stays_there_and_takes_each_tools_size()
+    {
+        var p = MovedCard(out var at);
+        var taller = at with { Height = Card(360).Height };
+        Assert.Equal(taller, p.Decide(at, Card(360), W, H, S, false));
+        Assert.Null(p.Decide(taller, Card(360), W, H, S, false));
+        Assert.Null(p.Decide(taller, Card(360), W, H, S, false));                 // once, not every frame
+        Assert.Equal(at, p.Decide(taller, Card(300), W, H, S, false));             // and back
+        Assert.Null(p.Decide(at, Card(300), W, H, S, false));
+        // moved again: the new place counts
+        var there = at with { X = 60 };
+        Assert.Null(p.Decide(there, Card(300), W, H, S, false));
+        Assert.Equal(there with { Height = Card(360).Height }, p.Decide(there, Card(360), W, H, S, false));
+        Assert.False(p.Following);
+    }
+
+    [Fact]
+    public void A_moved_card_near_the_bottom_goes_up_only_while_a_tall_tool_needs_it()
+    {
+        var p = MovedCard(out var at, y: 440);                                     // 450 pixels tall on a 900 pixel screen
+        var up = p.Decide(at, Card(400), W, H, S, false)!.Value;
+        Assert.Equal(H, up.Bottom);
+        Assert.Equal(at.X, up.X);
+        Assert.Null(p.Decide(up, Card(400), W, H, S, false));
+        Assert.Equal(at, p.Decide(up, Card(300), W, H, S, false));                 // the player's place, not where the tall one was
+    }
+
+    [Fact]
+    public void A_moved_card_the_player_then_resizes_keeps_their_size()
+    {
+        var p = MovedCard(out var at);
+        var sized = at with { Height = 700 };
+        Assert.Null(p.Decide(sized, Card(300), W, H, S, playerHolds: true));
+        Assert.Null(p.Decide(sized, Card(300), W, H, S, false));
+        Assert.False(p.Following || p.Moved || p.GivesSize);
+        Assert.Null(p.Decide(sized, Card(400), W, H, S, false));
+    }
+
+    [Fact]
+    public void Clear_UI_placement_also_forgets_a_moved_card()
+    {
+        var p = MovedCard(out _);
+        Assert.Equal(Card(300), p.Decide(CardOptions.Pixels(W, H, S), Card(300), W, H, S, false));
+        Assert.True(p.Following);
+        Assert.False(p.Moved);
+    }
+
+    [Fact]
+    public void A_game_start_knows_a_moved_card_from_a_resized_one_and_older_versions_still_read_the_file()
+    {
+        string file = PanelPlacedFile.Text(card: true, materials: true, cardMoved: true);
+        Assert.True(PanelPlacedFile.Has(file, "card") && PanelPlacedFile.Has(file, "materials"));   // all 1.7 asks
+        var at = new ShaperRect(700, 200, 488 * S, 333 * S);
+        var moved = PanelPlacement.ForCard(CardOptions, file);
+        Assert.True(moved.Moved);
+        Assert.Equal(at with { Height = Card(300).Height }, moved.Decide(at, Card(300), W, H, S, false));
+        // a file from 1.7 says only "card": one of the sizes its cards had means the player never resized it
+        var old = PanelPlacement.ForCard(CardOptions, "card\n");
+        Assert.Equal(at with { Height = Card(300).Height }, old.Decide(at with { Height = 560 * S }, Card(300), W, H, S, false));
+        Assert.True(old.Moved);
+        var sized = PanelPlacement.ForCard(CardOptions, "card\n");
+        Assert.Null(sized.Decide(at, Card(300), W, H, S, false));
+        Assert.False(sized.GivesSize);
+        // the material picker keeps the old rule: a moved one is all the player's
+        var picker = new PanelPlacement(FlyoutOptions, playerPlaced: true);
+        Assert.Null(picker.Decide(at with { Y = 40, Height = 560 * S }, Card(300), W, H, S, false));
+        Assert.False(picker.Moved);
+    }
+
     [Fact]
     public void Shaper_s_file_names_the_windows_the_player_placed()
     {
@@ -230,7 +316,7 @@ public sealed class PanelPlacementTests
         var p = Placed(out var at);
         Assert.Null(p.Decide(at, at, W, H, S, playerHolds: true));                // ImGui holds it from a click on its background
         Assert.True(p.Following);
-        Assert.Equal(Card(440), p.Decide(at, Card(440), W, H, S, false));        // let go where it was: the next tool's size
+        Assert.Equal(Card(300), p.Decide(at, Card(300), W, H, S, false));        // let go where it was: the next tool's size
     }
 
     [Theory]
@@ -242,7 +328,8 @@ public sealed class PanelPlacementTests
     {
         foreach (var card in new[]
         {
-            PanelChromeLayout.Options(w, h, s, 488, 576, false).Card,          // centred
+            PanelChromeLayout.Options(w, h, s, 488, 576, false).Card,          // its own place
+            new ShaperRect((w - 488 * s) / 2, 40, 488 * s, 576 * s),           // in the middle
             new ShaperRect(0, 40, 488 * s, 576 * s),                           // at the left edge: the right side
             new ShaperRect(w - 488 * s, 40, 488 * s, 576 * s),                 // at the right edge: the left side
         })

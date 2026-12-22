@@ -453,7 +453,7 @@ public sealed class CurveClientTests
         var curve = Assert.Single(area.Variants, v => v.Id == "area.curve");
         Assert.Equal(("sel", "curve", "sel.curve", JobKind.Action), (curve.Op, curve.Value, curve.Icon, curve.Kind));
         Assert.True(KilnShaper.Panel.PanelArt.HasGlyph("sel.curve"));
-        Assert.True(area.Group("area").Count <= area.Main + 1); // the card shows every area tile, no More tile
+        Assert.True(area.Group("area").Count <= CardTileLayout.Whole); // the card shows every area tile, no More tile
     }
 
     [Fact]

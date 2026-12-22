@@ -128,7 +128,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 // Kiln remembers both where the player leaves them (Nexus 484); the options are only their first place.
                 var (cardSpot, flyoutSpot) = FirstSpots();
                 placedText ??= ReadPlaced();
-                cardPlace ??= new(cardSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Card));
+                cardPlace ??= PanelPlacement.ForCard(cardSpot, placedText);
                 flyoutPlace ??= new(flyoutSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Materials));
                 card = Ui.Window("Kiln Shaper", DrawCard, PanelChrome.Window(cardSpot, "kiln-shaper.card", Ui.Themes.Player));
                 flyout = Ui.Window("Choose a material", DrawFlyout, PanelChrome.Window(flyoutSpot, "kiln-shaper.materials", Ui.Themes.Player));
