@@ -240,6 +240,7 @@ public static class KernelArgs
         Ids.Strength => ShaperLocale.In(language, "ops.numbers.strength"),
         Ids.Radius or Ids.Size => ShaperLocale.In(language, "ops.numbers.size"),
         Ids.Height => ShaperLocale.In(language, "ops.numbers.height"),
+        Ids.Depth => ShaperLocale.In(language, "ops.numbers.depth"),
         Ids.Cells => ShaperLocale.In(language, "ops.numbers.cells"),
         _ => char.ToUpperInvariant(key[0]) + key[1..],
     };

@@ -1722,8 +1722,11 @@
     },
     "arch": {
       "name": "Arch",
-      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>]",
-      "doesnt_fit": "That arch doesn't fit these sizes."
+      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>] [facing=north|east|south|west|me] [depth=<cells>] [open=yes]",
+      "doesnt_fit": "That arch doesn't fit these sizes.",
+      // {0} the word typed
+      "bad_facing": "\"{0}\" isn't a side for the arch's front. Use facing=north, east, south or west (or n, e, s, w), or facing=me for one across your view.",
+      "bad_open": "Use open=yes to empty the space under the arch, or open=no to leave it."
     },
     "brush": {
       "name": "Brush stroke (one sample)",
@@ -1989,8 +1992,9 @@
     },
     "line": {
       "name": "Thick line",
-      "usage": "line <material or mix> [thickness=<cells>]",
-      "doesnt_fit": "That thick line doesn't fit these sizes."
+      "usage": "line <material or mix> [thickness=<cells>] [start=x,y,z end=x,y,z]",
+      "doesnt_fit": "That thick line doesn't fit these sizes.",
+      "bad_ends": "A line needs both of its ends as whole cells, like start=10,4,-3 end=22,4,-3."
     },
     "lower": {
       "name": "Lower ground",
@@ -2453,6 +2457,7 @@
       "strength": "Strength",
       "size": "Size",
       "height": "Height",
+      "depth": "Depth",
       "cells": "Cells"
     },
     "objects": {
