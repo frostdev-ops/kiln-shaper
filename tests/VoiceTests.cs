@@ -289,6 +289,8 @@ public sealed class VoiceTests : IDisposable
         [
             ShaperToasts.Words(new(1, "undo", RefusalCode.Protected, ShaperLocale.Get("errors.bases.keep_inside"))),
             ShaperLocale.Get("ops.wand.given"), ShaperLocale.Get("errors.still_copying"),
+            // what a big Cut can answer: objects outside a base, and chests nobody opened
+            "Moved 1,048,576 cells and 214 objects. " + ShaperLocale.Get("props.outside_base_other", "214 objects") + " " + ShaperLocale.Get("props.unopened_other", 12),
             "This spot belongs to somebody else's base. Ask an admin for the right to build there, or move the area.",
         ];
         foreach (var (w, h, ts) in new[] { (1280f, 720f, 1.4f), (1920f, 1080f, 1.4f), (1920f, 1080f, 1f) })
