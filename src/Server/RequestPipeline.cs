@@ -542,8 +542,16 @@ public sealed class RequestPipeline
     private OperationOutcome NoMemory(IShaperOperation op, OperationContext ctx)
     {
         Services.Log($"Shaper {op.Id} from {ctx.Caller.Name} ran out of memory.");
-        return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "errors.no_memory", op.NameFor(ctx.Request, ctx.Language)));
+        string why = ShaperLocale.In(ctx.Language, "errors.no_memory", op.NameFor(ctx.Request, ctx.Language));
+        return OperationOutcome.Refused(RefusalCode.TooLarge, FullHistory(ctx) ? why + " " + ShaperLocale.In(ctx.Language, "errors.no_memory_history") : why);
     }
+
+    // Three drains of a 200 m lake keep about 170 MB (lab, 12-22), a third of what Kiln gives all mods, until the player leaves.
+    private static bool FullHistory(OperationContext ctx) => ctx.State.HistoryConfigured && ctx.World.Available &&
+        ctx.World.History(ctx.State.HistoryOwner).Concat(ctx.World.RedoHistory(ctx.State.HistoryOwner)).Sum(e => e.Cells) >= FullHistoryCells;
+
+    /// <summary>From how many cells on a player's own undo steps are named when the memory runs out: 5 to 50 MB of it.</summary>
+    internal const long FullHistoryCells = 1_000_000;
 
     private async Task<OperationOutcome> Run(IShaperOperation op, OperationContext ctx, PlayerShaperState state,
         ActiveJob job, bool holdsJob, OperationFootprint footprint, List<CellBox> baseAreas, ShaperCaller caller)

@@ -1611,6 +1611,8 @@
     "action_failed": "{0} failed. The server's log has the details.",
     // {0} the action's name (ops.*.name)
     "no_memory": "{0} needs more memory than is free now. Mark a smaller area, or do it in parts.",
+    // follows no_memory when the player has big undo steps
+    "no_memory_history": "Your undo steps take up memory too. Leave and join again to free it; you can't undo those changes after that.",
     "edit_still_finishing": "An earlier change is still finishing. Try again in a moment.",
     // {0} the word the player typed; /sh help is a command: keep it
     "unknown_action": "There's no Shaper action called \"{0}\". Try /sh help.",

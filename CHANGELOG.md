@@ -63,7 +63,7 @@ We went through every part of Shaper for this version. These are the things you 
 - The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet. For a huge area the preview says how many cells it changes at the most.
 - Big changes in a Ball, Oval or Cylinder skip the empty corners around it, so they finish sooner.
 - Changes, undo and the preview of a copy you move about cause shorter hitches on a server with many trees, rocks and props. The first use of a tool after a server start makes the server pause for less time too.
-- Smooth, Level, Raise and Lower area, copies, moves and saving a Blueprint tell you right away when an area can't fit in the server's memory, before they load it. When the memory runs out later, Shaper says that too instead of giving no answer.
+- Smooth, Level, Raise and Lower area, copies, moves and saving a Blueprint tell you right away when an area can't fit in the server's memory, before they load it. When the memory runs out later, Shaper says that too instead of giving no answer. When your own undo steps take up a lot of it, as after draining big lakes, it says that as well: they go when you leave the server.
 - Filling, replacing or removing more than the server's memory can hold stops while it can still be undone, and says how many cells it changed. If an undo runs out of memory partway, undo again and it goes on.
 - When many players edit at once, their edits share the server's time instead of adding up. You can run one copy or Blueprint save at a time, next to one change.
 - An area that goes past the edge of the world is refused at once.

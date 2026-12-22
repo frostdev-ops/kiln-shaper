@@ -181,6 +181,26 @@ public sealed class FarShapesWorkTests
         Assert.True(next.Ok, next.Text);
     }
 
+    [Theory]
+    [InlineData(600_000, 400_000, true)]
+    [InlineData(1_000_000, 0, true)]
+    [InlineData(999_999, 0, false)]
+    public async Task An_edit_that_runs_out_of_memory_names_the_player_s_own_big_undo_steps(long undo, long redo, bool named)
+    {
+        services.Tasks = new PoolTasks { Gate = (what, _) => what == "shaper.plan" ? Task.FromException(new OutOfMemoryException()) : Task.CompletedTask };
+        world.HistoryList.Add(new HistoryEntry(77, "Drain", undo, DateTimeOffset.UnixEpoch));
+        world.RedoList.Add(new HistoryEntry(78, "Fill", redo, DateTimeOffset.UnixEpoch));
+        Mark(SelectionShape.Ellipsoid, 9, 9, 9);
+        world.Cells[new CellPos(4, 4, 4)] = Voxel.Of(5, 255);
+        foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
+        {
+            var r = await Run("set", flags, "9");
+            Assert.Equal((RefusalCode.TooLarge, "Fill needs more memory than is free now. Mark a smaller area, or do it in parts." +
+                (named ? " Your undo steps take up memory too. Leave and join again to free it; you can't undo those changes after that." : "")), (r.Code, r.Text));
+        }
+        world.AssertUntouched();
+    }
+
     [Fact]
     public async Task A_water_preview_that_can_t_count_the_cells_still_says_what_it_would_fill()
     {
