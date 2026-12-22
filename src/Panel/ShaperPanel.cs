@@ -48,7 +48,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     public string Message
     {
         get => message;
-        private set { message = value; messageFor = VariantOf(job); }
+        private set { message = value; messageFor = VariantOf(job); messagesSaid++; messageAt = Clock(); }
     }
 
     /// <summary>card-footer (owner 12-21: "Make path would change nothing here" stayed on the Curve card): a card or tool
@@ -403,7 +403,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = 0;
         cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false; ForgetChests();
-        message = ShaperLocale.Get("panel.messages.start"); messageFor = null; // nothing this server said is told on the next
+        message = ShaperLocale.Get("panel.messages.start"); messageFor = null; messagesOld = messagesSaid; // nothing this server said is told on the next
         curveSliders.Forget();
         copySize = null; CopiedAt = null; copyUnknown = false; firstCorner = null; cornerArea = null; heightEdit = null; resizedAt = null;
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
@@ -513,7 +513,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private bool ReadList(Func<bool> read)
     {
         bool quiet = historyId != 0 && (quietHistory || job?.Id != "history");
-        var (words, said) = (message, messageFor);
+        var (words, said, count, at) = (message, messageFor, messagesSaid, messageAt);
         uint asked = historyId;
         PanelHistoryEntry[] old = asked != 0 ? [.. History.Entries] : [];
         if (!read()) return false;
@@ -523,7 +523,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             var ids = fresh.Select(e => e.Id).ToHashSet();
             History.Replace([.. fresh, .. old.Where(e => !ids.Contains(e.Id)).TakeLast(old.Length - fresh.Length)]);
         }
-        if (quiet && historyId != asked) (message, messageFor) = (words, said);
+        if (quiet && historyId != asked) (message, messageFor, messagesSaid, messageAt) = (words, said, count, at);
         if (historyId == 0) quietHistory = false;
         return true;
     }

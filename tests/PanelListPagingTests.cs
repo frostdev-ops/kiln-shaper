@@ -26,7 +26,7 @@ public sealed class PanelListPagingTests
         p.Tick(); Assert.Equal(8, p.KeptAreas); Assert.Equal(new[] { 2, 5 }, p.KeptAreaNumbers);
     }
 
-    /// <summary>ux-library: the card named kept areas by number only; <c>/sh kept</c> also said where each one is.</summary>
+    /// <summary>The card named kept areas by number only; <c>/sh kept</c> also said where each one is.</summary>
     [Fact] public void Kept_areas_say_how_far_away_they_are_and_which_way_as_the_typed_command_does()
     {
         var session = new PanelSessionTests.Session();
@@ -54,7 +54,7 @@ public sealed class PanelListPagingTests
         return (session, p);
     }
 
-    /// <summary>ux-library: a zone in a kept area stopped its release with words about a typed "-p". An admin gets a second step
+    /// <summary>A zone in a kept area stopped its release with words about a typed "-p". An admin gets a second step
     /// that includes protected objects for that one release.</summary>
     [Fact] public void An_admin_releases_a_protected_kept_area_in_a_second_step_that_counts_once()
     {

@@ -378,7 +378,7 @@ public sealed class PanelAnswerTests
         void Make(long journal)
         {
             Assert.True(p.Stage(new("set")));
-            session.Answer(p.State.PreviewId, 10); session.Surface(p.State.PreviewId); p.Tick();
+            session.Answer(p.State.PreviewId); session.Surface(p.State.PreviewId); p.Tick();
             Assert.True(p.Apply());
             session.AnswerAs(session.Sent[^1].Id, "set", journal, "Filled."); p.Tick();
         }

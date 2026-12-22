@@ -956,7 +956,6 @@
       "code_bad": "Use a Crucible code like KS-XXXX-XXXX.",
       "previous": "Previous",
       "next": "Next",
-      "back_to_cards": "Back to blueprint cards",
       "shares": "Your shares & tag filters",
       "page": "Page {0} of {1}",
       "fit_ground_hint": "Fills the gap under its floor and clears the rooms inside, so it stands on uneven ground.",
@@ -1087,6 +1086,8 @@
       "taken": "{0} already exists. Press Replace to save over it, or pick another name.",
       // a button, after the first press only asked; {0} the name
       "replace": "Replace {0}",
+      // the same button where a long name has no room
+      "replace_short": "Replace",
       // {0} the name
       "saved": "Saved as {0} on this PC."
     },
@@ -1494,7 +1495,9 @@
     "preview_value": "Preview value",
     // {0} the group (tuning.tier_words), {1} the setting (tuning.fields)
     "heading": "{0} · {1}",
-    "keys": "{0} saves the preview; {1} drops it. Tool tuning has no undo.",
+    "no_undo": "Tool tuning can't be undone. Set the old value again instead.",
+    // over the button, on a server that saves a group's value and its switch one after the other
+    "half_saved": "The value is saved. Preview and save once more to switch it on for this group.",
     "own_value": "Use this group's own value",
     "own_value_off": "Off: this group uses the server's value.",
     "rule_off": "Kiln's server rules have this switched off. Saving On here cannot override that rule.",
@@ -3636,8 +3639,16 @@
       "select_area": "Select props in area",
       "select_aimed": "Select aimed prop",
       "selected_count": "{0} props selected",
-      "select_first": "Select an object or mark an area first. The previews below can also use props in your marked area.",
-      "affects_selected": "The previews below affect the selected props.",
+      "select_first": "Select an object or mark an area first.",
+      "affects_selected": "This changes the selected props.",
+      "affects_area": "This changes every prop in your marked area.",
+      // what to do with them: four short buttons in one row
+      "change": {
+        "move": "Move",
+        "turn": "Turn",
+        "copy": "Copy",
+        "remove": "Remove"
+      },
       "preview_move": "Preview move",
       "preview_turn": "Preview turn",
       "preview_copy": "Preview copy",
@@ -3763,7 +3774,14 @@
       "preview_new": "Preview new chest",
       "use_aimed": "Use aimed chest",
       "preview_selected": "Preview selected chest",
-      "enter_applies": "{0} applies the preview; {1} drops it. Changing a choice does not change an existing preview.",
+      // the three buttons where the row has no room for their long names
+      "short": {
+        "selected": "Selected chest",
+        "new": "New chest",
+        "aimed": "Aimed chest"
+      },
+      // {0} the name of the saved chest that is being changed
+      "selected": "Selected chest: {0}",
       "search_looks": "Search chest look",
       "keep_loot": "Keep this chest's existing loot",
       "lock_only": "No loot: lock only",
@@ -3936,7 +3954,8 @@
     "fallback_chosen": "Fallback point chosen. Preview the zone to save it.",
     "no_position": "Your position isn't known yet.",
     "overlap": "Smallest zone wins. If two are the same size, the newest wins.",
-    "no_undo": "Zone changes can't be undone. Edit or remove the zone instead. Altar changes can't be undone either; change the switches back.",
+    "no_undo": "Zone changes can't be undone. Edit or remove the zone instead.",
+    "no_undo_altar": "Altar changes can't be undone. Set the switches back instead.",
     "room": {
       "unknown": "Room left: unknown",
       "one": "{0} more altar can be left out of the count.",
@@ -3998,7 +4017,6 @@
       "pages": {
         "rules": "Rules"
       },
-      "enter_saves": "{0} saves the preview; {1} drops it. Changing a choice drops an older preview.",
       "name": "Zone name",
       "keep_area": "Keep this zone's area",
       "use_selection": "Use current selection",

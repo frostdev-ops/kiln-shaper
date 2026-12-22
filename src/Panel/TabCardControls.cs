@@ -7,13 +7,20 @@ namespace KilnShaper.Panel;
 /// and a number's value pulses when it changes. Pure grid/number geometry is also used by the layout evidence.</summary>
 internal static class TabCardControls
 {
-    internal static string[] PropsPages =>
-        [ShaperLocale.Get("panel.pages.props.choose"), ShaperLocale.Get("panel.pages.props.position"), ShaperLocale.Get("panel.pages.props.move"), ShaperLocale.Get("panel.pages.props.hammer")];
-    internal static string[] ChestPages =>
-        [ShaperLocale.Get("panel.pages.chests.look"), ShaperLocale.Get("panel.pages.chests.loot"), ShaperLocale.Get("panel.pages.chests.lock"), ShaperLocale.Get("panel.pages.chests.saved")];
-    internal static string[] ZonePages => [ShaperLocale.Get("panel.pages.zones.rules"), ShaperLocale.Get("panel.pages.zones.world"), ShaperLocale.Get("panel.pages.zones.altars")];
-    internal static string[] TuningPages => [ShaperLocale.Get("panel.pages.tuning.tools"), ShaperLocale.Get("panel.pages.tuning.hammer")];
-    internal static string[] SettingsPages => [ShaperLocale.Get("panel.pages.settings.display"), ShaperLocale.Get("panel.pages.settings.saving"), ShaperLocale.Get("panel.pages.settings.kept")];
+    // each thread that draws has its own words: the tests draw cards beside each other
+    [ThreadStatic] private static string[]? props, chests, zones, tuning, settings;
+    private static readonly string[] propsKeys = ["panel.pages.props.choose", "panel.pages.props.position", "panel.pages.props.move", "panel.pages.props.hammer"],
+        chestKeys = ["panel.pages.chests.look", "panel.pages.chests.loot", "panel.pages.chests.lock", "panel.pages.chests.saved"],
+        zoneKeys = ["panel.pages.zones.rules", "panel.pages.zones.world", "panel.pages.zones.altars"],
+        tuningKeys = ["panel.pages.tuning.tools", "panel.pages.tuning.hammer"],
+        settingsKeys = ["panel.pages.settings.display", "panel.pages.settings.saving", "panel.pages.settings.kept"];
+    private static string PageWord(string key) => ShaperLocale.Get(key); // text-keys: panel.pages.props.*, panel.pages.chests.*, panel.pages.zones.*, panel.pages.tuning.*, panel.pages.settings.*
+
+    internal static string[] PropsPages => CardRows.Fill(ref props, propsKeys, PageWord);
+    internal static string[] ChestPages => CardRows.Fill(ref chests, chestKeys, PageWord);
+    internal static string[] ZonePages => CardRows.Fill(ref zones, zoneKeys, PageWord);
+    internal static string[] TuningPages => CardRows.Fill(ref tuning, tuningKeys, PageWord);
+    internal static string[] SettingsPages => CardRows.Fill(ref settings, settingsKeys, PageWord);
 
     public static bool Pages(UiDraw ui, UiKit kit, string id, IReadOnlyList<string> labels, ref int selected)
     {

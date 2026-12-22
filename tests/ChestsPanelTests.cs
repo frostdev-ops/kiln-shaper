@@ -66,7 +66,7 @@ public sealed class ChestsPanelTests
         Assert.Single(session.Requests);
     }
 
-    /// <summary>ux-library: the saved chests' page says where a jump went or why it didn't, never that a list was read.</summary>
+    /// <summary>The saved chests' page says where a jump went or why it didn't, never that a list was read.</summary>
     [Fact]
     public void A_jump_says_what_came_of_it_and_a_list_does_not()
     {

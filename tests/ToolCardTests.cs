@@ -44,6 +44,11 @@ public sealed class ToolCardTests
         public IReadOnlyDictionary<string, string> Draft(string id) => Panel.DraftFor(Variant(id)).Parameters!;
         public string Button(int i = 0) => Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Buttons[i].Label;
         public FooterPart[] Parts => Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Parts;
+        public void Click(FooterPart part)
+        {
+            var foot = Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font());
+            Panel.FooterClicked(foot, Array.IndexOf(foot.Parts, part));
+        }
         public void Dispose() => Panel.Dispose();
     }
 
@@ -373,7 +378,7 @@ public sealed class ToolCardTests
         Assert.Equal(ShaperLocale.Get("side_panel.pick_ground"), line);
         foreach (var (part, op) in new[] { (FooterPart.Undo, "undo"), (FooterPart.Redo, "redo") })
         {
-            r.Panel.FooterClicked(part);
+            r.Click(part);
             Assert.Equal(op, r.Session.Sent[^1].Op);
             r.Session.AnswerAs(r.Session.Sent[^1].Id, op, 0, "Done."); r.Panel.Tick();
         }
@@ -390,7 +395,7 @@ public sealed class ToolCardTests
         r.Session.Answer(r.Panel.State.PreviewId, data: new ShaperArgs().Set("steps", 3).Set("cells", 40).Set("to", 7)); r.Panel.Tick();
         // the way back is what the first button does now, so nothing beside it undoes something else
         Assert.Equal([FooterPart.First, FooterPart.Esc], r.Parts);
-        r.Panel.FooterClicked(FooterPart.First);
+        r.Click(FooterPart.First);
         var sent = r.Session.Sent[^1];
         Assert.Equal(("undo", "7", 3), (sent.Op, sent.Args.Get("to"), sent.Args.GetInt(Operations.HistoryStepOperation.ShownSteps)));
     }

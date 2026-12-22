@@ -265,6 +265,8 @@ public sealed class ChestPanelTab : IShaperPanelTab
     private readonly BlueprintTexts entries = new();
     private readonly UiItem[] rarityButtons = new UiItem[Rarities.Length + 1];
     private static readonly ItemRarity[] Rarities = Enum.GetValues<ItemRarity>();
+    private static readonly ItemRarity?[] rarityChoices = [null, .. Rarities];
+    private string[]? rarityWords;
 
     public void Build(ShaperPanelContext context)
     {
@@ -293,7 +295,11 @@ public sealed class ChestPanelTab : IShaperPanelTab
             1 => Loot(ui, kit, m, before),
             _ => LockAndRefill(ui, kit, m, before),
         };
-        if (draft != before) m.UpdateDraft(before, draft);
+        // a preview shows the choices it was made with: Enter must never save those once one is changed
+        if (draft != before) { m.UpdateDraft(before, draft); frame.Drop(); }
+        // a saved chest on its way, or why it can't be changed; then the one that is changed here
+        CardRows.Note(ui, kit, m.LoadNote("edit"));
+        if (m.Selected != 0) CardRows.Say(ui, kit, ShaperLocale.Get("chests.panel.selected", m.SelectedName));
         Actions(frame, m);
     }
 
@@ -317,12 +323,14 @@ public sealed class ChestPanelTab : IShaperPanelTab
             Tier = Number(ui, kit, "tier", gear, draft.Tier, 0, 255, column),
             Slots = Number(ui, kit, "slots", stacks, draft.Slots, 0, 120, column),
         };
-        int clicked = CardRows.Choice(ui, kit, "chests.rarity", rarest, [ShaperLocale.Get("chests.panel.own_rarity"), .. Rarities.Select(RarityWord)],
+        int clicked = CardRows.Choice(ui, kit, "chests.rarity", rarest, CardRows.Fill(ref rarityWords, rarityChoices, static r => r is { } one ? RarityWord(one) : ShaperLocale.Get("chests.panel.own_rarity")),
             draft.MaxRarity is { } most ? Array.IndexOf(Rarities, most) + 1 : 0, drawn: rarityButtons, labelBeside: true);
+        // the colour as a dot before the word: a line under it would look like the one under the choice that is lit
         for (int i = 0; i < Rarities.Length; i++)
         {
             var at = rarityButtons[i + 1];
-            kit.Rect(at.MinX + kit.U(12), at.MaxY - kit.U(5), at.MaxX - kit.U(12), at.MaxY - kit.U(3), RarityColor(Rarities[i]));
+            float x = at.MinX + kit.U(8), y = (at.MinY + at.MaxY) / 2, half = kit.U(3);
+            kit.Rect(x, y - half, x + 2 * half, y + half, RarityColor(Rarities[i]));
         }
         return clicked < 0 ? draft : draft with { MaxRarity = clicked == 0 ? null : Rarities[clicked - 1] };
     }
@@ -367,24 +375,20 @@ public sealed class ChestPanelTab : IShaperPanelTab
         return draft;
     }
 
-    /// <summary>What can be done with the choices, under them on each of their pages: a new chest, the aimed one or the one
-    /// picked from the saved ones; what is still missing, or how the preview goes on and that Undo takes it back.</summary>
+    /// <summary>What can be done with the choices, in the card's foot on each of their pages: the one picked from the saved ones, a
+    /// new chest or the aimed one, with what is still missing, or that Undo takes it back.</summary>
     private static void Actions(PanelTabContainer frame, ChestPanelModel m)
     {
-        var ui = frame.Draw; var kit = frame.Kit;
+        var foot = frame.Foot;
         var aim = Aim();
-        string? placeWhy = m.StageReason("place", aim), applyWhy = m.StageReason("apply", aim);
-        CardRows.Heading(ui, kit, "", above: 2);
-        CardRows.Note(ui, kit, m.LoadNote("edit")); // a saved chest on its way, or why it can't be changed
-        if (m.Selected != 0)
-        {
-            if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.preview_selected") + "##chests.edit", UiButtonKind.Primary, disabled: m.StageReason("edit", null) is not null)) Stage(frame, m, "edit", null);
-            CardRows.Words(ui, kit, m.SelectedName, ink: UiToken.Ink);
-        }
-        if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.preview_new") + "##chests.place", m.Selected == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary, disabled: placeWhy is not null)) Stage(frame, m, "place", aim);
-        if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.use_aimed") + "##chests.apply", disabled: applyWhy is not null, beside: true)) Stage(frame, m, "apply", aim);
-        CardRows.Note(ui, kit, placeWhy ?? applyWhy ?? ShaperLocale.Get("chests.panel.enter_applies", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
-        CardRows.Note(ui, kit, m.UndoNote);
+        bool saved = m.Selected != 0;
+        if (saved && foot.Press(ShaperLocale.Get("chests.panel.preview_selected") + "##chests.edit", m.StageReason("edit", null), shorter: ShaperLocale.Get("chests.panel.short.selected") + "##chests.edit"))
+            Stage(frame, m, "edit", null);
+        if (foot.Press(ShaperLocale.Get("chests.panel.preview_new") + "##chests.place", m.StageReason("place", aim), saved ? UiButtonKind.Secondary : UiButtonKind.Primary, ShaperLocale.Get("chests.panel.short.new") + "##chests.place"))
+            Stage(frame, m, "place", aim);
+        if (foot.Press(ShaperLocale.Get("chests.panel.use_aimed") + "##chests.apply", m.StageReason("apply", aim), UiButtonKind.Secondary, ShaperLocale.Get("chests.panel.short.aimed") + "##chests.apply"))
+            Stage(frame, m, "apply", aim);
+        foot.Say(m.UndoNote);
     }
 
     private void Saved(PanelTabContainer frame, ChestPanelModel m)
@@ -406,7 +410,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
             string name = chest.Locked ? ShaperLocale.Get("chests.panel.row_locked", chest.DisplayName) : ShaperLocale.Get("chests.panel.row_open", chest.DisplayName);
             CardRows.Entry(ui, kit, entries, chest.Active ? name : ShaperLocale.Get("chests.panel.row_waiting", name),
                 ShaperLocale.Get("chests.panel.row_detail", chest.Fills, chest.X, chest.Y, chest.Z), Math.Max(120, CardRows.Room(ui, kit) - buttons));
-            if (CardRows.Button(ui, kit, edit)) { m.Edit(chest.Chest); page = 0; }
+            if (CardRows.Button(ui, kit, edit)) { m.Edit(chest.Chest); page = 0; frame.Drop(); }
             if (CardRows.Button(ui, kit, jump, beside: true)) m.Jump(chest.Chest);
             if (CardRows.Button(ui, kit, clear, beside: true)) Stage(frame, m, "clear", null, chest.Chest);
         }

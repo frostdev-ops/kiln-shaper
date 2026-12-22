@@ -6,7 +6,7 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>ux-library: what the Settings card changes, where else it can be changed, and that it is remembered.</summary>
+/// <summary>What the Settings card changes, where else it can be changed, and that it is remembered.</summary>
 public sealed class SettingsCardTests
 {
     /// <summary>"Always show wall outlines" was on a page of the Props card and forgotten when the game closed.</summary>

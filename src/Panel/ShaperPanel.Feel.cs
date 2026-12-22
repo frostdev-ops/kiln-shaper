@@ -13,7 +13,7 @@ public sealed partial class ShaperPanel
 {
     private readonly FeelOpening cardOpening = new(), flyoutOpening = new();
     private readonly UiTextMotion footerText = new(), aboutWords = new();
-    private readonly UiItem[] footerButtons = new UiItem[Enum.GetValues<FooterPart>().Length];
+    private readonly UiItem[] footerButtons = new UiItem[8];
     private ShaperJob? feelJob;
     private JobVariant? feelVariant;
     private long bodyChangedAt;
@@ -62,8 +62,10 @@ public sealed partial class ShaperPanel
     /// what Enter will do); while it can't be clicked, hovering it says why (a tip and the line under the title).</summary>
     private void FeelPrimary(UiDraw ui, UiKit k, CardFooterLayout foot, bool toWorld, bool disabled)
     {
+        int undo = Array.IndexOf(foot.Parts, FooterPart.Undo);
+        if (undo >= 0 && session.Grant.HistoryEntries > 0 && Pointed(k, footerButtons[undo])) Hint(ShaperLocale.Get("panel.feel.hint.undo"));
         var it = footerButtons[0];
-        if (it.Width <= 0) return;
+        if (foot.Parts[0] != FooterPart.First || it.Width <= 0) return;
         long now = Clock();
         if (!toWorld && !disabled)
         {
@@ -77,8 +79,6 @@ public sealed partial class ShaperPanel
             var c = ui.Cursor;
             k.Tip(it.MinX, it.MinY - k.U(34), why, c.ScreenX + c.AvailWidth);
         }
-        int undo = Array.IndexOf(foot.Parts, FooterPart.Undo);
-        if (undo > 0 && session.Grant.HistoryEntries > 0 && Pointed(k, footerButtons[undo])) Hint(ShaperLocale.Get("panel.feel.hint.undo"));
     }
 
     private readonly Dictionary<string, long> slotShown = [];

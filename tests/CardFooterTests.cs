@@ -52,6 +52,7 @@ public sealed class CardFooterTests : IDisposable
     /// Dear ImGui puts no spacing after the last item, so the region shows it all without a scrollbar at this height.</summary>
     private static float ImGuiNeeds(CardFooterLayout l, IFooterMeasure font)
     {
+        if (l.Input.Message is null) return (CardFooterLayout.RuleUnits + l.ButtonHeight + CardFooterLayout.PadUnits) * l.Input.Scale; // a page with nothing to say
         float line = font.TextHeight("Ag", l.TextSize, l.Wrap);
         if (!string.IsNullOrWhiteSpace(l.Input.Message)) line = Math.Max(line, font.TextHeight(l.Input.Message, l.TextSize, l.Wrap));
         return line + (CardFooterLayout.RuleUnits + CardFooterLayout.GapUnits + l.ButtonHeight + CardFooterLayout.PadUnits) * l.Input.Scale;
@@ -84,7 +85,7 @@ public sealed class CardFooterTests : IDisposable
         var font = new Font();
         foreach (float scale in new[] { .667f, 1f, 2f })
             foreach (float width in new[] { NarrowCardUnits, 900 - 48 })
-                foreach (string? message in new[] { null, shortMessage, longMessage })
+                foreach (string? message in new[] { null, "", shortMessage, longMessage })
                 {
                     var l = CardFooterLayout.Build(Input(width, scale, textScale, message), font);
                     float needs = ImGuiNeeds(l, font);
@@ -96,7 +97,7 @@ public sealed class CardFooterTests : IDisposable
                     // the wrap the line is measured at is the width it is drawn at: the region's width less its padding
                     Assert.Equal(width * scale - 2 * CardFooterLayout.PadUnits * scale - 2 * scale, l.Wrap, 2);
                     // the line starts under the rule and the buttons under the line
-                    Assert.True(l.LineTop > 0 && l.ButtonsTop >= l.LineTop + l.LineHeight, what);
+                    Assert.True(l.LineTop > 0 && l.ButtonsTop >= l.LineTop + l.LineHeight && l.LineHeight > 0 == message is not null, what);
                     OneRow(l, what);
                 }
     }
@@ -110,8 +111,8 @@ public sealed class CardFooterTests : IDisposable
         Assert.Equal(1, one.Lines);
         Assert.True(two.Lines >= 2);
         Assert.InRange(two.Height - one.Height - (two.Lines - 1) * one.TextSize, -1, 1);
-        // no message at all keeps one line's room, so the buttons stay where they are when one comes
-        Assert.Equal(one.ButtonsTop, CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, null), font).ButtonsTop);
+        // no message at the moment keeps one line's room, so the buttons stay where they are when one comes
+        Assert.Equal(one.ButtonsTop, CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, ""), font).ButtonsTop);
     }
 
     [Fact]

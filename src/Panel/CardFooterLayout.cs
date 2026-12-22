@@ -28,25 +28,27 @@ internal interface IFooterMeasure
 /// <param name="EscShort">Its short label, for a row that is too wide; it still says what Esc does ("Put away · Esc").</param>
 /// <param name="Undo">Undo's label with its id (none while a job runs).</param>
 /// <param name="Redo">Redo's label with its id, on the card that has it.</param>
-/// <param name="Message">The panel's message: the status line.</param>
+/// <param name="Message">The status line; null: no line, and no room for one.</param>
 /// <param name="Words">The panel's words version: the language or a key binding changed.</param>
 /// <param name="TextScale">Shaper's Text size: the line and the buttons' words grow with it.</param>
 /// <param name="Room">The most the footer can get in pixels (<see cref="PanelLayout.FooterRoom"/>; 0: any height). A line too
 /// long for it is drawn in smaller text, so a long refusal shows whole without scrolling.</param>
 /// <param name="Tokens">Kiln's look revision: another look or theme changes the words' widths.</param>
+/// <param name="Page">The open page's own main buttons.</param>
 internal readonly record struct FooterInput(float Width, float Scale, bool Active, string Apply, string? ApplyShort,
-    string? Esc, string? EscShort, string? Undo, string? Message, int Words, float TextScale = 1, float Room = 0, uint Tokens = 0, string? Redo = null);
+    string? Esc, string? EscShort, string? Undo, string? Message, int Words, float TextScale = 1, float Room = 0, uint Tokens = 0,
+    PageFoot.Row? Page = null, string? Redo = null);
 
 /// <summary>What a button of the footer does: makes the change or goes back to the world (Cancel while a job runs), Esc's next step,
-/// Undo, Redo.</summary>
-internal enum FooterPart { First, Esc, Undo, Redo }
+/// Undo, Redo, what the open page asked for.</summary>
+internal enum FooterPart { First, Esc, Undo, Redo, Page }
 
 /// <summary>card-footer (owner 12-21: "I hate that the bottom part of pages have a scroll. Trim the text and make them fit."):
 /// the card's footer is laid out from its content before it is drawn, so it is exactly as tall as its status line and its
 /// one row of buttons and never scrolls:
 /// <code>
 /// the rule and RuleUnits under it
-/// the status line          the message, wrapped at Wrap; at least one line
+/// the status line          the message, wrapped at Wrap; at least one line (none at all where a page has nothing to say)
 /// GapUnits
 /// one row of buttons       all as tall as each other; while a job runs Cancel and its meter
 /// PadUnits                 room for the ready button's glow and Kiln's focus ring
@@ -110,7 +112,7 @@ internal sealed class CardFooterLayout
     /// <summary>The buttons' text in UI units, Shaper's Text size in it.</summary>
     public float ButtonText { get; private set; }
 
-    /// <summary>The buttons in order (Apply, Esc, Undo, Redo, those the card has; Cancel alone while a job runs), as
+    /// <summary>The buttons in order (Apply, the page's own, Esc, Undo, Redo, those the card has; Cancel alone while a job runs), as
     /// <see cref="PanelButtonRow"/> draws them.</summary>
     public PanelButton[] Buttons { get; private set; } = [];
 
@@ -143,9 +145,9 @@ internal sealed class CardFooterLayout
             float size = layout.TextSize = units * s;
             float one = measure.TextHeight("Ag", size, layout.Wrap);
             float message = string.IsNullOrWhiteSpace(input.Message) ? 0 : measure.TextHeight(input.Message, size, layout.Wrap);
-            layout.LineHeight = Math.Max(one, message);
+            layout.LineHeight = input.Message is null ? 0 : Math.Max(one, message);
             layout.Lines = one > 0 ? (int)MathF.Round(layout.LineHeight / one) : 1;
-            layout.ButtonsTop = MathF.Ceiling(layout.LineTop + layout.LineHeight + GapUnits * s);
+            layout.ButtonsTop = MathF.Ceiling(layout.LineTop + (input.Message is null ? 0 : layout.LineHeight + GapUnits * s));
             layout.Height = MathF.Ceiling(layout.ButtonsTop + (layout.ButtonHeight + PadUnits) * s + Slack);
         }
         Line(TextUnits * ts);
@@ -159,10 +161,14 @@ internal sealed class CardFooterLayout
     private void Row(FooterInput input, IFooterMeasure measure, float available, float ts)
     {
         float size = ButtonTextUnits * ts;
-        List<string> labels = [input.Apply];
-        List<FooterPart> parts = [FooterPart.First];
+        List<string> labels = [];
+        List<FooterPart> parts = [];
         void Add(FooterPart part, string? label) { if (label is not null) { labels.Add(label); parts.Add(part); } }
-        if (!input.Active) { Add(FooterPart.Esc, input.Esc); Add(FooterPart.Undo, input.Undo); Add(FooterPart.Redo, input.Redo); }
+        var page = input.Active ? null : input.Page;
+        if (page is not { Leads: true }) Add(FooterPart.First, input.Apply);
+        int own = labels.Count;
+        if (page is not null) foreach (var b in page.Buttons) Add(FooterPart.Page, b.Label);
+        if (!input.Active) { Add(FooterPart.Esc, input.Esc); if (page is not { Undo: false }) Add(FooterPart.Undo, input.Undo); Add(FooterPart.Redo, input.Redo); }
         int esc = parts.IndexOf(FooterPart.Esc);
         float gaps = ButtonGapUnits * (labels.Count - 1) + ButtonPadUnits * labels.Count;
         float Words(float at)
@@ -171,8 +177,10 @@ internal sealed class CardFooterLayout
             foreach (string label in labels) sum += MathF.Ceiling(measure.ButtonText(label, at));
             return sum;
         }
-        if (esc > 0 && Words(size) + gaps > available && input.EscShort is { Length: > 0 } shortEsc) labels[esc] = shortEsc;
-        if (!input.Active && Words(size) + gaps > available && input.ApplyShort is { Length: > 0 } shortApply) labels[0] = shortApply;
+        if (esc >= 0 && Words(size) + gaps > available && input.EscShort is { Length: > 0 } shortEsc) labels[esc] = shortEsc;
+        if (!input.Active && own > 0 && Words(size) + gaps > available && input.ApplyShort is { Length: > 0 } shortApply) labels[0] = shortApply;
+        for (int i = 0; page is not null && i < page.Buttons.Length && Words(size) + gaps > available; i++)
+            if (page.Buttons[i].Short is { Length: > 0 } shorter) labels[own + i] = shorter;
         while (Words(size) + gaps > available && size > LeastButtonTextUnits) size = Math.Max(LeastButtonTextUnits, size - .5f);
         LabelCut = Words(size) + gaps > available;
         ButtonText = size;
@@ -184,7 +192,8 @@ internal sealed class CardFooterLayout
         float share = LabelCut ? Math.Max(1, available - ButtonGapUnits * (labels.Count - 1)) / (Words(size) + ButtonPadUnits * labels.Count) : 1;
         for (int i = 0; i < labels.Count; i++)
         {
-            Buttons[i] = new(labels[i], i == 0 && !input.Active ? UiButtonKind.Primary : UiButtonKind.Secondary, Compact: false);
+            var kind = parts[i] == FooterPart.Page ? page!.Buttons[i - own].Kind : i == 0 && !input.Active ? UiButtonKind.Primary : UiButtonKind.Secondary;
+            Buttons[i] = new(labels[i], kind, Compact: false);
             Fitted[i] = (MathF.Ceiling(measure.ButtonText(labels[i], size)) + ButtonPadUnits) * share;
         }
         if (input.Active) Meter = (Fitted[0] + ButtonGapUnits, Math.Max(1, available - Fitted[0] - ButtonGapUnits));

@@ -83,13 +83,13 @@ public sealed partial class SharePanelActions
     /// <summary>The name that stopped the last save, because it is taken and the player hadn't said to replace it.</summary>
     internal string? TakenName { get { lock (gate) return takenName; } }
 
-    /// <summary>ux-library: without <paramref name="replace"/> nothing is saved over a Blueprint of that name, neither on this PC nor
+    /// <summary>Without <paramref name="replace"/> nothing is saved over a Blueprint of that name, neither on this PC nor
     /// among the player's copies on the server: both are looked at again right before the save, whatever the panel knew.</summary>
     public void SaveBlueprintAs(string name, bool fromSelection, bool includeTerrain, bool includeProps, bool replace)
     {
         lock (gate) savedName = takenName = null;
         if (!CanSave) { Say(ShaperLocale.Get("panel.save.unavailable")); return; }
-        string safe = ShareServerLibrary.PlainName(name);
+        string safe = BlueprintNames.Plain(name);
         if (!ShareServerLibrary.SafeName(safe)) { Say(ShaperLocale.Get("share.server.bad_name")); return; }
         var selection = session.Selection.Selection;
         if (fromSelection && selection is null) { Say(ShaperLocale.Get("panel.save.no_area")); return; }
@@ -123,7 +123,7 @@ public sealed partial class SharePanelActions
         catch (ShareGalleryException e) when (e.Error != TooManyRequests) { return false; }
         int count = Math.Clamp(copies.GetInt("count"), 0, 12); // a server keeps fewer copies a player than one page holds
         for (int i = 0; i < count; i++)
-            if (ShareServerLibrary.PlainName(copies.GetString($"row.{i}.name")) == safe) return true;
+            if (BlueprintNames.Plain(copies.GetString($"row.{i}.name")) == safe) return true;
         return false;
     }
 

@@ -338,7 +338,7 @@ public sealed class SidePanelTests : IDisposable
         Assert.Null(Pattern());
     }
 
-    /// <summary>ux-library: the panel said 4 where the card says 9.</summary>
+    /// <summary>The panel said 4 where the card says 9.</summary>
     [Fact]
     public void Size_is_in_cells_across_as_on_the_card()
     {
@@ -356,7 +356,7 @@ public sealed class SidePanelTests : IDisposable
         Assert.Equal((129, "64"), (panel.SideNumberRange("size").Value, Radius()));
     }
 
-    /// <summary>ux-library: the panel lit a material while Raise used the ground's own.</summary>
+    /// <summary>The panel lit a material while Raise used the ground's own.</summary>
     [Fact]
     public void Raise_shows_the_grounds_own_material_until_a_material_is_picked()
     {
@@ -387,7 +387,7 @@ public sealed class SidePanelTests : IDisposable
         Assert.False(panel.GroundsOwn);
     }
 
-    /// <summary>ux-library: Level's number did nothing; the area's first corner sets the height. Only Raise has the button for the
+    /// <summary>Level's number did nothing; the area's first corner sets the height. Only Raise has the button for the
     /// ground's own material.</summary>
     [Fact]
     public void A_ground_page_has_only_the_settings_its_tool_uses()
@@ -405,7 +405,7 @@ public sealed class SidePanelTests : IDisposable
         Assert.Equal(words.Material, Said(At(false, 4).MaterialHeading));
     }
 
-    /// <summary>ux-library: Swap material had no way on the panel to say what changes: the tiles filled "Into" only, and the
+    /// <summary>Swap material had no way on the panel to say what changes: the tiles filled "Into" only, and the
     /// brush did nothing until the card gave it a "Change" material.</summary>
     [Fact]
     public void Swap_material_fills_Change_first_then_Into_and_a_lit_slot_takes_the_next_tile()

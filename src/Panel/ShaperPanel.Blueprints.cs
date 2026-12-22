@@ -925,7 +925,7 @@ public sealed partial class ShaperPanel
         else PlaceFailed(actions?.Status ?? "");
     }
 
-    /// <summary>ux-library: a blueprint fetched by its code is the chosen one, with Place it as its first button, and the line
+    /// <summary>A blueprint fetched by its code is the chosen one, with Place it as its first button, and the line
     /// says so: it was fetched to be placed.</summary>
     private void OfferToPlace(string path, string? name)
     {
@@ -1054,7 +1054,15 @@ public sealed partial class ShaperPanel
         ?? (blueprints.Items.Count == 0 && !libraryReading && !galleryLoading && !BlueprintsFiltered && ActiveSchematicActions is { CanSave: true } ? BlueprintRows.Save : BlueprintRows.None);
 
     /// <summary>Its button: opens the rows and closes the other ones, or closes them again.</summary>
-    internal void ToggleBlueprintRows(BlueprintRows rows) => blueprintRows = ShownBlueprintRows == rows ? BlueprintRows.None : rows;
+    internal void ToggleBlueprintRows(BlueprintRows rows)
+    {
+        blueprintRows = ShownBlueprintRows == rows ? BlueprintRows.None : rows;
+        galleryTools = false;
+        ForgetSaveAsk();
+    }
+
+    /// <summary>Save Blueprint has the Blueprints card.</summary>
+    private bool SavePageShown => job?.Id == "blueprints" && ShownBlueprintRows == BlueprintRows.Save && ActiveSchematicActions is { CanSave: true };
 
     private bool BlueprintsFiltered => blueprints.Search.Length > 0 || blueprints.TagFilter is not null || blueprints.BuilderFilter is not null || blueprints.LookupCard is not null;
 
@@ -1113,7 +1121,8 @@ public sealed partial class ShaperPanel
     /// when there is nothing more to say, its words leave the line again.</summary>
     internal void SayBlueprintStatus(ISchematicPanelActions? actions)
     {
-        string bridge = actions is SharePanelActions { Untouched: true } ? "" : actions?.Status ?? "";
+        // a taken name is this card's question, with the button that answers it: the bridge's words would outlive it
+        string bridge = actions is SharePanelActions { Untouched: true } or SharePanelActions { TakenName: not null } ? "" : actions?.Status ?? "";
         if (ReferenceEquals(blueprintSaidOwn, blueprintStatus) && blueprintSaidBridge == bridge) return;
         (blueprintSaidOwn, blueprintSaidBridge) = (blueprintStatus, bridge);
         // the bridge's words while it works, then what came of it
@@ -1129,8 +1138,12 @@ public sealed partial class ShaperPanel
         blueprintTexts.Begin(k);
         SayBlueprintStatus(actions);
         ShowABlueprint();
-        bool sharing = blueprints.Tab == BlueprintTab.Gallery && actions?.Available == true && session.Grant.Share;
-        using (CardRows.Begin(ui, k)) DrawBlueprintRows(ui, k, actions, sharing);
+        bool sharing = blueprints.Tab == BlueprintTab.Gallery && actions?.Available == true && session.Grant.Share, save = SavePageShown;
+        using (CardRows.Begin(ui, k))
+        {
+            DrawBlueprintRows(ui, k, actions, sharing);
+            if (save) { DrawSaveRows(ui, k, actions!, pageFoot); return; }
+        }
 
         var c = ui.Cursor;
         float grow = Client.ShaperTextScale.Grow(k);
@@ -1159,23 +1172,35 @@ public sealed partial class ShaperPanel
         PanelLayout.Block(ui, k, area.X, area.Y, area.Right, area.Bottom);
     }
 
-    /// <summary>The rows above the pictures: the four lists and the two buttons, then search, tags and pages, then what a button
-    /// opened.</summary>
+    /// <summary>The one lit button of the card's first row: a list, or the page that was opened in its place (then no list is).</summary>
+    internal int LitBlueprintTab => ShownBlueprintRows == BlueprintRows.None && !(blueprints.Tab == BlueprintTab.Gallery && galleryTools) ? Array.IndexOf(BlueprintTabs, blueprints.Tab) : -1;
+
+    /// <summary>A click on one of the lists: it shows, and what was open in its place goes.</summary>
+    internal void ShowBlueprintTab(BlueprintTab tab)
+    {
+        if (blueprints.Tab != tab) blueprints.Page = 0;
+        blueprints.Tab = tab;
+        blueprintConfirm = null; blueprintConflict = null;
+        blueprintRows = BlueprintRows.None; galleryTools = false; ForgetSaveAsk();
+    }
+
+    /// <summary>The rows above the pictures: the four lists and the pages beside them, one of them lit; then search, tags and pages of
+    /// the list, and what the code's button opened. Saving has the card to itself.</summary>
     private void DrawBlueprintRows(UiDraw ui, UiKit k, ISchematicPanelActions? actions, bool sharing)
     {
-        int tab = Array.IndexOf(BlueprintTabs, blueprints.Tab);
-        if (CardRows.Pages(ui, k, "blueprints.tabs", BlueprintTabWords(), ref tab))
-        { blueprints.Tab = BlueprintTabs[tab]; blueprints.Page = 0; blueprintConfirm = null; blueprintConflict = null; }
+        int tab = LitBlueprintTab;
+        if (CardRows.Pages(ui, k, "blueprints.tabs", BlueprintTabWords(), ref tab)) ShowBlueprintTab(BlueprintTabs[tab]);
         var rows = ShownBlueprintRows;
         if (actions is { CanSave: true } && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.pages.save"), "blueprint.save.open"), selected: rows == BlueprintRows.Save, beside: true))
             ToggleBlueprintRows(BlueprintRows.Save);
         if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.code"), "blueprints.code.open"), selected: rows == BlueprintRows.Code, beside: true))
             ToggleBlueprintRows(BlueprintRows.Code);
-        if (sharing && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get(galleryTools ? "panel.blueprints.back_to_cards" : "panel.blueprints.shares"), "blueprints.uploads"), selected: galleryTools, beside: true)) // text-keys: panel.blueprints.back_to_cards, panel.blueprints.shares
-            galleryTools = !galleryTools;
+        bool shares = galleryTools && rows == BlueprintRows.None;
+        if (sharing && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.shares"), "blueprints.uploads"), selected: shares, beside: true))
+        { galleryTools = !shares; blueprintRows = BlueprintRows.None; }
+        if (SavePageShown) return;
 
         DrawBlueprintSearch(ui, k);
-        if (rows == BlueprintRows.Save && actions is { CanSave: true }) DrawSaveRows(ui, k, actions);
         if (rows == BlueprintRows.Code) DrawBlueprintCode(ui, k, actions);
     }
 
