@@ -917,7 +917,8 @@ internal static class SitePasteRunner
                 data: data);
         }
 
-        string token = Guid.NewGuid().ToString("N");
+        string token = Guid.NewGuid().ToString("N"), fingerprint = await ctx.OffTick("shaper.site.compare", _ => Fingerprint(plan));
+        ctx.Cancel.ThrowIfCancellationRequested(); // replaced meanwhile: the plan kept is the newer preview's
         ctx.State.Extra[SavedKey] = new SavedSitePreview(
             token,
             opId,
@@ -927,7 +928,7 @@ internal static class SitePasteRunner
             SelectionKey(ctx),
             Environment.TickCount64 + 30_000,
             sourceRevision,
-            await ctx.OffTick("shaper.site.compare", _ => Fingerprint(plan)),
+            fingerprint,
             plan.Footprint,
             plan.Bounds,
             plan.Writes.Count);

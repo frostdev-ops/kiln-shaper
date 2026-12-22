@@ -81,12 +81,15 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     public HandPreview Own(in HandPreview preview) => Shown is { } it
         ? preview with { OfHand = true, Box = BoxOf(it), SetDownAt = it.Cell } : preview;
 
+    /// <inheritdoc/>
+    public Action? ComeBack() => model.Keep();
+
     /// <summary>What it set down, while the panel shows that preview; null: the prop follows the crosshair.</summary>
     internal SetDown? Shown => down is { } it && Host()?.PreviewShown == it.Preview ? it : null;
     /// <summary>For the frame: what is set down, and whether its preview is there to be seen.</summary>
     internal (SetDown? Down, bool Ready) Drawn => Shown is { } it ? (it, Host()?.PreviewReady == true) : (null, false);
     /// <summary>Whether the crosshair is on what it set down (<see cref="HandPreview.IsAimedAt"/>).</summary>
-    internal bool AimedAt(SetDown it) => session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid);
+    internal bool AimedAt(SetDown it) => session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid, aim.InAir);
     private HandPreview Own(SetDown it) => new(HandPhase.Ready, Box: BoxOf(it), OfHand: true) { SetDownAt = it.Cell };
 
     public void Primary(ShaperToolClick click)
@@ -95,10 +98,12 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         var panel = Host();
         if (panel?.Making == true) { panel.SayStillMaking(); return; }
         bool keep = (click.Mods & KeyMods.Shift) != 0;
-        if (Shown is { } it && Own(it).IsAimedAt(click.Cell, click.Ray, session.Grid))
+        if (Shown is { } it && Own(it).IsAimedAt(click.Cell, click.Ray, session.Grid, click.InAir))
         {
-            if (keep && panel!.PreviewReady) model.KeepCopy();
-            panel!.Apply(); // says so while the preview is still being built
+            bool ready = panel!.PreviewReady;
+            if (ready && !panel.PreviewSeen(click)) return;
+            if (keep && ready) model.KeepCopy();
+            panel.Apply(); // says so while the preview is still being built
             return;
         }
         var (snapshot, tool, held) = model.ReadPreviewState();
@@ -233,7 +238,27 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     }
 
     /// <summary>prop-hands: the hint row, for the clicks and the hands-on keys together. Null: nothing but the clicks, which Shaper says.</summary>
-    public IReadOnlyList<ShaperHint>? Hints => Hint(model, keyName, Shown is not { } it ? HandAim.None : AimedAt(it) ? HandAim.OnPreview : HandAim.Elsewhere);
+    public IReadOnlyList<ShaperHint>? Hints
+    {
+        get
+        {
+            var (snapshot, tool, held) = model.ReadPreviewState();
+            var now = new HintsOf(tool, held, snapshot.Look, Shown is not { } it ? HandAim.None : AimedAt(it) ? HandAim.OnPreview : HandAim.Elsewhere,
+                keyName(PropHandKey.PickUp), keyName(PropHandKey.Copy), keyName(PropHandKey.PlaceMore), HandWords.Language);
+            if (Volatile.Read(ref hintsKept) is { } kept && kept.Of.Same(now)) return kept.Row;
+            var row = Hint(model, keyName, now.Aim);
+            Volatile.Write(ref hintsKept, new(now, row));
+            return row;
+        }
+    }
+    // What the row's words are made from: it is asked for every tick, and made again only when one of these changed.
+    private readonly record struct HintsOf(PropsToolSettings Tool, PropHeld? Held, PropLook? Look, HandAim Aim, string? PickUp, string? Copy, string? More, string Language)
+    {
+        public bool Same(in HintsOf o) => ReferenceEquals(Tool, o.Tool) && ReferenceEquals(Held, o.Held) && ReferenceEquals(Look, o.Look) && Aim == o.Aim &&
+            PickUp == o.PickUp && Copy == o.Copy && More == o.More && Language == o.Language;
+    }
+    private sealed record HintsKept(HintsOf Of, IReadOnlyList<ShaperHint>? Row);
+    private HintsKept? hintsKept;
 
     /// <summary>The hint row for <paramref name="model"/>'s state. <paramref name="aim"/>: with a preview set down, whether the crosshair is
     /// on it; <see cref="HandAim.None"/> with nothing set down.</summary>

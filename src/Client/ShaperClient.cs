@@ -343,6 +343,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// <summary>Whether Shaper mode is on.</summary>
     public bool ModeOn => modeOn;
 
+    /// <inheritdoc/>
+    public ServerCan ServerCan { get; private set; } = ServerCan.All;
+
     public event Action<ShaperGrant>? GrantChanged;
     public event Action<ShaperSelectionState>? SelectionChanged;
     public event Action<ShaperProgress>? Progress;
@@ -781,6 +784,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         Connected = true;
         // Another protocol version: Shaper stays off here, and the player is told to update both sides.
         grant = ShaperProtocol.ClientGrant(w);
+        ServerCan = w.Can;
         if (w.CellSize > 0) grid = new ShaperGrid(w.CellSize, w.Origin);
         var cells = grid;
         GameClient.Post(() => Tools.HeldBrush.UseGrid(cells));
@@ -1097,10 +1101,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return;
         }
         if (k.Repeat || k.Captured) return;
-        Post(() => Key(k));
+        long pressedAt = Clock();
+        Post(() => Key(k, pressedAt));
     }
 
-    private void Key(KeyPress k)
+    private void Key(KeyPress k, long pressedAt)
     {
         if (!modeOn || modeSuspended) return;
         switch (k.Code)
@@ -1121,7 +1126,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                     Toast(unavailable.UnavailableReason);
                     break;
                 }
-                clicks.Press(k.Code, click, Clock(), grant.StrokesPerSecond);
+                long now = Clock();
+                clicks.Press(k.Code, click is { } c ? c with { AgoMs = now - pressedAt } : null, now, grant.StrokesPerSecond);
                 break;
             case VkEscape: Escape(); break;
             case VkTab:
@@ -1272,8 +1278,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         try
         {
-            if (turn && armed is IShaperTurnTool turning && turning.Turn(1)) return;
-            Toast(turn ? ShaperLocale.Get("toasts.cant_turn", armed.Name) : ShaperLocale.Get("toasts.cant_mirror", armed.Name));
+            var turning = turn ? armed as IShaperTurnTool : null;
+            if (turning?.Turn(1) == true) return;
+            Toast(turn ? turning?.WhyNot ?? ShaperLocale.Get("toasts.cant_turn", armed.Name) : ShaperLocale.Get("toasts.cant_mirror", armed.Name));
         }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn($"{armed.GetType().Name} failed to turn", e); }
     }

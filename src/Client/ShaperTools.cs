@@ -50,6 +50,10 @@ public interface IShaperTool
     /// <summary>The panel's preview (<paramref name="preview"/>), with what only this tool knows of it: that it set it down, where, and the
     /// cells it covers. The panel's own tools leave it as it is. Read every tick.</summary>
     HandPreview Own(in HandPreview preview) => preview;
+
+    /// <summary>A feature's tool that is about to make way for another (a middle click goes to Paint): what takes it up again just as it
+    /// is now. Null: it can't come back.</summary>
+    Action? ComeBack() => null;
 }
 
 /// <summary>Where a tool click lands.</summary>
@@ -62,6 +66,9 @@ public readonly record struct ShaperToolClick(CellPos Cell, bool InAir, KeyMods 
     /// <summary>The view ray behind the click, for tools that find their own landing (brushes: the server follows it to the
     /// first ground or block, <see cref="Ops.BrushAim"/>). Null where the camera isn't known.</summary>
     public AimRay? Ray { get; init; }
+
+    /// <summary>How long ago the button went down, in milliseconds. A game that hangs hands its clicks on late.</summary>
+    public long AgoMs { get; init; }
 }
 
 /// <summary>The view ray behind a click: it starts about at the character (<see cref="ShaperAim.BrushRayOrigin"/>).
@@ -339,4 +346,7 @@ public interface IShaperTurnTool
 {
     /// <summary>Turns the tool <paramref name="quarters"/> quarter turns; false when it has nothing to turn.</summary>
     bool Turn(int quarters);
+
+    /// <summary>Why it can't be turned here, in the player's words. Null: it has no sides to turn.</summary>
+    string? WhyNot => null;
 }

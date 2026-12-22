@@ -193,6 +193,10 @@ public sealed class OutlineTool : IShaperTool
     }
 
     /// <inheritdoc/>
+    /// <remarks>Another tool never puts it away, it only has the clicks first.</remarks>
+    public Action? ComeBack() => static () => { };
+
+    /// <inheritdoc/>
     public string Name => ShaperLocale.Get("tools.area.variants.polygon");
 
     /// <inheritdoc/>

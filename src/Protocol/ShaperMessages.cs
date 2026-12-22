@@ -135,6 +135,18 @@ public sealed record ShaperHello(int Protocol, string ModVersion, bool ReadsHand
     }
 }
 
+/// <summary>What a server makes that older ones don't, where the client has to know before it asks.</summary>
+[Flags]
+public enum ServerCan : uint
+{
+    /// <summary>Up to 1.7.2: an arch always stands across X and leaves what is under it, a line runs between corners of its box.</summary>
+    None = 0,
+    /// <summary>An arch faces any side with a depth of its own, and a line runs between the two cells it is given.</summary>
+    AimedShapes = 1,
+    /// <summary>All this version makes.</summary>
+    All = AimedShapes,
+}
+
 /// <summary>Server to client: what this player may do. Sent after <see cref="ShaperHello"/> and whenever the
 /// permissions or the server's settings change.</summary>
 /// <param name="Protocol">The server's <see cref="ShaperProtocol.Version"/>.</param>
@@ -144,12 +156,16 @@ public sealed record ShaperHello(int Protocol, string ModVersion, bool ReadsHand
 public sealed record ShaperWelcome(int Protocol, ShaperGrant Grant, double CellSize = 0, WorldPosition Origin = default)
     : INetMessage<ShaperWelcome>
 {
+    /// <summary>What this server makes. A trailing field: an older server sends none (read as <see cref="ServerCan.None"/>) and an
+    /// older client leaves it unread, so the protocol version stays.</summary>
+    public ServerCan Can { get; init; } = ServerCan.All;
+
     /// <inheritdoc />
     public void Encode(NetWriter w)
     {
         w.VarInt(Protocol);
         Grant.Encode(w);
-        w.Double(CellSize).Position(Origin).Bool(Grant.PropsRefund).Bool(Grant.RequireMaterials);
+        w.Double(CellSize).Position(Origin).Bool(Grant.PropsRefund).Bool(Grant.RequireMaterials).VarUInt((uint)Can);
     }
 
     /// <inheritdoc />
@@ -163,7 +179,8 @@ public sealed record ShaperWelcome(int Protocol, ShaperGrant Grant, double CellS
         bool propsRefund = r.Remaining > 0 && r.Bool();
         bool requireMaterials = r.Remaining > 0 && r.Bool();
         grant = grant with { PropsRefund = propsRefund, RequireMaterials = requireMaterials };
-        return new(protocol, grant, cell, origin);
+        var can = r.Remaining > 0 ? (ServerCan)unchecked((uint)r.VarUInt()) : ServerCan.None;
+        return new(protocol, grant, cell, origin) { Can = can };
     }
 }
 

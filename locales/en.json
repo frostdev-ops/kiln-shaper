@@ -154,7 +154,7 @@
     "redo": "Redo",
     "copy": "Copy the selection",
     "cut": "Preview cutting the selection",
-    "paste": "Preview a paste",
+    "paste": "Take your copy in hand to place it",
     "up": "Wheel up (face or distance)",
     "down": "Wheel down (face or distance)",
     "grow": "Increase size or expand all faces",
@@ -167,7 +167,7 @@
     "secondary": "Also use the secondary tool action",
     "shift_primary": "Also use the alternate primary action (Shift and click)",
     "shift_secondary": "Also use the alternate secondary action (Shift and right-click)",
-    "sample": "Sample terrain material into Paint",
+    "sample": "Take the material you aim at",
     "card1": "Open tool card 1",
     "card2": "Open tool card 2",
     "card3": "Open tool card 3",
@@ -1156,6 +1156,8 @@
     "still_making": "Still making the last change. {0} stops it.",
     // R or M with something in the hand that has no sides to turn; {0} its name (Ball)
     "cant_turn": "{0} can't be turned.",
+    // the server runs a Kiln Shaper from before an Arch could be turned; {0} its name (Arch)
+    "cant_turn_old_server": "{0} can't be turned here: this server has an older Kiln Shaper.",
     "cant_mirror": "{0} can't be mirrored.",
     // after the reason an undo or a redo was turned down
     "undo_stays": "The change stays in your history.",

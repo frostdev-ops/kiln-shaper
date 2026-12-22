@@ -127,7 +127,11 @@ public sealed class RequestPipeline
                     if (key != "preview.auto") clean.Set(key, value);
                 request = request with { Args = clean };
             }
-            if (!automatic) return SubmitCore(caller, request);
+            if (!automatic)
+            {
+                if (request.Flags.HasFlag(RequestFlags.Preview) && automaticPreviews.TryGetValue(caller.Player.Value, out var older)) older.Supersede();
+                return SubmitCore(caller, request);
+            }
             if (!automaticPreviews.TryGetValue(caller.Player.Value, out var queue))
                 automaticPreviews[caller.Player.Value] = queue = new(nextTick ?? YieldTick, () => LanguageOf(caller.Player));
             return queue.Submit(superseded => SubmitCore(caller, request, automatic: true, superseded));

@@ -13,6 +13,9 @@ public interface IShaperSession
     /// <summary>What the player may do (<see cref="ShaperGrant.None"/> until the server answers).</summary>
     ShaperGrant Grant { get; }
 
+    /// <summary>What the server makes that older ones don't.</summary>
+    ServerCan ServerCan => ServerCan.All;
+
     /// <summary>The selection the server holds for the player.</summary>
     ShaperSelectionState Selection { get; }
 
