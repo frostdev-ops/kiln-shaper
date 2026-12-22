@@ -32,11 +32,11 @@ internal static class KernelSlabs
                 var volume = volumeOf(cancel);
                 cancel.ThrowIfCancellationRequested();
                 using var stops = ComputeCancel.Open(cancel);
-                var proposed = call.Run(volume, core);
+                var (proposed, _) = Run(call, volume, core, volume.Bounds);
                 cancel.ThrowIfCancellationRequested();
                 return KernelPlan.From(proposed, bounds, pooled: true, cancel);
             });
-        var run = new Run(call, core, bounds, () => volumeOf(ctx.Cancel), slabs);
+        var run = new Shared(call, core, bounds, () => volumeOf(ctx.Cancel), slabs);
         // Split the selection's depth in two; the slabs reach to the read box's edges, so together they cover all of it.
         int mid = bounds.Z + bounds.SizeZ / 2;
         var clips = new[]
@@ -60,10 +60,22 @@ internal static class KernelSlabs
         return tasks[0].Result ?? tasks[1].Result ?? throw new InvalidOperationException("No slab joined the plan.");
     }
 
-    private sealed class Run(KernelCall call, CoreSel core, CellBox bounds, Func<SCellVolume> volumeOf, int slabs)
+    /// <summary>The kernel's proposals for the cells of <paramref name="clip"/>, in runs (<see cref="ComputeSlab.RunCells"/>), and how
+    /// many per-cell passes it made: only after exactly one are they the clip's own (<see cref="ComputeSlab"/>).</summary>
+    public static (IReadOnlyList<List<SCellChange>> Proposed, int Passes) Run(KernelCall call, SCellVolume volume, CoreSel core, CoreBox clip)
+    {
+        using (var slab = ComputeSlab.Open(clip, inRuns: true))
+        {
+            var returned = call.Run(volume, core);
+            if (slab.Joined(returned) is { } all) return (all, slab.Calls);
+        }
+        using (var slab = ComputeSlab.Open(clip)) return ([call.Run(volume, core)], slab.Calls);
+    }
+
+    private sealed class Shared(KernelCall call, CoreSel core, CellBox bounds, Func<SCellVolume> volumeOf, int slabs)
     {
         private readonly Lazy<SCellVolume> volume = new(volumeOf, LazyThreadSafetyMode.ExecutionAndPublication);
-        private readonly List<SCellChange>[] parts = new List<SCellChange>[slabs];
+        private readonly IReadOnlyList<List<SCellChange>>[] parts = new IReadOnlyList<List<SCellChange>>[slabs];
         private readonly int[] passes = new int[slabs];
         private int left = slabs;
 
@@ -72,17 +84,13 @@ internal static class KernelSlabs
             var v = volume.Value;
             cancel.ThrowIfCancellationRequested();
             using var stops = ComputeCancel.Open(cancel);
-            using (var slab = ComputeSlab.Open(clip))
-            {
-                parts[i] = call.Run(v, core);
-                passes[i] = slab.Calls;
-            }
+            (parts[i], passes[i]) = Run(call, v, core, clip);
             cancel.ThrowIfCancellationRequested();
             if (Interlocked.Decrement(ref left) != 0) return null;
             // The last slab joins. A kernel that made no per-cell pass ran whole in each slab: one slab's output is it. One
             // that made several can't be joined in order: it runs whole here.
-            if (Array.TrueForAll(passes, n => n == 1)) return KernelPlan.From(parts, bounds, pooled: true, cancel);
-            var whole = Array.TrueForAll(passes, n => n == 0) ? parts[0] : call.Run(v, core);
+            if (Array.TrueForAll(passes, n => n == 1)) return KernelPlan.From([.. parts.SelectMany(p => p)], bounds, pooled: true, cancel);
+            var whole = Array.TrueForAll(passes, n => n == 0) ? parts[0] : Run(call, v, core, v.Bounds).Proposed;
             cancel.ThrowIfCancellationRequested();
             return KernelPlan.From(whole, bounds, pooled: true, cancel);
         }

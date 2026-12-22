@@ -320,11 +320,15 @@ public static class EditOperations
         var box = selection.Bounds.Intersect(volume.Bounds);
         // perf-mod: inside a slab (ComputeSlab), only the slab's part of the box.
         box = ComputeSlab.Narrow(box);
-        // An unmasked fill may change every cell, so it reserves one output buffer; masked kernels (replace, walls,
+        // An unmasked fill may change every cell, so it reserves a whole run of changes; masked kernels (replace, walls,
         // overlay, masonry) on a big box usually change few cells and start small instead of reserving 20 B per cell.
         // perf-mod: kernels that change a surface (smooth, flatten) say so and start small too: a 129³ smooth reserved 43 MB
         // for 37k changes.
-        var changes = new List<CellChange>((int)(mayChangeAll && ReferenceEquals(mask, CellMask.All) ? box.Count : Math.Min(box.Count, InitialChangeCapacity)));
+        // In runs, never one buffer for a whole big box: a server whose free memory is in pieces can't give 60 MB at once.
+        var runs = ComputeSlab.Runs;
+        int capacity = (int)Math.Min(box.Count, !mayChangeAll || !ReferenceEquals(mask, CellMask.All) ? InitialChangeCapacity
+            : runs is null ? box.Count : ComputeSlab.RunCells);
+        var changes = new List<CellChange>(capacity);
         int layer = int.MinValue;
         foreach (var part in LongWork.Parts(box, ComputeCancel.Token, LongWork.SlowCells))
         foreach (var p in selection.Cells(part))
@@ -333,8 +337,15 @@ public static class EditOperations
             var before = volume[p];
             if (!mask.Matches(volume, p, before)) continue;
             var after = transform(p, before);
-            if (before != after) changes.Add(new(p, before, after));
+            if (before == after) continue;
+            if (runs is not null && changes.Count == ComputeSlab.RunCells)
+            {
+                runs.Add(changes);
+                changes = new List<CellChange>(capacity);
+            }
+            changes.Add(new(p, before, after));
         }
+        ComputeSlab.Ended(changes);
         return changes;
     }
     internal static bool HorizontalBoundary(Selection selection, CellPos p) => !selection.ContainsOffset(p, new CellPos(-1, 0, 0)) || !selection.ContainsOffset(p, new CellPos(1, 0, 0)) || !selection.ContainsOffset(p, new CellPos(0, 0, -1)) || !selection.ContainsOffset(p, new CellPos(0, 0, 1));
@@ -458,16 +469,24 @@ public sealed class ComputeCancel : IDisposable
 /// (<see cref="EditOperations.Set"/>, <see cref="EditOperations.Smooth"/>, a brush stroke, ...) visits only the slab's part of
 /// its box, in the usual z, y, x order; so slabs split along z, run on their own threads over one shared snapshot, give
 /// outputs that concatenate (in z order) to exactly the serial output, as long as the kernel made one such pass
-/// (<see cref="Calls"/> is 1). A kernel that makes no pass, or several, must be run whole instead. Dispose closes it.</summary>
+/// (<see cref="Calls"/> is 1). A kernel that makes no pass, or several, must be run whole instead. Dispose closes it.
+/// <para>With <c>inRuns</c>, a pass hands over its changes in runs of <see cref="RunCells"/> and returns only the last one:
+/// <see cref="Joined"/> gives them all, in order.</para></summary>
 public sealed class ComputeSlab : IDisposable
 {
+    /// <summary>The changes in one run: 5 MB, which a server finds even when its free memory is in pieces.</summary>
+    public const int RunCells = 1 << 18;
+
     [ThreadStatic] private static ComputeSlab? current;
     private readonly ComputeSlab? outer;
+    private readonly List<List<CellChange>>? runs;
+    private List<CellChange>? last;
     private bool closed;
 
-    private ComputeSlab(CellBox clip, ComputeSlab? outer)
+    private ComputeSlab(CellBox clip, bool inRuns, ComputeSlab? outer)
     {
         Clip = clip;
+        runs = inRuns ? [] : null;
         this.outer = outer;
     }
 
@@ -478,11 +497,25 @@ public sealed class ComputeSlab : IDisposable
     public int Calls { get; private set; }
 
     /// <summary>Opens a slab on this thread.</summary>
-    public static ComputeSlab Open(CellBox clip)
+    public static ComputeSlab Open(CellBox clip, bool inRuns = false)
     {
-        var slab = new ComputeSlab(clip, current);
+        var slab = new ComputeSlab(clip, inRuns, current);
         current = slab;
         return slab;
+    }
+
+    /// <summary>Everything a kernel run in this slab proposed, in order, given what it returned. Null when that can't be told
+    /// (it made several passes, or something of its own out of a pass that came in runs): run it again without runs.</summary>
+    public IReadOnlyList<List<CellChange>>? Joined(List<CellChange> returned) =>
+        runs is not { Count: > 0 } ? [returned] : Calls == 1 && ReferenceEquals(returned, last) ? [.. runs, returned] : null;
+
+    /// <summary>Where a pass on this thread puts its full runs; null: it returns everything in one list.</summary>
+    internal static List<List<CellChange>>? Runs => current?.runs;
+
+    /// <summary>A pass is over and returns <paramref name="changes"/>.</summary>
+    internal static void Ended(List<CellChange> changes)
+    {
+        if (current is { runs: not null } slab) slab.last = changes;
     }
 
     /// <summary>The part of <paramref name="box"/> the open slab (if any) computes; counts the pass.</summary>

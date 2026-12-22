@@ -318,7 +318,9 @@ Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on 
 
 - **Smooth** moves ground from bumps into the dips beside them, so let the brush cover the low spot too. Level ground
   stays as it is. For a flat cut, use **Level**.
-- **Smooth** and **Level** always use the material that is already there. **Raise** does too until you pick one.
+- **Smooth** and **Level** always use the material that is already there: ground they add looks like the ground on top.
+  **Raise** does too until you pick one. Where **Level**, **Lower** or **Dig** cuts into a hill you see what is inside it,
+  mostly soil under the grass. **Top layer** covers it again.
 - **Taking a material:** middle click ground or a block, and the tool in your hand uses its material. Nothing changes in
   the world. For **Replace**, **Recolour** and **Swap material** the first click sets **Change**, the next one **Into**.
   With nothing in your hand, or a tool that needs no material, it goes to **Paint**, and <kbd>Esc</kbd> takes you back
@@ -532,6 +534,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
   it, and undo brings it back unstretched.
 - **Resized props after a restart** show at their size, but the game gives them their normal size to bump into.
 - **Mirroring** turns and moves each object to its mirrored spot, but a lopsided object can't be truly mirrored.
+- **Things standing on an object** you take away, such as a lantern on a table: outside a base the game breaks them a
+  moment later, and undo can't bring them back. So choose them too. In a base they stay where they are.
 - **The invisible walls** show while you use the Props tool. **Always show wall outlines** in Props shows them with every
   tool.
 
@@ -543,7 +547,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Temporary water** inside bases and kept areas stays anyway, because the game saves it.
 - **Kept changes outside bases** show as extra Flame Altars in the game's world list. That's how the save keeps them; they
   aren't real altars. Settings lists what the save keeps, and **Release** lets one of yours go back to how the game made
-  it. Areas of other mods show for admins only.
+  it. Areas of other mods show for admins only. With more than 64 kept areas in a world, Kiln saves them in fewer, larger
+  boxes, and ground you released between them can still be there after a restart.
 
 **Size**
 

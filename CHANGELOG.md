@@ -54,6 +54,8 @@ We went through every part of Shaper for this version. These are the things you 
 - A click more than 512 m from the rest of an area starts a new one there, and Shaper says so. A corner you left behind before travelling no longer makes an area across half the map. An outline or a curve of three or more points only goes at a second click. What you type still goes any distance.
 - When a paste, cut, move or fill has to stop partway, Shaper says how much stands, and that Undo takes it back where undo is on. Before, it could say that nothing was changed, and a piece could stay behind after an undo.
 - When you cancel a change, what is already made stays, as one step you can undo. A cut or move goes back whole, also when part of its area unloads or when you leave the server. If the server itself stops in the middle of a move, no block is lost any more; some may be there twice.
+- Clearing, cutting, moving or pasting a furnished room outside a base no longer loses the small things that stand on its tables and shelves.
+- Clear and Fill work on a big area too when the server's free memory is in small pieces. Before, they could say there wasn't enough.
 - Survival building gives back exactly the materials that weren't used, also when you cancel, or leave before a build ends. What it still owes you comes the next time you use Shaper.
 - Stop and `/sh cancel` also end a copy, turning a big copy, a preview, a row of undos, an area that is still loading, and work on a Blueprint you save, send, fetch or fit to the ground. A preview you drop stops on the server too.
 - The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet. For a huge area the preview says how many cells it changes at the most.
@@ -75,7 +77,7 @@ We went through every part of Shaper for this version. These are the things you 
 
 - An aimed shape is built exactly as its ghost shows. A tall Oval was cut off at its width, one with an even height came out too narrow, and a Thick line came out thicker than its ghost.
 - Raise, Lower and Top layer follow natural slopes. They used to turn them into steps, or leave a hollow layer or a gap.
-- Raise, Smooth and Level, and the ground brushes, use the material you see on top when you pick none, not the soil under the grass.
+- Raise, Smooth and Level, and the ground brushes, add the material you see on top when you pick none, not the soil under the grass.
 - Thin slanted lines have no gaps, and hollow shapes with thick walls take a moment instead of a minute.
 - `//fill` looks through less ground. `//fill`, `//fill water` and `//drain` stop at the bottom of the world.
 - When a good part of a lake has flowed back by the time Drain is done, it says how much is left, so you can drain again.

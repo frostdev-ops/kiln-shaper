@@ -147,14 +147,8 @@ internal sealed class KernelStream
                 {
                     var volume = asked ?? KernelOperation.Volume(read, voxels, cancel: cancel);
                     cancel.ThrowIfCancellationRequested();
-                    List<KilnShaper.Core.CellChange> proposed;
-                    int passes;
                     using var stops = ComputeCancel.Open(cancel);
-                    using (var slab = ComputeSlab.Open(clip))
-                    {
-                        proposed = call.Run(volume, core);
-                        passes = slab.Calls;
-                    }
+                    var (proposed, passes) = KernelSlabs.Run(call, volume, core, clip);
                     cancel.ThrowIfCancellationRequested();
                     return passes == 1 ? KernelPlan.From(proposed, tile, pooled: true, cancel) : null;
                 });

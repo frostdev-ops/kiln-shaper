@@ -104,4 +104,52 @@ public class ComputeSlabTests
         outer.Dispose();
         Assert.Equal(whole, Run("set", v));
     }
+
+    [Theory]
+    [MemberData(nameof(Kernels))]
+    public void A_small_kernel_in_runs_gives_the_same_changes(string kernel)
+    {
+        var v = Ground(7);
+        using var slab = ComputeSlab.Open(Box, inRuns: true);
+        var returned = Run(kernel, v);
+        Assert.Equal(1, slab.Calls);
+        Assert.Same(returned, Assert.Single(slab.Joined(returned)!));
+        slab.Dispose();
+        Assert.Equal(Run(kernel, v), returned);
+    }
+
+    // 3 runs and a bit: every cell changes.
+    private static readonly CellBox Big = new(-5, 0, 3, 100, 90, 92);
+
+    private static readonly CellVolume Air = new(Big);
+
+    private static List<CellChange> Fill(CellMask mask) => EditOperations.Set(Air, Selection.Cuboid(Big), mask, new SinglePattern(Cell.Of(131)));
+
+    public static TheoryData<bool> Masked() => [false, true];
+
+    [Theory]
+    [MemberData(nameof(Masked))]
+    public void A_big_fill_in_runs_never_needs_one_big_list(bool masked)
+    {
+        var mask = masked ? CellMask.Air : CellMask.All;
+        var whole = Fill(mask);
+        Assert.Equal(Big.Count, whole.Count);
+        using var slab = ComputeSlab.Open(Big, inRuns: true);
+        var runs = slab.Joined(Fill(mask));
+        Assert.NotNull(runs);
+        Assert.Equal(4, runs.Count);
+        Assert.All(runs, r => Assert.InRange(r.Capacity, 1, ComputeSlab.RunCells));
+        Assert.Equal(whole, runs.SelectMany(r => r));
+    }
+
+    [Fact]
+    public void A_kernel_that_makes_something_else_of_its_runs_is_told_apart()
+    {
+        using (var slab = ComputeSlab.Open(Big, inRuns: true)) Assert.Null(slab.Joined([.. Fill(CellMask.All)]));
+        using (var slab = ComputeSlab.Open(Big, inRuns: true))
+        {
+            Fill(CellMask.All);
+            Assert.Null(slab.Joined(Fill(CellMask.All)));
+        }
+    }
 }
