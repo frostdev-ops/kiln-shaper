@@ -680,12 +680,14 @@ public static class CellIo
         if (complete && did == 0 && refused > 0)
             return new JobOutcome(false, false, true, journal, 0, ShaperLocale.In(ctx.Language, "ops.cells.refused"));
         // Some of it was refused and the rest is written: the player hears that, not that everything was done.
-        if (complete && refused > 0)
+        bool refusedSome = complete && refused > 0;
+        if (refusedSome)
         {
             complete = false;
             stop = ShaperLocale.In(ctx.Language, "ops.cells.refused_some");
         }
-        return new JobOutcome(complete, canceled, false, journal, changed, stop, NotUndoable: !complete && !KernelOperation.UndoWorks(ctx)) { Partial = !complete };
+        return new JobOutcome(complete, canceled, false, journal, changed, stop, NotUndoable: !complete && !KernelOperation.UndoWorks(ctx))
+            { Partial = !complete, RefusedSome = refusedSome };
     }
 
     /// <summary>s8-1218: engine blocks in one 32-cell game chunk (64 for 8-cell blocks): what

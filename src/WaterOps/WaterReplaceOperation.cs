@@ -139,7 +139,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         using var restoreOnCancel = ctx.Cancel.Register(() => cut.RestoreNow(ctx, group.Options));
         WaterOperation.Pass pass = default;
         string failure = "";
-        bool canceled = false, restored = true, cutting = false, cutFault = false;
+        bool canceled = false, restored = true, cutting = false, cutFault = false, refusedSome = false;
         long journal;
         try
         {
@@ -149,7 +149,9 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 transaction: group, onWritten: cut.Add);
             cutting = false;
             canceled = ctx.Cancel.IsCancellationRequested;
-            if (!done.Succeeded || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
+            // Ground the world keeps (a protected area) stays dry; the rest is cut and poured.
+            refusedSome = done.RefusedSome;
+            if (!done.Succeeded && !refusedSome || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
             if (!canceled && failure.Length == 0 && ColumnLimit(ctx, cut.Columns) is { } limit) failure = limit.Text;
             if (!canceled && failure.Length == 0 && cut.Count > 0)
             {
@@ -178,19 +180,23 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         {
             services.Log($"Kiln Shaper water.replace: {e.Message}");
             failure = ShaperLocale.In(ctx.Language, "water.replace.couldnt_finish");
-            // Only a cell writer's fault can hide unobserved partial native writes. A failed water Begin (or planning
+            // Only a cell writer's fault can leave partial native writes nobody saw. A failed water Begin (or planning
             // the pour) has a fully observed cut, which can be restored even when undo history is disabled.
             cutFault = cutting;
         }
         finally
         {
-            // Kiln can throw after a native writer committed only some blocks. Those cells are in its transaction's
-            // journal, but the successful-write observer never saw them. Before water starts, reverse that whole entry.
+            // Kiln can throw after a native writer committed only some blocks. Its transaction's journal knows every one of
+            // those cells, the observer only the ones that could be read again. Before water starts, reverse that whole
+            // entry (with undo off Kiln would drop it at the commit: it stays until it is put back, as in CellIo.WriteAsync).
             if (cutFault)
             {
+                var kept = services.Settings;
+                if (undoOff) ctx.World.ConfigureHistory(ctx.Edit.Owner, 1, kept.HistoryCells);
                 journal = group.Commit();
                 try { restored = journal == 0 || await ctx.World.UndoEntry(journal) is { Complete: true }; }
                 catch (Exception e) when (e is not OutOfMemoryException) { restored = false; }
+                if (undoOff) ctx.World.ConfigureHistory(ctx.Edit.Owner, kept.HistoryEntries, kept.HistoryCells);
             }
             else
             {
@@ -211,7 +217,8 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         }
         if (cut.Count == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(lang, "water.replace.changed_meantime"));
         return OperationOutcome.Done(ShaperLocale.In(lang, "water.replace.done", cut.Count, material, WaterWords.Volume(lang, pass.Added), back)
-            + (ctx.Edit.Temporary ? " " + ShaperLocale.In(lang, "water.temporary") : ""),
+            + (ctx.Edit.Temporary ? " " + ShaperLocale.In(lang, "water.temporary") : "")
+            + (refusedSome ? " " + ShaperLocale.In(lang, "ops.cells.refused_part") : ""),
             cut.Count, journal, new ShaperArgs().Set("cells", cut.Count).Set("water", Math.Round(pass.Added, 2)).Set("columns", cut.Columns));
     }
 
