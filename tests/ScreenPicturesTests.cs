@@ -38,12 +38,14 @@ public sealed class ScreenPicturesTests
         var size = (Var("SHAPER_SCREEN_SIZE") ?? "1920x1080").Split('x').Select(int.Parse).ToArray();
         float text = float.Parse(Var("SHAPER_SCREEN_TEXT") ?? "100", System.Globalization.CultureInfo.InvariantCulture) / 100;
         var only = Var("SHAPER_SCREEN_SCENES")?.Split(',');
+        // Every scene in Korean, at both sizes. The English run keeps its own few Korean scenes.
+        bool korean = Var("SHAPER_SCREEN_LANGUAGE") == "ko";
         // The gallery is on the web: nothing here may reach it.
         HttpClient.DefaultProxy = new WebProxy("http://127.0.0.1:9");
         ScreenLibrary.Open(library, size[0], size[1]);
         ScreenLibrary.UiType("PlayerLook").GetField("PathOverride", ScreenLibrary.Any)!.SetValue(null, Look(output, text));
-        using var stage = new ScreenStage(output, size[1] == 1080 && text == 1 ? "" : $"-{size[1]}p-{text * 100:0}");
-        foreach (var (name, scene) in Scenes(starredOnly: size[1] != 1080))
+        using var stage = new ScreenStage(output, (size[1] == 1080 && text == 1 ? "" : $"-{size[1]}p-{text * 100:0}") + (korean ? "-ko" : ""), korean);
+        foreach (var (name, scene) in Scenes(starredOnly: size[1] != 1080 && !korean).Where(s => !korean || !s.Name.EndsWith("-korean", StringComparison.Ordinal) && !s.Name.StartsWith("99", StringComparison.Ordinal)))
             if (only is null || only.Any(o => name.StartsWith(o, StringComparison.Ordinal))) stage.Play(name, scene);
         stage.Finish();
         Assert.Empty(stage.Broken);
@@ -96,7 +98,7 @@ public sealed class ScreenPicturesTests
             ("20-settings", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); }),
             ("21-refusal", false, s => { s.Altar(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(600); s.Build(); }),
             ("21b-refusal-no-card", true, s => { s.Altar(); s.ModeOn(); s.Calm(); s.Pick("shapes", "shapes.sphere"); s.LookAt(new(.5f, 20, 12.5f)); s.Run(600); s.Click(ShaperInput.Left); s.Run(600); s.Click(ShaperInput.Left); }),
-            ("20b-settings-kept", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); s.Set("settingsPage", 2); s.Refuse("release", RefusalCode.Protected, "The zone \"Town\" is protected. To change it, add -p to the command."); s.Do(p => p.PreviewRelease(2)); }),
+            ("20b-settings-kept", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); s.Set("settingsPage", 2); s.Refuse("release", RefusalCode.Protected, MadeUp.Text("errors.protected.in_the_way_admin_typed", MadeUp.Text("errors.protected.zone", "Town"))); s.Do(p => p.PreviewRelease(2)); }),
             ("20c-settings-saving", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); s.Set("settingsPage", 1); }),
             ("22-chests", true, s => { s.ModeOn(); s.Calm(); s.Open("chests"); }),
             ("22b-chests-loot", true, s => { s.ModeOn(); s.Calm(); s.Open("chests"); s.Run(300); s.SetTab(ShaperTabs.Chests, "page", 1); }),
@@ -149,6 +151,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     private readonly KilnHarness kiln;
     private readonly ModHandle mod;
     private readonly string output, suffix, home;
+    private readonly bool allKorean;
     private readonly ModConfig<ShaperClientSettings> config;
     private readonly StringBuilder log = new();
     private readonly object budgets;
@@ -164,9 +167,9 @@ internal sealed unsafe class ScreenStage : IDisposable
     public ShaperPanel Panel { get; private set; } = null!;
     public ScreenInput Input => input!;
 
-    public ScreenStage(string output, string suffix)
+    public ScreenStage(string output, string suffix, bool allKorean)
     {
-        (this.output, this.suffix) = (output, suffix);
+        (this.output, this.suffix, this.allKorean) = (output, suffix, allKorean);
         kiln = new KilnHarness(new KilnHarnessOptions { CallTimeout = TimeSpan.FromMinutes(10), TestTimeout = TimeSpan.FromMinutes(30), ThrowOnModFault = false, FaultLimit = 1_000_000 });
         mod = kiln.Load<PictureMod>(new ModManifest("kiln-shaper") { Name = "Kiln Shaper", Version = "1.7.2" });
         kiln.Step();
@@ -197,6 +200,7 @@ internal sealed unsafe class ScreenStage : IDisposable
         log.AppendLine($"== {name}{suffix}");
         try
         {
+            if (allKorean) Korean();
             On(Begin);
             Run(300);
             Settle();
@@ -219,7 +223,7 @@ internal sealed unsafe class ScreenStage : IDisposable
         server = new ScreenServer { Script = MadeUp.Answer };
         for (int z = 0; z < 70; z++) for (int x = -40; x < 50; x++) for (int y = 34; y < 40; y++)
             server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(3 | 0xFF00));
-        server.World.HistoryList.Add(new(1, "Fill", 640, DateTimeOffset.UtcNow));
+        server.World.HistoryList.Add(new(1, MadeUp.Text("ops.set.name"), 640, DateTimeOffset.UtcNow));
         server.Locator.Positions[ScreenServer.Me.Value] = new(Eye.X, Ground, Eye.Z + 3);
         server.Locator.Aims[ScreenServer.Me.Value] = Vector3.Normalize(Rest - Eye);
         typeof(ShaperToastSlot).GetFields(ScreenLibrary.Any).FirstOrDefault(f => f.FieldType == typeof(string))?.SetValue(ShaperToasts.Slot, null);
@@ -229,7 +233,7 @@ internal sealed unsafe class ScreenStage : IDisposable
         {
             BeginSession = o => input = new ScreenInput(o),
             TickPost = a => a(),
-            GameLanguage = () => "en-us",
+            GameLanguage = () => MadeUp.Language,
             WarnLine = l => log.AppendLine("  warn " + l),
         };
         client.TargetSource = new CrosshairTargetSource(() => aim);
@@ -244,6 +248,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     {
         korean?.Dispose();
         korean = null;
+        MadeUp.Language = "en-us";
         frames?.Dispose();
         gallery?.Dispose();
         client?.Dispose();
@@ -386,9 +391,11 @@ internal sealed unsafe class ScreenStage : IDisposable
         card.MoveTo((1 - width / ScreenLibrary.Width) / 2, (1 - height / ScreenLibrary.Height) / 2, 0, 0);
     });
 
-    /// <summary>The panel's words in Korean. The stand-in font has no Korean letters: a picture shows boxes about as wide.</summary>
+    /// <summary>The panel's words in Korean, and the server's to this player. Their letters: tests/screens/korean_letters.py.</summary>
     public void Korean()
     {
+        if (korean is not null) return;
+        MadeUp.Language = "ko-kr";
         korean = ShaperLocale.Install(new KoreanTexts());
         if (On(() => ShaperLocale.Get("panel.footer.undo")) == ShaperLocale.In("en-us", "panel.footer.undo")) Broken.Add("the panel is not in Korean");
     }
@@ -526,7 +533,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     public void PropInHand() => On(() =>
     {
         var model = KilnShaper.Props.PropsClientModels.For(client!);
-        model.Tool = model.Tool with { Template = new(PropsCatalogueTests.ChairId, "Prop_Chair", "Medieval wooden chair", "Furniture", 123) };
+        model.Tool = model.Tool with { Template = new(PropsCatalogueTests.ChairId, "Prop_Chair", MadeUp.Name("Medieval wooden chair"), MadeUp.Name("Furniture"), 123) };
     });
 
     /// <summary>A click on a card's tile: the tool, and the card stays.</summary>
@@ -550,15 +557,15 @@ internal sealed unsafe class ScreenStage : IDisposable
             if (x is -2 or 7 || z is 23 or 28) server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(130 | 0xFF00));
     }
 
-    public void Altar() => server.Guard.Protected.Add((new CellBox(1, 41, 25, 1, 1, 1), new GuardedObject(new EntityId(900), "Flame Altar", new WorldPosition(.5, 20.5, 12.5))));
+    public void Altar() => server.Guard.Protected.Add((new CellBox(1, 41, 25, 1, 1, 1), new GuardedObject(new EntityId(900), MadeUp.Text("errors.protected.flame_altar"), new WorldPosition(.5, 20.5, 12.5))));
 
     public void Edits()
     {
         var now = DateTimeOffset.UtcNow;
         server.World.HistoryList.Clear();
-        (string Name, long Cells, int Minutes)[] edits = [("Fill", 5_460, 1), ("Ball", 4_189, 3), ("Walls", 1_312, 6), ("Raise", 268, 9), ("Paste", 12_800, 15),
-            ("Smooth", 911, 22), ("Clear", 2_048, 41), ("Fill", 96, 64)];
-        for (int i = 0; i < edits.Length; i++) server.World.HistoryList.Add(new(1008 - i, edits[i].Name, edits[i].Cells, now.AddMinutes(-edits[i].Minutes)));
+        (string Name, long Cells, int Minutes)[] edits = [("ops.set.name", 5_460, 1), ("ops.sphere.name", 4_189, 3), ("ops.walls.name", 1_312, 6), ("ops.brush.label.add", 268, 9), ("ops.paste.name", 12_800, 15),
+            ("ops.brush.label.smooth", 911, 22), ("ops.excavate.name", 2_048, 41), ("ops.set.name", 96, 64)];
+        for (int i = 0; i < edits.Length; i++) server.World.HistoryList.Add(new(1008 - i, MadeUp.Text(edits[i].Name), edits[i].Cells, now.AddMinutes(-edits[i].Minutes)));
     }
 
     public void SaveBlueprints()
@@ -613,6 +620,11 @@ internal sealed unsafe class ScreenStage : IDisposable
 /// <summary>What only the game knows, made up: materials, props and a flat picture for each.</summary>
 internal static class MadeUp
 {
+    /// <summary>The language this player's client says, and the answers come in.</summary>
+    public static string Language { get; set; } = "en-us";
+    public static string Text(string key, params object?[] args) => ShaperLocale.In(Language, key, args);
+    public static string Name(string english) => Language == "en-us" ? english : KoreanNames.Of(english);
+
     private static readonly (byte Id, string Name, byte R, byte G, byte B)[] Materials =
     [
         (3, "Stone", 128, 130, 134), (4, "Dirt", 112, 82, 56), (5, "Desert Sand", 206, 176, 118), (6, "Snow", 226, 234, 240), (7, "Clay", 164, 98, 70),
@@ -637,30 +649,30 @@ internal static class MadeUp
         switch (r.Op)
         {
             case "panel.catalog":
-                var rows = Materials.Select(m => new MaterialChoice(m.Id, m.Name, m.Id < 128 ? "Ground" : "Blocks", new ItemId(5000u + m.Id), new Color(m.R, m.G, m.B))).ToArray();
+                var rows = Materials.Select(m => new MaterialChoice(m.Id, Name(m.Name), m.Id < 128 ? "Ground" : "Blocks", new ItemId(5000u + m.Id), new Color(m.R, m.G, m.B))).ToArray();
                 return Ok(r, "Materials ready.", MaterialCatalogue.Page(rows, r.Args.GetInt("offset"), .5, default, 0));
             case "props-list":
                 string kind = r.Args.Get("category") ?? "All", search = r.Args.GetString("search");
-                var props = PropNames.Select((n, i) => new PropTemplate(new Guid(i + 1, 1, 1, new byte[8]), n.Replace(" ", ""), n, Kinds[i % Kinds.Length], 6000u + (uint)i))
+                var props = PropNames.Select((n, i) => new PropTemplate(new Guid(i + 1, 1, 1, new byte[8]), n.Replace(" ", ""), Name(n), Name(Kinds[i % Kinds.Length]), 6000u + (uint)i))
                     .Where(p => (kind == "All" || p.Category == kind) && p.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
                 int offset = Math.Clamp(r.Args.GetInt("offset"), 0, props.Length);
                 var page = props.Skip(offset).Take(PropChoiceWire.PageSize).ToArray();
                 var data = new ShaperArgs().Set("kind", r.Op).Set("offset", offset).Set("next", offset + page.Length < props.Length ? offset + page.Length : -1).Set("total", props.Length)
-                    .Set("categories", JsonSerializer.Serialize(Kinds)).Set("cellSize", .5).Set("originX", 0d).Set("originY", 0d).Set("originZ", 0d);
+                    .Set("categories", JsonSerializer.Serialize(Kinds.Select(Name))).Set("cellSize", .5).Set("originX", 0d).Set("originY", 0d).Set("originZ", 0d);
                 for (int i = 0; i < page.Length; i++) data.Set("p" + i, PropChoiceWire.Encode(page[i]));
-                return Ok(r, ShaperLocale.In("en-us", "props.list_ready"), data);
+                return Ok(r, Text("props.list_ready"), data);
             case "chest-catalog":
                 string of = r.Args.GetString("kind", "looks"), term = r.Args.GetString("search");
                 var choices = of switch
                 {
-                    "looks" => ChestLooks.Select((n, i) => new ChestPickerRow("look" + i, n, 6100u + (uint)i)),
-                    "loot" => ChestLoot.Select((n, i) => new ChestPickerRow("loot" + i, n, 5200u + (uint)i)),
-                    _ => PropNames.Select((n, i) => new ChestPickerRow((5300 + i).ToString(System.Globalization.CultureInfo.InvariantCulture), n, 5300u + (uint)i)),
+                    "looks" => ChestLooks.Select((n, i) => new ChestPickerRow("look" + i, Name(n), 6100u + (uint)i)),
+                    "loot" => ChestLoot.Select((n, i) => new ChestPickerRow("loot" + i, Name(n), 5200u + (uint)i)),
+                    _ => PropNames.Select((n, i) => new ChestPickerRow((5300 + i).ToString(System.Globalization.CultureInfo.InvariantCulture), Name(n), 5300u + (uint)i)),
                 };
-                return Paged(r, ChestWire.Page(choices.Where(c => c.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)), r.Args, ShaperLocale.In("en-us", "chests.choices_refreshed")));
+                return Paged(r, ChestWire.Page(choices.Where(c => c.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)), r.Args, Text("chests.choices_refreshed")));
             case "chest-list":
-                return Paged(r, ChestWire.Page(ChestLooks.Take(5).Select((n, i) => new ChestListRow(700u + (uint)i, n, 4 + i * 9, 20, 12 - i * 6, true, i == 1, i)), r.Args, ShaperLocale.In("en-us", "chests.list_refreshed")));
-            case "zone.list": return Ok(r, ShaperLocale.In("en-us", "zones.list.done", ""), ZonesCatalog.Build(Zones, r.Args.GetInt("page")));
+                return Paged(r, ChestWire.Page(ChestLooks.Take(5).Select((n, i) => new ChestListRow(700u + (uint)i, Name(n), 4 + i * 9, 20, 12 - i * 6, true, i == 1, i)), r.Args, Text("chests.list_refreshed")));
+            case "zone.list": return Ok(r, Text("zones.list.done", ""), ZonesCatalog.Build(Zones, r.Args.GetInt("page")));
             case "kept":
                 var kept = new ShaperArgs().Set("offset", 0).Set("next", -1).Set("count", 3).Set("total", 3).Set("visible", 3);
                 string[] boxes = ["-8,40,60,12,6,10", "40,40,20,20,8,20", "-60,38,-30,9,9,9"];

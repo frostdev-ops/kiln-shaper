@@ -233,6 +233,10 @@ internal static class PanelLayout
     internal static float Under(float centre, float width, float left, float right) =>
         Math.Clamp(centre - width / 2, left, Math.Max(left, right - width));
 
+    /// <summary>The text size at which words <paramref name="width"/> wide at <paramref name="size"/> fit in
+    /// <paramref name="room"/>: their own size, or a smaller one.</summary>
+    internal static float SizeInside(float width, float room, float size) => width <= room || width <= 0 ? size : size * Math.Max(0, room) / width;
+
     /// <summary>The card header's key line takes its short form: the title doesn't fit in <paramref name="room"/> beside the
     /// long one.</summary>
     internal static bool ShortKeyLine(float room, float title, float longKey) => title > room - longKey;

@@ -15,6 +15,8 @@ SCENES = {
 }
 TRUTH = "Real drawing code (Shaper b0f4a19, Kiln 33.7). Not the game's: font (free, narrowed to its widths), art, item pictures, landscape; no game HUD."
 
+KOREAN = "Korean letters: Noto at its own width; the game's Korean font may be wider or narrower."
+
 def font(size, bold=False):
     for name in (("DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf") if bold else ("DejaVuSans.ttf", "LiberationSans-Regular.ttf")):
         for folder in (os.environ.get("SHAPER_SCREEN_FONTS"), None):
@@ -26,11 +28,12 @@ out = pathlib.Path(sys.argv[1])
 for raw in sorted((out / "raw").glob("now-*.png")):
     number = raw.stem.split("-")[1]
     screen = Image.open(raw).convert("RGB")
-    size = f"{screen.width}×{screen.height}, text {'140' if raw.stem.endswith('140') else '100'} %"
+    korean = raw.stem.endswith("-ko")
+    size = f"{screen.width}×{screen.height}, text {'140' if raw.stem.removesuffix('-ko').endswith('140') else '100'} %{', Korean' if korean else ''}"
     strip = 58
     done = Image.new("RGB", (screen.width, screen.height + strip), (250, 250, 248))
     done.paste(screen, (0, 0))
     d = ImageDraw.Draw(done)
     d.text((14, screen.height + 8), f"{number}  {SCENES.get(number, raw.stem)}  ({size})", font=font(18, True), fill=(20, 20, 24))
-    d.text((14, screen.height + 34), TRUTH, font=font(14), fill=(70, 70, 78))
+    d.text((14, screen.height + 34), KOREAN + " No game HUD, art and item pictures aren't the game's." if korean else TRUTH, font=font(14), fill=(70, 70, 78))
     done.save(out / raw.name, optimize=True)

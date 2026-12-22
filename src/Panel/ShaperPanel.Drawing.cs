@@ -555,7 +555,10 @@ public sealed partial class ShaperPanel
                         float x = tile.X, y = tile.Y;
                         var t = FeelDraw.Tile(k, "##material.air", x, y, x + side, y + side, air, now: now);
                         if (AirPicture() is { } empty) PanelLayout.Picture(ui, k, empty, t.X0 + t.Width * .2f, t.Y0 + t.Height * .06f, t.Width * .6f);
-                        k.Text(t.X0 + t.Width / 2, t.Y1 - k.U(6.4f) - k.LineHeight(GameTextStyle.UiControl, Sz(k, 13)), ShaperLocale.Get("panel.picker.air_tile"), GameTextStyle.UiControl, Sz(k, 13), t.Cream ? UiToken.FocusInk : null, TextAlign.Center);
+                        // the words stand inside their tile: ones too long for it (Korean at 140 %) get smaller, never over the tiles beside it
+                        string words = ShaperLocale.Get("panel.picker.air_tile");
+                        float size = PanelLayout.SizeInside(k.Measure(words, GameTextStyle.UiControl, Sz(k, 13)).Width, t.Width - k.U(6), Sz(k, 13));
+                        k.Text(t.X0 + t.Width / 2, t.Y1 - k.U(6.4f) - k.LineHeight(GameTextStyle.UiControl, size), words, GameTextStyle.UiControl, size, t.Cream ? UiToken.FocusInk : null, TextAlign.Center);
                         FeelDraw.TileFront(k, t);
                         hoveredAir = Pointed(k, t.Item);
                         if (hoveredAir) k.Tip(x, y - k.U(24), PickerTileTip(null, false, true, names), grid.ScreenX + grid.AvailWidth);
