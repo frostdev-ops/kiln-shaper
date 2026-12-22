@@ -54,11 +54,14 @@ public sealed class KeptAreas(Func<IReadOnlyList<KeptChunk>?>? kiln = null, Func
     }
 
     /// <summary>Marks the chunks of a kept edit of <paramref name="box"/> by <paramref name="owner"/> (a SteamID64, 0 when
-    /// unknown); chunks wholly inside one of <paramref name="baseAreas"/> are left out, and with <paramref name="reach"/> those
-    /// a shaped edit doesn't reach. Returns the chunks added.</summary>
+    /// unknown). Returns the chunks added.
+    /// <para>With <paramref name="baseAreas"/> the box is a guess: the edit's whole area, not a write Kiln told of
+    /// (<see cref="RequestPipeline.Wrote"/>). It counts only while Kiln can't list its chunks, else ground the edit never
+    /// changed would become this player's. Chunks wholly inside one of the bases are left out, and with
+    /// <paramref name="reach"/> those a shaped edit doesn't reach.</para></summary>
     public int Record(CellBox box, ulong owner, IReadOnlyList<CellBox>? baseAreas = null, FootprintReach? reach = null)
     {
-        if (box.IsEmpty) return 0;
+        if (box.IsEmpty || baseAreas is not null && KilnTells()) return 0;
         int added = 0;
         bool changed = false;
         foreach (var c in ChunksOf(box))
@@ -81,6 +84,12 @@ public sealed class KeptAreas(Func<IReadOnlyList<KeptChunk>?>? kiln = null, Func
     {
         ReadKiln();
         return areas ??= Group();
+    }
+
+    private bool KilnTells()
+    {
+        ReadKiln();
+        return kept is not null;
     }
 
     private void ReadKiln()

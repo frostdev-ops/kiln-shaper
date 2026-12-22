@@ -173,6 +173,19 @@ public sealed class KeptChunkTests
     }
 
     [Fact]
+    public void An_edit_kiln_kept_nothing_of_makes_nobody_an_owner()
+    {
+        // Bo's ground; Ada's edit covers it and changes something there that the save doesn't keep (water, say).
+        world.Kept!.Add(new KeptChunk(3, 0, 0, false));
+        var pipe = Pipe();
+        pipe.Services.Kept.Record(Chunk(3, 0), Bo);
+        registry.Register(new TestOp("fill", Fill) { Body = _ => Task.FromResult(OperationOutcome.Done("ok", 100)) });
+        pipe.StateOf(AdaId).SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 320, 4, 320)));
+        Assert.True(Run(pipe, "fill").Ok);
+        Assert.Equal([Bo], Assert.Single(pipe.Services.Kept.Areas()).Owners);
+    }
+
+    [Fact]
     public void An_edit_that_stopped_partway_is_recorded_without_kilns_word_too()
     {
         world.Kept = null;
