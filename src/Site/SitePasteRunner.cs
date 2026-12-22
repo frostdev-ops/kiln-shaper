@@ -760,9 +760,10 @@ internal static class SitePasteRunner
                     : Denied(OperationTraits.Edits | OperationTraits.Destructive);
             if (denied is null && !ctx.Edit.IncludeProtected)
             {
-                var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language, bodies?.Known(plan));
+                var measured = bodies?.Known(plan);
+                var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language, measured);
                 diag.GuardedObjects.AddRange(guarded);
-                if (guarded.Count > 0) denied = Denied(OperationTraits.Edits | OperationTraits.Destructive);
+                if (guarded.Count > 0) denied = Denied(OperationTraits.Edits | OperationTraits.Destructive, measured);
             }
             if (denied is not null)
             {
@@ -771,8 +772,8 @@ internal static class SitePasteRunner
             }
         }
 
-        OperationOutcome? Denied(OperationTraits kind) =>
-            ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count), kind, ctx.Request.Flags);
+        OperationOutcome? Denied(OperationTraits kind, IReadOnlyList<Kiln.PropGeometry>? measured = null) =>
+            ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count) { Bodies = measured }, kind, ctx.Request.Flags);
 
         bool allowLoot = ctx.Services?.Settings.AllowPastedChestLoot == true;
         foreach (var sp in plan.Props)

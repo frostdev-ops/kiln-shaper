@@ -367,7 +367,7 @@ public sealed class RequestPipeline
         {
             // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
             bool dab = (traits & OperationTraits.Brush) != 0;
-            var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
+            var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language, footprint.Bodies);
             var prot = found.Where(p => p.Entity.IsNone ||
                 footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity))
                 .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();

@@ -53,6 +53,10 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
     /// none, or they are covered with the area's cells.</summary>
     public IReadOnlyList<ObjectPlace>? Objects { get; init; }
 
+    /// <summary>The objects around the box with their bodies, when the operation has measured them already (a Site fit preview):
+    /// the check for protected objects doesn't measure them again. Null: it does.</summary>
+    public IReadOnlyList<Kiln.PropGeometry>? Bodies { get; init; }
+
     /// <summary>No world change.</summary>
     public static OperationFootprint None => new(null, 0);
 
