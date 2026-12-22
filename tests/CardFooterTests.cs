@@ -597,6 +597,23 @@ public sealed class CardFooterTests : IDisposable
     }
 
     [Fact]
+    public void The_body_and_the_footer_fill_the_card_exactly()
+    {
+        // ImGui puts one spacing between the two regions and none after the last, so nothing may follow them in the window: every
+        // card scrolled by one more spacing because an empty item did
+        foreach (float scale in new[] { 2 / 3f, 1f, 1.5f })
+            foreach (bool compact in new[] { false, true })
+                foreach (string message in new[] { "Ready", Protected("en", true, true) })
+                {
+                    float area = CardAreaUnits(true, 1.4f) * scale, gap = 8 * scale;
+                    var l = CardFooterLayout.Build(Input(NarrowCardUnits, scale, 1.4f, compact, message, room: PanelLayout.FooterRoom(area, gap, scale)), new Font(scale, 1.4f));
+                    var rooms = PanelLayout.CardRooms(area, l, gap, scale, compact);
+                    Assert.Equal(area, rooms.Body + gap + rooms.Footer, 2);
+                    Assert.True(l.FitsIn(rooms.Footer));
+                }
+    }
+
+    [Fact]
     public void The_card_gives_a_long_message_room_from_the_body_and_a_usual_one_takes_none()
     {
         foreach (bool compact in new[] { false, true })

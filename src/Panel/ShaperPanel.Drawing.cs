@@ -121,8 +121,9 @@ public sealed partial class ShaperPanel
                 DrawBody(ui, kit);
                 Veil(ui, kit, BodyEntered(now), fromLeft: true);
             });
+            // The regions fill the card to its last pixel and are items themselves: another item after them would add ImGui's
+            // spacing, and the whole card would scroll by it.
             if (foot is not null) DrawFooterRegion(ui, k, foot, area.Width, rooms.Footer, now);
-            PanelLayout.End(ui);
         }
     }
 
