@@ -533,7 +533,7 @@ internal sealed unsafe class ScreenStage : IDisposable
     public void PropInHand() => On(() =>
     {
         var model = KilnShaper.Props.PropsClientModels.For(client!);
-        model.Tool = model.Tool with { Template = new(PropsCatalogueTests.ChairId, "Prop_Chair", "Medieval wooden chair", "Furniture", 123) };
+        model.Tool = model.Tool with { Template = new(PropsCatalogueTests.ChairId, "Prop_Chair", MadeUp.Name("Medieval wooden chair"), MadeUp.Name("Furniture"), 123) };
     });
 
     /// <summary>A click on a card's tile: the tool, and the card stays.</summary>
@@ -623,7 +623,7 @@ internal static class MadeUp
     /// <summary>The language this player's client says, and the answers come in.</summary>
     public static string Language { get; set; } = "en-us";
     public static string Text(string key, params object?[] args) => ShaperLocale.In(Language, key, args);
-    private static string Name(string english) => Language == "en-us" ? english : KoreanNames.Of(english);
+    public static string Name(string english) => Language == "en-us" ? english : KoreanNames.Of(english);
 
     private static readonly (byte Id, string Name, byte R, byte G, byte B)[] Materials =
     [

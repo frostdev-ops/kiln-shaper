@@ -14,7 +14,7 @@ internal static class KoreanNames
         ["Cobblestone Block"] = "조약돌 블록", ["Flintstone Block"] = "부싯돌 블록", ["Clay Brick Block"] = "점토 벽돌 블록",
         ["Plastered Wall Block"] = "회반죽 벽 블록", ["Thatched Roof Block"] = "초가지붕 블록", ["Fired Brick Block"] = "구운 벽돌 블록",
         ["Dark Tile Roof Block"] = "어두운 기와지붕 블록", ["Marble Block"] = "대리석 블록", ["Desert Stone Block"] = "사막 돌 블록",
-        ["Wooden Chair"] = "나무 의자", ["Wooden Table"] = "나무 탁자", ["Small Bookshelf"] = "작은 책장", ["Candle Holder"] = "촛대", ["Standing Torch"] = "세워 두는 횃불",
+        ["Wooden Chair"] = "나무 의자", ["Medieval wooden chair"] = "중세풍 나무 의자", ["Wooden Table"] = "나무 탁자", ["Small Bookshelf"] = "작은 책장", ["Candle Holder"] = "촛대", ["Standing Torch"] = "세워 두는 횃불",
         ["Rug with a Border"] = "테두리 있는 양탄자", ["Barrel"] = "나무통", ["Crate"] = "나무 상자", ["Tall Wardrobe"] = "높은 옷장", ["Fireplace"] = "벽난로",
         ["Hanging Lantern"] = "걸이형 등불", ["Flower Pot"] = "화분", ["Weapon Rack"] = "무기 거치대", ["Banner of the Flame"] = "불꽃의 깃발",
         ["Wall Shelf with Books"] = "책이 있는 벽 선반", ["Garden Bench"] = "정원 벤치", ["Stone Well"] = "돌 우물", ["Market Stall"] = "시장 가판대",
