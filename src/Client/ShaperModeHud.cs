@@ -12,6 +12,13 @@ public static class ShaperModeText
     public static string Badge(string? tool) =>
         ShaperLocale.Get("badge.mode", string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("badge.select") : tool.Trim());
 
+    /// <summary>What turns Shaper mode on and what leaves it, as the badge and the hint rows show it: the mode key, or the chat
+    /// commands when the player took its key away ("None to leave" said nothing).</summary>
+    public static (string Enter, string Leave) Keys(KeyChord key) =>
+        key.IsNone ? (EnterCommand, LeaveCommand) : (key.ToString(), key.ToString());
+    /// <summary>The commands that do what the mode key does.</summary>
+    public const string EnterCommand = "/sh wand mode", LeaveCommand = "/sh wand off";
+
     /// <summary>"T to leave", with the mode key as the player bound it.</summary>
     public static string Leave(string key) => (string.IsNullOrWhiteSpace(key) ? "T" : key) + " " + ShaperLocale.Get("badge.leave");
 }
@@ -70,8 +77,7 @@ internal readonly record struct BadgeLayout(HudRect Box, HudRect Icon, HudRect T
 /// the host tests.</summary>
 public static class ShaperModeHud
 {
-    private static readonly UiTextMotion badgeText = new(), toastText = new();
-    private static readonly UiTween badgeWidth = new(), toastWidth = new();
+    private static readonly UiTextBox badgeWords = new(), toastWords = new();
     /// <summary>In UI units from the top: the game's compass ends about here; the badge's top and height; the toast's. Heights
     /// and text sizes are at Text size 100 %: the text grows with Kiln's Text size and the badge and toast with it
     /// (<see cref="BadgeHeightAt"/>, <see cref="ToastHeightAt"/>).</summary>
@@ -174,10 +180,9 @@ public static class ShaperModeHud
         if (alpha <= .001f) return;
         string leave = ShaperLocale.Get("badge.leave");
         float ts = ShaperTextScale.Current, textSize = TextSize * ts, keySize = KeySize * ts;
-        var layers = badgeText.Sample(text, now);
-        // Store widths in UI units, so a resolution or UI-scale change does not distort an in-flight text transition.
-        badgeWidth.To(d.MeasureText(text, textSize * u).Width / u, now, ShaperUiMotion.TextMs);
-        var b = LayBadge(width, u, badgeWidth.At(now) * u, d.MeasureText(key, keySize * u).Width,
+        // Widths in UI units, so a resolution or UI-scale change does not distort an in-flight text transition.
+        var layers = badgeWords.Sample(text, d.MeasureText(text, textSize * u).Width / u, now, out float words);
+        var b = LayBadge(width, u, words * u, d.MeasureText(key, keySize * u).Width,
             d.MeasureText(leave, keySize * u).Width, ts);
         u = (b.Icon.Y1 - b.Icon.Y0) / 28;
         // A tool change brightens the ember line and the edge for a beat.
@@ -192,7 +197,7 @@ public static class ShaperModeHud
         {
             // The new tool's name slides in from the right; the old one slides out to the left.
             float slide = (layer.Text == text ? 1 - layer.Alpha : -(1 - layer.Alpha)) * Panel.RingLook.BadgeTextSlideUnits * u;
-            d.Text(b.Text.X0 + slide, (b.Text.Y0 + b.Text.Y1) / 2 + dy, FitText(d, layer.Text, textSize * u, b.Text.X1 - b.Text.X0),
+            d.Text(b.Text.X0 + slide, (b.Text.Y0 + b.Text.Y1) / 2 + dy, layer.Text,
                 Fade(Ink, alpha * layer.Alpha), textSize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
         }
         d.FillRect(b.Key.X0, b.Key.Y0 + dy, b.Key.X1, b.Key.Y1 + dy, Fade(Cream, alpha), 3 * u);
@@ -205,21 +210,17 @@ public static class ShaperModeHud
     {
         if (u <= 0 || !float.IsFinite(u) || alpha < 0) return;
         long now = Environment.TickCount64;
-        var layers = toastText.Sample(text, now);
-        float envelope = layers.Count > 1 ? 1 : alpha; // a replacement crossfades; it must not blank the previous message
         float ts = ShaperTextScale.Current, size = ToastSize * ts;
-        toastWidth.To(d.MeasureText(text, size * u).Width / u, now, ShaperUiMotion.TextMs);
-        var r = LayToast(width, u, toastWidth.At(now) * u, ts);
+        var layers = toastWords.Sample(text, d.MeasureText(text, size * u).Width / u, now, out float words);
+        float envelope = layers.Count > 1 ? 1 : alpha; // a replacement crossfades; it must not blank the previous message
+        var r = LayToast(width, u, words * u, ts);
         float lift = (1 - envelope) * 4 * u;
         d.FillRect(r.X0, r.Y0 - lift, r.X1, r.Y1 - lift, Fade(Slate, envelope), 3 * u);
         d.FillRect(r.X0, r.Y0 - lift, r.X0 + 3 * u, r.Y1 - lift, Fade(Ember, envelope));
         foreach (var layer in layers)
             d.Text((r.X0 + r.X1) / 2 + 1.5f * u, (r.Y0 + r.Y1) / 2 - lift,
-                FitText(d, layer.Text, size * u, r.X1 - r.X0 - 28 * u), Fade(Ink, envelope * layer.Alpha), size * u, TextAlign.Center, TextStyle.Shadow, middle: true);
+                layer.Text, Fade(Ink, envelope * layer.Alpha), size * u, TextAlign.Center, TextStyle.Shadow, middle: true);
     }
-
-    private static string FitText(RenderDraw draw, string text, float size, float width) =>
-        Panel.RingWords.Shorten(text, size, width, draw, static (d, t, s) => d.MeasureText(t, s).Width);
 
     private static Color Fade(Color c, float alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * alpha, 0, 255));
 

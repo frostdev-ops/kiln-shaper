@@ -66,6 +66,12 @@ public sealed class ModeToolPickingTests
         public ShaperPanel Panel { get; }
         public long Now = 1000;
         public bool MenuOpen;
+        /// <summary>The controller's buttons go here while Shaper listens to them; true: kept from the game.</summary>
+        public Func<KeyPress, bool>? Pads;
+        private sealed class PadLease(Rig rig, Func<KeyPress, bool> press) : IDisposable
+        {
+            public void Dispose() { if (rig.Pads == press) rig.Pads = null; }
+        }
         public void PanelKey(KeyPress key) => typeof(ShaperPanel).GetMethod("OnPanelKey", Private)!.Invoke(Panel, [key]);
         public string Badge => (string)typeof(ShaperClient).GetField("badgeTool", Private)!.GetValue(Client)!;
 
@@ -81,6 +87,7 @@ public sealed class ModeToolPickingTests
                     return input;
                 },
                 EvadeHoldAvailable = () => true,
+                ListenPads = press => { Pads = press; return new PadLease(this, press); },
                 Post = a => a(), Hints = Hints, Say = _ => { }, Alert = Assert.Fail,
                 TestFeatures = Features,
             };
@@ -220,6 +227,59 @@ public sealed class ModeToolPickingTests
         Assert.Equal(new[]{ new ToolInputWheel(1, false, KeyMods.Shift), new ToolInputWheel(1, false, KeyMods.Ctrl) }, commands);
         r.Input.Press(0x67); r.Input.Release(0x67);
         Assert.Equal("pos1", r.Transport.Sent[^1].Op);
+    });
+
+    [Fact]
+    public void A_shortcut_on_a_controller_button_works_in_Shaper_mode_and_the_game_keeps_the_other_buttons() => Run(r =>
+    {
+        static KeyPress Pad(string chord, bool down = true, bool captured = false) =>
+            new(KeyChord.Parse(chord).VirtualKey, 0, KeyChord.Parse(chord).Mods, down, false, false, captured);
+        r.Client.Shortcuts.Register();
+        r.Tick();
+        Assert.Null(r.Pads); // none bound: Shaper doesn't listen
+        Bind("primary", "Pad:A");
+        Assert.True(KeyBindings.Rebind("kiln-shaper.tool.undo", "Pad:LB+X"));
+        r.Tick();
+        var press = Assert.IsType<Func<KeyPress, bool>>(r.Pads);
+        Assert.DoesNotContain(r.Input.Options.Chords, k => k.IsPad); // Kiln's tool input takes keys and the mouse only
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Key == "Pad:A");
+
+        Assert.True(press(Pad("Pad:A")));
+        Assert.True(press(Pad("Pad:A", down: false)));
+        Assert.Equal("pos1", Assert.Single(r.Transport.Sent).Op);
+        Assert.True(press(Pad("Pad:LB+X")));
+        Assert.True(press(Pad("Pad:X", down: false))); // LB was let go first
+        Assert.Equal("undo", r.Transport.Sent[^1].Op);
+        Assert.Equal("Ctrl+Z", r.Client.Shortcuts.Current.Label("undo")); // its key works beside it
+
+        int sent = r.Transport.Sent.Count;
+        Assert.False(press(Pad("Pad:B")));
+        Assert.False(press(Pad("Pad:X")));
+        Assert.False(press(Pad("Pad:A", captured: true))); // Kiln's menu or a card has the controller
+        Assert.False(press(new KeyPress(0x41, 0, KeyMods.None, true, false, false, false))); // a keyboard key is the session's
+        Assert.Equal(sent, r.Transport.Sent.Count);
+        r.Client.SwitchMode(false);
+        Assert.Null(r.Pads);
+    });
+
+    [Fact]
+    public void The_ring_held_with_a_controller_button_gets_its_release_although_the_ring_has_the_controller_by_then() => Run(r =>
+    {
+        static KeyPress Pad(string chord, bool down, bool captured) => new(KeyChord.Parse(chord).VirtualKey, 0, KeyMods.None, down, false, false, captured);
+        r.Client.Shortcuts.Register();
+        Assert.True(KeyBindings.Rebind("kiln-shaper.tool.tools", "Pad:Y"));
+        r.Tick();
+        var press = r.Pads!;
+        Assert.True(press(Pad("Pad:Y", down: true, captured: false)));
+        Assert.True(r.Panel.PickerHeld);
+        r.Tick(); // the ring changes what Esc does: not while the button is down, or its release would reach nobody
+        Assert.Same(press, r.Pads);
+        Assert.False(press(Pad("Pad:Y", down: true, captured: true))); // the ring's own use of a button is not Shaper's shortcut
+        r.Now += 700;
+        r.Panel.PalettePointer(0, -180);
+        press(Pad("Pad:Y", down: false, captured: true));
+        Assert.False(r.Panel.PickerOpen);
+        Assert.Equal("fill", r.Panel.CurrentJob?.Id);
     });
 
     [Fact]
@@ -910,7 +970,10 @@ public sealed class ModeToolPickingTests
         var unbound = r.Client.Shortcuts.Current;
         Assert.Null(unbound.Hint(ShaperHint.Wheel("Size", "Shift")));
         Assert.Equal("", unbound.Card(1));
-        Assert.Equal("", unbound.CardKeys);
+        Assert.False(unbound.HasCardKeys);
+        Assert.Equal("(no key)", unbound.CardKeys); // the first-use note read "Keys  open tool cards"
+        // in a sentence ("{0} makes the change") the missing key is said, not a key called None
+        Assert.Equal(("(no key)", "(no key)", "(no key)"), (unbound.Label("confirm"), unbound.Label("back", "Esc"), unbound.Pair("grow", "shrink", "Shift + wheel")));
         Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
 
         var modeHints = ShaperHud.ModeRow(r.Client.Selection, false, true, true, new ShaperGrid(0.5, default), null, null,

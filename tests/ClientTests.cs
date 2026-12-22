@@ -188,16 +188,6 @@ public sealed class ClientTests
     }
 
     [Fact]
-    public void The_HUD_names_the_armed_tool_and_its_click()
-    {
-        var empty = new ShaperSelectionState(0, null, null, null, 0);
-        Assert.Contains("Left click: corner 1", ShaperHud.Line(empty, false, true, true, ShaperGrid.Default, null));
-        var line = ShaperHud.Line(empty, false, true, true, ShaperGrid.Default, null, "Brush: Add: add ground");
-        Assert.Contains("Brush: Add: add ground · Esc: put it away", line);
-        Assert.DoesNotContain("corner", line);
-    }
-
-    [Fact]
     public void Delete_cut_and_paste_stage_a_preview_while_undo_redo_and_copy_go_at_once()
     {
         var delete = ShaperHotkeys.Map(ShaperInput.Delete, KeyMods.None);
@@ -300,21 +290,6 @@ public sealed class ClientTests
         var hit = new WorldPosition(1.0, 2.49, 1.0); // just inside the top of cell y=4
         Assert.Equal(new CellPos(2, 4, 2), ShaperAim.HitCell(g, hit, Vector3.UnitY, faceSide: false));
         Assert.Equal(new CellPos(2, 5, 2), ShaperAim.HitCell(g, hit, Vector3.UnitY, faceSide: true));
-    }
-
-    [Fact]
-    public void The_hud_line_says_what_is_selected_and_what_the_next_click_does()
-    {
-        var g = ShaperGrid.Default;
-        var none = new ShaperSelectionState(0, null, null, null, 0);
-        Assert.Contains("nothing selected · Left click: corner 1", ShaperHud.Line(none, false, true, true, g, null));
-        var wire = new SelectionWire(SelectionShape.Cuboid, new CellBox(0, 0, 0, 4, 2, 6), 1, []);
-        var both = new ShaperSelectionState(3, wire, new CellPos(0, 0, 0), new CellPos(3, 1, 5), 48);
-        var line = ShaperHud.Line(both, true, true, true, g, 12);
-        Assert.Contains("Box 4 × 2 × 6 cells (2 × 1 × 3 m) · 48 cells", line);
-        Assert.Contains("aim 12 m", line);
-        Assert.EndsWith("Temporary", line);
-        Assert.Contains("waiting for the server", ShaperHud.Line(both, false, false, true, g, null));
     }
 
     [Fact]

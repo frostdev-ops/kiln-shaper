@@ -104,7 +104,7 @@ public sealed class ModeKeyGateTests
     }
 
     [Fact]
-    public void Pressing_T_while_holding_the_brush_does_not_enable_shaper_mode()
+    public void Pressing_T_while_holding_the_brush_enables_shaper_mode()
     {
         using var kiln = new KilnHarness();
         kiln.Run(() =>
@@ -119,11 +119,11 @@ public sealed class ModeKeyGateTests
             client.TickHands();
             client.TickMode();
 
-            Assert.False(modeKey.Consume);
+            Assert.True(modeKey.Consume);
             modeKey.OnPress!();
-            Assert.False(client.ModeOn);
-            Assert.Empty(sessions);
-            Assert.Equal([WandHint], alerts); // the brush is not the wand
+            Assert.True(client.ModeOn); // as the brush's own hint row says
+            Assert.Single(sessions);
+            Assert.Empty(alerts);
         });
     }
 

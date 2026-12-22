@@ -56,7 +56,7 @@ internal sealed class KilnToolInput : IToolInputSource
 
 /// <summary>The input a held Shaper item (the wand, the brush) takes from the game while it is in the hand and Shaper mode
 /// is off: a tool-input session, taken again soon after a game menu or Esc ends it, and a wheel listener. Holding the game's
-/// attack and aim is tried first, then the mouse buttons alone where Kiln can't. Client main thread.</summary>
+/// attack and aim is tried first each time, then the mouse buttons alone where Kiln can't. Client main thread.</summary>
 /// <param name="item">The item's name for the log ("Shaper Wand").</param>
 /// <param name="source">Kiln's tool input, or a test's.</param>
 /// <param name="options">The options, given whether to hold the game's actions.</param>
@@ -74,7 +74,6 @@ internal sealed class HeldInput(string item, IToolInputSource source, Func<bool,
     private IDisposable? listener;
     private long retryAt;
     private string? lastReason;
-    private bool holdActions = true;
 
     /// <summary>The input is taken now.</summary>
     public bool Active => session is { Active: true };
@@ -94,12 +93,10 @@ internal sealed class HeldInput(string item, IToolInputSource source, Func<bool,
             log($"Kiln Shaper: the {item} needs Kiln's tool input for clicks; it isn't available here.");
             return;
         }
-        var s = source.Begin(options(holdActions));
-        if (!s.Ok && holdActions)
-        {
-            holdActions = false; // Kiln can't hold the game's actions here: the mouse buttons alone
-            s = source.Begin(options(false));
-        }
+        // A refusal doesn't say whether it was the hold (this build can't) or the moment (a menu is up, another tool has the
+        // mouse), so nothing is remembered: the next take asks for the hold again.
+        var s = source.Begin(options(true));
+        if (!s.Ok) s = source.Begin(options(false));
         if (!s.Ok)
         {
             retryAt = clock() + RetryMs;

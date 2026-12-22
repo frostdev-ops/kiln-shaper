@@ -22,13 +22,23 @@ public sealed class BrushControllerTests : IDisposable
         public bool Disposed { get; private set; }
         public HashSet<uint> Down { get; } = [];
         public bool IsDown(uint key) => Down.Contains(key);
-        public void Dispose() { Disposed = true; Active = false; }
+        /// <summary>The options' own OnEnd: Kiln calls it for the tool's own Dispose too (<see cref="ToolInputEnd.Closed"/>).</summary>
+        public Action<ToolInputEnd>? OnEnd { get; init; }
+        public void Dispose()
+        {
+            bool was = Active;
+            Disposed = true;
+            Active = false;
+            if (was) OnEnd?.Invoke(ToolInputEnd.Closed);
+        }
     }
 
     internal sealed class FakeInputs : IToolInputSource
     {
         public bool Available { get; set; } = true;
         public bool Refuse { get; set; }
+        /// <summary>Like a build whose game input can't hold the game's actions: only that is refused.</summary>
+        public bool RefuseHolds { get; set; }
         public bool Exclusive { get; set; }
         public List<FakeSession> Sessions { get; } = [];
         public List<ToolInputOptions> Begun { get; } = [];
@@ -40,9 +50,10 @@ public sealed class BrushControllerTests : IDisposable
         {
             Begun.Add(options);
             if (Refuse) return new FakeSession { Ok = false, Reason = "a game screen is open", Active = false };
+            if (RefuseHolds && options.HoldActions.Count > 0) return new FakeSession { Ok = false, Reason = "the game's actions can't be held", Active = false };
             // Like Kiln: one tool holds the input at a time.
             if (Exclusive && Sessions.Any(x => x.Active)) return new FakeSession { Ok = false, Reason = "another tool has the mouse", Active = false };
-            Sessions.Add(Session = new FakeSession());
+            Sessions.Add(Session = new FakeSession { OnEnd = options.OnEnd });
             return Session;
         }
 
@@ -241,6 +252,106 @@ public sealed class BrushControllerTests : IDisposable
         now += 1;
         brush.Tick();
         Assert.True(brush.Active);
+    }
+
+    [Fact]
+    public void A_menu_that_refuses_the_input_once_does_not_cost_the_brush_its_hold_on_the_attack_and_dodge()
+    {
+        brush.Tick();
+        Assert.Contains(GameAction.Dodge, inputs.Begun[^1].HoldActions);
+        inputs.Session!.Active = false;
+        inputs.Begun[^1].OnEnd!(ToolInputEnd.GameMenu);
+        inputs.Refuse = true; // the menu is still up
+        brush.Tick();
+        inputs.Refuse = false;
+        now += HeldInput.RetryMs;
+        brush.Tick();
+        Assert.True(brush.Active);
+        Assert.Contains(GameAction.Dodge, inputs.Begun[^1].HoldActions);
+        Assert.Contains(GameAction.PrimaryAttack, inputs.Begun[^1].HoldActions);
+    }
+
+    [Fact]
+    public void Where_the_hold_is_refused_the_brush_works_without_it_and_a_passing_refusal_does_not_cost_it_the_hold_for_good()
+    {
+        inputs.RefuseHolds = true;
+        brush.Tick();
+        Assert.True(brush.Active);
+        Assert.Equal(2, inputs.Begun.Count);
+        inputs.Session!.Active = false;
+        inputs.Begun[^1].OnEnd!(ToolInputEnd.GameMenu);
+        now += HeldInput.RetryMs;
+        brush.Tick();
+        Assert.True(brush.Active);
+        Assert.Empty(inputs.Begun[^1].HoldActions);
+        // A menu that closed between the two tries looks just like a build without the hold: the next take asks again.
+        inputs.RefuseHolds = false;
+        inputs.Session!.Active = false;
+        inputs.Begun[^1].OnEnd!(ToolInputEnd.GameMenu);
+        now += HeldInput.RetryMs;
+        brush.Tick();
+        Assert.Contains(GameAction.PrimaryAttack, inputs.Begun[^1].HoldActions);
+    }
+
+    private BrushController WithSample(Action<Action> post, KeyChord back, KeyChord? sample = null, Action<bool, bool>? onSampleKey = null) =>
+        new(() => held, () => allowed, session, () => aim, new BrushPreset("flatten", 6, 0.5, "smooth"), said.Add, saved.Add, _ => { }, inputs, board,
+            post, () => now, sampleKey: () => sample ?? new KeyChord(ShaperInput.Middle, KeyMods.None), onSampleKey: onSampleKey,
+            backKey: () => (back, back.ToString()), onBack: name => said.Add("Back to " + name));
+
+    private static readonly TerrainSampleMatch Limestone = new(12, "Limestone", "Ground", default, new CellPos(4, 0, 0));
+    private static readonly KeyChord Esc = new(ShaperInput.Escape, KeyMods.None);
+
+    [Fact]
+    public void Taking_Esc_after_a_sample_does_not_strand_the_eyedropper_pressed_right_away()
+    {
+        // The brush takes its input anew to get Esc. Its own old input's end arrives a moment later, when the next press may
+        // be in already: that press must keep its release, or painting stays blocked.
+        var posted = new Queue<Action>();
+        void Drain() { while (posted.TryDequeue(out var a)) a(); }
+        var keys = new List<bool>();
+        using var b = WithSample(posted.Enqueue, Esc, onSampleKey: (down, _) => keys.Add(down));
+        b.Tick();
+        Assert.True(b.ApplySampledMaterial(Limestone).Applied);
+        b.Tick();
+        Assert.Contains(Esc, inputs.Begun[^1].Chords);
+        inputs.Key(ShaperInput.Middle, down: true);
+        inputs.Key(Q, down: true);
+        Drain();
+        Assert.True(inputs.Wheel(WandInput.WheelUp)); // Q still counts as held
+        inputs.Key(ShaperInput.Middle, down: false);
+        Drain();
+        Assert.Equal([true, false], keys);
+    }
+
+    [Fact]
+    public void A_click_that_aims_at_nothing_does_not_use_up_the_way_back()
+    {
+        using var b = WithSample(a => a(), Esc);
+        b.Tick();
+        b.ApplySampledMaterial(Limestone);
+        b.Tick();
+        aim = null;
+        inputs.Key(Left, down: true);
+        inputs.Key(Left, down: false);
+        b.Tick();
+        Assert.Contains(Esc, inputs.Begun[^1].Chords);
+        inputs.Key(ShaperInput.Escape, down: true);
+        Assert.Equal("flatten", b.Preset.Kind);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+Z", "MouseMiddle")] // undo's on the held brush
+    [InlineData("F6", "F6")]              // the eyedropper's
+    [InlineData("WheelUp", "MouseMiddle")]
+    [InlineData("Pad:B", "MouseMiddle")]
+    public void A_back_key_that_does_something_else_on_the_brush_is_not_promised(string back, string sample)
+    {
+        using var b = WithSample(a => a(), KeyChord.Parse(back), KeyChord.Parse(sample));
+        b.Tick();
+        var outcome = b.ApplySampledMaterial(Limestone);
+        b.Tick();
+        Assert.Equal("Now on Paint with Limestone.", outcome.Notice!.FeedbackText);
+        Assert.DoesNotContain(board.Top!.Hints, h => h.Label == ShaperLocale.Get("hints.escape.short.back"));
     }
 
     [Fact]

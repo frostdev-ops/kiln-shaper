@@ -238,6 +238,9 @@ public sealed class PanelFixTests
         Assert.Equal("Shaper mode · Select", ShaperModeText.Badge(null));
         Assert.Equal("Shaper mode · Fill & replace", ShaperModeText.Badge("Fill & replace"));
         Assert.Equal("T to leave", ShaperModeText.Leave("T"));
+        // with the mode key taken away, the badge and the hints name the commands instead of a key called "None"
+        Assert.Equal(("F6", "F6"), ShaperModeText.Keys(KeyChord.Parse("F6")));
+        Assert.Equal(("/sh wand mode", "/sh wand off"), ShaperModeText.Keys(KeyChord.None));
         Assert.Equal("Shaper mode on: clicks shape the world", ShaperModeText.On);
         Assert.Equal("Shaper mode off: clicks are the game's again", ShaperModeText.Off);
     }

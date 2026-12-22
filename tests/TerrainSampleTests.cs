@@ -1927,7 +1927,8 @@ public sealed class TerrainSampleTests
             Assert.Equal(holes.Matches(e).Select(m => m.Value).Order(), holes.Matches(k).Select(m => m.Value).Order());
         }
 
-        // The typed //brush has no ring of its own: its hint row says the mode key opens Shaper mode, where the ring is.
+        // The typed //brush has no ring of its own: its hint row says the mode key turns Shaper mode on, where the ring is
+        // (ModeKeyGateTests: with the brush in the hand too).
         var row = BrushInput.Hints(BrushPreset.Default, null, "T");
         Assert.Contains(row.Hints, h => h.Input == ShaperHintInput.Key && h.Key == "T" && h.Label == "Tool ring: Shaper mode");
         using (ShaperLocale.Scope(ko))
@@ -2017,5 +2018,20 @@ public sealed class TerrainSampleTests
         string ko = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "locales", "ko.json"));
         Assert.DoesNotContain("페인트", ko);
         Assert.DoesNotContain("재질", ko);
+    }
+
+    [Fact]
+    public void The_brush_s_click_hint_is_a_verb_not_the_Shapes_tool_s_name_or_Smooth_s()
+    {
+        // PLAY-6: Korean said "left click: 도형", the geometric shape the Shapes tool is named after.
+        string folder = Path.Combine(TuningTests.FindRoot(), "locales");
+        foreach (var locale in new[] { JsonLocale.FromFolder(folder), JsonLocale.FromFolder(folder, "ko-kr") })
+        {
+            foreach (string key in new[] { "hints.shape", "ops.held.brush.shape" })
+            {
+                Assert.NotEqual(locale.Text("tools.shapes.name", []), locale.Text(key, []));
+                Assert.NotEqual(locale.Text("ops.smooth.name", []), locale.Text(key, []));
+            }
+        }
     }
 }

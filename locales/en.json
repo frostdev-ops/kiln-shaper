@@ -98,7 +98,9 @@
     "card5": "Open tool card 5",
     "card6": "Open tool card 6",
     "card7": "Open tool card 7",
-    "card8": "Open tool card 8"
+    "card8": "Open tool card 8",
+    // stands in a sentence or on a button where the key's name goes, when the player took the action's key away
+    "no_key": "(no key)"
   },
   "wheel_keys": {
     "size": "Shift + wheel",
@@ -2327,8 +2329,8 @@
       "already_have": "You already have a Shaper Wand in your bag. Hold it to use Shaper.",
       "given": "A Shaper Wand is in your bag. Hold it: left click sets corner 1, right click corner 2, Shift and the mouse wheel grow or shrink the selection.",
       "mode_off": "Shaper mode is off.",
-      // T is a key on the keyboard: keep it
-      "mode_on": "Shaper mode is on. Left click sets corner 1, right click corner 2; press your Shaper key (T) to stop."
+      // T is a key on the keyboard, /sh wand off a chat command: keep both. The server can't know the player's own key
+      "mode_on": "Shaper mode is on. Left click sets corner 1, right click corner 2; press your Shaper key (T unless you changed it) or type /sh wand off to stop."
     },
     "water_fill": {
       "name": "Water",
@@ -2413,14 +2415,6 @@
       // {0} the tool's name
       "tool_nothing_yet": "{0}: nothing yet",
       "server_unreachable": "The server can't be reached.",
-      // the wand's line at the top of the screen (Shift is a key cap: keep it)
-      "wand_hud": {
-        // {0} the selection's size (ops.held.size_*)
-        "selected": "Shaper Wand · {0} · Left/right click: move a corner · Shift+wheel: grow or shrink",
-        "corner1_set": "Shaper Wand · one corner set · Right click: corner 2",
-        "corner2_set": "Shaper Wand · one corner set · Left click: corner 1",
-        "nothing": "Shaper Wand · nothing selected · Left click: corner 1 · Right click: corner 2"
-      },
       "brush": {
         "shape": "Shape",
         "size": "Size",

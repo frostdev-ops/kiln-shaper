@@ -83,7 +83,7 @@ internal sealed class ShaperShortcuts : IDisposable
     public void Refresh()
     {
         if (bindings.Count != Definitions.Length || current.Matches(bindings)) return;
-        current = new ShortcutMap(bindings.Select(b => b.Key).ToArray());
+        current = new ShortcutMap(bindings.Select(b => b.Key).ToArray(), bindings.Select(b => b.PadKey).ToArray());
     }
 }
 
@@ -96,15 +96,21 @@ internal sealed class ShortcutMap
     public static readonly ShortcutMap Default = new(Rows.Select(a => a.Original).ToArray());
 
     private readonly KeyChord[] keys;
-    public ShortcutMap(KeyChord[] keys) => this.keys = keys;
+    private readonly KeyChord[]? pads; // each action's controller button, beside its key
+    public ShortcutMap(KeyChord[] keys, KeyChord[]? pads = null) { this.keys = keys; this.pads = pads; }
     public KeyChord this[string action] => keys[Index[action]];
     public bool Changed(string action) => this[action] != Rows[Index[action]].Original;
+    /// <summary>The key's name for a sentence or a key cap. An action without a key says so: "None makes the change" read as
+    /// if a key had that name (a hint row leaves such an action out).</summary>
     public string Label(string action, string? unchanged = null) =>
-        Changed(action) ? this[action].ToString() : unchanged ?? Rows[Index[action]].Default;
+        this[action].IsNone ? NoKey : Changed(action) ? this[action].ToString() : unchanged ?? Rows[Index[action]].Default;
+    private static string NoKey => ShaperLocale.Get("shortcuts.no_key");
     public string Card(int n) => n is >= 1 and <= 8 && !this[Rows[Cards + n - 1].Id].IsNone
         ? Label(Rows[Cards + n - 1].Id) : "";
+    /// <summary>Whether any card still has a key.</summary>
+    public bool HasCardKeys => Enumerable.Range(1, 8).Any(n => Card(n).Length > 0);
     public string CardKeys => Enumerable.Range(1, 8).All(n => !Changed(Rows[Cards + n - 1].Id))
-        ? "1–8" : string.Join(" / ", Enumerable.Range(1, 8).Select(Card).Where(k => k.Length > 0));
+        ? "1–8" : HasCardKeys ? string.Join(" / ", Enumerable.Range(1, 8).Select(Card).Where(k => k.Length > 0)) : NoKey;
     public string Pair(string up, string down, string original)
     {
         if (!Changed(up) && !Changed(down)) return original;
@@ -112,7 +118,7 @@ internal sealed class ShortcutMap
         if (hasUp && hasDown) return $"{Label(up)} / {Label(down)}";
         if (hasUp) return Label(up);
         if (hasDown) return Label(down);
-        return "None";
+        return NoKey;
     }
 
     public ShaperHint? Hint(ShaperHint hint)
@@ -129,13 +135,13 @@ internal sealed class ShortcutMap
         };
         if (action == "size_pair")
         {
-            string text = Pair("grow", "shrink", ShaperLocale.Get("wheel_keys.size"));
-            return text == "None" ? null : ShaperHint.Press(text, hint.Label);
+            return this["grow"].IsNone && this["shrink"].IsNone ? null
+                : ShaperHint.Press(Pair("grow", "shrink", ShaperLocale.Get("wheel_keys.size")), hint.Label);
         }
         if (action == "strength_pair")
         {
-            string text = Pair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength"));
-            return text == "None" ? null : ShaperHint.Press(text, hint.Label);
+            return this["stronger"].IsNone && this["weaker"].IsNone ? null
+                : ShaperHint.Press(Pair("stronger", "weaker", ShaperLocale.Get("wheel_keys.strength")), hint.Label);
         }
         return action is not null && !this[action].IsNone ? ShaperHint.Press(Label(action), hint.Label) : hint;
     }
@@ -143,7 +149,7 @@ internal sealed class ShortcutMap
     public bool Matches(List<KeyBinding> bindings)
     {
         for (int i = 0; i < keys.Length; i++)
-            if (bindings[i].Key != keys[i]) return false;
+            if (bindings[i].Key != keys[i] || bindings[i].PadKey != (pads?[i] ?? KeyChord.None)) return false;
         return true;
     }
 
@@ -165,7 +171,7 @@ internal sealed class ShortcutMap
         return null;
     }
 
-    internal ModeKeys ForMode(bool escape, bool confirm, bool yieldPointer = false)
+    internal ModeKeys ForMode(bool escape, bool confirm, bool yieldPointer = false, Func<KeyChord, bool>? modeKey = null)
     {
         var actions = new Dictionary<KeyChord, KeyChord>();
         var plain = new HashSet<uint>();
@@ -175,7 +181,8 @@ internal sealed class ShortcutMap
             var action = Rows[i];
             if (action.Id == "confirm" && !confirm || action.Id == "back" && !escape) continue;
             var key = keys[i];
-            if (key.IsNone || key.VirtualKey > 0x103) continue; // ToolInput supports keyboard, mouse buttons and wheel.
+            var pad = pads?[i] ?? KeyChord.None;
+            if (key.IsNone && pad.IsNone) continue;
             var target = action.Id switch
             {
                 "primary" => new KeyChord(ShaperInput.Left, KeyMods.None),
@@ -185,6 +192,8 @@ internal sealed class ShortcutMap
                 _ => action.Original,
             };
             if (yieldPointer && target.VirtualKey is ShaperInput.Left or ShaperInput.Right) continue;
+            if (!pad.IsNone) actions.TryAdd(pad, target); // comes from its own listener (ModeKeys.Pad)
+            if (key.IsNone || key.VirtualKey > 0x103) continue; // ToolInput supports keyboard, mouse buttons and wheel.
             if (!actions.TryAdd(key, target) || key.VirtualKey >= 0x100) continue;
             // Leave the rest of a rebound key's modifier layers to the game. Legacy bare keys keep taking their
             // original modifiers, except when a player explicitly put another command on the same key.
@@ -197,19 +206,26 @@ internal sealed class ShortcutMap
         var mouseBack = new KeyChord(ShaperInput.MouseBack, KeyMods.None);
         if (escape && !Changed("back") && !Binds(mouseBack) && actions.TryAdd(mouseBack, Rows[Index["back"]].Original))
             chords.Add(mouseBack);
-        return new ModeKeys(this, actions, plain, chords);
+        return new ModeKeys(this, actions, plain, chords, modeKey);
     }
 }
 
 /// <summary>Translate physical inputs to the existing tool commands. A release belongs to the press even if
 /// its modifier has since been lifted, or the player picked a different binding while the key was down.</summary>
+/// <param name="map">The shortcuts these keys were made from.</param>
+/// <param name="actions">What each key does, as the key the tool commands know.</param>
+/// <param name="plain">Keys taken with any modifier.</param>
+/// <param name="chords">Keys taken with exactly these modifiers.</param>
+/// <param name="modeKey">Offered every new press first: true when it was the mode key, which then does nothing else.</param>
 internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> actions, HashSet<uint> plain,
-    HashSet<KeyChord> chords)
+    HashSet<KeyChord> chords, Func<KeyChord, bool>? modeKey = null)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, KeyChord> pressed = new();
     public ShortcutMap Map => map;
     public IReadOnlyCollection<uint> Keys => plain;
     public IReadOnlyCollection<KeyChord> Chords => chords;
+    /// <summary>Whether an action is on a controller button.</summary>
+    public bool HasPads { get; } = actions.Keys.Any(k => k.IsPad);
     public bool Holding => !pressed.IsEmpty;
     public bool Down(uint target)
     {
@@ -225,6 +241,7 @@ internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> a
         if (input.Down)
         {
             if (input.Repeat || input.Captured || input.TextInput) return;
+            if (modeKey?.Invoke(input.Chord) == true) return;
             if (!actions.TryGetValue(input.Chord, out target))
             {
                 if (!plain.Contains(input.Code)) return;
@@ -241,10 +258,20 @@ internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> a
         key(input with { VirtualKey = target.VirtualKey, ScanCode = 0, Mods = target.Mods });
     }
 
+    /// <summary>A controller's button (its own thread): true keeps it from the game. Only the player's own bindings, and not
+    /// while Kiln's menu or a card has the controller.</summary>
+    public bool Pad(KeyPress input, Action<KeyPress> key, Action<ToolInputWheel> wheel)
+    {
+        if (!input.IsPad || input.Down && (input.Captured || input.TextInput || !actions.ContainsKey(input.Chord))) return false;
+        Key(input, key, wheel);
+        return true;
+    }
+
     public void Wheel(ToolInputWheel input, Action<KeyPress> key, Action<ToolInputWheel> wheel)
     {
         if (input.Delta == 0) return;
         uint code = input.Horizontal ? (input.Delta > 0 ? 0x103u : 0x102u) : (input.Delta > 0 ? 0x100u : 0x101u);
+        if (modeKey?.Invoke(new KeyChord(code, input.Mods)) == true) return;
         // A modifier held as part of the height key belongs to it, e.g. Ctrl+Numpad5 and wheel must not cycle tools.
         var mods = Down(ShaperInput.Q) ? input.Mods & ~map["height"].Mods : input.Mods;
         if (!actions.TryGetValue(new KeyChord(code, mods), out var target))

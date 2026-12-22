@@ -137,7 +137,7 @@ public static class TerrainSampleHud
         // Colour swatch always renders so sampling shows a visible swatch even without a loaded item icon texture.
         d.FillRect(lay.Swatch.X0, lay.Swatch.Y0 - lift, lay.Swatch.X1, lay.Swatch.Y1 - lift, Fade(notice.Swatch, alpha), 3 * u);
         if (icon is not null)
-            d.Image(icon, lay.Swatch.X0 + u, lay.Swatch.Y0 - lift + u, lay.Swatch.X1 - u, lay.Swatch.Y1 - lift - u);
+            d.Image(icon, lay.Swatch.X0 + u, lay.Swatch.Y0 - lift + u, lay.Swatch.X1 - u, lay.Swatch.Y1 - lift - u, Fade(Color.White, alpha));
         d.Rect(lay.Swatch.X0, lay.Swatch.Y0 - lift, lay.Swatch.X1, lay.Swatch.Y1 - lift, Fade(Frame, alpha), u, 3 * u);
         d.Text(lay.Text.X0, (lay.Text.Y0 + lay.Text.Y1) / 2 - lift,
             FitText(d, text, size * u, lay.Text.X1 - lay.Text.X0), Fade(Ink, alpha), size * u,
