@@ -154,6 +154,9 @@ public sealed class PlayerShaperState
     /// <summary>Read-only requests (<see cref="Operations.OperationTraits.Read"/>) per minute.</summary>
     public TokenBucket Reads { get; } = new();
 
+    /// <summary>Refused changes that cost none of the player's changes a minute (<see cref="Ops"/>).</summary>
+    internal TokenBucket Refusals { get; } = new();
+
     /// <summary>1.5.1: answers also put in this player's chat (<c>ShaperServer.AlsoToChat</c>): a short burst, then one every
     /// few seconds, so a repeating tool or an admin with no limits can't fill the chat.</summary>
     public TokenBucket ChatEcho { get; } = new();
@@ -284,6 +287,12 @@ public sealed class TokenBucket
         if (tokens < 1) return false;
         tokens -= 1;
         return true;
+    }
+
+    /// <summary>Puts one taken token back.</summary>
+    public void GiveBack()
+    {
+        if (!double.IsNaN(tokens)) tokens = Math.Min(Capacity, tokens + 1);
     }
 
     /// <summary>Milliseconds until one token is there (0 when one is).</summary>

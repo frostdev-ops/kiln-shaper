@@ -71,6 +71,11 @@ public sealed class RequestPipeline
     /// <summary>Read-only requests a player may send in a burst, and per minute after it (admins: no limit).</summary>
     public const int ReadBurst = 12, ReadsPerMinute = 60;
 
+    /// <summary>Changes refused at once that give a player their turn back, in a burst and per minute after it: an altar in the
+    /// way or a mistyped material must not use up the few changes a small tier has. More than that cost a turn like any
+    /// change, because the checks cost the server too, and so does one that had to read or count a lot first.</summary>
+    public const int RefusalBurst = 12, RefusalsPerMinute = 60;
+
     /// <summary>The player's state (made on first use).</summary>
     public PlayerShaperState StateOf(EntityId player)
     {
@@ -104,6 +109,7 @@ public sealed class RequestPipeline
         s.Strokes.Configure(strokes, strokes);
         s.Previews.Configure(grant.Admin ? 0 : PreviewBurst, PreviewsPerSecond);
         s.Reads.Configure(grant.Admin ? 0 : ReadBurst, ReadsPerMinute / 60.0);
+        s.Refusals.Configure(RefusalBurst, RefusalsPerMinute / 60.0);
         return grant;
     }
 
@@ -206,9 +212,10 @@ public sealed class RequestPipeline
             return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
         if ((changes || op.Id is "undo" or "redo" or "history") && (state.Job ?? state.WarmingUp) is not null)
             return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
-        // One read of a whole area at a time: a copy, a Blueprint save or a preview somebody asked for.
+        // One read of a whole area at a time: a copy, a Blueprint save or a preview somebody asked for (an undo's only reads the
+        // history).
         const OperationTraits WholeArea = OperationTraits.Read | OperationTraits.NeedsSelection;
-        bool reads = !automatic && (preview || (traits & WholeArea) == WholeArea);
+        bool reads = !automatic && (preview && op.Id is not ("undo" or "redo") || (traits & WholeArea) == WholeArea);
         if (reads && state.AreaRead is { Preview: false })
             return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
 
@@ -231,7 +238,8 @@ public sealed class RequestPipeline
             cts.Dispose();
             return No(RefusalCode.RateLimited, busy);
         }
-        // Before the warm-up and the footprint, which can read a lot: a request that is refused after them costs its turn too.
+        // Before the warm-up and the footprint, which can read a lot. A change refused without all that gets its turn back
+        // (Refusals).
         if (!(automatic && preview) && !TakeRate(state, traits, preview, out var rate))
         {
             cts.Dispose();
@@ -248,6 +256,7 @@ public sealed class RequestPipeline
             }
             state.AreaRead = job;
         }
+        bool prepared = false; // it read or counted something that took a while, or it ran
         return Go();
 
         async Task<OperationOutcome> Go()
@@ -256,7 +265,9 @@ public sealed class RequestPipeline
             OperationOutcome outcome;
             try
             {
-                outcome = WarmUp(op, ctx, counts) is { IsCompleted: false } pending && !await WarmedUp(pending, player, state, job, changes)
+                var pending = WarmUp(op, ctx, counts);
+                prepared = pending is { IsCompleted: false };
+                outcome = prepared && !await WarmedUp(pending!, player, state, job, changes)
                     ? OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"))
                     : await Checked();
             }
@@ -272,6 +283,7 @@ public sealed class RequestPipeline
                 if (ReferenceEquals(state.AreaRead, job)) state.AreaRead = null;
                 cts.Dispose();
             }
+            if (!prepared && !outcome.Ok && BucketFor(state, traits, preview) == state.Ops && state.Refusals.TryTake(clockMs())) state.Ops.GiveBack();
             return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
         }
 
@@ -299,6 +311,7 @@ public sealed class RequestPipeline
                 grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, OperationText.Name(op, language));
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
+            prepared = true;
             return Run(op, ctx, state, job, changes, footprint, baseAreas, caller);
         }
     }
@@ -322,17 +335,19 @@ public sealed class RequestPipeline
         // protect-scope: a curve, sphere, cylinder or outline is checked by the cells it really reaches, not its
         // whole box (an altar or base inside the rectangle around a long curve no longer refuses it).
         var reach = FootprintReach.For(footprint);
-        var sight = SightOf(player, grant);
+        // Only a refusal needs it, and a held brush asks for every dab.
+        (WorldPosition Player, double Metres)? sight = null;
+        bool looked = false;
         TouchedBase? closed = null;
         foreach (var t in touched)
         {
             baseAreas.Add(t.Area);
             if (grant.Admin || (grant.Bases && t.MayBuild) || (reach is not null && !reach.Reaches(t.Area))) continue;
-            if (closed is null || (sight is { } here && Distance(t.Area, here.Player) < Distance(closed.Area, here.Player))) closed = t;
+            if (closed is null || (Sight() is { } here && Distance(t.Area, here.Player) < Distance(closed.Area, here.Player))) closed = t;
         }
         if (closed is not null)
             return OperationOutcome.Refused(RefusalCode.Base,
-                sight is { } near && !(Distance(closed.Area, near.Player) <= near.Metres) ? ShaperLocale.In(language, "errors.protected.far")
+                Sight() is { } near && !(Distance(closed.Area, near.Player) <= near.Metres) ? ShaperLocale.In(language, "errors.protected.far")
                 : !grant.Bases ? ShaperLocale.In(language, "errors.bases.reaches_into", closed.Name)
                 : string.IsNullOrWhiteSpace(closed.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", closed.Name)
                 : closed.Reason);
@@ -344,7 +359,7 @@ public sealed class RequestPipeline
             // Kiln checks each write against the zones too; asked first, an edit that only partly reaches into one changes
             // nothing and costs nothing. Objects are checked one by one where they are placed (IPropWorld.MayChange).
             if ((traits & OperationTraits.Props) == 0 && ZoneIn(box) is { } zone)
-                return sight is not { } s ? InTheWay(zone) : InSight(box, s) is { IsEmpty: false } part && ZoneIn(part) is { } seen ? InTheWay(seen) : TooFar();
+                return Sight() is not { } s ? InTheWay(zone) : InSight(box, s) is { IsEmpty: false } part && ZoneIn(part) is { } seen ? InTheWay(seen) : TooFar();
             // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
             bool dab = (traits & OperationTraits.Brush) != 0;
             var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
@@ -353,7 +368,7 @@ public sealed class RequestPipeline
                 .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
             if (prot.Length > 0)
             {
-                if (sight is { } s) prot = prot.Where(p => p.Entity.IsNone || Distance(p.Position, s.Player) <= s.Metres).ToArray();
+                if (Sight() is { } s) prot = prot.Where(p => p.Entity.IsNone || Distance(p.Position, s.Player) <= s.Metres).ToArray();
                 if (prot.Length == 0) return TooFar();
                 var first = Nearest(prot, player);
                 string named = Located(first, player, language);
@@ -362,6 +377,13 @@ public sealed class RequestPipeline
             }
         }
         return null;
+
+        (WorldPosition Player, double Metres)? Sight()
+        {
+            if (looked) return sight;
+            looked = true;
+            return sight = SightOf(player, grant);
+        }
 
         string? ZoneIn(CellBox area) => Services.Guard.ZoneDenying(player, area, reach is null ? null : FootprintReach.For(footprint), language);
 
@@ -449,6 +471,7 @@ public sealed class RequestPipeline
     {
         uint revision = state.Revision;
         int startedIn = session;
+        job.Footprint = footprint;
         if (holdsJob) state.Job = job;
         OperationOutcome outcome;
         try { outcome = await op.RunAsync(ctx); }
@@ -471,7 +494,6 @@ public sealed class RequestPipeline
                 if (state.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(state.HistoryOwner);
                 retiring.Remove(caller.Player.Value);
             }
-        job.Footprint = footprint;
         }
         if (outcome.Data is { Count: > ShaperProtocol.MaxArgs } tooMany)
         {
@@ -580,16 +602,19 @@ public sealed class RequestPipeline
     {
         why = "";
         long now = clockMs();
-        TokenBucket? bucket = preview ? state.Previews
-            : (traits & OperationTraits.Brush) != 0 ? state.Strokes
-            : (traits & OperationTraits.Read) != 0 ? state.Reads
-            : (traits & OperationTraits.Free) != 0 ? null
-            : state.Ops;
+        var bucket = BucketFor(state, traits, preview);
         if (bucket is null || bucket.TryTake(now)) return true;
         double seconds = Math.Max(1, Math.Ceiling(bucket.WaitMs(now) / 1000.0));
         why = seconds == 1 ? ShaperLocale.In(state.Language, "errors.too_fast_one", seconds) : ShaperLocale.In(state.Language, "errors.too_fast_other", seconds);
         return false;
     }
+
+    // What a request is paced by; null: nothing.
+    private static TokenBucket? BucketFor(PlayerShaperState state, OperationTraits traits, bool preview) => preview ? state.Previews
+        : (traits & OperationTraits.Brush) != 0 ? state.Strokes
+        : (traits & OperationTraits.Read) != 0 ? state.Reads
+        : (traits & OperationTraits.Free) != 0 ? null
+        : state.Ops;
 
     /// <summary>Whether <paramref name="areas"/> together cover every cell of <paramref name="box"/>.</summary>
     public static bool Covered(CellBox box, IReadOnlyList<CellBox> areas) => Uncovered(box, areas).Count == 0;

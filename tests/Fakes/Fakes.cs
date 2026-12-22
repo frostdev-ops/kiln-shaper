@@ -491,7 +491,14 @@ public sealed class FakeLocator : IPlayerLocator
     public Dictionary<uint, WorldPosition> Positions { get; } = [];
     public Dictionary<uint, Vector3> Aims { get; } = [];
 
-    public bool TryGetPosition(EntityId player, out WorldPosition position) => Positions.TryGetValue(player.Value, out position);
+    /// <summary>How often a player was looked for.</summary>
+    public int Asked { get; private set; }
+
+    public bool TryGetPosition(EntityId player, out WorldPosition position)
+    {
+        Asked++;
+        return Positions.TryGetValue(player.Value, out position);
+    }
 
     public bool TryGetAim(EntityId player, out WorldPosition origin, out Vector3 direction)
     {

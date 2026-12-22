@@ -140,11 +140,68 @@ public sealed class PipelineGateTests
         Select(Ada, new CellBox(0, 0, 0, 4, 4, 4));
         var codes = new List<RefusalCode>();
         for (int i = 0; i < 300; i++) codes.Add((await Send(Ada, "testfill")).Code);
-        Assert.Equal(10, codes.Count(c => c == RefusalCode.TooLarge)); // the burst of 60 a minute
-        Assert.Equal(290, codes.Count(c => c == RefusalCode.RateLimited));
-        Assert.Equal(10, footprints);
+        // The burst of 60 a minute, and the refusals that give a turn back.
+        const int looked = 10 + RequestPipeline.RefusalBurst;
+        Assert.Equal(looked, codes.Count(c => c == RefusalCode.TooLarge));
+        Assert.Equal(300 - looked, codes.Count(c => c == RefusalCode.RateLimited));
+        Assert.Equal(looked, footprints);
         now += 1000;
         Assert.Equal(RefusalCode.TooLarge, (await Send(Ada, "testfill")).Code);
+    }
+
+    [Fact]
+    public async Task Harmless_refusals_leave_a_small_tier_its_changes()
+    {
+        settings.Groups = ["guests=limited"];
+        perms.Groups[Ada.Value] = ["guests"];
+        guard.Bases.Add(new TouchedBase("Ada's base", new CellBox(0, 0, 0, 100, 100, 100), true, ""));
+        perms.Grant(Ada, ShaperNodes.Bases);
+        var op = Add("testfill", Fill);
+        // An altar in the way, again and again, then a click beside the base: 20 changes a minute are 4 at once.
+        Protect("Flame Altar", new CellPos(2, 2, 2));
+        Select(Ada, new CellBox(0, 0, 0, 4, 4, 4));
+        for (int i = 0; i < 6; i++) Assert.Equal(RefusalCode.Protected, (await Send(Ada, "testfill")).Code);
+        Select(Ada, new CellBox(98, 0, 0, 4, 4, 4));
+        for (int i = 0; i < 6; i++) Assert.Equal(RefusalCode.OutsideOwnBases, (await Send(Ada, "testfill")).Code);
+        Select(Ada, new CellBox(10, 0, 0, 4, 4, 4));
+        for (int i = 0; i < 4; i++) Assert.True((await Send(Ada, "testfill")).Ok);
+        Assert.Equal(4, op.Runs);
+        // What ran costs its turn, also when it was refused while it ran.
+        Assert.Equal(RefusalCode.RateLimited, (await Send(Ada, "testfill")).Code);
+        now += 3000;
+        op.Body = _ => Task.FromResult(OperationOutcome.Refused(RefusalCode.Failed, "no"));
+        Assert.Equal(RefusalCode.Failed, (await Send(Ada, "testfill")).Code);
+        Assert.Equal(RefusalCode.RateLimited, (await Send(Ada, "testfill")).Code);
+    }
+
+    [Fact]
+    public async Task A_refusal_after_a_long_preparation_costs_a_turn()
+    {
+        var op = new SlowStart("slowstart", Fill);
+        registry.Register(op);
+        settings.Builder.MaxSelectionCells = 10;
+        Select(Ada, new CellBox(0, 0, 0, 4, 4, 4));
+        for (int i = 0; i < 10; i++)
+        {
+            var refused = Send(Ada, "slowstart");
+            op.Warming[^1].SetResult();
+            Assert.Equal(RefusalCode.TooLarge, (await refused).Code);
+        }
+        Assert.Equal(RefusalCode.RateLimited, (await Send(Ada, "slowstart")).Code);
+        Assert.Equal(10, op.Warming.Count);
+    }
+
+    [Fact]
+    public async Task A_dab_with_nothing_in_the_way_does_not_look_for_the_player()
+    {
+        // 1.7.2: a held brush asks for every dab.
+        Add("dab", Fill | OperationTraits.Brush);
+        Select(Ada, new CellBox(0, 0, 0, 4, 4, 4));
+        Assert.True((await Send(Ada, "dab")).Ok);
+        Assert.Equal(0, players.Asked);
+        guard.Zones.Add(("The zone \"Spawn\"", new CellBox(0, 0, 0, 4, 4, 4)));
+        Assert.Equal(RefusalCode.Protected, (await Send(Ada, "dab")).Code);
+        Assert.Equal(1, players.Asked);
     }
 
     private sealed class SlowStart(string id, OperationTraits traits) : ShaperOperation, IShaperWarmUp
@@ -199,6 +256,7 @@ public sealed class PipelineGateTests
         Add("list", OperationTraits.Read);
         Assert.True((await Send(Ada, "testfill")).Ok);
         Assert.True((await Send(Ada, "list")).Ok);
+        Assert.True((await Send(Ada, "undo", RequestFlags.Preview)).Ok);
         gate.SetResult(OperationOutcome.Done("copied"));
         Assert.True((await first).Ok);
         Assert.True((await Send(Ada, "bigcopy")).Ok);
