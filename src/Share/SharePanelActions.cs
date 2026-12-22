@@ -4,6 +4,7 @@ using System.Text.Json;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Core.Schematics;
+using KilnShaper.Operations;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
 
