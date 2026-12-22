@@ -165,6 +165,16 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 return denied;
             if (removes) attached.Add(Props.AttachedTo(change.Before!.Entity));
         }
+        // The game soon destroys an object when the one it is attached to goes (RemovalOrder). Removals go over ticks, what is
+        // attached first. A move or turn changes everything in one tick: its copies can attach to originals that are still to go.
+        int[] order = [.. Enumerable.Range(0, plan.Changes.Length)];
+        bool[] withPrevious = [];
+        if (removes)
+        {
+            if (await RemovalOrder.WhenSettledAsync(context, Props, plan.Changes.Select(c => c.Before!).ToArray(), [.. attached]) is not { } removals)
+                return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"));
+            (order, withPrevious) = removals;
+        }
         using var group = context.World.BeginGroup(context.Edit);
         int changed = 0, holds = 0, unreadable = 0, stayed = 0;
         var stand = new List<WorldPosition>(); // where this edit's own objects stand now
@@ -174,9 +184,6 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         var early = new Dictionary<int, (EntityId Placed, PlacedProp? Copy)>();
         bool waited = false;
         if (await LootCopies() is { } stopped) return FinishFailure(stopped);
-        // The game soon destroys an object when the one it is attached to goes (RemovalOrder). Removals go over ticks, what is
-        // attached first. A move or turn changes everything in one tick: its copies can attach to originals that are still to go.
-        var (order, withPrevious) = removes ? RemovalOrder.Of(plan.Changes.Select(c => c.Before!).ToArray(), attached) : ([.. Enumerable.Range(0, plan.Changes.Length)], []);
         var pace = new CellIo.Pacer(context, CellIo.ObjectsPerTick(context), throwOnCancel: false);
         for (int step = 0; step < order.Length; step++)
         {

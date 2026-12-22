@@ -176,6 +176,66 @@ public sealed class PropsPacingTests
         Assert.DoesNotContain("in the meantime", result.Text);
     }
 
+    /// <summary>Objects side by side that were placed a moment ago, each hanging on the one before it, eight in a row.</summary>
+    private void Fresh(int count)
+    {
+        var row = Hall(count);
+        for (int i = 0; i < count; i++)
+        {
+            f.Props.Fresh.Add(row[i].Entity);
+            if (i % 8 > 0) f.Props.Attached[row[i].Entity] = row[i - 1].Entity;
+        }
+    }
+
+    [Fact]
+    public async Task Removing_objects_placed_a_moment_ago_waits_until_the_game_knows_what_they_hang_on()
+    {
+        Fresh(300);
+        int lost = 0;
+        onTick = t => lost += f.Props.Look(t);
+        var result = await Run(new DeletePropsOperation(f.Props), new ShaperArgs());
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(0, lost);
+        Assert.Equal(300, f.Props.Removed.Count);
+        Assert.InRange(ticks, 16, 16 + 8);
+    }
+
+    [Fact]
+    public async Task Objects_that_never_settle_hold_a_removal_up_for_two_looks_only()
+    {
+        Fresh(300);
+        var result = await Run(new DeletePropsOperation(f.Props), new ShaperArgs());
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(300, f.Props.Removed.Count);
+        Assert.InRange(ticks, 32, 32 + 8);
+    }
+
+    [Fact]
+    public async Task Objects_placed_a_moment_ago_that_fit_in_one_tick_go_at_once()
+    {
+        Fresh(64);
+        var at = new List<int>();
+        f.Props.Changing = () => at.Add(ticks);
+        var result = await Run(new DeletePropsOperation(f.Props), new ShaperArgs());
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(64, at.Count);
+        Assert.Single(at.Distinct());
+        Assert.InRange(ticks, 0, 4); // no wait for the game: only the checks may take a tick
+    }
+
+    [Fact]
+    public async Task Canceling_the_wait_for_objects_placed_a_moment_ago_changes_nothing()
+    {
+        Fresh(300);
+        onTick = t => { if (t == 10) cancel.Cancel(); };
+        var result = await Run(new DeletePropsOperation(f.Props), new ShaperArgs());
+        Assert.False(result.Ok);
+        Assert.Equal("Stopped. Nothing was changed.", result.Text);
+        Assert.Equal(10, ticks);
+        Assert.Empty(f.Props.Removed);
+        Assert.Equal(0, f.World.Groups);
+    }
+
     [Fact]
     public async Task A_move_of_tables_and_what_is_on_them_loses_nothing()
     {

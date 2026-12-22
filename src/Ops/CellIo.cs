@@ -303,18 +303,25 @@ public static class CellIo
         /// <summary>Items done this tick.</summary>
         public int ThisTick => n;
 
+        /// <summary>How many ticks it waited for.</summary>
+        public int Waited { get; private set; }
+
         /// <summary>Call before each item (tick thread). <paramref name="withPrevious"/>: it shares the tick of the item before it.</summary>
         public async ValueTask Step(bool withPrevious = false)
         {
-            if (!withPrevious && n > 0 && (n >= perTick || watch.Elapsed.TotalMilliseconds >= budget))
-            {
-                await ctx.NextTick();
-                if (throwOnCancel) ctx.Cancel.ThrowIfCancellationRequested();
-                budget = BudgetMs(ctx);
-                watch.Restart();
-                n = 0;
-            }
+            if (!withPrevious && n > 0 && (n >= perTick || watch.Elapsed.TotalMilliseconds >= budget)) await NextTick();
             n++;
+        }
+
+        /// <summary>Waits for the next tick, whatever was done in this one.</summary>
+        public async ValueTask NextTick()
+        {
+            await ctx.NextTick();
+            if (throwOnCancel) ctx.Cancel.ThrowIfCancellationRequested();
+            budget = BudgetMs(ctx);
+            watch.Restart();
+            n = 0;
+            Waited++;
         }
     }
 

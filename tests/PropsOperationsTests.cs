@@ -418,7 +418,23 @@ internal sealed class PropsBackendFake : IPropWorld
     }
     /// <summary>What an object is attached to (missing: to no object).</summary>
     public readonly Dictionary<EntityId, EntityId> Attached = [];
-    public EntityId? AttachedTo(EntityId entity) => Attached.GetValueOrDefault(entity);
+    public EntityId? AttachedTo(EntityId entity) => Fresh.Contains(entity) ? null : Attached.GetValueOrDefault(entity);
+    /// <summary>Objects placed a moment ago: the game hasn't found what they are <see cref="Attached"/> to.</summary>
+    public readonly HashSet<EntityId> Fresh = [];
+    public bool Settling(EntityId entity) => Fresh.Contains(entity) && Live.ContainsKey(entity);
+    /// <summary>What the game does in one tick: it looks at every object each 16th tick, attaches a fresh one, and takes one away whose
+    /// carrier is gone. How many went.</summary>
+    public int Look(long tick)
+    {
+        int went = 0;
+        foreach (var e in Live.Keys.Where(e => (tick + e.Value) % 16 == 0).ToArray())
+        {
+            bool stands = !Attached.TryGetValue(e, out var on) || Live.ContainsKey(on);
+            if (stands) Fresh.Remove(e);
+            else if (Live.Remove(e)) went++;
+        }
+        return went;
+    }
     /// <summary>What the game does within 16 ticks: an object goes when the one it is attached to is gone. How many went.</summary>
     public int DestroyLoose()
     {

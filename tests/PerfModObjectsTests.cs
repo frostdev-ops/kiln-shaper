@@ -196,6 +196,68 @@ public sealed class PerfModObjectsTests
         Assert.Equal(40, props.Inner.Removed.Count);
     }
 
+    /// <summary>Objects side by side that were placed a moment ago, each hanging on the one before it.</summary>
+    private void Fresh(uint count)
+    {
+        Trees((int)count);
+        for (uint i = 1; i <= count; i++)
+        {
+            props.Inner.Fresh.Add(new(i));
+            if (i > 1) props.Inner.Attached[new(i)] = new(i - 1);
+        }
+    }
+
+    [Theory]
+    [InlineData("set", "air")]
+    [InlineData("cut", null)]
+    [InlineData("move", "4 up")]
+    public async Task Objects_placed_a_moment_ago_all_go_with_the_edit(string op, string? args)
+    {
+        settings.EditObjectsPerTick = 2;
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        Fresh(20);
+        int lost = 0;
+        onTick = () => lost += props.Inner.Look(tick);
+        long start = tick;
+        var preview = await Run(op, RequestFlags.Preview, args?.Split(' ') ?? []);
+        Assert.True(preview.Ok, preview.Text);
+        Assert.InRange(tick - start, 0, 15); // a preview has nothing to wait for
+        foreach (uint i in Enumerable.Range(1, 20)) props.Inner.Fresh.Add(new(i));
+        var result = await Run(op, args?.Split(' ') ?? []);
+        onTick = null;
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(0, lost);
+        Assert.Equal(20, props.Inner.Removed.Count);
+    }
+
+    [Theory]
+    [InlineData("set", "air")]
+    [InlineData("cut", null)]
+    [InlineData("move", "4 up")]
+    public async Task Canceling_the_wait_for_them_changes_nothing_and_takes_no_materials(string op, string? args)
+    {
+        settings.EditObjectsPerTick = 2;
+        settings.RequireMaterials = true;
+        settings.AdminsBuildFree = false;
+        var bank = new ClipboardStopTests.Bank { Stock = 1000 };
+        services.Materials = bank;
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        Fresh(20);
+        int waits = 0;
+        onTick = () => { if (++waits == 25) Assert.True(pipe.Cancel(Player, 0)); };
+        var result = await Run(op, args?.Split(' ') ?? []);
+        onTick = null;
+        Assert.False(result.Ok);
+        Assert.Equal("Stopped. Nothing was changed.", result.Text);
+        Assert.Equal(25, waits);
+        Assert.Equal(1000, bank.Stock);
+        Assert.Empty(props.Inner.Removed);
+        Assert.Empty(world.Groups);
+        Assert.Equal(Voxel.Of(5), world.Cells[new(0, 0, 0)]);
+    }
+
     [Fact]
     public async Task A_paste_puts_its_blocks_first_and_then_its_objects_from_the_ground_up()
     {
@@ -332,6 +394,7 @@ public sealed class PerfModObjectsTests
             return Inner.Remove(entity, options);
         }
         public EntityId? AttachedTo(EntityId entity) => Inner.AttachedTo(entity);
+        public bool Settling(EntityId entity) => Inner.Settling(entity);
         public int? ItemsInside(EntityId entity)
         {
             Reads.Add((entity, tick()));

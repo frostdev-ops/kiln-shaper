@@ -286,12 +286,35 @@ public sealed class PropWorldKilnTests
     }
 
     [Fact]
-    public void An_object_whose_attachment_cannot_be_read_is_unknown_not_an_error()
+    public void An_object_whose_attachment_cannot_be_read_is_unknown_and_the_log_says_so_once()
     {
-        var kiln = new FakeKiln { Attached = e => e == new EntityId(1) ? new(7) : throw new ArgumentException("unknown component type") };
-        var world = new KilnPropWorld(() => [], kiln);
+        var logged = new List<string>();
+        var kiln = new FakeKiln { Attached = e => e == new EntityId(1) ? new(7) : throw new InvalidCastException("not a number") };
+        var world = new KilnPropWorld(() => [], kiln, log: logged.Add);
         Assert.Equal(new EntityId(7), world.AttachedTo(new(1)));
+        Assert.Empty(logged);
         Assert.Null(world.AttachedTo(new(2)));
+        Assert.Null(world.AttachedTo(new(3)));
+        Assert.Contains("not a number", Assert.Single(logged));
+        world.Reset(); // the next server in this process
+        Assert.Null(world.AttachedTo(new(2)));
+        Assert.Equal(2, logged.Count);
+        kiln.Attached = _ => throw new KilnUnavailableException("kiln.world", "the world is closing"); // no fault of the game's build
+        world.Reset();
+        Assert.Null(world.AttachedTo(new(2)));
+        Assert.Equal(2, logged.Count);
+    }
+
+    [Fact]
+    public void An_object_the_game_has_not_attached_yet_is_unknown_not_attached_to_nothing()
+    {
+        var kiln = new FakeKiln { Fresh = { new(1) } };
+        var world = new KilnPropWorld(() => [], kiln);
+        Assert.True(world.Settling(new(1)));
+        Assert.Null(world.AttachedTo(new(1)));
+        kiln.Fresh.Clear();
+        Assert.False(world.Settling(new(1)));
+        Assert.Equal(EntityId.None, world.AttachedTo(new(1)));
     }
 
     [Fact]
@@ -367,6 +390,8 @@ public sealed class PropWorldKilnTests
         }
         public Func<EntityId, EntityId> Attached = _ => EntityId.None;
         public EntityId AttachedTo(EntityId entity) => Attached(entity);
+        public HashSet<EntityId> Fresh { get; } = [];
+        public bool Settling(EntityId entity) => Fresh.Contains(entity);
         public bool ItemsAvailable { get; set; } = true;
         public InventoryContents? Contents(EntityId entity) => Inventory;
         public bool LootChestsAvailable => true;

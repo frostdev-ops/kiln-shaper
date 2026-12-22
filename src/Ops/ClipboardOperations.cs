@@ -428,6 +428,11 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 if (w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
                 return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.nothing_needed") + note, data: data);
             }
+            // Before anything is paid: this can wait a moment.
+            var going = w.Originals.Where(p => w.Attached.ContainsKey(p.Entity)).ToArray();
+            if (await RemovalOrder.WhenSettledAsync(ctx, Props, going, [.. going.Select(p => w.Attached[p.Entity])]) is not { } removals)
+                return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed"));
+            (w.Going, w.GoingWithPrevious) = ([.. removals.Order.Select(i => going[i])], removals.WithPrevious);
             var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, await Costs(ctx, plan, w), w.Footprint);
             if (costRefusal is not null) return costRefusal;
             // perf-mod: without props, each changed game chunk is written once in one transaction, paced per tick. A cut or
@@ -471,7 +476,6 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, Work w, KernelPlan plan, ShaperArgs data, MaterialPayment payment, string note)
     {
         bool confirmed = AreaObjects.Confirmed(ctx);
-        var originals = w.Originals.ToDictionary(p => (ulong)p.Entity.Value);
         var placing = new List<Func<BuildOptions, ObjectCall>>(w.Placing.Count);
         // From the ground up: what carries an object stands before it.
         foreach (var (p, at) in w.Placing.Select(p => (Object: p, At: ClipboardProps.Position(ctx, p))).OrderBy(p => p.At.Y))
@@ -482,10 +486,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             placing.Add(options => PlaceCopy(ctx, w, template, at, turn, options, size));
         }
         string goAhead = "";
-        var going = w.Edit!.PropsToRemove.Select(p => originals[p.SourceId]).ToArray();
-        var (order, withPrevious) = RemovalOrder.Of(going, going.Select(p => w.Attached.GetValueOrDefault(p.Entity)).ToArray());
-        var removing = new List<Func<BuildOptions, ObjectCall>>(going.Length);
-        foreach (var was in order.Select(i => going[i]))
+        var removing = new List<Func<BuildOptions, ObjectCall>>(w.Going.Length);
+        foreach (var was in w.Going)
         {
             var entity = was.Entity;
             removing.Add(options =>
@@ -502,7 +504,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             });
         }
         bool whole = w.Action is "cut" or "move";
-        var edit = new EditObjects(removing) { WithPrevious = withPrevious, After = placing, PutBackOnCancel = whole, AllOrNothing = whole, MovedBy = Moved(w) };
+        var edit = new EditObjects(removing) { WithPrevious = w.GoingWithPrevious, After = placing, PutBackOnCancel = whole, AllOrNothing = whole, MovedBy = Moved(w) };
         string name = OperationText.Name(this, ctx.Language);
         var tracker = MaterialWriteTracker.For(payment, plan);
         JobOutcome result;
@@ -685,6 +687,9 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         public IReadOnlyList<PropRecord> Placing { get; set; } = [];
         /// <summary>What each object this run removes is attached to (<see cref="RemovalOrder"/>).</summary>
         public Dictionary<EntityId, EntityId?> Attached { get; } = [];
+        /// <summary>Those objects in the order they go, and which share the tick of the one before.</summary>
+        public PlacedProp[] Going { get; set; } = [];
+        public bool[] GoingWithPrevious { get; set; } = [];
         public KernelPlan? Plan { get; set; }
         /// <summary>perf-mod: a turn or mirror of <see cref="Clipboard"/>, done off the tick when the request runs.</summary>
         public Func<CellClipboard, CellClipboard>? Transform { get; init; }

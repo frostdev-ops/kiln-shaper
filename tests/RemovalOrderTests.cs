@@ -37,11 +37,24 @@ public sealed class RemovalOrderTests
     }
 
     [Fact]
+    public void A_long_chain_goes_from_its_end_one_by_one_and_only_a_ring_shares_a_tick()
+    {
+        const int count = 16_384;
+        var objects = Enumerable.Range(1, count).Select(i => At((uint)i, 0)).ToArray();
+        // each hangs on the one before it; the first two on each other
+        var (order, together) = RemovalOrder.Of(objects, Enumerable.Range(0, count).Select(i => (EntityId?)objects[i == 0 ? 1 : i - 1].Entity).ToArray());
+        Assert.Equal(Enumerable.Range(2, count - 2).Reverse(), order[..^2]);
+        Assert.Equal(new[] { 0, 1 }, order[^2..].Order());
+        Assert.Equal(count - 1, Assert.Single(Enumerable.Range(0, count), i => together[i]));
+    }
+
+    [Fact]
     public void Without_a_known_carrier_it_goes_from_the_top_down()
     {
         PlacedProp[] objects = [At(1, 0), At(2, 3), At(3, 1), At(4, 3)];
         Assert.Equal(new[] { 1, 3, 2, 0 }, RemovalOrder.Of(objects, new EntityId?[4]).Order);
         Assert.Equal(new uint[] { 2, 4, 3, 1 }, Of(objects, (3, 99)).Order); // attached to an object that stays
+        Assert.Equal(new[] { 2, 0, 1, 3 }, RemovalOrder.Of(objects, [null, new(99), null, new(99)]).Order); // it may hang on any of them
         Assert.Empty(RemovalOrder.Of([], []).Order);
     }
 }

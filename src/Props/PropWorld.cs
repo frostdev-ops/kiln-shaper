@@ -53,8 +53,12 @@ public interface IPropWorld
     int? ItemsInside(EntityId entity) => null;
 
     /// <summary>The object this one is attached to (a candle: its table), None when it stands on blocks or the ground, null
-    /// when that can't be read. The game destroys it soon after that object is gone (<see cref="Operations.RemovalOrder"/>).</summary>
+    /// when that can't be read or the game is still <see cref="Settling"/> it. The game destroys it soon after that object is gone
+    /// (<see cref="Operations.RemovalOrder"/>).</summary>
     EntityId? AttachedTo(EntityId entity) => null;
+
+    /// <summary>The game still looks for what the object is attached to: it was placed a moment ago, or there is nothing.</summary>
+    bool Settling(EntityId entity) => false;
 
     /// <summary>SEC-4: the edit removed <paramref name="before"/> and <paramref name="copy"/> stands for it now, so an undo that
     /// can't take the copy away again must not bring the original's item back.</summary>
@@ -100,6 +104,8 @@ internal interface IPropKiln
     InventoryContents? Contents(EntityId entity);
     /// <summary>What the game has attached the object to; None: to no object, or it never attaches.</summary>
     EntityId AttachedTo(EntityId entity);
+    /// <summary>The game attaches such an object and hasn't yet: <see cref="AttachedTo"/> says nothing then.</summary>
+    bool Settling(EntityId entity);
     bool LootChestsAvailable { get; }
     bool HasLootPolicy(EntityId entity);
     bool HasAltarClass(EntityId entity);
@@ -147,8 +153,13 @@ internal sealed class PropKiln : IPropKiln
     public bool ItemsAvailable => Kiln.Items.Available;
     [RequiresCapability("kiln.items")]
     public InventoryContents? Contents(EntityId entity) => Kiln.Items.Read(entity);
+    private const string Attachment = "keen::ecs::DynamicAttachToSurface";
     public EntityId AttachedTo(EntityId entity) =>
-        Reflected.Component(entity, "keen::ecs::DynamicAttachToSurface") is { } held ? new(held.Get<uint>("attachmentContainerId")) : EntityId.None;
+        Reflected.Component(entity, Attachment) is { } held ? new(Id(held["attachmentContainerId"])) : EntityId.None;
+    // To Kiln an entity id is a struct of its own, not a number that Get<uint> could give.
+    private static uint Id(object? field) => field is ReflectedValue { Bytes: { Length: >= 4 } bytes } ? BitConverter.ToUInt32(bytes) : Convert.ToUInt32(field);
+    // AttachToSurfaceState, an enum (a number to Kiln): 0 Uninitialized, 1 Detached, 2 Attached.
+    public bool Settling(EntityId entity) => Reflected.Component(entity, Attachment) is { } held && held.Get<int>("state") != 2;
     public bool LootChestsAvailable => LootChests.Available;
     [RequiresCapability("world.loot_chests")]
     public bool HasLootPolicy(EntityId entity) => LootChests.Get(entity) is not null;
@@ -196,13 +207,14 @@ internal sealed class ContentCache<T> where T : class
 }
 
 [ServerOnly]
-internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusions, IPropKiln? kiln = null, PropHistory? history = null) : IPropWorld
+internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusions, IPropKiln? kiln = null, PropHistory? history = null,
+    Action<string>? log = null) : IPropWorld
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Server.ShaperServices, KilnPropWorld> shared = new();
 
     /// <summary>PERF-15: one prop world, and so one list of the game's objects, for every operation of a server.</summary>
     public static KilnPropWorld For(Server.ShaperServices services) =>
-        shared.GetValue(services, static s => new KilnPropWorld(() => s.Settings.UnsafeProps));
+        shared.GetValue(services, static s => new KilnPropWorld(() => s.Settings.UnsafeProps, log: s.Log));
 
     private readonly IPropKiln kiln = kiln ?? PropKiln.Instance;
     private readonly PropHistory history = history ?? PropHistory.Shared;
@@ -229,6 +241,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     {
         catalogue.Reset();
         bodies.Reset();
+        attachmentTold = false;
     }
 
     private PropCatalogue Make(IReadOnlyList<ItemInfo> items)
@@ -263,11 +276,23 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
             return [];
         }
     }
-    public EntityId? AttachedTo(EntityId entity)
+    public EntityId? AttachedTo(EntityId entity) => Settling(entity) ? null : Attachment<EntityId?>(() => kiln.AttachedTo(entity), null);
+    public bool Settling(EntityId entity) => Attachment(() => kiln.Settling(entity), false);
+
+    private bool attachmentTold;
+
+    // Another game build can have another component, or none. An edit works without it, but it can lose objects then: that is
+    // logged, once per server start.
+    private T Attachment<T>(Func<T> read, T unknown)
     {
-        // A game build without this component, or an object that went a moment ago.
-        try { return kiln.AttachedTo(entity); }
-        catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException or InvalidCastException) { return null; }
+        try { return read(); }
+        catch (KilnUnavailableException) { return unknown; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or InvalidCastException or FormatException or OverflowException)
+        {
+            if (!attachmentTold) log?.Invoke($"Kiln Shaper can't read what objects are attached to ({e.Message}). When many are removed at once outside a base, the game can take some away that Undo doesn't bring back.");
+            attachmentTold = true;
+            return unknown;
+        }
     }
     public int? ItemsInside(EntityId entity)
     {
