@@ -94,6 +94,84 @@ public sealed class KeptChestsTests
         Assert.False((await Send("copy", "", preview: true, alsoFull: false)).Data!.Has(AreaObjects.KeptItemsKey)); // a copy takes nothing away
     }
 
+    // Only the two that stay for their items are left in the area.
+    private async Task OnlyKept(int x = 7, int y = 7, int z = 7)
+    {
+        await Area(x, y, z);
+        f.World.Cells.Clear();
+        props.Live.Remove(new(32));
+        props.Live.Remove(new(36));
+    }
+
+    [Theory]
+    [InlineData("set", "material=0")]
+    [InlineData("excavate", "")]
+    [InlineData("clearcube", "size=8 anchor=bottom at=4,0,4")]
+    [InlineData("prop-delete", "")]
+    public async Task Where_only_those_are_left_the_refusal_has_the_number(string op, string settings)
+    {
+        await OnlyKept();
+        var refused = await Send(op, settings, preview: true, alsoFull: false);
+        Assert.False(refused.Ok);
+        Assert.Contains("nothing", refused.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, refused.Data!.GetInt(AreaObjects.KeptItemsKey));
+        Assert.True((await Send(op, settings, preview: true, alsoFull: true)).Ok); // so the switch has something to do
+        Assert.Empty(props.Removed);
+
+        Assert.Null((await Send(op, settings, preview: false, alsoFull: false)).Data); // only the preview offers it
+        props.Live.Clear();
+        Assert.Null((await Send(op, settings, preview: true, alsoFull: false)).Data); // nothing is there at all
+    }
+
+    [Fact]
+    public async Task A_big_area_with_only_those_left_has_the_number_too()
+    {
+        f.Settings.EditPartCells = 32_768;
+        await OnlyKept(39, 19, 44);
+        var refused = await Send("excavate", "", preview: true, alsoFull: false);
+        Assert.False(refused.Ok);
+        Assert.Equal(2, refused.Data!.GetInt(AreaObjects.KeptItemsKey));
+    }
+
+    [Fact]
+    public void The_number_goes_with_the_refusal_and_older_versions_read_it_without()
+    {
+        static ShaperRefusal Read(Action<NetWriter> write)
+        {
+            var w = new NetWriter();
+            write(w);
+            var r = new NetReader(w.ToArray());
+            var read = ShaperRefusal.Decode(ref r);
+            Assert.Equal(0, r.Remaining);
+            return read;
+        }
+        static void Old(NetWriter w) => w.VarUInt(7).String("excavate").Byte((byte)RefusalCode.BadArguments).String("Nothing.");
+
+        var sent = new ShaperRefusal(7, "excavate", RefusalCode.BadArguments, "Nothing.", new ShaperArgs().Set(AreaObjects.KeptItemsKey, 2));
+        Assert.Equal(2, Read(sent.Encode).Data!.GetInt(AreaObjects.KeptItemsKey));
+        Assert.Null(Read(Old).Data); // from an older server
+        // Without a number the bytes are the older version's; with one they start the same.
+        NetWriter plain = new(), old = new(), with = new();
+        (sent with { Data = null }).Encode(plain);
+        Old(old);
+        sent.Encode(with);
+        Assert.Equal(old.ToArray(), plain.ToArray());
+        Assert.Equal(old.ToArray(), with.ToArray()[..old.ToArray().Length]);
+    }
+
+    // The server protects a chest with items from every change; confirm is only the second word it takes.
+    [Fact]
+    public async Task A_protected_chest_needs_include_protected_objects_before_the_switch_helps()
+    {
+        await Area();
+        f.Guard.Protected.Add((new(3, 0, 4, 1, 1, 1), new(new(35), "Chest with items in it", new(1.75, .25, 2.25))));
+        Assert.True((await f.RunFlags("prop-delete", RequestFlags.Preview)).Ok); // it stays, so it is in nobody's way
+        Assert.Equal(RefusalCode.Protected, (await f.Run("prop-delete", "confirm=1")).Code);
+        Assert.Empty(props.Removed);
+        Assert.True((await f.RunFlags("prop-delete", RequestFlags.IncludeProtected, "confirm=1")).Ok);
+        Assert.Contains(new EntityId(35), props.Removed);
+    }
+
     [Fact]
     public async Task A_big_area_made_in_parts_counts_them_too()
     {

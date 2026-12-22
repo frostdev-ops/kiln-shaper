@@ -302,14 +302,21 @@ public sealed record ShaperResult(uint Id, string Op, bool Ok, long CellsChanged
 /// <param name="Op">The operation id.</param>
 /// <param name="Code">Why, for the client's logic.</param>
 /// <param name="Text">Why, in plain words for the player.</param>
-public sealed record ShaperRefusal(uint Id, string Op, RefusalCode Code, string Text) : INetMessage<ShaperRefusal>
+/// <param name="Data">Values for the panel, as in <see cref="ShaperResult"/>; null when there are none. At the end and only
+/// when there are any: an older client leaves them unread, an older server sends none.</param>
+public sealed record ShaperRefusal(uint Id, string Op, RefusalCode Code, string Text, ShaperArgs? Data = null) : INetMessage<ShaperRefusal>
 {
     /// <inheritdoc />
-    public void Encode(NetWriter w) => w.VarUInt(Id).String(Op).Byte((byte)Code).String(Text);
+    public void Encode(NetWriter w)
+    {
+        w.VarUInt(Id).String(Op).Byte((byte)Code).String(Text);
+        if (Data is { Count: > 0 }) Data.Encode(w);
+    }
 
     /// <inheritdoc />
     public static ShaperRefusal Decode(ref NetReader r) =>
-        new((uint)r.VarUInt(), r.String(ShaperProtocol.MaxText), (RefusalCode)r.Byte(), r.String(ShaperProtocol.MaxText));
+        new((uint)r.VarUInt(), r.String(ShaperProtocol.MaxText), (RefusalCode)r.Byte(), r.String(ShaperProtocol.MaxText),
+            r.Remaining > 0 ? ShaperArgs.Decode(ref r) : null);
 }
 
 /// <summary>Client to server: cancel the job of a request (what it wrote is put back).</summary>

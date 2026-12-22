@@ -79,7 +79,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         }
         catch (ArgumentException e)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Error(language, e));
+            refusal = AreaObjects.WithKept(context, OperationOutcome.Refused(RefusalCode.BadArguments, OperationText.Error(language, e)),
+                e.Data[AreaObjects.KeptItemsKey] as int? ?? 0);
             return OperationFootprint.None;
         }
     }
@@ -423,7 +424,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             {
                 if (found.Count == 1 && SingleReason(found[0], language) is { } why) throw new ArgumentException(why);
                 throw new ArgumentException(note.Length > 0 ? ShaperLocale.In(language, "props.refusals.nothing_to_change") + note
-                    : ClearsObjects(c) ? ShaperLocale.In(language, "props.refusals.no_objects") : ShaperLocale.In(language, "props.refusals.none_editable"));
+                    : ClearsObjects(c) ? ShaperLocale.In(language, "props.refusals.no_objects") : ShaperLocale.In(language, "props.refusals.none_editable"))
+                    { Data = { [AreaObjects.KeptItemsKey] = keptItems } };
             }
             var delta = Position(args, "dx", "dy", "dz", false);
             var turn = Rotation(args);

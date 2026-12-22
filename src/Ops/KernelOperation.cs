@@ -179,7 +179,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var data = plan.Data().Set("cells", shown);
         string name = NameIn(ctx);
         if (plan.Count == 0 && pick.Taken.Length == 0)
-            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note);
+            return AreaObjects.WithKept(ctx, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note), pick.KeptItems);
         string counts = Counts(ctx.Language, shown, plan.Added, plan.Removed, plan.Repainted);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
@@ -253,7 +253,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.cells.part_unreadable"));
         }
         if (stream.Count == 0 && pick.Taken.Length == 0 && (ctx.PreviewOnly || first is null))
-            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note);
+            return AreaObjects.WithKept(ctx, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note), pick.KeptItems);
         var data = PartsData(ctx, stream);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
