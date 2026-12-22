@@ -283,6 +283,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
         if (itemsTyping.Take(now)) m.LoadPicker("items", 0, itemsSearch);
         var kit = frame.Kit;
         using var look = CardRows.Begin(ui, kit);
+        entries.Begin(kit);
         CardRows.Pages(ui, kit, "chests.pages", TabCardControls.ChestPages, ref page);
         if (page == 3) { Saved(frame, m); return; }
         var before = m.Draft;
@@ -399,7 +400,6 @@ public sealed class ChestPanelTab : IShaperPanelTab
         if (m.Chests.Count == 0 && note.Length == 0) CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.none_saved"));
         string edit = ShaperLocale.Get("chests.panel.edit") + "##chests.edit", jump = ShaperLocale.Get("chests.panel.jump") + "##chests.jump", clear = ShaperLocale.Get("chests.panel.clear") + "##chests.clear";
         float buttons = CardRows.ButtonUnits(kit, edit) + CardRows.ButtonUnits(kit, jump) + CardRows.ButtonUnits(kit, clear) + 3 * CardRowRules.GapUnits;
-        entries.Begin(kit);
         foreach (var chest in m.Chests)
         {
             using var id = ui.Id("chest" + chest.Chest);
