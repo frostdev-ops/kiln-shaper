@@ -229,7 +229,7 @@ internal static class SitePasteRunner
             await ctx.OffTick("shaper.site.top", _ =>
             {
                 foreach (var write in evaluated.Plan.Writes)
-                foreach (var top in tops) top.Add(write.Cell, Gain(write));
+                foreach (var top in tops) top.Add(write.Cell, Amounts(write));
                 return true;
             });
             applied = await siteWorld.ApplySiteAsync(evaluated, ctx.Cancel);
@@ -748,13 +748,14 @@ internal static class SitePasteRunner
     // How much a cell holds: a block fills it, ground as much as its fill says (Kiln's own site check reads them the same way).
     private static int Amount(Voxel? cell) => cell is not { } v ? 0 : v.IsBuilding ? byte.MaxValue : v.Fill;
 
-    // What a site's write adds to its cell, or null when nobody knows what was there. A block's material without a fill may be an
-    // unpainted block, or air beside one.
-    private static int? Gain(SiteCell write) =>
-        write.Before is not { } before || before is { IsBuilding: true, IsAir: true } ? null : Amount(write.After) - Amount(before);
+    // How much a site's write finds in its cell and leaves there, or null when nobody knows what was there. A block's material without a
+    // fill may be an unpainted block, or air beside one.
+    private static (int Before, int After)? Amounts(SiteCell write) =>
+        write.Before is not { } before || before is { IsBuilding: true, IsAir: true } ? null : (Amount(before), Amount(write.After));
 
     private static string? AuthorizePlan(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, SiteBodies? bodies, AuthDiagnostics diag, bool checkStock)
     {
+        HashSet<(int X, int Z)>? sinking = null;
         if (ctx.Grant.MaxCells > 0 && plan.Writes.Count > ctx.Grant.MaxCells)
         {
             diag.Code = RefusalCode.TooLarge;
@@ -792,8 +793,17 @@ internal static class SitePasteRunner
         OperationOutcome? Denied(OperationTraits kind, IReadOnlyList<Kiln.PropGeometry>? measured = null) =>
             ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count) { Bodies = measured, Takes = Takes }, kind, ctx.Request.Flags);
 
-        // Whether the site takes something out of these cells. Only asked when something protected stands on them.
-        bool Takes(CellBox under) => !under.IsEmpty && plan.Writes.Any(w => under.Contains(w.Cell) && (w.Before is null || Amount(w.After) < Amount(w.Before)));
+        // Whether the site takes something out of these cells of its top layer. Only asked when something protected stands on them; the
+        // writes are looked through once, however many objects ask.
+        bool Takes(CellBox under)
+        {
+            sinking ??= [.. plan.Writes.Where(w => w.Cell.Y == plan.Footprint.End.Y - 1 && (w.Before is null || OnTop.Sinks(Amount(w.Before), Amount(w.After))))
+                .Select(w => (w.Cell.X, w.Cell.Z))];
+            for (int z = under.Z; z < under.End.Z; z++)
+            for (int x = under.X; x < under.End.X; x++)
+                if (sinking.Contains((x, z))) return true;
+            return false;
+        }
 
         bool allowLoot = ctx.Services?.Settings.AllowPastedChestLoot == true;
         foreach (var sp in plan.Props)

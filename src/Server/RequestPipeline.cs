@@ -332,7 +332,7 @@ public sealed class RequestPipeline
             var onTop = new List<(GuardedObject Object, CellBox Under)>();
             if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas, onTop) is { } inTheWay)
                 return Task.FromResult(inTheWay);
-            if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(caller, grant, language, losing)));
+            if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, losing)));
             ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
@@ -397,7 +397,7 @@ public sealed class RequestPipeline
             var searched = cells && footprint.Takes != OnTop.Never ? OnTop.WithTop(box) : box;
             var found = dab ? Services.Guard.ProtectedAt(searched, language) : Services.Guard.ProtectedIn(searched, language, footprint.Bodies);
             var prot = found.Where(p => p.Entity.IsNone || InItsWay(p)).ToArray();
-            if (prot.Length > 0) return ObjectsInTheWay(caller, grant, language, prot);
+            if (prot.Length > 0) return ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, prot);
 
             bool InItsWay(GuardedObject p)
             {
@@ -425,14 +425,15 @@ public sealed class RequestPipeline
         OperationOutcome InTheWay(string what) => RequestPipeline.InTheWay(grant, caller.FromCommand, language, what);
     }
 
-    // The refusal for protected objects: it names the nearest of those the player can see.
-    private OperationOutcome ObjectsInTheWay(ShaperCaller caller, ShaperGrant grant, string language, GuardedObject[] objects)
+    /// <summary>The refusal for protected objects: it names the nearest of those the player can see. <paramref name="typed"/>: as in
+    /// <see cref="InTheWay(ShaperGrant, bool, string, string)"/>.</summary>
+    internal static OperationOutcome ObjectsInTheWay(ShaperServices services, EntityId player, ShaperGrant grant, bool typed, string language, GuardedObject[] objects)
     {
-        if (SightOf(Services, caller.Player, grant) is { } near)
+        if (SightOf(services, player, grant) is { } near)
             objects = objects.Where(p => p.Entity.IsNone || Distance(p.Position, near.Player) <= near.Metres).ToArray();
         if (objects.Length == 0) return OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
-        string named = Located(Nearest(objects, caller.Player), caller.Player, language);
-        return InTheWay(grant, caller.FromCommand, language,
+        string named = Located(services, Nearest(services, objects, player), player, language);
+        return InTheWay(grant, typed, language,
             objects.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, objects.Length - 1) : named);
     }
 
@@ -710,9 +711,9 @@ public sealed class RequestPipeline
     private static List<CellBox> OwnAreas(IReadOnlyList<TouchedBase> touched) => touched.Where(t => t.MayBuild).Select(t => t.Area).ToList();
 
     /// <summary>protect-scope: the protected object nearest the player (the first one when the player can't be found).</summary>
-    private GuardedObject Nearest(GuardedObject[] found, EntityId player)
+    private static GuardedObject Nearest(ShaperServices services, GuardedObject[] found, EntityId player)
     {
-        if (found.Length == 1 || !Services.Players.TryGetPosition(player, out var at)) return found[0];
+        if (found.Length == 1 || !services.Players.TryGetPosition(player, out var at)) return found[0];
         return found.MinBy(o => o.Entity.IsNone ? double.MaxValue : Distance(o.Position, at))!;
     }
 
@@ -720,9 +721,9 @@ public sealed class RequestPipeline
     /// <paramref name="language"/>. Just its name when the player can't be found or the object can't be placed.
     /// protect-review: the distance is the real one (an altar 30 m under the player is not "right next to you"), and an
     /// object more below or above than to one side says so instead of a compass word.</summary>
-    private string Located(GuardedObject o, EntityId player, string? language)
+    private static string Located(ShaperServices services, GuardedObject o, EntityId player, string? language)
     {
-        if (o.Entity.IsNone || !Services.Players.TryGetPosition(player, out var at)) return o.Name;
+        if (o.Entity.IsNone || !services.Players.TryGetPosition(player, out var at)) return o.Name;
         double metres = Distance(o.Position, at);
         if (!double.IsFinite(metres)) return o.Name;
         if (metres < 2) return ShaperLocale.In(language, "errors.protected.here", o.Name);

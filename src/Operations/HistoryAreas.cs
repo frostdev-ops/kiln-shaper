@@ -92,6 +92,7 @@ internal sealed class HistoryAreas
     {
         var history = world.History(state.HistoryOwner);
         Part[]? noted = null;
+        if (open.Count > 1) ForgetIdleDab(); // a lone one made no entry; if there is a new one all the same, its area is all anybody knows
         foreach (var entry in history)
             if (!byEntry.ContainsKey(entry.JournalId)) byEntry[entry.JournalId] = noted ??= [.. open];
         open.Clear();
@@ -171,14 +172,22 @@ internal sealed class HistoryAreas
         catch (OverflowException) { return null; }
     }
 
+    // A stroke's last dab that never came to write (it was refused, or had nothing to change) left nothing an undo could take back. Every
+    // dab tells when it writes; other edits don't all do that.
+    private void ForgetIdleDab()
+    {
+        if (stroke != 0 && open.Count > 0 && !open[^1].Top.Begun) open.RemoveAt(open.Count - 1);
+    }
+
     private void Add(Part part)
     {
+        ForgetIdleDab();
         if (stroke != 0 && open.Count > 0 && Holds(open[^1], part)) return;
         open.Add(part);
         if (open.Count <= MostParts) return;
         int best = -1;
         (long Extra, long Size) least = default;
-        for (int i = 0; i + 1 < open.Count; i++)
+        for (int i = 0; i + 2 < open.Count; i++) // not the new one: it is about to tell what it writes
         {
             CellBox a = open[i].Box, b = open[i + 1].Box;
             if (Around(a, b) is not { } both) continue;

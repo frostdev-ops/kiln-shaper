@@ -19,6 +19,15 @@ internal sealed class OnTop(IReadOnlyList<(GuardedObject Object, CellBox Under)>
     /// Where nobody can ask it later, it counts as taking.</summary>
     public static readonly Func<CellBox, bool> OncePlanned = _ => true;
 
+    // Ground whose top cell is still this full lies less than 3 cm lower than a full one's: the game draws its surface where the fill
+    // passes one half on the way to the empty cell above.
+    private const int StillFull = 230;
+
+    /// <summary>Whether a cell that goes from one amount to another (0 empty, 255 full or a block) lets what stands on it down. As little as
+    /// nobody can see doesn't count (Smooth moves a little at a time), and because only what is left counts, many small steps never add up
+    /// to more.</summary>
+    public static bool Sinks(int from, int to) => to < from && to < StillFull;
+
     private readonly bool[] loses = new bool[objects.Count];
 
     /// <summary>The cells each of them stands on, all in the area's top layer.</summary>
@@ -73,6 +82,18 @@ internal sealed class OnTop(IReadOnlyList<(GuardedObject Object, CellBox Under)>
         CellPos from = world.CellOf(new(Math.Min(x0, x1), low.Y, Math.Min(z0, z1))), to = world.CellOf(new(Math.Max(x0, x1), low.Y, Math.Max(z0, z1)));
         int x = Math.Max(from.X, area.X), z = Math.Max(from.Z, area.Z), xEnd = Math.Min(to.X + 1, area.End.X), zEnd = Math.Min(to.Z + 1, area.End.Z);
         return xEnd <= x || zEnd <= z ? default : new CellBox(x, area.End.Y - 1, z, xEnd - x, 1, zEnd - z);
+    }
+
+    /// <summary>Whether <paramref name="o"/>, found somewhere around <paramref name="area"/>, is in it or stands right on top of it: by its
+    /// position or its body, as Kiln finds the objects of a box (<see cref="KilnGuardSource"/>).</summary>
+    public static bool InOrOn(GuardedObject o, CellBox area, IShaperWorld world)
+    {
+        var searched = WithTop(area);
+        WorldPosition low = world.CornerOf(searched.Min), high = world.CornerOf(searched.End), at = o.Position;
+        const double hair = KilnGuardSource.Hair;
+        bool found = at.X >= low.X && at.X <= high.X && at.Y >= low.Y && at.Y <= high.Y && at.Z >= low.Z && at.Z <= high.Z ||
+            o.Extent is { } body && body.Intersects(new(low, new(high.X - hair, high.Y - hair, high.Z - hair)));
+        return found && Below(o, area, world) is not { IsEmpty: true };
     }
 
     /// <summary>The box the objects of an area are looked for in, when those on top of it count too: one cell taller.</summary>

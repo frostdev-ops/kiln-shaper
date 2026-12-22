@@ -210,6 +210,37 @@ public sealed class SelectAuditTests
         Assert.True(Sh(Ada, 111, "release", "1").Ok);
     }
 
+    // Only the chunks go, so what stands in an L's empty corner doesn't keep the L.
+    [Fact]
+    public void A_release_asks_for_the_chunks_that_go_not_the_box_around_them()
+    {
+        services.Kept.Record(new CellBox(0, 0, 0, 6 * Chunk, 4, 4), 111);
+        services.Kept.Record(new CellBox(0, 0, 0, 4, 4, 6 * Chunk), 111);
+        Assert.True(Sh(Ada, 111, "kept").Ok);
+        AltarAt(new CellPos(4 * Chunk, 5, 4 * Chunk));
+        AltarAt(new CellPos(5, Chunk + 1, 5)); // over it, not on it
+        var there = new CellPos(3 * Chunk + 5, 5, 5);
+        AltarAt(there);
+        Assert.Equal(RefusalCode.Protected, Sh(Ada, 111, "release", "1").Code);
+        Assert.Empty(world.Released);
+        guard.Protected.RemoveAll(p => p.Box.Min == there);
+        Assert.True(Sh(Ada, 111, "release", "1").Ok);
+    }
+
+    // As for an edit: nobody finds altars and full chests by asking about an area far away.
+    [Fact]
+    public void A_refused_release_names_only_what_the_player_could_see()
+    {
+        services.Kept.Record(ChunkAt(0, 0, 0), 111);
+        Assert.True(Sh(Ada, 111, "kept").Ok);
+        AltarAt(new CellPos(5, 5, 5));
+        locator.Positions[Ada.Value] = new WorldPosition(5000, 0, 0);
+        Assert.Equal("Something protected is in that area.", Sh(Ada, 111, "release", "1").Text);
+        locator.Positions[Ada.Value] = new WorldPosition(12, 2, 2);
+        Assert.Contains("Flame Altar (about 10 m west)", Sh(Ada, 111, "release", "1").Text);
+        Assert.Empty(world.Released);
+    }
+
     [Fact]
     public async Task A_release_that_is_canceled_partway_says_so_and_is_logged()
     {
@@ -523,13 +554,64 @@ public sealed class SelectAuditTests
     private const OperationTraits BrushDab = OperationTraits.Edits | OperationTraits.Destructive | OperationTraits.Brush;
 
     // The dabs of one held stroke, then its undo entry.
-    private void Stroke(IEnumerable<OperationFootprint> dabs)
+    private void Stroke(IEnumerable<OperationFootprint> dabs) => Stroke(dabs.Select(d => (d, (CellPos[]?)[])));
+
+    // With the cells each dab fills (null: it writes nothing at all).
+    private void Stroke(IEnumerable<(OperationFootprint Dab, CellPos[]? Fills)> dabs)
     {
         var state = pipe.StateOf(Ada);
         world.HistoryList.Add(new(1, "Before", 1, default));
         HistoryAreas.Of(state).Settle(state, world);
-        foreach (var dab in dabs) HistoryAreas.Open(state, world, Dab(7), dab, BrushDab, false);
+        var ctx = new OperationContext(new ShaperCaller(Ada, "p"), Dab(7), state, world, new ShaperPolicy(perms, () => settings).GrantFor(Ada), null, null, null, default, services);
+        foreach (var (dab, fills) in dabs)
+        {
+            HistoryAreas.Open(state, world, Dab(7), dab, BrushDab, false);
+            if (fills is null) continue;
+            var plan = Ops.KernelPlan.From([.. fills.Select(c => new Core.CellChange(new(c.X, c.Y, c.Z), Core.Cell.Air, new(Voxel.Of(5, 255).Raw, false)))], dab.Box!.Value);
+            foreach (var top in HistoryAreas.Writing(ctx)) top.Add(plan);
+        }
         world.HistoryList.Insert(0, new(2, "Smooth", 1, default));
+    }
+
+    // A dab that was refused, or had nothing to change, did nothing an undo could take back.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_dab_that_wrote_nothing_does_not_hold_up_its_strokes_undo(int idle)
+    {
+        Stroke(Enumerable.Range(0, 3).Select(i => (new OperationFootprint(new CellBox(i * 100, 0, 0, 8, 8, 8), 0),
+            i == idle ? null : new[] { new CellPos(i * 100 + 1, 7, 1) })));
+        AltarAt(new CellPos(idle * 100 + 1, 8, 1)); // right on top of where it was
+        AltarAt(new CellPos(idle * 100 + 1, 4, 1)); // and in the middle
+        var r = Sh(Ada, 0, "undo");
+        Assert.True(r.Ok, r.Text);
+        AltarAt(new CellPos((idle + 1) % 3 * 100 + 1, 8, 1)); // on what another dab filled
+        Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+    }
+
+    // Past the most areas a stroke keeps, two dabs become one area. What they did stays known, also when the newest dab lies closest to its
+    // neighbour.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // and the newest was refused
+    public void What_two_dabs_filled_stays_known_when_they_become_one_area(bool idle)
+    {
+        const int last = HistoryAreas.MostParts;
+        static CellBox At(int i) => i < last ? new(i * 100, 0, 0, 8, 8, 8) : new((last - 1) * 100 + 8, 0, 0, 40, 8, 8); // the last one right beside the one before
+        Stroke(Enumerable.Range(0, last + 1).Select(i => (new OperationFootprint(At(i), 0), i < last ? new[] { new CellPos(At(i).X, 7, 1) } : idle ? null : [])));
+        AltarAt(new CellPos(At(last).X + 30, 8, 1)); // the last one filled nothing there
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        foreach (int i in new[] { 0, 1, last / 2, last - 1 })
+        {
+            guard.Protected.Clear();
+            AltarAt(new CellPos(At(i).X, 8, 1));
+            Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+        }
+        guard.Protected.Clear();
+        AltarAt(new CellPos(last / 2 * 100 + 50, 8, 1)); // between two that stayed apart
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        Assert.InRange(HistoryAreas.Of(pipe.StateOf(Ada)).Parts(2), 1, HistoryAreas.MostParts);
     }
 
     // A held stroke is one undo entry of many dabs: checked along the stroke, not over the whole box around it.
@@ -602,6 +684,25 @@ public sealed class SelectAuditTests
             Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
         }
         Assert.InRange(HistoryAreas.Of(pipe.StateOf(Ada)).Parts(2), 1, HistoryAreas.MostParts);
+    }
+
+    // An area too wide to remember column by column: one that is only repainted still keeps nothing back, any other may have changed anything.
+    [Fact]
+    public void A_very_wide_area_remembers_only_whether_its_ground_changed()
+    {
+        var top = new TopLayer(new CellBox(0, 0, 0, 5000, 4, 5000));
+        CellBox spot = new(7, 3, 7, 2, 1, 2);
+        Assert.True(top.Loses(spot, redo: false)); // it said nothing yet
+        top.Begin();
+        top.Add(new CellPos(9, 3, 9), (255, 255));
+        top.Add(new CellPos(9, 2, 9), (0, 255)); // under the top layer
+        Assert.True(top.Quiet);
+        Assert.False(top.Loses(spot, redo: false));
+        top.Add(new CellPos(4000, 3, 4000), (0, 255));
+        top.Begin();
+        top.Add(new CellPos(9, 3, 9), (255, 255));
+        Assert.False(top.Quiet);
+        Assert.True(top.Loses(spot, redo: false));
     }
 
     // An edit planned from the ground (a Blueprint fitted to its site) learns its area late.

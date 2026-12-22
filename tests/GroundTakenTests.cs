@@ -536,6 +536,148 @@ public sealed class GroundTakenTests
         Went(Run("undo"));
     }
 
+    // The dab at the chest was refused, so nothing of it is there to take back.
+    [Fact]
+    public void A_stroke_that_was_stopped_at_a_chest_can_go_back()
+    {
+        Stand(Chest);
+        var before = Now();
+        Went(Run("brush dig 2 at=14,17,14 stroke=9"));
+        Assert.Equal(RefusalCode.Protected, Run("brush dig 2 at=4,17,4 stroke=9").Code);
+        Went(Run("undo", Preview));
+        Went(Run("undo"));
+        Assert.Equal(before, Now());
+        Went(Run("redo"));
+    }
+
+    // ---- ground that sinks ----
+
+    // Smoothing moves a little ground at a time. As long as nobody can see it under the chest it goes, but it never adds up to more.
+    [Fact]
+    public void Smoothing_near_a_chest_goes_until_the_ground_under_it_would_sink()
+    {
+        settings.Builder.OperationsPerMinute = 0; // no limit
+        for (int x = -4; x < 18; x++)
+        for (int z = -4; z < 18; z++)
+            world.Cells[new(x, 19, z)] = Voxel.Of(5, (byte)(x < 6 ? 255 : 160)); // the chest right beside a shallow dip
+        Stand(Chest);
+        Select(Around);
+        var before = Now();
+        Went(Run("smooth", Preview));
+        Went(Run("smooth"));
+        Assert.True(StepGone()); // it did take a little
+        Went(Run("undo"));
+        Assert.Equal(before, Now());
+        int passes = 0;
+        OperationOutcome r;
+        while ((r = Run("smooth")).Ok && passes < 100) passes++;
+        Assert.True(r.Code == RefusalCode.Protected, $"after {passes}: {r.Code} {r.Text}");
+        Assert.InRange(passes, 1, 99);
+        Assert.All(Step, c => Assert.InRange(world.Cells[c].Fill, 230, 254));
+        for (int i = 0; i < passes; i++) Went(Run("undo"));
+        for (int i = 0; i < passes; i++) Went(Run("redo"));
+    }
+
+    [Theory]
+    [InlineData(240, true)]
+    [InlineData(230, true)]
+    [InlineData(229, false)]
+    [InlineData(100, false)]
+    public void An_undo_lets_the_ground_under_a_chest_sink_as_little(int fill, bool goes)
+    {
+        foreach (var c in Step) world.Cells[c] = Voxel.Of(5, (byte)fill);
+        Select(new(4, 19, 4, 2, 1, 2));
+        Went(Run("set 7")); // it fills them up
+        Stand(Chest);
+        var r = Run("undo");
+        Assert.True(r.Ok == goes, $"{r.Code}: {r.Text}");
+        if (goes) Assert.Equal(fill, world.Cells[Step[0]].Fill);
+    }
+
+    // ---- releasing a kept area ----
+
+    private const int Chunk = 32; // cells along a kept chunk's edge: 16 m
+
+    private void Keep(params CellPos[] chunks)
+    {
+        foreach (var c in chunks) pipe.Services.Kept.Record(new(c.X * Chunk, c.Y * Chunk, c.Z * Chunk, 4, 4, 4), Ada.Value);
+        foreach (var who in new[] { Ada, Root }) Went(Run("kept", who: who));
+    }
+
+    // That ground goes back at the next restart: the same as an edit that takes it.
+    [Theory]
+    [InlineData(8, 5, true)] // in it
+    [InlineData(8, 16, true)] // right on top of it
+    [InlineData(8, 16.2, true)]
+    [InlineData(16.2, 5, true)] // half over its side
+    [InlineData(16.2, 16, true)]
+    [InlineData(8, 16.4, false)] // it stands on the next cell up
+    [InlineData(8, 30, false)]
+    [InlineData(17, 5, false)] // beside it
+    [InlineData(17, 16, false)]
+    public void A_release_keeps_the_ground_under_a_full_chest(double x, double foot, bool stops)
+    {
+        foreach (var what in new[] { Chest, Altar })
+        {
+            Keep(new CellPos(0, 0, 0));
+            Select(new(2, 2, 2, 2, 2, 2)); // any of it: whole chunks go
+            objects.All.Clear();
+            Stand(what, x, foot, 8);
+            foreach (var flags in new[] { Preview, RequestFlags.None })
+            {
+                if (!stops) continue;
+                foreach (var (line, who) in new[] { ("release 1", Ada), ("release 1", Root), ("release selection", Root) })
+                {
+                    var r = Run(line, flags, who);
+                    Assert.Equal(RefusalCode.Protected, r.Code);
+                    Assert.Contains(what == Altar ? "Flame Altar" : "items in it", r.Text);
+                    Assert.Equal(who == Root, r.Text.Contains("-p", StringComparison.Ordinal));
+                }
+            }
+            Assert.Empty(world.Released);
+            var (by, include) = stops ? (Root, RequestFlags.IncludeProtected) : (Ada, RequestFlags.None);
+            Went(Run("release 1", Preview | include, by));
+            Went(Run("release 1", include, by));
+            Assert.Single(world.Released);
+            world.Released.Clear();
+        }
+    }
+
+    [Fact]
+    public void A_release_by_selection_goes_with_the_chest_only_when_an_admin_says_so()
+    {
+        Keep(new CellPos(0, 0, 0));
+        Select(new(2, 2, 2, 2, 2, 2));
+        Stand(Chest, 8, 5, 8);
+        Assert.Equal(RefusalCode.Protected, Run("release selection", who: Root).Code);
+        Went(Run("release selection", RequestFlags.IncludeProtected, Root));
+        Assert.Single(world.Released);
+    }
+
+    // Kiln's own boxes are only written into the save; no object stands there. An empty chest keeps nothing either.
+    [Fact]
+    public void A_release_goes_where_no_altar_and_no_full_chest_stands()
+    {
+        Keep(new CellPos(0, 0, 0));
+        Stand(new EntityId(500), 8, 5, 8);
+        Went(Run("release 1", Preview));
+        Went(Run("release 1"));
+        Assert.Single(world.Released);
+    }
+
+    [Fact]
+    public void A_chest_over_two_chunks_counts_once()
+    {
+        Keep(new CellPos(0, 0, 0), new(1, 0, 0), new(0, 0, 1)); // an L: two boxes
+        Stand(Chest, 8, 5, 16);
+        int before = objects.PositionQueries, bodies = objects.BodyQueries;
+        var r = Run("release 1");
+        Assert.Equal((before + 1, bodies + 1), (objects.PositionQueries, objects.BodyQueries)); // one search for the whole area
+        Assert.Equal(RefusalCode.Protected, r.Code);
+        Assert.DoesNotContain("more", r.Text);
+        Assert.Empty(world.Released);
+    }
+
     // ---- what a refusal and a check cost ----
 
     [Theory]

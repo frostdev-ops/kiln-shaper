@@ -152,22 +152,23 @@ public sealed class KernelPlan : IDisposable
         return e != 0;
     }
 
-    /// <summary>Whether any of the cells in <paramref name="area"/> loses ground or a block, or some of it (the ground sinks). For a
-    /// small area: it looks at every cell.</summary>
+    /// <summary>Whether any of the cells in <paramref name="area"/> loses ground or a block, or so much of it that the ground sinks
+    /// (<see cref="Server.OnTop.Sinks"/>). For a small area: it looks at every cell.</summary>
     public bool Lowers(CellBox area)
     {
         if (!Selections.BoxMath.Overlaps(area, Box)) return false;
         for (int z = area.Z; z < area.End.Z; z++)
         for (int y = area.Y; y < area.End.Y; y++)
         for (int x = area.X; x < area.End.X; x++)
-            if (GainAt(new(x, y, z)) < 0) return true;
+            if (AmountsAt(new(x, y, z)) is var (before, after) && Server.OnTop.Sinks(before, after)) return true;
         return false;
     }
 
-    /// <summary>What the plan adds to a cell (less than 0: it takes away): a block fills it, ground as much as its fill says.</summary>
-    internal int GainAt(CellPos p)
+    /// <summary>How much a cell holds before and after the plan (the same when it doesn't change): a block fills it, ground as much as its
+    /// fill says.</summary>
+    internal (int Before, int After) AmountsAt(CellPos p)
     {
-        return IndexOf(p) is >= 0 and var i && cells[i] is not 0 and var e ? Amount(AfterOf(e)) - Amount(BeforeOf(e)) : 0;
+        return IndexOf(p) is >= 0 and var i && cells[i] is not 0 and var e ? (Amount(BeforeOf(e)), Amount(AfterOf(e))) : default;
 
         static int Amount(CoreCell c) => c.IsAir ? 0 : c.BlockOccupied ? byte.MaxValue : c.Fill;
     }

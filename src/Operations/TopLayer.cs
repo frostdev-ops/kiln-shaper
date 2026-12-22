@@ -11,33 +11,47 @@ internal sealed class TopLayer(CellBox area)
 {
     private const long MostColumns = 1L << 24; // two megabytes for each direction
     private BitArray? added, taken;
-    private bool told;
+    private bool told; // what it did is known
 
-    /// <summary>Of several edits: nothing when none of them did anything there, else it may be anywhere.</summary>
-    public static TopLayer Around(CellBox area, bool quiet) => new(area) { told = quiet };
+    /// <summary>Of several edits: nothing when none of them did anything there, else it may be anywhere, whatever is told later.</summary>
+    public static TopLayer Around(CellBox area, bool quiet) => new(area) { Begun = true, told = quiet };
+
+    /// <summary>Whether the edit got as far as writing.</summary>
+    public bool Begun { get; private set; }
 
     /// <summary>Whether neither an undo nor a redo takes anything out of it.</summary>
     public bool Quiet => told && added is null && taken is null;
 
     /// <summary>The edit is about to write, and tells everything it writes (<see cref="Add(KernelPlan)"/>).</summary>
-    public void Begin() => told = told || (long)area.SizeX * area.SizeZ <= MostColumns;
+    public void Begin()
+    {
+        if (Begun) return;
+        Begun = told = true;
+    }
 
     /// <summary>One part of what the edit writes. Any thread, one part at a time.</summary>
     public void Add(KernelPlan plan)
     {
-        if (!told || !Selections.BoxMath.Overlaps(area, plan.Box)) return;
         int y = area.End.Y - 1;
+        if (!told || y < plan.Box.Y || y >= plan.Box.End.Y) return;
         for (int z = Math.Max(area.Z, plan.Box.Z); z < Math.Min(area.End.Z, plan.Box.End.Z); z++)
         for (int x = Math.Max(area.X, plan.Box.X); x < Math.Min(area.End.X, plan.Box.End.X); x++)
-            Add(new(x, y, z), plan.GainAt(new(x, y, z)));
+            Add(new(x, y, z), plan.AmountsAt(new(x, y, z)));
     }
 
-    /// <summary>One cell the edit writes, and what that adds to it (less than 0: it takes away; null: nobody knows).</summary>
-    public void Add(CellPos cell, int? gain)
+    /// <summary>One cell the edit writes, and how much it holds before and after (null: nobody knows). The undo goes the other way.</summary>
+    public void Add(CellPos cell, (int Before, int After)? amounts)
     {
-        if (!told || gain == 0 || cell.Y != area.End.Y - 1 || !area.Contains(cell)) return;
-        if (gain is null or > 0) (added ??= new(area.SizeX * area.SizeZ))[Column(cell.X, cell.Z)] = true;
-        if (gain is null or < 0) (taken ??= new(area.SizeX * area.SizeZ))[Column(cell.X, cell.Z)] = true;
+        if (!told || cell.Y != area.End.Y - 1 || !area.Contains(cell)) return;
+        bool adds = amounts is not { } a || Server.OnTop.Sinks(a.After, a.Before), takes = amounts is not { } b || Server.OnTop.Sinks(b.Before, b.After);
+        if (!adds && !takes) return;
+        if ((long)area.SizeX * area.SizeZ > MostColumns)
+        {
+            (told, added, taken) = (false, null, null);
+            return;
+        }
+        if (adds) (added ??= new(area.SizeX * area.SizeZ))[Column(cell.X, cell.Z)] = true;
+        if (takes) (taken ??= new(area.SizeX * area.SizeZ))[Column(cell.X, cell.Z)] = true;
     }
 
     /// <summary>Whether an undo (or a <paramref name="redo"/>) takes something out of any of these cells of the layer.</summary>
