@@ -135,7 +135,7 @@ public static class ShaperHud
             if (keys.Hint(hints[i]) is { } mapped) hints[i] = mapped;
             else hints.RemoveAt(i);
         }
-        if (tool is Ops.BrushDabTool && !keys["sample"].IsNone && keys["sample"].VirtualKey <= 0x103)
+        if (tool is Ops.BrushDabTool && !keys["sample"].IsNone)
             hints.Add(ShaperHint.Press(keys.Label("sample"), TerrainSampleText.HintLabel()));
         if (!keys["tools"].IsNone) hints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.tools")));
         if (!keys["settings"].IsNone) hints.Add(ShaperHint.Press(keys.Label("settings"), ShaperLocale.Get("hints.settings")));

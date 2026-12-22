@@ -145,6 +145,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal Func<long> Clock { get; init; } = () => Environment.TickCount64;
     /// <summary>The game's language as the player reads it (Kiln's <c>Game.Language</c>; tests set it).</summary>
     internal Func<string> GameLanguage { get; init; } = () => Game.Language;
+    /// <summary>Listens to a game controller's buttons; a press it keeps is Shaper's until its release. Tests set it.</summary>
+    internal Func<Func<KeyPress, bool>, IDisposable> ListenPads { get; init; } = press => KeyInput.Listen(press, KeyListenFlags.Own | KeyListenFlags.Pad);
     /// <summary>Whether Kiln's menu or a window has the mouse. A game screen ends Kiln's tool input; these don't, so a button held
     /// from before would go on painting behind them. Tests set it.</summary>
     internal Func<bool> OverlayOpen { get; init; } = () => Ui.MenuOpen || Panel.PanelChrome.OverlayCaptured;
@@ -924,7 +926,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             }
             return false;
         }
-        input = session;
+        var keys = modeKeys;
+        input = keys.HasPads ? new PadModeInput(session, ListenPads, k => keys.Pad(k, OnKey, OnWheel)) : session;
         return true;
     }
 
@@ -984,7 +987,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     /// mode's input gets that press before the mode key's binding does, so the mode is left from here: it can always be left.</summary>
     private bool LeavesMode(KeyChord pressed)
     {
-        if (modeKey is not { } key || pressed.IsNone || pressed != key.Key) return false;
+        if (modeKey is not { } key || pressed.IsNone || pressed != key.Key && pressed != key.PadKey) return false;
         Post(() => { if (modeOn) SwitchMode(false); });
         return true;
     }

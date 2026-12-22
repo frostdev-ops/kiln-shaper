@@ -89,6 +89,29 @@ internal sealed class KilnModeInput(ToolInputSession session) : IModeInput
     public void Dispose() => session.Dispose();
 }
 
+/// <summary>Shaper mode's input with a listener for the controller buttons the player put shortcuts on: Kiln's tool input takes
+/// keys and the mouse only, so without it a shortcut on a controller button did nothing. Both end together.</summary>
+internal sealed class PadModeInput : IModeInput
+{
+    private readonly IModeInput input;
+    private readonly IDisposable pads;
+
+    /// <param name="input">The session.</param>
+    /// <param name="listen">Starts the controller listener.</param>
+    /// <param name="press">A button; true keeps it from the game.</param>
+    public PadModeInput(IModeInput input, Func<Func<KeyPress, bool>, IDisposable> listen, Func<KeyPress, bool> press)
+    {
+        this.input = input;
+        pads = listen(k => (input.Active || !k.Down) && press(k));
+    }
+
+    public bool Ok => input.Ok;
+    public string? Reason => input.Reason;
+    public bool Active => input.Active;
+    public bool IsDown(uint code) => input.IsDown(code);
+    public void Dispose() { pads.Dispose(); input.Dispose(); }
+}
+
 /// <summary>Who handles a wheel notch in Shaper mode.</summary>
 public enum WheelRoute
 {

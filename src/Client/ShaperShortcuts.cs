@@ -83,7 +83,7 @@ internal sealed class ShaperShortcuts : IDisposable
     public void Refresh()
     {
         if (bindings.Count != Definitions.Length || current.Matches(bindings)) return;
-        current = new ShortcutMap(bindings.Select(b => b.Key).ToArray());
+        current = new ShortcutMap(bindings.Select(b => b.Key).ToArray(), bindings.Select(b => b.PadKey).ToArray());
     }
 }
 
@@ -96,7 +96,8 @@ internal sealed class ShortcutMap
     public static readonly ShortcutMap Default = new(Rows.Select(a => a.Original).ToArray());
 
     private readonly KeyChord[] keys;
-    public ShortcutMap(KeyChord[] keys) => this.keys = keys;
+    private readonly KeyChord[]? pads; // each action's controller button, beside its key
+    public ShortcutMap(KeyChord[] keys, KeyChord[]? pads = null) { this.keys = keys; this.pads = pads; }
     public KeyChord this[string action] => keys[Index[action]];
     public bool Changed(string action) => this[action] != Rows[Index[action]].Original;
     /// <summary>The key's name for a sentence or a key cap. An action without a key says so: "None makes the change" read as
@@ -148,7 +149,7 @@ internal sealed class ShortcutMap
     public bool Matches(List<KeyBinding> bindings)
     {
         for (int i = 0; i < keys.Length; i++)
-            if (bindings[i].Key != keys[i]) return false;
+            if (bindings[i].Key != keys[i] || bindings[i].PadKey != (pads?[i] ?? KeyChord.None)) return false;
         return true;
     }
 
@@ -180,7 +181,8 @@ internal sealed class ShortcutMap
             var action = Rows[i];
             if (action.Id == "confirm" && !confirm || action.Id == "back" && !escape) continue;
             var key = keys[i];
-            if (key.IsNone || key.VirtualKey > 0x103) continue; // ToolInput supports keyboard, mouse buttons and wheel.
+            var pad = pads?[i] ?? KeyChord.None;
+            if (key.IsNone && pad.IsNone) continue;
             var target = action.Id switch
             {
                 "primary" => new KeyChord(ShaperInput.Left, KeyMods.None),
@@ -190,6 +192,8 @@ internal sealed class ShortcutMap
                 _ => action.Original,
             };
             if (yieldPointer && target.VirtualKey is ShaperInput.Left or ShaperInput.Right) continue;
+            if (!pad.IsNone) actions.TryAdd(pad, target); // comes from its own listener (ModeKeys.Pad)
+            if (key.IsNone || key.VirtualKey > 0x103) continue; // ToolInput supports keyboard, mouse buttons and wheel.
             if (!actions.TryAdd(key, target) || key.VirtualKey >= 0x100) continue;
             // Leave the rest of a rebound key's modifier layers to the game. Legacy bare keys keep taking their
             // original modifiers, except when a player explicitly put another command on the same key.
@@ -220,6 +224,8 @@ internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> a
     public ShortcutMap Map => map;
     public IReadOnlyCollection<uint> Keys => plain;
     public IReadOnlyCollection<KeyChord> Chords => chords;
+    /// <summary>Whether an action is on a controller button.</summary>
+    public bool HasPads { get; } = actions.Keys.Any(k => k.IsPad);
     public bool Holding => !pressed.IsEmpty;
     public bool Down(uint target)
     {
@@ -250,6 +256,15 @@ internal sealed class ModeKeys(ShortcutMap map, Dictionary<KeyChord, KeyChord> a
         }
         else if (!pressed.TryRemove(input.Code, out target)) return;
         key(input with { VirtualKey = target.VirtualKey, ScanCode = 0, Mods = target.Mods });
+    }
+
+    /// <summary>A controller's button (its own thread): true keeps it from the game. Only the player's own bindings, and not
+    /// while Kiln's menu or a card has the controller.</summary>
+    public bool Pad(KeyPress input, Action<KeyPress> key, Action<ToolInputWheel> wheel)
+    {
+        if (!input.IsPad || input.Down && (input.Captured || input.TextInput || !actions.ContainsKey(input.Chord))) return false;
+        Key(input, key, wheel);
+        return true;
     }
 
     public void Wheel(ToolInputWheel input, Action<KeyPress> key, Action<ToolInputWheel> wheel)
