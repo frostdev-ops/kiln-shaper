@@ -211,7 +211,7 @@ public sealed class SurvivalMaterialCostsTests
 
     [Theory]
     [InlineData(Stone, false, "haven't unlocked")]
-    [InlineData(Dirt, null, "verify")]
+    [InlineData(Dirt, null, "couldn't check")]
     public async Task Survival_unlocks_gate_preview_and_apply_before_any_stock_access(byte material, bool? unlocked, string reason)
     {
         var rig = new Rig();

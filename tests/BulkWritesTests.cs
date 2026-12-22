@@ -178,7 +178,7 @@ public sealed class BulkWritesTests
         var r = await Submit(p, "set", RequestFlags.None, "pattern=9");
         Assert.True(r.Ok, r.Text);
         Assert.StartsWith("Stopped partway", r.Text);
-        Assert.Contains("unloaded", r.Text);
+        Assert.Contains("no longer loaded", r.Text);
         Assert.InRange(r.CellsChanged, 1, 21L * 42 * 21 - 1);
         Assert.Equal(1, Assert.Single(world.Groups).Commits);
     }
