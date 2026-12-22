@@ -129,6 +129,76 @@ public sealed class TerrainAuditTests
         Assert.Empty(Covered(Cell.Air, Cell.Of(Grass, 40), Cell.Air, Cell.Air));
     }
 
+    [Fact]
+    public void Cover_and_raise_leave_ground_alone_where_a_mask_or_the_area_does()
+    {
+        List<CellPos> Covered(CellMask mask, Selection? area, params Cell[] cells)
+        {
+            var v = Column(cells);
+            return EditOperations.Overlay(v, area ?? Selection.Cuboid(v.Bounds), mask, Fill).Select(c => c.Position).ToList();
+        }
+        var ground = new CellMask((_, _, c) => c.Class == MaterialClass.Terrain);
+        Cell[] thin = [Cell.Of(Grass), Cell.Of(Grass, 40), Cell.Air, Cell.Air];
+        // Empty cells only, or an area that begins above the thin top: the layer goes on it, no column is left out.
+        Assert.Equal([new(0, 2, 0)], Covered(CellMask.Air, null, thin));
+        Assert.Equal([new(0, 2, 0)], Covered(CellMask.All, Selection.Cuboid(new(0, 2, 0, 1, 2, 1)), thin));
+        // Ground only: a cover needs the empty cells, so there is none, whatever a column happens to end in.
+        Assert.Empty(Covered(ground, null, thin));
+        Assert.Empty(Covered(ground, null, Cell.Of(Grass), Cell.Of(Grass, 200), Cell.Air, Cell.Air));
+        // Raise: where nothing can go on top, the top keeps its height too.
+        var column = Column(thin);
+        Assert.Empty(EditOperations.RaiseLower(column, Selection.Cuboid(column.Bounds), ground, Fill, 2));
+        Assert.Empty(EditOperations.RaiseLower(column, Selection.Cuboid(new(0, 0, 0, 1, 2, 1)), CellMask.All, Fill, 2));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void On_whole_ground_raise_lower_and_cover_do_what_they_did_before(int seed)
+    {
+        var random = new Random(seed);
+        var box = new CellBox(-3, 5, 2, 14, 12, 14);
+        // Caves, overhangs, cliffs and blocks, every ground cell full.
+        var v = new CellVolume(box, Enumerable.Range(0, (int)box.Count)
+            .Select(_ => random.Next(10) switch { < 5 => Cell.Air, < 9 => Cell.Of(Grass), _ => Cell.Of(Block, 0) }).ToArray());
+        Selection[] areas = [Selection.Cuboid(box), Selection.Cylinder(new(-1, 7, 3, 10, 8, 11)), Selection.Cuboid(new(-3, 5, 2, 14, 6, 14))];
+        CellMask[] masks = [CellMask.All, CellMask.Air, CellMask.Solid, CellMask.Surface];
+        foreach (var area in areas)
+        foreach (var mask in masks)
+        {
+            foreach (int by in new[] { 1, 2, 7, -1, -2, -7 })
+            {
+                var before = new List<(CellPos, Cell)>();
+                foreach (var p in area.Cells(box))
+                {
+                    var c = v[p];
+                    int top = Enumerable.Range(box.Y, box.SizeY).Where(y => area.Contains(new(p.X, y, p.Z)) && v[new(p.X, y, p.Z)].Class == MaterialClass.Terrain).DefaultIfEmpty(int.MinValue).Max();
+                    if (top == int.MinValue || c.Class == MaterialClass.Block || !mask.Matches(v, p, c)) continue;
+                    if (by > 0 && p.Y > top && p.Y <= top + by) before.Add((p, Cell.Of(Stone)));
+                    if (by < 0 && p.Y > top + by && p.Y <= top && !c.IsAir) before.Add((p, Cell.Air));
+                }
+                Assert.Equal(before, EditOperations.RaiseLower(v, area, mask, Fill, by).Select(c => (c.Position, c.After)));
+            }
+            var covered = area.Cells(box).Where(p => v[p].IsAir && !v.GetOrAir(p, new CellPos(0, -1, 0)).IsAir && mask.Matches(v, p, v[p]));
+            Assert.Equal(covered, EditOperations.Overlay(v, area, mask, Fill).Select(c => c.Position));
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Raising_and_then_lowering_natural_ground_gives_it_back(int cells)
+    {
+        // Cliffs, slopes and flats: every column ends in its own part-filled cell.
+        var random = new Random(cells);
+        var box = new CellBox(0, 0, 0, 16, 20, 16);
+        var tops = Enumerable.Range(0, 256).Select(_ => random.Next(255, 13 * 255)).ToArray();
+        var v = new CellVolume(box, Enumerable.Range(0, (int)box.Count)
+            .Select(i => Math.Clamp(tops[i % 16 + i / (16 * 20) * 16] - i / 16 % 20 * 255, 0, 255) is var f && f > 0 ? Cell.Of(Grass, (byte)f) : Cell.Air).ToArray());
+        Assert.Equal(v.Cells.ToArray(), Raised(Raised(v, cells), -cells).Cells.ToArray());
+    }
+
     // ---- hollow: thick shells ----
 
     [Theory]

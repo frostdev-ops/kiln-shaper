@@ -72,9 +72,21 @@ public static class EditOperations
     }
     /// <summary>Adds a layer right on top of what can be seen: blocks and terrain of fill 128 or more. The cell above takes it
     /// when it is empty or holds only a thinner top (fill 1–127, which natural ground often ends in): a layer above that
-    /// would float half a metre over the ground. Targets stay inside the selection.</summary>
-    public static List<CellChange> Overlay(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern) =>
-        Set(volume, selection, mask.And(new((v, p, c) => (c.IsAir || TerrainFragments.NearEmpty(c)) && v.GetOrAir(p, new CellPos(0, -1, 0)) is { IsAir: false } below && !TerrainFragments.NearEmpty(below))), pattern);
+    /// would float half a metre over the ground. Where the area or the mask leaves that thinner top out (mask=air), the layer
+    /// goes on it. A mask that leaves out the empty cells above (mask=ground) leaves the thinner tops too: a cover that only
+    /// took those would be patches. Targets stay inside the selection.</summary>
+    public static List<CellChange> Overlay(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern)
+    {
+        ArgumentNullException.ThrowIfNull(mask);
+        CellPos up = new(0, 1, 0), down = new(0, -1, 0);
+        bool Matches(CellPos p, CellPos offset) => p.TryOffset(offset, out var q) && mask.Matches(volume, q, volume.GetOrAir(q));
+        return Set(volume, selection, mask.And(new((v, p, c) =>
+        {
+            if (v.GetOrAir(p, down) is not { IsAir: false } below) return false;
+            if (!c.IsAir && !(TerrainFragments.NearEmpty(c) && Matches(p, up))) return false;
+            return !TerrainFragments.NearEmpty(below) || !(selection.ContainsOffset(p, down) && Matches(p, down));
+        })), pattern);
+    }
     /// <summary>Removes occupied cells of selected classes. Any protected target refuses the WHOLE plan by throwing;
     /// the caller can supply a predicate that exempts allowed protected cells for an explicit admin override.</summary>
     public static List<CellChange> Excavate(CellVolume volume, Selection selection, CellMask mask, ExcavationFilter filter = ExcavationFilter.All, Func<CellPos, bool>? isProtected = null)
@@ -130,7 +142,8 @@ public static class EditOperations
     /// <summary>Raises or lowers each selected column's top terrain by an integer number of cells. Raising fills above
     /// its old top, lowering removes from the top; neither translates the entire ground nor modifies buildings. A partly
     /// filled top (natural ground nearly always ends in one) moves with it, so a smooth slope stays the same slope instead
-    /// of turning into steps, and raised ground has no thin layer left inside it.</summary>
+    /// of turning into steps, and raised ground has no thin layer left inside it. Where nothing may go on top (the area ends
+    /// there, or the mask leaves out empty cells), a raise leaves the column as it is.</summary>
     public static List<CellChange> RaiseLower(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int offset)
     {
         ArgumentNullException.ThrowIfNull(pattern); ArgumentNullException.ThrowIfNull(mask);
@@ -146,10 +159,11 @@ public static class EditOperations
             int i = (p.Z - box.Z) * box.SizeX + p.X - box.X;
             if (!found[i] || p.Y > tops[i]) { found[i] = true; tops[i] = p.Y; }
         }
-        // The lowest cell of each column's partly filled top; top + 1 when the top is whole, or not the mask's to change.
+        // The lowest cell of each column's partly filled top; top + 1 when the top is whole, or can't move.
         var partial = new int[columns];
         for (int i = 0; i < columns; i++)
         {
+            if (i % box.SizeX == 0) ComputeCancel.Check();
             if (!found[i]) continue;
             int x = box.X + i % box.SizeX, z = box.Z + i / box.SizeX, y = tops[i];
             for (; y >= box.Y; y--)
@@ -157,7 +171,9 @@ public static class EditOperations
                 var p = new CellPos(x, y, z);
                 if (volume[p] is not { Class: MaterialClass.Terrain, Fill: < 255 } c || !selection.Contains(p) || !mask.Matches(volume, p, c)) break;
             }
-            partial[i] = y + 1;
+            bool moves = y == tops[i] || offset < 0 || new CellPos(x, tops[i], z).TryOffset(new(0, 1, 0), out var above) &&
+                box.Contains(above) && selection.Contains(above) && mask.Matches(volume, above, volume[above]);
+            partial[i] = moves ? y + 1 : tops[i] + 1;
         }
         return Compute(volume, selection, mask, (p, c) =>
         {
