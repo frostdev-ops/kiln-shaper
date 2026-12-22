@@ -645,7 +645,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var core = CoreOf(selection);
         try
         {
-            return (await KernelSlabs.Plan(ctx, call, core, bounds, readBox, stop => asked ?? Volume(readBox, voxels, cancel: stop)), null);
+            // As a whole: its slabs share what they work on.
+            return (await BlueprintMemory.TwiceAsync(() => KernelSlabs.Plan(ctx, call, core, bounds, readBox,
+                stop => asked ?? Volume(readBox, voxels, cancel: stop)), ctx.Cancel), null);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException)
         {

@@ -131,7 +131,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         static async Task Decoded(OperationContext ctx, byte[] bytes, double cellSize)
         {
             long most = ctx.Grant.MaxCells;
-            var entry = await ctx.OffTick("shaper.decode", cancel => Decode(bytes, cellSize, most, cancel));
+            var entry = await ctx.OffTickTwice("shaper.decode", cancel => Decode(bytes, cellSize, most, cancel));
             DecodeCache.Put(bytes, entry);
         }
     }
@@ -350,7 +350,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         var (args, author, cellSize) = (ctx.Args, ctx.Caller.Name, ctx.World.CellSize);
         // The picture, the packing and the header of a big build take a good part of a second: off the tick.
         BuiltFile? built;
-        try { built = await ctx.OffTick("shaper.schem.save", cancel => BuildFile(args, clipboard, name, author, cellSize, offset, includeTerrain, cancel)); }
+        try { built = await ctx.OffTickTwice("shaper.schem.save", cancel => BuildFile(args, clipboard, name, author, cellSize, offset, includeTerrain, cancel)); }
         // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.
         catch (IOException) { return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language)); }
         ctx.Cancel.ThrowIfCancellationRequested();
@@ -434,7 +434,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 if (!ctx.PreviewOnly)
                 {
                     // perf-mod: the cells are made off the tick.
-                    var clipboard = await ctx.OffTick("shaper.decode", _ => include ? entry.Clipboard.Value : entry.Clipboard.Value.WithoutProps());
+                    var clipboard = await ctx.OffTickTwice("shaper.decode", _ => include ? entry.Clipboard.Value : entry.Clipboard.Value.WithoutProps());
                     ClipboardStore.Put(ctx, clipboard, offset);
                 }
                 if (!ctx.PreviewOnly) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.schem.loaded", Name(ctx.Args).Replace(' ', '_')) + note);

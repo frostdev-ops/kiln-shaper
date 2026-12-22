@@ -58,6 +58,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Clearing, cutting, moving or pasting a furnished room outside a base no longer loses the small things that stand on its tables and shelves, also right after a paste or an undo. With many objects placed a moment ago, Shaper first waits a moment, until the game knows what each one stands on.
 - Replace into Water no longer leaves an empty hole now and then. Where the game takes no water yet, Shaper pours again a moment later, and if it takes none at all, your blocks come back.
 - Clear and Fill work on a big area too when the server's free memory is in small pieces. Before, they could say there wasn't enough.
+- When a change, copy, paste or blueprint finds no room in the server's memory, Shaper frees what isn't used and tries once more before it says no.
 - Survival building gives back exactly the materials that weren't used, also when you cancel, or leave before a build ends. What it still owes you comes the next time you use Shaper.
 - Stop and `/sh cancel` also end a copy, turning a big copy, a preview, a row of undos, an area that is still loading, and work on a Blueprint you save, send, fetch or fit to the ground. A preview you drop stops on the server too.
 - The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet. For a huge area the preview says how many cells it changes at the most.

@@ -231,6 +231,49 @@ public sealed class FarShapesWorkTests
         world.AssertUntouched();
     }
 
+    /// <summary>The first try of every job (the area read, the plan, the file) finds no room, the next one does.</summary>
+    [Theory]
+    [InlineData("set", "9", 2)]
+    [InlineData("smooth", "strength=1", 2)]
+    [InlineData("copy", "", 2)]
+    [InlineData("move", "3 up", 2)]
+    [InlineData("schem", "save twice", 3)]
+    public async Task Work_on_an_area_that_runs_out_of_memory_is_tried_once_more(string op, string words, int jobs)
+    {
+        services.Tasks = new PoolTasks();
+        Mark(SelectionShape.Cuboid, 9, 9, 9);
+        world.Cells[new CellPos(4, 4, 4)] = Voxel.Of(5, 255);
+        int failed = await FirstTriesFail(op, words);
+        Assert.Equal(jobs, failed);
+        if (op == "copy") Assert.Equal(1, await FirstTriesFail("rotate", "90"));
+        if (op == "schem") Assert.InRange(await FirstTriesFail("schem", "load twice"), 1, 2); // read, then made into a copy
+    }
+
+    private async Task<int> FirstTriesFail(string op, string words)
+    {
+        int tries = 0, failed = 0;
+        BlueprintMemory.Trying.Value = () => { if (tries++ % 2 == 0) { failed++; throw new OutOfMemoryException(); } };
+        try
+        {
+            var r = await Run(op, RequestFlags.None, words.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            Assert.True(r.Ok, r.Text);
+        }
+        finally { BlueprintMemory.Trying.Value = null; }
+        Assert.Equal(2 * failed, tries);
+        return failed;
+    }
+
+    [Fact]
+    public async Task Work_that_was_canceled_is_not_tried_again()
+    {
+        using var stop = new CancellationTokenSource();
+        int tries = 0;
+        int Runs() { tries++; stop.Cancel(); throw new OutOfMemoryException(); }
+        Assert.Throws<OperationCanceledException>(() => BlueprintMemory.Twice(Runs, stop.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => BlueprintMemory.TwiceAsync(() => Task.Run(Runs), stop.Token));
+        Assert.Equal(2, tries);
+    }
+
     [Fact]
     public void What_no_memory_could_hold_never_fits()
     {

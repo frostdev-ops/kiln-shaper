@@ -74,7 +74,7 @@ public static class CellIo
         foreach (var part in KilnParts(box))
             if (!await world.LoadAsync(part).WaitAsync(ctx.Cancel)) throw new TimeoutException("The area didn't load in time.");
         ctx.Cancel.ThrowIfCancellationRequested();
-        var cells = new Voxel[box.Count];
+        var cells = BlueprintMemory.Twice(() => new Voxel[box.Count], ctx.Cancel); // the biggest single piece of all
         double budget = BudgetMs(ctx);
         var tick = Stopwatch.StartNew();
         foreach (var (part, offset) in Blocks(box, world.ReadsInPlace ? ReadIntoCells : ReadBlockCells))

@@ -143,7 +143,7 @@ internal sealed class KernelStream
             KernelPlan? plan;
             try
             {
-                plan = await ctx.OffTick("shaper.plan", cancel =>
+                plan = await ctx.OffTickTwice("shaper.plan", cancel =>
                 {
                     var volume = asked ?? KernelOperation.Volume(read, voxels, cancel: cancel);
                     cancel.ThrowIfCancellationRequested();

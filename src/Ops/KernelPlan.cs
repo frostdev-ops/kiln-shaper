@@ -318,6 +318,12 @@ internal static class DenseBuffers
         return found;
     }
 
+    /// <summary>Lets go of the arrays kept: the memory ran out.</summary>
+    public static void Drop()
+    {
+        lock (Gate) Free.Clear();
+    }
+
     /// <summary>Takes an array back (dropped when too big, or when two are kept already).</summary>
     public static void Return(ulong[] array)
     {

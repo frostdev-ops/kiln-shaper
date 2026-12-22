@@ -337,8 +337,8 @@ public sealed class OperationContext
         (Services?.Tasks ?? InlineShaperTasks.Instance).Run(name, work, Cancel);
 
     /// <summary><see cref="OffTick"/> for work that takes much memory and only makes something new: it is done once more when the memory
-    /// runs out (<see cref="Share.BlueprintMemory.Twice{T}(Func{T})"/>).</summary>
-    internal Task<T> OffTickTwice<T>(string name, Func<CancellationToken, T> work) => OffTick(name, cancel => Share.BlueprintMemory.Twice(() => work(cancel)));
+    /// runs out (<see cref="Share.BlueprintMemory.Twice"/>).</summary>
+    internal Task<T> OffTickTwice<T>(string name, Func<CancellationToken, T> work) => OffTick(name, cancel => Share.BlueprintMemory.Twice(() => work(cancel), cancel));
 
     /// <summary>perf-mod: how many <see cref="OffTick"/> calls may run at once (Kiln runs two tasks per mod; 1 inline).</summary>
     public int Parallelism => Services?.Tasks is { OffTick: true } tasks ? Math.Max(1, tasks.Parallelism) : 1;

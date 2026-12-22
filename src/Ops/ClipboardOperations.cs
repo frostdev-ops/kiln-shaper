@@ -297,7 +297,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 : SiteArgs.IsSiteMode(ctx.Args, clip);
             if (isSite)
             {
-                var sourceClip = clip ?? await ctx.OffTick("shaper.site.decode", _ => pending!.Cells());
+                var sourceClip = clip ?? await ctx.OffTickTwice("shaper.site.decode", _ => pending!.Cells());
                 var offset = pending is not null ? pending.Offset : SourceOffset(ctx);
                 try { return await SitePasteRunner.RunAsync(ctx, Id, sourceClip, offset, Props, ClipboardRevision(ctx)); }
                 catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException or KilnUnavailableException or NotSupportedException or TimeoutException or BuildException)
@@ -317,7 +317,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             {
                 if (ctx.PreviewOnly) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.ready_to_turn"), data: PreviewMarkers.Box(w.ReadBox, ctx.World, OperationText.Name(this, ctx.Language)));
                 var source = w.Clipboard!;
-                var turned = w.Transform is { } t ? await ctx.OffTick("shaper.turn", cancel => { using var stops = Core.Ops.ComputeCancel.Open(cancel); return t(source); }) : source;
+                var turned = w.Transform is { } t ? await ctx.OffTickTwice("shaper.turn", cancel => { using var stops = Core.Ops.ComputeCancel.Open(cancel); return t(source); }) : source;
                 ClipboardStore.Put(ctx, turned, w.Offset);
                 if (w.Action == "flip" && ctx.Args.NamedOr("axis", 0) is null)
                     ctx.State.Extra["m11.mirror.next"] = !(ctx.State.Extra.GetValueOrDefault("m11.mirror.next") is true);
@@ -346,7 +346,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 var selectionLowCorner = ctx.Selection is { } selBox ? ctx.World.CornerOf(selBox.Bounds.Min) : default;
                 var selection = ctx.Selection is { } held ? KernelOperation.CoreOf(held) : null;
                 var readBox = w.ReadBox;
-                var (captured, edit, planned, source) = await ctx.OffTick("shaper.clipboard", cancel =>
+                var (captured, edit, planned, source) = await ctx.OffTickTwice("shaper.clipboard", cancel =>
                 {
                     using var stops = Core.Ops.ComputeCancel.Open(cancel);
                     var src = w.Clipboard ?? w.Deferred?.Invoke();

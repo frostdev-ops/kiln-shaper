@@ -192,7 +192,7 @@ internal static class SitePasteRunner
         InTheWay? inTheWay = null;
         if (ctx.PreviewOnly) (evaluated, inTheWay) = await PlanPreviewAsync(ctx, siteWorld, schematic, at, options, props, bodies);
         ctx.Cancel.ThrowIfCancellationRequested();
-        evaluated ??= await BlueprintMemory.TwiceAsync(() => siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel));
+        evaluated ??= await BlueprintMemory.TwiceAsync(() => siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel), ctx.Cancel);
         ctx.Cancel.ThrowIfCancellationRequested();
         evaluated = InPlayersWords(ctx, evaluated, props, effectiveSite.MaxDepth, prepared.Unmeasured, measured);
 

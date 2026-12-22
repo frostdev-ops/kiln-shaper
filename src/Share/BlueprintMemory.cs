@@ -44,20 +44,22 @@ internal static class BlueprintMemory
 
     /// <summary>Does <paramref name="work"/>, which only makes something new, once more when memory runs out. After a big edit .NET can
     /// hold most of the 512 MB with little in use, and then has no room for one big piece (lab, 12-22: 149 MB in use, 448 held): it gives
-    /// back what is empty first.</summary>
-    public static T Twice<T>(Func<T> work)
+    /// back what is empty first. Not when <paramref name="cancel"/> ended it meanwhile.</summary>
+    public static T Twice<T>(Func<T> work, CancellationToken cancel)
     {
         try { return Try(work); }
         catch (OutOfMemoryException) { }
+        cancel.ThrowIfCancellationRequested();
         GiveBack(); // out here nothing of the first try is held any more
         return Try(work);
     }
 
-    /// <summary><see cref="Twice{T}(Func{T})"/> for work that waits.</summary>
-    public static async Task<T> TwiceAsync<T>(Func<Task<T>> work)
+    /// <summary><see cref="Twice"/> for work that waits.</summary>
+    public static async Task<T> TwiceAsync<T>(Func<Task<T>> work, CancellationToken cancel)
     {
         try { return await Try(work); }
         catch (OutOfMemoryException) { }
+        cancel.ThrowIfCancellationRequested();
         GiveBack();
         return await Try(work);
     }
@@ -71,12 +73,24 @@ internal static class BlueprintMemory
         return work();
     }
 
-    private static void GiveBack() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    // Everything stands still for 10 to 50 ms (measured with 40 to 300 MB in use), about as long as in .NET's own last try before it says
+    // that the memory ran out.
+    private static void GiveBack()
+    {
+        Ops.DenseBuffers.Drop();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    private static void Collect()
+    {
+        Ops.DenseBuffers.Drop();
+        GC.Collect();
+    }
 
     private static bool Fits(long needed) => needed <= Small || Measured(needed);
 
     private static bool Measured(long needed) => Allowed.Value is { } allowed ? needed <= allowed
-        : Fits(needed, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, () => GC.GetTotalMemory(false), GC.Collect);
+        : Fits(needed, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, () => GC.GetTotalMemory(false), Collect);
 
     /// <summary>Whether <paramref name="needed"/> bytes fit in the <paramref name="most"/> this process may use beside what it
     /// uses now. Kiln gives its mods a fixed share (512 MB), so how full the whole machine is says nothing here. What nobody
