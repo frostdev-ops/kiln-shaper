@@ -152,6 +152,27 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
     public CellBox? Copy { get; init; }
     /// <summary>A line's first end, once it is set.</summary>
     public CellPos? Start { get; init; }
+    /// <summary>The marked corners, for a line on a server that isn't told its two ends (<see cref="Ends"/>).</summary>
+    public (CellPos? Pos1, CellPos? Pos2)? Corners { get; init; }
+
+    /// <summary>The same shape as a server up to 1.7.2 makes it (<see cref="Protocol.ServerCan.AimedShapes"/>): an arch across X, a line
+    /// cut at its box.</summary>
+    public AimShape OnOldServer(CellPos? pos1, CellPos? pos2) => Figure switch
+    {
+        AimFigure.Arch when !AcrossX => this with { Front = Selections.ShaperFace.South },
+        AimFigure.Line => this with { Reach = 0, Corners = (pos1, pos2) },
+        _ => this,
+    };
+
+    /// <summary>Where a line runs for a click at <paramref name="aim"/>. An old server takes the marked corners where they lie in the
+    /// line's box, and the box's lowest and highest cell where they don't.</summary>
+    public (CellPos A, CellPos Z) Ends(CellPos aim)
+    {
+        var end = Lifted(aim);
+        if (Corners is not { } marked || Box(aim) is not { } b) return (Start ?? end, end);
+        return (marked.Pos1 is { } a && b.Contains(a) ? a : b.Min,
+            marked.Pos2 is { } z && b.Contains(z) ? z : new(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1));
+    }
 
     /// <summary>The copy, <paramref name="size"/> cells, held by the side toward the player. Null size: the server never said it.</summary>
     public static AimShape OfCopy(CellBox? size, Selections.ShaperFace? front, int lift) => size is not { } copy ? new(AimShapeKind.Point, Lift: lift)

@@ -50,6 +50,8 @@ public sealed partial class PlanViewTests
         public required LiveServerSession Session { get; init; }
         public bool Fails { get; init; }
         public List<(string What, CellPos? Cell, CellPos? Seen)> Did { get; } = [];
+        /// <summary>How long ago each left press was when it came.</summary>
+        public List<long> Ago { get; } = [];
         public bool PanelOpen => false;
         public bool HasPendingEscapeLayer => false;
         public bool DrivesOwnHeldRepeat => true;
@@ -62,6 +64,7 @@ public sealed partial class PlanViewTests
         {
             if (Fails) throw new InvalidOperationException("the tool failed");
             Note("left", click?.Cell);
+            if (click is { } c) Ago.Add(c.AgoMs);
         }
         public void PrimaryRepeat(ShaperToolClick? click) { }
         public void PrimaryRelease() => Did.Add(("left up", null, null));
@@ -123,6 +126,7 @@ public sealed partial class PlanViewTests
 
             Assert.Equal(["left", "left up", "right"], sink.Did.Select(d => d.What));
             Assert.Equal((first, first), (sink.Did[0].Cell, sink.Did[0].Seen));
+            Assert.InRange(sink.Ago[0], lag * TickMs, (lag + 3) * TickMs); // the wait for its answer counts from the press
             Assert.Equal((second, second), (sink.Did[2].Cell, sink.Did[2].Seen));
         }
         finally { PlanViewClientBridge.Detach(rig.Session); }

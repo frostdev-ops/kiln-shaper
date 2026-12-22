@@ -335,7 +335,17 @@ internal sealed class PropHandKeys : IDisposable
     }
 
     /// <summary>The key in use for <paramref name="key"/> ("F"), or null when the player unbound it.</summary>
-    public string? Name(PropHandKey key) => bindings[(int)key] is { } b ? b.Key.IsNone ? null : b.Key.ToString() : PropsPlacementTool.DefaultKey(key);
+    public string? Name(PropHandKey key)
+    {
+        if (bindings[(int)key] is not { } b) return PropsPlacementTool.DefaultKey(key);
+        var chord = b.Key;
+        if (chord.IsNone) return null;
+        // Asked every tick: a chord's name is a new text each time it is made.
+        if (names[(int)key] is not { } kept || kept.Of != chord) names[(int)key] = kept = new(chord, chord.ToString());
+        return kept.Name;
+    }
+    private sealed record Named(KeyChord Of, string Name);
+    private readonly Named?[] names = new Named?[3];
 
     public void Dispose()
     {

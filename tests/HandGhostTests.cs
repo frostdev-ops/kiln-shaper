@@ -97,6 +97,65 @@ public sealed class HandGhostTests
         Assert.Equal((5, 6, 1), (turned.SizeX, turned.SizeY, turned.SizeZ));
     }
 
+    [Theory]
+    [InlineData(ShaperFace.West)]
+    [InlineData(ShaperFace.South)]
+    [InlineData(ShaperFace.North)]
+    public void On_an_older_server_the_arch_is_shown_as_that_server_makes_it_and_R_says_why_not(ShaperFace toward) => ModeToolPickingTests.Run(r =>
+    {
+        Welcome(r, ServerCan.None);
+        typeof(ShaperPanel).GetProperty(nameof(ShaperPanel.WedgeLook), BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(r.Panel, () => (ShaperFace?)toward);
+        Assert.True(r.Panel.Choose("shapes", "shapes.arch"));
+        r.Panel.SideNumber("size", 5);
+        r.Panel.Close();
+        // That server only makes it across X, whatever it is asked for.
+        var shown = Look(r.Panel).Shape!.Value.Shown(At)!.Value;
+        Assert.Equal((5, 1), (shown.SizeX, shown.SizeZ));
+        r.Client.SetTarget(new(At, false, null));
+        r.Click();
+        Assert.Equal(shown, r.Transport.Sent[^1].Selection!.Bounds);
+        r.Tick();
+        Assert.False(r.Client.Hand!.Can(HandKeys.Turn));
+        int sent = r.Transport.Sent.Count;
+        r.Warned = [];
+        r.Input.Press(ShaperInput.R);
+        Assert.Equal(sent, r.Transport.Sent.Count);
+        Assert.Equal("Arch can't be turned here: this server has an older Kiln Shaper.", Assert.Single(r.Warned));
+        // The same player on a newer server.
+        Welcome(r, ServerCan.All);
+        r.Tick();
+        Assert.True(r.Client.Hand!.Can(HandKeys.Turn));
+    });
+
+    private static void Welcome(ModeToolPickingTests.Rig r, ServerCan can) => r.Client.OnWelcome(new(ShaperProtocol.Version, r.Client.Grant, .5) { Can = can });
+
+    [Fact]
+    public void On_an_older_server_a_line_is_shown_between_the_corners_that_server_takes()
+    {
+        var line = AimShape.Of("line", new Dictionary<string, string> { ["thickness"] = "3" }, 0) with { Start = new(10, 5, 9) };
+        Assert.Equal((new CellPos(10, 5, 9), new CellPos(4, 5, 12)), line.Ends(new(4, 5, 12)));
+        var old = line.OnOldServer(null, null);
+        Assert.Equal((new CellPos(4, 5, 9), new CellPos(10, 5, 12)), old.Ends(new(4, 5, 12)));
+        Assert.Equal(new CellBox(4, 5, 9, 7, 1, 4), old.Shown(new(4, 5, 12))); // no thicker than its box
+        // Corners marked inside that box count there.
+        Assert.Equal((new CellPos(6, 5, 10), new CellPos(10, 5, 12)), line.OnOldServer(new(6, 5, 10), new(90, 5, 10)).Ends(new(4, 5, 12)));
+    }
+
+    [Fact]
+    public void The_welcome_says_what_the_server_makes_and_old_and_new_read_each_other()
+    {
+        var w = new NetWriter();
+        new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with { PropsRefund = true, RequireMaterials = true }, .5).Encode(w);
+        byte[] now = w.ToArray();
+        var r = new NetReader(now);
+        Assert.Equal(ServerCan.All, ShaperWelcome.Decode(ref r).Can);
+        Assert.Equal(0, r.Remaining);
+        // 1.7.2 sends the same without the last field, and leaves it unread.
+        var old = new NetReader(now.AsSpan(0, now.Length - 1).ToArray());
+        var welcome = ShaperWelcome.Decode(ref old);
+        Assert.Equal((ServerCan.None, true, .5), (welcome.Can, welcome.Grant.RequireMaterials, welcome.CellSize));
+    }
+
     [Fact]
     public void A_thick_line_runs_from_the_first_click_to_the_second_and_a_right_click_goes_back_one_step()
     {

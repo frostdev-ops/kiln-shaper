@@ -49,6 +49,45 @@ public sealed class AutomaticPreviewTests
                 new ShaperArgs().Set("value", 99), RequestFlags.Preview))).Ok);
     }
 
+    private sealed class Slow : ShaperOperation
+    {
+        public override string Id => "slow-probe";
+        public override string DisplayName => "Preview";
+        public override string Usage => Id;
+        public override ShaperTabs Tab => ShaperTabs.Shape;
+        public override bool SupportsPreview => true;
+        public override OperationTraits Traits => OperationTraits.Free;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
+        {
+            if (ctx.Args.GetInt("value") != 1) return OperationOutcome.Done("Ready.");
+            Started.SetResult();
+            await Task.Delay(Timeout.Infinite, ctx.Cancel);
+            return OperationOutcome.Done("Never.");
+        }
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task A_preview_the_player_asks_for_stops_an_older_automatic_one_that_waits_or_runs(bool runs)
+    {
+        var probe = new Slow();
+        var settings = new ShaperServerSettings(); var permissions = new FakePermissions().Grant(new(3), ShaperNodes.Use);
+        var registry = new OperationRegistry(); registry.Register(probe);
+        var tick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pipe = new RequestPipeline(new(new FakeWorld(), new FakeGuard(), new FakeLocator(), () => settings, registry), new(permissions, () => settings), new FakeReplies(), () => 0, () => tick.Task);
+        var older = pipe.Submit(new(new(3), "Builder"), new(1, probe.Id, null, new ShaperArgs().Set("preview.auto", 1).Set("value", 1), RequestFlags.Preview));
+        var patience = TimeSpan.FromSeconds(5);
+        if (runs)
+        {
+            tick.SetResult();
+            await probe.Started.Task.WaitAsync(patience, TestContext.Current.CancellationToken);
+        }
+        Assert.True((await pipe.Submit(new(new(3), "Builder"), new(2, probe.Id, null, new ShaperArgs().Set("value", 2), RequestFlags.Preview))).Ok);
+        var answer = await older.WaitAsync(patience, TestContext.Current.CancellationToken);
+        Assert.Equal((false, RefusalCode.Busy), (answer.Ok, answer.Code));
+        Assert.Equal(runs, probe.Started.Task.IsCompleted);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

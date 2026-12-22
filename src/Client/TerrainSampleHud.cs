@@ -17,7 +17,7 @@ public sealed record SampledMaterialNotice(byte Material, string Name, Color Swa
     public string? Says { get; init; }
 
     /// <summary>Compact HUD text shown next to the swatch.</summary>
-    public string BannerText => MixPreserved ? TerrainSampleText.MixKeptBanner(Name) 
+    public string BannerText => MixPreserved ? TerrainSampleText.MixKeptBanner(Name)
         : For is { } taker ? TerrainSampleText.BannerFor(taker, Name) : TerrainSampleText.Banner(Name);
 
     /// <summary>Longer toast/panel confirmation text. level-grass: when the sample switched the tool to Paint

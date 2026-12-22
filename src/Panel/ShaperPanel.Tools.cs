@@ -114,6 +114,12 @@ public sealed partial class ShaperPanel : IPreviewHost
     uint IPreviewHost.PreviewShown { get { lock (gate) return HasPreview ? State.PreviewId : 0; } }
     bool IPreviewHost.PreviewReady { get { lock (gate) return State.Phase == PreviewPhase.Ready && !PreviewStale(); } }
     bool IPreviewHost.Making { get { lock (gate) return Job.Active; } }
+    /// <summary>How long a picture is on screen before a click on it counts.</summary>
+    internal const long SeenMs = 500;
+    private long pictureAt; // when the picture on screen came, or last changed
+    private long madeAt;    // when the player last made a change
+    bool IPreviewHost.PreviewSeen(in ShaperToolClick click) { lock (gate) return PreviewSeen(click); }
+    private bool PreviewSeen(in ShaperToolClick click) => Clock() - click.AgoMs - pictureAt >= SeenMs;
     void IPreviewHost.SayStillMaking() { lock (gate) SayStillMaking(); }
     void IPreviewHost.OutOfDate(uint preview) { lock (gate) outOfDate = preview; }
     /// <summary>The cells the preview covers, where the client knows them; its tool's when it came from the hand. A paste, and
@@ -147,6 +153,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         Message = r.Text;
         if (r.Code != RefusalCode.Nothing) SayUnseen(r.Text, "dab:" + r.Code);
     });
+    private bool AimsShapes => (session.ServerCan & ServerCan.AimedShapes) != 0;
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
     { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };
     private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats, bool blueprint) : IShaperTool,
@@ -194,10 +201,13 @@ public sealed partial class ShaperPanel : IPreviewHost
         }
         /// <summary>The box it takes for a click, the same for the ghost and for what is sent. <paramref name="look"/>: the side toward
         /// the player.</summary>
-        private KilnShaper.Preview.AimShape Rule(IReadOnlyDictionary<string, string>? parameters, int lift, ShaperFace? look) =>
-            draft.Operation == "paste" ? KilnShaper.Preview.AimShape.OfCopy(panel.session.Copy, look, lift)
-            : IsLine ? KilnShaper.Preview.AimShape.Of("line", parameters, lift) with { Start = start }
-            : KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift, look);
+        private KilnShaper.Preview.AimShape Rule(IReadOnlyDictionary<string, string>? parameters, int lift, ShaperFace? look)
+        {
+            if (draft.Operation == "paste") return KilnShaper.Preview.AimShape.OfCopy(panel.session.Copy, look, lift);
+            var rule = KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift, look);
+            if (IsLine) rule = rule with { Start = start };
+            return panel.AimsShapes ? rule : rule.OnOldServer(panel.session.Selection.Pos1, panel.session.Selection.Pos2);
+        }
         // The wheel or R changed it since: the preview is asked for again, now or when the last rebuild is old enough.
         private bool rebuildPending;
         private long? lastRebuildAt;
@@ -209,7 +219,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         public HandTool? InHand => Said();
         // What the tool says of itself (the Wedge with its slope readout), made when the draft, the lift, the player's copy, their keys or
         // the language change (never per tick). One reference, so no thread sees one draft with another's words.
-        private sealed record Line(PanelDraft Of, int Lift, CellBox? Copy, ShortcutMap Keys, string Language, HandTool Is);
+        private sealed record Line(PanelDraft Of, int Lift, CellBox? Copy, ShortcutMap Keys, string Language, bool Turns, HandTool Is);
         private Line? line;
         private HandTool Said()
         {
@@ -218,10 +228,12 @@ public sealed partial class ShaperPanel : IPreviewHost
             var copy = now.Operation == "paste" ? panel.session.Copy : null;
             var keys = ShaperShortcuts.Display;
             string language = HandWords.Language;
-            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && kept.Copy == copy && ReferenceEquals(kept.Keys, keys) && kept.Language == language)
+            bool turns = now.Operation == "wedge" || now.Operation == "arch" && panel.AimsShapes;
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && kept.Copy == copy && ReferenceEquals(kept.Keys, keys) && kept.Language == language && kept.Turns == turns)
                 return kept.Is;
             var made = Describe(now) with { Click = ClickHint, Lift = lift, Extent = copy };
-            Volatile.Write(ref line, new(now, lift, copy, keys, language, made));
+            if (turns) made = made with { Keys = made.Keys | HandKeys.Turn };
+            Volatile.Write(ref line, new(now, lift, copy, keys, language, turns, made));
             return made;
         }
         private HandTool Describe(PanelDraft shown)
@@ -248,7 +260,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 Size = p is null ? 4 : ShaperToolText.Number(p, "radius", 4),
                 Height = high ? p is null ? 8 : (int)ShaperToolText.Number(p, "height", 8) : null,
                 Material = HandMaterial.Of(p),
-                Keys = HandKeys.Size | HandKeys.Lift | (wedge || shown.Operation == "arch" ? HandKeys.Turn : 0),
+                Keys = HandKeys.Size | HandKeys.Lift,
             };
         }
         // The side the last staged preview of a Wedge or an Arch faces (Face me resolved at its click).
@@ -269,7 +281,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         {
             lock (panel.gate)
             {
-                if (panel.disposed || draft.Operation is not ("wedge" or "arch") || quarters % 4 == 0) return false;
+                if (panel.disposed || (Said().Keys & HandKeys.Turn) == 0 || draft.Operation == "paste" || quarters % 4 == 0) return false;
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 // Face me turns from the side the preview on screen shows (resolved at its click), else from the camera's now.
                 string? word = parameters.GetValueOrDefault(ShaperToolIds.Facing);
@@ -287,6 +299,8 @@ public sealed partial class ShaperPanel : IPreviewHost
                 return true;
             }
         }
+        /// <inheritdoc/>
+        public string? WhyNot => draft.Operation == "arch" && !panel.AimsShapes ? ShaperLocale.Get("toasts.cant_turn_old_server", name) : null;
         /// <summary>It is made of something the player picks; a copy and Clear cube aren't.</summary>
         internal bool HasMaterial => Said().Material.Kind != HandMaterialKind.None;
         /// <summary>A sample from the world: its material from now on, and its preview's. Panel lock held.</summary>
@@ -307,7 +321,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             draft = draft with { Parameters = parameters, IncludeProtected = false, Temporary = temporary };
         }
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
-        /// <summary>Left click: on its preview it makes it (once the preview is there: a double click never makes what nobody saw),
+        /// <summary>Left click: on its preview it makes it (once the player had time to see it: a double click never makes anything),
         /// anywhere else it sets it down there.</summary>
         public void Primary(ShaperToolClick click)
         {
@@ -315,8 +329,9 @@ public sealed partial class ShaperPanel : IPreviewHost
             {
                 if (panel.disposed) return;
                 if (panel.Job.Active) { panel.SayStillMaking(); return; }
-                if (panel.PreviewInHand is { OfHand: true } preview && preview.IsAimedAt(click.Cell, click.Ray, panel.session.Grid))
+                if (panel.PreviewInHand is { OfHand: true } preview && preview.IsAimedAt(click.Cell, click.Ray, panel.session.Grid, click.InAir))
                 {
+                    if (panel.State.Phase == PreviewPhase.Ready && !panel.PreviewSeen(click)) return;
                     if (panel.Apply()) start = null; // the next line starts anew
                     return;
                 }

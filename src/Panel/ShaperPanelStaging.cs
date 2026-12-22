@@ -1,3 +1,5 @@
+using KilnShaper.Client;
+
 namespace KilnShaper.Panel;
 
 /// <summary>The panel's one preview, as a feature's own tool (the props tool) needs it for the same gesture as the panel's tools:
@@ -8,6 +10,9 @@ internal interface IPreviewHost
     uint PreviewShown { get; }
     /// <summary>Enter would make it now.</summary>
     bool PreviewReady { get; }
+    /// <summary>The player had time to see it before the button of <paramref name="click"/> went down. A click that came sooner makes
+    /// nothing: it is the second half of a double click.</summary>
+    bool PreviewSeen(in ShaperToolClick click);
     /// <summary>A change is being made: a click does nothing but say so (<see cref="SayStillMaking"/>).</summary>
     bool Making { get; }
     void SayStillMaking();

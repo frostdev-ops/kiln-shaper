@@ -490,7 +490,8 @@ public sealed partial class PlanViewTests
         Assert.Equal(new CellPos(22, 1, -12), rig.Feature.CurrentPlanTarget.OutsideCell);
 
         // Arm a real ShaperPanel shape placement tool (sphere r=1 sandstone) so click 1 previews and click 2 places!
-        using var panel = new ShaperPanel(rig.Session, new FakePreviewBackend());
+        long now = 1_000;
+        using var panel = new ShaperPanel(rig.Session, new FakePreviewBackend()) { Clock = () => now };
         var draft = new PanelDraft("sphere", false, 11, new Dictionary<string, string>
         {
             ["radius"] = "1",
@@ -508,6 +509,7 @@ public sealed partial class PlanViewTests
         Assert.Empty(rig.World.Written); // preview did not mutate world yet
 
         // Second left-click at same non-centre cell -> applies the staged preview!
+        now += ShaperPanel.SeenMs;
         rig.Feature.ProcessPointer(nonCentrePixel, leftDown: true, rightDown: false, middleDown: false, KeyMods.None, 1920, 1080, 1f);
         rig.Feature.ProcessPointer(nonCentrePixel, leftDown: false, rightDown: false, middleDown: false, KeyMods.None, 1920, 1080, 1f);
         panel.Tick();
@@ -1247,7 +1249,8 @@ public sealed partial class PlanViewTests
             PlayerPosition = new WorldPosition(1, 0, 1),
             PlayCamera = new RenderCamera(new WorldPosition(1, 2, 1), awayRot, MathF.PI / 3f),
         };
-        using var panel = new ShaperPanel(session, new FakePreviewBackend());
+        long now = 1_000;
+        using var panel = new ShaperPanel(session, new FakePreviewBackend()) { Clock = () => now };
         panel.SetSiteFit(true);
         panel.SetSiteMaxDrop(8);
         panel.SetSiteSupportMaterial(Stone);
@@ -1293,6 +1296,7 @@ public sealed partial class PlanViewTests
         Assert.True(panel.SitePreview!.Supports > 0, "Expected sloped site preview to compute support foundations.");
 
         // Click 2: commits structure + foundation supports at cursor cell!
+        now += ShaperPanel.SeenMs;
         feature.ProcessPointer(px, leftDown: true, rightDown: false, middleDown: false, KeyMods.None, 1920, 1080, 1f);
         feature.ProcessPointer(px, leftDown: false, rightDown: false, middleDown: false, KeyMods.None, 1920, 1080, 1f);
         panel.Tick();

@@ -33,7 +33,7 @@ public sealed class CurveClientFeature : IShaperClientFeature
         this.modeActive = modeActive;
         this.info = info;
         this.warn = warn;
-        Tool = new CurveTool(session, Sent, warn);
+        Tool = new CurveTool(session, Sent, warn) { Again = () => Set(true) };
         hadCurve = session.Selection.Selection?.Shape == SelectionShape.Curve;
         session.SelectionChanged += SelectionChanged;
         session.GrantChanged += GrantChanged;
@@ -170,6 +170,12 @@ public sealed class CurveTool : IShaperTool
         this.sent = sent ?? ((_, _) => { });
         this.say = say ?? (_ => { });
     }
+
+    /// <summary>Turns curve mode on again; the points are the marked curve's, so nothing else is kept.</summary>
+    internal Action? Again { get; init; }
+
+    /// <inheritdoc/>
+    public Action? ComeBack() => Again;
 
     /// <inheritdoc/>
     public string Name => ShaperLocale.Get("tools.area.variants.curve");

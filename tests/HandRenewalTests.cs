@@ -109,7 +109,12 @@ public sealed class HandRenewalTests
         Assert.Same(again.Args, r.Session.Sent[^1].Args);
         Assert.Equal(PreviewPhase.Ready, r.Panel.State.Phase);
         Assert.StartsWith("Something changed here", Assert.Single(r.Said));
+        // An Enter that was on its way to the picture before.
+        r.Pass(ShaperPanel.SeenMs - 100);
+        Assert.False(r.Panel.Apply());
+        Assert.Equal(2, r.Session.Sent.Count);
         // Now they have seen it.
+        r.Pass(100);
         Assert.True(r.Panel.Apply());
         Assert.Equal("second", r.Session.Sent[^1].Args.Get("preview.token"));
     });
@@ -123,6 +128,8 @@ public sealed class HandRenewalTests
         r.Panel.ArmedTool!.Primary(new(new(90, 6, 20), false, KeyMods.None, false));
         var moved = r.Session.Sent[^1];
         Assert.False(Automatic(moved));
+        r.Panel.Tick();
+        Assert.Equal(again.Id, Assert.Single(r.Session.Cancelled)); // or its plan would take the new one's place on the server
         r.Answer(again.Id, "old spot", 3);
         Assert.Equal((PreviewPhase.Loading, moved.Id), (r.Panel.State.Phase, r.Panel.State.PreviewId));
         r.Answer(moved.Id, "new spot", 5);
@@ -145,6 +152,52 @@ public sealed class HandRenewalTests
         r.Panel.Tick();
         Assert.False(r.Panel.HasPreview);
         Assert.Equal("You cannot build here.", Assert.Single(r.Said));
+    });
+
+    [Fact]
+    public void Enter_waits_a_few_seconds_for_the_answer_and_then_says_so_and_makes_nothing() => Run(r =>
+    {
+        r.Pass(ShaperPanel.RenewAfterMs + 500);
+        var again = r.Session.Sent[^1];
+        Assert.False(r.Panel.Apply());
+        r.Pass(ShaperPanel.EnterWaitsMs);
+        Assert.Empty(r.Said);
+        r.Pass(500);
+        Assert.Equal("The preview isn't ready yet.", Assert.Single(r.Said));
+        r.Answer(again.Id, "second", 3);
+        Assert.Same(again.Args, r.Session.Sent[^1].Args);
+        Assert.True(r.Panel.Apply());
+        Assert.Equal("second", r.Session.Sent[^1].Args.Get("preview.token"));
+    });
+
+    [Fact]
+    public void Enter_before_the_mode_was_left_makes_nothing_after_it() => Run(r =>
+    {
+        r.Pass(ShaperPanel.RenewAfterMs + 500);
+        var again = r.Session.Sent[^1];
+        Assert.False(r.Panel.Apply());
+        r.Panel.ModeChanged(false);
+        r.Answer(again.Id, "second", 3);
+        Assert.Same(again.Args, r.Session.Sent[^1].Args);
+    });
+
+    [Fact]
+    public void A_preview_nobody_comes_back_to_is_left_alone_after_two_minutes_and_enter_then_asks_first() => Run(r =>
+    {
+        for (int minute = 0; minute < 60; minute++)
+            for (int i = 0; i < 4; i++)
+            {
+                r.Pass(15_000);
+                if (Automatic(r.Session.Sent[^1])) r.Answer(r.Session.Sent[^1].Id, "plan " + r.Session.Sent.Count, 3);
+            }
+        Assert.Equal(1 + ShaperPanel.Renewals, r.Session.Sent.Count);
+        Assert.Equal(PreviewPhase.Ready, r.Panel.State.Phase);
+        Assert.Empty(r.Said);
+        Assert.False(r.Panel.Apply()); // the server forgot the plan long ago
+        var asked = r.Session.Sent[^1];
+        Assert.True(Automatic(asked));
+        r.Answer(asked.Id, "now", 3);
+        Assert.Equal((false, "now"), (r.Session.Sent[^1].Flags.HasFlag(RequestFlags.Preview), r.Session.Sent[^1].Args.Get("preview.token")));
     });
 
     [Fact]

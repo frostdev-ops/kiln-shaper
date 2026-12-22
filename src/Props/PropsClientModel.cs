@@ -154,7 +154,7 @@ public sealed class PropsClientModel : IDisposable
             if ((copy ? look.Copy : look.Move) is { } why) return Say(why);
             if (look.Template is not { } template) return Say(copy ? ShaperLocale.Get("props.hands.cant_copy") : ShaperLocale.Get("props.hands.cant_pick_up"));
             before = tool;
-            held = new(look.Entity, look.Name, template, look.Rotation, look.Size, copy, Guid.NewGuid().ToString("N")[..16]);
+            held = new(look.Entity, look.Name, template, look.Rotation, look.Size, copy, NewToken());
             tool = tool with { Template = template, Yaw = 0, Pitch = 0, Roll = 0, Scale = look.Size, Refund = false, FreeHammer = false };
             Say(copy ? ShaperLocale.Get("props.hands.copying", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")) : ShaperLocale.Get("props.hands.holding", look.Name, ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
         }
@@ -197,6 +197,27 @@ public sealed class PropsClientModel : IDisposable
         }
         if (was.Staged) Send("props-held", new ShaperArgs().Set("drop", was.Token));
         return true;
+    }
+
+    private static string NewToken() => Guid.NewGuid().ToString("N")[..16];
+
+    /// <summary>What takes the prop up again as it is now, with its turn, lift and size. An object from the world never moved while it
+    /// was held, so it is simply held again; the server has forgotten the put-down it knew, hence another token.</summary>
+    internal Action Keep()
+    {
+        PropsToolSettings kept;
+        PropsToolSettings? was;
+        PropHeld? inHand;
+        lock (gate) (kept, was, inHand) = (tool, before, held);
+        return () =>
+        {
+            lock (gate)
+            {
+                if (disposed) return;
+                (tool, before, held) = (kept, was, inHand is null ? null : inHand with { Token = NewToken(), Staged = false, KeepNext = false });
+            }
+            ToolChosen?.Invoke();
+        };
     }
 
     /// <summary>prop-hands: the put-down of the held object at <paramref name="target"/> as a panel draft (preview first, Enter

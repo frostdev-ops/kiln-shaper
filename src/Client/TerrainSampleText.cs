@@ -5,7 +5,7 @@ namespace KilnShaper.Client;
 /// locale file has not yet merged the new keys.</summary>
 internal static class TerrainSampleText
 {
-    public const string ShortcutFallback = "Sample terrain material into Paint";
+    public const string ShortcutFallback = "Take the material you aim at";
 
     public static string HintLabel() =>
         Text(ShaperLocale.Get("hints.sample"), "hints.sample", "Sample");
