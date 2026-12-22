@@ -88,12 +88,13 @@ public sealed partial class ShaperPanel
         if (!Arm(draft, name, 0, close: true)) return;
         lock (gate) brushSetUpId = session.Send("brush", Ops.BrushPreset.PanelSetUp(draft.Parameters));
     }
-    private bool ReadBrushSetUp(uint id, string text)
+    private bool ReadBrushSetUp(uint id, bool ok, string text)
     {
         if (id != brushSetUpId || brushSetUpId == 0) return false;
         brushSetUpId = 0;
         Message = text;
-        SayUnseen(text);
+        if (!ok) SayUnseen(text);
+        else if (!FooterShows) EscapeToast(text);
         return true;
     }
     /// <summary>A dab turned down for a reason the player should hear (not Busy): the footer has it, and since brushes work

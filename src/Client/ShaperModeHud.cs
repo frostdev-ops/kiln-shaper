@@ -29,21 +29,28 @@ public readonly record struct ShaperToast(string Text, float Alpha, bool Refusal
 
 /// <summary>Shaper's one toast (panel-fix), drawn under the mode badge: what became of a change, or why not. A newer one replaces
 /// the older one (Kiln's toasts stack). Shown long enough to read (<see cref="ShowMsFor"/>), fading out over the last
-/// <see cref="FadeMs"/>. A refusal is never replaced by a plain message before it could be read: that one comes after it.
-/// Any thread.</summary>
+/// <see cref="FadeMs"/>. A refusal is never replaced by a plain message before it could be read: that one comes after it, unless
+/// it is old news by then. Any thread.</summary>
 public sealed class ShaperToastSlot
 {
-    /// <summary>The least time a message and a refusal show; how long a plain message waits at most for a refusal to be read.</summary>
-    public const long ShowMs = 1800, RefusalMs = 3500, FadeMs = ShaperUiMotion.TextMs;
+    /// <summary>The least time a message and a refusal show, the longest any shows, and how long a plain message waits at most for
+    /// a refusal to be read.</summary>
+    public const long ShowMs = 1800, RefusalMs = 3500, MostMs = 20_000, WaitMs = 8000, FadeMs = ShaperUiMotion.TextMs;
     private readonly object gate = new();
     private string? text;
     private long at, show = ShowMs;
     private bool refusal;
     private (string Text, long Since)? waiting;
 
-    /// <summary>1.5.1: how long <paramref name="message"/> stays: <see cref="ShowMs"/>, or the time to read it (about 14
-    /// characters a second) when that is longer, at most 15 s.</summary>
-    public static long ShowMsFor(string message) => Math.Clamp(message.Length * 1000L / 14, ShowMs, 15_000);
+    /// <summary>1.5.1: how long <paramref name="message"/> stays: <see cref="ShowMs"/>, or the time to read it (about 14 letters a
+    /// second) when that is longer, at most <see cref="MostMs"/>. A Korean, Chinese or Japanese character says as much as two
+    /// letters and takes as long to read.</summary>
+    public static long ShowMsFor(string message)
+    {
+        long letters = 0;
+        foreach (char c in message) letters += c >= '\u2E80' && !char.IsLowSurrogate(c) ? 2 : 1;
+        return Math.Clamp(letters * 1000 / 14, ShowMs, MostMs);
+    }
 
     /// <summary>Shows <paramref name="message"/> from <paramref name="now"/> (ms), replacing the one showing. Blank: nothing.
     /// The words that already show only stay longer. <paramref name="refused"/>: it says why something was turned down.</summary>
@@ -63,16 +70,18 @@ public sealed class ShaperToastSlot
                 refusal |= refused;
                 return;
             }
-            if (showing && refusal && !refused && now - at < RefusalMs) { waiting = (message, now); return; }
+            if (showing && refusal && !refused) { waiting = (message, now); return; }
             (text, at, show, refusal, waiting) = (message, now, time, refused, null);
         }
     }
 
-    // A message that waited for a refusal takes its place as soon as that could be read.
+    // A message that waited for a refusal takes its place as soon as that could be read. After a long one it may be old news.
     private void Next(long now)
     {
-        if (waiting is not { } next || now - at < RefusalMs) return;
-        (text, at, show, refusal, waiting) = (next.Text, at + RefusalMs, ShowMsFor(next.Text), false, null);
+        if (waiting is not { } next || now - at < show) return;
+        waiting = null;
+        long from = at + show;
+        if (from - next.Since <= WaitMs) (text, at, show, refusal) = (next.Text, from, ShowMsFor(next.Text), false);
     }
 
     /// <summary>The toast showing at <paramref name="now"/> and its opacity (1, then fading to 0); null when none.</summary>

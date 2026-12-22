@@ -1137,12 +1137,6 @@
     // after the reason an undo or a redo was turned down
     "undo_stays": "The change stays in your history.",
     "select_first_corners": "Select an area first: left click and right click set the corners.",
-    // {0} the brush's name (Raise)
-    "brush_ready": "{0} brush ready",
-    // {0} the tool's name
-    "tool_ready": "{0} ready",
-    // {0} the tool's name
-    "area_tool_selected": "{0} selected · uses the marked area",
     // an area shape picked on the tool ring or with Ctrl+wheel: {0} the shape (Ball), {1} how its clicks make it
     "area_shape_ready": "{0} ready · {1}"
   },

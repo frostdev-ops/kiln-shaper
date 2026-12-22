@@ -78,13 +78,16 @@ public sealed class UiPassTests
     }
 
     [Fact]
-    public void A_pick_is_marked_and_confirmed_but_a_disarmed_tile_is_not_ready()
+    public void A_pick_is_marked_until_it_is_put_away_and_no_message_repeats_the_strip()
     {
         var said = new List<string>();
         using var panel = new ShaperPanel(new PanelSessionTests.Session()) { EscapeToast = said.Add };
         panel.Choose("ground", "ground.smooth");
         Assert.True(panel.IsPicked(panel.CurrentVariant!));
-        Assert.Equal("Smooth brush ready", Assert.Single(said));
+        Assert.True(panel.Choose("shapes", "shapes.sphere"));
+        Assert.True(panel.Choose("fill", "fill.walls"));
+        Assert.Empty(said); // the strip and the badge name the tool
+        panel.Choose("ground", "ground.smooth");
         panel.Disarm(); Assert.False(panel.IsPicked(panel.CurrentVariant!));
     }
 
