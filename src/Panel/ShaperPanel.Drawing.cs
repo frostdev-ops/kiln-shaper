@@ -17,6 +17,11 @@ public sealed partial class ShaperPanel
     private readonly PanelPictureCache<UiImage> art = new(96);
     private readonly Dictionary<string, byte[]?> artPng = [];
     private PanelPlacement? cardPlace, flyoutPlace;
+    private (PanelSpot Card, PanelSpot Flyout)? firstSpots;
+    /// <summary>Where Kiln opens the two windows when it remembers no place for them. They keep it when they are made again (the
+    /// player changed their opacity): <see cref="PanelPlacement"/> knows by it that Kiln forgot their place.</summary>
+    internal (PanelSpot Card, PanelSpot Flyout) FirstSpots() =>
+        firstSpots ??= (PanelChrome.CardSpot(CardWidth, CardHeight), PanelChrome.FlyoutSpot(CardWidth, CardHeight));
     private ShaperRect? cardDrawn;
     private int flyoutCategory, copyAngle;
     private const float CanvasWidth = 1920, CanvasHeight = 1080;

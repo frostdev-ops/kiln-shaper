@@ -165,6 +165,16 @@ public sealed class PanelPlacementTests
     }
 
     [Fact]
+    public void Windows_made_again_for_another_opacity_keep_their_first_place()
+    {
+        using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1000, EscapeToast = _ => { } };
+        Assert.True(panel.OpenJob("fill"));
+        var first = panel.FirstSpots();
+        Assert.True(panel.OpenJob("blueprints"));                        // a wider card
+        Assert.Equal(first, panel.FirstSpots());
+    }
+
+    [Fact]
     public void A_card_the_player_placed_whose_place_Kiln_forgot_is_Shaper_s_again()
     {
         // ui-placement.json deleted: Kiln draws the window's options, though Shaper's file still says the player placed it

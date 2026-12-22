@@ -126,8 +126,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 // A window, not a full screen: the world stays sharp and visible around the card (no backdrop), and the ring
                 // is drawn under it on the render frame. Shaper handles Esc, Tab and Enter itself (DrawCard).
                 // Kiln remembers both where the player leaves them (Nexus 484); the options are only their first place.
-                var cardSpot = PanelChrome.CardSpot(CardWidth, CardHeight);
-                var flyoutSpot = PanelChrome.FlyoutSpot(CardWidth, CardHeight);
+                var (cardSpot, flyoutSpot) = FirstSpots();
                 placedText ??= ReadPlaced();
                 cardPlace ??= new(cardSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Card));
                 flyoutPlace ??= new(flyoutSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Materials));
