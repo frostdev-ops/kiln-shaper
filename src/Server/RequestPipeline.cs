@@ -253,6 +253,8 @@ public sealed class RequestPipeline
                 grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, OperationText.Name(op, language));
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
+            // Undo and redo check the area of the edit they reverse; Kiln's history doesn't tell it.
+            if (edits && !preview) HistoryAreas.Open(state, Services.World, request, footprint, traits, ctx.Edit.IncludeProtected);
             // Kiln's undo/redo can wait in its global queue before selecting an entry, then run over several ticks.
             // Keep this player's edit slot for that whole wait, not just for ordinary edits.
             return Run(op, ctx, state, cts, !preview && (edits || op.Id is "undo" or "redo"), footprint, baseAreas, caller);

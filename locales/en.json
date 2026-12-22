@@ -2760,6 +2760,15 @@
       // an undo or redo that left something, with no reason known
       "part_not_undone": "Part of it couldn't be undone.",
       "part_not_redone": "Part of it couldn't be redone.",
+      // Kiln stopped partway: some of the change is back, the rest needs a second undo (or redo)
+      "undo_unloaded": "Undo stopped because part of the area isn't loaded. Go closer and undo again to finish it.",
+      "redo_unloaded": "Redo stopped because part of the area isn't loaded. Go closer and redo again to finish it.",
+      "undo_unfinished": "Undo stopped before it was finished. Undo again to finish it.",
+      "redo_unfinished": "Redo stopped before it was finished. Redo again to finish it.",
+      // after the reason an undo or redo was refused (someone's base, a protected object)
+      "stays": "This change stays in your history.",
+      // for admins, after errors.protected.in_the_way_admin: {0} undo or redo (typed as is)
+      "protected_typed": "For this, type /sh {0} -p instead.",
       // {0} steps done, {1} steps asked for
       "stopped_after": "Stopped after {0} of {1}."
     }

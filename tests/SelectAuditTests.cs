@@ -140,6 +140,43 @@ public sealed class SelectAuditTests
         Assert.Equal(0, services.Kept.Count);
     }
 
+    // DATA-6: Kiln.Build stops a reversal when a tile doesn't load; the entry stays, and undoing again finishes it.
+    [Fact]
+    public void An_undo_that_stops_partway_says_how_to_finish_it()
+    {
+        world.HistoryThrows = _ => new BuildException("history: the voxel tiles under 0,0,0 +8x8x8 did not load", 1);
+        var r = Sh(Ada, 0, "undo");
+        Assert.False(r.Ok);
+        Assert.Equal("Undo stopped because part of the area isn't loaded. Go closer and undo again to finish it.", r.Text);
+        Assert.Contains(log, l => l.Contains("did not load"));
+        world.HistoryThrows = null;
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+    }
+
+    [Fact]
+    public void Several_undos_that_stop_partway_still_say_what_was_undone()
+    {
+        world.HistoryList.AddRange([new(9, "Walls", 5, default), new(8, "Fill", 7, default), new(7, "Paste", 11, default)]);
+        world.HistoryThrows = n => n == 2 ? new BuildException("history: a voxel tile unloaded during reversal", 1) : null;
+        var r = Sh(Ada, 0, "undo", "3");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(1, r.Data!.GetInt("steps"));
+        Assert.Contains("10 cells back", r.Text);
+        Assert.Contains("Stopped after 1 of 3.", r.Text);
+        Assert.Contains("undo again to finish it", r.Text);
+        Assert.Equal(2, world.Undos.Count);
+    }
+
+    [Fact]
+    public void A_redo_that_stops_partway_says_redo()
+    {
+        world.RedoList.Add(new(9, "Walls", 5, default));
+        world.HistoryThrows = _ => new BuildException("kiln.build edit failed (7); see kiln.log", 7);
+        var r = Sh(Ada, 0, "redo");
+        Assert.False(r.Ok);
+        Assert.Equal("Redo stopped before it was finished. Redo again to finish it.", r.Text);
+    }
+
     // KILN-2: the preview shows the chunks that go, not the box around them.
     [Fact]
     public void Release_previews_exactly_the_chunks_that_go()
@@ -189,6 +226,201 @@ public sealed class SelectAuditTests
         var rest = Sh(Ada, 111, "kept", "offset=12").Text;
         Assert.Contains("13: 1 part", rest);
         Assert.DoesNotContain("more:", rest);
+    }
+
+    // "Jump to" showed changes past the 64th (historyEntries can be 1,024) and then said they weren't in the history.
+    [Fact]
+    public void Undo_jumps_to_a_change_past_the_64th()
+    {
+        for (int i = 100; i > 0; i--) world.HistoryList.Add(new(i, "Fill", 1, default));
+        var r = Sh(Ada, 0, "undo", "to=20");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(81, world.Undos.Count);
+    }
+
+    [Fact]
+    public void Cancel_stops_between_two_undos()
+    {
+        world.HistoryList.AddRange([new(9, "Walls", 5, default), new(8, "Fill", 7, default), new(7, "Paste", 11, default)]);
+        world.HistoryThrows = n => { if (n == 2) pipe.Cancel(Ada, 0); return null; };
+        var r = Sh(Ada, 0, "undo", "3");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(2, r.Data!.GetInt("steps"));
+        Assert.Contains("Stopped after 2 of 3.", r.Text);
+    }
+
+    // ---- undo and redo get the checks every other edit gets ----
+
+    private static readonly CellBox Ground = new(0, 0, 0, 4, 4, 4);
+
+    // A 4 x 4 x 4 fill by Ada that Kiln's (fake) history can take back.
+    private void Fill(EntityId who, int x = 0, string material = "1")
+    {
+        world.DirectCells = true;
+        world.CellHistory ??= new FakeCellHistory(world);
+        Assert.True(Sh(who, 0, "pos1", $"pos={x},0,0").Ok);
+        Assert.True(Sh(who, 0, "pos2", $"pos={x + 3},3,3").Ok);
+        var r = Sh(who, 0, "set", material);
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(64, Solid(x));
+    }
+
+    private int Solid(int x = 0) => world.Cells.Count(c => c.Key.X >= x && c.Key.X < x + 4 && !c.Value.IsAir);
+
+    private void BaseOver(CellBox box, bool mine = false) => guard.Bases.Add(new TouchedBase("Bob's base", box, mine, mine ? "" : "You can't build in Bob's base."));
+
+    private void AltarAt(CellPos p) => guard.Protected.Add((new CellBox(p.X, p.Y, p.Z, 1, 1, 1),
+        new GuardedObject(new EntityId(77), "Flame Altar", world.CornerOf(p))));
+
+    [Fact]
+    public void Redo_changes_nothing_in_a_base_founded_there_since()
+    {
+        perms.Grant(Ada, ShaperNodes.Bases);
+        Fill(Ada);
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        Assert.Equal(0, Solid());
+        BaseOver(Ground);
+
+        var preview = Sh(Ada, 0, RequestFlags.Preview, "redo");
+        var r = Sh(Ada, 0, "redo");
+
+        Assert.Equal((RefusalCode.Base, RefusalCode.Base), (preview.Code, r.Code));
+        Assert.Contains("Bob's base", r.Text);
+        Assert.Contains("stays in your history", r.Text);
+        Assert.Equal(0, Solid());
+        guard.Bases.Clear(); // the base is gone, or they were invited
+        Assert.True(Sh(Ada, 0, "redo").Ok);
+        Assert.Equal(64, Solid());
+    }
+
+    [Fact]
+    public void Undo_takes_no_ground_from_under_a_protected_object()
+    {
+        Fill(Ada);
+        AltarAt(new CellPos(1, 3, 1));
+
+        var r = Sh(Ada, 0, "undo");
+
+        Assert.Equal(RefusalCode.Protected, r.Code);
+        Assert.Contains("Flame Altar", r.Text);
+        Assert.Equal(64, Solid());
+        guard.Protected.Clear();
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        Assert.Equal(0, Solid());
+    }
+
+    [Fact]
+    public void Undo_follows_rights_taken_away_since_the_edit()
+    {
+        perms.Grant(Ada, ShaperNodes.Bases);
+        BaseOver(Ground, mine: true);
+        Fill(Ada);
+        perms.Nodes[Ada.Value].Remove(ShaperNodes.Bases);
+        Assert.Equal(RefusalCode.Base, Sh(Ada, 0, "undo").Code);
+        perms.Grant(Ada, ShaperNodes.Bases);
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+    }
+
+    [Fact]
+    public void Several_undos_stop_at_the_first_refused_one()
+    {
+        Fill(Ada, 0);
+        Fill(Ada, 100);
+        Fill(Ada, 200);
+        BaseOver(new CellBox(100, 0, 0, 4, 4, 4));
+
+        var preview = Sh(Ada, 0, RequestFlags.Preview, "undo", "3");
+        Assert.Equal(1, preview.Data!.GetInt("steps"));
+        Assert.Contains("Bob's base", preview.Text);
+        var r = Sh(Ada, 0, "undo", "3");
+
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(1, r.Data!.GetInt("steps"));
+        Assert.Contains("Bob's base", r.Text);
+        Assert.Contains("Stopped after 1 of 3.", r.Text);
+        Assert.Equal((64, 64, 0), (Solid(0), Solid(100), Solid(200)));
+    }
+
+    [Fact]
+    public void An_admin_undoes_in_any_base_and_says_so_for_protected_objects()
+    {
+        Fill(Root);
+        BaseOver(Ground);
+        AltarAt(new CellPos(1, 3, 1));
+        var typed = Sh(Root, 0, "undo");
+        Assert.Equal(RefusalCode.Protected, typed.Code);
+        Assert.Contains("add -p", typed.Text);
+        var key = pipe.Submit(new ShaperCaller(Root, "p"), new ShaperRequest(1, "undo", null, new ShaperArgs(), RequestFlags.None)).GetAwaiter().GetResult();
+        Assert.Contains("/sh undo -p", key.Text); // Ctrl+Z has no switch to tick
+        Assert.True(Sh(Root, 0, "undo", "-p").Ok);
+        Assert.Equal(0, Solid());
+    }
+
+    // What an admin changed with -p can go back without it: the object was there when they said so.
+    [Fact]
+    public void An_admins_include_protected_counts_for_its_undo()
+    {
+        AltarAt(new CellPos(1, 3, 1));
+        world.DirectCells = true;
+        world.CellHistory = new FakeCellHistory(world);
+        Assert.True(Sh(Root, 0, "pos1", "pos=0,0,0").Ok);
+        Assert.True(Sh(Root, 0, "pos2", "pos=3,3,3").Ok);
+        Assert.True(Sh(Root, 0, "set", "1", "-p").Ok);
+        Assert.True(Sh(Root, 0, "undo").Ok);
+        Assert.Equal(0, Solid());
+    }
+
+    [Fact]
+    public void An_undo_elsewhere_is_not_held_up_by_a_base()
+    {
+        Fill(Ada);
+        BaseOver(new CellBox(500, 0, 0, 64, 64, 64));
+        AltarAt(new CellPos(40, 0, 0));
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+    }
+
+    // A held stroke is one undo entry of many dabs: checked along the stroke, not over the whole box around it.
+    [Fact]
+    public void A_strokes_undo_is_checked_along_the_stroke()
+    {
+        var state = pipe.StateOf(Ada);
+        world.HistoryList.Add(new(1, "Before", 1, default));
+        HistoryAreas.Of(state).Settle(state, world);
+        for (int i = 0; i < 400; i++) // an L, 200 dabs each way
+            HistoryAreas.Open(state, world, Dab(7), new OperationFootprint(i < 200 ? new CellBox(i * 2, 0, 0, 8, 8, 8) : new CellBox(400, 0, (i - 200) * 2, 8, 8, 8), 0),
+                OperationTraits.Edits | OperationTraits.Destructive | OperationTraits.Brush, false);
+        world.HistoryList.Insert(0, new(2, "Smooth", 1, default));
+
+        AltarAt(new CellPos(100, 4, 300)); // inside the box around the stroke, far from it
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        Assert.InRange(guard.ProtectedCalls, 1, HistoryAreas.MostParts);
+        AltarAt(new CellPos(404, 4, 300)); // on it
+        Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+    }
+
+    private static ShaperRequest Dab(long stroke) => new(1, "brush", null, new ShaperArgs().Set(Ops.BrushAim.StrokeKey, stroke), RequestFlags.None);
+
+    // Two strokes, then another edit: each entry keeps its own area.
+    [Fact]
+    public void Each_entry_keeps_its_own_area()
+    {
+        var state = pipe.StateOf(Ada);
+        void Edit(long id, int x, ShaperRequest request)
+        {
+            HistoryAreas.Open(state, world, request, new OperationFootprint(new CellBox(x, 0, 0, 4, 4, 4), 0), OperationTraits.Edits, false);
+            world.HistoryList.Insert(0, new(id, "Edit " + id, 1, default));
+        }
+        var set = new ShaperRequest(1, "set", null, new ShaperArgs(), RequestFlags.None);
+        Edit(1, 0, Dab(1));
+        Edit(2, 100, Dab(2));
+        Edit(3, 200, set);
+        HistoryAreas.Of(state).Settle(state, world);
+        BaseOver(new CellBox(100, 0, 0, 4, 4, 4));
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        world.HistoryList.RemoveAt(0);
+        Assert.Equal(RefusalCode.Base, Sh(Ada, 0, "undo").Code);
+        world.HistoryList.RemoveAt(0);
+        Assert.True(Sh(Ada, 0, "undo").Ok);
     }
 
     // ---- a size limit counts every box right ----
