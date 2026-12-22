@@ -20,8 +20,9 @@ public sealed partial class ShaperPanel
         float size = Sz(k, CardBody.Text), small = Sz(k, CardBody.SmallText);
         float line = k.LineHeight(GameTextStyle.UiControl, size), under = k.LineHeight(GameTextStyle.UiControl, small);
         float row = Math.Max(k.U(HistoryRow), line + under + k.U(4)), spacing = k.U(CardBody.RowGap);
-        string intro = ShaperLocale.Get("panel.history.intro");
-        float foot = spacing + ui.MeasureText(intro, k.U(size), c.AvailWidth - k.U(2)).Height;
+        // a stopped step has its reason and its button over the list; these words go meanwhile, so that eight changes still fit
+        string? intro = OffersStep is null ? ShaperLocale.Get("panel.history.intro") : null;
+        float foot = intro is null ? 0 : spacing + ui.MeasureText(intro, k.U(size), c.AvailWidth - k.U(2)).Height;
         if (entries.Count == 0) Sentence(ui, k, ShaperLocale.Get("panel.history.empty"));
         else
         {
