@@ -442,10 +442,13 @@
       "mask_ground": "Ground only",
       "mask_blocks": "Blocks only",
       "temporary_note": "Your changes are temporary: they go at the next restart (Settings).",
-      "temporary_once": "Temporary: this change goes at the next restart",
+      "temporary_once": "Temporary: gone at the next restart",
       "include_protected": "Include protected objects and zones",
       // under that switch: it is for one change only
       "include_protected_once": "Turns off after each change.",
+      // beside the button More options, after the masks that are on ("Ground only · Temporary · Protected too"): short
+      "on_temporary": "Temporary",
+      "on_protected": "Protected too",
       // admins, where a preview leaves chests alone: a switch for this one change. {0} how many; some of them can't be looked into, so not all are sure to hold items
       "also_chests": "Also take chests that may hold items ({0})",
       "also_chests_note": "For this one change. Protected objects and zones in the area go along too."

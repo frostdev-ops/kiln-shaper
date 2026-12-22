@@ -176,19 +176,25 @@ public sealed partial class ShaperPanel
     /// what it asks for is left as it is.</summary>
     private const float ContentSlack = 4;
 
+    private BodyScroll bodyScroll;
+
     /// <summary>The body region; it notes how tall its content is. <paramref name="room"/>: the most the body can get where the card
     /// is as tall as its content (nothing drawn in it may go by the height it has now, or the card would never settle);
     /// null: it has what it has.</summary>
     private void DrawCardBody(UiDraw ui, UiKit k, float width, float height, float? room, long now)
     {
-        bool begun = PanelLayout.BeginCardRegion(ui, k, "##shaper.card.body", width, height, CardFooterLayout.PadUnits, CardFooterLayout.PadUnits);
+        bool begun = PanelLayout.BeginCardRegion(ui, k, "##shaper.card.body", width, height, CardFooterLayout.PadUnits, CardFooterLayout.PadUnits,
+            bodyScroll.Bar ? UiWindowFlags.None : UiWindowFlags.NoScrollbar);
         try
         {
             if (!begun) return;
             TabCardControls.BodyRoom = room is null || DrawsItself(job!.Id) ? room : Math.Min(room.Value, k.U(HostedUnits));
             float top = ui.Cursor.ScreenY;
+            sparedBody = 0;
             DrawBody(ui, kit);
             cardContent = ui.Cursor.ScreenY - top + 2 * k.U(CardFooterLayout.PadUnits);
+            tightBody = TightBody(cardContent, sparedBody, room);
+            bodyScroll.Drawn(cardContent, room ?? height);
             Veil(ui, kit, BodyEntered(now), fromLeft: true);
             PanelLayout.End(ui);
         }
@@ -230,9 +236,9 @@ public sealed partial class ShaperPanel
             keyWidth = Math.Max(CompactCard ? k.U(100) : 0, k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
         }
         float titleY = CompactCard ? y + k.U(4) : y + k.U(2) + k.LineHeight(GameTextStyle.UiCaption, captionSize) + k.U(1.6f);
-        if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, captionSize);
+        if (!CompactCard) k.Text(tx, y + k.U(2), Capitals(caption), GameTextStyle.UiCaption, captionSize);
         k.Text(tx, titleY, k.Fit(title, GameTextStyle.UiSubsection, titleSize, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, titleSize);
-        k.Text(right, y + k.U(8), world, GameTextStyle.UiSecondary, keySize, null, TextAlign.Right);
+        if (world is not null) k.Text(right, y + k.U(8), world, GameTextStyle.UiSecondary, keySize, null, TextAlign.Right);
         float bottom = Math.Max(y + side, titleY + k.LineHeight(GameTextStyle.UiSubsection, titleSize)) + k.U(4);
         if (!CompactCard) bottom = DrawAbout(ui, k, x, bottom + k.U(4), right - x, now);
         PanelLayout.Block(ui, k, x, y, right, bottom);
@@ -409,7 +415,7 @@ public sealed partial class ShaperPanel
         {
             if (job is null) return;
             if (WhyLocked(v) is { } why) TurnedDown(cardRefusal = why);
-            else Choose(job, v, close: false);
+            else { moreOpen = false; Choose(job, v, close: false); } // the tool in hand picked again: its rows
         }
     }
 

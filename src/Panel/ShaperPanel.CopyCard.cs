@@ -13,6 +13,7 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         var v = VariantOf(job)!;
         CantUse(ui, k, v);
+        if (DrawOptions(ui, k, v)) return;
         if (v.Op == "paste") { DrawPaste(ui, k, v); return; }
         Section(ui, k, ShaperLocale.Get("panel.row.area"));
         DrawMarkedArea(ui, k);

@@ -168,7 +168,7 @@ public sealed partial class ShaperPanel
         {
             if (disposed || ShaperJobs.ById(id) is not { } j || !Allowed(j)) return false;
             Palette.Escape(); flyoutOpen = moreVariants = siteSupportSlot = false;
-            if (job != j) { job = j; FoldMoreOptionsOnSwitch(); }
+            if (job != j) { job = j; moreOpen = false; }
             OpenPanel();
             switch (j.Id)
             {
@@ -213,7 +213,7 @@ public sealed partial class ShaperPanel
         var kind = KindOf(v);
         if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
         bool switched = job != j;
-        if (switched) FoldMoreOptionsOnSwitch();
+        if (switched || VariantOf(j) != v) moreOpen = false; // it stands where the picked tool's rows go
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         TakeNumbers(v);
         EndWaterAndAir(v);
@@ -304,17 +304,6 @@ public sealed partial class ShaperPanel
     /// screen, so Esc skips that step and its button says what Esc really does next.</summary>
     internal static bool DrawsMoreOptions(ShaperJob? j) => j?.Id is "fill" or "shapes" or "ground" or "copy";
 
-    /// <summary>footer-review: whether a choice in the More options fold is on (a mask, a one-off temporary change, protected
-    /// objects included). They apply to the next change on any card that draws the fold.</summary>
-    internal bool MoreOptionsSet { get { lock (gate) return maskSurface || maskSolid || maskAir || maskCategory != "All" || temporaryOnce || includeProtected; } }
-
-    /// <summary>Another card: More options folds, unless one of its choices is on. A choice that applies stays in view when
-    /// the player comes back to a card that draws the fold (an admin's "include protected" must never apply unseen); Esc
-    /// skips the open fold on a card that doesn't draw it (<see cref="BackStep"/>).</summary>
-    private void FoldMoreOptionsOnSwitch()
-    {
-        if (!MoreOptionsSet) moreOpen = false;
-    }
 
     /// <summary>The fold's one-off temporary switch, as its toggle sets it (the host tests).</summary>
     internal void SetTemporaryOnce(bool on) { lock (gate) temporaryOnce = on; }

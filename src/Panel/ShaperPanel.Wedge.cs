@@ -133,7 +133,7 @@ public sealed partial class ShaperPanel
             if (tile.Clicked) SetWedge(id, wedgeAngle);
         }
         k.Text(x + k.U(4), c.ScreenY + line, k.Fit(WedgeFacingLabel(wedgeFacing), GameTextStyle.UiControl, size, Math.Max(1, right - x - k.U(4))), GameTextStyle.UiControl, size, UiToken.Ink);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, right, c.ScreenY + side);
+        EndRow(ui, k, c.ScreenX, c.ScreenY, right, c.ScreenY + side);
 
         var presets = WedgeSlope.Presets;
         var slopes = wedgeSlopes;

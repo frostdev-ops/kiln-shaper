@@ -14,13 +14,32 @@ internal static class CardBody
     public const float ButtonText = 14, ButtonHeight = 27, ButtonEdge = 12, ButtonPad = 24;
     /// <summary>Between two rows, and between two things in a row.</summary>
     public const float RowGap = 6, Gap = 6;
+    /// <summary>How much closer the rows are in a body that would scroll.</summary>
+    public const float TightRows = 3;
     /// <summary>A number's row. Kiln's slider is a little taller (43): its empty edge reaches into the space between the rows.</summary>
     public const float NumberHeight = 36, SliderHeight = 43;
-    /// <summary>The column the rows' labels share, so that the sliders under each other start and end together.</summary>
-    public const float LabelColumn = 82;
+    /// <summary>The column the rows' labels share, so that the sliders under each other start and end together: the widest ("Cells across")
+    /// and a gap.</summary>
+    public const float LabelColumn = 88;
 
     /// <summary>A body button's height at a text size (1: 100 %).</summary>
     public static float ButtonAt(float text) => Math.Max(ButtonHeight, ButtonText * text + ButtonEdge);
+}
+
+/// <summary>Whether a body has its scroll bar. The bar takes room beside the rows, and narrower rows can need one line more: so it comes only
+/// for a body that is too tall without it, and one that changed is measured without it again.</summary>
+internal struct BodyScroll
+{
+    private float with;
+    public bool Bar { get; private set; }
+
+    /// <summary>A frame was drawn: its content was this tall (with the bar or without, as <see cref="Bar"/> said), of at most this.</summary>
+    public void Drawn(float content, float room)
+    {
+        bool changed = Bar && with > 0 && Math.Abs(content - with) > .5f;
+        with = Bar && !changed ? content : 0;
+        Bar = !changed && content > room + .5f;
+    }
 }
 
 /// <summary>Where the parts of a number's row go, in UI units from its left edge: "Height  −  ▬▬▬  7  +  3.5 m". The value is the

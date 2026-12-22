@@ -19,6 +19,7 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         var v = VariantOf(job)!;
         CantUse(ui, k, v);
+        if (DrawOptions(ui, k, v)) return;
         DrawMaterials(ui, k, v);
         Section(ui, k, ShaperLocale.Get("panel.row.size"));
         if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.shapes.fit_area"), "shapes.fit"), ref useSelectionSize)) Choose(job!, v, close: false);
@@ -68,11 +69,12 @@ public sealed partial class ShaperPanel
     {
         // what it does to the wall stands beside the switch as a picture
         var c = ui.Cursor;
-        float side = k.U(MaterialRowLayout.SmallSlot), high = Math.Max(side, k.U(31));
+        float line = k.U(31), side = tightBody ? line : k.U(MaterialRowLayout.SmallSlot), high = Math.Max(side, line);
         if (GlyphImage(archOpen ? "arch.open" : "arch.closed", 255, 251, 236) is { } wall) PanelLayout.Picture(ui, k, wall, c.ScreenX, c.ScreenY + (high - side) / 2, side);
-        PanelLayout.MoveTo(k, c.ScreenX + side + k.U(10), c.ScreenY + (high - k.U(31)) / 2);
+        PanelLayout.MoveTo(k, c.ScreenX + side + k.U(10), c.ScreenY + (high - line) / 2);
         OptionSwitch(ui, "arch.open", ShaperLocale.Get("panel.shapes.arch_open"), ref archOpen);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + high);
+        if (tightBody) sparedBody += k.U(MaterialRowLayout.SmallSlot) - high;
+        EndRow(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + high);
     }
 
     /// <summary>The Arch's request keys: how deep it is where it is aimed (in the marked area it takes the area's), and its opening.
@@ -103,6 +105,7 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         v = VariantOf(job)!;
         CantUse(ui, k, v);
+        if (DrawOptions(ui, k, v)) return;
         if (v.Group == "area") DrawGroundArea(ui, k, v);
         else DrawBrush(ui, k, v);
         DrawMoreOptions(ui, k, v);
@@ -127,7 +130,6 @@ public sealed partial class ShaperPanel
         ], ShaperLocale.Get("panel.row.edge"));
         if (edge >= 0) { brushFalloff = edgeIds[edge]; OptionsChanged(); }
         DrawMaterials(ui, k, v);
-        if (SmallLine(ui, k, "brush.item", ShaperLocale.Get("panel.ground.brush_item"), hint: ShaperLocale.Get("panel.ground.brush_item_hint"))) GiveBrushItem();
     }
 
     /// <summary>The Shaper Brush item, set up as the brush on the card (one is given when the bag has none): only when the player asks

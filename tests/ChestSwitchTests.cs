@@ -78,7 +78,7 @@ public sealed class ChestSwitchTests
 
         Assert.False(r.Panel.AlsoChests);
         Assert.False(r.Panel.OffersChests);
-        Assert.False(r.Panel.MoreOptionsSet);                    // "Include protected objects" was never touched
+        Assert.Equal("", r.Panel.OptionsOn(r.Panel.CurrentVariant!).All);                   // "Include protected objects" was never touched
         var next = r.Panel.DraftFor(ShaperJobs.Ring.SelectMany(j => j.Variants).First(v => v.Id == "fill.excavate"));
         Assert.False(next.IncludeProtected);
         Assert.DoesNotContain("confirm", next.Parameters!.Keys);
