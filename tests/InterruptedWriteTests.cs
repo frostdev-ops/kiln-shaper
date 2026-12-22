@@ -315,8 +315,8 @@ public sealed class InterruptedWriteTests
 
     [Theory]
     [InlineData(0, 24L << 20)]
-    [InlineData(64, 1000L)] // the change is bigger than all the history a player has
-    public async Task A_move_goes_back_whole_where_no_undo_step_would_be_kept(int entries, long cells)
+    [InlineData(64, 1000L)] // bigger than all the history a player has: Kiln still keeps the newest step
+    public async Task A_refused_move_goes_back_whole_whatever_undo_keeps(int entries, long cells)
     {
         settings.HistoryEntries = entries;
         settings.HistoryCells = cells;

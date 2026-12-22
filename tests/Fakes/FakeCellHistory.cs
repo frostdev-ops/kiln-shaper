@@ -22,8 +22,7 @@ public sealed class FakeCellHistory(FakeWorld world)
             foreach (var alias in open.Where(p => ReferenceEquals(p.Value, entry)).Select(p => p.Key).ToArray()) open.Remove(alias);
             if (!entry.Cells.Values.Any(c => c.Before != c.After) && !entry.Water.Values.Any(c => c.Before != c.After)) return 0;
             redo.RemoveAll(e => e.Owner == entry.Owner);
-            // As Kiln: no steps kept, or a change bigger than the owner's whole history: nothing to undo it with.
-            if (depths.TryGetValue(entry.Owner, out var depth) && (depth.Entries == 0 || entry.Cells.Count > depth.Cells)) return 0;
+            // As Kiln: the entry has its id even when no steps are kept and it goes at once.
             undo.Add(entry);
             Trim(entry.Owner);
             return entry.Id;
@@ -38,6 +37,7 @@ public sealed class FakeCellHistory(FakeWorld world)
         Trim(owner);
     }
 
+    // As Kiln: the oldest go first, and the newest never goes for its size.
     private void Trim(string owner)
     {
         if (!depths.TryGetValue(owner, out var depth)) return;

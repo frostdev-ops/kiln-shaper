@@ -387,13 +387,13 @@ public static class CellIo
         bool Stopped() => closed || ctx.Cancel.IsCancellationRequested;
         // What a cancel now puts back instead of keeping: a cancel while the objects go, or any for an all-or-nothing edit.
         bool PutsBack() => objects is { PutBackOnCancel: true, Failure: null } && (objects.AllOrNothing || !objectsDone);
-        // A put-back is the edit's own undo entry, and Kiln drops that at the commit when undo is off or the change is bigger
-        // than a player's whole history. An edit about to be put back keeps it until it is.
+        // A put-back is the edit's own undo entry, and with undo off Kiln drops that at the commit (otherwise a player's newest
+        // entry always stays, however big). An edit about to be put back keeps it until it is.
         void KeepForPutBack()
         {
-            if (keptForPutBack || transaction is not null || ctx.Services is not { } services) return;
+            if (keptForPutBack || transaction is not null || ctx.Services is not { Settings: { HistoryEntries: <= 0 } settings }) return;
             if (!(objects?.Failure is not null || broke is not null && objects is { AllOrNothing: true } || ctx.Cancel.IsCancellationRequested && PutsBack())) return;
-            world.ConfigureHistory(ctx.Edit.Owner, Math.Max(1, services.Settings.HistoryEntries), long.MaxValue);
+            world.ConfigureHistory(ctx.Edit.Owner, 1, settings.HistoryCells);
             keptForPutBack = true;
         }
         void EndPutBack()
