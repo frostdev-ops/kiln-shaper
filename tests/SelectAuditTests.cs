@@ -443,6 +443,27 @@ public sealed class SelectAuditTests
         Assert.True(Sh(Ada, 0, "undo").Ok);
     }
 
+    // A paste or cut can hold objects: without the right to change objects its undo and redo stay where they are.
+    [Theory]
+    [InlineData("undo")]
+    [InlineData("redo")]
+    public void A_step_with_objects_needs_the_right_to_change_objects(string step)
+    {
+        world.CellHistory = null;
+        (step == "undo" ? world.HistoryList : world.RedoList).Add(new HistoryEntry(9, "Paste", 12, DateTimeOffset.UnixEpoch) { Objects = 2 });
+        world.NextUndo = new HistoryStep(9, "Paste", 12);
+
+        var r = Sh(Ada, 0, step);
+
+        Assert.Equal(RefusalCode.NoProps, r.Code);
+        Assert.Contains("stays in your history", r.Text);
+        Assert.Empty(world.Undos);
+        Assert.Empty(world.Redos);
+        perms.Grant(Ada, ShaperNodes.Props);
+        Assert.True(Sh(Ada, 0, step).Ok);
+        Assert.Single(step == "undo" ? world.Undos : world.Redos);
+    }
+
     [Fact]
     public void Several_undos_stop_at_the_first_refused_one()
     {

@@ -265,6 +265,29 @@ public sealed class SitePlacementTests
         Assert.Empty(f.World.Written);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_site_in_a_protected_zone_is_refused_with_the_zones_name(bool admin)
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 27, z)] = Voxel.Of(Dirt);
+        f.Permissions.Nodes[Player1.Value].Clear();
+        f.Permissions.Grant(Player1, admin ? [ShaperNodes.Admin] : [ShaperNodes.Use, ShaperNodes.Bases, ShaperNodes.Props]);
+        f.Guard.Zones.Add(("The zone \"Spawn\"", new CellBox(50, 25, 50, 10, 4, 10)));
+
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.StartsWith("The zone \"Spawn\" is protected", preview.Data.GetString(SiteArgs.ResultRefusal));
+
+        Assert.False((await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50")).Ok);
+        Assert.Empty(f.World.Written);
+    }
+
     [Fact]
     public async Task Cliff_beyond_depth_cap_reports_unsupported_span_and_refuses_commit()
     {

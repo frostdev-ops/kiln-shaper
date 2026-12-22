@@ -383,7 +383,7 @@ public sealed class PipelineGateTests
         var far = await Send(Ada, "testfill");
         Assert.Equal((RefusalCode.Protected, "Something protected is in that area."), (far.Code, far.Text));
         guard.Zones.Add(("The zone \"Spawn\"", new CellBox(40, 0, 0, 50, 50, 50)));
-        Assert.Equal("The zone \"Spawn\" is protected: move the selection.", (await Send(Ada, "testfill")).Text);
+        Assert.Equal("The zone \"Spawn\" is protected and in the way.", (await Send(Ada, "testfill")).Text);
     }
 
     // ---- tiers ----

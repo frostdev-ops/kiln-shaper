@@ -1391,7 +1391,7 @@
       "in_the_way_admin": "{0} is protected. To change it, tick \"Include protected objects in this change\" in \"More options\" (turns off after each change).",
       // the same for an admin's typed command: -p is the command's word for the switch (players type it as is)
       "in_the_way_admin_typed": "{0} is protected. To change it, add -p to the command.",
-      "in_the_way": "{0} is protected: move the selection.",
+      "in_the_way": "{0} is protected and in the way.",
       // where a protected object is from the player: {0} its name, {1} metres (whole), {2} a direction (errors.protected.dir.*)
       "where": "{0} (about {1:N0} m {2})",
       // {0} its name, when it is within a couple of metres of the player

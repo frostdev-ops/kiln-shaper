@@ -163,8 +163,13 @@ public abstract class HistoryStepOperation : ShaperOperation
     /// <summary>Why the player may not reverse <paramref name="entry"/> now, or null. Every check a step gets belongs here: the
     /// preview asks it for each entry it counts, and the undo or redo right before it reverses one. A refused entry stays in
     /// the history, and the request ends there.</summary>
-    private async ValueTask<OperationOutcome?> MayNot(OperationContext ctx, HistoryAreas areas, HistoryEntry entry, CellIo.Pacer pacer) =>
-        await areas.Refusal(ctx, entry.JournalId, pacer) is { } no ? Stays(ctx, no) : null;
+    private async ValueTask<OperationOutcome?> MayNot(OperationContext ctx, HistoryAreas areas, HistoryEntry entry, CellIo.Pacer pacer)
+    {
+        // A paste or cut can hold objects too; the object tools' own steps are checked with their traits.
+        if (entry.Objects > 0 && !ctx.Grant.Props)
+            return Stays(ctx, OperationOutcome.Refused(RefusalCode.NoProps, ShaperLocale.In(ctx.Language, "errors.no_props")));
+        return await areas.Refusal(ctx, entry.JournalId, pacer) is { } no ? Stays(ctx, no) : null;
+    }
 
     // A step the checks refused, in their words. The panel's "include protected" switch is for its cards, not for an undo's
     // key: an admin hears what to type instead.

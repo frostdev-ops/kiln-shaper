@@ -59,9 +59,6 @@ public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSourc
     // A release can arrive while a dab is still reading/planning, before it has borrowed an edit group.
     internal long BrushStroke { get; init; }
     internal bool BrushReleased { get; set; }
-    // Set by the water replace, whose edit can still hold a water lease after a cancel. The pipeline treats every job that
-    // is still running when its player leaves that way (RequestPipeline.Forget), so nothing reads this any more.
-    internal bool HistoryPending { get; set; }
 }
 
 /// <summary>One player's Shaper state on the server, kept for the session: corners, selection, clipboard, the running

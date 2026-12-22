@@ -238,9 +238,9 @@ public sealed class ProtectScopeTests
         var panel = Run(Root);
         Assert.Contains(ShaperLocale.In("en", "panel.options.include_protected"), panel.Text);
         Assert.DoesNotContain("-p", panel.Text);
-        // A non-admin is told to move the selection either way.
+        // A non-admin can't include it: no way round is named.
         Select(Ada, LCurve());
-        Assert.Contains("move the selection", Run(Ada).Text);
+        Assert.EndsWith("is protected and in the way.", Run(Ada).Text);
     }
 
     [Fact]

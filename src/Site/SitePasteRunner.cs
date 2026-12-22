@@ -757,6 +757,11 @@ internal static class SitePasteRunner
 
             if (!ctx.Edit.IncludeProtected)
             {
+                if (services.Guard.ZoneDenying(ctx.Caller.Player, plan.Footprint, null, ctx.Language) is { } zone)
+                {
+                    diag.Code = RefusalCode.Protected;
+                    return ShaperLocale.In(ctx.Language, ctx.Grant.Admin ? "errors.protected.in_the_way_admin" : "errors.protected.in_the_way", zone); // text-keys: errors.protected.in_the_way*
+                }
                 var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language);
                 if (guarded.Count > 0)
                 {

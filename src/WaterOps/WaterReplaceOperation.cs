@@ -132,7 +132,6 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     private async Task<OperationOutcome> ApplyWater(OperationContext ctx, KernelPlan? whole, KernelStream? stream, string label, string material, bool undoOff)
     {
         using var group = ctx.World.BeginGroup(ctx.Edit with { Label = label });
-        if (ctx.State.Job is { } job) job.HistoryPending = true;
         var cut = new CutRuns();
         // Cancels arrive on the tick. Put the observed terrain back in that call: a stopping server may never run
         // another tick. Leave the transaction open until any in-flight Water.Run has released its HoldWater lease.

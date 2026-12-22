@@ -114,8 +114,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             work.Remove(ctx); work.Add(ctx, prepared);
             if (prepared.Action is "rotate" or "flip") return OperationFootprint.None;
             var footprint = new OperationFootprint(prepared.Footprint, prepared.ReadBox.Count);
-            // An edit and a preview are checked by the request itself.
-            if (prepared.Action is "copy" or "save" && !ctx.PreviewOnly && CopyRule.WhyNot(ctx, footprint) is { } inBase) { refusal = inBase; return OperationFootprint.None; }
+            // Copying a build and saving it as a Blueprint keep to the bases an edit there keeps to (a base's owner decides who
+            // takes it along). An edit and a preview are checked by the request itself.
+            if (prepared.Action is "copy" or "save" && !ctx.PreviewOnly &&
+                ctx.AreaCheck?.Invoke(footprint, OperationTraits.Read, RequestFlags.None) is { } inBase) { refusal = inBase; return OperationFootprint.None; }
             return footprint;
         }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException or KilnUnavailableException or InvalidOperationException)
