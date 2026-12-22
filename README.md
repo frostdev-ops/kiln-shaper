@@ -472,8 +472,9 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
   altar rules, tool tuning and Release have no undo.**
 - **Bases.** Changing or copying a base needs `shaper.bases` and a base you may build in (admins: any base). Saving it as
   a Blueprint needs the same. A tier with `ownBasesOnly` works only inside such bases.
-- **Zones** stop everyone but the groups you name and a world's host. An admin can change ground and blocks in one with
-  *Include protected objects*; for objects, exempt a group.
+- **Zones** stop everyone but the groups you name and a world's host. An admin can change everything in one with *Include
+  protected objects* (typed: `-p`), except with Site fit: exempt a group for that. Releasing a kept area there needs the
+  typed `-p`.
 - **Flame Altars and chests with items** stop a change that would remove them. An admin can turn on *Include protected
   objects* for one change (typed: `-p`). Even then, a chest or station with items stays unless you type `confirm`, and
   Flame Altars always stay. Copies and Blueprints leave altars out.
@@ -523,6 +524,12 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
   very long one. Bases, zones, protected objects and kept areas go by the cells the curve really reaches; only a huge
   shape near one still counts by its box.
 - **With a selection limit**, a shape much bigger than the limit is refused before the server counts its cells.
+
+**Zones and language**
+
+- **The row of blocks touching a zone** is refused with it, on every side.
+- **On a dedicated server, chat answers name materials in English**, and object names are English in all of the server's
+  messages. Typed commands take the English names.
 
 **Not yet checked in a running game:** whether a removed tree grows back after a server restart, whether players far away
 still see it until they come closer, and whether undoing a cleared chest gives its items back exactly once.
