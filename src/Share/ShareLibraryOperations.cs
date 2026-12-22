@@ -112,7 +112,7 @@ public sealed class SharePullStore(Func<long>? clock = null) : IDisposable
         Sweep();
         if (entries.TryGetValue(player, out var old) && old.Token == token) { old.Touched = Now; return; }
         if (token.Length is < 1 or > 64 || bytes.Length is < 20 or > ShareFiles.MaxFileBytes || entries.ContainsKey(player))
-            throw TextErrors.InvalidData(TextRef.Of("share.pull.busy"), "A blueprint download is already running. Wait or cancel it first.");
+            throw TextErrors.InvalidData(TextRef.Of("share.pull.busy"), "A blueprint download is already running. Wait until it's done, or stop it first.");
         entries.Add(player, new(token, own ? bytes : bytes.ToArray()) { Touched = Now, Ready = ready, Hash = hash });
     }
     internal void Validated(uint player, string token, string hash)

@@ -81,6 +81,12 @@ public sealed class SitePlacementTests
             return Pipe.Submit(new(player, $"p{player.Value}", FromCommand: true),
                 new ShaperRequest(++reqId, parsed.Op, null, parsed.Args, flags | parsed.Flags, 77));
         }
+        /// <summary>The same request from the panel.</summary>
+        public Task<OperationOutcome> Click(string op, RequestFlags flags, params string[] words)
+        {
+            var parsed = ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new InvalidOperationException(error);
+            return SubmitRaw(Player1, parsed.Op, parsed.Args, flags | parsed.Flags);
+        }
         public Task<OperationOutcome> SubmitRaw(EntityId player, string op, ShaperArgs args, RequestFlags flags = RequestFlags.None, uint payload = 0) =>
             Pipe.Submit(new(player, $"p{player.Value}", FromCommand: false),
                 new ShaperRequest(++reqId, op, null, args, flags, 77, payload));
@@ -289,8 +295,10 @@ public sealed class SitePlacementTests
 
         // Kiln's site placement respects every zone, so -p changes nothing and an admin isn't told to add it.
         if (!admin) return;
-        var included = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50", "-p");
-        Assert.Equal("The zone \"Spawn\" is protected, so nothing was changed.", included.Text);
+        string[] site = ["site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50"];
+        var included = await f.Run("paste", [.. site, "-p"]);
+        Assert.Equal("The zone \"Spawn\" is protected. Aim somewhere else, or paste without site=yes.", included.Text);
+        Assert.Equal("The zone \"Spawn\" is protected. Aim somewhere else, or turn off \"Fit it to the ground\".", (await f.Click("paste", RequestFlags.None, site)).Text);
         Assert.Empty(f.World.Written);
     }
 
@@ -314,6 +322,9 @@ public sealed class SitePlacementTests
         Assert.Contains("Bob's Chest", near.Data!.GetString(SiteArgs.ResultRefusal));
         Assert.Contains("Bob's Chest", near.Data.GetString(SiteArgs.ResultPropsRiskNote));
         if (admin) Assert.Contains("add -p to the command", near.Data.GetString(SiteArgs.ResultRefusal)); // typed: no switch to tick
+        // The card has no switch for protected objects while the copy is fitted to the ground.
+        var clicked = await f.Click("paste", RequestFlags.Preview, site);
+        if (admin) Assert.Equal("Bob's Chest is protected. Aim somewhere else, or turn off \"Fit it to the ground\".", clicked.Data!.GetString(SiteArgs.ResultRefusal));
 
         f.Locator.Positions[Player1.Value] = new WorldPosition(4000, 0, 4000);
         var far = await f.RunFlags("paste", RequestFlags.Preview, site);

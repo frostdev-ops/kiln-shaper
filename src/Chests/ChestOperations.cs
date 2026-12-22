@@ -131,7 +131,10 @@ public sealed class ChestOperation : ChestOperationBase
         // Kiln looks for zones only half a metre around a new object, so it can miss a smaller one.
         if (!context.Edit.IncludeProtected && context.Services?.Guard.ZoneDenyingObject(context.Caller.Player, prepared.At, taking: false, context.Language) is { } zone)
         {
-            refusal = RequestPipeline.InTheWay(context.Grant, context.Caller.FromCommand, context.Language, zone);
+            // The card has no "include protected" switch, so an admin there reads about the zone's rules instead.
+            refusal = context.Grant.Admin && !context.Caller.FromCommand
+                ? OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(context.Language, "chests.refusals.protected_admin", zone))
+                : RequestPipeline.InTheWay(context.Grant, context.Caller.FromCommand, context.Language, zone);
             return OperationFootprint.None;
         }
         return new(box, 1) { Objects = [new(prepared.At, Taken: false)] };

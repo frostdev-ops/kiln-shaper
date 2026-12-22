@@ -65,7 +65,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             else plan = CreatePlan(context);
             if (PropLimits.Over(context, plan.Changes.Length, out int limit))
             {
-                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(language, "props.refusals.over_limit", plan.Changes.Length, limit));
+                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ClearsObjects(context)
+                    ? ShaperLocale.In(language, "ops.objects.over_limit", plan.Changes.Length, limit) : ShaperLocale.In(language, "props.refusals.over_limit", plan.Changes.Length, limit));
                 return OperationFootprint.None;
             }
             if (Denied(context, plan) is { } denied)
@@ -134,7 +135,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             if (plan.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, plan.KeptItems);
             string would = ClearsObjects(context)
                 ? ShaperLocale.In(language, "ops.kernel.would", OperationText.Name(this, language), ShaperLocale.In(language, "ops.kernel.what.remove", AreaObjects.Objects(language, plan.Changes.Length)))
-                : ShaperLocale.In(language, "props.ready", plan.Changes.Length);
+                : plan.Changes.Length == 1 ? ShaperLocale.In(language, "props.ready_one", 1) : ShaperLocale.In(language, "props.ready_other", plan.Changes.Length);
             return OperationOutcome.Done(would + warning + plan.Note + outside + HoldWarning(language), data: data);
         }
         context.Cancel.ThrowIfCancellationRequested();
@@ -285,7 +286,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         }
         string did = ClearsObjects(context)
             ? ShaperLocale.In(language, "ops.kernel.did", OperationText.Name(this, language), ShaperLocale.In(language, "ops.kernel.what.removed", AreaObjects.Objects(language, changed)))
-            : ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed);
+            : changed == 1 ? ShaperLocale.In(language, "props.done_one", OperationText.Name(this, language), changed)
+            : ShaperLocale.In(language, "props.done_other", OperationText.Name(this, language), changed);
         return OperationOutcome.Done(did + plan.Note + Stayed(language, stayed) + itemsNote + outsideBase + HoldWarning(language),
             journal: group.Commit(), data: Chosen(new ShaperArgs()));
 

@@ -283,7 +283,6 @@ angles between the 15° marks; turn it off to snap to them again. What you copie
   **Ground → Area → Smooth**, and turn on **Clear floating bits only** (`//smooth fragments=yes`). It removes only
   loose specks: cells less than half full (fill 1 to 127) that touch no firm ground. The shape of the ground and your
   buildings stay as they are. **Dig**, **Smooth** and **Level** clear such specks by themselves.
-
 - **Raise, lower or level an area:** mark the ground and choose the tool under **Ground → Area**. **Level area** brings
   it to the height of your first corner. The three follow the ground you marked and leave cellars, caves and cliffs
   alone.
@@ -496,11 +495,12 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Bases.** Changing or copying a base needs `shaper.bases` and a base you may build in (admins: any base). Saving it as
   a Blueprint needs the same. A tier with `ownBasesOnly` works only inside such bases.
 - **Zones** stop everyone but the groups you name and a world's host. An admin can change everything in one with
-  *Include protected objects* (typed: `-p`), except with Site fit: exempt a group for that. To release a kept area
-  there, an admin presses **Preview releasing it anyway** in Settings or types `-p`.
-- **Flame Altars and chests with items** stop a change that would remove them. An admin can turn on *Include protected
-  objects and zones* for one change (typed: `-p`). Even then, a chest or station with items stays
-  [unless you say so too](#filling-and-clearing), and Flame Altars always stay. Copies and Blueprints leave altars out.
+  *Include protected objects and zones* (typed: `-p`), except with Site fit: exempt a group for that. To release a kept
+  area there, an admin presses **Preview releasing it anyway** in Settings or types `-p`.
+- **Flame Altars and chests with items** stop a change that would remove them or take away the ground they stand on. An
+  admin can turn on *Include protected objects and zones* for one change (typed: `-p`). Even then, a chest or station
+  with items stays [unless you say so too](#filling-and-clearing), and Flame Altars always stay. Copies and Blueprints
+  leave altars out.
 - **A change says what it leaves behind:** objects with special settings, objects Shaper can't place again at their size,
   and what is protected.
 - **Water** goes only where you may build. After that it flows like the game's own water.
