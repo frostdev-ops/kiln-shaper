@@ -1,5 +1,6 @@
 using Kiln;
 using KilnShaper.Core.Ops;
+using KilnShaper.Core.Selections;
 using KilnShaper.Operations;
 using KilnShaper.Server;
 using CoreBox = KilnShaper.Core.CellBox;
@@ -22,16 +23,24 @@ internal sealed class KernelStream
     private readonly int border;
     private readonly IEnumerator<CellBox> tiles;
 
-    public KernelStream(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, int border)
+    /// <param name="onlyTheMiddle">far-shapes: only the part in the middle, where a round area has cells too: it tells whether the
+    /// change works there at all.</param>
+    public KernelStream(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, int border, bool onlyTheMiddle = false)
     {
         this.ctx = ctx;
         this.call = call;
         this.core = core;
         this.border = Math.Max(0, border);
         var (boxes, total) = Tiles(bounds, this.border, PartCells(ctx));
+        if (onlyTheMiddle)
+            boxes = boxes.Take(1).Select(b => b with { X = bounds.X + (bounds.SizeX - b.SizeX) / 2, Z = bounds.Z + (bounds.SizeZ - b.SizeZ) / 2 });
+        else boxes = boxes.Where(b => Holds(core, b));
         tiles = boxes.GetEnumerator();
         Total = total;
     }
+
+    /// <summary>far-shapes: the biggest area (its box, in cells) a preview counts part by part, some twenty seconds at most.</summary>
+    public const long MostPreviewed = 1L << 28;
 
     /// <summary>The cells one part reads at most (<see cref="ShaperServerSettings.EditPartCells"/>).</summary>
     public static int PartCells(OperationContext ctx) =>
@@ -57,7 +66,7 @@ internal sealed class KernelStream
     /// <summary>Parts read and planned so far.</summary>
     public int Parts { get; private set; }
 
-    /// <summary>All the parts.</summary>
+    /// <summary>All the parts its box makes, with those a round area leaves out (<see cref="Holds"/>).</summary>
     public int Total { get; }
 
     /// <summary>The most cells one part read (its tile and border).</summary>
@@ -71,6 +80,17 @@ internal sealed class KernelStream
 
     /// <summary>The kernel doesn't make one per-cell pass after all, so it can't go in parts (known at the first part).</summary>
     public bool NotInParts { get; private set; }
+
+    /// <summary>far-shapes: whether <paramref name="area"/> has a cell in <paramref name="tile"/> (of whole height). A ball or a round
+    /// column leaves the corners of its box empty, a good fifth of it: they needn't be loaded and read. It is widest in its middle, so
+    /// the tile's column nearest to that has cells when any has. Other shapes: always true, as it isn't that easy to tell.</summary>
+    internal static bool Holds(CoreSel area, CellBox tile)
+    {
+        if (area.Kind is not (SelectionKind.Ellipsoid or SelectionKind.Cylinder)) return true;
+        var b = area.Bounds;
+        return area.Column(Math.Clamp(b.X + (b.SizeX - 1) / 2, tile.X, tile.X + tile.SizeX - 1),
+            Math.Clamp(b.Z + (b.SizeZ - 1) / 2, tile.Z, tile.Z + tile.SizeZ - 1)) is not null;
+    }
 
     /// <summary>Columns of whole height, in z then x order, each read box (the tile and the border around it) within
     /// <paramref name="most"/> cells and within what one Kiln.Build call takes across (so its reads stay whole rows). Handed

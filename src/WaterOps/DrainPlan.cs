@@ -53,6 +53,7 @@ public sealed class DrainPlan
     // Each searched column's highest slab with water; only what the search has reached, so a big area isn't listed up front.
     private readonly Dictionary<(int X, int Z), int> firstWet = [];
     private bool searched, foundWater;
+    private int wetColumns;
 
     private DrainPlan(IReadOnlyList<CellBox> spans, int thickness, IReadOnlyList<(int Lo, int Hi)> slabs, int pace, double tickBudget)
     {
@@ -96,11 +97,17 @@ public sealed class DrainPlan
     /// <summary>A tick's work today, in depth samples: the tier's pace of full-height column calls.</summary>
     public double TickBudget { get; }
 
+    /// <summary>What it works on.</summary>
+    internal IReadOnlyList<CellBox> Spans => spans;
+
     /// <summary>Distinct columns.</summary>
     public int Columns => WaterSpans.Columns(spans);
 
     /// <summary>Whether any column takes part in a slab (false once the search found no water anywhere).</summary>
     public bool AnyWater => searched ? foundWater : spans.Count > 0 && Slabs.Count > 0;
+
+    /// <summary>far-shapes: the columns the drain clears: those the search found water in, all of them without a search.</summary>
+    internal int WetColumns => searched ? wetColumns : Columns;
 
     /// <summary>The plan for <paramref name="spans"/> at <paramref name="perStep"/> full-height columns a tick.</summary>
     /// <param name="spans">The drain's spans (<see cref="WaterSpans"/>).</param>
@@ -114,7 +121,7 @@ public sealed class DrainPlan
         var bounds = WaterSpans.Bounds(spans);
         var slabs = SlabsOf(bounds.Y, bounds.Y + bounds.SizeY, thickness);
         double calls = 0, cost = 0;
-        foreach (var s in spans)
+        foreach (var s in WaterSpans.InTurn(spans))
         {
             double n = (double)s.SizeX * s.SizeZ;
             calls += n;
@@ -221,7 +228,7 @@ public sealed class DrainPlan
         long top = BottomUp ? Slabs[^1].Hi : Slabs[0].Hi, work = 0;
         // Slabs run down from the top in whole thicknesses; the lowest takes the rest, so a cell's slab is a division.
         int SlabOf(long y) => (int)((top - 1 - y) / Thickness);
-        foreach (var s in spans)
+        foreach (var s in WaterSpans.InTurn(spans))
         {
             if (s.SizeY <= 0) continue;
             int first = SlabOf((long)s.Y + s.SizeY - 1), last = SlabOf(s.Y);
@@ -246,6 +253,7 @@ public sealed class DrainPlan
     public async Task<bool> Scan(Func<CellBox, bool?> wet, Func<Task> nextTick, CancellationToken cancel)
     {
         firstWet.Clear();
+        wetColumns = 0;
         searched = foundWater = false;
         if (Slabs.Count <= 1) return !cancel.IsCancellationRequested;
         searched = true;
@@ -278,7 +286,9 @@ public sealed class DrainPlan
                 }
                 if (water != false) { found = i; foundWater = true; break; }
             }
-            firstWet[(columnX, columnZ)] = firstWet.TryGetValue((columnX, columnZ), out int earlier) ? Math.Min(earlier, found) : found;
+            int earlier = firstWet.GetValueOrDefault((columnX, columnZ), Slabs.Count);
+            if (found < earlier && earlier == Slabs.Count) wetColumns++;
+            firstWet[(columnX, columnZ)] = Math.Min(earlier, found);
         }
         return !cancel.IsCancellationRequested;
     }

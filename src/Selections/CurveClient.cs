@@ -114,7 +114,7 @@ public sealed class CurveClientFeature : IShaperClientFeature
     private void Answered(ShaperResult r)
     {
         if (!sent.Remove(r.Id)) return;
-        if (!quiet.Remove(r.Id) && !string.IsNullOrWhiteSpace(r.Text)) info(r.Text);
+        if ((!quiet.Remove(r.Id) || r.Data?.GetBool(AreaShapes.StartsOverKey) == true) && !string.IsNullOrWhiteSpace(r.Text)) info(r.Text);
     }
 
     private void Refused(ShaperRefusal r)
@@ -157,6 +157,7 @@ public sealed class CurveTool : IShaperTool
     private readonly IShaperSession session;
     private readonly Action<uint, bool> sent;
     private readonly Action<string> say;
+    private readonly ReplaceDrawnArea replaceDrawn;
     private readonly List<CellPos> stroke = [];
     private volatile CellPos[] pending = [];
     private bool stroking;
@@ -169,6 +170,7 @@ public sealed class CurveTool : IShaperTool
         this.session = session;
         this.sent = sent ?? ((_, _) => { });
         this.say = say ?? (_ => { });
+        replaceDrawn = new(() => Environment.TickCount64, this.say);
     }
 
     /// <summary>Turns curve mode on again; the points are the marked curve's, so nothing else is kept.</summary>
@@ -243,7 +245,7 @@ public sealed class CurveTool : IShaperTool
     {
         if ((click.Mods & (KeyMods.Shift | KeyMods.Ctrl | KeyMods.Alt)) == KeyMods.Shift) Send(Act("toggle"), quiet: false);
         else if (Points == 0) say(ShaperLocale.Get("tools.curve.add_first"));
-        else Send(Act("move").Set("pos", click.Cell), quiet: true);
+        else if (Continues([click.Cell]) || replaceDrawn.Allows(session.Selection)) Send(Act("move").Set("pos", click.Cell), quiet: true);
         return true;
     }
 
@@ -299,8 +301,23 @@ public sealed class CurveTool : IShaperTool
         stroke.Clear();
         pending = [];
         if (PointsOf(pressed, CoreCurve.MaxPoints - Points) is not { } points) return;
+        if (!Continues(points) && !replaceDrawn.Allows(session.Selection)) return;
         if (points.Count == 1) Send(Act("add").Set("pos", points[0]), quiet: true);
         else Send(CurveSelections.SetPoints(Act("add"), points), quiet: false);
+    }
+
+    // Whether these points go on with the held curve. One too far from all before it starts a new one, as the server says too
+    // (CurveOperation), and the held curve goes.
+    private bool Continues(IReadOnlyList<CellPos> added)
+    {
+        if (Points == 0) return true;
+        var all = session.Selection.Selection!.Curve!.Points.Select(p => p.Cell).ToList();
+        foreach (var cell in added)
+        {
+            if (AreaShapes.TooFar(cell, all, session.Grid.CellSize)) return false;
+            all.Add(cell);
+        }
+        return true;
     }
 
     // The points of the curve held now (0: none, or the selection isn't a curve).
@@ -346,7 +363,9 @@ public sealed class CurveDisplay
 
     /// <summary>The label's words.</summary>
     public static string LabelOf(int points, bool closed, long cells) =>
-        ShaperLocale.Get("tools.curve.label", points == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", points),
+        // 0: the server didn't count them.
+        ShaperLocale.Get(cells == 0 ? "tools.curve.label_uncounted" : "tools.curve.label", // text-keys: tools.curve.label, tools.curve.label_uncounted
+            points == 1 ? ShaperLocale.Get("tools.curve.describe.point") : ShaperLocale.Get("tools.curve.describe.points", points),
             closed ? ShaperLocale.Get("tools.curve.label_loop") : "", cells);
 
     /// <summary>The drawing for <paramref name="wire"/> on <paramref name="grid"/>; null when it isn't a curve or doesn't

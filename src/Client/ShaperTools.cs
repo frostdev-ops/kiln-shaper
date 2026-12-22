@@ -209,13 +209,20 @@ internal sealed class ReplaceDrawnArea(Func<long> clock, Action<string> say)
             { Shape: SelectionShape.PolygonPrism } outline => outline.Polygon.Count,
             _ => 0,
         };
+        return Allows(marked.Revision, points);
+    }
+
+    /// <summary>The same for the <paramref name="points"/> drawn so far, which a click too far away from them would drop
+    /// (<see cref="AreaShapes.TooFar(CellPos, IReadOnlyList{CellPos}, double)"/>).</summary>
+    public bool Allows(uint revision, int points)
+    {
         long now = clock();
-        if (points < Points || asked is { } was && was.Revision == marked.Revision && now - was.At <= AskMs)
+        if (points < Points || asked is { } was && was.Revision == revision && now - was.At <= AskMs)
         {
             asked = null;
             return true;
         }
-        asked = (marked.Revision, now);
+        asked = (revision, now);
         say(ShaperLocale.Get("toasts.replace_points", points));
         return false;
     }

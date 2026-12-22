@@ -91,6 +91,8 @@ public sealed class PolygonOperation : ShaperOperation
     {
         var state = ctx.State;
         var draft = OutlineDraft.Open(state);
+        bool startsOver = draft is not null && OperationArgs.Clicked(ctx) && AreaShapes.TooFar(cell, draft.Points, ctx.World.CellSize);
+        if (startsOver) draft = null;
         var points = draft?.Points.ToList() ?? [];
         if (points.Count >= AreaShapes.MinOutlinePoints && points[0] == cell) return Finish(ctx);
         if (draft is not null && points.Count > 0 && points[^1] == cell)
@@ -98,7 +100,8 @@ public sealed class PolygonOperation : ShaperOperation
         if (points.Count >= AreaShapes.MaxOutlinePoints)
             return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.polygon.max_points", AreaShapes.MaxOutlinePoints));
         points.Add(cell);
-        return Apply(ctx, points, draft, ShaperLocale.In(ctx.Language, "ops.polygon.added", points.Count, ShaperText.Cell(cell)));
+        return Apply(ctx, points, draft, startsOver ? ShaperLocale.In(ctx.Language, "ops.polygon.far")
+            : ShaperLocale.In(ctx.Language, "ops.polygon.added", points.Count, ShaperText.Cell(cell)), startsOver);
     }
 
     /// <summary>Removes the last point of the outline being drawn.</summary>
@@ -146,7 +149,7 @@ public sealed class PolygonOperation : ShaperOperation
     // The outline through the points becomes the area: none with one or two points (the held area goes at the first point), the
     // outline from three, at the height the drawing was given (OutlineDraft.AfterHeight). A shape far over the player's limit is
     // refused and nothing changes.
-    private static Task<OperationOutcome> Apply(OperationContext ctx, List<CellPos> points, OutlineDraft? draft, string said)
+    private static Task<OperationOutcome> Apply(OperationContext ctx, List<CellPos> points, OutlineDraft? draft, string said, bool startsOver = false)
     {
         var state = ctx.State;
         ISelection? made = null;
@@ -174,7 +177,12 @@ public sealed class PolygonOperation : ShaperOperation
         if (points.Count == 0) OutlineDraft.Close(state);
         else state.Extra[OutlineDraft.Key] = new OutlineDraft(points.ToArray(), revision, draft?.Below ?? 0, draft?.Above ?? 0);
         bool open = points.Count > 0;
-        if (made is null) return Task.FromResult(Answer(ctx, notYet is null ? said : said + " " + notYet, points, open, revision));
+        if (made is null)
+        {
+            var answer = Answer(ctx, notYet is null ? said : said + " " + notYet, points, open, revision);
+            if (startsOver) answer.Data!.Set(AreaShapes.StartsOverKey, true);
+            return Task.FromResult(answer);
+        }
         return SelOperation.Counted(ctx, made, s => Answer(ctx, said + " " + ShaperText.Selection(ctx.Language, s, ctx.World.CellSize) + " " +
             ShaperLocale.In(ctx.Language, "ops.polygon.finish_how") + ShaperText.OverLimit(ctx.Language, s, ctx.Grant), points, open, revision));
     }

@@ -170,4 +170,24 @@ public sealed class HandMarkingTests
         tool.Primary(click);
         Assert.Equal(2, session.Sent.Count);
     }
+
+    [Fact]
+    public void A_click_far_from_an_outline_being_drawn_asks_before_it_starts_another()
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        var view = new AreaView(AreaForm.Outline, [new(0, 6, 0), new(9, 6, 0)], Drawing: true, Revision: 4);
+        var tool = new OutlineTool(session, () => view, say: said.Add);
+        static ShaperToolClick At(int x) => new(new(x, 6, 0), false, KeyMods.None, false);
+        tool.Primary(At(2000)); // two points are quickly set again
+        Assert.Single(session.Sent);
+        view = view with { Points = [new(0, 6, 0), new(9, 6, 0), new(9, 6, 9)], Revision = 5 };
+        tool.Primary(At(9 + 1024)); // as far as a point may be
+        Assert.Equal((2, 0), (session.Sent.Count, said.Count));
+        tool.Primary(At(2000));
+        Assert.Equal(2, session.Sent.Count);
+        Assert.Equal("This area has 3 points. Click again to replace it with a new one.", Assert.Single(said));
+        tool.Primary(At(2000));
+        Assert.Equal((3, 1), (session.Sent.Count, said.Count));
+    }
 }

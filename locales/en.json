@@ -1388,7 +1388,9 @@
         // {0} the thickness (tools.curve.thickness)
         "part": ", {0}",
         "cell": ", 1 cell",
-        "cells": ", {0:N0} cells"
+        "cells": ", {0:N0} cells",
+        // instead of its cells, when the server didn't count them
+        "uncounted": ", not counted yet"
       },
       "thickness": {
         // {0} cells, {1} metres
@@ -1428,6 +1430,8 @@
       "swept": "Added {0} points along your sweep.",
       // {0} the point's number, {1} its cell (x, y, z)
       "added": "Point {0} added at {1}.",
+      // the click started a new curve; tools.curve.said_status follows with it
+      "far": "New curve: the last point was too far away.",
       "nothing_to_undo": "There's no curve point to remove.",
       "removed_all": "Removed the last point. No points are left.",
       "removed": "Removed the last point.",
@@ -1454,6 +1458,8 @@
       },
       // the label over a curve in the world: {0} its points (tools.curve.describe.point/points), {1} tools.curve.label_loop or nothing, {2} its cells
       "label": "Curve · {0}{1} · {2:N0} cells",
+      // the same while its cells aren't counted
+      "label_uncounted": "Curve · {0}{1}",
       "label_loop": " · loop",
       "add_first": "Add a point first: left click where the curve should go."
     },
@@ -1603,6 +1609,8 @@
     "something_went_wrong": "Something went wrong. The server's log has the details.",
     // {0} the action's name (ops.*.name)
     "action_failed": "{0} failed. The server's log has the details.",
+    // {0} the action's name (ops.*.name)
+    "no_memory": "{0} needs more memory than is free now. Mark a smaller area, or do it in parts.",
     "edit_still_finishing": "An earlier change is still finishing. Try again in a moment.",
     // {0} the word the player typed; /sh help is a command: keep it
     "unknown_action": "There's no Shaper action called \"{0}\". Try /sh help.",
@@ -2327,6 +2335,8 @@
       "max_points": "An outline can have at most {0} points.",
       // {0} the point's number, {1} its cell "x, y, z"
       "added": "Point {0} added at {1}.",
+      // the click started a new outline; ops.polygon.more_other follows
+      "far": "New outline: the last point was too far away.",
       "nothing_to_undo": "There is no point to remove.",
       "removed_all": "Removed the last point. No points left.",
       "removed": "Removed the last point.",
@@ -2856,6 +2866,8 @@
         "repainted": "{0:N0} repainted",
         "cells_one": "{0:N0} cell",
         "cells_other": "{0:N0} cells",
+        // for a preview of an area too big to count what changes; {0} the cells of the area
+        "up_to": "up to {0:N0} cells",
         // {0} ops.kernel.counts.cells_*, {1} the parts (ops.kernel.counts.added, ...) joined by ", "
         "with_parts": "{0} ({1})"
       },
@@ -2951,6 +2963,8 @@
       // a box's size: {0} {1} {2} cells along x, y, z; {3} {4} {5} the same in metres; {6} all its cells
       "size_one": "{0} × {1} × {2} cells ({3:0.##} × {4:0.##} × {5:0.##} m), {6:N0} cell",
       "size_other": "{0} × {1} × {2} cells ({3:0.##} × {4:0.##} × {5:0.##} m), {6:N0} cells",
+      // the same for a shape whose cells the server didn't count
+      "size_uncounted": "{0} × {1} × {2} cells ({3:0.##} × {4:0.##} × {5:0.##} m), not counted yet",
       // {0} ops.words.shape.*, {1} ops.words.size_*
       "selection": "Marked: {0}, {1}.",
       "nothing_selected": "Nothing is marked.",
@@ -3016,6 +3030,8 @@
       // a sphere's clicks: {0} the cell "x, y, z"
       "centre_set": "Centre set at {0}.",
       "edge_set": "Edge set at {0}.",
+      // a click so far from the other corner that a new area starts there; one of ops.pos.next follows
+      "far": "New area: the other corner was too far away.",
       // {0} ops.words.area.*, {1} why that shape couldn't be made (a sentence)
       "made_box": "{1} The area is a box for now, not {0}.",
       // after one click: the other one

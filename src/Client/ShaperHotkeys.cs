@@ -82,7 +82,7 @@ public static class ShaperHotkeys
 /// <summary>Preview, then Enter, for a hotkey when no panel can stage it: sends the preview with the selection frozen,
 /// and on Enter the same operation, arguments, selection and seed without the preview flag. Client main thread.</summary>
 /// <param name="send">Sends a request (op, args, flags, frozen selection, seed); returns its id, 0 when it couldn't.</param>
-public sealed class HotkeyStager(Func<string, ShaperArgs, RequestFlags, SelectionWire?, long, uint> send)
+public sealed class HotkeyStager(Func<string, ShaperArgs, RequestFlags, SelectionWire?, long, uint> send, Action<uint>? cancel = null)
 {
     private Staged? staged;
 
@@ -106,6 +106,7 @@ public sealed class HotkeyStager(Func<string, ShaperArgs, RequestFlags, Selectio
     /// <summary>Asks for the preview; false when it couldn't be sent.</summary>
     public bool Stage(string op, ShaperArgs args, SelectionWire? selection, long seed)
     {
+        Drop();
         uint id = send(op, args, RequestFlags.Preview, selection, seed);
         staged = id == 0 ? null : new Staged(op, args, selection, seed, id);
         return id != 0;
@@ -158,10 +159,11 @@ public sealed class HotkeyStager(Func<string, ShaperArgs, RequestFlags, Selectio
         return send(s.Op, s.Args, RequestFlags.None, s.Selection, s.Seed);
     }
 
-    /// <summary>Esc, or the selection changed: drops the staged preview.</summary>
+    /// <summary>Esc, or the selection changed: drops the staged preview, and the server stops working on one it hasn't answered.</summary>
     public bool Drop()
     {
         bool had = staged is not null;
+        if (staged is { Ready: false } waits) cancel?.Invoke(waits.PreviewId);
         staged = null;
         return had;
     }

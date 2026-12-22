@@ -20,8 +20,10 @@ public sealed partial class ShaperPanel : IShaperPanel
     private int clientThread = Environment.CurrentManagedThreadId;
     private int stageEpoch;
     private IDisposable? renderSubscription;
-    private bool started, disposed, previewSucceeded, surfaceReceived, historyPreview, screenWasOpen;
+    private bool started, disposed, previewSucceeded, previewInParts, surfaceReceived, historyPreview, screenWasOpen;
     private uint applyId, catalogId, worldSession;
+    private uint answered; // the last preview the server has answered, though its picture may still be on its way
+    private uint? uncounted; // the area (its revision) that came without its number of cells
     private readonly Dictionary<string, string> previewBindings = [];
     public PreviewMarker? Marker { get; private set; }
     private SelectionWire? frozenSelection;
@@ -71,6 +73,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         this.session = session;
         lastGrant = session.Grant;
         renderer = new(backend);
+        replaceDrawn = new(() => Clock(), CardSays);
         stagingLease = ShaperPanelStaging.Attach(Stage, ArmTool, this);
         session.Preview += ReceivePreview; session.Result += ReceiveResult; session.Progress += ReceiveProgress;
         session.Refusal += ReceiveRefusal; session.SelectionChanged += ReceiveSelection; session.GrantChanged += ReceiveGrant;
@@ -211,7 +214,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
-            stagedPatience = PreviewPatienceMs(frozenSelection is not { } sent ? 0 : selectionOverride is null ? session.Selection.Cells : sent.Bounds.Count);
+            stagedPatience = PreviewPatienceMs(frozenSelection is not { } sent ? 0 : selectionOverride is null && session.Selection.Cells is > 0 and var counted ? counted : sent.Bounds.Count);
             Signals.Raise(UiSignal.PreviewBuilding, Clock());
             previewSucceeded = surfaceReceived = historyPreview = false;
             Message = ShaperLocale.Get("panel.messages.preparing");
@@ -282,6 +285,8 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (!askingChests) alsoChests = false; // it was for the preview that goes
             if (!askingAnyway && !askingChests) ForgetAnyway(); // so was this one
             stageEpoch++;
+            // The server needn't finish what nobody waits for any more.
+            if (State.Phase == PreviewPhase.Loading && answered != State.PreviewId && session.Connected) CancelOnServer(State.PreviewId);
             State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear();
             previewSucceeded = surfaceReceived = historyPreview = false;
         }
@@ -291,18 +296,21 @@ public sealed partial class ShaperPanel : IShaperPanel
         lock (gate)
         {
             if (!Job.Cancel()) return false;
-            uint id = Job.Id;
-            if (started && Environment.CurrentManagedThreadId != clientThread) incoming.Enqueue(() => session.Cancel(id));
-            else session.Cancel(id);
+            CancelOnServer(Job.Id);
             return true;
         }
+    }
+    private void CancelOnServer(uint id)
+    {
+        if (started && Environment.CurrentManagedThreadId != clientThread) incoming.Enqueue(() => session.Cancel(id));
+        else session.Cancel(id);
     }
     private static bool Simple(PanelDraft draft) => draft.Operation is "set" or "walls" or "outline" or "floor" or "ceiling" &&
         (draft.Parameters is null || !draft.Parameters.ContainsKey("mask"));
     private void TryReady()
     {
         if (!previewSucceeded || State.Draft is not { } draft) return;
-        if (Simple(draft))
+        if (Simple(draft) || previewInParts)
         {
             if (cellSize <= 0 || frozenSelection is not { } s) return;
             var b = s.Bounds;
@@ -327,6 +335,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
+        if (r.Id == State.PreviewId) answered = r.Id;
         if (ReadRenewed(r)) return;
         NoteCopy(r);
         if (r.Ok) NoteStep(r.Op, r.Data, r.JournalId, null);
@@ -345,6 +354,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             ReceiveSitePreview(r);
             BindPreview(r.Data);
             NoteReady(r);
+            previewInParts = r.Data.GetInt("parts") > 0; // no picture comes: it is too big to show cell by cell
             if (historyPreview) Message = r.Text;
             previewSucceeded = true; TryReady(); return;
         }
@@ -365,6 +375,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
     {
+        if (r.Id == State.PreviewId) answered = r.Id;
         NoteStep(r.Op, r.Data, 0, ShaperToasts.Words(r));
         if (ReadRenewed(r) || ReadList(() => ReadPanelRefusal(r)) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, false, r.Text) || ReadWaterRefusal(r) || ReadCardAnswer(r.Id, false, r.Text)) return;
         if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
@@ -383,7 +394,14 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (r.Id == preview) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); NoteAnyway(r, preview, asked, area, why); TurnedDown(why); }
         if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); NoteAnyway(r, preview, asked, area, ShaperToasts.Words(r)); TurnedDown(ShaperToasts.Words(r)); }
     });
-    private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); ForgetChests(); Drop(); Changed(); });
+    private void ReceiveSelection(ShaperSelectionState s) => incoming.Enqueue(() =>
+    {
+        // The same area once more, now with its number of cells: a preview of it stays.
+        bool onlyCounted = s.Cells > 0 && s.Revision == uncounted;
+        uncounted = s is { Selection: not null, Cells: 0 } ? s.Revision : null;
+        if (onlyCounted) return;
+        NoteFirstCorner(); ForgetChests(); Drop(); Changed();
+    });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
     {
         bool rightsChanged = (lastGrant with { Text = g.Text }) != g;
@@ -407,7 +425,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Close(); Disarm();
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
-        applyId = catalogId = historyId = keptId = worldSession = 0;
+        applyId = catalogId = historyId = keptId = worldSession = answered = 0; uncounted = null;
         cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false; ForgetChests(); stoppedStep = null; askedByTool = null;
         message = ShaperLocale.Get("panel.messages.start"); messageFor = null; messagesOld = messagesSaid; // nothing this server said is told on the next
         curveSliders.Forget();

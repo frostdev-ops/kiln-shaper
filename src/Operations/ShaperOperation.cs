@@ -65,11 +65,13 @@ public static class ShaperText
     /// <summary>"4 × 3 × 2 cells (2 × 1.5 × 1 m), 24 cells".</summary>
     public static string Size(CellBox box, long cells, double cellSize = 0.5) => Size(ShaperLocale.English, box, cells, cellSize);
 
-    /// <summary>"4 × 3 × 2 cells (2 × 1.5 × 1 m), 24 cells", in <paramref name="language"/>.</summary>
-    public static string Size(string? language, CellBox box, long cells, double cellSize = 0.5)
+    /// <summary>"4 × 3 × 2 cells (2 × 1.5 × 1 m), 24 cells", in <paramref name="language"/>; "…, not counted yet" when
+    /// <paramref name="cells"/> is null.</summary>
+    public static string Size(string? language, CellBox box, long? cells, double cellSize = 0.5)
     {
         var (mx, my, mz) = box.Metres(cellSize);
-        return cells == 1
+        return cells is null ? ShaperLocale.In(language, "ops.words.size_uncounted", box.SizeX, box.SizeY, box.SizeZ, mx, my, mz)
+            : cells == 1
             ? ShaperLocale.In(language, "ops.words.size_one", box.SizeX, box.SizeY, box.SizeZ, mx, my, mz, cells)
             : ShaperLocale.In(language, "ops.words.size_other", box.SizeX, box.SizeY, box.SizeZ, mx, my, mz, cells);
     }
@@ -80,7 +82,7 @@ public static class ShaperText
     /// <summary>"Selection: box, 4 × 3 × 2 cells (...)" or "Nothing selected.", in <paramref name="language"/>.</summary>
     public static string Selection(string? language, ISelection? s, double cellSize = 0.5) =>
         s is null ? ShaperLocale.In(language, "ops.words.nothing_selected")
-            : ShaperLocale.In(language, "ops.words.selection", Shape(language, s.Shape), Size(language, s.Bounds, s.CellCount, cellSize));
+            : ShaperLocale.In(language, "ops.words.selection", Shape(language, s.Shape), Size(language, s.Bounds, s.KnownCells(), cellSize));
 
     /// <summary>A selection shape as a word inside a sentence ("box", "sphere").</summary>
     public static string Shape(string? language, SelectionShape shape) =>
@@ -121,10 +123,10 @@ public static class ShaperText
     /// <summary>A warning when <paramref name="s"/> is larger than the grant allows at once, else "".</summary>
     public static string OverLimit(ISelection? s, ShaperGrant grant) => OverLimit(ShaperLocale.English, s, grant);
 
-    /// <summary>A warning when <paramref name="s"/> is larger than the grant allows at once, else "", in
-    /// <paramref name="language"/>.</summary>
+    /// <summary>A warning when <paramref name="s"/> is larger than the grant allows at once, else "" (also while its cells aren't
+    /// counted), in <paramref name="language"/>.</summary>
     public static string OverLimit(string? language, ISelection? s, ShaperGrant grant) =>
-        s is not null && grant.MaxCells > 0 && s.CellCount > grant.MaxCells
+        s is not null && grant.MaxCells > 0 && s.KnownCells() > grant.MaxCells
             ? " " + ShaperLocale.In(language, "ops.words.over_limit", grant.MaxCells)
             : "";
 }
@@ -165,6 +167,11 @@ public static class OperationText
 /// <summary>Reading cells, counts and directions from a request's arguments.</summary>
 public static class OperationArgs
 {
+    /// <summary>Whether the request's cell is one the player clicked or aimed at (<c>pos=</c>, a sweep's <c>points=</c>), not one they
+    /// typed or stand in. Only a click starts a new area when it is far from the rest (<see cref="Selections.AreaShapes.TooFar(CellPos, CellPos, double)"/>).</summary>
+    public static bool Clicked(OperationContext ctx) =>
+        !ctx.Caller.FromCommand && (ctx.Args.Has("pos") || ctx.Args.Has(Selections.CurveSelections.PointsKey));
+
     /// <summary>The cell a request names: <c>pos=x,y,z</c>, or three whole numbers, or one <c>x,y,z</c> word, after the first
     /// <paramref name="start"/> words; null when none is given; <paramref name="bad"/> when what is given is not a cell.</summary>
     public static CellPos? Cell(ShaperArgs args, out bool bad, int start = 0)

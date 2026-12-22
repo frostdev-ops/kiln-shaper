@@ -121,6 +121,29 @@ public static class AreaShapes
         return (centre, new CellPos(centre.X + r, centre.Y, centre.Z));
     }
 
+    // ---- far clicks ----
+
+    /// <summary>How far from the rest of an area, in metres, a click still goes on with it; one farther away starts a new area. The game
+    /// keeps the world up to about 256 m around a player loaded, so an area twice that wide can't be changed in one go from anywhere,
+    /// and a corner that far off is one from before the player travelled. Only for clicks: what is typed goes any distance.</summary>
+    public const double FarMetres = 512;
+
+    /// <summary>Answer data (1): the click started a new outline or curve because the last one was too far away. The clicks that draw
+    /// are answered without a message; this one says it.</summary>
+    public const string StartsOverKey = "startsOver";
+
+    /// <summary>Whether a click at <paramref name="cell"/> is too far from <paramref name="other"/> to go on with its area. The server and the
+    /// ghost both ask this.</summary>
+    public static bool TooFar(CellPos cell, CellPos other, double cellSize) => Radius(cell, other) * cellSize > FarMetres;
+
+    /// <summary>Whether a click at <paramref name="cell"/> is too far from every one of the points drawn so far (false with none).</summary>
+    public static bool TooFar(CellPos cell, IReadOnlyList<CellPos> points, double cellSize)
+    {
+        for (int i = 0; i < points.Count; i++)
+            if (!TooFar(cell, points[i], cellSize)) return false;
+        return points.Count > 0;
+    }
+
     // ---- corners ----
 
     /// <summary>The selection two corners make for <paramref name="shape"/>: a box, the sphere around <paramref name="a"/>

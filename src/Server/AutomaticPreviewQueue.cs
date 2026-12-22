@@ -11,7 +11,7 @@ namespace KilnShaper.Server;
 /// <param name="language">The player's language now, for the queue's own answers (null: English).</param>
 internal sealed class AutomaticPreviewQueue(Func<Task> nextTick, Func<string?>? language = null) : IDisposable
 {
-    private sealed record Pending(Func<CancellationToken, Task<OperationOutcome>> Run, TaskCompletionSource<OperationOutcome> Answer)
+    private sealed record Pending(uint Id, Func<CancellationToken, Task<OperationOutcome>> Run, TaskCompletionSource<OperationOutcome> Answer)
     {
         public CancellationTokenSource Cancel { get; } = new();
     }
@@ -23,9 +23,9 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick, Func<string?>? 
     private long nextStart;
     private OperationOutcome Replaced() => OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language?.Invoke(), "errors.preview.replaced"));
 
-    public Task<OperationOutcome> Submit(Func<CancellationToken, Task<OperationOutcome>> run)
+    public Task<OperationOutcome> Submit(Func<CancellationToken, Task<OperationOutcome>> run, uint id = 0)
     {
-        var item = new Pending(run, new());
+        var item = new Pending(id, run, new());
         bool start;
         Pending? superseded;
         lock (gate)
@@ -40,6 +40,19 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick, Func<string?>? 
         Stop(superseded);
         if (start) _ = Drain();
         return item.Answer.Task;
+    }
+
+    /// <summary>The player dropped the preview of request <paramref name="id"/>: while it waits here it never starts. False: it isn't
+    /// waiting (the one that runs is stopped like any request).</summary>
+    public bool Withdraw(uint id)
+    {
+        lock (gate)
+        {
+            if (pending is not { } waits || waits.Id != id) return false;
+            pending = null;
+            waits.Answer.TrySetResult(Replaced());
+            return true;
+        }
     }
 
     /// <summary>The player asked for a preview themselves. The server keeps one plan per player, so an automatic one that finished after
@@ -93,7 +106,7 @@ internal sealed class AutomaticPreviewQueue(Func<Task> nextTick, Func<string?>? 
                     if (pending is null) { draining = false; return; }
             }
         }
-        catch (Exception e) when (e is not OutOfMemoryException)
+        catch (Exception e) // of any kind: a queue that isn't told it ended never runs another preview
         {
             var outcome = OperationOutcome.Refused(RefusalCode.Failed,
                 e is OperationCanceledException ? ShaperLocale.In(language?.Invoke(), "errors.preview.stopped")

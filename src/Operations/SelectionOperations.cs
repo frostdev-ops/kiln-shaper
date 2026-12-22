@@ -38,13 +38,16 @@ public abstract class CornerOperation : ShaperOperation
         }
         if (state.Area == AreaForm.Outline) return PolygonOperation.Add(ctx, cell.Value);
         var area = state.Area;
+        bool startsOver = false;
         var (p1, p2) = state.CornersAfter(Corner, cell.Value);
+        if (OperationArgs.Clicked(ctx)) (p1, p2, startsOver) = state.CornersAfterClick(Corner, cell.Value, ctx.World.CellSize);
         string set = SetText(ctx.Language, area, Corner, cell.Value);
         if (p1 is not { } a || p2 is not { } b)
         {
             state.SetCorners(p1, p2, null);
+            if (startsOver) set = ShaperLocale.In(ctx.Language, "ops.pos.far");
             // A box's next step is the one everyone knows; the other shapes say theirs.
-            return Done(area == AreaForm.Box ? set : set + " " + ShaperLocale.In(ctx.Language, NextStepKey(area, Corner))); // text-keys: ops.pos.next.*
+            return Done(!startsOver && area == AreaForm.Box ? set : set + " " + ShaperLocale.In(ctx.Language, NextStepKey(area, Corner))); // text-keys: ops.pos.next.*
         }
         // The chosen shape between the corners, with the sel path's checks; a box when it can't be made (and why).
         CuboidSelection box;
@@ -153,7 +156,7 @@ public sealed class SelOperation : ShaperOperation
                 ctx.State.Shape = SelectionShape.Curve;
                 CurveSettings.Of(curve).Keep(ctx.State);
                 return Counted(ctx, given, s => OperationOutcome.Done(
-                    ShaperLocale.In(ctx.Language, "ops.sel.curve", CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
+                    ShaperLocale.In(ctx.Language, "ops.sel.curve", CurveSelections.Describe(curve, s.KnownCells(), ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
             }
             return Counted(ctx, given, s => OperationOutcome.Done(ShaperText.Selection(ctx.Language, s, ctx.World.CellSize) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
         }
@@ -235,9 +238,17 @@ public sealed class SelOperation : ShaperOperation
         args.GetBool("keep") || string.Equals(args.Positional(1), "keep", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>perf-mod: the answer once the new selection's cells are counted off the tick (it is the player's selection
-    /// at once, so a quick next action still builds on it).</summary>
-    internal static async Task<OperationOutcome> Counted(OperationContext ctx, ISelection made, Func<ISelection, OperationOutcome> answer) =>
-        answer(await ctx.Counted(made));
+    /// at once, so a quick next action still builds on it). When they aren't counted (the player stopped it, marked another area
+    /// meanwhile, or this one goes past the edge of the world), it stays marked and the answer says so; what needs the number next
+    /// counts it.</summary>
+    internal static async Task<OperationOutcome> Counted(OperationContext ctx, ISelection made, Func<ISelection, OperationOutcome> answer)
+    {
+        try { await ctx.Counted(made, whileMarked: true); }
+        catch (OperationCanceledException) { }
+        var said = answer(made);
+        return made.CellCountKnown || !ctx.PastTheEdge(made) ? said
+            : said with { Text = said.Text + " " + ShaperLocale.In(ctx.Language, "errors.past_the_edge") };
+    }
 
     // sel curve [round|flat]: Curve mode. The held selection stays until the first point replaces it; a held curve takes the
     // section asked for.
@@ -267,7 +278,7 @@ public sealed class SelOperation : ShaperOperation
             if (ctx.ChargeCount(made) is { } busy) return No(RefusalCode.RateLimited, busy);
             if (!ReferenceEquals(curve, held)) ctx.State.SetSelection(made);
             return Counted(ctx, made, s => ClientCommand.Forward(ctx,
-                ShaperLocale.In(ctx.Language, "ops.sel.curve", CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
+                ShaperLocale.In(ctx.Language, "ops.sel.curve", CurveSelections.Describe(curve, s.KnownCells(), ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
         }
         return Task.FromResult(ClientCommand.Forward(ctx,
             ShaperLocale.In(ctx.Language, "ops.sel.curve_mode", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language))

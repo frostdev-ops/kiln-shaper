@@ -220,6 +220,67 @@ public sealed class CurveClientTests
     }
 
     [Fact]
+    public async Task A_far_curve_point_says_that_it_starts_a_new_one_though_other_points_go_without_a_word()
+    {
+        await InCurveMode();
+        var r = Router();
+        Click(r, Left, 0, 0, 0);
+        Click(r, Left, 9, 0, 0);
+        await session.Settle();
+        Assert.Empty(info);
+        Click(r, Left, 2000, 0, 0);
+        await session.Settle();
+        Assert.StartsWith("New curve: the last point was too far away. Curve: 1 point", Assert.Single(info));
+        Click(r, Right, 0, 0, 0);
+        await session.Settle();
+        Assert.Equal(2, info.Count(i => i.StartsWith("New curve", StringComparison.Ordinal)));
+        Assert.Empty(warned);
+        Assert.Equal(new CellPos(0, 0, 0), Assert.Single(Held.Points).Cell.ToKiln());
+    }
+
+    [Fact]
+    public async Task A_curve_of_a_few_points_goes_only_at_the_second_far_click()
+    {
+        const string ask = "This area has 3 points. Click again to replace it with a new one.";
+        await InCurveMode();
+        var r = Router();
+        foreach (int x in new[] { 0, 9, 18 }) Click(r, Left, x, 0, 0);
+        await session.Settle();
+        int sent = session.Sent.Count;
+
+        // A new point, a moved one and a sweep: each would start a new curve there.
+        Click(r, Left, 2000, 0, 0);
+        Assert.Equal([ask], warned);
+        now += ReplaceDrawnArea.AskMs + 1;
+        Assert.Equal(sent, session.Sent.Count);
+        Click(r, Left, 20, 0, 9); // near: no question, and the next far one asks again
+        await session.Settle();
+        Click(r, Right, 2000, 0, 0);
+        Assert.Equal([ask, ask.Replace('3', '4')], warned);
+        Assert.Equal((sent + 1, 4), (session.Sent.Count, Held.Points.Count));
+        Click(r, Right, 2000, 0, 0);
+        await session.Settle();
+        Assert.Equal(new CellPos(2000, 0, 0), Assert.Single(Held.Points).Cell.ToKiln());
+
+        foreach (int z in new[] { 9, 18 }) Click(r, Left, 2000, 0, z);
+        await session.Settle();
+        sent = session.Sent.Count;
+        void Sweep(int from, int to)
+        {
+            r.Press(Left, At(from, 0, 0), now, 0);
+            r.Tick(now += 40, true, () => At(to, 0, 0));
+            r.Release(Left);
+            now += 200;
+        }
+        Sweep(0, 30);
+        Assert.Equal((sent, 3), (session.Sent.Count, warned.Count));
+        Sweep(0, 30);
+        await session.Settle();
+        Assert.Equal(sent + 1, session.Sent.Count);
+        Assert.All(Held.Points, p => Assert.InRange(p.Cell.X, 0, 30));
+    }
+
+    [Fact]
     public async Task A_press_that_barely_moves_is_a_click_and_a_dropped_hold_still_ends()
     {
         Assert.Equal([new CellPos(5, 0, 5)], CurveTool.PointsOf([new(5, 0, 5), new(6, 0, 5), new(5, 1, 6)], 256));
@@ -445,6 +506,7 @@ public sealed class CurveClientTests
         Assert.Equal(200, d.Points.Count);
         Assert.Null(CurveDisplay.Of(new SelectionWire(SelectionShape.Cuboid, new CellBox(0, 0, 0, 1, 1, 1), 1, []), 1, ShaperGrid.Default));
         Assert.Equal("Curve · 1 point · 1 cells", CurveDisplay.LabelOf(1, false, 1));
+        Assert.Equal("Curve · 3 points · loop", CurveDisplay.LabelOf(3, true, 0)); // not counted
     }
 
     // ---- the panel, Tab and help ----
@@ -486,6 +548,7 @@ public sealed class CurveClientTests
         var wire = new CurveWire(1, true, 2, 8, 3, [(new CellPos(0, 0, 0), 100), (new CellPos(5, 0, 0), 100), (new CellPos(5, 0, 5), 100)]);
         Assert.Equal(new CurveLook(true, 2, 8, 3), CurveLook.Of(wire, "round"));
         Assert.Equal("3 points · a loop · 1,500 cells", CurveLook.Status(wire, 1500));
+        Assert.Equal("3 points · a loop", CurveLook.Status(wire, 0)); // not counted
     }
 
     [Fact]

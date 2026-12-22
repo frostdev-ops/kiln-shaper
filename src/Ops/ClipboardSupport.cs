@@ -9,6 +9,7 @@ using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Share;
 using KilnShaper.Selections;
 using KilnShaper.Site;
 using SCellPos = KilnShaper.Core.CellPos;
@@ -190,6 +191,16 @@ internal static class ClipboardArgs
     public static void CheckBox(CellBox b)
     {
         if (b.IsEmpty || b.Count > Array.MaxLength) throw new ClipboardLimitException();
+    }
+    /// <summary>far-shapes: whether the area <paramref name="action"/> has to read fits in memory (a turn or mirror reads none). A
+    /// copy is made from the cells read, so both are there at once.</summary>
+    public static bool Fits(CellBox b, string action) => b.IsEmpty || action is "rotate" or "flip" ||
+        b.Count <= Array.MaxLength && BlueprintMemory.HasRoom(b.Count * (action is "copy" or "cut" or "save" ? CellIo.CopyBytes : CellIo.ReadBytes));
+    /// <summary><see cref="CheckBox(CellBox)"/>, and that the area fits in memory (<see cref="Fits"/>).</summary>
+    public static void CheckBox(CellBox b, string action)
+    {
+        CheckBox(b);
+        if (!Fits(b, action)) throw new ClipboardLimitException();
     }
 }
 

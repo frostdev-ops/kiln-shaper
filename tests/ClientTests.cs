@@ -220,6 +220,25 @@ public sealed class ClientTests
     }
 
     [Fact]
+    public void A_staged_preview_dropped_before_its_answer_stops_on_the_server()
+    {
+        uint id = 0;
+        var stopped = new List<uint>();
+        var stager = new HotkeyStager((_, _, _, _, _) => ++id, stopped.Add);
+        stager.Stage("set", new(), Box, 1);
+        Assert.True(stager.Drop());
+        stager.Stage("set", new(), Box, 1);
+        stager.Stage("set", new(), Box, 1);
+        Assert.Equal([1u, 2u], stopped);
+        stager.Answer(3, true);
+        Assert.True(stager.Drop());
+        stager.Stage("set", new(), Box, 1);
+        stager.Answer(4, false);
+        Assert.False(stager.Drop());
+        Assert.Equal([1u, 2u], stopped);
+    }
+
+    [Fact]
     public void Without_a_panel_a_staged_hotkey_previews_then_Enter_applies_the_same_request()
     {
         var sent = new List<(string Op, ShaperArgs Args, RequestFlags Flags, SelectionWire? Sel, long Seed)>();

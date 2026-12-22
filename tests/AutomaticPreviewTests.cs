@@ -88,6 +88,64 @@ public sealed class AutomaticPreviewTests
         Assert.Equal(runs, probe.Started.Task.IsCompleted);
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task A_dropped_automatic_preview_stops_or_never_starts(bool runs)
+    {
+        var probe = new Slow();
+        var settings = new ShaperServerSettings(); var permissions = new FakePermissions().Grant(new(3), ShaperNodes.Use);
+        var registry = new OperationRegistry(); registry.Register(probe);
+        var tick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pipe = new RequestPipeline(new(new FakeWorld(), new FakeGuard(), new FakeLocator(), () => settings, registry), new(permissions, () => settings), new FakeReplies(), () => 0, () => tick.Task);
+        Task<OperationOutcome> Automatic(uint id, int value) =>
+            pipe.Submit(new(new(3), "Builder"), new(id, probe.Id, null, new ShaperArgs().Set("preview.auto", 1).Set("value", value), RequestFlags.Preview));
+        var dropped = Automatic(1, 1);
+        var patience = TimeSpan.FromSeconds(5);
+        if (runs)
+        {
+            tick.SetResult();
+            await probe.Started.Task.WaitAsync(patience, TestContext.Current.CancellationToken);
+        }
+        Assert.False(pipe.Cancel(new(3), 9)); // another request's
+        Assert.True(pipe.Cancel(new(3), 1));
+        Assert.False((await dropped.WaitAsync(patience, TestContext.Current.CancellationToken)).Ok);
+        tick.TrySetResult();
+        var next = await Automatic(2, 2).WaitAsync(patience, TestContext.Current.CancellationToken);
+        Assert.True(next.Ok, next.Text);
+        Assert.Equal(runs, probe.Started.Task.IsCompleted);
+    }
+
+    private sealed class Hungry : ShaperOperation
+    {
+        public override string Id => "hungry-probe";
+        public override string DisplayName => "Preview";
+        public override string Usage => Id;
+        public override ShaperTabs Tab => ShaperTabs.Shape;
+        public override bool SupportsPreview => true;
+        public override OperationTraits Traits => OperationTraits.Free;
+        public override Task<OperationOutcome> RunAsync(OperationContext ctx) =>
+            ctx.Args.GetInt("value") == 1 ? throw new OutOfMemoryException() : Task.FromResult(OperationOutcome.Done("Ready."));
+    }
+
+    [Fact]
+    public async Task Automatic_previews_go_on_after_one_ran_out_of_memory()
+    {
+        var probe = new Hungry();
+        var settings = new ShaperServerSettings(); var permissions = new FakePermissions().Grant(new(3), ShaperNodes.Use);
+        var registry = new OperationRegistry(); registry.Register(probe);
+        var pipe = new RequestPipeline(new(new FakeWorld(), new FakeGuard(), new FakeLocator(), () => settings, registry), new(permissions, () => settings), new FakeReplies(), () => 0, () => Task.CompletedTask);
+        foreach (int value in new[] { 1, 2 })
+        {
+            var answer = await pipe.Submit(new(new(3), "Builder"), new((uint)value, probe.Id, null, new ShaperArgs().Set("preview.auto", 1).Set("value", value), RequestFlags.Preview))
+                .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal(value == 2, answer.Ok);
+            if (value == 1) Assert.Equal((RefusalCode.TooLarge, true), (answer.Code, answer.Text.Contains("more memory than is free", StringComparison.Ordinal)));
+        }
+        // The queue itself: whatever ends its work, it takes the next.
+        var queue = new AutomaticPreviewQueue(() => Task.CompletedTask);
+        Assert.False((await queue.Submit(_ => throw new OutOfMemoryException()).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).Ok);
+        Assert.True((await queue.Submit(_ => Task.FromResult(OperationOutcome.Done("Ready."))).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).Ok);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

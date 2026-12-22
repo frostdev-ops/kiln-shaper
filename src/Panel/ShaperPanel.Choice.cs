@@ -443,13 +443,14 @@ public sealed partial class ShaperPanel
         if (WaterBlocked(v) is { } why) return new("", why, false);
         if (MaterialMissing(v) is { } missing) return new("", missing, false);
         string label = v.Op == "excavate" ? ShaperLocale.Get("tools.fill.variants.excavate") : AreaToolLabel(v);
-        string cells = ShaperLocale.Get("panel.enter.cells", label, s.Cells);
+        bool counted = s.Cells > 0; // a shape whose count was stopped has none
+        string cells = counted ? ShaperLocale.Get("panel.enter.cells", label, s.Cells) : label;
         string into = air ? AirName : water ? WaterName : mix.Count > 0 ? MixWords() : Name(material);
         return v.Op switch
         {
             "replace" => new(ShaperLocale.Get("panel.enter.replace", cells, Name(fromMaterial), into), "", true),
             "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" or ShaperJobs.RemoveObjects => new(cells, "", true),
-            "drain" => new(ShaperLocale.Get("panel.enter.drain", s.Cells), "", true),
+            "drain" => new(counted ? ShaperLocale.Get("panel.enter.drain", s.Cells) : label, "", true),
             _ when UsesGroundsOwn(v) => new(cells, "", true),
             _ => new(ShaperLocale.Get("panel.enter.with", cells, into), "", true),
         };

@@ -115,7 +115,7 @@ public sealed class AreaShapeClientFeature : IShaperClientFeature
     private void Answered(ShaperResult r)
     {
         bool mine = sent.Remove(r.Id);
-        bool loud = mine && !quiet.Remove(r.Id);
+        bool loud = mine && (!quiet.Remove(r.Id) || r.Data?.GetBool(AreaShapes.StartsOverKey) == true);
         // Every answer the server hands the client (typed commands too) says the shape: the panel's tiles and //sel alike.
         if (r.Ok && r.Data?.Get(ClientCommand.Key) is { Length: > 0 } && ClientCommand.IsForward(r.Data, out var op, out var args)) Apply(op, args);
         DropStaleDrawing();
@@ -238,8 +238,11 @@ public sealed class OutlineTool : IShaperTool
             else Send(Act("undo"), quiet: false);
             return;
         }
-        // With no outline being drawn this point starts a new one, and what is marked goes.
-        if (!view().Drawing && !replaceDrawn.Allows(session.Selection)) return;
+        // With no outline being drawn this point starts a new one, and what is marked goes. So does the one being drawn when this
+        // point is too far away from it.
+        var v = view();
+        if (v.Drawing ? AreaShapes.TooFar(click.Cell, v.Points, session.Grid.CellSize) && !replaceDrawn.Allows(v.Revision, v.Points.Length)
+            : !replaceDrawn.Allows(session.Selection)) return;
         Send(Act("add").Set("pos", click.Cell), quiet: true);
     }
 

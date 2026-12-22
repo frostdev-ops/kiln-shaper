@@ -235,6 +235,22 @@ public sealed class ReplaceWaterTests
     }
 
     [Fact]
+    public async Task Memory_that_runs_out_halfway_through_the_cut_puts_the_ground_back()
+    {
+        settings.EditChunksPerTick = 1;
+        world.CellHistory = new FakeCellHistory(world);
+        await Select("64,0,0"); AllowWater(); Put(0, 0); Put(64, 0);
+        world.BeforeWrite = b => { if (b.Contains(new CellPos(64, 0, 0))) { world.BeforeWrite = null; throw new OutOfMemoryException(); } };
+        var result = await Run("replace", "5", "water");
+        Assert.False(result.Ok);
+        Assert.Empty(water.Calls);
+        Assert.Contains("ground is back", result.Text);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(64, 0, 0)]);
+        Assert.Null(world.BeforeWrite); // it did run out
+    }
+
+    [Fact]
     public async Task Cells_changed_since_planning_are_never_poured()
     {
         await Select(); AllowWater(); Put(0, 0); Put(1, 0);
