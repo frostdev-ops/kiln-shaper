@@ -10,10 +10,10 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
 {
     /// <summary>The shared card navigation uses native game buttons: the same spacing, hover, keyboard/controller focus,
     /// selected and disabled states as the tab contents. Button rows wrap instead of squeezing their labels.</summary>
-    internal static string? Navigation(UiDraw ui, UiKit kit, string? current, Protocol.ShaperGrant grant, bool vertical = false, bool compact = false)
+    internal static string? Navigation(UiDraw ui, UiKit kit, string? current, Protocol.ShaperGrant grant, bool compact = false)
     {
         var jobs = ShaperJobs.VisiblePills(grant).ToArray();
-        if (compact && !vertical)
+        if (compact)
         {
             string[] labels = [ShaperLocale.Get("panel.world_tools_menu"), .. jobs.Select(j => j.Title)];
             int selected = Array.FindIndex(jobs, j => j.Id == current) + 1;
@@ -21,14 +21,22 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
             return ui.Combo("##card.world-tools", ref selected, labels) && selected > 0 ? jobs[selected - 1].Id : null;
         }
         var buttons = jobs.Select(j => new PanelButton(j.Title + "##nav." + j.Id, Selected: j.Id == current)).ToArray();
-        if (!vertical)
-        {
-            using var small = CardRows.Begin(ui, kit); // one row on a small screen with big text too
-            int picked = PanelButtonRow.Draw(ui, kit, buttons);
-            return picked >= 0 ? jobs[picked].Id : null;
-        }
+        using var small = CardRows.Begin(ui, kit); // one row on a small screen with big text too
+        int picked = PanelButtonRow.Draw(ui, kit, buttons);
+        return picked >= 0 ? jobs[picked].Id : null;
+    }
+
+    /// <summary>The same buttons under each other, all <paramref name="wide"/> units: the list beside the ring.</summary>
+    internal static string? Column(UiDraw ui, string? current, ShaperJob[] jobs, float wide)
+    {
+        string? chosen = null;
         foreach (var j in jobs)
-            if (PanelLayout.Button(ui, kit, j.Title + "##nav." + j.Id, selected: j.Id == current)) return j.Id;
-        return null;
+        {
+            string label = j.Title + "##nav." + j.Id;
+            bool clicked = ui.ActionButton(label, UiButtonKind.Secondary, new() { Selected = j.Id == current, Width = wide });
+            FeelDraw.AfterButton(ui, label, clicked, j.Id == current, false);
+            if (clicked) chosen = j.Id;
+        }
+        return chosen;
     }
 }

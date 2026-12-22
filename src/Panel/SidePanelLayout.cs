@@ -241,7 +241,7 @@ internal sealed class SidePanelLayout
     {
         var hud = new ShaperUiLayout(width, height, scale, textScale);
         yield return hud.Menu;
-        yield return PanelChromeLayout.Navigation(width, height, navScale > 0 ? navScale : scale);
+        yield return PanelChromeLayout.Navigation(width, height, Math.Max(navScale, scale));
         float cs = cardScale > 0 ? cardScale : scale;
         for (int i = 0; i < Cards.Length && i < cards; i++)
         {
