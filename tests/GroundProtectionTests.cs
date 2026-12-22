@@ -183,8 +183,9 @@ public sealed class GroundProtectionTests
         Base(2, 8, own: true);
         Went(Run("raise"));
         Assert.False(world.Groups[^1].Options.Flags.HasFlag(BuildFlags.InBases));
-        // It begins right over the highest cell that changes: Kiln counts a side that touches.
+        // It begins right over the highest cell that changes, 22: Kiln counts a side that touches.
         guard.Bases.Clear();
+        Went(Run("undo"));
         Base(23, 8, own: true);
         Went(Run("raise"));
         Assert.True(world.Groups[^1].Options.Flags.HasFlag(BuildFlags.InBases));
@@ -377,7 +378,7 @@ public sealed class GroundProtectionTests
             var changes = Enumerable.Range(0, 60).Select(_ => new CellChange(
                 new CorePos(random.Next(-8, 10), random.Next(-6, 24), random.Next(-8, 10)), CoreCell.Air, CoreCell.Of(5))).ToList();
             using var plan = KernelPlan.From(changes, bounds);
-            var cells = ChangedCells.Of(plan, bounds);
+            var cells = ChangedCells.Of(plan, bounds, TestContext.Current.CancellationToken);
             Assert.Equal(plan.Count, cells.CellCount);
             Assert.All(plan.Changes(), c => Assert.True(cells.Contains(c.Position)));
             var held = new List<CellPos>();
@@ -408,7 +409,7 @@ public sealed class GroundProtectionTests
     {
         var bounds = new CellBox(0, 0, 0, 300, 300, 300);
         using var plan = KernelPlan.From(Enumerable.Range(0, 300 * 300).Select(i => new CellChange(new CorePos(i % 300, 200, i / 300), CoreCell.Air, CoreCell.Of(5))).ToList(), bounds);
-        var footprint = new OperationFootprint(bounds, plan.Count) { Scope = new FootprintScope(ChangedCells.Of(plan, bounds), 1) };
+        var footprint = new OperationFootprint(bounds, plan.Count) { Scope = new FootprintScope(ChangedCells.Of(plan, bounds, TestContext.Current.CancellationToken), 1) };
         var reach = FootprintReach.For(footprint)!;
         Assert.False(reach.Reaches(new CellBox(0, 0, 0, 300, 199, 300)));
         Assert.True(reach.Reaches(new CellBox(0, 0, 0, 300, 200, 300))); // the border
