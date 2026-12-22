@@ -10,7 +10,7 @@ public sealed class ShaperHintsTests
     private static float Measure(string text, float size) => text.Length * size * .5f;
 
     private static readonly ShaperHintRow Wand = new([ShaperHint.Left("Corner 1"), ShaperHint.Right("Corner 2"), ShaperHint.Press("Tab", "Tools")],
-        "Nothing selected", ShaperHints.WandPriority);
+        "Nothing marked", ShaperHints.WandPriority);
 
     [Fact] public void The_highest_priority_row_shows_and_the_newest_wins_a_tie()
     {
@@ -65,7 +65,7 @@ public sealed class ShaperHintsTests
         Assert.Equal(2, parts.Count(p => p.Piece == HintPiece.Mouse));
         Assert.Equal(["TAB"], parts.Where(p => p.Piece == HintPiece.Key).Select(p => p.Text));
         var status = Assert.Single(parts, p => p.Piece == HintPiece.Status);
-        Assert.Equal("Nothing selected", status.Text);
+        Assert.Equal("Nothing marked", status.Text);
         Assert.DoesNotContain(labels, l => l.Contains("selected", StringComparison.Ordinal));
         // the status chip sits apart from the hints' backing
         var backing = Assert.Single(parts, p => p.Piece == HintPiece.Backing);

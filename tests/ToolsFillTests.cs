@@ -179,7 +179,7 @@ public sealed class ToolsFillTests
         PitWorld(Root);
         var r = await Fill(Root, RequestFlags.None, "5", "6");
         Assert.True(r.Ok, r.Text);
-        Assert.Equal("Filled 12 cells. //undo takes it back.", r.Text);
+        Assert.Equal("Filled 12 cells. Undo takes it back.", r.Text);
         Assert.Single(world.Entries);
         Assert.Equal(12, world.Written.Count);
         Assert.All(world.Written, kv =>

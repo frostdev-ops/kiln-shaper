@@ -706,7 +706,8 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
         {
             if (ctx.Selection is not { } s)
             {
-                refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "water.drain.no_selection"));
+                refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ctx.Caller.FromCommand
+                    ? ShaperLocale.In(ctx.Language, "water.drain.no_selection_typed") : ShaperLocale.In(ctx.Language, "water.drain.no_selection"));
                 return null;
             }
             if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }

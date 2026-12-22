@@ -155,7 +155,7 @@ public sealed class WaterTests
         Assert.Equal(77, r.JournalId);
         Assert.Equal(24, r.CellsChanged);
         Assert.Contains("about 24 cells of water in 12 columns", r.Text);
-        Assert.Contains("//undo", r.Text);
+        Assert.Contains("Undo takes back what's still there.", r.Text);
         world.AssertUntouched(); // never a voxel job
     }
 
@@ -201,14 +201,14 @@ public sealed class WaterTests
         var r = await Run(Ada, "set", "water");
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Equal("That's 201 cells tall. You can change water up to 128 cells tall in one edit. Choose a smaller area.", r.Text);
+        Assert.Equal("That's 201 cells tall. You can change water up to 128 cells tall at once. Mark a smaller area.", r.Text);
         Assert.Equal(r.Text, (await Run(Ada, "drain")).Text);
         Assert.Equal(RefusalCode.TooLarge, (await Send(Ada, RequestFlags.Preview, "set", "water")).Code); // previews too
         Assert.Empty(water.Begins);
 
         settings.Builder.WaterMaxHeight = 10;
         await Select(Ada, "0,0,0", "1,10,1");
-        Assert.Equal("That's 11 cells tall. You can change water up to 10 cells tall in one edit. Choose a smaller area.",
+        Assert.Equal("That's 11 cells tall. You can change water up to 10 cells tall at once. Mark a smaller area.",
             (await Run(Ada, "set", "water")).Text);
         await Select(Ada, "0,0,0", "1,9,1");
         Assert.True((await Run(Ada, "set", "water")).Ok);
@@ -295,7 +295,7 @@ public sealed class WaterTests
         await Select(Root, "0,0,0", "1,0,1");
         var r = await Run(Root, "set", "water");
         Assert.Equal(RefusalCode.Unavailable, r.Code);
-        Assert.Equal("Water editing isn't available on this server's game build.", r.Text);
+        Assert.Equal("Kiln can't change water on this server's version of the game yet.", r.Text);
         Assert.Equal(r.Text, (await Run(Root, "drain")).Text);
         PitWorld(Root);
         Assert.Equal(r.Text, (await Run(Root, "fill", "water", "4")).Text);
@@ -374,7 +374,7 @@ public sealed class WaterTests
         await Select(Ada, "0,0,0", "3,0,3"); // 16 columns
         var r = await Run(Ada, "set", "water");
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Equal("That's 16 columns of water. You can change up to 12 in one water edit. Choose a smaller area.", r.Text);
+        Assert.Equal("That's 16 columns of water. You can change up to 12 at once. Mark a smaller area.", r.Text);
         Assert.Equal(RefusalCode.TooLarge, (await Send(Ada, RequestFlags.Preview, "set", "water")).Code); // previews too
         Assert.Equal(RefusalCode.TooLarge, (await Run(Ada, "drain")).Code);
         Assert.Empty(water.Begins);
@@ -435,7 +435,7 @@ public sealed class WaterTests
     [InlineData("that water isn't loaded yet, or the game's water isn't running (timed out)", "isn't loaded yet")]
     [InlineData("the water area's voxel tiles aren't loaded yet (timed out)", "isn't loaded yet")]
     [InlineData("the step's water write budget is spent (timed out)", "busy with water")]
-    [InlineData("water is off on this server", "Water editing isn't available on this server's game build.")]
+    [InlineData("water is off on this server", "Kiln can't change water on this server's version of the game yet.")]
     [InlineData("the water edit was canceled", "Another mod stopped this water edit.")]
     [InlineData("something new from Kiln", "The game refused part of the water change.")]
     public void Every_Kiln_reason_has_plain_words(string kiln, string plain) => Assert.Contains(plain, WaterWords.Plain(kiln));
@@ -704,7 +704,7 @@ public sealed class WaterTests
         water.Available = false;
         var off = await Run(Root, "water.status");
         Assert.False(off.Data!.GetBool("available"));
-        Assert.Equal("Water editing isn't available on this server's game build.", off.Data.Get("text"));
+        Assert.Equal("Kiln can't change water on this server's version of the game yet.", off.Data.Get("text"));
     }
 
     [Fact]
@@ -733,14 +733,14 @@ public sealed class WaterTests
         Assert.DoesNotContain("water", (await Run(Ada, "help", "set")).Text);
         var drain = await Run(Ada, "help", "drain");
         Assert.Equal(RefusalCode.NoPermission, drain.Code);
-        Assert.Equal("You don't have permission for water.", drain.Text);
+        Assert.Equal("Your group can't use water on this server.", drain.Text);
 
         perms.Grant(Ada, ShaperNodes.WaterFill);
         group = (await Run(Ada, "help", "fill")).Text;
         Assert.Contains("/sh set water | /sh fill water [radius] [depth]", group);
         Assert.DoesNotContain("/sh drain", group);
         string set = (await Run(Ada, "help", "set")).Text;
-        Assert.Contains("/sh set water fills the selection", set);
+        Assert.Contains("/sh set water fills the marked area", set);
         Assert.DoesNotContain("/sh drain", set);
 
         perms.Grant(Ada, ShaperNodes.WaterDrain);

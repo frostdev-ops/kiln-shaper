@@ -166,7 +166,7 @@ public sealed class PanelWaterTests
         var session = new PanelSessionTests.Session(); using var p = Panel(session, out var later);
         p.RefreshWaterStatus();
         session.Answer(session.Sent[0].Id, true, Status(fill: false, drain: false)); p.Tick();
-        Assert.Equal("You don't have permission for water.", ShaperPanel.NoWaterPermission);
+        Assert.Equal("Your group can't use water on this server.", ShaperPanel.NoWaterPermission);
         Assert.Equal(ShaperPanel.NoWaterPermission, p.WaterTileDenied);
         Assert.Equal(ShaperPanel.NoWaterPermission, p.DrainDenied);
         p.Choose("fill", "fill.drain"); later(); p.Tick();

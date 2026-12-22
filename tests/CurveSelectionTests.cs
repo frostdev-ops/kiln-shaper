@@ -72,7 +72,7 @@ public sealed class CurveSelectionTests
         Assert.Throws<InvalidDataException>(() => { var r = new NetReader(bytes); SelectionWire.Decode(ref r); });
         var tooThin = new SelectionWire(SelectionShape.Curve, new CellBox(0, 0, 0, 1, 1, 1), 1, [], new CurveWire(0, false, 0.01, 6, 1, [(new CellPos(0, 0, 0), 100)]));
         Assert.Null(SelectionFactory.TryCreate(tooThin, out var reason));
-        Assert.Equal("That selection doesn't fit together.", reason);
+        Assert.Equal("The marked area is damaged. Mark it again.", reason);
         var noCurve = new SelectionWire(SelectionShape.Curve, new CellBox(0, 0, 0, 1, 1, 1), 1, []);
         Assert.Null(SelectionFactory.TryCreate(noCurve, out _));
     }
@@ -286,7 +286,7 @@ public sealed class CurveSelectionTests
         // Its box is square, like a cylinder's; zones still need a box, a ball or a cylinder.
         var curve = CoreCurve.Create([new(new SCellPos(0, 0, 0)), new(new SCellPos(10, 0, 10))], radius: 2);
         var e = Assert.Throws<ArgumentException>(() => KilnShaper.Zones.ZoneGeometry.FromSelection(CoreSelection.FromCurve(curve), f.World));
-        Assert.StartsWith("Zones need a box", e.Message);
+        Assert.StartsWith("A zone has to be a box", e.Message);
     }
 
     private List<CellPos> Selection() => [.. Enumerate(State.Selection!)];

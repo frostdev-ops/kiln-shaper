@@ -27,7 +27,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         (Id is "prop-delete" or "prop-move" or "prop-rotate" ? OperationTraits.Destructive : OperationTraits.None);
     public string PermissionNode => ShaperNodes.Props;
     public bool SupportsPreview => true;
-    public string Usage => Id + (Id is "prop-delete" or "prop-move" or "prop-rotate" ? " [selection or aimed prop] [confirm]" : " [selection or aimed prop]");
+    public string Usage => Id + (Id is "prop-delete" or "prop-move" or "prop-rotate" ? " [marked area or aimed prop] [confirm]" : " [marked area or aimed prop]");
 
     /// <summary>What this tool does with the objects it takes.</summary>
     private AreaObjectUse Use => Id switch { "prop-delete" => AreaObjectUse.Remove, "prop-duplicate" => AreaObjectUse.Copy, _ => AreaObjectUse.Move };
@@ -341,9 +341,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             return identity;
         if (context.Edit.IncludeProtected) return null; // an admin's "include protected objects": zones don't count
         if ((change.Remove || change.InPlace) && change.Before is { } before && Props.MayChange(context.Caller.Player, before.Position, true) is { Ok: false } remove)
-            return remove.TextIn(context.Language);
+            return remove.TextFor(context, hasSwitch: false);
         if (change.Template is not null && Props.MayChange(context.Caller.Player, change.Position, false) is { Ok: false } place)
-            return place.TextIn(context.Language);
+            return place.TextFor(context, hasSwitch: false);
         return null;
     }
 
@@ -500,7 +500,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         string token = args.GetString("held");
         if (token.Length > 64) throw new ArgumentException(ShaperLocale.In(language, "props.hands.pick_again"));
         var target = Position(args, "x", "y", "z", required: true);
-        if ((copy ? PropHands.CopyRefusal(c, Props, prop, out _) : PropHands.MoveRefusal(c, Props, prop, target, out _)) is { } why)
+        if ((copy ? PropHands.CopyRefusal(c, Props, prop, out _) : PropHands.MoveRefusal(c, Props, prop, out _)) is { } why)
             throw new ArgumentException(why);
         if ((PropHands.OutOfReach(c, prop.Position, false) ?? PropHands.OutOfReach(c, target, true)) is { } far)
             throw new ArgumentException(far);
@@ -580,19 +580,19 @@ public sealed class MovePropsOperation(IPropWorld props) : PropEditOperation(pro
 {
     public MovePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-move";
-    public override string DisplayName => "Move props";
+    public override string DisplayName => "Move objects";
 }
 public sealed class RotatePropsOperation(IPropWorld props) : PropEditOperation(props)
 {
     public RotatePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-rotate";
-    public override string DisplayName => "Turn props";
+    public override string DisplayName => "Turn objects";
 }
 public sealed class DuplicatePropsOperation(IPropWorld props) : PropEditOperation(props)
 {
     public DuplicatePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-duplicate";
-    public override string DisplayName => "Copy props";
+    public override string DisplayName => "Copy objects";
 }
 public sealed class DeletePropsOperation(IPropWorld props) : PropEditOperation(props)
 {

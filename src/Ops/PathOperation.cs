@@ -29,7 +29,8 @@ public sealed class PathOperation : KernelOperation
         var curve = CurveSelections.Of(ctx.Selection);
         if (curve is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "ops.path.need_curve"));
+            refusal = OperationOutcome.Refused(RefusalCode.NoSelection, ctx.Caller.FromCommand
+                ? ShaperLocale.In(ctx.Language, "ops.path.need_curve_typed") : ShaperLocale.In(ctx.Language, "ops.path.need_curve"));
             return null;
         }
         var pattern = KernelArgs.Pattern(ctx, 0, out var error);

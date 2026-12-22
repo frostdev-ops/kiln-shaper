@@ -161,7 +161,7 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
     public override string Id => "release";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Release area";
+    public override string DisplayName => "Release a kept area";
 
     /// <inheritdoc/>
     public override ShaperTabs Tab => ShaperTabs.Settings;

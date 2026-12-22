@@ -148,7 +148,7 @@ public sealed class BlueprintNoTerrainTests
         var refused = await f.Run("schem", "save", "existing", "terrain=no");
         Assert.False(refused.Ok);
         Assert.Equal(RefusalCode.Nothing, refused.Code);
-        Assert.Contains("terrain", refused.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("without the ground", refused.Text, StringComparison.OrdinalIgnoreCase);
         Assert.True(f.Services.Schematics.TryGet(ClipboardFixture.Player, "existing", out var kept));
         Assert.Equal(original, kept);
 
@@ -416,9 +416,9 @@ public sealed class BlueprintNoTerrainTests
         // Terrain-only schematic throws localized InvalidDataException when terrain excluded
         byte[] terrainOnly = new Schematic(1, 1, 1, [Voxel.Of(1, 255)], [], default, 0.5).ToBytes();
         var err = Assert.Throws<InvalidDataException>(() => ShareExports.FilterSchematic(terrainOnly, includeTerrain: false, includeProps: true));
-        Assert.Equal("Nothing to save: no building blocks or objects remain without terrain.", OperationText.Error("en", err));
+        Assert.Equal("Nothing to save: without the ground, no building blocks or objects are left.", OperationText.Error("en", err));
         Assert.Equal(ShaperLocale.In("ko-kr", "ops.schem.nothing_without_terrain"), OperationText.Error("ko-kr", err));
-        Assert.Equal("Nothing to save: no building blocks or objects remain without terrain.", SharePanelActions.Words(err));
+        Assert.Equal("Nothing to save: without the ground, no building blocks or objects are left.", SharePanelActions.Words(err));
     }
 
     [Fact]
@@ -612,7 +612,7 @@ public sealed class BlueprintNoTerrainTests
         var result = kiln.RunCommand(ada, line);
         // Without a selection, the command reaches SchemOperation (NeedsSelection refusal), not UnknownOperation/BadArguments
         Assert.False(result.Ok);
-        Assert.Contains("Select an area first", result.Text);
+        Assert.Contains("Mark an area first", result.Text);
     }
 
     [Fact]
@@ -654,7 +654,7 @@ public sealed class BlueprintNoTerrainTests
             actions.Tick();
             panel.Tick();
 
-            Assert.Equal("Nothing to save: no building blocks or objects remain without terrain.", actions.Status);
+            Assert.Equal("Nothing to save: without the ground, no building blocks or objects are left.", actions.Status);
             Assert.False(File.Exists(Path.Combine(root, "terrainonly.kschem")));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

@@ -179,7 +179,7 @@ public sealed class PanelFixTests
         Assert.Equal("Tool ring closed", said[^1]);
         Assert.Equal("Close · Esc", p.EscapeLabel());
         p.Back();
-        Assert.Equal("Panel closed", said[^1]);
+        Assert.Equal("Card closed", said[^1]);
         Assert.False(p.IsOpen);
         Assert.Equal(4, said.Count);                                       // Tab closing the card is not Esc: no toast; nor is a pick
     }
@@ -200,8 +200,8 @@ public sealed class PanelFixTests
     [Theory]
     [InlineData(true, true, true, true, EscapeStep.DropPreview, "Preview dropped", "Drop preview")]
     [InlineData(true, false, true, true, EscapeStep.Disarm, "Tool put away", "Put tool away")]
-    [InlineData(false, false, true, true, EscapeStep.ClosePanel, "Panel closed", "Close panel")]
-    [InlineData(false, false, false, true, EscapeStep.ClearSelection, "Selection cleared", "Clear selection")]
+    [InlineData(false, false, true, true, EscapeStep.ClosePanel, "Card closed", "Close card")]
+    [InlineData(false, false, false, true, EscapeStep.ClearSelection, "Area unmarked", "Unmark")]
     [InlineData(false, false, false, false, EscapeStep.None, null, null)]
     public void Esc_in_Shaper_mode_peels_one_layer_and_with_nothing_left_it_is_the_games(bool tool, bool preview, bool open,
         bool selected, EscapeStep step, string? done, string? next)
@@ -226,7 +226,7 @@ public sealed class PanelFixTests
         using var p = Panel(session, []);
         Assert.Null(p.GlanceEscape());
         p.EscapeAhead(EscapeStep.ClearSelection);
-        Assert.Equal("Clear selection", p.GlanceEscape());
+        Assert.Equal("Unmark", p.GlanceEscape());
         p.EscapeAhead(EscapeStep.Disarm);
         Assert.Equal("Put tool away", p.GlanceEscape());
         p.EscapeAhead(EscapeStep.None);
@@ -289,7 +289,7 @@ public sealed class PanelFixTests
     {
         var row = WandInput.Hints(Nothing, "T");
         Assert.Equal([ShaperHint.Left("Corner 1"), ShaperHint.Right("Corner 2"), ShaperHint.Press("T", "Shaper mode")], row.Hints);
-        Assert.Equal("Nothing selected", row.Status);
+        Assert.Equal("Nothing marked", row.Status);
         Assert.Equal(ShaperHints.WandPriority, row.Priority);
         var box = WandInput.Hints(Box, "T");
         Assert.Equal("6 × 4 × 10 cells", box.Status);

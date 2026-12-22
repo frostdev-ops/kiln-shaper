@@ -125,7 +125,7 @@ public sealed class PasteTurnKeysTests
             Assert.Equal("rotate", turn.Op);
             Assert.True(client.ClipboardTurnPending);
             panel.Rebuilds = true;
-            client.OnResult(new(turn.Id, "rotate", true, 0, 0, "Turn: the copied blueprint is ready.", ShaperArgs.Empty));
+            client.OnResult(new(turn.Id, "rotate", true, 0, 0, "Turn: your copy is ready.", ShaperArgs.Empty));
             Assert.Equal(1, panel.Turned);
             Assert.False(client.ClipboardTurnPending);
 
@@ -134,7 +134,7 @@ public sealed class PasteTurnKeysTests
             var mirror = transport.Requests[^1];
             Assert.Equal("flip", mirror.Op);
             panel.Rebuilds = false;   // no paste preview on screen: the server's answer shows as an info toast instead
-            client.OnResult(new(mirror.Id, "flip", true, 0, 0, "Mirror: the copied blueprint is ready.", ShaperArgs.Empty));
+            client.OnResult(new(mirror.Id, "flip", true, 0, 0, "Mirror: your copy is ready.", ShaperArgs.Empty));
             Assert.Equal(2, panel.Turned);
 
             // A refused turn, or an answer to something else, rebuilds nothing.
@@ -176,7 +176,7 @@ public sealed class PasteTurnKeysTests
     {
         var first = StagedPaste(client, transport);
         int sent = transport.Requests.Count;
-        client.OnResult(new(0x8000_0001u, "rotate", true, 0, 0, "Turn: the copied blueprint is ready.",
+        client.OnResult(new(0x8000_0001u, "rotate", true, 0, 0, "Turn: your copy is ready.",
             new ShaperArgs().Set(KilnShaper.Ops.ClipboardOperation.TurnedKey, 1)));
         Assert.Equal(sent + 1, transport.Requests.Count);
         var again = transport.Requests[^1];
@@ -196,7 +196,7 @@ public sealed class PasteTurnKeysTests
         panel.Rebuilds = true;
         client.OnResult(new(0x8000_0002u, "set", true, 0, 0, "Done.", ShaperArgs.Empty));
         Assert.Equal(0, panel.Turned);
-        client.OnResult(new(0x8000_0003u, "flip", true, 0, 0, "Mirror: the copied blueprint is ready.",
+        client.OnResult(new(0x8000_0003u, "flip", true, 0, 0, "Mirror: your copy is ready.",
             new ShaperArgs().Set(KilnShaper.Ops.ClipboardOperation.TurnedKey, 1)));
         Assert.Equal(1, panel.Turned);
         Assert.False(client.ClipboardTurnPending);

@@ -26,7 +26,7 @@ public sealed partial class ShaperPanel
             // the list scrolls by itself where the card can't be tall enough, so what is under it stays in sight
             // (8: the space its layout adds under the last row, else a list that fits would still scroll)
             float whole = entries.Count * row + k.U(8), room = TabCardControls.BodyRoom is { } most ? most - 2 * k.U(CardFooterLayout.PadUnits) - foot - 2 * spacing : whole;
-            bool begun = ui.BeginChild("##history.list", c.AvailWidth, Math.Min(whole, Math.Max(2 * row, room)), PanelLayout.ChildFlags(border: false, flat: true));
+            bool begun = PanelLayout.BeginFixed(ui, "##history.list", c.AvailWidth, Math.Min(whole, Math.Max(2 * row, room)), border: false, scroll: true, flat: true);
             try { if (begun) DrawHistoryRows(ui, k, entries, row); }
             finally { PanelLayout.EndFixed(ui, begun); }
         }

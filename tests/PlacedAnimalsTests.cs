@@ -491,10 +491,10 @@ public sealed class PlacedAnimalsTests
         f.Props.Live[babyAsChairId.Entity] = babyAsChairId;
 
         var ctx = f.Context("prop-move", new ShaperArgs());
-        Assert.NotNull(PropHands.MoveRefusal(ctx, f.Props, goat, new(2, 2, 3), out _));
+        Assert.NotNull(PropHands.MoveRefusal(ctx, f.Props, goat, out _));
         Assert.NotNull(PropHands.CopyRefusal(ctx, f.Props, goat, out _));
         Assert.NotNull(PropHands.PlaceRefusal(ctx, f.Props, goat));
-        Assert.NotNull(PropHands.MoveRefusal(ctx, f.Props, babyAsChairId, new(2, 2, 3), out _));
+        Assert.NotNull(PropHands.MoveRefusal(ctx, f.Props, babyAsChairId, out _));
         Assert.NotNull(PropHands.CopyRefusal(ctx, f.Props, babyAsChairId, out _));
         Assert.NotNull(PropHands.PlaceRefusal(ctx, f.Props, babyAsChairId));
 

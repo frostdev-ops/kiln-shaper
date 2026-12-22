@@ -143,7 +143,7 @@ public sealed class ClipboardTests
         await f.Select(0, 0, 0, 4095, 4095, 199);
         var r = await f.Run("copy");
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Equal("That's too big to hold in one piece. Select less.", r.Text);
+        Assert.Equal("That's too big for one copy. Mark a smaller area.", r.Text);
         Assert.Empty(f.World.Reads);
         Assert.Same(old, f.Pipe.StateOf(ClipboardFixture.Player).Clipboard);
     }

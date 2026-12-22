@@ -51,7 +51,7 @@ public sealed record SchematicSiteMetadata
     {
         ArgumentNullException.ThrowIfNull(clipboard);
         if (Size.X != clipboard.Bounds.SizeX || Size.Y != clipboard.Bounds.SizeY || Size.Z != clipboard.Bounds.SizeZ)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_size_mismatch"), "The site metadata size does not match the blueprint.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_size_mismatch"), "These settings are for a blueprint of another size.");
         return ClipboardSite.Create(clipboard, Clearance, Supports, MaxDepth, SupportMaterial, ReplaceBuildings);
     }
 }
@@ -63,10 +63,10 @@ public static class SchematicSiteMetadataCodec
     public static string EncodeBitset(ReadOnlySpan<bool> bits)
     {
         if (bits.Length > SchematicSiteMetadata.MaxMaskCells)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         string text = PackBits(bits);
         if (text.Length > SchematicSiteMetadata.MaxMaskBase64Chars)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         return text;
     }
 
@@ -88,9 +88,9 @@ public static class SchematicSiteMetadataCodec
     {
         ArgumentNullException.ThrowIfNull(encoded);
         if (expectedBits < 0 || expectedBits > SchematicSiteMetadata.MaxMaskCells)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         if (encoded.Length == 0 || encoded.Length > SchematicSiteMetadata.MaxMaskBase64Chars)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "These settings are damaged.");
         return UnpackBits(encoded, expectedBits);
     }
 
@@ -99,7 +99,7 @@ public static class SchematicSiteMetadataCodec
     {
         byte[] compressed;
         try { compressed = Convert.FromBase64String(encoded); }
-        catch (FormatException ex) { throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.", ex); }
+        catch (FormatException ex) { throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "These settings are damaged.", ex); }
 
         int expectedBytes = checked((int)((expectedBits + 7) / 8));
         byte[] packed = new byte[expectedBytes];
@@ -112,16 +112,16 @@ public static class SchematicSiteMetadataCodec
             {
                 int n = deflate.Read(packed, readTotal, expectedBytes - readTotal);
                 if (n == 0)
-                    throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.");
+                    throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "These settings are damaged.");
                 readTotal += n;
             }
             if (deflate.ReadByte() != -1 || source.Position != source.Length)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "These settings are damaged.");
         }
         catch (InvalidDataException) { throw; }
         catch (Exception ex) when (ex is EndOfStreamException or OverflowException or ArgumentException)
         {
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.", ex);
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "These settings are damaged.", ex);
         }
 
         // Verify unused trailing padding bits in the final byte are zero.
@@ -130,7 +130,7 @@ public static class SchematicSiteMetadataCodec
         {
             byte padMask = (byte)(0xFF << rem);
             if ((packed[expectedBytes - 1] & padMask) != 0)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "These settings are damaged.");
         }
 
         var result = new bool[expectedBits];
@@ -169,7 +169,7 @@ public static class SchematicSiteMetadataCodec
         }
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(root);
         if (json.Length > SchematicSiteMetadata.MaxMetadataBytes)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         return json;
     }
 
@@ -178,48 +178,48 @@ public static class SchematicSiteMetadataCodec
         string? expectedSha256 = null)
     {
         if (utf8Json.Length == 0 || utf8Json.Length > SchematicSiteMetadata.MaxMetadataBytes)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         JsonObject root;
         try
         {
             root = JsonNode.Parse(utf8Json) as JsonObject
-                ?? throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                ?? throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
         }
         catch (JsonException ex)
         {
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.", ex);
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.", ex);
         }
 
         try
         {
             if ((string?)root["format"] != SchematicSiteMetadata.FormatName)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "These settings are from another Shaper version and can't be read.");
             if (root["version"] is not JsonValue verVal || !verVal.TryGetValue(out int version) || version != SchematicSiteMetadata.CurrentVersion)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "These settings are from another Shaper version and can't be read.");
             if (root["mode"] is not null && (string?)root["mode"] != "site")
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
             var dims = root["size"]?.AsArray()
-                ?? throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                ?? throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
             if (dims.Count != 3)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
             var size = new SchematicSize((int)dims[0]!, (int)dims[1]!, (int)dims[2]!);
             size.Validate();
             if (size.Count > SchematicSiteMetadata.MaxMaskCells)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
             if (expectedSize is { } want && want != size)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_size_mismatch"), "The site metadata size does not match the blueprint.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_size_mismatch"), "These settings are for a blueprint of another size.");
 
             int maxDepth = (int)root["maxDepth"]!;
             int matInt = (int)root["supportMaterial"]!;
             if (matInt is < 0 or > 255)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
             bool replaceBuildings = (bool)(root["replaceBuildings"] ?? false);
 
             string? sha = (string?)root["schematicSha256"];
             if (sha is not null && (sha.Length != 64 || sha.Any(c => !char.IsAsciiHexDigit(c))))
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
             if (expectedSha256 is not null && !string.Equals(sha, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_checksum"), "Site metadata checksum does not match the blueprint.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_checksum"), "These settings are for another blueprint.");
 
             bool[]? included = root["included"] is null ? null : DecodeBitset((string)root["included"]!, size.Count);
             bool[] clearance = DecodeBitset((string)root["clearance"]!, size.Count);
@@ -229,24 +229,24 @@ public static class SchematicSiteMetadataCodec
             if (root["propBounds"] is JsonArray pbArr)
             {
                 if (pbArr.Count > SchematicSiteMetadata.MaxPropBounds)
-                    throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+                    throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
                 propBounds = new List<SitePropBounds>(pbArr.Count);
                 foreach (var entry in pbArr)
                 {
                     var box = entry?.AsArray()
-                        ?? throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                        ?? throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
                     if (box.Count != 6)
-                        throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                        throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
                     var b = new SitePropBounds((double)box[0]!, (double)box[1]!, (double)box[2]!,
                         (double)box[3]!, (double)box[4]!, (double)box[5]!);
                     if (!b.Valid)
-                        throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                        throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
                     propBounds.Add(b);
                 }
             }
             else if (root["propBounds"] is not null)
             {
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
             }
 
             var meta = new SchematicSiteMetadata
@@ -269,22 +269,22 @@ public static class SchematicSiteMetadataCodec
         catch (InvalidDataException) { throw; }
         catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidOperationException or NullReferenceException or OverflowException)
         {
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.", ex);
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.", ex);
         }
     }
 
     private static void ValidateStructure(SchematicSiteMetadata meta)
     {
         if (meta.Format != SchematicSiteMetadata.FormatName || meta.Version != SchematicSiteMetadata.CurrentVersion)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "These settings are from another Shaper version and can't be read.");
         meta.Size.Validate();
         long count = meta.Size.Count;
         if (count > SchematicSiteMetadata.MaxMaskCells)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         if (meta.MaxDepth < 0 || meta.MaxDepth > SchematicSiteMetadata.MaxDrop)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.bad_drop", 0, SchematicSiteMetadata.MaxDrop), "Drop depth must be between {0} and {1} cells.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.bad_drop", 0, SchematicSiteMetadata.MaxDrop), "Supports can go down {0} to {1} cells.");
         if (meta.Clearance.Length != count || meta.Supports.Length != count || (meta.Included is not null && meta.Included.Length != count))
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.mask_size"), "Site masks must match the blueprint dimensions.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.mask_size"), "These settings are for a build of another size.");
         bool anySupport = false;
         int sx = meta.Size.X, sy = meta.Size.Y, sz = meta.Size.Z;
         for (int z = 0, i = 0; z < sz; z++)
@@ -295,24 +295,24 @@ public static class SchematicSiteMetadataCodec
             bool clear = meta.Clearance[i];
             bool sup = meta.Supports[i];
             if (clear && !inc)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.clearance_needs_included_air", x, y, z), "Cell ({0}, {1}, {2}) must be included air to mark for clearance.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.clearance_needs_included_air", x, y, z), "Cell ({0}, {1}, {2}) of your copy isn't empty, so it can't be cleared.");
             if (sup && (!inc || y != 0))
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.support_needs_floor_solid", x, y, z), "Cell ({0}, {1}, {2}) must be an included solid bottom-layer floor cell to carry a support.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.support_needs_floor_solid", x, y, z), "Cell ({0}, {1}, {2}) isn't part of your copy's floor, so it can't have a support.");
             if (clear && sup)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.mask_overlap", x, y, z), "Cell ({0}, {1}, {2}) cannot be both clearance and support.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.mask_overlap", x, y, z), "Cell ({0}, {1}, {2}) can't be both cleared and a support.");
             if (sup) anySupport = true;
         }
         if (anySupport && meta.SupportMaterial == 0)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.support_needs_material"), "Choose a support material before marking supports.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.support_needs_material"), "Choose a support material first.");
         if (meta.SchematicSha256 is { } sha && (sha.Length != 64 || sha.Any(c => !char.IsAsciiHexDigit(c))))
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
         if (meta.PropBounds is { } propBounds)
         {
             if (propBounds.Count > SchematicSiteMetadata.MaxPropBounds)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
             for (int i = 0; i < propBounds.Count; i++)
                 if (!propBounds[i].Valid)
-                    throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                    throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
         }
     }
 
@@ -348,7 +348,7 @@ public static class SchematicSitePackage
         using (var check = new MemoryStream(kschemV1Bytes, writable: false))
             header = SchematicHeaders.Read(check);
         if (header.Size.X != site.Bounds.SizeX || header.Size.Y != site.Bounds.SizeY || header.Size.Z != site.Bounds.SizeZ)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_size_mismatch"), "The site metadata size does not match the blueprint.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_size_mismatch"), "These settings are for a blueprint of another size.");
         bool[]? incCopy = null;
         if (!included.IsEmpty)
         {
@@ -385,18 +385,18 @@ public static class SchematicSitePackage
     public static (SchematicSiteMetadata Metadata, byte[] SchematicBytes) Read(ReadOnlySpan<byte> packageBytes)
     {
         if (packageBytes.Length < 20 || !IsPackage(packageBytes))
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_not_supported"), "This is not a supported site blueprint package.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_not_supported"), "This kind of blueprint file can't be read.");
         uint version = BinaryPrimitives.ReadUInt32LittleEndian(packageBytes[8..12]);
         if (version != BinaryVersion)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "These settings are from another Shaper version and can't be read.");
         uint metaLen = BinaryPrimitives.ReadUInt32LittleEndian(packageBytes[12..16]);
         if (metaLen == 0 || metaLen > SchematicSiteMetadata.MaxMetadataBytes || 20L + metaLen > packageBytes.Length)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         int schemLenOffset = 16 + (int)metaLen;
         uint schemLen = BinaryPrimitives.ReadUInt32LittleEndian(packageBytes[schemLenOffset..(schemLenOffset + 4)]);
         long expectedTotal = schemLenOffset + 4L + schemLen;
         if (schemLen < 20 || expectedTotal != packageBytes.Length)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "The site blueprint package is incomplete or has extra bytes.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "This blueprint file is damaged.");
 
         byte[] schemBytes = packageBytes[(schemLenOffset + 4)..].ToArray();
         SchematicHeader schemHeader;
@@ -406,7 +406,7 @@ public static class SchematicSitePackage
         string actualSha = Convert.ToHexStringLower(SHA256.HashData(schemBytes));
         var meta = SchematicSiteMetadataCodec.Parse(packageBytes[16..schemLenOffset], schemHeader.Size, actualSha);
         if (meta.PropBounds is { Count: > 0 } && meta.PropBounds.Count != schemHeader.PropCount)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
         return (meta, schemBytes);
     }
 
@@ -419,31 +419,31 @@ public static class SchematicSitePackage
         {
             input.ReadExactly(prefix);
             if (!prefix[..8].SequenceEqual(Magic))
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.package_not_supported"), "This is not a supported site blueprint package.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.package_not_supported"), "This kind of blueprint file can't be read.");
             if (BinaryPrimitives.ReadUInt32LittleEndian(prefix[8..12]) != BinaryVersion)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "These settings are from another Shaper version and can't be read.");
             uint metaLen = BinaryPrimitives.ReadUInt32LittleEndian(prefix[12..16]);
             if (metaLen == 0 || metaLen > SchematicSiteMetadata.MaxMetadataBytes || (input.CanSeek && metaLen + 4L > input.Length - input.Position))
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
             byte[] metaJson = new byte[(int)metaLen];
             input.ReadExactly(metaJson);
             Span<byte> schemLenBytes = stackalloc byte[4];
             input.ReadExactly(schemLenBytes);
             uint schemLen = BinaryPrimitives.ReadUInt32LittleEndian(schemLenBytes);
             if (schemLen < 20 || (input.CanSeek && schemLen != input.Length - input.Position))
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "The site blueprint package is incomplete or has extra bytes.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "This blueprint file is damaged.");
             var schemHeader = SchematicHeaders.Read(input);
             var meta = SchematicSiteMetadataCodec.Parse(metaJson, schemHeader.Size);
             if (string.IsNullOrEmpty(meta.SchematicSha256))
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_checksum"), "Site metadata checksum does not match the blueprint.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_checksum"), "These settings are for another blueprint.");
             if (meta.PropBounds is { Count: > 0 } && meta.PropBounds.Count != schemHeader.PropCount)
-                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "The site metadata is invalid.");
+                throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_invalid"), "These settings can't be read.");
             return (meta, schemHeader);
         }
         catch (InvalidDataException) { throw; }
         catch (Exception ex) when (ex is EndOfStreamException or OverflowException or ArgumentException)
         {
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "The site blueprint package is incomplete or has extra bytes.", ex);
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "This blueprint file is damaged.", ex);
         }
     }
 
@@ -458,14 +458,14 @@ public static class SchematicSitePackage
         int got = input.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
         if (got < prefix.Length || !IsPackage(prefix)) { input.Position = start; return SchematicHeaders.Read(input); }
         if (BinaryPrimitives.ReadUInt32LittleEndian(prefix[8..12]) != BinaryVersion)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "Unsupported site metadata version.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_version"), "These settings are from another Shaper version and can't be read.");
         uint metaLen = BinaryPrimitives.ReadUInt32LittleEndian(prefix[12..16]);
         if (metaLen == 0 || metaLen > SchematicSiteMetadata.MaxMetadataBytes || metaLen + 4L > input.Length - input.Position)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "These settings are empty or too large.");
         input.Position += metaLen;
         input.ReadExactly(prefix[..4]);
         if (BinaryPrimitives.ReadUInt32LittleEndian(prefix[..4]) != input.Length - input.Position)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "The site blueprint package is incomplete or has extra bytes.");
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.package_framing"), "This blueprint file is damaged.");
         return SchematicHeaders.Read(input);
     }
 

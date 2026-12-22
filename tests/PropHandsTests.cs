@@ -84,7 +84,7 @@ public sealed class PropHandsTests
     }
 
     [Fact]
-    public void A_container_with_items_is_refused_with_the_exact_typed_command_and_confirm_never_overrides_it()
+    public void A_container_with_items_is_refused_without_a_command_to_type_and_confirm_never_overrides_it()
     {
         var f = WithChair(out var chair);
         f.Props.ItemsIn[chair.Entity] = 2;
@@ -94,7 +94,7 @@ public sealed class PropHandsTests
             Assert.NotNull(refusal);
             Assert.Equal(RefusalCode.BadArguments, refusal.Code);
             Assert.Contains("has items in it", refusal.Text);
-            Assert.Contains("/sh prop-move entity=10 dx=2.5 dy=0 dz=-2 confirm", refusal.Text);
+            Assert.EndsWith("Empty it first.", refusal.Text);
         }
         Assert.Equal(0, f.World.Groups);
         Assert.Empty(f.Props.Placements);
@@ -108,7 +108,7 @@ public sealed class PropHandsTests
         new MovePropsOperation(f.Props).Footprint(f.Context("prop-move", Held(10, 1, 2, 3)), out var refusal);
         Assert.NotNull(refusal);
         Assert.Contains("can't check this object for items", refusal.Text);
-        Assert.Contains("confirm", refusal.Text);
+        Assert.EndsWith("Try again in a moment.", refusal.Text);
     }
 
     [Theory]
@@ -317,7 +317,7 @@ public sealed class PropHandsTests
             preview.State, f.World, preview.Grant, null, null, null, default) { Edit = preview.Edit };
         var result = await Run(op, apply);
         Assert.False(result.Ok);
-        Assert.Contains("expired", result.Text);
+        Assert.Contains("out of date", result.Text);
         Assert.Empty(f.Props.Placements);
         Assert.Empty(f.Props.Removed);
         Assert.Equal(chair, f.Props.Live[chair.Entity]);
@@ -356,7 +356,7 @@ public sealed class PropHandsTests
         look = await Look();
         Assert.False(look!.CanMove);
         Assert.Equal("has items", look.MoveBrief);
-        Assert.Contains("(set dx, dy and dz to how far to move it, in metres)", look.Move);
+        Assert.EndsWith("Empty it first.", look.Move);
         Assert.True(look.CanCopy);
 
         f.Props.Live[chair.Entity] = chair with { Flags = PropFlags.Altar | PropFlags.Placed };

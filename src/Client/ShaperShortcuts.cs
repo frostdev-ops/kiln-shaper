@@ -6,7 +6,7 @@ namespace KilnShaper.Client;
 /// Keep the global shortcuts disabled, so no key is taken outside Shaper, in chat or while editing a number.</summary>
 internal sealed class ShaperShortcuts : IDisposable
 {
-    internal sealed record Shortcut(string Id, string Default, string? FallbackDescription = null)
+    internal sealed record Shortcut(string Id, string Default)
     {
         public KeyChord Original { get; } = KeyChord.Parse(Default);
     }
@@ -38,7 +38,7 @@ internal sealed class ShaperShortcuts : IDisposable
         new("secondary", "None"),
         new("shift_primary", "None"),
         new("shift_secondary", "None"),
-        new("sample", "MouseMiddle", TerrainSampleText.ShortcutFallback),
+        new("sample", "MouseMiddle"),
         new("card1", "1"),
         new("card2", "2"),
         new("card3", "3"),
@@ -57,11 +57,8 @@ internal sealed class ShaperShortcuts : IDisposable
     {
         foreach (var action in Definitions)
         {
-            string key = "shortcuts." + action.Id;
-            string description = ShaperLocale.Get("shortcuts." + action.Id); // text-keys: shortcuts.*
-            if (description == key && action.FallbackDescription is { } fallback) description = fallback;
             var binding = KeyBindings.Register("kiln-shaper.tool." + action.Id, action.Default, null,
-                description, "Kiln Shaper");
+                ShaperLocale.Get("shortcuts." + action.Id), "Kiln Shaper"); // text-keys: shortcuts.*
             binding.Enabled = binding.Consume = false;
             bindings.Add(binding);
         }

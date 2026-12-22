@@ -84,7 +84,7 @@ public sealed class HandKeysTests
         Assert.Empty(r.Transport.Sent);
         Press(r, ShaperInput.Escape);
         Assert.Equal("sel", Assert.Single(r.Transport.Sent).Op);
-        Assert.Equal(["Preview dropped", "Tool put away", "Selection cleared"], r.Said);
+        Assert.Equal(["Preview dropped", "Tool put away", "Area unmarked"], r.Said);
     });
 
     [Theory]

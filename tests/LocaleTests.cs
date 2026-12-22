@@ -19,9 +19,9 @@ public sealed class LocaleTests
         ("en", File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "locales", "en.json"))),
         ("ko", """
                {
-                 "badge": { "mode": "셰이퍼 모드 · {0}", "select": "선택" },
+                 "badge": { "mode": "셰이퍼 모드 · {0}", "mark_area": "영역 표시" },
                  "hints": { "corner1": "모서리 1", "status": { "nothing": "선택 없음" } },
-                 "errors": { "no_selection": "먼저 영역을 선택하세요." },
+                 "errors": { "no_selection": "먼저 영역을 표시하세요." },
                }
                """));
 
@@ -75,10 +75,10 @@ public sealed class LocaleTests
     {
         // tests/ gets locales/en.json through the project reference (KilnShaper.csproj copies locales/*.json).
         Assert.True(File.Exists(Path.Combine(AppContext.BaseDirectory, "locales", "en.json")));
-        Assert.Equal("Select", ShaperLocale.Get("badge.select"));
+        Assert.Equal("Mark area", ShaperLocale.Get("badge.mark_area"));
         Assert.Equal("Shaper mode · Fill", ShaperLocale.Get("badge.mode", "Fill"));
-        Assert.Equal("Select", ShaperLocale.In(null, "badge.select"));
-        Assert.Equal("선택", ShaperLocale.In("ko-kr", "badge.select")); // the shipped ko.json
+        Assert.Equal("Mark area", ShaperLocale.In(null, "badge.mark_area"));
+        Assert.Equal("영역 표시", ShaperLocale.In("ko-kr", "badge.mark_area")); // the shipped ko.json
         Assert.Equal("no.such.key", ShaperLocale.Get("no.such.key"));
     }
 
@@ -87,18 +87,18 @@ public sealed class LocaleTests
     {
         using (ShaperLocale.Scope(WithKorean()))
         {
-            Assert.Equal("선택", ShaperLocale.Get("badge.select"));
-            Assert.Equal("Select", ShaperLocale.In("en-us", "badge.select"));
-            Assert.Equal("Select", ShaperLocale.In(null, "badge.select"));
-            Assert.Equal("선택", ShaperLocale.In("ko", "badge.select"));
+            Assert.Equal("영역 표시", ShaperLocale.Get("badge.mark_area"));
+            Assert.Equal("Mark area", ShaperLocale.In("en-us", "badge.mark_area"));
+            Assert.Equal("Mark area", ShaperLocale.In(null, "badge.mark_area"));
+            Assert.Equal("영역 표시", ShaperLocale.In("ko", "badge.mark_area"));
             Assert.Equal("Tools", ShaperLocale.Get("hints.tools")); // not translated: English
             string other = "";
-            var t = new Thread(() => other = ShaperLocale.Get("badge.select"));
+            var t = new Thread(() => other = ShaperLocale.Get("badge.mark_area"));
             t.UnsafeStart(); // no flow of this test's context: as another test's thread
             t.Join();
-            Assert.Equal("Select", other); // another test's thread keeps the shipped English
+            Assert.Equal("Mark area", other); // another test's thread keeps the shipped English
         }
-        Assert.Equal("Select", ShaperLocale.Get("badge.select"));
+        Assert.Equal("Mark area", ShaperLocale.Get("badge.mark_area"));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class LocaleTests
         Assert.Equal("Waiting for the server", Hands.Row(none, false, null, null, EscapeStep.None).Status);
         using (ShaperLocale.Scope(WithKorean()))
         {
-            Assert.Equal("셰이퍼 모드 · Mark area", ShaperModeText.Badge(" ")); // this Korean has no word for it yet: English
+            Assert.Equal("셰이퍼 모드 · 영역 표시", ShaperModeText.Badge(" "));
             var korean = Hands.Row(none, true, null, null, EscapeStep.None);
             Assert.Equal(["모서리 1", "Corner 2", "Tools"], korean.Hints.Select(h => h.Label));
         }
@@ -155,19 +155,19 @@ public sealed class LocaleTests
             return outcome.Text;
         }
 
-        Assert.Equal("Select an area first: set two corners (left and right click in Shaper mode, or /sh pos1 and /sh pos2).", Refusal(ada));
+        Assert.Equal("Mark an area first: left click one corner, right click the opposite corner.", Refusal(ada));
         using (ShaperLocale.Scope(WithKorean(gameLanguage: "en-us"))) // a dedicated server: its own language is en-us
         {
             Assert.True(pipe.SetLanguage(ada, "ko_KR"));
             Assert.Equal("ko-kr", pipe.StateOf(ada).Language);
-            Assert.Equal("먼저 영역을 선택하세요.", Refusal(ada));
-            Assert.StartsWith("Select an area first", Refusal(bo)); // an older client never says: English
+            Assert.Equal("먼저 영역을 표시하세요.", Refusal(ada));
+            Assert.StartsWith("Mark an area first", Refusal(bo)); // an older client never says: English
             Assert.False(pipe.SetLanguage(ada, "ko-kr")); // the same again: no change
             Assert.False(pipe.SetLanguage(ada, "not a tag!"));
             Assert.False(pipe.SetLanguage(ada, ""));
             Assert.Equal("ko-kr", pipe.StateOf(ada).Language);
             Assert.True(pipe.SetLanguage(ada, "de-de")); // no German: English
-            Assert.StartsWith("Select an area first", Refusal(ada));
+            Assert.StartsWith("Mark an area first", Refusal(ada));
         }
     }
 
@@ -205,7 +205,7 @@ public sealed class LocaleInstallTests
             Assert.Equal("T:a.b", ShaperLocale.Get("a.b"));
             Assert.Equal("I:c.d", ShaperLocale.In(null, "c.d", 1, 2));
             Assert.Equal("I:c.d", ShaperLocale.In("ko-kr", "c.d"));
-            using (ShaperLocale.Scope(LocaleTests.WithKorean())) Assert.Equal("선택", ShaperLocale.Get("badge.select"));
+            using (ShaperLocale.Scope(LocaleTests.WithKorean())) Assert.Equal("영역 표시", ShaperLocale.Get("badge.mark_area"));
             // A second install (a hot reload's new copy) answers; the first one's dispose leaves it in place.
             var newer = ShaperLocale.Install(new KilnTextSource((k, _) => "N:" + k, (_, k, _) => "N:" + k));
             Assert.Equal("N:a.b", ShaperLocale.Get("a.b"));
@@ -213,6 +213,6 @@ public sealed class LocaleInstallTests
             Assert.Equal("T:a.b", ShaperLocale.Get("a.b"));
         }
         Assert.Equal(["Text a.b", "TextIn en c.d 2", "TextIn ko-kr c.d 0", "Text a.b"], calls);
-        Assert.Equal("Select", ShaperLocale.Get("badge.select")); // disposed: the shipped English again
+        Assert.Equal("Mark area", ShaperLocale.Get("badge.mark_area")); // disposed: the shipped English again
     }
 }

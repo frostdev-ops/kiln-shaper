@@ -345,6 +345,9 @@ public sealed partial class ShaperPanel
         }
     }
 
+    /// <summary>The size (cells from the middle) of a brush <paramref name="across"/> cells across.</summary>
+    internal static float FromMiddle(float across) => MathF.Floor(across / 2);
+
     // Typed brushes retain their own draft (including fractional sizes, mixes, masks and fixed level). Edit their live
     // dictionary rather than rebuilding them from a stale ring card. All choices are visual; never a text box.
     private void DrawExternalBrushSettings(UiDraw ui, UiKit k, BrushDabTool brush)
@@ -357,8 +360,9 @@ public sealed partial class ShaperPanel
         Dictionary<string, string> Edit() => edited ??= new(values);
         float size = (float)ShaperToolText.Number(values, "radius", ShaperToolText.Number(values, "size", 4));
         float power = (float)ShaperToolText.Number(values, "strength", 1) * 100;
-        if (ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_size"), ref size, 0, Math.Max(64, size), .5f, "%.1f"))
-            Edit()["radius"] = Edit()["size"] = size.ToString("R", CultureInfo.InvariantCulture);
+        float across = Preview.BrushFootprint.Across(size); // the brush itself keeps the cells from its middle
+        if (ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_size"), ref across, 1, Math.Max(Preview.BrushFootprint.Across(64), across), 2, "%.0f"))
+            Edit()["radius"] = Edit()["size"] = FromMiddle(across).ToString("R", CultureInfo.InvariantCulture);
         if (ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_strength"), ref power, 0, 100, 1, "%.0f%%"))
             Edit()["strength"] = (power / 100d).ToString("R", CultureInfo.InvariantCulture);
         foreach (var (id, label) in new[] { ("none", ShaperLocale.Get("panel.ground.edge.none")), ("linear", ShaperLocale.Get("panel.ground.edge.linear")), ("smooth", ShaperLocale.Get("panel.ground.edge.smooth")) })

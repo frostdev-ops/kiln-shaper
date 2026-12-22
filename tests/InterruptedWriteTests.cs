@@ -188,7 +188,7 @@ public class InterruptedWriteTests
         world.BeforeWrite = _ => writes++;
         var r = await Run("move", "100", "east");
         Assert.False(r.Ok);
-        Assert.Contains("unloaded", r.Text);
+        Assert.Contains("no longer loaded", r.Text);
         Assert.EndsWith("Some changes remain; use Undo to put them back.", r.Text);
     }
 
@@ -277,12 +277,12 @@ public class InterruptedWriteTests
         settings.EditChunksPerTick = 1; // 64 engine blocks a call
         ThrowFrom(65, new BuildException("kiln.build apply patches: unavailable (world not running, or a tile not loaded)", 3));
         var some = await Run("set", RequestFlags.Temporary, "pattern=128");
-        Assert.StartsWith("Stopped partway (this server can't hold more temporary changes until it restarts; use Kept)", some.Text);
+        Assert.StartsWith("Stopped partway (this server can't hold more temporary changes until it restarts; choose Kept in Settings)", some.Text);
         // And from then on: nothing at all fits.
         ThrowFrom(1, new BuildException("kiln.build apply patches: unavailable (world not running, or a tile not loaded)", 3));
         var none = await Run("set", RequestFlags.Temporary, "pattern=129");
         Assert.False(none.Ok);
-        Assert.Equal("This server can't hold more temporary changes until it restarts. Use Kept.", none.Text);
+        Assert.Equal("This server can't hold more temporary changes until it restarts. Choose Kept in Settings.", none.Text);
     }
 
     [Theory]

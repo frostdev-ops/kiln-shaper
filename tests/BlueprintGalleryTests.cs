@@ -264,7 +264,7 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Equal("Lina", lookedUp.Author);
         Assert.Equal("u-lina", lookedUp.AuthorId);
         Assert.Equal("14 × 6 × 12 cells", lookedUp.Size);
-        Assert.Equal("4 props", lookedUp.Props);
+        Assert.Equal("4 objects", lookedUp.Props);
         Assert.Null(lookedUp.HasTerrain); // missing metadata reported honestly as null
         Assert.True(lookedUp.HasPublicAttribution);
         Assert.All(authHeaders, a => Assert.Null(a));
@@ -1286,7 +1286,7 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.True(panelC.RunBlueprintAction(BlueprintAction.SaveToPc));
         Assert.True(panelC.HasPendingBlueprintConflict);
 
-        // Player edits file on disk before confirming "Update saved copy" (ReplaceExisting)
+        // Player edits file on disk before confirming "Update mine" (ReplaceExisting)
         File.WriteAllBytes(cPath, sameLenEdit);
         File.SetLastWriteTimeUtc(cPath, fixedMtime);
 
@@ -1619,7 +1619,10 @@ public sealed class BlueprintGalleryTests : IDisposable
 
         // one button of the row is lit: "All" stayed lit beside "Save Blueprint", and the player couldn't tell where they were
         Assert.Equal(0, panel.LitBlueprintTab);
+        string list = panel.AboutNow!;
         panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save); Assert.Equal(-1, panel.LitBlueprintTab);
+        Assert.Equal(ShaperLocale.Get("panel.save.about"), panel.AboutNow); // the line under the title says what this page does
+        Assert.NotEqual(list, panel.AboutNow);
         panel.ShowBlueprintTab(BlueprintTab.Mine); // a list is what is asked for now
         Assert.Equal(1, panel.LitBlueprintTab); Assert.Equal(ShaperPanel.BlueprintRows.None, panel.ShownBlueprintRows);
         panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code); Assert.Equal(-1, panel.LitBlueprintTab);

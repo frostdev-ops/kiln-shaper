@@ -32,8 +32,8 @@ public sealed class CurveReviewTests
         // an old client still reaches the server and hears why, instead of silently missing the channel.
         Assert.Equal(2, ShaperProtocol.Version);
         Assert.Equal("1", ShaperProtocol.ChannelVersion);
-        Assert.Contains("both", ShaperProtocol.MismatchText);
-        Assert.Contains("Update Kiln Shaper", ShaperProtocol.MismatchText);
+        Assert.Contains("on the server and", ShaperProtocol.MismatchText);
+        Assert.Contains("a different version of Kiln Shaper", ShaperProtocol.MismatchText);
     }
 
     [Fact]

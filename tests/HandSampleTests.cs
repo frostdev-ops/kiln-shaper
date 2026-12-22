@@ -47,7 +47,7 @@ public sealed class HandSampleTests
         Assert.Equal(tool, r.Panel.CurrentVariant?.Id);
         Assert.Same(before, r.Panel.ArmedTool);
         Assert.Equal((byte)15, Hand(r).Material.Id);
-        Assert.Equal($"Sampled Clay for {name}.", r.Said[^1]);
+        Assert.Equal($"{name} now uses Clay.", r.Said[^1]);
         Assert.Equal($"{name} · Clay", Banner(r));
         Assert.False(r.Panel.CanGoBackFromSample); // it was no switch: Esc does what it always does
     });
@@ -84,7 +84,7 @@ public sealed class HandSampleTests
         r.Tick();
         Sample(r, 12, "Limestone");
         Assert.Equal(("12", "9"), Slots());
-        Assert.Equal("Change: Limestone. Middle button again for Into.", r.Said[^1]);
+        Assert.Equal("Change: Limestone. Middle button again sets Into.", r.Said[^1]);
         Assert.Equal("Change · Limestone", Banner(r));
         Sample(r, 15, "Clay");
         Assert.Equal(("12", "15"), Slots());
@@ -201,7 +201,7 @@ public sealed class HandSampleTests
         TerrainSampleMatch Of(byte id, string name) => new(id, name, "Ground", new(88), default);
 
         using var raise = Holding(new("add", 6, .5, "smooth", Pattern: "9"));
-        Assert.Equal("Sampled Clay for Raise.", raise.ApplySampledMaterial(Of(15, "Clay")).Notice!.FeedbackText);
+        Assert.Equal("Raise now uses Clay.", raise.ApplySampledMaterial(Of(15, "Clay")).Notice!.FeedbackText);
         Assert.Equal(new BrushPreset("add", 6, .5, "smooth", Pattern: "15"), raise.Preset);
 
         using var replace = Holding(new("replace", 6, 1, "none", Pattern: "9"));
@@ -227,7 +227,7 @@ public sealed class HandSampleTests
         Assert.Equal("20", r.Panel.DraftFor(r.Panel.CurrentVariant!).Parameters!.GetValueOrDefault("from"));
         Sample(r, 15, "Clay");
         Assert.True(r.Panel.HasActiveMix);
-        Assert.Contains("mix kept", r.Said[^1]);
+        Assert.Contains("your mix stays", r.Said[^1]);
     });
 
     [Fact]

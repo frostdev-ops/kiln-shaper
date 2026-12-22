@@ -137,7 +137,7 @@ public sealed class SitePanelPreviewTests
 
         Assert.False(panel.SiteApplyBlocked);
         string confirmLabel = panel.SiteConfirmationLabel();
-        Assert.Contains("Site fit", confirmLabel);
+        Assert.StartsWith("Cost: ", confirmLabel);
         Assert.Contains("Wood Block", confirmLabel);
         Assert.True(panel.Apply());
         Assert.Equal("tok-site-1", session.Sent[^1].Args.GetString("preview.token"));

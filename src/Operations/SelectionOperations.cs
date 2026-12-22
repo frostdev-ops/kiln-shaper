@@ -125,7 +125,7 @@ public sealed class SelOperation : ShaperOperation
     public override string Id => "sel";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Selection";
+    public override string DisplayName => "Mark area";
 
     /// <inheritdoc/>
     public override ShaperTabs Tab => ShaperTabs.Select;
@@ -345,7 +345,7 @@ public sealed class ExpandOperation : ResizeOperation
     public override string Id => "expand";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Grow selection";
+    public override string DisplayName => "Grow the marked area";
 
     /// <inheritdoc/>
     public override string Usage => "expand <cells> [up|down|north|south|east|west|all]";
@@ -366,7 +366,7 @@ public sealed class ContractOperation : ResizeOperation
     public override string Id => "contract";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Shrink selection";
+    public override string DisplayName => "Shrink the marked area";
 
     /// <inheritdoc/>
     public override string Usage => "contract <cells> [up|down|north|south|east|west|all]";
@@ -387,7 +387,7 @@ public sealed class ShiftOperation : ResizeOperation
     public override string Id => "shift";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Move selection";
+    public override string DisplayName => "Move the marked area";
 
     /// <inheritdoc/>
     public override string Usage => "shift <cells> [up|down|north|south|east|west]";

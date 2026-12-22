@@ -142,7 +142,7 @@ public sealed class PlanViewCommandOperation : ShaperOperation
 public sealed class PlanPickOperation : ShaperOperation
 {
     public override string Id => PlanPickKeys.PickOp;
-    public override string DisplayName => "Plan View cursor pick";
+    public override string DisplayName => "Point in Plan View";
     public override ShaperTabs Tab => ShaperTabs.Select;
     public override OperationTraits Traits => OperationTraits.Free;
     public override bool SupportsPreview => false;

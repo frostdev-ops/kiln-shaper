@@ -388,7 +388,7 @@ public sealed class CardFooterTests : IDisposable
         "Tool ring closed" => "Close tools",
         "Material picker closed" => "Close picker",
         "Back to the groups" => "Back to groups",
-        "Panel closed" => "Close",
+        "Card closed" => "Close",
         _ => toast,
     };
 
@@ -577,7 +577,7 @@ public sealed class CardFooterTests : IDisposable
         string text = ShaperLocale.In(lang, "ops.clipboard.copied", 1_234_567, 123) + " " + ShaperLocale.In(lang, "ops.objects.reach_left_out_other", 12) +
             " " + ShaperLocale.In(lang, "ops.objects.copied_empty");
         text = ShaperLocale.In(lang, "panel.copy.done", text, "Ctrl+V");
-        Assert.EndsWith(lang == "ko" ? "붙여넣기." : "Ctrl+V pastes it.", text);
+        Assert.EndsWith(lang == "ko" ? "키로 드세요." : "Ctrl+V takes it in hand.", text);
         foreach (float ts in new[] { 1f, 1.2f, 1.4f })
         {
             float area = CardAreaUnits(true, ts), room = PanelLayout.FooterRoom(area, 8, 1);

@@ -128,7 +128,7 @@ public sealed class OperationTests
     public void Sel_clears_shows_and_changes_shape()
     {
         Adapters.CoreSelection.Register();
-        Assert.Equal("Nothing selected.", Sh(Ada, "sel").Text);
+        Assert.Equal("Nothing is marked.", Sh(Ada, "sel").Text);
         Sh(Ada, "pos1", "0", "0", "0");
         Sh(Ada, "pos2", "4", "4", "4");
         Assert.True(Sh(Ada, "sel", "sphere").Ok);
@@ -221,7 +221,7 @@ public sealed class OperationTests
         Assert.Equal(2, services.Kept.Count);
         var d = preview.Data!;
         Assert.Equal("box", d.GetString(Panel.ShaperPreviewKeys.Marker));
-        Assert.Equal("Release saved area", d.GetString(Panel.ShaperPreviewKeys.Name));
+        Assert.Equal("Release kept area", d.GetString(Panel.ShaperPreviewKeys.Name));
         // Kept areas cover whole 32-cell chunks: chunk 0 is 0..32 cells = 0..16 m, centre 8 m.
         Assert.Equal(8, d.GetDouble(Panel.ShaperPreviewKeys.X), 6);
         Assert.Equal(16, d.GetDouble(Panel.ShaperPreviewKeys.SizeX), 6);

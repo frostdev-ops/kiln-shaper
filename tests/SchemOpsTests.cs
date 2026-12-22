@@ -72,7 +72,7 @@ public sealed class SchemOpsTests
     {
         var saved = await f.Run("schem", "save", "empty", "clipboard=1");
         Assert.False(saved.Ok);
-        Assert.Contains("Copy a selection", saved.Text);
+        Assert.Contains("Mark an area and copy it", saved.Text);
         Assert.Empty(f.Services.Schematics.Names(ClipboardFixture.Player));
     }
 

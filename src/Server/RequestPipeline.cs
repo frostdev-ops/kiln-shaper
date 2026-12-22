@@ -202,7 +202,7 @@ public sealed class RequestPipeline
             if (SelectionLimits.TooBig(selection, grant, language) is { } tooBig) return No(RefusalCode.TooLarge, tooBig);
         }
         if ((traits & OperationTraits.NeedsSelection) != 0 && selection is null)
-            return No(RefusalCode.NoSelection, ShaperLocale.In(language, "errors.no_selection"));
+            return No(RefusalCode.NoSelection, caller.FromCommand ? ShaperLocale.In(language, "errors.no_selection_typed") : ShaperLocale.In(language, "errors.no_selection"));
 
         bool edits = (traits & OperationTraits.Edits) != 0, preview = (flags & RequestFlags.Preview) != 0;
         // Kiln's undo/redo can wait in its global queue before selecting an entry, then run over several ticks.
@@ -215,7 +215,7 @@ public sealed class RequestPipeline
         if (edits && !Services.World.Available)
             return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
         if ((changes || op.Id is "undo" or "redo" or "history") && (state.Job ?? state.WarmingUp) is not null)
-            return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
+            return No(RefusalCode.Busy, caller.FromCommand ? ShaperLocale.In(language, "errors.still_running_typed") : ShaperLocale.In(language, "errors.still_running"));
         // One read of a whole area at a time: a copy, a Blueprint save or a preview somebody asked for (an undo's only reads the
         // history).
         const OperationTraits WholeArea = OperationTraits.Read | OperationTraits.NeedsSelection;

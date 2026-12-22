@@ -17,7 +17,7 @@ namespace KilnShaper.Site;
 public sealed class SiteOperation : ShaperOperation
 {
     public override string Id => "site";
-    public override string DisplayName => "Site";
+    public override string DisplayName => "Fit to the ground";
     public override ShaperTabs Tab => ShaperTabs.Clipboard;
     public override bool SupportsPreview => false;
     public override string Usage => "site status|auto|clear <auto|enclosed|none|add|remove>|support <perimeter|all|corners|none|add|remove>|drop <0-256>|material <mat>|replacebuildings <yes|no>|reset|export|import";

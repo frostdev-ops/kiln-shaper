@@ -242,7 +242,7 @@ public sealed class BrushItemTests : IDisposable
         inBag = false;
         var r = Brush(Ada);
         Assert.True(r.Ok, r.Text);
-        Assert.Equal("Your brush: flatten, size 3, strength 100%, firm edge. A Shaper Brush is in your bag.", r.Text);
+        Assert.Equal("Your brush: level, size 3, strength 100%, firm edge. A Shaper Brush is in your bag.", r.Text);
         Assert.Equal(2, given.Count);
         Assert.Equal("flatten", Forwarded(r).Get("kind"));
     }
@@ -266,15 +266,15 @@ public sealed class BrushItemTests : IDisposable
     {
         var r = Brush(Ada, "flatten", "6", "y=40");
         Assert.True(r.Ok, r.Text);
-        Assert.StartsWith("Brush set: flatten, size 6, strength 100%, firm edge, levels to y=40.", r.Text);
+        Assert.StartsWith("Brush set: level, size 6, strength 100%, firm edge, levels to y=40.", r.Text);
         Assert.Equal(40, Forwarded(r).GetInt("y"));
         r = Brush(Ada, "8");
-        Assert.StartsWith("Brush set: flatten, size 8, strength 100%, firm edge, levels to y=40.", r.Text);
+        Assert.StartsWith("Brush set: level, size 8, strength 100%, firm edge, levels to y=40.", r.Text);
         var preset = BrushPreset.Read(Forwarded(r).Items)!;
         Assert.Equal(40, preset.Y);
         Assert.Equal(preset, BrushPreset.Parse(preset.Text));
         r = Brush(Ada, "y=none");
-        Assert.StartsWith("Brush set: flatten, size 8, strength 100%, firm edge.", r.Text);
+        Assert.StartsWith("Brush set: level, size 8, strength 100%, firm edge.", r.Text);
         Assert.False(Forwarded(r).Has("y"));
         Assert.False(Brush(Ada, "y=high").Ok);
     }
@@ -359,7 +359,7 @@ public sealed class BrushItemTests : IDisposable
         var r = Brush(Ada, word);
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.BadArguments, r.Code);
-        Assert.StartsWith("Your brush: add, size 4, strength 100%, firm edge, stone.", Brush(Ada).Text);
+        Assert.StartsWith("Your brush: raise, size 4, strength 100%, firm edge, stone.", Brush(Ada).Text);
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed class BrushItemTests : IDisposable
         var r = Brush(Ada, "dig", "16");
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Contains("up to size 15", r.Text);
+        Assert.Contains("up to 31 cells across (size 15)", r.Text);
         Assert.True(Brush(Ada, "dig", "15").Ok);
         Assert.True(Brush(Root, "dig", "64").Ok); // admins have no cell limit
     }

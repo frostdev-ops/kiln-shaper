@@ -41,7 +41,7 @@ public sealed class ChestUndoTests
         var result = await new ChestOperation(backend).RunAsync(context);
         Assert.True(result.Ok, result.Text);
         var world = (WorldFake)context.World;
-        Assert.Equal(["Clear loot chest"], world.Labels);
+        Assert.Equal(["Remove loot settings"], world.Labels);
         Assert.Same(world.Opened.Single().Options, Assert.Single(backend.ClearHistory));
         Assert.Equal(123, result.JournalId);
     }
@@ -95,8 +95,8 @@ public sealed class ChestUndoTests
         Assert.Equal("Undid Change loot chest.", (await Undo()).Text);
         world.NextUndo = new HistoryStep(10, "Change loot chest", 0, 0, false, "a loot chest's policy changed since and was left alone");
         Assert.Equal("Undid Change loot chest. The chest's loot settings changed since, so they were left alone.", (await Undo()).Text);
-        world.NextUndo = new HistoryStep(11, "Clear loot chest", 0, 0, false, "a loot chest is gone, so its policy was not put back");
-        Assert.Equal("Undid Clear loot chest. The chest is gone, so its loot settings weren't put back.", (await Undo()).Text);
+        world.NextUndo = new HistoryStep(11, "Remove loot settings", 0, 0, false, "a loot chest is gone, so its policy was not put back");
+        Assert.Equal("Undid Remove loot settings. The chest is gone, so its loot settings weren't put back.", (await Undo()).Text);
         world.NextUndo = new HistoryStep(12, "Fill", 10, 0, true, "");
         Assert.Equal("Undid Fill: 10 cells back as they were.", (await Undo()).Text); // cells as before
     }

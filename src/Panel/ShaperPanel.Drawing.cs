@@ -266,7 +266,7 @@ public sealed partial class ShaperPanel
     }
 
     private string aboutText = "";
-    private (JobVariant? Tool, ShaperJob Job, int Words, object Keys)? aboutTextFor;
+    private (JobVariant? Tool, ShaperJob Job, int Words, object Keys, bool Saving)? aboutTextFor;
     private float aboutRoom;
     private (ShaperJob Job, float Width, float Size, int Words)? aboutRoomFor;
 
@@ -274,6 +274,9 @@ public sealed partial class ShaperPanel
     internal static string About(ShaperJob j, JobVariant? v) => v is null || j.Id == "history" ? j.Description
         : AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape)
         : ShaperLocale.Get("panel.card.about." + v.Id); // text-keys: panel.card.about.*.*, panel.card.about.*.*.*
+
+    /// <summary>What the open card says under its title; while it shows Save Blueprint, that this saves.</summary>
+    internal string? AboutNow => job is not { } j ? null : SavePageShown ? ShaperLocale.Get("panel.save.about") : About(j, VariantOf(j));
 
     /// <summary>The line under the title: what the card's tool does, or what the hovered control will do. It always has the room
     /// the card's longest sentence takes, so the tiles under it stay put; a hint that needs more lies over them, whole.
@@ -283,16 +286,18 @@ public sealed partial class ShaperPanel
         float size = k.U(Sz(k, CardFooterLayout.TextUnits)), wrap = Math.Max(1, width);
         var v = VariantOf(job);
         object keys = Client.ShaperShortcuts.Display; // an area shape's sentence names its clicks
-        if (aboutTextFor is not { } text || text != (v, job!, footerWords, keys))
+        bool saving = SavePageShown;
+        if (aboutTextFor is not { } text || text != (v, job!, footerWords, keys, saving))
         {
-            aboutTextFor = (v, job!, footerWords, keys);
-            aboutText = About(job!, v);
+            aboutTextFor = (v, job!, footerWords, keys, saving);
+            aboutText = AboutNow!;
         }
         if (aboutRoomFor is not { } room || room != (job!, wrap, size, footerWords))
         {
             aboutRoomFor = (job!, wrap, size, footerWords);
             aboutRoom = ui.MeasureText(About(job!, null), size, wrap).Height;
-            if (job!.Id != "history")
+            if (job!.Id == "blueprints") aboutRoom = Math.Max(aboutRoom, ui.MeasureText(ShaperLocale.Get("panel.save.about"), size, wrap).Height);
+            if (job.Id != "history")
                 foreach (var each in job.Variants) aboutRoom = Math.Max(aboutRoom, ui.MeasureText(About(job, each), size, wrap).Height);
         }
         string? hint = CurrentHint(now);
