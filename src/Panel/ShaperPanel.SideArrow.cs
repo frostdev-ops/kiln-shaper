@@ -33,7 +33,7 @@ public sealed partial class ShaperPanel
 
     private void TickSideArrow()
     {
-        var side = (modeOn || State.Open) && !(State.Open && Palette.Open) && session.Selection.Selection is not null ? PickedSide : null;
+        var side = modeOn && !(State.Open && Palette.Open) && session.Selection.Selection is not null ? PickedSide : null;
         if (side is not { } way) { sideShown = null; return; }
         var v = VariantOf(job)!;
         string word = v.Op == "wedge" ? ShaperLocale.Get("panel.shapes.wedge_low_side") : TakesSide(v) ? v.Label : "";

@@ -32,11 +32,13 @@ public static class SelectionDisplay
 
     /// <summary>This frame's whole rule: how the area shows (<see cref="For"/>, hidden while the card or a game menu is up or the
     /// play HUD is not), and whether the tools' own targeting draws (under the same conditions, or a Shaper Brush in hand out of
-    /// the mode with the play HUD up).</summary>
-    public static SelectionFrame Frame(bool modeOn, bool wandHeld, bool brushHeld, bool cardOpen, bool menuOpen, bool playHudShown)
+    /// the mode with the play HUD up). A card that is about the area leaves it to see behind it (<paramref name="cardCovers"/> false):
+    /// the card has the mouse then, so nothing is aimed at and <paramref name="captured"/> says nothing of a menu.</summary>
+    public static SelectionFrame Frame(bool modeOn, bool wandHeld, bool brushHeld, bool cardOpen, bool cardCovers, bool kilnMenu,
+        bool captured, bool playHudShown)
     {
-        var area = Panel.PanelChrome.Outline(For(modeOn, wandHeld), cardOpen, menuOpen, playHudShown);
-        return new(area, area != SelectionStyle.Hidden || (brushHeld && !modeOn && playHudShown));
+        var area = Panel.PanelChrome.Outline(For(modeOn, wandHeld), cardOpen && cardCovers, kilnMenu || captured && !cardOpen, playHudShown);
+        return new(area, area != SelectionStyle.Hidden && !cardOpen || (brushHeld && !modeOn && playHudShown));
     }
 
     /// <summary>A colour for a style: as it is when bright, clear when hidden.</summary>

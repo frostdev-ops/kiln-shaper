@@ -527,6 +527,7 @@ public sealed class ToolCardTests
     public void The_area_and_its_arrow_show_behind_the_card_of_a_tool_that_goes_to_one_side()
     {
         using var r = new Rig();
+        r.Panel.ModeChanged(true);
         r.Panel.SetWedge("east", 0);
         r.Panel.FitMarkedArea(true);
         foreach (var (job, tool, side) in new[] { ("copy", "copy.move", ShaperFace.Up), ("copy", "copy.stack", ShaperFace.Up), ("shapes", "shapes.wedge", ShaperFace.East) })

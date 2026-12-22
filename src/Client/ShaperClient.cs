@@ -1486,8 +1486,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         bool wand = wandActive, active = modeOn || wand || brushActive;
         // The area, its corners and points and the next corner's ghost show in Shaper mode, and out of it only with the Shaper
         // Wand in hand; so do the tools' own targeting (brush, aimed and paste ghosts). The card, a game menu or no play HUD hide both.
-        var shown = Tools.SelectionDisplay.Frame(modeOn, wand, brushActive, panel?.CoversArea == true,
-            OverlayOpen(), e.PlayHudShown);
+        var shown = Tools.SelectionDisplay.Frame(modeOn, wand, brushActive, panel?.IsOpen == true, panel?.CoversArea == true,
+            e.MenuOpen, OverlayOpen(), e.PlayHudShown);
         var style = shown.Area;
         var g = grid;
         SetTarget(active ? ReadTarget(g, e.Camera, e.PlayHudShown, e.Width, e.Height, e.Scale, e.Capturing, e.MenuOpen, e.Frame) : null);
@@ -1517,7 +1517,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (w.Shape != SelectionShape.Cuboid)
                 KilnShaper.Preview.AimDrawer.DrawShape(e.World, g, w, Tools.SelectionDisplay.Tint(SelectionColor, style), bright ? 2 : 1.5f);
             var top = new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2);
-            if (bright && modeOn && hand?.WheelSide is { } side)
+            if (bright && modeOn && panel?.IsOpen != true && hand?.WheelSide is { } side) // with the card open the wheel is the card's
             {
                 var tip = aimDrawer.WheelSide(KilnShaper.Preview.WorldCanvas.Of(e), min, max, side);
                 if (side == ShaperFace.Up) top = tip;
