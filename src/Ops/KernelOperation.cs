@@ -469,6 +469,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var world = objects!;
         bool confirmed = AreaObjects.Confirmed(ctx);
         var still = new List<PlacedProp>(pick.Taken.Length);
+        var attached = new List<EntityId?>(pick.Taken.Length);
         var pace = new CellIo.Pacer(ctx, 4 * CellIo.ObjectsPerTick(ctx));
         try
         {
@@ -483,6 +484,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                     return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.TextFor(ctx) + deniedRefund);
                 }
                 still.Add(p);
+                attached.Add(world.AttachedTo(p.Entity));
             }
         }
         catch
@@ -498,7 +500,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Count) + emptyRefund);
         }
         int holds = 0, unreadable = 0;
-        var edit = new EditObjects(still.Select(p => (Func<BuildOptions, ObjectCall>)(options =>
+        var (order, withPrevious) = RemovalOrder.Of(still, attached);
+        var edit = new EditObjects(order.Select(i => still[i]).Select(p => (Func<BuildOptions, ObjectCall>)(options =>
         {
             if (world.Get(p.Entity) != p || !(confirmed || world.ItemsInside(p.Entity) is 0)) return ObjectCall.Skip;
             // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object.
@@ -509,7 +512,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 case PropRemoval.ItemsUnreadable: unreadable++; return ObjectCall.Skip;
                 default: return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"));
             }
-        })).ToArray());
+        })).ToArray()) { WithPrevious = withPrevious };
         tracker ??= MaterialWriteTracker.For(payment, plan);
         JobOutcome result;
         try { result = await CellIo.WriteAsync(ctx, plan, name, edit, nextPart ?? (stream is null ? null : stream.Next), onWritten: tracker?.Handler); }

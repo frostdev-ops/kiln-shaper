@@ -452,32 +452,34 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         { return Refusal(e, ctx.Language); }
     }
 
-    /// <summary>perf-mod: objects placed, then objects removed, then the cells, on one transaction (one undo entry), at
-    /// most <see cref="ShaperServerSettings.EditObjectsPerTick"/> objects a tick. An object removed is checked again just
-    /// before (it was checked before the first write, a few ticks earlier). A failed call, or a cancel while the objects
-    /// go, puts everything back; a cancel during the cells keeps what was written, except for a cut or
-    /// move, which goes back whole.</summary>
+    /// <summary>perf-mod: objects removed, then the cells, then objects placed, on one transaction (one undo entry), at
+    /// most <see cref="ShaperServerSettings.EditObjectsPerTick"/> objects a tick: the game destroys an object that has lost,
+    /// or doesn't soon find, what it stands on. An object removed is checked again just before (it was checked before the
+    /// first write, a few ticks earlier). A failed call puts everything back; a cancel keeps what was made, except for a cut
+    /// or move, which goes back whole.</summary>
     private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, Work w, KernelPlan plan, ShaperArgs data, MaterialPayment payment, string note)
     {
         bool confirmed = AreaObjects.Confirmed(ctx);
         var originals = w.Originals.ToDictionary(p => (ulong)p.Entity.Value);
-        var calls = new List<Func<BuildOptions, ObjectCall>>(w.Placing.Count + w.Edit!.PropsToRemove.Count);
-        foreach (var p in w.Placing)
+        var placing = new List<Func<BuildOptions, ObjectCall>>(w.Placing.Count);
+        // From the ground up: what carries an object stands before it.
+        foreach (var (p, at) in w.Placing.Select(p => (Object: p, At: ClipboardProps.Position(ctx, p))).OrderBy(p => p.At.Y))
         {
             var template = Props.Catalogue.ResolveObject(p.Template)!;
-            var at = ClipboardProps.Position(ctx, p);
             var turn = ClipboardProps.Rotation(p);
             var size = PropScales.ToPlace(p.Scale);
-            calls.Add(options => PlaceCopy(ctx, w, template, at, turn, options, size));
+            placing.Add(options => PlaceCopy(ctx, w, template, at, turn, options, size));
         }
         string goAhead = "";
-        foreach (var p in w.Edit.PropsToRemove)
+        var going = w.Edit!.PropsToRemove.Select(p => originals[p.SourceId]).ToArray();
+        var (order, withPrevious) = RemovalOrder.Of(going, going.Select(p => w.Attached.GetValueOrDefault(p.Entity)).ToArray());
+        var removing = new List<Func<BuildOptions, ObjectCall>>(going.Length);
+        foreach (var was in order.Select(i => going[i]))
         {
-            var entity = new EntityId(checked((uint)p.SourceId));
-            var was = originals.GetValueOrDefault(p.SourceId);
-            calls.Add(options =>
+            var entity = was.Entity;
+            removing.Add(options =>
             {
-                if (was is not null && (Props.Get(entity) != was || !confirmed && Props.ItemsInside(entity) is not 0))
+                if ((Props.Get(entity) != was || !confirmed && Props.ItemsInside(entity) is not 0))
                     return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.clipboard.object_changed"));
                 // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object; a
                 // cut or move goes whole, so that stops it.
@@ -488,7 +490,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 return ObjectCall.Fail(AreaObjects.KeptFailure(r, ctx.Language));
             });
         }
-        var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move", MovedBy = Moved(w) };
+        bool whole = w.Action is "cut" or "move";
+        var edit = new EditObjects(removing) { WithPrevious = withPrevious, After = placing, PutBackOnCancel = whole, AllOrNothing = whole, MovedBy = Moved(w) };
         string name = OperationText.Name(this, ctx.Language);
         var tracker = MaterialWriteTracker.For(payment, plan);
         JobOutcome result;
@@ -585,6 +588,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             // Items put in a container after the preview (or while the area was read) would be destroyed with it.
             if (!confirmed && Props.ItemsInside(p.Entity) is not 0) return ShaperLocale.In(ctx.Language, "ops.clipboard.container_changed");
             if (zones && Props.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied) return denied.TextFor(ctx);
+            w.Attached[p.Entity] = Props.AttachedTo(p.Entity);
         }
         return null;
     }
@@ -666,6 +670,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         public ClipboardEdit? Edit { get; set; }
         /// <summary>The objects of <see cref="Edit"/> this run places: those not standing there already.</summary>
         public IReadOnlyList<PropRecord> Placing { get; set; } = [];
+        /// <summary>What each object this run removes is attached to (<see cref="RemovalOrder"/>).</summary>
+        public Dictionary<EntityId, EntityId?> Attached { get; } = [];
         public KernelPlan? Plan { get; set; }
         /// <summary>perf-mod: a turn or mirror of <see cref="Clipboard"/>, done off the tick when the request runs.</summary>
         public Func<CellClipboard, CellClipboard>? Transform { get; init; }

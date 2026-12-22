@@ -416,6 +416,22 @@ internal sealed class PropsBackendFake : IPropWorld
         GuardedChests.Add(entity);
         return PendingGuard ?? Task.FromResult(!FailGuard);
     }
+    /// <summary>What an object is attached to (missing: to no object).</summary>
+    public readonly Dictionary<EntityId, EntityId> Attached = [];
+    public EntityId? AttachedTo(EntityId entity) => Attached.GetValueOrDefault(entity);
+    /// <summary>What the game does within 16 ticks: an object goes when the one it is attached to is gone. How many went.</summary>
+    public int DestroyLoose()
+    {
+        int went = 0;
+        for (bool more = true; more;)
+        {
+            var loose = Attached.Where(a => Live.ContainsKey(a.Key) && !Live.ContainsKey(a.Value)).Select(a => a.Key).ToArray();
+            foreach (var e in loose) Live.Remove(e);
+            went += loose.Length;
+            more = loose.Length > 0;
+        }
+        return went;
+    }
     public readonly Dictionary<EntityId, PlacedProp> Live = [];
     public readonly List<(WorldPosition Position, uint Item, Quaternion Rotation)> Placements = [];
     public readonly List<EntityId> Removed = [];

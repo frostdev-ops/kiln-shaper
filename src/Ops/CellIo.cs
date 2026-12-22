@@ -303,10 +303,10 @@ public static class CellIo
         /// <summary>Items done this tick.</summary>
         public int ThisTick => n;
 
-        /// <summary>Call before each item (tick thread).</summary>
-        public async ValueTask Step()
+        /// <summary>Call before each item (tick thread). <paramref name="withPrevious"/>: it shares the tick of the item before it.</summary>
+        public async ValueTask Step(bool withPrevious = false)
         {
-            if (n > 0 && (n >= perTick || watch.Elapsed.TotalMilliseconds >= budget))
+            if (!withPrevious && n > 0 && (n >= perTick || watch.Elapsed.TotalMilliseconds >= budget))
             {
                 await ctx.NextTick();
                 if (throwOnCancel) ctx.Cancel.ThrowIfCancellationRequested();
@@ -318,8 +318,9 @@ public static class CellIo
         }
     }
 
-    /// <summary>Writes a plan as one undo entry in the player's history, in one transaction: first the edit's object
-    /// calls (<paramref name="objects"/>: removals, placements, at most <see cref="ObjectsPerTick"/> a tick), then the cells
+    /// <summary>Writes a plan as one undo entry in the player's history, in one transaction: first the edit's removals
+    /// (<paramref name="objects"/>, at most <see cref="ObjectsPerTick"/> a tick), its placements last, so an object never stands
+    /// without the blocks under it, which the game would soon destroy it for. In between the cells
     /// with a compare-and-write (a cell someone changed since the read is left alone), written while the tick's time is
     /// left, progress to the player. s8-1218: on a world with prepared block writes (<see cref="IShaperWorld.PatchCells"/>)
     /// the cells go as one patch set filled off the tick, a few engine blocks a call (at least one block a tick); blocks
@@ -339,7 +340,7 @@ public static class CellIo
         Func<Task<KernelPlan?>>? more = null, IShaperEditGroup? transaction = null, Action<ChunkWrite>? onWritten = null)
     {
         var world = ctx.World;
-        int calls = objects?.Calls.Count ?? 0;
+        int calls = objects is null ? 0 : objects.Calls.Count + objects.After.Count;
         string label = text ?? ctx.Edit.Label;
         // s8-1218: Kiln 32.18's prepared block writes: the whole change goes into one patch set off the tick. Older worlds
         // write the plan chunk by chunk.
@@ -425,20 +426,19 @@ public static class CellIo
         int ticks = 0;
         try
         {
-            // Objects first, as on the job path (where they joined the job's transaction before any cell was written).
-            if (calls > 0)
+            async Task Objects(IReadOnlyList<Func<BuildOptions, ObjectCall>> some, IReadOnlyList<bool>? withPrevious)
             {
                 var pace = new Pacer(ctx, ObjectsPerTick(ctx), throwOnCancel: false);
-                for (int i = 0; i < calls && !Stopped(); i++)
+                for (int i = 0; i < some.Count && !Stopped(); i++)
                 {
-                    await pace.Step();
+                    await pace.Step(withPrevious?[i] == true);
                     if (Stopped()) break;
                     if (pace.ThisTick == 1 && ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
                     ObjectCall r = default;
                     bool failedConfirmed = false;
                     try
                     {
-                        r = objects!.Calls[i](group.Options);
+                        r = some[i](group.Options);
                         if (r.Confirmation is { } check)
                         {
                             bool delayed = !check.IsCompleted;
@@ -473,6 +473,10 @@ public static class CellIo
                     else objects!.Skipped++;
                 }
                 objectsDone = objects!.Done + objects.Skipped >= calls;
+            }
+            if (objects is { Calls.Count: > 0 })
+            {
+                await Objects(objects.Calls, objects.WithPrevious);
                 // The cells start on a tick of their own.
                 if (objects.Failure is null && !Stopped() && (chunks.Count > 0 || set is not null)) await ctx.NextTick();
             }
@@ -609,6 +613,11 @@ public static class CellIo
                     await Cells(part, partSet, partGroups, partChunks);
                 }
             }
+            if (objects is { After.Count: > 0, Failure: null } && !notLoaded && !Stopped())
+            {
+                if (chunks.Count > 0 || set is not null) await ctx.NextTick();
+                await Objects(objects.After, null);
+            }
         }
         // A cancel while a later part is prepared off the tick: the canceled ending below, like any other cancel.
         catch (OperationCanceledException) when (ctx.Cancel.IsCancellationRequested) { }
@@ -744,8 +753,14 @@ public readonly record struct ObjectCall(bool Done, string? Failure = null)
 /// undo entry), paced like them (<see cref="CellIo.WriteAsync"/>). Tick thread: each call gets the transaction's options.</summary>
 public sealed class EditObjects(IReadOnlyList<Func<BuildOptions, ObjectCall>> calls)
 {
-    /// <summary>The calls, in order.</summary>
+    /// <summary>The calls before the cells, in order: what goes, while the blocks it stands on are still there.</summary>
     public IReadOnlyList<Func<BuildOptions, ObjectCall>> Calls { get; } = calls;
+
+    /// <summary>For each of <see cref="Calls"/> whether it shares the tick of the one before it (null: none has to).</summary>
+    public IReadOnlyList<bool>? WithPrevious { get; init; }
+
+    /// <summary>The calls after the cells, in order: what comes, once the blocks it stands on are there.</summary>
+    public IReadOnlyList<Func<BuildOptions, ObjectCall>> After { get; init; } = [];
 
     /// <summary>Calls that did their change.</summary>
     public int Done { get; internal set; }
@@ -759,7 +774,7 @@ public sealed class EditObjects(IReadOnlyList<Func<BuildOptions, ObjectCall>> ca
     /// <summary>After a failure (or a cancel with <see cref="PutBackOnCancel"/>): everything the edit did is back.</summary>
     public bool PutBack { get; internal set; }
 
-    /// <summary>A cancel before every call is made puts back what the edit did (a move half done would leave copies),
+    /// <summary>A cancel before every call is made puts back what the edit did (a move half done would leave objects gone),
     /// instead of keeping it.</summary>
     public bool PutBackOnCancel { get; init; }
 

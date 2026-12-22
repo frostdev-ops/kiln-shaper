@@ -165,6 +165,54 @@ public sealed class PerfModObjectsTests
         Assert.Equal(Voxel.Of(5).Raw, world.Cells[new(1, 4, 0)].Raw);
     }
 
+    /// <summary>Tables with a candle on each, the tables first.</summary>
+    private void Tables(int count)
+    {
+        for (uint i = 1; i <= count; i++)
+        {
+            var at = new WorldPosition(.25 + i % 4 * .5, .25, .25);
+            props.Inner.Live[new(i)] = PropsClearTests.Object(i, PropsClearTests.Tree, at);
+            props.Inner.Live[new(1000 + i)] = PropsClearTests.Object(1000 + i, PropsClearTests.Tree, at);
+            props.Inner.Attached[new(1000 + i)] = new(i);
+        }
+    }
+
+    [Theory]
+    [InlineData("set", "air")]
+    [InlineData("cut", null)]
+    [InlineData("move", "4 up")]
+    public async Task What_is_attached_to_an_object_goes_before_it(string op, string? args)
+    {
+        settings.EditObjectsPerTick = 1;
+        await Select(0, 0, 0, 3, 0, 0);
+        world.Cells[new(0, 0, 0)] = Voxel.Of(5);
+        Tables(20);
+        int lost = 0;
+        onTick = () => lost += props.Inner.DestroyLoose();
+        var result = await Run(op, args?.Split(' ') ?? []);
+        onTick = null;
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(0, lost);
+        Assert.Equal(40, props.Inner.Removed.Count);
+    }
+
+    [Fact]
+    public async Task A_paste_puts_its_blocks_first_and_then_its_objects_from_the_ground_up()
+    {
+        settings.EditObjectsPerTick = 1;
+        await Select(0, 0, 0, 3, 3, 0);
+        world.Cells[new(1, 0, 0)] = Voxel.Of(5);
+        props.Inner.Live[new(1)] = PropsClearTests.Object(1, PropsClearTests.Tree, new(.25, 1.25, .25));
+        props.Inner.Live[new(2)] = PropsClearTests.Object(2, PropsClearTests.Tree, new(.75, .25, .25));
+        Assert.True((await Run("copy")).Ok);
+        int blocks = -1;
+        props.Inner.Changing = () => { if (blocks < 0) blocks = world.Cells.GetValueOrDefault(new(1, 8, 0)).Raw; };
+        var paste = await Run("paste", "at=0,8,0");
+        Assert.True(paste.Ok, paste.Text);
+        Assert.Equal(Voxel.Of(5).Raw, blocks);
+        Assert.Equal(new[] { 4.25, 5.25 }, props.Inner.Placements.Select(p => p.Position.Y));
+    }
+
     [Fact]
     public async Task Canceling_a_move_while_its_objects_go_puts_it_all_back()
     {
@@ -195,17 +243,19 @@ public sealed class PerfModObjectsTests
     }
 
     [Fact]
-    public async Task A_paste_canceled_after_its_objects_and_before_its_cells_says_what_it_placed()
+    public async Task A_paste_canceled_while_its_objects_go_keeps_what_stands_and_says_so()
     {
+        settings.EditObjectsPerTick = 1;
         await Select(0, 0, 0, 3, 0, 0);
         world.Cells[new(1, 0, 0)] = Voxel.Of(5);
         Trees(3);
         Assert.True((await Run("copy")).Ok);
-        onTick = () => { if (props.Inner.PlacedTemplates.Count == 3) { onTick = null; Assert.True(pipe.Cancel(Player, 0)); } };
+        onTick = () => { if (props.Inner.PlacedTemplates.Count == 2) { onTick = null; Assert.True(pipe.Cancel(Player, 0)); } };
         var paste = await Run("paste", "at=0,4,0");
         Assert.True(paste.Ok, paste.Text);
         Assert.StartsWith("Stopped partway", paste.Text);
-        Assert.Contains("3 objects", paste.Text);
+        Assert.Contains("2 objects", paste.Text);
+        Assert.Equal(Voxel.Of(5).Raw, world.Cells[new(1, 4, 0)].Raw);
         Assert.Empty(world.UndoneEntries);
     }
 
@@ -231,6 +281,7 @@ public sealed class PerfModObjectsTests
             OnRemove?.Invoke(Removals.Count);
             return Inner.Remove(entity, options);
         }
+        public EntityId? AttachedTo(EntityId entity) => Inner.AttachedTo(entity);
         public int? ItemsInside(EntityId entity)
         {
             Reads.Add((entity, tick()));

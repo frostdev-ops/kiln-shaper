@@ -286,6 +286,15 @@ public sealed class PropWorldKilnTests
     }
 
     [Fact]
+    public void An_object_whose_attachment_cannot_be_read_is_unknown_not_an_error()
+    {
+        var kiln = new FakeKiln { Attached = e => e == new EntityId(1) ? new(7) : throw new ArgumentException("unknown component type") };
+        var world = new KilnPropWorld(() => [], kiln);
+        Assert.Equal(new EntityId(7), world.AttachedTo(new(1)));
+        Assert.Null(world.AttachedTo(new(2)));
+    }
+
+    [Fact]
     public void Every_operation_of_a_server_shares_one_object_list()
     {
         var services = new ShaperServices(new FakeWorld(), new FakeGuard(), new FakeLocator(), () => new ShaperServerSettings(), new OperationRegistry());
@@ -356,6 +365,8 @@ public sealed class PropWorldKilnTests
             if (Answer == PropRemoveRefusal.None && Live.Count > 1) Live.Remove(entity);
             return Answer;
         }
+        public Func<EntityId, EntityId> Attached = _ => EntityId.None;
+        public EntityId AttachedTo(EntityId entity) => Attached(entity);
         public bool ItemsAvailable { get; set; } = true;
         public InventoryContents? Contents(EntityId entity) => Inventory;
         public bool LootChestsAvailable => true;

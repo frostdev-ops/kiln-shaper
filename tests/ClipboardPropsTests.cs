@@ -385,13 +385,12 @@ public sealed class ClipboardPropsTests
         await f.Select(0, 0, 0, 1, 1, 1);
         props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25));
         props.Live[new(32)] = PropsFixture.Chair(new(32), new(.75, .25, .25));
-        Assert.True((await f.Run("copy")).Ok);
         f.World.UndoEntryCompletes = putBack;
-        f.Services.Registry.Register(new PasteOperation(new CancelingPlace(props, () => f.Pipe.StateOf(ClipboardFixture.Player).Job?.Cancel.Cancel())));
-        var result = await f.Run("paste", "at=8,0,0");
+        f.Services.Registry.Register(new MoveOperation(new CancelingPlace(props, () => f.Pipe.StateOf(ClipboardFixture.Player).Job?.Cancel.Cancel())));
+        var result = await f.Run("move", "8", "up");
         Assert.False(result.Ok);
         Assert.Equal(words, result.Text);
-        Assert.Single(f.World.UndoneEntries); // the objects already in were taken back through the edit's own entry
+        Assert.Single(f.World.UndoneEntries); // what it changed was taken back through the edit's own entry
         Assert.Empty(f.World.Written);
     }
 

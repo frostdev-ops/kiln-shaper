@@ -10,8 +10,9 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>PERF-6: the Props tab's move, turn, copy and remove change a few objects a tick in one undo step, look at each
-/// object again right before changing it, and leave every object exactly once however the edit ends.</summary>
+/// <summary>PERF-6: the Props tab's remove takes a few objects a tick, what is attached to another before that one; move, turn and
+/// copy change all in one tick. Each is one undo step, looks at each object again right before changing it, and leaves every
+/// object exactly once however it ends.</summary>
 public sealed class PropsPacingTests
 {
     private static readonly CuboidSelection Everything = new(new(0, 0, 0, 4096, 32, 16));
@@ -46,7 +47,7 @@ public sealed class PropsPacingTests
     [InlineData("prop-rotate")]
     [InlineData("prop-duplicate")]
     [InlineData("prop-delete")]
-    public async Task Two_hundred_objects_take_several_ticks_and_one_undo_step(string id)
+    public async Task Two_hundred_objects_go_over_several_ticks_or_move_in_one_and_are_one_undo_step(string id)
     {
         Hall(200);
         PropEditOperation op = id switch { "prop-move" => new MovePropsOperation(f.Props), "prop-rotate" => new RotatePropsOperation(f.Props),
@@ -55,9 +56,12 @@ public sealed class PropsPacingTests
         f.Props.Changing = () => perTick[ticks] = perTick.GetValueOrDefault(ticks) + 1;
         var result = await Run(op, new ShaperArgs().Set("dz", 40).Set("yaw", 15));
         Assert.True(result.Ok, result.Text);
-        Assert.Equal(3, ticks); // 64, 64, 64 and 8 objects: four ticks, so three waits
-        int each = id is "prop-move" or "prop-rotate" ? 2 : 1; // a move places and removes
-        Assert.All(perTick, t => Assert.True(t.Value <= 64 * each, $"{t.Value} calls in tick {t.Key}"));
+        if (id == "prop-delete")
+        {
+            Assert.Equal(3, ticks); // 64, 64, 64 and 8 objects: four ticks, so three waits
+            Assert.All(perTick, t => Assert.True(t.Value <= 64, $"{t.Value} calls in tick {t.Key}"));
+        }
+        else Assert.Equal(id == "prop-duplicate" ? 200 : 400, Assert.Single(perTick).Value); // a move places and removes
         Assert.Equal(1, f.World.Groups);
         Assert.Equal(id == "prop-delete" ? 0 : id == "prop-duplicate" ? 400 : 200, f.Props.Live.Count);
     }
@@ -65,16 +69,15 @@ public sealed class PropsPacingTests
     [Fact]
     public async Task An_object_that_changes_while_the_edit_runs_stays_and_is_named()
     {
-        var hall = Hall(200);
-        var late = hall[^1];
-        onTick = _ => { if (f.Props.Placements.Count > 0) f.Props.Live[late.Entity] = late with { Position = new(late.Position.X, 9, 3) }; };
+        var late = Hall(300)[0]; // checked in the first tick, moved in the second
+        onTick = _ => f.Props.Live[late.Entity] = late with { Position = new(late.Position.X, 9, 3) };
         var result = await Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
         Assert.True(result.Ok, result.Text);
-        Assert.Equal(200, f.Props.Live.Count);
+        Assert.Equal(300, f.Props.Live.Count);
         Assert.Equal(9, f.Props.Live[late.Entity].Position.Y);
-        Assert.Equal(199, f.Props.Placements.Count);
+        Assert.Equal(299, f.Props.Placements.Count);
         Assert.Contains("1 object changed in the meantime and stayed where it is.", result.Text);
-        Assert.Contains("199 props", result.Text);
+        Assert.Contains("299 props", result.Text);
     }
 
     [Theory]
@@ -82,24 +85,23 @@ public sealed class PropsPacingTests
     [InlineData(null)]
     public async Task A_chest_filled_while_the_edit_runs_is_not_copied_or_removed(int? items)
     {
-        var hall = Hall(200);
-        var chest = hall[^1];
-        onTick = _ => { if (f.Props.Placements.Count > 0) f.Props.ItemsIn[chest.Entity] = items; };
+        var chest = Hall(300)[0];
+        onTick = _ => f.Props.ItemsIn[chest.Entity] = items;
         var result = await Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
         Assert.True(result.Ok, result.Text);
         Assert.True(f.Props.Live.ContainsKey(chest.Entity));
-        Assert.Equal(199, f.Props.Placements.Count);
+        Assert.Equal(299, f.Props.Placements.Count);
         Assert.Contains(items is null ? "can't check it for items" : "1 container with items stayed where it is", result.Text);
     }
 
     [Fact]
     public async Task Settings_added_while_the_edit_runs_keep_the_object_where_it_is()
     {
-        var hall = Hall(200);
-        onTick = _ => { if (f.Props.Placements.Count > 0) f.Props.IdentityStates[hall[^1].Entity] = (int)PropIdentityState.LootChest; };
+        var hall = Hall(300);
+        onTick = _ => f.Props.IdentityStates[hall[0].Entity] = (int)PropIdentityState.LootChest;
         var result = await Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
         Assert.True(result.Ok, result.Text);
-        Assert.True(f.Props.Live.ContainsKey(hall[^1].Entity));
+        Assert.True(f.Props.Live.ContainsKey(hall[0].Entity));
         Assert.Contains("1 object changed in the meantime and stayed where it is.", result.Text);
     }
 
@@ -136,19 +138,88 @@ public sealed class PropsPacingTests
     }
 
     [Fact]
-    public async Task Canceling_partway_keeps_every_object_once_and_one_undo_step()
+    public async Task Canceling_a_removal_partway_keeps_the_rest_and_one_undo_step()
     {
-        var hall = Hall(200);
-        onTick = _ => { if (f.Props.Placements.Count >= 64) cancel.Cancel(); };
-        var result = await Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
+        Hall(200);
+        onTick = _ => { if (f.Props.Removed.Count >= 64) cancel.Cancel(); };
+        var result = await Run(new DeletePropsOperation(f.Props), new ShaperArgs());
         Assert.False(result.Ok);
         Assert.Equal(42, result.JournalId);
         Assert.Equal(1, f.World.Groups);
-        Assert.Equal(200, f.Props.Live.Count);
         Assert.InRange(f.Props.Removed.Count, 64, 199);
-        // Each chair stands either in its old place or in its new one, never in both and never in neither.
-        Assert.Equal(hall.Select(p => p.Position.X), f.Props.Live.Values.Select(p => p.Position.X).Order());
+        Assert.Equal(200, f.Props.Live.Count + f.Props.Removed.Count);
         Assert.Contains("Undo", result.Text);
+    }
+
+    /// <summary>A table on the floor for each candle on it, all tables listed first, as an area query can give them.</summary>
+    private void Tables(int count)
+    {
+        for (uint i = 1; i <= count; i++) f.Props.Live[new(1000 + i)] = PropsFixture.Chair(new(1000 + i), new(i, 2, 3));
+        for (uint i = 1; i <= count; i++)
+        {
+            f.Props.Live[new(2000 + i)] = PropsFixture.Chair(new(2000 + i), new(i, 3, 3));
+            f.Props.Attached[new(2000 + i)] = new(1000 + i);
+        }
+    }
+
+    [Fact]
+    public async Task What_stands_on_a_removed_object_is_removed_with_it_and_remembered()
+    {
+        Tables(150);
+        int lost = 0;
+        onTick = _ => lost += f.Props.DestroyLoose();
+        var result = await Run(new DeletePropsOperation(f.Props), new ShaperArgs());
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(5, ticks); // checked in two, removed in five: still a few a tick
+        Assert.Equal(0, lost);
+        Assert.Equal(300, f.Props.Removed.Count);
+        Assert.DoesNotContain("in the meantime", result.Text);
+    }
+
+    [Fact]
+    public async Task A_move_of_tables_and_what_is_on_them_loses_nothing()
+    {
+        Tables(150);
+        onTick = _ => f.Props.DestroyLoose();
+        var result = await Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(0, f.Props.DestroyLoose());
+        Assert.Equal(300, f.Props.Live.Values.Count(p => p.Position.Z == 43));
+    }
+
+    [Fact]
+    public async Task Copies_of_loot_chests_wait_together_before_anything_else_changes()
+    {
+        f.Props.Catalogue = new([PropsCatalogueTests.Chair with { Name = "LootChest_Test" }], () => []);
+        for (uint i = 1; i <= 3; i++) f.Props.Live[new(i)] = PropsFixture.Chair(new(i), new(i, 2, 3)) with { TemplateName = "LootChest_Test" };
+        var guard = new TaskCompletionSource<bool>();
+        f.Props.PendingGuard = guard.Task;
+        var running = Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
+        Assert.Equal(3, f.Props.Placements.Count);
+        Assert.Empty(f.Props.Removed);
+        guard.SetResult(true);
+        var result = await running;
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(3, f.Props.Live.Values.Count(p => p.Position.Z == 43));
+        Assert.Equal(3, f.Props.Live.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Loot_chest_copies_go_again_when_they_cannot_be_kept_empty_or_the_player_cancels(bool cancels)
+    {
+        f.Props.Catalogue = new([PropsCatalogueTests.Chair with { Name = "LootChest_Test" }], () => []);
+        for (uint i = 1; i <= 3; i++) f.Props.Live[new(i)] = PropsFixture.Chair(new(i), new(i, 2, 3)) with { TemplateName = "LootChest_Test" };
+        var guard = new TaskCompletionSource<bool>();
+        f.Props.PendingGuard = guard.Task;
+        var running = Run(new MovePropsOperation(f.Props), new ShaperArgs().Set("dz", 40));
+        if (cancels) cancel.Cancel();
+        guard.SetResult(cancels);
+        var result = await running;
+        Assert.False(result.Ok);
+        Assert.Equal(new uint[] { 1, 2, 3 }, f.Props.Live.Keys.Select(e => e.Value).Order());
+        Assert.DoesNotContain("Undo", result.Text);
     }
 
     [Fact]

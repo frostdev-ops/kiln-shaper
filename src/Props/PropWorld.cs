@@ -52,6 +52,10 @@ public interface IPropWorld
     /// when that can't be read. Removing an object takes what is in it too; Kiln 32.18's undo brings the items back.</summary>
     int? ItemsInside(EntityId entity) => null;
 
+    /// <summary>The object this one is attached to (a candle: its table), None when it stands on blocks or the ground, null
+    /// when that can't be read. The game destroys it soon after that object is gone (<see cref="Operations.RemovalOrder"/>).</summary>
+    EntityId? AttachedTo(EntityId entity) => null;
+
     /// <summary>SEC-4: the edit removed <paramref name="before"/> and <paramref name="copy"/> stands for it now, so an undo that
     /// can't take the copy away again must not bring the original's item back.</summary>
     void Moved(PlacedProp before, PlacedProp copy) { }
@@ -94,6 +98,8 @@ internal interface IPropKiln
     PropRemoveRefusal Remove(EntityId entity, BuildOptions options);
     bool ItemsAvailable { get; }
     InventoryContents? Contents(EntityId entity);
+    /// <summary>What the game has attached the object to; None: to no object, or it never attaches.</summary>
+    EntityId AttachedTo(EntityId entity);
     bool LootChestsAvailable { get; }
     bool HasLootPolicy(EntityId entity);
     bool HasAltarClass(EntityId entity);
@@ -141,6 +147,8 @@ internal sealed class PropKiln : IPropKiln
     public bool ItemsAvailable => Kiln.Items.Available;
     [RequiresCapability("kiln.items")]
     public InventoryContents? Contents(EntityId entity) => Kiln.Items.Read(entity);
+    public EntityId AttachedTo(EntityId entity) =>
+        Reflected.Component(entity, "keen::ecs::DynamicAttachToSurface") is { } held ? new(held.Get<uint>("attachmentContainerId")) : EntityId.None;
     public bool LootChestsAvailable => LootChests.Available;
     [RequiresCapability("world.loot_chests")]
     public bool HasLootPolicy(EntityId entity) => LootChests.Get(entity) is not null;
@@ -254,6 +262,12 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
             // A world transition can take away this optional warning after the capability check.
             return [];
         }
+    }
+    public EntityId? AttachedTo(EntityId entity)
+    {
+        // A game build without this component, or an object that went a moment ago.
+        try { return kiln.AttachedTo(entity); }
+        catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException or InvalidCastException) { return null; }
     }
     public int? ItemsInside(EntityId entity)
     {

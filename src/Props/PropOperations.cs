@@ -145,7 +145,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
         context.State.Extra.Remove("props.preview");
         // Revalidate catalog exclusions and identities after planning; never silently edit a changed/reused entity.
         // prop-hands: a hands-on put-down never takes confirm: a fresh put-down only ever moves an empty object.
-        // PERF-6: paced as an area edit's objects are (CellIo.Pacer), so a furnished hall never takes the server's whole tick.
+        // PERF-6: checked at the pace of an area edit's objects (CellIo.Pacer).
+        bool removes = Id == "prop-delete";
+        var attached = new List<EntityId?>(removes ? plan.Changes.Length : 0);
         bool confirmed = plan.Held is null && AreaObjects.Confirmed(context);
         var look = new CellIo.Pacer(context, 4 * CellIo.ObjectsPerTick(context));
         foreach (var change in plan.Changes)
@@ -161,18 +163,27 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(language, "props.refusals.container_changed"));
             if (Denied(context, change) is { } denied)
                 return denied;
+            if (removes) attached.Add(Props.AttachedTo(change.Before!.Entity));
         }
         using var group = context.World.BeginGroup(context.Edit);
         int changed = 0, holds = 0, unreadable = 0, stayed = 0;
         var stand = new List<WorldPosition>(); // where this edit's own objects stand now
         var became = new Dictionary<EntityId, PlacedProp?>(); // UXB-11: the player's chosen props follow the edit
         EntityId lastPlaced = EntityId.None;
-        // A cancel ends the wait; the loop then says what was done, with its undo step.
+        // A copy of a world's loot chest is told to stay empty, which can take a tick, so those copies come first.
+        var early = new Dictionary<int, (EntityId Placed, PlacedProp? Copy)>();
+        bool waited = false;
+        if (await LootCopies() is { } stopped) return FinishFailure(stopped);
+        // The game soon destroys an object when the one it is attached to goes (RemovalOrder). Removals go over ticks, what is
+        // attached first. A move or turn changes everything in one tick: its copies can attach to originals that are still to go.
+        var (order, withPrevious) = removes ? RemovalOrder.Of(plan.Changes.Select(c => c.Before!).ToArray(), attached) : ([.. Enumerable.Range(0, plan.Changes.Length)], []);
         var pace = new CellIo.Pacer(context, CellIo.ObjectsPerTick(context), throwOnCancel: false);
-        foreach (var change in plan.Changes)
+        for (int step = 0; step < order.Length; step++)
         {
-            await pace.Step();
-            // Checking a pasted chest can span a tick. Honour a cancellation before touching another object.
+            int at = order[step];
+            var change = plan.Changes[at];
+            if (removes) await pace.Step(withPrevious[step]);
+            // A cancel ends the wait: this says what was done, with its undo step.
             if (context.Cancel.IsCancellationRequested) return FinishFailure(ShaperLocale.In(language, "ops.kernel.canceled"));
             // The checks above may be ticks old by now: each object is looked at again right before it changes, and one that
             // someone moved, filled or set up since stays as it is.
@@ -181,12 +192,14 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                 if (Props.Get(seen.Entity) != seen || change.Remove && IdentityReason(seen, language) is not null)
                 {
                     if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                    if (!DropEarly(at)) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
                     stayed++;
                     continue;
                 }
                 if (change.Remove && !confirmed && Props.ItemsInside(seen.Entity) is var inside && inside is not 0)
                 {
                     if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                    if (!DropEarly(at)) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
                     if (inside is null) unreadable++;
                     else holds++;
                     continue;
@@ -194,7 +207,6 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             }
             EntityId placed = EntityId.None;
             PlacedProp? copy = null;
-            bool waited = false;
             try
             {
                 if (change.InPlace && change.Before is { } moving)
@@ -207,37 +219,15 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
                     changed++;
                     continue;
                 }
-                if (change.Template is { } template)
+                if (early.Remove(at, out var first)) (placed, copy) = first;
+                else if (change.Template is { } template)
                 {
                     placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
                     if (placed == EntityId.None) return FinishFailure(ShaperLocale.In(language, "props.failed.place"));
                     copy = Props.Get(placed);
-                    if (PastedChestLoot.Applies(template.Name, context.Services?.Settings.AllowPastedChestLoot == true))
-                    {
-                        var guard = Props.SuppressRandomLoot(placed);
-                        waited = !guard.IsCompleted;
-                        if (!await guard)
-                        {
-                            // Once the tick has advanced, protect both a replaced object and a newly filled inventory.
-                            if (!Withdraw(placed, copy, waited)) changed++;
-                            return FinishFailure(ShaperLocale.In(language, "props.failed.empty_copy"));
-                        }
-                    }
                 }
                 if (change.Remove && change.Before is { } old)
                 {
-                    // The original may have been moved or taken while its copy was checked: then the copy goes, not the original.
-                    if (waited && Props.Get(old.Entity) != old)
-                    {
-                        if (!Withdraw(placed, copy, waited))
-                        {
-                            changed++;
-                            return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
-                        }
-                        if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
-                        stayed++;
-                        continue;
-                    }
                     // s8-1218: without confirm (a hands put-down never has it), Kiln 32.18 checks for items right at the
                     // removal and keeps a filled object. Its copy goes again (a plain removal: a copy placed this tick has no
                     // inventory set up yet, so the check would keep it too).
@@ -300,8 +290,44 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation, IS
             return data;
         }
 
+        // Places the copies that have to be told to stay empty and waits for all of them; the words when that fails.
+        async Task<string?> LootCopies()
+        {
+            if (removes) return null;
+            bool allowed = context.Services?.Settings.AllowPastedChestLoot == true;
+            var told = new List<Task<bool>>();
+            try
+            {
+                for (int i = 0; i < plan.Changes.Length; i++)
+                {
+                    var change = plan.Changes[i];
+                    if (change.InPlace || change.Template is not { } template || !PastedChestLoot.Applies(template.Name, allowed)) continue;
+                    var chest = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
+                    if (chest == EntityId.None) return ShaperLocale.In(language, "props.failed.place");
+                    early[i] = (chest, Props.Get(chest));
+                    told.Add(Props.SuppressRandomLoot(chest));
+                }
+            }
+            catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+            {
+                context.Services?.Log($"Shaper {Id} stopped at a loot chest: {e.Message}");
+                return ShaperLocale.In(language, "props.failed.place");
+            }
+            waited = told.Any(t => !t.IsCompleted);
+            return (await Task.WhenAll(told)).All(ok => ok) ? null : ShaperLocale.In(language, "props.failed.empty_copy");
+        }
+
+        // Takes the copy made early for a change away again (none: fine); false when it's still there.
+        bool DropEarly(int at)
+        {
+            if (!early.Remove(at, out var chest) || Withdraw(chest.Placed, chest.Copy, waited)) return true;
+            changed++;
+            return false;
+        }
+
         OperationOutcome FinishFailure(string text)
         {
+            foreach (int at in early.Keys.ToArray()) DropEarly(at);
             long journal = group.Commit();
             PropSelection.Follow(context.State, became);
             return new OperationOutcome(false, RefusalCode.WorldRefused,
