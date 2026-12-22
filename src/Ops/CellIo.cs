@@ -5,6 +5,7 @@ using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Share;
 
 namespace KilnShaper.Ops;
 
@@ -365,8 +366,11 @@ public static class CellIo
         List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(Told(plan), set, cancel, moved));
         var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(Told(plan), cancel, moved)) : [];
         long total = plan.Count + calls, done = 0, changed = 0, refused = 0;
+        // Kiln keeps the blocks it writes whole for the undo.
+        static long KeptOf(KernelPlan part, IShaperPatchSet? blocks) => blocks is null ? part.Count : (long)blocks.Blocks * blocks.BlockEdge * blocks.BlockEdge * blocks.BlockEdge;
+        long kept = 0;
         string stop = "";
-        bool notLoaded = false;
+        bool notLoaded = false, full = false;
         var group = transaction is null ? BrushStrokeHistory.Begin(ctx) : new BorrowedGroup(transaction);
         bool closed = false, objectsDone = calls == 0, unwithdrawnFailure = false;
         long journal = 0;
@@ -606,9 +610,10 @@ public static class CellIo
                 }
             }
             await Cells(plan, set, groups, chunks);
+            kept += KeptOf(plan, set);
             // s8-1218: a change in parts: each next part is read and planned (on and off the tick, by the caller) only when the
             // one before is written, so memory holds one part at a time; each part compares with what it read itself.
-            while (more is not null && objects?.Failure is null && !notLoaded && !Stopped())
+            while (more is not null && objects?.Failure is null && !notLoaded && !full && !Stopped())
             {
                 var part = await more();
                 if (part is null) break;
@@ -620,10 +625,20 @@ public static class CellIo
                     var partGroups = partSet is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(Told(part), partSet, cancel));
                     var partChunks = partSet is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(Told(part), cancel)) : [];
                     if (Stopped()) break;
+                    // Stop while everything can still be undone: a ball of 55 million cells took all the memory there was, and then
+                    // its undo had none (lab, 12-22).
+                    if (changed > 0 && !RoomToGoOn(ctx, kept, KeptOf(part, partSet)))
+                    {
+                        full = true;
+                        stop = KernelOperation.UndoWorks(ctx) ? ShaperLocale.In(ctx.Language, "ops.cells.no_memory_undo") : ShaperLocale.In(ctx.Language, "ops.cells.no_memory_partway");
+                        ctx.Services?.Log($"Kiln Shaper: {label} from {ctx.Caller.Name} stopped at {changed:N0} cells: more wouldn't fit in the memory Kiln gives its mods.");
+                        break;
+                    }
                     await Cells(part, partSet, partGroups, partChunks);
+                    kept += KeptOf(part, partSet);
                 }
             }
-            if (objects is { After.Count: > 0, Failure: null } && !notLoaded && !Stopped())
+            if (objects is { After.Count: > 0, Failure: null } && !notLoaded && !full && !Stopped())
             {
                 // On a tick of their own, too.
                 if (objects.Calls.Count > 0 || chunks.Count > 0 || set is not null) await ctx.NextTick();
@@ -653,8 +668,11 @@ public static class CellIo
             ctx.Services?.Log($"Kiln Shaper: {label} broke off while it was written ({error}).");
             if (!canceled)
             {
-                stop = temporaryFull ? ShaperLocale.In(ctx.Language, "ops.cells.temporary_full_partway") : ShaperLocale.In(ctx.Language, "ops.cells.broke_off_partway");
-                string whole = temporaryFull ? ShaperLocale.In(ctx.Language, "ops.cells.temporary_full") : ShaperLocale.In(ctx.Language, "ops.cells.broke_off");
+                bool noMemory = error is OutOfMemoryException;
+                stop = temporaryFull ? ShaperLocale.In(ctx.Language, "ops.cells.temporary_full_partway")
+                    : noMemory ? ShaperLocale.In(ctx.Language, "ops.cells.no_memory_partway") : ShaperLocale.In(ctx.Language, "ops.cells.broke_off_partway");
+                string whole = temporaryFull ? ShaperLocale.In(ctx.Language, "ops.cells.temporary_full")
+                    : noMemory ? ShaperLocale.In(ctx.Language, "ops.cells.no_memory") : ShaperLocale.In(ctx.Language, "ops.cells.broke_off");
                 if (objects is { AllOrNothing: true }) objects.Failure ??= whole;
                 else if (changed == 0 && objects is not { Done: > 0 }) stop = journal == 0 ? whole : whole + " " + KernelOperation.PutBackWords(ctx, false);
             }
@@ -688,7 +706,7 @@ public static class CellIo
             return new JobOutcome(false, false, objects.PutBack, journal, objects.PutBack ? 0 : Standing(undo), failure);
         }
         ctx.Progress(ShaperJobState.Done, done, total, label);
-        bool complete = !canceled && !notLoaded && broke is null;
+        bool complete = !canceled && !notLoaded && !full && broke is null;
         long did = changed + (objects?.Done ?? 0);
         if (!complete && did == 0)
             return new JobOutcome(false, canceled, journal == 0, journal, 0, notLoaded ? ShaperLocale.In(ctx.Language, "ops.cells.unloaded_nothing_changed") : stop) { Partial = true };
@@ -704,6 +722,15 @@ public static class CellIo
         return new JobOutcome(complete, canceled, false, journal, changed, stop, NotUndoable: !complete && !KernelOperation.UndoWorks(ctx))
             { Partial = !complete, RefusedSome = refusedSome };
     }
+
+    /// <summary>What Kiln keeps of a cell it changed, in bytes: the cell before and after, and the upkeep of its block. An undo keeps as
+    /// much again, for the redo, while it still has the first.</summary>
+    internal const int UndoBytes = 5;
+
+    // Whether an edit that wrote these cells can write the next part and still be undone. Without an undo Kiln keeps the first of the two
+    // all the same until the edit is done.
+    private static bool RoomToGoOn(OperationContext ctx, long kept, long next) =>
+        BlueprintMemory.HasRoomForMore(KernelOperation.UndoWorks(ctx) ? (kept + 2 * next) * UndoBytes : next * UndoBytes);
 
     /// <summary>s8-1218: engine blocks in one 32-cell game chunk (64 for 8-cell blocks): what
     /// <see cref="ShaperServerSettings.EditChunksPerTick"/> means on the patch path.</summary>

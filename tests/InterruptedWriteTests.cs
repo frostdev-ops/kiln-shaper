@@ -151,6 +151,73 @@ public class InterruptedWriteTests
         Assert.Equal(Paid, bag.Stones + Count(Stone));
     }
 
+    // ---- the memory runs out ----
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_change_that_would_get_too_big_to_undo_stops_before_that_and_can_be_undone(bool patches)
+    {
+        // Lab, 12-22: a ball of 55 million cells took all the memory there was; its undo then had none, and other mods failed too.
+        world.PatchCells = patches;
+        settings.EditPartCells = 32_768; // a big part first, then three small ones
+        await Select(0, 0, 0, 39, 19, 44);
+        Share.BlueprintMemory.Allowed.Value = 100_000;
+        var r = await Run("set", "pattern=128");
+        Assert.InRange(Count(Stone), 20_000, 33_000);
+        Assert.Equal(Count(Stone), r.CellsChanged);
+        Assert.Equal($"Stopped partway (the server doesn't have the memory to undo more than this): {Count(Stone):N0} cells changed. Undo takes them back.", r.Text);
+        Assert.Contains(log, l => l.Contains($"stopped at {Count(Stone):N0} cells"));
+        Assert.True((await Run("undo")).Ok);
+        Assert.Equal(0, Count(Stone));
+
+        Share.BlueprintMemory.Allowed.Value = 400_000;
+        Assert.True((await Run("set", "pattern=128")).Ok);
+        Assert.Equal(36_000, Count(Stone));
+    }
+
+    [Fact]
+    public async Task With_undo_off_only_the_next_part_has_to_fit()
+    {
+        settings.HistoryEntries = 0;
+        world.PatchCells = true;
+        settings.EditPartCells = 32_768;
+        await Select(0, 0, 0, 39, 19, 44);
+        Share.BlueprintMemory.Allowed.Value = 100_000;
+        Assert.True((await Run("set", "confirm", "pattern=128")).Ok);
+        Assert.Equal(36_000, Count(Stone));
+        Share.BlueprintMemory.Allowed.Value = 1_000;
+        var r = await Run("set", "confirm", "pattern=5");
+        Assert.Equal(36_000 - Count(Stone), r.CellsChanged);
+        Assert.StartsWith($"Stopped partway (the server ran out of memory): {r.CellsChanged:N0} cells changed. Undo is off here", r.Text);
+    }
+
+    [Fact]
+    public async Task A_change_that_runs_out_of_memory_while_it_writes_says_so()
+    {
+        world.PatchCells = true;
+        await Select(0, 0, 0, 39, 19, 44);
+        ThrowFrom(3, new OutOfMemoryException());
+        var r = await Run("set", "pattern=128");
+        Assert.StartsWith("Stopped partway (the server ran out of memory): ", r.Text);
+        Assert.InRange(Count(Stone), 1, 35_999);
+    }
+
+    [Theory]
+    [InlineData("undo", "Undo stopped because the server ran out of memory. Undo again to finish it.")]
+    [InlineData("redo", "Redo stopped because the server ran out of memory. Redo again to finish it.")]
+    public async Task An_undo_that_runs_out_of_memory_says_that_the_next_one_goes_on(string op, string said)
+    {
+        await Select(0, 0, 0, 3, 3, 3);
+        Assert.True((await Run("set", "pattern=128")).Ok);
+        if (op == "redo") Assert.True((await Run("undo")).Ok);
+        bool once = true;
+        world.HistoryThrows = _ => { bool now = once; once = false; return now ? new OutOfMemoryException() : null; };
+        var r = await Run(op);
+        Assert.Equal((false, said), (r.Ok, r.Text));
+        Assert.True((await Run(op)).Ok);
+    }
+
     // ---- the area unloads (DATA-4) ----
 
     [Theory]

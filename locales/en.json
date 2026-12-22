@@ -2897,8 +2897,11 @@
       "unloaded_part": "Part of the area was no longer loaded before this was finished.",
       // why a change stopped partway, inside "Stopped partway (...)"
       "broke_off_partway": "the world stopped taking changes; the server's log has the details",
+      "no_memory_partway": "the server ran out of memory",
+      "no_memory_undo": "the server doesn't have the memory to undo more than this",
       // the same as a sentence, alone or before "Everything was put back."
       "broke_off": "The world stopped taking changes. The server's log has the details.",
+      "no_memory": "The server ran out of memory.",
       // inside "Stopped partway (...)"; Kept is the switch next to Temporary (panel.settings.kept)
       "temporary_full_partway": "this server can't hold more temporary changes until it restarts; choose Kept in Settings",
       // the same as sentences, alone or before "Everything was put back."
@@ -3124,6 +3127,8 @@
       "redo_unloaded": "Redo stopped because part of the area isn't loaded. Go closer and redo again to finish it.",
       "undo_unfinished": "Undo stopped before it was finished. Undo again to finish it.",
       "redo_unfinished": "Redo stopped before it was finished. Redo again to finish it.",
+      "undo_no_memory": "Undo stopped because the server ran out of memory. Undo again to finish it.",
+      "redo_no_memory": "Redo stopped because the server ran out of memory. Redo again to finish it.",
       // after the reason an undo or redo was refused (someone's base, a protected object)
       "stays": "This change stays in your history.",
       // for admins, why an undo or a redo was refused: {0} what is protected there

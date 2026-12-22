@@ -32,8 +32,13 @@ internal static class BlueprintMemory
     /// anything is loaded or read, for what it takes at the very least: what is turned down couldn't have been done.</summary>
     public static bool HasRoom(long bytes) => Fits(bytes);
 
-    private static bool Fits(long needed) => needed <= Small || (Allowed.Value is { } allowed ? needed <= allowed
-        : Fits(needed, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, () => GC.GetTotalMemory(false), GC.Collect));
+    /// <summary>The same for work that takes more bit by bit and can stop at any point: nothing is tried regardless.</summary>
+    public static bool HasRoomForMore(long bytes) => Measured(bytes);
+
+    private static bool Fits(long needed) => needed <= Small || Measured(needed);
+
+    private static bool Measured(long needed) => Allowed.Value is { } allowed ? needed <= allowed
+        : Fits(needed, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, () => GC.GetTotalMemory(false), GC.Collect);
 
     /// <summary>Whether <paramref name="needed"/> bytes fit in the <paramref name="most"/> this process may use beside what it
     /// uses now. Kiln gives its mods a fixed share (512 MB), so how full the whole machine is says nothing here. What nobody

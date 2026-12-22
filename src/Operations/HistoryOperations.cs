@@ -116,10 +116,10 @@ public abstract class HistoryStepOperation : ShaperOperation
             if (no is not null) { stopped = no; break; }
             HistoryStep? step;
             try { step = Forward ? await ctx.World.Redo(owner) : await ctx.World.Undo(owner); }
-            catch (Exception e) when (e is BuildException or KilnUnavailableException or TimeoutException || done.Count > 0 && e is not OutOfMemoryException)
+            catch (Exception e) when (e is BuildException or KilnUnavailableException or TimeoutException or OutOfMemoryException || done.Count > 0)
             {
-                // Kiln stops when part of the area isn't loaded. What it put back so far stays, and the change stays in the
-                // history: the next undo does the rest.
+                // Kiln stops when part of the area isn't loaded, or when memory runs out. What it put back so far stays, and the change
+                // stays in the history: the next undo does the rest, and takes no memory for what is back already.
                 ctx.Services?.Log($"Kiln Shaper: {Id} of change {next.JournalId} ({next.Label}) for {ctx.Caller.Name} stopped: {e.Message}");
                 stopped = OperationOutcome.Refused(RefusalCode.WorldRefused, Unfinished(language, e));
                 break;
@@ -200,7 +200,8 @@ public abstract class HistoryStepOperation : ShaperOperation
 
     // Kiln.Build names tiles and water that "did not load", "unloaded" or aren't "loaded"; its load waits also time out.
     private string Unfinished(string language, Exception e) =>
-        e is TimeoutException || e is BuildException && e.Message.Contains("load", StringComparison.Ordinal)
+        e is OutOfMemoryException ? Forward ? ShaperLocale.In(language, "ops.history_step.redo_no_memory") : ShaperLocale.In(language, "ops.history_step.undo_no_memory")
+        : e is TimeoutException || e is BuildException && e.Message.Contains("load", StringComparison.Ordinal)
             ? Forward ? ShaperLocale.In(language, "ops.history_step.redo_unloaded") : ShaperLocale.In(language, "ops.history_step.undo_unloaded")
             : Forward ? ShaperLocale.In(language, "ops.history_step.redo_unfinished") : ShaperLocale.In(language, "ops.history_step.undo_unfinished");
 }
