@@ -122,9 +122,12 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         context.State.Extra.Remove("props.preview");
         // Revalidate catalog exclusions and identities after planning; never silently edit a changed/reused entity.
         // prop-hands: a hands-on put-down never takes confirm: a fresh put-down only ever moves an empty object.
+        // PERF-6: paced as an area edit's objects are (CellIo.Pacer), so a furnished hall never takes the server's whole tick.
         bool confirmed = plan.Held is null && AreaObjects.Confirmed(context);
+        var look = new CellIo.Pacer(context, 4 * CellIo.ObjectsPerTick(context));
         foreach (var change in plan.Changes)
         {
+            await look.Step();
             if (change.Template is { } t && (Id == "prop-place" ? ResolvePlaceable(t.Id.ToString()) : Props.Catalogue.ResolveObject(t.Id)) is null)
                 return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "props.refusals.prop_gone"));
             if (change.Before is { } before && Props.Get(before.Entity) != before)
@@ -133,66 +136,111 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             // Items put in a container after the preview would be destroyed with it: that needs a fresh look (or confirm).
             if (change.Remove && !confirmed && change.Before is { } container && Props.ItemsInside(container.Entity) is not 0)
                 return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(language, "props.refusals.container_changed"));
+            if (Denied(context, change) is { } denied)
+                return OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
         }
-        if (Denied(context, plan) is { } denied)
-            return OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
         using var group = context.World.BeginGroup(context.Edit);
-        int changed = 0, holds = 0, unreadable = 0;
+        int changed = 0, holds = 0, unreadable = 0, stayed = 0;
         EntityId lastPlaced = EntityId.None;
+        // A cancel ends the wait; the loop then says what was done, with its undo step.
+        var pace = new CellIo.Pacer(context, CellIo.ObjectsPerTick(context), throwOnCancel: false);
         foreach (var change in plan.Changes)
         {
+            await pace.Step();
             // Checking a pasted chest can span a tick. Honour a cancellation before touching another object.
             if (context.Cancel.IsCancellationRequested) return FinishFailure(ShaperLocale.In(language, "ops.kernel.canceled"));
-            EntityId placed = EntityId.None;
-            if (change.InPlace && change.Before is { } moving)
+            // The checks above may be ticks old by now: each object is looked at again right before it changes, and one that
+            // someone moved, filled or set up since stays as it is.
+            if (change.Before is { } seen)
             {
-                // prop-hands: the same entity moves (Build.SetPropTransform, once a Kiln has it): items, settings and holds stay.
-                var moved = Props.MoveInPlace(moving.Entity, change.Position, change.Rotation, PropScales.ToPlace(change.Scale), group.Options);
-                if (!moved.Ok) return FinishFailure(moved.Text.Length > 0 ? moved.TextIn(language) : ShaperLocale.In(language, "props.failed.move"));
-                lastPlaced = moving.Entity;
-                changed++;
-                continue;
-            }
-            if (change.Template is { } template)
-            {
-                placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
-                if (placed == EntityId.None) return FinishFailure(ShaperLocale.In(language, "props.failed.place"));
-                if (PastedChestLoot.Applies(template.Name, context.Services?.Settings.AllowPastedChestLoot == true))
+                if (Props.Get(seen.Entity) != seen || (change.Remove || change.InPlace) && IdentityReason(seen, language) is not null)
                 {
-                    var copy = Props.Get(placed);
-                    var guard = Props.SuppressRandomLoot(placed);
-                    bool delayed = !guard.IsCompleted;
-                    if (!await guard)
-                    {
-                        // Once the tick has advanced, protect both a replaced object and a newly filled inventory.
-                        if (copy is null || Props.Get(placed) != copy ||
-                            Props.TryRemove(placed, group.Options, keepFilled: delayed) != PropRemoval.Removed) changed++;
-                        return FinishFailure(ShaperLocale.In(language, "props.failed.empty_copy"));
-                    }
-                }
-                lastPlaced = placed;
-            }
-            if (change.Remove && change.Before is { } old)
-            {
-                // s8-1218: without confirm (a hands put-down never has it), Kiln 32.18 checks for items right at the
-                // removal and keeps a filled object. Its copy goes again (a plain removal: a copy placed this tick has no
-                // inventory set up yet, so the check would keep it too).
-                var removal = Props.TryRemove(old.Entity, group.Options, keepFilled: !confirmed);
-                if (removal != PropRemoval.Removed)
-                {
-                    bool kept = removal is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable;
-                    if (placed != EntityId.None && !Props.Remove(placed, group.Options))
-                    {
-                        changed++;
-                        return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
-                    }
-                    if (!kept) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
                     if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
-                    if (removal == PropRemoval.HoldsItems) holds++;
-                    else unreadable++;
+                    stayed++;
+                    continue;
+                }
+                if (change.Remove && !confirmed && Props.ItemsInside(seen.Entity) is var inside && inside is not 0)
+                {
+                    if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                    if (inside is null) unreadable++;
+                    else holds++;
                     continue;
                 }
             }
+            EntityId placed = EntityId.None;
+            PlacedProp? copy = null;
+            bool waited = false;
+            try
+            {
+                if (change.InPlace && change.Before is { } moving)
+                {
+                    // prop-hands: the same entity moves (Build.SetPropTransform, once a Kiln has it): items, settings and holds stay.
+                    var moved = Props.MoveInPlace(moving.Entity, change.Position, change.Rotation, PropScales.ToPlace(change.Scale), group.Options);
+                    if (!moved.Ok) return FinishFailure(moved.Text.Length > 0 ? moved.TextIn(language) : ShaperLocale.In(language, "props.failed.move"));
+                    lastPlaced = moving.Entity;
+                    changed++;
+                    continue;
+                }
+                if (change.Template is { } template)
+                {
+                    placed = Props.Place(template, change.Position, change.Rotation, change.UsedItem, group.Options, PropScales.ToPlace(change.Scale));
+                    if (placed == EntityId.None) return FinishFailure(ShaperLocale.In(language, "props.failed.place"));
+                    copy = Props.Get(placed);
+                    if (PastedChestLoot.Applies(template.Name, context.Services?.Settings.AllowPastedChestLoot == true))
+                    {
+                        var guard = Props.SuppressRandomLoot(placed);
+                        waited = !guard.IsCompleted;
+                        if (!await guard)
+                        {
+                            // Once the tick has advanced, protect both a replaced object and a newly filled inventory.
+                            if (!Withdraw(placed, copy, waited)) changed++;
+                            return FinishFailure(ShaperLocale.In(language, "props.failed.empty_copy"));
+                        }
+                    }
+                }
+                if (change.Remove && change.Before is { } old)
+                {
+                    // The original may have been moved or taken while its copy was checked: then the copy goes, not the original.
+                    if (waited && Props.Get(old.Entity) != old)
+                    {
+                        if (!Withdraw(placed, copy, waited))
+                        {
+                            changed++;
+                            return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                        }
+                        if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                        stayed++;
+                        continue;
+                    }
+                    // s8-1218: without confirm (a hands put-down never has it), Kiln 32.18 checks for items right at the
+                    // removal and keeps a filled object. Its copy goes again (a plain removal: a copy placed this tick has no
+                    // inventory set up yet, so the check would keep it too).
+                    var removal = Props.TryRemove(old.Entity, group.Options, keepFilled: !confirmed);
+                    if (removal != PropRemoval.Removed)
+                    {
+                        bool kept = removal is PropRemoval.HoldsItems or PropRemoval.ItemsUnreadable;
+                        if (placed != EntityId.None && !Withdraw(placed, copy, waited))
+                        {
+                            changed++;
+                            return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                        }
+                        if (!kept) return FinishFailure(ShaperLocale.In(language, "props.failed.remove"));
+                        if (plan.Held is not null) return FinishFailure(ShaperLocale.In(language, "props.refusals.held_changed"));
+                        if (removal == PropRemoval.HoldsItems) holds++;
+                        else unreadable++;
+                        continue;
+                    }
+                }
+            }
+            catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+            {
+                // Kiln threw in the middle of this object (its world went away, say): never leave the object standing twice.
+                context.Services?.Log($"Shaper {Id} stopped at an object: {e.Message}");
+                if (placed != EntityId.None && !(change.Remove && change.Before is { } original && !Standing(original.Entity)) && !Withdraw(placed, copy, waited))
+                    changed++;
+                return FinishFailure(ShaperLocale.In(language, placed == EntityId.None && change.Template is not null ? "props.failed.place" : "props.failed.remove"));
+            }
+            if (placed != EntityId.None) lastPlaced = placed;
             changed++;
         }
         string itemsNote = AreaObjects.ItemsNote(context, holds, unreadable);
@@ -205,7 +253,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 .Set("placed", (long)lastPlaced.Value);
             return OperationOutcome.Done(text + plan.Note, journal: group.Commit(), data: answer);
         }
-        return OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + itemsNote + HoldWarning(language), journal: group.Commit());
+        return OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + Stayed(language, stayed) + itemsNote + HoldWarning(language), journal: group.Commit());
 
         OperationOutcome FinishFailure(string text)
         {
@@ -213,19 +261,46 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             return new OperationOutcome(false, RefusalCode.WorldRefused,
                 (changed == 0 ? text : text + " " + ShaperLocale.In(language, "props.failed.partly")) + plan.Note + HoldWarning(language), JournalId: journal);
         }
+
+        bool Standing(EntityId entity)
+        {
+            try { return Props.Get(entity) is not null; }
+            catch (Exception e) when (e is not OutOfMemoryException) { return true; } // unknown: treat the original as there
+        }
+
+        // Takes a copy this edit placed away again; false when it's still there. Once a tick has passed (delayed), a copy
+        // someone changed or put items in stays.
+        bool Withdraw(EntityId copyId, PlacedProp? asPlaced, bool delayed)
+        {
+            try
+            {
+                if (!delayed) return Props.Remove(copyId, group.Options);
+                return asPlaced is not null && Props.Get(copyId) == asPlaced && Props.TryRemove(copyId, group.Options, keepFilled: true) == PropRemoval.Removed;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { return false; }
+        }
     }
+
+    // Objects someone changed while the edit ran (the area edits' words).
+    private static string Stayed(string? language, int n) => n <= 0 ? ""
+        : " " + (n == 1 ? ShaperLocale.In(language, "ops.objects.stayed_one", AreaObjects.Objects(language, n))
+            : ShaperLocale.In(language, "ops.objects.stayed_other", AreaObjects.Objects(language, n)));
 
     private string? Denied(OperationContext context, Plan plan)
     {
         foreach (var change in plan.Changes)
-        {
-            if (change.Remove && change.Before is { } original && IdentityReason(original, context.Language) is { } identity)
-                return identity;
-            if ((change.Remove || change.InPlace) && change.Before is { } before && Props.MayChange(context.Caller.Player, before.Position, true) is { Ok: false } remove)
-                return remove.TextIn(context.Language);
-            if (change.Template is not null && Props.MayChange(context.Caller.Player, change.Position, false) is { Ok: false } place)
-                return place.TextIn(context.Language);
-        }
+            if (Denied(context, change) is { } denied) return denied;
+        return null;
+    }
+
+    private string? Denied(OperationContext context, Change change)
+    {
+        if (change.Remove && change.Before is { } original && IdentityReason(original, context.Language) is { } identity)
+            return identity;
+        if ((change.Remove || change.InPlace) && change.Before is { } before && Props.MayChange(context.Caller.Player, before.Position, true) is { Ok: false } remove)
+            return remove.TextIn(context.Language);
+        if (change.Template is not null && Props.MayChange(context.Caller.Player, change.Position, false) is { Ok: false } place)
+            return place.TextIn(context.Language);
         return null;
     }
 

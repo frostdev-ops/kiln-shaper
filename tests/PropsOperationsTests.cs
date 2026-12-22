@@ -385,6 +385,14 @@ internal sealed class PropsBackendFake : IPropWorld
     public PropIdentityState IdentityState(EntityId entity) => (PropIdentityState)IdentityStates.GetValueOrDefault(entity);
     public BuildOptions? LastOptions;
     public bool RefusePlace, DenyChanges;
+    /// <summary>SEC-4: each move the edit reported (the object before, its new copy).</summary>
+    public readonly List<(PlacedProp Before, PlacedProp Copy)> Moves = [];
+    public void Moved(PlacedProp before, PlacedProp copy) => Moves.Add((before, copy));
+    /// <summary>PERF-6: runs at each placement and removal.</summary>
+    public Action? Changing;
+    /// <summary>PERF-6: the world throws (Kiln's own error) instead of refusing.</summary>
+    public bool ThrowPlacing;
+    public EntityId ThrowRemoving = EntityId.None;
     public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges ? PropActionResult.Refused("A zone doesn't allow changing props here.") : PropActionResult.Done();
     private uint next = 100;
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
@@ -399,7 +407,9 @@ internal sealed class PropsBackendFake : IPropWorld
     public EntityId Place(PropTemplate t, WorldPosition p, Quaternion q, uint item, BuildOptions o, float? scale = null)
     {
         LastOptions = o;
+        if (ThrowPlacing) throw new KilnUnavailableException("kiln.build", "gone");
         if (RefusePlace) return EntityId.None;
+        Changing?.Invoke();
         Placements.Add((p, item, q));
         Scales.Add(scale);
         PlacedTemplates.Add(t.Id);
@@ -409,7 +419,15 @@ internal sealed class PropsBackendFake : IPropWorld
     }
     /// <summary>prop-hands review: entities whose removal Kiln refuses.</summary>
     public readonly HashSet<EntityId> RefuseRemove = [];
-    public bool Remove(EntityId e, BuildOptions o) { LastOptions = o; if (RefuseRemove.Contains(e)) return false; Removed.Add(e); return Live.Remove(e); }
+    public bool Remove(EntityId e, BuildOptions o)
+    {
+        LastOptions = o;
+        if (!ThrowRemoving.IsNone && e == ThrowRemoving) throw new KilnUnavailableException("kiln.build", "gone");
+        if (RefuseRemove.Contains(e)) return false;
+        Changing?.Invoke();
+        Removed.Add(e);
+        return Live.Remove(e);
+    }
     /// <summary>s8-1218: every <see cref="TryRemove"/>, with its keep-filled switch.</summary>
     public readonly List<(EntityId Entity, bool KeepFilled)> TryRemovals = [];
     /// <summary>s8-1218: what Kiln 32.18's keep-filled check finds right at the removal (Shaper's check a moment earlier
