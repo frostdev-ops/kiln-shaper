@@ -367,6 +367,9 @@
       "preview_ready": "  ◆ Preview ready",
       "preview_building": "  · Building the preview…"
     },
+    "row": {
+      "metres": "{0:0.#} m"
+    },
     "material": {
       // the material slots: Replace changes one material into another
       "change_into": "Change → Into",

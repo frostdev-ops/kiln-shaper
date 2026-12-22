@@ -318,6 +318,9 @@
       "preview_ready": "  ◆ 미리보기 준비됨",
       "preview_building": "  · 미리보기 만드는 중…"
     },
+    "row": {
+      "metres": "{0:0.#} m"
+    },
     "material": {
       "change_into": "원본 → 대상",
       "heading": "재료",
