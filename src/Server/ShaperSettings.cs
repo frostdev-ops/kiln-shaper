@@ -67,7 +67,7 @@ public sealed class ShaperServerSettings
 
     /// <summary>perf-mod: milliseconds of each server tick one edit may spend reading and writing cells (Kiln Shaper picks
     /// its own pace: at least one chunk per tick, then more while time is left).</summary>
-    [Comment("Milliseconds of each server tick one big edit may spend reading and writing cells. Lower is smoother, higher finishes sooner."), Range(0.25, 50.0)]
+    [Comment("Milliseconds of each server tick one big edit may spend reading and writing cells. Lower is smoother, higher finishes sooner. All big edits running at once share at most four times this."), Range(0.25, 50.0)]
     public double EditMsPerTick { get; set; } = 2.0;
 
     /// <summary>perf-mod: the most 32-cell game chunks one edit writes per tick (0: as many as <see cref="EditMsPerTick"/>

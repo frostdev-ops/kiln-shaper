@@ -183,7 +183,7 @@ internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null
         };
 
     private static IReadOnlyList<HistoryEntry> Entries(IReadOnlyList<JournalInfo> list) =>
-        list.Select(j => new HistoryEntry(j.Id, j.Label, j.Cells, j.At)).ToArray();
+        list.Select(j => new HistoryEntry(j.Id, j.Label, j.Cells, j.At) { Objects = j.PropsPlaced + j.PropsRemoved }).ToArray();
 
     private sealed class Job(BuildJob job) : IShaperJob
     {
