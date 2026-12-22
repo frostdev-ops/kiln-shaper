@@ -59,6 +59,13 @@ public sealed class ToolsFillTests
     }
 
     [Fact]
+    public void A_canceled_fill_stops_looking()
+    {
+        var v = Terrain(FloodFill.Bounds(new SCellPos(0, 0, 0), 4, 2), (_, _, _) => true);
+        Assert.Throws<OperationCanceledException>(() => FloodFill.Run(v, new SCellPos(0, 0, 0), 4, 2, new SinglePattern(CoreCell.Of(Sand)), long.MaxValue, new CancellationToken(true)));
+    }
+
+    [Fact]
     public void It_stays_inside_the_radius_and_the_depth()
     {
         var box = FloodFill.Bounds(new SCellPos(0, 0, 0), 4, 2);

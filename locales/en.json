@@ -2699,6 +2699,9 @@
       "stopped_partway": "Stopped partway: {0:N0} cells changed. Undo takes them back.",
       // {0} why it stopped (the world's words), {1} cells changed
       "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed. Undo takes them back.",
+      // the same two where Undo is turned off
+      "stopped_partway_no_undo": "Stopped partway: {0:N0} cells changed. Undo is off here, so they stay.",
+      "stopped_partway_because_no_undo": "Stopped partway ({0}): {1:N0} cells changed. Undo is off here, so they stay.",
       "canceled_put_back": "Canceled. Everything it changed is back as it was.",
       "canceled_not_all_put_back": "Canceled. Some of what it changed could not be put back.",
       "world_refused": "The world refused the change."

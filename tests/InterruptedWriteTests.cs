@@ -373,4 +373,17 @@ public sealed class InterruptedWriteTests
         Assert.Equal(32 * 32 * 32, least);
         Assert.Equal(32 * 32 * 32, Count(Dirt));
     }
+
+    [Fact]
+    public async Task A_fill_that_stops_partway_never_offers_undo_where_undo_is_off()
+    {
+        settings.HistoryEntries = 0;
+        world.PatchCells = true;
+        await Select(0, 0, 0, 31, 31, 31);
+        ThrowFrom(30, Fault());
+        var r = await Run("set", "pattern=128");
+        Assert.InRange(Count(Stone), 1, 32 * 32 * 32 - 1);
+        Assert.StartsWith("Stopped partway (the world stopped taking changes", r.Text);
+        Assert.EndsWith("Undo is off here, so they stay.", r.Text);
+    }
 }

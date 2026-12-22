@@ -88,8 +88,10 @@ public sealed record OperationOutcome(bool Ok, RefusalCode Code, string Text, lo
         // perf-mod: what a chunked write managed stays as one undo entry (and is kept like any edit).
         if (job.Partial && job.CellsChanged > 0)
             return Done(job.Canceled || string.IsNullOrWhiteSpace(job.Reason)
-                    ? ShaperLocale.In(language, "ops.job.stopped_partway", job.CellsChanged)
-                    : ShaperLocale.In(language, "ops.job.stopped_partway_because", job.Reason.TrimEnd('.'), job.CellsChanged),
+                    ? job.NotUndoable ? ShaperLocale.In(language, "ops.job.stopped_partway_no_undo", job.CellsChanged)
+                        : ShaperLocale.In(language, "ops.job.stopped_partway", job.CellsChanged)
+                    : job.NotUndoable ? ShaperLocale.In(language, "ops.job.stopped_partway_because_no_undo", job.Reason.TrimEnd('.'), job.CellsChanged)
+                        : ShaperLocale.In(language, "ops.job.stopped_partway_because", job.Reason.TrimEnd('.'), job.CellsChanged),
                 job.CellsChanged, job.JournalId);
         if (job.Partial && job.Canceled) return Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"));
         if (job.Canceled)

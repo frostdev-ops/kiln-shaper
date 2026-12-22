@@ -2261,6 +2261,8 @@
       "not_undoable": "너무 커서 실행 취소 기록에 남길 수 없었습니다.",
       "stopped_partway": "중간에 멈췄습니다: {0:N0}칸 변경. 실행 취소하면 되돌릴 수 있습니다.",
       "stopped_partway_because": "중간에 멈췄습니다({0}): {1:N0}칸 변경. 실행 취소하면 되돌릴 수 있습니다.",
+      "stopped_partway_no_undo": "중간에 멈췄습니다: {0:N0}칸 변경. 여기서는 실행 취소가 꺼져 있어 그대로 남습니다.",
+      "stopped_partway_because_no_undo": "중간에 멈췄습니다({0}): {1:N0}칸 변경. 여기서는 실행 취소가 꺼져 있어 그대로 남습니다.",
       "canceled_put_back": "취소했습니다. 바뀐 것은 모두 원래대로 돌아왔습니다.",
       "canceled_not_all_put_back": "취소했습니다. 바뀐 것 중 일부는 되돌리지 못했습니다.",
       "world_refused": "월드가 변경을 거부했습니다."

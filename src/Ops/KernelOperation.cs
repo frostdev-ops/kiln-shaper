@@ -717,7 +717,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             }
             mapped[i] = v.ToCore(block);
         }
-        return new SCellVolume(box.ToCore(), mapped);
+        return SCellVolume.Over(box.ToCore(), mapped);
     }
 
     /// <summary>The per-cell occupancy ask for <see cref="Volume"/>: null when the world's voxels already tell blocks

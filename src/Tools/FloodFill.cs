@@ -36,8 +36,10 @@ public static class FloodFill
     /// <summary>Whether a cell <paramref name="dx"/>, <paramref name="dz"/> from the start is inside the radius.</summary>
     public static bool InRadius(long dx, long dz, long radius) => dx * dx + dz * dz <= radius * radius + radius;
 
-    /// <summary>Plans the fill. <paramref name="volume"/> should hold <see cref="Bounds"/>; cells outside it count as walls.</summary>
-    public static FloodResult Run(CellVolume volume, CellPos start, int radius, int depth, ICellPattern pattern, long maxCells)
+    /// <summary>Plans the fill. <paramref name="volume"/> should hold <see cref="Bounds"/>; cells outside it count as walls.
+    /// <paramref name="cancel"/> ends it with an <see cref="OperationCanceledException"/>.</summary>
+    public static FloodResult Run(CellVolume volume, CellPos start, int radius, int depth, ICellPattern pattern, long maxCells,
+        CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(volume);
         ArgumentNullException.ThrowIfNull(pattern);
@@ -49,8 +51,9 @@ public static class FloodFill
         var changes = new List<CellChange>();
         seen[box.Index(start)] = true;
         queue.Enqueue(start);
-        while (queue.Count > 0)
+        for (int looked = 0; queue.Count > 0; looked++)
         {
+            if ((looked & 0xFFF) == 0) cancel.ThrowIfCancellationRequested();
             var p = queue.Dequeue();
             if (p.Y < start.Y)
             {

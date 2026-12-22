@@ -645,7 +645,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
         var (flood, spans, deeper) = await ctx.OffTick("shaper.water.plan", cancel =>
         {
             var volume = asked ?? KernelOperation.Volume(box, voxels);
-            var f = FloodFill.Run(volume, start.ToCore(), target.Radius, depth, new SinglePattern(CoreCell.Of(1)), max);
+            var f = FloodFill.Run(volume, start.ToCore(), target.Radius, depth, new SinglePattern(CoreCell.Of(1)), max, cancel);
             cancel.ThrowIfCancellationRequested();
             bool more = depth < target.Depth && f.Changes.Exists(c => c.Position.Y == start.Y - depth);
             return (f, f.StartBlocked || f.TooMany || more ? [] : WaterSpans.OfCells(f.Changes.Select(c => c.Position.ToKiln())), more);

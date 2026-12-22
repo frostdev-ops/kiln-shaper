@@ -138,6 +138,15 @@ public sealed class CellVolume
         if (bounds.Count > int.MaxValue || bounds.Count != cells.Length) throw new ArgumentException("Cell count does not match bounds.", nameof(cells));
         Bounds = bounds; this.cells = cells.ToArray();
     }
+    private CellVolume(Cell[] cells, CellBox bounds) { Bounds = bounds; this.cells = cells; }
+    /// <summary>A snapshot over <paramref name="cells"/> itself, not a copy: for an array just filled for it, which nobody
+    /// writes to again (a big area is hundreds of megabytes).</summary>
+    public static CellVolume Over(CellBox bounds, Cell[] cells)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        if (bounds.Count > int.MaxValue || bounds.Count != cells.Length) throw new ArgumentException("Cell count does not match bounds.", nameof(cells));
+        return new CellVolume(cells, bounds);
+    }
     /// <summary>Creates an all-air snapshot.</summary>
     public CellVolume(CellBox bounds)
     {

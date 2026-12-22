@@ -33,6 +33,18 @@ public class BoundaryPerformanceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ASnapshotOverAnArrayMakesNoCopy()
+    {
+        var cells = new Cell[100 * 100 * 100];
+        cells[^1] = Cell.Of(9);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var v = CellVolume.Over(new(0, 0, 0, 100, 100, 100), cells);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 10_000);
+        Assert.Equal(Cell.Of(9), v[new(99, 99, 99)]);
+        Assert.Throws<ArgumentException>(() => CellVolume.Over(new(0, 0, 0, 2, 1, 1), new Cell[1]));
+    }
+
+    [Fact]
     public void ExhaustedEnumeratorNeverRestarts()
     {
         var e = Selection.Cuboid(new(0, 0, int.MaxValue - 1, 1, 1, 1)).Cells().GetEnumerator();

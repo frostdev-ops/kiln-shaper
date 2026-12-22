@@ -165,7 +165,7 @@ public sealed class FillHoleOperation : ShaperOperation
         var (flood, plan, deeper) = await ctx.OffTick("shaper.fill", cancel =>
         {
             var volume = asked ?? KernelOperation.Volume(box, voxels);
-            var f = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, depth, s.Pattern, max);
+            var f = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, depth, s.Pattern, max, cancel);
             cancel.ThrowIfCancellationRequested();
             // The hole goes on below when the fill reached the lowest level it was shown and was asked to go further.
             bool more = depth < s.Depth && f.Changes.Exists(c => c.Position.Y == s.Start.Y - depth);
