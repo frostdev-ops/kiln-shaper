@@ -134,7 +134,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             if (plan.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, plan.KeptItems);
             string would = ClearsObjects(context)
                 ? ShaperLocale.In(language, "ops.kernel.would", OperationText.Name(this, language), ShaperLocale.In(language, "ops.kernel.what.remove", AreaObjects.Objects(language, plan.Changes.Length)))
-                : ShaperLocale.In(language, "props.ready", plan.Changes.Length);
+                : ShaperLocale.In(language, plan.Changes.Length == 1 ? "props.ready_one" : "props.ready_other", plan.Changes.Length);
             return OperationOutcome.Done(would + warning + plan.Note + outside + HoldWarning(language), data: data);
         }
         context.Cancel.ThrowIfCancellationRequested();
@@ -285,7 +285,7 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
         }
         string did = ClearsObjects(context)
             ? ShaperLocale.In(language, "ops.kernel.did", OperationText.Name(this, language), ShaperLocale.In(language, "ops.kernel.what.removed", AreaObjects.Objects(language, changed)))
-            : ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed);
+            : ShaperLocale.In(language, changed == 1 ? "props.done_one" : "props.done_other", OperationText.Name(this, language), changed);
         return OperationOutcome.Done(did + plan.Note + Stayed(language, stayed) + itemsNote + outsideBase + HoldWarning(language),
             journal: group.Commit(), data: Chosen(new ShaperArgs()));
 

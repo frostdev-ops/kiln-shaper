@@ -164,7 +164,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                     model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", p.X).Set("y", p.Y).Set("z", p.Z));
                 else model.NothingAimed();
             }
-            CardRows.Say(ui, kit, ShaperLocale.Get("props.panel.selected_count", state.Selected));
+            CardRows.Say(ui, kit, ShaperLocale.Get(state.Selected == 1 ? "props.panel.selected_count_one" : "props.panel.selected_count_other", state.Selected));
             // the server's answer to a choice or a preview made on this page, never the list's
             CardRows.Note(ui, kit, answer.To(state));
             int now = (int)change;
