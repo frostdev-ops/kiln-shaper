@@ -74,7 +74,7 @@ public static class PathOperations
             int row = lz * sx;
             for (int lx = 0; lx < sx; lx++)
             {
-                ComputeCancel.Row(ref passed, 2 * searchRange + 2);
+                LongWork.Row(ref passed, 2 * searchRange + 2, ComputeCancel.Token, LongWork.SlowCells); // where a curve crosses itself, many pieces are asked
                 int x = clipped.X + lx;
                 if (!map.TrySample(x, z, out double curveY)) continue;
                 int refY = (int)Math.Round(curveY);

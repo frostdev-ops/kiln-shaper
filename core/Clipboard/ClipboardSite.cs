@@ -410,8 +410,9 @@ public sealed class ClipboardSite
         if (clipped.IsEmpty)
             throw TextErrors.Argument(TextRef.Of("site.errors.box_outside"), "That box is outside your copy.");
         var next = (bool[])clearance.Clone();
+        int passed = 0;
         for (int z = clipped.Z; z < clipped.End.Z; z++)
-        for (int y = clipped.Y; y < clipped.End.Y; y++)
+        for (int y = clipped.Y; y < clipped.End.Y; y++, ComputeCancel.Row(ref passed, clipped.SizeX))
         for (int x = clipped.X; x < clipped.End.X; x++)
         {
             int idx = Bounds.Index(x, y, z);

@@ -634,7 +634,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var core = CoreOf(selection);
         try
         {
-            return (await KernelSlabs.Plan(ctx, call, core, bounds, readBox, () => asked ?? Volume(readBox, voxels)), null);
+            return (await KernelSlabs.Plan(ctx, call, core, bounds, readBox, stop => asked ?? Volume(readBox, voxels, cancel: stop)), null);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException)
         {
@@ -678,13 +678,13 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <summary>The cells read as core's volume. A building material with paint is a block; with zero paint it is asked
     /// of <paramref name="occupied"/> (Kiln.Build's <c>BlockAt</c>), up to <see cref="OccupancyLookups"/>; unknown counts
     /// as a block.</summary>
-    public static SCellVolume Volume(CellBox box, Voxel[] cells, Func<CellPos, bool?>? occupied = null)
+    public static SCellVolume Volume(CellBox box, Voxel[] cells, Func<CellPos, bool?>? occupied = null, CancellationToken cancel = default)
     {
         var mapped = new CoreCell[cells.Length];
         int lookups = 0;
         for (int i = 0; i < cells.Length; i++)
         {
-            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step();
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
             var v = cells[i];
             bool block = false;
             if (v.IsBuilding)

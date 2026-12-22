@@ -145,7 +145,7 @@ internal sealed class KernelStream
             {
                 plan = await ctx.OffTick("shaper.plan", cancel =>
                 {
-                    var volume = asked ?? KernelOperation.Volume(read, voxels);
+                    var volume = asked ?? KernelOperation.Volume(read, voxels, cancel: cancel);
                     cancel.ThrowIfCancellationRequested();
                     List<KilnShaper.Core.CellChange> proposed;
                     int passes;

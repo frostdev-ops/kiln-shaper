@@ -211,8 +211,9 @@ public static class WaterSpans
     private static int Distinct(IReadOnlyList<CellBox> spans)
     {
         var columns = new HashSet<(int X, int Z)>();
-        foreach (var s in spans)
-            for (int z = s.Z; z < s.Z + s.SizeZ; z++)
+        int passed = 0;
+        foreach (var s in InTurn(spans))
+            for (int z = s.Z; z < s.Z + s.SizeZ; z++, LongWork.Row(ref passed, s.SizeX))
             for (int x = s.X; x < s.X + s.SizeX; x++) columns.Add((x, z));
         return columns.Count;
     }

@@ -663,7 +663,7 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
         long max = ctx.Grant.MaxCells > 0 ? ctx.Grant.MaxCells : long.MaxValue;
         var (flood, spans, deeper) = await ctx.OffTick("shaper.water.plan", cancel =>
         {
-            var volume = asked ?? KernelOperation.Volume(box, voxels);
+            var volume = asked ?? KernelOperation.Volume(box, voxels, cancel: cancel);
             var f = FloodFill.Run(volume, start.ToCore(), target.Radius, depth, new SinglePattern(CoreCell.Of(1)), max, cancel);
             cancel.ThrowIfCancellationRequested();
             bool more = depth < target.Depth && FloodFill.Reached(f, start.Y - depth, cancel);

@@ -152,6 +152,60 @@ public sealed class LongWorkTests : IDisposable
             Assert.Equal(Volume, entry.Clipboard.Value.Cells.Length);
     }
 
+    [Fact]
+    public void Running_out_of_memory_once_doesnt_spoil_a_Blueprint_either()
+    {
+        int tries = 0;
+        var cells = new MadeOnce<string>(() => ++tries == 1 ? throw new OutOfMemoryException() : "hall");
+        Assert.Throws<OutOfMemoryException>(() => cells.Value);
+        Assert.False(cells.IsValueCreated);
+        Assert.Equal("hall", cells.Value);
+        Assert.Same(cells.Value, cells.Value);
+        Assert.Equal(2, tries); // made once for everyone after that
+    }
+
+    /// <summary>A kernel's changes in two halves, looked at twice. Nobody wants them any more after the first half of the second look.</summary>
+    private sealed class DroppedHalfway(List<Core.CellChange> half, List<Core.CellChange> rest, CancellationTokenSource cancel) : IReadOnlyList<List<Core.CellChange>>
+    {
+        private int looks;
+        public int Count => 2;
+        public List<Core.CellChange> this[int index] => index == 0 ? half : rest;
+
+        public IEnumerator<List<Core.CellChange>> GetEnumerator()
+        {
+            yield return half;
+            if (++looks == 2) cancel.Cancel();
+            yield return rest;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void A_plan_stopped_halfway_gives_its_array_back()
+    {
+        const int half = 6_173, cells = 2 * half;
+        var box = new CellBox(0, 0, 0, cells, 1, 1);
+        List<Core.CellChange> Changes(int from) =>
+            [.. Enumerable.Range(from, half).Select(x => new Core.CellChange(new(x, 0, 0), Core.Cell.Air, Core.Cell.Of(Dirt)))];
+        var kept = DenseBuffers.Rent(cells);
+        DenseBuffers.Return(kept);
+        using var cancel = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() =>
+            KernelPlan.From(new DroppedHalfway(Changes(0), Changes(half), cancel), box, pooled: true, cancel.Token));
+        Assert.Contains(kept, e => e != 0); // it got as far as the first half
+        var next = DenseBuffers.Rent(cells);
+        Assert.Same(kept, next);
+        Assert.DoesNotContain(next.Take(cells), e => e != 0);
+        DenseBuffers.Return(next);
+        Assert.Throws<InvalidOperationException>(() => KernelPlan.Dense(box, _ => throw new InvalidOperationException(), pooled: true));
+        Assert.Same(kept, DenseBuffers.Rent(cells));
+    }
+
+    [Fact]
+    public void What_was_read_isnt_turned_into_cells_for_nobody() =>
+        Assert.Throws<OperationCanceledException>(() => KernelOperation.Volume(new(0, 0, 0, X, Y, Z), new Voxel[Volume], cancel: new(canceled: true)));
+
     /// <summary>A selection that counts the cells asked about since the last step.</summary>
     private sealed class Asked(CellBox bounds) : ISelection
     {
@@ -209,7 +263,7 @@ public sealed class LongWorkTests : IDisposable
     {
         // A new name in the code? Give its loops a Core.LongWork.Step (or Row) and add it to Jobs with something that runs it.
         var names = Directory.EnumerateFiles(Path.Combine(TuningTests.FindRoot(), "src"), "*.cs", SearchOption.AllDirectories)
-            .SelectMany(f => Regex.Matches(File.ReadAllText(f), "(?:OffTick|\\.Run)\\(\"(shaper[^\"]+)\"").Select(m => m.Groups[1].Value)).ToHashSet();
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), "(?:OffTick|\\.Run)(?:<[^(]*>)?\\(\\s*\"(shaper[^\"]+)\"").Select(m => m.Groups[1].Value)).ToHashSet();
         Assert.True(names.Count > 20, $"{names.Count} jobs found");
         Assert.Empty(names.Except(Jobs.Keys).Except(Elsewhere.Keys));
     }

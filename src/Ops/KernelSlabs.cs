@@ -20,7 +20,7 @@ internal static class KernelSlabs
     public const long MinCells = 64L * 64 * 64;
 
     public static async Task<KernelPlan> Plan(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, CellBox readBox,
-        Func<SCellVolume> volumeOf)
+        Func<CancellationToken, SCellVolume> volumeOf)
     {
         var share = EditShare.Of(ctx);
         using var planning = share?.Plan(ctx.Caller.Player);
@@ -29,14 +29,14 @@ internal static class KernelSlabs
         if (slabs < 2)
             return await ctx.OffTick("shaper.plan", cancel =>
             {
-                var volume = volumeOf();
+                var volume = volumeOf(cancel);
                 cancel.ThrowIfCancellationRequested();
                 using var stops = ComputeCancel.Open(cancel);
                 var proposed = call.Run(volume, core);
                 cancel.ThrowIfCancellationRequested();
                 return KernelPlan.From(proposed, bounds, pooled: true, cancel);
             });
-        var run = new Run(call, core, bounds, volumeOf, slabs);
+        var run = new Run(call, core, bounds, () => volumeOf(ctx.Cancel), slabs);
         // Split the selection's depth in two; the slabs reach to the read box's edges, so together they cover all of it.
         int mid = bounds.Z + bounds.SizeZ / 2;
         var clips = new[]

@@ -339,7 +339,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 {
                     using var stops = Core.Ops.ComputeCancel.Open(cancel);
                     var src = w.Clipboard ?? w.Deferred?.Invoke();
-                    var volume = asked ?? KernelOperation.Volume(readBox, raw);
+                    var volume = asked ?? KernelOperation.Volume(readBox, raw, cancel: cancel);
                     cancel.ThrowIfCancellationRequested();
                     CellClipboard? c = null;
                     ClipboardEdit? e = null;

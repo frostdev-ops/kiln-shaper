@@ -207,13 +207,13 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             // The shape of a building that isn't its whole box (a package's settings bring their own).
             var included = siteMeta?.Included ?? (header.Shaper?.Included is { } shape ? SchematicShape.Decode(shape, schematic.Cells.Length) : null);
             // perf-mod: the cells are mapped when first needed (off the tick for a paste): one pass, one array, handed to
-            // the clipboard without another copy. Everyone who pastes this file shares them, so one request's cancel must not end
-            // the making: the Lazy would keep that for good.
-            var clipboard = new Lazy<CellClipboard>(() =>
+            // the clipboard without another copy. Everyone who pastes this file shares them, so one request's cancel doesn't end
+            // the making: the others may be waiting for it.
+            var clipboard = new MadeOnce<CellClipboard>(() =>
             {
                 using var finishes = Core.Ops.ComputeCancel.Open(CancellationToken.None);
                 return ToClipboard(schematic, props, siteMeta, included);
-            }, LazyThreadSafetyMode.ExecutionAndPublication);
+            });
             // A malicious file must not use far-away prop anchors to reach outside its checked paste footprint.
             foreach (var p in props)
                 if (p.Position.X < 0 || p.Position.Y < 0 || p.Position.Z < 0 ||
@@ -485,7 +485,7 @@ public static class SchemNames
 /// are immutable and shared.</summary>
 internal static class DecodeCache
 {
-    internal sealed record Entry(Lazy<CellClipboard> Clipboard, SCellBox Size, PropRecord[] Props, SCellPos Offset, double CellSize, bool HasSite = false);
+    internal sealed record Entry(MadeOnce<CellClipboard> Clipboard, SCellBox Size, PropRecord[] Props, SCellPos Offset, double CellSize, bool HasSite = false);
 
     private const int Keep = 2;
     private static readonly object Gate = new();
@@ -530,5 +530,33 @@ internal static class DecodeCache
     public static void Clear()
     {
         lock (Gate) Entries.Clear();
+    }
+}
+
+/// <summary>Something big that several requests share, made when the first of them needs it; the others wait for it. A Lazy would
+/// do, but it keeps a failure too: a server short of memory for a moment would then turn that Blueprint down again and
+/// again. Here the next request that needs it tries once more.</summary>
+internal sealed class MadeOnce<T>(Func<T> make) where T : class
+{
+    private readonly object gate = new();
+    private Func<T>? make = make;
+    private T? made;
+
+    public bool IsValueCreated => Volatile.Read(ref made) is not null;
+
+    public T Value
+    {
+        get
+        {
+            if (Volatile.Read(ref made) is { } done) return done;
+            lock (gate)
+            {
+                if (made is { } meanwhile) return meanwhile;
+                var value = make!();
+                Volatile.Write(ref made, value);
+                make = null; // and what it was made from
+                return value;
+            }
+        }
     }
 }

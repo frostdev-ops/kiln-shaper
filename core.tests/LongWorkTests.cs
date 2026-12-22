@@ -253,6 +253,25 @@ public sealed class LongWorkTests
         Looks("masks read", 4, () => SchematicSiteMetadataCodec.Parse(file));
     }
 
+    [Fact]
+    public void A_path_steps_while_its_curve_is_sorted_and_while_it_looks_for_the_ground()
+    {
+        // Back and forth across the same ground, as wide as can be: each piece lies in nine parts of the map at least, and is put there
+        // in two goes.
+        var maze = Curve.Create(Enumerable.Range(0, 120).Select(i => new CurvePoint(new(i % 2 * 150, 10, i))), CurveSection.Flat, width: Curve.MaxWidth);
+        int pieces = 2 * (maze.Path.Count - 1) - 1;
+        long steps = StepsOf(() => maze.BuildHorizontalMap());
+        Assert.True(steps >= 2 * pieces * 9 / LongWork.Cells, $"{steps} steps for {pieces} pieces");
+
+        var road = Curve.Create([new(new(0, 16, 0)), new(new(200, 16, 0))], CurveSection.Flat, width: 32);
+        var ground = Hills(PathOperations.SearchBounds(road, searchRange: 4));
+        var changes = new List<CellChange>();
+        steps = StepsOf(() => changes = PathOperations.FollowGround(ground, road, CellMask.All, new SinglePattern(Cell.Of(9)), searchRange: 4));
+        Assert.NotEmpty(changes);
+        long columns = (long)ground.Bounds.SizeX * ground.Bounds.SizeZ;
+        Assert.True(steps >= columns * 8 / LongWork.SlowCells, $"{steps} steps for {columns} columns");
+    }
+
     [Theory]
     [InlineData(40, 32, 40)]
     [InlineData(200, 4, 200)]

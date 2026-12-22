@@ -80,17 +80,25 @@ public sealed class KernelPlan : IDisposable
         var plan = new KernelPlan(box, pooled ? DenseBuffers.Rent(box.Count) : new ulong[box.Count], pooled);
         var cells = plan.cells;
         long sx = box.SizeX, sxy = (long)box.SizeX * box.SizeY;
-        foreach (var part in parts)
-        for (int at = 0; at < part.Count; at += Core.LongWork.Cells)
-            foreach (ref readonly var c in Some(part, at, cancel))
-            {
-                var p = c.Position;
-                if (!bounds.Contains(new CellPos(p.X, p.Y, p.Z)) || c.Before.Raw == c.After.Raw) continue;
-                long i = (p.Z - minZ) * sxy + (p.Y - minY) * sx + (p.X - minX);
-                if (cells[i] != 0) continue;
-                cells[i] = Pack(c.Before, c.After);
-                plan.Tally(cells[i]);
-            }
+        try
+        {
+            foreach (var part in parts)
+            for (int at = 0; at < part.Count; at += Core.LongWork.Cells)
+                foreach (ref readonly var c in Some(part, at, cancel))
+                {
+                    var p = c.Position;
+                    if (!bounds.Contains(new CellPos(p.X, p.Y, p.Z)) || c.Before.Raw == c.After.Raw) continue;
+                    long i = (p.Z - minZ) * sxy + (p.Y - minY) * sx + (p.X - minX);
+                    if (cells[i] != 0) continue;
+                    cells[i] = Pack(c.Before, c.After);
+                    plan.Tally(cells[i]);
+                }
+        }
+        catch
+        {
+            plan.Dispose(); // stopped: the next plan can have its array
+            throw;
+        }
         return plan;
     }
 
@@ -107,12 +115,20 @@ public sealed class KernelPlan : IDisposable
     {
         if (box.IsEmpty) return Empty;
         var plan = new KernelPlan(box, pooled ? DenseBuffers.Rent(box.Count) : new ulong[box.Count], pooled);
-        fill(plan.cells);
-        long n = box.Count;
-        for (long i = 0; i < n; i++)
+        try
         {
-            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step();
-            if (plan.cells[i] != 0) plan.Tally(plan.cells[i]);
+            fill(plan.cells);
+            long n = box.Count;
+            for (long i = 0; i < n; i++)
+            {
+                if (i % Core.LongWork.Cells == 0) Core.LongWork.Step();
+                if (plan.cells[i] != 0) plan.Tally(plan.cells[i]);
+            }
+        }
+        catch
+        {
+            plan.Dispose();
+            throw;
         }
         return plan;
     }

@@ -179,7 +179,7 @@ public sealed class FillHoleOperation : ShaperOperation
         long max = ctx.Grant.MaxCells > 0 ? ctx.Grant.MaxCells : long.MaxValue;
         var (flood, plan, deeper) = await ctx.OffTick("shaper.fill", cancel =>
         {
-            var volume = asked ?? KernelOperation.Volume(box, voxels);
+            var volume = asked ?? KernelOperation.Volume(box, voxels, cancel: cancel);
             var f = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, depth, s.Pattern, max, cancel);
             cancel.ThrowIfCancellationRequested();
             // The hole goes on below when the fill reached the lowest level it was shown and was asked to go further.

@@ -361,6 +361,7 @@ public sealed class Curve
             double minLx = Bounds.X - curve.origin.X, minLz = Bounds.Z - curve.origin.Z;
             int BucketAxis(double local, double minLocal, int n) =>
                 Math.Clamp((int)Math.Floor(Math.Floor(local - minLocal + Eps) / size), 0, n - 1);
+            int passed = 0;
             for (int i = 0; i < prims; i++)
             {
                 int a, b;
@@ -370,16 +371,22 @@ public sealed class Curve
                 double x0 = Math.Min(curve.px[a], curve.px[b]) - hx, x1 = Math.Max(curve.px[a], curve.px[b]) + hx;
                 double z0 = Math.Min(curve.pz[a], curve.pz[b]) - hx, z1 = Math.Max(curve.pz[a], curve.pz[b]) + hx;
                 var r = ranges[i] = (BucketAxis(x0, minLx, nx), BucketAxis(z0, minLz, nz), BucketAxis(x1, minLx, nx), BucketAxis(z1, minLz, nz));
+                Ops.ComputeCancel.Row(ref passed, 1 + (r.Z1 - r.Z0 + 1) * (r.X1 - r.X0 + 1));
                 for (int bz = r.Z0; bz <= r.Z1; bz++)
                 for (int bx = r.X0; bx <= r.X1; bx++)
                     counts[bz * nx + bx + 1]++;
             }
-            for (int i = 0; i < buckets; i++) counts[i + 1] += counts[i];
+            for (int i = 0; i < buckets; i++)
+            {
+                if (i % LongWork.Cells == 0) Ops.ComputeCancel.Step();
+                counts[i + 1] += counts[i];
+            }
             items = new int[counts[buckets]];
             var fill = (int[])counts.Clone();
             for (int i = 0; i < prims; i++)
             {
                 var r = ranges[i];
+                Ops.ComputeCancel.Row(ref passed, 1 + (r.Z1 - r.Z0 + 1) * (r.X1 - r.X0 + 1));
                 for (int bz = r.Z0; bz <= r.Z1; bz++)
                 for (int bx = r.X0; bx <= r.X1; bx++)
                     items[fill[bz * nx + bx]++] = i;
@@ -658,7 +665,11 @@ public sealed class Curve
             for (int bx = r.X0; bx <= r.X1; bx++)
                 counts[(bz * ny + by) * nx + bx + 1]++;
         }
-        for (int i = 0; i < g.Buckets; i++) counts[i + 1] += counts[i];
+        for (int i = 0; i < g.Buckets; i++)
+        {
+            if (i % LongWork.Cells == 0) LongWork.Step();
+            counts[i + 1] += counts[i];
+        }
         var items = new int[counts[g.Buckets]];
         var fill = (int[])counts.Clone();
         for (int i = 0; i < prims; i++)
@@ -691,6 +702,7 @@ public sealed class Curve
         for (int bx = 0; bx < g.NX; bx++)
         {
             int b = (bz * g.NY + by) * g.NX + bx;
+            if (b % LongWork.Cells == 0) LongWork.Step(cancel); // most of a long curve's box is empty
             var pieces = g.Items.AsSpan(g.Start[b], g.Start[b + 1] - g.Start[b]);
             if (pieces.IsEmpty) continue;
             int x0 = bx * g.Size, y0 = by * g.Size, z0 = bz * g.Size;
