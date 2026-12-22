@@ -546,8 +546,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private void TickPointer()
     {
         // A feature that needs the mouse (props' hammer) gets it: Shaper mode takes its input again without the buttons.
-        if (modeOn && input is { Active: true } && ShaperInput.Yielding(features) != pointerYielded && !HoldingOwnedKey())
-            BeginInput(retake: true);
+        bool yield = ShaperInput.Yielding(features);
+        if (modeOn && input is { Active: true } && yield != pointerYielded && !HoldingOwnedKey()) BeginInput(retake: true);
     }
 
     internal void TickHeldClick()
