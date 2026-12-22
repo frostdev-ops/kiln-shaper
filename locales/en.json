@@ -3897,6 +3897,16 @@
     "invalid_material": "That terrain material (#{0}) can't be painted. Previous selection kept.",
     "no_permission": "Your group can't use brushes to sample terrain here.",
     "sampled": "Sampled {0} for Paint.",
+    // the tool in hand took the material: {0} the material, {1} the tool ("Raise", "Ball")
+    "sampled_for": "Sampled {0} for {1}.",
+    // Replace and Swap material: {0} the material that is changed, {1} the sample key ("Middle Click"). "Change" and "Into" as panel.material
+    "change": "Change: {0}. {1} again for Into.",
+    // {0} the material that is changed, {1} what it becomes
+    "into": "Changes {0} into {1}.",
+    // {0} the tool, or "Change" or "Into"; {1} the material
+    "banner_for": "{0} · {1}",
+    // {0} the sample key; on the card of a tool that has a material
+    "panel_hint_tool": "{0}: take the material you aim at.",
     "banner": "Paint · {0}",
     "mix_kept": "Sampled {0} — active mix kept. Clear the mix to paint with it.",
     "mix_kept_banner": "{0} · mix kept",

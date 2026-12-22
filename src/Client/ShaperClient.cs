@@ -1556,6 +1556,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         e.World.Marker(last, AimColor, 6 + 2 * ShaperUiMotion.Breathe(now, 600), MarkerShape.Circle);
     }
 
+    /// <summary>The aim dot would lie on the open ring's middle, where the ring says what a pick does.</summary>
+    internal bool AimDotShown => panel?.PickerOpen != true;
+
     /// <summary>The play HUD (render thread): the hint row and, in Shaper mode, the badge at the top centre and the ember ring
     /// on the crosshair (unless the active target source draws its own marker), all only with ShowHud on; Shaper's toast always
     /// and the sampled terrain swatch banner whenever a material was sampled.</summary>
@@ -1569,7 +1572,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (!SourceDrawsOwnMarker(ActiveTargetSource()) && CurrentTarget()?.DrawsOwnMarker != true)
             {
                 ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeLeaveText, modIcon is { } icon ? ModIcons.Image(icon) : null);
-                aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64,
+                if (AimDotShown) aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64,
                     Volatile.Read(ref lastPressAt), Volatile.Read(ref lastClickRefusedAt));
             }
         }

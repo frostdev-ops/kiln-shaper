@@ -69,6 +69,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                     // dab gate's lock on the client thread, so it doesn't take the panel's (the panel's Tick takes them the other
                     // way round); one reference write, read under the panel's lock.
                     Volatile.Write(ref sampleReturn, null);
+                    Volatile.Write(ref changeSampled, null);
                 })
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond, job?.Id == "blueprints");
             if (close) Close();
@@ -288,6 +289,17 @@ public sealed partial class ShaperPanel : IPreviewHost
                 Changed();
                 return true;
             }
+        }
+        /// <summary>It is made of something the player picks; a copy and Clear cube aren't.</summary>
+        internal bool HasMaterial => Said().Material.Kind != HandMaterialKind.None;
+        /// <summary>A sample from the world: its material from now on, and its preview's. Panel lock held.</summary>
+        internal void TakeMaterial(string material)
+        {
+            var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+            parameters[ShaperToolIds.Material] = material;
+            parameters.Remove(ShaperToolIds.Pattern);
+            draft = draft with { Parameters = parameters };
+            Changed();
         }
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         /// <summary>Left click: on its preview it makes it (once the preview is there: a double click never makes what nobody saw),

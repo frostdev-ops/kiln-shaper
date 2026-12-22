@@ -684,7 +684,7 @@ public sealed class TerrainSampleTests
             Assert.True(banner!.Value.Notice.MixPreserved);
             Assert.Contains("Clay", banner.Value.Notice.BannerText);
 
-            // Explicit opt-in replacement clears the mix and arms Paint with Clay.
+            // Explicit opt-in replacement clears the mix and arms Paint with Clay (nothing was in hand).
             var replaced = rig.Panel.ApplyPendingSampleReplacingMix();
             Assert.True(replaced.Applied);
             Assert.False(rig.Panel.HasActiveMix);
@@ -949,11 +949,11 @@ public sealed class TerrainSampleTests
             Assert.Equal((byte)12, rig.Panel.CurrentMaterial);
             Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
 
-            // From Raise with wheel-adjusted radius/strength -> Paint preserves wheel adjustments!
-            rig.Panel.Choose("ground", "ground.add");
-            var raiseTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
-            Assert.True(raiseTool.TryWheel(3, KeyMods.Shift, vertical: false)); // radius 4 -> 7
-            Assert.True(raiseTool.TryWheel(-8, KeyMods.Alt, vertical: false));  // strength 100% -> 60%
+            // From Dig (no material of its own) with wheel-adjusted radius/strength -> Paint preserves wheel adjustments!
+            rig.Panel.Choose("ground", "ground.dig");
+            var digTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
+            Assert.True(digTool.TryWheel(3, KeyMods.Shift, vertical: false)); // radius 4 -> 7
+            Assert.True(digTool.TryWheel(-8, KeyMods.Alt, vertical: false));  // strength 100% -> 60%
             SampleMaterial(15, "Clay", 99);
             var paintTool = Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool);
             Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
@@ -962,35 +962,35 @@ public sealed class TerrainSampleTests
             Assert.Equal("7", paintTool.Settings["radius"]);
             Assert.Equal("0.6", paintTool.Settings["strength"]);
 
-            // From Fill + Air and Fill + Water -> clears Air/Water and arms Paint.
+            // Fill + Air and Fill + Water take it themselves: no longer Air or Water.
             rig.Panel.Choose("fill", "fill.set");
             rig.Panel.PickAir();
             Assert.True(rig.Panel.AirChosen);
             SampleMaterial(9, "Stone", 77);
             Assert.False(rig.Panel.AirChosen);
-            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
-            Assert.Equal("9", Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Settings["material"]);
+            Assert.Equal("fill.set", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal("9", rig.Panel.DraftFor(rig.Panel.CurrentVariant!).Parameters!["material"]);
 
             rig.Panel.Choose("fill", "fill.set");
             rig.Panel.PickWater();
             Assert.True(rig.Panel.WaterChosen);
             SampleMaterial(12, "Limestone", 88);
             Assert.False(rig.Panel.WaterChosen);
-            Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
-            Assert.Equal("12", Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Settings["material"]);
+            Assert.Equal("fill.set", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal("12", rig.Panel.DraftFor(rig.Panel.CurrentVariant!).Parameters!["material"]);
 
-            // From Shapes with active preview -> drops preview and arms Paint.
-            rig.Panel.Choose("shapes", "shapes.sphere");
-            Assert.True(rig.Panel.Stage(new PanelDraft("sphere")));
+            // From Clear cube (no material) with active preview -> drops preview and arms Paint.
+            rig.Panel.Choose("fill", "fill.clearcube");
+            Assert.True(rig.Panel.Stage(new PanelDraft("clearcube")));
             Assert.True(rig.Panel.HasPreview);
             SampleMaterial(12, "Limestone", 88);
             Assert.False(rig.Panel.HasPreview);
             Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
 
-            // From external //brush add -> updates external brush into Paint with sampled material.
+            // From external //brush dig -> updates external brush into Paint with sampled material.
             Assert.True(rig.Panel.ArmTool(new PanelDraft("brush", Parameters: new Dictionary<string, string>
             {
-                ["kind"] = "add",
+                ["kind"] = "dig",
                 ["radius"] = "5",
                 ["strength"] = "0.8",
             })));
@@ -1857,26 +1857,25 @@ public sealed class TerrainSampleTests
         {
             using var rig = new ClientRig();
             rig.Panel.SetMaterial(12);
-            Assert.True(rig.Panel.Choose("ground", "ground.add"));
-            string raise = rig.Panel.ArmedTool!.Name;
+            Assert.True(rig.Panel.Choose("ground", "ground.dig"));
+            string dig = rig.Panel.ArmedTool!.Name;
             rig.Tick();
 
             Sample(rig, 15, "Clay", 99);
             Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
             // The cue: the toast names Paint, the material and the way back; the strip's title is Paint.
             string toast = rig.Toasts[^1]!;
-            Assert.Equal($"Now on Paint with Clay. Esc: back to {raise}.", toast);
+            Assert.Equal($"Now on Paint with Clay. Esc: back to {dig}.", toast);
             rig.Tick();
             Assert.Equal("Paint", rig.Panel.StripText().Title);
             Assert.Equal("Back to the last tool", rig.Panel.GlanceEscape());
 
-            // Esc: back to Raise, with the material it had before the sample.
+            // Esc: back to Dig, with the material it had before the sample.
             Esc(rig);
-            Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
-            Assert.Equal(raise, Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Name);
+            Assert.Equal("ground.dig", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal(dig, Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Name);
             Assert.Equal((byte)12, rig.Panel.CurrentMaterial);
-            Assert.Equal("12", ((BrushDabTool)rig.Panel.ArmedTool!).Settings[ShaperToolIds.Material]);
-            Assert.Equal($"Back to {raise}", rig.Toasts[^1]);
+            Assert.Equal($"Back to {dig}", rig.Toasts[^1]);
 
             // One step only: the next Esc puts the tool away as before.
             Esc(rig);
@@ -1968,7 +1967,7 @@ public sealed class TerrainSampleTests
         kiln.Run(() =>
         {
             using var rig = new ClientRig();
-            Assert.True(rig.Panel.Choose("ground", "ground.add"));
+            Assert.True(rig.Panel.Choose("ground", "ground.dig"));
             Assert.True(rig.Panel.OpenJob("ground"));
             Assert.True(rig.Panel.IsOpen);
 
@@ -1993,7 +1992,7 @@ public sealed class TerrainSampleTests
         {
             using var rig = new ClientRig();
             rig.Panel.SetMaterial(9);
-            Assert.True(rig.Panel.Choose("ground", "ground.add"));
+            Assert.True(rig.Panel.Choose("ground", "ground.dig"));
             typeof(ShaperPanel).GetMethod("PickMaterial", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(rig.Panel, [(byte)12, true]);
             var mix = rig.Panel.CurrentMix.OrderBy(x => x.Key).ToArray();
@@ -2006,11 +2005,11 @@ public sealed class TerrainSampleTests
             Assert.False(rig.Panel.HasActiveMix);
             Assert.Equal("ground.paint", rig.Panel.CurrentVariant?.Id);
 
-            // The mouse's Back button goes back as Esc does: to Raise, with its mix.
+            // The mouse's Back button goes back as Esc does: to Dig, and the mix is there for the next tool.
             rig.Tick();
             rig.Input.Press(ShaperInput.MouseBack);
             rig.Input.Release(ShaperInput.MouseBack);
-            Assert.Equal("ground.add", rig.Panel.CurrentVariant?.Id);
+            Assert.Equal("ground.dig", rig.Panel.CurrentVariant?.Id);
             Assert.Equal(mix, rig.Panel.CurrentMix.OrderBy(x => x.Key).ToArray());
             Assert.Equal((byte)9, rig.Panel.CurrentMaterial);
             Assert.True(Assert.IsType<BrushDabTool>(rig.Panel.ArmedTool).Settings.ContainsKey(ShaperToolIds.Pattern));
