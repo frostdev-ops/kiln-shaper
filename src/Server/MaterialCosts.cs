@@ -650,36 +650,41 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
     private bool Owe(ulong steamId, Dictionary<uint, long> items)
     {
         var all = new Dictionary<uint, long>(api.Owed(steamId)?.Items ?? []);
-        foreach (var (item, count) in items) all[item] = all.GetValueOrDefault(item) + count;
-        return api.SaveOwed(steamId, new OwedMaterials { Items = all });
+        foreach (var (item, count) in items)
+        {
+            all[item] = all.GetValueOrDefault(item) + count;
+            if (all[item] <= 0) all.Remove(item);
+        }
+        return api.SaveOwed(steamId, all.Count == 0 ? null : new OwedMaterials { Items = all });
     }
 
     public async Task<IReadOnlyList<ReturnedMaterial>> ReturnOwedAsync(EntityId player)
     {
         ulong steamId = api.SteamIdOf(player);
         if (steamId == 0 || !api.ItemsAvailable || api.Owed(steamId) is not { Items.Count: > 0 } owed) return [];
-        var items = new Dictionary<uint, long>(owed.Items);
-        api.SaveOwed(steamId, null); // first, so that nothing is given twice; what doesn't fit is owed again below
         var given = new List<ReturnedMaterial>();
-        var left = new Dictionary<uint, long>();
-        foreach (var (id, count) in items)
+        foreach (var (id, count) in owed.Items.ToArray())
         {
             if (count <= 0) continue;
+            // Giving takes a tick or more: they may have left, and their entity id gone to the next player.
+            if (api.SteamIdOf(player) != steamId) break;
             var item = new ItemId(id);
-            long got = 0;
+            int part = (int)Math.Min(count, ItemCosts.MaxCount); // the most Kiln gives at once; the rest comes next time
+            // Off the list first, so that nothing is given twice; what doesn't fit goes back on it.
+            if (!Owe(steamId, new() { [id] = -part })) break;
+            int got = 0;
             try
             {
-                var result = await api.GiveItemsAsync(player, item, (int)Math.Min(count, int.MaxValue), null);
+                var result = await api.GiveItemsAsync(player, item, part, null);
                 if (result.Succeeded) got = result.Done;
             }
-            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                log?.Invoke($"Kiln Shaper: giving player {player.Value} the {count} of item {item} they are owed failed: {e.Message}");
+                log?.Invoke($"Kiln Shaper: giving player {player.Value} the {part} of item {item} they are owed failed: {e.Message}");
             }
             if (got > 0) given.Add(new(api.GetItem(item)?.DisplayName is { Length: > 0 } name ? name : item.ToString(), got));
-            if (got < count) left[id] = count - got;
+            if (got < part) Owe(steamId, new() { [id] = part - got });
         }
-        if (left.Count > 0) Owe(steamId, left);
         return given;
     }
 

@@ -856,6 +856,44 @@ public sealed class SurvivalMaterialCostsTests
     }
 
     [Fact]
+    public async Task A_very_big_debt_comes_back_in_parts_kiln_can_give()
+    {
+        var api = new FakeKilnMaterialApi();
+        api.SteamIds[Ada.Value] = 7656;
+        api.Ledger[7656] = new() { Items = new() { [StoneItem.Value] = 250_000 } };
+        api.OnGiveItems = (owner, item, count, _) => count > ItemCosts.MaxCount
+            ? new ItemsResult(ItemsStatus.Invalid, owner, item, 0, 0, [], "", 0, 0, false)
+            : new ItemsResult(ItemsStatus.Done, owner, item, count, count, [], "", 0, 1, false);
+        var bank = new KilnMaterialBank(new FakeWorld(), null, api);
+        Assert.Equal(100_000, Assert.Single(await bank.ReturnOwedAsync(Ada)).Count);
+        Assert.Equal(150_000, api.Ledger[7656].Items[StoneItem.Value]);
+        await bank.ReturnOwedAsync(Ada);
+        Assert.Equal(50_000, Assert.Single(await bank.ReturnOwedAsync(Ada)).Count);
+        Assert.Empty(api.Ledger);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Owed_materials_stay_owed_when_giving_them_is_cut_short(bool left)
+    {
+        var api = new FakeKilnMaterialApi();
+        api.SteamIds[Ada.Value] = 7656;
+        api.Ledger[7656] = new() { Items = new() { [StoneItem.Value] = 30, [StoneItem.Value + 1] = 40 } };
+        api.OnGiveItems = (owner, item, count, _) =>
+        {
+            if (!left) throw new TimeoutException("no answer");
+            api.SteamIds[Ada.Value] = 9999; // they leave, and the next player gets their entity id
+            return new ItemsResult(ItemsStatus.Done, owner, item, count, count, [], "", 0, 1, false);
+        };
+        var bank = new KilnMaterialBank(new FakeWorld(), null, api);
+        var given = await bank.ReturnOwedAsync(Ada);
+        Assert.Equal(left ? 1 : 0, given.Count);
+        Assert.Equal(left ? 1 : 2, api.GivenBack.Count);
+        Assert.Equal(70, given.Sum(g => g.Count) + api.Ledger[7656].Items.Values.Sum());
+    }
+
+    [Fact]
     public async Task KilnMaterialBank_in_KilnHarness_charges_and_refunds_real_backpack_slots_via_Kiln_Items()
     {
         using var kiln = new KilnHarness();
