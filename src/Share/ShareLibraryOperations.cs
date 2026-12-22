@@ -20,29 +20,33 @@ public sealed class ShareLibraryOperation(ShaperServices services) : ShaperOpera
     public override string PermissionNode => Permission;
     public override string Usage => "share.library list|save|delete|pull <name> [confirm]";
     private static string Action(ShaperArgs args) => (args.NamedOr("action", 0) ?? "list").ToLowerInvariant();
-    public override Task<OperationOutcome> RunAsync(OperationContext context)
+    public override async Task<OperationOutcome> RunAsync(OperationContext context)
     {
         string action = Action(context.Args);
-        if (!services.Library.Available) return No(RefusalCode.Unavailable, services.Library.WhyUnavailableIn(context.Language));
+        // Files are read, checked and written off the tick; a refusal's words come from what is known here.
+        var library = services.Library;
+        if (!library.Available) return await No(RefusalCode.Unavailable, library.WhyUnavailableIn(context.Language));
         if (action == "pull") return context.Caller.FromCommand
-            ? Task.FromResult(ClientCommand.Forward(context, ShaperLocale.In(context.Language, "share.library.pulling")))
-            : SharePullOperation.Run(services, context, library: true);
+            ? ClientCommand.Forward(context, ShaperLocale.In(context.Language, "share.library.pulling"))
+            : await SharePullOperation.Run(services, context, library: true);
         if (action == "list")
         {
-            int offset = Math.Max(0, context.Args.GetInt("offset")); var page = services.Library.List(offset, 12);
-            return Done(ShaperLocale.In(context.Language, "share.library.listed"), Listing(page, offset));
+            int offset = Math.Max(0, context.Args.GetInt("offset")); var page = await context.OffTick("shaper.library", _ => library.List(offset, 12));
+            return await Done(ShaperLocale.In(context.Language, "share.library.listed"), Listing(page, offset));
         }
-        if (action is not ("save" or "delete")) return No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.bad_action"));
-        if (!ShareRequestBudget.Take(context, "library.changes", 8, 2)) return No(RefusalCode.RateLimited, ShaperLocale.In(context.Language, "share.library.wait"));
+        if (action is not ("save" or "delete")) return await No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.bad_action"));
+        if (!ShareRequestBudget.Take(context, "library.changes", 8, 2)) return await No(RefusalCode.RateLimited, ShaperLocale.In(context.Language, "share.library.wait"));
         string given = context.Args.NamedOr("name", 1) ?? "", name = ShareServerLibrary.PlainName(given);
-        if (!ShareServerLibrary.SafeName(name)) return No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.bad_name"));
-        bool exists = services.Library is ShareServerLibrary files ? files.Contains(name) : services.Library.TryLoad(name, out _);
+        if (!ShareServerLibrary.SafeName(name)) return await No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.bad_name"));
+        var own = library as ShareServerLibrary;
+        bool exists = own?.Contains(name) ?? await context.OffTick("shaper.library", _ => library.TryLoad(name, out byte[] _));
         // A building named "confirm" is a target, not consent. Only an unconsumed command word confirms.
         bool confirmed = context.Caller.FromCommand
             ? context.Args.Items.Any(p => p.Key.StartsWith('#') && (p.Key != "#0" || context.Args.Get("action") is not null)
                 && (p.Key != "#1" || context.Args.Get("name") is not null) && p.Value.Equals("confirm", StringComparison.OrdinalIgnoreCase))
             : context.Args.GetBool("confirm");
-        if ((action == "delete" || exists) && !confirmed)
+        if ((action == "delete" || exists) && !confirmed) return await Ask();
+        Task<OperationOutcome> Ask()
         {
             string ask = action == "delete" ? ShaperLocale.In(context.Language, "share.library.confirm_remove", name)
                 : ShaperLocale.In(context.Language, "share.library.confirm_replace", name);
@@ -55,14 +59,20 @@ public sealed class ShareLibraryOperation(ShaperServices services) : ShaperOpera
             // A server copy called "My House" is typed as my_house; the library always stores the plain name.
             string? copy = services.Schematics.TryGet(context.Caller.Player, given, out _) ? given
                 : services.Schematics.Names(context.Caller.Player).FirstOrDefault(n => ShareServerLibrary.PlainName(n) == name);
-            if (copy is null || !services.Schematics.TryGet(context.Caller.Player, copy, out var bytes)) return No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.send_first"));
-            try { ShareFiles.Validate(bytes, context.Grant.MaxCells); }
-            catch (InvalidDataException e) { return No(RefusalCode.BadArguments, OperationText.Error(context.Language, e)); }
-            var result = services.Library.Save(name, bytes, context.Caller.Name);
-            return result.Ok ? Done(result.TextIn(context.Language), new ShaperArgs().Set("replaced", exists)) : No(RefusalCode.BadArguments, result.TextIn(context.Language));
+            if (copy is null || !services.Schematics.TryGet(context.Caller.Player, copy, out var bytes)) return await No(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "share.library.send_first"));
+            var (builder, maxCells) = (context.Caller.Name, context.Grant.MaxCells);
+            var result = await context.OffTick("shaper.library", _ =>
+            {
+                if (own is not null) return own.Save(name, bytes, builder, maxCells, replace: confirmed);
+                try { ShareFiles.Validate(bytes, maxCells); }
+                catch (InvalidDataException e) { return ShareServerLibrary.Failed(e, TextRef.Of("share.library.save_failed")); }
+                return library.Save(name, bytes, builder);
+            });
+            if (result is null) return await Ask(); // saved by someone else in the meantime
+            return result.Ok ? await Done(result.TextIn(context.Language), new ShaperArgs().Set("replaced", exists)) : await No(RefusalCode.BadArguments, result.TextIn(context.Language));
         }
-        var deleted = services.Library.Delete(name);
-        return deleted.Ok ? Done(deleted.TextIn(context.Language)) : No(RefusalCode.BadArguments, deleted.TextIn(context.Language));
+        var deleted = await context.OffTick("shaper.library", _ => library.Delete(name));
+        return deleted.Ok ? await Done(deleted.TextIn(context.Language)) : await No(RefusalCode.BadArguments, deleted.TextIn(context.Language));
     }
     internal static ShaperArgs Listing(SchematicPage page, int offset)
     {
@@ -78,7 +88,7 @@ public sealed class ShareLibraryOperation(ShaperServices services) : ShaperOpera
     }
 }
 
-/// <summary>A caller-scoped immutable pull snapshot. The last page can be replayed after a lost reply; the same token
+/// <summary>A caller-scoped immutable pull snapshot, one per player. The last page can be replayed after a lost reply; the same token
 /// resumes the existing snapshot. All access is on the server tick, including the idle expiry sweep.</summary>
 public sealed class SharePullStore(Func<long>? clock = null) : IDisposable
 {
@@ -87,24 +97,28 @@ public sealed class SharePullStore(Func<long>? clock = null) : IDisposable
         public long Touched { get; set; }
         public int Offset { get; set; }
         public int LastOffset { get; set; } = -1;
+        public string? Hash { get; set; }
         public long Window { get; set; }
         public int Sent { get; set; }
         public bool Ready { get; set; }
     }
     private readonly Dictionary<uint, Entry> entries = [];
     private long Now => clock?.Invoke() ?? Environment.TickCount64;
-    public void Begin(uint player, string token, byte[] bytes, bool ready = true)
+    /// <param name="hash">The file's SHA-256 when it is known already.</param>
+    /// <param name="own">The store may keep <paramref name="bytes"/> itself: nobody changes them (the inbox's and the library's
+    /// never change).</param>
+    public void Begin(uint player, string token, byte[] bytes, bool ready = true, string? hash = null, bool own = false)
     {
         Sweep();
         if (entries.TryGetValue(player, out var old) && old.Token == token) { old.Touched = Now; return; }
-        if (token.Length is < 1 or > 64 || bytes.Length is < 20 or > ShareFiles.MaxFileBytes || entries.ContainsKey(player) || entries.Count >= ShareTransferStore.MaxActive)
+        if (token.Length is < 1 or > 64 || bytes.Length is < 20 or > ShareFiles.MaxFileBytes || entries.ContainsKey(player))
             throw TextErrors.InvalidData(TextRef.Of("share.pull.busy"), "A blueprint download is already running. Wait or cancel it first.");
-        entries.Add(player, new(token, bytes.ToArray()) { Touched = Now, Ready = ready });
+        entries.Add(player, new(token, own ? bytes : bytes.ToArray()) { Touched = Now, Ready = ready, Hash = hash });
     }
-    internal void Validated(uint player, string token)
+    internal void Validated(uint player, string token, string hash)
     {
         if (!Contains(player, token)) throw TextErrors.InvalidData(TextRef.Of("share.pull.gone"), "The blueprint download ended. Try again.");
-        entries[player].Ready = true;
+        entries[player].Ready = true; entries[player].Hash = hash;
     }
     public bool Contains(uint player, string token) { Sweep(); return entries.TryGetValue(player, out var entry) && entry.Token == token; }
     public ShaperArgs Info(uint player, string token)
@@ -113,7 +127,7 @@ public sealed class SharePullStore(Func<long>? clock = null) : IDisposable
         if (!entries.TryGetValue(player, out var entry) || entry.Token != token) throw TextErrors.InvalidData(TextRef.Of("share.pull.gone"), "The blueprint download ended. Try again.");
         if (!entry.Ready) throw TextErrors.InvalidData(TextRef.Of("share.pull.checking"), "The server is still checking this blueprint. Wait a moment.");
         entry.Touched = Now;
-        return new ShaperArgs().Set("length", entry.Bytes.Length).Set("sha256", Convert.ToHexString(SHA256.HashData(entry.Bytes))).Set("offset", entry.Offset);
+        return new ShaperArgs().Set("length", entry.Bytes.Length).Set("sha256", entry.Hash ??= Convert.ToHexString(SHA256.HashData(entry.Bytes))).Set("offset", entry.Offset);
     }
     public ShaperArgs Page(uint player, string token, int offset)
     {
@@ -127,7 +141,10 @@ public sealed class SharePullStore(Func<long>? clock = null) : IDisposable
         entry.Sent += length; entry.Touched = Now; entry.LastOffset = offset; entry.Offset = offset + length;
         return ShareTransferPages.Encode(new(offset, entry.Bytes[offset..entry.Offset])).Set("next", entry.Offset == entry.Bytes.Length ? -1 : entry.Offset);
     }
-    public void Sweep() { foreach (var key in entries.Where(p => Now - p.Value.Touched > ShareTransferStore.IdleMilliseconds).Select(p => p.Key).ToArray()) Drop(key); }
+    public void Sweep()
+    {
+        foreach (var player in entries.Where(p => Now - p.Value.Touched > ShareTransferStore.IdleMilliseconds).Select(p => p.Key).ToArray()) Drop(player);
+    }
     public void Drop(uint player) => entries.Remove(player);
     public void Dispose() => entries.Clear();
 }
@@ -178,12 +195,18 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
                 {
                     // Load and check off the tick: a library file can be 8 MiB of packed cells.
                     name = ShareServerLibrary.PlainName(name); var shelf = services.Library; bool found = false; byte[] loaded = [];
-                    found = await Task.Run(() => shelf.TryLoad(name, out loaded), context.Cancel); await context.NextTick();
+                    string hash = "";
+                    found = await context.OffTick("shaper.share.check", _ =>
+                    {
+                        if (!shelf.TryLoad(name, out loaded)) return false;
+                        hash = Convert.ToHexString(SHA256.HashData(loaded));
+                        return true;
+                    });
                     context.Cancel.ThrowIfCancellationRequested();
                     if (!found) throw shelf is ShareServerLibrary files && files.Contains(name)
                         ? TextErrors.InvalidData(TextRef.Of("share.pull.damaged"), "That server blueprint is damaged and cannot be copied. Ask the server's admin to save it again.")
                         : TextErrors.InvalidData(TextRef.Of("share.not_in_library"), "That blueprint is not in the server library.");
-                    store.Begin(player, token, loaded);
+                    store.Begin(player, token, loaded, hash: hash, own: true);
                     return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.downloading"), data: store.Info(player, token));
                 }
                 else
@@ -191,17 +214,16 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
                     if (context.Args.GetBool("library")) throw TextErrors.InvalidData(TextRef.Of("share.pull.choose_library"), "Choose the server library to download that blueprint.");
                     if (!services.Schematics.TryGet(context.Caller.Player, name, out bytes)) throw TextErrors.InvalidData(TextRef.Of("share.not_in_copies"), "That blueprint is not in your server copies.");
                 }
-                store.Begin(player, token, bytes, ready: false);
+                store.Begin(player, token, bytes, ready: false, own: true);
                 try
                 {
                     // Reserve the bounded slot before leaving the tick; pages remain unavailable until checked.
-                    await Task.Run(() => ShareFiles.Validate(bytes), context.Cancel); await context.NextTick();
-                    context.Cancel.ThrowIfCancellationRequested(); store.Validated(player, token);
+                    string hash = await context.OffTick("shaper.share.check", _ => { ShareFiles.Validate(bytes); return Convert.ToHexString(SHA256.HashData(bytes)); });
+                    context.Cancel.ThrowIfCancellationRequested(); store.Validated(player, token, hash);
                     return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.downloading"), data: store.Info(player, token));
                 }
                 catch
                 {
-                    await context.NextTick();
                     if (store.Contains(player, token)) store.Drop(player);
                     throw;
                 }

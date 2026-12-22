@@ -225,6 +225,15 @@ public static class ShareFiles
         var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes); Validate(bytes); return bytes;
     }
 
+    /// <summary>Writes a new file and waits until it is on the disk, for the rename that then puts it in place: a crash or
+    /// power cut leaves the old file or the new one, never an empty one.</summary>
+    internal static void WriteNew(string path, ReadOnlySpan<byte> bytes)
+    {
+        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        output.Write(bytes);
+        output.Flush(flushToDisk: true);
+    }
+
     private sealed class BoundedReadStream(Stream source, long limit) : Stream
     {
         private long left = limit;

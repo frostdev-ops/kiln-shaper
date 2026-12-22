@@ -51,7 +51,7 @@ public sealed class ShareTransfer : IDisposable
     private readonly long maxCells;
     private readonly MemoryStream header = new();
     private MemoryStream? file;
-    private bool disposed;
+    private bool disposed, finishing;
     public int HeaderOffset => checked((int)header.Length);
     public int FileOffset => checked((int)(file?.Length ?? 0));
     public bool HeaderReady { get; private set; }
@@ -63,15 +63,32 @@ public sealed class ShareTransfer : IDisposable
     }
     public void AddHeader(int offset, byte[] bytes)
     {
+        if (!AppendHeader(offset, bytes)) return;
+        CheckHeader(); AcceptHeader();
+    }
+    /// <summary>Takes a piece of the header; true when that was the last one: then comes <see cref="CheckHeader"/>, and
+    /// <see cref="AcceptHeader"/> when it passes. Nothing can be added in between.</summary>
+    internal bool AppendHeader(int offset, byte[] bytes)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (HeaderReady || offset != header.Length || bytes.Length == 0 || bytes.Length > headerLength - header.Length)
             throw TextErrors.InvalidData(TextRef.Of("share.transfer.header_order"), "Send the blueprint header in order.");
         header.Write(bytes);
-        if (header.Length == headerLength)
-        {
-            ShareFiles.Header(header.ToArray(), fileLength, maxCells);
-            HeaderReady = true; file = new MemoryStream();
-        }
+        return header.Length == headerLength;
+    }
+    /// <summary>Checks the whole header (a long object list takes a while). Any thread.</summary>
+    internal void CheckHeader() => ShareFiles.Header(header.ToArray(), fileLength, maxCells);
+    internal void AcceptHeader()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        HeaderReady = true; file = new MemoryStream();
+    }
+    /// <summary>True for the first call: the finished file is copied, hashed and checked once, however often a player asks.</summary>
+    internal bool TryFinish()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (finishing) return false;
+        return finishing = true;
     }
     public void AddFile(int offset, byte[] bytes)
     {
@@ -80,27 +97,27 @@ public sealed class ShareTransfer : IDisposable
         if (offset != file.Length || bytes.Length == 0 || bytes.Length > fileLength - file.Length) throw TextErrors.InvalidData(TextRef.Of("share.transfer.order"), "Send the blueprint pages in order.");
         file.Write(bytes);
     }
+    /// <summary>The whole file, checked. Any thread: once complete, nothing more can be added.</summary>
     public byte[] Finish()
     {
         var bytes = Snapshot(); ShareFiles.Validate(bytes, maxCells); return bytes;
     }
     public byte[] Snapshot()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
         if (file is null || file.Length != fileLength) throw TextErrors.InvalidData(TextRef.Of("share.transfer.incomplete"), "The blueprint transfer is incomplete.");
         var bytes = file.ToArray();
         if (!bytes.AsSpan(0, headerLength).SequenceEqual(header.ToArray()) || !Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase))
             throw TextErrors.InvalidData(TextRef.Of("share.transfer.changed"), "The blueprint changed during its transfer. Try again.");
         return bytes;
     }
-    public void Dispose() { disposed = true; header.Dispose(); file?.Dispose(); }
+    /// <summary>Nothing more is taken. A check that still reads the bytes off the tick keeps them until it ends.</summary>
+    public void Dispose() => disposed = true;
 }
 
-/// <summary>Server-owned per-world transfer budget. Disconnect, world stop, idle timeout and explicit drop erase buffers.</summary>
+/// <summary>Server-owned per-world transfer budget, one transfer per player: players never wait for each other's. Disconnect, world stop, idle timeout and explicit drop erase buffers.</summary>
 public sealed class ShareTransferStore(Func<long>? clock = null) : IDisposable
 {
     public const long IdleMilliseconds = 60_000;
-    public const int MaxActive = 4;
     public const int BytesPerSecond = 4 << 20;
     private sealed record Entry(string Token, ShareTransfer Transfer)
     {
@@ -117,7 +134,7 @@ public sealed class ShareTransferStore(Func<long>? clock = null) : IDisposable
     public ShareTransfer Begin(uint player, string token, int length, int headerLength, string hash, long maxCells)
     {
         Sweep();
-        if (token.Length is < 1 or > 64 || entries.ContainsKey(player) || entries.Count >= MaxActive) throw TextErrors.InvalidData(TextRef.Of("share.transfer.busy"), "A blueprint transfer is already running. Wait or cancel it first.");
+        if (token.Length is < 1 or > 64 || entries.ContainsKey(player)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.busy"), "A blueprint transfer is already running. Wait or cancel it first.");
         var transfer = new ShareTransfer(length, headerLength, hash, maxCells);
         entries.Add(player, new(token, transfer) { Touched = Now }); return transfer;
     }

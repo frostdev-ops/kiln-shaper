@@ -383,7 +383,9 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                     : await Captured(ctx, ClipboardStore.Get(ctx), "");
             if (action == "list")
             {
-                var names = SchemNames.ForList(ctx.Services!, ctx.Caller.Player);
+                // The library opens every file's header when its listing is old: off the tick.
+                var (own, library) = (ctx.Services!.Schematics.Names(ctx.Caller.Player), ctx.Services.Library);
+                var names = await ctx.OffTick("shaper.library", _ => SchemNames.ForList(own, library));
                 var (offset, limit) = ResultPages.Read(ctx.Args, 12, names.Count);
                 var rows = names.Skip(offset).Take(limit).ToArray();
                 var data = ResultPages.Mark(new ShaperArgs().Set("count", rows.Length).Set("total", names.Count), offset, rows.Length, names.Count);
@@ -426,17 +428,17 @@ public static class SchemNames
         foreach (var name in services.Library.CompletionNames.Take(4096)) names.Add(Word(name));
         return names.Order(StringComparer.Ordinal).ToArray();
     }
-    internal static IReadOnlyList<string> ForList(ShaperServices services, EntityId player) =>
-        services.Schematics.Names(player).Concat(LibraryNames(services)).Select(Word)
+    internal static IReadOnlyList<string> ForList(IReadOnlyList<string> own, IServerSchematicLibrary library) =>
+        own.Concat(LibraryNames(library)).Select(Word)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
 
-    internal static IEnumerable<string> LibraryNames(ShaperServices services)
+    internal static IEnumerable<string> LibraryNames(IServerSchematicLibrary library)
     {
         // List is the explicit header-reading path; completion never comes here. Bound unexpectedly large libraries.
         // Libraries may return shorter pages than asked (ShareServerLibrary: 12), so advance by what came back.
         for (int offset = 0; offset < 4096;)
         {
-            var page = services.Library.List(offset, 64);
+            var page = library.List(offset, 64);
             foreach (var row in page.Items) yield return row.Name;
             offset += page.Items.Count;
             if (page.Items.Count == 0 || offset >= page.Total) break;

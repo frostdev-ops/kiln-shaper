@@ -39,21 +39,21 @@ public sealed class SharePullTests
         now = ShareTransferStore.IdleMilliseconds + 1;
         Assert.False(pulls.Contains(1, "new"));
     }
-    [Fact] public void Pull_slots_and_byte_budget_stay_bounded_and_a_rate_refusal_preserves_resume()
+    [Fact] public void Pull_byte_budget_is_each_players_own_and_a_rate_refusal_preserves_resume()
     {
         // Only player 1 needs > BytesPerSecond (4 MiB) to hit the rate refusal and resume on the next second;
-        // other active slots only verify MaxActive and use a minimal 20-byte buffer so peak test memory stays ~8 MiB.
+        // the others use a minimal 20-byte buffer so peak test memory stays ~8 MiB.
         long now = 0; using var pulls = new SharePullStore(() => now);
         byte[] rateBytes = new byte[ShareTransferStore.BytesPerSecond + ShareTransferPages.PageBytes];
         byte[] slotBytes = new byte[20];
         pulls.Begin(1, "token", rateBytes);
-        for (uint player = 2; player <= ShareTransferStore.MaxActive; player++) pulls.Begin(player, "token", slotBytes);
-        Assert.Throws<InvalidDataException>(() => pulls.Begin(5, "token", slotBytes));
+        for (uint player = 2; player <= 16; player++) pulls.Begin(player, "token", slotBytes);
+        Assert.Throws<InvalidDataException>(() => pulls.Begin(2, "other", slotBytes));
         int offset = 0;
         while (offset + ShareTransferPages.PageBytes <= ShareTransferStore.BytesPerSecond) offset = pulls.Page(1, "token", offset).GetInt("next");
         Assert.Throws<InvalidDataException>(() => pulls.Page(1, "token", offset)); Assert.True(pulls.Contains(1, "token"));
         now = 1000; Assert.Equal(offset, ShareTransferPages.Decode(pulls.Page(1, "token", offset)).Offset);
-        pulls.Drop(2); pulls.Begin(5, "token", slotBytes);
+        Assert.Equal(20, ShareTransferPages.Decode(pulls.Page(2, "token", 0)).Bytes.Length);
     }
     [Fact] public async Task Pull_pages_wait_until_validation_has_returned_to_the_tick()
     {
@@ -61,8 +61,9 @@ public sealed class SharePullTests
         var player = new EntityId(3); services.Schematics.Accept(player, "tower", ShareTests.FileBytes());
         var state = new PlayerShaperState(player); var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.Tasks = new PoolTasks { Gate = (_, _) => { entered.TrySetResult(); return resume.Task; } };
         OperationContext Context(ShaperArgs args) => new(new(player, "builder"), new(1, "share.transfer", null, args, RequestFlags.None), state, services.World,
-            ShaperGrant.None, null, null, null, TestContext.Current.CancellationToken, services, () => { entered.TrySetResult(); return resume.Task; });
+            ShaperGrant.None, null, null, null, TestContext.Current.CancellationToken, services);
         var op = new ShareTransferOperation(services);
         var starting = op.RunAsync(Context(new ShaperArgs().Set("action", "pull").Set("phase", "begin").Set("name", "tower").Set("token", "pending")));
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
