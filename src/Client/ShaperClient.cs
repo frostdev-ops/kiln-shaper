@@ -623,7 +623,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             TellPanel(held);
         }
         Hints.Show(ModeHintOwner, ShaperHud.ModeRow(held, selection, Connected, next, panel?.PickerOpen == true, panel?.PickerHeld == true,
-            panel?.IsOpen == true, marks));
+            panel?.IsOpen == true || panel is Panel.ShaperPanel { SideFocus: true } || OverlayOpen(), marks));
     }
 
     // Apart from the tick: its lambda costs an object, and only a change needs it.
@@ -1473,6 +1473,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         e.World.Marker(last, AimColor, 6 + 2 * ShaperUiMotion.Breathe(now, 600), MarkerShape.Circle);
     }
 
+    /// <summary>The aim dot would lie on the open ring's middle, where the ring says what a pick does.</summary>
+    internal bool AimDotShown => panel?.PickerOpen != true;
+
     /// <summary>The play HUD (render thread): the hint row and, in Shaper mode, the badge at the top centre and the ember ring
     /// on the crosshair (unless the active target source draws its own marker), all only with ShowHud on; Shaper's toast always
     /// and the sampled terrain swatch banner whenever a material was sampled.</summary>
@@ -1486,7 +1489,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (!SourceDrawsOwnMarker(ActiveTargetSource()) && CurrentTarget()?.DrawsOwnMarker != true)
             {
                 ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeLeaveText, modIcon is { } icon ? ModIcons.Image(icon) : null);
-                if (panel?.PickerOpen != true) aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64, // (the ring's middle has words there)
+                if (AimDotShown) aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64,
                     Volatile.Read(ref lastPressAt), Volatile.Read(ref lastClickRefusedAt));
             }
         }

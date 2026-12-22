@@ -29,6 +29,8 @@
     "tools": "Tools",
     // between two ways to do the same: a mouse picture "or" the key Enter
     "or": "or",
+    // on a key cap, where there is no room for the mouse's picture
+    "middle_button": "Middle button",
     // what a left click does with the thing in the hand
     "preview_here": "Preview here",
     "move_preview": "Move preview here",
@@ -742,8 +744,8 @@
         "no_ground": "No ground there. Point at the ground.",
         "outline": "Mark the corners of the area one by one.",
         "curve": "Mark the points of the curve one by one.",
-        // Props with no prop chosen
-        "objects": "Works on the object you point at."
+        // the free hammer: the game's own hammer builds, in the air too
+        "hammer": "Your hammer builds where you aim."
       },
       // G and Tab are key caps
       // {0} the brush's name

@@ -181,11 +181,26 @@ public sealed class CurveTool : IShaperTool
     public double RepeatPerSecond => SweepPerSecond;
 
     /// <inheritdoc/>
-    public IReadOnlyList<ShaperHint> Hints =>
-    [
-        ShaperHint.Left(ShaperLocale.Get("tools.curve.hints.add_point")), ShaperHint.Right(ShaperLocale.Get("tools.curve.hints.move_point")),
-        ShaperHint.Left(ShaperLocale.Get("tools.curve.hints.undo_point"), "Shift"), ShaperHint.Wheel(ShaperLocale.Get("tools.curve.hints.thickness"), "Shift"),
-    ];
+    /// <remarks>Before the first point there is nothing to move, to take back or to make thicker.</remarks>
+    public IReadOnlyList<ShaperHint> Hints
+    {
+        get
+        {
+            bool begun = Points > 0;
+            string language = HandWords.Language;
+            if (hints is { } kept && kept.Begun == begun && kept.Language == language) return kept.Is;
+            var row = new List<ShaperHint> { ShaperHint.Left(ShaperLocale.Get("tools.curve.hints.add_point")) };
+            if (begun)
+            {
+                row.Add(ShaperHint.Right(ShaperLocale.Get("tools.curve.hints.move_point")));
+                row.Add(ShaperHint.Left(ShaperLocale.Get("tools.curve.hints.undo_point"), "Shift"));
+                row.Add(ShaperHint.Wheel(ShaperLocale.Get("tools.curve.hints.thickness"), "Shift"));
+            }
+            hints = (begun, language, row);
+            return row;
+        }
+    }
+    private (bool Begun, string Language, IReadOnlyList<ShaperHint> Is)? hints; // asked for every tick
 
     /// <summary>The cells the held sweep has recorded so far (empty while not sweeping). Any thread.</summary>
     public IReadOnlyList<CellPos> Pending => pending;

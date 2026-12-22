@@ -139,7 +139,7 @@ public sealed partial class ShaperPanel
         StripKey Key(string action, string says)
         {
             if (keys.Named(action) is not { } key) return default;
-            key = key.ToUpperInvariant();
+            key = ShaperHintBoard.CapText(key);
             return new(key, says, Math.Max(18 * g * u, Wide(key, size) + 10 * u), Wide(says, size));
         }
         var laid = new StripLaid(words, keys, tips, u, layout.TextScale, now)
