@@ -71,6 +71,25 @@ public sealed class GroundRingsTests
     }
 
     [Fact]
+    public void Rings_go_when_frames_stop_coming_and_return_with_them()
+    {
+        long now = 0;
+        var kiln = new Fake();
+        using var ground = new GroundRings(kiln, () => now);
+        Assert.True(ground.Show(default, [Ring]));
+        ground.EndFrame();
+        now = GroundRings.StaleMs - 1;
+        ground.Tick();
+        Assert.False(kiln.Last.Hidden);
+        now++;
+        ground.Tick(); // Kiln turned the frame handler off
+        ground.Tick();
+        Assert.Equal((1, true), (kiln.Last.Places, kiln.Last.Hidden));
+        Assert.True(ground.Show(default, [Ring]));
+        Assert.False(kiln.Last.Hidden);
+    }
+
+    [Fact]
     public void Without_scene_depth_it_says_so_and_comes_back_and_after_the_world_ended_it_is_made_again()
     {
         long now = 0;

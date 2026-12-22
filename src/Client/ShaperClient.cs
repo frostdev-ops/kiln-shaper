@@ -195,7 +195,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed), Cancel);
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
         tickParts = [("hello", TickHello), ("panel", TickPanel), ("turns", SettleTurns), ("wand and brush", TickHands),
-            ("pointer", TickPointer), ("held click", TickHeldClick), ("mode", TickMode), ("aim", PublishAim)];
+            ("pointer", TickPointer), ("held click", TickHeldClick), ("mode", TickMode), ("aim", PublishAim), ("ring", groundRings.Tick)];
         Action tickWand = () => wand?.Tick(), tickBrush = () => brush?.Tick();
         wandStep = () => tickGuard.Run("wand", tickWand);
         brushStep = () => tickGuard.Run("brush", tickBrush);

@@ -27,17 +27,20 @@ internal interface IGroundRingBatch : IDisposable
 
 /// <summary>The brush's rings laid on the ground itself, over every bump, where the game can: <see cref="Show"/> says whether they
 /// are on screen, and the caller draws its own circle while they are not (an older Kiln, a game without an upscaler, the first
-/// frame). Rings nobody asked for in a frame are hidden by <see cref="EndFrame"/>. Render thread; <see cref="Dispose"/> on any.</summary>
+/// frame). Rings nobody asked for in a frame are hidden by <see cref="EndFrame"/>, and by <see cref="Tick"/> when no frames come.
+/// Render thread; <see cref="Tick"/> and <see cref="Dispose"/> on any.</summary>
 internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock = null, Action<string, Exception>? warn = null) : IDisposable
 {
     /// <summary>How long after a batch ended, or could not be made, the next one is tried.</summary>
     internal const long RetryMs = 1000;
+    /// <summary>How long rings stay without a frame that asks for them.</summary>
+    internal const long StaleMs = 1000;
 
     private readonly Lock gate = new();
     private IGroundRingBatch? batch;
     private GroundRing[] shown = [];
     private WorldPosition at;
-    private long retryAt = long.MinValue;
+    private long retryAt = long.MinValue, askedAt;
     private bool hidden, asked, off;
 
     /// <summary>Lays <paramref name="rings"/> around <paramref name="middle"/> for this frame. False while they can't be seen: draw
@@ -49,9 +52,9 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
             if (off) return false;
             try
             {
+                long now = Now;
                 if (batch is null)
                 {
-                    long now = clock?.Invoke() ?? Environment.TickCount64;
                     if (now < retryAt) return false;
                     retryAt = now + RetryMs;
                     if (!backend.Available) return false;
@@ -71,7 +74,7 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
                         (at, hidden) = (middle, false);
                     }
                 }
-                asked = true;
+                (asked, askedAt) = (true, now);
                 if (batch.CanDraw) return true;
                 if (!batch.Live) Drop();
             }
@@ -87,13 +90,17 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
         {
             bool keep = asked;
             asked = false;
-            if (keep || hidden || batch is null) return;
-            try
-            {
-                batch.Place(at, hidden: true);
-                hidden = true;
-            }
-            catch (Exception e) when (e is not OutOfMemoryException) { GiveUp(e); }
+            if (!keep) Hide();
+        }
+    }
+
+    /// <summary>Each client tick: Kiln turns off a frame handler that stalls or throws too often, and would keep its last rings on
+    /// screen.</summary>
+    public void Tick()
+    {
+        lock (gate)
+        {
+            if (Now - askedAt >= StaleMs) Hide();
         }
     }
 
@@ -104,6 +111,19 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
             off = true;
             Drop();
         }
+    }
+
+    private long Now => clock?.Invoke() ?? Environment.TickCount64;
+
+    private void Hide()
+    {
+        if (hidden || batch is null) return;
+        try
+        {
+            batch.Place(at, hidden: true);
+            hidden = true;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { GiveUp(e); }
     }
 
     // The circle does the same job, so a fault here costs the ring's fit and never a frame.

@@ -314,8 +314,9 @@ the wall** empties the space under it, so an arch set into a wall makes a doorwa
 
 Pick **Ground → Brushes** on the ring, choose a brush, and hold left click on the ground. The circle lies on the slope or
 wall you aim at, and the brush reaches what is inside it. With Kiln 0.2.0-dev.33.27 or newer and one of the game's
-upscalers on, it follows the ground itself, over every bump. (With the brush's card open, press <kbd>G</kbd> first.) One held stroke is one undo step. `//brush`, or **Get it as a Shaper Brush** on the card, gives you a
-**Shaper Brush**, which paints outside Shaper mode too.
+upscalers on, it follows the ground itself, over every bump. (With the brush's card open, press <kbd>G</kbd> first.) One
+held stroke is one undo step. `//brush`, or **Get it as a Shaper Brush** on the card, gives you a **Shaper Brush**, which
+paints outside Shaper mode too.
 
 - **Smooth** moves ground from bumps into the dips beside them, so let the brush cover the low spot too. Level ground
   stays as it is. For a flat cut, use **Level**.
