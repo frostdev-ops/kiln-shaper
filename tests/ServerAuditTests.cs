@@ -288,6 +288,40 @@ public sealed class ServerStateTests
     }
 
     [Fact]
+    public void Typed_brush_new_puts_the_next_number_in_the_bag()
+    {
+        using var kiln = new KilnHarness();
+        var mod = Load(kiln);
+        var ada = Join(kiln, """{ "players": { "7656119": { "name": "Ada", "nodes": ["shaper.use"] } } }""");
+        var server = Get(mod.Instance!, "Server");
+        var hello = server.GetType().GetMethod(nameof(ShaperServer.LocalHello), Any)!;
+        kiln.Run(() => hello.Invoke(server, [ada.Entity, Activator.CreateInstance(hello.GetParameters()[1].ParameterType, ShaperProtocol.Version, "test", false, 8)]));
+        // The harness makes no block's item, so these stand for the eight brushes; the inventory and the giving are Kiln.Items'.
+        var brushes = mod.Instance!.GetType().Assembly.GetType(typeof(Tools.ShaperBrushItem).FullName!)!;
+        var items = ((System.Collections.IEnumerable)brushes.GetProperty(nameof(Tools.ShaperBrushItem.Items))!.GetValue(null)!).Cast<object>().ToArray();
+        var ids = items.Select((item, i) =>
+        {
+            var id = kiln.Items.AddItem($"test-brush-{i + 1}", 1);
+            item.GetType().GetMethod("Use", Any)!.Invoke(item, [id]);
+            return id;
+        }).ToArray();
+        int[] Bag() => [.. ids.Select(id => ada.Inventory.Count(id))];
+        void Type(string line)
+        {
+            var r = kiln.RunCommand(ada, line);
+            Assert.True(r.Ok, r.Text);
+            for (int i = 0; i < 5; i++) kiln.Step(); // Kiln gives at the start of a step
+        }
+        ada.Inventory.Put(ids[0]);
+        Type("//brush new dig 2");
+        Assert.Equal([1, 1, 0, 0, 0, 0, 0, 0], Bag());
+        Type("//brush new smooth");
+        Assert.Equal([1, 1, 1, 0, 0, 0, 0, 0], Bag());
+        Type("//brush 5"); // no new: one in the bag changes, none is given
+        Assert.Equal([1, 1, 1, 0, 0, 0, 0, 0], Bag());
+    }
+
+    [Fact]
     public void A_changed_setting_reaches_the_players_who_are_online()
     {
         using var kiln = new KilnHarness();
