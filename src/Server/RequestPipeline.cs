@@ -283,6 +283,7 @@ public sealed class RequestPipeline
                 if (ReferenceEquals(state.AreaRead, job)) state.AreaRead = null;
                 cts.Dispose();
             }
+            if (ctx.Names.Count > 0) outcome = outcome with { Names = ctx.Names };
             if (!prepared && !outcome.Ok && BucketFor(state, traits, preview) == state.Ops && state.Refusals.TryTake(clockMs())) state.Ops.GiveBack();
             return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
         }

@@ -97,7 +97,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             ctx.Cancel.ThrowIfCancellationRequested();
             if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
             if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
-            string material = Named(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
+            string material = Named(ctx, ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
             string label = ShaperLocale.In(ctx.Language, "water.label.replace", matched);
             bool undoOff = ctx.Grant.HistoryEntries <= 0;
             if (ctx.PreviewOnly)
@@ -121,9 +121,9 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     }
 
     // The panel sends material numbers, several with commas; the reply names each one.
-    private static string? Named(string? from) => from is null ? null : string.Join(", ",
+    private static string? Named(OperationContext ctx, string? from) => from is null ? null : string.Join(", ",
         from.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(w => KernelArgs.TryMaterial(w, out byte m) ? KernelArgs.MaterialName(m) : w));
+            .Select(w => KernelArgs.TryMaterial(w, out byte m) ? ctx.MaterialName(m) : w));
 
     private OperationOutcome? ColumnLimit(OperationContext ctx, int columns) =>
         Limits(ctx).WaterColumnsPerEdit is > 0 and var limit && columns > limit

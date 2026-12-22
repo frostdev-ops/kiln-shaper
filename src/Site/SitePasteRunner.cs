@@ -1092,17 +1092,18 @@ internal static class SitePasteRunner
         return counts;
     }
 
+    /// <summary>What a material is called where items are listed: its block's name, else the material's own.</summary>
+    internal static string PlacedName(OperationContext ctx, byte material) =>
+        ctx.Services?.Materials.TryResolveItem(material, ctx.Language, out var item, out var name) == true && !string.IsNullOrWhiteSpace(name)
+            ? ctx.Named(name, item) : ctx.MaterialName(material);
+
     private static string FormatMaterialBill(OperationContext ctx, IReadOnlyDictionary<byte, long> counts)
     {
         if (counts.Count == 0) return "";
         var items = new List<string>();
         foreach (var (mat, count) in counts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).Take(5))
         {
-            string name = ctx.Services?.Materials.TryResolveItem(mat, ctx.Language, out _, out var resolved) == true &&
-                          !string.IsNullOrWhiteSpace(resolved)
-                ? resolved
-                : KernelArgs.MaterialName(mat);
-            items.Add(ShaperLocale.In(ctx.Language, "ops.cost.item_count", name, count));
+            items.Add(ShaperLocale.In(ctx.Language, "ops.cost.item_count", PlacedName(ctx, mat), count));
         }
         string list = string.Join(", ", items);
         if (counts.Count > 5)

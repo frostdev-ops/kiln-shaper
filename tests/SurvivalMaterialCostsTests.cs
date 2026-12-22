@@ -656,6 +656,17 @@ public sealed class SurvivalMaterialCostsTests
         Assert.Equal(1, rig3.Bank.Backpack[StoneItem]);
     }
 
+    [Fact]
+    public void A_material_goes_by_the_item_that_places_it_else_by_what_digging_it_gives()
+    {
+        var api = new FakeKilnMaterialApi { Dug = { [Stone] = WoodItem, [UnplaceableOre] = DirtItem } };
+        var bank = new KilnMaterialBank(new FakeWorld(), null, api);
+        Assert.Equal(StoneItem, bank.NamedAfter(Stone));
+        Assert.Equal(DirtItem, bank.NamedAfter(UnplaceableOre));
+        Assert.True(bank.NamedAfter(Wood).IsNone);
+        Assert.False(bank.TryResolveItem(UnplaceableOre, "en", out _, out _)); // it still can't be placed
+    }
+
     private sealed class FakeKilnMaterialApi : IKilnMaterialApi
     {
         public IReadOnlyDictionary<byte, bool?> CheckUnlocks(EntityId player, IReadOnlyCollection<byte> materials) =>
@@ -684,6 +695,8 @@ public sealed class SurvivalMaterialCostsTests
             if (material == Stone) { item = StoneItem; displayName = "Rough Stone Block"; return true; }
             item = default; displayName = null; return false;
         }
+        public Dictionary<byte, ItemId> Dug { get; } = [];
+        public ItemId DugItem(byte material) => Dug.GetValueOrDefault(material);
         public IEnumerable<ItemInfo> AllItems => [];
         public ItemInfo? GetItem(ItemId item) => null;
         public byte MaterialOfItem(uint itemId) => 0;

@@ -94,7 +94,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
 
     private static OperationContext WithSelection(OperationContext ctx, ISelection sel) => ReferenceEquals(sel, ctx.Selection) ? ctx
         : new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, sel,
-            p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick) { Edit = ctx.Edit };
+            p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick) { Edit = ctx.Edit, Names = ctx.Names };
 
     /// <summary>perf-mod: an area-emptying request reads its objects (each one's settings and contents) over ticks before
     /// its footprint (<see cref="AreaObjects.PickAsync"/>), so thousands of objects never go in one tick.</summary>

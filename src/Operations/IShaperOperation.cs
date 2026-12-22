@@ -69,8 +69,9 @@ public sealed record FootprintScope(ISelection Selection, int Border, IReadOnlyL
 /// <param name="CellsChanged">Cells changed.</param>
 /// <param name="JournalId">Kiln.Build's journal id of its undo entry, or 0.</param>
 /// <param name="Data">Values for the panel.</param>
+/// <param name="Names">The items its sentences name (<see cref="OperationContext.Named"/>; the pipeline adds them).</param>
 public sealed record OperationOutcome(bool Ok, RefusalCode Code, string Text, long CellsChanged = 0, long JournalId = 0,
-    ShaperArgs? Data = null)
+    ShaperArgs? Data = null, IReadOnlyList<AnswerName>? Names = null)
 {
     /// <summary>It ran.</summary>
     public static OperationOutcome Done(string text, long cells = 0, long journal = 0, ShaperArgs? data = null) =>
@@ -202,6 +203,23 @@ public sealed class OperationContext
     /// <summary>The language the asking player reads (their client's game language; English when it never said one): what
     /// an operation's answer is written in, <c>ShaperLocale.In(context.Language, "key", ...)</c>.</summary>
     public string Language => State.Language ?? ShaperLocale.English;
+
+    /// <summary>The items the answer names so far (<see cref="Named"/>). A context made for a part of the same request shares
+    /// its list.</summary>
+    public List<AnswerName> Names { get; init; } = [];
+
+    /// <summary>Notes that the answer calls <paramref name="item"/> <paramref name="name"/>, so that the panel can say it in the
+    /// player's language (<see cref="AnswerNames"/>). Returns the name, for the sentence.</summary>
+    public string Named(string name, ItemId item)
+    {
+        AnswerNames.Add(Names, name, item);
+        return name;
+    }
+
+    /// <summary>A material's name for the answer: the one commands take (<see cref="Ops.KernelArgs.MaterialName"/>), noted as
+    /// <see cref="Named"/> does.</summary>
+    public string MaterialName(byte material) =>
+        Named(Ops.KernelArgs.MaterialName(material), Services?.Materials.NamedAfter(material) ?? default);
 
     /// <summary>The world, through Kiln.Build (or a fake in tests).</summary>
     public IShaperWorld World { get; }

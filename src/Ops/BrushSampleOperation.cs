@@ -82,6 +82,7 @@ public sealed class BrushSampleOperation : ShaperOperation
 
         string displayName = !string.IsNullOrWhiteSpace(info.Name) ? info.Name! : KernelArgs.MaterialName(material);
         ItemId icon = info.Icon;
+        ctx.Named(displayName, icon);
 
         // Survival mode: disallow sampling locked, unplaceable or unknown-unlock materials, while staying strictly
         // read-only (never checking or deducting item stock).
@@ -96,7 +97,7 @@ public sealed class BrushSampleOperation : ShaperOperation
                     ShaperLocale.In(ctx.Language, "errors.materials.unplaceable", displayName, material));
             }
             if (!string.IsNullOrWhiteSpace(itemName) && (fromFallback || string.IsNullOrWhiteSpace(info.Name) || info.Name == material.ToString(CultureInfo.InvariantCulture)))
-                displayName = itemName;
+                displayName = ctx.Named(itemName, placingItem);
             if (icon.IsNone) icon = placingItem;
 
             var unlocks = bank.CheckUnlocks(ctx.Caller.Player, [material]);
