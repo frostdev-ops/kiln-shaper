@@ -58,6 +58,8 @@ public sealed class BlueprintBrowser
     private int page;
     private string? selected;
     private readonly Dictionary<string, (SchematicSize Size, int? Props, byte[]? Png, string Key, bool? HasTerrain)> previews = [];
+    private readonly Queue<string> previewOrder = new();
+    internal const int PreviewsMax = 192;
 
     // The list under the tabs, its page and the tabs' counts, kept until something changes: a frame of the card asks for them a
     // dozen times.
@@ -70,16 +72,24 @@ public sealed class BlueprintBrowser
     /// Crucible entry).</summary>
     internal int FileChecks { get; private set; }
 
-    public void ClearPreviews() { previews.Clear(); Changed(); }
+    public void ClearPreviews() { previews.Clear(); previewOrder.Clear(); Changed(); }
     public void SetPreview(string key, SchematicSize size, int props, byte[]? png) => SetPreview(key, size, (int?)props, png, null);
-    public void SetPreview(string key, SchematicSize size, int props, byte[]? png, bool? hasTerrain) => SetPreview(key, size, (int?)props, png, hasTerrain);
-    public void SetPreview(string key, SchematicSize size, int? props, byte[]? png, bool? hasTerrain)
+    public string? SetPreview(string key, SchematicSize size, int props, byte[]? png, bool? hasTerrain) => SetPreview(key, size, (int?)props, png, hasTerrain);
+    /// <summary>What the server told about one of its blueprints. The oldest makes room for it: answers that one's key, so its
+    /// picture can be asked for again when it is shown.</summary>
+    public string? SetPreview(string key, SchematicSize size, int? props, byte[]? png, bool? hasTerrain)
     {
         if (size.X <= 0 || size.Y <= 0 || size.Z <= 0 || (long)size.X * size.Y > long.MaxValue / 2 / size.Z)
             throw new ArgumentException("Invalid blueprint dimensions.");
-        if (previews.Count >= 192) previews.Clear();
+        string? dropped = null;
+        if (!previews.ContainsKey(key))
+        {
+            if (previews.Count >= PreviewsMax) previews.Remove(dropped = previewOrder.Dequeue());
+            previewOrder.Enqueue(key);
+        }
         previews[key] = (size, props, png, png is null ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)), hasTerrain);
         Changed();
+        return dropped;
     }
     private BlueprintCard WithPreview(BlueprintCard card) => previews.TryGetValue(card.Key, out var p)
         ? card with { Size = SizeText(p.Size), Props = p.Props is { } count ? PropsText(count) : card.Props, ThumbnailPng = p.Png, PictureKey = p.Key, HasTerrain = p.HasTerrain ?? card.HasTerrain }

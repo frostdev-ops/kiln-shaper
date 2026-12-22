@@ -78,6 +78,48 @@ public sealed class PanelBlueprintTests
         Assert.Same(png, b.Items.Single(c => c.Key == b.Selected.Key).ThumbnailPng);
     }
 
+    [Fact] public void A_server_s_pictures_make_room_one_by_one_and_the_one_that_went_can_be_asked_for_again()
+    {
+        var b = new BlueprintBrowser();
+        string? Seen(int i) => b.SetPreview("lib:" + i, new(1, 1, 1), 0, null, null);
+        for (int i = 0; i < BlueprintBrowser.PreviewsMax; i++) Assert.Null(Seen(i));
+        Assert.Null(Seen(5)); // known: nothing has to go
+        Assert.Equal("lib:0", Seen(1_000));
+        Assert.Equal("lib:1", Seen(1_001));
+        b.ClearPreviews();
+        Assert.Null(Seen(0));
+    }
+
+    [Fact] public void A_long_library_s_pictures_come_back_when_their_page_is_shown_again()
+    {
+        long now = 1_000; var session = new PanelSessionTests.Session(); var server = new ListServer(session, held: 230);
+        using var panel = new ShaperPanel(session) { Clock = () => now };
+        int answered = 0;
+        int Pictures(string name) => session.Sent.Count(x => x.Args.GetString("phase") == "picture" && x.Args.GetString("name") == name);
+        void Pass(int ticks)
+        {
+            for (int i = 0; i < ticks; i++)
+            {
+                now += 400; server.Serve(now);
+                for (; answered < session.Sent.Count; answered++)
+                    if (session.Sent[answered] is { Args: var a } sent && a.GetString("phase") == "picture")
+                        session.Answer(sent.Id, data: new ShaperArgs().Set("sizeX", 1).Set("sizeY", 1).Set("sizeZ", 1));
+                panel.Tick();
+            }
+        }
+        panel.OpenJob("blueprints"); panel.Blueprints.Tab = BlueprintTab.ThisServer;
+        Pass(100);
+        Assert.Equal(230, panel.Blueprints.Count(BlueprintTab.ThisServer));
+        string first = panel.Blueprints.PageItems[0].ServerName!;
+        Assert.Equal(1, Pictures(first));
+        for (int page = 1; page < panel.Blueprints.PageCount; page++) { panel.Blueprints.Page = page; Pass(9); }
+        panel.Blueprints.Page = 0; Pass(9);
+        Assert.Equal(2, Pictures(first));
+        Assert.NotEqual(ShaperLocale.Get("panel.blueprints.size_unknown"), panel.Blueprints.PageItems[0].Size);
+        Pass(20);
+        Assert.Equal(2, Pictures(first)); // once more, not for ever
+    }
+
     [Fact] public void Pages_hold_six_cards_and_the_choice_survives_a_refresh()
     {
         var b = Filled();
