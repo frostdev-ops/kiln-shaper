@@ -63,7 +63,7 @@ public sealed class UiPassTests
     }
 
     [Fact]
-    public void Brush_wheel_settings_survive_opening_settings_and_switching_tool()
+    public void Brush_wheel_settings_survive_opening_settings_and_stay_with_their_tool()
     {
         using var panel = new ShaperPanel(new PanelSessionTests.Session());
         panel.Choose("ground", "ground.smooth");
@@ -74,7 +74,9 @@ public sealed class UiPassTests
         Assert.Equal("8", panel.DraftFor(panel.CurrentVariant!).Parameters!["radius"]);
         Assert.Equal("0.5", panel.DraftFor(panel.CurrentVariant!).Parameters!["strength"]);
         panel.Close(); panel.Wheel(1, KeyMods.Ctrl);
-        Assert.StartsWith("Level · size 8 · strength 50%", panel.ToolSummary);
+        Assert.StartsWith("Level · size 4 · strength 100%", panel.ToolSummary); // Level has its own
+        panel.Wheel(-1, KeyMods.Ctrl);
+        Assert.StartsWith("Smooth · size 8 · strength 50%", panel.ToolSummary); // and Smooth's come back with it
     }
 
     [Fact]

@@ -189,6 +189,10 @@ public static class PanelArt
             // s7-curve: a smooth S through three points.
             ["sel.curve"] = [P(3, 19, 4.5f, 15, 7, 12, 10, 11, 12, 12, 14, 13, 17, 12, 19.5f, 9, 21, 5), Circle(3, 19, 1.6f), Circle(12, 12, 1.6f),
                 Circle(21, 5, 1.6f)],
+            // The Arch's switch: a wall with its opening cut through, or filled in.
+            ["arch.open"] = [P(8, 20, 3, 20, 3, 4, 21, 4, 21, 20, 16, 20), P(8, 20, 8, 13), Circle(12, 13, 4, 180, 360), P(16, 13, 16, 20)],
+            ["arch.closed"] = [P(3, 20, 3, 4, 21, 4, 21, 20, 3, 20), P(8, 20, 8, 13), Circle(12, 13, 4, 180, 360), P(16, 13, 16, 20),
+                P(8, 16, 12, 12), P(10, 20, 16, 14)],
             ["wand"] = [P(4, 20, 15, 9), P(17, 2, 17, 5), P(17, 9, 17, 12), P(12, 7, 15, 7), P(19, 7, 22, 7)],
             ["box"] = cube,
             ["close"] = [P(6, 6, 18, 18), P(18, 6, 6, 18)],

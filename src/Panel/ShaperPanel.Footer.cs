@@ -1,5 +1,6 @@
 using System.Globalization;
 using Kiln;
+using KilnShaper.Protocol;
 using KilnShaper.Site;
 
 namespace KilnShaper.Panel;
@@ -15,6 +16,7 @@ public sealed partial class ShaperPanel
     private bool footerLabelsRead;
     private string footerApply = "", footerApplyShort = "", footerEsc = "", footerEscShort = "", footerUndo = "";
     private string? footerWordsProbe;
+    private Client.ShortcutMap? footerKeys;
     private int footerWords;
     private long footerWordsAt;
     private bool footerWordsEver;
@@ -47,7 +49,7 @@ public sealed partial class ShaperPanel
         air ? names.Air : water ? names.Water : choice?.Name ?? "";
 
     /// <summary>What the footer's labels depend on (they are read again only when this changes).</summary>
-    private readonly record struct FooterLabels(bool Active, bool ToWorld, PanelBack Esc, SitePreviewState? Site, string? Make, int Words);
+    private readonly record struct FooterLabels(bool Active, bool ToWorld, bool Copy, PanelBack Esc, SitePreviewState? Site, string? Make, int Words);
 
     /// <summary>The footer's layout this frame, for a card <paramref name="width"/> pixels wide: the last one while nothing it
     /// depends on changed.</summary>
@@ -58,8 +60,8 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             ReadFooterWords(Clock());
-            bool active = Job.Active, toWorld = !HasPreview && armedTool is not null;
-            var labels = new FooterLabels(active, toWorld, active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, active ? null : hand?.Make, footerWords);
+            bool active = Job.Active;
+            var labels = new FooterLabels(active, FooterToWorld(), CopiesNow(), active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, active ? null : hand?.Make, footerWords);
             if (!footerLabelsRead || labels != footerLabelsFor)
             {
                 footerLabelsFor = labels;
@@ -80,8 +82,9 @@ public sealed partial class ShaperPanel
         footerWordsEver = true;
         footerWordsAt = now;
         string probe = ShaperLocale.Get("panel.footer.undo") + "|" + ShaperLocale.Key("confirm") + "|" + ShaperLocale.Key("back") + "|" + ShaperLocale.Key("settings");
-        if (probe == footerWordsProbe) return;
+        if (probe == footerWordsProbe && ReferenceEquals(Shortcuts, footerKeys)) return;
         footerWordsProbe = probe;
+        footerKeys = Shortcuts; // a new map when any key changed
         footerWords++;
     }
 
@@ -97,6 +100,7 @@ public sealed partial class ShaperPanel
             footerApply = ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings")) + "##footer.world";
             footerApplyShort = ShaperLocale.Get("panel.footer.world_short", ShaperLocale.Key("settings")) + "##footer.world";
         }
+        else if (l.Copy) footerApply = footerApplyShort = ShaperLocale.Get("panel.footer.make", ShaperLocale.Get("hand.make.copy"), ShaperLocale.Key("confirm")) + "##footer.apply";
         else
         {
             footerApply = SiteFooterApplyLabel(false) + "##footer.apply";
@@ -150,8 +154,8 @@ public sealed partial class ShaperPanel
             if (hit == 0) CancelClicked();
             return;
         }
-        bool toWorld = !HasPreview && armedTool is not null;
-        bool applyDisabled = !toWorld && (State.Phase != PreviewPhase.Ready || SiteApplyBlocked);
+        bool toWorld = FooterToWorld(), copy = CopiesNow();
+        bool applyDisabled = !toWorld && !copy && (State.Phase != PreviewPhase.Ready || SiteApplyBlocked);
         if (buttons.Length > 0) buttons[0] = buttons[0] with { Disabled = applyDisabled };
         Array.Clear(footerButtons);
         int clicked;
@@ -159,10 +163,68 @@ public sealed partial class ShaperPanel
         FeelPrimary(ui, k, toWorld, applyDisabled);
         switch (clicked)
         {
-            case 0: if (toWorld) Close(); else Apply(); break;
+            case 0: if (toWorld) Close(); else Confirm(); break;
             case 1: Back(); break;
-            case 2: Stage(new("undo", session.Temporary)); break;
+            case 2: StepHistory("undo"); break;
         }
+    }
+
+    /// <summary>Nothing on this card can be made now, so its first button goes back to the world: a tool that is used out there, the
+    /// Area and History cards, which make nothing, and a card without a tool. An area tool keeps its own verb, greyed until its
+    /// preview is ready.</summary>
+    internal bool FooterToWorld()
+    {
+        lock (gate)
+        {
+            if (Job.Active || HasPreview || CopiesNow()) return false;
+            return armedTool is not null || job is null || job.Id is "area" or "history" || VariantOf(job) is not { } v || KindOf(v) != JobKind.Area;
+        }
+    }
+
+    /// <summary>Copy is the one tool that needs no preview: with an area marked its button (and Enter) copies it.</summary>
+    private bool CopiesNow() => !Job.Active && !HasPreview && armedTool is null && VariantOf(job) is { Op: "copy" } && session.Selection.Selection is not null;
+
+    /// <summary>Enter on the card, and its first button: makes what is previewed, or copies.</summary>
+    internal void Confirm()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            if (CopiesNow()) RunAction(VariantOf(job)!, keepArea: true);
+            else Apply();
+        }
+    }
+
+    // ---- the line while a preview shows ----
+
+    /// <summary>What a preview's answer said it would change.</summary>
+    /// <param name="Said">The server's own words, whose sentences after the first are what the player should know before Enter.</param>
+    private readonly record struct ReadyFacts(long Cells, long Objects, string Said);
+    private ReadyFacts readyFacts;
+
+    private void NoteReady(ShaperResult r) => readyFacts = new(r.Data.GetLong("cells"), r.Data.GetLong("props"), ChestWords(r.Text, r.Data));
+
+    /// <summary>"784 cells. Nothing is made yet." and, after it, what stays or stands outside a base.</summary>
+    private string ReadyLine()
+    {
+        string counted = ReadyLine(readyFacts.Cells, readyFacts.Objects) ?? ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
+        return counted + AfterFirstSentence(readyFacts.Said);
+    }
+
+    /// <summary>The counts and that nothing is made yet; null without a count.</summary>
+    internal static string? ReadyLine(long cells, long objects)
+    {
+        string? counted = cells <= 0 ? null : cells == 1 ? ShaperLocale.Get("ops.kernel.counts.cells_one", cells) : ShaperLocale.Get("ops.kernel.counts.cells_other", cells);
+        string? things = objects <= 0 ? null : objects == 1 ? ShaperLocale.Get("ops.objects.count_one", objects) : ShaperLocale.Get("ops.objects.count_other", objects);
+        string? all = counted is null ? things : things is null ? counted : ShaperLocale.Get("panel.footer.ready_both", counted, things);
+        return all is null ? null : ShaperLocale.Get("panel.footer.ready", all);
+    }
+
+    /// <summary>Everything after a text's first sentence, starting with a space; empty when there is only one.</summary>
+    internal static string AfterFirstSentence(string text)
+    {
+        int end = text.IndexOf(". ", StringComparison.Ordinal);
+        return end < 0 ? "" : text[(end + 1)..].TrimEnd();
     }
 
     // The footer's buttons are Kiln's own stone buttons at a height and text size of this card's: made again only when those

@@ -42,7 +42,7 @@ public sealed class HandSampleTests
     {
         Assert.True(r.Panel.Choose(job, tool));
         var before = r.Panel.ArmedTool;
-        Assert.Equal((byte)9, Hand(r).Material.Id);
+        Assert.Equal((byte)(tool == "ground.add" ? 0 : 9), Hand(r).Material.Id); // Raise starts with the ground's own
         Sample(r, 15, "Clay");
         Assert.Equal(tool, r.Panel.CurrentVariant?.Id);
         Assert.Same(before, r.Panel.ArmedTool);

@@ -127,19 +127,14 @@ public sealed partial class ShaperPanel : IPreviewHost
     private CellBox? PreviewBox(PanelTool? own) => State.Draft is not { } draft ? null
         : own is not null ? own.Box
         : draft.Operation == "paste" ? null
-        : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null : frozenSelection?.Bounds;
+        : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null
+        // Raise, Lower and Level reach past the marked area, but the marked area is what the player marked
+        : AreaReach.Reaches(draft.Operation) && session.Selection.Selection is { } marked ? marked.Bounds : frozenSelection?.Bounds;
     /// <summary>A click while a change runs: nothing is made or moved, and the player hears why.</summary>
-    private void SayStillMaking() => SayUnseen(ShaperLocale.Get("toasts.still_making", ShaperLocale.Key("back")));
+    private void SayStillMaking() => SayUnseen(Message = ShaperLocale.Get("toasts.still_making", ShaperLocale.Key("back")));
     /// <summary>Tells the player something with the panel closed (the game's toast).</summary>
     internal Action<string>? Say { get; set; }
     private uint brushSetUpId;
-    /// <summary>s3-brush: Start shaping arms Shaper mode's brush as before, and sets the player's Shaper Brush up the way
-    /// <c>//brush</c> does (one is given when the bag has none); the server's answer says so.</summary>
-    private void StartShaping(PanelDraft draft, string name)
-    {
-        if (!Arm(draft, name, 0, close: true)) return;
-        lock (gate) brushSetUpId = session.Send("brush", Ops.BrushPreset.PanelSetUp(draft.Parameters));
-    }
     private bool ReadBrushSetUp(uint id, bool ok, string text)
     {
         if (id != brushSetUpId || brushSetUpId == 0) return false;
@@ -316,6 +311,14 @@ public sealed partial class ShaperPanel : IPreviewHost
             parameters.Remove(ShaperToolIds.Pattern);
             draft = draft with { Parameters = parameters };
             Changed();
+        }
+        /// <summary>The change was sent: what the card switched on for it alone (chests that may hold items, protected objects, a
+        /// temporary change) goes with no other. Panel lock held.</summary>
+        internal void EndOneTime(bool chests, bool temporary)
+        {
+            var parameters = draft.Parameters;
+            if (chests && parameters is not null) parameters = parameters.Where(p => p.Key != ConfirmKey).ToDictionary();
+            draft = draft with { Parameters = parameters, IncludeProtected = false, Temporary = temporary };
         }
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         /// <summary>Left click: on its preview it makes it (once the player had time to see it: a double click never makes anything),

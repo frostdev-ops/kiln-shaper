@@ -15,7 +15,7 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (disposed) return;
-            air = true; water = false; mix.Clear(); flyoutOpen = false;
+            air = true; water = false; mix.Clear(); MaterialWanted(); flyoutOpen = false;
             Signals.Raise(Client.UiSignal.MaterialPicked, Clock(), "air");
             PatternColour = new Color(232, 140, 120, 180);
             OptionsChanged();

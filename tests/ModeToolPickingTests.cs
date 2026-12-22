@@ -648,13 +648,14 @@ public sealed class ModeToolPickingTests
     [Theory]
     [InlineData("shapes", "sphere")]
     [InlineData("ground", "brush")]
-    public void A_tool_refused_for_water_arms_when_a_real_material_is_picked(string job, string op) => Run(r =>
+    public void A_tool_that_cannot_use_water_arms_at_once_with_the_last_material(string job, string op) => Run(r =>
     {
+        r.Panel.SetMaterial(9);
         r.Panel.PickWater();
         Assert.True(r.Panel.OpenJob(job));
-        Assert.Null(r.Panel.ArmedTool);
-        Assert.Contains("Water works with Fill and Replace only", r.Panel.EnterLine().Reason);
-        r.Panel.SetMaterial(9);
+        Assert.NotNull(r.Panel.ArmedTool);
+        Assert.False(r.Panel.WaterChosen);
+        Assert.Equal((byte)9, r.Panel.CurrentMaterial);
         r.Panel.Close();
         r.Tick();
         r.Click();
@@ -985,8 +986,10 @@ public sealed class ModeToolPickingTests
         r.Tick();
 
         var fillVariant = ShaperJobs.ById("fill")!.Variants[0];
-        var line = new PanelEnterLine("Fill with Stone", "", true);
-        Assert.Equal("Shift+Numpad6 · Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
+        Assert.True(r.Panel.Choose("fill", fillVariant.Id));
+        r.Tick();
+        string Make() => r.Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Buttons[0].Label;
+        Assert.Contains("Shift+Numpad6", Make()); // the footer's button says the key
 
         var snapshot = r.Client.Shortcuts.Current;
         Assert.Equal("Ctrl+Numpad9", snapshot.Pair("grow", "shrink", "Shift + wheel"));
@@ -1009,7 +1012,9 @@ public sealed class ModeToolPickingTests
         Assert.Equal("(no key)", unbound.CardKeys); // the first-use note read "Keys  open tool cards"
         // in a sentence ("{0} makes the change") the missing key is said, not a key called None
         Assert.Equal(("(no key)", "(no key)", "(no key)"), (unbound.Label("confirm"), unbound.Label("back", "Esc"), unbound.Pair("grow", "shrink", "Shift + wheel")));
-        Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
+        r.Now += 2_000;                 // the labels are read once a second
+        r.Tick();
+        Assert.Contains("(no key)", Make());
 
         var modeHints = Hands.Row(r.Client.Selection, true, null, null, EscapeStep.ClearSelection, keys: unbound);
         Assert.DoesNotContain(modeHints.Hints, h => h.Key == "None" || (h.Input == ShaperHintInput.Key && string.IsNullOrEmpty(h.Key)));
