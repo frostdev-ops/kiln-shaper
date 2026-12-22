@@ -117,7 +117,7 @@ public sealed class DrainPlan
         var bounds = WaterSpans.Bounds(spans);
         var slabs = SlabsOf(bounds.Y, bounds.Y + bounds.SizeY, thickness);
         double calls = 0, cost = 0;
-        foreach (var s in spans)
+        foreach (var s in WaterSpans.InTurn(spans))
         {
             double n = (double)s.SizeX * s.SizeZ;
             calls += n;
@@ -224,7 +224,7 @@ public sealed class DrainPlan
         long top = BottomUp ? Slabs[^1].Hi : Slabs[0].Hi, work = 0;
         // Slabs run down from the top in whole thicknesses; the lowest takes the rest, so a cell's slab is a division.
         int SlabOf(long y) => (int)((top - 1 - y) / Thickness);
-        foreach (var s in spans)
+        foreach (var s in WaterSpans.InTurn(spans))
         {
             if (s.SizeY <= 0) continue;
             int first = SlabOf((long)s.Y + s.SizeY - 1), last = SlabOf(s.Y);

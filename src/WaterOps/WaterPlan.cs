@@ -183,6 +183,7 @@ public static class WaterSpans
         long columns = 0;
         for (int i = 0; i < spans.Count; i++)
         {
+            if ((i & 63) == 63) LongWork.Step();
             var s = spans[i];
             if (i > 0)
             {
@@ -214,7 +215,7 @@ public static class WaterSpans
     {
         if (spans.Count == 0) return default;
         int x0 = int.MaxValue, y0 = int.MaxValue, z0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue, z1 = int.MinValue;
-        foreach (var s in spans)
+        foreach (var s in InTurn(spans))
         {
             x0 = Math.Min(x0, s.X); y0 = Math.Min(y0, s.Y); z0 = Math.Min(z0, s.Z);
             x1 = Math.Max(x1, s.X + s.SizeX); y1 = Math.Max(y1, s.Y + s.SizeY); z1 = Math.Max(z1, s.Z + s.SizeZ);
@@ -228,7 +229,7 @@ public static class WaterSpans
     {
         var bounds = Bounds(spans);
         long cells = 0;
-        foreach (var s in spans) cells += s.Count;
+        foreach (var s in InTurn(spans)) cells += s.Count;
         return cells == SafeCells.Count(bounds) ? null : new FootprintScope(new Area(spans, bounds, cells), 1);
     }
 
@@ -236,6 +237,17 @@ public static class WaterSpans
     /// has a million).</summary>
     internal static Task<T> Over<T>(OperationContext ctx, IReadOnlyList<CellBox> spans, Func<T> work) =>
         spans.Count <= Few ? Task.FromResult(work()) : ctx.OffTick("shaper.water.columns", cancel => { LongWork.Step(cancel); return work(); });
+
+    /// <summary>The spans one after the other, letting the runtime in now and then (<see cref="LongWork"/>): there can be millions, and
+    /// one can be a row across the whole world.</summary>
+    internal static IEnumerable<CellBox> InTurn(IReadOnlyList<CellBox> spans)
+    {
+        for (int i = 0; i < spans.Count; i++)
+        {
+            if ((i & 63) == 63) LongWork.Step();
+            yield return spans[i];
+        }
+    }
 
     /// <summary>Spans gone over in well under a millisecond.</summary>
     internal const int Few = 20_000;
