@@ -22,6 +22,8 @@ public sealed partial class ShaperPanel
         PanelDraft? External, byte Material, bool Water, bool Air, Color Colour, IReadOnlyDictionary<byte, int> Mix)
     {
         public IShaperTool? Paint { get; init; }
+        /// <summary>Takes a feature's tool up again (a prop, a curve); null when it was the panel's own or none.</summary>
+        public Action? Again { get; init; }
     }
 
     private SampleReturn? sampleReturn;
@@ -65,6 +67,7 @@ public sealed partial class ShaperPanel
                 job = r.Job;
                 if (r.Job is { } k && r.JobVariant is { } kv) variantOf[k.Id] = kv;
                 if (VariantOf(job) is { } v && KindOf(v) == JobKind.Area) Changed();
+                r.Again?.Invoke();
             }
             lastTerrainSample = null; // the Ground card's "Paint · Clay" line no longer says what is in hand
             Message = ShaperEscape.BackTo(r.Name);
@@ -76,10 +79,11 @@ public sealed partial class ShaperPanel
     private string? BackKeyLabel() => Shortcuts["back"].IsNone ? null : Shortcuts.Label("back", "Esc");
 
     /// <summary>What a sample is about to leave (null: nothing it can go back to): the panel's own tool, an area tool, Select,
-    /// or a typed //brush; not a feature's tool (Props, a curve), which the panel can't hand back.</summary>
+    /// a typed //brush, or a feature's tool that can come back (<see cref="IShaperTool.ComeBack"/>).</summary>
     private SampleReturn? BeforeSample(bool isExternalBrush)
     {
-        if (featureTool is not null) return null;
+        if (featureTool is { } feature)
+            return feature.ComeBack() is { } again ? Leaving(feature.Name, armed: false, draft: null) with { Again = again } : null;
         var current = VariantOf(job);
         bool external = isExternalBrush && armedTool is BrushDabTool;
         if (armedTool is not null && !external && (current is null || KindOf(current) is not (JobKind.Aimed or JobKind.Brush))) return null;
@@ -87,10 +91,13 @@ public sealed partial class ShaperPanel
         PanelDraft? draft = external && armedTool is BrushDabTool ext
             ? new PanelDraft("brush", temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(ext.Settings), includeProtected)
             : null;
-        return new SampleReturn(name, job, job is null ? null : variantOf.GetValueOrDefault(job.Id),
-            variantOf.TryGetValue("ground", out int g) ? g : null, armedTool is not null, draft, material, water, air, PatternColour,
-            new Dictionary<byte, int>(mix));
+        return Leaving(name, armedTool is not null, draft);
     }
+
+    private SampleReturn Leaving(string name, bool armed, PanelDraft? draft) =>
+        new(name, job, job is null ? null : variantOf.GetValueOrDefault(job.Id),
+            variantOf.TryGetValue("ground", out int g) ? g : null, armed, draft, material, water, air, PatternColour,
+            new Dictionary<byte, int>(mix));
 
     /// <summary>Most recent sampled material notice (localized name, swatch and icon), or null.</summary>
     public SampledMaterialNotice? LastTerrainSample { get { lock (gate) return lastTerrainSample; } }

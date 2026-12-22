@@ -81,6 +81,9 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     public HandPreview Own(in HandPreview preview) => Shown is { } it
         ? preview with { OfHand = true, Box = BoxOf(it), SetDownAt = it.Cell } : preview;
 
+    /// <inheritdoc/>
+    public Action? ComeBack() => model.Keep();
+
     /// <summary>What it set down, while the panel shows that preview; null: the prop follows the crosshair.</summary>
     internal SetDown? Shown => down is { } it && Host()?.PreviewShown == it.Preview ? it : null;
     /// <summary>For the frame: what is set down, and whether its preview is there to be seen.</summary>

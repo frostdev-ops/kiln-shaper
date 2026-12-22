@@ -3,6 +3,7 @@ using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Ops;
 using KilnShaper.Panel;
+using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Tools;
@@ -100,6 +101,76 @@ public sealed class HandSampleTests
     });
 
     [Fact]
+    /// <summary>A feature with its tool in hand, put away as the mod's own are.</summary>
+    private sealed class PropFeature(PropsClientModel model, IShaperTool tool) : IShaperClientFeature
+    {
+        public IShaperTool? ArmedTool => model.Tool.Template is not null || model.Held is not null ? tool : null;
+        public void Disarm()
+        {
+            if (model.PutBack()) return;
+            model.Tool = model.Tool with { Template = null, FreeHammer = false, Refund = false, Material = 0, Scale = 1 };
+        }
+        public void Deselect() { model.PutBack(restore: false); Disarm(); }
+        public void Dispose() { }
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void From_a_prop_it_goes_to_Paint_and_Esc_takes_the_prop_up_again_as_it_was(bool held) => Run(r =>
+    {
+        var model = new PropsClientModel(r.Client, action => action());
+        var tool = new PropsPlacementTool(model, r.Client, r.Panel.Stage) { Host = () => r.Panel, Clock = () => r.Now };
+        var feature = new PropFeature(model, tool);
+        r.Features.Add(feature);
+        model.ToolChosen += () => r.Client.PutOtherToolsAway(feature);
+        if (held)
+        {
+            model.SendWalls(new(4.8, 2.2, 3), 5);
+            r.Client.OnResult(new(r.Transport.Sent[^1].Id, "props-walls", true, 0, 0, "", new ShaperArgs().Set(PropLook.Key,
+                new PropLook(10, "Wooden chair", PropsCatalogueTests.Chair, new(5, 2, 3), Quaternion.Identity, 1.5f, 123).Encode())));
+            Assert.Null(model.PickUp(copy: true));
+        }
+        else model.Tool = new(PropsCatalogueTests.Chair, Scale: 2);
+        Assert.True(tool.Turn(1));
+        Assert.True(tool.TryWheel(3, KeyMods.None, vertical: true));
+        var (kept, inHand, name) = (model.Tool, model.Held, tool.Name);
+        r.Tick();
+
+        Sample(r, 15, "Clay");
+        Assert.Equal("ground.paint", r.Panel.CurrentVariant?.Id);
+        Assert.Null(feature.ArmedTool);
+        Assert.Equal($"Now on Paint with Clay. Esc: back to {name}.", r.Said[^1]);
+        r.Tick();
+
+        r.Input.Press(ShaperInput.Escape);
+        Assert.Null(r.Panel.ArmedTool);
+        Assert.Same(tool, feature.ArmedTool);
+        Assert.Equal(kept, model.Tool);
+        Assert.Equal(inHand is null ? null : inHand with { Token = model.Held!.Token }, model.Held);
+        if (held) Assert.NotEqual(inHand!.Token, model.Held!.Token); // the server dropped the old one
+        r.Tick();
+        Assert.False(r.Panel.CanGoBackFromSample);
+        Assert.Same(tool, r.Client.Hand!.Armed);
+    });
+
+    [Fact]
+    public void From_a_curve_it_goes_to_Paint_and_Esc_goes_on_with_the_curve() => Run(r =>
+    {
+        var curve = new CurveClientFeature(r.Client, () => true, _ => { }, _ => { });
+        r.Features.Add(curve);
+        curve.Set(true);
+        r.Tick();
+        Assert.Equal(HandKind.Curve, r.Client.Hand!.Kind);
+        Sample(r, 15, "Clay");
+        Assert.False(curve.On);
+        r.Tick();
+        Assert.Equal(HandKind.Brush, r.Client.Hand!.Kind);
+        r.Input.Press(ShaperInput.Escape);
+        Assert.True(curve.On);
+        r.Tick();
+        Assert.Equal(HandKind.Curve, r.Client.Hand!.Kind);
+        curve.Dispose();
+    });
+
     public void The_Shaper_Brush_in_the_hand_takes_it_the_same_way()
     {
         var session = new PanelSessionTests.Session();

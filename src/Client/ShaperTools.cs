@@ -50,6 +50,10 @@ public interface IShaperTool
     /// <summary>The panel's preview (<paramref name="preview"/>), with what only this tool knows of it: that it set it down, where, and the
     /// cells it covers. The panel's own tools leave it as it is. Read every tick.</summary>
     HandPreview Own(in HandPreview preview) => preview;
+
+    /// <summary>A feature's tool that is about to make way for another (a middle click goes to Paint): what takes it up again just as it
+    /// is now. Null: it can't come back.</summary>
+    Action? ComeBack() => null;
 }
 
 /// <summary>Where a tool click lands.</summary>
