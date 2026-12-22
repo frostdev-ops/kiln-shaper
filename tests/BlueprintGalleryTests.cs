@@ -556,7 +556,7 @@ public sealed class BlueprintGalleryTests : IDisposable
         panel.SetLibraryDirectory(root);
         panel.OpenJob("blueprints");
         panel.Blueprints.Tab = BlueprintTab.Gallery;
-        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1);
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && panel.Blueprints.Items[0].LocalMatch == BlueprintLocalMatchKind.RemoteChanged); // the saved file is read in the background
 
         panel.Blueprints.Select("code:" + code);
         Assert.Equal(BlueprintLocalMatchKind.RemoteChanged, panel.Blueprints.Selected!.LocalMatch);
