@@ -329,7 +329,11 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (!r.Ok) { Drop(); TurnedDown(r.Text); return; }
             historyPreview = State.Draft?.Operation is "undo" or "redo" && r.Data.GetInt("steps") > 0 && r.Data.Has("to");
-            if (historyPreview) previewBindings["to"] = r.Data.GetString("to");
+            if (historyPreview)
+            {
+                previewBindings["to"] = r.Data.GetString("to");
+                previewBindings[Operations.HistoryStepOperation.ShownSteps] = r.Data.GetString(Operations.HistoryStepOperation.ShownSteps);
+            }
             Marker = PreviewMarker.Read(r.Data);
             ReceiveSitePreview(r);
             BindPreview(r.Data);
@@ -339,6 +343,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         if (r.Id != applyId || applyId == 0) return;
         Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0;
+        PreviewAfterStep();
         if (!r.Ok) { TurnedDown(r.Text); return; }
         Message = r.Text;
         Signals.Raise(UiSignal.Applied, Clock(), r.Text);
@@ -365,7 +370,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
         if (r.Id == State.PreviewId) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); TurnedDown(why); }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(ShaperToasts.Words(r)); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); TurnedDown(ShaperToasts.Words(r)); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); ForgetChests(); Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>

@@ -3034,6 +3034,8 @@
       "pick": "Pick a change from your history.",
       "redo_gone": "That change can't be redone any more.",
       "undo_gone": "That change isn't in your history any more.",
+      // the player made or undid something between the preview of "Undo back to here" and making it
+      "list_changed": "Your history changed since this preview. Pick the change again.",
       // {0} the most steps at once
       "bad_steps": "Give how many steps as a whole number from 1 to {0}.",
       "nothing_to_undo": "Nothing to undo.",

@@ -198,6 +198,17 @@ public sealed class CardFooterTests : IDisposable
                     Assert.True(l.ButtonText >= Math.Min(13, CardFooterLayout.ButtonTextUnits * ts) - .001f, $"{lang} {ts} {first} {step}: {l.ButtonText}-unit words");
                     if (ts <= 1) Assert.Equal(CardFooterLayout.ButtonTextUnits * ts, l.ButtonText, 3);
                 }
+        // the History card's four words, and while the ring is over it
+        foreach (float ts in new[] { .8f, 1f, 1.2f, 1.4f })
+            foreach (bool ring in new[] { false, true })
+            {
+                var l = CardFooterLayout.Build(new(NarrowCardUnits, 1, false, S("panel.footer.world") + "##a", S("panel.footer.world_short") + "##a",
+                    ring ? S("panel.footer.esc.close_tools") + "##b" : null, ring ? S("panel.footer.esc_short.close") + "##b" : null, S("panel.footer.undo") + "##c", "Ready", 1, ts,
+                    Redo: S("panel.history.redo") + "##d"), font);
+                OneRow(l, $"{lang} {ts} history");
+                Assert.Equal(ring ? 4 : 3, l.Buttons.Length);
+                Assert.True(l.ButtonText >= (ring ? 10 : 13) * Math.Min(1, ts) - .001f, $"{lang} {ts} history: {l.ButtonText}-unit words");
+            }
         // every step has its short words, and they name it
         Assert.All(steps, s => { Assert.DoesNotContain("panel.", s.Short); Assert.Contains("Esc", s.Short); });
         Assert.True(steps.Select(s => s.Short).Distinct().Count() >= 5);

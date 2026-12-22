@@ -4,8 +4,8 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Panel;
 
-/// <summary>The History card: the changes first, newest on top, each with how long ago it was. Undo and Redo happen at once wherever
-/// the player asks for them; only "Undo back to here", which can take many changes back, shows them first.</summary>
+/// <summary>The History card: the changes, newest on top, each with how long ago it was; Undo and Redo stand in its footer. They happen
+/// at once wherever the player asks for them; only "Undo back to here", which can take many changes back, shows them first.</summary>
 public sealed partial class ShaperPanel
 {
     /// <summary>A change's row: its name, its size and age under it, and its button. In UI units.</summary>
@@ -15,21 +15,21 @@ public sealed partial class ShaperPanel
     {
         var entries = History.Entries;
         var c = ui.Cursor;
-        float text = Client.ShaperTextScale.Of(k), size = Sz(k, CardBody.Text), small = Sz(k, CardBody.SmallText);
+        float size = Sz(k, CardBody.Text), small = Sz(k, CardBody.SmallText);
         float line = k.LineHeight(GameTextStyle.UiControl, size), under = k.LineHeight(GameTextStyle.UiControl, small);
-        float row = Math.Max(k.U(HistoryRow), line + under + k.U(4)), spacing = k.U(CardBody.RowGap), button = k.U(CardBody.ButtonAt(text));
+        float row = Math.Max(k.U(HistoryRow), line + under + k.U(4)), spacing = k.U(CardBody.RowGap);
         string intro = ShaperLocale.Get("panel.history.intro");
-        float foot = spacing + button + spacing + ui.MeasureText(intro, k.U(size), c.AvailWidth - k.U(2)).Height;
+        float foot = spacing + ui.MeasureText(intro, k.U(size), c.AvailWidth - k.U(2)).Height;
         if (entries.Count == 0) Sentence(ui, k, ShaperLocale.Get("panel.history.empty"));
         else
         {
             // the list scrolls by itself where the card can't be tall enough, so what is under it stays in sight
             // (8: the space its layout adds under the last row, else a list that fits would still scroll)
             float whole = entries.Count * row + k.U(8), room = TabCardControls.BodyRoom is { } most ? most - 2 * k.U(CardFooterLayout.PadUnits) - foot - 2 * spacing : whole;
-            PanelLayout.PlainRegion(ui, "##history.list", c.AvailWidth, Math.Min(whole, Math.Max(2 * row, room)), () => DrawHistoryRows(ui, k, entries, row));
+            bool begun = ui.BeginChild("##history.list", c.AvailWidth, Math.Min(whole, Math.Max(2 * row, room)), PanelLayout.ChildFlags(border: false, flat: true));
+            try { if (begun) DrawHistoryRows(ui, k, entries, row); }
+            finally { PanelLayout.EndFixed(ui, begun); }
         }
-        // Undo is the footer's
-        if (SmallLine(ui, k, "history.redo", ShaperLocale.Get("panel.history.redo"), disabled: !AnyUndone(entries))) StepHistory("redo");
         Sentence(ui, k, intro);
     }
 
@@ -105,6 +105,15 @@ public sealed partial class ShaperPanel
 
     // ---- Undo and Redo at once ----
 
+    private bool previewAfterStep;
+
+    /// <summary>The marked area looks different after an undo: what the tool showed there is previewed anew.</summary>
+    private void PreviewAfterStep()
+    {
+        if (previewAfterStep) Changed();
+        previewAfterStep = false;
+    }
+
     /// <summary>Undoes or redoes the last change at once, without a preview: it only goes back to what was there, and the other one
     /// takes it back. While a change is being made it says so and does nothing.</summary>
     public bool StepHistory(string op)
@@ -118,6 +127,7 @@ public sealed partial class ShaperPanel
                 SayStillMaking();
                 return false;
             }
+            previewAfterStep = HasPreview || debounce.Pending;
             Drop(); debounce.Cancel();
             applyId = SendDraft(new(op, session.Temporary), RequestFlags.None);
             if (applyId == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }

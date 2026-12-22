@@ -14,7 +14,8 @@ public sealed partial class ShaperPanel
     private readonly KitFooterMeasure footerMeasure = new();
     private FooterLabels footerLabelsFor;
     private bool footerLabelsRead;
-    private string footerApply = "", footerApplyShort = "", footerEsc = "", footerEscShort = "", footerUndo = "";
+    private string footerApply = "", footerApplyShort = "", footerEsc = "", footerEscShort = "";
+    private string? footerUndo, footerRedo;
     private string? footerWordsProbe;
     private Client.ShortcutMap? footerKeys;
     private int footerWords;
@@ -49,7 +50,7 @@ public sealed partial class ShaperPanel
         air ? names.Air : water ? names.Water : choice?.Name ?? "";
 
     /// <summary>What the footer's labels depend on (they are read again only when this changes).</summary>
-    private readonly record struct FooterLabels(bool Active, bool ToWorld, bool Copy, PanelBack Esc, SitePreviewState? Site, string? Make, int Words);
+    private readonly record struct FooterLabels(bool Active, bool ToWorld, bool Copy, bool History, PanelBack Esc, SitePreviewState? Site, string? Make, int Words);
 
     /// <summary>The footer's layout this frame, for a card <paramref name="width"/> pixels wide: the last one while nothing it
     /// depends on changed.</summary>
@@ -61,15 +62,17 @@ public sealed partial class ShaperPanel
         {
             ReadFooterWords(Clock());
             bool active = Job.Active;
-            var labels = new FooterLabels(active, FooterToWorld(), CopiesNow(), active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, active ? null : hand?.Make, footerWords);
+            var labels = new FooterLabels(active, FooterToWorld(), CopiesNow(), job?.Id == "history", active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, active ? null : hand?.Make, footerWords);
             if (!footerLabelsRead || labels != footerLabelsFor)
             {
                 footerLabelsFor = labels;
                 footerLabelsRead = true;
                 ReadFooterLabels(labels);
             }
-            var input = new FooterInput(width, scale, active, footerApply, footerApplyShort, active ? null : footerEsc, active ? null : footerEscShort,
-                active ? null : footerUndo, Message, footerWords, textScale, room, tokens);
+            // where the first button goes back to the world and Esc would do just that, one of them is enough
+            bool esc = !active && !(labels.ToWorld && labels.Esc == PanelBack.ClosePanel);
+            var input = new FooterInput(width, scale, active, footerApply, footerApplyShort, esc ? footerEsc : null, esc ? footerEscShort : null,
+                active ? null : footerUndo, Message, footerWords, textScale, room, tokens, active ? null : footerRedo);
             if (footerLayout is null || footerLayout.Input != input) footerLayout = CardFooterLayout.Build(input, measure);
             return footerLayout;
         }
@@ -108,7 +111,9 @@ public sealed partial class ShaperPanel
         }
         footerEsc = PanelEscape.Label(l.Esc) + "##footer.esc";
         footerEscShort = PanelEscape.ShortLabel(l.Esc) + "##footer.esc";
-        footerUndo = ShaperLocale.Get("panel.footer.undo") + "##footer.undo";
+        // the History card has them both; while it shows what "Undo back to here" would do, its first button does that
+        footerUndo = l.History && !l.ToWorld ? null : ShaperLocale.Get("panel.footer.undo") + "##footer.undo";
+        footerRedo = l.History && l.ToWorld ? ShaperLocale.Get("panel.history.redo") + "##footer.redo" : null;
     }
 
     /// <summary>Draws the footer region at the cursor: <paramref name="height"/> pixels tall (what the body left it), no scrollbar
@@ -132,8 +137,9 @@ public sealed partial class ShaperPanel
     /// cancels nothing.</summary>
     internal void CancelClicked() { if (Clock() - madeAt >= SeenMs) CancelJob(); }
 
-    /// <summary>The rule and the status line, then one row: the button that makes the change, the Esc button (it says what Esc does next and does it)
-    /// and Undo; a job's Cancel and progress while one runs. Everything sits where <see cref="CardFooterLayout"/> put it.</summary>
+    /// <summary>The rule and the status line, then one row: the button that makes the change, the Esc button (it says what Esc does next and does it),
+    /// Undo and, on the History card, Redo; a job's Cancel and progress while one runs. Everything sits where
+    /// <see cref="CardFooterLayout"/> put it.</summary>
     private void DrawFooter(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed = false)
     {
         var c = ui.Cursor;
@@ -156,16 +162,24 @@ public sealed partial class ShaperPanel
         }
         bool toWorld = FooterToWorld(), copy = CopiesNow();
         bool applyDisabled = !toWorld && !copy && (State.Phase != PreviewPhase.Ready || SiteApplyBlocked);
-        if (buttons.Length > 0) buttons[0] = buttons[0] with { Disabled = applyDisabled };
+        for (int i = 0; i < buttons.Length; i++)
+            buttons[i] = buttons[i] with { Disabled = foot.Parts[i] switch { FooterPart.First => applyDisabled, FooterPart.Redo => !AnyUndone(History.Entries), _ => false } };
         Array.Clear(footerButtons);
         int clicked;
         using (ui.TokenOverride(FooterButtons(k, foot))) clicked = PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks, footerButtons);
-        FeelPrimary(ui, k, toWorld, applyDisabled);
-        switch (clicked)
+        FeelPrimary(ui, k, foot, toWorld, applyDisabled);
+        if (clicked >= 0) FooterClicked(foot.Parts[clicked]);
+    }
+
+    /// <summary>What a click on a button of the footer does.</summary>
+    internal void FooterClicked(FooterPart part)
+    {
+        switch (part)
         {
-            case 0: if (toWorld) Close(); else Confirm(); break;
-            case 1: Back(); break;
-            case 2: StepHistory("undo"); break;
+            case FooterPart.First: if (FooterToWorld()) Close(); else Confirm(); break;
+            case FooterPart.Esc: Back(); break;
+            case FooterPart.Undo: StepHistory("undo"); break;
+            case FooterPart.Redo: StepHistory("redo"); break;
         }
     }
 

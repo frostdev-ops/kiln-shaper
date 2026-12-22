@@ -225,14 +225,14 @@ public sealed partial class ShaperPanel
         // Kiln's Text size: the caption, the title and the key line grow; the title moves down under a taller caption and
         // the header grows to hold it.
         float captionSize = Sz(k, 12), titleSize = Sz(k, 22), keySize = Sz(k, 14);
-        string title = armedTool is not null && VariantOf(job) is null ? armedTool.Name : VariantOf(job)?.Label ?? job.Title;
+        var (caption, title) = CardTitle();
         float tx = x + side + k.U(14) - k.U(FeelLook.TitleSlideUnits) * (1 - BodyEntered(now));
         // The key line on the right gives way to its short form before the title would be cut (a longer name at 140 %).
-        string world = ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings"));
-        float keyWidth = CompactCard ? 0 : Math.Max(k.U(170), k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
-        if (CompactCard || PanelLayout.ShortKeyLine(right - x - side - k.U(14), k.Measure(title, GameTextStyle.UiSubsection, titleSize).Width, keyWidth))
+        string? world = HeaderToWorld(shortForm: false);
+        float keyWidth = world is null || CompactCard ? 0 : Math.Max(k.U(170), k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
+        if (world is not null && (CompactCard || PanelLayout.ShortKeyLine(right - x - side - k.U(14), k.Measure(title, GameTextStyle.UiSubsection, titleSize).Width, keyWidth)))
         {
-            world = ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings"));
+            world = HeaderToWorld(shortForm: true)!;
             keyWidth = Math.Max(CompactCard ? k.U(100) : 0, k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
         }
         float titleY = CompactCard ? y + k.U(4) : y + k.U(2) + k.LineHeight(GameTextStyle.UiCaption, captionSize) + k.U(1.6f);
@@ -242,6 +242,27 @@ public sealed partial class ShaperPanel
         float bottom = Math.Max(y + side, titleY + k.LineHeight(GameTextStyle.UiSubsection, titleSize)) + k.U(4);
         if (!CompactCard) bottom = DrawAbout(ui, k, x, bottom + k.U(4), right - x, now);
         PanelLayout.Block(ui, k, x, y, right, bottom);
+    }
+
+    /// <summary>What stands over the card and what the card is called: its tool. History is a list, not the Undo its section leads with.</summary>
+    internal (string Caption, string Title) CardTitle()
+    {
+        var j = job!;
+        var v = VariantOf(j);
+        string title = j.Id == "history" ? j.Title : v?.Label ?? armedTool?.Name ?? j.Title;
+        // never the same word twice: the mod's name, as over Settings
+        return (j.CaptionKey is null && title == j.Title ? ShaperLocale.Get("tools.settings.caption") : j.Caption, title);
+    }
+
+    private (int Words, string Long, string Short)? headerWorld;
+
+    /// <summary>"G · Back to the world" beside the title; null while the footer's first button says and does it.</summary>
+    internal string? HeaderToWorld(bool shortForm)
+    {
+        if (job?.Id != "settings" && FooterToWorld()) return null;
+        if (headerWorld is not { } kept || kept.Words != footerWords)
+            headerWorld = kept = (footerWords, ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings")), ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings")));
+        return shortForm ? kept.Short : kept.Long;
     }
 
     private string aboutText = "";

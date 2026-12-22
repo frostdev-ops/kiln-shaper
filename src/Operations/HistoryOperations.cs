@@ -16,6 +16,9 @@ public abstract class HistoryStepOperation : ShaperOperation
     /// <summary>The most steps <c>count</c> takes. <c>to=</c> goes as far back as the server keeps the player's history.</summary>
     public const int MaxSteps = 64;
 
+    /// <summary>How many changes a preview of <c>to=</c> showed: in its answer, and with the undo or redo made after it.</summary>
+    public const string ShownSteps = "steps";
+
     /// <inheritdoc/>
     public override ShaperTabs Tab => ShaperTabs.History;
 
@@ -56,6 +59,9 @@ public abstract class HistoryStepOperation : ShaperOperation
                 return OperationOutcome.Refused(RefusalCode.BadArguments,
                     Forward ? ShaperLocale.In(language, "ops.history_step.redo_gone") : ShaperLocale.In(language, "ops.history_step.undo_gone"));
             count = index + 1;
+            // the panel says how many changes its preview showed: one made since would go too, unseen
+            if (!ctx.PreviewOnly && ctx.Args.Has(ShownSteps) && ctx.Args.GetInt(ShownSteps) != count)
+                return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.history_step.list_changed"));
         }
         else if (!OperationArgs.Count(ctx.Args, "count", 0, 1, 1, MaxSteps, out count))
             return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.history_step.bad_steps", MaxSteps));
@@ -82,7 +88,7 @@ public abstract class HistoryStepOperation : ShaperOperation
             }
             long cells = steps.Sum(e => e.Cells);
             string what = steps.Count == 1 ? HistoryName(ctx, steps[0].JournalId, steps[0].Label) : ShaperLocale.In(language, "ops.history_step.changes", steps.Count);
-            var preview = new ShaperArgs().Set("steps", steps.Count).Set("cells", cells).Set("to", steps[^1].JournalId);
+            var preview = new ShaperArgs().Set(ShownSteps, steps.Count).Set("cells", cells).Set("to", steps[^1].JournalId);
             string would = Forward
                 ? cells == 1 ? ShaperLocale.In(language, "ops.history_step.redo_preview_one", what, cells) : ShaperLocale.In(language, "ops.history_step.redo_preview_other", what, cells)
                 : cells == 1 ? ShaperLocale.In(language, "ops.history_step.undo_preview_one", what, cells) : ShaperLocale.In(language, "ops.history_step.undo_preview_other", what, cells);

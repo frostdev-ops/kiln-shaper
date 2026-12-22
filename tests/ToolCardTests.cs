@@ -43,6 +43,7 @@ public sealed class ToolCardTests
 
         public IReadOnlyDictionary<string, string> Draft(string id) => Panel.DraftFor(Variant(id)).Parameters!;
         public string Button(int i = 0) => Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Buttons[i].Label;
+        public FooterPart[] Parts => Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Parts;
         public void Dispose() => Panel.Dispose();
     }
 
@@ -448,6 +449,47 @@ public sealed class ToolCardTests
     }
 
     [Fact]
+    public void The_area_and_its_arrow_show_behind_the_card_of_a_tool_that_goes_to_one_side()
+    {
+        using var r = new Rig();
+        r.Panel.SetWedge("east", 0);
+        r.Panel.FitMarkedArea(true);
+        foreach (var (job, tool, side) in new[] { ("copy", "copy.move", ShaperFace.Up), ("copy", "copy.stack", ShaperFace.Up), ("shapes", "shapes.wedge", ShaperFace.East) })
+        {
+            Assert.True(r.Panel.OpenJob(job));
+            r.Panel.PickTile(Variant(tool));
+            r.Panel.PickSide("up");
+            r.Panel.Tick();
+            Assert.True(r.Panel.IsOpen);
+            Assert.False(r.Panel.CoversArea);
+            Assert.Equal(side, r.Panel.PickedSide);
+        }
+        r.Panel.FitMarkedArea(false);              // an aimed ramp is its own ghost, wherever the area is
+        Assert.Null(r.Panel.PickedSide);
+        r.Panel.PickTile(Variant("shapes.sphere"));
+        r.Panel.Tick();
+        Assert.True(r.Panel.CoversArea);
+        Assert.True(r.Panel.OpenJob("copy"));
+        r.Panel.PickTile(Variant("copy.move"));
+        r.Mark(null);                              // nothing marked: nothing to point from
+        Assert.True(r.Panel.CoversArea);
+    }
+
+    [Fact]
+    public void A_ramp_s_arrow_stays_on_the_side_its_preview_has()
+    {
+        var looks = ShaperFace.South;
+        using var r = new Rig(look: () => looks);
+        r.Panel.FitMarkedArea(true);
+        Assert.True(r.Panel.OpenJob("shapes"));
+        r.Panel.PickTile(Variant("shapes.wedge"));
+        var shown = r.Rest();
+        Assert.Equal(("wedge", "south"), (shown.Op, shown.Args.GetString(ShaperToolIds.Facing)));
+        looks = ShaperFace.West;                   // the player turns to see it from the side
+        Assert.Equal(ShaperFace.South, r.Panel.PickedSide);
+    }
+
+    [Fact]
     public void The_path_card_reckons_the_longest_path_as_the_server_does()
     {
         using var r = new Rig();
@@ -457,6 +499,26 @@ public sealed class ToolCardTests
         Assert.InRange(most, 100, 10_000);
         r.Session.Grant = r.Session.Grant with { MaxCells = 20_000 };
         Assert.True(r.Panel.PathLimit(null) > 1.9 * most);
+    }
+
+    [Fact]
+    public void An_undo_brings_back_the_preview_it_put_aside()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.Choose("fill", "fill.walls"));
+        var preview = r.Rest();
+        r.Session.Answer(preview.Id, data: new ShaperArgs().Set("cells", 16)); r.Session.Surface(preview.Id, 1); r.Panel.Tick();
+        Assert.True(r.Panel.StepHistory("undo"));
+        Assert.False(r.Panel.HasPreview); // it showed the world as it was before
+        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
+        var again = r.Rest();
+        Assert.Equal("walls", again.Op);
+        Assert.True(again.Flags.HasFlag(RequestFlags.Preview));
+        // without one on screen nothing is previewed
+        r.Panel.Back(); r.Panel.Tick();
+        Assert.True(r.Panel.StepHistory("undo"));
+        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
+        Assert.NotEqual("walls", r.Rest().Op);
     }
 
     [Fact]
