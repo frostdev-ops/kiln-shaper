@@ -196,14 +196,14 @@ public sealed class PerfModObjectsTests
         Assert.Equal(40, props.Inner.Removed.Count);
     }
 
-    /// <summary>Objects side by side that were placed a moment ago, each hanging on the one before it.</summary>
+    /// <summary>Objects side by side that were placed a moment ago, all hanging on the first.</summary>
     private void Fresh(uint count)
     {
         Trees((int)count);
         for (uint i = 1; i <= count; i++)
         {
             props.Inner.Fresh.Add(new(i));
-            if (i > 1) props.Inner.Attached[new(i)] = new(i - 1);
+            if (i > 1) props.Inner.Attached[new(i)] = new(1);
         }
     }
 
@@ -213,17 +213,24 @@ public sealed class PerfModObjectsTests
     [InlineData("move", "4 up")]
     public async Task Objects_placed_a_moment_ago_all_go_with_the_edit(string op, string? args)
     {
-        settings.EditObjectsPerTick = 2;
+        settings.EditObjectsPerTick = 5; // all twenty are asked in one tick, and go in four
         await Select(0, 0, 0, 3, 0, 0);
         world.Cells[new(0, 0, 0)] = Voxel.Of(5);
         Fresh(20);
-        int lost = 0;
-        onTick = () => lost += props.Inner.Look(tick);
         long start = tick;
         var preview = await Run(op, RequestFlags.Preview, args?.Split(' ') ?? []);
         Assert.True(preview.Ok, preview.Text);
         Assert.InRange(tick - start, 0, 15); // a preview has nothing to wait for
-        foreach (uint i in Enumerable.Range(1, 20)) props.Inner.Fresh.Add(new(i));
+        // As if placed right when the edit asks what they hang on: the game gets to the first one, which carries the rest, 15 ticks later.
+        int lost = 0, looks = 0;
+        props.Inner.Fresh.Clear();
+        props.OnAttached = () =>
+        {
+            props.OnAttached = null;
+            looks = 0;
+            for (uint i = 1; i <= 20; i++) props.Inner.Fresh.Add(new(i));
+        };
+        onTick = () => lost += props.Inner.Look(++looks);
         var result = await Run(op, args?.Split(' ') ?? []);
         onTick = null;
         Assert.True(result.Ok, result.Text);
@@ -393,7 +400,12 @@ public sealed class PerfModObjectsTests
             OnRemove?.Invoke(Removals.Count);
             return Inner.Remove(entity, options);
         }
-        public EntityId? AttachedTo(EntityId entity) => Inner.AttachedTo(entity);
+        public Action? OnAttached { get; set; }
+        public EntityId? AttachedTo(EntityId entity)
+        {
+            OnAttached?.Invoke();
+            return Inner.AttachedTo(entity);
+        }
         public bool Settling(EntityId entity) => Inner.Settling(entity);
         public int? ItemsInside(EntityId entity)
         {
