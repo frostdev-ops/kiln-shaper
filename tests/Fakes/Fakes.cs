@@ -246,12 +246,14 @@ public sealed class FakeWorld : IShaperWorld
     /// <summary>Entries put back by id (an edit that failed partway).</summary>
     public List<long> UndoneEntries { get; } = [];
     public bool UndoEntryCompletes { get; set; } = true;
+    public Exception? UndoEntryThrows { get; set; }
     /// <summary>Commits each new group refuses before one works (a commit off the tick, say).</summary>
     public int FailCommits { get; set; }
     public async Task<HistoryStep?> UndoEntry(long journalId)
     {
         UndoneEntries.Add(journalId);
         if (HistoryTurn is { } turn) await turn; // Kiln's one queue for every undo
+        if (UndoEntryThrows is { } stop) throw stop;
         // As Kiln.Build: an entry the owner's history no longer holds (ForgetHistory drops them all) isn't found.
         if (Forgotten.Count > 0) return null;
         if (CellHistory is { } history) return history.Reverse("", journalId: journalId);

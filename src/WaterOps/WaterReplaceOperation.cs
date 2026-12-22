@@ -153,7 +153,8 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             canceled = ctx.Cancel.IsCancellationRequested;
             // Ground the world keeps (a protected area) stays dry; the rest is cut and poured.
             refusedSome = done.RefusedSome;
-            if (!done.Succeeded && !refusedSome || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
+            if (done.NoMemory) failure = ShaperLocale.In(ctx.Language, "ops.cells.no_memory");
+            else if (!done.Succeeded && !refusedSome || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
             if (!canceled && failure.Length == 0 && ColumnLimit(ctx, cut.Columns) is { } limit) failure = limit.Text;
             if (failure.Length == 0 && cut.Count > 0)
                 for (int i = 0; i < WaterOperation.LookTicks && !ctx.Cancel.IsCancellationRequested; i++) await ctx.NextTick();
@@ -183,7 +184,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         catch (Exception e) // out of memory too: the ground it took has to go back
         {
             services.Log($"Kiln Shaper water.replace: {e.Message}");
-            failure = ShaperLocale.In(ctx.Language, "water.replace.couldnt_finish");
+            failure = e is OutOfMemoryException ? ShaperLocale.In(ctx.Language, "ops.cells.no_memory") : ShaperLocale.In(ctx.Language, "water.replace.couldnt_finish");
             // Only a cell writer's fault can leave partial native writes nobody saw. A failed water Begin (or planning
             // the pour) has a fully observed cut, which can be restored even when undo history is disabled.
             cutFault = cutting;

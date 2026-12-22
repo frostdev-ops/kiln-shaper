@@ -279,6 +279,24 @@ public sealed class ReplaceWaterTests
         Assert.Null(world.BeforeWrite); // it did run out
     }
 
+    [Theory]
+    [InlineData(64)]
+    [InlineData(0)] // it is put back all the same
+    public async Task A_replace_that_gets_too_big_for_the_memory_puts_the_ground_back_and_says_why(int steps)
+    {
+        settings.HistoryEntries = steps;
+        settings.EditPartCells = 32_768;
+        await Select("129,7,129"); AllowWater();
+        Put(0, 1); Put(20, 1); Put(129, 1, 129);
+        Share.BlueprintMemory.Allowed.Value = 100; // Kiln keeps all 21 cells from the first to the second
+        var result = await Run("replace", "5", "water", "confirm");
+        Assert.False(result.Ok);
+        Assert.Equal("The server ran out of memory. The ground is back as it was. No water was poured.", result.Text);
+        Assert.Empty(water.Calls);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 1, 0)]);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(20, 1, 0)]);
+    }
+
     [Fact]
     public async Task Cells_changed_since_planning_are_never_poured()
     {

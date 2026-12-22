@@ -216,6 +216,9 @@ public sealed record JobOutcome(bool Succeeded, bool Canceled, bool RollbackComp
     /// <summary>With <see cref="Partial"/>: it went through to its end, and the world refused only some of its cells (a
     /// protected area).</summary>
     public bool RefusedSome { get; init; }
+
+    /// <summary>With <see cref="Partial"/>: it stopped because more wouldn't have fitted in the memory.</summary>
+    public bool NoMemory { get; init; }
 }
 
 /// <summary>An open transaction: pass <see cref="Options"/> to every Kiln.Build call of the operation.</summary>

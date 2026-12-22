@@ -366,8 +366,9 @@ public static class CellIo
         List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(Told(plan), set, cancel, moved));
         var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(Told(plan), cancel, moved)) : [];
         long total = plan.Count + calls, done = 0, changed = 0, refused = 0;
-        // Kiln keeps the blocks it writes whole for the undo.
-        static long KeptOf(KernelPlan part, IShaperPatchSet? blocks) => blocks is null ? part.Count : (long)blocks.Blocks * blocks.BlockEdge * blocks.BlockEdge * blocks.BlockEdge;
+        // Kiln keeps the blocks it writes whole for the undo, and so the box of a chunk.
+        static long KeptOf(IShaperPatchSet? blocks, List<ChunkWrite> boxes) =>
+            blocks is null ? boxes.Sum(c => c.Box.Count) : (long)blocks.Blocks * blocks.BlockEdge * blocks.BlockEdge * blocks.BlockEdge;
         long kept = 0;
         string stop = "";
         bool notLoaded = false, full = false;
@@ -610,7 +611,7 @@ public static class CellIo
                 }
             }
             await Cells(plan, set, groups, chunks);
-            kept += KeptOf(plan, set);
+            kept += KeptOf(set, chunks);
             // s8-1218: a change in parts: each next part is read and planned (on and off the tick, by the caller) only when the
             // one before is written, so memory holds one part at a time; each part compares with what it read itself.
             while (more is not null && objects?.Failure is null && !notLoaded && !full && !Stopped())
@@ -626,8 +627,8 @@ public static class CellIo
                     var partChunks = partSet is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(Told(part), cancel)) : [];
                     if (Stopped()) break;
                     // Stop while everything can still be undone: a ball of 55 million cells took all the memory there was, and then
-                    // its undo had none (lab, 12-22).
-                    if (changed > 0 && !RoomToGoOn(ctx, kept, KeptOf(part, partSet)))
+                    // its undo had none (lab, 12-22). A lent transaction's caller puts it all back then, undo or not.
+                    if (changed > 0 && !RoomToGoOn(kept, KeptOf(partSet, partChunks), transaction is not null || KernelOperation.UndoWorks(ctx)))
                     {
                         full = true;
                         stop = KernelOperation.UndoWorks(ctx) ? ShaperLocale.In(ctx.Language, "ops.cells.no_memory_undo") : ShaperLocale.In(ctx.Language, "ops.cells.no_memory_partway");
@@ -635,7 +636,7 @@ public static class CellIo
                         break;
                     }
                     await Cells(part, partSet, partGroups, partChunks);
-                    kept += KeptOf(part, partSet);
+                    kept += KeptOf(partSet, partChunks);
                 }
             }
             if (objects is { After.Count: > 0, Failure: null } && !notLoaded && !full && !Stopped())
@@ -681,7 +682,7 @@ public static class CellIo
         {
             HistoryStep? undo = null;
             try { undo = await (putBack ??= Undo()); }
-            catch (Exception e) when (e is not OutOfMemoryException)
+            catch (Exception e) // out of memory too: the player hears that some of it still stands
             {
                 ctx.Services?.Log($"Kiln Shaper: a canceled edit couldn't be put back ({e.Message}).");
             }
@@ -696,7 +697,7 @@ public static class CellIo
             // player hears that some changes remain.
             HistoryStep? undo = null;
             try { undo = journal != 0 ? await world.UndoEntry(journal) : null; }
-            catch (Exception e) when (e is not OutOfMemoryException)
+            catch (Exception e)
             {
                 ctx.Services?.Log($"Kiln Shaper: a refused edit couldn't be put back ({e.Message}).");
             }
@@ -720,7 +721,7 @@ public static class CellIo
             stop = ShaperLocale.In(ctx.Language, "ops.cells.refused_some");
         }
         return new JobOutcome(complete, canceled, false, journal, changed, stop, NotUndoable: !complete && !KernelOperation.UndoWorks(ctx))
-            { Partial = !complete, RefusedSome = refusedSome };
+            { Partial = !complete, RefusedSome = refusedSome, NoMemory = full };
     }
 
     /// <summary>What Kiln keeps of a cell it changed, in bytes: the cell before and after, and the upkeep of its block. An undo keeps as
@@ -729,8 +730,8 @@ public static class CellIo
 
     // Whether an edit that wrote these cells can write the next part and still be undone. Without an undo Kiln keeps the first of the two
     // all the same until the edit is done.
-    private static bool RoomToGoOn(OperationContext ctx, long kept, long next) =>
-        BlueprintMemory.HasRoomForMore(KernelOperation.UndoWorks(ctx) ? (kept + 2 * next) * UndoBytes : next * UndoBytes);
+    private static bool RoomToGoOn(long kept, long next, bool undo) =>
+        BlueprintMemory.HasRoomForMore((undo ? kept + 2 * next : next) * UndoBytes);
 
     /// <summary>s8-1218: engine blocks in one 32-cell game chunk (64 for 8-cell blocks): what
     /// <see cref="ShaperServerSettings.EditChunksPerTick"/> means on the patch path.</summary>

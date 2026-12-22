@@ -203,6 +203,36 @@ public class InterruptedWriteTests
         Assert.InRange(Count(Stone), 1, 35_999);
     }
 
+    [Fact]
+    public async Task A_survival_change_that_stops_for_memory_gives_back_only_the_stone_that_was_not_placed()
+    {
+        settings.RequireMaterials = true;
+        world.PatchCells = true;
+        settings.EditPartCells = 32_768;
+        await Select(0, 0, 0, 39, 19, 44);
+        Share.BlueprintMemory.Allowed.Value = 1_000;
+        var r = await Run("set", "pattern=128");
+        Assert.StartsWith("Stopped partway (the server ran out of memory): ", r.Text);
+        Assert.InRange(Count(Stone), 1, 35_999);
+        Assert.Equal(Paid, bag.Stones + Count(Stone));
+    }
+
+    [Fact]
+    public async Task A_move_that_has_no_memory_to_be_put_back_says_that_some_changes_remain()
+    {
+        world.PatchCells = true;
+        House();
+        await Select(0, 0, 0, 31, 31, 31);
+        ThrowFrom(30, new OutOfMemoryException());
+        world.UndoEntryThrows = new OutOfMemoryException();
+        var r = await Run("move", "100", "east");
+        Assert.False(r.Ok);
+        Assert.Equal("The server ran out of memory. Some changes remain; use Undo to put them back.", r.Text);
+        world.BeforeWrite = null;
+        Assert.True((await Run("undo")).Ok);
+        Assert.True(HouseStands());
+    }
+
     [Theory]
     [InlineData("undo", "Undo stopped because the server ran out of memory. Undo again to finish it.")]
     [InlineData("redo", "Redo stopped because the server ran out of memory. Redo again to finish it.")]
