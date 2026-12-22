@@ -265,4 +265,66 @@ public sealed class PipelineGateTests
         op.Runs[^1].Gate.SetResult(OperationOutcome.Done("shown"));
         Assert.Equal("shown", (await third).Text);
     }
+
+    // ---- what a refusal tells ----
+
+    private void Protect(string name, CellPos at) =>
+        guard.Protected.Add((new CellBox(at.X, at.Y, at.Z, 1, 1, 1), new GuardedObject(new EntityId((uint)(900 + guard.Protected.Count)), name, world.CornerOf(at))));
+
+    [Theory]
+    [InlineData(ShaperNodes.Use)]
+    [InlineData(ShaperNodes.Bases)]
+    public async Task A_base_far_from_the_player_is_not_named(string node)
+    {
+        perms.Grant(Ada, node);
+        Add("testfill", Fill);
+        players.Positions[Ada.Value] = new WorldPosition(5, 50, 5);
+        Select(Ada, new CellBox(0, 0, 0, 5000, 200, 5000));
+        guard.Bases.Add(new TouchedBase("Bo's base", new CellBox(4000, 0, 4000, 100, 100, 100), false, "Bo's base is closed."));
+        var far = await Send(Ada, "testfill");
+        Assert.Equal((RefusalCode.Base, "Something protected is in that area."), (far.Code, far.Text));
+        // 20 m away: as before, also with a farther one listed first.
+        guard.Bases.Add(new TouchedBase("Cy's base", new CellBox(50, 0, 10, 100, 200, 100), false, ""));
+        Assert.Contains("Cy's base", (await Send(Ada, "testfill")).Text);
+    }
+
+    [Fact]
+    public async Task Protected_objects_far_from_the_player_are_neither_named_nor_counted()
+    {
+        var op = Add("testfill", Fill);
+        players.Positions[Ada.Value] = new WorldPosition(5, 5, 5);
+        players.Positions[Root.Value] = new WorldPosition(5, 5, 5);
+        var area = new CellBox(0, 0, 0, 5000, 200, 5000);
+        Select(Ada, area);
+        Select(Root, area);
+        Protect("Flame Altar", new CellPos(4000, 10, 4000));
+        Protect("Full chest", new CellPos(4000, 10, 4010));
+        Assert.Equal((RefusalCode.Protected, "Something protected is in that area."), ((await Send(Ada, "testfill")).Code, (await Send(Ada, "testfill")).Text));
+        string admin = (await Send(Root, "testfill")).Text;
+        Assert.Contains("Flame Altar", admin);
+        Assert.Contains("1 more", admin);
+        Protect("Near chest", new CellPos(30, 10, 10));
+        string near = (await Send(Ada, "testfill")).Text;
+        Assert.Contains("Near chest", near);
+        Assert.DoesNotContain("more", near);
+        // The tier's own reach counts; one without a limit gets the usual 128 m.
+        settings.Builder.BrushReachMetres = 5;
+        Assert.Equal("Something protected is in that area.", (await Send(Ada, "testfill")).Text);
+        settings.Builder.BrushReachMetres = 0;
+        Assert.Contains("Near chest", (await Send(Ada, "testfill")).Text);
+        Assert.Equal(0, op.Runs);
+    }
+
+    [Fact]
+    public async Task A_zone_far_from_the_player_is_not_named()
+    {
+        Add("testfill", Fill);
+        players.Positions[Ada.Value] = new WorldPosition(5, 5, 5);
+        Select(Ada, new CellBox(0, 0, 0, 5000, 200, 5000));
+        guard.Zones.Add(("The zone \"Vault\"", new CellBox(4000, 0, 4000, 50, 50, 50)));
+        var far = await Send(Ada, "testfill");
+        Assert.Equal((RefusalCode.Protected, "Something protected is in that area."), (far.Code, far.Text));
+        guard.Zones.Add(("The zone \"Spawn\"", new CellBox(40, 0, 0, 50, 50, 50)));
+        Assert.Equal("The zone \"Spawn\" is protected: move the selection.", (await Send(Ada, "testfill")).Text);
+    }
 }

@@ -322,16 +322,20 @@ public sealed class RequestPipeline
         // protect-scope: a curve, sphere, cylinder or outline is checked by the cells it really reaches, not its
         // whole box (an altar or base inside the rectangle around a long curve no longer refuses it).
         var reach = FootprintReach.For(footprint);
+        var sight = SightOf(player, grant);
+        TouchedBase? closed = null;
         foreach (var t in touched)
         {
             baseAreas.Add(t.Area);
-            if (grant.Admin) continue;
-            if (reach is not null && !reach.Reaches(t.Area)) continue;
-            if (!grant.Bases)
-                return OperationOutcome.Refused(RefusalCode.Base, ShaperLocale.In(language, "errors.bases.reaches_into", t.Name));
-            if (!t.MayBuild)
-                return OperationOutcome.Refused(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", t.Name) : t.Reason);
+            if (grant.Admin || (grant.Bases && t.MayBuild) || (reach is not null && !reach.Reaches(t.Area))) continue;
+            if (closed is null || (sight is { } here && Distance(t.Area, here.Player) < Distance(closed.Area, here.Player))) closed = t;
         }
+        if (closed is not null)
+            return OperationOutcome.Refused(RefusalCode.Base,
+                sight is { } near && !(Distance(closed.Area, near.Player) <= near.Metres) ? ShaperLocale.In(language, "errors.protected.far")
+                : !grant.Bases ? ShaperLocale.In(language, "errors.bases.reaches_into", closed.Name)
+                : string.IsNullOrWhiteSpace(closed.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", closed.Name)
+                : closed.Reason);
         if (!grant.Admin && grant.OwnBasesOnly && !(reach?.Covered(OwnAreas(touched)) ?? Covered(box, OwnAreas(touched))))
             return OperationOutcome.Refused(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
         bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
@@ -339,9 +343,8 @@ public sealed class RequestPipeline
         {
             // Kiln checks each write against the zones too; asked first, an edit that only partly reaches into one changes
             // nothing and costs nothing. Objects are checked one by one where they are placed (IPropWorld.MayChange).
-            if ((traits & OperationTraits.Props) == 0 &&
-                Services.Guard.ZoneDenying(player, box, reach is null ? null : FootprintReach.For(footprint), language) is { } zone)
-                return InTheWay(zone);
+            if ((traits & OperationTraits.Props) == 0 && ZoneIn(box) is { } zone)
+                return sight is not { } s ? InTheWay(zone) : InSight(box, s) is { IsEmpty: false } part && ZoneIn(part) is { } seen ? InTheWay(seen) : TooFar();
             // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
             bool dab = (traits & OperationTraits.Brush) != 0;
             var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
@@ -350,6 +353,8 @@ public sealed class RequestPipeline
                 .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
             if (prot.Length > 0)
             {
+                if (sight is { } s) prot = prot.Where(p => p.Entity.IsNone || Distance(p.Position, s.Player) <= s.Metres).ToArray();
+                if (prot.Length == 0) return TooFar();
                 var first = Nearest(prot, player);
                 string named = Located(first, player, language);
                 string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
@@ -358,10 +363,46 @@ public sealed class RequestPipeline
         }
         return null;
 
+        string? ZoneIn(CellBox area) => Services.Guard.ZoneDenying(player, area, reach is null ? null : FootprintReach.For(footprint), language);
+
+        OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
+
         // protect-scope: a typed command is told about -p, the panel about its switch.
         OperationOutcome InTheWay(string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
             ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
             : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+    }
+
+    /// <summary>How far from the player a refusal still names what is in the way, when the tier's brush has no reach of its own.</summary>
+    public const double NamedWithinMetres = 128;
+
+    /// <summary>Where the player stands and how far a refusal may tell them what is there: their brush's reach. Farther away it
+    /// only says that something protected is in the area, so nobody finds bases, altars and full chests by asking about a huge
+    /// box. Null: names everything (an admin; a player who can't be found).</summary>
+    private (WorldPosition Player, double Metres)? SightOf(EntityId player, ShaperGrant grant)
+    {
+        if (grant.Admin || !Services.Players.TryGetPosition(player, out var at)) return null;
+        return (at, Services.Settings.Find(grant.Group) is { BrushReachMetres: > 0 and var reach } ? reach : NamedWithinMetres);
+    }
+
+    // The part of a box within the player's sight (a cube around them).
+    private CellBox InSight(CellBox box, (WorldPosition Player, double Metres) sight)
+    {
+        var (at, r) = sight;
+        var low = Services.World.CellOf(new WorldPosition(at.X - r, at.Y - r, at.Z - r));
+        var high = Services.World.CellOf(new WorldPosition(at.X + r, at.Y + r, at.Z + r));
+        long x = Math.Max(box.X, low.X), y = Math.Max(box.Y, low.Y), z = Math.Max(box.Z, low.Z);
+        static long Size(long first, int start, int size, int last) => Math.Max(0, Math.Min((long)start + size, (long)last + 1) - first);
+        return new CellBox((int)x, (int)y, (int)z, (int)Size(x, box.X, box.SizeX, high.X), (int)Size(y, box.Y, box.SizeY, high.Y), (int)Size(z, box.Z, box.SizeZ, high.Z));
+    }
+
+    // From a point to the nearest point of a box (0 inside it).
+    private double Distance(CellBox box, WorldPosition at)
+    {
+        var low = Services.World.CornerOf(box.Min);
+        double cell = Services.World.CellSize;
+        static double Off(double p, double start, double size) => Math.Max(0, Math.Max(start - p, p - start - size));
+        return Distance(at, new WorldPosition(at.X + Off(at.X, low.X, box.SizeX * cell), at.Y + Off(at.Y, low.Y, box.SizeY * cell), at.Z + Off(at.Z, low.Z, box.SizeZ * cell)));
     }
 
     /// <summary>perf-mod: the work before a request's checks: its selection's cells counted when it uses the selection and
