@@ -135,7 +135,7 @@ public sealed partial class ShaperPanel
             if (!ui.HasLayout || !UiWidgets.Available)
             { ui.TextWrapped(ShaperLocale.Get("panel.needs_kiln_controls")); return; }
             var k = kit.Begin(ui);
-            bool sized = ReadCard(ui), fits = sized && FitsContent(job);
+            bool sized = ReadCard(ui), fits = sized && (FitsContent(job) || SavePageShown);
             long now = Clock();
             ReadFooterWords(now);
             FeelCardBegin(now);
@@ -276,12 +276,14 @@ public sealed partial class ShaperPanel
     private void DrawBody(UiDraw ui, UiKit k)
     {
         if (RowCard(job!.Id)) { DrawRowCard(ui, k); return; }
+        pageFoot.Begin();
         switch (job.Id)
         {
             case "settings": DrawSettings(ui, k); break;
             case "blueprints": DrawBlueprints(ui, k); break;
             default: DrawHosted(ui, k); break;
         }
+        pageFoot.End();
     }
 
     /// <summary>The jobs whose card the panel draws itself (DrawBody); every other job hosts a feature's tab.</summary>
@@ -425,7 +427,7 @@ public sealed partial class ShaperPanel
         if (tab is null) { PanelLayout.Note(ui, ShaperJobs.Why(job!, session.Grant)); return; }
         // The card is as tall as the tab makes it, so the tab isn't told the height of now.
         var area = k.ContentArea;
-        tab.Build(new(session, new PanelTabContainer(ui, k, TabCardControls.BodyRoom is { } room ? area with { Height = Math.Min(area.Height, room) } : area, Stage, Drop)));
+        tab.Build(new(session, new PanelTabContainer(ui, k, TabCardControls.BodyRoom is { } room ? area with { Height = Math.Min(area.Height, room) } : area, Stage, Drop) { Foot = pageFoot }));
     }
 
     // ---- the material flyout ----

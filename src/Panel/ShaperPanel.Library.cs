@@ -117,7 +117,7 @@ public sealed partial class ShaperPanel
             keptId = session.Send("kept", new ShaperArgs().Set("offset", 0).Set("limit", 12));
         }
     }
-    // ux-library: the area whose release was asked for last, and whether something protected stopped it. The Settings card has no
+    // The area whose release was asked for last, and whether something protected stopped it. The Settings card has no
     // footer: what the server says to a release goes on the card itself.
     private int releaseAsked;
     private bool releaseProtected;

@@ -183,13 +183,16 @@ public sealed class ZonesPanelTab : IShaperPanelTab
         }
     }
 
-    // One zone: where, which rules, who may ignore them, then the buttons with what can't be taken back beside them.
+    // One zone: where, which rules, who may ignore them. Its buttons are in the foot, with what can't be taken back over them.
     private static void Zone(PanelTabContainer c, IShaperSession session, ZonesViewModel model)
     {
         var ui = c.Draw; var kit = c.Kit;
         string name = model.Name, called = ShaperLocale.Get("zones.panel.name");
         CardRows.Label(ui, kit, called, over: false, CardRows.Column(kit, "zones.name.column", [called]), field: true);
-        if (ui.TextBox("##zones.name", ref name, "", 256, new() { Width = CardRows.Room(ui, kit) })) { model.Rename(name); c.Drop(); }
+        string another = ShaperLocale.Get("zones.panel.new") + "##zones.new";
+        float room = CardRows.Room(ui, kit), left = model.Editing ? room - CardRows.ButtonUnits(kit, another) - CardRowRules.GapUnits - 2 : room;
+        if (ui.TextBox("##zones.name", ref name, "", 256, new() { Width = left >= 150 ? left : room })) { model.Rename(name); c.Drop(); }
+        if (model.Editing && CardRows.Button(ui, kit, another, beside: true)) { model.New(); c.Drop(); }
         string marked = ShaperLocale.Get("zones.panel.use_selection"), altar = ShaperLocale.Get("zones.panel.follow_altar");
         int first = model.Editing ? 1 : 0;
         int source = model.Editing
@@ -228,19 +231,16 @@ public sealed class ZonesPanelTab : IShaperPanelTab
             { if (selected) model.ExemptGroups.Add(group); else model.ExemptGroups.Remove(group); c.Drop(); }
             next = true;
         }
-        CardRows.Heading(ui, kit, "", above: 2);
-        if (CardRows.Button(ui, kit, (model.Editing ? ShaperLocale.Get("zones.panel.preview_changes") : ShaperLocale.Get("zones.panel.preview_new")) + "##zones.preview", UiButtonKind.Primary)) c.Preview(model.Draft());
-        if (model.Editing)
-        {
-            if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.preview_removal") + "##zones.remove", UiButtonKind.Destructive, beside: true)) c.Preview(model.Draft(remove: true));
-            if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.new") + "##zones.new", beside: true)) { model.New(); c.Drop(); }
-        }
-        Before(ui, kit, model);
+        string? why = model.Source == "selection" && session.Selection.Selection is null ? ShaperLocale.Get("panel.enter.mark_area") : null;
+        if (c.Foot.Press((model.Editing ? ShaperLocale.Get("zones.panel.preview_changes") : ShaperLocale.Get("zones.panel.preview_new")) + "##zones.preview", why)) c.Preview(model.Draft());
+        if (model.Editing && c.Foot.Press(ShaperLocale.Get("zones.panel.preview_removal") + "##zones.remove", kind: UiButtonKind.Destructive)) c.Preview(model.Draft(remove: true));
+        Before(c.Foot, model, ZonesText.NoUndo);
     }
 
     private void World(PanelTabContainer c, IShaperSession session, ZonesViewModel model)
     {
         var ui = c.Draw; var kit = c.Kit;
+        c.Foot.NoUndo();
         if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.new") + "##zones.new")) { model.New(); page = 0; c.Drop(); }
         if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.refresh") + "##zones.refresh", beside: true)) model.Refresh(session, Environment.TickCount64, true);
         CardRows.Say(ui, kit, model.Note);
@@ -275,18 +275,17 @@ public sealed class ZonesPanelTab : IShaperPanelTab
         if (CardRows.Switch(ui, kit, ShaperLocale.Get("zones.panel.altar.no_teleport") + "##zones.noTeleport", ref model.NoTeleport)) c.Drop();
         CardRows.Note(ui, kit, model.ExemptGroups.Count == 0 ? ShaperLocale.Get("zones.panel.altar.host_only")
             : ShaperLocale.Get("zones.panel.altar.groups", string.Join(", ", model.ExemptGroups)));
-        CardRows.Heading(ui, kit, "", above: 2);
-        if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.preview_altar") + "##zones.altarPreview", UiButtonKind.Primary)) c.Preview(model.AltarDraft());
-        if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.preview_normal_altar") + "##zones.altarRestore", beside: true)) c.Preview(model.AltarDraft(restore: true));
-        Before(ui, kit, model);
+        if (c.Foot.Press(ShaperLocale.Get("zones.panel.preview_altar") + "##zones.altarPreview")) c.Preview(model.AltarDraft());
+        if (c.Foot.Press(ShaperLocale.Get("zones.panel.preview_normal_altar") + "##zones.altarRestore", kind: UiButtonKind.Secondary)) c.Preview(model.AltarDraft(restore: true));
+        Before(c.Foot, model, ZonesText.AltarNoUndo);
     }
 
-    /// <summary>What to know before the first try, under the buttons: the keys, and that nothing here can be undone.</summary>
-    private static void Before(UiDraw ui, UiKit kit, ZonesViewModel model)
+    /// <summary>What to know before the first try, over the buttons: that nothing here can be undone, or what the server just said.</summary>
+    private static void Before(PageFoot foot, ZonesViewModel model, string noUndo)
     {
-        CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.enter_saves", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
-        CardRows.Note(ui, kit, ZonesText.NoUndo);
-        if (!model.Listed && model.HasCatalogue) CardRows.Note(ui, kit, model.Note);
+        foot.NoUndo();
+        foot.Say(noUndo);
+        if (!model.Listed && model.HasCatalogue) foot.Say(model.Note);
     }
 
     /// <summary>A stored point ("12.5,40,-7.25") in whole metres for reading.</summary>

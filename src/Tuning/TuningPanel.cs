@@ -107,6 +107,7 @@ public sealed class TuningPanelTab : IShaperPanelTab
     // the group and setting whose own value went to a server that saves its switch separately (one from before this version)
     private (string Tier, string Field) half;
     private string selectedShape = "";
+    private string[]? tierWords, fieldWords;
     private readonly CardTiles tiles = new();
 
     public void Build(ShaperPanelContext context)
@@ -118,21 +119,24 @@ public sealed class TuningPanelTab : IShaperPanelTab
         using var look = CardRows.Begin(ui, kit);
         CardRows.Pages(ui, kit, "tuning.pages", TabCardControls.TuningPages, ref page);
         if (page == 1) { DrawShapes(ui, kit); return; }
-        // whose, which, how much: then the one button that saves it
-        int tier = CardRows.Choice(ui, kit, "tuning.tier", "", [.. TuningFields.Tiers.Select(TierName)], IndexOf(TuningFields.Tiers, model.Tier));
-        if (tier >= 0 && TuningFields.Tiers[tier] != model.Tier) model.Refresh(TuningFields.Tiers[tier]);
-        int picked = CardRows.Choice(ui, kit, "tuning.field", "", [.. TuningFields.All.Select(ShortLabel)], IndexOf(TuningFields.All, field));
-        if (picked >= 0) field = TuningFields.All[picked];
+        // whose, which, how much; the one button that saves it is in the foot
+        int tier = CardRows.Choice(ui, kit, "tuning.tier", "", CardRows.Fill(ref tierWords, TuningFields.Tiers, TierName), IndexOf(TuningFields.Tiers, model.Tier));
+        if (tier >= 0 && TuningFields.Tiers[tier] != model.Tier) { model.Refresh(TuningFields.Tiers[tier]); frame.Drop(); }
+        int picked = CardRows.Choice(ui, kit, "tuning.field", "", CardRows.Fill(ref fieldWords, TuningFields.All, ShortLabel), IndexOf(TuningFields.All, field));
+        if (picked >= 0 && field != TuningFields.All[picked]) { field = TuningFields.All[picked]; frame.Drop(); }
         CardRows.Heading(ui, kit, ShaperLocale.Get("tuning.heading", TierName(model.Tier), Label(field)));
         var values = model.Values;
+        string preview = ShaperLocale.Get("tuning.preview_value") + "##tuning.value";
+        frame.Foot.NoUndo();
         if (values is null)
         {
-            CardRows.Note(ui, kit, model.Message);
+            frame.Foot.Press(preview, model.Message); // on their way, or why they aren't
             if (CardRows.Button(ui, kit, ShaperLocale.Get("panel.refresh") + "##tuning.refresh")) model.Refresh(model.Tier);
             return;
         }
         Adopt(values);
         bool group = model.Tier != "server";
+        var before = (own, candidate);
         if (group)
         {
             CardRows.Switch(ui, kit, ShaperLocale.Get("tuning.own_value") + "##tuning.own", ref own);
@@ -156,16 +160,18 @@ public sealed class TuningPanelTab : IShaperPanelTab
                 CardRows.Note(ui, kit, ShaperLocale.Get("tuning.limit", values.GetDouble("max", 4)));
             }
         }
-        CardRows.Note(ui, kit, group ? ShaperLocale.Get("tuning.active_group", Active(values, field)) : ShaperLocale.Get("tuning.active_server", Active(values, field)));
-        CardRows.Heading(ui, kit, "", above: 2);
-        if (CardRows.Button(ui, kit, ShaperLocale.Get("tuning.preview_value") + "##tuning.value", UiButtonKind.Primary))
+        // a preview shows the value it was made with: Enter must never save that one once it is changed
+        if (before != (own, candidate)) frame.Drop();
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("panel.refresh") + "##tuning.refresh")) model.Refresh(model.Tier);
+        CardRows.Say(ui, kit, group ? ShaperLocale.Get("tuning.active_group", Active(values, field)) : ShaperLocale.Get("tuning.active_server", Active(values, field)));
+        var (part, value) = Wish(values, field, group, own, candidate);
+        frame.Foot.Say(ShaperLocale.Get("tuning.no_undo"));
+        if (part == "override" && own && half == (model.Tier, field)) frame.Foot.Next(ShaperLocale.Get("tuning.half_saved"));
+        if (frame.Foot.Press(preview))
         {
-            var (part, value) = Wish(values, field, group, own, candidate);
             half = group && own && part == "value" && !values.GetBool(field + ".override") ? (model.Tier, field) : default;
             frame.Preview(model.Draft(field, part, value, own: group && own));
         }
-        if (CardRows.Button(ui, kit, ShaperLocale.Get("panel.refresh") + "##tuning.refresh", beside: true)) model.Refresh(model.Tier);
-        CardRows.Note(ui, kit, ShaperLocale.Get("tuning.keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
     }
 
     /// <summary>One wish, one save: a group's own value goes with its switch (the draft says <c>own=1</c>; a server from before

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace KilnShaper.Tests;
 
-/// <summary>ux-library: the rows of the Blueprints, Props, Settings and world tools cards save height by putting a label, its
+/// <summary>The rows of the Blueprints, Props, Settings and world tools cards save height by putting a label, its
 /// choices or its number on one row, and never cut a word for it.</summary>
 public sealed class CardRowsTests
 {

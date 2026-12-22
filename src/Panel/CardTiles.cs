@@ -3,12 +3,16 @@ using KilnShaper.Client;
 
 namespace KilnShaper.Panel;
 
-/// <summary>ux-library: pictures with their names under them, evenly over the card's width. Pure, in UI units, for the host
+/// <summary>Pictures with their names under them, evenly over the card's width. Pure, in UI units, for the host
 /// tests. A bigger Text size gets wider places, fewer in a row, before a name gets smaller.</summary>
 internal readonly record struct CardTileGrid(int Columns, float Side, float Place, float NameHeight, float Row)
 {
     /// <summary>A picture's side, the least gap beside it, and from a picture to its name.</summary>
     public const float SideUnits = 62, GapUnits = 8, NameGapUnits = 3, RowGapUnits = 7;
+
+    /// <summary>How much smaller a picture is for each 100 % of extra Text size: its name needs the height, and at 140 %
+    /// two rows then stand on a 720p card without scrolling.</summary>
+    public const float SideGives = 10;
 
     /// <summary>A name's size at Text size 100 %, the smallest it is drawn at, and its most lines.</summary>
     public const float NameUnits = 13, NameLeast = 10.5f;
@@ -21,7 +25,7 @@ internal readonly record struct CardTileGrid(int Columns, float Side, float Plac
     {
         float least = SideUnits * Math.Max(1, text);
         int columns = Math.Clamp((int)((room + GapUnits) / (least + GapUnits)), 1, Math.Max(1, most));
-        float place = Math.Max(1, (room - GapUnits * (columns - 1)) / columns), side = Math.Min(SideUnits, place);
+        float place = Math.Max(1, (room - GapUnits * (columns - 1)) / columns), side = Math.Min(SideUnits - SideGives * Math.Max(0, text - 1), place);
         float names = MathF.Ceiling(NameUnits * text * BlueprintText.LineEm * NameLines);
         return new(columns, side, place, names, side + NameGapUnits + names + RowGapUnits);
     }

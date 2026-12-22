@@ -6,8 +6,8 @@ using KilnShaper.Tools;
 
 namespace KilnShaper.Panel;
 
-/// <summary>s1-tools: the Settings tab's "keep the selection shown" switch; s5-holo: its "Brush hologram" switch
-/// (kiln-shaper-client.json).</summary>
+/// <summary>The Settings card: how things are shown, how changes are saved, and the kept areas. What the player chooses is written to
+/// kiln-shaper-client.json at once.</summary>
 public sealed partial class ShaperPanel
 {
     private int settingsPage;
@@ -15,7 +15,7 @@ public sealed partial class ShaperPanel
     // card's words none on a tool's.
     private string settingsSaid = "";
 
-    /// <summary>ux-library: a setting's name, its choices and its value on one row each, so that every page shows whole. What a
+    /// <summary>A setting's name, its choices and its value on one row each, so that every page shows whole. What a
     /// setting does is said in the line under the card's title while it is pointed at.</summary>
     private void DrawSettings(UiDraw ui, UiKit k)
     {
@@ -198,7 +198,7 @@ public sealed partial class ShaperPanel
 
     private delegate bool SaveSetting(out string error);
 
-    // ux-library: "Always show wall outlines" is on the Props card and here, and is remembered. The Props tool holds it.
+    // "Always show wall outlines" is on the Props card and here, and is remembered. The Props tool holds it.
     private bool? wallsKept;
 
     /// <summary>Whether the outlines of the walls nearby stay while the Props tool is away.</summary>

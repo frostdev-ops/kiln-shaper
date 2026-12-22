@@ -61,6 +61,7 @@ public sealed partial class ShaperPanel
         {
             ReadFooterWords(Clock());
             bool active = Job.Active;
+            string? line = FootLine();
             var labels = new FooterLabels(active, FooterToWorld(), CopiesNow(), active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, active ? null : hand?.Make, footerWords);
             if (!footerLabelsRead || labels != footerLabelsFor)
             {
@@ -69,7 +70,7 @@ public sealed partial class ShaperPanel
                 ReadFooterLabels(labels);
             }
             var input = new FooterInput(width, scale, active, footerApply, footerApplyShort, active ? null : footerEsc, active ? null : footerEscShort,
-                active ? null : footerUndo, Message, footerWords, textScale, room, tokens);
+                active ? null : footerUndo, line, footerWords, textScale, room, tokens, PageRow());
             if (footerLayout is null || footerLayout.Input != input) footerLayout = CardFooterLayout.Build(input, measure);
             return footerLayout;
         }
@@ -132,8 +133,9 @@ public sealed partial class ShaperPanel
     /// cancels nothing.</summary>
     internal void CancelClicked() { if (Clock() - madeAt >= SeenMs) CancelJob(); }
 
-    /// <summary>The rule and the status line, then one row: the button that makes the change, the Esc button (it says what Esc does next and does it)
-    /// and Undo; a job's Cancel and progress while one runs. Everything sits where <see cref="CardFooterLayout"/> put it.</summary>
+    /// <summary>The rule and the status line, then one row: the button that makes the change or the page's own, the Esc button (it says what Esc
+    /// does next and does it) and Undo; a job's Cancel and progress while one runs. Everything sits where
+    /// <see cref="CardFooterLayout"/> put it.</summary>
     private void DrawFooter(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed = false)
     {
         var c = ui.Cursor;
@@ -156,16 +158,26 @@ public sealed partial class ShaperPanel
         }
         bool toWorld = FooterToWorld(), copy = CopiesNow();
         bool applyDisabled = !toWorld && !copy && (State.Phase != PreviewPhase.Ready || SiteApplyBlocked);
-        if (buttons.Length > 0) buttons[0] = buttons[0] with { Disabled = applyDisabled };
+        int own = Array.IndexOf(foot.Parts, FooterPart.Page);
+        for (int i = 0; i < buttons.Length; i++)
+            buttons[i] = buttons[i] with { Disabled = foot.Parts[i] switch { FooterPart.First => applyDisabled, FooterPart.Page => PageWhy(foot, i - own) is not null, _ => false } };
         Array.Clear(footerButtons);
         int clicked;
         using (ui.TokenOverride(FooterButtons(k, foot))) clicked = PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks, footerButtons);
-        FeelPrimary(ui, k, toWorld, applyDisabled);
-        switch (clicked)
+        FeelPrimary(ui, k, foot, toWorld, applyDisabled);
+        if (own >= 0) TipPageButtons(ui, k, foot, own);
+        if (clicked >= 0) FooterClicked(foot, clicked);
+    }
+
+    /// <summary>What a click on a button of the footer does.</summary>
+    internal void FooterClicked(CardFooterLayout foot, int button)
+    {
+        switch (foot.Parts[button])
         {
-            case 0: if (toWorld) Close(); else Confirm(); break;
-            case 1: Back(); break;
-            case 2: StepHistory("undo"); break;
+            case FooterPart.First: if (FooterToWorld()) Close(); else if (Clock() - pagePressedAt >= SeenMs) Confirm(); break;
+            case FooterPart.Page: PressPage(foot, button - Array.IndexOf(foot.Parts, FooterPart.Page)); break;
+            case FooterPart.Esc: Back(); break;
+            case FooterPart.Undo: StepHistory("undo"); break;
         }
     }
 
@@ -270,7 +282,7 @@ public sealed partial class ShaperPanel
     /// width): wrapped inside what is left and measured as drawn.</summary>
     private void DrawFooterLine(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed)
     {
-        string shown = Message ?? "";
+        string shown = foot.Input.Message ?? "";
         var c = ui.Cursor;
         var (wrap, block) = squeezed ? foot.SqueezedLine(shown, c.AvailWidth, footerMeasure.For(ui, k)) : (foot.Wrap, foot.LineHeight);
         DrawFading(ui, footerText, shown, now, c.ScreenX, c.ScreenY, k.TokenColor(UiToken.Ink), foot.TextSize, wrap);

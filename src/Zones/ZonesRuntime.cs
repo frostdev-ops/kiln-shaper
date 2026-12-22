@@ -108,7 +108,7 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
         session.Result += OnResult; session.Refusal += OnRefusal;
         ZonesNoticeChannel.Acquire(); ZonesNoticeChannel.Received += OnNotice;
         GameClient.Tick += Tick;
-        render = Events.On<RenderFrameEvent>(Frame);
+        render = Events.On<RenderFrameEvent>(Frame, EventPriority.High); // before the ring and the strip are drawn, so they lie over it
     }
     private void OnResult(ShaperResult result) => model.Enqueue(result);
     private void OnRefusal(ShaperRefusal refusal) => model.Enqueue(refusal);
