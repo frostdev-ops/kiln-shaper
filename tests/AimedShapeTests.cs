@@ -86,7 +86,7 @@ public sealed class AimedShapeTests
     {
         var data = new TheoryData<ShaperFace, int, int>();
         foreach (var toward in new[] { ShaperFace.North, ShaperFace.East, ShaperFace.South, ShaperFace.West })
-            foreach (var (radius, thickness) in new[] { (4, 1), (4, 2), (2, 3), (1, 1) }) data.Add(toward, radius, thickness);
+            foreach (var (radius, thickness) in new[] { (4, 1), (4, 2), (4, 3), (1, 1) }) data.Add(toward, radius, thickness);
         return data;
     }
 
@@ -104,10 +104,18 @@ public sealed class AimedShapeTests
         tool.Primary(new(At, false, KeyMods.None, false));
         var sent = session.Sent.Last(s => s.Op == "arch");
         Assert.Equal((ghost, ghost), (sent.Selection!.Bounds, panel.PreviewInHand.Box!.Value));
-        Assert.Equal(ghost, Around(await Build(new ShaperRequest(1, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed))));
+        var cells = await Build(new ShaperRequest(1, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed));
+        Assert.Equal(ghost, Around(cells));
         bool alongX = toward is ShaperFace.North or ShaperFace.South;
         Assert.Equal((2 * radius + 1, thickness), alongX ? (ghost.SizeX, ghost.SizeZ) : (ghost.SizeZ, ghost.SizeX));
         Assert.Equal((At.Y + 2, 7), (ghost.Y, ghost.SizeY));
+        // It opens toward the player: the way through its middle is free from front to back, with a leg on both sides.
+        foreach (int across in new[] { -radius, 0, radius })
+            for (int deep = 0; deep < thickness; deep++)
+            {
+                var foot = alongX ? new CellPos(ghost.X + radius + across, ghost.Y, ghost.Z + deep) : new CellPos(ghost.X + deep, ghost.Y, ghost.Z + radius + across);
+                Assert.Equal(across != 0, cells.Contains(foot));
+            }
     }
 
     /// <summary>The cells the real server operation builds for <paramref name="requests"/>, one after the other.</summary>
