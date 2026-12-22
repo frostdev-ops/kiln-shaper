@@ -327,6 +327,28 @@ public sealed class ReplaceWaterTests
         Assert.Single(world.Groups);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_first_pour_waits_until_the_games_water_has_seen_the_cut(bool stop)
+    {
+        await Select(); AllowWater(); Put(0, 0);
+        long cutAt = -1, pouredAt = -1;
+        onTick = () =>
+        {
+            if (cutAt < 0 && world.Cells[new(0, 0, 0)].IsAir) cutAt = world.Tick;
+            if (stop && cutAt >= 0 && world.Tick == cutAt + 3) Pipe().Cancel(player, 0);
+        };
+        water.Answer = (_, b, _) => { pouredAt = world.Tick; return new(true, "", b.Count, 0, 1, 0); };
+        var result = await Run("replace", "5", "water");
+        Assert.Equal(!stop, result.Ok);
+        if (!stop) { Assert.Equal(7, pouredAt - cutAt); return; } // the first of the 8 ticks is the one that shows the cut
+        Assert.Empty(water.Begins);
+        Assert.Equal(cutAt + 3, world.Tick);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+        Assert.Equal("Stopped. The ground is back as it was. No water was poured.", result.Text);
+    }
+
     // Lab, 12-22: right after the cut the game's water can still take the cells for solid and answer a pour with nothing.
     [Theory]
     [InlineData(1)]

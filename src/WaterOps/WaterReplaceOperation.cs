@@ -155,6 +155,9 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             refusedSome = done.RefusedSome;
             if (!done.Succeeded && !refusedSome || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
             if (!canceled && failure.Length == 0 && ColumnLimit(ctx, cut.Columns) is { } limit) failure = limit.Text;
+            if (failure.Length == 0 && cut.Count > 0)
+                for (int i = 0; i < WaterOperation.LookTicks && !ctx.Cancel.IsCancellationRequested; i++) await ctx.NextTick();
+            canceled = ctx.Cancel.IsCancellationRequested;
             if (!canceled && failure.Length == 0 && cut.Count > 0)
             {
                 bool zones = !(ctx.Grant.Admin && ctx.Edit.IncludeProtected);

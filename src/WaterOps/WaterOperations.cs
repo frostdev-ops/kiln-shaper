@@ -399,6 +399,10 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         }
     }
 
+    /// <summary>How long a pour waits after its own cut: the game's water takes the cells for solid for 4 to 6 ticks more, and
+    /// puts water meant for a solid cell on top of it when there is air, where it runs off.</summary>
+    internal const int LookTicks = 8;
+
     /// <summary>How many ticks in a row a pour into cells just cut goes on trying without getting any water in.</summary>
     internal const int SettleTicks = 32;
 
