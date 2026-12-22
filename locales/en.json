@@ -448,6 +448,8 @@
       "include_protected_once": "Turns off after each change.",
       "include_protected_brush": "With a brush it stays on until you turn it off.",
       // beside the button More options, after the masks that are on ("Ground only · Temporary · Protected too"): short
+      // {0} how many are on, where there is no room for a name
+      "on_count": "{0} on",
       "on_temporary": "Temporary",
       "on_protected": "Protected too",
       // admins, where a preview leaves chests alone: a switch for this one change. {0} how many; some of them can't be looked into, so not all are sure to hold items

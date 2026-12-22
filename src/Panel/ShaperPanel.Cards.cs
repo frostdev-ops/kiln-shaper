@@ -263,7 +263,13 @@ public sealed partial class ShaperPanel
         if (on.Count > 0)
         {
             float at = rowEnd + k.U(2 * CardBody.Gap);
-            if (MostNamed(k, on, (right - at) / k.Scale, size) is { } beside)
+            string? beside = MostNamed(k, on, (right - at) / k.Scale, size);
+            if (beside is null && tightBody)
+            {
+                beside = on.Number; // no line of its own where the body is short of room: the button's tip names them
+                sparedBody += k.LineHeight(GameTextStyle.UiControl, size) + k.U(CardBody.RowGap);
+            }
+            if (beside is not null)
                 k.Text(at, top + (k.U(CardBody.ButtonAt(Client.ShaperTextScale.Of(k))) - k.LineHeight(GameTextStyle.UiControl, size)) / 2, beside, GameTextStyle.UiControl, size, UiToken.Gold);
             else Sentence(ui, k, MostNamed(k, on, c.AvailWidth / k.Scale - 2, size) ?? on.All, UiToken.Gold);
         }
@@ -271,9 +277,10 @@ public sealed partial class ShaperPanel
         else if (hit == 0) GiveBrushItem();
     }
 
-    /// <summary>Options that are on, in short words. <paramref name="Shorter"/>: with fewer and fewer of them named, "Protected too +2".</summary>
-    internal sealed record OptionsNamed(int On, int Words, int Count, string All, string[] Shorter);
-    private OptionsNamed optionsOn = new(0, -1, 0, "", []);
+    /// <summary>Options that are on, in short words. <paramref name="Shorter"/>: with fewer and fewer of them named, "Protected too +2".
+    /// <paramref name="Number"/>: only how many, "3 on".</summary>
+    internal sealed record OptionsNamed(int On, int Words, int Count, string All, string[] Shorter, string Number);
+    private OptionsNamed optionsOn = new(0, -1, 0, "", [], "");
 
     /// <summary>The options that are on and go with <paramref name="v"/>'s next change, the one that reaches furthest first.</summary>
     internal OptionsNamed OptionsOn(JobVariant v)
@@ -296,7 +303,7 @@ public sealed partial class ShaperPanel
         if ((on & 32) != 0) words.Add(ShaperLocale.Get("panel.options.mask_solid"));
         if ((on & 64) != 0) words.Add(ShaperLocale.Get("panel.options.mask_air"));
         var shorter = Enumerable.Range(1, Math.Max(0, words.Count - 1)).Select(left => string.Join(" · ", words.SkipLast(left)) + " +" + left).ToArray();
-        return new(on, language, words.Count, string.Join(" · ", words), shorter);
+        return new(on, language, words.Count, string.Join(" · ", words), shorter, ShaperLocale.Get("panel.options.on_count", words.Count));
     }
 
     // As many of them by name as there is room for; null: not even one.
