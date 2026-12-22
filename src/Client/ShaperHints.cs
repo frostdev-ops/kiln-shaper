@@ -137,9 +137,10 @@ public sealed class ShaperHintBoard
         return true;
     }
 
-    /// <summary>A key's name as its cap shows it. A chat command stays as it is typed; "MouseMiddle" is no key anybody finds.</summary>
-    internal static string CapText(string key) => key.StartsWith('/') ? key
-        : key.Replace("MouseMiddle", ShaperLocale.Get("hints.middle_button"), StringComparison.Ordinal).ToUpperInvariant();
+    /// <summary>A key's name in a sentence. "MouseMiddle" is no key anybody finds.</summary>
+    internal static string KeyName(string key) => key.Replace("MouseMiddle", ShaperLocale.Get("hints.middle_button"), StringComparison.Ordinal);
+    /// <summary>A key's name as its cap shows it. A chat command stays as it is typed.</summary>
+    internal static string CapText(string key) => key.StartsWith('/') ? key : KeyName(key).ToUpperInvariant();
 
     // A key's cap. A mouse button on its own is a picture instead ("MouseMiddle", also after "Shift+").
     private static (string Cap, ShaperHintInput Input) Glyph(in ShaperHint h)

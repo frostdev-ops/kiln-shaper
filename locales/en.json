@@ -36,7 +36,7 @@
     },
     // between two ways to do the same: a mouse picture "or" the key Enter
     "or": "or",
-    // on a key cap, where there is no room for the mouse's picture
+    // on a key cap and in sentences, where the mouse's picture can't stand
     "middle_button": "Middle button",
     // what a left click does with the thing in the hand
     "preview_here": "Preview here",
@@ -4039,7 +4039,7 @@
     "sampled": "Sampled {0} for Paint.",
     // the tool in hand took the material: {0} the material, {1} the tool ("Raise", "Ball")
     "sampled_for": "Sampled {0} for {1}.",
-    // Replace and Swap material: {0} the material that is changed, {1} the sample key ("Middle Click"). "Change" and "Into" as panel.material
+    // Replace and Swap material: {0} the material that is changed, {1} the sample key ("Middle button"). "Change" and "Into" as panel.material
     "change": "Change: {0}. {1} again for Into.",
     // {0} the material that is changed, {1} what it becomes
     "into": "Changes {0} into {1}.",
