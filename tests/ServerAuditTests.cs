@@ -294,7 +294,7 @@ public sealed class ServerStateTests
         var server = Get(Load(kiln).Instance!, "Server");
         var ada = Join(kiln, """{ "players": { "7656119": { "name": "Ada", "nodes": ["shaper.use"] } } }""");
         var hello = server.GetType().GetMethod(nameof(ShaperServer.LocalHello), Any)!;
-        kiln.Run(() => hello.Invoke(server, [ada.Entity, Activator.CreateInstance(hello.GetParameters()[1].ParameterType, ShaperProtocol.Version, "test", false)]));
+        kiln.Run(() => hello.Invoke(server, [ada.Entity, Activator.CreateInstance(hello.GetParameters()[1].ParameterType, ShaperProtocol.Version, "test", false, 1)]));
         var limits = new List<object>();
         server.GetType().GetProperty(nameof(ShaperServer.OnSend), Any)!.SetValue(server,
             (Action<EntityId, object>)((_, m) => { if (m.GetType().Name == nameof(ShaperWelcome)) limits.Add(Get(m, "Grant.MaxCells")); }));
