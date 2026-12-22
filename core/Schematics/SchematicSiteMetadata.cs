@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using KilnShaper.Core.Clipboard;
+using KilnShaper.Core.Ops;
 using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Core.Schematics;
@@ -76,7 +77,10 @@ public static class SchematicSiteMetadataCodec
         int byteLen = (int)((bits.Length + 7L) / 8);
         byte[] packed = new byte[byteLen];
         for (int i = 0; i < bits.Length; i++)
+        {
+            if (i % LongWork.Cells == 0) ComputeCancel.Step();
             if (bits[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
+        }
         using var output = new MemoryStream();
         using (var deflate = new DeflateStream(output, CompressionLevel.SmallestSize, leaveOpen: true))
             deflate.Write(packed, 0, packed.Length);
@@ -135,7 +139,10 @@ public static class SchematicSiteMetadataCodec
 
         var result = new bool[expectedBits];
         for (int i = 0; i < result.Length; i++)
+        {
+            if (i % LongWork.Cells == 0) ComputeCancel.Step();
             result[i] = (packed[i >> 3] & (1 << (i & 7))) != 0;
+        }
         return result;
     }
 
@@ -287,8 +294,9 @@ public static class SchematicSiteMetadataCodec
             throw TextErrors.InvalidData(TextRef.Of("site.errors.mask_size"), "These settings are for a build of another size.");
         bool anySupport = false;
         int sx = meta.Size.X, sy = meta.Size.Y, sz = meta.Size.Z;
+        int passed = 0;
         for (int z = 0, i = 0; z < sz; z++)
-        for (int y = 0; y < sy; y++)
+        for (int y = 0; y < sy; y++, ComputeCancel.Row(ref passed, sx))
         for (int x = 0; x < sx; x++, i++)
         {
             bool inc = meta.Included?[i] ?? true;
@@ -349,14 +357,7 @@ public static class SchematicSitePackage
             header = SchematicHeaders.Read(check);
         if (header.Size.X != site.Bounds.SizeX || header.Size.Y != site.Bounds.SizeY || header.Size.Z != site.Bounds.SizeZ)
             throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_size_mismatch"), "These settings are for a blueprint of another size.");
-        bool[]? incCopy = null;
-        if (!included.IsEmpty)
-        {
-            bool anyFalse = false;
-            for (int i = 0; i < included.Length; i++)
-                if (!included[i]) { anyFalse = true; break; }
-            if (anyFalse) incCopy = included.ToArray();
-        }
+        bool[]? incCopy = included.IndexOf(false) >= 0 ? included.ToArray() : null;
         var meta = new SchematicSiteMetadata
         {
             Size = header.Size,

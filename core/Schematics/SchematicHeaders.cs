@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using KilnShaper.Core.Ops;
 using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Core.Schematics;
@@ -197,6 +198,7 @@ public static class SchematicHeaders
         if (root["props"] is JsonArray props)
             foreach (var prop in props.OfType<JsonObject>())
             {
+                if (count % 256 == 255) ComputeCancel.Step();
                 _ = Guid.Parse((string)prop["template"]!);
                 _ = (string?)prop["name"];
                 var pos = prop["pos"]!.AsArray();

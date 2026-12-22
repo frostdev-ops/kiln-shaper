@@ -1,4 +1,5 @@
 using System.Numerics;
+using KilnShaper.Core.Ops;
 
 namespace KilnShaper.Core.Clipboard;
 
@@ -112,8 +113,9 @@ public sealed class CellClipboard
     {
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
         int maxX = -1, maxY = -1, maxZ = -1;
+        int passed = 0;
         for (int z = 0; z < Bounds.SizeZ; z++)
-        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int y = 0; y < Bounds.SizeY; y++, ComputeCancel.Row(ref passed, Bounds.SizeX))
         for (int x = 0; x < Bounds.SizeX; x++)
         {
             int i = Bounds.Index(x, y, z);
@@ -147,7 +149,7 @@ public sealed class CellClipboard
         var outIncluded = new bool[count];
         int dst = 0;
         for (int z = 0; z < sizeZ; z++)
-        for (int y = 0; y < sizeY; y++)
+        for (int y = 0; y < sizeY; y++, ComputeCancel.Row(ref passed, sizeX))
         for (int x = 0; x < sizeX; x++, dst++)
         {
             int src = Bounds.Index(minX + x, minY + y, minZ + z);
@@ -202,8 +204,9 @@ public sealed class CellClipboard
     {
         if (!Enum.IsDefined(axis)) throw new ArgumentOutOfRangeException(nameof(axis));
         var output = new Cell[cells.Length]; var membership = new bool[cells.Length];
+        int passed = 0;
         for (int z = 0; z < Bounds.SizeZ; z++)
-        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int y = 0; y < Bounds.SizeY; y++, ComputeCancel.Row(ref passed, Bounds.SizeX))
         for (int x = 0; x < Bounds.SizeX; x++)
         {
             int source = Bounds.Index(x, y, z);
@@ -230,8 +233,9 @@ public sealed class CellClipboard
     {
         var bounds = new CellBox(0, 0, 0, Bounds.SizeZ, Bounds.SizeY, Bounds.SizeX);
         var output = new Cell[cells.Length]; var membership = new bool[cells.Length];
+        int passed = 0;
         for (int z = 0; z < Bounds.SizeZ; z++)
-        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int y = 0; y < Bounds.SizeY; y++, ComputeCancel.Row(ref passed, Bounds.SizeX))
         for (int x = 0; x < Bounds.SizeX; x++)
         {
             int source = Bounds.Index(x, y, z), target = bounds.Index(z, y, Bounds.SizeX - 1 - x);

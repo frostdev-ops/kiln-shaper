@@ -34,6 +34,7 @@ internal sealed class TerrainFragments(CellBox bounds, Func<CellPos, Cell> read)
             brickHasVisible.Add(key, true);
             return true;
         }
+        ComputeCancel.Step(); // up to 512 cells, each worked out as the kernel would change it
         int bx = (int)x0, by = (int)y0, bz = (int)z0;
         for (int dz = 0; dz < 8; dz++)
         for (int dy = 0; dy < 8; dy++)
@@ -66,6 +67,7 @@ internal sealed class TerrainFragments(CellBox bounds, Func<CellPos, Cell> read)
         bool externalSupport = false;
         for (int i = 0; i < component.Count; i++)
         {
+            if (i % 64 == 63) ComputeCancel.Step(); // 26 neighbours each, all of a loose cloud of any size in one go
             bool touchesSurface = false;
             foreach (var offset in neighbors)
             {
@@ -95,7 +97,10 @@ internal sealed class TerrainFragments(CellBox bounds, Func<CellPos, Cell> read)
             direct[i] = touchesSurface;
         }
         for (int i = 0; i < component.Count; i++)
+        {
+            if (i % LongWork.Cells == LongWork.Cells - 1) ComputeCancel.Step();
             states[component[i]] = externalSupport || direct[i] ? State.Keep : State.Drop;
+        }
         return states[position] == State.Drop;
     }
 }

@@ -1,5 +1,6 @@
 using System.Numerics;
 using KilnShaper.Core.Masks;
+using KilnShaper.Core.Ops;
 using KilnShaper.Core.Selections;
 
 namespace KilnShaper.Core.Clipboard;
@@ -37,7 +38,8 @@ public static class ClipboardOperations
         var b = selection.Bounds;
         if (b.Count > int.MaxValue || b.Intersect(volume.Bounds) != b) throw new ArgumentException("The snapshot must contain the full source bounds.", nameof(selection));
         var cells = new Cell[(int)b.Count]; var included = new bool[cells.Length];
-        foreach (var p in selection.Cells()) { int i = b.Index(p); cells[i] = volume[p]; included[i] = true; }
+        foreach (var part in LongWork.Parts(b, ComputeCancel.Token))
+        foreach (var p in selection.Cells(part)) { int i = b.Index(p); cells[i] = volume[p]; included[i] = true; }
         var captured = new List<PropRecord>();
         foreach (var p in props)
         {
@@ -51,7 +53,8 @@ public static class ClipboardOperations
     {
         var clipboard = Copy(volume, selection, props);
         var changes = new List<CellChange>();
-        foreach (var p in selection.Cells()) if (!volume[p].IsAir) changes.Add(new(p, volume[p], Cell.Air));
+        foreach (var part in LongWork.Parts(selection.Bounds, ComputeCancel.Token))
+        foreach (var p in selection.Cells(part)) if (!volume[p].IsAir) changes.Add(new(p, volume[p], Cell.Air));
         return new(clipboard, new(changes, Array.Empty<PropRecord>(), SourceProps(clipboard, selection.Bounds.Min)));
     }
     /// <summary>Proposes a clipboard paste at a world cell low corner. Props are optional; collision/protection policy is the adapter's.</summary>
@@ -61,8 +64,9 @@ public static class ClipboardOperations
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         var changes = new List<CellChange>();
         var b = clipboard.Bounds;
+        int passed = 0;
         for (int z = 0; z < b.SizeZ; z++)
-        for (int y = 0; y < b.SizeY; y++)
+        for (int y = 0; y < b.SizeY; y++, ComputeCancel.Row(ref passed, b.SizeX))
         for (int x = 0; x < b.SizeX; x++)
         {
             int i = b.Index(x, y, z); var cell = clipboard.Cells[i];
@@ -82,7 +86,7 @@ public static class ClipboardOperations
         if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
         if (count == 0) return new(Array.Empty<CellChange>(), Array.Empty<PropRecord>(), Array.Empty<PropRecord>());
         var clipboard = Copy(volume, selection, props);
-        var desired = new Dictionary<CellPos, Cell>(); var placements = new List<PropRecord>();
+        var desired = Desired(volume, clipboard, includeAir, count); var placements = new List<PropRecord>();
         for (int i = 0; i < count; i++)
         {
             var origin = selection.Bounds.Min + step * (i + 1);
@@ -102,8 +106,9 @@ public static class ClipboardOperations
     {
         if (offset == default) return new(Array.Empty<CellChange>(), Array.Empty<PropRecord>(), Array.Empty<PropRecord>());
         var clipboard = Copy(volume, selection, props);
-        var desired = new Dictionary<CellPos, Cell>();
-        foreach (var p in selection.Cells()) if (!volume[p].IsAir) desired[p] = Cell.Air;
+        var desired = Desired(volume, clipboard, includeAir, 2);
+        foreach (var part in LongWork.Parts(selection.Bounds, ComputeCancel.Token))
+        foreach (var p in selection.Cells(part)) if (!volume[p].IsAir) desired[p] = Cell.Air;
         var origin = selection.Bounds.Min + offset;
         Overlay(volume, clipboard, origin, includeAir, desired);
         return new(Changes(volume, desired), Placements(volume, clipboard, origin), SourceProps(clipboard, selection.Bounds.Min));
@@ -111,8 +116,9 @@ public static class ClipboardOperations
     private static void Overlay(CellVolume volume, CellClipboard clipboard, CellPos origin, bool includeAir, Dictionary<CellPos, Cell> desired)
     {
         var b = clipboard.Bounds;
+        int passed = 0;
         for (int z = 0; z < b.SizeZ; z++)
-        for (int y = 0; y < b.SizeY; y++)
+        for (int y = 0; y < b.SizeY; y++, ComputeCancel.Row(ref passed, b.SizeX))
         for (int x = 0; x < b.SizeX; x++)
         {
             int i = b.Index(x, y, z); var cell = clipboard.Cells[i];
@@ -120,11 +126,28 @@ public static class ClipboardOperations
             var p = origin + new CellPos(x, y, z); RequireDestination(volume, p); desired[p] = cell;
         }
     }
+    // Room for every cell the copies can write: a table that grows while it fills moves all it holds in one long go, each time.
+    private static Dictionary<CellPos, Cell> Desired(CellVolume volume, CellClipboard clipboard, bool includeAir, int copies)
+    {
+        long cells = 0;
+        for (int i = 0; i < clipboard.Cells.Length; i++)
+        {
+            if (i % LongWork.Cells == 0) ComputeCancel.Step();
+            if (clipboard.Included[i] && (includeAir || !clipboard.Cells[i].IsAir)) cells++;
+        }
+        return new((int)Math.Min(cells * copies, volume.Bounds.Count));
+    }
     private static List<CellChange> Changes(CellVolume volume, Dictionary<CellPos, Cell> desired)
     {
         var changes = new List<CellChange>(desired.Count);
-        foreach (var (p, cell) in desired) { var before = volume[p]; if (before != cell) changes.Add(new(p, before, cell)); }
-        changes.Sort((a, b) => volume.Bounds.Index(a.Position).CompareTo(volume.Bounds.Index(b.Position)));
+        int passed = 0;
+        foreach (var (p, cell) in desired)
+        {
+            ComputeCancel.Row(ref passed, 1);
+            var before = volume[p];
+            if (before != cell) changes.Add(new(p, before, cell));
+        }
+        LongWork.Sort(changes, (a, b) => volume.Bounds.Index(a.Position).CompareTo(volume.Bounds.Index(b.Position)), ComputeCancel.Token);
         return changes;
     }
     private static PropRecord[] Placements(CellVolume volume, CellClipboard clipboard, CellPos origin)

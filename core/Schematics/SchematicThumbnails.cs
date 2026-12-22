@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using KilnShaper.Core.Ops;
 
 namespace KilnShaper.Core.Schematics;
 
@@ -35,9 +36,9 @@ public static class SchematicThumbnails
         int step = (Math.Max(volume.X, Math.Max(volume.Y, volume.Z)) + limit - 1) / limit;
         int sx = (volume.X + step - 1) / step, sy = (volume.Y + step - 1) / step, sz = (volume.Z + step - 1) / step;
         var reduced = new ushort[sx * sy * sz];
-        int source = 0;
+        int source = 0, passed = 0;
         for (int z = 0; z < volume.Z; z++)
-            for (int y = 0; y < volume.Y; y++)
+            for (int y = 0; y < volume.Y; y++, ComputeCancel.Row(ref passed, volume.X))
                 for (int x = 0; x < volume.X; x++, source++)
                 {
                     ushort cell = cells[source];
@@ -69,6 +70,7 @@ public static class SchematicThumbnails
             for (int z = Math.Max(0, depth - sx - sy + 2); z < sz && z <= depth; z++)
                 for (int y = Math.Max(0, depth - z - sx + 1); y < sy && y <= depth - z; y++)
                 {
+                    ComputeCancel.Row(ref passed, 1);
                     int x = depth - z - y;
                     ushort cell = reduced[(z * sy + y) * sx + x];
                     if ((cell >> 8) == 0) continue;
@@ -97,7 +99,7 @@ public static class SchematicThumbnails
             int highX = Math.Min(pixels - 1, (int)Math.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X))));
             int lowY = Math.Max(0, (int)Math.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y))));
             int highY = Math.Min(pixels - 1, (int)Math.Ceiling(Math.Max(a.Y, Math.Max(b.Y, c.Y))));
-            for (int y = lowY; y <= highY; y++)
+            for (int y = lowY; y <= highY; y++, ComputeCancel.Row(ref passed, highX - lowX + 1))
                 for (int x = lowX; x <= highX; x++)
                 {
                     var p = new Point(x + .5, y + .5);
