@@ -464,7 +464,7 @@
       "move": "Move the area"
     },
     "history": {
-      "intro": "Your changes on this server. They are lost when the server restarts.",
+      "intro": "Your changes on this server. The list is emptied when the server restarts.",
       "undo": "Undo",
       "redo": "Redo",
       "empty": "Nothing yet. Your changes show here.",
@@ -851,7 +851,7 @@
     "job": {
       // a running change's progress line
       "waiting": "Waiting to start",
-      "cancelling": "Stopping and putting it back"
+      "cancelling": "Stopping"
     },
     // the narrow card's menu of the admin pills
     "world_tools_menu": "World tools…",
