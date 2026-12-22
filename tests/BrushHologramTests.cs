@@ -562,10 +562,10 @@ public sealed class BrushHologramTests
             new Color(245, 210, 65, 115)],              // touched by a paste: yellow
             batches.Select(b => Assert.Single(b.Faces).Color));
         for (int i = 0; i < 4; i++) Assert.Equal(batches[i].Faces[0].Color, SurfacePreview.Colour((PreviewColour)i));
+        Assert.Equal([50, 51, 52, 53], batches.Select(b => b.Options.Priority)); // a later kind on top, as in one batch
         var options = backend.Shown!.Options;
         var plain = new WorldFaceOptions();
         Assert.Equal(WorldFaceDepth.TestedOrPlain, options.Depth);
-        Assert.Equal(50, options.Priority);
         Assert.Equal(plain.OccludedAlpha, options.OccludedAlpha);
         Assert.Equal(plain.CullBackFaces, options.CullBackFaces);
         Assert.Equal(plain.DepthBias, options.DepthBias);

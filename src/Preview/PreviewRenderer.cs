@@ -52,6 +52,7 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
     {
         private bool hidden = hidden, ended = batch is null;
         private long checkAt;
+        private volatile bool released; // by the owner, maybe while a frame still has this layer
 
         public PreviewKind Kind => kind;
         public WorldFace[] Faces => faces;
@@ -67,12 +68,16 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
             if (now >= checkAt)
             {
                 checkAt = now + LiveCheckMs;
-                ended = !batch!.Live;
+                ended = !batch!.Live && !released;
             }
             return ended;
         }
 
-        public void Release() => batch?.Dispose();
+        public void Release()
+        {
+            released = true;
+            batch?.Dispose();
+        }
     }
 
     private sealed record Outline(WorldPosition Min, WorldPosition Max, Color Colour);
@@ -139,7 +144,9 @@ public sealed class PreviewRenderer(IPreviewFaceBackend backend, Func<long>? clo
         if (faces.Length > 0 && reach + size <= NativeReach && backend.Available)
         {
             var options = new WorldFaceOptions { Depth = WorldFaceDepth.TestedOrPlain, Priority = 50 };
-            batch = backend.Create(faces, (Style?.Invoke(options) ?? options) with { Origin = origin, Hidden = hide });
+            options = Style?.Invoke(options) ?? options;
+            // Where colours lie over each other the later kind is on top, whichever came first.
+            batch = backend.Create(faces, options with { Origin = origin, Hidden = hide, Priority = options.Priority + (int)preview.Kind });
             if (!batch.Live) { batch.Dispose(); batch = null; }
         }
         Layer[] next = [.. now.Where(l => l.Kind != preview.Kind), new Layer(preview.Kind, faces, origin, grid, size, batch, hide)];

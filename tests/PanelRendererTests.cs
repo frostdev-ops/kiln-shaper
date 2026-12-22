@@ -11,7 +11,8 @@ public sealed class PanelRendererTests
     {
         private bool live = true;
         public int LiveReads, HideCalls;
-        public bool Live { get { LiveReads++; return live && !Disposed; } set => live = value; }
+        public Action? Reading;
+        public bool Live { get { LiveReads++; Reading?.Invoke(); return live && !Disposed; } set => live = value; }
         public WorldFace[] Faces => faces;
         public WorldFaceOptions Options => options;
         public bool Disposed, Hidden = options.Hidden;
@@ -74,6 +75,24 @@ public sealed class PanelRendererTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++) r.DrawFallback(0, nothing);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact] public void A_preview_dropped_while_a_frame_looks_at_it_is_not_drawn_by_hand()
+    {
+        var backend = new Backend(); using var r = new PreviewRenderer(backend); r.Begin(1); r.Add(Layer());
+        backend.Batches[0].Reading = r.Clear; // the owner, on its own thread
+        Assert.Equal(0, Drawn(r));
+        Assert.True(backend.Batches[0].Disposed);
+    }
+
+    [Fact] public void A_later_kind_lies_over_an_earlier_one_whichever_page_came_first()
+    {
+        var backend = new Backend(); using var r = new PreviewRenderer(backend) { Style = HologramLook.Style }; r.Begin(1);
+        foreach (var kind in new[] { PreviewKind.Touched, PreviewKind.Added, PreviewKind.Removed }) Assert.True(r.Add(Layer(kind: kind)));
+        // Kiln draws the higher priority last, and of two equal ones the older
+        Assert.Equal([backend.Batches[1], backend.Batches[2], backend.Batches[0]], backend.Batches.OrderBy(b => b.Options.Priority));
+        Assert.Equal(3, backend.Batches.Select(b => b.Options.Priority).Distinct().Count());
+        Assert.All(backend.Batches, b => Assert.InRange(b.Options.Priority, HologramLook.Priority, 49)); // under the panel's
     }
 
     [Fact] public async Task A_frame_does_not_wait_for_a_colour_that_is_being_made()
