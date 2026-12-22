@@ -494,4 +494,95 @@ public sealed class GroundProtectionTests
         Assert.True(spent.Reaches(new CellBox(0, 199, 0, 300, 1, 300)));
         Assert.True(spent.OutOfBudget);
     }
+
+    // ---- a move's two places ----
+
+    private static readonly CellBox Floor = new(0, 18, 0, 6, 2, 6); // moved 40 up: 58 and 59
+
+    private OperationOutcome MoveUp(RequestFlags flags = RequestFlags.None, EntityId? who = null)
+    {
+        var parsed = CommandLine.ShaperCommandLine.Parse(["40", "up", "props=no"], "move", false, out _)!;
+        return pipe.Submit(new ShaperCaller(who ?? Ada, "p", (who ?? Ada).Value),
+            new ShaperRequest(nextId++, "move", new CuboidSelection(Floor).ToWire(), parsed.Args, flags)).GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public void What_lies_between_the_two_places_of_a_move_does_not_stop_it_or_its_undo()
+    {
+        Put(Altar, 3, 35, 3);
+        Put(Chest, 3, 52, 3); // a metre and more of room is left under the new place
+        guard.Zones.Add(("The zone \"Nest\"", new CellBox(0, 30, 0, 12, 8, 12)));
+        Base(24, 28);
+
+        Went(MoveUp(Preview));
+        Went(MoveUp());
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(3, 58, 3)]);
+        Assert.Equal(default, world.Cells.GetValueOrDefault(new(3, 18, 3)));
+
+        Went(Run("undo"));
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(3, 18, 3)]);
+    }
+
+    [Theory]
+    [InlineData(18)]
+    [InlineData(20)] // it stands on what goes
+    [InlineData(57)]
+    [InlineData(59)]
+    public void What_lies_at_either_place_of_a_move_still_stops_it(int y)
+    {
+        Put(Altar, 3, y, 3);
+        Refused(RefusalCode.Protected, MoveUp());
+        guard.Protected.Clear();
+
+        if (y == 20) return; // a base and a zone only count where the move works
+        Base(y == 57 ? 50 : y - 3, y == 57 ? 9 : 5);
+        Refused(RefusalCode.Base, MoveUp());
+        guard.Bases.Clear();
+
+        guard.Zones.Add(("The zone \"Nest\"", new CellBox(0, y, 0, 12, 2, 12)));
+        Refused(RefusalCode.Protected, MoveUp());
+    }
+
+    [Fact]
+    public void A_moves_two_places_are_reached_cell_for_cell()
+    {
+        var random = new Random(11);
+        CellBox Some() => new(random.Next(-12, 12), random.Next(-12, 12), random.Next(-12, 12), random.Next(1, 7), random.Next(1, 7), random.Next(1, 7));
+        int apart = 0;
+        for (int round = 0; round < 40; round++)
+        {
+            CellBox old = Some(), moved = new(old.X + random.Next(-12, 12), old.Y + random.Next(-12, 12), old.Z + random.Next(-12, 12), old.SizeX, old.SizeY, old.SizeZ);
+            if (TwoPlaces.Of(old, moved) is not { } places) continue;
+            apart++;
+            Assert.Equal(BoxMath.Union(old, moved), places.Bounds);
+            var footprint = new OperationFootprint(places.Bounds, places.CellCount) { Scope = new FootprintScope(places, 1) };
+            var slow = new OperationFootprint(places.Bounds, places.CellCount) { Scope = new FootprintScope(new Looked(places), 1) };
+            for (int i = 0; i < 100; i++)
+            {
+                var area = Some();
+                foreach (int sides in new[] { 0, 1 })
+                {
+                    Assert.Equal(FootprintReach.For(slow, sides: sides)!.Reaches(area), FootprintReach.For(footprint, sides: sides)!.Reaches(area));
+                    Assert.Equal(FootprintReach.For(slow, sides: sides)!.Reaches(area, written: true), FootprintReach.For(footprint, sides: sides)!.Reaches(area, written: true));
+                    Assert.Equal(FootprintReach.For(slow, sides: sides)!.Within(area), FootprintReach.For(footprint, sides: sides)!.Within(area));
+                }
+            }
+        }
+        Assert.InRange(apart, 20, 40);
+        Assert.Null(TwoPlaces.Of(new(0, 0, 0, 4, 4, 4), new(4, 0, 0, 4, 4, 4))); // side by side
+        Assert.Null(TwoPlaces.Of(new(0, 0, 0, 4, 4, 4), new(0, 0, 2, 4, 4, 4)));
+    }
+
+    /// <summary>The same cells, looked at one by one.</summary>
+    private sealed class Looked(ISelection s) : ISelection
+    {
+        public SelectionShape Shape => s.Shape;
+        public CellBox Bounds => s.Bounds;
+        public long CellCount => s.CellCount;
+        public bool Contains(CellPos cell) => s.Contains(cell);
+        public ISelection Expand(ShaperFace face, int cells) => throw new NotSupportedException();
+        public ISelection Contract(ShaperFace face, int cells) => throw new NotSupportedException();
+        public ISelection Shift(CellPos delta) => throw new NotSupportedException();
+        public SelectionWire ToWire() => throw new NotSupportedException();
+    }
 }

@@ -72,7 +72,7 @@ internal sealed class HistoryAreas
     /// kind.</summary>
     public static void Note(OperationContext ctx, OperationFootprint footprint, OperationTraits traits)
     {
-        if (footprint.Box is { IsEmpty: false }) Of(ctx.State).Add(new Part(footprint with { Takes = null }, traits, ctx.Edit.IncludeProtected));
+        if (footprint.Box is { IsEmpty: false }) Of(ctx.State).Add(new Part(footprint with { Takes = null, StoodThen = ctx.StoodOnTop }, traits, ctx.Edit.IncludeProtected));
     }
 
     /// <summary>The edit is about to write: it tells these everything it writes. One that never asks may have changed anything on top of

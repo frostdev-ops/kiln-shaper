@@ -64,6 +64,10 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
     /// asks <see cref="OperationContext.OnTop"/> with its plan says <see cref="Server.OnTop.OncePlanned"/>.</summary>
     public Func<CellBox, bool>? Takes { get; init; }
 
+    /// <summary>For an undo or redo: the protected objects that stood right on top of the area when the edit was made
+    /// (<see cref="OperationContext.StoodOnTop"/>). It gives them back the ground they stood on then, so they don't stop it.</summary>
+    internal IReadOnlySet<(EntityId Entity, WorldPosition At)>? StoodThen { get; init; }
+
     /// <summary>For an edit without a <see cref="Box"/> yet: the box it looks for its cells in, which has to be in the world.</summary>
     public CellBox? Searched { get; init; }
 
@@ -290,6 +294,10 @@ public sealed class OperationContext
     /// <see cref="Server.OnTop.OncePlanned"/>; null when there are none. The operation shows it everything it is about to change,
     /// before it answers a preview and before anything is paid or written.</summary>
     internal OnTop? OnTop { get; set; }
+
+    /// <summary>The protected objects the pipeline found right on top of the edit's area, whether the edit takes anything from under them
+    /// or not, for its undo (<see cref="OperationFootprint.StoodThen"/>).</summary>
+    internal HashSet<(EntityId Entity, WorldPosition At)> StoodOnTop { get; init; } = [];
 
     /// <summary>The edit settings for Kiln.Build: the player's history owner, Kept or Temporary, bases and protection as
     /// the pipeline allowed them.</summary>

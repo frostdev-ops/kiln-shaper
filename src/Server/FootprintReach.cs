@@ -110,6 +110,7 @@ public sealed class FootprintReach
         if (Intersect(Beside(clip, sides), bounds) is not { } inside) return false;
         // A selected cell within the border of the part inside the bounds reaches it.
         var search = Intersect(Grow(inside, written ? 0 : border), bounds)!.Value;
+        if (selection is TwoPlaces places) return places.Meets(search);
         if (selection is ChangedCells changed)
         {
             // A look a column: a base is as wide as the hill it stands on, and its box as tall.
@@ -158,6 +159,12 @@ public sealed class FootprintReach
         foreach (var e in extra)
             if (Intersect(e, clip) is { } part) Add(part);
         if (Intersect(Beside(clip, sides), bounds) is not { } inside) return found;
+        if (selection is TwoPlaces places)
+        {
+            foreach (var place in new[] { places.From, places.To })
+                if (Intersect(Grow(place, border), inside) is { } near && Intersect(Beside(near, sides), clip) is { } part) Add(part);
+            return found;
+        }
         var search = Intersect(Grow(inside, border), bounds)!.Value;
         long cost = search.Count;
         if (cost > budget / weight) { Exhausted(); return clip; }
@@ -171,7 +178,7 @@ public sealed class FootprintReach
                         Intersect(Beside(cells, sides), clip) is { } part) Add(part);
         return found;
 
-        void Add(CellBox part) => found = found is { } so ? BoxMath.Union(so, part) : part;
+        void Add(CellBox some) => found = found is { } so ? BoxMath.Union(so, some) : some;
     }
 
     /// <summary>Whether the edit reaches <paramref name="o"/>'s body (<see cref="BodyCells"/>).</summary>

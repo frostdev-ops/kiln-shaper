@@ -113,7 +113,11 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (AreaObjects.OverLimit(ctx, ObjectChanges(prepared)) is { } tooMany) { refusal = tooMany; return OperationFootprint.None; }
             work.Remove(ctx); work.Add(ctx, prepared);
             if (prepared.Action is "rotate" or "flip") return OperationFootprint.None;
-            var footprint = new OperationFootprint(prepared.Footprint, prepared.ReadBox.Count) { Takes = OnTop.OncePlanned };
+            var footprint = new OperationFootprint(prepared.Footprint, prepared.ReadBox.Count)
+            {
+                Takes = OnTop.OncePlanned,
+                Scope = prepared.Places is { } places ? new FootprintScope(places, 1) : null,
+            };
             // Copying a build and saving it as a Blueprint keep to the bases an edit there keeps to (a base's owner decides who
             // takes it along). An edit and a preview are checked by the request itself.
             if (prepared.Action is "copy" or "save" && !ctx.PreviewOnly &&
@@ -140,6 +144,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         PlacedProp[] originals = [];
         CellBox readBox;
         SCellPos step = default;
+        CellBox moved = default;
+        TwoPlaces? places = null;
         SCellPos? offset = null;
         SCellBox size = default;
         Func<CellClipboard, CellClipboard>? transform = null;
@@ -205,8 +211,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 count = ClipboardArgs.Int(AreaObjects.Word(ctx.Args.NamedOr(action == "stack" ? "count" : "cells", 0)), 1, 1, ClipboardArgs.MaxOffset, action == "stack" ? "copies" : "distance");
                 var d = ClipboardArgs.Direction(ctx); var b = readBox;
                 step = action == "stack" ? new(d.X * b.SizeX, d.Y * b.SizeY, d.Z * b.SizeZ) : d * count + ClipboardArgs.Offset(ctx.Args);
-                var last = b.ToCore().Offset(action == "stack" ? step * count : step).ToKiln();
-                readBox = ClipboardArgs.Union(readBox, last);
+                moved = b.ToCore().Offset(action == "stack" ? step * count : step).ToKiln();
+                readBox = ClipboardArgs.Union(readBox, moved);
             }
         }
         else throw new TextArgumentException(TextRef.Of("ops.clipboard.bad_action"));
@@ -234,12 +240,17 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                     p.Position.X + d.X * ctx.World.CellSize, p.Position.Y + d.Y * ctx.World.CellSize, p.Position.Z + d.Z * ctx.World.CellSize)));
             }
         }
+        // A move changes nothing between its two places, so what lies there doesn't stop it.
+        if (action == "move")
+            places = TwoPlaces.Of(ClipboardProps.Envelope(ctx, ctx.Selection!.Bounds, originals.Select(p => p.Position)),
+                ClipboardProps.Envelope(ctx, moved, originals.Select(p => new WorldPosition(p.Position.X + step.X * ctx.World.CellSize,
+                    p.Position.Y + step.Y * ctx.World.CellSize, p.Position.Z + step.Z * ctx.World.CellSize))));
         if ((ctx.Request.Flags & RequestFlags.Temporary) != 0 && (originals.Length > 0 || sourceProps.Length > 0) && action is not ("copy" or "save" or "rotate" or "flip"))
             throw new TextArgumentException(TextRef.Of("ops.clipboard.temporary_objects"));
         ClipboardArgs.CheckBox(readBox, action);
         if (action is "cut") offset = ClipboardArgs.CopyOffset(ctx, readBox);
         return new(action, readBox, footprint, clipboard, originals, step, count, air, mode, note, offset)
-        { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length, SourceRevision = ClipboardRevision(ctx), KeptItems = keptItems };
+        { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length, SourceRevision = ClipboardRevision(ctx), KeptItems = keptItems, Places = places };
     }
 
     /// <summary>perf-mod: a paste source whose cells can wait: its size, props and copy offset now (for the footprint),
@@ -647,6 +658,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         public string Action { get; } = action;
         public CellBox ReadBox { get; } = readBox;
         public CellBox Footprint { get; } = footprint;
+        /// <summary>A move's two places when there is ground between them that it leaves alone; else null.</summary>
+        public TwoPlaces? Places { get; init; }
         public CellClipboard? Clipboard { get; set; } = clipboard;
         /// <summary>perf-mod: makes <see cref="Clipboard"/> off the tick (a blueprint's cells), when it is still null.</summary>
         public Func<CellClipboard>? Deferred { get; init; }

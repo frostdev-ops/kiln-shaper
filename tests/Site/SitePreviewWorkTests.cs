@@ -138,17 +138,22 @@ public sealed class SitePreviewWorkTests
         Stand(17.5);
         Assert.True((await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50))).Data!.Has("preview.token"));
 
-        // The patch fills a hollow up under it: nothing goes. Taking it back does.
+        // The patch fills a hollow up under it: nothing goes. Taking it back leaves the altar the ground it had, but not one that came since.
         f.World.Cells[under] = Voxel.Of(Dirt, 50);
         Stand(17.02);
         var preview = await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50));
         var built = await f.Run("paste", [.. At(50, 30, 50), $"preview.token={preview.Data!.GetString("preview.token")}"]);
         Assert.True(built.Ok, built.Text);
+        f.Props.Live.Remove(id); f.Props.Colliders.Remove(id);
+        id = new EntityId(79);
+        Stand(17.02);
         Assert.Equal(RefusalCode.Protected, (await f.Run("undo")).Code);
         f.Props.Live.Remove(id); f.Props.Colliders.Remove(id);
-        Assert.True((await f.Run("undo")).Ok);
-        Assert.Equal(Voxel.Of(Dirt, 50), f.World.Cells[under]);
+        id = new EntityId(78);
         Stand(17.02);
+        var back = await f.Run("undo");
+        Assert.True(back.Ok, back.Text);
+        Assert.Equal(Voxel.Of(Dirt, 50), f.World.Cells[under]);
         Assert.True((await f.Run("redo")).Ok); // that only puts it there again
     }
 

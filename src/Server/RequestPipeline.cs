@@ -225,11 +225,13 @@ public sealed class RequestPipeline
 
         // perf-mod: an automatic preview also stops when a newer one replaces it.
         var cts = superseded.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(superseded) : new CancellationTokenSource();
+        var stood = new HashSet<(EntityId, WorldPosition)>();
         var ctx = new OperationContext(caller, request, state, Services.World, grant, selection,
             p => replies.Progress(player, p), p => replies.Preview(player, p), cts.Token, Services, nextTick)
         {
             NodeCheck = node => grant.Admin || Policy.Permissions.Has(player, node),
-            AreaCheck = (area, kind, with) => CheckArea(caller, grant, area, kind, with, language, []),
+            AreaCheck = (area, kind, with) => CheckArea(caller, grant, area, kind, with, language, [], stood),
+            StoodOnTop = stood,
             // perf-mod (box-cap review): a new shape to count takes from the read budget first; brush-rated requests (curve
             // points) are paced by the stroke rate already.
             CountCharge = (traits & OperationTraits.Brush) != 0 ? null : _ => ChargeCount(state),
@@ -306,7 +308,7 @@ public sealed class RequestPipeline
             // Before the footprint: an operation leaves these checks to its plan only when there is somebody to ask then.
             ctx.PlanCheck = (planned, changed) =>
             {
-                if (CheckArea(caller, grant, planned, traits, flags, language, baseAreas) is { } no) return TurnBack(no);
+                if (CheckArea(caller, grant, planned, traits, flags, language, baseAreas, stood) is { } no) return TurnBack(no);
                 // Not every base in the box: without this Kiln itself refuses a write that touches one. It looks at the box around
                 // what it writes, so a base only that box meets has to count.
                 ctx.Edit = ctx.Edit with { InBases = baseAreas.Any(b => BoxMath.Overlaps(b, changed)) };
@@ -333,14 +335,14 @@ public sealed class RequestPipeline
                 return No(RefusalCode.TooLarge, ShaperLocale.In(language, "errors.too_many_cells", cells, grant.MaxCells));
 
             var onTop = new List<(GuardedObject Object, CellBox Under)>();
-            if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas, onTop) is { } inTheWay)
+            if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas, stood, onTop) is { } inTheWay)
                 return Task.FromResult(inTheWay);
             if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, losing, traits)));
             ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
             // Undo and redo check the area of the edit they reverse; Kiln's history doesn't tell it.
-            if (edits && !preview) HistoryAreas.Open(state, Services.World, request, footprint, traits, ctx.Edit.IncludeProtected);
+            if (edits && !preview) HistoryAreas.Open(state, Services.World, request, footprint with { StoodThen = stood }, traits, ctx.Edit.IncludeProtected);
             prepared = true;
             return Run(op, ctx, state, job, changes, footprint, baseAreas, caller);
         }
@@ -356,9 +358,10 @@ public sealed class RequestPipeline
     /// <paramref name="caller"/> may change <paramref name="footprint"/>; the bases it touches are added to
     /// <paramref name="baseAreas"/>. Every edit and preview with an area goes through it before it runs, and an operation that learns
     /// its area later asks it through <see cref="OperationContext.AreaCheck"/> or <see cref="OperationContext.PlanCheck"/>. Tick
-    /// thread.</summary>
+    /// thread. <paramref name="stood"/> gets the protected objects right on top of the area.</summary>
     private OperationOutcome? CheckArea(ShaperCaller caller, ShaperGrant grant, OperationFootprint footprint, OperationTraits traits,
-        RequestFlags flags, string language, List<CellBox> baseAreas, List<(GuardedObject Object, CellBox Under)>? onTop = null)
+        RequestFlags flags, string language, List<CellBox> baseAreas, HashSet<(EntityId, WorldPosition)> stood,
+        List<(GuardedObject Object, CellBox Under)>? onTop = null)
     {
         if (footprint.Box is not { IsEmpty: false } box) return null;
         var player = caller.Player;
@@ -402,7 +405,7 @@ public sealed class RequestPipeline
             bool dab = (traits & OperationTraits.Brush) != 0;
             // An edit of cells is asked what it takes from under the objects on top of its area; the object tools change no ground.
             bool cells = (traits & OperationTraits.Props) == 0;
-            var searched = cells && footprint.Takes != OnTop.Never ? OnTop.WithTop(box) : box;
+            var searched = cells ? OnTop.WithTop(box) : box;
             var found = dab ? Services.Guard.ProtectedAt(searched, language) : Services.Guard.ProtectedIn(searched, language, footprint.Bodies);
             var prot = found.Where(p => p.Entity.IsNone || InItsWay(p)).ToArray();
             if (prot.Length > 0) return ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, prot, traits);
@@ -411,7 +414,9 @@ public sealed class RequestPipeline
             {
                 if (footprint.ProtectedTargets is { } targets && !targets.Contains(p.Entity)) return false;
                 if (!cells || OnTop.Below(p, box, Services.World) is not { } under) return reach is null || reach.Reaches(p, Services.World);
-                if (under.IsEmpty || footprint.Takes == OnTop.Never) return false;
+                if (under.IsEmpty) return false;
+                stood.Add((p.Entity, p.Position));
+                if (footprint.Takes == OnTop.Never || footprint.StoodThen?.Contains((p.Entity, p.Position)) == true) return false;
                 if (footprint.Takes != OnTop.OncePlanned || onTop is null) return footprint.Takes?.Invoke(under) != false;
                 onTop.Add((p, under));
                 return false;

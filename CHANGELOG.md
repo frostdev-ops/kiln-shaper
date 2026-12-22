@@ -40,10 +40,11 @@ We went through every part of Shaper for this version. These are the things you 
 - Copying a build in a base, or saving it as a Blueprint, now needs the same right as changing it. Admins copy anywhere.
 - Building in the row of blocks right beside a base works when you may build in that base. Beside someone else's base the preview already says no and names the base; before, it looked fine and Enter was refused. Water keeps one more row away from it.
 - Brushes, Make path, Fill hole and round areas are checked only where they reach, not in the whole box around them. A full chest in a cellar under the path, or a Flame Altar, a zone or someone's base beside it, no longer stops them.
+- Move is stopped only by what lies at the old or the new place, not by a base, a zone or a Flame Altar between the two.
 - A change that is partly inside a protected area says so instead of "done". Replace into Water does too.
 - A chest whose contents can't be checked counts as protected.
 - Clear, Lower, Dig, Cut, Move and every other tool that takes ground away no longer take it from under a full chest or a Flame Altar that stands right on top of the area. You can still repaint or swap the floor under it, and smooth it as long as it sinks less than 3 cm.
-- Undo and redo don't take the ground from under a full chest or a Flame Altar that was put there since. The step stays in your history.
+- Undo and redo don't take the ground from under a full chest or a Flame Altar that was put there since. The step stays in your history. One that stood there before your change doesn't stop its undo.
 - Releasing a kept area is refused while a full chest or a Flame Altar stands in it or right on top of it. An admin can include it, as with a zone.
 - "Include protected objects and zones" goes off when you change servers or lose your admin rights. Before, the server then refused every change.
 

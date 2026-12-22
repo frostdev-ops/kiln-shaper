@@ -477,6 +477,34 @@ public sealed class GroundTakenTests
     }
 
     [Theory]
+    [InlineData("set 200", 20)] // a floor right under a chest that stood on a shelf there before
+    [InlineData("raise 1", 20)]
+    [InlineData("masonry 200 solid", 20)]
+    [InlineData("brush add 3 1 7 at=4,18,4", 21)]
+    public void An_undo_gives_back_the_ground_that_was_under_what_stood_there_before(string line, int highest)
+    {
+        Select(new(2, 18, 2, 6, highest - 17, 6));
+        double foot = (highest + 1) * .5;
+        Stand(Chest, x: 2.25, foot: foot, z: 2.25, half: .2);
+        var before = Now();
+        Went(Run(line));
+        var after = Now();
+        Went(Run("undo", Preview));
+        Went(Run("undo"));
+        Assert.Equal(before, Now());
+        Went(Run("redo"));
+        Assert.Equal(after, Now());
+
+        // Another one that came since, or the same one somewhere else, keeps it.
+        Stand(Altar, x: 2.75, foot: foot, z: 2.75, half: .2);
+        Assert.Equal(RefusalCode.Protected, Run("undo").Code);
+        objects.All.Clear();
+        Stand(Chest, x: 2.75, foot: foot, z: 2.75, half: .2);
+        Assert.Equal(RefusalCode.Protected, Run("undo").Code);
+        Assert.Equal(after, Now());
+    }
+
+    [Theory]
     [InlineData("excavate props=no")]
     [InlineData("lower 1")]
     [InlineData("cut props=no")]

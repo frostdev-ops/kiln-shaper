@@ -535,7 +535,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Resized props after a restart** show at their size, but the game gives them their normal size to bump into.
 - **Mirroring** turns and moves each object to its mirrored spot, but a lopsided object can't be truly mirrored.
 - **Things standing on an object** you take away, such as a lantern on a table: outside a base the game breaks them a
-  moment later, and undo can't bring them back. So choose them too. In a base they stay where they are.
+  moment later, and undo can't bring them back. So choose them too. The game also takes away an object you put in the
+  air there. In a base they all stay where they are.
 - **The invisible walls** show while you use the Props tool. **Always show wall outlines** in Props shows them with every
   tool.
 

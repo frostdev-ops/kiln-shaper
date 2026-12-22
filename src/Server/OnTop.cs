@@ -11,8 +11,8 @@ namespace KilnShaper.Server;
 /// thread, one request.</summary>
 internal sealed class OnTop(IReadOnlyList<(GuardedObject Object, CellBox Under)> objects, Func<GuardedObject[], OperationOutcome> refuse)
 {
-    /// <summary><see cref="OperationFootprint.Takes"/> of an edit that never takes anything away: it paints, or it only adds. Nothing is
-    /// looked for on top of its area.</summary>
+    /// <summary><see cref="OperationFootprint.Takes"/> of an edit that never takes anything away: it paints, or it only adds. What
+    /// stands on top of its area never stops it.</summary>
     public static readonly Func<CellBox, bool> Never = _ => false;
 
     /// <summary><see cref="OperationFootprint.Takes"/> of an edit that asks <see cref="OperationContext.OnTop"/> once it is planned.
