@@ -3,10 +3,38 @@ using Kiln;
 namespace KilnShaper.Panel;
 
 /// <summary>Blueprint geometry in screen pixels, shared by the real card and its offline picture exporter. The caller
-/// has already laid out the Save Blueprint control, tabs, search, code field and page controls. Never invent more height
-/// than is actually left: the status has its own band; neither column can push it into the outer card's footer.</summary>
+/// has already laid out the Save Blueprint control, tabs, search, code field and page controls. The status has its own band:
+/// neither column can push it out of the area.</summary>
 internal sealed class BlueprintCardLayout
 {
+    /// <summary>What Kiln's look keeps free inside the browser's and the detail pane's frames, in units: left and right, and
+    /// above and below.</summary>
+    public const float PaneSide = 32, PaneTop = 24;
+    private const float Gap = 10, BrowserPart = .54f;
+    /// <summary>A pane's room for what is drawn in it.</summary>
+    public static ShaperRect Inside(ShaperRect pane, float unit) => new(pane.X + PaneSide * unit, pane.Y + PaneTop * unit,
+        Math.Max(1, pane.Width - 2 * PaneSide * unit), Math.Max(1, pane.Height - 2 * PaneTop * unit));
+
+    /// <summary>The height for the lists and the status, in pixels: what is left (<paramref name="available"/>) where a full
+    /// page's words and buttons fit it at their own size. Else as much as they need with pictures, and the card's body, which
+    /// scrolls, scrolls to them: the rows above can fill it by themselves, and nothing is left at all.</summary>
+    public static float HeightFor(float available, float width, float unit, float grow, float statusText)
+    {
+        float inner = Math.Max(0, (width - Gap * unit) * BrowserPart) - 2 * PaneSide * unit, detail = Math.Max(0, (width - Gap * unit) * (1 - BrowserPart)) - 2 * PaneSide * unit;
+        grow = Math.Max(1, grow);
+        int columns = BlueprintGridLayout.ColumnsIn(inner, unit), rows = (BlueprintBrowser.PageSize + columns - 1) / columns;
+        float Need(float picture)
+        {
+            float tiles = rows * (BlueprintTileLayout.WordUnits(grow) + picture) + (rows - 1) * Gap;
+            float actions = BlueprintDetailLayout.WordUnits(MostActions, detail, unit, grow) + picture;
+            float panes = (Math.Max(tiles, actions) + 2 * PaneTop + Gap) * unit;
+            return Math.Min(panes + Math.Max(StatusUnits * grow * unit, statusText), panes / (1 - StatusMost)); // the status takes no more than that part
+        }
+        return available >= Need(0) ? available : Need(PictureUnits);
+    }
+    private const float StatusUnits = 36, StatusMost = .4f, PictureUnits = 48;
+    private const int MostActions = 3;
+
     public ShaperRect Browser { get; }
     public ShaperRect Detail { get; }
     public ShaperRect Status { get; }
@@ -15,9 +43,9 @@ internal sealed class BlueprintCardLayout
     /// browser and the detail pane, up to two fifths of the card.</summary>
     public BlueprintCardLayout(ShaperRect area, float unit, float grow = 1, float statusText = 0)
     {
-        float gap = 10 * unit, status = Math.Min(36 * Math.Max(1, grow) * unit, area.Height * .2f);
-        status = Math.Max(status, Math.Min(statusText, area.Height * .4f));
-        float height = Math.Max(0, area.Height - status - gap), width = Math.Max(0, (area.Width - gap) * .54f);
+        float gap = Gap * unit, status = Math.Min(StatusUnits * Math.Max(1, grow) * unit, area.Height * .2f);
+        status = Math.Max(status, Math.Min(statusText, area.Height * StatusMost));
+        float height = Math.Max(0, area.Height - status - gap), width = Math.Max(0, (area.Width - gap) * BrowserPart);
         Browser = new(area.X, area.Y, width, height);
         Detail = new(Browser.Right + gap, area.Y, Math.Max(0, area.Width - width - gap), height);
         Status = new(area.X, area.Y + area.Height - status, area.Width, status);
@@ -40,11 +68,12 @@ internal sealed class BlueprintGridLayout
     public BlueprintGridLayout(ShaperRect area, float unit, int count)
     {
         this.area = area; gap = 10 * unit;
-        Columns = Math.Clamp((int)((area.Width + gap) / (128 * unit + gap)), 1, 3);
+        Columns = ColumnsIn(area.Width, unit);
         int rows = Math.Max(1, (count + Columns - 1) / Columns);
         width = Math.Max(1, (area.Width - (Columns - 1) * gap) / Columns);
         height = Math.Max(1, Math.Min(176 * unit, (area.Height - (rows - 1) * gap) / rows));
     }
+    public static int ColumnsIn(float width, float unit) => Math.Clamp((int)((width + 10 * unit) / (138 * unit)), 1, 3);
     public ShaperRect Tile(int index) => new(area.X + index % Columns * (width + gap), area.Y + index / Columns * (height + gap), width, height);
 }
 
@@ -72,9 +101,9 @@ internal sealed class BlueprintDetailLayout
     {
         Area = area;
         Grow = Math.Max(1, grow);
-        columns = actions > 2 && area.Width >= 320 * unit ? 2 : 1;
+        columns = ColumnsIn(actions, area.Width, unit);
         int rows = (actions + columns - 1) / columns;
-        Unit = Math.Max(.001f, Math.Min(unit, area.Height / ((66 + rows * 40) * Grow)));
+        Unit = Math.Max(.001f, Math.Min(unit, area.Height / WordUnits(actions, area.Width, unit, Grow)));
         gap = 8 * Unit;
         actionWidth = Math.Max(1, (area.Width - (columns - 1) * gap) / columns);
         // More lines come out of the picture's room and never change Unit, which the lines were counted at.
@@ -87,6 +116,13 @@ internal sealed class BlueprintDetailLayout
         Metadata = new(area.X, actionTop + rows * row, area.Width, MetadataLines * MetadataStep);
         Picture = new(area.X, Metadata.Bottom + 4 * Unit, area.Width, Math.Max(0, area.Bottom - Metadata.Bottom - 4 * Unit));
     }
+    private static int ColumnsIn(int actions, float width, float unit) => actions > 2 && width >= 320 * unit ? 2 : 1;
+    /// <summary>The units the name, the buttons and the metadata need at their own size.</summary>
+    public static float WordUnits(int actions, float width, float unit, float grow)
+    {
+        int columns = ColumnsIn(actions, width, unit);
+        return (66 + (actions + columns - 1) / columns * 40) * grow;
+    }
     public ShaperRect Action(int index) => new(Area.X + index % columns * (actionWidth + gap), actionTop + index / columns * row, actionWidth, 34 * Grow * Unit);
 }
 
@@ -97,11 +133,13 @@ internal readonly record struct BlueprintTileLayout(ShaperRect Picture, float X,
 {
     /// <summary>How much smaller than at Text size 100 % the card's words may get to be read whole.</summary>
     public const float Smallest = .8f;
+    /// <summary>The height a tile's words need at their own size, in units.</summary>
+    public static float WordUnits(float textScale) => 8 + 64 * Math.Max(1, textScale);
 
     public static BlueprintTileLayout Of(ShaperRect b, float scale, float textScale, string name, string source, string author, string size, BlueprintFitter fit)
     {
         // A short card shrinks its words with it; Kiln's Text size grows them and the picture gives them the room.
-        float unit = Math.Min(scale, b.Height / (8 + 64 * Math.Max(1, textScale))), shrunk = unit / scale, small = shrunk * Smallest;
+        float unit = Math.Min(scale, b.Height / WordUnits(textScale)), shrunk = unit / scale, small = shrunk * Smallest;
         float Line(float units) => units * textScale * shrunk * BlueprintText.LineEm * scale;
         float width = b.Width - 16 * unit, top = b.Y + 6 * unit;
         float sizeTop = b.Bottom - 3.6f * unit - Line(12), sourceTop = sizeTop - 4 * unit - Line(10), nameBottom = sourceTop - 2 * unit;

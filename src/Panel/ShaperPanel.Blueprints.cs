@@ -1105,8 +1105,9 @@ public sealed partial class ShaperPanel
         string status = string.Join(" · ", new[] { blueprintStatus, actions?.Status }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
         float statusSize = Sz(k, 13), statusLine = k.LineHeight(GameTextStyle.UiSecondary, statusSize);
         var said = status.Length == 0 ? null : blueprintTexts.Fit(status, GameTextStyle.UiSecondary, statusSize, statusSize, c.AvailWidth, float.MaxValue, 12);
-        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, Client.ShaperTextScale.Grow(k),
-            said is null ? 0 : said.Lines.Count * statusLine);
+        float saidHeight = said is null ? 0 : said.Lines.Count * statusLine, grow = Client.ShaperTextScale.Grow(k);
+        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, BlueprintCardLayout.HeightFor(c.AvailHeight, c.AvailWidth, k.Scale, grow, saidHeight)),
+            k.Scale, grow, saidHeight);
         if (blueprints.Tab == BlueprintTab.Gallery && galleryTools && actions?.Available == true && session.Grant.Share)
         {
             // The legacy sharing view has its own selection and actions. Give it the whole width, not a second browser
