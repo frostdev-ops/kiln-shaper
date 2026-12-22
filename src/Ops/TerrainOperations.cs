@@ -194,6 +194,9 @@ public sealed class FlattenOperation : KernelOperation
     protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
+    protected override bool ChecksPlan(OperationContext ctx) => MarkedHeights.Given(ctx);
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -237,6 +240,9 @@ public abstract class RaiseLowerOperation : KernelOperation
     protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
+    protected override bool ChecksPlan(OperationContext ctx) => MarkedHeights.Given(ctx);
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
@@ -260,6 +266,10 @@ public abstract class RaiseLowerOperation : KernelOperation
 /// its whole area.</summary>
 internal static class MarkedHeights
 {
+    /// <summary>The request says which ground it means. The heights come from the player's game: they pick the cells that change, and
+    /// what is checked is those cells, never the heights.</summary>
+    public static bool Given(OperationContext ctx) => ctx.Args.Has(Ids.Marked);
+
     /// <summary>False: the argument is there and isn't two heights.</summary>
     public static bool Read(OperationContext ctx, out (int Low, int High)? marked)
     {

@@ -87,6 +87,14 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// protected objects. Null, the default: all of the box.</summary>
     protected virtual FootprintScope? WiderScope(OperationContext ctx, ISelection selection, CellBox bounds) => null;
 
+    /// <summary>Whether this request changes far fewer cells than its area holds, and only its plan tells which (Raise, Lower and
+    /// Level that follow the marked ground). Bases, zones and protected objects are then checked by the planned cells
+    /// (<see cref="OperationContext.PlanCheck"/>) instead of the area's: a cellar under a garden doesn't stop the garden. Not for a
+    /// kernel that takes objects: those are checked with its area.</summary>
+    protected virtual bool ChecksPlan(OperationContext ctx) => false;
+
+    private bool ByPlan(OperationContext ctx) => objects is null && ChecksPlan(ctx);
+
     /// <summary>Cell count reported to policy checks; the selection's cell count by default.</summary>
     protected virtual long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds) =>
         bounds == selection.Bounds ? selection.CellCount : SafeCells.Count(bounds);
@@ -127,6 +135,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var footprint = bounds == s.Bounds
             ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
             : new OperationFootprint(bounds, FootprintCells(context, s, bounds)) { Scope = WiderScope(context, s, bounds) };
+        if (ByPlan(context)) return new OperationFootprint(null, footprint.Cells);
         if (objects is null || !EmptiesArea(context)) return footprint;
         var scoped = WithSelection(context, ObjectArea(context, s));
         AreaObjectPick pick;
@@ -159,8 +168,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <inheritdoc/>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
-        // s8-1218: a very big run of a kernel that allows it goes in parts (bounded memory); null: it can't after all.
-        if (EffectiveSelection(ctx) is { } big && Prepare(ctx, out _) is { } call && KernelStream.Wanted(ctx, call, PlanBounds(ctx, big)) &&
+        // s8-1218: a very big run of a kernel that allows it goes in parts (bounded memory); null: it can't after all. Not one that
+        // is checked by its plan: the first part would be written before the last is known.
+        if (!ByPlan(ctx) && EffectiveSelection(ctx) is { } big && Prepare(ctx, out _) is { } call && KernelStream.Wanted(ctx, call, PlanBounds(ctx, big)) &&
             PlanBounds(ctx, big) == big.Bounds && await RunInParts(ctx, call, big) is { } inParts)
             return inParts;
         var (plan, refusal) = await Plan(ctx);
@@ -175,6 +185,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         string name = NameIn(ctx);
         if (plan.Count == 0 && pick.Taken.Length == 0)
             return AreaObjects.WithKept(ctx, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note), pick.KeptItems);
+        if (ByPlan(ctx) && await CheckPlanned(ctx, plan) is { } inTheWay) return inTheWay;
         string counts = Counts(ctx.Language, shown, plan.Added, plan.Removed, plan.Repainted);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
@@ -212,6 +223,17 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             return result.Ok ? result with { Data = data } : result;
         }
         return await WithObjectsPaced(ctx, plan, pick, counts, data, payment: payment);
+    }
+
+    /// <summary>The checks a kernel with <see cref="ChecksPlan"/> left out of its footprint, on the very plan that is shown or
+    /// written: a cell that isn't in it is never written (<see cref="KernelPlan.Edit"/>).</summary>
+    private async Task<OperationOutcome?> CheckPlanned(OperationContext ctx, KernelPlan plan)
+    {
+        if (ctx.PlanCheck is not { } check || EffectiveSelection(ctx) is not { } selection) return null;
+        // The whole box, not the plan's: an altar just under the ground is found by where it stands, and then counts by its body.
+        var bounds = PlanBounds(ctx, selection);
+        var cells = await ctx.OffTick("shaper.reach", cancel => ChangedCells.Of(plan, bounds, cancel));
+        return check(new OperationFootprint(bounds, cells.CellCount) { Scope = new FootprintScope(cells, Border) }, Grow(plan.Box, Math.Max(1, Border)));
     }
 
     /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no

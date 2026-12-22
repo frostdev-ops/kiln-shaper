@@ -1,6 +1,7 @@
 using Kiln;
 using KilnShaper.Adapters;
 using KilnShaper.Operations;
+using KilnShaper.Ops;
 using KilnShaper.Selections;
 
 namespace KilnShaper.Server;
@@ -102,6 +103,15 @@ public sealed class FootprintReach
         if (Intersect(clip, bounds) is not { } inside) return false;
         // A selected cell within the border of the part inside the bounds reaches it.
         var search = Intersect(Grow(inside, border), bounds)!.Value;
+        if (selection is ChangedCells changed)
+        {
+            // A look a column: a base is as wide as the hill it stands on, and its box as tall.
+            long columns = changed.ColumnsIn(search);
+            if (columns > budget) return Exhausted();
+            budget -= columns;
+            Tested += columns;
+            return changed.Meets(search);
+        }
         long cost = search.Count;
         if (cost > budget / weight) return Exhausted();
         budget -= cost * weight;
