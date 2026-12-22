@@ -161,6 +161,37 @@ public sealed class SmallZoneTests
         Assert.True((await Typed(Ada, RequestFlags.None, "undo")).Ok);
     }
 
+    // Raise, Lower and Level that follow the marked ground: the zone counts where that ground changes, not deep under it.
+    [Theory]
+    [InlineData("raise")]
+    [InlineData("lower")]
+    [InlineData("flatten")]
+    public async Task Ground_that_follows_what_was_marked(string op)
+    {
+        void Ground(int top)
+        {
+            for (int x = 0; x < 32; x++)
+            for (int z = 0; z < 32; z++)
+            for (int y = 0; y < 32; y++)
+                if (y < top || op == "flatten" && y == top) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);
+                else world.Cells.Remove(new(x, y, z));
+        }
+        ShaperArgs At(int top) => new ShaperArgs().Set("cells", 1).Set("y", top - 1).Set("marked", $"{top},{top}");
+        Select(Ada);
+        Ground(24);
+        var done = await Send(Ada, op, RequestFlags.Preview, At(24));
+        Assert.True(done.Ok, done.Text);
+        done = await Send(Ada, op, RequestFlags.None, At(24));
+        Assert.True(done.Ok, done.Text);
+        Assert.NotEmpty(world.Written);
+
+        world.Written.Clear();
+        Ground(12);
+        Stopped(await Send(Ada, op, RequestFlags.Preview, At(12)));
+        Stopped(await Send(Ada, op, RequestFlags.None, At(12)));
+        Assert.Empty(world.Written);
+    }
+
     // The box around a round area or a hole holds more than the water does.
     [Fact]
     public async Task Water_beside_a_zone_and_its_undo_are_not_held_up()

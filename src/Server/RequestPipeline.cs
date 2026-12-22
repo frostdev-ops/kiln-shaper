@@ -314,6 +314,16 @@ public sealed class RequestPipeline
             if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas) is { } inTheWay)
                 return Task.FromResult(inTheWay);
             ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
+            ctx.PlanCheck = (planned, changed) =>
+            {
+                if (CheckArea(caller, grant, planned, traits, flags, language, baseAreas) is { } no) return no;
+                // Not every base in the box: without this Kiln itself refuses a write that touches one. It looks at the box around
+                // what it writes, so a base only that box meets has to count.
+                ctx.Edit = ctx.Edit with { InBases = baseAreas.Any(b => BoxMath.Overlaps(b, changed)) };
+                job.Footprint = planned;
+                if (edits && !preview) HistoryAreas.Note(ctx, planned, traits);
+                return null;
+            };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
             // Undo and redo check the area of the edit they reverse; Kiln's history doesn't tell it.
@@ -332,7 +342,8 @@ public sealed class RequestPipeline
     /// (Flame Altars, chests with items) a <see cref="OperationTraits.Destructive"/> edit would reach. The refusal, or null when
     /// <paramref name="caller"/> may change <paramref name="footprint"/>; the bases it touches are added to
     /// <paramref name="baseAreas"/>. Every edit and preview with an area goes through it before it runs, and an operation that learns
-    /// its area later asks it through <see cref="OperationContext.AreaCheck"/>. Tick thread.</summary>
+    /// its area later asks it through <see cref="OperationContext.AreaCheck"/> or <see cref="OperationContext.PlanCheck"/>. Tick
+    /// thread.</summary>
     private OperationOutcome? CheckArea(ShaperCaller caller, ShaperGrant grant, OperationFootprint footprint, OperationTraits traits,
         RequestFlags flags, string language, List<CellBox> baseAreas)
     {
@@ -522,7 +533,7 @@ public sealed class RequestPipeline
             outcome = outcome with { Data = null };
         }
         // Also when it failed partway: what it wrote is kept all the same.
-        if (holdsJob && !job.WritesKnown && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
+        if (holdsJob && !job.WritesKnown && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && job.Footprint.Box is { } box)
             Services.Kept.Record(box, caller.SteamId, baseAreas, job.Reach);
         // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
         if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());

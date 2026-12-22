@@ -36,7 +36,9 @@ public enum OperationTraits
 }
 
 /// <summary>Where an operation will change the world, for the pipeline's checks before it runs.</summary>
-/// <param name="Box">The cells it may change (the bounds; may hold cells it leaves alone), or null for none.</param>
+/// <param name="Box">The cells it may change (the bounds; may hold cells it leaves alone), or null for none, or when it only knows
+/// them once it is planned: then it asks <see cref="OperationContext.PlanCheck"/> or <see cref="OperationContext.AreaCheck"/>
+/// itself.</param>
 /// <param name="Cells">How many cells it touches (for the size limit; the selection's count for a fill).</param>
 public readonly record struct OperationFootprint(CellBox? Box, long Cells)
 {
@@ -267,6 +269,14 @@ public sealed class OperationContext
     /// traits say what kind of edit it is, the flags carry "include protected". Null in a context built by hand. Tick
     /// thread.</summary>
     public Func<OperationFootprint, OperationTraits, RequestFlags, OperationOutcome?>? AreaCheck { get; init; }
+
+    /// <summary><see cref="AreaCheck"/> for this edit itself, once it is planned (its footprint had no box): the refusal, or null.
+    /// From then on the edit goes by the planned cells: whether it works in a base, the area its undo is checked with, the chunks
+    /// it keeps. The operation gives its whole box with the planned cells as its <see cref="OperationFootprint.Scope"/> (things are
+    /// looked for in the box, and count when the cells reach them), and the box around the cells it changes with a border of at
+    /// least one. It asks before it answers a preview and before anything is paid or written. Null in a context built by hand.
+    /// Tick thread.</summary>
+    public Func<OperationFootprint, CellBox, OperationOutcome?>? PlanCheck { get; internal set; }
 
     /// <summary>The edit settings for Kiln.Build: the player's history owner, Kept or Temporary, bases and protection as
     /// the pipeline allowed them.</summary>
