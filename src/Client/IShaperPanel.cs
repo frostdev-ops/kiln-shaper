@@ -68,15 +68,14 @@ public interface IShaperPanel : IDisposable
     /// shows it.</summary>
     void EscapeAhead(EscapeStep step) { }
 
-    /// <summary>The tool Shaper mode's clicks go to now (the panel's own, a feature's such as Props, or null for Select),
-    /// told every tick while the mode is on, so the panel's tool strip names the tool that is really active.</summary>
-    void ToolInUse(IShaperTool? tool) { }
+    /// <summary>The panel's chosen tool for the marked area (Walls, Clear), or null: a tool is armed, or none is chosen.</summary>
+    HandTool? AreaInHand => null;
 
-    /// <summary>The tool in use for the mode badge ("Fill &amp; replace", "Ball"), or null for Select (panel-fix).</summary>
-    string? ToolName => null;
+    /// <summary>The panel's preview, or the change it is making.</summary>
+    HandPreview PreviewInHand => default;
 
-    /// <summary>The current tool's live settings for the badge, not the last browsed card.</summary>
-    string? ToolSummary => ToolName;
+    /// <summary>What the player holds, told each time it changed: the tool strip shows it.</summary>
+    void InHand(HandState hand) { }
 
     /// <summary>The tool picker is showing: use its hints instead of world-click hints.</summary>
     bool PickerOpen => false;

@@ -10,8 +10,8 @@ public sealed partial class ShaperPanel
 {
     public bool PickerOpen => Palette.Open;
     public bool PickerHeld => Palette.Mode == PaletteMode.Held;
-    public string? ToolSummary { get { lock (gate) return armedTool?.Summary
-        ?? (VariantOf(job) is { } v && FragmentRepair(v) ? ShaperLocale.Get("panel.strip.marked_area", FragmentRepairName) : null); } }
+    /// <summary>The panel's own tool in one line, or null for Select.</summary>
+    public string? ToolSummary { get { lock (gate) return armedTool?.Summary ?? AreaInHand?.Summary; } }
 
     /// <summary>G opens the current settings without choosing again, losing a preview, or requiring a held key.</summary>
     public void OpenToolSettings()
@@ -63,8 +63,7 @@ public sealed partial class ShaperPanel
         var (title, settings) = StripText();
         if (stripTitleSeen is not null && stripTitleSeen != title) stripTitleChangedAt = now;
         stripTitleSeen = title;
-        // The same rules as the card's status chip: "ready" only when Enter would really place it.
-        var status = StripLight.Status(State.Phase, Job.Active, !PreviewStale() && !SiteApplyBlocked);
+        var status = LightNow();
         var result = StripLight.Result(Signals, now);
         bool refused = result is { Signal: UiSignal.Refused };
         float flash = result?.Pulse ?? 0;
@@ -215,59 +214,91 @@ public sealed partial class ShaperPanel
         d.Polyline(arc, color, thickness, false);
     }
 
-    private IShaperTool? featureTool;
+    // ---- what the player holds (HandState): the panel's share of it, and the strip's two lines from it ----
 
-    /// <summary>Shaper mode's tool this tick (<see cref="IShaperPanel.ToolInUse"/>): kept only when it is a feature's (Props,
-    /// a curve), since the panel's own is <see cref="armedTool"/>.</summary>
-    public void ToolInUse(IShaperTool? tool) { lock (gate) featureTool = ReferenceEquals(tool, armedTool) ? null : tool; }
+    private HandState? hand;
+    private IShaperTool? featureTool; // the tool in use when it is a feature's (Props, a curve), not the panel's
 
-    /// <summary>The tool strip's two lines: the tool that really has the clicks (the panel's, else a feature's such as a prop
-    /// being copied), else the marked-area tool or Select.</summary>
+    /// <inheritdoc/>
+    public void InHand(HandState now) { lock (gate) { hand = now; featureTool = ReferenceEquals(now.Armed, armedTool) ? null : now.Armed; } }
+
+    /// <summary>The tool strip's two lines. With no tool armed the second is the panel's own: its message while a preview shows,
+    /// the slope of a Wedge in the marked area, or how the area is marked.</summary>
     internal (string Title, string Settings) StripText()
     {
         lock (gate)
+            return (hand?.Title ?? ShaperLocale.Get("badge.select"),
+                hand?.Values ?? (HasPreview ? Message : WedgeAreaReadout() ?? Selections.AreaGuide.Strip(session.Area.Chosen)));
+    }
+
+    private (string Name, string Title)? areaTitle; // "Walls · marked area", kept while the tool's name stays
+    private (Dictionary<byte, int> Of, string Text)? areaMix;
+
+    /// <inheritdoc/>
+    public HandTool? AreaInHand
+    {
+        get
         {
-            var tool = armedTool ?? featureTool;
-            string title = tool?.Name ?? (VariantOf(job) is { } v && KindOf(v) == JobKind.Area ? StripAreaTitle(v) : ShaperLocale.Get("badge.select"));
-            string settings = (tool is BrushDabTool brush ? StripBrushWords(brush) : tool?.Summary) ?? (HasPreview ? Message : WedgeAreaReadout() ?? Selections.AreaGuide.Strip(session.Area.Chosen));
-            if (armedTool is null && tool is not null && settings == title) settings = tool.ClickHint; // a feature's tool: its click
-            else if (tool is not null && StartsWithTitle(settings, title)) settings = AfterTitle(title, settings);
-            return (title, settings);
+            lock (gate)
+            {
+                if (armedTool is not null || VariantOf(job) is not { } v || KindOf(v) != JobKind.Area) return null;
+                string name = AreaToolLabel(v);
+                if (areaTitle is not { } kept || kept.Name != name) areaTitle = kept = (name, ShaperLocale.Get("panel.strip.marked_area", name));
+                bool repair = FragmentRepair(v);
+                return new(HandKind.AreaTool, repair ? HandWords.Fragments : v.Op, name)
+                {
+                    Summary = kept.Title,
+                    Height = v.Op is "raise" or "lower" ? amount : null,
+                    Strength = v.Op is "smooth" or "flatten" && !repair ? StrengthFor(v) / 100d : null,
+                    Material = AreaMaterial(v),
+                };
+            }
         }
     }
 
-    // "Walls · marked area", and a brush's settings in words: made when the tool, its settings or the language change.
-    private (JobVariant? Of, bool Repair, int Words, string? Text) stripArea;
-    private string StripAreaTitle(JobVariant v)
+    // The material MakeDraft would send for it.
+    private HandMaterial AreaMaterial(JobVariant v)
     {
-        bool repair = FragmentRepair(v);
-        if (stripArea.Text is null || !ReferenceEquals(stripArea.Of, v) || stripArea.Repair != repair || stripArea.Words != footerWords)
-            stripArea = (v, repair, footerWords, ShaperLocale.Get("panel.strip.marked_area", AreaToolLabel(v)));
-        return stripArea.Text;
-    }
-    private (object? Settings, int Words, string? Text) stripBrush;
-    private string StripBrushWords(BrushDabTool brush)
-    {
-        var settings = brush.Settings; // never edited in place: a change is another dictionary
-        if (stripBrush.Text is null || !ReferenceEquals(stripBrush.Settings, settings) || stripBrush.Words != footerWords)
-            stripBrush = (settings, footerWords, brush.Summary);
-        return stripBrush.Text;
+        if (KeepsGroundMaterial(v)) return new(HandMaterialKind.Own);
+        if (!v.NeedsMaterial) return default;
+        if (WaterFor(v)) return new(HandMaterialKind.Water);
+        if (mix.Count > 0)
+        {
+            if (areaMix is not { } kept || !SameMix(kept.Of)) areaMix = kept = (new(mix), string.Join(",", mix.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value}")));
+            return new(HandMaterialKind.Mix, Mix: kept.Text);
+        }
+        return air ? new(HandMaterialKind.Air) : material == 0 ? default : new(HandMaterialKind.One, material);
     }
 
-    // The strip's settings line without the tool's name in front, kept while the words stay the same: the strip is drawn
-    // every frame, and a tool's summary (the Wedge's slope readout) is made only when it changes (performance floor).
-    private (string Title, string Settings, string Shown)? stripTrim;
+    /// <summary>The strip's light, by the rules of the card's status chip: "ready" only when Enter would really place it.</summary>
+    private StripStatus LightNow() => StripLight.Status(State.Phase, Job.Active, !PreviewStale() && !SiteApplyBlocked);
 
-    private static bool StartsWithTitle(string settings, string title) =>
-        settings.Length >= title.Length + 3 && settings.StartsWith(title, StringComparison.Ordinal) &&
-        string.CompareOrdinal(settings, title.Length, " · ", 0, 3) == 0;
-
-    private string AfterTitle(string title, string settings)
+    /// <inheritdoc/>
+    public HandPreview PreviewInHand
     {
-        if (stripTrim is { } kept && kept.Title == title && kept.Settings == settings) return kept.Shown;
-        string shown = settings[(title.Length + 3)..];
-        stripTrim = (title, settings, shown);
-        return shown;
+        get
+        {
+            lock (gate)
+            {
+                var phase = LightNow() switch
+                {
+                    StripStatus.Applying => HandPhase.Running,
+                    StripStatus.Building => HandPhase.Building,
+                    StripStatus.Ready => HandPhase.Ready,
+                    // Ready but not to be placed: a blocked site, or the next preview is on its way (R, M, Q + wheel).
+                    _ when State.Phase == PreviewPhase.Ready => SiteApplyBlocked ? HandPhase.Refused : HandPhase.Building,
+                    _ => StripLight.Result(Signals, Clock()) is { Signal: UiSignal.Refused } ? HandPhase.Refused : HandPhase.Following,
+                };
+                if (State.Draft is not { } draft) return new(phase);
+                var own = armedTool as PanelTool;
+                bool ofHand = own?.OwnPreviewShown == true;
+                // A paste, and what features stage ("prop-place"), don't use the area the preview was sent with.
+                var box = draft.Operation == "paste" ? ofHand ? own!.Spot : null
+                    : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null : frozenSelection?.Bounds;
+                string id = HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material), draft.Parameters?.GetValueOrDefault("fragments"));
+                return new(phase, phase == HandPhase.Running ? (int)(Job.Fraction * 100) : 0, id, box, ofHand);
+            }
+        }
     }
 
     /// <summary><paramref name="text"/>, or its start and "…" when wider than <paramref name="width"/> pixels at

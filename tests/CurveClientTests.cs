@@ -383,7 +383,7 @@ public sealed class CurveClientTests
     [Fact]
     public void The_mode_row_shows_the_curve_tool_words_with_shift_caps()
     {
-        var row = ShaperHud.ModeRow(new ShaperSelectionState(0, null, null, null, 0), false, true, true, ShaperGrid.Default, null, feature.Tool,
+        var row = Hands.Row(new ShaperSelectionState(0, null, null, null, 0), false, true, true, null, feature.Tool,
             EscapeStep.Disarm);
         Assert.Equal(["Add point", "Move point", "Undo point", "Thickness", "Tools", "Settings", "Put away"], row.Hints.Select(h => h.Label).ToArray());
         var parts = ShaperHintBoard.Lay(new ShaperHintRow([ShaperHint.Left("Undo point", "Shift")]), 1920, 1080, 1, (t, s) => t.Length * s / 2);

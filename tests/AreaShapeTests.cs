@@ -522,11 +522,11 @@ public sealed class AreaShapeTests
     [Fact]
     public void The_hint_rows_name_a_sphere_s_clicks()
     {
-        var row = ShaperHud.ModeRow(Sel(null, null), false, true, true, ShaperGrid.Default, null, null, EscapeStep.None, area: AreaForm.Sphere);
+        var row = Hands.Row(Sel(null, null), false, true, true, null, null, EscapeStep.None, area: AreaForm.Sphere);
         Assert.Equal(["Centre", "Edge"], row.Hints.Take(2).Select(h => h.Label));
         var wand = Tools.WandInput.Hints(Sel(null, null), "T", AreaForm.Sphere);
         Assert.Equal(["Centre", "Edge"], wand.Hints.Take(2).Select(h => h.Label));
-        var held = ShaperHud.ModeRow(Sel(null, null, AreaShapes.SphereWire(new CellPos(0, 0, 0), 2)), false, true, true, ShaperGrid.Default, null, null, EscapeStep.None);
+        var held = Hands.Row(Sel(null, null, AreaShapes.SphereWire(new CellPos(0, 0, 0), 2)), false, true, true, null, null, EscapeStep.None);
         Assert.StartsWith("Ball 5 × 5 × 5", held.Status);
     }
 

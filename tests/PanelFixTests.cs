@@ -296,14 +296,14 @@ public sealed class PanelFixTests
 
     [Fact] public void Shaper_mode_shows_its_hints_with_the_next_Esc_and_the_status_apart()
     {
-        var row = ShaperHud.ModeRow(Nothing, false, true, true, ShaperGrid.Default, null, null, EscapeStep.None);
+        var row = Hands.Row(Nothing, false, true, true, null, null, EscapeStep.None);
         Assert.Equal(ShaperHints.ModePriority, row.Priority);
         Assert.Equal([ShaperHint.Left("Corner 1"), ShaperHint.Right("Corner 2"), ShaperHint.Press("Tab", "Tools"), ShaperHint.Press("G", "Settings")], row.Hints);
         Assert.Equal("Nothing selected", row.Status);
-        var boxed = ShaperHud.ModeRow(Box, true, true, true, ShaperGrid.Default, 12, null, EscapeStep.ClearSelection);
+        var boxed = Hands.Row(Box, true, true, true, 12, null, EscapeStep.ClearSelection);
         Assert.Contains(ShaperHint.Press("Esc", "Clear"), boxed.Hints);
         Assert.Equal("Box 6 × 4 × 10 cells · aim 12 m · Temporary", boxed.Status);
-        Assert.Equal("Waiting for the server", ShaperHud.ModeRow(Box, false, false, true, ShaperGrid.Default, null, null, EscapeStep.None).Status);
+        Assert.Equal("Waiting for the server", Hands.Row(Box, false, false, true, null, null, EscapeStep.None).Status);
         Assert.All(boxed.Hints, h => Assert.True(h.Label.Length <= 14));
     }
 }
