@@ -184,7 +184,7 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
         string? what = ctx.Args.NamedOr("area", 0);
         if (what is null) return Which(language);
         CellBox bounds;
-        IEnumerable<CellBox> boxes;
+        IEnumerable<CellBox> boxes, chunkBoxes; // what Kiln is given, and the whole chunks that go
         bool selection = what.Equals("selection", StringComparison.OrdinalIgnoreCase) || what.Equals("here", StringComparison.OrdinalIgnoreCase);
         if (selection)
         {
@@ -192,6 +192,8 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
             if (ctx.State.Selection is not { } sel) return OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(language, "errors.select_first"));
             bounds = sel.Bounds;
             boxes = CellIo.KilnParts(bounds);
+            chunkBoxes = services.Kept.Areas().SelectMany(a => a.Parts).Where(p => BoxMath.Overlaps(p, sel.Bounds)).ToArray();
+            if (await ZoneInTheWay() is { } zone) return zone;
             if (ctx.PreviewOnly)
                 return OperationOutcome.Done(ShaperLocale.In(language, "ops.release.confirm"),
                     data: PreviewMarkers.Box(bounds, ctx.World, ShaperLocale.In(language, "ops.release.marker")));
@@ -210,6 +212,8 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
                     : OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.release.no_such_area", n));
             if (!ctx.Grant.Admin && !KeptOperation.Mine(area, ctx.Caller))
                 return OperationOutcome.Refused(RefusalCode.NoPermission, ShaperLocale.In(language, "ops.release.not_yours"));
+            boxes = chunkBoxes = Merged(area.Parts);
+            if (await ZoneInTheWay() is { } zone) return zone;
             if (ctx.PreviewOnly)
             {
                 seen.Show(n, area);
@@ -220,7 +224,6 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
             if (token is null && !seen.Knows(n))
                 return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.release.look_first"));
             bounds = area.Bounds;
-            boxes = Merged(area.Parts);
         }
         // Kiln.Build looks through every kept chunk for each box, so a big area goes over several ticks. What was released
         // is forgotten in the same tick: an edit there in between is kept anew. An area is finished even when the player leaves;
@@ -251,6 +254,21 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
         return OperationOutcome.Done(ShaperLocale.In(language, "ops.release.done"), data: new ShaperArgs().Set("chunks", chunks));
 
         string Partly() => ShaperLocale.In(language, "ops.release.stopped");
+
+        // Released ground changes at the next restart, so a zone stops it like an edit there; Kiln's Release asks no zone. The
+        // card has no "include protected" switch: an admin types -p.
+        async Task<OperationOutcome?> ZoneInTheWay()
+        {
+            if (ctx.Grant.Admin && (ctx.Request.Flags & RequestFlags.IncludeProtected) != 0) return null;
+            var pace = new CellIo.Pacer(ctx, int.MaxValue);
+            foreach (var box in chunkBoxes)
+            {
+                await pace.Step();
+                if (services.Guard.ZoneDenying(ctx.Caller.Player, box, null, language) is { } name)
+                    return RequestPipeline.InTheWay(ctx.Grant, typed: true, language, name);
+            }
+            return null;
+        }
     }
 
     private static OperationOutcome Which(string language) =>

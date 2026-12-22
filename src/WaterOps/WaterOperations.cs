@@ -57,8 +57,9 @@ public static class WaterIds
 /// <list type="bullet">
 /// <item>Bases: the pipeline checks the area first. Kiln checks every column again as it writes, the pour's one-cell
 /// fringe included: a player edits only bases they may build in, admins any base.</item>
-/// <item>Protected areas: Kiln checks building and terraforming zones for players (<c>RespectZones</c>); an admin's
-/// "include protected" skips them.</item>
+/// <item>Protected areas: the exact columns are checked against building and terraforming zones before the first one
+/// changes, and Kiln checks them again (<c>RespectZones</c>), but only at their corners, so a zone lower than a slab could lie
+/// between them. An admin's "include protected" skips both.</item>
 /// <item>Water is not a voxel and not destructive: altars and chests are never touched, so the protected-object check of
 /// cell edits does not apply.</item>
 /// </list></summary>
@@ -169,6 +170,8 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         int columns = WaterSpans.Columns(work.Spans);
         if (columns == 0)
             return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? ShaperLocale.In(ctx.Language, "water.nothing_to_drain") : ShaperLocale.In(ctx.Language, "water.no_open_space"));
+        var area = new OperationFootprint(WaterSpans.Bounds(work.Spans), columns) { Scope = WaterSpans.ScopeOf(work.Spans) };
+        if (ctx.AreaCheck?.Invoke(area, OperationTraits.Edits | OperationTraits.Water, ctx.Request.Flags) is { } inTheWay) return inTheWay;
         // Kiln.Water has no caps of its own: the player's tier limits how much one water edit may change (0: no limit).
         int limit = Limits(ctx).WaterColumnsPerEdit;
         if (limit > 0 && columns > limit)
@@ -187,6 +190,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         if (undoOff && ctx.Caller.FromCommand && !Confirmed(ctx))
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "water.confirm_undo_off", would, ConfirmationLine(ctx)));
         if (ctx.Args.Has(Keys.Token)) ctx.State.Extra.Remove(PreviewKey);
+        HistoryAreas.Note(ctx, area, OperationTraits.Edits | OperationTraits.Water);
         return await Apply(ctx, work.Spans, columns, undoOff);
     }
 

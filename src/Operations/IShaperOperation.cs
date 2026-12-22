@@ -31,6 +31,8 @@ public enum OperationTraits
     /// (<see cref="Server.RequestPipeline.ReadBurst"/> at once, <see cref="Server.RequestPipeline.ReadsPerMinute"/> a minute),
     /// apart from the edit budget, so opening a tab never makes the next edit "too fast".</summary>
     Read = 1 << 8,
+    /// <summary>Pours or drains water. It takes nothing away, so protected objects don't count, but protected zones do.</summary>
+    Water = 1 << 9,
 }
 
 /// <summary>Where an operation will change the world, for the pipeline's checks before it runs.</summary>
@@ -47,12 +49,21 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
     /// or a protected object only when these cells reach it, and "own bases only" needs every one of them covered.</summary>
     public FootprintScope? Scope { get; init; }
 
+    /// <summary>Where the edit takes and places objects one by one, so an undo or redo can ask the zones there again. Null:
+    /// none, or they are covered with the area's cells.</summary>
+    public IReadOnlyList<ObjectPlace>? Objects { get; init; }
+
     /// <summary>No world change.</summary>
     public static OperationFootprint None => new(null, 0);
 
     /// <summary>A selection's footprint.</summary>
     public static OperationFootprint Of(ISelection s) => new(s.Bounds, s.CellCount);
 }
+
+/// <summary>One spot where an edit changes an object.</summary>
+/// <param name="At">The object's position.</param>
+/// <param name="Taken">The edit takes the object that was there (false: it places one).</param>
+public readonly record struct ObjectPlace(WorldPosition At, bool Taken);
 
 /// <summary>protect-scope: the cells an edit on a shaped selection can change: the selection's cells grown by
 /// <paramref name="Border"/> on every side and kept inside the selection's bounds, plus <paramref name="Extra"/> (the boxes

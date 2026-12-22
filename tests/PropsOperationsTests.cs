@@ -429,7 +429,9 @@ internal sealed class PropsBackendFake : IPropWorld
     /// <summary>World loot chests nobody opened yet.</summary>
     public readonly HashSet<EntityId> Unopened = [];
     public bool LootWaiting(PlacedProp prop) => Unopened.Contains(prop.Entity);
-    public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges ? PropActionResult.Refused("A zone doesn't allow changing props here.") : PropActionResult.Done();
+    /// <summary>Where a protected zone is, for one that doesn't cover everything.</summary>
+    public Func<WorldPosition, bool>? ZoneAt;
+    public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal) => DenyChanges || ZoneAt?.Invoke(position) == true ? PropActionResult.Refused("A zone doesn't allow changing props here.") : PropActionResult.Done();
     private uint next = 100;
     public PlacedProp? Get(EntityId e) => Live.GetValueOrDefault(e);
     /// <summary>PERF-5: the boxes the objects were asked for in.</summary>

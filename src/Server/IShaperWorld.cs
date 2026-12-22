@@ -302,6 +302,10 @@ public interface IWorldGuard
     /// in <paramref name="language"/>, or null. <paramref name="reach"/>: the cells a shaped edit really reaches. Cheap with no
     /// zone near (a held brush asks for every dab). Defaults to none.</summary>
     string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language) => null;
+
+    /// <summary>The protected zone that stops <paramref name="player"/> from placing an object at a point, or from taking one
+    /// away there (<paramref name="taking"/>), named as <see cref="ZoneDenying"/> does, or null. Defaults to none.</summary>
+    string? ZoneDenyingObject(EntityId player, WorldPosition at, bool taking, string? language) => null;
 }
 
 /// <summary>A base an edit reaches into.</summary>

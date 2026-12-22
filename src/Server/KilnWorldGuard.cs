@@ -35,10 +35,15 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
     public string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language)
     {
         if (!kiln.Available) return null;
-        if (ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p)) is not { } zone) return null;
-        return string.IsNullOrWhiteSpace(zone.Name) ? ShaperLocale.In(language, "errors.protected.zone_unnamed")
-            : ShaperLocale.In(language, "errors.protected.zone", zone.Name);
+        return NameOf(ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p)), language);
     }
+
+    public string? ZoneDenyingObject(EntityId player, WorldPosition at, bool taking, string? language) =>
+        kiln.Available ? NameOf(kiln.ObjectDeniedAt(player, at, taking), language) : null;
+
+    private static string? NameOf(ProtectionZone? zone, string? language) => zone is null ? null
+        : string.IsNullOrWhiteSpace(zone.Name) ? ShaperLocale.In(language, "errors.protected.zone_unnamed")
+        : ShaperLocale.In(language, "errors.protected.zone", zone.Name);
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box) => ProtectedIn(box, ShaperLocale.English);
 
