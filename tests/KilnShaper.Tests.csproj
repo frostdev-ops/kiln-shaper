@@ -9,6 +9,8 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- ScreenPicturesTests hands Kiln.Ui the native tables of the offline drawing library -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
     <NoWarn>$(NoWarn);KILNX033</NoWarn>
   </PropertyGroup>
