@@ -72,8 +72,8 @@ public sealed class FarShapesWorkTests
     [InlineData("Raise area", "raise", "2")]
     public async Task What_reads_an_area_in_one_piece_says_that_it_s_too_big_before_it_loads_it(string name, string op, string words)
     {
-        Memory(100);
-        Mark(SelectionShape.Ellipsoid, 257, 257, 257); // 17 million cells
+        Memory(90);
+        Mark(SelectionShape.Ellipsoid, 257, 257, 257); // 17 million cells, 6 bytes each
         foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
         {
             var r = await Run(op, flags, words);
@@ -96,7 +96,7 @@ public sealed class FarShapesWorkTests
     [InlineData("schem", "save hut")]
     public async Task What_copies_an_area_says_that_it_s_too_big_before_it_loads_it_or_looks_for_objects(string op, string words)
     {
-        Memory(100);
+        Memory(90);
         Mark(SelectionShape.Ellipsoid, 257, 257, 257);
         var r = await Run(op, RequestFlags.None, words.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         Assert.Equal((false, "That's too big for one copy. Mark a smaller area."), (r.Ok, r.Text));
@@ -122,6 +122,63 @@ public sealed class FarShapesWorkTests
         Assert.DoesNotContain(tasks.Runs, r => r.Name == "shaper.water.plan");
         Assert.Empty(water.Calls);
         Assert.Empty(world.Loads);
+    }
+
+    [Theory]
+    [InlineData("smooth", "strength=1", 110)]
+    [InlineData("stack", "2 up", 293)] // read with the room for its copies
+    [InlineData("move", "3 up", 110)]
+    [InlineData("copy", "", 179)]
+    [InlineData("cut", "", 179)]
+    public async Task What_fits_when_nothing_else_is_counted_in_is_not_turned_down(string op, string words, int megabytes)
+    {
+        Memory(megabytes);
+        Mark(SelectionShape.Ellipsoid, 257, 257, 257);
+        world.OnLoad = _ => pipe.Cancel(Root, 0); // it began: that is all this asks
+        var r = await Run(op, RequestFlags.None, words.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal((false, "Stopped."), (r.Ok, r.Text));
+        Assert.NotEmpty(world.Loads);
+    }
+
+    [Theory]
+    [InlineData("water.set", SelectionShape.Cuboid, 110)]
+    [InlineData("drain", SelectionShape.Cuboid, 110)]
+    [InlineData("drain", SelectionShape.Cylinder, 190)]
+    public async Task Water_that_can_be_listed_is_not_turned_down(string op, SelectionShape shape, int megabytes)
+    {
+        Memory(megabytes);
+        Mark(shape, 2400, 3, 2400);
+        bool listed = false;
+        services.Tasks = new PoolTasks
+        {
+            Gate = (name, _) =>
+            {
+                listed |= name == "shaper.water.plan";
+                return listed ? Task.FromException(new OperationCanceledException()) : Task.CompletedTask;
+            },
+        };
+        var r = await Run(op, RequestFlags.None);
+        Assert.Equal((true, "Stopped."), (listed, r.Text));
+    }
+
+    [Theory]
+    [InlineData("Fill", "set", "9")]
+    [InlineData("Smooth area", "smooth", "strength=1")]
+    public async Task An_edit_that_runs_out_of_memory_says_so_and_changes_nothing(string name, string op, string words)
+    {
+        var tasks = new PoolTasks { Gate = (what, _) => what == "shaper.plan" ? Task.FromException(new OutOfMemoryException()) : Task.CompletedTask };
+        services.Tasks = tasks;
+        Mark(SelectionShape.Ellipsoid, 9, 9, 9);
+        world.Cells[new CellPos(4, 4, 4)] = Voxel.Of(5, 255);
+        foreach (var flags in new[] { RequestFlags.Preview, RequestFlags.None })
+        {
+            var r = await Run(op, flags, words);
+            Assert.Equal((RefusalCode.TooLarge, $"{name} needs more memory than is free now. Mark a smaller area, or do it in parts."), (r.Code, r.Text));
+        }
+        world.AssertUntouched();
+        tasks.Gate = null;
+        var next = await Run(op, RequestFlags.None, words);
+        Assert.True(next.Ok, next.Text);
     }
 
     [Fact]
@@ -178,6 +235,61 @@ public sealed class FarShapesWorkTests
         session.Surface(3);
         panel.Tick();
         Assert.True(panel.Apply());
+    }
+
+    // ---- the corners a round area leaves empty ----
+
+    [Fact]
+    public void A_part_holds_cells_exactly_when_one_of_its_cells_belongs_to_the_area()
+    {
+        var random = new Random(21);
+        int empty = 0;
+        for (int i = 0; i < 1500; i++)
+        {
+            int Side() => random.Next(1, 24);
+            int At() => random.Next(-3000, 3000);
+            var box = new KilnShaper.Core.CellBox(At(), At(), At(), Side(), Side(), Side());
+            var core = (i % 3) switch
+            {
+                0 => CoreShape.Ellipsoid(box),
+                1 => CoreShape.Cylinder(box),
+                _ => CoreShape.Sphere(new(box.X, box.Y, box.Z), random.Next(0, 90) / 8.0).Expand((KilnShaper.Core.Face)(i % 6), random.Next(0, 4)),
+            };
+            var b = core.Bounds;
+            int x = random.Next(b.SizeX), z = random.Next(b.SizeZ);
+            var tile = new CellBox(b.X + x, b.Y, b.Z + z, random.Next(1, b.SizeX - x + 1), b.SizeY, random.Next(1, b.SizeZ - z + 1));
+            bool any = core.Cells(new(tile.X, tile.Y, tile.Z, tile.SizeX, tile.SizeY, tile.SizeZ)).Any();
+            Assert.True(any == KernelStream.Holds(core, tile), $"{core.Kind} {b}, {tile}");
+            if (!any) empty++;
+        }
+        Assert.InRange(empty, 50, 1000);
+    }
+
+    [Fact]
+    public async Task An_edit_in_parts_never_loads_the_empty_corners_of_a_ball()
+    {
+        const int size = 181;
+        settings.EditPartCells = 32_768;
+        Mark(SelectionShape.Ellipsoid, size, size, size);
+        var area = pipe.StateOf(Root).Selection!;
+        CellPos[] inside = [new(0, 90, 90), new(180, 90, 90), new(90, 90, 0), new(90, 0, 90), new(30, 90, 30), new(150, 100, 150)];
+        CellPos[] outside = [new(0, 90, 0), new(180, 90, 180), new(5, 0, 170)];
+        foreach (var c in inside.Concat(outside)) world.Cells[c] = Voxel.Of(5, 255);
+        var r = await Run("excavate", RequestFlags.None, "all");
+        Assert.True(r.Ok, r.Text);
+        Assert.All(inside, c => Assert.True(world.Cells[c].IsAir, $"{c}"));
+        Assert.All(outside, c => Assert.Equal(Voxel.Of(5, 255), world.Cells[c]));
+
+        int parts = r.Data!.GetInt("parts"); // all its box makes
+        bool Any(CellBox b)
+        {
+            for (int z = b.Z; z < b.Z + b.SizeZ; z++)
+            for (int x = b.X; x < b.X + b.SizeX; x++)
+                if (area.Contains(new CellPos(x, 90, z))) return true;
+            return false;
+        }
+        Assert.InRange(world.Loads.Count, parts / 2, parts * 9 / 10);
+        Assert.All(world.Loads.Concat(world.Reads), b => Assert.True(Any(b), $"{b}"));
     }
 
     // ---- stopping ----

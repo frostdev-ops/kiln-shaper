@@ -239,6 +239,48 @@ public sealed class CurveClientTests
     }
 
     [Fact]
+    public async Task A_curve_of_a_few_points_goes_only_at_the_second_far_click()
+    {
+        const string ask = "This area has 3 points. Click again to replace it with a new one.";
+        await InCurveMode();
+        var r = Router();
+        foreach (int x in new[] { 0, 9, 18 }) Click(r, Left, x, 0, 0);
+        await session.Settle();
+        int sent = session.Sent.Count;
+
+        // A new point, a moved one and a sweep: each would start a new curve there.
+        Click(r, Left, 2000, 0, 0);
+        Assert.Equal([ask], warned);
+        now += ReplaceDrawnArea.AskMs + 1;
+        Assert.Equal(sent, session.Sent.Count);
+        Click(r, Left, 20, 0, 9); // near: no question, and the next far one asks again
+        await session.Settle();
+        Click(r, Right, 2000, 0, 0);
+        Assert.Equal([ask, ask.Replace('3', '4')], warned);
+        Assert.Equal((sent + 1, 4), (session.Sent.Count, Held.Points.Count));
+        Click(r, Right, 2000, 0, 0);
+        await session.Settle();
+        Assert.Equal(new CellPos(2000, 0, 0), Assert.Single(Held.Points).Cell.ToKiln());
+
+        foreach (int z in new[] { 9, 18 }) Click(r, Left, 2000, 0, z);
+        await session.Settle();
+        sent = session.Sent.Count;
+        void Sweep(int from, int to)
+        {
+            r.Press(Left, At(from, 0, 0), now, 0);
+            r.Tick(now += 40, true, () => At(to, 0, 0));
+            r.Release(Left);
+            now += 200;
+        }
+        Sweep(0, 30);
+        Assert.Equal((sent, 3), (session.Sent.Count, warned.Count));
+        Sweep(0, 30);
+        await session.Settle();
+        Assert.Equal(sent + 1, session.Sent.Count);
+        Assert.All(Held.Points, p => Assert.InRange(p.Cell.X, 0, 30));
+    }
+
+    [Fact]
     public async Task A_press_that_barely_moves_is_a_click_and_a_dropped_hold_still_ends()
     {
         Assert.Equal([new CellPos(5, 0, 5)], CurveTool.PointsOf([new(5, 0, 5), new(6, 0, 5), new(5, 1, 6)], 256));

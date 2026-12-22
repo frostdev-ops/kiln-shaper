@@ -177,7 +177,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             }
         }
         catch (OperationCanceledException) { canceled = true; }
-        catch (Exception e) when (e is not OutOfMemoryException)
+        catch (Exception e) // out of memory too: the ground it took has to go back
         {
             services.Log($"Kiln Shaper water.replace: {e.Message}");
             failure = ShaperLocale.In(ctx.Language, "water.replace.couldnt_finish");
@@ -196,7 +196,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 if (undoOff) ctx.World.ConfigureHistory(ctx.Edit.Owner, 1, kept.HistoryCells);
                 journal = group.Commit();
                 try { restored = journal == 0 || await ctx.World.UndoEntry(journal) is { Complete: true }; }
-                catch (Exception e) when (e is not OutOfMemoryException) { restored = false; }
+                catch { restored = false; }
                 if (undoOff) ctx.World.ConfigureHistory(ctx.Edit.Owner, kept.HistoryEntries, kept.HistoryCells);
             }
             else
@@ -280,7 +280,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 var r = CellIo.Write(ctx.World, new(box, Enumerable.Repeat(before, n).ToArray(), new Voxel[n], Enumerable.Repeat(true, n).ToArray(), n), options);
                 if (r.Refusal != CellWriteRefusal.None || r.CellsChanged != n) complete = false;
             }
-            catch (Exception e) when (e is not OutOfMemoryException) { complete = false; }
+            catch { complete = false; }
         }
     }
 }

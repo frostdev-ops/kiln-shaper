@@ -28,9 +28,13 @@ public static class CellIo
     /// time a tick is checked often enough.</summary>
     public const int ReadIntoCells = 1 << 18;
 
-    /// <summary>far-shapes: what one cell of an area read as a whole takes: Kiln's cell (2 bytes), Shaper's own (4) and some room for
-    /// what changes.</summary>
-    public const int ReadBytes = 8;
+    /// <summary>far-shapes: what one cell of an area read as a whole takes at the very least: Kiln's cell (2 bytes) and Shaper's own (4).
+    /// What changes comes on top of it; how much that is shows when it is worked out.</summary>
+    public const int ReadBytes = 6;
+
+    /// <summary>far-shapes: the same for a copy, which is made while the area read is still there: another cell (4 bytes), and whether it
+    /// belongs to the copy (1).</summary>
+    public const int CopyBytes = ReadBytes + 5;
 
     /// <summary>The most cells Kiln.Build looks at in one call (its box check: 4,194,304 cells, at most 4,096 per axis).</summary>
     public const int KilnBoxCells = 1 << 22;
@@ -541,7 +545,7 @@ public static class CellIo
                             reloaded = true;
                             bool loaded = true;
                             foreach (var part in KilnParts(plan.Box))
-                                if (!await world.LoadAsync(part)) { loaded = false; break; }
+                                if (!await world.LoadAsync(part).WaitAsync(ctx.Cancel)) { loaded = false; break; }
                             if (!loaded) { Unloaded(); break; }
                             continue;
                         }

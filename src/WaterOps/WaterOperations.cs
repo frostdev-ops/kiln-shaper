@@ -137,10 +137,11 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         return (new Work(spans, -1), null);
     }
 
-    /// <summary>far-shapes: the refusal when this many columns don't fit in memory, or null. An edit notes every column it did, and a
-    /// drain where each one's water starts; a round area's are listed too.</summary>
+    /// <summary>far-shapes: the refusal when this many columns don't fit in memory, or null. An edit notes every column it did (20 bytes
+    /// each), and a round area's are listed first (24). Where a drain's water starts is noted too, but only as its search gets there, so
+    /// that isn't asked for: it runs out before anything is changed.</summary>
     private OperationOutcome? TooManyColumns(OperationContext ctx, long columns, bool listed) =>
-        BlueprintMemory.HasRoom(columns * (20 + (Drains ? 24 : 0) + (listed ? 24 : 0))) ? null
+        BlueprintMemory.HasRoom(columns * (20 + (listed ? 24 : 0))) ? null
             : OperationOutcome.Refused(RefusalCode.TooLarge, KernelOperation.TooBigInOnePiece(OperationText.Name(this, ctx.Language), ctx.Language));
 
     /// <inheritdoc/>
@@ -184,7 +185,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         var (columns, bounds, scope) = await WaterSpans.Over(ctx, spans, () => (WaterSpans.Columns(spans), WaterSpans.Bounds(spans), WaterSpans.ScopeOf(spans)));
         if (columns == 0)
             return OperationOutcome.Refused(RefusalCode.Nothing, Drains ? ShaperLocale.In(ctx.Language, "water.nothing_to_drain") : ShaperLocale.In(ctx.Language, "water.no_open_space"));
-        if (TooManyColumns(ctx, columns, listed: spans.Count >= columns) is { } tooBig) return tooBig;
+        if (TooManyColumns(ctx, columns, listed: false) is { } tooBig) return tooBig;
         var area = new OperationFootprint(bounds, columns) { Scope = scope };
         if (ctx.AreaCheck?.Invoke(area, OperationTraits.Edits | OperationTraits.Water, ctx.Request.Flags) is { } inTheWay) return inTheWay;
         // Kiln.Water has no caps of its own: the player's tier limits how much one water edit may change (0: no limit).
@@ -298,7 +299,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         double added = 0, removed = 0;
         int calls = 0;
         long work = await WaterSpans.Over(ctx, plan.Spans, plan.Work), worked = 0;
-        var touched = new HashSet<(int X, int Z)>();
+        var touched = new HashSet<(int X, int Z)>(columns); // its memory now: if it runs out, nothing is changed yet
         foreach (var (box, tickAfter) in plan.Steps())
         {
             if (ctx.Cancel.IsCancellationRequested) return new(added, removed, touched.Count, "", true);
@@ -329,7 +330,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         // Review fix: the slabs are cut as the drain reaches them (a huge area never holds columns × slabs boxes at once),
         // and the work for the progress is counted without cutting them.
         long work = await ctx.OffTick("shaper.water.work", _ => plan.Work()), worked = 0;
-        var touched = new HashSet<(int X, int Z)>();
+        var touched = new HashSet<(int X, int Z)>(plan.WetColumns); // its memory now: if it runs out, nothing is changed yet
         int Shown() => work == 0 ? 0 : (int)Math.Min(columns, columns * worked / work);
         foreach (var (box, tickAfter) in plan.Steps())
         {

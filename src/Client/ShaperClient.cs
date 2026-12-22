@@ -189,7 +189,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
         replaceDrawn = new(() => Clock(), Toast);
         handReader = new HandReader(this);
-        staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed));
+        staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed), Cancel);
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
         tickParts = [("hello", TickHello), ("panel", TickPanel), ("turns", SettleTurns), ("wand and brush", TickHands),
             ("pointer", TickPointer), ("held click", TickHeldClick), ("mode", TickMode), ("aim", PublishAim)];
@@ -372,7 +372,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         return id;
     }
 
-    public void Cancel(uint id) => transport.Cancel(id);
+    public void Cancel(uint id)
+    {
+        previewRequests.Remove(id); // that it stopped is no news
+        if (transport.CanSend) transport.Cancel(id);
+    }
 
     /// <summary>A brush request that lands somewhere (not a set-up, a sync or a stroke's end): the footprint pulses.</summary>
     private static bool IsDab(ShaperArgs args) =>

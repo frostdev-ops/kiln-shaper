@@ -251,7 +251,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     {
         OperationOutcome outcome;
         try { outcome = await Submit(caller, request); }
-        catch (Exception e) when (e is not OutOfMemoryException)
+        catch (Exception e)
         {
             context.Log.Warn($"Kiln Shaper: request {request.Op} failed: {e.Message}");
             outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(LanguageOf(caller.Player), "errors.something_went_wrong"));

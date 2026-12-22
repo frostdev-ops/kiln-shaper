@@ -134,11 +134,23 @@ public sealed partial class ShaperPanel
     /// own reason, else "aim first"; Plan View's cursor waits while the card is open), and sends nothing.</summary>
     internal void AtAim(string op)
     {
-        if (session.Aim is { } aim) { RequestFromUi(op, new ShaperArgs().Set("pos", aim)); return; }
-        Message = PlanView.PlanViewClientFeature.For(session) is { Enabled: true } ? ShaperLocale.Get("toasts.plan_aim_card")
-            : session.Target?.UnavailableReason is { Length: > 0 } why ? why : ShaperLocale.Get("toasts.aim_first");
-        cardRefusal = Message; // goes when the button works
-        Signals.Raise(Client.UiSignal.Refused, Clock(), Message);
+        if (session.Aim is { } aim)
+        {
+            // What was drawn point by point only goes at the second click, as in the world.
+            var area = session.Area;
+            if (area.Drawing ? !AreaShapes.TooFar(aim, area.Points, session.Grid.CellSize) || replaceDrawn.Allows(area.Revision, area.Points.Length)
+                : replaceDrawn.Allows(session.Selection)) RequestFromUi(op, new ShaperArgs().Set("pos", aim));
+            return;
+        }
+        CardSays(PlanView.PlanViewClientFeature.For(session) is { Enabled: true } ? ShaperLocale.Get("toasts.plan_aim_card")
+            : session.Target?.UnavailableReason is { Length: > 0 } why ? why : ShaperLocale.Get("toasts.aim_first"));
+    }
+    private readonly Client.ReplaceDrawnArea replaceDrawn;
+
+    private void CardSays(string why)
+    {
+        cardRefusal = Message = why; // goes when the button works
+        Signals.Raise(Client.UiSignal.Refused, Clock(), why);
     }
 
     private void DrawAreaResizeActions(UiDraw ui, UiKit k, bool moveOnly)

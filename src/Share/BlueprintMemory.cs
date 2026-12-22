@@ -29,8 +29,7 @@ internal static class BlueprintMemory
     }
 
     /// <summary>far-shapes: whether <paramref name="bytes"/> more fit now. Work that has to hold a whole area at once asks before
-    /// anything is loaded or read, for little more than it takes at the very least: what is turned down couldn't have been
-    /// done.</summary>
+    /// anything is loaded or read, for what it takes at the very least: what is turned down couldn't have been done.</summary>
     public static bool HasRoom(long bytes) => Fits(bytes);
 
     private static bool Fits(long needed) => needed <= Small || (Allowed.Value is { } allowed ? needed <= allowed

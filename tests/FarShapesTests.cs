@@ -189,6 +189,58 @@ public sealed class FarShapesTests
         Assert.Equal((1, 1, 0), (held.Most, held.Stopped, held.Finished));
     }
 
+    [Theory]
+    [InlineData(RequestFlags.Preview)]
+    [InlineData(RequestFlags.None)]
+    public async Task The_player_hears_of_an_area_whose_count_an_edit_waits_for_too(RequestFlags flags)
+    {
+        using var tick = new TickThread();
+        var held = await Hold(tick);
+        var marking = tick.Run(() => Submit(Root, false, "sel", Ball(0, 45), RequestFlags.None));
+        await held.Begun();
+        var use = tick.Run(() => Submit(Root, false, "set", null, flags, "9"));
+        await tick.Run(() => Task.FromResult(0));
+        held.LetGo();
+        foreach (var t in new[] { marking, use }) Assert.True((await t.WaitAsync(Patience)).Ok, (await t).Text);
+        var said = Assert.Single(replies.Selections).State;
+        Assert.Equal((State.Revision, Ball(0, 45), State.Selection!.CellCount), (said.Revision, said.Selection, said.Cells));
+        Assert.Equal(1, held.Finished);
+    }
+
+    [Fact]
+    public async Task An_area_whose_marking_was_stopped_is_told_by_what_goes_on_counting_it()
+    {
+        using var tick = new TickThread();
+        var held = await Hold(tick);
+        uint id = nextId;
+        var marking = tick.Run(() => Submit(Root, false, "sel", Ball(0, 45), RequestFlags.None));
+        await held.Begun();
+        var preview = tick.Run(() => Submit(Root, false, "set", null, RequestFlags.Preview, "9"));
+        await tick.Run(() => Task.FromResult(0));
+        Assert.True(await tick.Run(() => Task.FromResult(pipe.Cancel(Root, id))));
+        await marking.WaitAsync(Patience);
+        Assert.False(preview.IsCompleted);
+        held.LetGo();
+        Assert.True((await preview.WaitAsync(Patience)).Ok, (await preview).Text);
+        var said = replies.Selections[^1].State;
+        Assert.Equal((State.Revision, Ball(0, 45), State.Selection!.CellCount), (said.Revision, said.Selection, said.Cells));
+        Assert.Equal((0, 1), (held.Stopped, held.Finished));
+    }
+
+    [Fact]
+    public async Task Another_shape_picked_while_an_area_is_counted_leaves_the_player_with_the_newest_state()
+    {
+        using var tick = new TickThread();
+        var held = await Hold(tick);
+        var marking = tick.Run(() => Submit(Root, false, "sel", Ball(0, 45), RequestFlags.None));
+        await held.Begun();
+        Assert.True((await tick.Run(() => Card("sel", "box", "keep"))).Ok);
+        held.LetGo();
+        Assert.True((await marking.WaitAsync(Patience)).Ok);
+        var said = replies.Selections[^1].State;
+        Assert.Equal((State.Revision, State.Pos1, State.Pos2, State.Selection!.CellCount), (said.Revision, said.Pos1, said.Pos2, said.Cells));
+    }
+
     [Fact]
     public async Task An_edit_that_waits_for_its_area_goes_on_when_another_is_marked()
     {

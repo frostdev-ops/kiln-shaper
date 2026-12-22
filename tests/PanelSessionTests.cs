@@ -20,6 +20,7 @@ public sealed class PanelSessionTests
         /// <summary>1.5.1: R or M is on its way to the server (a paste preview must not be applied meanwhile).</summary>
         public bool ClipboardTurnPending { get; set; }
         public CellPos? Aim { get; set; }
+        public KilnShaper.Selections.AreaView Area { get; set; } = KilnShaper.Selections.AreaView.Default;
         public ShaperTarget? Target { get; set; }
         public CellBox? Copy { get; set; }
         public List<(uint Id, string Op, ShaperArgs Args, RequestFlags Flags, SelectionWire? Selection, long Seed)> Sent = [];
@@ -60,6 +61,32 @@ public sealed class PanelSessionTests
         Assert.True(session.Sent[1].Flags.HasFlag(RequestFlags.Temporary)); Assert.False(session.Sent[1].Flags.HasFlag(RequestFlags.Preview));
         session.Advance(2); p.Tick(); Assert.Equal(.5f, p.Job.Fraction); Assert.True(p.CancelJob()); Assert.False(p.CancelJob());
         Assert.Equal(new uint[] { 2 }, session.Cancelled); session.Answer(2); p.Tick(); Assert.Equal(PreviewPhase.Empty, p.State.Phase);
+    }
+    [Fact] public void A_preview_dropped_before_its_answer_stops_on_the_server()
+    {
+        var session = new Session(); using var p = new ShaperPanel(session); p.SetGrid(.5, default);
+        p.Stage(new("smooth")); p.Drop(); p.Drop();
+        Assert.Equal(new uint[] { 1 }, session.Cancelled);
+        p.Stage(new("smooth")); p.Stage(new("smooth")); // another takes its place
+        Assert.Equal(new uint[] { 1, 2 }, session.Cancelled);
+        session.Changed(); p.Tick(); // another area
+        Assert.Equal(new uint[] { 1, 2, 3 }, session.Cancelled);
+        // Answered, with its picture still to come; ready; and turned down.
+        p.Stage(new("smooth")); session.Answer(4); p.Tick(); p.Drop();
+        p.Stage(new("smooth")); session.Answer(5); session.Surface(5); p.Tick(); Assert.Equal(PreviewPhase.Ready, p.State.Phase); p.Drop();
+        p.Stage(new("smooth")); session.Refuse(6); p.Tick(); Assert.Equal(PreviewPhase.Empty, p.State.Phase);
+        Assert.Equal(new uint[] { 1, 2, 3 }, session.Cancelled);
+    }
+    [Fact] public void The_number_of_cells_that_comes_later_leaves_the_preview()
+    {
+        var area = new SelectionWire(SelectionShape.Ellipsoid, new(0, 0, 0, 9, 9, 9), 1, []);
+        var session = new Session { Selection = new(2, area, null, null, 0) }; using var p = new ShaperPanel(session); p.SetGrid(.5, default);
+        session.Changed(); p.Tick();
+        p.Stage(new("smooth"));
+        session.Selection = session.Selection with { Cells = 389 }; session.Changed(); p.Tick();
+        Assert.Equal(PreviewPhase.Loading, p.State.Phase); Assert.Empty(session.Cancelled);
+        session.Changed(); p.Tick(); // anything else that comes is a change
+        Assert.Equal(PreviewPhase.Empty, p.State.Phase);
     }
     [Fact] public void Cell_dependent_operation_waits_for_surface_even_if_result_arrives_first()
     {

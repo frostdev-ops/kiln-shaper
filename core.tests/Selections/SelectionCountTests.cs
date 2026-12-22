@@ -116,6 +116,23 @@ public class SelectionCountTests
         }
     }
 
+    [Fact]
+    public void A_curve_far_from_the_middle_of_the_map_holds_the_cells_it_contains()
+    {
+        var random = new Random(512);
+        for (int i = 0; i < 200; i++)
+        {
+            int Far() => (random.Next(2) == 0 ? -1 : 1) * random.Next(19_000, 21_000);
+            var at = new CellPos(Far(), random.Next(-3000, 8000), Far());
+            // Points on top of each other and on the same line too, so pieces touch and cross.
+            var points = Enumerable.Range(0, random.Next(1, 7)).Select(_ => new CurvePoint(
+                new CellPos(at.X + random.Next(-12, 13), at.Y + random.Next(-3, 4), at.Z + random.Next(-2, 3) * 6), random.Next(CurvePoint.MinSize, CurvePoint.FullSize + 60)));
+            var s = Selection.Curve(Curve.Create(points, i % 2 == 0 ? CurveSection.Round : CurveSection.Flat, radius: random.Next(1, 12) / 2.0,
+                width: random.Next(1, 12), height: random.Next(1, 5), closed: i % 3 == 0));
+            Assert.True(Asked(s) == s.CountCells(), $"{i}, {s.Bounds}: {Asked(s)}, counted {s.CountCells()}");
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(37)]

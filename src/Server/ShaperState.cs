@@ -109,8 +109,14 @@ public sealed class PlayerShaperState
     /// <summary>The counts of the player's areas.</summary>
     internal AreaCounts Counts { get; } = new();
 
-    /// <summary>Whether the client has the marked area without its number of cells (<see cref="Snapshot"/>) and it is known now.</summary>
-    internal bool OwesCount => saidUncounted == Revision && Selection is { CellCountKnown: true };
+    /// <summary>Whether the client has to be sent the marked area (<see cref="Snapshot"/>): a request changed it (<see cref="Untold"/>), or
+    /// it was sent without its number of cells and that is known now. Not while a request waits for the count: the last one that did
+    /// sends it.</summary>
+    internal bool OwesSelection => Selection is { CellCountKnown: false } area ? Untold && !Counts.Wants(area)
+        : Untold || saidUncounted == Revision && Selection is not null;
+
+    /// <summary>A request changed the marked area, and the client hasn't been sent it since.</summary>
+    internal bool Untold { get; set; }
 
     private uint? saidUncounted;
 
@@ -279,6 +285,7 @@ public sealed class PlayerShaperState
     {
         bool uncounted = Selection is { CellCountKnown: false };
         saidUncounted = uncounted ? Revision : null;
+        Untold = false;
         return new(Revision, Selection?.ToWire(), Pos1, Pos2, uncounted ? 0 : Selection?.CellCount ?? 0);
     }
 

@@ -120,6 +120,32 @@ public sealed class AreaRingPickTests
         Assert.Equal(new ShaperArgs().Set("pos", new CellPos(12, -3, 40)).GetString("pos"), sent.Args.GetString("pos"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Where_I_aim_asks_before_it_replaces_what_was_drawn(bool drawing)
+    {
+        CellPos[] points = [new(0, 6, 0), new(9, 6, 0), new(9, 6, 9)];
+        var session = new PanelSessionTests.Session
+        {
+            Aim = new CellPos(2000, 6, 0),
+            Area = new(Selections.AreaForm.Outline, drawing ? points : [], drawing, 3),
+            Selection = new(3, new(Selections.SelectionShape.PolygonPrism, new(0, 6, 0, 10, 1, 10), 1, [(0, 0), (9, 0), (9, 9)]), null, null, 55),
+        };
+        using var panel = new ShaperPanel(session) { Clock = () => 1 };
+        int Sent() { panel.Tick(); return session.Sent.Count(s => s.Op == "pos1"); }
+        panel.AtAim("pos1");
+        Assert.Equal(0, Sent());
+        Assert.Equal("This area has 3 points. Click again to replace it with a new one.", panel.Message);
+        Assert.NotEqual(0, panel.Signals.At(UiSignal.Refused));
+        panel.AtAim("pos1");
+        Assert.Equal(1, Sent());
+        if (!drawing) return;
+        session.Aim = new CellPos(20, 6, 0); // one more point
+        panel.AtAim("pos1");
+        Assert.Equal(2, Sent());
+    }
+
     [Fact]
     public void Where_I_aim_with_nothing_aimed_at_sends_nothing_and_says_so()
     {

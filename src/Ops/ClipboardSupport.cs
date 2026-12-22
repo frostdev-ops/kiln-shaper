@@ -195,7 +195,7 @@ internal static class ClipboardArgs
     /// <summary>far-shapes: whether the area <paramref name="action"/> has to read fits in memory (a turn or mirror reads none). A
     /// copy is made from the cells read, so both are there at once.</summary>
     public static bool Fits(CellBox b, string action) => b.IsEmpty || action is "rotate" or "flip" ||
-        b.Count <= Array.MaxLength && BlueprintMemory.HasRoom(b.Count * CellIo.ReadBytes * (action is "copy" or "cut" or "save" ? 2 : 1));
+        b.Count <= Array.MaxLength && BlueprintMemory.HasRoom(b.Count * (action is "copy" or "cut" or "save" ? CellIo.CopyBytes : CellIo.ReadBytes));
     /// <summary><see cref="CheckBox(CellBox)"/>, and that the area fits in memory (<see cref="Fits"/>).</summary>
     public static void CheckBox(CellBox b, string action)
     {
