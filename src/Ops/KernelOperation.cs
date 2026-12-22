@@ -149,7 +149,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 Box = ClipboardProps.Envelope(context, bounds, pick.Taken.Select(p => p.Position)),
                 // The objects it takes are reached too, wherever they stand.
                 Scope = footprint.Scope is { } scope
-                    ? scope with { Extra = pick.Taken.Select(p => ClipboardProps.Envelope(context, CellBox.FromCorners(context.World.CellOf(p.Position), context.World.CellOf(p.Position)), [p.Position])).ToArray() }
+                    ? scope with { Extra = [.. scope.Extra ?? [], .. pick.Taken.Select(p => ClipboardProps.Envelope(context, CellBox.FromCorners(context.World.CellOf(p.Position), context.World.CellOf(p.Position)), [p.Position]))] }
                     : null,
             };
     }

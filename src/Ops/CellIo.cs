@@ -342,7 +342,7 @@ public static class CellIo
     /// An area that unloads, or a world that throws once something is written, ends it the same two ways: a cut or move goes
     /// back whole, anything else keeps what it wrote and says why it stopped. What stands is always
     /// <see cref="JobOutcome.CellsChanged"/>, so costs are settled on it. With a lent <paramref name="transaction"/> the
-    /// exception is the caller's.
+    /// exception is the caller's; a cancel still comes back as the outcome.
     /// Otherwise one sliced Kiln.Build job (no object calls: a world without transactions can't pace them).
     /// A composed edit may lend <paramref name="transaction"/> (it remains open) and observe the exact successful
     /// chunk masks with <paramref name="onWritten"/>; observed writes use chunks, not aggregate patch-set totals.</summary>
@@ -517,12 +517,13 @@ public static class CellIo
                             try { progress = set.Apply(most, group.Options); }
                             catch
                             {
-                                // The set can't say what this call wrote: look at everything it was asked for so far.
+                                // The set can't say what this call wrote: look at everything it was asked for so far (to the
+                                // end at once after a cancel: the player still hears how much stands).
                                 long landed = 0;
                                 var look = new Pacer(ctx, int.MaxValue, throwOnCancel: false);
-                                for (int g = 0; g < groups.Count && !Stopped() && (g == 0 ? 0 : groups[g - 1].BlockEnd) < (long)before + most; g++)
+                                for (int g = 0; g < groups.Count && (g == 0 ? 0 : groups[g - 1].BlockEnd) < (long)before + most; g++)
                                 {
-                                    await look.Step();
+                                    if (!Stopped()) await look.Step();
                                     landed += Landed(world, plan, groups[g].Box);
                                 }
                                 changed = changedBefore + Math.Max(progress.CellsChanged, landed);
@@ -676,7 +677,7 @@ public static class CellIo
         bool complete = !canceled && !notLoaded && broke is null;
         long did = changed + (objects?.Done ?? 0);
         if (!complete && did == 0)
-            return new JobOutcome(false, canceled, true, journal, 0, notLoaded ? ShaperLocale.In(ctx.Language, "ops.cells.unloaded_nothing_changed") : stop) { Partial = true };
+            return new JobOutcome(false, canceled, journal == 0, journal, 0, notLoaded ? ShaperLocale.In(ctx.Language, "ops.cells.unloaded_nothing_changed") : stop) { Partial = true };
         if (complete && did == 0 && refused > 0)
             return new JobOutcome(false, false, true, journal, 0, ShaperLocale.In(ctx.Language, "ops.cells.refused"));
         // Some of it was refused and the rest is written: the player hears that, not that everything was done.
