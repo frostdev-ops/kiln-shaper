@@ -1,4 +1,4 @@
-# Site-Fit Placement (Kiln Shaper 1.6.0)
+# Site-fit placement
 
 Site-fit placement lets you see how a copied building or Blueprint will sit on sloped or uneven terrain before you place it, without erasing the surrounding yard or landscape.
 
