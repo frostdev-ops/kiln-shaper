@@ -240,7 +240,7 @@ public sealed class ProtectScopeTests
         Assert.DoesNotContain("-p", panel.Text);
         // A non-admin can't include it: no way round is named.
         Select(Ada, LCurve());
-        Assert.EndsWith("is protected, so nothing was changed.", Run(Ada).Text);
+        Assert.EndsWith("is protected, so nothing was changed. Keep away from it, or ask an admin.", Run(Ada).Text);
     }
 
     [Fact]

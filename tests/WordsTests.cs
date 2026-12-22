@@ -20,7 +20,7 @@ public sealed class WordsTests
         (@"select(s|ed|ing)?", ["*.usage", "chat.*", "props.*", "chests.panel.*"]),
         (@"clipboard", []),
         (@"spheres?", ["*.usage", "chat.*", "ops.sel.pick_shape"]),
-        (@"site", ["*.usage", "chat.*"]),
+        (@"site", ["*.usage", "chat.*", "*_typed"]),
         (@"sampl(e|es|ed|ing)", ["*.usage"]),
     ];
 

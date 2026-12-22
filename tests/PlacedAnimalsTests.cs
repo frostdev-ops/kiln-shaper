@@ -349,7 +349,7 @@ public sealed class PlacedAnimalsTests
         var selection = new CuboidSelection(new(0, 0, 0, 8, 8, 8));
         var selectCtx = f.Context("props-select", new ShaperArgs(), selection: selection);
         var selected = await new SelectPropsOperation(f.Props).RunAsync(selectCtx);
-        Assert.Contains("Selected 2 prop(s).", selected.Text);
+        Assert.Contains("Selected 2 props.", selected.Text);
 
         PropEditOperation op = id switch
         {
@@ -363,7 +363,7 @@ public sealed class PlacedAnimalsTests
         Assert.Null(refusal);
         var result = await op.RunAsync(ctx);
         Assert.True(result.Ok, result.Text);
-        Assert.Contains(id == "prop-delete" ? "removed 2 objects." : ": 2 prop(s).", result.Text);
+        Assert.Contains(id == "prop-delete" ? "removed 2 objects." : ": 2 props.", result.Text);
         Assert.DoesNotContain("Flame Altar", result.Text);
         Assert.DoesNotContain(new EntityId(51), f.Props.Removed);
         Assert.DoesNotContain(new EntityId(52), f.Props.Removed);

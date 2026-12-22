@@ -74,7 +74,7 @@ public sealed class PropsPacingTests
         Assert.Equal(9, f.Props.Live[late.Entity].Position.Y);
         Assert.Equal(199, f.Props.Placements.Count);
         Assert.Contains("1 object changed in the meantime and stayed where it is.", result.Text);
-        Assert.Contains("199 prop(s)", result.Text);
+        Assert.Contains("199 props", result.Text);
     }
 
     [Theory]

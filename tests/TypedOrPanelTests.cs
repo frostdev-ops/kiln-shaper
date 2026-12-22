@@ -59,13 +59,24 @@ public sealed class TypedOrPanelTests
         Assert.Equal(says, await Refused(typed, "brush", "replace", "at=0,0,0"));
 
     [Theory]
-    [InlineData(true, "That's 2 objects. You can change up to 1 at once. Mark a smaller area. props=no leaves objects alone.")]
+    [InlineData(true, "That's 2 objects. You can change up to 1 at once. Mark a smaller area. Add props=no to do it without objects.")]
     [InlineData(false, "That's 2 objects. You can change up to 1 at once. Mark a smaller area.")]
     public async Task Over_the_object_limit(bool typed, string says)
     {
         await TwoChairs();
         f.Settings.Admin.MaxPropsPerEdit = 1;
         Assert.Equal(says, await Refused(typed, "set", "air"));
+    }
+
+    [Theory]
+    [InlineData(true, " /sh help curve tells you the rest.")]
+    [InlineData(false, "Right click moves the nearest point.")]
+    public async Task Picking_a_curve(bool typed, string ends)
+    {
+        var p = ShaperCommandLine.Parse(["curve"], "sel", false, out _)!;
+        var r = await f.Pipe.Submit(new(ClipboardFixture.Player, "builder", FromCommand: typed), new(++id, p.Op, null, p.Args, p.Flags, 77));
+        Assert.True(r.Ok, r.Text);
+        Assert.EndsWith(ends, r.Text);
     }
 
     /// <summary>The refusal for objects told an admin nothing, while the one for ground and blocks named the switch.</summary>
@@ -92,11 +103,11 @@ public sealed class TypedOrPanelTests
     }
 
     [Fact]
-    public void Anyone_else_reads_no_more_than_that_it_is_protected_and_the_props_tool_names_no_switch_it_lacks()
+    public void Anyone_else_reads_of_no_switch_and_the_props_tool_names_none_it_lacks()
     {
         var said = PropActionResult.Refused(TextRef.Of("props.refusals.area_protected"));
         var player = new PropsFixture().Context("prop-delete", new());
-        Assert.Equal("This area doesn't allow changing objects.", said.TextFor(player));
+        Assert.Equal("This area doesn't allow changing objects. Try a spot outside it.", said.TextFor(player));
         var admin = new OperationContext(player.Caller, player.Request, player.State, player.World, player.Grant with { Admin = true }, null, null, null, default)
             { Edit = player.Edit };
         Assert.Contains("tick", said.TextFor(admin));

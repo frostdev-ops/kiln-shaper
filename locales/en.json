@@ -548,7 +548,7 @@
       "where_copied": "Back where it was copied",
       "in_a_row": "{0} in a row, with the original.",
       "upside_down": "Upside down",
-      "include_props": "Copy objects too",
+      "include_props": "Bring its objects along",
       "replaces": {
         "label": "It replaces",
         "touches": "What it touches",
