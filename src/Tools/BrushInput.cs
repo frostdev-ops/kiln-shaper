@@ -122,6 +122,7 @@ internal sealed class BrushSync(Func<long> clock)
     {
         public required BrushPreset Preset;
         public long DueAt, Retry = RetryMs;
+        public bool Kept; // in the settings file
     }
 
     private readonly SortedDictionary<int, Waits> pending = [];
@@ -151,16 +152,24 @@ internal sealed class BrushSync(Func<long> clock)
         if (sentNumber == number) sentId = 0; // the send on its way is out of date: its answer counts for nothing
     }
 
-    /// <summary>Each tick: sends what is due. <paramref name="send"/> answers the request's id (0: not sent, so later; null:
-    /// this server takes none of it, so forget it).</summary>
-    public void Tick(Func<int, BrushPreset, uint?> send)
+    /// <summary>Each tick: keeps what is due in the settings file (<paramref name="keep"/>, once per change, whatever the
+    /// server does), then sends the next. <paramref name="send"/> answers the request's id (0: not sent, so later; null: this
+    /// server takes none of it, so forget it).</summary>
+    public void Tick(Action<int, BrushPreset> keep, Func<int, BrushPreset, uint?> send)
     {
         if (pending.Count == 0) return;
         long now = clock();
+        foreach (var (n, w) in pending)
+            if (!w.Kept && w.DueAt <= now)
+            {
+                w.Kept = true;
+                keep(n, w.Preset);
+            }
         if (sentId != 0)
         {
             if (now - sentAt < LostMs) return;
-            sentId = 0; // no answer: send again
+            sentId = 0; // no answer: send again, after the others that wait
+            if (pending.TryGetValue(sentNumber, out var lost)) lost.DueAt = now;
         }
         int number = 0;
         foreach (var (n, w) in pending)
@@ -423,7 +432,6 @@ internal sealed class BrushController : IDisposable
     // A server without numbered brushes keeps only number 1: the others stay in the game's settings file.
     private uint? SendSync(int n, BrushPreset p)
     {
-        save(n, p);
         var args = p.Write(new ShaperArgs()).Set(BrushPreset.SetKey, BrushPreset.Sync);
         if (n > 1)
         {
@@ -494,7 +502,7 @@ internal sealed class BrushController : IDisposable
         Held = inHand > 0;
         gate.Tick();
         if (Held && inHand != number) Switch(inHand);
-        sync.Tick(sendSync);
+        sync.Tick(save, sendSync);
         if (!Held)
         {
             Stop();

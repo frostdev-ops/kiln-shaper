@@ -495,6 +495,30 @@ public sealed class BrushControllerTests : IDisposable
     }
 
     [Fact]
+    public void A_brush_whose_answer_never_comes_holds_up_neither_the_others_nor_the_settings_file()
+    {
+        brush.Tick();
+        inputs.Wheel(WandInput.WheelUp, KeyMods.Shift);
+        now += 2_000;
+        brush.Tick(); // number 1 is on its way
+        Assert.Single(session.Sent);
+        number = 2;
+        brush.Tick();
+        inputs.Wheel(WandInput.WheelUp, KeyMods.Shift); // number 2: size 4 to 5
+        now += 2_000;
+        brush.Tick();
+        Assert.Equal([7, 5], saved.Select(p => p.Size)); // both are in the file, though only one was sent
+        Assert.Single(session.Sent);
+        now += BrushSync.LostMs;
+        brush.Tick();
+        Assert.Equal("2", session.Sent[^1].Args.Get(BrushPreset.NumberKey)); // the one that waited goes first
+        session.Answer(session.Sent[^1].Id);
+        brush.Tick();
+        Assert.False(session.Sent[^1].Args.Has(BrushPreset.NumberKey)); // then number 1 again
+        Assert.Equal(2, saved.Count);
+    }
+
+    [Fact]
     public void Each_brush_keeps_its_own_height()
     {
         brush.Tick();
