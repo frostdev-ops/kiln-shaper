@@ -344,3 +344,6 @@ public interface IShaperTurnTool
     /// <summary>Turns the tool <paramref name="quarters"/> quarter turns; false when it has nothing to turn.</summary>
     bool Turn(int quarters);
 }
+
+    /// <summary>Why it can't be turned here, in the player's words. Null: it has no sides to turn.</summary>
+    string? WhyNot => null;

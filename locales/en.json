@@ -1157,6 +1157,8 @@
     "still_making": "Still making the last change. {0} stops it.",
     // R or M with something in the hand that has no sides to turn; {0} its name (Ball)
     "cant_turn": "{0} can't be turned.",
+    // the server runs a Kiln Shaper from before an Arch could be turned; {0} its name (Arch)
+    "cant_turn_old_server": "{0} can't be turned here: this server has an older Kiln Shaper.",
     "cant_mirror": "{0} can't be mirrored.",
     // after the reason an undo or a redo was turned down
     "undo_stays": "The change stays in your history.",

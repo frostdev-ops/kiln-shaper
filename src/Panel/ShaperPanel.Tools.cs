@@ -157,6 +157,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         KilnShaper.Preview.IAimLookTool, IShaperTurnTool
     {
         public KilnShaper.Preview.AimToolState AimLook
+    private bool AimsShapes => (session.ServerCan & ServerCan.AimedShapes) != 0;
         {
             get
             {
@@ -198,10 +199,13 @@ public sealed partial class ShaperPanel : IPreviewHost
         }
         /// <summary>The box it takes for a click, the same for the ghost and for what is sent. <paramref name="look"/>: the side toward
         /// the player.</summary>
-        private KilnShaper.Preview.AimShape Rule(IReadOnlyDictionary<string, string>? parameters, int lift, ShaperFace? look) =>
-            draft.Operation == "paste" ? KilnShaper.Preview.AimShape.OfCopy(panel.session.Copy, look, lift)
-            : IsLine ? KilnShaper.Preview.AimShape.Of("line", parameters, lift) with { Start = start }
-            : KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift, look);
+        private KilnShaper.Preview.AimShape Rule(IReadOnlyDictionary<string, string>? parameters, int lift, ShaperFace? look)
+        {
+            if (draft.Operation == "paste") return KilnShaper.Preview.AimShape.OfCopy(panel.session.Copy, look, lift);
+            var rule = KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift, look);
+            if (IsLine) rule = rule with { Start = start };
+            return panel.AimsShapes ? rule : rule.OnOldServer(panel.session.Selection.Pos1, panel.session.Selection.Pos2);
+        }
         // The wheel or R changed it since: the preview is asked for again, now or when the last rebuild is old enough.
         private bool rebuildPending;
         private long? lastRebuildAt;
@@ -213,7 +217,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         public HandTool? InHand => Said();
         // What the tool says of itself (the Wedge with its slope readout), made when the draft, the lift, the player's copy, their keys or
         // the language change (never per tick). One reference, so no thread sees one draft with another's words.
-        private sealed record Line(PanelDraft Of, int Lift, CellBox? Copy, ShortcutMap Keys, string Language, HandTool Is);
+        private sealed record Line(PanelDraft Of, int Lift, CellBox? Copy, ShortcutMap Keys, string Language, bool Turns, HandTool Is);
         private Line? line;
         private HandTool Said()
         {
@@ -222,10 +226,12 @@ public sealed partial class ShaperPanel : IPreviewHost
             var copy = now.Operation == "paste" ? panel.session.Copy : null;
             var keys = ShaperShortcuts.Display;
             string language = HandWords.Language;
-            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && kept.Copy == copy && ReferenceEquals(kept.Keys, keys) && kept.Language == language)
+            bool turns = now.Operation == "wedge" || now.Operation == "arch" && panel.AimsShapes;
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && kept.Copy == copy && ReferenceEquals(kept.Keys, keys) && kept.Language == language && kept.Turns == turns)
                 return kept.Is;
             var made = Describe(now) with { Click = ClickHint, Lift = lift, Extent = copy };
-            Volatile.Write(ref line, new(now, lift, copy, keys, language, made));
+            if (turns) made = made with { Keys = made.Keys | HandKeys.Turn };
+            Volatile.Write(ref line, new(now, lift, copy, keys, language, turns, made));
             return made;
         }
         private HandTool Describe(PanelDraft shown)
@@ -252,7 +258,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 Size = p is null ? 4 : ShaperToolText.Number(p, "radius", 4),
                 Height = high ? p is null ? 8 : (int)ShaperToolText.Number(p, "height", 8) : null,
                 Material = HandMaterial.Of(p),
-                Keys = HandKeys.Size | HandKeys.Lift | (wedge || shown.Operation == "arch" ? HandKeys.Turn : 0),
+                Keys = HandKeys.Size | HandKeys.Lift,
             };
         }
         // The side the last staged preview of a Wedge or an Arch faces (Face me resolved at its click).
@@ -273,7 +279,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         {
             lock (panel.gate)
             {
-                if (panel.disposed || draft.Operation is not ("wedge" or "arch") || quarters % 4 == 0) return false;
+                if (panel.disposed || (Said().Keys & HandKeys.Turn) == 0 || draft.Operation == "paste" || quarters % 4 == 0) return false;
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 // Face me turns from the side the preview on screen shows (resolved at its click), else from the camera's now.
                 string? word = parameters.GetValueOrDefault(ShaperToolIds.Facing);
@@ -297,6 +303,8 @@ public sealed partial class ShaperPanel : IPreviewHost
         internal void TakeMaterial(string material)
         {
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
+        /// <inheritdoc/>
+        public string? WhyNot => draft.Operation == "arch" && !panel.AimsShapes ? ShaperLocale.Get("toasts.cant_turn_old_server", name) : null;
             parameters[ShaperToolIds.Material] = material;
             parameters.Remove(ShaperToolIds.Pattern);
             draft = draft with { Parameters = parameters };

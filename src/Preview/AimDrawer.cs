@@ -269,11 +269,11 @@ internal sealed class AimDrawer
     // A block as thick as the line at each end, and its edges from one to the other.
     private static void Line(WorldCanvas w, ShaperGrid g, in AimShape shape, CellPos cell, Color colour)
     {
-        var end = shape.Lifted(cell);
+        var (start, end) = shape.Ends(cell);
         double half = (shape.Reach + .5) * g.CellSize;
         var b = g.CenterOf(end);
         Block(b);
-        if (shape.Start is not { } start || start == end) return;
+        if (start == end) return;
         var a = g.CenterOf(start);
         Block(a);
         w.Line(a, b, colour, TargetLook.AimedLine);
