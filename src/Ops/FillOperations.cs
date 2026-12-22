@@ -56,7 +56,7 @@ public sealed class SetOperation : PatternKernelOperation
     public SetOperation() { }
 
     /// <summary>The server's fill: <c>set air</c> removes objects through Kiln.Build.</summary>
-    public SetOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public SetOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
 
     /// <summary>A fill whose <c>set air</c> removes <paramref name="objects"/>' objects.</summary>
     public SetOperation(IPropWorld objects) : base(objects) { }

@@ -54,14 +54,15 @@ public sealed class PanelAllocationTests
     }
 
     [Theory, InlineData("shapes", "shapes.sphere"), InlineData("shapes", "shapes.cyl"), InlineData("fill", "fill.clearcube"), InlineData("ground", "ground.dig"),
-        InlineData("fill", "fill.walls")]
+        InlineData("fill", "fill.walls"), InlineData("copy", "copy.paste")]
     public void The_tool_strips_words_allocate_nothing(string job, string variant)
     {
         using var texts = ShaperLocale.Scope(new KilnTexts());
         using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1000, EscapeToast = _ => { } };
         Assert.True(panel.Choose(job, variant));
         int seen = 0;
-        Assert.Equal(0, Least(() => { var (title, settings) = panel.StripText(); seen += title.Length + settings.Length; }));
+        // the client's tick, then the frame
+        Assert.Equal(0, Least(() => { panel.Hold(); var (title, settings) = panel.StripText(); seen += title.Length + settings.Length; }));
         Assert.True(seen > 0);
     }
 

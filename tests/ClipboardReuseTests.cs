@@ -56,6 +56,24 @@ public sealed class ClipboardReuseTests
         Assert.Single(props.Placements);
     }
 
+    // DATA-3: the game drops an object outside every base at the next restart, so a paste says so before and after.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_paste_outside_a_base_says_that_its_objects_go_at_the_next_restart(bool paced)
+    {
+        const string goes = "1 object is outside a base: the game removes it at the next restart.";
+        f.World.DirectCells = paced;
+        await CopyRoom();
+        Assert.Contains(goes, (await f.RunFlags("paste", RequestFlags.Preview, "at=20,0,0")).Text);
+        Assert.Contains(goes, (await f.Run("paste", "at=20,0,0")).Text);
+        f.Guard.Bases.Add(new TouchedBase("Ada's base", new CellBox(36, -4, -4, 20, 20, 20), true, ""));
+        Assert.DoesNotContain("outside a base", (await f.RunFlags("paste", RequestFlags.Preview, "at=40,0,0")).Text);
+        var inside = await f.Run("paste", "at=40,0,0");
+        Assert.True(inside.Ok, inside.Text);
+        Assert.DoesNotContain("outside a base", inside.Text);
+    }
+
     [Fact]
     public async Task Another_kind_turn_size_or_place_is_another_object()
     {

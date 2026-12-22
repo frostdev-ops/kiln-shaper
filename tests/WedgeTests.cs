@@ -370,6 +370,7 @@ public sealed class WedgeTests
         Assert.True(p.Choose("shapes", "shapes.wedge"));
         p.FitMarkedArea(true);
         Assert.True(p.Choose("shapes", "shapes.wedge"));
+        p.Hold();
         var (_, settings) = p.StripText();
         Assert.Equal("Slope 27° · rises 0.5 per block", settings);
         Assert.Same(settings, p.StripText().Settings);

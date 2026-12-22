@@ -105,6 +105,14 @@ internal sealed class ShortcutMap
     public string Label(string action, string? unchanged = null) =>
         this[action].IsNone ? NoKey : Changed(action) ? this[action].ToString() : unchanged ?? Rows[Index[action]].Default;
     private static string NoKey => ShaperLocale.Get("shortcuts.no_key");
+    /// <summary>As <see cref="Label"/>, with the controller button the player put beside the key; null when it has neither.</summary>
+    public string? Named(string action, string? unchanged = null) =>
+        this[action].IsNone ? null : Label(action, unchanged) + Beside(action);
+    /// <summary><see cref="Named"/> for two keys that belong together (<see cref="Pair"/>).</summary>
+    public string? NamedPair(string up, string down, string original) =>
+        this[up].IsNone && this[down].IsNone ? null : Pair(up, down, original) + Beside(up) + Beside(down);
+    private string Beside(string action) =>
+        pads?[Index[action]] is { IsNone: false } pad && pad != this[action] ? " / " + pad : "";
     public string Card(int n) => n is >= 1 and <= 8 && !this[Rows[Cards + n - 1].Id].IsNone
         ? Label(Rows[Cards + n - 1].Id) : "";
     /// <summary>Whether any card still has a key.</summary>

@@ -17,7 +17,7 @@ public sealed class ModeToolPickingTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    private sealed class Input(ToolInputOptions options, bool ok) : IModeInput
+    internal sealed class Input(ToolInputOptions options, bool ok) : IModeInput
     {
         public ToolInputOptions Options => options;
         public bool Ok { get; } = ok;
@@ -46,7 +46,7 @@ public sealed class ModeToolPickingTests
         public void Dispose() { Active = false; options.OnEnd?.Invoke(ToolInputEnd.Closed); }
     }
 
-    private sealed class Transport : IShaperTransport
+    internal sealed class Transport : IShaperTransport
     {
         public bool CanSend => true;
         public List<ShaperRequest> Sent { get; } = [];
@@ -55,7 +55,7 @@ public sealed class ModeToolPickingTests
         public void Cancel(uint id) { }
     }
 
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public Transport Transport { get; } = new();
         public List<Input> Inputs { get; } = [];
@@ -125,7 +125,7 @@ public sealed class ModeToolPickingTests
         public void Dispose() => Client.Dispose();
     }
 
-    private static void Run(Action<Rig> test, bool refuseEvade = false)
+    internal static void Run(Action<Rig> test, bool refuseEvade = false)
     {
         using var kiln = new KilnHarness();
         kiln.Run(() => { using var rig = new Rig(refuseEvade); test(rig); });
@@ -789,7 +789,7 @@ public sealed class ModeToolPickingTests
     });
 
     /// <summary>The Props runtime with its model's sends run at once (the real one posts them to Kiln's client thread).</summary>
-    private static PropsClientRuntime PropsWithImmediateSends(Rig r)
+    internal static PropsClientRuntime PropsWithImmediateSends(Rig r)
     {
         var models = (System.Runtime.CompilerServices.ConditionalWeakTable<IShaperSession, PropsClientModel>)typeof(PropsClientModels)
             .GetField("models", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
@@ -800,7 +800,7 @@ public sealed class ModeToolPickingTests
     }
 
     /// <summary>The crosshair is on a wooden chair (the server named it in its nearby-walls answer).</summary>
-    private static void AimAtChair(Rig r, PropsClientRuntime props)
+    internal static void AimAtChair(Rig r, PropsClientRuntime props)
     {
         props.Model.SendWalls(new(4.8, 2.2, 3), 5);
         var walls = r.Transport.Sent[^1];
@@ -997,12 +997,12 @@ public sealed class ModeToolPickingTests
         Assert.Equal(("(no key)", "(no key)", "(no key)"), (unbound.Label("confirm"), unbound.Label("back", "Esc"), unbound.Pair("grow", "shrink", "Shift + wheel")));
         Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));
 
-        var modeHints = ShaperHud.ModeRow(r.Client.Selection, false, true, true, new ShaperGrid(0.5, default), null, null,
-            EscapeStep.ClearSelection, false, false, true, null, unbound);
+        var modeHints = Hands.Row(r.Client.Selection, false, true, true, null, null,
+            EscapeStep.ClearSelection, false, false, true, unbound);
         Assert.DoesNotContain(modeHints.Hints, h => h.Key == "None" || (h.Input == ShaperHintInput.Key && string.IsNullOrEmpty(h.Key)));
         Assert.All(modeHints.Hints, h => Assert.NotEqual(ShaperHintInput.Key, h.Input));
-        var ringHints = ShaperHud.ModeRow(r.Client.Selection, false, true, true, new ShaperGrid(0.5, default), null, null,
-            EscapeStep.ClearSelection, true, true, false, null, unbound);
+        var ringHints = Hands.Row(r.Client.Selection, false, true, true, null, null,
+            EscapeStep.ClearSelection, true, true, false, unbound);
         Assert.DoesNotContain(ringHints.Hints, h => h.Key == "None" || (h.Input == ShaperHintInput.Key && string.IsNullOrEmpty(h.Key)));
         Assert.All(ringHints.Hints, h => Assert.NotEqual(ShaperHintInput.Key, h.Input));
 

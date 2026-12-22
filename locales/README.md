@@ -13,6 +13,7 @@ Dotted, lower case, `snake_case` words, grouped by where the player reads them. 
 |---|---|
 | `badge.*` | Shaper mode's badge at the top of the screen |
 | `hints.*` | the hint row at the bottom in Shaper mode (`hints.status.*`: its status part) |
+| `hand.make.*` | the word for making what the player holds or has chosen ("Place it", "Fill it"), one per tool |
 | `panel.*` | the panel: tabs, buttons, cards, labels (`panel.<tab>.*`) |
 | `tools.<id>.*` | one tool: `name`, `summary`, its hints and settings (`<id>` is the tool's id: `fill`, `smooth`) |
 | `toasts.*` | the client's own toasts (mode on/off, Esc, warnings) |

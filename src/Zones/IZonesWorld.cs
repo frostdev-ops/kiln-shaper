@@ -79,6 +79,8 @@ public interface IZonesWorld
     ZoneWriteResult SetAltar(EntityId altar, AltarClass value);
     ZoneWriteResult RemoveAltar(EntityId altar);
     Task<ZoneWriteResult> Jump(EntityId player, WorldPosition position);
+    /// <summary>Moves the player to the ground in a zone: near its <paramref name="middle"/>, else at its foot or top.</summary>
+    Task<ZoneWriteResult> Jump(EntityId player, WorldPosition middle, double bottom, double top) => Jump(player, middle);
 }
 
 [ServerOnly]
@@ -147,8 +149,44 @@ public sealed class KilnZonesWorld : IZonesWorld, IAltarRoomSource
         }
         catch (ArgumentException) { return ZoneWriteResult.Said(false, TextRef.Of("zones.write.altar_invalid")); }
     }
-    public async Task<ZoneWriteResult> Jump(EntityId player, WorldPosition position)
-    { var r = await Teleport.To(player, position); return ZoneWriteResult.Said(r.Moved, r.Moved ? TextRef.Of("zones.jump.done") : TextRef.Of("zones.jump.failed")); }
+    public Task<ZoneWriteResult> Jump(EntityId player, WorldPosition position) => Jump(player, position, position.Y, position.Y);
+    public Task<ZoneWriteResult> Jump(EntityId player, WorldPosition middle, double bottom, double top) =>
+        Land(JumpSpots(middle, bottom, top), Players.Available ? Players.Find(player)?.Position : null, async (at, ground) =>
+        {
+            var r = await Teleport.To(player, at, new TeleportOptions { FindGround = ground });
+            return (r.Moved, r.Flags);
+        });
+
+    /// <summary>The middle of the zone, then its foot and its top when the game's search for ground (about 10 m up and down)
+    /// doesn't get there from the middle.</summary>
+    internal static IEnumerable<WorldPosition> JumpSpots(WorldPosition middle, double bottom, double top)
+    {
+        const double reach = 10;
+        yield return middle;
+        if (middle.Y - bottom > reach) yield return middle with { Y = bottom };
+        if (top - middle.Y > reach) yield return middle with { Y = top };
+    }
+
+    /// <summary>Lands on the first spot with ground. Without ground the game puts the player exactly on the spot, which can be
+    /// in the air, in rock or under the world: then the player goes back to <paramref name="from"/>.</summary>
+    internal static async Task<ZoneWriteResult> Land(IEnumerable<WorldPosition> spots, WorldPosition? from,
+        Func<WorldPosition, bool, Task<(bool Moved, TeleportFlags Flags)>> teleport)
+    {
+        bool away = false;
+        if (from is { } back)
+        {
+            foreach (var spot in spots)
+            {
+                var (moved, flags) = await teleport(spot, true);
+                if (!moved) break;
+                if ((flags & TeleportFlags.RawTarget) == 0) return ZoneWriteResult.Said(true, TextRef.Of("zones.jump.done"));
+                away = true;
+            }
+            if (away) return (await teleport(back, false)).Moved ? ZoneWriteResult.Said(false, TextRef.Of("zones.jump.no_ground"))
+                : ZoneWriteResult.Said(true, TextRef.Of("zones.jump.no_ground_left"));
+        }
+        return ZoneWriteResult.Said(false, TextRef.Of("zones.jump.failed"));
+    }
     internal static ZoneEntry Map(RuleZoneInfo z) => new(z.Key, z.Owner, z.Zone, z.Order, z.Active, z.Enforced,
         !z.Active ? ZoneReasons.Inactive : (z.Zone.Rules & ~z.Enforced) != 0 ? ZoneReasons.Waiting : "",
         z.Min, z.Max, z.Volume);

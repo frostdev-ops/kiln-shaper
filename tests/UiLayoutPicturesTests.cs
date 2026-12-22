@@ -98,7 +98,7 @@ public sealed class UiLayoutPicturesTests
         float toastAlpha = ShaperUiMotion.ToastAlpha(elapsed, ShaperToastSlot.ShowMs, ShaperToastSlot.FadeMs);
         svg.Box(new(toast.X0, toast.Y0, toast.X1 - toast.X0, toast.Y1 - toast.Y0), "#181a26", "#b0945c", toastAlpha);
         svg.Text(width / 2f, toast.Y0 + 22 * hud, "Smooth brush ready", 15 * hud, "#fffbec", toastAlpha);
-        var row = ShaperHud.ModeRow(new PanelSessionTests.Session().Selection, false, true, true, ShaperGrid.Default, null, panel.ArmedTool, EscapeStep.ClosePanel, picking: true);
+        var row = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true, null, panel.ArmedTool, EscapeStep.ClosePanel, picking: true);
         foreach (var p in ShaperHintBoard.Lay(row, width, height, hud, (t, size) => t.Length * size * .53f))
         {
             if (p.Piece is HintPiece.Backing or HintPiece.StatusBacking) svg.Box(new(p.X0, p.Y0, p.X1 - p.X0, p.Y1 - p.Y0), "#102028", "#102028");

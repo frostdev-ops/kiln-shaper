@@ -101,6 +101,7 @@ public sealed class WedgeReviewTests : IDisposable
         var session = new PanelSessionTests.Session();
         using var p = new ShaperPanel(session) { WedgeLook = () => Selections.ShaperFace.South, EscapeToast = _ => { } };
         Assert.True(p.Choose("shapes", "shapes.wedge"));
+        p.Hold();
         var first = p.StripText();
         Assert.Contains("Slope", first.Settings);
         Assert.DoesNotContain("Wedge ·", first.Settings); // the tool's name is the title, not repeated in the line

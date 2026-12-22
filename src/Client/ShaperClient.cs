@@ -104,6 +104,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     // Previews (the brush hologram asks often and misses often) never raise the ground hint.
     private readonly HashSet<uint> previewRequests = [];
     private const int MaxPreviewRequests = 256;
+    // What the player holds (HandState.cs): the badge, the panel's strip and the hint row show it.
+    private readonly HandReader handReader;
+    private volatile HandState? hand;
+    /// <summary>What the player holds since the last tick in Shaper mode; null before the first. Any thread.</summary>
+    internal HandState? Hand => hand;
     // panel-fix: Shaper mode's badge and hints, and Esc
     private volatile string badgeTool = ShaperLocale.Get("badge.select"), modeKeyText = "T", modeLeaveText = "T";
     private KeyChord? modeKeyNamed; // the mode key those two name
@@ -182,6 +187,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         textSizeSource = () => this.settings.Value.TextSize;
         ShaperTextScale.Use(textSizeSource); // Shaper's own Text size (Settings card), read each time Shaper draws text
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
+        handReader = new HandReader(this);
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed));
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
         tickParts = [("hello", TickHello), ("panel", TickPanel), ("turns", SettleTurns), ("wand and brush", TickHands),
@@ -597,7 +603,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private void ModeTick()
     {
         var next = NextEscape(out var tool);
-        if (panel is { } p) Safe(() => { p.EscapeAhead(next); p.ToolInUse(tool); });
+        if (panel is { } p) Safe(() => p.EscapeAhead(next));
         // Taking or freeing Esc means a new session: only while this one is live (a game menu ended it: TickMode takes the
         // input again when the screen closes) and none of its keys is down (a held Tab's release would reach nobody and
         // the ring would stay held). A later tick tries again.
@@ -608,18 +614,47 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             BeginInput(retake: true);
             if (!modeOn || modeSuspended) return;
         }
-        string? name = tool?.Summary, areaName = null;
-        if (name is null && panel is { } q)
+        var marks = areaFeature?.View.Chosen ?? AreaForm.Box;
+        var held = ReadHand(tool, marks);
+        if (!ReferenceEquals(held, hand))
         {
-            try { name = q.ToolSummary; areaName = q.ToolName; }
-            catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
+            badgeTool = ShaperModeText.Badge(held.Tool.Summary);
+            hand = held;
+            TellPanel(held);
         }
-        // no tool: the badge names the shape the corners make ("Shaper mode · Ball"), Box staying plain Select
-        if (name is null && areaFeature?.View.Chosen is { } chosen && chosen is not (AreaForm.Box or AreaForm.Curve)) name = AreaGuide.Label(chosen);
-        badgeTool = ShaperModeText.Badge(name);
-        Hints.Show(ModeHintOwner, ShaperHud.ModeRow(selection, Temporary, Connected, grant.CanUse, grid,
-            CurrentTarget() is { IsAvailable: true, InAir: true } ? airDistance : null, tool, next, panel?.PickerOpen == true, panel?.PickerHeld == true, confirm,
-            areaTool: areaName, keys: modeKeys.Map, area: areaFeature?.View.Chosen ?? AreaForm.Box));
+        Hints.Show(ModeHintOwner, ShaperHud.ModeRow(held, selection, Temporary, Connected, grant.CanUse, next,
+            panel?.PickerOpen == true, panel?.PickerHeld == true, confirm, marks));
+    }
+
+    // Apart from the tick: its lambda costs an object, and only a change needs it.
+    private void TellPanel(HandState held)
+    {
+        if (panel is { } p) Safe(() => p.InHand(held));
+    }
+
+    private HandState ReadHand(IShaperTool? tool, AreaForm marks)
+    {
+        HandTool? area = null;
+        HandPreview preview = default;
+        try
+        {
+            if (panel is { } p) (area, preview) = (p.AreaInHand, p.PreviewInHand);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
+        // Ctrl+V, Ctrl+X and Delete without a panel that could take them.
+        if (preview.Phase == HandPhase.Following && staged.Operation is { } operation)
+            preview = new(staged.Ready ? HandPhase.Ready : HandPhase.Building, Id: operation);
+        var target = CurrentTarget();
+        bool marked = selection.Selection is not null;
+        ShaperFace? side = tool is null && marked && target is not { IsAvailable: true, InAir: true } ? WheelSide() : null;
+        return handReader.Read(tool, area, preview, target, airDistance, marked, side, marks, modeKeys.Map);
+    }
+
+    /// <summary>The side of the marked area the wheel moves: the one the camera looks at.</summary>
+    private ShaperFace WheelSide()
+    {
+        var f = PlanView.PlanViewClientFeature.Looking(this) ?? (Render.CameraAvailable ? Render.Camera.Forward : Vector3.UnitZ);
+        return ShaperFaces.FromDirection(f.X, f.Y, f.Z);
     }
 
     /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>
@@ -1104,9 +1139,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return;
         }
         // With a selection: push or pull the face the camera looks at.
-        var f = PlanView.PlanViewClientFeature.Looking(this) ?? (Render.CameraAvailable ? Render.Camera.Forward : Vector3.UnitZ);
-        var face = ShaperFaces.FromDirection(f.X, f.Y, f.Z);
-        Mode("expand", new ShaperArgs().Set("cells", w.Delta).Set("face", ShaperText.Face(face)));
+        Mode("expand", new ShaperArgs().Set("cells", w.Delta).Set("face", ShaperText.Face(WheelSide())));
     }
 
     /// <summary>A hotkey: world changes are staged as a preview (Enter applies), the rest go at once.</summary>
