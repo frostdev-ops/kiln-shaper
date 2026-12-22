@@ -36,6 +36,7 @@ public static class GroundPattern
         int row = volume.Bounds.SizeX, layer = row * volume.Bounds.SizeY;
         for (int i = 0; i < cells.Length; i++)
         {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step();
             var c = cells[i];
             if (c.Class != CoreClass.Terrain) continue;
             all[c.Material]++;

@@ -18,7 +18,7 @@ internal static class BlueprintThumbnails
         byte[]? copy = null;
         if (!library && !services.Schematics.TryGet(context.Caller.Player, name, out copy))
             throw TextErrors.InvalidData(TextRef.Of("share.not_in_copies"), "That blueprint is not in your server copies.");
-        var data = await context.OffTick("shaper.blueprint.picture", _ =>
+        var data = await context.OffTick("shaper.blueprint.picture", cancel =>
         {
             byte[] bytes;
             if (library)
@@ -27,8 +27,8 @@ internal static class BlueprintThumbnails
                     throw TextErrors.InvalidData(TextRef.Of("share.not_in_library"), "That blueprint is not in the server library.");
             }
             else bytes = copy!;
-            var header = ShareFiles.Validate(bytes, out bool hasTerrain);
-            byte[] png = SharePersonalFiles.Thumbnail(bytes);
+            var header = ShareFiles.Validate(bytes, out bool hasTerrain, cancel: cancel);
+            byte[] png = SharePersonalFiles.Thumbnail(bytes, cancel);
             // A picture is one existing transfer page (16 bounded text fields). A huge imported PNG still gets dimensions
             // and a crisp placeholder, rather than changing the protocol or silently truncating the image.
             var result = png.Length <= ShareTransferPages.PageBytes ? ShareTransferPages.Encode(new(0, png)) : new ShaperArgs();

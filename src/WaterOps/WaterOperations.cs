@@ -299,7 +299,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     {
         double added = 0, removed = 0;
         int calls = 0;
-        long work = await WaterSpans.Over(ctx, plan.Spans, plan.Work), worked = 0;
+        long work = await WaterSpans.Over(ctx, plan.Spans, () => plan.Work()), worked = 0;
         var touched = new HashSet<(int X, int Z)>(columns); // its memory now: if it runs out, nothing is changed yet
         foreach (var (box, tickAfter) in plan.Steps())
         {
@@ -330,7 +330,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         int calls = 0;
         // Review fix: the slabs are cut as the drain reaches them (a huge area never holds columns × slabs boxes at once),
         // and the work for the progress is counted without cutting them.
-        long work = await ctx.OffTick("shaper.water.work", _ => plan.Work()), worked = 0;
+        long work = await ctx.OffTick("shaper.water.work", cancel => plan.Work(cancel)), worked = 0;
         var touched = new HashSet<(int X, int Z)>(plan.WetColumns); // its memory now: if it runs out, nothing is changed yet
         int Shown() => work == 0 ? 0 : (int)Math.Min(columns, columns * worked / work);
         foreach (var (box, tickAfter) in plan.Steps())
@@ -531,11 +531,11 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
     {
         long open = 0;
         bool cuboid = s.CellCount == SafeCells.Count(box);
-        int i = 0;
+        int i = 0, passed = 0;
         for (int z = box.Z; z < box.Z + box.SizeZ; z++)
         for (int y = box.Y; y < box.Y + box.SizeY; y++)
         {
-            cancel.ThrowIfCancellationRequested();
+            Core.LongWork.Row(ref passed, box.SizeX, cancel, cuboid ? Core.LongWork.Cells : Core.LongWork.SlowCells);
             for (int x = box.X; x < box.X + box.SizeX; x++, i++)
                 if (voxels[i].IsAir && !voxels[i].IsBuilding && (cuboid || s.Contains(new CellPos(x, y, z)))) open++;
         }
@@ -666,8 +666,8 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
             var volume = asked ?? KernelOperation.Volume(box, voxels);
             var f = FloodFill.Run(volume, start.ToCore(), target.Radius, depth, new SinglePattern(CoreCell.Of(1)), max, cancel);
             cancel.ThrowIfCancellationRequested();
-            bool more = depth < target.Depth && f.Changes.Exists(c => c.Position.Y == start.Y - depth);
-            return (f, f.StartBlocked || f.TooMany || more ? [] : WaterSpans.OfCells(f.Changes.Select(c => c.Position.ToKiln())), more);
+            bool more = depth < target.Depth && FloodFill.Reached(f, start.Y - depth, cancel);
+            return (f, f.StartBlocked || f.TooMany || more ? [] : WaterSpans.OfCells(f.Changes.Select(c => c.Position.ToKiln()), cancel), more);
         });
         if (deeper) return (null, null, true);
         if (flood.StartBlocked)

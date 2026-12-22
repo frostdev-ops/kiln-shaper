@@ -34,6 +34,7 @@ public sealed class SchematicLibrary
             if (Directory.Exists(DirectoryPath))
                 foreach (var path in Directory.EnumerateFiles(DirectoryPath).Order(StringComparer.Ordinal))
                 {
+                    LongWork.Step();
                     if (!System.IO.Path.GetExtension(path).Equals(".kschem", StringComparison.OrdinalIgnoreCase)) continue;
                     try
                     {

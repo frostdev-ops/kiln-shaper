@@ -209,7 +209,7 @@ internal static class SitePasteRunner
         if (!evaluated.Ok)
             return RefusalFromConflict(ctx, evaluated.AllConflicts[0], authDiagnostics);
 
-        if (confirmed is not null && await ctx.OffTick("shaper.site.compare", _ => Fingerprint(evaluated.Plan)) != confirmed.Fingerprint)
+        if (confirmed is not null && await ctx.OffTick("shaper.site.compare", cancel => Fingerprint(evaluated.Plan, cancel)) != confirmed.Fingerprint)
             return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(ctx.Language, "site.errors.preview_stale"));
 
         if (evaluated.Plan.Writes.Count == 0 && evaluated.Plan.Props.Count == 0)
@@ -228,8 +228,12 @@ internal static class SitePasteRunner
         {
             await ctx.OffTick("shaper.site.top", _ =>
             {
+                int passed = 0;
                 foreach (var write in evaluated.Plan.Writes)
-                foreach (var top in tops) top.Add(write.Cell, Amounts(write));
+                {
+                    Core.LongWork.Row(ref passed, 1); // no token: the history gets all of it
+                    foreach (var top in tops) top.Add(write.Cell, Amounts(write));
+                }
                 return true;
             });
             applied = await siteWorld.ApplySiteAsync(evaluated, ctx.Cancel);
@@ -381,11 +385,12 @@ internal static class SitePasteRunner
                 break;
             }
         }
-        var made = await ctx.OffTick("shaper.site.prepare", _ =>
+        var made = await ctx.OffTick("shaper.site.prepare", cancel =>
         {
-            var (site, included) = ResolveEffectiveSite(args, clipboard, includeTerrain);
+            using var stops = Core.Ops.ComputeCancel.Open(cancel);
+            var (site, included) = ResolveEffectiveSite(args, clipboard, includeTerrain, cancel);
             return new Prepared(key, site, included, site.Clearance.ToArray(), site.Supports.ToArray(),
-                BuildKilnSchematic(clipboard, cellSize, includeProps), BuildPropBounds(clipboard, cellSize, includeProps, rooms)) { Unmeasured = unmeasured };
+                BuildKilnSchematic(clipboard, cellSize, includeProps, cancel), BuildPropBounds(clipboard, cellSize, includeProps, rooms, cancel)) { Unmeasured = unmeasured };
         });
         // Without every object's room (the game's data may still be loading) it is asked again next time.
         if (unmeasured is null) PreparedSites.AddOrUpdate(clipboard, made);
@@ -409,8 +414,15 @@ internal static class SitePasteRunner
         catch (Exception e) when (e is TimeoutException or BuildException or ArgumentException) { return default; }
         if (cells.LongLength != reach.Count) return default;
         // The world's height isn't in the grid; cells above it can't be read, which ended this above.
-        var plan = await ctx.OffTick("shaper.site.plan", _ => SchematicSitePlan.Create(schematic, at, options, grid, int.MaxValue,
-            p => reach.Contains(p) ? cells[reach.Index(p.X - reach.X, p.Y - reach.Y, p.Z - reach.Z)] : null));
+        var plan = await ctx.OffTick("shaper.site.plan", cancel =>
+        {
+            int passed = 0;
+            return SchematicSitePlan.Create(schematic, at, options, grid, int.MaxValue, p =>
+            {
+                Core.LongWork.Row(ref passed, 1, cancel);
+                return reach.Contains(p) ? cells[reach.Index(p.X - reach.X, p.Y - reach.Y, p.Z - reach.Z)] : null;
+            });
+        });
         ctx.Cancel.ThrowIfCancellationRequested();
         if (!plan.Ok) return plan.Conflicts.Any(c => c.Code is "Unloaded" or "Grid") ? default : (new(plan, [], ServerBound: false), null);
         if (options.Authorize?.Invoke(plan) is { } denied) return (new(plan, [new("Denied", denied)], ServerBound: false), null);
@@ -512,12 +524,17 @@ internal static class SitePasteRunner
         var reached = await ctx.OffTick("shaper.site.objects", cancel =>
         {
             var planned = new HashSet<CellPos>(plan.Cells.Count);
-            foreach (var c in plan.Cells) if (c.Before.HasValue) planned.Add(c.Cell);
+            int passed = 0;
+            foreach (var c in plan.Cells)
+            {
+                Core.LongWork.Row(ref passed, 1, cancel);
+                if (c.Before.HasValue) planned.Add(c.Cell);
+            }
             var found = new List<int>();
             for (int i = 0; i < bodies.Count; i++)
             {
-                cancel.ThrowIfCancellationRequested();
-                if (Reaches(plan, planned, bodies[i].Body, origin, size)) found.Add(i);
+                Core.LongWork.Step(cancel);
+                if (Reaches(plan, planned, bodies[i].Body, origin, size, cancel)) found.Add(i);
             }
             return found;
         });
@@ -525,7 +542,8 @@ internal static class SitePasteRunner
     }
 
     // Whether a body touches a planned cell or a planned object (touching faces count, as in Kiln.Build's own check).
-    private static bool Reaches(SchematicSitePlan plan, HashSet<CellPos> planned, WorldAabb body, WorldPosition origin, double size)
+    private static bool Reaches(SchematicSitePlan plan, HashSet<CellPos> planned, WorldAabb body, WorldPosition origin, double size,
+        CancellationToken cancel)
     {
         static (double Lo, double Hi) Span(double min, double max, double origin, double size, int low, int count) =>
             (Math.Max(low, Math.Floor((min - origin) / size) - 1), Math.Min((double)low + count - 1, Math.Floor((max - origin) / size) + 1));
@@ -538,16 +556,24 @@ internal static class SitePasteRunner
         var z = Span(body.Min.Z, body.Max.Z, origin.Z, size, area.Z, area.SizeZ);
         if (x.Lo <= x.Hi && y.Lo <= y.Hi && z.Lo <= z.Hi)
         {
+            int passed = 0;
             if ((x.Hi - x.Lo + 1) * (y.Hi - y.Lo + 1) * (z.Hi - z.Lo + 1) > planned.Count)
             {
-                foreach (var c in planned) if (Touches(c)) return true;
+                foreach (var c in planned)
+                {
+                    Core.LongWork.Row(ref passed, 1, cancel);
+                    if (Touches(c)) return true;
+                }
             }
             else
             {
                 for (int cz = (int)z.Lo; cz <= (int)z.Hi; cz++)
                 for (int cy = (int)y.Lo; cy <= (int)y.Hi; cy++)
-                for (int cx = (int)x.Lo; cx <= (int)x.Hi; cx++)
-                    if (planned.Contains(new(cx, cy, cz)) && Touches(new(cx, cy, cz))) return true;
+                {
+                    Core.LongWork.Row(ref passed, (int)(x.Hi - x.Lo) + 1, cancel);
+                    for (int cx = (int)x.Lo; cx <= (int)x.Hi; cx++)
+                        if (planned.Contains(new(cx, cy, cz)) && Touches(new(cx, cy, cz))) return true;
+                }
             }
         }
         foreach (var p in plan.Props) if (body.Intersects(p.Bounds)) return true;
@@ -556,8 +582,9 @@ internal static class SitePasteRunner
 
     /// <summary>What a plan found and would do, in one word: the plan made when applying must match its preview. (Kiln's own
     /// <see cref="SchematicSitePlan.Id"/> also covers the world's height, which only Kiln.Build knows.) Any thread.</summary>
-    internal static string Fingerprint(SchematicSitePlan plan)
+    internal static string Fingerprint(SchematicSitePlan plan, CancellationToken cancel = default)
     {
+        int passed = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var bytes = new MemoryStream();
         using var w = new BinaryWriter(bytes);
@@ -565,6 +592,7 @@ internal static class SitePasteRunner
         void Point(WorldPosition p) { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); }
         void Flush(bool always = false)
         {
+            Core.LongWork.Row(ref passed, 1, cancel);
             if (!always && bytes.Length < 1 << 16) return;
             hash.AppendData(bytes.GetBuffer(), 0, (int)bytes.Length);
             bytes.SetLength(0);
@@ -572,7 +600,11 @@ internal static class SitePasteRunner
         Cell(plan.Box.Min); w.Write(plan.Actor.Value); w.Write(plan.Cells.Count);
         foreach (var c in plan.Cells)
         {
-            if (c.Before is not { } before) continue;
+            if (c.Before is not { } before)
+            {
+                Core.LongWork.Row(ref passed, 1, cancel);
+                continue;
+            }
             Cell(c.Cell); w.Write((byte)c.Kind); w.Write(before.Raw); w.Write(c.After?.Raw ?? 0);
             Flush();
         }
@@ -589,20 +621,27 @@ internal static class SitePasteRunner
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    internal static (ClipboardSite Site, bool[] Included) ResolveEffectiveSite(ShaperArgs args, CellClipboard clipboard, bool includeTerrain)
+    internal static (ClipboardSite Site, bool[] Included) ResolveEffectiveSite(ShaperArgs args, CellClipboard clipboard, bool includeTerrain,
+        CancellationToken cancel = default)
     {
         var cells = clipboard.Cells;
         var baseInc = clipboard.Included;
         var inc = new bool[baseInc.Length];
         for (int i = 0; i < inc.Length; i++)
+        {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
             inc[i] = baseInc[i] && (includeTerrain || cells[i].Class != CoreMaterialClass.Terrain);
+        }
 
         CellClipboard evalClip = clipboard;
         if (!includeTerrain)
         {
             var filteredCells = new KilnShaper.Core.Cell[cells.Length];
             for (int i = 0; i < cells.Length; i++)
+            {
+                if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
                 filteredCells[i] = inc[i] ? cells[i] : KilnShaper.Core.Cell.Air;
+            }
             evalClip = new CellClipboard(clipboard.Bounds.SizeX, clipboard.Bounds.SizeY, clipboard.Bounds.SizeZ, filteredCells, included: inc);
         }
 
@@ -619,7 +658,7 @@ internal static class SitePasteRunner
             var supportPreset = SiteArgs.ParseSupportPreset(args.Get(SiteArgs.Support), SiteSupportPreset.FloorPerimeter);
             bool hasSupports = supportPreset != SiteSupportPreset.None;
             int drop = SiteArgs.ParseDrop(args.Get(SiteArgs.Drop), hasSupports ? SiteArgs.DefaultDrop : 0);
-            byte fallbackMat = hasSupports ? SiteArgs.InferSupportMaterial(evalClip) : (byte)0;
+            byte fallbackMat = hasSupports ? SiteArgs.InferSupportMaterial(evalClip, cancel) : (byte)0;
             byte mat = SiteArgs.ParseSupportMaterial(args.Get(SiteArgs.Material), fallbackMat);
             bool replaceBuildings = ClipboardArgs.Bool(args, SiteArgs.ReplaceBuildings, false);
 
@@ -637,6 +676,7 @@ internal static class SitePasteRunner
                 bool trimmed = false;
                 for (int i = 0; i < inc.Length; i++)
                 {
+                    if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
                     if (!inc[i] && (clear[i] || supp[i]))
                     {
                         clear[i] = false;
@@ -657,7 +697,7 @@ internal static class SitePasteRunner
                 byte mat = hasExplicitMat
                     ? SiteArgs.ParseSupportMaterial(args.Get(SiteArgs.Material), site.SupportMaterial)
                     : turningSupportsOff ? site.SupportMaterial
-                    : site.SupportMaterial != 0 ? site.SupportMaterial : SiteArgs.InferSupportMaterial(evalClip);
+                    : site.SupportMaterial != 0 ? site.SupportMaterial : SiteArgs.InferSupportMaterial(evalClip, cancel);
                 int drop = hasExplicitDrop
                     ? SiteArgs.ParseDrop(args.Get(SiteArgs.Drop), site.MaxDepth)
                     : turningSupportsOff ? site.MaxDepth
@@ -683,13 +723,16 @@ internal static class SitePasteRunner
         return (site, inc);
     }
 
-    private static Schematic BuildKilnSchematic(CellClipboard clipboard, double cellSize, bool includeProps)
+    private static Schematic BuildKilnSchematic(CellClipboard clipboard, double cellSize, bool includeProps, CancellationToken cancel)
     {
         var bounds = clipboard.Bounds;
         var srcCells = clipboard.Cells;
         var voxels = new Voxel[srcCells.Length];
         for (int i = 0; i < voxels.Length; i++)
+        {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
             voxels[i] = srcCells[i].IsAir ? Voxel.Air : new Voxel(srcCells[i].Raw);
+        }
 
         SchematicProp[] props = [];
         if (includeProps && clipboard.Props.Length > 0)
@@ -698,6 +741,7 @@ internal static class SitePasteRunner
             props = new SchematicProp[srcProps.Length];
             for (int i = 0; i < srcProps.Length; i++)
             {
+                if (i % Core.LongWork.SlowCells == 0) Core.LongWork.Step(cancel);
                 var p = srcProps[i];
                 // Always uint.MaxValue so copied props never refund items on dismantle.
                 props[i] = new SchematicProp(p.Template, "", p.Position * (float)cellSize, ClipboardProps.Rotation(p), uint.MaxValue);
@@ -709,7 +753,7 @@ internal static class SitePasteRunner
     /// <summary>Each object's room in metres from the clipboard's low corner: its measured body, else its template's room
     /// (<paramref name="rooms"/>) turned with it; null when one isn't known.</summary>
     private static WorldAabb[]? BuildPropBounds(CellClipboard clipboard, double cellSize, bool includeProps,
-        IReadOnlyDictionary<Guid, (Vector3 Min, Vector3 Max)> rooms)
+        IReadOnlyDictionary<Guid, (Vector3 Min, Vector3 Max)> rooms, CancellationToken cancel)
     {
         if (!includeProps || clipboard.Props.Length == 0) return null;
         var stored = clipboard.PropBounds is { } bodies && bodies.Count == clipboard.Props.Length ? bodies : null;
@@ -717,6 +761,7 @@ internal static class SitePasteRunner
         var result = new WorldAabb[clipboard.Props.Length];
         for (int i = 0; i < result.Length; i++)
         {
+            if (i % Core.LongWork.SlowCells == 0) Core.LongWork.Step(cancel);
             var p = clipboard.Props[i];
             var origin = p.Position * (float)cellSize;
             SitePropBounds b;
@@ -954,7 +999,7 @@ internal static class SitePasteRunner
                 data: data);
         }
 
-        string token = Guid.NewGuid().ToString("N"), fingerprint = await ctx.OffTick("shaper.site.compare", _ => Fingerprint(plan));
+        string token = Guid.NewGuid().ToString("N"), fingerprint = await ctx.OffTick("shaper.site.compare", cancel => Fingerprint(plan, cancel));
         ctx.Cancel.ThrowIfCancellationRequested(); // replaced meanwhile: the plan kept is the newer preview's
         ctx.State.Extra[SavedKey] = new SavedSitePreview(
             token,
@@ -996,14 +1041,23 @@ internal static class SitePasteRunner
             var byKind = new Dictionary<PreviewKind, Dictionary<CellPos, (byte Material, BuildBlockKind Kind)>>();
             void Put(PreviewKind k, CellPos c, Voxel v)
             {
-                if (!byKind.TryGetValue(k, out var map)) byKind[k] = map = [];
+                // Its full size at once: a map that grows moves everything it holds in one go.
+                if (!byKind.TryGetValue(k, out var map))
+                    byKind[k] = map = new(k switch
+                    {
+                        PreviewKind.Added => plan.StructuralWrites,
+                        PreviewKind.Removed => plan.ClearanceWrites,
+                        PreviewKind.Repainted => plan.SupportWrites,
+                        _ => 0,
+                    });
                 byte mat = v.Material == 0 ? (byte)128 : v.Material;
                 map[c] = (mat, mat >= 128 ? BuildBlockKind.Building : BuildBlockKind.Terrain);
             }
 
+            int passed = 0;
             foreach (var w in plan.Writes)
             {
-                cancel.ThrowIfCancellationRequested();
+                Core.LongWork.Row(ref passed, 1, cancel);
                 switch (w.Kind)
                 {
                     case SiteCellKind.Structure: Put(PreviewKind.Added, w.Cell, w.After!.Value); break;
@@ -1012,9 +1066,13 @@ internal static class SitePasteRunner
                 }
             }
             foreach (var c in conflicts)
+            {
+                Core.LongWork.Row(ref passed, 1, cancel);
                 if (c.Cell is { } cc) Put(PreviewKind.Touched, cc, Voxel.Of(128));
+            }
             foreach (var u in unsupportedCols)
             {
+                Core.LongWork.Row(ref passed, 1, cancel);
                 Put(PreviewKind.Touched, u.Floor, Voxel.Of(128));
                 Put(PreviewKind.Touched, u.End, Voxel.Of(128));
             }
@@ -1026,9 +1084,16 @@ internal static class SitePasteRunner
             foreach (var (kind, map) in byKind)
             {
                 var list = new List<BuildSurfaceFace>();
-                foreach (var (cell, (mat, bkind)) in map.OrderBy(e => e.Key.Z).ThenBy(e => e.Key.Y).ThenBy(e => e.Key.X))
+                var cells = new List<(CellPos Cell, byte Material, BuildBlockKind Kind)>(map.Count);
+                foreach (var (cell, (mat, bkind)) in map)
                 {
-                    cancel.ThrowIfCancellationRequested();
+                    Core.LongWork.Row(ref passed, 1, cancel);
+                    cells.Add((cell, mat, bkind));
+                }
+                Core.LongWork.Sort(cells, (a, b) => (a.Cell.Z, a.Cell.Y, a.Cell.X).CompareTo((b.Cell.Z, b.Cell.Y, b.Cell.X)), cancel);
+                foreach (var (cell, mat, bkind) in cells)
+                {
+                    Core.LongWork.Row(ref passed, 1, cancel, Core.LongWork.SlowCells);
                     for (int d = 0; d < 6; d++)
                     {
                         var nb = new CellPos(cell.X + dirs[d].X, cell.Y + dirs[d].Y, cell.Z + dirs[d].Z);
@@ -1041,7 +1106,7 @@ internal static class SitePasteRunner
 
             var thinned = ProposedSurface.Thin(rawFaces, budget);
             return (ProposedSurface.Build(thinned, reqId, cellSize, origin, touched: false),
-                EncodeOverlayMarkers(plan, conflicts, unsupportedCols, riskCells));
+                EncodeOverlayMarkers(plan, conflicts, unsupportedCols, riskCells, cancel));
         });
 
         return (ProposedSurface.Send(ctx, batch), markers);
@@ -1051,7 +1116,8 @@ internal static class SitePasteRunner
         SchematicSitePlan plan,
         IReadOnlyList<SiteConflict> conflicts,
         IReadOnlyList<SiteColumn> unsupportedCols,
-        IReadOnlyList<CellPos> riskCells)
+        IReadOnlyList<CellPos> riskCells,
+        CancellationToken cancel)
     {
         var sb = new StringBuilder();
         int count = 0;
@@ -1066,19 +1132,30 @@ internal static class SitePasteRunner
             return true;
         }
 
+        // The first of a kind; an empty one when there is none.
+        SiteCell First(IReadOnlyList<SiteCell> cells, SiteCellKind kind)
+        {
+            for (int i = 0; i < cells.Count; i++)
+            {
+                if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
+                if (cells[i].Kind == kind) return cells[i];
+            }
+            return default;
+        }
+
         // Precompute representative clearance & addition anchors so they are never starved by blocked/support lists.
         string? clearMarker = null;
-        var clearWrite = plan.Writes.FirstOrDefault(w => w.Kind == SiteCellKind.Clearance);
+        var clearWrite = First(plan.Writes, SiteCellKind.Clearance);
         if (clearWrite.Changes)
             clearMarker = $"C:{clearWrite.Cell.X},{clearWrite.Cell.Y},{clearWrite.Cell.Z}";
         else
         {
-            var clearCell = plan.Cells.FirstOrDefault(c => c.Kind == SiteCellKind.Clearance);
+            var clearCell = First(plan.Cells, SiteCellKind.Clearance);
             if (clearCell.Kind == SiteCellKind.Clearance)
                 clearMarker = $"C:{clearCell.Cell.X},{clearCell.Cell.Y},{clearCell.Cell.Z}";
         }
         string? addMarker = null;
-        var addWrite = plan.Writes.FirstOrDefault(w => w.Kind == SiteCellKind.Structure);
+        var addWrite = First(plan.Writes, SiteCellKind.Structure);
         if (addWrite.Changes)
             addMarker = $"A:{addWrite.Cell.X},{addWrite.Cell.Y},{addWrite.Cell.Z}";
         int anchorSlots = (clearMarker is not null ? 1 : 0) + (addMarker is not null ? 1 : 0);
@@ -1097,9 +1174,19 @@ internal static class SitePasteRunner
         if (addMarker is not null) TryAppend(addMarker);
 
         // Priority 3: supported columns only (never unsupported cliff columns), deepest first
-        foreach (var col in plan.Columns.Where(c => c.Supported && c.Depth > 0).OrderByDescending(c => c.Depth))
+        var supported = new List<(int Index, int Depth)>();
+        for (int i = 0; i < plan.Columns.Count; i++)
+        {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
+            if (plan.Columns[i] is { Supported: true, Depth: > 0 and var depth }) supported.Add((i, depth));
+        }
+        Core.LongWork.Sort(supported, (a, b) => a.Depth != b.Depth ? b.Depth.CompareTo(a.Depth) : a.Index.CompareTo(b.Index), cancel);
+        foreach (var (index, _) in supported)
+        {
+            var col = plan.Columns[index];
             if (!TryAppend($"S:{col.Floor.X},{col.Floor.Y},{col.Floor.Z},{col.End.Y},{col.Depth}"))
                 break;
+        }
 
         return sb.ToString();
     }

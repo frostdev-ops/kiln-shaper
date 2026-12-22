@@ -183,8 +183,8 @@ public sealed class FillHoleOperation : ShaperOperation
             var f = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, depth, s.Pattern, max, cancel);
             cancel.ThrowIfCancellationRequested();
             // The hole goes on below when the fill reached the lowest level it was shown and was asked to go further.
-            bool more = depth < s.Depth && f.Changes.Exists(c => c.Position.Y == s.Start.Y - depth);
-            return (f, f.StartBlocked || f.TooMany || more ? KernelPlan.Empty : KernelPlan.From(f.Changes, box, pooled: true), more);
+            bool more = depth < s.Depth && FloodFill.Reached(f, s.Start.Y - depth, cancel);
+            return (f, f.StartBlocked || f.TooMany || more ? KernelPlan.Empty : KernelPlan.From(f.Changes, box, pooled: true, cancel), more);
         });
         if (deeper) return new(null, null, true, box.Count);
         if (flood.StartBlocked)

@@ -32,11 +32,11 @@ internal sealed class ChangedCells : ISelection
         var b = plan.Box;
         var cells = new ChangedCells(bounds, b, plan.Count);
         var entries = plan.Entries;
-        int i = 0;
+        int i = 0, passed = 0;
         for (int z = 0; z < b.SizeZ; z++)
         {
             cancel.ThrowIfCancellationRequested();
-            for (int y = 0; y < b.SizeY; y++)
+            for (int y = 0; y < b.SizeY; y++, Core.LongWork.Row(ref passed, b.SizeX, cancel))
             for (int x = 0, column = z * b.SizeX; x < b.SizeX; x++, column++, i++)
             {
                 if (entries[i] == 0) continue;

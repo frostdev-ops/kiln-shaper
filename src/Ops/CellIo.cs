@@ -188,7 +188,7 @@ public static class CellIo
         long sx = b.SizeX, sxy = (long)b.SizeX * b.SizeY;
         int cx0 = FloorDiv(b.X, edge), cx1 = FloorDiv(b.X + b.SizeX - 1, edge), cy0 = FloorDiv(b.Y, edge), cy1 = FloorDiv(b.Y + b.SizeY - 1, edge),
             cz0 = FloorDiv(b.Z, edge), cz1 = FloorDiv(b.Z + b.SizeZ - 1, edge);
-        int most = edge * edge * edge;
+        int most = edge * edge * edge, passed = 0;
         var after = ArrayPool<Voxel>.Shared.Rent(most);
         var expected = ArrayPool<Voxel>.Shared.Rent(most);
         var mask = ArrayPool<bool>.Shared.Rent(most);
@@ -210,6 +210,7 @@ public static class CellIo
                     for (int z = z0; z < z1; z++)
                     for (int y = y0; y < y1; y++)
                     {
+                        Core.LongWork.Row(ref passed, x1 - x0, cancel);
                         long row = z * sxy + y * sx;
                         for (int x = x0; x < x1; x++)
                         {
@@ -231,6 +232,7 @@ public static class CellIo
                     for (int z = minZ; z <= maxZ; z++)
                     for (int y = minY; y <= maxY; y++)
                     {
+                        Core.LongWork.Row(ref passed, box.SizeX, cancel);
                         long row = z * sxy + y * sx;
                         for (int x = minX; x <= maxX; x++, i++)
                         {

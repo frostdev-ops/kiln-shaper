@@ -82,7 +82,7 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
                     if (action == "file") transfer.AddFile(page.Offset, page.Bytes);
                     else if (transfer.AppendHeader(page.Offset, page.Bytes))
                     {
-                        await context.OffTick("shaper.share.check", _ => { transfer.CheckHeader(); return true; });
+                        await context.OffTick("shaper.share.check", cancel => { transfer.CheckHeader(cancel); return true; });
                         StillRunning(); transfer.AcceptHeader();
                     }
                 }
@@ -91,7 +91,7 @@ public sealed class ShareTransferOperation(ShaperServices services) : ShaperOper
                     string name = args.GetString("name");
                     if (!MemorySchematicInbox.ValidName(name)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.short_name"), "Choose a shorter blueprint name without control characters.");
                     if (!transfer.TryFinish()) return OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(context.Language, "share.pull.checking"));
-                    byte[] bytes = await context.OffTick("shaper.share.check", _ => transfer.Finish());
+                    byte[] bytes = await context.OffTick("shaper.share.check", cancel => transfer.Finish(cancel));
                     StillRunning();
                     bool replaced = services.Schematics.TryGet(context.Caller.Player, name, out _);
                     if (!services.Schematics.Accept(context.Caller.Player, name, bytes)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.cannot_keep"), "The server cannot keep this blueprint. Try a smaller one.");

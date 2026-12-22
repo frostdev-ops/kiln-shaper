@@ -27,10 +27,11 @@ internal sealed class ShapeArea(CellBox bounds, Func<CellPos, bool> holds, long 
     public long Count(CancellationToken cancel)
     {
         long n = 0;
+        int passed = 0;
         for (int y = bounds.Y; y < bounds.Y + bounds.SizeY; y++)
         {
             cancel.ThrowIfCancellationRequested();
-            for (int z = bounds.Z; z < bounds.Z + bounds.SizeZ; z++)
+            for (int z = bounds.Z; z < bounds.Z + bounds.SizeZ; z++, Core.LongWork.Row(ref passed, bounds.SizeX, cancel, Core.LongWork.SlowCells))
             for (int x = bounds.X; x < bounds.X + bounds.SizeX; x++)
                 if (holds(new(x, y, z))) n++;
         }

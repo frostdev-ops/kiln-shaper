@@ -84,10 +84,14 @@ public sealed class NearGround
 
     private void Each(Func<int, int, (int First, int Last)> column)
     {
-        for (int z = 0, i = 0; z < box.SizeZ; z++)
+        for (int z = 0, i = 0, passed = 0; z < box.SizeZ; z++)
         {
             ComputeCancel.Check();
-            for (int x = 0; x < box.SizeX; x++, i++) (first[i], last[i]) = column(box.X + x, box.Z + z);
+            for (int x = 0; x < box.SizeX; x++, i++)
+            {
+                ComputeCancel.Row(ref passed, box.SizeY);
+                (first[i], last[i]) = column(box.X + x, box.Z + z);
+            }
         }
     }
 

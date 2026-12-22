@@ -12,7 +12,8 @@
     <!-- ScreenPicturesTests hands Kiln.Ui the native tables of the offline drawing library -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
-    <NoWarn>$(NoWarn);KILNX033</NoWarn>
+    <!-- xUnit1051 asks every call that could take a cancel token to be given one: these calls end on their own -->
+    <NoWarn>$(NoWarn);KILNX033;xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Kiln.TestKit" Version="0.2.0-dev.33.7" />

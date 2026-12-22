@@ -12,6 +12,7 @@ public static class SharePng
         if (png.Length is < 45 or > 524288 || !png.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) Bad();
         int at = 8, width = 0, height = 0, channels = 0; bool ended = false, hadData = false, afterData = false;
         using var compressed = new MemoryStream();
+        int passed = 0;
         while (at < png.Length)
         {
             if (png.Length - at < 12) Bad();
@@ -21,6 +22,7 @@ public static class SharePng
             uint crc = 0xffffffff;
             foreach (byte b in png.AsSpan(at + 4, size + 4))
             {
+                Core.LongWork.Row(ref passed, 1);
                 crc ^= b;
                 for (int i = 0; i < 8; i++) crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0u : 0xedb88320u);
             }

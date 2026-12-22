@@ -34,7 +34,7 @@ internal static class KernelSlabs
                 using var stops = ComputeCancel.Open(cancel);
                 var proposed = call.Run(volume, core);
                 cancel.ThrowIfCancellationRequested();
-                return KernelPlan.From(proposed, bounds, pooled: true);
+                return KernelPlan.From(proposed, bounds, pooled: true, cancel);
             });
         var run = new Run(call, core, bounds, volumeOf, slabs);
         // Split the selection's depth in two; the slabs reach to the read box's edges, so together they cover all of it.
@@ -81,10 +81,10 @@ internal static class KernelSlabs
             if (Interlocked.Decrement(ref left) != 0) return null;
             // The last slab joins. A kernel that made no per-cell pass ran whole in each slab: one slab's output is it. One
             // that made several can't be joined in order: it runs whole here.
-            if (Array.TrueForAll(passes, n => n == 1)) return KernelPlan.From(parts, bounds, pooled: true);
+            if (Array.TrueForAll(passes, n => n == 1)) return KernelPlan.From(parts, bounds, pooled: true, cancel);
             var whole = Array.TrueForAll(passes, n => n == 0) ? parts[0] : call.Run(v, core);
             cancel.ThrowIfCancellationRequested();
-            return KernelPlan.From(whole, bounds, pooled: true);
+            return KernelPlan.From(whole, bounds, pooled: true, cancel);
         }
     }
 }

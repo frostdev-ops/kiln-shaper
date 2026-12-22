@@ -1,3 +1,4 @@
+using KilnShaper.Core.Ops;
 using KilnShaper.Core.Texts;
 
 namespace KilnShaper.Core.Clipboard;
@@ -152,6 +153,7 @@ public sealed class ClipboardSite
         int clearCount = 0, supportCount = 0;
         for (int i = 0; i < count; i++)
         {
+            if (i % LongWork.Cells == 0) ComputeCancel.Step();
             if (clearCopy[i]) clearCount++;
             if (supportCopy[i]) supportCount++;
         }
@@ -190,8 +192,9 @@ public sealed class ClipboardSite
         var b = Bounds;
         var cells = clipboard.Cells;
         var included = clipboard.Included;
+        int passed = 0;
         for (int z = 0, i = 0; z < b.SizeZ; z++)
-        for (int y = 0; y < b.SizeY; y++)
+        for (int y = 0; y < b.SizeY; y++, ComputeCancel.Row(ref passed, b.SizeX))
         for (int x = 0; x < b.SizeX; x++, i++)
         {
             if (clearance[i] && (!included[i] || !cells[i].IsAir))
@@ -241,8 +244,9 @@ public sealed class ClipboardSite
         // Precompute roof cover per (x, z): highest solid y in column.
         var topSolidY = new int[sx * sz];
         Array.Fill(topSolidY, -1);
+        int passed = 0;
         for (int z = 0; z < sz; z++)
-        for (int x = 0; x < sx; x++)
+        for (int x = 0; x < sx; x++, ComputeCancel.Row(ref passed, sy))
         {
             for (int y = sy - 1; y >= 0; y--)
             {
@@ -277,7 +281,7 @@ public sealed class ClipboardSite
             }
 
             for (int z = 0, i = 0; z < sz; z++)
-            for (int y = 0; y < sy; y++)
+            for (int y = 0; y < sy; y++, ComputeCancel.Row(ref passed, sx))
             for (int x = 0; x < sx; x++, i++)
             {
                 if (!clipboard.Included[i] || !clipboard.Cells[i].IsAir) continue;
@@ -300,19 +304,19 @@ public sealed class ClipboardSite
         }
 
         for (int z = 0; z < sz; z++)
-        for (int y = 0; y < sy; y++)
+        for (int y = 0; y < sy; y++, ComputeCancel.Row(ref passed, 2))
         {
             Seed(0, y, z);
             if (sx > 1) Seed(sx - 1, y, z);
         }
         for (int z = 0; z < sz; z++)
-        for (int x = 0; x < sx; x++)
+        for (int x = 0; x < sx; x++, ComputeCancel.Row(ref passed, 2))
         {
             if (topSolidY[z * sx + x] <= 0) Seed(x, 0, z);
             if (sy > 1) Seed(x, sy - 1, z);
         }
         for (int y = 0; y < sy; y++)
-        for (int x = 0; x < sx; x++)
+        for (int x = 0; x < sx; x++, ComputeCancel.Row(ref passed, 2))
         {
             Seed(x, y, 0);
             if (sz > 1) Seed(x, y, sz - 1);
@@ -321,6 +325,7 @@ public sealed class ClipboardSite
         int strideY = sx, strideZ = sx * sy;
         while (queue.Count > 0)
         {
+            ComputeCancel.Row(ref passed, 6);
             int idx = queue.Dequeue();
             int z = idx / strideZ;
             int rem = idx - z * strideZ;
@@ -344,6 +349,7 @@ public sealed class ClipboardSite
 
         for (int i = 0; i < count; i++)
         {
+            if (i % LongWork.Cells == 0) ComputeCancel.Step();
             if (clipboard.Included[i] && clipboard.Cells[i].IsAir && (!exterior[i] || doorway[i]))
                 result[i] = true;
         }
@@ -366,7 +372,8 @@ public sealed class ClipboardSite
             return clipboard.Included[i] && IsBearing(clipboard.Cells[i]);
         }
 
-        for (int z = 0; z < b.SizeZ; z++)
+        int passed = 0;
+        for (int z = 0; z < b.SizeZ; z++, ComputeCancel.Row(ref passed, b.SizeX))
         for (int x = 0; x < b.SizeX; x++)
         {
             if (!FloorBearing(x, z)) continue;
@@ -488,8 +495,9 @@ public sealed class ClipboardSite
         var nextBounds = new CellBox(0, 0, 0, Bounds.SizeZ, Bounds.SizeY, Bounds.SizeX);
         var nextClear = new bool[clearance.Length];
         var nextSupport = new bool[supports.Length];
+        int passed = 0;
         for (int z = 0; z < Bounds.SizeZ; z++)
-        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int y = 0; y < Bounds.SizeY; y++, ComputeCancel.Row(ref passed, Bounds.SizeX))
         for (int x = 0; x < Bounds.SizeX; x++)
         {
             int src = Bounds.Index(x, y, z);
@@ -506,8 +514,9 @@ public sealed class ClipboardSite
         var nextClear = new bool[clearance.Length];
         var nextSupport = new bool[supports.Length];
         int supportCount = 0;
+        int passed = 0;
         for (int z = 0; z < Bounds.SizeZ; z++)
-        for (int y = 0; y < Bounds.SizeY; y++)
+        for (int y = 0; y < Bounds.SizeY; y++, ComputeCancel.Row(ref passed, Bounds.SizeX))
         for (int x = 0; x < Bounds.SizeX; x++)
         {
             int src = Bounds.Index(x, y, z);
@@ -532,9 +541,9 @@ public sealed class ClipboardSite
         var nextClear = new bool[count];
         var nextSupport = new bool[count];
         int clearCount = 0, supportCount = 0;
-        int dst = 0;
+        int dst = 0, passed = 0;
         for (int z = 0; z < newBounds.SizeZ; z++)
-        for (int y = 0; y < newBounds.SizeY; y++)
+        for (int y = 0; y < newBounds.SizeY; y++, ComputeCancel.Row(ref passed, newBounds.SizeX))
         for (int x = 0; x < newBounds.SizeX; x++, dst++)
         {
             int src = Bounds.Index(offset.X + x, offset.Y + y, offset.Z + z);

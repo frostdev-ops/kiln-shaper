@@ -66,6 +66,7 @@ public static class PathOperations
         int volMaxSurfaceY = volume.Bounds.End.Y - 2;
         if (volMaxSurfaceY < volMinY) return [];
 
+        int passed = 0;
         for (int lz = 0; lz < sz; lz++)
         {
             ComputeCancel.Check();
@@ -73,6 +74,7 @@ public static class PathOperations
             int row = lz * sx;
             for (int lx = 0; lx < sx; lx++)
             {
+                ComputeCancel.Row(ref passed, 2 * searchRange + 2);
                 int x = clipped.X + lx;
                 if (!map.TrySample(x, z, out double curveY)) continue;
                 int refY = (int)Math.Round(curveY);
@@ -110,6 +112,7 @@ public static class PathOperations
             int row = lz * sx;
             for (int lx = 0; lx < sx; lx++)
             {
+                ComputeCancel.Row(ref passed, depth + StepSealExtra + clearAbove);
                 int gy = ground[row + lx];
                 if (gy == int.MinValue) continue;
                 int x = clipped.X + lx;

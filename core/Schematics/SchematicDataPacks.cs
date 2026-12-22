@@ -72,6 +72,7 @@ public static class SchematicDataPacks
         Span<byte> buffer = stackalloc byte[8192];
         while (remaining > 0)
         {
+            LongWork.Step();
             int got = deflate.Read(buffer[..(int)Math.Min(remaining, buffer.Length)]);
             if (got == 0) throw TextErrors.InvalidData(TextRef.Of("errors.blueprint.fewer_cells"), "The blueprint has fewer cells than its dimensions.");
             remaining -= got;

@@ -157,10 +157,9 @@ public static class EditOperations
         if (box.IsEmpty || offset == 0) return [];
         int columns = checked(box.SizeX * box.SizeZ);
         var tops = new int[columns]; var found = new bool[columns];
-        int layer = int.MinValue;
-        foreach (var p in selection.Cells(box))
+        foreach (var part in LongWork.Parts(box, ComputeCancel.Token, LongWork.SlowCells))
+        foreach (var p in selection.Cells(part))
         {
-            if (p.Z != layer) { layer = p.Z; ComputeCancel.Check(); }
             if (volume[p].Class != MaterialClass.Terrain || near is not null && !near.Holds(p)) continue;
             int i = (p.Z - box.Z) * box.SizeX + p.X - box.X;
             if (!found[i] || p.Y > tops[i]) { found[i] = true; tops[i] = p.Y; }
@@ -169,7 +168,7 @@ public static class EditOperations
         var partial = new int[columns];
         for (int i = 0; i < columns; i++)
         {
-            if (i % box.SizeX == 0) ComputeCancel.Check();
+            if (i % LongWork.SlowCells == 0) ComputeCancel.Step();
             if (!found[i]) continue;
             int x = box.X + i % box.SizeX, z = box.Z + i / box.SizeX, y = tops[i];
             for (; y >= box.Y; y--)
@@ -327,7 +326,8 @@ public static class EditOperations
         // for 37k changes.
         var changes = new List<CellChange>((int)(mayChangeAll && ReferenceEquals(mask, CellMask.All) ? box.Count : Math.Min(box.Count, InitialChangeCapacity)));
         int layer = int.MinValue;
-        foreach (var p in selection.Cells(box))
+        foreach (var part in LongWork.Parts(box, ComputeCancel.Token, LongWork.SlowCells))
+        foreach (var p in selection.Cells(part))
         {
             if (p.Z != layer) { layer = p.Z; ComputeCancel.Check(); }
             var before = volume[p];
@@ -380,6 +380,7 @@ internal sealed class ShellDistance
     private readonly CellBox box;
     private readonly byte[] steps;
     private readonly int thickness;
+    private int swept;
 
     /// <summary>Works out the distances for the cells of <paramref name="cells"/> (inside the selection's bounds).</summary>
     public ShellDistance(Selection selection, CellBox cells, int thickness)
@@ -390,13 +391,11 @@ internal sealed class ShellDistance
         box = cells.IsEmpty ? cells : Grown(cells, thickness).Intersect(Grown(selection.Bounds, 1));
         steps = box.IsEmpty ? [] : new byte[checked((int)box.Count)];
         int i = 0;
-        for (int z = box.Z; z < box.End.Z; z++)
-        {
-            ComputeCancel.Check();
-            for (int y = box.Y; y < box.End.Y; y++)
-            for (int x = box.X; x < box.End.X; x++, i++)
+        foreach (var part in LongWork.Parts(box, ComputeCancel.Token, LongWork.SlowCells))
+            for (int z = part.Z; z < part.End.Z; z++)
+            for (int y = part.Y; y < part.End.Y; y++)
+            for (int x = part.X; x < part.End.X; x++, i++)
                 steps[i] = selection.Contains(new(x, y, z)) ? (byte)(thickness + 1) : (byte)0;
-        }
         for (int row = 0; row < steps.Length; row += box.SizeX) Sweep(row, 1, box.SizeX);
         for (int z = 0; z < box.SizeZ; z++)
         for (int x = 0; x < box.SizeX; x++) Sweep(z * box.SizeX * box.SizeY + x, box.SizeX, box.SizeY);
@@ -408,6 +407,7 @@ internal sealed class ShellDistance
 
     private void Sweep(int first, int stride, int count)
     {
+        ComputeCancel.Row(ref swept, count);
         for (int k = 1, i = first + stride; k < count; k++, i += stride)
             if (steps[i] > steps[i - stride] + 1) steps[i] = (byte)(steps[i - stride] + 1);
         for (int k = count - 2, i = first + stride * k; k >= 0; k--, i -= stride)
@@ -418,8 +418,8 @@ internal sealed class ShellDistance
 }
 
 /// <summary>Lets a kernel be stopped while it runs: while one is open on a thread, every whole-area pass on it looks at the
-/// token once per layer and ends with <see cref="OperationCanceledException"/>. A kernel nobody cancels gives the same result
-/// with or without one. Dispose closes it.</summary>
+/// token at least once per layer and ends with <see cref="OperationCanceledException"/>. A kernel nobody cancels gives the same
+/// result with or without one. Dispose closes it.</summary>
 public sealed class ComputeCancel : IDisposable
 {
     [ThreadStatic] private static ComputeCancel? current;
@@ -435,8 +435,17 @@ public sealed class ComputeCancel : IDisposable
     /// <summary>Opens one on this thread.</summary>
     public static ComputeCancel Open(CancellationToken token) => current = new ComputeCancel(token, current);
 
+    /// <summary>The open one's token; one that never fires when none is open.</summary>
+    internal static CancellationToken Token => current?.token ?? default;
+
     /// <summary>Ends the kernel when its token is canceled.</summary>
     internal static void Check() => current?.token.ThrowIfCancellationRequested();
+
+    /// <summary>A <see cref="LongWork.Step"/> with <see cref="Token"/>.</summary>
+    internal static void Step() => LongWork.Step(Token);
+
+    /// <summary>A <see cref="LongWork.Row"/> with <see cref="Token"/>.</summary>
+    internal static void Row(ref int passed, int cells) => LongWork.Row(ref passed, cells, Token);
 
     /// <inheritdoc/>
     public void Dispose()
