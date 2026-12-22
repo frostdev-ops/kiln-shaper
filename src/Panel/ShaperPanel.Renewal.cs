@@ -1,3 +1,4 @@
+using KilnShaper.Client;
 using KilnShaper.Preview;
 using KilnShaper.Protocol;
 using KilnShaper.Site;
@@ -14,7 +15,8 @@ public sealed partial class ShaperPanel
     internal const long RenewAfterMs = 20_000, PlanGoneMs = 28_000;
     /// <summary>A pour or a drain is kept ten minutes, and working one out reads a whole lake.</summary>
     internal const long RenewWaterAfterMs = 9 * 60_000, WaterPlanGoneMs = 10 * 60_000 - 2_000;
-    /// <summary>One that got no plan (the server was busy, the area is out of reach) is asked for again after this.</summary>
+    /// <summary>One that got no plan (the server was busy, the area is out of reach, the ground isn't loaded yet) is asked for again
+    /// after this.</summary>
     internal const long RenewRetryMs = 3_000;
     /// <summary>How often it is asked for again on its own. After that (two minutes; for water once) the picture stays, the server has
     /// rest from a player who went away, and Enter or a click asks first.</summary>
@@ -42,7 +44,9 @@ public sealed partial class ShaperPanel
     private void TickRenewal()
     {
         renderer.GroundRow = armedTool is PanelTool { OwnPreviewShown: true, SetDownAt: { } down } ? down.Y : frozenSelection is null ? null : session.MarkedRow;
-        if (State.Phase != PreviewPhase.Ready || !previewBindings.TryGetValue(ShaperPreviewKeys.Token, out var token))
+        string? token = null;
+        if (State.Phase == PreviewPhase.Ready && !previewBindings.TryGetValue(ShaperPreviewKeys.Token, out token) && WaitsForGround) token = NoPlan;
+        if (token is null)
         {
             StopRenewal(); plan = null;
             return;
@@ -58,7 +62,7 @@ public sealed partial class ShaperPanel
         {
             StopRenewal();
             plan = token; planAt = now;
-            renewAt = now + (OfWater ? RenewWaterAfterMs : RenewAfterMs);
+            renewAt = now + (WaitsForGround ? RenewRetryMs : OfWater ? RenewWaterAfterMs : RenewAfterMs);
         }
         if (renewal is { } sent && now - sent.SentAt > stagedPatience) renewal = null; // its answer is lost
         if (renewal is null && now >= renewAt && renewed < (OfWater ? WaterRenewals : Renewals) && !PreviewStale())
@@ -74,6 +78,12 @@ public sealed partial class ShaperPanel
         if (renewal is { } running) session.Cancel(running.Id);
         renewal = null; enterFor = 0;
     }
+    /// <summary>The copy can't be fitted because the server couldn't look at all of the ground there, or at what stands on it. Round a
+    /// player who has just arrived that takes a few seconds, and nothing on their side changes when it is over: so it is asked for
+    /// again, also with Enter.</summary>
+    private bool WaitsForGround => SitePreview is { Blocked: true, RefusalCode: "Coverage" or "Unloaded" };
+    private const string NoPlan = "";
+
     private bool OfWater => State.Draft?.Operation.StartsWith("water", StringComparison.Ordinal) == true;
 
     /// <summary>Sent as an automatic preview: the server keeps those apart from the ones a player asks for, so it never takes the
@@ -128,7 +138,7 @@ public sealed partial class ShaperPanel
         renewal = null; enterFor = 0;
         var marker = PreviewMarker.Read(r.Data);
         var site = SitePreviewState.Parse(r.Data, cellSize, origin);
-        bool same = marker == Marker && Same(site, SitePreview) && renderer.Shows(colours);
+        bool same = marker == Marker && Same(site, SitePreview) && renderer.Shows(colours), waited = WaitsForGround;
         if (!same)
         {
             renderer.Begin(r.Id);
@@ -141,6 +151,12 @@ public sealed partial class ShaperPanel
         BindPreview(r.Data);
         NoteReady(r);
         if (!same && SitePreview is null && !historyPreview) Message = ReadyLine(); // the count is another one now
+        if (waited && SitePreview is { Ok: true })
+        {
+            renewed = 0; // kept on screen as long as any other from here on
+            Message = ShaperLocale.Get("panel.footer.ready", SiteConfirmationLabel());
+            Signals.Raise(UiSignal.PreviewReady, Clock());
+        }
         if (!enter) return true;
         if (same) Apply();
         else SayChanged();

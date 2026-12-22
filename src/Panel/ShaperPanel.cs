@@ -275,6 +275,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         else return false;
         Message = why;
         SayUnseen(why);
+        if (WaitsForGround && renewal is null && State.Phase == PreviewPhase.Ready && !PreviewStale()) { renewed = 0; Renew(Clock()); }
         return true;
     }
     public void Drop()

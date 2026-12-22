@@ -340,7 +340,8 @@ public sealed class PropWorldKilnTests
             {
                 Collider = new WorldAabb(new(p.Position.X - .5, p.Position.Y, p.Position.Z - .5), new(p.Position.X + .5, p.Position.Y + 1, p.Position.Z + .5)),
             }).Where(g => g.Collider!.Intersects(box)).ToArray();
-            return new(hits, Complete: Unknown.Count == 0 && IsLoaded(box), "") { Scanned = Live.Count, Undecided = Unknown.Count };
+            string why = Unknown.Count > 0 ? "some props' collider extents are unknown" : IsLoaded(box) ? "" : "a streaming cell of the box is not loaded";
+            return new(hits, Complete: why.Length == 0, why) { Scanned = Live.Count, Undecided = Unknown.Count };
         }
         public bool ScaleAvailable => true;
         public EntityId Place(Guid template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options)

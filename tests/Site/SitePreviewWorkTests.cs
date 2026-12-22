@@ -281,7 +281,7 @@ public sealed class SitePreviewWorkTests
     }
 
     [Theory]
-    [InlineData("a streaming cell of the box is not loaded", "Go closer and try again")]
+    [InlineData("a streaming cell of the box is not loaded", "Wait a moment or go closer, then try again")]
     [InlineData("some props' collider extents are unknown", "can't check every object that stands around here")]
     public async Task A_site_Kiln_cannot_check_says_why_and_its_preview_does_not_ask_twice(string kilns, string said)
     {

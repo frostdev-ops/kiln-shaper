@@ -152,6 +152,67 @@ public sealed class SitePanelPreviewTests
     }
 
     [Fact]
+    public void A_copy_whose_ground_is_still_loading_is_fitted_as_soon_as_it_can_be()
+    {
+        // Lab, 12-22: a player who had just arrived stood still and read "isn't loaded" for good, six seconds too early.
+        var session = new PanelSessionTests.Session();
+        long now = 5_000;
+        using var panel = new ShaperPanel(session) { Clock = () => now };
+        panel.SetGrid(0.5, default);
+        panel.SetSiteFit(true);
+        void Pass(long ms) { for (long end = now + ms; now < end;) { now = Math.Min(end, now + 500); panel.Tick(); } }
+        void Refuse(string code)
+        {
+            session.Answer(session.Sent[^1].Id, ok: true, data: new ShaperArgs().Set(SiteArgs.ResultMode, 1).Set(SiteArgs.ResultOk, 0)
+                .Set(SiteArgs.ResultBlocked, 1).Set(SiteArgs.ResultRefusalCode, code).Set(SiteArgs.ResultRefusal, "Not yet."));
+            panel.Tick();
+        }
+        var draft = panel.DraftFor(ShaperJobs.ById("copy")!.Variants.First(v => v.Op == "paste"));
+
+        Assert.True(panel.Stage(draft));
+        Refuse("Coverage");
+        uint shown = panel.State.PreviewId;
+        Assert.True(panel.SiteApplyBlocked);
+        Pass(ShaperPanel.RenewRetryMs - 500);
+        Assert.Single(session.Sent);
+        Pass(1_000);
+        Assert.Equal(2, session.Sent.Count);
+        Assert.True(session.Sent[^1].Args.GetBool(ShaperPanel.AutoPreviewKey));
+        Refuse("Coverage");
+        Assert.Equal((shown, "Not yet."), (panel.State.PreviewId, panel.Message));
+
+        // Enter says why, and asks at once; never twice at a time.
+        Assert.False(panel.Apply());
+        Assert.False(panel.Apply());
+        Assert.Equal(3, session.Sent.Count);
+        Assert.True(session.Sent[^1].Flags.HasFlag(RequestFlags.Preview));
+        session.Answer(session.Sent[^1].Id, ok: true, data: new ShaperArgs().Set(SiteArgs.ResultMode, 1).Set(SiteArgs.ResultOk, 1)
+            .Set(SiteArgs.ResultBlocked, 0).Set("preview.token", "loaded"));
+        panel.Tick();
+        Assert.False(panel.SiteApplyBlocked);
+        Assert.NotEqual("Not yet.", panel.Message);
+        Assert.False(panel.Apply()); // that Enter was for the picture before
+        now += ShaperPanel.SeenMs;
+        Assert.True(panel.Apply());
+        Assert.Equal("loaded", session.Sent[^1].Args.GetString("preview.token"));
+        session.Answer(session.Sent[^1].Id);
+        panel.Tick();
+
+        // Somebody who went away doesn't keep the server busy, and what waiting can't change isn't asked again.
+        int sent = session.Sent.Count;
+        Assert.True(panel.Stage(draft));
+        Refuse("Coverage");
+        for (int i = 0; i < 60; i++) { int before = session.Sent.Count; Pass(1_000); if (session.Sent.Count > before) Refuse("Coverage"); }
+        Assert.Equal(sent + 1 + ShaperPanel.Renewals, session.Sent.Count);
+        sent = session.Sent.Count;
+        Assert.True(panel.Stage(draft));
+        Refuse("Depth");
+        Pass(60_000);
+        Assert.False(panel.Apply());
+        Assert.Equal(sent + 1, session.Sent.Count);
+    }
+
+    [Fact]
     public void Clipboard_turn_restages_active_site_paste_preview()
     {
         var session = new PanelSessionTests.Session();

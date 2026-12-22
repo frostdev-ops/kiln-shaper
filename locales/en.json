@@ -4106,7 +4106,7 @@
   "sample": {
     "no_hit": "Aim at the ground or a building block to take its material.",
     "not_terrain": "That's an object, and only the ground and building blocks have a material to take. Your material stays.",
-    "unloaded": "That spot isn't loaded yet. Go closer and try again.",
+    "unloaded": "That spot isn't loaded yet. Wait a moment or go closer, then try again.",
     "invalid_material": "That ground's material (#{0}) can't be painted. Your material stays.",
     "no_permission": "Your group can't use brushes here, so you can't take a material.",
     "sampled": "Paint now uses {0}.",
@@ -4132,7 +4132,7 @@
     // why Site fit can't go here; {0} {1} {2} the place's numbers
     "conflict": {
       "outside": "It reaches outside the world.",
-      "unloaded": "Part of the area isn't loaded yet. Go closer and try again.",
+      "unloaded": "The ground here isn't fully loaded yet. Wait a moment or go closer, then try again.",
       "building": "A building stands at ({0}, {1}, {2}). Turn on \"Replace buildings in the way\", or aim somewhere else.",
       "object": "An object is in the way at ({0}, {1}, {2}).",
       "object_room": "One of its objects has no room at ({0}, {1}, {2}).",

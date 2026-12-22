@@ -1209,7 +1209,7 @@ public sealed class TerrainSampleTests
           "sample": {
             "no_hit": "Aim at the ground or a building block to take its material.",
             "not_terrain": "That's an object, and only the ground and building blocks have a material to take. Your material stays.",
-            "unloaded": "That spot isn't loaded yet. Go closer and try again.",
+            "unloaded": "That spot isn't loaded yet. Wait a moment or go closer, then try again.",
             "invalid_material": "That ground's material (#{0}) can't be painted. Your material stays.",
             "no_permission": "Your group can't use brushes here, so you can't take a material.",
             "sampled": "Paint now uses {0}.",
