@@ -49,20 +49,8 @@ public sealed class AimedShapeTests
         Assert.Equal(footprint, ghost);
 
         // what the server builds in that footprint with the same numbers
-        var world = new FakeWorld { ApplyEdits = true };
-        var perms = new FakePermissions();
-        var settings = new ShaperServerSettings();
-        var registry = new OperationRegistry();
-        var services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
-        registry.Discover(services);
-        ShaperStubs.RegisterMissing(registry);
-        var pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
-        perms.Grant(new EntityId(5), ShaperNodes.Admin);
-        var outcome = await pipe.Submit(new ShaperCaller(new EntityId(5), "root"), new ShaperRequest(1, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed));
-        Assert.True(outcome.Ok, outcome.Text);
-        var cells = world.Written.Where(c => c.Value.Fill != 0 || c.Value.IsBuilding).Select(c => c.Key).ToList();
-        var built = CellBox.FromCorners(new(cells.Min(c => c.X), cells.Min(c => c.Y), cells.Min(c => c.Z)),
-            new(cells.Max(c => c.X), cells.Max(c => c.Y), cells.Max(c => c.Z)));
+        var cells = await Build(new ShaperRequest(1, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed));
+        var built = Around(cells);
         if (v.Op == "wedge")
         {
             // its low edge runs out to nothing, so the last row or two may stay empty
@@ -81,6 +69,47 @@ public sealed class AimedShapeTests
         Assert.Equal(2 * radius + 1, footprint.SizeX);
         if (ShapeChoices.HasHeight(v.Op, v.Value)) Assert.Equal(height, footprint.SizeY);
         else Assert.Equal(ShapeChoices.IsFloor(v.Op, v.Value) ? 1 : 2 * radius + 1, footprint.SizeY);
+    }
+
+    /// <summary>The cells the real server operation builds for <paramref name="requests"/>, one after the other.</summary>
+    private static async Task<List<CellPos>> Build(params ShaperRequest[] requests)
+    {
+        var world = new FakeWorld { ApplyEdits = true };
+        var perms = new FakePermissions();
+        var settings = new ShaperServerSettings();
+        var registry = new OperationRegistry();
+        var services = new ShaperServices(world, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        registry.Discover(services);
+        ShaperStubs.RegisterMissing(registry);
+        var pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
+        perms.Grant(new EntityId(5), ShaperNodes.Admin);
+        foreach (var request in requests)
+        {
+            var outcome = await pipe.Submit(new ShaperCaller(new EntityId(5), "root"), request);
+            Assert.True(outcome.Ok, outcome.Text);
+        }
+        return world.Written.Where(c => c.Value.Fill != 0 || c.Value.IsBuilding).Select(c => c.Key).ToList();
+    }
+
+    private static CellBox Around(List<CellPos> cells) =>
+        CellBox.FromCorners(new(cells.Min(c => c.X), cells.Min(c => c.Y), cells.Min(c => c.Z)), new(cells.Max(c => c.X), cells.Max(c => c.Y), cells.Max(c => c.Z)));
+
+    [Fact]
+    public void A_shape_is_at_least_size_1_after_a_brush_turned_down_to_nothing()
+    {
+        // the brushes and the side panel go down to 0 (one cell); a shape's slider starts at 1, and its ghost too
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session) { Clock = () => 1000, EscapeToast = _ => { } };
+        panel.SetMaterials([new(9, "Stone Block", "Blocks", new(77), new(1, 2, 3, 4))]);
+        panel.SetGrid(.5, default);
+        panel.OpenJob("ground");
+        panel.SideNumber("size", 0);
+        Assert.Equal("0", panel.DraftFor(ShaperJobs.ById("ground")!.Variants.First(v => v.Op == "brush")).Parameters!["radius"]);
+        foreach (var v in ShaperJobs.ById("shapes")!.Variants) Assert.Equal("1", panel.DraftFor(v).Parameters!["radius"]);
+        Assert.True(panel.Choose("shapes", "shapes.sphere"));
+        panel.ArmedTool!.Primary(new(At, false, KeyMods.None, false));
+        var sent = session.Sent.Last(s => s.Op == "sphere");
+        Assert.Equal(("1", 3), (sent.Args.GetString("radius"), sent.Selection!.Bounds.SizeX));
     }
 
     [Fact]

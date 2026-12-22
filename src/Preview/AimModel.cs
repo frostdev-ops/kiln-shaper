@@ -120,8 +120,8 @@ internal readonly record struct BrushLook(string Kind, double Size, double Stren
     private static double Finite(double v, double fallback) => double.IsFinite(v) ? v : fallback;
 }
 
-/// <summary>How an aimed tool's footprint follows from its aim cell: the box the panel's aimed tool sends as its footprint
-/// (shapes centred on the aim, columns standing on it, clear cube), so the ghost shows what a click covers; <see cref="AimShapeKind.Point"/> where the size is only known after the preview
+/// <summary>How an aimed tool's footprint follows from its aim cell: the box the tool sends, so the ghost shows what a click
+/// covers. Shapes are centred on the aim, columns stand on it; <see cref="Point"/>: the size is only known after the preview
 /// (paste, blueprints).</summary>
 internal enum AimShapeKind { Point, Shape, Column, ClearCube }
 

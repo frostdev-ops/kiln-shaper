@@ -474,6 +474,10 @@ public sealed partial class ShaperPanel
     /// (whose slider starts at 1 %) are refused at 0, so a brush's 0 counts as 1 % there.</summary>
     private int StrengthFor(JobVariant v) => v.Op is "smooth" or "flatten" ? Math.Max(1, strength) : strength;
 
+    /// <summary>The radius <paramref name="v"/> is sent with: a brush goes down to 0 (one cell), a shape is at least 1, as its
+    /// slider and its ghost say.</summary>
+    private int RadiusFor(JobVariant v) => IsShape(v) ? Math.Max(1, radius) : radius;
+
     private PanelDraft MakeDraft(JobVariant v)
     {
         static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
@@ -490,7 +494,7 @@ public sealed partial class ShaperPanel
         var p = new Dictionary<string, string>
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),
-            [ShaperToolIds.Radius] = N(radius), [ShaperToolIds.Size] = N(radius), [ShaperToolIds.Height] = N(height),
+            [ShaperToolIds.Radius] = N(RadiusFor(v)), [ShaperToolIds.Size] = N(RadiusFor(v)), [ShaperToolIds.Height] = N(height),
             [ShaperToolIds.Thickness] = N(thickness), [ShaperToolIds.Strength] = (StrengthFor(v) / 100d).ToString("R", CultureInfo.InvariantCulture),
             [ShaperToolIds.Count] = N(repeats), [ShaperToolIds.Cells] = N(amount), [ShaperToolIds.Direction] = Direction(false),
             [ShaperToolIds.Merge] = merge ? "1" : "0", [ShaperToolIds.Air] = includeAir ? "1" : "0", [ShaperToolIds.Props] = includeProps ? "1" : "0",

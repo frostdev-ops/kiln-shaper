@@ -482,6 +482,7 @@ public sealed partial class ShaperPanel
         if (useSelectionSize) { DrawContext(ui, v); PanelLayout.Note(ui, ShaperLocale.Get("panel.shapes.fit_area_note")); }
         else
         {
+            radius = RadiusFor(v);
             Number(ui, ShaperLocale.Get("panel.shapes.radius"), ref radius, 1, 128);
             PanelLayout.Note(ui, ShaperLocale.Get("panel.shapes.across", 2 * radius + 1));
             if (ShapeChoices.HasHeight(v.Op, v.Value)) Number(ui, ShaperLocale.Get("panel.shapes.height"), ref height, 1, 256);
