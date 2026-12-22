@@ -6,8 +6,8 @@ namespace KilnShaper.Core;
 /// <summary>For loops that can run for more than a moment off the tick: call <see cref="Step"/> once a row, a layer or every few
 /// thousand cells. It ends the work when nobody wants it any more, and it lets the runtime in.
 /// <para>That second part matters under Wine and Proton: .NET can't stop a thread there that only computes, and a garbage
-/// collection waits until every thread has stopped. The whole game or server then stands still until the loop's next step (every
-/// step lets a waiting collection go ahead, not only one that rests).</para></summary>
+/// collection waits until every thread has stopped. The whole game or server then stands still until the loop lets it go ahead: at
+/// its next step, or on some versions of Wine at the next one that rests, a few milliseconds later.</para></summary>
 public static class LongWork
 {
     /// <summary>The most cells a loop looks at between two steps, when a look costs next to nothing (a few nanoseconds).</summary>
@@ -36,7 +36,7 @@ public static class LongWork
         cancel.ThrowIfCancellationRequested();
         long now = Stopwatch.GetTimestamp();
         if (now - rested < Between) return;
-        Thread.Sleep(0);
+        Thread.Yield(); // proven under Wine 9 and 11, Proton 10 and GE-Proton 11; looking at the token isn't enough
         rested = Stopwatch.GetTimestamp();
     }
 
