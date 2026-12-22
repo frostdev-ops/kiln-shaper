@@ -59,7 +59,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         Model.KeyName = keys.Name;
         Model.ToolChosen += TakeTheMouse;
         Kiln.Client.Tick += OnTick;
-        drawing = Events.On<RenderFrameEvent>(OnFrame);
+        drawing = Events.On<RenderFrameEvent>(OnFrame, EventPriority.High); // before the ring and the strip are drawn, so they lie over it
     }
 
     /// <summary>A prop was picked, copied or picked up: the placement tool has the mouse alone. Every other tool goes away,
