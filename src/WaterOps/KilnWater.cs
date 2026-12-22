@@ -26,11 +26,7 @@ internal sealed class KilnWater : IShaperWater
     {
         try
         {
-            var c = global::Kiln.Water.Column(column.X, column.Z, column.Y, column.Y + column.SizeY);
-            if (!c.Ok) return null;
-            foreach (var units in c.Units)
-                if (units > 0) return true;
-            return false;
+            return Wet(global::Kiln.Water.Column(column.X, column.Z, column.Y, column.Y + column.SizeY));
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException or BuildException
                                       or TypeLoadException or MissingMethodException)
@@ -41,26 +37,40 @@ internal sealed class KilnWater : IShaperWater
 
     public IShaperWaterEdit Begin(WaterEditSettings settings)
     {
-        var flags = BuildFlags.None;
-        if (settings.Temporary) flags |= BuildFlags.Transient;
-        if (settings.InBases) flags |= BuildFlags.InBases;
         bool owns = settings.SharedOptions is null;
         BuildTransaction tx;
-        try { tx = owns ? Build.BeginTransaction(new BuildOptions { Actor = settings.Actor, Flags = flags, Journal = true, Label = settings.Label })
+        try { tx = owns ? Build.BeginTransaction(new BuildOptions { Actor = settings.Actor, Flags = FlagsOf(settings), Journal = true, Label = settings.Label })
             : settings.SharedOptions!.Transaction ?? throw new InvalidOperationException("The shared terrain edit has no transaction."); }
         catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
-        var options = new WaterOptions
-        {
-            Actor = settings.Actor,
-            Flags = settings.RespectZones ? flags | BuildFlags.RespectZones : flags,
-            Transaction = tx,
-            Journal = true,
-            Label = settings.Label,
-            ColumnsPerStep = settings.ColumnsPerStep, // the group's pace (WaterColumnsPerStep)
-            BasePermission = settings.MayEditBaseArea is { } may ? b => may(AreaOf(b)) : null,
-        };
-        return new Edit(tx, options, owns);
+        return new Edit(tx, OptionsOf(settings, tx), owns);
     }
+
+    // What Kiln is told and what its answers mean, apart from the calls, so tests can hold them (KILN-5).
+
+    /// <summary>The transaction's flags: not kept, and into bases only when this edit may.</summary>
+    internal static BuildFlags FlagsOf(WaterEditSettings settings) =>
+        (settings.Temporary ? BuildFlags.Transient : BuildFlags.None) | (settings.InBases ? BuildFlags.InBases : BuildFlags.None);
+
+    /// <summary>What each water call carries: the player it is checked and kept for, protected zones, their own bases.</summary>
+    internal static WaterOptions OptionsOf(WaterEditSettings settings, BuildTransaction? tx) => new()
+    {
+        Actor = settings.Actor,
+        Flags = FlagsOf(settings) | (settings.RespectZones ? BuildFlags.RespectZones : BuildFlags.None),
+        Transaction = tx,
+        Journal = true,
+        Label = settings.Label,
+        ColumnsPerStep = settings.ColumnsPerStep, // the group's pace (WaterColumnsPerStep)
+        BasePermission = settings.MayEditBaseArea is { } may ? b => may(AreaOf(b)) : null,
+    };
+
+    /// <summary>Whether a sampled column holds water; null when Kiln couldn't read it.</summary>
+    internal static bool? Wet(WaterColumn column) => column.Ok ? column.Units.Any(units => units > 0) : null;
+
+    /// <summary>A finished call's result, its refused columns included.</summary>
+    internal static WaterCall Of(WaterResult r) => new(r.Ok, r.Reason ?? "", r.CellsAdded, r.CellsRemoved, r.Columns, r.ColumnsRefused);
+
+    /// <summary>A call that threw: never done, and never silent.</summary>
+    internal static WaterCall Failed(Exception e) => new(false, e.Message, 0, 0, 0, 1);
 
     /// <summary>A base's area in cells; an empty box when the grid can't be read (no base matches it: the column is refused).</summary>
     private static CellBox AreaOf(PlayerBase b)
@@ -90,10 +100,6 @@ internal sealed class KilnWater : IShaperWater
                 return Failed(e);
             }
         }
-
-        private static WaterCall Of(WaterResult r) => new(r.Ok, r.Reason ?? "", r.CellsAdded, r.CellsRemoved, r.Columns, r.ColumnsRefused);
-
-        private static WaterCall Failed(Exception e) => new(false, e.Message, 0, 0, 0, 1);
 
         public long Commit()
         {

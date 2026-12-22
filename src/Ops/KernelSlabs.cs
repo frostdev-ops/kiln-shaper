@@ -11,7 +11,9 @@ namespace KilnShaper.Ops;
 /// <summary>perf-mod: plans a kernel off the tick, a big one (<see cref="KernelCall.Slices"/>, at least
 /// <see cref="MinCells"/> cells) as two z slabs on two Kiln tasks over one shared snapshot. The snapshot is built by
 /// whichever slab starts first (the other never waits on a queued task); the slab that ends last joins both into the plan,
-/// so the tick only gets the finished plan. The plan is the same as the whole kernel's, change for change.</summary>
+/// so the tick only gets the finished plan. The plan is the same as the whole kernel's, change for change. A canceled kernel
+/// stops within a layer (<see cref="ComputeCancel"/>), so a replaced preview gives its worker back at once; and a preview
+/// takes one task while another player's change is being worked out.</summary>
 internal static class KernelSlabs
 {
     /// <summary>Below this many selected cells, one task (a split costs more than it saves).</summary>
@@ -20,12 +22,16 @@ internal static class KernelSlabs
     public static async Task<KernelPlan> Plan(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, CellBox readBox,
         Func<SCellVolume> volumeOf)
     {
+        var share = EditShare.Of(ctx);
+        using var planning = share?.Plan(ctx.Caller.Player);
         int slabs = call.Slices && bounds.Count >= MinCells && bounds.SizeZ >= 2 ? Math.Min(ctx.Parallelism, 2) : 1;
+        if (ctx.PreviewOnly && share?.OthersPlan(ctx.Caller.Player) == true) slabs = 1;
         if (slabs < 2)
             return await ctx.OffTick("shaper.plan", cancel =>
             {
                 var volume = volumeOf();
                 cancel.ThrowIfCancellationRequested();
+                using var stops = ComputeCancel.Open(cancel);
                 var proposed = call.Run(volume, core);
                 cancel.ThrowIfCancellationRequested();
                 return KernelPlan.From(proposed, bounds, pooled: true);
@@ -65,6 +71,7 @@ internal static class KernelSlabs
         {
             var v = volume.Value;
             cancel.ThrowIfCancellationRequested();
+            using var stops = ComputeCancel.Open(cancel);
             using (var slab = ComputeSlab.Open(clip))
             {
                 parts[i] = call.Run(v, core);

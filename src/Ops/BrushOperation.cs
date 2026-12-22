@@ -9,6 +9,7 @@ using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Server;
+using CoreSel = KilnShaper.Core.Selections.Selection;
 using Ids = KilnShaper.Panel.ShaperToolIds;
 using SCellChange = KilnShaper.Core.CellChange;
 using SCellVolume = KilnShaper.Core.CellVolume;
@@ -54,7 +55,11 @@ public sealed class BrushOperation : ShaperOperation
         var settings = BrushSettings.Read(ctx, out refusal);
         if (settings is null) return OperationFootprint.None;
         if (!TryTarget(ctx, settings, out var box, out _, out refusal)) return OperationFootprint.None;
-        return box is { } b ? new OperationFootprint(b, b.Count) : OperationFootprint.None;
+        if (box is not { } b) return OperationFootprint.None;
+        // The dab is a ball: an altar or a base in a corner of its box isn't in the way. Costs nothing until something is
+        // found in the box.
+        var ball = CoreSel.Sphere(new CellPos(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2).ToCore(), settings.Radius);
+        return new OperationFootprint(b, b.Count) { Scope = new FootprintScope(CoreSelection.From(ball), 1) };
     }
 
     /// <inheritdoc/>

@@ -20,8 +20,7 @@ internal sealed class KernelStream
     private readonly KernelCall call;
     private readonly CoreSel core;
     private readonly int border;
-    private readonly List<CellBox> tiles;
-    private int next;
+    private readonly IEnumerator<CellBox> tiles;
 
     public KernelStream(OperationContext ctx, KernelCall call, CoreSel core, CellBox bounds, int border)
     {
@@ -29,7 +28,9 @@ internal sealed class KernelStream
         this.call = call;
         this.core = core;
         this.border = Math.Max(0, border);
-        tiles = Tiles(bounds, this.border, PartCells(ctx));
+        var (boxes, total) = Tiles(bounds, this.border, PartCells(ctx));
+        tiles = boxes.GetEnumerator();
+        Total = total;
     }
 
     /// <summary>The cells one part reads at most (<see cref="ShaperServerSettings.EditPartCells"/>).</summary>
@@ -40,7 +41,7 @@ internal sealed class KernelStream
     /// <see cref="KernelArgs.MaskReadsNeighbours(OperationContext)"/>), a world with direct cells, and a selection bigger
     /// than one part.</summary>
     public static bool Wanted(OperationContext ctx, KernelCall call, CellBox bounds) =>
-        call.Streams && !KernelArgs.MaskReadsNeighbours(ctx) && ctx.World.DirectCells && bounds.Count > PartCells(ctx);
+        call.Streams && !KernelArgs.MaskReadsNeighbours(ctx) && ctx.World.DirectCells && SafeCells.Count(bounds) > PartCells(ctx);
 
     /// <summary>Cells that change, in the parts planned so far.</summary>
     public long Count { get; private set; }
@@ -58,7 +59,7 @@ internal sealed class KernelStream
     public int Parts { get; private set; }
 
     /// <summary>All the parts.</summary>
-    public int Total => tiles.Count;
+    public int Total { get; }
 
     /// <summary>The most cells one part read (its tile and border).</summary>
     public long LargestRead { get; private set; }
@@ -73,29 +74,34 @@ internal sealed class KernelStream
     public bool NotInParts { get; private set; }
 
     /// <summary>Columns of whole height, in z then x order, each read box (the tile and the border around it) within
-    /// <paramref name="most"/> cells and within what one Kiln.Build call takes across (so its reads stay whole rows).</summary>
-    internal static List<CellBox> Tiles(CellBox bounds, int border, int most)
+    /// <paramref name="most"/> cells and within what one Kiln.Build call takes across (so its reads stay whole rows). Handed
+    /// out one at a time, so the first part of a very big edit starts at once; <c>Total</c> is how many there are.</summary>
+    internal static (IEnumerable<CellBox> Boxes, int Total) Tiles(CellBox bounds, int border, int most)
     {
         long height = (long)bounds.SizeY + 2L * border;
         long columns = Math.Max(1, most / Math.Max(1, height));
         int widest = Math.Max(1, CellIo.KilnAxisCells - 2 * border);
         int tx = (int)Math.Clamp((long)Math.Sqrt(columns) - 2L * border, 1, Math.Min(widest, bounds.SizeX));
         int tz = (int)Math.Clamp(columns / (tx + 2L * border) - 2L * border, 1, Math.Min(widest, bounds.SizeZ));
-        var tiles = new List<CellBox>();
-        for (int z = 0; z < bounds.SizeZ; z += tz)
-        for (int x = 0; x < bounds.SizeX; x += tx)
-            tiles.Add(new CellBox(bounds.X + x, bounds.Y, bounds.Z + z, Math.Min(tx, bounds.SizeX - x), bounds.SizeY, Math.Min(tz, bounds.SizeZ - z)));
-        return tiles;
+        long across = (bounds.SizeX + (long)tx - 1) / tx, along = (bounds.SizeZ + (long)tz - 1) / tz;
+        return (Boxes(), (int)Math.Min(int.MaxValue, across * along));
+
+        IEnumerable<CellBox> Boxes()
+        {
+            for (long z = 0; z < bounds.SizeZ; z += tz)
+            for (long x = 0; x < bounds.SizeX; x += tx)
+                yield return new CellBox((int)(bounds.X + x), bounds.Y, (int)(bounds.Z + z), (int)Math.Min(tx, bounds.SizeX - x), bounds.SizeY,
+                    (int)Math.Min(tz, bounds.SizeZ - z));
+        }
     }
 
     /// <summary>The next part's plan (the caller owns it), or null when every part is done, the edit was canceled, or a part
     /// couldn't be read (<see cref="Stopped"/>). Reads on the tick, plans off it.</summary>
     public async Task<KernelPlan?> Next()
     {
-        while (next < tiles.Count)
+        while (!ctx.Cancel.IsCancellationRequested && tiles.MoveNext())
         {
-            if (ctx.Cancel.IsCancellationRequested) return null;
-            var tile = tiles[next++];
+            var tile = tiles.Current;
             var read = new CellBox(checked(tile.X - border), checked(tile.Y - border), checked(tile.Z - border), checked(tile.SizeX + 2 * border),
                 checked(tile.SizeY + 2 * border), checked(tile.SizeZ + 2 * border));
             LargestRead = Math.Max(LargestRead, read.Count);
@@ -124,6 +130,7 @@ internal sealed class KernelStream
                     cancel.ThrowIfCancellationRequested();
                     List<KilnShaper.Core.CellChange> proposed;
                     int passes;
+                    using var stops = ComputeCancel.Open(cancel);
                     using (var slab = ComputeSlab.Open(clip))
                     {
                         proposed = call.Run(volume, core);

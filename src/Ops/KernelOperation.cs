@@ -84,9 +84,13 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// every cell they can touch.</summary>
     protected virtual CellBox PlanBounds(OperationContext ctx, ISelection selection) => selection.Bounds;
 
+    /// <summary>The cells a kernel with a widened <see cref="PlanBounds"/> really reaches, for the checks of bases and
+    /// protected objects. Null, the default: all of the box.</summary>
+    protected virtual FootprintScope? WiderScope(OperationContext ctx, ISelection selection, CellBox bounds) => null;
+
     /// <summary>Cell count reported to policy checks; the selection's cell count by default.</summary>
     protected virtual long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds) =>
-        bounds == selection.Bounds ? selection.CellCount : bounds.Count;
+        bounds == selection.Bounds ? selection.CellCount : SafeCells.Count(bounds);
 
     private static OperationContext WithSelection(OperationContext ctx, ISelection sel) => ReferenceEquals(sel, ctx.Selection) ? ctx
         : new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, sel,
@@ -119,11 +123,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             return OperationFootprint.None;
         }
         // protect-scope: a kernel that changes only the selection's own cells (ChangesOnlySelectedCells) is checked for
-        // bases and protected objects by those cells and its border, not the whole box. Any other kernel (masonry fills the
-        // box, a path follows the ground) and a widened box (PathOperation) keep the box check.
+        // bases and protected objects by those cells and its border, not the whole box. A widened box says its own
+        // (WiderScope). Any other kernel (masonry fills the box) keeps the box check.
         var footprint = bounds == s.Bounds
             ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
-            : new OperationFootprint(bounds, FootprintCells(context, s, bounds));
+            : new OperationFootprint(bounds, FootprintCells(context, s, bounds)) { Scope = WiderScope(context, s, bounds) };
         if (objects is null || !EmptiesArea(context)) return footprint;
         var scoped = WithSelection(context, s);
         AreaObjectPick pick;
@@ -145,7 +149,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 Box = ClipboardProps.Envelope(context, bounds, pick.Taken.Select(p => p.Position)),
                 // The objects it takes are reached too, wherever they stand.
                 Scope = footprint.Scope is { } scope
-                    ? scope with { Extra = pick.Taken.Select(p => ClipboardProps.Envelope(context, CellBox.FromCorners(context.World.CellOf(p.Position), context.World.CellOf(p.Position)), [p.Position])).ToArray() }
+                    ? scope with { Extra = [.. scope.Extra ?? [], .. pick.Taken.Select(p => ClipboardProps.Envelope(context, CellBox.FromCorners(context.World.CellOf(p.Position), context.World.CellOf(p.Position)), [p.Position]))] }
                     : null,
             };
     }
@@ -183,24 +187,31 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             data.Set("faces", await SendPreview(ctx, plan, removedObjects: markers));
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would", name, What(ctx.Language, shown, counts, pick.Taken.Length)) + pick.Note + costNote, data: data);
         }
-        var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box);
-        if (costRefusal is not null) return costRefusal;
+        // Counting the materials of a big change takes milliseconds: only when they cost something, and then off the tick.
+        var payment = MaterialPayment.Free;
+        if (MaterialCostGate.IsActive(ctx))
+        {
+            var materials = await ctx.OffTick("shaper.materials", _ => plan.MaterialCounts());
+            var (charged, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, materials, plan.Box);
+            if (costRefusal is not null) return costRefusal;
+            payment = charged!;
+        }
         if (pick.Taken.Length == 0)
         {
-            var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
+            var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
             JobOutcome done;
             try { done = await Apply(ctx, plan, tracker?.Handler); }
             catch
             {
-                await payment!.RefundAsync();
+                await payment.RefundAsync();
                 throw;
             }
-            string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, done.RollbackComplete, done.CellsChanged, tracker?.Written);
+            string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, done.RollbackComplete, done.CellsChanged, tracker?.Written);
             var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, 0, done: true)) + pick.Note, ctx.Language);
             if (refundNote.Length > 0) result = result with { Text = result.Text + refundNote };
             return result.Ok ? result with { Data = data } : result;
         }
-        return await WithObjects(ctx, plan, pick, counts, data, payment!);
+        return await WithObjects(ctx, plan, pick, counts, data, payment);
     }
 
     /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no
@@ -444,7 +455,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             {
                 Ok = false, Code = RefusalCode.WorldRefused,
                 Text = (canceled && result.RollbackComplete ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed")
-                    : failure + " " + (result.RollbackComplete ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain"))) + refundNote,
+                    : failure + " " + PutBackWords(ctx, result.RollbackComplete)) + refundNote,
             };
         if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
         if (!outcome.Ok) return outcome;
@@ -518,9 +529,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         if (edit.Failure is { } failure)
         {
-            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, 0);
-            return OperationOutcome.Refused(RefusalCode.WorldRefused,
-                failure + " " + (edit.PutBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")) + failRefund);
+            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, result.CellsChanged, tracker?.Written);
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + PutBackWords(ctx, edit.PutBack) + failRefund);
         }
         long cells = CountShown(ctx, plan.Count, plan.VisibleCount);
         if (stream is not null)
@@ -548,12 +558,24 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         return outcome with { Data = data.Set("props", removed) };
     }
 
+    /// <summary>What follows a failure that ended an edit: everything is back, or some of it still stands (with Undo as the way
+    /// back only where Undo works: not with undo turned off, nor while materials are paid for).</summary>
+    public static string PutBackWords(OperationContext ctx, bool putBack) =>
+        putBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back")
+        : UndoWorks(ctx) ? ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain_no_undo");
+
+    /// <summary>Whether this player can undo here: the server keeps undo steps, and materials aren't being paid for (undo is
+    /// refused then).</summary>
+    public static bool UndoWorks(OperationContext ctx) => ctx.Grant.HistoryEntries > 0 && !MaterialCostGate.IsActive(ctx);
+
     /// <summary>"Stopped partway (why): 1,234 cells changed and 3 objects removed. Undo takes them back." for a partial
     /// edit with objects; <paramref name="objects"/> is <see cref="AreaObjects.Objects"/> in the same language.</summary>
     public static string StoppedPartway(string? language, JobOutcome result, string objects) =>
         result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
-            ? ShaperLocale.In(language, "ops.kernel.stopped_partway", result.CellsChanged, objects)
-            : ShaperLocale.In(language, "ops.kernel.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged, objects);
+            ? result.NotUndoable ? ShaperLocale.In(language, "ops.kernel.stopped_partway_no_undo", result.CellsChanged, objects)
+                : ShaperLocale.In(language, "ops.kernel.stopped_partway", result.CellsChanged, objects)
+            : result.NotUndoable ? ShaperLocale.In(language, "ops.kernel.stopped_partway_because_no_undo", result.Reason.TrimEnd('.'), result.CellsChanged, objects)
+                : ShaperLocale.In(language, "ops.kernel.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged, objects);
 
     private static string Stayed(string? language, int n) => n <= 0 ? ""
         : " " + (n == 1 ? ShaperLocale.In(language, "ops.objects.stayed_one", AreaObjects.Objects(language, n))
@@ -610,7 +632,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this). A world without direct
         // cells reads the whole box in one Kiln.Build call, which takes up to ReadLimit; one array holds up to Array.MaxLength.
-        if ((!ctx.World.DirectCells && readBox.Count > ReadLimit) || readBox.Count > Array.MaxLength)
+        if (SafeCells.Count(readBox) > (ctx.World.DirectCells ? Array.MaxLength : ReadLimit))
             return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx.Language), ctx.Language)));
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }

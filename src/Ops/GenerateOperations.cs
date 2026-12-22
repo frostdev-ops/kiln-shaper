@@ -13,7 +13,8 @@ namespace KilnShaper.Ops;
 /// <summary>Generated shapes (core's <see cref="ShapeOperations.Generate"/>), filled with a pattern and kept inside the
 /// selection. With <c>radius=</c> (or <c>size=</c>) the shape is that size around the selection's centre (<c>height=</c>
 /// for the tall ones, which stand on the selection's floor); without it, the shape fills the selection.
-/// <c>thickness=</c> is the shell of a hollow ball or an arch, and a line's width. Commands:
+/// <c>thickness=</c> is the shell of a hollow ball or an arch, and a line's width (a line between the corners of a marked box
+/// may reach past the box by it). Commands:
 /// <c>sphere &lt;pattern&gt; [radius]</c>, <c>cyl &lt;pattern&gt; [radius] [height]</c>.</summary>
 public abstract class GenerateOperation : KernelOperation
 {
@@ -221,11 +222,37 @@ public sealed class LineOperation : GenerateOperation
     protected override GenerateKind Kind => GenerateKind.Line;
 
     /// <inheritdoc/>
+    /// <remarks>A marked box only says where the line runs: its corners. The line is as thick as asked all along it, so the
+    /// area this change reads, checks, previews and writes is the box around the whole line (a level line between two corners
+    /// in one row would otherwise be one cell thick, whatever its thickness). Any other marked shape still cuts the line.</remarks>
+    protected override ISelection? EffectiveSelection(OperationContext ctx)
+    {
+        if (ctx.Selection is not CuboidSelection area || !KernelArgs.Int(ctx, Ids.Thickness, -1, 1, 1, KernelArgs.NoMax, out int thickness, out _)) return ctx.Selection;
+        try { return thickness < 2 ? area : new CuboidSelection(Around(Ends(ctx, area.Bounds), thickness)); }
+        catch (OverflowException) { return ctx.Selection; } // Shape refuses it
+    }
+
+    /// <inheritdoc/>
     protected override Generation Shape(OperationContext ctx, CellBox b, bool sized, int radius, int height, int thickness)
     {
-        var a = ctx.State.Pos1 is { } p1 && b.Contains(p1) ? p1 : new CellPos(b.X, b.Y, b.Z);
-        var z = ctx.State.Pos2 is { } p2 && b.Contains(p2) ? p2 : new CellPos(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1);
+        var (a, z) = Ends(ctx, b);
+        if (ctx.Selection is CuboidSelection) _ = Around((a, z), thickness);
         return Generation.Line(new SCellPos(a.X, a.Y, a.Z), new SCellPos(z.X, z.Y, z.Z), Math.Max(1, thickness));
+    }
+
+    // The corners as they were marked, so the line runs the way the player clicked; the box's own when they moved since.
+    private static (CellPos A, CellPos Z) Ends(OperationContext ctx, CellBox b) =>
+        (ctx.State.Pos1 is { } p1 && b.Contains(p1) ? p1 : b.Min,
+         ctx.State.Pos2 is { } p2 && b.Contains(p2) ? p2 : new CellPos(b.X + b.SizeX - 1, b.Y + b.SizeY - 1, b.Z + b.SizeZ - 1));
+
+    // The box around every cell of the line; an OverflowException when it is too big to count.
+    private static CellBox Around((CellPos A, CellPos Z) ends, int thickness)
+    {
+        var line = CellBox.FromCorners(ends.A, ends.Z);
+        int r = thickness / 2, d = checked(2 * r);
+        var box = checked(new CellBox(line.X - r, line.Y - r, line.Z - r, line.SizeX + d, line.SizeY + d, line.SizeZ + d));
+        _ = checked((long)box.SizeX * box.SizeY * box.SizeZ);
+        return box;
     }
 }
 

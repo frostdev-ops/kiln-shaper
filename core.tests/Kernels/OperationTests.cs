@@ -103,9 +103,14 @@ public class OperationTests
         Exact(flatten, new CellPos(0, 1, 0), new(0, 2, 0));
         Assert.All(flatten, c => Assert.Equal(255, c.After.Fill));
         var raised = EditOperations.RaiseLower(v, s, CellMask.All, Stone, 2);
-        Exact(raised, new CellPos(0, 2, 0));
-        Assert.Equal(Cell.Of(7), raised[0].After);
-        Exact(EditOperations.RaiseLower(v, s, CellMask.All, Stone, -1), new CellPos(0, 1, 0));
+        // The thin top (fill 80) fills up and moves on; its second cell up is the building's.
+        Exact(raised, new CellPos(0, 1, 0), new(0, 2, 0));
+        Assert.Equal(Cell.Of(1), raised[0].After);
+        Assert.Equal(Cell.Of(7), raised[1].After);
+        var lowered = EditOperations.RaiseLower(v, s, CellMask.All, Stone, -1);
+        Exact(lowered, new CellPos(0, 0, 0), new(0, 1, 0));
+        Assert.Equal(Cell.Of(1, 80), lowered[0].After);
+        Assert.Equal(Cell.Air, lowered[1].After);
         Assert.Empty(EditOperations.RaiseLower(v, s, CellMask.All, Stone, 0));
     }
 

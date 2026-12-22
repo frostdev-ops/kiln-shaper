@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
@@ -75,6 +76,7 @@ public static class CellIo
             {
                 await ctx.NextTick();
                 ctx.Cancel.ThrowIfCancellationRequested();
+                budget = BudgetMs(ctx);
                 tick.Restart();
             }
             if (world.ReadInto(part, cells.AsSpan(checked((int)offset), checked((int)part.Count)))) continue;
@@ -140,23 +142,25 @@ public static class CellIo
     /// (compared), and which cells are written.</summary>
     public sealed record ChunkWrite(CellBox Box, Voxel[] After, Voxel[] Expected, bool[] Mask, int Cells);
 
-    /// <summary>The plan's writes, one per game chunk that has changes, chunks in z, y, x order. Pure: built off the tick.</summary>
-    public static List<ChunkWrite> Chunks(KernelPlan plan, CancellationToken cancel = default) => Chunks(plan, ChunkCells, 0, cancel);
+    /// <summary>The plan's writes, one per game chunk that has changes, chunks in z, y, x order (<paramref name="moved"/>:
+    /// <see cref="EditObjects.MovedBy"/>). Pure: built off the tick.</summary>
+    public static List<ChunkWrite> Chunks(KernelPlan plan, CancellationToken cancel = default, CellPos moved = default) =>
+        Chunks(plan, ChunkCells, 0, cancel, moved);
 
-    /// <summary>s8-1218: <see cref="Chunks(KernelPlan, CancellationToken)"/> over cubes of <paramref name="edge"/> cells,
+    /// <summary>s8-1218: <see cref="Chunks(KernelPlan, CancellationToken, CellPos)"/> over cubes of <paramref name="edge"/> cells,
     /// leaving out the first <paramref name="skip"/> (a patch set's groups already written). Pure: built off the tick.</summary>
-    public static List<ChunkWrite> Chunks(KernelPlan plan, int edge, int skip, CancellationToken cancel = default)
+    public static List<ChunkWrite> Chunks(KernelPlan plan, int edge, int skip, CancellationToken cancel = default, CellPos moved = default)
     {
         var result = new List<ChunkWrite>();
         int index = 0;
-        ForEachChunk(plan, edge, cancel, (box, after, expected, mask, n) =>
+        ForEachChunk(plan, edge, moved, cancel, (box, after, expected, mask, n) =>
         {
             if (index++ >= skip) result.Add(new ChunkWrite(box, after.ToArray(), expected.ToArray(), mask.ToArray(), n));
         });
         return result;
     }
 
-    /// <summary>s8-1218: one group of a patch set: the cells of one cube of the plan (<see cref="GroupEdge"/>), in the order
+    /// <summary>s8-1218: one group of a patch set: the cells of one cube of the plan (<see cref="GroupEdge(int)"/>), in the order
     /// they went into the set, and the set's block count once they were in (so the blocks applied tell the groups done).</summary>
     public readonly record struct PatchGroup(CellBox Box, int Cells, int BlockEnd);
 
@@ -164,12 +168,17 @@ public static class CellIo
     /// (32 cells for Enshrouded's 8-cell blocks), so no block is shared by two groups.</summary>
     public static int GroupEdge(int blockEdge) => blockEdge <= 0 ? ChunkCells : (ChunkCells + blockEdge - 1) / blockEdge * blockEdge;
 
+    // A move's set is filled engine block by engine block: a call can end after any block, and the order has to hold there too.
+    private static int GroupEdge(int blockEdge, CellPos moved) => moved == default || blockEdge <= 0 ? GroupEdge(blockEdge) : blockEdge;
+
     /// <summary>s8-1218: fills <paramref name="set"/> with the plan's changes, each compared with the cell as read, cube by cube
-    /// (<see cref="GroupEdge"/>) in z, y, x order, and returns the groups. Pure apart from the set: built off the tick.</summary>
-    public static List<PatchGroup> Fill(KernelPlan plan, IShaperPatchSet set, CancellationToken cancel = default)
+    /// (<see cref="GroupEdge(int)"/>) in z, y, x order, and returns the groups. A move (<paramref name="moved"/>,
+    /// <see cref="EditObjects.MovedBy"/>) goes engine block by engine block instead, from the end it moves toward. Pure apart
+    /// from the set: built off the tick.</summary>
+    public static List<PatchGroup> Fill(KernelPlan plan, IShaperPatchSet set, CancellationToken cancel = default, CellPos moved = default)
     {
         var groups = new List<PatchGroup>();
-        ForEachChunk(plan, GroupEdge(set.BlockEdge), cancel, (box, after, expected, mask, n) =>
+        ForEachChunk(plan, GroupEdge(set.BlockEdge, moved), moved, cancel, (box, after, expected, mask, n) =>
         {
             set.Add(box, after, expected, mask);
             groups.Add(new PatchGroup(box, n, set.Blocks));
@@ -180,8 +189,10 @@ public static class CellIo
     private delegate void ChunkVisit(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected, ReadOnlySpan<bool> mask, int cells);
 
     /// <summary>Each cube of <paramref name="edge"/> cells that holds changes, in z, y, x order: the changed cells' tight box
-    /// in it, the voxels to write, the voxels read and which cells change (spans over buffers reused for the next cube).</summary>
-    private static void ForEachChunk(KernelPlan plan, int edge, CancellationToken cancel, ChunkVisit visit)
+    /// in it, the voxels to write, the voxels read and which cells change (spans over buffers reused for the next cube).
+    /// <paramref name="moved"/>: where a move goes. Each axis then runs against it, so the cube a cell goes to always comes
+    /// before (or is) the cube it leaves.</summary>
+    private static void ForEachChunk(KernelPlan plan, int edge, CellPos moved, CancellationToken cancel, ChunkVisit visit)
     {
         if (plan.Count == 0) return;
         var b = plan.Box;
@@ -195,12 +206,14 @@ public static class CellIo
         var mask = ArrayPool<bool>.Shared.Rent(most);
         try
         {
-            for (int cz = cz0; cz <= cz1; cz++)
+            for (int kz = cz0; kz <= cz1; kz++)
             {
                 cancel.ThrowIfCancellationRequested();
-                for (int cy = cy0; cy <= cy1; cy++)
-                for (int cx = cx0; cx <= cx1; cx++)
+                int cz = moved.Z > 0 ? cz1 - (kz - cz0) : kz;
+                for (int ky = cy0; ky <= cy1; ky++)
+                for (int kx = cx0; kx <= cx1; kx++)
                 {
+                    int cy = moved.Y > 0 ? cy1 - (ky - cy0) : ky, cx = moved.X > 0 ? cx1 - (kx - cx0) : kx;
                     // The chunk's part of the plan box, plan-relative.
                     int x0 = Math.Max(cx * edge, b.X) - b.X, x1 = Math.Min((cx + 1) * edge, b.X + b.SizeX) - b.X;
                     int y0 = Math.Max(cy * edge, b.Y) - b.Y, y1 = Math.Min((cy + 1) * edge, b.Y + b.SizeY) - b.Y;
@@ -252,10 +265,38 @@ public static class CellIo
         }
     }
 
+    // After a write threw: how many of the plan's cells in a box hold what the edit writes there (and which). A writer that
+    // breaks off can have written part of its call without saying so. 0 when the box can't be read.
+    private static int Landed(IShaperWorld world, KernelPlan plan, CellBox box, Action<bool[]>? landed = null)
+    {
+        Voxel[] now;
+        try { now = world.Read(box); }
+        catch (Exception e) when (e is BuildException or KilnUnavailableException) { return 0; }
+        var mask = new bool[now.Length];
+        int n = 0, i = 0;
+        for (int z = box.Z - plan.Box.Z; z < box.Z - plan.Box.Z + box.SizeZ; z++)
+        for (int y = box.Y - plan.Box.Y; y < box.Y - plan.Box.Y + box.SizeY; y++)
+        for (int x = box.X - plan.Box.X; x < box.X - plan.Box.X + box.SizeX; x++, i++)
+        {
+            ulong e = plan.Entries[(int)(((long)z * plan.Box.SizeY + y) * plan.Box.SizeX + x)];
+            if (e != 0 && now[i].Raw == (ushort)(e >> 16)) { mask[i] = true; n++; }
+        }
+        if (n > 0) landed?.Invoke(mask);
+        return n;
+    }
+
+    // KILN_ERR_UNAVAILABLE, a BuildException's code.
+    private const int KilnUnavailable = 3;
+
     private static int FloorDiv(int v, int edge) => (int)Math.Floor(v / (double)edge);
 
-    /// <summary>The time one edit may spend per tick (<see cref="ShaperServerSettings.EditMsPerTick"/>).</summary>
-    public static double BudgetMs(OperationContext ctx) => Math.Clamp(ctx.Services?.Settings.EditMsPerTick ?? 2.0, 0.25, 50);
+    /// <summary>The time this edit may spend of this tick: <see cref="ShaperServerSettings.EditMsPerTick"/>, less when many
+    /// players edit at once (<see cref="EditShare"/>). Ask again every tick.</summary>
+    public static double BudgetMs(OperationContext ctx)
+    {
+        double full = Math.Clamp(ctx.Services?.Settings.EditMsPerTick ?? 2.0, 0.25, 50);
+        return EditShare.Of(ctx)?.Take(ctx.Caller.Player, full, Environment.TickCount64) ?? full;
+    }
 
     /// <summary>The most object calls one edit makes per tick (<see cref="ShaperServerSettings.EditObjectsPerTick"/>).</summary>
     public static int ObjectsPerTick(OperationContext ctx) => Math.Clamp(ctx.Services?.Settings.EditObjectsPerTick ?? 64, 1, 4096);
@@ -265,7 +306,7 @@ public static class CellIo
     /// <remarks><paramref name="throwOnCancel"/> false: a cancel only ends the wait (the caller checks for it itself).</remarks>
     public sealed class Pacer(OperationContext ctx, int perTick, bool throwOnCancel = true)
     {
-        private readonly double budget = BudgetMs(ctx);
+        private double budget = BudgetMs(ctx);
         private readonly Stopwatch watch = Stopwatch.StartNew();
         private int n;
 
@@ -279,6 +320,7 @@ public static class CellIo
             {
                 await ctx.NextTick();
                 if (throwOnCancel) ctx.Cancel.ThrowIfCancellationRequested();
+                budget = BudgetMs(ctx);
                 watch.Restart();
                 n = 0;
             }
@@ -297,6 +339,10 @@ public static class CellIo
     /// <paramref name="objects"/> says to put it back (<see cref="EditObjects.PutBackOnCancel"/>,
     /// <see cref="EditObjects.AllOrNothing"/>): then it is put back right in the cancel, before a player who left has their
     /// history dropped. An object call that fails stops it and puts back everything it did (<see cref="EditObjects.PutBack"/>).
+    /// An area that unloads, or a world that throws once something is written, ends it the same two ways: a cut or move goes
+    /// back whole, anything else keeps what it wrote and says why it stopped. What stands is always
+    /// <see cref="JobOutcome.CellsChanged"/>, so costs are settled on it. With a lent <paramref name="transaction"/> the
+    /// exception is the caller's; a cancel still comes back as the outcome.
     /// Otherwise one sliced Kiln.Build job (no object calls: a world without transactions can't pace them).
     /// A composed edit may lend <paramref name="transaction"/> (it remains open) and observe the exact successful
     /// chunk masks with <paramref name="onWritten"/>; observed writes use chunks, not aggregate patch-set totals.</summary>
@@ -317,8 +363,9 @@ public static class CellIo
         // An observer needs the exact successful compare mask (replace-to-water must never pour a skipped cell).
         // Patch sets report totals only, so observed cuts use the same paced chunk path as older worlds.
         IShaperPatchSet? set = plan.Count > 0 && world.PatchCells && onWritten is null ? world.NewPatchSet() : null;
-        List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(plan, set, cancel));
-        var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel)) : [];
+        var moved = objects?.MovedBy ?? default;
+        List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(plan, set, cancel, moved));
+        var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel, moved)) : [];
         long total = plan.Count + calls, done = 0, changed = 0, refused = 0;
         string stop = "";
         bool notLoaded = false;
@@ -326,9 +373,12 @@ public static class CellIo
         bool closed = false, objectsDone = calls == 0, unwithdrawnFailure = false;
         long journal = 0;
         Task<HistoryStep?>? putBack = null;
+        ExceptionDispatchInfo? broke = null;
+        bool keptForPutBack = false;
         long Close()
         {
             if (closed) return journal;
+            KeepForPutBack();
             journal = group.Commit(); // a commit that throws leaves the entry open: the next Close commits it
             closed = true;
             group.Dispose();
@@ -337,7 +387,32 @@ public static class CellIo
         bool Stopped() => closed || ctx.Cancel.IsCancellationRequested;
         // What a cancel now puts back instead of keeping: a cancel while the objects go, or any for an all-or-nothing edit.
         bool PutsBack() => objects is { PutBackOnCancel: true, Failure: null } && (objects.AllOrNothing || !objectsDone);
+        // A put-back is the edit's own undo entry, and with undo off Kiln drops that at the commit (otherwise a player's newest
+        // entry always stays, however big). An edit about to be put back keeps it until it is.
+        void KeepForPutBack()
+        {
+            if (keptForPutBack || transaction is not null || ctx.Services is not { Settings: { HistoryEntries: <= 0 } settings }) return;
+            if (!(objects?.Failure is not null || broke is not null && objects is { AllOrNothing: true } || ctx.Cancel.IsCancellationRequested && PutsBack())) return;
+            world.ConfigureHistory(ctx.Edit.Owner, 1, settings.HistoryCells);
+            keptForPutBack = true;
+        }
+        void EndPutBack()
+        {
+            if (!keptForPutBack) return;
+            keptForPutBack = false;
+            world.ConfigureHistory(ctx.Edit.Owner, ctx.Services!.Settings.HistoryEntries, ctx.Services.Settings.HistoryCells);
+        }
         Task<HistoryStep?> Undo() => journal != 0 ? world.UndoEntry(journal) : Task.FromResult<HistoryStep?>(null);
+        // Part of the area went away: a cut or move goes back whole, anything else keeps what it wrote.
+        void Unloaded()
+        {
+            notLoaded = true;
+            stop = ShaperLocale.In(ctx.Language, "ops.cells.unloaded");
+            if (objects is { AllOrNothing: true }) objects.Failure = ShaperLocale.In(ctx.Language, "ops.cells.unloaded_part");
+        }
+        // Cells the edit changed that still stand after its put-back: all of them when it couldn't run; a cell it kept
+        // because someone changed it since is theirs.
+        long Standing(HistoryStep? undo) => undo is null ? changed : Math.Max(0, changed - undo.CellsRestored - undo.CellsKept);
         // Cancels come from the tick (the player's cancel, leaving, the server stopping): close the entry right then, so
         // what was done is one honest undo step even if no later tick comes, and put it back right then when it goes back
         // (leaving drops the player's history just after). Nothing here may throw into whoever canceled: an entry that
@@ -354,7 +429,7 @@ public static class CellIo
                 ctx.Services?.Log($"Kiln Shaper: a canceled edit's undo entry couldn't close at once ({e.Message}); it closes on its next step.");
             }
         });
-        double budget = BudgetMs(ctx);
+        double budget;
         int perTick = Math.Max(0, ctx.Services?.Settings.EditChunksPerTick ?? 0);
         var watch = new Stopwatch();
         int ticks = 0;
@@ -428,6 +503,7 @@ public static class CellIo
                     while (!Stopped())
                     {
                         if (ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
+                        budget = BudgetMs(ctx);
                         watch.Restart();
                         int applied = 0;
                         bool stalled = false;
@@ -438,7 +514,21 @@ public static class CellIo
                             int most = (int)Math.Clamp(left / msPerBlock, 1, perTickBlocks - applied);
                             int before = progress.BlocksApplied;
                             double started = watch.Elapsed.TotalMilliseconds;
-                            progress = set.Apply(most, group.Options);
+                            try { progress = set.Apply(most, group.Options); }
+                            catch
+                            {
+                                // The set can't say what this call wrote: look at everything it was asked for so far (to the
+                                // end at once after a cancel: the player still hears how much stands).
+                                long landed = 0;
+                                var look = new Pacer(ctx, int.MaxValue, throwOnCancel: false);
+                                for (int g = 0; g < groups.Count && (g == 0 ? 0 : groups[g - 1].BlockEnd) < (long)before + most; g++)
+                                {
+                                    if (!Stopped()) await look.Step();
+                                    landed += Landed(world, plan, groups[g].Box);
+                                }
+                                changed = changedBefore + Math.Max(progress.CellsChanged, landed);
+                                throw;
+                            }
                             int blocks = progress.BlocksApplied - before;
                             changed = changedBefore + progress.CellsChanged;
                             while (groupsDone < groups.Count && groups[groupsDone].BlockEnd <= progress.BlocksApplied) done += groups[groupsDone++].Cells;
@@ -463,19 +553,19 @@ public static class CellIo
                         if (stalled)
                         {
                             // The next block's tiles went away (the player moved off): ask for the area again, as the read did, once.
-                            if (reloaded) { notLoaded = true; stop = ShaperLocale.In(ctx.Language, "ops.cells.unloaded"); break; }
+                            if (reloaded) { Unloaded(); break; }
                             reloaded = true;
                             bool loaded = true;
                             foreach (var part in KilnParts(plan.Box))
                                 if (!await world.LoadAsync(part)) { loaded = false; break; }
-                            if (!loaded) { notLoaded = true; stop = ShaperLocale.In(ctx.Language, "ops.cells.unloaded"); break; }
+                            if (!loaded) { Unloaded(); break; }
                             continue;
                         }
                         await ctx.NextTick();
                     }
                     if (fallBack && !Stopped())
                     {
-                        chunks = await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, GroupEdge(set.BlockEdge), groupsDone, cancel));
+                        chunks = await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, GroupEdge(set.BlockEdge, moved), groupsDone, cancel, moved));
                         if (chunks.Count > 0 && !Stopped()) await ctx.NextTick();
                     }
                 }
@@ -483,14 +573,21 @@ public static class CellIo
                 while (objects?.Failure is null && next < chunks.Count && !Stopped())
                 {
                     if (ticks++ % OperationContext.ProgressEveryTicks == 0) ctx.Progress(ShaperJobState.Running, done, total, label);
+                    budget = BudgetMs(ctx);
                     watch.Restart();
                     int written = 0;
                     while (next < chunks.Count && !Stopped() && (written == 0 || (watch.Elapsed.TotalMilliseconds < budget && (perTick == 0 || written < perTick))))
                     {
                         var chunk = chunks[next++];
                         written++;
-                        var r = Write(world, chunk, group.Options, onWritten);
-                        if (r.Refusal == CellWriteRefusal.NotLoaded) { notLoaded = true; stop = ShaperLocale.In(ctx.Language, "ops.cells.unloaded"); break; }
+                        CellWrite r;
+                        try { r = Write(world, chunk, group.Options, onWritten); }
+                        catch
+                        {
+                            changed += Landed(world, plan, chunk.Box, mask => onWritten?.Invoke(chunk with { Mask = mask }));
+                            throw;
+                        }
+                        if (r.Refusal == CellWriteRefusal.NotLoaded) { Unloaded(); break; }
                         if (r.Refusal == CellWriteRefusal.Refused)
                         {
                             refused += chunk.Cells;
@@ -523,11 +620,31 @@ public static class CellIo
                 }
             }
         }
+        // A cancel while a later part is prepared off the tick: the canceled ending below, like any other cancel.
+        catch (OperationCanceledException) when (ctx.Cancel.IsCancellationRequested) { }
+        catch (Exception e) when (transaction is null) { broke = ExceptionDispatchInfo.Capture(e); }
         finally
         {
             Close();
         }
         bool canceled = ctx.Cancel.IsCancellationRequested;
+        if (broke is { SourceException: var error })
+        {
+            // Kiln refuses a temporary write before it changes a cell when its journal for them takes no more ("unavailable",
+            // as for a stopped world).
+            bool temporaryFull = ctx.Edit.Temporary && error is BuildException { Code: KilnUnavailable } && world.Available;
+            // Nothing written (the journal has no entry either: a writer's fault can leave cells it never counted): the
+            // caller hears the exception itself.
+            if (changed == 0 && journal == 0 && objects is not { Done: > 0 } && !temporaryFull) broke.Throw();
+            ctx.Services?.Log($"Kiln Shaper: {label} broke off while it was written ({error}).");
+            if (!canceled)
+            {
+                stop = temporaryFull ? ShaperLocale.In(ctx.Language, "ops.cells.temporary_full_partway") : ShaperLocale.In(ctx.Language, "ops.cells.broke_off_partway");
+                string whole = temporaryFull ? ShaperLocale.In(ctx.Language, "ops.cells.temporary_full") : ShaperLocale.In(ctx.Language, "ops.cells.broke_off");
+                if (objects is { AllOrNothing: true }) objects.Failure ??= whole;
+                else if (changed == 0 && objects is not { Done: > 0 }) stop = journal == 0 ? whole : whole + " " + KernelOperation.PutBackWords(ctx, false);
+            }
+        }
         if (canceled && (putBack is not null || PutsBack()))
         {
             HistoryStep? undo = null;
@@ -536,9 +653,10 @@ public static class CellIo
             {
                 ctx.Services?.Log($"Kiln Shaper: a canceled edit couldn't be put back ({e.Message}).");
             }
+            EndPutBack();
             objects!.PutBack = !unwithdrawnFailure && (journal != 0 ? undo is { Complete: true } : changed == 0 && objects.Done == 0);
             ctx.Progress(ShaperJobState.Done, done, total, label);
-            return new JobOutcome(false, true, objects.PutBack, journal, 0, "");
+            return new JobOutcome(false, true, objects.PutBack, journal, objects.PutBack ? 0 : Standing(undo), "");
         }
         if (objects?.Failure is { } failure)
         {
@@ -550,18 +668,27 @@ public static class CellIo
             {
                 ctx.Services?.Log($"Kiln Shaper: a refused edit couldn't be put back ({e.Message}).");
             }
+            EndPutBack();
             objects.PutBack = !unwithdrawnFailure && (journal != 0 ? undo is { Complete: true } : changed == 0 && objects.Done == 0);
             ctx.Progress(ShaperJobState.Done, done, total, label);
-            return new JobOutcome(false, false, objects.PutBack, journal, 0, failure);
+            return new JobOutcome(false, false, objects.PutBack, journal, objects.PutBack ? 0 : Standing(undo), failure);
         }
         ctx.Progress(ShaperJobState.Done, done, total, label);
-        bool complete = !canceled && !notLoaded;
+        bool complete = !canceled && !notLoaded && broke is null;
         long did = changed + (objects?.Done ?? 0);
         if (!complete && did == 0)
-            return new JobOutcome(false, canceled, true, journal, 0, notLoaded ? ShaperLocale.In(ctx.Language, "ops.cells.unloaded_nothing_changed") : "") { Partial = true };
+            return new JobOutcome(false, canceled, journal == 0, journal, 0, notLoaded ? ShaperLocale.In(ctx.Language, "ops.cells.unloaded_nothing_changed") : stop) { Partial = true };
         if (complete && did == 0 && refused > 0)
             return new JobOutcome(false, false, true, journal, 0, ShaperLocale.In(ctx.Language, "ops.cells.refused"));
-        return new JobOutcome(complete, canceled, false, journal, changed, stop) { Partial = !complete };
+        // Some of it was refused and the rest is written: the player hears that, not that everything was done.
+        bool refusedSome = complete && refused > 0;
+        if (refusedSome)
+        {
+            complete = false;
+            stop = ShaperLocale.In(ctx.Language, "ops.cells.refused_some");
+        }
+        return new JobOutcome(complete, canceled, false, journal, changed, stop, NotUndoable: !complete && !KernelOperation.UndoWorks(ctx))
+            { Partial = !complete, RefusedSome = refusedSome };
     }
 
     /// <summary>s8-1218: engine blocks in one 32-cell game chunk (64 for 8-cell blocks): what
@@ -644,6 +771,11 @@ public sealed class EditObjects(IReadOnlyList<Func<BuildOptions, ObjectCall>> ca
 
     /// <summary>With <see cref="PutBackOnCancel"/>: a cancel while the cells go puts everything back too (perf-mod review: a
     /// cut or move half written leaves the area half moved), as a cancelled Kiln.Build job did. A chunk the world refuses
-    /// stops it and puts everything back, as a failed object call does.</summary>
+    /// stops it and puts everything back, as a failed object call does; so do an area that unloads and a world that throws.</summary>
     public bool AllOrNothing { get; init; }
+
+    /// <summary>How far a move carries its cells (default: not a move). The cells are then written from the end it moves
+    /// toward, so every copy stands before its original goes: a move cut off for good (the server stops, which also ends any
+    /// put-back) leaves blocks twice at worst, never nowhere.</summary>
+    public CellPos MovedBy { get; init; }
 }

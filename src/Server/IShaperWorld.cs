@@ -239,6 +239,10 @@ public sealed record JobOutcome(bool Succeeded, bool Canceled, bool RollbackComp
     /// <summary>perf-mod's chunked writes: it stopped partway (canceled, or the world stopped it) and what it wrote stays,
     /// as one undo entry (<see cref="JournalId"/>), instead of being put back.</summary>
     public bool Partial { get; init; }
+
+    /// <summary>With <see cref="Partial"/>: it went through to its end, and the world refused only some of its cells (a
+    /// protected area).</summary>
+    public bool RefusedSome { get; init; }
 }
 
 /// <summary>An open transaction: pass <see cref="Options"/> to every Kiln.Build call of the operation.</summary>

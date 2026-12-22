@@ -142,6 +142,21 @@ public sealed class Generation
         var max = new CellPos(checked(Math.Max(start.X, end.X) + r), checked(Math.Max(start.Y, end.Y) + r), checked(Math.Max(start.Z, end.Z) + r));
         return new(start, end, thickness, CellBox.FromCorners(min, max));
     }
+    /// <summary>Whether <paramref name="p"/> is the one cell the segment passes nearest to at its step along the segment's
+    /// longest axis. Between cell centres a thin line comes within half a cell of none of them (a slope of 2, 1, 1 does at
+    /// every other step), so these cells belong to every line and it never has gaps.</summary>
+    private bool OnLine(CellPos p)
+    {
+        long ax = (long)end.X - start.X, ay = (long)end.Y - start.Y, az = (long)end.Z - start.Z;
+        long steps = Math.Max(Math.Abs(ax), Math.Max(Math.Abs(ay), Math.Abs(az)));
+        if (steps == 0) return p == start;
+        long along = Math.Abs(ax) == steps ? ((long)p.X - start.X) * Math.Sign(ax)
+            : Math.Abs(ay) == steps ? ((long)p.Y - start.Y) * Math.Sign(ay) : ((long)p.Z - start.Z) * Math.Sign(az);
+        if (along < 0 || along > steps) return false;
+        double t = (double)along / steps;
+        static long Near(int from, long by, double t) => from + (long)Math.Round(by * t, MidpointRounding.AwayFromZero);
+        return p.X == Near(start.X, ax, t) && p.Y == Near(start.Y, ay, t) && p.Z == Near(start.Z, az, t);
+    }
     /// <summary>Tests the cell center against this geometry.</summary>
     public bool Contains(CellPos p)
     {
@@ -175,7 +190,7 @@ public sealed class Generation
                 double length2 = ax * ax + ay * ay + az * az;
                 double t = length2 == 0 ? 0 : Math.Clamp((ax * bx + ay * by + az * bz) / length2, 0, 1);
                 double dx = bx - ax * t, dy = by - ay * t, dz = bz - az * t;
-                return dx * dx + dy * dy + dz * dz <= thickness * thickness / 4 + 1e-12;
+                return dx * dx + dy * dy + dz * dz <= thickness * thickness / 4 + 1e-12 || OnLine(p);
             }
             default: return false;
         }

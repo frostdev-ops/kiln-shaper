@@ -206,9 +206,12 @@ public sealed class ReplaceWaterTests
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(64, 0, 0)]);
     }
 
-    [Fact]
-    public async Task A_native_writer_fault_after_a_partial_cut_uses_the_journal_to_put_it_back()
+    [Theory]
+    [InlineData(64)]
+    [InlineData(0)] // Kiln drops a step at once where undo is off
+    public async Task A_native_writer_fault_after_a_partial_cut_uses_the_journal_to_put_it_back(int steps)
     {
+        settings.HistoryEntries = steps;
         world.CellHistory = new FakeCellHistory(world);
         await Select(); AllowWater(); Put(0, 0); Put(1, 0);
         bool first = true;
@@ -221,12 +224,14 @@ public sealed class ReplaceWaterTests
             world.Cells[p] = default;
             throw new BuildException("native writer failed after one block");
         };
-        var result = await Run("replace", "5", "water");
+        var result = await Run("replace", "5", "water", "confirm");
         Assert.False(result.Ok);
         Assert.Empty(water.Calls);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 0, 0)]);
         Assert.Single(world.UndoneEntries);
+        Assert.Contains("terrain is back", result.Text);
+        Assert.Equal(steps, world.Depths[^1].Entries);
     }
 
     [Fact]
@@ -239,6 +244,29 @@ public sealed class ReplaceWaterTests
         Assert.True(result.Ok, result.Text);
         Assert.Equal(new CellBox(1, 0, 0, 1, 1, 1), Assert.Single(water.Calls).Box);
         Assert.Equal(1, result.CellsChanged);
+    }
+
+    [Fact]
+    public async Task Ground_the_world_keeps_stays_dry_and_the_rest_becomes_water()
+    {
+        await Select("64,0,0"); AllowWater(); Put(0, 0); Put(1, 0); Put(40, 0);
+        water.Answer = (_, b, _) => new(true, "", b.Count, 0, b.SizeX, 0);
+        world.RefuseIn = new CellBox(40, 0, 0, 1, 1, 1);
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(2, result.CellsChanged);
+        Assert.Equal([new(0, 0, 0), new(1, 0, 0)], water.Calls.SelectMany(c => Cells(c.Box)).OrderBy(p => p.X));
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(40, 0, 0)]);
+        Assert.Contains("Replaced 2 cells of", result.Text);
+        Assert.EndsWith("The world refused part of the change here (a protected area).", result.Text);
+
+        // All of it refused: nothing is cut and nothing poured.
+        water.Calls.Clear();
+        Put(0, 0); Put(1, 0);
+        world.RefuseIn = new CellBox(0, 0, 0, 65, 1, 1);
+        result = await Run("replace", "5", "water");
+        Assert.Equal(RefusalCode.WorldRefused, result.Code);
+        Assert.Empty(water.Calls);
     }
 
     [Fact]

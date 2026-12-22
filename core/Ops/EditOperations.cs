@@ -58,11 +58,35 @@ public static class EditOperations
     public static List<CellChange> Hollow(CellVolume volume, Selection selection, CellMask mask, int thickness)
     {
         if (thickness <= 0) throw new ArgumentOutOfRangeException(nameof(thickness));
+        ArgumentNullException.ThrowIfNull(volume); ArgumentNullException.ThrowIfNull(selection);
+        // A thick shell of anything but a box: the distances are worked out once instead of asking every cell for the whole
+        // ball around it (24 cells thick on a 97-cell sphere took over a minute).
+        if (selection.Kind != SelectionKind.Cuboid && thickness is > 1 and < byte.MaxValue)
+        {
+            var b = selection.Bounds;
+            if (thickness >= Math.Min(b.SizeX, Math.Min(b.SizeY, b.SizeZ))) return Compute(volume, selection, mask, (_, c) => c);
+            var shell = new ShellDistance(selection, ComputeSlab.Clipped(b.Intersect(volume.Bounds)), thickness);
+            return Compute(volume, selection, mask, (p, c) => c.IsAir || shell.Within(p) ? c : Cell.Air);
+        }
         return Compute(volume, selection, mask, (p, c) => c.IsAir || Boundary(selection, p, thickness) ? c : Cell.Air);
     }
-    /// <summary>Adds a layer to air target cells immediately above occupied cells. Targets stay inside the selection.</summary>
-    public static List<CellChange> Overlay(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern) =>
-        Set(volume, selection, mask.And(new((v, p, c) => c.IsAir && !v.GetOrAir(p, new CellPos(0, -1, 0)).IsAir)), pattern);
+    /// <summary>Adds a layer right on top of what can be seen: blocks and terrain of fill 128 or more. The cell above takes it
+    /// when it is empty or holds only a thinner top (fill 1–127, which natural ground often ends in): a layer above that
+    /// would float half a metre over the ground. Where the area or the mask leaves that thinner top out (mask=air), the layer
+    /// goes on it. A mask that leaves out the empty cells above (mask=ground) leaves the thinner tops too: a cover that only
+    /// took those would be patches. Targets stay inside the selection.</summary>
+    public static List<CellChange> Overlay(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern)
+    {
+        ArgumentNullException.ThrowIfNull(mask);
+        CellPos up = new(0, 1, 0), down = new(0, -1, 0);
+        bool Matches(CellPos p, CellPos offset) => p.TryOffset(offset, out var q) && mask.Matches(volume, q, volume.GetOrAir(q));
+        return Set(volume, selection, mask.And(new((v, p, c) =>
+        {
+            if (v.GetOrAir(p, down) is not { IsAir: false } below) return false;
+            if (!c.IsAir && !(TerrainFragments.NearEmpty(c) && Matches(p, up))) return false;
+            return !TerrainFragments.NearEmpty(below) || !(selection.ContainsOffset(p, down) && Matches(p, down));
+        })), pattern);
+    }
     /// <summary>Removes occupied cells of selected classes. Any protected target refuses the WHOLE plan by throwing;
     /// the caller can supply a predicate that exempts allowed protected cells for an explicit admin override.</summary>
     public static List<CellChange> Excavate(CellVolume volume, Selection selection, CellMask mask, ExcavationFilter filter = ExcavationFilter.All, Func<CellPos, bool>? isProtected = null)
@@ -116,28 +140,58 @@ public static class EditOperations
         return Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, fill);
     }
     /// <summary>Raises or lowers each selected column's top terrain by an integer number of cells. Raising fills above
-    /// its old top, lowering removes from the top; neither translates the entire ground nor modifies buildings.</summary>
+    /// its old top, lowering removes from the top; neither translates the entire ground nor modifies buildings. A partly
+    /// filled top (natural ground nearly always ends in one) moves with it, so a smooth slope stays the same slope instead
+    /// of turning into steps, and raised ground has no thin layer left inside it. Where nothing may go on top (the area ends
+    /// there, or the mask leaves out empty cells), a raise leaves the column as it is.</summary>
     public static List<CellChange> RaiseLower(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int offset)
     {
-        ArgumentNullException.ThrowIfNull(pattern);
+        ArgumentNullException.ThrowIfNull(pattern); ArgumentNullException.ThrowIfNull(mask);
         var box = selection.Bounds.Intersect(volume.Bounds);
         if (box.IsEmpty || offset == 0) return [];
         int columns = checked(box.SizeX * box.SizeZ);
         var tops = new int[columns]; var found = new bool[columns];
+        int layer = int.MinValue;
         foreach (var p in selection.Cells(box))
         {
+            if (p.Z != layer) { layer = p.Z; ComputeCancel.Check(); }
             if (volume[p].Class != MaterialClass.Terrain) continue;
             int i = (p.Z - box.Z) * box.SizeX + p.X - box.X;
             if (!found[i] || p.Y > tops[i]) { found[i] = true; tops[i] = p.Y; }
+        }
+        // The lowest cell of each column's partly filled top; top + 1 when the top is whole, or can't move.
+        var partial = new int[columns];
+        for (int i = 0; i < columns; i++)
+        {
+            if (i % box.SizeX == 0) ComputeCancel.Check();
+            if (!found[i]) continue;
+            int x = box.X + i % box.SizeX, z = box.Z + i / box.SizeX, y = tops[i];
+            for (; y >= box.Y; y--)
+            {
+                var p = new CellPos(x, y, z);
+                if (volume[p] is not { Class: MaterialClass.Terrain, Fill: < 255 } c || !selection.Contains(p) || !mask.Matches(volume, p, c)) break;
+            }
+            bool moves = y == tops[i] || offset < 0 || new CellPos(x, tops[i], z).TryOffset(new(0, 1, 0), out var above) &&
+                box.Contains(above) && selection.Contains(above) && mask.Matches(volume, above, volume[above]);
+            partial[i] = moves ? y + 1 : tops[i] + 1;
         }
         return Compute(volume, selection, mask, (p, c) =>
         {
             if (c.Class == MaterialClass.Block) return c;
             int i = (p.Z - box.Z) * box.SizeX + p.X - box.X;
             if (!found[i]) return c;
-            int top = tops[i]; long next = (long)top + offset;
-            if (offset > 0 && p.Y > top && p.Y <= next) return Cell.Of(TerrainMaterial(pattern.Sample(p)));
-            return offset < 0 && p.Y > next && p.Y <= top ? Cell.Air : c;
+            int top = tops[i], old = c.IsAir ? 0 : c.Fill;
+            long from = (long)p.Y - offset; // where this cell's new fill comes from
+            if (offset > 0)
+            {
+                if (p.Y < partial[i] || from > top) return c;
+                int fill = from < partial[i] ? 255 : Math.Max(old, volume[new(p.X, (int)from, p.Z)].Fill);
+                return fill == old ? c : Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, (byte)fill);
+            }
+            if (p.Y > top || from < partial[i]) return c;
+            if (from > top) return Cell.Air;
+            int left = Math.Min(old, volume[new(p.X, (int)from, p.Z)].Fill);
+            return left == old ? c : left == 0 ? Cell.Air : Cell.Of(c.Material, (byte)left);
         });
     }
     /// <summary>Repaints occupied cells of one material class while preserving fill/paint. Cross-class patterns are refused.</summary>
@@ -266,8 +320,10 @@ public static class EditOperations
         // perf-mod: kernels that change a surface (smooth, flatten) say so and start small too: a 129³ smooth reserved 43 MB
         // for 37k changes.
         var changes = new List<CellChange>((int)(mayChangeAll && ReferenceEquals(mask, CellMask.All) ? box.Count : Math.Min(box.Count, InitialChangeCapacity)));
+        int layer = int.MinValue;
         foreach (var p in selection.Cells(box))
         {
+            if (p.Z != layer) { layer = p.Z; ComputeCancel.Check(); }
             var before = volume[p];
             if (!mask.Matches(volume, p, before)) continue;
             var after = transform(p, before);
@@ -310,6 +366,79 @@ public static class EditOperations
     { if (!double.IsFinite(strength) || strength < 0 || strength > 1) throw new ArgumentOutOfRangeException(nameof(strength)); }
 }
 
+/// <summary>How far each cell of a box is from the nearest cell outside a selection, in steps through cell faces (Manhattan
+/// distance), up to a thickness: which cells an n-cell shell keeps. One look at each cell and two sweeps along each axis,
+/// however thick the shell is.</summary>
+internal sealed class ShellDistance
+{
+    private readonly CellBox box;
+    private readonly byte[] steps;
+    private readonly int thickness;
+
+    /// <summary>Works out the distances for the cells of <paramref name="cells"/> (inside the selection's bounds).</summary>
+    public ShellDistance(Selection selection, CellBox cells, int thickness)
+    {
+        if (thickness is <= 0 or >= byte.MaxValue) throw new ArgumentOutOfRangeException(nameof(thickness));
+        this.thickness = thickness;
+        // Cells outside the bounds are outside the selection, so one layer around them is as good as all of space.
+        box = cells.IsEmpty ? cells : Grown(cells, thickness).Intersect(Grown(selection.Bounds, 1));
+        steps = box.IsEmpty ? [] : new byte[checked((int)box.Count)];
+        int i = 0;
+        for (int z = box.Z; z < box.End.Z; z++)
+        {
+            ComputeCancel.Check();
+            for (int y = box.Y; y < box.End.Y; y++)
+            for (int x = box.X; x < box.End.X; x++, i++)
+                steps[i] = selection.Contains(new(x, y, z)) ? (byte)(thickness + 1) : (byte)0;
+        }
+        for (int row = 0; row < steps.Length; row += box.SizeX) Sweep(row, 1, box.SizeX);
+        for (int z = 0; z < box.SizeZ; z++)
+        for (int x = 0; x < box.SizeX; x++) Sweep(z * box.SizeX * box.SizeY + x, box.SizeX, box.SizeY);
+        for (int i0 = 0, layer = box.SizeX * box.SizeY; i0 < layer && steps.Length > 0; i0++) Sweep(i0, layer, box.SizeZ);
+    }
+
+    /// <summary>Whether a selected cell of the box lies in the shell.</summary>
+    public bool Within(CellPos p) => steps[box.Index(p)] <= thickness;
+
+    private void Sweep(int first, int stride, int count)
+    {
+        for (int k = 1, i = first + stride; k < count; k++, i += stride)
+            if (steps[i] > steps[i - stride] + 1) steps[i] = (byte)(steps[i - stride] + 1);
+        for (int k = count - 2, i = first + stride * k; k >= 0; k--, i -= stride)
+            if (steps[i] > steps[i + stride] + 1) steps[i] = (byte)(steps[i + stride] + 1);
+    }
+
+    private static CellBox Grown(CellBox b, int by) => checked(new(b.X - by, b.Y - by, b.Z - by, b.SizeX + 2 * by, b.SizeY + 2 * by, b.SizeZ + 2 * by));
+}
+
+/// <summary>Lets a kernel be stopped while it runs: while one is open on a thread, every whole-area pass on it looks at the
+/// token once per layer and ends with <see cref="OperationCanceledException"/>. A kernel nobody cancels gives the same result
+/// with or without one. Dispose closes it.</summary>
+public sealed class ComputeCancel : IDisposable
+{
+    [ThreadStatic] private static ComputeCancel? current;
+    private readonly ComputeCancel? outer;
+    private readonly CancellationToken token;
+
+    private ComputeCancel(CancellationToken token, ComputeCancel? outer)
+    {
+        this.token = token;
+        this.outer = outer;
+    }
+
+    /// <summary>Opens one on this thread.</summary>
+    public static ComputeCancel Open(CancellationToken token) => current = new ComputeCancel(token, current);
+
+    /// <summary>Ends the kernel when its token is canceled.</summary>
+    internal static void Check() => current?.token.ThrowIfCancellationRequested();
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (ReferenceEquals(current, this)) current = outer;
+    }
+}
+
 /// <summary>perf-mod: one slab of a kernel run on several threads. While a slab is open on a thread, every per-cell kernel
 /// (<see cref="EditOperations.Set"/>, <see cref="EditOperations.Smooth"/>, a brush stroke, ...) visits only the slab's part of
 /// its box, in the usual z, y, x order; so slabs split along z, run on their own threads over one shared snapshot, give
@@ -348,6 +477,9 @@ public sealed class ComputeSlab : IDisposable
         slab.Calls++;
         return box.Intersect(slab.Clip);
     }
+
+    /// <summary><see cref="Narrow"/> without counting a pass: for what a kernel prepares before its one pass.</summary>
+    internal static CellBox Clipped(CellBox box) => current is { } slab ? box.Intersect(slab.Clip) : box;
 
     /// <inheritdoc/>
     public void Dispose()

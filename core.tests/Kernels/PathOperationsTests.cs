@@ -146,6 +146,27 @@ public sealed class PathOperationsTests
     }
 
     [Fact]
+    public void ClearAbove_keeps_what_the_mask_leaves_out()
+    {
+        // A stone arch over the path and a boulder on it: mask=ground paints and clears ground only, so the arch stays.
+        var curve = Curve.Create([new CurvePoint(new(0, 4, 0)), new CurvePoint(new(6, 4, 0))], CurveSection.Flat, width: 1, height: 1);
+        var box = new CellBox(-2, 0, -2, 11, 12, 5);
+        var cells = MakeTerrain(box, (_, _) => 4).Cells.ToArray();
+        cells[box.Index(new CellPos(2, 6, 0))] = Cell.Of(StoneBlock, 0);
+        cells[box.Index(new CellPos(4, 6, 0))] = Cell.Of(Dirt, 255);
+        var volume = new CellVolume(box, cells);
+        var ground = new CellMask((_, _, c) => c.Class == MaterialClass.Terrain);
+
+        var applied = volume.Apply(PathOperations.FollowGround(volume, curve, ground, new SinglePattern(Cell.Of(Road)), clearAbove: 4));
+        Assert.Equal(Cell.Of(StoneBlock, 0), applied[new CellPos(2, 6, 0)]);
+        Assert.True(applied[new CellPos(4, 6, 0)].IsAir);
+        Assert.Equal(Road, applied[new CellPos(2, 4, 0)].Material);
+        // Without a mask everything in the way goes, as before.
+        applied = volume.Apply(PathOperations.FollowGround(volume, curve, CellMask.All, new SinglePattern(Cell.Of(Road)), clearAbove: 4));
+        Assert.True(applied[new CellPos(2, 6, 0)].IsAir);
+    }
+
+    [Fact]
     public void SearchBounds_expands_vertically_by_searchRange_depth_and_clearAbove()
     {
         var curve = Curve.Create([new CurvePoint(new(0, 10, 0)), new CurvePoint(new(10, 14, 0))], CurveSection.Flat, width: 4, height: 1);
@@ -179,5 +200,41 @@ public sealed class PathOperationsTests
         Assert.Equal(Road, applied[new CellPos(8, 8, -2)].Material);
         Assert.Equal(Road, applied[new CellPos(8, 8, 8)].Material);
         Assert.Equal(Road, applied[new CellPos(0, 4, 8)].Material);
+    }
+
+    [Theory]
+    [InlineData(1, CurveSection.Flat, 1, 1, 4, 0, false)]
+    [InlineData(2, CurveSection.Flat, 9, 3, 6, 5, false)]
+    [InlineData(3, CurveSection.Round, 6, 2, 8, 2, true)]
+    [InlineData(4, CurveSection.Round, 14, 16, 3, 0, false)]
+    public void Everything_a_path_changes_lies_in_its_reach_boxes(int seed, CurveSection section, double width, int depth, int search, int clear, bool closed)
+    {
+        var random = new Random(seed);
+        var points = Enumerable.Range(0, 6).Select(i => new CurvePoint(new CellPos(i * 14 + random.Next(-6, 7), random.Next(-3, 4), random.Next(0, 60)), random.Next(60, 180)));
+        var curve = Curve.Create(points, section, 4, 7, 2, closed);
+        var bounds = PathOperations.SearchBounds(curve, width, depth, search, clear);
+        // Rough ground, with something standing on it to clear.
+        var cells = new Cell[bounds.Count];
+        int i = 0;
+        for (int z = bounds.Z; z < bounds.End.Z; z++)
+        for (int y = bounds.Y; y < bounds.End.Y; y++)
+        for (int x = bounds.X; x < bounds.End.X; x++, i++)
+        {
+            int ground = (int)Math.Round(3 * Math.Sin(x * .4) + 3 * Math.Cos(z * .3));
+            cells[i] = y <= ground ? Cell.Of(3, 255) : y == ground + 3 ? Cell.Of(200, 0) : Cell.Air;
+        }
+        var changes = PathOperations.FollowGround(new CellVolume(bounds, cells), curve, CellMask.All, new SinglePattern(Cell.Of(7)), width, depth, search, clear);
+        var reach = PathOperations.ReachBoxes(curve, width, depth, search, clear);
+        Assert.NotEmpty(changes);
+        Assert.All(changes, c => Assert.Contains(reach, b => b.Contains(c.Position)));
+        Assert.All(reach, b => Assert.Equal(b, b.Intersect(bounds)));
+    }
+
+    [Fact]
+    public void A_curve_across_the_world_is_a_few_hundred_reach_boxes()
+    {
+        var curve = Curve.Create([new(new CellPos(0, 0, 0)), new(new CellPos(9000, 0, 100)), new(new CellPos(9000, 0, 9000))]);
+        Assert.InRange(PathOperations.ReachBoxes(curve).Count, 2, 3000);
+        Assert.Single(PathOperations.ReachBoxes(Curve.Create([new(new CellPos(5, 6, 7))])));
     }
 }

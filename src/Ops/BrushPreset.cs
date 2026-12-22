@@ -10,7 +10,7 @@ namespace KilnShaper.Ops;
 /// (<see cref="Sync"/>), so a relog keeps it. Request keys are the brush operation's own (kind, radius/size, strength,
 /// falloff, pattern, from, mask); players type <c>edge=firm|fading|soft</c> (<c>falloff=</c> stays a hidden alias).</summary>
 /// <param name="Kind">add, dig, smooth, paint, flatten or replace.</param>
-/// <param name="Size">The radius in cells, 0 to 64.</param>
+/// <param name="Size">The radius in cells, from 0 (one cell); no upper limit of Shaper's own (<see cref="MaxSize"/>).</param>
 /// <param name="Strength">0 to 1.</param>
 /// <param name="Falloff">none, linear or smooth (firm, fading, soft edge).</param>
 /// <param name="Pattern">The material or mix, as material numbers ("9", "9:2,12:1"); null: the ground it lands on.</param>

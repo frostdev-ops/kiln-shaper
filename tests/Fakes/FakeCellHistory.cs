@@ -21,10 +21,29 @@ public sealed class FakeCellHistory(FakeWorld world)
         {
             foreach (var alias in open.Where(p => ReferenceEquals(p.Value, entry)).Select(p => p.Key).ToArray()) open.Remove(alias);
             if (!entry.Cells.Values.Any(c => c.Before != c.After) && !entry.Water.Values.Any(c => c.Before != c.After)) return 0;
-            undo.Add(entry);
             redo.RemoveAll(e => e.Owner == entry.Owner);
+            // As Kiln: the entry has its id even when no steps are kept and it goes at once.
+            undo.Add(entry);
+            Trim(entry.Owner);
             return entry.Id;
         };
+    }
+
+    private readonly Dictionary<string, (int Entries, long Cells)> depths = [];
+
+    public void Configure(string owner, int entries, long cells)
+    {
+        depths[owner] = (entries, cells);
+        Trim(owner);
+    }
+
+    // As Kiln: the oldest go first, and the newest never goes for its size.
+    private void Trim(string owner)
+    {
+        if (!depths.TryGetValue(owner, out var depth)) return;
+        while (undo.Count(e => e.Owner == owner) is var n && (n > depth.Entries || n > 1 && undo.Where(e => e.Owner == owner).Sum(e => (long)e.Cells.Count) > depth.Cells))
+            undo.Remove(undo.First(e => e.Owner == owner));
+        if (depth.Entries == 0) redo.RemoveAll(e => e.Owner == owner);
     }
 
     public void Alias(BuildOptions group, BuildOptions call)

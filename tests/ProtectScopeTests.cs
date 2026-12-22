@@ -621,6 +621,44 @@ public sealed class ProtectScopeKernelTests
         Assert.NotEqual(RefusalCode.Protected, Dab("flatten", new(0, 0, 0), RequestFlags.IncludeProtected).Code);
     }
 
+    private OperationOutcome BigDab(EntityId who) => pipe.Submit(new ShaperCaller(who, "p"), new ShaperRequest(1, "brush", null,
+        new ShaperArgs().Set("kind", "paint").Set("size", 40).Set("material", 9).Set("at", new CellPos(0, 0, 0)), RequestFlags.Preview, 1)).GetAwaiter().GetResult();
+
+    [Fact]
+    public void A_big_dab_passes_an_altar_in_a_corner_of_its_box_and_stops_at_one_in_its_ball()
+    {
+        guard.Protected.Add((new CellBox(39, 39, 39, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(19.5, 19.5, 19.5))));
+        Assert.NotEqual(RefusalCode.Protected, BigDab(Root).Code);
+        guard.Protected.Add((new CellBox(39, 0, 0, 1, 1, 1), new GuardedObject(new EntityId(98), "Flame Altar", new WorldPosition(19.5, 0, 0))));
+        Assert.Equal(RefusalCode.Protected, BigDab(Root).Code);
+        Assert.Equal(2, guard.LightCalls); // still the light check, and one a dab
+        Assert.Equal(2, guard.ProtectedCalls);
+    }
+
+    [Fact]
+    public void A_big_dab_passes_a_base_in_a_corner_of_its_box_and_stops_at_one_in_its_ball()
+    {
+        var ada = new EntityId(3);
+        perms.Grant(ada, ShaperNodes.Use);
+        guard.Bases.Add(new("Bo's base", new CellBox(30, 30, 30, 30, 30, 30), false, ""));
+        Assert.NotEqual(RefusalCode.Base, BigDab(ada).Code);
+        guard.Bases.Add(new("Cy's base", new CellBox(30, -5, -5, 30, 30, 30), false, ""));
+        Assert.Equal(RefusalCode.Base, BigDab(ada).Code);
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("width=3", "search=4", "clear=8")] // narrower than the curve itself
+    [InlineData("width=20")]
+    public void A_path_passes_what_stands_inside_its_bend_and_stops_at_what_stands_on_it(params string[] settings)
+    {
+        guard.Protected.Add((new CellBox(10, 0, 110, 1, 1, 1), new GuardedObject(new EntityId(99), "Flame Altar", new WorldPosition(5, 0, 55))));
+        guard.Protected.Add((new CellBox(90, 0, 40, 1, 1, 1), new GuardedObject(new EntityId(97), "Flame Altar", new WorldPosition(45, 0, 20))));
+        Assert.NotEqual(RefusalCode.Protected, Preview(Curve(), "path", ["9", .. settings]).Code);
+        guard.Protected.Add((new CellBox(120, 0, 100, 1, 1, 1), new GuardedObject(new EntityId(98), "Flame Altar", new WorldPosition(60, 0, 50))));
+        Assert.Equal(RefusalCode.Protected, Preview(Curve(), "path", ["9", .. settings]).Code);
+    }
+
     [Fact]
     public void An_area_edit_still_measures_bodies()
     {

@@ -163,6 +163,30 @@ public sealed class PathOperationTests
     }
 
     [Fact]
+    public async Task A_long_diagonal_path_reads_no_more_than_a_group_with_a_size_limit_may()
+    {
+        // 201 x 201 x 51 cells and a border to look at for a path one cell wide.
+        var rig = new Rig();
+        await rig.MakeCurve(width: 1, (0, 5, 0), (200, 5, 200));
+        rig.Settings.EditPartCells = 32_768;
+        rig.Settings.Builder.MaxSelectionCells = 1000;
+        var refused = await rig.Run("path", RequestFlags.Preview, Road.ToString());
+        Assert.Equal((RefusalCode.TooLarge, "That path spans too much ground to look at in one piece. Make it shorter, or split it in parts."), (refused.Code, refused.Text));
+        Assert.Empty(rig.World.DirectReads);
+        Assert.Empty(rig.World.ReadIntos);
+
+        // A higher limit, or a bigger part, lets it through; so does no limit.
+        rig.Settings.Builder.MaxSelectionCells = 1_000_000;
+        Assert.NotEqual(RefusalCode.TooLarge, (await rig.Run("path", RequestFlags.Preview, Road.ToString())).Code);
+        rig.Settings.Builder.MaxSelectionCells = 1000;
+        rig.Settings.EditPartCells = 1 << 22;
+        Assert.NotEqual(RefusalCode.TooLarge, (await rig.Run("path", RequestFlags.Preview, Road.ToString())).Code);
+        rig.Settings.EditPartCells = 32_768;
+        rig.Settings.Builder.MaxSelectionCells = 0;
+        Assert.NotEqual(RefusalCode.TooLarge, (await rig.Run("path", RequestFlags.Preview, Road.ToString())).Code);
+    }
+
+    [Fact]
     public async Task Path_command_refuses_when_selection_is_not_a_curve()
     {
         var rig = new Rig();

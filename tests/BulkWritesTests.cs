@@ -196,6 +196,7 @@ public sealed class BulkWritesTests
         Assert.Contains(set.Applies, a => a.Applied == 0);
         var refused = Assert.Single(world.ChunkWrites, w => w.Refusal == CellWriteRefusal.Refused);
         Assert.True(refused.Box.Contains(new CellPos(36, -4, 36)));
+        Assert.StartsWith("Stopped partway (part of it is in a protected area)", r.Text);
         // Only that chunk's part of the change (x and z 32..40, y -32..-1) stays as it was.
         Assert.Equal(21L * 42 * 21 - 9L * 32 * 9, r.CellsChanged);
         Assert.False(world.Cells.TryGetValue(new CellPos(36, -4, 36), out var kept) && kept.Raw == Voxel.Of(9, 255).Raw);

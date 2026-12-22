@@ -2004,7 +2004,8 @@
       "name": "Make path",
       "usage": "path <material or mix> [width=1-128] [depth=1-16] [clear=0-32] [search=1-64] [mask=...]",
       "need_curve": "Place Curve markers first (Area → Curve, or /sh sel curve flat and /sh curve add).",
-      "not_air": "Make path needs a solid material, not air."
+      "not_air": "Make path needs a solid material, not air.",
+      "too_far": "That path spans too much ground to look at in one piece. Make it shorter, or split it in parts."
     },
     "panel_catalog": {
       "name": "Materials",
@@ -2522,11 +2523,16 @@
       "put_back": "Everything was put back.",
       // follows a failure
       "changes_remain": "Some changes remain; use Undo to put them back.",
+      // follows a failure where Undo is turned off
+      "changes_remain_no_undo": "Some changes remain, and Undo is off here.",
       "select_first": "Select an area first.",
       // {0} cells changed, {1} ops.objects.count_*
       "stopped_partway": "Stopped partway: {0:N0} cells changed and {1} removed. Undo takes them back.",
       // {0} why it stopped (the world's words), {1} cells changed, {2} ops.objects.count_*
       "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed and {2} removed. Undo takes them back.",
+      // the same two where Undo is turned off
+      "stopped_partway_no_undo": "Stopped partway: {0:N0} cells changed and {1} removed. Undo is off here, so they stay.",
+      "stopped_partway_because_no_undo": "Stopped partway ({0}): {1:N0} cells changed and {2} removed. Undo is off here, so they stay.",
       // an undo entry's name: {0} the action's name, {1} cells, {2} ops.objects.count_*
       "label_one": "{0}: {1:N0} cell, {2}",
       "label_other": "{0}: {1:N0} cells, {2}",
@@ -2569,7 +2575,18 @@
       "refused_part": "The world refused part of the change here (a protected area).",
       // why a change stopped partway, inside "Stopped partway (...)"
       "unloaded": "part of the area unloaded",
+      "refused_some": "part of it is in a protected area",
       "unloaded_nothing_changed": "Part of the area unloaded. Nothing was changed.",
+      // before "Everything was put back." (ops.kernel.put_back)
+      "unloaded_part": "Part of the area unloaded before this was finished.",
+      // why a change stopped partway, inside "Stopped partway (...)"
+      "broke_off_partway": "the world stopped taking changes; the server's log has the details",
+      // the same as a sentence, alone or before "Everything was put back."
+      "broke_off": "The world stopped taking changes. The server's log has the details.",
+      // inside "Stopped partway (...)"; Kept is the switch next to Temporary (panel.settings.kept)
+      "temporary_full_partway": "this server can't hold more temporary changes until it restarts; use Kept",
+      // the same as sentences, alone or before "Everything was put back."
+      "temporary_full": "This server can't hold more temporary changes until it restarts. Use Kept.",
       "refused": "The world refused the change here (a protected area)."
     },
     "clipboard": {

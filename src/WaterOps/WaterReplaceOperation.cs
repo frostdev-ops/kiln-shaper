@@ -27,11 +27,11 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
-        var from = KernelArgs.Materials(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0), out var error);
+        var from = KernelArgs.Materials(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0), out var error, ctx.Language);
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
         if (from is null || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         var targets = ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
@@ -97,8 +97,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             ctx.Cancel.ThrowIfCancellationRequested();
             if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
             if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
-            string material = ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
-            if (byte.TryParse(material, out byte id)) material = KernelArgs.MaterialName(id);
+            string material = Named(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
             string label = ShaperLocale.In(ctx.Language, "water.label.replace", matched);
             bool undoOff = ctx.Grant.HistoryEntries <= 0;
             if (ctx.PreviewOnly)
@@ -121,6 +120,11 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         finally { whole?.Dispose(); }
     }
 
+    // The panel sends material numbers, several with commas; the reply names each one.
+    private static string? Named(string? from) => from is null ? null : string.Join(", ",
+        from.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(w => KernelArgs.TryMaterial(w, out byte m) ? KernelArgs.MaterialName(m) : w));
+
     private OperationOutcome? ColumnLimit(OperationContext ctx, int columns) =>
         Limits(ctx).WaterColumnsPerEdit is > 0 and var limit && columns > limit
             ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.too_many_columns", columns, limit)) : null;
@@ -135,7 +139,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         using var restoreOnCancel = ctx.Cancel.Register(() => cut.RestoreNow(ctx, group.Options));
         WaterOperation.Pass pass = default;
         string failure = "";
-        bool canceled = false, restored = true, cutting = false, cutFault = false;
+        bool canceled = false, restored = true, cutting = false, cutFault = false, refusedSome = false;
         long journal;
         try
         {
@@ -145,7 +149,9 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 transaction: group, onWritten: cut.Add);
             cutting = false;
             canceled = ctx.Cancel.IsCancellationRequested;
-            if (!done.Succeeded || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
+            // Ground the world keeps (a protected area) stays dry; the rest is cut and poured.
+            refusedSome = done.RefusedSome;
+            if (!done.Succeeded && !refusedSome || stream?.Stopped is not null) failure = ShaperLocale.In(ctx.Language, "water.replace.ground_refused");
             if (!canceled && failure.Length == 0 && ColumnLimit(ctx, cut.Columns) is { } limit) failure = limit.Text;
             if (!canceled && failure.Length == 0 && cut.Count > 0)
             {
@@ -174,19 +180,23 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         {
             services.Log($"Kiln Shaper water.replace: {e.Message}");
             failure = ShaperLocale.In(ctx.Language, "water.replace.couldnt_finish");
-            // Only a cell writer's fault can hide unobserved partial native writes. A failed water Begin (or planning
+            // Only a cell writer's fault can leave partial native writes nobody saw. A failed water Begin (or planning
             // the pour) has a fully observed cut, which can be restored even when undo history is disabled.
             cutFault = cutting;
         }
         finally
         {
-            // Kiln can throw after a native writer committed only some blocks. Those cells are in its transaction's
-            // journal, but the successful-write observer never saw them. Before water starts, reverse that whole entry.
+            // Kiln can throw after a native writer committed only some blocks. Its transaction's journal knows every one of
+            // those cells, the observer only the ones that could be read again. Before water starts, reverse that whole
+            // entry (with undo off Kiln would drop it at the commit: it stays until it is put back, as in CellIo.WriteAsync).
             if (cutFault)
             {
+                var kept = services.Settings;
+                if (undoOff) ctx.World.ConfigureHistory(ctx.Edit.Owner, 1, kept.HistoryCells);
                 journal = group.Commit();
                 try { restored = journal == 0 || await ctx.World.UndoEntry(journal) is { Complete: true }; }
                 catch (Exception e) when (e is not OutOfMemoryException) { restored = false; }
+                if (undoOff) ctx.World.ConfigureHistory(ctx.Edit.Owner, kept.HistoryEntries, kept.HistoryCells);
             }
             else
             {
@@ -207,7 +217,8 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         }
         if (cut.Count == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(lang, "water.replace.changed_meantime"));
         return OperationOutcome.Done(ShaperLocale.In(lang, "water.replace.done", cut.Count, material, WaterWords.Volume(lang, pass.Added), back)
-            + (ctx.Edit.Temporary ? " " + ShaperLocale.In(lang, "water.temporary") : ""),
+            + (ctx.Edit.Temporary ? " " + ShaperLocale.In(lang, "water.temporary") : "")
+            + (refusedSome ? " " + ShaperLocale.In(lang, "ops.cells.refused_part") : ""),
             cut.Count, journal, new ShaperArgs().Set("cells", cut.Count).Set("water", Math.Round(pass.Added, 2)).Set("columns", cut.Columns));
     }
 

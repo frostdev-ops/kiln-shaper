@@ -25,16 +25,32 @@ public static class GroundPattern
         return KernelArgs.Pattern(ctx, -1, out error);
     }
 
-    /// <summary>The terrain material most cells of the volume have; null when there is none.</summary>
+    /// <summary>The terrain material most of the ground's surface in the volume has: what a player sees and stands on, not the
+    /// soil under a thin layer of grass. With no surface in it (deep in the ground), what most cells have; null when there is
+    /// no terrain.</summary>
     public static ICellPattern? Dominant(SCellVolume volume)
     {
-        Span<int> counts = stackalloc int[128];
-        foreach (var c in volume.Cells)
-            if (c.Class == CoreClass.Terrain) counts[c.Material]++;
-        int best = 0;
-        for (int m = 1; m < 128; m++)
-            if (counts[m] > counts[best]) best = m;
-        return best == 0 || counts[best] == 0 ? null : new SinglePattern(CoreCell.Of((byte)best));
+        Span<int> top = stackalloc int[128], all = stackalloc int[128];
+        var cells = volume.Cells;
+        int row = volume.Bounds.SizeX, layer = row * volume.Bounds.SizeY;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            var c = cells[i];
+            if (c.Class != CoreClass.Terrain) continue;
+            all[c.Material]++;
+            if (i % layer + row < layer && cells[i + row].IsAir) top[c.Material]++;
+        }
+        int best = Most(top);
+        if (best == 0) best = Most(all);
+        return best == 0 ? null : new SinglePattern(CoreCell.Of((byte)best));
+
+        static int Most(Span<int> counts)
+        {
+            int best = 0;
+            for (int m = 1; m < 128; m++)
+                if (counts[m] > counts[best]) best = m;
+            return best;
+        }
     }
 
     /// <summary>Runs <paramref name="kernel"/> with the requested pattern or the dominant ground.</summary>
@@ -90,10 +106,11 @@ public sealed class ExcavateOperation : KernelOperation
             "blocks" or "building" => ExcavationFilter.Blocks,
             _ => null,
         };
-        var mask = filter is null ? null : KernelArgs.Mask(ctx, out var error);
+        string? error = null;
+        var mask = filter is null ? null : KernelArgs.Mask(ctx, out error);
         if (filter is not { } f || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? ShaperLocale.In(ctx.Language, "ops.excavate.bad_filter") : OperationText.Usage(this, ctx.Language));
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? ShaperLocale.In(ctx.Language, "ops.excavate.bad_filter") : error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f)) { Slices = true, Streams = true };
@@ -289,7 +306,7 @@ public sealed class TapestryOperation : KernelOperation
         string? from = ctx.Args.Get(Ids.From);
         if (mask is not null && from is not null && from != "0")
         {
-            var only = KernelArgs.Materials(from, out error);
+            var only = KernelArgs.Materials(from, out error, ctx.Language);
             mask = only is null ? null : ReferenceEquals(mask, CellMask.All) ? only : mask.And(only);
         }
         if (pattern is null || mask is null)
@@ -297,20 +314,26 @@ public sealed class TapestryOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
-        var sample = pattern.Sample(default);
-        if (sample.IsAir)
+        // A mix is judged by all it may give, not by what this seed happens to give first.
+        CoreCell[] palette = pattern is WeightedPattern mix ? mix.Palette.Select(c => c.Cell).ToArray() : [pattern.Sample(default)];
+        if (palette.Any(c => c.IsAir))
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.tapestry.not_air"));
             return null;
         }
-        var cls = sample.Class;
+        var cls = palette[0].Class;
+        if (palette.Any(c => c.Class != cls))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx.Language), ShaperLocale.In(ctx.Language, "ops.kernel.why.same_kind")));
+            return null;
+        }
         return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls)) { Slices = true, Streams = true };
     }
 }
 
 /// <summary><c>masonry &lt;pattern&gt; [kind]</c>: builds a box or round room shape in the empty cells of the selection:
 /// <c>BoxSolid</c>, <c>BoxWalls</c>, <c>BoxFloor</c>, <c>RoundSolid</c>, <c>RoundWalls</c>, <c>RoundFloor</c>.
-/// <c>anchor=x,y,z</c> sets it on top of that filled cell.</summary>
+/// <c>anchor=x,y,z</c> builds it, the size of the selection, with its lowest corner on top of that filled cell instead.</summary>
 public sealed class MasonryOperation : KernelOperation
 {
     /// <inheritdoc/>
@@ -342,6 +365,14 @@ public sealed class MasonryOperation : KernelOperation
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Masonry(v, s, mask, pattern, k, anchor)) { Slices = true };
+    }
+
+    /// <remarks>On an anchor it stands beside the selection: read, checked and written there.</remarks>
+    protected override Kiln.CellBox PlanBounds(OperationContext ctx, Selections.ISelection selection)
+    {
+        var b = selection.Bounds;
+        return ctx.Args.Get("anchor") is { } a && ShaperArgs.TryParseCell(a, out var c)
+            ? new Kiln.CellBox(c.X, checked(c.Y + 1), c.Z, b.SizeX, b.SizeY, b.SizeZ) : b;
     }
 
     /// <summary>A masonry shape by its name (M2's enum name, any case) or a short word.</summary>

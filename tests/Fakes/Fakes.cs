@@ -300,7 +300,11 @@ public sealed class FakeWorld : IShaperWorld
     public IReadOnlyList<HistoryEntry> History(string owner) => CellHistory?.History(owner) ?? (HistoryList.Count > 0 ? HistoryList : [new(1, "Fill", 10, DateTimeOffset.UnixEpoch)]);
     public List<HistoryEntry> RedoList { get; } = [];
     public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => CellHistory?.History(owner, forward: true) ?? RedoList;
-    public void ConfigureHistory(string owner, int entries, long cells) => Depths.Add((owner, entries, cells));
+    public void ConfigureHistory(string owner, int entries, long cells)
+    {
+        Depths.Add((owner, entries, cells));
+        CellHistory?.Configure(owner, entries, cells);
+    }
     public void ForgetHistory(string owner) { Forgotten.Add(owner); CellHistory?.Forget(owner); }
     public long Release(CellBox box) { Released.Add(box); return 1; }
 }

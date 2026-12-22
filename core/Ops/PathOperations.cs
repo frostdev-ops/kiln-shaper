@@ -32,6 +32,50 @@ public static class PathOperations
         return new CellBox(hb.X, (int)yMin, hb.Z, hb.SizeX, checked((int)(yMax - yMin + 1)), hb.SizeZ);
     }
 
+    // How far along the curve one box of ReachBoxes goes: short enough to follow a bend, long enough that a curve across the
+    // whole world is a few hundred boxes.
+    private const double ReachBoxCells = 16;
+
+    /// <summary>Boxes that together hold every cell <see cref="FollowGround"/> may change with the same settings, short pieces
+    /// along the curve, all inside <see cref="SearchBounds"/>. What stands inside the bounds but far from the curve is in none
+    /// of them.</summary>
+    public static List<CellBox> ReachBoxes(Curve curve, double? widthOverride = null, int depth = DefaultDepth,
+        int searchRange = DefaultSearchRange, int clearAbove = 0)
+    {
+        var bounds = SearchBounds(curve, widthOverride, depth, searchRange, clearAbove);
+        double width = widthOverride ?? curve.PathWidth;
+        var boxes = new List<CellBox>();
+        var path = curve.Path;
+        for (int from = 0; from == 0 || from < path.Count - 1;)
+        {
+            double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
+            double along = 0;
+            int to = from;
+            for (; ; to++)
+            {
+                var v = path[to];
+                double half = width * v.Size / 2;
+                x0 = Math.Min(x0, v.X - half); x1 = Math.Max(x1, v.X + half);
+                y0 = Math.Min(y0, v.Y); y1 = Math.Max(y1, v.Y);
+                z0 = Math.Min(z0, v.Z - half); z1 = Math.Max(z1, v.Z + half);
+                if (to == path.Count - 1) break;
+                var next = path[to + 1];
+                double step = Math.Sqrt((next.X - v.X) * (next.X - v.X) + (next.Z - v.Z) * (next.Z - v.Z));
+                if (to > from && along + step > ReachBoxCells) break;
+                along += step;
+            }
+            // Whole cells outward; the heights as SearchBounds has them. The next piece starts at the point this one ends on.
+            var low = new CellPos((int)Math.Max(bounds.X, Math.Floor(x0)),
+                (int)Math.Max(bounds.Y, Math.Floor(y0) - searchRange - (depth - 1) - StepSealExtra), (int)Math.Max(bounds.Z, Math.Floor(z0)));
+            var high = new CellPos((int)Math.Min(bounds.End.X - 1, Math.Ceiling(x1)),
+                (int)Math.Min(bounds.End.Y - 1, Math.Ceiling(y1) + searchRange + clearAbove + 1), (int)Math.Min(bounds.End.Z - 1, Math.Ceiling(z1)));
+            boxes.Add(CellBox.FromCorners(low, high));
+            if (to == from) break;
+            from = to;
+        }
+        return boxes;
+    }
+
     /// <summary>Plans a follow-ground path along <paramref name="curve"/> in <paramref name="volume"/>.
     /// <list type="bullet">
     /// <item>For each column (x, z) inside the curve's horizontal ribbon, searches vertically within
@@ -41,7 +85,8 @@ public static class PathOperations
     /// vertical steps between neighboring path columns).</item>
     /// <item>Preserves smooth terrain fill when repainting terrain with a terrain material; places full blocks for building
     /// materials or air gaps.</item>
-    /// <item>Optionally clears up to <paramref name="clearAbove"/> cells of obstacles above the surface.</item>
+    /// <item>Optionally clears up to <paramref name="clearAbove"/> cells of obstacles above the surface, as far as the mask
+    /// allows (ground only: a building over the path stays).</item>
     /// </list></summary>
     public static List<CellChange> FollowGround(CellVolume volume, Curve curve, CellMask mask, ICellPattern pattern,
         double? widthOverride = null, int depth = DefaultDepth, int searchRange = DefaultSearchRange, int clearAbove = 0)
@@ -67,6 +112,7 @@ public static class PathOperations
 
         for (int lz = 0; lz < sz; lz++)
         {
+            ComputeCancel.Check();
             int z = clipped.Z + lz;
             int row = lz * sx;
             for (int lx = 0; lx < sx; lx++)
@@ -103,6 +149,7 @@ public static class PathOperations
         int volMaxY = volume.Bounds.End.Y - 1;
         for (int lz = 0; lz < sz; lz++)
         {
+            ComputeCancel.Check();
             int z = clipped.Z + lz;
             int row = lz * sx;
             for (int lx = 0; lx < sx; lx++)
@@ -144,7 +191,7 @@ public static class PathOperations
                     {
                         var pos = new CellPos(x, y, z);
                         var before = volume[pos];
-                        if (!before.IsAir) changes.Add(new CellChange(pos, before, Cell.Air));
+                        if (!before.IsAir && mask.Matches(volume, pos, before)) changes.Add(new CellChange(pos, before, Cell.Air));
                     }
                 }
             }
