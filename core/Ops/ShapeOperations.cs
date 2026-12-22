@@ -185,7 +185,9 @@ public sealed class Generation
     private (bool Within, bool Under) InArch(CellPos p)
     {
         double rx = ((ArchAlongX ? Bounds.SizeZ : Bounds.SizeX) - 1) / 2.0, ry = Bounds.SizeY - 1.0;
-        double dx = ArchAlongX ? p.Z - (Bounds.Z + rx) : p.X - (Bounds.X + rx), dy = (long)p.Y - Bounds.Y;
+        double dx = Math.Abs(ArchAlongX ? p.Z - (Bounds.Z + rx) : p.X - (Bounds.X + rx)), dy = (long)p.Y - Bounds.Y;
+        // An even width has no middle column: its two middle ones share the top. By cell centres none would reach it.
+        if (rx != Math.Floor(rx)) { rx -= .5; dx -= .5; }
         static double SquareRatio(double d, double radius) => radius <= 0 ? d == 0 ? 0 : double.PositiveInfinity : d * d / (radius * radius);
         if (SquareRatio(dx, rx) + SquareRatio(dy, ry) > 1 + 1e-12) return (false, false);
         double ix = rx - ShellThickness, iy = ry - ShellThickness;
