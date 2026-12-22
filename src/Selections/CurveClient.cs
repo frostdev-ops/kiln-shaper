@@ -114,7 +114,7 @@ public sealed class CurveClientFeature : IShaperClientFeature
     private void Answered(ShaperResult r)
     {
         if (!sent.Remove(r.Id)) return;
-        if (!quiet.Remove(r.Id) && !string.IsNullOrWhiteSpace(r.Text)) info(r.Text);
+        if ((!quiet.Remove(r.Id) || r.Data?.GetBool(AreaShapes.StartsOverKey) == true) && !string.IsNullOrWhiteSpace(r.Text)) info(r.Text);
     }
 
     private void Refused(ShaperRefusal r)

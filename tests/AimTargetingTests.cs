@@ -88,8 +88,8 @@ public sealed class AimTargetingTests : IDisposable
         var ground = Targets().First();
         Assert.Equal(AimMarker.AimDot, AimRules.Marker(AimToolKind.Corners, ground, oneCorner: false, false, false));
         Assert.Equal(AimMarker.CornerGhost, AimRules.Marker(AimToolKind.Corners, ground, oneCorner: true, false, false));
-        Assert.True(AimRules.OneCorner(new ShaperSelectionState(1, null, new CellPos(0, 0, 0), null, 0)));
-        Assert.False(AimRules.OneCorner(new ShaperSelectionState(1, null, new CellPos(0, 0, 0), new CellPos(1, 1, 1), 8)));
+        Assert.True(AimRules.OneCorner(new ShaperSelectionState(1, null, new CellPos(0, 0, 0), null, 0), null, 0.5));
+        Assert.False(AimRules.OneCorner(new ShaperSelectionState(1, null, new CellPos(0, 0, 0), new CellPos(1, 1, 1), 8), null, 0.5));
         Assert.Equal(AimMarker.AimedGhost, AimRules.Marker(AimToolKind.Aimed, ground, false, false, false));
         Assert.Equal(AimMarker.ToolDot, AimRules.Marker(AimToolKind.Props, ground, false, false, false));
         Assert.Equal(AimMarker.SampleReticle, AimRules.Marker(AimToolKind.Brush, ground, false, sampling: true, false));

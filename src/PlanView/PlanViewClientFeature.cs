@@ -718,7 +718,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         var shown = tool;
         var selection = session.Selection;
         var aimed = target.IsBlocked ? null : target.ToShaperTarget();
-        var marker = AimRules.Marker(shown.State.Kind, aimed, AimRules.OneCorner(selection), sampling: false, ownMarker: false);
+        var marker = AimRules.Marker(shown.State.Kind, aimed, AimRules.OneCorner(selection, aimed?.Cell, grid.CellSize), sampling: false, ownMarker: false);
         bool ghost = marker is AimMarker.BrushFootprint or AimMarker.AimedGhost or AimMarker.CornerGhost or AimMarker.OutlineGhost;
         aimDrawer.DrawWorld(world, new AimFrame(clock(), grid, aimed, shown.State, selection, Sampling: false, OwnMarker: !ghost,
             Stroke: IsPrimaryWorldHeld, DabAt: 0, RefusedAt: 0, Reason: null, ReasonAt: 0, Hologram: null));

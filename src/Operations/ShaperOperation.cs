@@ -167,6 +167,11 @@ public static class OperationText
 /// <summary>Reading cells, counts and directions from a request's arguments.</summary>
 public static class OperationArgs
 {
+    /// <summary>Whether the request's cell is one the player clicked or aimed at (<c>pos=</c>, a sweep's <c>points=</c>), not one they
+    /// typed or stand in. Only a click starts a new area when it is far from the rest (<see cref="Selections.AreaShapes.TooFar(CellPos, CellPos, double)"/>).</summary>
+    public static bool Clicked(OperationContext ctx) =>
+        !ctx.Caller.FromCommand && (ctx.Args.Has("pos") || ctx.Args.Has(Selections.CurveSelections.PointsKey));
+
     /// <summary>The cell a request names: <c>pos=x,y,z</c>, or three whole numbers, or one <c>x,y,z</c> word, after the first
     /// <paramref name="start"/> words; null when none is given; <paramref name="bad"/> when what is given is not a cell.</summary>
     public static CellPos? Cell(ShaperArgs args, out bool bad, int start = 0)

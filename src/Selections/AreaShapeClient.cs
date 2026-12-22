@@ -115,7 +115,7 @@ public sealed class AreaShapeClientFeature : IShaperClientFeature
     private void Answered(ShaperResult r)
     {
         bool mine = sent.Remove(r.Id);
-        bool loud = mine && !quiet.Remove(r.Id);
+        bool loud = mine && (!quiet.Remove(r.Id) || r.Data?.GetBool(AreaShapes.StartsOverKey) == true);
         // Every answer the server hands the client (typed commands too) says the shape: the panel's tiles and //sel alike.
         if (r.Ok && r.Data?.Get(ClientCommand.Key) is { Length: > 0 } && ClientCommand.IsForward(r.Data, out var op, out var args)) Apply(op, args);
         DropStaleDrawing();

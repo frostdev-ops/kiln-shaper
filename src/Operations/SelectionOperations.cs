@@ -38,13 +38,16 @@ public abstract class CornerOperation : ShaperOperation
         }
         if (state.Area == AreaForm.Outline) return PolygonOperation.Add(ctx, cell.Value);
         var area = state.Area;
+        bool startsOver = false;
         var (p1, p2) = state.CornersAfter(Corner, cell.Value);
+        if (OperationArgs.Clicked(ctx)) (p1, p2, startsOver) = state.CornersAfterClick(Corner, cell.Value, ctx.World.CellSize);
         string set = SetText(ctx.Language, area, Corner, cell.Value);
         if (p1 is not { } a || p2 is not { } b)
         {
             state.SetCorners(p1, p2, null);
+            if (startsOver) set = ShaperLocale.In(ctx.Language, "ops.pos.far");
             // A box's next step is the one everyone knows; the other shapes say theirs.
-            return Done(area == AreaForm.Box ? set : set + " " + ShaperLocale.In(ctx.Language, NextStepKey(area, Corner))); // text-keys: ops.pos.next.*
+            return Done(!startsOver && area == AreaForm.Box ? set : set + " " + ShaperLocale.In(ctx.Language, NextStepKey(area, Corner))); // text-keys: ops.pos.next.*
         }
         // The chosen shape between the corners, with the sel path's checks; a box when it can't be made (and why).
         CuboidSelection box;

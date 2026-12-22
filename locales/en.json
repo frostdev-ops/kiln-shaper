@@ -1427,6 +1427,8 @@
       "swept": "Added {0} points along your sweep.",
       // {0} the point's number, {1} its cell (x, y, z)
       "added": "Point {0} added at {1}.",
+      // the click started a new curve; tools.curve.said_status follows with it
+      "far": "New curve: the last point was too far away.",
       "nothing_to_undo": "There's no curve point to remove.",
       "removed_all": "Removed the last point. No points are left.",
       "removed": "Removed the last point.",
@@ -2326,6 +2328,8 @@
       "max_points": "An outline can have at most {0} points.",
       // {0} the point's number, {1} its cell "x, y, z"
       "added": "Point {0} added at {1}.",
+      // the click started a new outline; ops.polygon.more_other follows
+      "far": "New outline: the last point was too far away.",
       "nothing_to_undo": "There is no point to remove.",
       "removed_all": "Removed the last point. No points left.",
       "removed": "Removed the last point.",
@@ -3017,6 +3021,8 @@
       // a sphere's clicks: {0} the cell "x, y, z"
       "centre_set": "Centre set at {0}.",
       "edge_set": "Edge set at {0}.",
+      // a click so far from the other corner that a new area starts there; one of ops.pos.next follows
+      "far": "New area: the other corner was too far away.",
       // {0} ops.words.area.*, {1} why that shape couldn't be made (a sentence)
       "made_box": "{1} The area is a box for now, not {0}.",
       // after one click: the other one

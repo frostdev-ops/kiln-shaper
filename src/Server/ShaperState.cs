@@ -201,6 +201,17 @@ public sealed class PlayerShaperState
             ? (cell, Area == AreaForm.Sphere && Selection is not null ? AreaShapes.EdgeAfterNewCentre(Pos1, Pos2, cell) : Pos2)
             : (Pos1, cell);
 
+    /// <summary><see cref="CornersAfter"/> for a click in the world. One too far from the other corner to make an area with it
+    /// (<see cref="AreaShapes.TooFar"/>) starts a new area (<c>New</c>): only the clicked corner is kept. A sphere moved by its centre
+    /// goes any distance, because its edge comes along.</summary>
+    public (CellPos? Pos1, CellPos? Pos2, bool New) CornersAfterClick(int corner, CellPos cell, double cellSize)
+    {
+        var (a, b) = CornersAfter(corner, cell);
+        bool moved = corner == 1 && Area == AreaForm.Sphere && Selection is not null;
+        if (moved || a is not { } one || b is not { } two || !AreaShapes.TooFar(one, two, cellSize)) return (a, b, false);
+        return corner == 1 ? (cell, null, true) : (null, cell, true);
+    }
+
     /// <summary>Sets both corners and the selection they made (null: one corner only, no selection).</summary>
     public void SetCorners(CellPos? pos1, CellPos? pos2, ISelection? made)
     {

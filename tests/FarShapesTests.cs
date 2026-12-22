@@ -288,4 +288,197 @@ public sealed class FarShapesTests
         Assert.Equal((Ball(0, 3000), 0L), (said.Selection, said.Cells));
         Assert.False(State.Selection!.CellCountKnown);
     }
+
+    // ---- clicks far away ----
+
+    private static readonly CellPos Start = new(3000, 200, 3000);
+    // 512 m: the farthest a click still goes on with an area. One cell more starts a new one.
+    private const int Far = 1024;
+
+    private const string NewArea = "New area: the other corner was too far away. ";
+
+    public static TheoryData<string, int, int> Corners()
+    {
+        var all = new TheoryData<string, int, int>();
+        foreach (string shape in new[] { "box", "sphere", "ellipsoid", "cylinder" })
+        foreach (int first in new[] { 1, 2 })
+        foreach (int side in new[] { -1, 1 }) all.Add(shape, first, side);
+        return all;
+    }
+
+    private static string Next(string shape, int corner) => (shape, corner) switch
+    {
+        ("sphere", 1) => "Now right click a point on the edge.",
+        ("sphere", _) => "Now left click the centre.",
+        (_, 1) => "Now right click the opposite corner.",
+        _ => "Now left click the opposite corner.",
+    };
+
+    [Theory]
+    [MemberData(nameof(Corners))]
+    public async Task A_click_too_far_from_the_other_corner_starts_a_new_area(string shape, int first, int side)
+    {
+        int second = 3 - first;
+        Assert.True((await Card("sel", shape)).Ok);
+        Assert.True((await Click("pos" + first, Start)).Ok);
+        var far = new CellPos(Start.X, Start.Y + 3, Start.Z + side * Far); // 3 up: a little farther than the limit
+        var r = await Click("pos" + second, far);
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(NewArea + Next(shape, second), r.Text);
+        Assert.Null(State.Selection);
+        Assert.Equal(second == 1 ? (far, (CellPos?)null) : (null, far), (State.Pos1, State.Pos2));
+        Assert.Equal((null, 0L), (replies.Selections[^1].State.Selection, replies.Selections[^1].State.Cells));
+
+        // The next click makes the area there.
+        var near = await Click("pos" + first, new CellPos(far.X + 4, far.Y, far.Z));
+        Assert.True(near.Ok, near.Text);
+        Assert.InRange(State.Selection!.Bounds.SizeX, 5, 9);
+    }
+
+    [Theory]
+    [MemberData(nameof(Corners))]
+    public async Task A_click_at_the_farthest_still_makes_the_area(string shape, int first, int side)
+    {
+        Assert.True((await Card("sel", shape)).Ok);
+        Assert.True((await Click("pos" + first, Start)).Ok);
+        var r = await Click("pos" + (3 - first), new CellPos(Start.X + side * Far, Start.Y, Start.Z));
+        Assert.True(r.Ok, r.Text);
+        Assert.DoesNotContain("New area", r.Text);
+        Assert.NotNull(State.Selection);
+        Assert.InRange(State.Selection.Bounds.SizeX, Far + 1, 2 * Far + 1);
+    }
+
+    [Theory]
+    [InlineData("box", 1)]
+    [InlineData("box", 2)]
+    [InlineData("sphere", 2)]
+    [InlineData("ellipsoid", 1)]
+    [InlineData("ellipsoid", 2)]
+    [InlineData("cylinder", 1)]
+    [InlineData("cylinder", 2)]
+    public async Task A_far_click_leaves_a_finished_area_and_starts_a_new_one(string shape, int corner)
+    {
+        Assert.True((await Card("sel", shape)).Ok);
+        Assert.True((await Click("pos1", Start)).Ok);
+        Assert.True((await Click("pos2", new CellPos(Start.X + 6, Start.Y + 6, Start.Z + 6))).Ok);
+        var far = new CellPos(Start.X + 1000, Start.Y, Start.Z + 1000);
+        var r = await Click("pos" + corner, far);
+        Assert.Equal(NewArea + Next(shape, corner), r.Text);
+        Assert.Null(State.Selection);
+        Assert.Equal(corner == 1 ? (far, (CellPos?)null) : (null, far), (State.Pos1, State.Pos2));
+    }
+
+    [Fact]
+    public async Task A_finished_ball_moves_any_distance_by_its_centre_and_keeps_its_size()
+    {
+        Assert.True((await Card("sel", "sphere")).Ok);
+        Assert.True((await Click("pos1", Start)).Ok);
+        Assert.True((await Click("pos2", new CellPos(Start.X + 5, Start.Y, Start.Z))).Ok);
+        long cells = State.Selection!.CellCount;
+        var far = new CellPos(Start.X + 9000, Start.Y, Start.Z);
+        var r = await Click("pos1", far);
+        Assert.StartsWith($"Centre set at {far.X}, {far.Y}, {far.Z}. Marked: ball", r.Text);
+        Assert.Equal((far, new CellPos(far.X + 5, far.Y, far.Z)), (State.Pos1, State.Pos2));
+        Assert.Equal((cells, new CellBox(far.X - 5, far.Y - 5, far.Z - 5, 11, 11, 11)), (State.Selection!.CellCount, State.Selection.Bounds));
+        // Also one wider than a click could make: typed, or grown.
+        Assert.True((await Typed("pos2", $"{far.X + 1500}", $"{far.Y}", $"{far.Z}")).Ok);
+        Assert.StartsWith("Centre set at", (await Click("pos1", Start)).Text);
+        Assert.Equal(3001, State.Selection!.Bounds.SizeX);
+    }
+
+    [Theory]
+    [InlineData("box")]
+    [InlineData("sphere")]
+    [InlineData("ellipsoid")]
+    [InlineData("cylinder")]
+    public async Task What_is_typed_or_stood_on_goes_any_distance(string shape)
+    {
+        Assert.True((await Card("sel", shape)).Ok);
+        Assert.True((await Typed("pos1", "0", "0", "0")).Ok);
+        Assert.True((await Typed("pos2", "2000,0,0")).Ok);
+        Assert.Equal(shape == "sphere" ? 4001 : 2001, State.Selection!.Bounds.SizeX);
+        // Written the way a click sends it.
+        Assert.True((await Typed("pos2", "pos=1900,0,0")).Ok);
+        Assert.Equal(shape == "sphere" ? 3801 : 1901, State.Selection!.Bounds.SizeX);
+        // Where the player stands, from the card and typed.
+        locator.Positions[Root.Value] = new WorldPosition(1000, 0, 0);
+        foreach (var here in new[] { await Card("pos2"), await Typed("pos2") })
+        {
+            Assert.DoesNotContain("New area", here.Text);
+            Assert.Equal(shape == "sphere" ? 4001 : 2001, State.Selection!.Bounds.SizeX);
+        }
+        // Growing and a whole area from the panel.
+        Assert.True((await Card("expand", "cells=3000", "face=all")).Ok);
+        Assert.InRange(State.Selection!.Bounds.SizeX, 8001, 10_001);
+        Assert.True((await Submit(Root, false, "sel", new SelectionWire(SelectionShape.Cuboid, new CellBox(0, 0, 0, 5000, 2, 2), 1, []), RequestFlags.None)).Ok);
+        Assert.Equal(5000, State.Selection!.Bounds.SizeX);
+    }
+
+    private static CellPos[] Drawn(OperationOutcome o) =>
+        AreaShapes.TryParsePoints(o.Data?.Get(PolygonOperation.PointsKey), out var points) ? points : [];
+
+    [Theory]
+    [InlineData("polygon")]
+    [InlineData("pos1")]
+    public async Task A_far_click_starts_a_new_outline(string op)
+    {
+        Task<OperationOutcome> Add(CellPos at) => op == "pos1" ? Click(op, at)
+            : Submit(Root, false, op, null, RequestFlags.None, "add", $"pos={at.X},{at.Y},{at.Z}");
+        Assert.True((await Card("sel", "outline")).Ok);
+        foreach (var p in new[] { Start, new(Start.X + 10, Start.Y, Start.Z), new(Start.X + 10, Start.Y, Start.Z + 10) }) Assert.True((await Add(p)).Ok);
+        Assert.True((await Card("expand", "cells=4", "face=up")).Ok);
+
+        // As far as it may be from the nearest point, though farther from the others.
+        var edge = new CellPos(Start.X + 10 + Far, Start.Y, Start.Z);
+        var added = await Add(edge);
+        Assert.StartsWith("Point 4 added at", added.Text);
+        var beyond = new CellPos(edge.X + Far + 1, Start.Y, Start.Z);
+        var r = await Add(beyond);
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal("New outline: the last point was too far away. Add 2 more points.", r.Text);
+        Assert.Equal([beyond], Drawn(r));
+        Assert.Null(State.Selection);
+
+        // The new one is an outline like any other, one cell high again.
+        Assert.True((await Add(new CellPos(beyond.X + 8, beyond.Y, beyond.Z))).Ok);
+        Assert.True((await Add(new CellPos(beyond.X, beyond.Y, beyond.Z + 8))).Ok);
+        Assert.Equal(new CellBox(beyond.X, beyond.Y, beyond.Z, 9, 1, 9), State.Selection!.Bounds);
+
+        // Typed, a point goes anywhere.
+        Assert.StartsWith("Point 4 added at", (await Typed("polygon", "add", "0", "200", "0")).Text);
+    }
+
+    [Fact]
+    public async Task A_far_click_starts_a_new_curve()
+    {
+        Task<OperationOutcome> Do(string what, CellPos at) => Submit(Root, false, "curve", null, RequestFlags.None, what, $"pos={at.X},{at.Y},{at.Z}");
+        CellPos[] Points() => [.. CurveSelections.Held(State)!.Points.Select(p => new CellPos(p.Cell.X, p.Cell.Y, p.Cell.Z))];
+        const string New = "New curve: the last point was too far away. Curve: 1 point, round, radius 3 cells (1.5 m), ";
+        Assert.True((await Card("sel", "curve")).Ok);
+        Assert.True((await Card("curve", "radius=3")).Ok);
+        foreach (int x in new[] { 0, 20, 20 + Far }) Assert.StartsWith("Point ", (await Do("add", new CellPos(Start.X + x, Start.Y, Start.Z))).Text);
+        Assert.Equal(3, Points().Length);
+
+        var far = new CellPos(Start.X + 20 + 2 * Far + 1, Start.Y, Start.Z);
+        var r = await Do("add", far);
+        Assert.StartsWith(New, r.Text);
+        Assert.Equal([far], Points());
+
+        // Moving a point: the nearest one jumps no farther either.
+        Assert.StartsWith("Moved point 1", (await Do("move", new CellPos(far.X - Far, far.Y, far.Z))).Text);
+        Assert.StartsWith(New, (await Do("move", new CellPos(far.X + 1, far.Y, far.Z))).Text);
+        Assert.StartsWith("Moved point 1", (await Do("move", far)).Text);
+        Assert.Equal([far], Points());
+
+        // A sweep that jumps goes on from where it jumped to, and a loop is open again.
+        foreach (var at in new[] { new CellPos(far.X + 30, far.Y, far.Z), new CellPos(far.X + 30, far.Y, far.Z + 30) }) Assert.True((await Do("add", at)).Ok);
+        Assert.True((await Card("curve", "close")).Ok);
+        var sweep = await Submit(Root, false, "curve", null, RequestFlags.None, "add", $"points={far.X},{far.Y},{far.Z + 40};0,200,0;5,200,0;9,200,4");
+        Assert.StartsWith("New curve: the last point was too far away. Curve: 3 points, open, round, radius 3 cells", sweep.Text);
+        Assert.Equal([new(0, 200, 0), new(5, 200, 0), new(9, 200, 4)], Points());
+
+        // Typed, a point goes anywhere.
+        Assert.StartsWith("Point 4 added at", (await Typed("curve", "add", "3000", "200", "0")).Text);
+        Assert.StartsWith("Moved point 4", (await Typed("curve", "move", "6000", "200", "0", "point=4")).Text);
+    }
 }
