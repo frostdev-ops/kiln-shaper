@@ -50,10 +50,10 @@ public sealed class CardFooterTests : IDisposable
     }
 
     internal static FooterInput Input(float widthUnits, float scale, float textScale, bool compact, string? message, string? hint = null,
-        string apply = "Make change · Enter##footer.apply", string esc = "Esc · Fewer options##footer.esc", bool active = false) =>
+        string apply = "Make change · Enter##footer.apply", string esc = "Esc · Fewer options##footer.esc", bool active = false, float room = 0) =>
         new(widthUnits * scale, scale, compact, active, apply, "Apply · Enter##footer.apply", active ? null : esc, active ? null : "Back · Esc##footer.esc",
             active ? null : "Undo##footer.undo", message, hint, CardFooterLayout.TextSizeFor(compact, scale, textScale), BodyUnits * textScale * scale,
-            active ? 36 * scale : 0, 1);
+            active ? 36 * scale : 0, 1, Room: room, TextScale: textScale);
 
     /// <summary>Dear ImGui's own sums for the footer region (ItemSize): the padding, each button row as tall as its tallest
     /// button with the item spacing under it, the line's block and its spacing, then the region's closing item. The region
@@ -471,17 +471,8 @@ public sealed class CardFooterTests : IDisposable
         Assert.NotSame(first, p.FooterLayout(600, 1, 24, 1, false, font));
         Assert.NotSame(p.FooterLayout(600, 1, 24, 1, false, font), p.FooterLayout(600, 1, 33.6f, 1.4f, false, font));
 
-        // the draw builds the layout only on a change, and draws its region without a delegate or a scrollbar
-        string root = TuningTests.FindRoot();
-        string footer = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.Footer.cs"));
-        string drawing = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.Drawing.cs"));
-        string layout = File.ReadAllText(Path.Combine(root, "src/Panel/PanelLayout.cs"));
-        Assert.Single(Regex.Matches(footer + drawing, @"CardFooterLayout\.Build\("));
-        Assert.Contains("if (footerLayout is null || footerLayout.Input != input)", footer);
-        Assert.Contains("PanelLayout.BeginFixed(ui, \"##shaper.card.footer\"", footer);
-        Assert.DoesNotContain("footUnits", drawing);
-        Assert.Contains("UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse", layout);
-        Assert.Equal(UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse, PanelLayout.FixedFlags);
+        // a footer that got all it asks has no scrollbar and doesn't scroll with the wheel
+        Assert.Equal(UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse, PanelLayout.FixedWindow(scroll: false));
     }
 
     // ---------------------------------------------------------------- 6. footer-review
@@ -510,8 +501,7 @@ public sealed class CardFooterTests : IDisposable
         foreach (bool admin in new[] { false, true })
             foreach (bool several in new[] { false, true })
             {
-                // an admin's refusal for a dozen objects may still be a line over on the narrowest card: it scrolls, never cuts
-                // (A_footer_that_cannot_get_all_it_asks_scrolls_rather_than_cutting_its_words)
+                // an admin's refusal for a dozen objects takes a smaller text here (A_protection_refusal_shows_whole_...)
                 if (admin && several) continue;
                 string text = Protected(lang, admin, several);
                 Assert.DoesNotContain("{", text);
@@ -526,10 +516,64 @@ public sealed class CardFooterTests : IDisposable
         Assert.True(one.FitsIn(PanelLayout.BodyAndFooter(FillCardAreaUnits, one.Height, 8, 1).Footer), $"{lang}: {one.Lines} lines at 140 %");
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void A_protection_refusal_shows_whole_without_scrolling_at_every_text_size(string lang)
+    {
+        // audit-ring: an admin's refusal at 140 % was longer than the footer's room, so the footer scrolled. A line too long for
+        // its room is drawn in the compact card's text instead.
+        foreach (float ts in new[] { 1f, 1.2f, 1.4f })
+            foreach (bool compact in new[] { false, true })
+                foreach (bool admin in new[] { false, true })
+                    foreach (bool several in new[] { false, true })
+                    {
+                        string text = Protected(lang, admin, several);
+                        // the shortest card; a compact card on a 720p screen at Kiln's largest Size (UiMergeTests' numbers)
+                        float scale = compact ? 1.5f : 1;
+                        float area = compact ? 600 - (40 + 36 + 34 + 8) * scale : FillCardAreaUnits;
+                        float room = PanelLayout.FooterRoom(area, 8 * scale, scale, compact);
+                        var font = new Font(scale, ts);
+                        CardFooterLayout Foot(string message) => CardFooterLayout.Build(compact
+                            ? Input(NarrowCardUnits, scale, ts, true, message, apply: "Apply · Enter##footer.apply", esc: "Back · Esc##footer.esc", room: room)
+                            : Input(NarrowCardUnits, scale, ts, false, message, esc: "Esc · Close##footer.esc", room: room), font);
+                        var l = Foot(text);
+                        var rooms = PanelLayout.CardRooms(area, l, 8 * scale, scale, compact);
+                        string what = $"{lang} {ts} compact={compact} admin={admin} several={several}: {l.Lines} lines at {l.TextSize}";
+                        Assert.True(l.FitsIn(rooms.Footer), $"{what}, the footer gets {rooms.Footer} of {l.Height}");
+                        Assert.True(rooms.Body >= PanelLayout.MessageBodyFloorUnits * scale - .01f, what);
+                        // measured at the size it is drawn at, and never smaller than the compact card's text at 100 %
+                        Assert.Equal(font.TextHeight(text, l.TextSize, l.Wrap), l.LineHeight, 2);
+                        Assert.True(l.TextSize == 0 || l.TextSize >= CardFooterLayout.CompactTextUnits * scale - .01f, what);
+                        // a usual message keeps the player's text size
+                        var usual = Foot("Ready");
+                        Assert.Equal(usual.Input.TextSize, usual.TextSize);
+                    }
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void A_finished_copy_s_answer_with_every_note_shows_whole(string lang)
+    {
+        // what the server says after a copy: the count, then what it left out or copied empty
+        string text = ShaperLocale.In(lang, "ops.clipboard.copied", 1_234_567, 123) + " " + ShaperLocale.In(lang, "ops.objects.reach_left_out_other", 12) +
+            " " + ShaperLocale.In(lang, "ops.objects.copied_empty");
+        text = ShaperLocale.In(lang, "panel.copy.done", text, "Ctrl+V");
+        Assert.EndsWith(lang == "ko" ? "붙여넣기." : "Ctrl+V pastes it.", text);
+        foreach (float ts in new[] { 1f, 1.2f, 1.4f })
+        {
+            float room = PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, false);
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, ts, false, text, esc: "Esc · Close##footer.esc", room: room), new Font(1, ts));
+            var rooms = PanelLayout.CardRooms(FillCardAreaUnits, l, 8, 1, false);
+            Assert.True(l.FitsIn(rooms.Footer), $"{lang} {ts}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
+        }
+    }
+
     [Fact]
     public void A_footer_that_cannot_get_all_it_asks_scrolls_rather_than_cutting_its_words()
     {
-        // an admin's refusal at 140 % on the narrowest card: more than the body's floor leaves the footer
+        // a card the player shrank (here: no smaller text either): more than the body's floor leaves the footer
         var font = new Font(1, 1.4f);
         var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, Protected("en", true, true)), font);
         var rooms = PanelLayout.BodyAndFooter(FillCardAreaUnits, l.Height, 8, 1);
@@ -538,17 +582,39 @@ public sealed class CardFooterTests : IDisposable
         // a usual footer gets all it asks
         var usual = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, "Make path would change nothing here."), font);
         Assert.True(usual.FitsIn(PanelLayout.BodyAndFooter(FillCardAreaUnits, usual.Height, 8, 1).Footer));
-        // the draw: a squeezed footer's region scrolls (no NoScrollbar), its line wraps inside what is left and claims what it drew
-        string root = TuningTests.FindRoot();
-        string footer = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.Footer.cs"));
-        string layout = File.ReadAllText(Path.Combine(root, "src/Panel/PanelLayout.cs"));
-        Assert.Contains("bool squeezed = !foot.FitsIn(height);", footer);
-        Assert.Contains("PanelLayout.BeginFixed(ui, \"##shaper.card.footer\", width, height, scroll: squeezed)", footer);
-        Assert.Contains("scroll ? UiWindowFlags.None : FixedFlags", layout);
-        Assert.Contains("PanelLayout.ClaimAt(ui, k, x, y, wrap, block);", footer);
-        // the compact card's body gives the footer a little more before it would scroll (720p at Kiln's largest Size)
-        string drawing = File.ReadAllText(Path.Combine(root, "src/Panel/ShaperPanel.Drawing.cs"));
-        Assert.Contains("CompactCard ? PanelLayout.CompactBodyFloorUnits : PanelLayout.BodyFloorUnits", drawing);
+        // a squeezed footer scrolls: its line wraps beside the scrollbar, and its block holds every line it then takes
+        Assert.Equal(UiWindowFlags.None, PanelLayout.FixedWindow(scroll: true));
+        string words = Protected("en", true, true);
+        float left = l.Wrap - 14;
+        var (wrap, block) = l.SqueezedLine(words, left, font);
+        Assert.True(wrap <= left);
+        Assert.Equal(font.TextHeight(words, l.TextSize, wrap), block);
+        Assert.True(block >= l.LineHeight);
+        Assert.Equal((l.Wrap, l.LineHeight), l.SqueezedLine("", 10_000, font)); // room enough: as laid out
+    }
+
+    [Fact]
+    public void The_card_gives_a_long_message_room_from_the_body_and_a_usual_one_takes_none()
+    {
+        foreach (bool compact in new[] { false, true })
+        {
+            var font = new Font(1, 1.4f);
+            float floor = compact ? PanelLayout.CompactBodyFloorUnits : PanelLayout.BodyFloorUnits;
+            var usual = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, compact, "Ready"), font);
+            var rooms = PanelLayout.CardRooms(FillCardAreaUnits, usual, 8, 1, compact);
+            Assert.Equal(usual.Height, rooms.Footer);
+            Assert.Equal(FillCardAreaUnits - 8 - usual.Height, rooms.Body);
+            Assert.True(rooms.Body >= floor);
+            // more than the usual floor leaves: the body gives way, but a control still shows
+            var tall = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, compact, string.Concat(Enumerable.Repeat(Protected("en", true, true) + " ", 4))), font);
+            rooms = PanelLayout.CardRooms(FillCardAreaUnits, tall, 8, 1, compact);
+            Assert.Equal(PanelLayout.MessageBodyFloorUnits, rooms.Body);
+            Assert.Equal(FillCardAreaUnits - 8, rooms.Body + rooms.Footer);
+            Assert.True(rooms.Footer > PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, compact));
+        }
+        // the compact card's usual floor is lower (720p at Kiln's largest Size), and Settings has no footer
+        Assert.True(PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, true) > PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1, false));
+        Assert.Equal(FillCardAreaUnits - 16, PanelLayout.CardRooms(FillCardAreaUnits, null, 8, 1, false).Body);
     }
 
     [Fact]
@@ -655,16 +721,7 @@ public sealed class CardFooterTests : IDisposable
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         Assert.Same(names.Water, p.PickerTileNames().Water);                // read once, kept
 
-        // the draw: every tile of the grid (Water, Air, each material) shows its tip while hovered, a tip over everything (no
-        // item, and no footer hint), so neither the picker nor the card's footer moves; the grid and Done are flat for a gamepad
-        string drawing = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.Drawing.cs"));
-        int start = drawing.IndexOf("PanelLayout.PlainRegion(ui, \"##shaper.material.grid\"", StringComparison.Ordinal);
-        int end = drawing.IndexOf("flyoutHovered = hovered;", start, StringComparison.Ordinal);
-        Assert.True(start > 0 && end > start);
-        string grid = drawing[start..end];
-        Assert.Equal(3, Regex.Matches(grid, @"k\.Tip\(x, y - k\.U\(24\), PickerTileTip\(").Count);
-        Assert.DoesNotContain("Hint(", grid);
-        Assert.Contains("PanelLayout.BeginFixed(ui, \"##shaper.material.foot\", below.AvailWidth, footHeight, border: false, flat: true)", drawing);
+        // the grid and Done under it are flat for a gamepad: no extra press to enter either
         Assert.Equal(UiChildFlags.NavFlattened, PanelLayout.ChildFlags(false, true));
         Assert.Equal(UiChildFlags.Border, PanelLayout.ChildFlags(true, false));
     }

@@ -40,9 +40,12 @@ internal interface IFooterMeasure
 /// <param name="KilnTextScale">Kiln's own Text size (footer-review): the buttons' words are Kiln's kit text, which grows with it
 /// even where the current font's size does not say so.</param>
 /// <param name="ButtonPixels">A Kiln button's height in pixels now (footer-review): another look or theme changes it.</param>
+/// <param name="Room">The most the footer can get in pixels (<see cref="PanelLayout.FooterRoom"/>; 0: any height). A line too
+/// long for it is drawn in the compact card's smaller text, so a long refusal shows whole without scrolling.</param>
+/// <param name="TextScale">Shaper's Text size, for that smaller text.</param>
 internal readonly record struct FooterInput(float Width, float Scale, bool Compact, bool Active, string Apply, string? ApplyShort,
     string? Esc, string? EscShort, string? Undo, string? Message, string? Hint, float TextSize, float FontSize, float MeterHeight, int Words,
-    float KilnTextScale = 1, float ButtonPixels = 0);
+    float KilnTextScale = 1, float ButtonPixels = 0, float Room = 0, float TextScale = 1);
 
 /// <summary>card-footer (owner 12-21: "I hate that the bottom part of pages have a scroll. Trim the text and make them fit."):
 /// the card's footer is laid out from its content before it is drawn, so it is exactly as tall as its buttons and its
@@ -80,6 +83,9 @@ internal sealed class CardFooterLayout
 
     /// <summary>The line's wrap width in pixels: measured and drawn with the same.</summary>
     public float Wrap { get; private set; }
+
+    /// <summary>The line's text size in pixels (0: the current font): the input's, or smaller for a line its room can't hold.</summary>
+    public float TextSize { get; private set; }
 
     /// <summary>The line's height in pixels (the taller of the message and the hint, at least one line).</summary>
     public float LineHeight { get; private set; }
@@ -159,18 +165,34 @@ internal sealed class CardFooterLayout
         layout.ButtonsHeight = rows;
         // the line: the message's or the hint's lines, whichever is taller, wrapped where it is drawn
         layout.Wrap = Math.Max(1, inner - 2 * s);
-        float one = measure.TextHeight("Ag", input.TextSize, layout.Wrap);
-        float message = string.IsNullOrWhiteSpace(input.Message) ? 0 : measure.TextHeight(input.Message, input.TextSize, layout.Wrap);
-        float hint = input.Active || string.IsNullOrWhiteSpace(input.Hint) ? 0 : measure.TextHeight(input.Hint, input.TextSize, layout.Wrap);
-        layout.LineHeight = Math.Max(one, Math.Max(message, hint));
-        layout.Lines = one > 0 ? (int)MathF.Round(layout.LineHeight / one) : 1;
-        layout.Height = MathF.Ceiling(2 * PadYUnits * s + rows + gapY + layout.LineHeight + gapY + Slack);
+        void Line(float size)
+        {
+            layout.TextSize = size;
+            float one = measure.TextHeight("Ag", size, layout.Wrap);
+            float message = string.IsNullOrWhiteSpace(input.Message) ? 0 : measure.TextHeight(input.Message, size, layout.Wrap);
+            float hint = input.Active || string.IsNullOrWhiteSpace(input.Hint) ? 0 : measure.TextHeight(input.Hint, size, layout.Wrap);
+            layout.LineHeight = Math.Max(one, Math.Max(message, hint));
+            layout.Lines = one > 0 ? (int)MathF.Round(layout.LineHeight / one) : 1;
+            layout.Height = MathF.Ceiling(2 * PadYUnits * s + rows + gapY + layout.LineHeight + gapY + Slack);
+        }
+        Line(input.TextSize);
+        // Too long for the room (an admin's protection refusal at 140 %): the compact card's text, then that at 100 %.
+        if (input.Room > 0 && !layout.FitsIn(input.Room) && !input.Compact) Line(TextSizeFor(true, s, input.TextScale));
+        if (input.Room > 0 && !layout.FitsIn(input.Room) && input.TextScale > 1) Line(TextSizeFor(true, s, 1));
         return layout;
     }
 
     /// <summary>footer-review: whether the region gets all it asks (<paramref name="given"/> pixels, what the body left it). When it
     /// doesn't (a tiny or player-shrunk card, a very long refusal), the footer scrolls rather than cutting its words.</summary>
     public bool FitsIn(float given) => given + .5f >= Height;
+
+    /// <summary>The line in a footer that scrolls: its scrollbar takes some width, so the line wraps inside
+    /// <paramref name="left"/> pixels and its block is as tall as it is drawn (or its last words could not be scrolled to).</summary>
+    public (float Wrap, float Block) SqueezedLine(string shown, float left, IFooterMeasure measure)
+    {
+        float wrap = Math.Max(1, Math.Min(Wrap, left - 2 * Input.Scale));
+        return (wrap, shown.Length > 0 ? Math.Max(LineHeight, measure.TextHeight(shown, TextSize, wrap)) : LineHeight);
+    }
 
     /// <summary>A fixed bottom part of a note over one button (the material picker's name line and Done) without padding: its
     /// height in pixels for a note <paramref name="note"/> pixels tall (at least one line, <paramref name="line"/>).</summary>
