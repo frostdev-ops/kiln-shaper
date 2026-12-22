@@ -187,6 +187,26 @@ public sealed class PanelAnswerTests
         Assert.Equal("12", session.Sent.Single(s => s.Op == "brush").Args.GetString("from"));
     }
 
+    // ---- Enter ----
+
+    [Fact] public void Enter_while_the_preview_still_builds_says_so()
+    {
+        var (session, panel, said) = Rig();
+        using var p = panel;
+        Assert.True(p.Stage(new("set")));
+        Assert.False(p.Apply());
+        Assert.Equal([ShaperLocale.Get("toasts.preview_not_ready")], said);
+        session.Answer(1); p.Tick();
+        Assert.True(p.Apply());
+    }
+
+    [Fact] public void A_big_area_gets_longer_than_a_small_one_before_its_preview_counts_as_lost()
+    {
+        Assert.Equal(25_000, ShaperPanel.PreviewPatienceMs(8));
+        Assert.True(ShaperPanel.PreviewPatienceMs(500_000_000) >= 120_000);
+        Assert.Equal(ShaperPanel.PreviewPatienceMs(long.MaxValue), ShaperPanel.PreviewPatienceMs(100_000_000_000));   // bounded
+    }
+
     // ---- a mix of materials ----
 
     [Fact] public void Picking_one_material_ends_the_mix_and_the_change_uses_that_material()

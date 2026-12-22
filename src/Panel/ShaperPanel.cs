@@ -29,7 +29,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private WorldPosition origin;
     private int catalogOffset;
     private readonly List<MaterialChoice> catalog = [];
-    private long stagedAt;
+    private long stagedAt, stagedPatience;
     private UiWindow? card, flyout, paletteWindow;
     private KeyListener? keys;
     /// <summary>The panel's clock in milliseconds (tests drive it).</summary>
@@ -102,8 +102,8 @@ public sealed partial class ShaperPanel : IShaperPanel
                 dabs.Tick();
                 if (!dabs.Pending) pendingBrushDabs.Remove(dabs);
             }
-            if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > 25_000)
-            { Drop(); Message = ShaperLocale.Get("panel.messages.preview_timeout"); }
+            if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > stagedPatience)
+            { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_timeout")); }
             if (debounce.Due(Clock())) AutoPreview();
             NameMaterials(Clock());
             if (armedTool is PanelTool lifting) lifting.Tick();
@@ -204,12 +204,16 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
+            stagedPatience = PreviewPatienceMs(selectionOverride is null && frozenSelection is not null ? session.Selection.Cells : 0);
             Signals.Raise(UiSignal.PreviewBuilding, Clock());
             previewSucceeded = surfaceReceived = historyPreview = false;
             Message = ShaperLocale.Get("panel.messages.preparing");
             return true;
         }
     }
+    /// <summary>How long a preview may take before it counts as lost: longer for a big area, whose cells the server reads one by
+    /// one without a word in between (at least about 5 million a second), so an area that only needs time isn't given up on.</summary>
+    internal static long PreviewPatienceMs(long cells) => 25_000 + Math.Clamp(cells, 0, 5_000_000_000) / 5_000;
     /// <summary>The server key that marks an automatic preview refresh (s2-picks): it coalesces them per player and strips
     /// the key before matching the apply's token, so applies and manual previews never carry it.</summary>
     public const string AutoPreviewKey = "preview.auto";
@@ -254,7 +258,12 @@ public sealed partial class ShaperPanel : IShaperPanel
                 Say?.Invoke(Message);
                 return false;
             }
-            if (State.Apply() is not { } draft) return false;
+            if (State.Apply() is not { } draft)
+            {
+                // Enter before the server has answered the preview: say so, as for a stale one.
+                if (State.Phase == PreviewPhase.Loading) { Message = ShaperLocale.Get("toasts.preview_not_ready"); Say?.Invoke(Message); }
+                return false;
+            }
             applyId = SendDraft(draft, RequestFlags.None);
             if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
