@@ -113,7 +113,7 @@ public sealed class KeepFilledTests
         Assert.True(f.Props.Live.ContainsKey(new(11)));
         Assert.All(f.Props.TryRemovals, r => Assert.True(r.KeepFilled));
         Assert.Contains("1 container with items stayed where it is: removing it destroys its items.", result.Text);
-        Assert.Contains("1 prop(s)", result.Text);
+        Assert.Contains("removed 1 object.", result.Text);
     }
 
     [Fact]

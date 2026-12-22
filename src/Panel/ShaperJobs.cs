@@ -97,6 +97,9 @@ public static class ShaperJobs
 {
     public const int MainVariants = 5;
 
+    /// <summary>The operation of Fill &amp; clear's Remove objects.</summary>
+    public const string RemoveObjects = "prop-delete";
+
     // The label's key is tools.<job>.variants.<id> (a dot in the id is an underscore there), unless labelKey says another.
     private static JobVariant V(string job, string id, string op, JobKind kind, string icon, string? value = null, string group = "", ShaperTabs tab = ShaperTabs.None,
         string? labelKey = null) =>
@@ -113,11 +116,13 @@ public static class ShaperJobs
             V("fill", "ceiling", "ceiling", JobKind.Area, "op.ceiling"),
             V("fill", "outline", "outline", JobKind.Area, "op.outline"), V("fill", "hollow", "hollow", JobKind.Area, "op.hollow"),
             V("fill", "overlay", "overlay", JobKind.Area, "op.overlay"), V("fill", "path", "path", JobKind.Area, "op.path"),
+            // The Props tab's area removal, for players who may remove props.
+            V("fill", "objects", RemoveObjects, JobKind.Area, "op.objects", tab: ShaperTabs.Props),
             V("fill", "tapestry", "tapestry", JobKind.Area, "op.tapestry"),
         ], Groups:
         [
             // HadToRegister read the names as combined actions at first: the summaries say they are separate tools.
-            new("clear", "tools.fill.groups.clear", ["fill.set", "fill.replace", "fill.excavate", "fill.clearcube", "fill.drain", "fill.overlay", "fill.tapestry"],
+            new("clear", "tools.fill.groups.clear", ["fill.set", "fill.replace", "fill.excavate", "fill.clearcube", "fill.objects", "fill.drain", "fill.overlay", "fill.tapestry"],
                 SummaryKey: "tools.fill.group_summaries.clear"),
             new("walls", "tools.fill.groups.walls", ["fill.walls", "fill.floor", "fill.ceiling", "fill.outline", "fill.hollow", "fill.path"],
                 SummaryKey: "tools.fill.group_summaries.walls"),
@@ -179,7 +184,8 @@ public static class ShaperJobs
 
     public static ShaperJob? ByNumber(int number) => number is >= 1 and <= 8 ? Ring[number - 1] : null;
     public static ShaperJob? ById(string id) => Ring.Concat(Pills).FirstOrDefault(j => j.Id == id);
-    public static bool Allowed(JobVariant variant, ShaperGrant grant) => grant.CanUse && (grant.Tabs & variant.Tab) != 0;
+    public static bool Allowed(JobVariant variant, ShaperGrant grant) => grant.CanUse && (grant.Tabs & variant.Tab) != 0 &&
+        (variant.Op != RemoveObjects || grant.Props);
     public static bool Allowed(ShaperJob job, ShaperGrant grant)
     {
         if (!grant.CanUse) return false;

@@ -423,9 +423,9 @@ public sealed class PipelineStateTests
         _ = Send("slowedit", 1);
         Assert.Contains("/sh cancel", (await Send("slowedit", 2)).Text);
         foreach (string language in new[] { "en", "ko" })
-            Assert.DoesNotContain("{", ShaperLocale.In(language, "errors.tab_not_allowed", "Dig out"));
+            Assert.DoesNotContain("{", ShaperLocale.In(language, "errors.tab_not_allowed", "Clear"));
         Assert.Equal("Your group can't use Dig out on this server. Ask its owner.",
-            ShaperLocale.In("en", "errors.tab_not_allowed", "Dig out"));
+            ShaperLocale.In("en", "errors.tab_not_allowed", "Clear"));
     }
 
     [Fact]

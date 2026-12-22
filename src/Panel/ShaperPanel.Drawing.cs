@@ -405,7 +405,7 @@ public sealed partial class ShaperPanel
                 PanelLayout.Note(ui, ShaperLocale.Get("panel.context.area", sel.Bounds.SizeX, sel.Bounds.SizeY, sel.Bounds.SizeZ, metres));
                 if (Chip(ui, "area.clear", ShaperLocale.Get("panel.context.clear"), beside: true)) { Drop(); debounce.Cancel(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
             }
-            else PanelLayout.Note(ui, ShaperLocale.Get("panel.context.no_area"));
+            else if (v.Op != "path") PanelLayout.Note(ui, ShaperLocale.Get("panel.context.no_area")); // a path asks for its curve below
         }
         var line = EnterLineFor(v);
         DrawStatusChip(ui, kit, line.Ready);

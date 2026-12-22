@@ -27,6 +27,9 @@ public sealed record AreaObjectPick(PlacedProp[] Taken, string Note)
 {
     /// <summary>Nothing taken, nothing to say.</summary>
     public static AreaObjectPick None { get; } = new([], "");
+
+    /// <summary>How many stay only because they hold items, or can't be checked for items: <c>confirm</c> takes these too.</summary>
+    public int KeptItems { get; init; }
 }
 
 /// <summary>The one object rule of every area edit: copy, cut, paste, repeat, move, Blueprint save and load,
@@ -56,7 +59,11 @@ internal static class AreaObjects
         word is not null && (word.Equals("confirm", StringComparison.OrdinalIgnoreCase) || word.Equals("noprops", StringComparison.OrdinalIgnoreCase))
             ? null : word;
 
-    /// <summary>A typed <c>confirm</c> word (or <c>confirm=yes</c>).</summary>
+    /// <summary>The field of a preview's answer with <see cref="AreaObjectPick.KeptItems"/>, for the card's one-time switch
+    /// "Also take chests with items (2)"; missing when nothing stays for its items. The switch sends <c>confirm=1</c>.</summary>
+    public const string KeptItemsKey = "chests.kept";
+
+    /// <summary>A typed <c>confirm</c> word, or <c>confirm=1</c> (<c>yes</c>), typed or from the card.</summary>
     public static bool Confirmed(OperationContext ctx) => ctx.Args.GetBool("confirm") || ctx.Args.Items.Any(IsConfirmWord);
 
     /// <summary>The objects in the selection that the edit takes (an object belongs to the cell its position is in).</summary>
@@ -206,7 +213,7 @@ internal static class AreaObjects
         if (lostSize > 0)
             note += Sentence(lostSize, ShaperLocale.In(l, "ops.objects.undo_normal_size_one", lostSize),
                 ShaperLocale.In(l, "ops.objects.undo_normal_size_other", lostSize));
-        return new(taken.ToArray(), note);
+        return new(taken.ToArray(), note) { KeptItems = full + unknown };
     }
 
     /// <summary>The words for objects left because they hold items (<paramref name="full"/>) or can't be checked for items

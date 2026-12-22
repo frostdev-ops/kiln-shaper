@@ -4,7 +4,8 @@ using KilnShaper.Core.Selections;
 
 namespace KilnShaper.Core.Ops;
 
-/// <summary>Supported generated shapes, Y up; an arch lies in X/Y and is extruded along Z.</summary>
+/// <summary>Supported generated shapes, Y up; an arch lies in X/Y and is extruded along Z unless it is turned
+/// (<see cref="Generation.Arch"/>).</summary>
 public enum GenerateKind
 {
     /// <summary>A filled sphere with cubic bounds.</summary>
@@ -19,7 +20,7 @@ public enum GenerateKind
     Cone,
     /// <summary>A rectangular pyramid, full at the bottom.</summary>
     Pyramid,
-    /// <summary>An upper elliptical band in X/Y, extruded along Z.</summary>
+    /// <summary>An upper elliptical band across X (or Z), extruded along the other.</summary>
     Arch,
     /// <summary>A capsule around an inclusive segment.</summary>
     Line,
@@ -73,6 +74,10 @@ public sealed class Generation
     public int WedgeDegrees { get; }
     /// <summary>A wedge's rise per cell along its run.</summary>
     public double WedgeRise { get; }
+    /// <summary>An arch you walk through along X: it stands across Z. Off: across X, walked through along Z.</summary>
+    public bool ArchAlongX { get; }
+    /// <summary>An arch that also empties the space under its band (<see cref="Empties"/>).</summary>
+    public bool Opens { get; }
     private readonly CellPos start, end;
     private readonly double thickness;
     private readonly Selection outer;
@@ -96,6 +101,15 @@ public sealed class Generation
     }
     private Generation(CellPos start, CellPos end, double thickness, CellBox bounds)
     { Kind = GenerateKind.Line; Bounds = bounds; this.start = start; this.end = end; this.thickness = thickness; outer = Selection.Cuboid(bounds); ShellThickness = 1; }
+    private Generation(CellBox bounds, int band, bool alongX, bool opens) : this(GenerateKind.Arch, bounds, band)
+    { ArchAlongX = alongX; Opens = opens; }
+    /// <summary>An arch filling <paramref name="bounds"/>, its front on the <paramref name="facing"/> side (north and south stand
+    /// across X, east and west across Z). <paramref name="opens"/>: it empties the space under its band too.</summary>
+    public static Generation Arch(CellBox bounds, Face facing, int band = 1, bool opens = false)
+    {
+        if (facing is not (Face.West or Face.East or Face.North or Face.South)) throw new ArgumentOutOfRangeException(nameof(facing));
+        return new(bounds, band, facing is Face.West or Face.East, opens);
+    }
     private Generation(CellBox bounds, Face low, int degrees) : this(GenerateKind.Wedge, bounds)
     {
         WedgeLow = low; WedgeDegrees = degrees;
@@ -167,6 +181,18 @@ public sealed class Generation
         static long Near(int from, long by, double t) => from + (long)Math.Round(by * t, MidpointRounding.AwayFromZero);
         return p.X == Near(start.X, ax, t) && p.Y == Near(start.Y, ay, t) && p.Z == Near(start.Z, az, t);
     }
+    /// <summary>Where a cell of an arch's box lies: within its outer outline, and under its band.</summary>
+    private (bool Within, bool Under) InArch(CellPos p)
+    {
+        double rx = ((ArchAlongX ? Bounds.SizeZ : Bounds.SizeX) - 1) / 2.0, ry = Bounds.SizeY - 1.0;
+        double dx = ArchAlongX ? p.Z - (Bounds.Z + rx) : p.X - (Bounds.X + rx), dy = (long)p.Y - Bounds.Y;
+        static double SquareRatio(double d, double radius) => radius <= 0 ? d == 0 ? 0 : double.PositiveInfinity : d * d / (radius * radius);
+        if (SquareRatio(dx, rx) + SquareRatio(dy, ry) > 1 + 1e-12) return (false, false);
+        double ix = rx - ShellThickness, iy = ry - ShellThickness;
+        return (true, ix >= 0 && iy >= 0 && SquareRatio(dx, ix) + SquareRatio(dy, iy) <= 1 + 1e-12);
+    }
+    /// <summary>Whether this shape empties the cell: the space under the band of an arch that <see cref="Opens"/>.</summary>
+    public bool Empties(CellPos p) => Opens && Bounds.Contains(p) && InArch(p).Under;
     /// <summary>Tests the cell center against this geometry.</summary>
     public bool Contains(CellPos p)
     {
@@ -182,15 +208,7 @@ public sealed class Generation
                 double radius = Bounds.SizeY == 1 ? 1 : 1 - ((long)p.Y - Bounds.Y) / (Bounds.SizeY - 1.0);
                 return Kind == GenerateKind.Cone ? x * x + z * z <= radius * radius + 1e-12 : Math.Abs(x) <= radius + 1e-12 && Math.Abs(z) <= radius + 1e-12;
             }
-            case GenerateKind.Arch:
-            {
-                double rx = (Bounds.SizeX - 1) / 2.0, ry = Bounds.SizeY - 1.0;
-                double dx = p.X - (Bounds.X + rx), dy = (long)p.Y - Bounds.Y;
-                static double SquareRatio(double d, double radius) => radius <= 0 ? d == 0 ? 0 : double.PositiveInfinity : d * d / (radius * radius);
-                if (SquareRatio(dx, rx) + SquareRatio(dy, ry) > 1 + 1e-12) return false;
-                double ix = rx - ShellThickness, iy = ry - ShellThickness;
-                return ix < 0 || iy < 0 || SquareRatio(dx, ix) + SquareRatio(dy, iy) > 1 + 1e-12;
-            }
+            case GenerateKind.Arch: return InArch(p) is { Within: true, Under: false };
             case GenerateKind.Wedge:
                 // Whole cells (building blocks, the preview): half or more of the cell under the slope.
                 return Coverage(p) >= 0.5 - 1e-9;
@@ -218,7 +236,7 @@ public static class ShapeOperations
         var candidates = Selection.Cuboid(shape.Bounds.Intersect(selection.Bounds));
         var inside = mask.And(new((_, p, _) => selection.Contains(p)));
         if (shape.Kind == GenerateKind.Wedge) return EditOperations.Compute(volume, candidates, inside, (p, c) => WedgeCell(shape, pattern, p, c));
-        return EditOperations.Compute(volume, candidates, inside, (p, c) => shape.Contains(p) ? pattern.Sample(p) : c);
+        return EditOperations.Compute(volume, candidates, inside, (p, c) => shape.Contains(p) ? pattern.Sample(p) : shape.Empties(p) ? Cell.Air : c);
     }
 
     /// <summary>One cell of a wedge. Cells wholly under the slope take the pattern. A terrain material fills the slope's top cell
