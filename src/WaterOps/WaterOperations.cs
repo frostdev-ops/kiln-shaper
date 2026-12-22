@@ -250,10 +250,12 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
                 ? ShaperLocale.In(ctx.Language, "water.unavailable_now") : ShaperKilnVersion.WaterNeedsIn(ctx.Language));
         }
         Pass pass;
+        double? left = null;
         long journal;
         using (edit)
         {
-            pass = drain is null ? await Pour(ctx, edit, pour!, columns, label) : await Drain(ctx, edit, drain, columns, label);
+            if (drain is null) pass = await Pour(ctx, edit, pour!, columns, label);
+            else (pass, left) = await DrainAll(ctx, edit, drain, sample, columns, label);
             journal = edit.Commit();
         }
         var (added, removed, done, why, canceled) = pass;
@@ -285,9 +287,8 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             ? ShaperLocale.In(lang, "water.drained", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back)
             : ShaperLocale.In(lang, "water.poured", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back);
         // A wide lake flows back behind the drain: about two fifths of one 200 m wide were still there (lab, 12-22).
-        if (drain is not null &&
-            await drain.Left(sample, Services.Water.WaterIn, ctx.NextTick, ctx.Cancel) is { } left && left >= Math.Max(8, volume / 10))
-            text += " " + ShaperLocale.In(lang, "water.still_there", WaterWords.Volume(lang, left));
+        if (left is { } still && still >= Math.Max(8, volume / 10))
+            text += " " + ShaperLocale.In(lang, "water.still_there", WaterWords.Volume(lang, still));
         if (ctx.Edit.Temporary)
             text += " " + ShaperLocale.In(lang, "water.temporary");
         return OperationOutcome.Done(text, cells, journal, data);
@@ -415,9 +416,31 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         catch (Exception e) when (e is BuildException or KilnUnavailableException or ArgumentException or NotSupportedException) { return false; }
     }
 
+    /// <summary>Drains, and goes over the area again while water that flowed back behind the drain is there and gets less
+    /// (<see cref="DrainPlan.Sweeps"/>). Where as much comes in as goes, as in the sea, once is enough. With about how much is left, in
+    /// cells (null: not known).</summary>
+    private async Task<(Pass Pass, double? Left)> DrainAll(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan,
+        (IReadOnlyList<CellBox> Columns, long All) sample, int columns, string label)
+    {
+        var pass = await Drain(ctx, edit, plan, columns, label);
+        double before = pass.Removed;
+        for (int more = DrainPlan.Sweeps(columns); ; more--)
+        {
+            if (pass.Canceled || pass.Why.Length > 0) return (pass, null);
+            var left = await plan.Left(sample, Services.Water.WaterIn, ctx.NextTick, ctx.Cancel);
+            if (more <= 0 || left is not { } still || still < Math.Max(1, pass.Removed / 200) || still > before * .75) return (pass, left);
+            before = still;
+            // A column that can't be read now was drained already.
+            if (!await plan.Scan(c => Services.Water.HasWater(c) ?? false, ctx.NextTick, ctx.Cancel, again: true)) return (pass with { Canceled = true }, null);
+            if (!plan.AnyWater) return (pass, left);
+            var next = await Drain(ctx, edit, plan, columns, label, again: true);
+            pass = next with { Removed = pass.Removed + next.Removed, Done = pass.Done };
+        }
+    }
+
     /// <summary>drain-order: drains slab by slab, highest first: every column of a slab, then the next slab down. Done is
     /// distinct columns: all of them when it finishes, else those it cleared water from (at least one slab).</summary>
-    private static async Task<Pass> Drain(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan, int columns, string label)
+    private static async Task<Pass> Drain(OperationContext ctx, IShaperWaterEdit edit, DrainPlan plan, int columns, string label, bool again = false)
     {
         double removed = 0;
         int calls = 0;
@@ -425,7 +448,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         // and the work for the progress is counted without cutting them.
         long work = await ctx.OffTick("shaper.water.work", cancel => plan.Work(cancel)), worked = 0;
         var touched = new HashSet<(int X, int Z)>(plan.WetColumns); // its memory now: if it runs out, nothing is changed yet
-        int Shown() => work == 0 ? 0 : (int)Math.Min(columns, columns * worked / work);
+        int Shown() => again ? columns : work == 0 ? 0 : (int)Math.Min(columns, columns * worked / work);
         foreach (var (box, tickAfter) in plan.Steps())
         {
             if (ctx.Cancel.IsCancellationRequested) return new(0, removed, touched.Count, "", true);

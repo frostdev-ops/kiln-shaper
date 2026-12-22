@@ -981,6 +981,80 @@ public sealed class WaterTests
         Assert.DoesNotContain("still", (await Run(Root, "drain")).Text);
     }
 
+    /// <summary>Water <paramref name="deep"/> cells deep in every column; what flows back behind each sweep is this part of what the
+    /// sweep took.</summary>
+    private void Flowing(int columns, double deep, double back)
+    {
+        double now = deep;
+        int cleared = 0;
+        water.Wet = _ => now > 0;
+        water.Amount = _ => now;
+        water.Answer = (_, box, _) =>
+        {
+            int n = box.SizeX * box.SizeZ;
+            double took = now * n;
+            if ((cleared += n) >= columns) { cleared = 0; now = now * back < .01 ? 0 : now * back; }
+            return new WaterCall(true, "", 0, took, n, 0);
+        };
+    }
+
+    [Fact]
+    public async Task A_pool_is_drained_until_it_is_empty_in_one_undo_step()
+    {
+        // Lab, 12-22: a tenth of a pool 30 m wide was still there, and the player had to drain it again.
+        await Select(Root, "0,0,0", "59,6,59");
+        Flowing(3_600, 4, .15);
+        var r = await Run(Root, "drain");
+        Assert.True(r.Ok, r.Text);
+        Assert.DoesNotContain("still", r.Text);
+        Assert.InRange(water.Calls.Sum(c => c.Box.SizeX * c.Box.SizeZ), 3 * 3_600, 5 * 3_600);
+        Assert.Contains("from 3,600 columns", r.Text);
+        Assert.InRange(r.CellsChanged, 4 * 3_600 * 1.15, 4 * 3_600 * 1.2); // all of what it took
+        Assert.Single(water.Begins);
+        Assert.Equal(1, water.Commits);
+    }
+
+    [Theory]
+    [InlineData("59,6,59", 3_600, .9)]     // the sea: as much comes in as goes
+    [InlineData("149,6,149", 22_500, .3)]  // a wide lake: once more would take as long again
+    public async Task Water_that_keeps_coming_or_is_wide_is_drained_once_and_told(string to, int columns, double back)
+    {
+        await Select(Root, "0,0,0", to);
+        Flowing(columns, 4, back);
+        var r = await Run(Root, "drain");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(columns, water.Calls.Sum(c => c.Box.SizeX * c.Box.SizeZ));
+        Assert.Contains("There's still about", r.Text);
+    }
+
+    [Fact]
+    public async Task Only_the_columns_that_still_hold_water_are_drained_again()
+    {
+        await Select(Root, "0,0,0", "59,6,59");
+        int swept = 0;
+        water.Wet = b => b.X < 10 && swept < 4_200;
+        water.Amount = b => water.Wet(b) == true ? 1 : 0;
+        water.Answer = (_, box, _) => { int n = box.SizeX * box.SizeZ; swept += n; return new WaterCall(true, "", 0, n, n, 0); };
+        Assert.True((await Run(Root, "drain")).Ok);
+        Assert.Equal(3_600 + 600, swept);
+        Assert.All(water.Calls.Skip(water.Calls.Count - 60), c => Assert.InRange(c.Box.X + c.Box.SizeX, 1, 10));
+    }
+
+    [Fact]
+    public async Task A_stop_while_it_drains_again_keeps_what_it_took_as_one_step()
+    {
+        await Select(Root, "0,0,0", "59,6,59");
+        Flowing(3_600, 4, .3);
+        var answer = water.Answer!;
+        int taken = 0;
+        water.Answer = (kind, box, n) => { if ((taken += box.SizeX) > 3_600) Pipe().Cancel(Root, 0); return answer(kind, box, n); };
+        var r = await Run(Root, "drain");
+        Assert.False(r.Ok);
+        Assert.StartsWith("Stopped after 3,600 of 3,600 columns: drained about 14,", r.Text);
+        Assert.InRange(taken, 3_601, 3_700);
+        Assert.Equal(1, water.Commits);
+    }
+
     [Fact]
     public async Task What_is_left_is_measured_over_uneven_rows_too()
     {

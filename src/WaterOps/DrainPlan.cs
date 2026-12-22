@@ -35,7 +35,9 @@ namespace KilnShaper.WaterOps;
 /// ready: Water.cs:116) is asked again next tick; when that fails too, it and every later failed read count as water,
 /// without more waits. The reads are paced to the same work a tick.</para>
 /// <para>Water that flows into the area during the drain is cleared by the slabs still to come below its level, as
-/// before; the reply still counts distinct columns and the water removed, and the whole drain is one undo entry.</para></summary>
+/// before; the reply still counts distinct columns and the water removed, and the whole drain is one undo entry.</para>
+/// <para>In the lowest slab nothing comes after it: a pool 30 m wide kept a tenth of its water (lab, 12-22). So the drain goes over
+/// what is left again (<see cref="Sweeps"/>).</para></summary>
 public sealed class DrainPlan
 {
     /// <summary>A slab's height in metres: Kiln's zone check samples the height in 4 m steps (WaterWorld.cs:58).</summary>
@@ -255,12 +257,13 @@ public sealed class DrainPlan
     /// <param name="wet">The read: true with water, false without, null unknown (counts as water).</param>
     /// <param name="nextTick">Waits a server tick.</param>
     /// <param name="cancel">The player's cancel.</param>
-    public async Task<bool> Scan(Func<CellBox, bool?> wet, Func<Task> nextTick, CancellationToken cancel)
+    /// <param name="again">It was drained once: look at every column with one slab too.</param>
+    public async Task<bool> Scan(Func<CellBox, bool?> wet, Func<Task> nextTick, CancellationToken cancel, bool again = false)
     {
         firstWet.Clear();
         wetColumns = 0;
         searched = foundWater = false;
-        if (Slabs.Count <= 1) return !cancel.IsCancellationRequested;
+        if (Slabs.Count <= 1 && !again) return !cancel.IsCancellationRequested;
         searched = true;
         double spent = 0;
         bool retry = true;
@@ -297,6 +300,11 @@ public sealed class DrainPlan
         }
         return !cancel.IsCancellationRequested;
     }
+
+    /// <summary>How often a drain of <paramref name="columns"/> columns may go over its area again for the water that flowed back
+    /// behind it: a pool until it is empty, but never for minutes, nor with an undo step many times as big (Kiln notes every column it
+    /// clears each time). The answer tells what is left of a wide lake.</summary>
+    public static int Sweeps(int columns) => Math.Min(8, 20_000 / Math.Max(1, columns));
 
     /// <summary>How many columns <see cref="Left"/> looks at, at most.</summary>
     internal const int Samples = 400;
