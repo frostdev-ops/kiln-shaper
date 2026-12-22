@@ -29,7 +29,7 @@ We went through every part of Shaper for this version. These are the things you 
 - History has Undo and Redo side by side, calls every change by its tool's name and shows how long ago it was.
 - Refusals stay until you can read them and say what to do next. Admins read which switch includes protected objects.
 - Admins can place, move and remove props, undo and redo past something protected from the panel, one change at a time, without typing a command.
-- Chests that may hold items stay, and the card tells you.
+- Chests that may hold items stay, and the card tells you. An admin can take them along for that one change; Undo brings them back with everything in them.
 - Clearer words everywhere, in English and Korean.
 
 **Bases, zones and protection**

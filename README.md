@@ -562,8 +562,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **On a dedicated server, chat answers name materials in English**, and object names are English in all of the server's
   messages. Typed commands take the English names.
 
-**Not yet checked in a running game:** whether a removed tree grows back after a server restart, whether players far away
-still see it until they come closer, and whether undoing a cleared chest gives its items back exactly once.
+**Not yet checked in a running game:** whether a removed tree grows back after a server restart, and whether players far away
+still see it until they come closer.
 
 ## FAQ
 
