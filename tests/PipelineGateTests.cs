@@ -1,0 +1,268 @@
+using System.Diagnostics;
+using Kiln;
+using KilnShaper.Adapters;
+using KilnShaper.Operations;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>What the pipeline refuses before it costs the server anything, what a player may have running at once, and how much
+/// a refusal tells.</summary>
+public sealed class PipelineGateTests
+{
+    private static readonly EntityId Ada = new(3), Root = new(5);
+    private static readonly CellBox Map = new(0, 0, 0, 20480, 8192, 20480);
+    private const OperationTraits Fill = OperationTraits.Edits | OperationTraits.NeedsSelection | OperationTraits.Destructive;
+    private const OperationTraits Copy = OperationTraits.Read | OperationTraits.NeedsSelection;
+
+    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, OccupancyFromVoxel = true, Extent = Map };
+    private readonly FakeGuard guard = new();
+    private readonly FakeLocator players = new();
+    private readonly FakePermissions perms = new();
+    private readonly OperationRegistry registry = new();
+    private readonly ShaperServerSettings settings = new();
+    private readonly RequestPipeline pipe;
+    private long now = 1_000_000;
+    private uint nextId = 1;
+
+    public PipelineGateTests()
+    {
+        var services = new ShaperServices(world, guard, players, () => settings, registry);
+        registry.Discover(services);
+        ShaperStubs.RegisterMissing(registry);
+        CoreSelection.Register();
+        pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies(), () => now,
+            async () => { world.Tick++; await Task.Yield(); });
+        perms.Grant(Ada, ShaperNodes.Use);
+        perms.Grant(Root, ShaperNodes.Admin);
+    }
+
+    private Task<OperationOutcome> Send(EntityId who, string op, RequestFlags flags = RequestFlags.None, uint id = 0, params string[] words)
+    {
+        var parsed = KilnShaper.CommandLine.ShaperCommandLine.Parse(words, op, false, out var error) ?? throw new InvalidOperationException(error);
+        return pipe.Submit(new ShaperCaller(who, "p"), new ShaperRequest(id == 0 ? 1000 + nextId++ : id, parsed.Op, null, parsed.Args, flags | parsed.Flags, 3));
+    }
+
+    private void Select(EntityId who, CellBox box) => pipe.StateOf(who).SetSelection(new CuboidSelection(box));
+
+    private TestOp Add(string id, OperationTraits traits, Func<OperationContext, Task<OperationOutcome>>? body = null)
+    {
+        var op = new TestOp(id, traits) { Body = body };
+        registry.Register(op);
+        return op;
+    }
+
+    // ---- areas that aren't there ----
+
+    [Fact]
+    public void Cells_are_counted_without_wrapping_round()
+    {
+        var wraps = new CellBox(0, 0, 0, 1 << 22, 1 << 21, 1 << 21);
+        Assert.Equal(0, wraps.Count);
+        Assert.Equal(long.MaxValue, SafeCells.Count(wraps));
+        Assert.Equal(long.MaxValue, SafeCells.Count(new CellBox(0, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue)));
+        Assert.Equal(24, SafeCells.Count(new CellBox(-5, 7, 9, 2, 3, 4)));
+        Assert.Equal(0, SafeCells.Count(new CellBox(0, 0, 0, -2, -3, 4)));
+        Assert.Equal(Map.Count, SafeCells.Count(Map));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 20480, 8192, 20480, false)] // the whole map
+    [InlineData(20479, 0, 0, 1, 1, 1, false)]
+    [InlineData(20479, 0, 0, 2, 1, 1, true)]
+    [InlineData(-1, 0, 0, 1, 1, 1, true)]
+    [InlineData(0, 0, 20480, 1, 1, 1, true)]
+    [InlineData(5, -100, 5, 4, 300, 4, false)] // stretched down past the bottom: the cells that are there still change
+    [InlineData(5, -100, 5, 4, 100, 4, true)]
+    [InlineData(5, 8192, 5, 4, 1, 4, true)]
+    [InlineData(5, -100, 5, 4, 8193, 4, true)] // taller than the world
+    [InlineData(int.MaxValue, 0, 0, int.MaxValue, 1, 1, true)]
+    public void The_world_has_an_edge(int x, int y, int z, int sx, int sy, int sz, bool past) =>
+        Assert.Equal(past, SafeCells.PastTheEdge(new CellBox(x, y, z, sx, sy, sz), Map));
+
+    [Theory]
+    [InlineData("set", RequestFlags.None, "pattern=9")]
+    [InlineData("set", RequestFlags.Preview, "pattern=9")]
+    [InlineData("walls", RequestFlags.None, "pattern=9")]
+    [InlineData("smooth", RequestFlags.None)]
+    [InlineData("copy", RequestFlags.None)]
+    [InlineData("cut", RequestFlags.None)]
+    public async Task An_area_past_the_edge_is_refused_at_once_and_nothing_is_read(string op, RequestFlags flags, params string[] words)
+    {
+        Select(Root, new CellBox(0, 100, 0, 1 << 30, 1, 1 << 30));
+        var clock = Stopwatch.StartNew();
+        var r = await Send(Root, op, flags, 0, words);
+        Assert.Equal((false, "That area goes past the edge of the world. Make it smaller or move it back."), (r.Ok, r.Text));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
+        Assert.Empty(world.Loads);
+        Assert.Empty(world.Reads);
+        Assert.Empty(world.DirectReads);
+        Assert.Empty(world.ReadIntos);
+    }
+
+    [Fact]
+    public async Task A_footprint_past_the_edge_is_refused_too_and_a_selection_can_still_be_made_smaller()
+    {
+        var op = Add("wide", Fill);
+        op.FootprintOf = s => new OperationFootprint(new CellBox(-4, 0, 0, 8, 1, 1), 8);
+        Select(Root, new CellBox(0, 0, 0, 2, 2, 2));
+        Assert.Contains("edge of the world", (await Send(Root, "wide")).Text);
+        Assert.Equal(0, op.Runs);
+        Select(Root, new CellBox(20470, 0, 0, 20, 2, 2));
+        Assert.True((await Send(Root, "contract", RequestFlags.None, 0, "10", "west")).Ok);
+        Assert.Equal(10, pipe.StateOf(Root).Selection!.Bounds.SizeX);
+    }
+
+    [Fact]
+    public async Task A_box_too_big_to_count_is_over_every_limit()
+    {
+        world.Extent = null; // a world that can't tell its edge
+        settings.Builder.MaxSelectionCells = 1000;
+        var op = Add("testfill", Fill);
+        Select(Ada, new CellBox(0, 0, 0, 1 << 22, 1 << 21, 1 << 21));
+        Assert.Equal(RefusalCode.TooLarge, (await Send(Ada, "testfill")).Code);
+        Assert.Equal(0, op.Runs);
+    }
+
+    // ---- the rate limit ----
+
+    [Fact]
+    public async Task Refused_requests_count_against_the_rate_limit()
+    {
+        settings.Builder.MaxSelectionCells = 10;
+        var op = Add("testfill", Fill);
+        int footprints = 0;
+        op.FootprintOf = s => { footprints++; return OperationFootprint.Of(s); };
+        Select(Ada, new CellBox(0, 0, 0, 4, 4, 4));
+        var codes = new List<RefusalCode>();
+        for (int i = 0; i < 300; i++) codes.Add((await Send(Ada, "testfill")).Code);
+        Assert.Equal(10, codes.Count(c => c == RefusalCode.TooLarge)); // the burst of 60 a minute
+        Assert.Equal(290, codes.Count(c => c == RefusalCode.RateLimited));
+        Assert.Equal(10, footprints);
+        now += 1000;
+        Assert.Equal(RefusalCode.TooLarge, (await Send(Ada, "testfill")).Code);
+    }
+
+    private sealed class SlowStart(string id, OperationTraits traits) : ShaperOperation, IShaperWarmUp
+    {
+        public List<TaskCompletionSource> Warming { get; } = [];
+        public int Runs { get; private set; }
+        public override string Id => id;
+        public override string DisplayName => "Slow start";
+        public override ShaperTabs Tab => ShaperTabs.Shape;
+        public override OperationTraits Traits => traits;
+        public override bool SupportsPreview => true;
+        public override string Usage => Id;
+        public Task? WarmUp(OperationContext context) { Warming.Add(new()); return Warming[^1].Task; }
+        public override Task<OperationOutcome> RunAsync(OperationContext context) { Runs++; return Task.FromResult(OperationOutcome.Done("ran")); }
+    }
+
+    [Fact]
+    public async Task An_edit_that_is_getting_ready_already_holds_the_edit_slot()
+    {
+        var op = new SlowStart("slowstart", Fill);
+        registry.Register(op);
+        Select(Ada, new CellBox(0, 0, 0, 2, 2, 2));
+        var first = Send(Ada, "slowstart");
+        var second = await Send(Ada, "slowstart");
+        Assert.Equal((RefusalCode.Busy, "Your last change is still running. Wait for it, or type /sh cancel."), (second.Code, second.Text));
+        Assert.Single(op.Warming);
+        op.Warming[0].SetResult();
+        Assert.True((await first).Ok);
+        var third = Send(Ada, "slowstart");
+        op.Warming[1].SetResult();
+        Assert.True((await third).Ok);
+        Assert.Equal(2, op.Runs);
+    }
+
+    // ---- one read of a whole area at a time ----
+
+    [Fact]
+    public async Task A_second_copy_waits_for_the_first()
+    {
+        var gate = new TaskCompletionSource<OperationOutcome>();
+        var op = Add("bigcopy", Copy, _ => gate.Task);
+        Select(Ada, new CellBox(0, 0, 0, 2, 2, 2));
+        var first = Send(Ada, "bigcopy");
+        var second = await Send(Ada, "bigcopy");
+        Assert.Equal((RefusalCode.Busy, "Your last change is still running. Wait for it, or type /sh cancel."), (second.Code, second.Text));
+        Assert.Equal(1, op.Runs);
+        // Another player's, an edit and a list are not held up.
+        Select(Root, new CellBox(0, 0, 0, 2, 2, 2));
+        _ = Send(Root, "bigcopy");
+        Assert.Equal(2, op.Runs);
+        Add("testfill", Fill);
+        Add("list", OperationTraits.Read);
+        Assert.True((await Send(Ada, "testfill")).Ok);
+        Assert.True((await Send(Ada, "list")).Ok);
+        gate.SetResult(OperationOutcome.Done("copied"));
+        Assert.True((await first).Ok);
+        Assert.True((await Send(Ada, "bigcopy")).Ok);
+    }
+
+    [Fact]
+    public async Task A_copy_that_is_getting_ready_holds_the_read_slot_and_a_cancel_frees_it()
+    {
+        var op = new SlowStart("slowcopy", Copy);
+        registry.Register(op);
+        Select(Ada, new CellBox(0, 0, 0, 2, 2, 2));
+        var first = Send(Ada, "slowcopy", id: 7);
+        Assert.Equal(RefusalCode.Busy, (await Send(Ada, "slowcopy")).Code);
+        Assert.True(pipe.Cancel(Ada, 7));
+        op.Warming[0].SetResult();
+        Assert.Contains("Nothing was changed", (await first).Text);
+        Assert.Equal(0, op.Runs);
+        var next = Send(Ada, "slowcopy");
+        op.Warming[1].SetResult();
+        Assert.True((await next).Ok);
+    }
+
+    private sealed class SlowPreview : ShaperOperation
+    {
+        public List<(TaskCompletionSource<OperationOutcome> Gate, CancellationToken Cancel)> Runs { get; } = [];
+        public int Open;
+        public override string Id => "slowpreview";
+        public override string DisplayName => "Slow preview";
+        public override ShaperTabs Tab => ShaperTabs.Shape;
+        public override OperationTraits Traits => Fill;
+        public override bool SupportsPreview => true;
+        public override string Usage => Id;
+        public override async Task<OperationOutcome> RunAsync(OperationContext context)
+        {
+            var gate = new TaskCompletionSource<OperationOutcome>();
+            Runs.Add((gate, context.Cancel));
+            Open++;
+            try
+            {
+                using var stop = context.Cancel.Register(() => gate.TrySetCanceled());
+                return await gate.Task;
+            }
+            finally { Open--; }
+        }
+    }
+
+    [Fact]
+    public async Task A_new_preview_replaces_the_running_one()
+    {
+        var op = new SlowPreview();
+        registry.Register(op);
+        Select(Ada, new CellBox(0, 0, 0, 2, 2, 2));
+        var first = Send(Ada, "slowpreview", RequestFlags.Preview);
+        var second = Send(Ada, "slowpreview", RequestFlags.Preview);
+        var replaced = await first;
+        Assert.Equal((RefusalCode.Busy, "A newer preview replaced this one."), (replaced.Code, replaced.Text));
+        Assert.Equal((2, 1), (op.Runs.Count, op.Open));
+        // A copy is what the player asked for now: it stops the preview.
+        Add("bigcopy", Copy);
+        Assert.True((await Send(Ada, "bigcopy")).Ok);
+        Assert.Equal((RefusalCode.Busy, "Preview stopped."), ((await second).Code, (await second).Text));
+        Assert.Equal(0, op.Open);
+        var third = Send(Ada, "slowpreview", RequestFlags.Preview);
+        op.Runs[^1].Gate.SetResult(OperationOutcome.Done("shown"));
+        Assert.Equal("shown", (await third).Text);
+    }
+}

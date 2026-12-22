@@ -14,6 +14,8 @@ public sealed class FakeWorld : IShaperWorld
     public Action? OnGridRead { get; set; }
     public double CellSize { get { OnGridRead?.Invoke(); return 0.5; } }
     public WorldPosition Origin { get { OnGridRead?.Invoke(); return default; } }
+    /// <summary>The cells the world has; null: no edge.</summary>
+    public CellBox? Extent { get; set; }
     public CellPos CellOf(WorldPosition p) => new((int)Math.Floor(p.X / 0.5), (int)Math.Floor(p.Y / 0.5), (int)Math.Floor(p.Z / 0.5));
     public WorldPosition CornerOf(CellPos c) => new(c.X * 0.5, c.Y * 0.5, c.Z * 0.5);
 

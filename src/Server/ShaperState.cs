@@ -39,6 +39,12 @@ public sealed record EditSettings(string Owner, EntityId Actor, bool Temporary, 
 /// <param name="Cancel">Cancels it (Kiln.Build puts back what it wrote).</param>
 public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSource Cancel)
 {
+    /// <summary>It only shows what would happen, so a newer request may stop it.</summary>
+    internal bool Preview { get; init; }
+
+    /// <summary>A newer request stopped this preview: the locale key of what its player reads.</summary>
+    internal string? Superseded { get; set; }
+
     /// <summary>Kiln told which cells this job wrote (<see cref="RequestPipeline.Wrote"/>), so nobody has to guess.</summary>
     internal bool WritesKnown { get; set; }
 
@@ -101,9 +107,13 @@ public sealed class PlayerShaperState
     /// <summary>The running job, or null.</summary>
     public ActiveJob? Job { get; set; }
 
-    /// <summary>perf-mod: a request still in its warm-up (<see cref="Operations.IShaperWarmUp"/>, reading before its
-    /// checks), so a cancel, leaving or a stopping server reaches it too.</summary>
+    /// <summary>perf-mod: an edit still in its warm-up (<see cref="Operations.IShaperWarmUp"/>, reading before its checks), so
+    /// a cancel, leaving or a stopping server reaches it too. It holds the edit slot, as <see cref="Job"/> does.</summary>
     public ActiveJob? WarmingUp { get; set; }
+
+    /// <summary>The one request that may read a whole area next to an edit: a copy, a Blueprint save or a preview (automatic
+    /// previews have their own queue). A newer request replaces a preview; a copy or save is waited for.</summary>
+    internal ActiveJob? AreaRead { get; set; }
 
     /// <summary>The player's SteamID64 as their last request gave it (0: unknown).</summary>
     internal ulong SteamId { get; set; }

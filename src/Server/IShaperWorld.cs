@@ -23,6 +23,9 @@ public interface IShaperWorld
     /// <summary>The grid's origin (cell (0,0,0)'s low corner) in world metres.</summary>
     WorldPosition Origin { get; }
 
+    /// <summary>The cells the world has: no area is worked on past it (<see cref="SafeCells.PastTheEdge"/>). Null: unknown.</summary>
+    CellBox? Extent => null;
+
     /// <summary>The cell holding a world position.</summary>
     CellPos CellOf(WorldPosition p);
 

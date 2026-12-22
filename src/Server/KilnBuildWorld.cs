@@ -26,6 +26,11 @@ internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null
 
     public WorldPosition Origin => Build.Available ? Build.Grid?.Origin ?? default : default;
 
+    // Kiln's grid is this many cells high on every world; its VoxelGrid only carries the width and the length.
+    private const int WorldHeight = 8192;
+
+    public CellBox? Extent => Build.Available && Build.Grid is { CellsX: > 0, CellsZ: > 0 } g ? new CellBox(0, 0, 0, g.CellsX, WorldHeight, g.CellsZ) : null;
+
     public CellPos CellOf(WorldPosition p) => Build.Available ? Build.CellOf(p) : throw Off();
 
     public WorldPosition CornerOf(CellPos c) => Build.Available ? Build.CornerOf(c) : throw Off();

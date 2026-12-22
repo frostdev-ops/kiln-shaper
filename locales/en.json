@@ -1319,6 +1319,7 @@
     "include_protected_admins_only": "Only admins can include protected things like Flame Altars.",
     // {0} cells in the change, {1} the most the player may change at once
     "too_many_cells": "That's {0:N0} cells. You can change up to {1:N0} at once.",
+    "past_the_edge": "That area goes past the edge of the world. Make it smaller or move it back.",
     // /sh cancel is a command: keep it as it is
     "still_running": "Your last change is still running. Wait for it, or type /sh cancel.",
     // {0} seconds to wait
