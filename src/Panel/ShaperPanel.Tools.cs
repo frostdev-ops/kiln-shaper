@@ -114,6 +114,12 @@ public sealed partial class ShaperPanel : IPreviewHost
     uint IPreviewHost.PreviewShown { get { lock (gate) return HasPreview ? State.PreviewId : 0; } }
     bool IPreviewHost.PreviewReady { get { lock (gate) return State.Phase == PreviewPhase.Ready && !PreviewStale(); } }
     bool IPreviewHost.Making { get { lock (gate) return Job.Active; } }
+    /// <summary>How long a picture is on screen before a click on it counts.</summary>
+    internal const long SeenMs = 500;
+    private long pictureAt; // when the picture on screen came, or last changed
+    private long madeAt;    // when the player last made a change
+    bool IPreviewHost.PreviewSeen(in ShaperToolClick click) { lock (gate) return PreviewSeen(click); }
+    private bool PreviewSeen(in ShaperToolClick click) => Clock() - click.AgoMs - pictureAt >= SeenMs;
     void IPreviewHost.SayStillMaking() { lock (gate) SayStillMaking(); }
     void IPreviewHost.OutOfDate(uint preview) { lock (gate) outOfDate = preview; }
     /// <summary>The cells the preview covers, where the client knows them; its tool's when it came from the hand. A paste, and

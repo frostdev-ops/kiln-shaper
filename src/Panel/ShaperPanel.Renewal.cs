@@ -16,6 +16,11 @@ public sealed partial class ShaperPanel
     internal const long RenewWaterAfterMs = 9 * 60_000, WaterPlanGoneMs = 10 * 60_000 - 2_000;
     /// <summary>One that got no plan (the server was busy, the area is out of reach) is asked for again after this.</summary>
     internal const long RenewRetryMs = 3_000;
+    /// <summary>How often it is asked for again on its own. After that (two minutes; for water once) the picture stays, the server has
+    /// rest from a player who went away, and Enter or a click asks first.</summary>
+    internal const int Renewals = 6, WaterRenewals = 1;
+    /// <summary>Enter waits this long for the answer. One that comes later makes nothing: the player no longer expects it.</summary>
+    internal const long EnterWaitsMs = 5_000;
 
     private sealed record Renewal(uint Id, uint Of, long SentAt)
     {
@@ -24,7 +29,11 @@ public sealed partial class ShaperPanel
     private Renewal? renewal;
     private string? plan;          // the server's token for the preview on screen
     private long planAt, renewAt;
+    private int renewed;           // how often this preview was asked for again since the player last asked for it
+    private uint renewedOf;
     private uint enterFor;         // Enter came while this preview was being asked for again
+    private long enterAt;
+    private long changedAt = long.MinValue / 2; // when an answer nobody asked for last put another picture on screen
 
     /// <summary>The row Plan View takes for the ground (tests).</summary>
     internal int? GroundRow => renderer.GroundRow;
@@ -35,17 +44,35 @@ public sealed partial class ShaperPanel
         renderer.GroundRow = armedTool is PanelTool { OwnPreviewShown: true, SetDownAt: { } down } ? down.Y : frozenSelection is null ? null : session.MarkedRow;
         if (State.Phase != PreviewPhase.Ready || !previewBindings.TryGetValue(ShaperPreviewKeys.Token, out var token))
         {
-            renewal = null; plan = null; enterFor = 0;
+            StopRenewal(); plan = null;
             return;
         }
         long now = Clock();
+        if (renewedOf != State.PreviewId) { renewedOf = State.PreviewId; renewed = 0; }
+        if (enterFor != 0 && now - enterAt > EnterWaitsMs)
+        {
+            enterFor = 0;
+            SayUnseen(Message = ShaperLocale.Get("toasts.preview_not_ready"));
+        }
         if (!ReferenceEquals(token, plan))
         {
-            plan = token; planAt = now; renewal = null; enterFor = 0;
+            StopRenewal();
+            plan = token; planAt = now;
             renewAt = now + (OfWater ? RenewWaterAfterMs : RenewAfterMs);
         }
         if (renewal is { } sent && now - sent.SentAt > stagedPatience) renewal = null; // its answer is lost
-        if (renewal is null && now >= renewAt && !PreviewStale()) Renew(now);
+        if (renewal is null && now >= renewAt && renewed < (OfWater ? WaterRenewals : Renewals) && !PreviewStale())
+        {
+            renewed++;
+            Renew(now);
+        }
+    }
+    /// <summary>The preview goes, or another takes its place: an answer still under way is worth nothing now, and one that comes after
+    /// the new preview's would take the server's plan for that away. Panel lock held.</summary>
+    private void StopRenewal()
+    {
+        if (renewal is { } running) session.Cancel(running.Id);
+        renewal = null; enterFor = 0;
     }
     private bool OfWater => State.Draft?.Operation.StartsWith("water", StringComparison.Ordinal) == true;
 
@@ -71,9 +98,17 @@ public sealed partial class ShaperPanel
             Renew(now);
             if (renewal is null) return false; // no server: Apply says so
         }
-        enterFor = State.PreviewId;
+        enterFor = State.PreviewId; enterAt = now; renewed = 0;
         return true;
     }
+    /// <summary>Whether the picture changed so short a time ago that Enter was meant for the one before it, and says so.</summary>
+    private bool ChangedUnseen()
+    {
+        if (State.Phase != PreviewPhase.Ready || Clock() - changedAt >= SeenMs) return false;
+        SayChanged();
+        return true;
+    }
+    private void SayChanged() => SayUnseen(Message = ShaperLocale.Get("toasts.preview_changed", ShaperLocale.Key("confirm")));
 
     private bool Renewing(uint id) => renewal is { } it && it.Id == id && it.Of == State.PreviewId && State.Phase == PreviewPhase.Ready;
 
@@ -89,7 +124,7 @@ public sealed partial class ShaperPanel
         if (!Renewing(r.Id)) return false;
         if (!r.Ok) return NotRenewed(RefusalCode.Failed, r.Text);
         var colours = renewal!.Colours;
-        bool enter = enterFor == State.PreviewId;
+        bool enter = enterFor == State.PreviewId && Clock() - enterAt <= EnterWaitsMs;
         renewal = null; enterFor = 0;
         var marker = PreviewMarker.Read(r.Data);
         var site = SitePreviewState.Parse(r.Data, cellSize, origin);
@@ -100,12 +135,13 @@ public sealed partial class ShaperPanel
             foreach (var colour in colours)
                 if (!renderer.Add(colour)) { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_too_big")); return true; }
             Marker = marker;
+            pictureAt = changedAt = Clock();
         }
         ReceiveSitePreview(r);
         BindPreview(r.Data);
         if (!enter) return true;
         if (same) Apply();
-        else { Message = ShaperLocale.Get("toasts.preview_changed", ShaperLocale.Key("confirm")); SayUnseen(Message); }
+        else SayChanged();
         return true;
     }
 

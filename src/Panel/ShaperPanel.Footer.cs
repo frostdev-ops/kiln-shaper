@@ -143,7 +143,8 @@ public sealed partial class ShaperPanel
             int hit;
             using (ui.TokenOverride(FooterButtons(k, foot))) hit = PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks);
             DrawFooterMeter(ui, k, foot, x + k.U(foot.Meter.X), buttonsTop);
-            if (hit == 0) CancelJob();
+            // Cancel stands where the button that made it was: the second half of a double click on that one cancels nothing.
+            if (hit == 0 && Clock() - madeAt >= SeenMs) CancelJob();
             return;
         }
         bool toWorld = !HasPreview && armedTool is not null;

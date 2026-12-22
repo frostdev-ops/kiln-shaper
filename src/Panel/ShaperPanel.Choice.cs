@@ -366,7 +366,7 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             modeOn = on;
-            if (!on) tabHeld = false;
+            if (!on) { tabHeld = false; enterFor = 0; }
             if (!on) DropSideFocus(); // side-panel: the freed pointer goes back now, not a tick later
             if (!on && !disposed && State.Open) Close();
         }

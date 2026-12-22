@@ -247,10 +247,10 @@ public sealed partial class ShaperPanel : IShaperPanel
                 incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
                 return true;
             }
-            if (EnterWaits() || EnterAfterRenewal() || State.Apply() is not { } draft) return false;
+            if (EnterWaits() || ChangedUnseen() || EnterAfterRenewal() || State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
             if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
-            Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
+            Job.Start(applyId); madeAt = Clock(); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
     }
@@ -302,6 +302,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         else if (!surfaceReceived && Marker is null && !historyPreview && SitePreview is null) return;
         if (!State.Ready(State.PreviewId)) return;
+        pictureAt = Clock();
         Signals.Raise(UiSignal.PreviewReady, Clock());
         if (SitePreview is { Blocked: true, Refusal.Length: > 0 } cannot) SayUnseen(cannot.Refusal);
         Message = SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite ? blockedSite.Refusal
@@ -312,7 +313,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     private void ReceivePreview(ShaperPreview p) => incoming.Enqueue(() =>
     {
         if (ReadRenewed(p) || State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || p.Id != State.PreviewId) return;
-        if (renderer.Add(p)) { surfaceReceived = true; TryReady(); }
+        if (renderer.Add(p)) { surfaceReceived = true; pictureAt = Clock(); TryReady(); }
         else { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_too_big")); }
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
