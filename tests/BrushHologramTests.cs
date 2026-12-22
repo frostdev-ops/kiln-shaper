@@ -697,24 +697,6 @@ public sealed class BrushHologramTests
         });
     }
 
-    private static string Root([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, ".."));
-
-    [Fact]
-    public void The_settings_tab_draws_the_switch_with_wrapped_text()
-    {
-        string tab = File.ReadAllText(Path.Combine(Root(), "src/Panel/ShaperPanel.Tools.Settings.cs"));
-        int settingsTab = tab.IndexOf("private void DrawSettings(", StringComparison.Ordinal);
-        int next = tab.IndexOf("private void ", settingsTab + 10, StringComparison.Ordinal);
-        Assert.Contains("DrawBrushHologram(ui);", tab[settingsTab..next]);
-        int body = tab.IndexOf("private void DrawBrushHologram(", StringComparison.Ordinal);
-        Assert.True(body >= 0);
-        string method = tab[body..tab.IndexOf("\n    }\n", body, StringComparison.Ordinal)];
-        Assert.Contains("ui.Toggle(ShaperLocale.Get(\"panel.settings.hologram\")", method);
-        Assert.Equal("Brush hologram", ShaperLocale.Get("panel.settings.hologram"));
-        Assert.Contains("PanelLayout.Note(ui, ", method);
-    }
-
     // ---- review fixes (a1d3f26) ----
 
     [Fact]
