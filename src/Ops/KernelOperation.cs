@@ -93,7 +93,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// kernel that takes objects: those are checked with its area.</summary>
     protected virtual bool ChecksPlan(OperationContext ctx) => false;
 
-    private bool ByPlan(OperationContext ctx) => objects is null && ChecksPlan(ctx);
+    // With nobody to ask about the plan its area is checked, as any other kernel's.
+    private bool ByPlan(OperationContext ctx) => objects is null && ctx.PlanCheck is not null && ChecksPlan(ctx);
 
     /// <summary>Cell count reported to policy checks; the selection's cell count by default.</summary>
     protected virtual long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds) =>
@@ -229,11 +230,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// written: a cell that isn't in it is never written (<see cref="KernelPlan.Edit"/>).</summary>
     private async Task<OperationOutcome?> CheckPlanned(OperationContext ctx, KernelPlan plan)
     {
-        if (ctx.PlanCheck is not { } check || EffectiveSelection(ctx) is not { } selection) return null;
         // The whole box, not the plan's: an altar just under the ground is found by where it stands, and then counts by its body.
-        var bounds = PlanBounds(ctx, selection);
+        var bounds = PlanBounds(ctx, EffectiveSelection(ctx)!);
         var cells = await ctx.OffTick("shaper.reach", cancel => ChangedCells.Of(plan, bounds, cancel));
-        return check(new OperationFootprint(bounds, cells.CellCount) { Scope = new FootprintScope(cells, Border) }, Grow(plan.Box, Math.Max(1, Border)));
+        return ctx.PlanCheck!(new OperationFootprint(bounds, cells.CellCount) { Scope = new FootprintScope(cells, Border) }, Grow(plan.Box, Math.Max(1, Border)));
     }
 
     /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no

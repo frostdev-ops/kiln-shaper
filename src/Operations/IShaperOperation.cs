@@ -274,8 +274,8 @@ public sealed class OperationContext
     /// From then on the edit goes by the planned cells: whether it works in a base, the area its undo is checked with, the chunks
     /// it keeps. The operation gives its whole box with the planned cells as its <see cref="OperationFootprint.Scope"/> (things are
     /// looked for in the box, and count when the cells reach them), and the box around the cells it changes with a border of at
-    /// least one. It asks before it answers a preview and before anything is paid or written. Null in a context built by hand.
-    /// Tick thread.</summary>
+    /// least one. It asks before it answers a preview and before anything is paid or written. Null in a context built by hand:
+    /// then the footprint must have its box. Tick thread.</summary>
     public Func<OperationFootprint, CellBox, OperationOutcome?>? PlanCheck { get; internal set; }
 
     /// <summary>The edit settings for Kiln.Build: the player's history owner, Kept or Temporary, bases and protection as
