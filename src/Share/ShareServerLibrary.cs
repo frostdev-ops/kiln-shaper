@@ -105,29 +105,35 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
                 string name = Path.GetFileNameWithoutExtension(path); if (!SafeName(name) || name != name.ToLowerInvariant()) continue;
                 try
                 {
-                    NoLink(path); var info = new FileInfo(path); if (info.Length > ShareFiles.MaxFileBytes) continue;
-                    HeaderReads++; Core.Schematics.SchematicHeader header;
-                    using (var input = File.OpenRead(path)) header = Core.Schematics.SchematicSitePackage.ReadBlueprintHeader(input);
-                    string author = header.Shaper?.Author ?? header.Author; DateTimeOffset saved = info.LastWriteTimeUtc;
-                    try
-                    {
-                        string metadata = path + ".json";
-                        if (File.Exists(metadata) && (File.GetAttributes(metadata) & FileAttributes.ReparsePoint) == 0 && new FileInfo(metadata).Length <= 4096)
-                        {
-                            using var json = JsonDocument.Parse(File.ReadAllBytes(metadata));
-                            string note = json.RootElement.GetProperty("author").GetString() ?? author;
-                            saved = json.RootElement.GetProperty("saved").GetDateTimeOffset(); author = note;
-                        }
-                    }
-                    // Damaged notes only lose the saved-by line; the building itself stays listed.
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
-                    rows.Add(new(name, author.Length > 100 ? author[..100] : author, info.Length, saved));
+                    // One file at a time: a save or delete waits for that one, not for the whole folder. Windows refuses to
+                    // replace a file that is open.
+                    lock (files) { if (Row(name, path) is { } row) rows.Add(row); }
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
             }
             cached = [.. rows]; cachedFolderTime = folderTime; cachedAt = now; return cached;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { cached = null; return []; }
+    }
+    private SchematicListing? Row(string name, string path)
+    {
+        NoLink(path); var info = new FileInfo(path); if (info.Length > ShareFiles.MaxFileBytes) return null;
+        HeaderReads++; Core.Schematics.SchematicHeader header;
+        using (var input = File.OpenRead(path)) header = Core.Schematics.SchematicSitePackage.ReadBlueprintHeader(input);
+        string author = header.Shaper?.Author ?? header.Author; DateTimeOffset saved = info.LastWriteTimeUtc;
+        try
+        {
+            string metadata = path + ".json";
+            if (File.Exists(metadata) && (File.GetAttributes(metadata) & FileAttributes.ReparsePoint) == 0 && new FileInfo(metadata).Length <= 4096)
+            {
+                using var json = JsonDocument.Parse(File.ReadAllBytes(metadata));
+                string note = json.RootElement.GetProperty("author").GetString() ?? author;
+                saved = json.RootElement.GetProperty("saved").GetDateTimeOffset(); author = note;
+            }
+        }
+        // Damaged notes only lose the saved-by line; the building itself stays listed.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
+        return new(name, author.Length > 100 ? author[..100] : author, info.Length, saved);
     }
     public LibraryResult Save(string name, byte[] bytes, string authorName) => Save(name, bytes, authorName, maxCells: 0, replace: true)!;
 
