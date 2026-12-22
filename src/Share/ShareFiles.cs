@@ -278,6 +278,7 @@ public static class ShareExports
         bytes = ShareFiles.Ordinary(bytes);
         var header = ShareFiles.Validate(bytes);
         if (includeTerrain && includeProps) return bytes;
+        BlueprintMemory.Check(header.CellCount);
         using var stream = new MemoryStream(bytes, writable: false);
         var schematic = Schematic.Read(stream);
         var props = includeProps ? SchemOperation.ReadProps(schematic, header.Shaper?.PropScales) : [];

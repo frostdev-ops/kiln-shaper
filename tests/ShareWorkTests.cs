@@ -35,6 +35,15 @@ public sealed class ShareWorkTests : IDisposable
         .Set("header", ShareFiles.Prefix(file).Length).Set("sha256", Convert.ToHexString(SHA256.HashData(file)));
     private static ShaperArgs Page(string kind, byte[] bytes) => ShareTransferPages.Encode(new(0, bytes)).Set("action", kind).Set("token", "t");
 
+    /// <summary>A file whose header claims far more cells than it holds: 27 million, 206 MB to open.</summary>
+    private static byte[] Claims(int side = 300)
+    {
+        var small = ShareTests.FileBytes();
+        string json = $$"""{"format":"kiln.schematic","version":1,"name":"Big","size":[{{side}},{{side}},{{side}}],"cellSize":0.5,"anchor":[0,0,0],"cellOrder":"x,y,z","cellEncoding":"u16le material|fill<<8, deflate","props":[]}""";
+        int packed = ShareFiles.Prefix(small).Length - 4;
+        return [.. "KSCHEM\r\n"u8, .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(json.Length), .. System.Text.Encoding.UTF8.GetBytes(json), .. small[packed..]];
+    }
+
     [Fact]
     public async Task An_upload_finished_twice_is_checked_once_and_off_the_tick()
     {
@@ -84,6 +93,47 @@ public sealed class ShareWorkTests : IDisposable
         Assert.False(began.Ok);
         Assert.Contains("cannot keep", began.Text);
         Assert.True((await Send("share.transfer", Begin(ShareTests.FileBytes()))).Ok);
+    }
+
+    [Fact]
+    public async Task A_blueprint_needing_more_memory_than_there_is_is_refused_before_a_cell_is_read()
+    {
+        var file = Claims();
+        Assert.True(f.Services.Schematics.Accept(ClipboardFixture.Player, "big", file));
+        BlueprintMemory.Allowed.Value = 100L << 20;
+        try
+        {
+            foreach (string action in new[] { "load", "paste" })
+            {
+                var refused = await f.Run("schem", action, "big");
+                Assert.Equal(RefusalCode.TooLarge, refused.Code);
+                Assert.Contains("enough free memory", refused.Text);
+                Assert.Contains("27,000,000", refused.Text);
+            }
+            Assert.Contains("enough free memory", Assert.Throws<InvalidDataException>(() => new ShareTransfer(file.Length, ShareFiles.Prefix(file).Length, new string('0', 64), 0).AddHeader(0, ShareFiles.Prefix(file))).Message);
+            // A small one never depends on what the machine reports.
+            BlueprintMemory.Allowed.Value = 0;
+            Assert.True(f.Services.Schematics.Accept(ClipboardFixture.Player, "hut", ShareTests.FileBytes()));
+            var hut = await f.Run("schem", "load", "hut");
+            Assert.True(hut.Ok, hut.Text);
+        }
+        finally { BlueprintMemory.Allowed.Value = null; }
+        // With the memory there, its cells are read, and there aren't as many as it says.
+        BlueprintMemory.Allowed.Value = long.MaxValue;
+        try { Assert.Equal(RefusalCode.BadArguments, (await f.Run("schem", "load", "big")).Code); }
+        finally { BlueprintMemory.Allowed.Value = null; }
+    }
+
+    [Fact]
+    public async Task Loading_a_blueprint_keeps_to_the_cells_a_player_may_use()
+    {
+        var player = new EntityId(40);
+        f.Settings.Builder.MaxSelectionCells = 1_000_000;
+        f.Permissions.Grant(player, ShaperNodes.Use);
+        Assert.True(f.Services.Schematics.Accept(player, "big", Claims()));
+        var refused = await f.RunAs(player, "schem", "load", "big");
+        Assert.Equal(RefusalCode.TooLarge, refused.Code);
+        Assert.Contains("1,000,000", refused.Text);
     }
 
     [Fact]

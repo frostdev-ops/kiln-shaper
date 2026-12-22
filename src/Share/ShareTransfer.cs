@@ -76,8 +76,9 @@ public sealed class ShareTransfer : IDisposable
         header.Write(bytes);
         return header.Length == headerLength;
     }
-    /// <summary>Checks the whole header (a long object list takes a while). Any thread.</summary>
-    internal void CheckHeader() => ShareFiles.Header(header.ToArray(), fileLength, maxCells);
+    /// <summary>Checks the whole header (a long object list takes a while), and that the server could open the blueprint:
+    /// better said before the rest is sent. Any thread.</summary>
+    internal void CheckHeader() => BlueprintMemory.Check(ShareFiles.Header(header.ToArray(), fileLength, maxCells).CellCount);
     internal void AcceptHeader()
     {
         ObjectDisposedException.ThrowIf(disposed, this);

@@ -7,6 +7,7 @@ using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Share;
 using KilnShaper.Site;
 using CoreCell = KilnShaper.Core.Cell;
 using SCellPos = KilnShaper.Core.CellPos;
@@ -90,7 +91,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             if (Math.Abs(cached.CellSize - ctx.World.CellSize) > 1e-9) throw new TextArgumentException(TextRef.Of("ops.schem.other_block_size"));
             return cached;
         }
-        var entry = Decode(bytes, ctx.World.CellSize);
+        var entry = Decode(bytes, ctx.World.CellSize, ctx.Grant.MaxCells);
         DecodeCache.Put(bytes, entry);
         return entry;
     }
@@ -129,7 +130,8 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
 
         static async Task Decoded(OperationContext ctx, byte[] bytes, double cellSize)
         {
-            var entry = await ctx.OffTick("shaper.decode", _ => Decode(bytes, cellSize));
+            long most = ctx.Grant.MaxCells;
+            var entry = await ctx.OffTick("shaper.decode", _ => Decode(bytes, cellSize, most));
             DecodeCache.Put(bytes, entry);
         }
     }
@@ -165,9 +167,15 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         string? libraryName = library.CompletionNames.FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
         return libraryName is not null && library.TryLoad(libraryName, out bytes) ? bytes : null;
     }
+    /// <summary>The most cells a player may use at once (0: any number), as the request's other checks say it.</summary>
+    private static void CheckLimit(long cells, long maxCells)
+    {
+        if (maxCells > 0 && cells > maxCells) throw new ClipboardLimitException(TextRef.Of("errors.too_many_cells", cells, maxCells));
+    }
     /// <summary>Decodes a blueprint file for a world of <paramref name="worldCellSize"/>: pure, any thread. The cells are
-    /// mapped when first needed.</summary>
-    private static DecodeCache.Entry Decode(byte[] bytes, double worldCellSize)
+    /// mapped when first needed. A file over <paramref name="maxCells"/> (0: any number), or over the memory there is, stops
+    /// here before any cell is read.</summary>
+    private static DecodeCache.Entry Decode(byte[] bytes, double worldCellSize, long maxCells)
     {
         try
         {
@@ -181,6 +189,8 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             var header = SchematicHeaders.Read(stream);
             // A size one array can't hold stops here, before decoding any cells (Kiln 32.23 has no cell cap of its own).
             if (header.CellCount > Array.MaxLength) throw new TextArgumentException(TextRef.Of("ops.schem.too_big", Array.MaxLength));
+            CheckLimit(header.CellCount, maxCells);
+            if (BlueprintMemory.WhyNot(header.CellCount) is { } why) throw new ClipboardLimitException(why);
             ClipboardArgs.CheckBox(new(0, 0, 0, header.Size.X, header.Size.Y, header.Size.Z));
             if (Math.Abs(header.CellSize - worldCellSize) > 1e-9) throw new TextArgumentException(TextRef.Of("ops.schem.other_block_size"));
             stream.Position = 0;
@@ -397,6 +407,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 if (SchematicShareCodes.TryDecode(NameWord(ctx.Args), out _))
                     return ctx.PreviewOnly ? OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.schem.fetch_preview")) : ClientCommand.Forward(ctx, ShaperLocale.In(ctx.Language, "ops.schem.fetching"));
                 var entry = Load(ctx, Name(ctx.Args));
+                CheckLimit(entry.Size.Count, ctx.Grant.MaxCells); // one decoded for someone else already
                 var offset = entry.Offset;
                 bool include = ClipboardArgs.Props(ctx, out string note);
                 if (!ctx.PreviewOnly)

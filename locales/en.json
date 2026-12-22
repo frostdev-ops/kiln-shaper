@@ -1437,6 +1437,8 @@
       "tags": "Tags must not be blank and counts must not be negative.",
       "thumbnail": "An embedded thumbnail must be a PNG of at most 512 KiB.",
       "shape": "The blueprint's saved shape is damaged.",
+      // {0} the blueprint's cells, {1} megabytes; on the server or on the player's PC, wherever it is opened
+      "no_memory": "There isn't enough free memory to open this blueprint. It has {0:N0} cells and needs about {1:N0} MB.",
       "cells_incomplete": "The blueprint cell data is incomplete.",
       "fewer_cells": "The blueprint has fewer cells than its dimensions.",
       "more_cells": "The blueprint has more cells than its dimensions."

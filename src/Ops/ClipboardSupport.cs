@@ -59,7 +59,11 @@ internal class TextArgumentException(TextRef text) : ArgumentException(ShaperLoc
         e is TextArgumentException t ? ShaperLocale.ResolveIn(language, t.Text) : Operations.OperationText.Error(language, e);
 }
 
-internal sealed class ClipboardLimitException() : TextArgumentException(TextRef.Of("ops.clipboard.too_big"));
+/// <summary>More cells than fit, or than the player may use at once: refused as too large.</summary>
+internal sealed class ClipboardLimitException(TextRef text) : TextArgumentException(text)
+{
+    public ClipboardLimitException() : this(TextRef.Of("ops.clipboard.too_big")) { }
+}
 
 internal static class ClipboardArgs
 {

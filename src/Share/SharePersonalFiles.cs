@@ -30,8 +30,13 @@ public static class SharePersonalFiles
         }
         byte[] prefix = ShareFiles.Prefix(bytes); using var packed = new MemoryStream(bytes, prefix.Length, bytes.Length - prefix.Length, false);
         using var deflate = new DeflateStream(packed, CompressionMode.Decompress);
-        byte[] raw = new byte[checked((int)header.CellCount * 2)]; deflate.ReadExactly(raw); var cells = new ushort[checked((int)header.CellCount)];
-        for (int i = 0; i < cells.Length; i++) cells[i] = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(i * 2));
+        BlueprintMemory.Check(header.CellCount);
+        var cells = new ushort[(int)header.CellCount]; byte[] raw = new byte[1 << 16];
+        for (int at = 0; at < cells.Length;)
+        {
+            int count = Math.Min(raw.Length / 2, cells.Length - at); deflate.ReadExactly(raw, 0, count * 2);
+            for (int i = 0; i < count; i++) cells[at++] = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(i * 2));
+        }
         using var json = JsonDocument.Parse(prefix.AsMemory(16, prefix.Length - 20));
         var props = json.RootElement.GetProperty("props").EnumerateArray().Select(p =>
         {
