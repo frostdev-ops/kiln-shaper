@@ -31,9 +31,12 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         {
             chests.Redone(e, services.Settings.AllowPastedChestLoot);
             // SEC-4: whoever asked for the undo (Shaper, Kiln's own command, an edit that put itself back).
-            PropHistory.Shared.Reversed(e.Kind, e.PropsPlaced, e.PropsRemoved);
+            PropHistory.Shared.Reversed(e.Kind, e.Label, e.PropsPlaced, e.PropsRemoved);
         });
-        stopping = Events.On<ServerStoppingEvent>(_ => { leases.Reset(); chests.Reset(); PropHistory.Shared.Reset(); });
+        stopping = Events.On<ServerStoppingEvent>(_ =>
+        {
+            leases.Reset(); chests.Reset(); PropHistory.Shared.Reset();
+        });
     }
     private void OnTick(in TickInfo _)
     {

@@ -258,9 +258,17 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
         return kiln.IsDenied(player, position, removal ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build)
             ? PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.area_protected")) : PropActionResult.Done();
     }
-    public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
-        kiln.BuildAvailable && MayChange(options.Actor, position, false).Ok
-            ? kiln.Place(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale)) : EntityId.None;
+    public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null)
+    {
+        if (!kiln.BuildAvailable || !MayChange(options.Actor, position, false).Ok) return EntityId.None;
+        var placed = kiln.Place(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale));
+        if (!placed.IsNone && options.Journal)
+        {
+            bool followed = usedItem is not (0 or uint.MaxValue) || PastedChestLoot.Applies(template.Name, false);
+            history.Placed(placed, followed ? kiln.Prop(placed) : null, options);
+        }
+        return placed;
+    }
     public Task<bool> SuppressRandomLoot(EntityId entity) => PastedChestLoot.Suppress(entity);
     public bool LootWaiting(PlacedProp prop) =>
         PastedChestLoot.Applies(prop.TemplateName, false) && kiln.RollsLoot(prop.Entity) && !history.Rolled(prop);
@@ -277,7 +285,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
             PropRemoveRefusal.ItemsUnreadable => PropRemoval.ItemsUnreadable,
             _ => PropRemoval.Failed,
         };
-        if (did == PropRemoval.Removed && options.Journal) history.Removed(prop, rolled);
+        if (did == PropRemoval.Removed && options.Journal) history.Removed(prop, rolled, options);
         return did;
     }
     // A zone's rules always count, and keepFilled (s8-1218, Kiln 32.18's KeepFilledContainers) is for TryRemove only.

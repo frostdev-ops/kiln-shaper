@@ -116,7 +116,27 @@ public sealed class PropWorldKilnTests
         Assert.Equal(PropRemoval.Removed, world.TryRemove(table.Entity, Options(), keepFilled: false));
         world.Moved(table, table with { Entity = new(12), Position = new(5, 2, 3) });
         host.Live[new(13)] = table with { Entity = new(13) };
-        history.Reversed(BuildEditKind.Undo, [new(13)], []);
+        history.Reversed(BuildEditKind.Undo, "undo Move props", [new(13)], []);
+        Assert.Equal([new EntityId(13)], host.Cleared);
+    }
+
+    [Fact]
+    public void A_copy_that_its_own_edit_takes_away_again_isnt_remembered()
+    {
+        var table = PropsFixture.Chair(new(99), new(4, 2, 3)) with { ItemId = 123 };
+        var edit = new BuildOptions
+        {
+            Actor = Player, Journal = true, Label = "Move props",
+            Transaction = (BuildTransaction)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(BuildTransaction)),
+        };
+        kiln.Live[table.Entity] = table;
+        world.Place(PropsCatalogueTests.Chair, table.Position, table.Rotation, table.ItemId, edit);
+        Assert.True(world.Remove(table.Entity, edit)); // Kiln's undo step has neither
+        kiln.Live[new(11)] = table with { Entity = new(11) };
+        Assert.Equal(PropRemoval.Removed, world.TryRemove(new(11), Options(), keepFilled: false));
+        world.Moved(table with { Entity = new(11) }, table with { Entity = new(12), Position = new(5, 2, 3) });
+        host.Live[new(13)] = table with { Entity = new(13) };
+        history.Reversed(BuildEditKind.Undo, "undo Move props", [new(13)], []);
         Assert.Equal([new EntityId(13)], host.Cleared);
     }
 
@@ -130,7 +150,7 @@ public sealed class PropWorldKilnTests
         host.Rolled = () => true;
         Assert.Equal(PropRemoval.Removed, world.TryRemove(chest.Entity, Options(journal), keepFilled: false));
         host.Live[new(13)] = chest with { Entity = new(13) };
-        history.Reversed(BuildEditKind.Undo, [new(13)], []);
+        history.Reversed(BuildEditKind.Undo, "undo Move props", [new(13)], []);
         Assert.Equal(remembered, host.Suppressed.Count);
     }
 
@@ -159,7 +179,7 @@ public sealed class PropWorldKilnTests
         Assert.False(world.LootWaiting(chest));
         world.TryRemove(chest.Entity, Options(), keepFilled: false);
         host.Live[new(13)] = chest with { Entity = new(13) };
-        history.Reversed(BuildEditKind.Undo, [new(13)], []);
+        history.Reversed(BuildEditKind.Undo, "undo Move props", [new(13)], []);
         Assert.Equal([new EntityId(13)], host.Suppressed);
     }
 
@@ -170,7 +190,8 @@ public sealed class PropWorldKilnTests
         Assert.Same(first, world.Catalogue);
         Assert.Equal(1, kiln.TemplateReads);
         kiln.Items = [.. kiln.Items];
-        Assert.NotSame(first, world.Catalogue);
+        var second = world.Catalogue;
+        Assert.NotSame(first, second);
         Assert.Equal(2, kiln.TemplateReads);
     }
 
