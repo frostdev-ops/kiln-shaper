@@ -592,7 +592,7 @@
       // Smooth area's repair option
       "name": "Clear floating bits",
       "option": "Clear floating bits only",
-      "help": "Removes detached near-empty bits and resets leftover ground material on the empty cells in the marked area. The shape stays as it is."
+      "help": "Clears only leftover bits too thin to see, in the marked area. The shape stays as it is. For clumps you can see, use Dig."
     },
     "curve": {
       // the Area card with the curve
@@ -619,7 +619,7 @@
       "metres_flat": "{0:0.##} m wide and {1:0.##} m tall",
       "metres_round": "{0:0.##} m across",
       "path_heading": "Follow-ground path",
-      "path_note": "Paint a path that hugs hills and valleys between your markers, using the curve's width.",
+      "path_note": "Paints a path along the curve, as wide as the curve. The ground keeps its shape.",
       // the curve only marks where: how to build the road or wall, and a button that opens Fill
       "build_heading": "Build it",
       "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it:",
@@ -629,7 +629,7 @@
       "make_path": "Make path along ground"
     },
     "path": {
-      "note": "Follows the ground height between your Curve markers. Change width on Area → Curve.",
+      "note": "Paints a path along a curve, as wide as the curve. The ground keeps its shape.",
       "edit_curve": "Edit path points",
       "depth": "Path depth (cells)",
       "clear_above": "Clear above (cells)"
