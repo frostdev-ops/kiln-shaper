@@ -162,11 +162,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 var spans = cut.Runs.Select(r => r.Box).ToArray();
                 var pour = DrainPlan.Of(spans, ctx.World.CellSize, zones, perStep, bottomUp: true);
                 var settings = new WaterEditSettings(ctx.Edit.Actor, label, ctx.Edit.Temporary, ctx.Grant.Admin || ctx.Grant.Bases, zones,
-                    ctx.Grant.Admin ? null : area =>
-                    {
-                        var bases = services.Guard.BasesTouching(ctx.Caller.Player, area);
-                        return bases.Count > 0 && bases.All(b => b.MayBuild);
-                    })
+                    ctx.Grant.Admin ? null : area => TouchedBase.MayBuildIn(services.Guard, ctx.Caller.Player, area))
                 {
                     SharedOptions = group.Options,
                     ColumnsPerStep = pour.Pace,

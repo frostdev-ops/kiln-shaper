@@ -11,7 +11,7 @@ internal interface IGuardSource
 
     /// <summary>Every base: its name, its area, and whether <paramref name="player"/> may build there (asked only for the
     /// bases an edit touches).</summary>
-    IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player);
+    IEnumerable<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> Bases(EntityId player);
 
     /// <summary>The bases' Flame Altars.</summary>
     IEnumerable<EntityId> Altars { get; }
@@ -80,13 +80,13 @@ internal sealed class KilnGuardSource : IGuardSource
 {
     public bool Available => Build.Available;
 
-    public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player)
+    public IEnumerable<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> Bases(EntityId player)
     {
         var who = Players.Available ? Players.Find(player) : null;
         if (Kiln.Bases.Available && Capabilities.Is("stations.read"))
         {
             foreach (var b in Kiln.Bases.All)
-                yield return (b.Name, BoxOf(b.Min, b.Max), () => who is null ? BaseRight.NoPlayer
+                yield return (b.Name, Cells(b.Min, b.Max, touching: true), Cells(b.Min, b.Max, touching: false), () => who is null ? BaseRight.NoPlayer
                     : !Kiln.Bases.MayBuildAvailable ? BaseRight.Unknown
                     : Kiln.Bases.MayBuild(who, b).Allowed ? BaseRight.Allowed : BaseRight.Denied);
             yield break;
@@ -94,7 +94,7 @@ internal sealed class KilnGuardSource : IGuardSource
         // Kiln.Blocks' bases unavailable: Kiln.Build's own list (no rights).
         if (!Build.Available) yield break;
         foreach (var b in Build.Bases)
-            if (!b.Abandoned) yield return (null, AreaOf(b), static () => BaseRight.Unknown);
+            if (!b.Abandoned) yield return (null, Cells(Low(b), High(b), touching: true), AreaOf(b), static () => BaseRight.Unknown);
     }
 
     public IEnumerable<EntityId> Altars => Build.Available ? Build.Bases.Select(b => b.Altar) : [];
@@ -166,12 +166,30 @@ internal sealed class KilnGuardSource : IGuardSource
         return Gameplay.Zones.FirstOrDefault(z => z.Id == id)?.Zone ?? new ProtectionZone(); // a zone Kiln names no owner for
     }
 
-    /// <summary>A base's area in cells.</summary>
-    internal static CellBox AreaOf(PlayerBase b) => BoxOf(new(b.Center.X - b.Half.X, b.Center.Y - b.Half.Y, b.Center.Z - b.Half.Z),
-        new(b.Center.X + b.Half.X, b.Center.Y + b.Half.Y, b.Center.Z + b.Half.Z));
+    /// <summary>The cells in a base.</summary>
+    internal static CellBox AreaOf(PlayerBase b) => Cells(Low(b), High(b), touching: false);
 
-    private static CellBox BoxOf(WorldPosition min, WorldPosition max) =>
-        Build.Available ? CellBox.FromCorners(Build.CellOf(min), Build.CellOf(max)) : throw Off();
+    private static WorldPosition Low(PlayerBase b) => new(b.Center.X - b.Half.X, b.Center.Y - b.Half.Y, b.Center.Z - b.Half.Z);
+    private static WorldPosition High(PlayerBase b) => new(b.Center.X + b.Half.X, b.Center.Y + b.Half.Y, b.Center.Z + b.Half.Z);
+
+    private static CellBox Cells(WorldPosition min, WorldPosition max, bool touching) =>
+        Build.Available && Build.Grid is { } grid ? CellsOf(min, max, grid.Origin, grid.CellSize, touching) : throw Off();
+
+    /// <summary>The cells a base reaches into, or (<paramref name="touching"/>) also those that only share a face with it: Kiln takes a
+    /// write there for one in the base.</summary>
+    internal static CellBox CellsOf(WorldPosition min, WorldPosition max, WorldPosition origin, double size, bool touching)
+    {
+        var (x0, x1) = Axis(min.X - origin.X, max.X - origin.X);
+        var (y0, y1) = Axis(min.Y - origin.Y, max.Y - origin.Y);
+        var (z0, z1) = Axis(min.Z - origin.Z, max.Z - origin.Z);
+        return new(x0, y0, z0, x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1);
+
+        (int, int) Axis(double low, double high)
+        {
+            int first = (int)Math.Floor(low / size), last = (int)Math.Ceiling(high / size) - 1;
+            return touching ? ((int)Math.Ceiling(low / size) - 1, (int)Math.Floor(high / size)) : (first, Math.Max(first, last));
+        }
+    }
 
     private static KilnUnavailableException Off() => new("kiln.build", "Kiln can't read the world on this server right now.");
 }

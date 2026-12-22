@@ -27,13 +27,13 @@ public sealed class GroundTakenTests
     private sealed class Objects : IGuardSource
     {
         public List<(PlacedProp Prop, WorldAabb? Body)> All { get; } = [];
-        public List<(string? Name, CellBox Area, Func<BaseRight> Right)> AllBases { get; } = [];
+        public List<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> AllBases { get; } = [];
         public List<ProtectionZone> ZoneList { get; } = [];
         public int PositionQueries { get; private set; }
         public int BodyQueries { get; private set; }
 
         public bool Available => true;
-        public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player) => AllBases;
+        public IEnumerable<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> Bases(EntityId player) => AllBases;
         public IEnumerable<EntityId> Altars => [Altar];
         public IReadOnlyList<PlacedProp> Props(CellBox box)
         {

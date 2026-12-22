@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Kiln;
+using KilnShaper.Server;
 
 namespace KilnShaper.WaterOps;
 
@@ -80,12 +81,10 @@ internal sealed class KilnWater : IShaperWater
     /// <summary>A call that threw: never done, and never silent.</summary>
     internal static WaterCall Failed(Exception e) => new(false, e.Message, 0, 0, 0, 1);
 
-    /// <summary>A base's area in cells; an empty box when the grid can't be read (no base matches it: the column is refused).</summary>
+    /// <summary>The cells in a base; an empty box when the grid can't be read (no base matches it: the column is refused).</summary>
     private static CellBox AreaOf(PlayerBase b)
     {
-        var min = new WorldPosition(b.Center.X - b.Half.X, b.Center.Y - b.Half.Y, b.Center.Z - b.Half.Z);
-        var max = new WorldPosition(b.Center.X + b.Half.X, b.Center.Y + b.Half.Y, b.Center.Z + b.Half.Z);
-        try { return CellBox.FromCorners(Build.CellOf(min), Build.CellOf(max)); }
+        try { return KilnGuardSource.AreaOf(b); }
         catch (KilnUnavailableException) { return default; }
     }
 

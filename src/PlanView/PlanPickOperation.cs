@@ -261,7 +261,7 @@ public sealed class PlanPickOperation : ShaperOperation
                             ? ShaperLocale.In(ctx.Language, "errors.bases.cant_build_in", t.Name)
                             : t.Reason);
                 }
-                if (ctx.Grant.OwnBasesOnly && !RequestPipeline.Covered(box, touched.Where(t => t.MayBuild).Select(t => t.Area).ToList()))
+                if (ctx.Grant.OwnBasesOnly && !RequestPipeline.Covered(box, touched.Where(t => t.MayBuild).Select(t => t.Inside).ToList()))
                     return (PlanPickKeys.BlockProtected, ShaperLocale.In(ctx.Language, "errors.bases.keep_inside"));
             }
 

@@ -268,6 +268,36 @@ public sealed class PipelineTests
         Assert.Equal(RefusalCode.OutsideOwnBases, Run(Ada, Req("fill")).Code);
     }
 
+    [Fact]
+    public void The_row_that_touches_a_base_needs_its_right_but_is_not_in_it()
+    {
+        var op = Add("fill", Fill);
+        perms.Grant(Ada, ShaperNodes.Bases);
+        guard.Bases.Add(new TouchedBase("Bob's base", new CellBox(0, 0, 0, 12, 12, 12), true, "") { Inside = new CellBox(1, 1, 1, 10, 10, 10) });
+        Select(Ada, 0, 5, 5, 1, 1, 1);
+        Assert.True(Run(Ada, Req("fill")).Ok);
+        Assert.True(op.Last!.Edit.InBases); // or Kiln refuses it, beside one's own base too
+
+        settings.Find("builder")!.OwnBasesOnly = true;
+        Assert.Equal(RefusalCode.OutsideOwnBases, Run(Ada, Req("fill")).Code);
+        settings.Find("builder")!.OwnBasesOnly = false;
+
+        guard.Bases[0] = guard.Bases[0] with { MayBuild = false, Reason = "You can't build in Bob's base." };
+        Assert.Equal((RefusalCode.Base, "You can't build in Bob's base."), (Run(Ada, Req("fill")).Code, Run(Ada, Req("fill")).Text));
+    }
+
+    [Fact]
+    public void Water_asks_for_the_right_of_one_base_not_of_its_neighbours()
+    {
+        CellBox ada = new(1, 0, 0, 10, 10, 10), bob = new(11, 0, 0, 10, 10, 10); // side by side: each touches the other's first row
+        guard.Bases.Add(new TouchedBase("Ada's base", new CellBox(0, 0, 0, 12, 10, 10), true, "") { Inside = ada });
+        guard.Bases.Add(new TouchedBase("Bob's base", new CellBox(10, 0, 0, 12, 10, 10), false, "no") { Inside = bob });
+        Assert.True(TouchedBase.MayBuildIn(guard, Ada, ada));
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, bob));
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, new CellBox(40, 0, 0, 5, 5, 5))); // not known
+        Assert.False(TouchedBase.MayBuildIn(guard, Ada, default));
+    }
+
     [Theory]
     [InlineData(0, 0, 0, 4, 4, 4, true)]
     [InlineData(0, 0, 0, 5, 4, 4, false)]

@@ -315,12 +315,31 @@ public interface IWorldGuard
     int WaterSides => 0;
 }
 
-/// <summary>A base an edit reaches into.</summary>
+/// <summary>A base an edit reaches into, or touches.</summary>
 /// <param name="Name">Its name for players ("Ada's base").</param>
-/// <param name="Area">Its build area in cells.</param>
+/// <param name="Area">The cells Kiln counts as the base's: those in it, and the row outside that touches it. A write there needs
+/// <see cref="BuildFlags.InBases"/>.</param>
 /// <param name="MayBuild">The player may build there (owner, member, or the group's base right).</param>
 /// <param name="Reason">Why not, in plain words.</param>
-public sealed record TouchedBase(string Name, CellBox Area, bool MayBuild, string Reason);
+public sealed record TouchedBase(string Name, CellBox Area, bool MayBuild, string Reason)
+{
+    /// <summary>The cells in the base, without that row.</summary>
+    public CellBox Inside { get; init; } = Area;
+
+    /// <summary>Whether <paramref name="box"/> reaches into the base, not only up to it.</summary>
+    public bool Holds(CellBox box) => Selections.BoxMath.Overlaps(Inside, box);
+
+    /// <summary>Whether <paramref name="player"/> may build in the base whose cells are <paramref name="inside"/>. Another one that
+    /// touches it has no say; a base the guard doesn't know is refused.</summary>
+    public static bool MayBuildIn(IWorldGuard guard, EntityId player, CellBox inside)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        if (inside.IsEmpty) return false;
+        var middle = new CellPos(inside.X + inside.SizeX / 2, inside.Y + inside.SizeY / 2, inside.Z + inside.SizeZ / 2);
+        var here = guard.BasesTouching(player, inside).Where(b => b.Inside.Contains(middle)).ToArray();
+        return here.Length > 0 && here.All(b => b.MayBuild);
+    }
+}
 
 /// <summary>A protected object.</summary>
 /// <param name="Entity">Its entity.</param>

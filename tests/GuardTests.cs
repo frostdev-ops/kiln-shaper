@@ -20,7 +20,7 @@ public sealed class GuardTests
     private sealed class Source : IGuardSource
     {
         public bool Available { get; set; } = true;
-        public List<(string? Name, CellBox Area, Func<BaseRight> Right)> AllBases { get; } = [];
+        public List<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> AllBases { get; } = [];
         public List<EntityId> AltarList { get; } = [];
         public List<PlacedProp> Objects { get; } = [];
         public Func<EntityId, InventoryContents?> Read { get; set; } = _ => null;
@@ -30,7 +30,7 @@ public sealed class GuardTests
         public int ZoneQuestions { get; private set; }
         public double ZoneTouch { get; set; }
 
-        public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player) => AllBases;
+        public IEnumerable<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> Bases(EntityId player) => AllBases;
         public IEnumerable<EntityId> Altars => AltarList;
         public IReadOnlyList<PlacedProp> Props(CellBox box)
         {
@@ -232,10 +232,41 @@ public sealed class GuardTests
     [InlineData(nameof(BaseRight.Unknown), false)]
     public void Only_a_clear_yes_lets_a_player_build_in_a_base(string right, bool may)
     {
-        kiln.AllBases.Add(("Bo's base", new CellBox(10, 0, 0, 40, 40, 40), () => Enum.Parse<BaseRight>(right)));
-        kiln.AllBases.Add(("Far", new CellBox(20, 0, 0, 40, 40, 40), () => throw new InvalidOperationException("not asked")));
+        kiln.AllBases.Add(("Bo's base", new CellBox(10, 0, 0, 40, 40, 40), new CellBox(11, 1, 1, 38, 38, 38), () => Enum.Parse<BaseRight>(right)));
+        kiln.AllBases.Add(("Far", new CellBox(20, 0, 0, 40, 40, 40), new CellBox(20, 0, 0, 40, 40, 40), () => throw new InvalidOperationException("not asked")));
         var touched = Assert.Single(Guard.BasesTouching(Ada, Box, "en"));
         Assert.Equal(("Bo's base", may, may), (touched.Name, touched.MayBuild, touched.Reason.Length == 0));
+        Assert.Equal((new CellBox(10, 0, 0, 40, 40, 40), new CellBox(11, 1, 1, 38, 38, 38)), (touched.Area, touched.Inside));
+        Assert.False(touched.Holds(new CellBox(10, 5, 5, 1, 1, 1))); // it only touches the base
+        Assert.True(touched.Holds(new CellBox(11, 5, 5, 1, 1, 1)));
+    }
+
+    /// <summary>Kiln takes a write whose box shares a face with a base for one in it, on every side: `hi &lt; base.lo` or `lo &gt; base.hi`
+    /// is outside, the rest isn't. Without the row on the low sides the preview allowed what Enter then refused (lab, 12-22).</summary>
+    [Fact]
+    public void A_base_counts_the_row_that_touches_it_on_every_side()
+    {
+        var origin = new WorldPosition(-100, 0, 10);
+        CellBox Of(double low, double high, bool touching) => KilnGuardSource.CellsOf(new(low - 100, low, low + 10), new(high - 100, high, high + 10), origin, 0.5, touching);
+        // 40 m on the cells' own lines: 80 cells, and one more on either side.
+        Assert.Equal(new CellBox(7081, 7081, 7081, 80, 80, 80), Of(3540.5, 3580.5, touching: false));
+        Assert.Equal(new CellBox(7080, 7080, 7080, 82, 82, 82), Of(3540.5, 3580.5, touching: true));
+        // Between the lines the cells it cuts are in it, and nothing else touches it.
+        foreach (bool touching in new[] { false, true })
+            Assert.Equal(new CellBox(2, 2, 2, 5, 5, 5), Of(1.2, 3.3, touching));
+        var random = new Random(5);
+        for (int i = 0; i < 300; i++)
+        {
+            double low = random.Next(0, 80) / 4.0, high = low + random.Next(1, 40) / 4.0;
+            var touch = Of(low, high, touching: true);
+            var inside = Of(low, high, touching: false);
+            for (int c = -3; c < 70; c++)
+            {
+                double from = c * 0.5, to = from + 0.5;
+                Assert.Equal(!(to < low || from > high), c >= touch.X && c < touch.X + touch.SizeX);
+                Assert.Equal(to > low && from < high, c >= inside.X && c < inside.X + inside.SizeX);
+            }
+        }
     }
 
     [Fact]

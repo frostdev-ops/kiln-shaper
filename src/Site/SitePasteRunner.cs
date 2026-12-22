@@ -331,7 +331,7 @@ internal static class SitePasteRunner
         if (ctx.Edit.Temporary || ctx.Services is not { } services) return;
         var box = !plan.Bounds.IsEmpty ? plan.Bounds : plan.Footprint;
         if (box.IsEmpty) return;
-        var baseAreas = services.Guard.BasesTouching(ctx.Caller.Player, box, ctx.Language).Select(t => t.Area).ToList();
+        var baseAreas = services.Guard.BasesTouching(ctx.Caller.Player, box, ctx.Language).Select(t => t.Inside).ToList();
         services.Kept.Record(box, ctx.Caller.SteamId, baseAreas);
     }
 

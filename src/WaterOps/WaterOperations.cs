@@ -218,11 +218,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         bool admin = ctx.Grant.Admin;
         var player = ctx.Caller.Player;
         var guard = Services.Guard;
-        Func<CellBox, bool>? mayEdit = admin ? null : area =>
-        {
-            var touched = guard.BasesTouching(player, area);
-            return touched.Count > 0 && touched.All(t => t.MayBuild);
-        };
+        Func<CellBox, bool>? mayEdit = admin ? null : area => TouchedBase.MayBuildIn(guard, player, area);
         int perStep = ColumnsPerStep(ctx);
         bool zones = !(admin && ctx.Edit.IncludeProtected);
         // drain-order: a drain empties the area slab by slab from the top down (DrainPlan says why and at what pace); it

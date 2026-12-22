@@ -63,6 +63,15 @@ public sealed class CopyRuleTests
     }
 
     [Fact]
+    public async Task The_row_beside_a_base_is_copied_but_not_a_cell_of_it()
+    {
+        // the base holds x 4..13; the row at x 3 only touches it
+        f.Guard.Bases.Add(new("Bo's base", new CellBox(3, -1, -1, 12, 12, 12), false, "") { Inside = new CellBox(4, 0, 0, 10, 10, 10) });
+        Assert.True((await Copy(Builder)).Ok);
+        Assert.Equal(RefusalCode.Base, (await Copy(Builder, 1)).Code);
+    }
+
+    [Fact]
     public async Task A_tier_held_to_its_own_bases_copies_only_there()
     {
         f.Settings.Builder.OwnBasesOnly = true;

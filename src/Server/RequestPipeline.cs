@@ -370,10 +370,12 @@ public sealed class RequestPipeline
         (WorldPosition Player, double Metres)? sight = null;
         bool looked = false;
         TouchedBase? closed = null;
+        // Kiln takes a change in the row that touches a base for one in it. A copy changes nothing: only what is in the base counts.
+        bool reads = (traits & OperationTraits.Read) != 0;
         foreach (var t in touched)
         {
             baseAreas.Add(t.Area);
-            if (grant.Admin || (grant.Bases && t.MayBuild) || (reach is not null && !reach.Reaches(t.Area))) continue;
+            if (grant.Admin || (grant.Bases && t.MayBuild) || (reach is not null ? !reach.Reaches(reads ? t.Inside : t.Area) : reads && !t.Holds(box))) continue;
             if (closed is null || (Sight() is { } here && Distance(t.Area, here.Player) < Distance(closed.Area, here.Player))) closed = t;
         }
         if (closed is not null)
@@ -734,7 +736,7 @@ public sealed class RequestPipeline
 
     private static Task<OperationOutcome> No(RefusalCode code, string text) => Task.FromResult(OperationOutcome.Refused(code, text));
 
-    private static List<CellBox> OwnAreas(IReadOnlyList<TouchedBase> touched) => touched.Where(t => t.MayBuild).Select(t => t.Area).ToList();
+    private static List<CellBox> OwnAreas(IReadOnlyList<TouchedBase> touched) => touched.Where(t => t.MayBuild).Select(t => t.Inside).ToList();
 
     /// <summary>protect-scope: the protected object nearest the player (the first one when the player can't be found).</summary>
     private static GuardedObject Nearest(ShaperServices services, GuardedObject[] found, EntityId player)

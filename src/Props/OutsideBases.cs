@@ -20,7 +20,7 @@ public static class OutsideBases
         IReadOnlyList<TouchedBase> bases;
         try { bases = services.Guard.BasesTouching(context.Caller.Player, around); }
         catch (Exception e) when (e is not OutOfMemoryException) { return 0; } // the edit is done by now: a note never undoes it
-        return cells.Count(c => !bases.Any(b => b.Area.Contains(c)));
+        return cells.Count(c => !bases.Any(b => b.Inside.Contains(c)));
     }
 
     /// <summary>The sentence for the answer (empty, or starting with a space) in the player's language.</summary>

@@ -88,7 +88,7 @@ public sealed class SitePreviewWorkTests
     private sealed class SameWorld(SitePropsBackendFake props) : IGuardSource
     {
         public bool Available => true;
-        public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player) => [];
+        public IEnumerable<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> Bases(EntityId player) => [];
         public IEnumerable<EntityId> Altars => [];
         public IReadOnlyList<PlacedProp> Props(CellBox box) => props.Query(box);
         public bool FindsBodies => true;

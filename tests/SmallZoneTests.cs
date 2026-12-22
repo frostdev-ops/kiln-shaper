@@ -26,7 +26,7 @@ public sealed class SmallZoneTests
     {
         public List<ProtectionZone> List { get; } = [.. zones];
         public bool Available => true;
-        public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player) => [];
+        public IEnumerable<(string? Name, CellBox Area, CellBox Inside, Func<BaseRight> Right)> Bases(EntityId player) => [];
         public IEnumerable<EntityId> Altars => [];
         public IReadOnlyList<PlacedProp> Props(CellBox box) => [];
         public bool FindsBodies => false;

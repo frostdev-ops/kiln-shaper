@@ -495,7 +495,9 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
   the same base and protection rules as any other change: a step you may not make now stays in your history. **Zones,
   altar rules, tool tuning and Release have no undo.**
 - **Bases.** Changing or copying a base needs `shaper.bases` and a base you may build in (admins: any base). Saving it as
-  a Blueprint needs the same. A tier with `ownBasesOnly` works only inside such bases.
+  a Blueprint needs the same. The row of blocks that touches a base counts as part of it when you change something, so
+  right beside someone else's base Shaper refuses and names the base; copying that row is fine. A tier with
+  `ownBasesOnly` works only inside such bases.
 - **Zones** stop everyone but the groups you name and a world's host. An admin can change everything in one with
   *Include protected objects and zones* (typed: `-p`), except with **Fit it to the ground**: exempt a group for that. To
   release a kept area there, an admin presses **Preview releasing it anyway** in Settings or types `-p`.

@@ -99,10 +99,10 @@ public abstract class ChestOperationBase(IChestBackend backend) : IShaperOperati
     {
         if (context.Grant.Admin) return true;
         if (context.Services is not { } services || !TryChestBox(context.World, target.Position, out var box)) return false;
-        var touched = services.Guard.BasesTouching(context.Caller.Player, box);
-        if (touched.Count > 0 && !context.Grant.Bases) return false;
+        var touched = services.Guard.BasesTouching(context.Caller.Player, box).Where(t => t.Holds(box)).ToArray();
+        if (touched.Length > 0 && !context.Grant.Bases) return false;
         if (touched.Any(t => !t.MayBuild)) return false;
-        return !context.Grant.OwnBasesOnly || RequestPipeline.Covered(box, touched.Select(t => t.Area).ToList());
+        return !context.Grant.OwnBasesOnly || RequestPipeline.Covered(box, touched.Select(t => t.Inside).ToList());
     }
 
     protected static ShaperArgs PointData(ChestTarget target) => new ShaperArgs().Set("chest", (long)target.Chest.Value)

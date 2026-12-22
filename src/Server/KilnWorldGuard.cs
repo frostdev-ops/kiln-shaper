@@ -16,7 +16,7 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
         var result = new List<TouchedBase>();
         // No world to edit without Kiln.Build: the pipeline refuses before it asks.
         if (!kiln.Available) return result;
-        foreach (var (given, area, right) in kiln.Bases(player))
+        foreach (var (given, area, inside, right) in kiln.Bases(player))
         {
             if (!Selections.BoxMath.Overlaps(area, box)) continue;
             string name = string.IsNullOrWhiteSpace(given) ? ShaperLocale.In(language, "errors.bases.a_base") : given;
@@ -27,7 +27,7 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
                 BaseRight.Denied => ShaperLocale.In(language, "errors.bases.cant_build_in", name),
                 BaseRight.NoPlayer => ShaperLocale.In(language, "errors.bases.no_player"),
                 _ => ShaperLocale.In(language, "errors.bases.rights_unknown"),
-            }));
+            }) { Inside = inside });
         }
         return result;
     }
