@@ -122,7 +122,9 @@ public sealed partial class ShaperPanel
             siteClearPreset = SiteClearancePreset.InteriorAndDoors;
             siteSupportPreset = SiteSupportPreset.FloorPerimeter;
             siteMaxDrop = SiteArgs.DefaultDrop;
-            siteSupportMaterial = Materials.Choices.FirstOrDefault(m => m.Material >= 128)?.Material
+            // the default the card starts with, not the first block of a list sorted by name (another one in every language)
+            siteSupportMaterial = Materials.Choices.Any(m => m.Material == SiteArgs.DefaultSupportMaterial) ? SiteArgs.DefaultSupportMaterial
+                : Materials.Choices.FirstOrDefault(m => m.Material >= 128)?.Material
                 ?? Materials.Choices.FirstOrDefault()?.Material
                 ?? SiteArgs.DefaultSupportMaterial;
             siteIncludeTerrain = true;
@@ -277,9 +279,11 @@ public sealed partial class ShaperPanel
             k.ItemSlot(c.ScreenX, c.ScreenY, c.ScreenX + side, c.ScreenY + side,
                 choice is null ? null : Ui.ItemImage(choice.Icon), flyoutOpen && siteSupportSlot, item);
             string caption = choice?.Name ?? ShaperLocale.Get("site.panel.pick_support_material");
-            k.Text(c.ScreenX + side + k.U(12), c.ScreenY + (side - k.LineHeight(GameTextStyle.UiControl, Sz(k, 14))) / 2,
-                k.Fit(ShaperLocale.Get("site.panel.support_material_label", caption), GameTextStyle.UiControl, Sz(k, 14), Math.Max(1, c.AvailWidth - side - k.U(12))),
-                GameTextStyle.UiControl, Sz(k, 14));
+            blueprintTexts.Begin(k);
+            var label = blueprintTexts.Fit(ShaperLocale.Get("site.panel.support_material_label", caption), GameTextStyle.UiControl, Sz(k, 14),
+                Math.Min(Sz(k, 14), 11), c.AvailWidth - side - k.U(12), side, 3);
+            BlueprintTexts.Draw(k, label, c.ScreenX + side + k.U(12),
+                c.ScreenY + (side - label.Lines.Count * k.LineHeight(GameTextStyle.UiControl, label.Size)) / 2, GameTextStyle.UiControl);
             PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + side + k.U(6));
             if (clicked) OpenSiteSupportFlyout();
         }

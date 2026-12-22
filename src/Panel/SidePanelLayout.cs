@@ -8,8 +8,11 @@ internal sealed record SideWords(
     IReadOnlyList<string> BrushNames, IReadOnlyList<string> AreaNames,
     string Size, string Strength, string Level, string Cells, string Material, string ChangeInto, string MoreMaterials,
     string Eyedropper, string Undo, string Redo, string BrushHint, string AreaHint, string AreaNote, string UseKey, string BackKey,
-    string BlueprintsEmpty, string OpenBlueprints, string AllBlueprints)
+    string BlueprintsEmpty, string OpenBlueprints, string AllBlueprints, string BlueprintsReading)
 {
+    /// <summary>The materials the brush mixes ("Mix: Stone ×2 · Clay ×1"), in place of the material heading; null: one material.</summary>
+    public string? Mix { get; init; }
+
     /// <summary>The words in the game's language now. <paramref name="key"/>: the side panel's key as the player has it ("F2").</summary>
     public static SideWords Read(string key)
     {
@@ -28,7 +31,7 @@ internal sealed record SideWords(
             ShaperLocale.Get("side_panel.area_hint", ShaperLocale.Key("confirm")), ShaperLocale.Get("side_panel.area_note"),
             ShaperLocale.Get("side_panel.use_key", key), ShaperLocale.Get("side_panel.back_key", key, ShaperLocale.Key("back")),
             ShaperLocale.Get("side_panel.blueprints_empty"), ShaperLocale.Get("side_panel.open_blueprints"),
-            ShaperLocale.Get("side_panel.all_blueprints"));
+            ShaperLocale.Get("side_panel.all_blueprints"), ShaperLocale.Get("panel.blueprints.reading"));
     }
 }
 
@@ -51,7 +54,7 @@ internal readonly record struct SideTool(bool Area, int Index, bool Other)
 /// says how big Shaper's default text is (<see cref="SidePanelLayout.DefaultTextScale"/>).</summary>
 internal readonly record struct SideLayoutInput(float Width, float Height, float Scale, float TextScale, SideDock Dock, bool Folded,
     SideTab Tab, SideTool Tool, bool Clickable, int MaterialTiles, int BlueprintCount, int WordsVersion, float NavScale = 0,
-    float CardScale = 0, float KilnSize = 1)
+    float CardScale = 0, float KilnSize = 1, bool BlueprintsReading = false)
 {
     /// <summary>The input from what Kiln answers in the side window this frame: its <paramref name="uiScale"/> (the classic
     /// look's Ui.Scale, which the ring's tool list is drawn at too), the game look's <paramref name="gameScale"/> (0: none), the
@@ -119,6 +122,9 @@ internal sealed class SidePanelLayout
     /// the panel), so what a control draws outside its box (the controller's focus ring, a hovered tile's lift) is not cut at
     /// the body's edges. Its scrollbar is at its right edge.</summary>
     public ShaperRect BodyRegion => new(Body.X - Bleed(Unit), Body.Y - Bleed(Unit), Body.Width + 2 * Bleed(Unit), Body.Height + 2 * Bleed(Unit));
+    /// <summary>What the body claims in <see cref="BodyRegion"/>, from <see cref="Bleed"/> inside its top left: Kiln's region
+    /// scrolls once that and the margin are taller than it, which is when <see cref="Scrolls"/> says so.</summary>
+    public (float Width, float Height) BodyClaim => (Body.Width - Scrollbar, Math.Max(1, BodyHeight) + Bleed(Unit));
     public IReadOnlyList<SideBox> Switch { get; init; } = [];
     public IReadOnlyList<SideBox> Tools { get; init; } = [];
     public float ToolIcon { get; init; }
@@ -183,6 +189,12 @@ internal sealed class SidePanelLayout
     /// <summary>How far the body's region reaches past the body, and the clear space between the body and the footer's divider,
     /// in whole pixels at <paramref name="unit"/>. Kiln's focus ring ends 5 units outside its control.</summary>
     public static float Bleed(float unit) => MathF.Floor(Space * unit);
+
+    /// <summary>The side of the square in each lower corner of the window where ImGui takes a click as a resize, in pixels, at the
+    /// window's Ui.Scale (imgui.cpp, UpdateWindowManualResize; Kiln's 17-pixel font). Kiln can't lock a window's size yet
+    /// (<c>UiWindowOptions.Resizable</c> waits for a release), and it follows Windows' display scaling, not the panel's
+    /// units: at 1920 × 1080 with Windows at 300 % it is 51 pixels, most of Redo.</summary>
+    internal static float ResizeCorner(float uiScale) => MathF.Truncate(MathF.Truncate(17 * 1.35f * uiScale) * .75f);
 
     /// <summary>The body's scrollbar in whole pixels at <paramref name="unit"/>.</summary>
     public static float ScrollbarPixels(float unit) => Math.Max(4, MathF.Round(ScrollbarUnits * unit));
@@ -456,14 +468,22 @@ internal sealed class SidePanelLayout
 
         // ---- heights: the body takes what the header and footer leave; when that is short, the hints scroll with the body
         float lineSmall = Line(small, measure);
-        float footerFixed = pad + buttonHeight + space + keyLines.Count * lineSmall + pad;
         float footerHints = hintLines.Count == 0 ? 0 : space + hintLines.Count * lineSmall;
+        // ImGui's resize corners take the clicks in the window's lower corners: undo and redo end above them
+        float corner = ResizeCorner(input.NavScale > 0 ? input.NavScale : input.Scale);
+        float Fixed(float hintsHeight)
+        {
+            float under = space + keyLines.Count * lineSmall;
+            return pad + buttonHeight + under + Math.Max(pad, corner - under - hintsHeight);
+        }
+        float footerFixed = Fixed(footerHints);
         float headerHeight = pad + tabHeight + space;
         bool hintsInBody = false;
         if (headerHeight + body.Height + clear + footerFixed + footerHints > roomH && footerHints > 0 && roomH - headerHeight - clear - footerFixed - footerHints < Math.Min(body.Height, 160 * u))
         {
             hintsInBody = true;
             footerHints = 0;
+            footerFixed = Fixed(0);
             body = BuildBody(input, words, blueprintNames, otherLine, measure, bodyWidth, u, space, text, small, pad, grow, hint);
         }
         // whole pixels: the header and footer rounded up, the body as tall as it claims (or what is left of the room)
@@ -538,7 +558,7 @@ internal sealed class SidePanelLayout
                     parts.Numbers.Add(body.Number(words.Strength, "strength"));
                     if (input.Tool.Materials)
                     {
-                        parts.MaterialHeading = body.Note(input.Tool.Replace ? words.ChangeInto : words.Material);
+                        parts.MaterialHeading = body.Note(words.Mix ?? (input.Tool.Replace ? words.ChangeInto : words.Material));
                         parts.Materials = body.Materials(Math.Clamp(input.MaterialTiles, 0, 8), MaterialUnits * u);
                         (parts.More, parts.Eyedropper) = body.Buttons(words.MoreMaterials, "##side.more", words.Eyedropper, "##side.eyedropper");
                     }
@@ -548,7 +568,8 @@ internal sealed class SidePanelLayout
         }
         else
         {
-            if (blueprintNames.Count == 0) parts.Empty = body.Note(words.BlueprintsEmpty);
+            // none yet and none at all are two things: the first look at the folder takes a moment
+            if (blueprintNames.Count == 0) parts.Empty = body.Note(input.BlueprintsReading ? words.BlueprintsReading : words.BlueprintsEmpty);
             else parts.BlueprintTiles = body.Blueprints(blueprintNames, BlueprintUnits * u);
             parts.BlueprintsButton = body.Button(blueprintNames.Count == 0 ? words.OpenBlueprints : words.AllBlueprints, "##side.blueprints.card");
         }
@@ -761,7 +782,7 @@ internal sealed class SidePanelLayout
                 for (int i = first; i < last; i++)
                 {
                     var box = new ShaperRect((i - first) * (w + space), y, w, h);
-                    boxes[i] = new(box, Lines(lines[i], box.X + w / 2, y + 4 * u + picture + 3 * u, small, measure, centre: true), "##side.blueprint." + i);
+                    boxes[i] = new(box, Lines(lines[i], box.X + w / 2, y + 4 * u + picture + 3 * u, small, measure, centre: true), ""); // (its id is its blueprint's: ShaperPanel)
                 }
                 y += h + space;
             }

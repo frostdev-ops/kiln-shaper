@@ -174,6 +174,30 @@ public sealed class PanelPlacementTests
         Assert.True(p.Following);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Kiln_s_Clear_UI_placement_gives_the_card_back_to_Shaper(bool playerMoved)
+    {
+        // Kiln 0.2.0-dev.33.14: the button in Shaper's settings puts its windows back at their options, open or closed
+        var p = Placed(out var at);
+        if (playerMoved)
+        {
+            var player = new ShaperRect(140, 100, 700, 700);
+            Assert.Null(p.Decide(player, Card(), W, H, S, playerHolds: true));
+            Assert.Null(p.Decide(player, Card(), W, H, S, false));
+            Assert.False(p.Following);
+        }
+        var reset = CardOptions.Pixels(W, H, S);
+        Assert.Equal(at, p.Decide(reset, at, W, H, S, false));                    // laid out again, also where it was before
+        Assert.True(p.Following);                                                 // and ui-windows.txt forgets it
+        Assert.Null(p.Decide(at, at, W, H, S, false));
+        var blueprints = PanelChromeLayout.Options(W, H, S, 900, 576, false).Card;
+        Assert.Equal(blueprints, p.Decide(at, blueprints, W, H, S, false));       // the next tool gets its size
+        Assert.Null(p.Decide(blueprints, blueprints, W, H, S, false));
+        Assert.Null(p.Decide(blueprints, blueprints, W, H, S, false));            // once, not every frame
+    }
+
     [Fact]
     public void Shaper_s_file_names_the_windows_the_player_placed()
     {

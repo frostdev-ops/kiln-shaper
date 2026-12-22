@@ -32,7 +32,9 @@ public sealed partial class ShaperPanel
     private SidePanelLayout? sideLayout;
     private SideWords? sideWords;
     private int sideWordsVersion;
-    private string? sideWordsProbe;
+    // what the words were read with: a word of the language, the panel's key, and Shaper's other keys
+    private string? sideWordsLanguage, sideWordsKey;
+    private ShortcutMap? sideWordsKeys;
     // "never read": far enough back that now minus it is still a big positive number (long.MinValue would overflow)
     private const long SideNever = long.MinValue / 4;
     private long sideWordsAt = SideNever, sideBlueprintsAt = SideNever, sideUiAt = SideNever;
@@ -54,8 +56,15 @@ public sealed partial class ShaperPanel
     private int sideRecentSeen = -1;
     private BlueprintCard[] sideBlueprints = [];
     private string[] sideBlueprintNames = [];
+    /// <summary>Each tile's id is its blueprint's, not its place's: a click that began on one never ends on another that moved there.</summary>
+    private string[] sideBlueprintIds = [];
     private UiImage?[] sideBlueprintPictures = [];
-    private bool sideAreaAllowed;
+    // why the brushes or the area tools are greyed out (their tip), and the mix the brush paints with: read on the tick
+    private string? sideBrushWhy, sideAreaWhy;
+    private int sideMixSeen;
+    private const int SideBlueprintsMax = 12;
+    // the Blueprints tab asked for this PC's blueprints and the player's server copies in this world
+    private bool sideBlueprintsAsked;
     private static readonly IReadOnlyList<JobVariant> GroundBrushes = ShaperJobs.ById("ground")!.Group(""),
         GroundAreas = ShaperJobs.ById("ground")!.Group("area");
     private static readonly string[] SideMaterialIds = Enumerable.Range(0, 8).Select(i => "##side.material." + i).ToArray();
@@ -102,9 +111,8 @@ public sealed partial class ShaperPanel
         if (shown)
         {
             ReadSideTool();
-            sideAreaAllowed = false;
-            for (int i = 0; i < GroundAreas.Count; i++) sideAreaAllowed |= ShaperJobs.Allowed(GroundAreas[i], session.Grant);
             if (now - sideWordsAt >= 1000) ReadSideWords(now);
+            ReadSideMix();
             if (sideTab == SideTab.Blueprints && now - sideBlueprintsAt >= 1000) ReadSideBlueprints(now);
         }
         if (!sideUi) return;
@@ -242,8 +250,17 @@ public sealed partial class ShaperPanel
         var variant = VariantOf(job);
         if (ReferenceEquals(job, sideSeenJob) && ReferenceEquals(variant, sideSeenVariant) && ReferenceEquals(armedTool, sideSeenArmed)) return;
         sideSeenJob = job; sideSeenVariant = variant; sideSeenArmed = armedTool;
-        (sideTool, sideOtherLine) = SideToolOf(job, variant, armedTool);
+        ReadSideOtherLine(variant);
         if (sideTool.Picked && !sideTool.Area) SyncArmedSettings();
+    }
+
+    /// <summary>The page and its "Using {tool}" line. The line is not part of the layout's input (two other tools give the same
+    /// page), so a new one lays the panel out again.</summary>
+    private void ReadSideOtherLine(JobVariant? variant)
+    {
+        string? before = sideOtherLine;
+        (sideTool, sideOtherLine) = SideToolOf(job, variant, armedTool);
+        if (sideOtherLine != before) sideLayout = null;
     }
 
     /// <summary>The Terrain tab's page for the tool in hand: a ground brush, an area tool of Ground, nothing picked yet, or
@@ -272,15 +289,20 @@ public sealed partial class ShaperPanel
     {
         sideWordsAt = now;
         string key = SideKeyName;
-        // A language or key change: read every word again (one text read a second otherwise, never per frame).
-        string probe = ShaperLocale.Get("side_panel.tabs.terrain") + "|" + key + "|" + ShaperLocale.Key("undo") + "|" + ShaperLocale.Key("settings");
-        if (probe != sideWordsProbe || sideWords is null)
+        // A language or key change: read every word again (one text read a second otherwise, never per frame). The hints name
+        // many of Shaper's keys (undo, redo, size, strength, confirm, back): any change on the Keys page makes a new map.
+        string language = ShaperLocale.Get("side_panel.tabs.terrain");
+        var keys = ShaperShortcuts.Display;
+        if (sideWords is null || language != sideWordsLanguage || key != sideWordsKey || !ReferenceEquals(keys, sideWordsKeys))
         {
-            sideWordsProbe = probe;
+            sideWordsLanguage = language; sideWordsKey = key; sideWordsKeys = keys;
             sideWords = SideWords.Read(key);
             sideWordsVersion++;
+            sideMixSeen = 0; // its names are read again too
+            ReadSideOtherLine(VariantOf(job));
         }
         ReadSideMaterials();
+        sideBrushWhy = SideWhy(GroundBrushes); sideAreaWhy = SideWhy(GroundAreas);
         if (!sideUi) return;
         sideAlphaNow = PanelChrome.BackgroundAlpha(Ui.Themes.Player); // the player's opacity: windows are made again on a change
         sideAlphaRead = true;
@@ -299,7 +321,33 @@ public sealed partial class ShaperPanel
         sideMaterialsFrom = Materials; sideRecentSeen = recentKey;
         sideMaterials = SideMaterialChoices(Materials.Choices, recent, 8);
         sideMaterialIcons = sideUi ? sideMaterials.Select(m => (UiImage?)Ui.ItemImage(m.Icon)).ToArray() : new UiImage?[sideMaterials.Length];
+        sideMixSeen = 0;
         sideLayout = null;
+    }
+
+    /// <summary>The mix the brush paints with (made in the material picker): the panel says it where it names the material, as
+    /// the card does. Every tick, without making a string until the mix changes.</summary>
+    private void ReadSideMix()
+    {
+        int seen = 0;
+        foreach (var (m, parts) in mix) seen += (m + 1) * 8191 + parts * 131 * (m + 7); // the same in any order
+        if (sideWords is not { } words || seen == sideMixSeen && (words.Mix is null) == (seen == 0)) return;
+        sideMixSeen = seen;
+        string? line = mix.Count == 0 ? null : ShaperLocale.Get("panel.material.mix", string.Join(" · ", mix.OrderBy(x => x.Key).Select(x =>
+            $"{Materials.Choices.FirstOrDefault(c => c.Material == x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}")));
+        if (line == words.Mix) return;
+        sideWords = words with { Mix = line };
+        sideLayout = null;
+    }
+
+    /// <summary>Why the player can't use these tools (a group's tools share their permission), or null when they can.</summary>
+    private string? SideWhy(IReadOnlyList<JobVariant> tools)
+    {
+        var ground = ShaperJobs.ById("ground")!;
+        if (Allowed(ground) && ShaperJobs.Allowed(tools[0], session.Grant)) return null;
+        // the group may use the other half of Ground: name the half it can't
+        return ShaperJobs.Why(ground, session.Grant) is { Length: > 0 } why ? why
+            : ReferenceEquals(tools, GroundAreas) ? ShaperLocale.Get("side_panel.no_area_tools") : ShaperLocale.Get("side_panel.no_brushes");
     }
 
     internal static MaterialChoice[] SideMaterialChoices(IReadOnlyList<MaterialChoice> all, IReadOnlyList<byte> recentPicks, int most)
@@ -317,13 +365,21 @@ public sealed partial class ShaperPanel
     private void ReadSideBlueprints(long now)
     {
         sideBlueprintsAt = now;
-        var mine = blueprints.Mine;
-        bool same = mine.Count == sideBlueprints.Length;
-        for (int i = 0; same && i < mine.Count; i++) same = mine[i].Key == sideBlueprints[i].Key && mine[i].Name == sideBlueprints[i].Name;
+        if (!sideBlueprintsAsked && session.Connected) // (without a server the question would be lost, and not asked again)
+        {
+            // the tab was chosen in an earlier world: this one's server copies are not known yet
+            sideBlueprintsAsked = true;
+            RefreshOwnBlueprints();
+        }
+        sideBlueprints = blueprints.Mine.Take(SideBlueprintsMax).ToArray(); // again every second: a picture may have come
+        sideBlueprintIds = sideBlueprints.Select(c => "##side.blueprint." + c.Key).ToArray();
+        bool same = sideBlueprints.Length == sideBlueprintNames.Length;
+        for (int i = 0; same && i < sideBlueprints.Length; i++) same = sideBlueprints[i].Name == sideBlueprintNames[i];
         if (!same)
         {
-            sideBlueprints = mine.Take(12).ToArray();
+            // the names are laid out with the panel, and its input holds only their count
             sideBlueprintNames = sideBlueprints.Select(c => c.Name).ToArray();
+            sideLayout = null;
         }
         sideBlueprintPictures = sideUi ? sideBlueprints.Select(BlueprintPicture).ToArray() : new UiImage?[sideBlueprints.Length];
     }
@@ -340,8 +396,9 @@ public sealed partial class ShaperPanel
             var list = area ? GroundAreas : GroundBrushes;
             if (index < 0 || index >= list.Count) return false;
             var v = list[index];
-            if (!Allowed(ground) || !ShaperJobs.Allowed(v, session.Grant)) { Message = ShaperJobs.Why(ground, session.Grant); Say?.Invoke(Message); return false; }
+            if (SideWhy(list) is { } why) { Message = why; Say?.Invoke(why); return false; }
             if (!Choose(ground, v)) return false;
+            if (SideRefused(v)) return false; // the pointer stays: the panel's materials are the way out
             sideFocus = false;
             return true;
         }
@@ -355,8 +412,29 @@ public sealed partial class ShaperPanel
             var ground = ShaperJobs.ById("ground")!;
             ReadSideTool();
             if (sideTool.Picked && sideTool.Area == area) return false;
-            var first = (area ? GroundAreas : GroundBrushes).FirstOrDefault(x => ShaperJobs.Allowed(x, session.Grant));
-            return first is not null && Choose(ground, first, close: false);
+            var list = area ? GroundAreas : GroundBrushes;
+            if (SideWhy(list) is { } why) { Message = why; Say?.Invoke(why); return false; }
+            return Choose(ground, list[0], close: false) && !SideRefused(list[0]);
+        }
+    }
+
+    /// <summary>A brush that could not be armed (Water is chosen, and only Fill takes it) says so: its tile is picked, but
+    /// nothing is in the player's hand.</summary>
+    private bool SideRefused(JobVariant v)
+    {
+        if (KindOf(v) != JobKind.Brush || armedTool is not null) return false;
+        if (Message is { Length: > 0 } why) Say?.Invoke(why);
+        return true;
+    }
+
+    /// <summary>A material tile: the brush paints with it. A mix would go on painting whatever tile is picked (the panel has no
+    /// "Clear mix"), so the tile takes its place; the heading named the mix until now.</summary>
+    internal void SidePickMaterial(byte value)
+    {
+        lock (gate)
+        {
+            mix.Clear();
+            SetMaterial(value);
         }
     }
 
@@ -366,7 +444,7 @@ public sealed partial class ShaperPanel
         {
             if (sideTab == tab) return;
             sideTab = tab;
-            if (tab == SideTab.Blueprints) { RefreshBlueprints(); sideBlueprintsAt = SideNever; }
+            if (tab == SideTab.Blueprints) { sideBlueprintsAsked = false; sideBlueprintsAt = SideNever; } // the next tick asks
         }
     }
 
@@ -376,11 +454,16 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (index < 0 || index >= sideBlueprints.Length) return false;
-            blueprints.Select(sideBlueprints[index].Key);
-            bool placed = RunBlueprintAction(BlueprintAction.Place);
-            if (!placed && blueprintStatus.Length > 0) Say?.Invoke(blueprintStatus);
-            if (placed) sideFocus = false;
-            return placed;
+            var card = sideBlueprints[index];
+            blueprints.Select(card.Key); // the card shows it when it opens, if its tab and search do
+            var actions = ActiveSchematicActions;
+            // this card, not the Blueprints card's choice: its tab or search may not show the player's own blueprints
+            if (BlueprintActionUnavailable(BlueprintAction.Place, card, actions) is { } why)
+            { blueprintStatus = why; Say?.Invoke(why); return false; } // (a place already under way goes on)
+            RunBlueprintAction(BlueprintAction.Place, card, actions);
+            if (placeStep == PlaceStep.None && blueprintLoadId == 0) return false; // it said why
+            sideFocus = false;
+            return true;
         }
     }
 
@@ -388,6 +471,7 @@ public sealed partial class ShaperPanel
     {
         lock (gate)
         {
+            if (sideFolded == folded) return; // (a drag on the folded tab's edge asks on every frame)
             sideFolded = folded;
             SaveSide(SidePanelSettings.FoldedKey, folded);
         }
@@ -443,7 +527,6 @@ public sealed partial class ShaperPanel
                 default: return;
             }
             OptionsChanged();
-            sideLayout = null;
         }
     }
 
@@ -482,13 +565,13 @@ public sealed partial class ShaperPanel
             bool menu = ui.MenuOpen || MenuOpen();
             if (clickable && sideFocus && !menu &&
                 ((!Shortcuts.Changed("back") && ui.HeldMods == KeyMods.None && ui.KeyPressed(UiKey.Escape, claim: true)) | ui.KeyPressed(UiKey.GamepadB, claim: true)))
-            { sideFocus = false; return; }
+                sideFocus = false; // this frame still draws: the next tick puts the picture in its place
             // side-panel-fit: one unit for the whole panel, the game look's, which Kiln draws its words and slider at (this
             // window's Ui.Scale is the classic look's, the display's DPI rule; the ring's tool list is drawn at it)
             var game = UiGameLook.Available ? UiGameLook.Scale : default;
             var input = SideLayoutInput.InWindow(ui.Width, ui.Height, ui.Scale, game.Scale, game.PlayerScale, sideCardsAtDpi ? ui.Scale : 0,
                 ShaperTextScale.Of(k), sideDock, sideState.Show == SideShow.Tab, sideTab, sideTool, clickable, sideMaterials.Length,
-                sideBlueprints.Length, sideWordsVersion);
+                sideBlueprints.Length, sideWordsVersion) with { BlueprintsReading = libraryReading && sideBlueprints.Length == 0 };
             long now = Clock();
             if (now - sideFontAt >= 1000)
             {
@@ -496,13 +579,7 @@ public sealed partial class ShaperPanel
                 float word = k.Measure(sideWords.Blueprints, GameTextStyle.UiControl, SidePanelLayout.TitleUnits).Width;
                 if (word != sideFontWidth) { sideFontWidth = word; sideLayout = null; }
             }
-            if (sideLayout is null || sideLayout.Input != input)
-            {
-                var kit = k;
-                sideLayout = SidePanelLayout.Build(input, sideWords, sideBlueprintNames, sideOtherLine,
-                    SidePanelLayout.InUnits((text, units) => kit.Measure(text, GameTextStyle.UiControl, units), input.Scale));
-            }
-            var l = sideLayout;
+            var l = SideLayoutFor(input, sideMeasure ??= (text, units) => sideKit.Measure(text, GameTextStyle.UiControl, units));
             PlaceSide(ui, clickable ? sideInput : sideView, l);
             float dx = SideSlide(now, sideSlideAt, l.Unit, l.Dock);
             var w = l.Window;
@@ -516,6 +593,21 @@ public sealed partial class ShaperPanel
                 DrawSideFooter(k, l, dx, now);
             }
             PanelLayout.End(ui);
+        }
+    }
+
+    private Func<string, float, (float Width, float Height)>? sideMeasure;
+
+    /// <summary>The panel laid out for <paramref name="input"/>: the last frame's while nothing changed. What the input does not
+    /// hold (names, the "Using" line, the mix, the font) sets <c>sideLayout</c> to null when it changes.</summary>
+    /// <param name="measure">Kiln's: pixels for a size in units.</param>
+    internal SidePanelLayout SideLayoutFor(in SideLayoutInput input, Func<string, float, (float Width, float Height)> measure)
+    {
+        lock (gate)
+        {
+            if (sideLayout is null || sideLayout.Input != input)
+                sideLayout = SidePanelLayout.Build(input, sideWords ?? SideWords.Read(SideKeyName), sideBlueprintNames, sideOtherLine, SidePanelLayout.InUnits(measure, input.Scale));
+            return sideLayout;
         }
     }
 
@@ -567,7 +659,9 @@ public sealed partial class ShaperPanel
         // the tab fills its window, which clips the focus ring around it: one more inside its edge
         float inside = SidePanelLayout.Bleed(l.Unit);
         if (tile.Item.Focused) k.Focus(w.X + dx + inside, w.Y + inside, w.Right + dx - inside, w.Bottom - inside);
-        if (tile.Clicked) SetSideFolded(false);
+        // the window's edges and lower corners are ImGui's to resize it (most of so small a tab at a big Windows scale): a press
+        // there is a press on the tab
+        if (tile.Clicked || k.Draw.WindowResizedByUser) SetSideFolded(false);
     }
 
     private void DrawSideHeader(UiKit k, SidePanelLayout l, float dx, long now)
@@ -607,7 +701,8 @@ public sealed partial class ShaperPanel
             var c = ui.Cursor;
             float ox = c.ScreenX + bleed, oy = c.ScreenY + bleed;
             DrawSideBodyParts(k, l, ox, oy, now);
-            PanelLayout.ClaimAt(ui, k, ox, oy, l.Body.Width - l.Scrollbar, Math.Max(1, l.BodyHeight) + bleed);
+            var (claimed, high) = l.BodyClaim;
+            PanelLayout.ClaimAt(ui, k, ox, oy, claimed, high);
         }
         finally { PanelLayout.EndChildAt(ui, k, area); }
     }
@@ -619,10 +714,12 @@ public sealed partial class ShaperPanel
         {
             var b = l.Switch[i];
             bool selected = sideTool.Picked && sideTool.Area == (i == 1);
-            bool disabled = i == 1 && !sideAreaAllowed;
+            string? why = i == 1 ? sideAreaWhy : sideBrushWhy;
+            bool disabled = why is not null;
             var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, selected, disabled, now, l.Unit);
             DrawSideText(k, b.Lines, ox, oy, small, selected ? UiToken.Gold : disabled ? UiToken.Muted : null);
             FeelDraw.TileFront(k, tile, badge: false);
+            if (why is not null && tile.Item.Hovered) k.Tip(ox + b.Box.X, oy + b.Box.Bottom + 4 * l.Unit, why, l.Window.Right);
             if (tile.Clicked && !disabled) SideSwitch(i == 1);
         }
         DrawSideText(k, l.OtherNote, ox, oy, text, UiToken.Gold);
@@ -637,6 +734,8 @@ public sealed partial class ShaperPanel
                 PanelLayout.Picture(k.Draw, k, icon, ox + b.Box.X + (b.Box.Width - l.ToolIcon) / 2, oy + b.Box.Y + SidePanelLayout.IconTopUnits * l.Unit, l.ToolIcon);
             DrawSideText(k, b.Lines, ox, oy, small, picked ? UiToken.Gold : allowed ? null : UiToken.Muted);
             FeelDraw.TileFront(k, tile, l.ToolBadge);
+            if (!allowed && tile.Item.Hovered && (l.Input.Tool.Area ? sideAreaWhy : sideBrushWhy) is { } reason)
+                k.Tip(ox + b.Box.X, oy + b.Box.Bottom + 4 * l.Unit, reason, l.Window.Right);
             if (tile.Clicked && allowed) SidePick(l.Input.Tool.Area, i);
         }
         DrawSideText(k, l.AreaNote, ox, oy, text, UiToken.Sub);
@@ -646,17 +745,17 @@ public sealed partial class ShaperPanel
         {
             var r = l.MaterialTiles[i];
             var m = sideMaterials[i];
-            bool chosen = !water && !air && material == m.Material;
+            bool chosen = !water && !air && mix.Count == 0 && material == m.Material;
             var (clicked, item) = FeelDraw.Slot(k, SideMaterialIds[i], ox + r.X, oy + r.Y, ox + r.Right, oy + r.Bottom, sideMaterialIcons[i], chosen, now: now, unit: l.Unit);
             if (item.Hovered) k.Tip(ox + r.X, oy + r.Bottom + 4 * l.Unit, m.Name, l.Window.Right);
-            if (clicked) SetMaterial(m.Material);
+            if (clicked) SidePickMaterial(m.Material);
         }
         if (l.MoreMaterials is { } more && SideButton(k, l, more, ox, oy, small, now)) SideMoreMaterials();
         if (l.Eyedropper is { } eye && SideButton(k, l, eye, ox, oy, small, now)) SideHooks?.Sample();
         for (int i = 0; i < l.BlueprintTiles.Count && i < sideBlueprints.Length; i++)
         {
             var b = l.BlueprintTiles[i];
-            var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now, unit: l.Unit);
+            var tile = FeelDraw.Tile(k, sideBlueprintIds[i], ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now, unit: l.Unit);
             float picture = b.Box.Width - 8 * l.Unit;
             if (i < sideBlueprintPictures.Length && sideBlueprintPictures[i] is { } image)
                 PanelLayout.Picture(k.Draw, k, image, ox + b.Box.X + 4 * l.Unit, oy + b.Box.Y + 4 * l.Unit, picture);
@@ -733,7 +832,8 @@ public sealed partial class ShaperPanel
         sideFocus = false;
         sideState = default;
         sideWasShown = false; // back in a world, it slides in again
-        sideBlueprints = []; sideBlueprintNames = []; sideBlueprintPictures = [];
+        sideBlueprints = []; sideBlueprintNames = []; sideBlueprintIds = []; sideBlueprintPictures = [];
+        sideBlueprintsAsked = false; sideBlueprintsAt = SideNever;
         sideMaterialsFrom = null; sideBrushIcons = new UiImage?[6]; sideAreaIcons = new UiImage?[4]; sideTabIcon = null;
         sideLayout = null;
         if (sideView is not null && sideViewOpen) sideView.Open = sideViewOpen = false;

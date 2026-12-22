@@ -274,6 +274,74 @@ public sealed class SidePanelTests : IDisposable
     }
 
     [Fact]
+    public void A_group_with_only_half_of_Ground_is_told_which_half_it_can_t_use()
+    {
+        var all = new PanelSessionTests.Session().Grant;
+        foreach (bool area in new[] { false, true })
+        {
+            var said = new List<string>();
+            var session = new PanelSessionTests.Session { Grant = all with { Tabs = area ? ShaperTabs.Brush : ShaperTabs.Shape } };
+            using var panel = new ShaperPanel(session) { Clock = () => 1, SideMenuOpen = () => false, MenuOpen = () => false, Say = said.Add };
+            panel.ModeChanged(true);
+            string why = ShaperLocale.Get(area ? "side_panel.no_area_tools" : "side_panel.no_brushes");
+            Assert.False(panel.SidePick(area, 0));
+            Assert.Equal([why], said);
+            Assert.Equal(why, panel.Message);
+            Assert.False(panel.SideSwitch(area));
+            Assert.Equal([why, why], said);
+            Assert.True(panel.SidePick(!area, 0)); // the other half works
+        }
+    }
+
+    [Fact]
+    public void A_brush_picked_while_Water_is_chosen_says_that_only_Fill_takes_it_and_keeps_the_pointer()
+    {
+        var said = new List<string>();
+        using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1, SideMenuOpen = () => false, MenuOpen = () => false, Say = said.Add };
+        panel.ModeChanged(true);
+        panel.TickSidePanel();
+        panel.PickWater();
+        panel.ToggleSideFocus();
+        Assert.True(panel.SideFocus);
+        Assert.False(panel.SidePick(false, 4)); // Paint: nothing is in the player's hand
+        Assert.Null(panel.ArmedTool);
+        Assert.Equal([ShaperPanel.WaterOnlyFill], said);
+        Assert.True(panel.SideFocus);
+        panel.SidePickMaterial(9);              // the way out is on the panel
+        Assert.NotNull(panel.ArmedTool);
+        Assert.True(panel.SidePick(false, 0));
+        Assert.False(panel.SideFocus);
+    }
+
+    [Fact]
+    public void The_panel_names_a_mix_and_a_material_tile_takes_its_place()
+    {
+        using var panel = Panel(new PanelSessionTests.Session());
+        panel.SetMaterials([new(9, "Limestone", "Ground", default, default), new(15, "Clay", "Ground", default, default)]);
+        panel.ModeChanged(true);
+        Assert.True(panel.SidePick(false, 4)); // Paint
+        panel.SetMaterial(9);
+        var pick = typeof(ShaperPanel).GetMethod("PickMaterial", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        SideWords Words() => (SideWords)typeof(ShaperPanel).GetField("sideWords", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(panel)!;
+        string? Pattern() => ((KilnShaper.Ops.BrushDabTool)panel.ArmedTool!).Settings.GetValueOrDefault(ShaperToolIds.Pattern);
+        panel.TickSidePanel();
+        Assert.Null(Words().Mix);
+
+        pick.Invoke(panel, [(byte)15, true]); // Shift + click in the picker
+        panel.TickSidePanel();
+        Assert.Equal("Mix: Limestone ×1 · Clay ×1", Words().Mix);
+        Assert.Equal("9:1,15:1", Pattern());
+        // the heading says it on the panel, whole
+        var layout = SidePanelLayout.Build(new(1920, 1080, 1, 1, SideDock.Right, false, SideTab.Terrain, new(false, 4, false), false, 8, 0, 1), Words(), [], null, M);
+        Assert.Equal(Words().Mix, string.Join(" ", layout.MaterialHeading.Select(l => l.Text)));
+
+        panel.SidePickMaterial(15); // a tile: that material, not the mix
+        panel.TickSidePanel();
+        Assert.Null(Words().Mix);
+        Assert.Null(Pattern());
+    }
+
+    [Fact]
     public void A_ring_pick_shows_on_the_panel_and_another_tool_shows_the_using_line()
     {
         var session = new PanelSessionTests.Session();
@@ -335,19 +403,9 @@ public sealed class SidePanelTests : IDisposable
     }
 
     [Fact]
-    public void Hovering_a_material_tile_shows_the_material_s_name_from_the_cached_choices()
+    public void A_material_tile_holds_the_catalogue_s_own_choice_and_its_name()
     {
-        // level-grass (Echo D. Void, 1.7.0): "when hovering over the material it doesn't show the name". Each tile's tip is
-        // its cached choice's own name (read once a second with the tiles), so a frame makes no string for it.
-        string code = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.SidePanel.cs"));
-        int from = code.IndexOf("for (int i = 0; i < l.MaterialTiles.Count && i < sideMaterials.Length; i++)", StringComparison.Ordinal);
-        Assert.True(from > 0);
-        string loop = code[from..code.IndexOf("SideMoreMaterials()", from, StringComparison.Ordinal)];
-        Assert.Contains("var m = sideMaterials[i];", loop);
-        Assert.Matches(@"if \(item\.Hovered\) k\.Tip\([^;]*\bm\.Name\b", loop);
-        Assert.DoesNotContain("$\"", loop);
-        Assert.DoesNotContain("ShaperLocale", loop);
-
+        // level-grass (Echo D. Void, 1.7.0): "when hovering over the material it doesn't show the name": the tip is this name.
         // The tiles hold the catalogue's own choices, names and all: nothing is copied or rebuilt for the panel.
         var all = new MaterialChoice[] { new(12, "Limestone", "Ground", default, default), new(15, "Clay", "Ground", default, default) };
         var tiles = ShaperPanel.SideMaterialChoices(all, [15], 8);
@@ -524,16 +582,6 @@ public sealed class SidePanelTests : IDisposable
     // ---------------------------------------------------------------- steady frames
 
     [Fact]
-    public void Drawing_the_panel_makes_no_enumerator_a_frame()
-    {
-        // panel-review: a foreach over the layout's IReadOnlyList made an enumerator per list per frame.
-        string code = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.SidePanel.cs"));
-        int from = code.IndexOf("// ---- drawing (render thread) ----", StringComparison.Ordinal), to = code.IndexOf("private void HideSide()", StringComparison.Ordinal);
-        Assert.True(from > 0 && to > from);
-        Assert.DoesNotContain("foreach (", code[from..to]);
-    }
-
-    [Fact]
     public void The_panel_slides_in_from_its_edge_with_the_strip_s_tokens_and_settles()
     {
         float u = 1.5f;
@@ -563,11 +611,6 @@ public sealed class SidePanelTests : IDisposable
         Assert.NotEqual(input, input with { Tool = new(false, 5, false) });
         Assert.NotEqual(input, input with { WordsVersion = 2 });
 
-        // The draw builds the layout only on a change (the one call site, guarded by the input).
-        string draw = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.SidePanel.cs"));
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(draw, @"SidePanelLayout\.Build\("));
-        Assert.Contains("if (sideLayout is null || sideLayout.Input != input)", draw);
-
         // The tick: once its words are read, ticks at the same time allocate nothing.
         var session = new PanelSessionTests.Session();
         using var panel = Panel(session, now: 5_000);
@@ -584,6 +627,20 @@ public sealed class SidePanelTests : IDisposable
             windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
         }
         Assert.True(windows.Min() == 0, $"a steady tick allocates: {string.Join(", ", windows)} bytes per 500 ticks");
+
+        // The frame: laid out once, then kept without measuring a word or allocating, until its input changes.
+        measured = 0;
+        Func<string, float, (float, float)> measure = (t, units) => { measured++; return M(t, units); };
+        var kept = panel.SideLayoutFor(input, measure);
+        Assert.True(measured > 0);
+        measured = 0;
+        bool still = ReferenceEquals(kept, panel.SideLayoutFor(input, measure));
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 500; i++) still &= ReferenceEquals(kept, panel.SideLayoutFor(input, measure));
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(still);
+        Assert.Equal(0, measured);
+        Assert.NotSame(kept, panel.SideLayoutFor(input with { TextScale = 1.4f }, measure));
     }
 
     // ---------------------------------------------------------------- settings and words
@@ -632,6 +689,7 @@ public sealed class SidePanelTests : IDisposable
             "side_panel.blueprints_empty", "side_panel.open_blueprints", "side_panel.all_blueprints", "side_panel.other_tool",
             "side_panel.key", "side_panel.settings_heading", "side_panel.on", "side_panel.off", "side_panel.right", "side_panel.left",
             "side_panel.settings_note", "side_panel.pick_ground", "side_panel.toggle_key", "side_panel.hidden_toast", "side_panel.shown_toast",
+            "side_panel.no_brushes", "side_panel.no_area_tools",
         ];
         var holes = new System.Text.RegularExpressions.Regex(@"\{\d+[^}]*\}");
         foreach (string key in keys)

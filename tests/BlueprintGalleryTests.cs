@@ -1462,4 +1462,122 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Equal("", panel.Blueprints.Selected.Props);
         Assert.Equal(ShaperLocale.Get("panel.blueprints.props_unknown"), BlueprintBrowser.PropsDisplay(panel.Blueprints.Selected));
     }
+
+    /// <summary>After one Place in a world, "Replace with the Crucible version" placed the old saved copy under the new
+    /// version's name: the first Place's finished load stood in for the running import.</summary>
+    [Fact]
+    public async Task Placing_the_updated_Crucible_version_after_an_earlier_place_loads_the_new_file()
+    {
+        const string code = "KS-8J3M-4N5P";
+        byte[] first = MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false, blockMaterial: 150);
+        byte[] v1 = MakeSchematicBytes("Harbor House", "Mina", withTerrain: false, blockMaterial: 140);
+        byte[] v2 = MakeSchematicBytes("Harbor House v2", "Mina", withTerrain: true, blockMaterial: 145);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(new AsyncHttp(async (req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/file", StringComparison.Ordinal))
+            {
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v2) };
+            }
+            if (path.EndsWith("/thumbnail", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(BlueprintPicturesTests.Tavern()) };
+            return JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" +
+                EntryJson(code, "Harbor House v2", sha256: BlueprintProvenance.Sha256Hex(v2)) + "],\"page\":1,\"more\":false}");
+        }));
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), first);
+        string saved = SharePersonalFiles.Save(root, code, v1, CancellationToken.None);
+        BlueprintProvenance.Write(saved, new BlueprintSourceRecord(
+            code, BlueprintProvenance.Sha256Hex(v1), "Mina", "u-mina", "Harbor House", BlueprintProvenance.OriginCrucible, null, DateTimeOffset.UtcNow));
+
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Name == "Shed") &&
+            panel.Blueprints.Items.Any(c => c.Code == code && c.LocalMatch == BlueprintLocalMatchKind.RemoteChanged));
+
+        panel.Blueprints.Select(panel.Blueprints.Items.Single(c => c.Name == "Shed").Key);
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Place));
+        await DriveUploadAndLoadAsync(panel, actions, session);
+        Assert.Contains("Shed", panel.ArmedTool!.Name);
+
+        panel.OpenJob("blueprints"); // puts the shed away
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Code == code && c.LocalMatch == BlueprintLocalMatchKind.RemoteChanged));
+        panel.Blueprints.Select("code:" + code);
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Place));
+        Assert.True(panel.HasPendingBlueprintConflict);
+        Assert.True(panel.ResolveBlueprintConflict(BlueprintImportConflictMode.ReplaceExisting));
+        for (int i = 0; i < 5; i++) { actions.Tick(); panel.Tick(); } // the new version is still on its way
+        Assert.DoesNotContain(session.Sent, s => s.Op == "share.transfer" && s.Args.GetString("sha256") == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(v1)));
+        release.SetResult();
+        await DriveUploadAndLoadAsync(panel, actions, session);
+        Assert.Contains("Harbor House v2", panel.ArmedTool!.Name);
+        Assert.Equal(v2, File.ReadAllBytes(saved));
+        Assert.Contains(session.Sent, s => s.Op == "share.transfer" && s.Args.GetString("sha256") == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(v2)));
+    }
+
+    /// <summary>A read of the folder that began before an import saved its file can end after it, without that file.</summary>
+    [Fact]
+    public async Task An_import_that_ends_while_the_folder_is_being_read_has_it_read_once_more()
+    {
+        const string code = "KS-8J3M-4N5P";
+        byte[] house = MakeSchematicBytes("Harbor House", "Mina", withTerrain: false);
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        using var http = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/file", StringComparison.Ordinal)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(house) });
+            if (path.EndsWith("/thumbnail", StringComparison.Ordinal)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(BlueprintPicturesTests.Tavern()) });
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" + EntryJson(code, "Harbor House", sha256: BlueprintProvenance.Sha256Hex(house)) + "],\"page\":1,\"more\":false}"));
+        }));
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        bool hold = false; var held = new Queue<Action>();
+        using var panel = new ShaperPanel(session)
+        {
+            BlueprintActionsOverride = actions,
+            LibraryWork = work => { if (hold) { held.Enqueue(work); return Task.CompletedTask; } return Task.Run(work); },
+        };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 2 && !panel.LibraryReading && !panel.GalleryLoading);
+
+        hold = true;
+        panel.OpenJob("blueprints");
+        Assert.True(panel.SaveCodeToPc(code));
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Source == BlueprintSource.ThisPc && c.Code == code));
+        Assert.Single(held).Invoke(); // the read that began before
+        held.Dequeue();
+        panel.Tick();
+        Assert.True(panel.LibraryReading);
+        Assert.Single(held).Invoke();
+        panel.Tick();
+        Assert.False(panel.LibraryReading);
+        Assert.Contains(panel.Blueprints.Items, c => c.Source == BlueprintSource.ThisPc && c.Code == code);
+    }
+
+    /// <summary>The share bridge does one job at a time and dropped a second one without a word.</summary>
+    [Fact]
+    public async Task A_blueprint_action_while_the_bridge_is_busy_says_to_wait_instead_of_being_dropped()
+    {
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        File.WriteAllBytes(Path.Combine(root, "barn.kschem"), MakeSchematicBytes("Barn", "PlayerOne", withTerrain: false));
+        using var http = new HttpClient(new AsyncHttp((_, _) => throw new HttpRequestException("offline")));
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 2 && !panel.GalleryLoading);
+        var lib = new SchematicLibrary(root); lib.Rescan();
+        actions.Load(lib.Entries.Single(e => e.Name == "Shed")); // waits for the server: the bridge is busy
+        Assert.False(actions.Completion.IsCompleted);
+        panel.Blueprints.Select(panel.Blueprints.Items.Single(c => c.Name == "Barn").Key);
+        Assert.False(panel.RunBlueprintAction(BlueprintAction.Place));
+        Assert.Equal(ShaperLocale.Get("share.panel.wait"), panel.BlueprintStatus);
+        Assert.False(panel.SaveBlueprint("my_barn", fromSelection: false));
+    }
 }

@@ -712,6 +712,22 @@
       "shares": "Your shares & tag filters",
       "page": "Page {0} of {1}",
       "looking": "Looking on Crucible…",
+      // the first look at the blueprints saved on this PC
+      "reading": "Reading your blueprints…",
+      "file_changed": "The file of {0} has changed on this PC. The list is read again: look at it, then try again.",
+      // Crucible's fixed tags for a blueprint
+      "tag_names": {
+        "house": "House",
+        "castle": "Castle",
+        "tower": "Tower",
+        "village": "Village",
+        "garden": "Garden",
+        "bridge": "Bridge",
+        "dungeon": "Dungeon",
+        "decoration": "Decoration",
+        "terrain": "Terrain",
+        "other": "Other"
+      },
       "no_match": "Nothing matches that search.",
       "server_empty": "This server has no blueprints yet.",
       "crucible_empty": "Nothing on Crucible yet, or it's out of reach.",
@@ -3934,6 +3950,9 @@
     // {0} the confirm key (Enter)
     "area_hint": "Mark the area in the world, then {0} to apply.",
     "area_note": "Area tools work on a whole marked area at once.",
+    // the tips of the greyed out tiles when the group may use only the brushes, or only the area tools
+    "no_brushes": "Your group can't use the ground brushes on this server.",
+    "no_area_tools": "Your group can't use the area tools on this server.",
     // {0} the side panel's key
     "use_key": "Press {0} to use this panel",
     // {0} the side panel's key, {1} the back key (Esc)

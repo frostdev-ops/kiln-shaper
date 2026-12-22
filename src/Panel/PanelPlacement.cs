@@ -27,10 +27,10 @@ internal readonly record struct PanelSpot(float X, float Y, float Width, float H
 /// display's size), never back to Shaper's layout. While the player holds the window (WindowMovedByUser,
 /// WindowResizedByUser) Shaper leaves it be, and the bounds tell after: what differs from what Shaper last gave it is the
 /// player's (a click that does not move it is not). Not the player's doing: a new display (Kiln shows a closed window again
-/// from what it remembers, in its own units; ImGui keeps an open one's pixels), and a game start, where Kiln shows the window
-/// where it was last: Shaper's layout of the tool open then, unless <paramref name="playerPlaced"/> (PanelPlacedFile; Kiln
-/// remembers Shaper's own rects too, so only Shaper knows). Pure: the panel hands it this frame's rect and the layout it
-/// would choose, both in pixels.</summary>
+/// from what it remembers, in its own units; ImGui keeps an open one's pixels), Kiln's "Clear UI placement" (the window is
+/// back at its options), and a game start, where Kiln shows the window where it was last: Shaper's layout of the tool open
+/// then, unless <paramref name="playerPlaced"/> (PanelPlacedFile; Kiln remembers Shaper's own rects too, so only Shaper
+/// knows). Pure: the panel hands it this frame's rect and the layout it would choose, both in pixels.</summary>
 internal sealed class PanelPlacement(PanelSpot first, bool playerPlaced = false)
 {
     /// <summary>Pixels: ImGui rounds a window's position, and Kiln's remembered placement is kept to half a pixel.</summary>
@@ -72,6 +72,9 @@ internal sealed class PanelPlacement(PanelSpot first, bool playerPlaced = false)
             if (ours is not null) { ours = drawn; return null; }
         }
         if (ours is { } o && !Near(drawn, o)) ours = null;
+        // back at the window's options with nobody holding it: Kiln forgot its place ("Clear UI placement" in Shaper's settings,
+        // since 0.2.0-dev.33.14). Shaper's again, and the layout it asked for before is gone with it.
+        if (ours is null && Near(drawn, first.Pixels(width, height, scale))) { ours = drawn; tried = null; }
         // exactly where Shaper would put it (the player never moved it, also before this game start): Shaper's to lay out
         if (ours is null && Near(drawn, wanted)) ours = drawn;
         if (ours is not null)

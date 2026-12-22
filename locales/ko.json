@@ -601,6 +601,20 @@
       "shares": "내 공유 및 태그 필터",
       "page": "{1}페이지 중 {0}페이지",
       "looking": "Crucible에서 찾는 중…",
+      "reading": "설계도를 읽는 중…",
+      "file_changed": "이 PC에서 {0} 파일이 바뀌었습니다. 목록을 다시 읽으니 확인한 뒤 다시 시도하세요.",
+      "tag_names": {
+        "house": "집",
+        "castle": "성",
+        "tower": "탑",
+        "village": "마을",
+        "garden": "정원",
+        "bridge": "다리",
+        "dungeon": "던전",
+        "decoration": "장식",
+        "terrain": "지형",
+        "other": "기타"
+      },
       "no_match": "검색 결과가 없습니다.",
       "server_empty": "이 서버에는 아직 설계도가 없습니다.",
       "crucible_empty": "Crucible에 아직 아무것도 없거나 연결할 수 없습니다.",
@@ -3352,6 +3366,8 @@
     // {0} the confirm key (Enter)
     "area_hint": "월드에서 영역을 표시한 뒤 {0} 키로 적용하세요.",
     "area_note": "영역 도구는 표시한 영역 전체에 한 번에 적용됩니다.",
+    "no_brushes": "이 서버에서 내 그룹은 땅 브러시를 사용할 수 없습니다.",
+    "no_area_tools": "이 서버에서 내 그룹은 영역 도구를 사용할 수 없습니다.",
     // {0} the side panel's key
     "use_key": "{0} 키를 눌러 이 패널 사용",
     // {0} the side panel's key, {1} the back key (Esc)
