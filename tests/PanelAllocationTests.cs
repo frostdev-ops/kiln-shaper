@@ -1,6 +1,7 @@
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Panel;
+using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using Xunit;
@@ -71,7 +72,8 @@ public sealed class PanelAllocationTests
 
     /// <summary>A whole tick of the client's words: what is in the hand, the row and the strip.</summary>
     [Theory, InlineData("", ""), InlineData("shapes", "shapes.sphere"), InlineData("fill", "fill.walls"), InlineData("ground", "ground.dig"),
-        InlineData("area", "area.curve"), InlineData("area", "area.polygon")]
+        InlineData("shapes", "shapes.arch"), InlineData("shapes", "shapes.line"), InlineData("area", "area.curve"), InlineData("area", "area.polygon"),
+        InlineData("props", "prop"), InlineData("props", "object")]
     public void The_hint_row_and_the_strip_allocate_nothing_while_nothing_changes(string job, string variant)
     {
         using var texts = ShaperLocale.Scope(new KilnTexts());
@@ -82,8 +84,22 @@ public sealed class PanelAllocationTests
         {
             "area.curve" => new CurveTool(session),
             "area.polygon" => new OutlineTool(session, () => outline),
+            "prop" or "object" => PropTool(variant == "object"),
             _ => null,
         };
+        PropsPlacementTool PropTool(bool held)
+        {
+            var server = new PropsClientTests.Session();
+            var model = new PropsClientModel(server, action => action()) { Tool = new(PropsCatalogueTests.Chair) };
+            if (held)
+            {
+                model.SendWalls(new(4.8, 2.2, 3), 5);
+                server.Answer(1, "props-walls", new ShaperArgs().Set(PropLook.Key,
+                    new PropLook(10, "Wooden chair", PropsCatalogueTests.Chair, new(5, 2, 3), System.Numerics.Quaternion.Identity, 1, 123).Encode()));
+                Assert.Null(model.PickUp(copy: true));
+            }
+            return new(model, server, _ => true);
+        }
         if (job.Length > 0 && tool is null) Assert.True(panel.Choose(job, variant));
         int seen = 0;
         Assert.Equal(0, Least(() =>

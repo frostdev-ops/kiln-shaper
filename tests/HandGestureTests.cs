@@ -359,4 +359,22 @@ public sealed class HandGestureTests
         Assert.True(preview.IsAimedAt(new(1, 2, 1), null, ShaperGrid.Default)); // lifted off it with Q + wheel
         Assert.False(default(HandPreview).IsAimedAt(default, null, ShaperGrid.Default));
     }
+
+    [Fact]
+    public void The_second_half_of_a_double_click_on_the_make_button_does_not_cancel_the_change() => Run(r =>
+    {
+        Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
+        AimAt(r, new(20, 6, 20));
+        r.Click();
+        r.Ready(r.Transport.Sent[^1]);
+        r.See();
+        Assert.True(r.Panel.Apply());
+        uint made = r.Transport.Sent[^1].Id;
+        r.Now += 150;
+        r.Panel.CancelClicked(); // Cancel took the button's place
+        Assert.DoesNotContain(made, r.Transport.Canceled);
+        r.Now += ShaperPanel.SeenMs;
+        r.Panel.CancelClicked();
+        Assert.Contains(made, r.Transport.Canceled);
+    });
 }

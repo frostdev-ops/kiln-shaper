@@ -124,6 +124,10 @@ public sealed partial class ShaperPanel
         ui.EndChild();
     }
 
+    /// <summary>The footer's Cancel. It stands where the button that made the change was: the second half of a double click on that one
+    /// cancels nothing.</summary>
+    internal void CancelClicked() { if (Clock() - madeAt >= SeenMs) CancelJob(); }
+
     /// <summary>The rule and the status line, then one row: the button that makes the change, the Esc button (it says what Esc does next and does it)
     /// and Undo; a job's Cancel and progress while one runs. Everything sits where <see cref="CardFooterLayout"/> put it.</summary>
     private void DrawFooter(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed = false)
@@ -143,8 +147,7 @@ public sealed partial class ShaperPanel
             int hit;
             using (ui.TokenOverride(FooterButtons(k, foot))) hit = PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks);
             DrawFooterMeter(ui, k, foot, x + k.U(foot.Meter.X), buttonsTop);
-            // Cancel stands where the button that made it was: the second half of a double click on that one cancels nothing.
-            if (hit == 0 && Clock() - madeAt >= SeenMs) CancelJob();
+            if (hit == 0) CancelClicked();
             return;
         }
         bool toWorld = !HasPreview && armedTool is not null;

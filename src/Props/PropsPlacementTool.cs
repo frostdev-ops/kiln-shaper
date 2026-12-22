@@ -238,7 +238,27 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     }
 
     /// <summary>prop-hands: the hint row, for the clicks and the hands-on keys together. Null: nothing but the clicks, which Shaper says.</summary>
-    public IReadOnlyList<ShaperHint>? Hints => Hint(model, keyName, Shown is not { } it ? HandAim.None : AimedAt(it) ? HandAim.OnPreview : HandAim.Elsewhere);
+    public IReadOnlyList<ShaperHint>? Hints
+    {
+        get
+        {
+            var (snapshot, tool, held) = model.ReadPreviewState();
+            var now = new HintsOf(tool, held, snapshot.Look, Shown is not { } it ? HandAim.None : AimedAt(it) ? HandAim.OnPreview : HandAim.Elsewhere,
+                keyName(PropHandKey.PickUp), keyName(PropHandKey.Copy), keyName(PropHandKey.PlaceMore), HandWords.Language);
+            if (Volatile.Read(ref hintsKept) is { } kept && kept.Of.Same(now)) return kept.Row;
+            var row = Hint(model, keyName, now.Aim);
+            Volatile.Write(ref hintsKept, new(now, row));
+            return row;
+        }
+    }
+    // What the row's words are made from: it is asked for every tick, and made again only when one of these changed.
+    private readonly record struct HintsOf(PropsToolSettings Tool, PropHeld? Held, PropLook? Look, HandAim Aim, string? PickUp, string? Copy, string? More, string Language)
+    {
+        public bool Same(in HintsOf o) => ReferenceEquals(Tool, o.Tool) && ReferenceEquals(Held, o.Held) && ReferenceEquals(Look, o.Look) && Aim == o.Aim &&
+            PickUp == o.PickUp && Copy == o.Copy && More == o.More && Language == o.Language;
+    }
+    private sealed record HintsKept(HintsOf Of, IReadOnlyList<ShaperHint>? Row);
+    private HintsKept? hintsKept;
 
     /// <summary>The hint row for <paramref name="model"/>'s state. <paramref name="aim"/>: with a preview set down, whether the crosshair is
     /// on it; <see cref="HandAim.None"/> with nothing set down.</summary>
