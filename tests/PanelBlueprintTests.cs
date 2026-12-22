@@ -188,6 +188,8 @@ public sealed class PanelBlueprintTests
         private int answered;
         public int Refused { get; private set; }
         public int Asked { get; private set; }
+        /// <summary>A read of the player's own (a copy, a placement, a brush sample), from the same allowance.</summary>
+        public bool Read(long now) => reads.TryTake(now);
 
         public void Serve(long now)
         {
@@ -221,6 +223,39 @@ public sealed class PanelBlueprintTests
         int asked = server.Asked;
         Pass(30);
         Assert.Equal(asked, server.Asked); // the end of the list is the end of the questions
+    }
+
+    /// <summary>Opening the card reads the lists again: on a long library a few visits in a row used up the player's allowance.</summary>
+    [Fact] public void The_lists_leave_the_player_reads_of_their_own_however_often_the_card_is_opened()
+    {
+        long now = 1_000; var session = new PanelSessionTests.Session(); var server = new ListServer(session, held: 300);
+        using var panel = new ShaperPanel(session) { Clock = () => now };
+        int refused = 0;
+        for (int second = 0; second < 60; second++)
+        {
+            if (second is 0 or 3 or 6 or 9 or 20 or 21) panel.OpenJob("blueprints");
+            for (int i = 0; i < 20; i++) { now += 50; server.Serve(now); panel.Tick(); } // long enough for every page asked at once
+            if (second is 2 or 10 or 21 or 30) for (int i = 0; i < 4; i++) if (!server.Read(now)) refused++;
+        }
+        Assert.Equal(0, refused);
+        Assert.Equal(0, server.Refused);
+        for (int i = 0; i < 80; i++) { now += 500; server.Serve(now); panel.Tick(); }
+        Assert.Equal(300, panel.Blueprints.Count(BlueprintTab.ThisServer)); // the last visit's list is whole
+        Assert.Equal(1, panel.Blueprints.Count(BlueprintTab.Mine));
+    }
+
+    [Fact] public void A_page_of_the_list_before_a_refresh_is_not_taken_for_one_of_the_new_list()
+    {
+        long now = 1_000; var session = new PanelSessionTests.Session(); var server = new ListServer(session, held: 200);
+        using var panel = new ShaperPanel(session) { Clock = () => now };
+        panel.OpenJob("blueprints");
+        for (int i = 0; i < 5; i++) { server.Serve(now); panel.Tick(); }
+        var late = session.Sent[^1];
+        Assert.Equal("share.library", late.Op); Assert.Equal(60, late.Args.GetInt("offset")); // still on its way
+        panel.OpenJob("blueprints"); // the lists' share is used up: the new list has to wait, and the late page comes first
+        Assert.DoesNotContain(session.Sent, x => x.Id > late.Id && x.Op == "share.library");
+        for (int i = 0; i < 240; i++) { server.Serve(now); panel.Tick(); now += 250; }
+        Assert.Equal(200, panel.Blueprints.Count(BlueprintTab.ThisServer));
     }
 
     [Fact] public void A_list_the_server_s_read_limit_refused_is_asked_for_again_and_a_closed_library_is_not()

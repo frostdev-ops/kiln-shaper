@@ -16,10 +16,11 @@ public sealed partial class ShaperPanel
     private const int GalleryPicturesMax = 64;
     // a server library has no size limit of its own: this only ends a list whose server never stops counting
     private const int ServerRowsMax = 9_600;
-    // The server answers twelve reads in a row, then one a second (RequestPipeline.ReadBurst), and the tools read too: a long
-    // library's first pages come at once, the others one by one.
-    private const int ListPagesAtOnce = 8, ListPageRows = 12;
-    private const long ListPauseMs = 1_500;
+    // The server answers twelve reads in a row, then one a second (RequestPipeline.ReadBurst), and the tools read too. The
+    // lists keep to a part of that, over all their pages and refreshes: eight in a row, then one every two seconds. The player
+    // always has four in a row left, and half of what comes back.
+    private const int ListReadsAtOnce = 8, ListPageRows = 12;
+    private const long ListReadMs = 2_000;
     private const long GallerySearchPauseMs = 400;
     private readonly BlueprintBrowser blueprints = new();
     private readonly BlueprintTexts blueprintTexts = new();
@@ -35,6 +36,7 @@ public sealed partial class ShaperPanel
     private readonly List<CancellationTokenSource> activeGalleryCts = [], activeLookupCts = [], activeImportCts = [];
     private uint libraryListId, copyListId, blueprintLoadId;
     private long libraryListAt, copyListAt; // when to ask for that list's next page; 0: no page waits
+    private long listReadsFullAt; // when the lists' share of the reads is whole again
     private int libraryListOffset, copyListOffset, galleryGeneration, lookupGeneration, importGeneration;
     private int? galleryNextOffset, pendingAdvanceToPage;
     private string blueprintSearch = "", shareCodeText = "", blueprintStatus = "";
@@ -145,12 +147,17 @@ public sealed partial class ShaperPanel
         if (!session.Connected) return;
         ResetBlueprintPictures();
         libraryRows.Clear(); copyRows.Clear(); libraryListOffset = copyListOffset = 0;
-        AskServerList(true); AskServerList(false);
+        libraryListId = copyListId = 0; // an answer still on its way is a page of the list before this one
+        AskServerList(false); AskServerList(true);
     }
 
-    /// <summary>Asks for the next page of the server library or of this player's copies.</summary>
+    /// <summary>Asks for the next page of the server library or of this player's copies, as soon as the lists' share of the
+    /// reads allows it.</summary>
     private void AskServerList(bool serverLibrary)
     {
+        long now = Clock(), full = Math.Max(listReadsFullAt, now), due = full - (ListReadsAtOnce - 1) * ListReadMs;
+        if (due > now) { if (serverLibrary) libraryListAt = due; else copyListAt = due; return; }
+        listReadsFullAt = full + ListReadMs;
         if (serverLibrary)
         {
             libraryListAt = 0;
@@ -166,8 +173,8 @@ public sealed partial class ShaperPanel
     /// <summary>The pages that waited for the server's read limit.</summary>
     private void TickServerLists()
     {
-        if (libraryListAt != 0 && Clock() >= libraryListAt) AskServerList(true);
         if (copyListAt != 0 && Clock() >= copyListAt) AskServerList(false);
+        if (libraryListAt != 0 && Clock() >= libraryListAt) AskServerList(true);
     }
 
     private static void CancelActive(List<CancellationTokenSource> list)
@@ -976,9 +983,7 @@ public sealed partial class ShaperPanel
         if (!more || !fromLibrary || rows.Count >= blueprints.ServerLibraryCount) blueprints.SetServer(fromLibrary, rows);
         if (!more) return true;
         if (fromLibrary) libraryListOffset = next; else copyListOffset = next;
-        if (next < ListPagesAtOnce * ListPageRows) AskServerList(fromLibrary);
-        else if (fromLibrary) libraryListAt = Clock() + ListPauseMs;
-        else copyListAt = Clock() + ListPauseMs;
+        AskServerList(fromLibrary);
         return true;
     }
 
@@ -988,7 +993,7 @@ public sealed partial class ShaperPanel
     {
         if (ReadBlueprintPictureRefusal(r)) return true;
         if (r.Id == blueprintLoadId && blueprintLoadId != 0) { blueprintLoadId = 0; PlaceFailed(r.Text); return true; }
-        long again = r.Code == RefusalCode.RateLimited ? Clock() + ListPauseMs : 0;
+        long again = r.Code == RefusalCode.RateLimited ? Clock() + ListReadMs : 0;
         if (r.Id == libraryListId && libraryListId != 0) { libraryListId = 0; libraryListAt = again; return true; }
         if (r.Id == copyListId && copyListId != 0) { copyListId = 0; copyListAt = again; return true; }
         return false;
