@@ -4,6 +4,7 @@ using KilnShaper.Operations;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Share;
 using KilnShaper.Site;
 using KilnShaper.Tests.Fakes;
 using Xunit;
@@ -60,6 +61,40 @@ public sealed class SitePreviewWorkTests
         var other = await tick.Run(() => f.RunFlags("paste", RequestFlags.Preview, "site=yes", "site.clear=none", "site.support=none", "at=50,30,50"));
         Assert.True(other.Ok, other.Text);
         Assert.Equal(2, tasks.Runs.Count(t => t.Name == "shaper.site.prepare"));
+    }
+
+    /// <summary>After a few drains of a big lake .NET holds nearly all of the 512 MB with little in use: the first try of a job finds no
+    /// room for one big list, the next one does.</summary>
+    [Theory]
+    [InlineData(RequestFlags.Preview, true)]
+    [InlineData(RequestFlags.Preview, false)]
+    [InlineData(RequestFlags.None, true)]
+    public async Task A_site_that_runs_out_of_memory_is_tried_once_more_before_it_is_refused(RequestFlags flags, bool passes)
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron(includeChair: true);
+        Ground(f, 50, 50);
+        f.Services.Tasks = new PoolTasks();
+        int tries = 0, failed = 0;
+        try
+        {
+            // each job fails at its first try (or, the other time, at every one)
+            BlueprintMemory.Trying.Value = () => { if (tries++ % 2 == 0 || !passes) { failed++; throw new OutOfMemoryException(); } };
+            var r = await f.RunFlags("paste", flags, At(50, 30, 50));
+            if (passes)
+            {
+                Assert.True(r.Ok, r.Text);
+                Assert.True(failed >= 2, $"{failed} jobs were tried again");
+                Assert.Equal(2 * failed, tries);
+                return;
+            }
+            Assert.Equal((RefusalCode.TooLarge, "Paste needs more memory than is free now. Mark a smaller area, or do it in parts."), (r.Code, r.Text));
+            Assert.Equal(2, tries);
+        }
+        finally { BlueprintMemory.Trying.Value = null; }
+        Assert.Equal(0, f.World.SiteApplyCalls);
+        BlueprintMemory.Trying.Value = null;
+        Assert.True((await f.RunFlags("paste", flags, At(50, 30, 50))).Ok);
     }
 
     [Fact]

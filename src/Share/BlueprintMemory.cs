@@ -42,6 +42,37 @@ internal static class BlueprintMemory
     /// <summary>The same for work that takes more bit by bit and can stop at any point: nothing is tried regardless.</summary>
     public static bool HasRoomForMore(long bytes) => Measured(bytes);
 
+    /// <summary>Does <paramref name="work"/>, which only makes something new, once more when memory runs out. After a big edit .NET can
+    /// hold most of the 512 MB with little in use, and then has no room for one big piece (lab, 12-22: 149 MB in use, 448 held): it gives
+    /// back what is empty first.</summary>
+    public static T Twice<T>(Func<T> work)
+    {
+        try { return Try(work); }
+        catch (OutOfMemoryException) { }
+        GiveBack(); // out here nothing of the first try is held any more
+        return Try(work);
+    }
+
+    /// <summary><see cref="Twice{T}(Func{T})"/> for work that waits.</summary>
+    public static async Task<T> TwiceAsync<T>(Func<Task<T>> work)
+    {
+        try { return await Try(work); }
+        catch (OutOfMemoryException) { }
+        GiveBack();
+        return await Try(work);
+    }
+
+    /// <summary>Told of every try, for a test that lets one run out of memory.</summary>
+    internal static readonly AsyncLocal<Action?> Trying = new();
+
+    private static T Try<T>(Func<T> work)
+    {
+        Trying.Value?.Invoke();
+        return work();
+    }
+
+    private static void GiveBack() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
     private static bool Fits(long needed) => needed <= Small || Measured(needed);
 
     private static bool Measured(long needed) => Allowed.Value is { } allowed ? needed <= allowed

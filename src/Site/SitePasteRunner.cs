@@ -12,6 +12,7 @@ using KilnShaper.Ops;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using KilnShaper.Share;
 using CoreMaterialClass = KilnShaper.Core.MaterialClass;
 using SCellBox = KilnShaper.Core.CellBox;
 using SCellPos = KilnShaper.Core.CellPos;
@@ -191,7 +192,7 @@ internal static class SitePasteRunner
         InTheWay? inTheWay = null;
         if (ctx.PreviewOnly) (evaluated, inTheWay) = await PlanPreviewAsync(ctx, siteWorld, schematic, at, options, props, bodies);
         ctx.Cancel.ThrowIfCancellationRequested();
-        evaluated ??= await siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel);
+        evaluated ??= await BlueprintMemory.TwiceAsync(() => siteWorld.PlanSiteAsync(schematic, at, options, ctx.Cancel));
         ctx.Cancel.ThrowIfCancellationRequested();
         evaluated = InPlayersWords(ctx, evaluated, props, effectiveSite.MaxDepth, prepared.Unmeasured, measured);
 
@@ -386,7 +387,7 @@ internal static class SitePasteRunner
                 break;
             }
         }
-        var made = await ctx.OffTick("shaper.site.prepare", cancel =>
+        var made = await ctx.OffTickTwice("shaper.site.prepare", cancel =>
         {
             using var stops = Core.Ops.ComputeCancel.Open(cancel);
             var (site, included) = ResolveEffectiveSite(args, clipboard, includeTerrain, cancel);
@@ -416,7 +417,7 @@ internal static class SitePasteRunner
         catch (Exception e) when (e is TimeoutException or BuildException or ArgumentException) { return default; }
         if (cells.LongLength != reach.Count) return default;
         // The world's height isn't in the grid; cells above it can't be read, which ended this above.
-        var plan = await ctx.OffTick("shaper.site.plan", cancel =>
+        var plan = await ctx.OffTickTwice("shaper.site.plan", cancel =>
         {
             int passed = 0;
             return SchematicSitePlan.Create(schematic, at, options, grid, int.MaxValue, p =>
@@ -533,7 +534,7 @@ internal static class SitePasteRunner
         if (bodies.Count == 0) return new([], certain, why);
         double size = ctx.World.CellSize;
         var origin = ctx.World.Origin;
-        var reached = await ctx.OffTick("shaper.site.objects", cancel =>
+        var reached = await ctx.OffTickTwice("shaper.site.objects", cancel =>
         {
             var planned = new HashSet<CellPos>(plan.Cells.Count);
             int passed = 0;
@@ -1048,7 +1049,7 @@ internal static class SitePasteRunner
         var origin = ctx.World.Origin;
         uint reqId = ctx.Request.Id;
 
-        var (batch, markers) = await ctx.OffTick("shaper.site.preview", cancel =>
+        var (batch, markers) = await ctx.OffTickTwice("shaper.site.preview", cancel =>
         {
             var byKind = new Dictionary<PreviewKind, Dictionary<CellPos, (byte Material, BuildBlockKind Kind)>>();
             void Put(PreviewKind k, CellPos c, Voxel v)
