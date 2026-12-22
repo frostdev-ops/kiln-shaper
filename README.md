@@ -557,7 +557,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 **Zones and language**
 
 - **The row of blocks touching a zone** is refused with it, on every side, while the server runs Kiln 0.2.0-dev.33.25 or
-  older. From 33.26 you can build right beside a zone; only water and new objects keep half a metre away from it.
+  older, and water keeps one more row away. From 33.26 you can build right beside a zone; only water and new objects keep
+  half a metre away from it.
 - **On a dedicated server, chat answers name materials in English**, and object names are English in all of the server's
   messages. Typed commands take the English names.
 

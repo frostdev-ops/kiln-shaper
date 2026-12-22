@@ -34,7 +34,7 @@ We went through every part of Shaper for this version. These are the things you 
 
 **Bases, zones and protection**
 
-- Protected zones now stop ground and block changes too, not just objects and water. An admin can still change everything inside one with "Include protected objects and zones", objects as well, except when a copy is fitted to the ground. You can build right beside a zone when the server runs Kiln 0.2.0-dev.33.26 or newer; only water and new objects keep half a metre away. On an older one, the blocks touching a zone count as part of it.
+- Protected zones now stop ground and block changes too, not just objects and water. An admin can still change everything inside one with "Include protected objects and zones", objects as well, except when a copy is fitted to the ground. You can build right beside a zone when the server runs Kiln 0.2.0-dev.33.26 or newer; only water and new objects keep half a metre away. On an older one, the blocks touching a zone count as part of it, and water keeps one more row away.
 - A protected zone also stops a new loot chest and releasing a kept area, however small the zone is. Undo and redo of objects, water and loot chests follow the zones too.
 - Undo and redo follow the same rules as every other change: other players' bases, own bases only, and protected Flame Altars and chests. A step that isn't allowed stays in your history.
 - Copying a build in a base, or saving it as a Blueprint, now needs the same right as changing it. Admins copy anywhere.

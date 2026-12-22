@@ -200,7 +200,7 @@ public sealed class SmallZoneTests
     public async Task Water_beside_a_zone_and_its_undo_are_not_held_up()
     {
         water.Wet = _ => true;
-        zones.List[0] = Box("Shrine", new(2.1, 5.5, 2.1), new(2.9, 6.5, 2.9)); // a corner of the box round the drain
+        zones.List[0] = Box("Shrine", new(1.1, 5.5, 1.1), new(1.9, 6.5, 1.9)); // a corner of the box round the drain
         var drained = await Typed(Ada, RequestFlags.None, "drain", "12");
         Assert.True(drained.Ok, drained.Text);
         Recorded("Drain");
@@ -211,7 +211,7 @@ public sealed class SmallZoneTests
         for (int z = 0; z < 32; z++)
         for (int y = 8; y < 16; y++)
             if (!(x is 18 or 19 && z is 16 or 17 && y >= 13)) world.Cells[new(x, y, z)] = Voxel.Of(5, 255);
-        zones.List[0] = Box("Shrine", new(5.6, 6.6, 5.6), new(6.4, 7.4, 6.4)); // in the solid ground beside it
+        zones.List[0] = Box("Shrine", new(3.6, 6.6, 3.6), new(4.4, 7.4, 4.4)); // in the solid ground, in a corner of the box
         water.Calls.Clear();
         var filled = await Typed(Ada, RequestFlags.None, "fill", "water", "6");
         Assert.True(filled.Ok, filled.Text);
@@ -256,12 +256,17 @@ public sealed class SmallZoneTests
         Assert.True(built.Ok, built.Text);
     }
 
+    // There the cell beside the water may not touch the zone either, so Kiln would stop at the row 14 too, with a part poured.
     [Fact]
-    public async Task On_an_older_kiln_water_is_checked_as_before()
+    public async Task On_an_older_kiln_water_keeps_one_more_row_away()
     {
-        Select(Ada, new CuboidSelection(new CellBox(13, 11, 11, 3, 2, 2)));
-        Stopped(await Typed(Ada, RequestFlags.None, "set", "water"));
-        Select(Ada, new CuboidSelection(new CellBox(14, 11, 11, 3, 2, 2)));
+        foreach (int x in new[] { 13, 14 })
+        {
+            Select(Ada, new CuboidSelection(new CellBox(x, 11, 11, 3, 2, 2)));
+            Stopped(await Typed(Ada, RequestFlags.None, "set", "water"));
+        }
+        Assert.Empty(water.Calls);
+        Select(Ada, new CuboidSelection(new CellBox(15, 11, 11, 3, 2, 2)));
         Assert.True((await Typed(Ada, RequestFlags.None, "set", "water")).Ok);
     }
 

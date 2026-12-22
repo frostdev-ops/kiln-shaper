@@ -38,9 +38,9 @@ internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
         return NameOf(ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p), kiln.ZoneTouch), language);
     }
 
-    // Kiln asks the zones about the cell on each of the four sides of a column of water too, to pour it and to undo either. Right
-    // beside a zone that cell is in it; where touching a zone is refused anyway, this stays as it was.
-    public int WaterSides => kiln.ZoneTouch > 0 ? 1 : 0;
+    // Kiln asks the zones about the cell on each of the four sides of a column of water too, to pour it and to undo either, and
+    // that cell may touch a zone no more than a block may.
+    public int WaterSides => 1;
 
     public string? ZoneDenyingPlacing(EntityId player, WorldPosition at, string? language) =>
         kiln.Available ? NameOf(kiln.PlacingDeniedAt(player, at), language) : null;

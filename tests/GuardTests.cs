@@ -335,6 +335,23 @@ public sealed class GuardTests
         Assert.Equal(new CellBox(-1, 0, -1, 11, 9, 11), wet.Within(new CellBox(-4, -4, -4, 20, 20, 20)));
     }
 
+    [Theory]
+    [InlineData(0, 2)]    // the cell beside the water may not even touch the zone
+    [InlineData(0.01, 1)]
+    public void Water_keeps_away_from_a_zone_as_far_as_kiln_asks(double touch, int cells)
+    {
+        kiln.ZoneTouch = touch;
+        kiln.ZoneList.Add(new() { Name = "House", Shape = ZoneShape.Box, Min = new(5, 5, 5), Max = new(10, 10, 10), Deny = GameplayActions.Build });
+        for (int away = 0; away <= 3; away++)
+        {
+            string? expected = away < cells ? "The zone \"House\"" : null;
+            var column = new CellBox(20 + away, 12, 14, 1, 4, 1);
+            Assert.Equal(expected, Zone(FootprintReach.Beside(column, Guard.WaterSides)));
+            var reach = FootprintReach.For(new OperationFootprint(column, 0) { Scope = new FootprintScope(new CuboidSelection(column), 1) }, long.MaxValue, sides: Guard.WaterSides);
+            Assert.Equal(expected, Zone(FootprintReach.Beside(column, Guard.WaterSides), reach));
+        }
+    }
+
     [Fact]
     public void A_gap_between_round_plots_is_found_as_kiln_finds_it()
     {
