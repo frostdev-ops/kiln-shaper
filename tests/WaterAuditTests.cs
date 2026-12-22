@@ -173,23 +173,25 @@ public sealed class WaterAuditTests
     }
 
     [Theory]
-    [InlineData(3, 12)] // 3 x 3 x 12 deep: looked at down to 4, 8 and then 12 levels
-    [InlineData(2, 2)]
-    public async Task Fill_water_under_a_size_limit_fills_the_same_hole_and_reads_little(int width, int depth)
+    [InlineData(6, 12, 3, 12, 1300)] // the whole box is within four times the limit: one look
+    [InlineData(2, 40, 2, 12, 250)] // looked at down to 4, 8 and then 16 levels
+    [InlineData(6, 12, 3, 5, 540)] // down to 4 and then 6 levels, all the limit still allows
+    public async Task Fill_water_under_a_size_limit_fills_the_same_hole_and_reads_little(int radius, int depth, int width, int deep, int limit)
     {
-        Pit(width, depth);
-        Assert.True((await Run("water.fill", "radius=6", "depth=12", "pos=0,0,0")).Ok);
+        string[] fill = [$"radius={radius}", $"depth={depth}", "pos=0,0,0"];
+        Pit(width, deep);
+        Assert.True((await Run("water.fill", fill)).Ok);
         var whole = water.Calls.Select(c => c.Box).ToArray();
         water.Calls.Clear();
         world.DirectReads.Clear();
-        settings.Admin.MaxSelectionCells = 1300;
-        var r = await Run("water.fill", "radius=6", "depth=12", "pos=0,0,0");
+        settings.Admin.MaxSelectionCells = limit;
+        var r = await Run("water.fill", fill);
         Assert.True(r.Ok, r.Text);
         Assert.Equal(whole, water.Calls.Select(c => c.Box));
-        Assert.Equal(width * width * depth, whole.Sum(b => b.Count));
-        Assert.InRange(CellsRead, 1, 4 * 1300);
-        settings.Admin.MaxSelectionCells = width * width * depth - 1;
-        Assert.Equal(RefusalCode.TooLarge, (await Run("water.fill", "radius=2", "depth=12", "pos=0,0,0")).Code);
+        Assert.Equal(width * width * deep, whole.Sum(b => b.Count));
+        Assert.InRange(CellsRead, 1, 4 * limit);
+        settings.Admin.MaxSelectionCells = width * width * deep - 1;
+        Assert.Equal(RefusalCode.TooLarge, (await Run("water.fill", fill)).Code);
     }
 
     [Theory]

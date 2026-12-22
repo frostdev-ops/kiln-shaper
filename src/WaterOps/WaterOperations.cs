@@ -581,44 +581,43 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.past_edge"));
             return null;
         }
-        if (SafeCells.Count(box) > MostRead(ctx, 0))
-        {
-            // With a size limit the search starts shallow and goes deeper only where the hole does (Search).
-            var shallow = FloodFill.Bounds(start.ToCore(), radius, Math.Min(depth, FirstDepth)).ToKiln();
-            if (ctx.Grant.MaxCells <= 0 || SafeCells.Count(shallow) > MostRead(ctx, 0))
-            {
-                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far"));
-                return null;
-            }
-        }
-        return new Target(box, 0, start) { Radius = radius, Depth = depth };
+        var target = new Target(box, 0, start) { Radius = radius, Depth = depth };
+        if (NextLook(ctx, target, 0, 0) > 0) return target;
+        refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far"));
+        return null;
     }
 
-    // How deep the search looks first under a size limit.
+    // How deep the first look goes when a size limit doesn't allow the whole box.
     private const int FirstDepth = 4;
 
-    // How many more cells the search may read: what one array holds, and for a group with a size limit SizeHeadroom times
-    // that limit in all, the rule curves and round shapes follow.
-    private static long MostRead(OperationContext ctx, long read) => ctx.Grant.MaxCells is > 0 and var max
-        ? Math.Min(Array.MaxLength, (max > long.MaxValue / Selections.SelectionLimits.SizeHeadroom ? long.MaxValue : max * Selections.SelectionLimits.SizeHeadroom) - read)
-        : Array.MaxLength;
+    // The depth of the look after one down to depth (0: none yet), with read cells looked at so far; 0 when no deeper one is
+    // allowed. A group's size limit also limits what is read, SizeHeadroom times that limit in all, the rule //fill, curves
+    // and round shapes follow. A box within that is read at once; a bigger one from the top down, each time twice as deep,
+    // until the hole ends. Without a limit it is all one look, which one array must hold.
+    private static int NextLook(OperationContext ctx, Target target, int depth, long read)
+    {
+        long whole = SafeCells.Count(target.Box), max = ctx.Grant.MaxCells;
+        if (max <= 0) return depth == 0 && whole <= Array.MaxLength ? target.Depth : 0;
+        long most = Math.Min(Array.MaxLength,
+            (max > long.MaxValue / Selections.SelectionLimits.SizeHeadroom ? long.MaxValue : max * Selections.SelectionLimits.SizeHeadroom) - read);
+        if (depth == 0 && whole <= most) return target.Depth;
+        long fits = most / ((long)target.Box.SizeX * target.Box.SizeZ) - 1; // a look down to a depth has the start's level too
+        long next = Math.Min(Math.Min(target.Depth, depth == 0 ? FirstDepth : 2L * depth), fits);
+        return next > depth ? (int)next : 0;
+    }
 
     /// <inheritdoc/>
     protected override async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
     {
-        // A group's size limit also limits what is read: a hole is looked at from the top, twice as deep each time, until it
-        // ends or holds more than the player may change.
-        bool limited = ctx.Grant.MaxCells > 0;
         long read = 0;
-        for (int depth = limited ? Math.Min(target.Depth, FirstDepth) : target.Depth; ; depth = (int)Math.Min(target.Depth, 2L * depth))
+        for (int depth = NextLook(ctx, target, 0, 0); depth > 0; depth = NextLook(ctx, target, depth, read))
         {
             var box = FloodFill.Bounds(target.Start!.Value.ToCore(), target.Radius, depth).ToKiln();
-            if (SafeCells.Count(box) > MostRead(ctx, read))
-                return (null, OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far")));
             read += box.Count;
             var (work, refusal, deeper) = await Search(ctx, target, box, depth);
             if (!deeper) return (work, refusal);
         }
+        return (null, OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far")));
     }
 
     // One look at the hole down to a depth; Deeper when it goes on below that and was asked to.
