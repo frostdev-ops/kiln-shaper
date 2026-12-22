@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 
 namespace KilnShaper.Server;
@@ -24,6 +25,23 @@ public static class ShaperKilnVersion
         string rest = version[(i + dev.Length)..];
         int end = rest.IndexOfAny(['-', '+']);
         return end < 0 ? rest : rest[..end];
+    }
+
+    /// <summary>Whether <paramref name="running"/> is <c>0.2.0-dev.<paramref name="wave"/>.<paramref name="patch"/></c> or
+    /// newer, a finished 0.2.0 and 1.0.0 included. False for a version this can't place (a local build), so what only a newer
+    /// Kiln does is never counted on by mistake.</summary>
+    public static bool IsAtLeast(string? running, int wave, int patch)
+    {
+        string version = (running ?? "").Trim().Split('+')[0];
+        int dash = version.IndexOf('-');
+        if (!System.Version.TryParse(dash < 0 ? version : version[..dash], out var release)) return false;
+        int newer = release.CompareTo(new Version(0, 2, 0));
+        if (newer != 0) return newer > 0;
+        if (dash < 0) return true;
+        return version[(dash + 1)..].Split('.') is ["dev", var w, var p, ..]
+            && int.TryParse(w, NumberStyles.None, CultureInfo.InvariantCulture, out int isWave)
+            && int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out int isPatch)
+            && (isWave, isPatch).CompareTo((wave, patch)) >= 0;
     }
 
     /// <summary>"Kiln 32.17 or newer" (or "a newer Kiln" when the version is unknown).</summary>
