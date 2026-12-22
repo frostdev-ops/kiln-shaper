@@ -243,33 +243,13 @@
         "building": "The preview is still building.",
         "no_preview": "Click in the world or mark an area."
       },
-      // the footer line while the pointer is on a control: what clicking it does
+      // the line under the card's title while the pointer is on a control: what clicking it does
       "hint": {
-        // {0} a tile's name, {1} what it does (panel.feel.about.*) or why it can't be used
-        "variant": "{0}: {1}",
-        // {0} a tile's name
-        "use": "Use {0}",
         // {0} a material
         "recent": "Use {0} again",
         "pick_material": "Opens the material picker.",
         "pick_from": "Pick what to change: opens the picker.",
         "undo": "Preview undoing your last change."
-      },
-      // what each Fill & replace tile does, for its hover line
-      "about": {
-        "set": "fills the whole area",
-        "replace": "changes one material into another",
-        "walls": "fills only the sides of the area",
-        "floor": "fills only the bottom layer",
-        "ceiling": "fills only the top layer",
-        "outline": "fills only the edges of the area",
-        "hollow": "empties the inside and keeps a shell",
-        "overlay": "lays a layer on top of the ground",
-        "tapestry": "repaints the surface, keeps its shape",
-        "excavate": "empties the whole area",
-        "clearcube": "clears a cube where you aim",
-        "drain": "takes the water out of the area",
-        "path": "digs a path along the curve"
       }
     },
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
@@ -280,7 +260,66 @@
       "world": "{0} · Back to the world",
       // the last tile when a job has more tiles than fit
       "fewer": "Fewer",
-      "more": "More"
+      "more": "More",
+      // the line under the card's title: what the tool does, in one short sentence (shapes also fill a marked area, so they
+      // don't say where)
+      "about": {
+        "fill": {
+          "set": "Fills the whole area with one material.",
+          "replace": "Changes one material in the area into another.",
+          "walls": "Fills only the sides of the area.",
+          "floor": "Fills only the bottom layer of the area.",
+          "excavate": "Empties the whole area.",
+          "clearcube": "Clears a cube where you aim.",
+          "drain": "Takes the water out of the area.",
+          "ceiling": "Fills only the top layer of the area.",
+          "outline": "Fills only the edges of the area.",
+          "hollow": "Empties the inside and keeps a shell.",
+          "overlay": "Lays a layer on top of the ground.",
+          "path": "Paints a path along a curve. The ground keeps its shape.",
+          "tapestry": "Paints the surface. The shape stays the same."
+        },
+        "shapes": {
+          "sphere": "Makes a solid ball.",
+          "hollowsphere": "Makes a ball with nothing inside.",
+          "ellipsoid": "Makes a ball you can make taller or flatter.",
+          "cyl": "Makes a round column.",
+          "cone": "Makes a round shape with a pointed top.",
+          "pyramid": "Makes four sloped sides that meet in a point.",
+          "wedge": "Makes a ramp.",
+          "arch": "Makes an arch you can walk through.",
+          "line": "Makes a thick line.",
+          "masonry": {
+            "BoxSolid": "Makes a solid box.",
+            "BoxWalls": "Makes four walls without a floor or a roof.",
+            "BoxFloor": "Makes a flat square floor.",
+            "RoundSolid": "Makes a solid round block.",
+            "RoundWalls": "Makes a round wall without a floor or a roof.",
+            "RoundFloor": "Makes a flat round floor."
+          }
+        },
+        "ground": {
+          "add": "Raises the ground where you aim.",
+          "dig": "Digs into the ground where you aim.",
+          "smooth": "Smooths rough ground where you aim.",
+          "flatten": "Levels the ground where you aim.",
+          "paint": "Paints the ground. Its shape stays the same.",
+          "replace": "Changes one ground material into another.",
+          "area": {
+            "smooth": "Smooths the ground in the whole area.",
+            "flatten": "Levels the ground in the whole area.",
+            "raise": "Raises the ground in the whole area.",
+            "lower": "Lowers the ground in the whole area."
+          }
+        },
+        "copy": {
+          "copy": "Keeps a copy of the area. The world stays as it is.",
+          "cut": "Takes the area out and keeps a copy of it.",
+          "paste": "Puts your copy where you aim.",
+          "stack": "Repeats the area in a row.",
+          "move": "Moves the area to a new place."
+        }
+      }
     },
     "context": {
       // {0} {1} {2} the marked area's size in cells, {3} panel.context.metres or nothing
@@ -329,7 +368,6 @@
       "world": "Back to world · {0}",
       "apply_short": "Apply · {0}",
       "apply": "Make change · {0}",
-      "back_short": "Back · {0}",
       "undo": "Undo",
       "esc": {
         // the footer's Esc button: what the next Esc does (Esc is the key cap)
@@ -341,6 +379,14 @@
         "put_tool_away": "{0} · Put tool away",
         "drop_preview": "{0} · Drop preview",
         "close": "{0} · Close"
+      },
+      "esc_short": {
+        // the same steps where the long words don't fit the footer's one row
+        "groups": "Groups · {0}",
+        "fewer": "Fewer · {0}",
+        "put_away": "Put away · {0}",
+        "drop": "Drop · {0}",
+        "close": "Close · {0}"
       }
     },
     "direction": {

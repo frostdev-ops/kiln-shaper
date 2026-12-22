@@ -117,7 +117,7 @@ public sealed class SidePanelPicturesTests : IDisposable
         if (s.Card >= 0)
         {
             var (cw, ch, flyout) = SidePanelLayout.Cards[s.Card];
-            var c = PanelChromeLayout.Options(w, h, l.Input.CardScale, cw, ch, flyout);
+            var c = PanelChromeLayout.Options(w, h, l.Input.CardScale, cw, ch, flyout, l.Dock);
             Box(svg, c.Card.X, c.Card.Y, c.Card.Width, c.Card.Height, "#1b202d", .93f, Edge, 0);
             Label(svg, $"{CardNames[s.Card]} card (stand-in, its first place)", c.Card.X + 18 * l.Input.CardScale, c.Card.Y + 32 * l.Input.CardScale, 18 * l.Input.CardScale, Gold);
             if (flyout) Ghost(svg, c.Flyout, "material picker", 14 * hu);

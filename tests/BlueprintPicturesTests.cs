@@ -47,7 +47,7 @@ public sealed class BlueprintPicturesTests
         float header = (compact ? 36 : 52) * u, navigation = (compact ? 34 : 68) * u;
         float bodyTop = y + header + navigation;
         var rooms = PanelLayout.BodyAndFooter(card.Height - 40 * u - header - navigation,
-            CardFooterLayout.Build(CardFooterTests.Input(900 - 40, u, 1, compact, null), new CardFooterTests.Font(u, 1)).Height, 8 * u, u);
+            CardFooterLayout.Build(CardFooterTests.Input(900 - 40, u, 1, null), new CardFooterTests.Font()).Height, 8 * u, u);
         // the body as the player sees it: Kiln's padding inside its frame, and scrolled down to the lists where they need it
         var body = new ShaperRect(x, bodyTop, available, rooms.Body);
         var room = BlueprintCardLayout.Inside(body, u);
@@ -131,7 +131,7 @@ public sealed class BlueprintPicturesTests
         Text(layout.Status.X, layout.Status.Y, "Blueprint ready. Save a server copy to your PC to keep one.", 13 * u, "#b3bec8");
         svg.Append("</g>");
         float footer = bodyTop + rooms.Body + 8 * u;
-        Text(x, footer + 4 * u, compact ? "Apply · Enter       Back · Esc       Undo" : "Make change · Enter       Esc · Close card       Undo", 14 * u);
+        Text(x, footer + 4 * u, "Make change · Enter       Esc · Close       Undo", 14 * u);
         Text(24, height - 24, "Offline layout render, not a game screenshot. Native fonts and widget padding are approximated.", 11, "#a5b6c5");
         svg.Append("</svg>"); return svg.ToString();
     }

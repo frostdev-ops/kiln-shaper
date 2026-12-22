@@ -5,9 +5,8 @@ using KilnShaper.Site;
 namespace KilnShaper.Panel;
 
 /// <summary>card-footer (owner 12-21): the card's footer fits its words. Its layout (<see cref="CardFooterLayout"/>) is made
-/// before the body is drawn, from the buttons' labels, the message, the last hover hint, the card's width, the UI scale, the
-/// text size and the language, and only when one of them changes: a steady footer measures and allocates nothing. The
-/// region never scrolls.</summary>
+/// before the body is drawn, from the buttons' labels, the message, the card's width, the UI scale, the text size and the
+/// language, and only when one of them changes: a steady footer measures and allocates nothing. The region never scrolls.</summary>
 public sealed partial class ShaperPanel
 {
     private CardFooterLayout? footerLayout;
@@ -47,46 +46,32 @@ public sealed partial class ShaperPanel
     internal static string PickerTileTip(MaterialChoice? choice, bool water, bool air, (string Water, string Air) names) =>
         air ? names.Air : water ? names.Water : choice?.Name ?? "";
 
-    /// <summary>The progress meter's height in UI units: Kiln's meter is measured the first time it is drawn (its label's line
-    /// and padding); until then a button's height, or its line plus a frame's padding when that is taller (140 %).</summary>
-    private float meterUnits = 49;
-    private bool meterMeasured;
-
-    /// <summary>footer-review: the guess for the meter before it is first drawn: its words' line plus a frame's padding, at
-    /// least a button's height (Kiln's meter is a frame around one line of the current font).</summary>
-    internal const float MeterPadUnits = 24;
-
     /// <summary>What the footer's labels depend on (they are read again only when this changes).</summary>
-    private readonly record struct FooterLabels(bool Active, bool ToWorld, bool Compact, PanelBack Esc, SitePreviewState? Site, int Words);
+    private readonly record struct FooterLabels(bool Active, bool ToWorld, PanelBack Esc, SitePreviewState? Site, int Words);
 
     /// <summary>The footer's layout this frame, for a card <paramref name="width"/> pixels wide: the last one while nothing it
     /// depends on changed.</summary>
-    internal CardFooterLayout FooterLayout(float width, float scale, float fontSize, float textScale, bool compact, IFooterMeasure measure,
-        float kilnTextScale = 1, float room = 0)
+    /// <param name="room">The most the footer can get in pixels (0: any height).</param>
+    /// <param name="tokens">Kiln's look revision (its theme and Text size).</param>
+    internal CardFooterLayout FooterLayout(float width, float scale, float textScale, IFooterMeasure measure, float room = 0, uint tokens = 0)
     {
         lock (gate)
         {
             ReadFooterWords(Clock());
             bool active = Job.Active, toWorld = !HasPreview && armedTool is not null;
-            var labels = new FooterLabels(active, toWorld, compact, active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, footerWords);
+            var labels = new FooterLabels(active, toWorld, active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, footerWords);
             if (!footerLabelsRead || labels != footerLabelsFor)
             {
                 footerLabelsFor = labels;
                 footerLabelsRead = true;
                 ReadFooterLabels(labels);
             }
-            var input = new FooterInput(width, scale, compact, active, footerApply, footerApplyShort,
-                active ? null : footerEsc, active ? null : footerEscShort, active ? null : footerUndo, Message, active ? null : hoverHint,
-                CardFooterLayout.TextSizeFor(compact, scale, textScale), fontSize, active ? MeterPixels(scale, fontSize) : 0, footerWords,
-                kilnTextScale, measure.ButtonHeight(false), room, textScale);
+            var input = new FooterInput(width, scale, active, footerApply, footerApplyShort, active ? null : footerEsc, active ? null : footerEscShort,
+                active ? null : footerUndo, Message, footerWords, textScale, room, tokens);
             if (footerLayout is null || footerLayout.Input != input) footerLayout = CardFooterLayout.Build(input, measure);
             return footerLayout;
         }
     }
-
-    /// <summary>The meter's height in pixels: as measured, or until then the guess (never shorter than the meter).</summary>
-    private float MeterPixels(float scale, float fontSize) =>
-        meterMeasured ? meterUnits * scale : Math.Max(meterUnits * scale, fontSize + MeterPadUnits * scale);
 
     /// <summary>A language or key change: the labels are read again (one text read a second, never per frame).</summary>
     private void ReadFooterWords(long now)
@@ -109,62 +94,64 @@ public sealed partial class ShaperPanel
         }
         if (l.ToWorld)
         {
-            footerApply = (l.Compact ? ShaperLocale.Get("panel.footer.world_short", ShaperLocale.Key("settings")) : ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings"))) + "##footer.world";
+            footerApply = ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings")) + "##footer.world";
             footerApplyShort = ShaperLocale.Get("panel.footer.world_short", ShaperLocale.Key("settings")) + "##footer.world";
         }
         else
         {
-            footerApply = SiteFooterApplyLabel(l.Compact) + "##footer.apply";
+            footerApply = SiteFooterApplyLabel(false) + "##footer.apply";
             footerApplyShort = SiteFooterApplyLabel(true) + "##footer.apply";
         }
-        footerEsc = (l.Compact ? ShaperLocale.Get("panel.footer.back_short", ShaperLocale.Key("back")) : PanelEscape.Label(l.Esc)) + "##footer.esc";
-        footerEscShort = ShaperLocale.Get("panel.footer.back_short", ShaperLocale.Key("back")) + "##footer.esc";
+        footerEsc = PanelEscape.Label(l.Esc) + "##footer.esc";
+        footerEscShort = PanelEscape.ShortLabel(l.Esc) + "##footer.esc";
         footerUndo = ShaperLocale.Get("panel.footer.undo") + "##footer.undo";
     }
 
-    /// <summary>Draws the footer region at the cursor: <paramref name="height"/> pixels tall (what the body left it), with the
-    /// layout's padding and spacing, no scrollbar and no wheel scrolling.</summary>
-    private void DrawFooterRegion(UiDraw ui, UiKit k, CardFooterLayout foot, float width, float height, long now)
+    /// <summary>Draws the footer region at the cursor: <paramref name="height"/> pixels tall (what the body left it), no scrollbar
+    /// and no wheel scrolling. <paramref name="grows"/>: the card takes the height the footer asks on its next frame, so this
+    /// one doesn't scroll for it.</summary>
+    private void DrawFooterRegion(UiDraw ui, UiKit k, CardFooterLayout foot, float width, float height, long now, bool grows = false)
     {
-        using (ui.PushVar(UiStyleVar.WindowPadding, k.U(CardFooterLayout.PadXUnits), k.U(CardFooterLayout.PadYUnits)))
-        using (ui.PushVar(UiStyleVar.ItemSpacing, k.U(CardFooterLayout.SpacingXUnits), k.U(CardFooterLayout.SpacingYUnits)))
+        // footer-review: a footer that can't get all it asks (a tiny or player-shrunk card, a very long refusal) scrolls as a
+        // last resort instead of cutting its words
+        bool squeezed = !grows && !foot.FitsIn(height);
+        bool begun = PanelLayout.BeginCardRegion(ui, k, "##shaper.card.footer", width, height, CardFooterLayout.PadUnits, 0, PanelLayout.FixedWindow(squeezed));
+        if (begun)
         {
-            // footer-review: the body keeps its floor, so a footer that can't get all it asks (a tiny or player-shrunk card, a very
-            // long refusal) scrolls as a last resort instead of cutting its words
-            bool squeezed = !foot.FitsIn(height);
-            bool begun = PanelLayout.BeginFixed(ui, "##shaper.card.footer", width, height, scroll: squeezed);
-            if (begun)
-            {
-                DrawFooter(ui, k, foot, now, squeezed);
-                Veil(ui, kit, cardOpening.Progress(now, Client.ShaperUiMotion.OpenMs), fromLeft: true);
-            }
-            PanelLayout.EndFixed(ui, begun);
+            DrawFooter(ui, k, foot, now, squeezed);
+            Veil(ui, kit, cardOpening.Progress(now, Client.ShaperUiMotion.OpenMs), fromLeft: true);
         }
+        ui.EndChild();
     }
 
-    /// <summary>Make change, the Esc button (it says what Esc does next and does it) and Undo, in rows laid out before
-    /// (<see cref="CardFooterLayout"/>), then the message or the hover hint; a job's Cancel, progress and message while one
-    /// runs.</summary>
+    /// <summary>The rule and the status line, then one row: Make change, the Esc button (it says what Esc does next and does it)
+    /// and Undo; a job's Cancel and progress while one runs. Everything sits where <see cref="CardFooterLayout"/> put it.</summary>
     private void DrawFooter(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed = false)
     {
+        var c = ui.Cursor;
+        float x = c.ScreenX, top = c.ScreenY;
+        k.Rect(x, top, x + c.AvailWidth, top + Math.Max(1, k.U(1)), k.TokenColor(UiToken.Edge));
+        PanelLayout.MoveTo(k, x, top + foot.LineTop);
+        DrawFooterLine(ui, k, foot, now, squeezed);
+        // a squeezed line may be taller than laid out: the buttons go under it
+        float buttonsTop = squeezed ? Math.Max(top + foot.ButtonsTop, ui.LastItem.MaxY + k.U(CardFooterLayout.GapUnits)) : top + foot.ButtonsTop;
+        PanelLayout.MoveTo(k, x, buttonsTop);
         var buttons = foot.Buttons;
         if (Job.Active)
         {
             if (buttons.Length > 0) buttons[0] = buttons[0] with { Disabled = !Job.CanCancel };
-            if (PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks) == 0) CancelJob();
-            ui.NextItemWidth(-1);                                            // the meter and its words stay inside the footer
-            ui.Meter("##shaper.progress", Job.Fraction, ShaperLocale.Get("panel.footer.progress", Job.Text, Job.Fraction.ToString("P0", CultureInfo.CurrentCulture)));
-            var meter = ui.LastItem;
-            float units = (meter.MaxY - meter.MinY) / Math.Max(.01f, k.Scale);
-            if (float.IsFinite(units) && units > 1 && (!meterMeasured || Math.Abs(units - meterUnits) > .25f)) { meterUnits = units; meterMeasured = true; }
-            DrawFooterLine(ui, k, foot, now, null, squeezed);
+            int hit;
+            using (ui.TokenOverride(FooterButtons(k, foot))) hit = PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks);
+            DrawFooterMeter(ui, k, foot, x + k.U(foot.Meter.X), buttonsTop);
+            if (hit == 0) CancelJob();
             return;
         }
         bool toWorld = !HasPreview && armedTool is not null;
         bool applyDisabled = !toWorld && (State.Phase != PreviewPhase.Ready || SiteApplyBlocked);
         if (buttons.Length > 0) buttons[0] = buttons[0] with { Disabled = applyDisabled };
         Array.Clear(footerButtons);
-        int clicked = PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks, footerButtons);
+        int clicked;
+        using (ui.TokenOverride(FooterButtons(k, foot))) clicked = PanelButtonRow.Draw(ui, k, buttons, foot.Fitted, foot.Breaks, footerButtons);
         FeelPrimary(ui, k, toWorld, applyDisabled);
         switch (clicked)
         {
@@ -172,26 +159,63 @@ public sealed partial class ShaperPanel
             case 1: Back(); break;
             case 2: Stage(new("undo", session.Temporary)); break;
         }
-        DrawFooterLine(ui, k, foot, now, CurrentHint(now), squeezed);
     }
 
-    /// <summary>The footer's line: the hover hint while a control is hovered, else the message, crossfading between them.
-    /// Drawn at the layout's wrap width and text size (as it was measured); its block is the layout's line height. Squeezed
-    /// (the region scrolls, so its scrollbar may take some width): wrapped inside what is left and measured as drawn.</summary>
-    private void DrawFooterLine(UiDraw ui, UiKit k, CardFooterLayout foot, long now, string? hint, bool squeezed = false)
+    // The footer's buttons are Kiln's own stone buttons at a height and text size of this card's: made again only when those
+    // or Kiln's look change.
+    private (UiTokenOverride Tokens, uint Revision, float Text, float Height, float Kiln)? footerTokens;
+    private UiTokenOverride FooterButtons(UiKit k, CardFooterLayout foot)
     {
-        string shown = hint ?? Message ?? "";
-        var c = ui.Cursor;
-        float x = c.ScreenX, y = c.ScreenY, size = foot.TextSize;
-        var (wrap, block) = squeezed ? foot.SqueezedLine(shown, c.AvailWidth, footerMeasure.For(ui, k)) : (foot.Wrap, foot.LineHeight);
-        var ink = foot.Input.Compact && hint is null ? k.TokenColor(UiToken.Sub) : k.TokenColor(UiToken.Ink);
-        foreach (var layer in footerText.Sample(shown, now))
+        var tokens = k.Tokens;
+        float kiln = Client.ShaperTextScale.KilnOf(k);
+        if (footerTokens is { } kept && kept.Revision == tokens.Revision && kept.Text == foot.ButtonText && kept.Height == foot.ButtonHeight && kept.Kiln == kiln)
+            return kept.Tokens;
+        var made = new UiTokenOverride()
+            .SetMetric(UiMetric.ButtonHeight, foot.ButtonHeight)
+            // Kiln multiplies a type's own size by its Text size
+            .SetType(GameTextStyle.UiButton, tokens.TypeOf(GameTextStyle.UiButton) with { Size = foot.ButtonText / kiln });
+        footerTokens = (made, tokens.Revision, foot.ButtonText, foot.ButtonHeight, kiln);
+        return made;
+    }
+
+    private (string Text, int Percent, float Width, float Size, string Shown)? meterWords;
+
+    /// <summary>A running job's meter beside Cancel, as tall as it: what it does and how far it is, or only how far where the words
+    /// don't fit.</summary>
+    private void DrawFooterMeter(UiDraw ui, UiKit k, CardFooterLayout foot, float x, float y)
+    {
+        float w = k.U(foot.Meter.Width), h = k.U(foot.ButtonHeight), size = foot.ButtonText, done = Math.Clamp(Job.Fraction, 0, 1);
+        k.Rect(x, y, x + w, y + h, k.TokenColor(UiToken.Hover));
+        k.Rect(x, y, x + w * done, y + h, FeelLook.Fade(Gold, .38f));
+        k.Rect(x, y, x + w, y + h, k.TokenColor(UiToken.Edge), Math.Max(1, k.U(1)));
+        int percent = (int)MathF.Round(done * 100);
+        if (meterWords is not { } kept || kept.Text != Job.Text || kept.Percent != percent || kept.Width != w || kept.Size != size)
         {
-            if (layer.Text.Length == 0) continue;
-            var color = layer.Text == hoverHint ? Cream : ink;
-            ui.DrawText(UiLayer.Window, x, y, layer.Text, FeelLook.Fade(color, layer.Alpha), size, wrap);
+            string share = done.ToString("P0", CultureInfo.CurrentCulture), whole = ShaperLocale.Get("panel.footer.progress", Job.Text, share);
+            bool fits = k.Measure(whole, GameTextStyle.UiControl, size).Width <= w - k.U(16);
+            meterWords = kept = (Job.Text, percent, w, size, fits ? whole : share);
         }
-        PanelLayout.ClaimAt(ui, k, x, y, wrap, block);
+        k.Text(x + w / 2, y + (h - k.LineHeight(GameTextStyle.UiControl, size)) / 2, kept.Shown, GameTextStyle.UiControl, size, null, TextAlign.Center);
+        PanelLayout.ClaimAt(ui, k, x, y, w, h);
+    }
+
+    /// <summary>The footer's line: the panel's message, crossfading as it changes. Drawn at the layout's wrap width and text size (as
+    /// it was measured); its block is the layout's line height. Squeezed (the region scrolls, so its scrollbar may take some
+    /// width): wrapped inside what is left and measured as drawn.</summary>
+    private void DrawFooterLine(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed)
+    {
+        string shown = Message ?? "";
+        var c = ui.Cursor;
+        var (wrap, block) = squeezed ? foot.SqueezedLine(shown, c.AvailWidth, footerMeasure.For(ui, k)) : (foot.Wrap, foot.LineHeight);
+        DrawFading(ui, footerText, shown, now, c.ScreenX, c.ScreenY, k.TokenColor(UiToken.Ink), foot.TextSize, wrap);
+        PanelLayout.ClaimAt(ui, k, c.ScreenX, c.ScreenY, wrap, block);
+    }
+
+    /// <summary>A line whose words crossfade when they change.</summary>
+    private static void DrawFading(UiDraw ui, Client.UiTextMotion motion, string shown, long now, float x, float y, Color ink, float size, float wrap)
+    {
+        foreach (var layer in motion.Sample(shown, now))
+            if (layer.Text.Length > 0) ui.DrawText(UiLayer.Window, x, y, layer.Text, FeelLook.Fade(ink, layer.Alpha), size, wrap);
     }
 
     /// <summary>The footer layout's measure: Kiln's kit and window this frame (set before each use; nothing is kept).</summary>
@@ -206,8 +230,11 @@ public sealed partial class ShaperPanel
             return this;
         }
 
-        public float ButtonUnits(string label, bool compact) => PanelLayout.ButtonUnits(k!, label, compact);
-        public float ButtonHeight(bool compact) => k!.ButtonHeight(compact);
+        public float ButtonText(string label, float size)
+        {
+            int id = label.IndexOf("##", StringComparison.Ordinal);
+            return k!.Measure(id >= 0 ? label[..id] : label, GameTextStyle.UiButton, size).Width / Math.Max(.01f, k.Scale);
+        }
         public float TextHeight(string text, float size, float wrap) => ui!.MeasureText(text, size, wrap).Height;
     }
 }

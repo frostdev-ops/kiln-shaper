@@ -130,8 +130,10 @@ public sealed class PanelFixTests
         {
             Assert.True(p.OpenJob(j.Id), j.Id);
             var b = p.CardBounds();
-            // Cards are central now, not in the right-hand HUD/banner column.
-            Assert.True(b.X0 >= 0 && b.X1 <= 1440 && b.Y0 >= 164 && b.Y1 <= 900, $"{j.Id}: {b}");
+            // Cards open at the left, across from the side panel: clear of the crosshair (Settings, the widest, only just
+            // reaches it), under the mode badge (a wide one, which reaches it, under its toast) and over the key hints.
+            Assert.True(b.X0 >= 24 && b.X1 <= (j.Id == "settings" ? 964 : 960 - 24), $"{j.Id}: {b}");
+            Assert.True(b.Y0 >= (b.X1 > 660 ? 164 : 124) && b.Y1 <= 922, $"{j.Id}: {b}");
             Assert.True(b.X1 - b.X0 >= 488 && b.Y1 - b.Y0 >= 240);
         }
         var glance = ShaperPanel.GlanceBounds(1920, 1080);

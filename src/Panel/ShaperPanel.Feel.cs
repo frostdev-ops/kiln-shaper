@@ -5,14 +5,14 @@ using KilnShaper.Client;
 namespace KilnShaper.Panel;
 
 /// <summary>ui-feel: what makes the card and the picker clear and alive. The context strip's status chip (needs something,
-/// building, ready, placing, done, turned down), the footer's hover hint (what clicking the hovered control will do) and
-/// its crossfade with the message, the primary button's ready breath and its "why not yet", the card's and the picker's
+/// building, ready, placing, done, turned down), the hover hint under the title (what clicking the hovered control will do),
+/// the footer's message crossfading as it changes, the primary button's ready breath and its "why not yet", the card's and the picker's
 /// opening and a job or variant change (a veil that fades and wipes away, the title sliding in), and the way into Plan
 /// View. Visual only: every click is handled the frame it happens, never after an animation.</summary>
 public sealed partial class ShaperPanel
 {
     private readonly FeelOpening cardOpening = new(), flyoutOpening = new();
-    private readonly UiTextMotion footerText = new();
+    private readonly UiTextMotion footerText = new(), aboutWords = new();
     private readonly UiItem[] footerButtons = new UiItem[3];
     private ShaperJob? feelJob;
     private JobVariant? feelVariant;
@@ -22,7 +22,7 @@ public sealed partial class ShaperPanel
 
     // ---- the hover hint ----
 
-    /// <summary>The hovered control says what clicking it will do (the footer shows it in place of the message).</summary>
+    /// <summary>The hovered control says what clicking it will do (the line under the card's title shows it).</summary>
     private void Hint(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
@@ -30,23 +30,8 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>The hover hint, while a control is hovered (and a moment after, so moving between neighbours never
-    /// flickers back to the message); null otherwise.</summary>
+    /// flickers back to what the tool does); null otherwise.</summary>
     internal string? CurrentHint(long now) => hoverHint is not null && now - hoverHintAt <= FeelLook.HintHoldMs ? hoverHint : null;
-
-    /// <summary>What clicking a variant tile does: its name and what it changes (the Fill tiles say it in words), or why it
-    /// can't be used.</summary>
-    internal static string VariantHint(JobVariant v, string? why)
-    {
-        if (why is not null) return ShaperLocale.Get("panel.feel.hint.variant", v.Label, why);
-        // card-footer: an area tile's name is right under it; the hint says only its clicks, so it fits two lines
-        if (AreaTileShape(v) is { } shape) return Selections.AreaGuide.Short(shape);
-        return AboutOps.Contains(v.Op) && v.Group != "area"
-            ? ShaperLocale.Get("panel.feel.hint.variant", v.Label, ShaperLocale.Get("panel.feel.about." + v.Op)) // text-keys: panel.feel.about.*
-            : ShaperLocale.Get("panel.feel.hint.use", v.Label);
-    }
-
-    private static readonly HashSet<string> AboutOps =
-        ["set", "replace", "walls", "floor", "ceiling", "outline", "hollow", "overlay", "tapestry", "excavate", "clearcube", "drain", "path"];
 
     // ---- the status chip ----
 
@@ -151,7 +136,7 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>The primary button after it is drawn: a slow gold breath while the preview is ready to place (hovering it says
-    /// what Enter will do); while it can't be clicked, hovering it says why (a tip and the footer's hint).</summary>
+    /// what Enter will do); while it can't be clicked, hovering it says why (a tip and the line under the title).</summary>
     private void FeelPrimary(UiDraw ui, UiKit k, bool toWorld, bool disabled)
     {
         var it = footerButtons[0];

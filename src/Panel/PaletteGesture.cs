@@ -306,6 +306,17 @@ public static class PanelEscape
         _ => ShaperLocale.Get("panel.footer.esc.close", ShaperLocale.Key("back")),
     };
 
+    /// <summary>The same in few words, for a footer row that is too wide for them all.</summary>
+    public static string ShortLabel(PanelBack step) => step switch
+    {
+        PanelBack.CloseFlyout or PanelBack.ClosePalette or PanelBack.ClosePanel => ShaperLocale.Get("panel.footer.esc_short.close", ShaperLocale.Key("back")),
+        PanelBack.CloseGroup => ShaperLocale.Get("panel.footer.esc_short.groups", ShaperLocale.Key("back")),
+        PanelBack.CloseMore => ShaperLocale.Get("panel.footer.esc_short.fewer", ShaperLocale.Key("back")),
+        PanelBack.Disarm => ShaperLocale.Get("panel.footer.esc_short.put_away", ShaperLocale.Key("back")),
+        PanelBack.DropPreview => ShaperLocale.Get("panel.footer.esc_short.drop", ShaperLocale.Key("back")),
+        _ => ShaperLocale.Get("panel.footer.esc_short.close", ShaperLocale.Key("back")),
+    };
+
     /// <summary>The toast after Esc did <paramref name="step"/> (panel-fix); <paramref name="panelCloses"/>: closing the ring
     /// closed the panel too (no job behind it).</summary>
     public static string Done(PanelBack step, bool panelCloses = false) => step switch

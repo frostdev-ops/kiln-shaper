@@ -134,6 +134,15 @@ internal static class PanelLayout
     public static bool BeginFixed(UiDraw ui, string id, float width, float height, bool border = true, bool scroll = false, bool flat = false) =>
         ui.BeginChild(id, width, height, ChildFlags(border, flat), FixedWindow(scroll));
 
+    /// <summary>The card's body and footer: a child region without an outline, <paramref name="padX"/> and <paramref name="padY"/>
+    /// UI units inside it (room for what draws outside its control: a tile's lift, a glow, the focus ring). The padding is
+    /// this region's own; a child begun inside it keeps Kiln's. <c>EndChild</c> always follows, whatever this answered.</summary>
+    public static bool BeginCardRegion(UiDraw ui, UiKit k, string id, float width, float height, float padX, float padY, UiWindowFlags flags = UiWindowFlags.None)
+    {
+        using var pad = ui.PushVar(UiStyleVar.WindowPadding, k.U(padX), k.U(padY));
+        return ui.BeginChild(id, width, height, UiChildFlags.Padding, flags | UiWindowFlags.NoBackground);
+    }
+
     /// <summary>A child region's flags: its outline and padding, and (<paramref name="flat"/>) flat gamepad navigation.</summary>
     internal static UiChildFlags ChildFlags(bool border, bool flat) =>
         (border ? UiChildFlags.Border : UiChildFlags.None) | (flat ? UiChildFlags.NavFlattened : UiChildFlags.None);
@@ -189,11 +198,14 @@ internal static class PanelLayout
         BodyAndFooter(available, float.MaxValue, gap, scale, MessageBodyFloorUnits).Footer;
 
     /// <summary>The card's body and footer in pixels. The footer gets what it asks above the body's usual floor; one that needs
-    /// more (a long refusal) takes the body down to <see cref="MessageBodyFloorUnits"/>. No footer (Settings): only the gap.</summary>
-    internal static (float Body, float Footer) CardRooms(float available, CardFooterLayout? foot, float gap, float scale, bool compact)
+    /// more (a long refusal) takes the body down to <see cref="MessageBodyFloorUnits"/>. No footer (Settings): only the gap.
+    /// <paramref name="content"/>: the body's content in pixels where the card is as tall as it: a short body needs no more.</summary>
+    internal static (float Body, float Footer) CardRooms(float available, CardFooterLayout? foot, float gap, float scale, bool compact,
+        float content = float.PositiveInfinity)
     {
-        var rooms = BodyAndFooter(available, foot?.Height ?? gap, gap, scale, FloorUnits(compact));
-        return foot is null || foot.FitsIn(rooms.Footer) ? rooms : BodyAndFooter(available, foot.Height, gap, scale, MessageBodyFloorUnits);
+        float needs = content / Math.Max(.01f, scale);
+        var rooms = BodyAndFooter(available, foot?.Height ?? gap, gap, scale, Math.Min(needs, FloorUnits(compact)));
+        return foot is null || foot.FitsIn(rooms.Footer) ? rooms : BodyAndFooter(available, foot.Height, gap, scale, Math.Min(needs, MessageBodyFloorUnits));
     }
 
     /// <summary>Reserve a footer independently from the scrolling body, in screen pixels; the body keeps at least

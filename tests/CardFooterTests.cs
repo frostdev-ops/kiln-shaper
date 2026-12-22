@@ -9,8 +9,8 @@ using Xunit;
 namespace KilnShaper.Tests;
 
 /// <summary>card-footer (owner 12-21: "I hate that the bottom part of pages like [this] have a scroll. Trim the text and make
-/// them fit."): the card's footer is as tall as its content, measured before it is drawn; its words fit in two lines at
-/// 140 % in the narrowest card; Esc never names a fold the card doesn't draw; a message for another tool goes when the card
+/// them fit."): the card's footer is one line of words over one row of buttons, as tall as its content, measured before it is
+/// drawn; its words fit in two lines at 140 % in the narrowest card; Esc never names a fold the card doesn't draw; a message for another tool goes when the card
 /// switches; a steady footer allocates nothing.</summary>
 public sealed class CardFooterTests : IDisposable
 {
@@ -19,128 +19,116 @@ public sealed class CardFooterTests : IDisposable
 
     // ---------------------------------------------------------------- a stand-in for the game's font
 
-    /// <summary>Kiln's ImGui body text (UiBody: 24 units) and button text (UiControl: 21 units), both times the Text size.</summary>
-    private const float BodyUnits = 24, ControlUnits = 21;
-
-    /// <summary>The narrowest card: 488 units, less the card window's padding (24 a side, more than Kiln's real one).</summary>
+    /// <summary>The narrowest card: 488 units, less the card window's padding (24 a side, as the real pictures have it).</summary>
     internal const float NarrowCardUnits = 488 - 48;
 
     private static (float, float) M(string text, float size) => RingTextFont.Measure(text, size);
 
     /// <summary>Measures as the game would, at <see cref="RingTextFont"/>'s widths: whole words, ImGui's line height (the font's
-    /// size), a button's words plus Kiln's stone padding, Kiln's button heights (49 units, 40 compact).</summary>
-    internal sealed class Font(float scale, float textScale) : IFooterMeasure
+    /// size).</summary>
+    internal sealed class Font : IFooterMeasure
     {
         public int Texts;
-        public float FontPixels => BodyUnits * textScale * scale;
-        public float ButtonUnits(string label, bool compact)
+        public float ButtonText(string label, float size)
         {
+            Texts++;
             int id = label.IndexOf("##", StringComparison.Ordinal);
-            string shown = id >= 0 ? label[..id] : label;
-            return MathF.Ceiling(RingTextFont.Width(shown, ControlUnits * textScale) + (compact ? 44 : 50));
+            return RingTextFont.Width(id >= 0 ? label[..id] : label, size);
         }
-        public float ButtonHeight(bool compact) => (compact ? 40 : 49) * scale;
         public float TextHeight(string text, float size, float wrap)
         {
             Texts++;
-            float px = size > 0 ? size : FontPixels;
-            return Math.Max(1, SidePanelLayout.Wrap(text, px, wrap, M).Count) * px;
+            return Math.Max(1, Lines(text, size, wrap)) * size;
         }
-        public int Lines(string text, float size, float wrap) => SidePanelLayout.Wrap(text, size > 0 ? size : FontPixels, wrap, M).Count;
+        public static int Lines(string text, float size, float wrap) => SidePanelLayout.Wrap(text, size, wrap, M).Count;
     }
 
-    internal static FooterInput Input(float widthUnits, float scale, float textScale, bool compact, string? message, string? hint = null,
-        string apply = "Make change · Enter##footer.apply", string esc = "Esc · Fewer options##footer.esc", bool active = false, float room = 0) =>
-        new(widthUnits * scale, scale, compact, active, apply, "Apply · Enter##footer.apply", active ? null : esc, active ? null : "Back · Esc##footer.esc",
-            active ? null : "Undo##footer.undo", message, hint, CardFooterLayout.TextSizeFor(compact, scale, textScale), BodyUnits * textScale * scale,
-            active ? 36 * scale : 0, 1, Room: room, TextScale: textScale);
+    internal static FooterInput Input(float widthUnits, float scale, float textScale, string? message, string apply = "Make change · Enter##footer.apply",
+        string esc = "Esc · Fewer options##footer.esc", bool active = false, float room = 0) =>
+        new(widthUnits * scale, scale, active, apply, "Apply · Enter##footer.apply", active ? null : esc, active ? null : "Fewer · Esc##footer.esc",
+            active ? null : "Undo##footer.undo", message, 1, textScale, room);
 
-    /// <summary>Dear ImGui's own sums for the footer region (ItemSize): the padding, each button row as tall as its tallest
-    /// button with the item spacing under it, the line's block and its spacing, then the region's closing item. The region
-    /// needs this much to show everything without a scrollbar.</summary>
+    /// <summary>What the footer region's content takes: the rule, the line's block, the row of buttons and the room for their glow.
+    /// Dear ImGui puts no spacing after the last item, so the region shows it all without a scrollbar at this height.</summary>
     private static float ImGuiNeeds(CardFooterLayout l, IFooterMeasure font)
     {
-        float s = l.Input.Scale, spacing = CardFooterLayout.SpacingYUnits * s, pad = CardFooterLayout.PadYUnits * s;
-        float y = 0, row = 0;
-        for (int i = 0; i < l.Buttons.Length; i++)
-        {
-            if (i > 0 && l.Breaks[i]) { y += row + spacing; row = 0; }
-            row = Math.Max(row, font.ButtonHeight(l.Buttons[i].Compact));
-        }
-        y += row + spacing;                                                   // the cursor after the last row
-        if (l.Input.Active) y += l.Input.MeterHeight + spacing;              // the meter
-        float line = font.TextHeight("Ag", l.Input.TextSize, l.Wrap);
-        if (!string.IsNullOrWhiteSpace(l.Input.Message)) line = Math.Max(line, font.TextHeight(l.Input.Message, l.Input.TextSize, l.Wrap));
-        if (!l.Input.Active && !string.IsNullOrWhiteSpace(l.Input.Hint)) line = Math.Max(line, font.TextHeight(l.Input.Hint, l.Input.TextSize, l.Wrap));
-        y += line + spacing;                                                  // the line's block, then the closing item at the cursor
-        return pad + y + pad;
+        float line = font.TextHeight("Ag", l.TextSize, l.Wrap);
+        if (!string.IsNullOrWhiteSpace(l.Input.Message)) line = Math.Max(line, font.TextHeight(l.Input.Message, l.TextSize, l.Wrap));
+        return line + (CardFooterLayout.RuleUnits + CardFooterLayout.GapUnits + l.ButtonHeight + CardFooterLayout.PadUnits) * l.Input.Scale;
+    }
+
+    /// <summary>The row's buttons stand beside each other inside the region.</summary>
+    private static void OneRow(CardFooterLayout l, string what)
+    {
+        float room = l.Input.Width / l.Input.Scale - 2 * CardFooterLayout.PadUnits;
+        Assert.All(l.Breaks, b => Assert.False(b, what));
+        Assert.All(l.Buttons, b => Assert.False(b.Compact, what));        // every button in the same style, so the same height (UXB-29)
+        Assert.False(l.LabelCut, $"{what}: words cut");
+        Assert.True(l.Fitted.Sum() + CardFooterLayout.ButtonGapUnits * (l.Fitted.Length - 1) <= room + .01f, $"{what}: the row is wider than the card");
     }
 
     public static IEnumerable<object[]> Sizes()
     {
         foreach (float ts in new[] { .8f, 1f, 1.4f })
-            foreach (bool compact in new[] { false, true })
-                foreach (string lang in new[] { "en", "ko" })
-                    yield return [ts, compact, lang];
+            foreach (string lang in new[] { "en", "ko" })
+                yield return [ts, lang];
     }
 
     // ---------------------------------------------------------------- 1. the footer is as tall as its content
 
     [Theory, MemberData(nameof(Sizes))]
-    public void The_footer_is_exactly_as_tall_as_its_buttons_its_wrapped_message_and_its_padding(float textScale, bool compact, string lang)
+    public void The_footer_is_exactly_as_tall_as_its_wrapped_message_its_buttons_and_its_padding(float textScale, string lang)
     {
         string shortMessage = ShaperLocale.In(lang, "panel.messages.waiting");
         string longMessage = ShaperLocale.In(lang, "ops.kernel.nothing_to_change", lang == "ko" ? "경로 만들기" : "Make path") + " " + ShaperLocale.In(lang, "panel.messages.preview_too_big");
+        var font = new Font();
         foreach (float scale in new[] { .667f, 1f, 2f })
             foreach (float width in new[] { NarrowCardUnits, 900 - 48 })
                 foreach (string? message in new[] { null, shortMessage, longMessage })
                 {
-                    var font = new Font(scale, textScale);
-                    var l = CardFooterLayout.Build(Input(width, scale, textScale, compact, message), font);
+                    var l = CardFooterLayout.Build(Input(width, scale, textScale, message), font);
                     float needs = ImGuiNeeds(l, font);
-                    // never short (no scrollbar, nothing cut), and no taller than ImGui's sum plus the rounding slack
-                    Assert.True(l.Height >= needs, $"{lang} {textScale} {compact} {scale} {width}: {l.Height} < {needs} for '{message}'");
-                    Assert.True(l.Height <= needs + CardFooterLayout.Slack + 1, $"{l.Height} vs {needs}: the footer wastes room");
-                    Assert.Equal(needs - 2 * CardFooterLayout.PadYUnits * scale, l.ContentHeight, 2);
+                    string what = $"{lang} {textScale} {scale} {width} '{message}'";
+                    // never short (no scrollbar, nothing cut), and no taller than the sum plus the rounding slack
+                    Assert.True(l.Height >= needs, $"{what}: {l.Height} < {needs}");
+                    Assert.True(l.Height <= needs + CardFooterLayout.Slack + 2, $"{what}: {l.Height} vs {needs}: the footer wastes room");
+                    Assert.InRange(l.ContentHeight - needs, -.01f, 1.01f);
                     // the wrap the line is measured at is the width it is drawn at: the region's width less its padding
-                    Assert.Equal(width * scale - 2 * CardFooterLayout.PadXUnits * scale - 2 * scale, l.Wrap, 2);
+                    Assert.Equal(width * scale - 2 * CardFooterLayout.PadUnits * scale - 2 * scale, l.Wrap, 2);
+                    // the line starts under the rule and the buttons under the line
+                    Assert.True(l.LineTop > 0 && l.ButtonsTop >= l.LineTop + l.LineHeight, what);
+                    OneRow(l, what);
                 }
     }
 
     [Fact]
     public void A_longer_message_makes_the_footer_taller_at_once_not_a_frame_later()
     {
-        var font = new Font(1, 1.4f);
-        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, "Waiting for the server"), font);
-        var two = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, "Make path would change nothing here. Too big to preview."), font);
+        var font = new Font();
+        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, "Waiting for the server"), font);
+        var two = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, "Make path would change nothing here. Too big to preview."), font);
         Assert.Equal(1, one.Lines);
         Assert.True(two.Lines >= 2);
-        Assert.InRange(two.Height - one.Height - (two.Lines - 1) * font.FontPixels, -1, 1);
-        // the old footer took last frame's measured height plus 4 units, missing the region's padding and closing item:
-        // the first frame after a change was short (a scrollbar, a half-cut line)
-        float oldGuess = one.ButtonsHeight + CardFooterLayout.SpacingYUnits + one.LineHeight + 4;
-        Assert.True(oldGuess < ImGuiNeeds(one, font));
+        Assert.InRange(two.Height - one.Height - (two.Lines - 1) * one.TextSize, -1, 1);
+        // no message at all keeps one line's room, so the buttons stay where they are when one comes
+        Assert.Equal(one.ButtonsTop, CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, null), font).ButtonsTop);
     }
 
     [Fact]
-    public void The_last_hover_hint_keeps_its_room_so_the_footer_does_not_jump_while_it_fades()
+    public void A_running_job_shows_Cancel_and_its_meter_in_the_buttons_row()
     {
-        var font = new Font(1, 1.4f);
-        string hint = ShaperLocale.In("en", "panel.feel.hint.pick_from");
-        var message = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, "Ready"), font);
-        var hinted = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, "Ready", hint), font);
-        Assert.True(hinted.Height >= message.Height);
-        Assert.Equal(Math.Max(1, font.Lines(hint, 0, hinted.Wrap)), hinted.Lines);
-    }
-
-    [Fact]
-    public void A_running_job_reserves_Cancel_the_meter_and_the_message()
-    {
-        var font = new Font(1.5f, 1.4f);
-        var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1.5f, 1.4f, false, "Waiting for the server", apply: "Cancel##shaper.cancel", active: true), font);
-        Assert.Single(l.Buttons);
-        Assert.True(l.Height >= ImGuiNeeds(l, font));
-        Assert.True(l.Height <= ImGuiNeeds(l, font) + CardFooterLayout.Slack + 1);
+        var font = new Font();
+        foreach (float ts in new[] { 1f, 1.4f })
+        {
+            var idle = CardFooterLayout.Build(Input(NarrowCardUnits, 1.5f, ts, "Waiting for the server"), font);
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1.5f, ts, "Waiting for the server", apply: "Cancel##shaper.cancel", active: true), font);
+            Assert.Single(l.Buttons);
+            OneRow(l, $"{ts}");
+            Assert.True(l.Meter.X >= l.Fitted[0] + CardFooterLayout.ButtonGapUnits);
+            Assert.True(l.Meter.Width > 200);
+            Assert.True(l.Meter.X + l.Meter.Width <= NarrowCardUnits - 2 * CardFooterLayout.PadUnits);
+            Assert.InRange(l.Height, idle.Height, idle.Height + (ts > 1 ? 1.5f * CardFooterLayout.ButtonTextUnits : .01f)); // the card doesn't jump when a change starts
+        }
     }
 
     [Fact]
@@ -150,51 +138,79 @@ public sealed class CardFooterTests : IDisposable
         {
             var rooms = PanelLayout.BodyAndFooter(560 * scale, 400 * scale, 8 * scale, scale);
             Assert.True(rooms.Body >= PanelLayout.BodyFloorUnits * scale - .01f);
-            // a two-line message at 140 % on the shortest card (Area, History: 560 units, less its header and navigation)
-            // still gets the whole footer it asks for, and the body keeps its floor
+            // a two-line message at 140 % on a 560-unit card (less its header) still gets the whole footer it asks for, and the
+            // body keeps its floor
             foreach (float ts in new[] { 1f, 1.4f })
             {
-                var font = new Font(scale, ts);
-                var l = CardFooterLayout.Build(Input(NarrowCardUnits, scale, ts, false, "Make path would change nothing here."), font);
+                var l = CardFooterLayout.Build(Input(NarrowCardUnits, scale, ts, "Make path would change nothing here."), new Font());
                 var fit = PanelLayout.BodyAndFooter((560 - 40 - 120) * scale, l.Height, 8 * scale, scale);
                 Assert.Equal(l.Height, fit.Footer, 2);
                 Assert.True(fit.Body >= PanelLayout.BodyFloorUnits * scale, $"{scale} {ts}: body {fit.Body / scale} units");
-                Assert.True(l.Rows <= (ts > 1 ? 3 : 2), $"{scale} {ts}: {l.Rows} rows of buttons");
             }
         }
     }
 
     [Fact]
-    public void Make_change_takes_its_short_form_when_that_saves_a_row_and_Esc_keeps_its_words()
+    public void A_row_that_is_too_wide_takes_Esc_s_short_form_then_the_first_button_s_then_smaller_text()
     {
-        // a font whose Make change is just too wide to share a row with Esc and Undo, while Apply · Enter fits
-        var font = new Font(1, 1);
-        var wide = CardFooterLayout.Build(Input(900 - 48, 1, 1, false, null), font);
-        Assert.Equal(1, wide.Rows);
+        var font = new Font();
+        const string esc = "Esc · Fewer options##footer.esc", escShort = "Fewer · Esc##footer.esc";
+        var wide = CardFooterLayout.Build(Input(900 - 48, 1, 1, null), font);
         Assert.StartsWith("Make change", wide.Buttons[0].Label);
-        const string esc = "Esc · Fewer options##footer.esc";
-        foreach (float width in Enumerable.Range(300, 500).Select(w => (float)w))
+        Assert.Equal(esc, wide.Buttons[1].Label);
+        Assert.Equal(CardFooterLayout.ButtonTextUnits, wide.ButtonText);
+        int last = 0;
+        foreach (float width in Enumerable.Range(260, 500).Reverse().Select(w => (float)w))
         {
-            var big = new Font(1, 1.4f);
-            var l = CardFooterLayout.Build(Input(width, 1, 1.4f, false, null), big);
-            float line = width - 2 * CardFooterLayout.PadXUnits - 2;
-            // Esc says what it does next unless its words are wider than the whole line
-            Assert.True(l.Buttons[1].Label == esc || big.ButtonUnits(esc, false) > line, $"{width}: {l.Buttons[1].Label}");
-            if (l.Buttons[0].Label.StartsWith("Apply", StringComparison.Ordinal))
-            {
-                var full = CardFooterLayout.Build(Input(width, 1, 1.4f, false, null) with { ApplyShort = null }, big);
-                Assert.True(l.Rows < full.Rows || full.LabelCut, $"{width}: the short form saved nothing");
-            }
+            var l = CardFooterLayout.Build(Input(width, 1, 1.4f, null), font);
+            Assert.All(l.Breaks, b => Assert.False(b));                       // never a second row
+            Assert.True(l.Buttons[1].Label is esc or escShort);               // Esc always says what it does
+            bool shortEsc = l.Buttons[1].Label == escShort, shortApply = l.Buttons[0].Label.StartsWith("Apply", StringComparison.Ordinal), small = l.ButtonText < CardFooterLayout.ButtonTextUnits * 1.4f;
+            Assert.True(!shortApply || shortEsc, $"{width}");
+            Assert.True(!small || shortApply, $"{width}");
+            int step = small ? 3 : shortApply ? 2 : shortEsc ? 1 : 0;
+            Assert.True(step >= last, $"{width}: narrower, yet wider words");
+            last = step;
         }
+        Assert.Equal(3, last);
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void Every_footer_row_stands_on_one_line_with_buttons_of_one_height_in_the_narrowest_card(string lang)
+    {
+        // UXB-29: Undo was a small button beside two large ones and sat higher. UXB-28: at 140 % the row wrapped.
+        var font = new Font();
+        string S(string key) => ShaperLocale.In(lang, key, ArgsFor(key, lang));
+        var steps = Enum.GetValues<PanelBack>().Select(b => (Long: PanelEscape.Label(b), Short: PanelEscape.ShortLabel(b))).ToList();
+        foreach (float ts in new[] { .8f, 1f, 1.2f, 1.4f })
+            foreach (string first in new[] { "apply", "world" })
+                foreach (string step in Keys(@"^panel\.footer\.esc\."))
+                {
+                    string shortKey = "panel.footer.esc_short." + step["panel.footer.esc.".Length..] switch
+                    {
+                        "back_groups" or "groups" => "groups", "fewer_options" or "fewer" => "fewer", "put_tool_away" => "put_away", "drop_preview" => "drop", _ => "close",
+                    };
+                    var l = CardFooterLayout.Build(new(NarrowCardUnits, 1, false, S("panel.footer." + first) + "##a", S($"panel.footer.{first}_short") + "##a",
+                        S(step) + "##b", S(shortKey) + "##b", S("panel.footer.undo") + "##c", "Ready", 1, ts), font);
+                    OneRow(l, $"{lang} {ts} {first} {step}");
+                    Assert.True(l.ButtonText >= Math.Min(13, CardFooterLayout.ButtonTextUnits * ts) - .001f, $"{lang} {ts} {first} {step}: {l.ButtonText}-unit words");
+                    if (ts <= 1) Assert.Equal(CardFooterLayout.ButtonTextUnits * ts, l.ButtonText, 3);
+                }
+        // every step has its short words, and they name it
+        Assert.All(steps, s => { Assert.DoesNotContain("panel.", s.Short); Assert.Contains("Esc", s.Short); });
+        Assert.True(steps.Select(s => s.Short).Distinct().Count() >= 5);
     }
 
     // ---------------------------------------------------------------- 2. the words fit
 
-    /// <summary>The texts the footer shows (its message, hover hints and the Enter line's reasons), with plausible values for
+    /// <summary>The texts the footer and the line under the title show (messages, hover hints, what a tool does, the Enter line's
+    /// reasons), with plausible values for
     /// their placeholders. Groups, so a new key in them is checked too.</summary>
     private static readonly string[] FooterTexts =
     [
-        @"^panel\.messages\.", @"^panel\.enter\.", @"^panel\.feel\.hint\.", @"^panel\.feel\.why\.", @"^panel\.feel\.about\.", @"^tools\.area\.how\.",
+        @"^panel\.messages\.", @"^panel\.enter\.", @"^panel\.feel\.hint\.", @"^panel\.feel\.why\.", @"^panel\.card\.about\.", @"^tools\.area\.how\.",
         @"^toasts\.(preview_not_ready|preview_ready_keys|plan_aim_card)$", @"^ops\.kernel\.nothing_to_change$", @"^water\.replace\.(nothing|changed_meantime)$",
         @"^props\.refusals\.nothing_to_change$", @"^site\.panel\.confirm_blocked$", @"^panel\.copy\.copying$", @"^panel\.blueprints\.place_how$",
         @"^panel\.save\.(unavailable|bad_name|no_area)$", @"^panel\.settings\.saved$", @"^panel\.water\.not_checked(_refused)?$",
@@ -216,15 +232,14 @@ public sealed class CardFooterTests : IDisposable
             "panel.enter.replace" => [ko ? "바꾸기 12,345칸" : "Replace 12,345 cells", stone, ko ? "흙" : "Dirt"],
             "panel.enter.with" => [ko ? "채우기 12,345칸" : "Fill 12,345 cells", stone],
             "panel.enter.drain" => [12345],
-            "panel.feel.hint.variant" => [tool, ko ? "곡선을 따라 길을 팝니다" : "digs a path along the curve"],
-            "panel.feel.hint.use" or "panel.feel.hint.recent" => [stone],
+            "panel.feel.hint.recent" => [stone],
             "panel.picker.air_note" => [ko ? "공기 (비어 있음)" : "Air (empty)"],
             "panel.copy.copying" => ["Ctrl+V"],
             "panel.blueprints.place_how" => [ko ? "탑" : "Tower", "Enter"],
             "panel.water.not_checked" or "panel.water.not_checked_refused" => [ko ? "바쁨." : "Busy."],
             "ops.kernel.nothing_to_change" => [tool],
             "panel.messages.preview_ready" or "toasts.preview_ready_keys" => ["Enter", "Esc"],
-            _ when key.StartsWith("panel.footer.esc.", StringComparison.Ordinal) || key == "panel.footer.back_short" => ["Esc"],
+            _ when key.StartsWith("panel.footer.esc", StringComparison.Ordinal) => ["Esc"],
             _ when key.StartsWith("tools.area.how.", StringComparison.Ordinal) => [ko ? "왼쪽 클릭" : "Left click", ko ? "오른쪽 클릭" : "Right click"],
             _ => ["Enter", "Esc", stone],
         };
@@ -248,35 +263,22 @@ public sealed class CardFooterTests : IDisposable
         Raw("en").Keys.Where(k => patterns.Any(p => Regex.IsMatch(k, p))).ToList();
 
     [Theory]
-    [InlineData("en", false)]
-    [InlineData("ko", false)]
-    [InlineData("en", true)]
-    [InlineData("ko", true)]
-    public void Every_footer_message_and_hint_takes_at_most_two_lines_at_140_percent_in_the_narrowest_card(string lang, bool compact)
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void Every_footer_message_and_every_line_under_the_title_takes_at_most_two_lines_at_140_percent_in_the_narrowest_card(string lang)
     {
         var keys = Keys(FooterTexts).ToList();
-        Assert.True(keys.Count > 60, $"only {keys.Count} footer texts found");
-        var font = new Font(1, 1.4f);
-        var wrap = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, compact, null), font).Wrap;
-        float size = CardFooterLayout.TextSizeFor(compact, 1, 1.4f);
+        Assert.True(keys.Count > 90, $"only {keys.Count} footer texts found");
+        var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, null), new Font());
         var over = new List<string>();
         foreach (string key in keys)
         {
             string text = ShaperLocale.In(lang, key, ArgsFor(key, lang));
             Assert.DoesNotContain("{", text);
-            int lines = font.Lines(text, size, wrap);
+            int lines = Font.Lines(text, l.TextSize, l.Wrap);
             if (lines > 2) over.Add($"{key} ({lines} lines): {text}");
         }
-        // a Fill tile's hover hint: its name, then what it does
-        var raw = Raw(lang);
-        foreach (string key in keys.Where(k => k.StartsWith("panel.feel.about.", StringComparison.Ordinal)))
-        {
-            string op = key["panel.feel.about.".Length..];
-            string text = ShaperLocale.In(lang, "panel.feel.hint.variant", raw["tools.fill.variants." + op], raw[key]);
-            int lines = font.Lines(text, size, wrap);
-            if (lines > 2) over.Add($"{key} as a tile's hint ({lines} lines): {text}");
-        }
-        Assert.True(over.Count == 0, $"{lang}{(compact ? " compact" : "")}: shorten these (the footer fits them, but more than two lines crowd the card):\n" + string.Join("\n", over));
+        Assert.True(over.Count == 0, $"{lang}: shorten these (the footer fits them, but more than two lines crowd the card):\n" + string.Join("\n", over));
     }
 
     [Theory]
@@ -284,27 +286,12 @@ public sealed class CardFooterTests : IDisposable
     [InlineData("ko")]
     public void No_footer_button_label_is_cut_at_140_percent_in_the_narrowest_card(string lang)
     {
-        var font = new Font(1, 1.4f);
-        float line = NarrowCardUnits - 2 * CardFooterLayout.PadXUnits - 2;
-        foreach (string key in Keys(FooterLabels))
-        {
-            string label = ShaperLocale.In(lang, key, ArgsFor(key, lang));
-            Assert.True(font.ButtonUnits(label, false) <= line, $"{key}: '{label}' is {font.ButtonUnits(label, false)} units, the line {line}");
-        }
         // a site's Place with its costs gives way to its short form rather than being cut
         string costly = ShaperLocale.In(lang, "site.panel.apply_with_cost", "Enter", lang == "ko" ? "돌 120 · 나무 64 · 쇠 12" : "120 Stone · 64 Wood · 12 Iron");
         string plain = ShaperLocale.In(lang, "site.panel.apply_site", "Enter");
-        foreach (bool compact in new[] { false, true })
-        {
-            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, compact, null, apply: costly + "##footer.apply") with { ApplyShort = plain + "##footer.apply" }, font);
-            Assert.False(l.LabelCut);
-            Assert.Equal(plain + "##footer.apply", l.Buttons[0].Label);
-        }
-        foreach (string step in Keys(@"^panel\.footer\.esc\."))
-        {
-            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, null, esc: ShaperLocale.In(lang, step, "Esc") + "##footer.esc"), font);
-            Assert.False(l.LabelCut, step);
-        }
+        var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, null, apply: costly + "##footer.apply") with { ApplyShort = plain + "##footer.apply" }, new Font());
+        OneRow(l, plain);
+        Assert.Equal(plain + "##footer.apply", l.Buttons[0].Label);
     }
 
     [Fact]
@@ -452,24 +439,24 @@ public sealed class CardFooterTests : IDisposable
         var said = new List<string>();
         using var p = Panel(session, said);
         Assert.True(p.OpenJob("fill"));
-        var font = new Font(1, 1);
-        var first = p.FooterLayout(440, 1, 24, 1, false, font);
+        var font = new Font();
+        var first = p.FooterLayout(440, 1, 1, font);
         Assert.True(font.Texts > 0);
         int measured = font.Texts;
-        for (int i = 0; i < 200; i++) Assert.Same(first, p.FooterLayout(440, 1, 24, 1, false, font)); // warm
+        for (int i = 0; i < 200; i++) Assert.Same(first, p.FooterLayout(440, 1, 1, font)); // warm
         Assert.Equal(measured, font.Texts);
         long[] windows = new long[3];
         for (int w = 0; w < windows.Length; w++)
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 500; i++) p.FooterLayout(440, 1, 24, 1, false, font);
+            for (int i = 0; i < 500; i++) p.FooterLayout(440, 1, 1, font);
             windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
         }
         Assert.True(windows.Min() == 0, $"a steady footer allocated {string.Join(", ", windows)} bytes per 500 frames");
         Assert.Equal(measured, font.Texts);
         // a change lays it out again: another width, another text size, another message
-        Assert.NotSame(first, p.FooterLayout(600, 1, 24, 1, false, font));
-        Assert.NotSame(p.FooterLayout(600, 1, 24, 1, false, font), p.FooterLayout(600, 1, 33.6f, 1.4f, false, font));
+        Assert.NotSame(first, p.FooterLayout(600, 1, 1, font));
+        Assert.NotSame(p.FooterLayout(600, 1, 1, font), p.FooterLayout(600, 1, 1.4f, font));
 
         // a footer that got all it asks has no scrollbar and doesn't scroll with the wheel
         Assert.Equal(UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse, PanelLayout.FixedWindow(scroll: false));
@@ -504,13 +491,13 @@ public sealed class CardFooterTests : IDisposable
         {
             string text = Protected(lang, false, several);
             Assert.DoesNotContain("{", text);
-            var font = new Font(1, 1);
-            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1, false, text, esc: "Esc · Close##footer.esc"), font);
+            var font = new Font();
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1, text, esc: "Esc · Close##footer.esc"), font);
             var rooms = PanelLayout.CardRooms(CardAreaUnits(false, 1), l, 8, 1, false);
             Assert.True(l.FitsIn(rooms.Footer), $"{lang} several={several}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
         }
         // at 140 % the usual refusal (one object) still fits
-        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, Protected(lang, false, false), esc: "Esc · Close##footer.esc"), new Font(1, 1.4f));
+        var one = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, Protected(lang, false, false), esc: "Esc · Close##footer.esc"), new Font());
         Assert.True(one.FitsIn(PanelLayout.CardRooms(CardAreaUnits(false, 1.4f), one, 8, 1, false).Footer), $"{lang}: {one.Lines} lines at 140 %");
     }
 
@@ -520,7 +507,7 @@ public sealed class CardFooterTests : IDisposable
     public void A_protection_refusal_shows_whole_without_scrolling_at_every_text_size(string lang)
     {
         // audit-ring: an admin's refusal at 140 % was longer than the footer's room, so the footer scrolled. A line too long for
-        // its room is drawn in the compact card's text instead.
+        // its room is drawn smaller instead.
         foreach (float ts in new[] { 1f, 1.2f, 1.4f })
             foreach (bool compact in new[] { false, true })
                 foreach (bool admin in new[] { false, true })
@@ -531,26 +518,24 @@ public sealed class CardFooterTests : IDisposable
                         float scale = compact ? 1.5f : 1;
                         float area = compact ? 600 - (40 + 36 + 34 + 8) * scale : CardAreaUnits(admin, ts);
                         float room = PanelLayout.FooterRoom(area, 8 * scale, scale);
-                        var font = new Font(scale, ts);
-                        CardFooterLayout Foot(string message) => CardFooterLayout.Build(compact
-                            ? Input(NarrowCardUnits, scale, ts, true, message, apply: "Apply · Enter##footer.apply", esc: "Back · Esc##footer.esc", room: room)
-                            : Input(NarrowCardUnits, scale, ts, false, message, esc: "Esc · Close##footer.esc", room: room), font);
+                        var font = new Font();
+                        CardFooterLayout Foot(string message) => CardFooterLayout.Build(Input(NarrowCardUnits, scale, ts, message, esc: "Esc · Close##footer.esc", room: room), font);
                         var l = Foot(text);
                         var rooms = PanelLayout.CardRooms(area, l, 8 * scale, scale, compact);
                         string what = $"{lang} {ts} compact={compact} admin={admin} several={several}: {l.Lines} lines at {l.TextSize}";
                         Assert.True(l.FitsIn(rooms.Footer), $"{what}, the footer gets {rooms.Footer} of {l.Height}");
                         Assert.True(rooms.Body >= PanelLayout.MessageBodyFloorUnits * scale - .01f, what);
-                        // measured at the size it is drawn at, and never smaller than the compact card's text at 100 %
+                        // measured at the size it is drawn at, and never much smaller than the text at 100 %
                         Assert.Equal(font.TextHeight(text, l.TextSize, l.Wrap), l.LineHeight, 2);
-                        Assert.True(l.TextSize == 0 || l.TextSize >= CardFooterLayout.CompactTextUnits * scale - .01f, what);
-                        // a usual message keeps the player's text size, also under three rows of buttons (the longest Esc label)
+                        Assert.True(l.TextSize >= CardFooterLayout.TextUnits * .87f * scale - .01f, what);
+                        // a usual message keeps the player's text size, also under the longest Esc label
                         void Usual(CardFooterLayout usual)
                         {
-                            Assert.Equal(usual.Input.TextSize, usual.TextSize);
+                            Assert.Equal(CardFooterLayout.TextUnits * ts * scale, usual.TextSize, 3);
                             Assert.True(usual.FitsIn(PanelLayout.CardRooms(area, usual, 8 * scale, scale, compact).Footer), $"{what}: {usual.Input.Message}");
                         }
                         Usual(Foot("Make path would change nothing here."));
-                        if (!compact) Usual(CardFooterLayout.Build(l.Input with { Message = "Ready", Esc = "Esc · Fewer options##footer.esc" }, font));
+                        Usual(CardFooterLayout.Build(l.Input with { Message = "Ready", Esc = "Esc · Fewer options##footer.esc" }, font));
                     }
     }
 
@@ -567,7 +552,7 @@ public sealed class CardFooterTests : IDisposable
         foreach (float ts in new[] { 1f, 1.2f, 1.4f })
         {
             float area = CardAreaUnits(true, ts), room = PanelLayout.FooterRoom(area, 8, 1);
-            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, ts, false, text, esc: "Esc · Close##footer.esc", room: room), new Font(1, ts));
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, ts, text, esc: "Esc · Close##footer.esc", room: room), new Font());
             var rooms = PanelLayout.CardRooms(area, l, 8, 1, false);
             Assert.True(l.FitsIn(rooms.Footer), $"{lang} {ts}: {l.Lines} lines, the footer gets {rooms.Footer} of {l.Height}: {text}");
         }
@@ -577,13 +562,14 @@ public sealed class CardFooterTests : IDisposable
     public void A_footer_that_cannot_get_all_it_asks_scrolls_rather_than_cutting_its_words()
     {
         // a card the player shrank (here: no smaller text either): more than the body's floor leaves the footer
-        var font = new Font(1, 1.4f);
-        var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, Protected("en", true, true)), font);
-        var rooms = PanelLayout.BodyAndFooter(FillCardAreaUnits, l.Height, 8, 1);
+        var font = new Font();
+        var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, Protected("en", true, true)), font);
+        const float shrunk = 260;
+        var rooms = PanelLayout.BodyAndFooter(shrunk, l.Height, 8, 1);
         Assert.True(rooms.Body >= PanelLayout.BodyFloorUnits - .01f);
         Assert.False(l.FitsIn(rooms.Footer));
         // a usual footer gets all it asks
-        var usual = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, false, "Make path would change nothing here."), font);
+        var usual = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, "Make path would change nothing here."), font);
         Assert.True(usual.FitsIn(PanelLayout.BodyAndFooter(FillCardAreaUnits, usual.Height, 8, 1).Footer));
         // a squeezed footer scrolls: its line wraps beside the scrollbar, and its block holds every line it then takes
         Assert.Equal(UiWindowFlags.None, PanelLayout.FixedWindow(scroll: true));
@@ -606,10 +592,13 @@ public sealed class CardFooterTests : IDisposable
                 foreach (string message in new[] { "Ready", Protected("en", true, true) })
                 {
                     float area = CardAreaUnits(true, 1.4f) * scale, gap = 8 * scale;
-                    var l = CardFooterLayout.Build(Input(NarrowCardUnits, scale, 1.4f, compact, message, room: PanelLayout.FooterRoom(area, gap, scale)), new Font(scale, 1.4f));
-                    var rooms = PanelLayout.CardRooms(area, l, gap, scale, compact);
-                    Assert.Equal(area, rooms.Body + gap + rooms.Footer, 2);
-                    Assert.True(l.FitsIn(rooms.Footer));
+                    var l = CardFooterLayout.Build(Input(NarrowCardUnits, scale, 1.4f, message, room: PanelLayout.FooterRoom(area, gap, scale)), new Font());
+                    foreach (float content in new[] { float.PositiveInfinity, 700 * scale, 90 * scale })
+                    {
+                        var rooms = PanelLayout.CardRooms(area, l, gap, scale, compact, content);
+                        Assert.Equal(area, rooms.Body + gap + rooms.Footer, 2);
+                        Assert.True(l.FitsIn(rooms.Footer));
+                    }
                 }
     }
 
@@ -618,20 +607,23 @@ public sealed class CardFooterTests : IDisposable
     {
         foreach (bool compact in new[] { false, true })
         {
-            var font = new Font(1, 1.4f);
+            var font = new Font();
             float floor = compact ? PanelLayout.CompactBodyFloorUnits : PanelLayout.BodyFloorUnits;
-            var usual = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, compact, "Ready"), font);
+            var usual = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, "Ready"), font);
             var rooms = PanelLayout.CardRooms(FillCardAreaUnits, usual, 8, 1, compact);
             Assert.Equal(usual.Height, rooms.Footer);
             Assert.Equal(FillCardAreaUnits - 8 - usual.Height, rooms.Body);
             Assert.True(rooms.Body >= floor);
             // more than the usual floor leaves: the body gives way, but a control still shows
-            var tall = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, compact, string.Concat(Enumerable.Repeat(Protected("en", true, true) + " ", 4))), font);
+            var tall = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, string.Concat(Enumerable.Repeat(Protected("en", true, true) + " ", 8))), font);
             rooms = PanelLayout.CardRooms(FillCardAreaUnits, tall, 8, 1, compact);
             Assert.Equal(PanelLayout.MessageBodyFloorUnits, rooms.Body);
             Assert.Equal(FillCardAreaUnits - 8, rooms.Body + rooms.Footer);
             Assert.Equal(PanelLayout.FooterRoom(FillCardAreaUnits, 8, 1), rooms.Footer);   // the most a footer can get
         }
+        // a card as tall as its content: a short body leaves a long message more
+        var longer = CardFooterLayout.Build(Input(NarrowCardUnits, 1, 1.4f, string.Concat(Enumerable.Repeat(Protected("en", true, true) + " ", 8))), new Font());
+        Assert.Equal(60, PanelLayout.CardRooms(FillCardAreaUnits, longer, 8, 1, false, content: 60).Body);
         // Settings has no footer
         Assert.Equal(FillCardAreaUnits - 16, PanelLayout.CardRooms(FillCardAreaUnits, null, 8, 1, false).Body);
     }
@@ -666,52 +658,21 @@ public sealed class CardFooterTests : IDisposable
         Assert.False(p.MoreOptionsOpen);
     }
 
-    /// <summary>A measure whose button height can change (another look).</summary>
-    private sealed class Tall(IFooterMeasure inner, float button) : IFooterMeasure
-    {
-        public float ButtonUnits(string label, bool compact) => inner.ButtonUnits(label, compact);
-        public float ButtonHeight(bool compact) => button;
-        public float TextHeight(string text, float size, float wrap) => inner.TextHeight(text, size, wrap);
-    }
-
     [Fact]
-    public void The_footer_is_laid_out_again_when_Kiln_s_Text_size_or_its_buttons_change()
+    public void The_footer_is_laid_out_again_when_the_Text_size_or_Kiln_s_look_changes()
     {
         var session = new PanelSessionTests.Session();
         var said = new List<string>();
         using var p = Panel(session, said);
         Assert.True(p.OpenJob("fill"));
-        var font = new Font(1, 1);
-        var first = p.FooterLayout(440, 1, 24, 1, false, font, 1);
-        Assert.Same(first, p.FooterLayout(440, 1, 24, 1, false, font, 1));
-        // Kiln's Text size grows the buttons' words (Kiln's kit text) even if the current font's size says nothing of it
-        var bigger = p.FooterLayout(440, 1, 24, 1, false, font, 1.4f);
+        var font = new Font();
+        var first = p.FooterLayout(440, 1, 1, font, tokens: 1);
+        Assert.Same(first, p.FooterLayout(440, 1, 1, font, tokens: 1));
+        var bigger = p.FooterLayout(440, 1, 1.4f, font, tokens: 1);
         Assert.NotSame(first, bigger);
-        // another look: taller buttons
-        var tall = p.FooterLayout(440, 1, 24, 1, false, new Tall(font, 60), 1.4f);
-        Assert.NotSame(bigger, tall);
-        Assert.True(tall.Height > bigger.Height);
-    }
-
-    [Fact]
-    public void Until_the_meter_is_drawn_the_footer_keeps_at_least_its_line_and_padding_for_it()
-    {
-        var session = new PanelSessionTests.Session();
-        var said = new List<string>();
-        using var p = Panel(session, said);
-        p.SetGrid(.5, default);
-        Assert.True(p.OpenJob("fill"));
-        Assert.True(p.Choose("fill", "fill.set"));
-        Assert.True(p.Stage(new("set", false, 1)));
-        session.Answer(session.Sent[^1].Id);
-        p.Tick();
-        Assert.True(p.Apply());
-        Assert.True(p.Job.Active);
-        // 140 % at UI scale 1.5: the meter's 50-pixel line and a frame's padding are taller than a button (49 units, 73.5 pixels)
-        float scale = 1.5f, font = 24 * 1.4f * scale;
-        var l = p.FooterLayout(440 * scale, scale, font, 1.4f, false, new Font(scale, 1.4f), 1.4f);
-        Assert.True(l.Input.MeterHeight >= font + ShaperPanel.MeterPadUnits * scale, $"{l.Input.MeterHeight} for a {font} px line");
-        Assert.True(l.Input.MeterHeight >= 49 * scale);
+        Assert.True(bigger.Height > first.Height);
+        // another look or theme: its words may be wider
+        Assert.NotSame(bigger, p.FooterLayout(440, 1, 1.4f, font, tokens: 2));
     }
 
     [Fact]

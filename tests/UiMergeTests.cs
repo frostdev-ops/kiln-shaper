@@ -129,12 +129,10 @@ public sealed class UiMergeTests
             float content = card.Height - 40 * scale; // conservative native window padding
             Assert.True(PanelChromeLayout.Compact(content, scale));
             float remaining = content - (36 + 34 + 8) * scale; // compact header and World tools menu
-            // footer-review: the real compact footer (CardFooterLayout) with a two-line message, at 100 % and 140 % Text size
+            // footer-review: the real footer (CardFooterLayout) with a two-line message, at 100 % and 140 % Text size
             foreach (float ts in new[] { 1f, 1.4f })
             {
-                // the compact card's labels: Apply · Enter, Back · Esc, Undo
-                var foot = CardFooterLayout.Build(CardFooterTests.Input(card.Width / scale - 40, scale, ts, true, "Make path would change nothing here.",
-                    apply: "Apply · Enter##footer.apply", esc: "Back · Esc##footer.esc"), new CardFooterTests.Font(scale, ts));
+                var foot = CardFooterLayout.Build(CardFooterTests.Input(card.Width / scale - 40, scale, ts, "Make path would change nothing here."), new CardFooterTests.Font());
                 Assert.True(foot.Lines <= 2);
                 var rooms = PanelLayout.BodyAndFooter(remaining, foot.Height, 8 * scale, scale, PanelLayout.CompactBodyFloorUnits);
                 Assert.True(foot.FitsIn(rooms.Footer), $"{job.Id} {ts}: the footer gets {rooms.Footer / scale} of {foot.Height / scale} units");
@@ -160,9 +158,9 @@ public sealed class UiMergeTests
     public void Small_card_does_not_spend_its_body_on_full_size_navigation_and_footer()
     {
         // 720p at scale 1.5 leaves only 355 UI units before window padding. The shared chrome must use its compact
-        // branch, with a one-line navigation menu and compact footer, so the tab's page and primary action are visible.
+        // branch, with a one-line navigation menu and a tool menu, so the tab's page and primary action are visible.
         Assert.Contains("CompactCard", Source("src/Panel/ShaperPanel.Drawing.cs"));
         Assert.Contains("CompactCard", Source("src/Panel/ShaperPanel.Chrome.cs"));
-        Assert.Contains("Compact: input.Compact", Source("src/Panel/CardFooterLayout.cs")); // card-footer: the footer's layout
+        Assert.Contains("DrawToolMenu", Source("src/Panel/ShaperPanel.Drawing.cs"));
     }
 }
