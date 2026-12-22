@@ -66,7 +66,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 PanelLayout.Note(ui, ShaperLocale.Get("props.panel.kept_note"));
             }
             if (compact) ui.NextItemWidth(ui.Cursor.AvailWidth * .55f);
-            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"), options: compact ? null : new() { Width = -1 })) typing.Typed(Environment.TickCount64);
+            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"), options: compact ? default : new UiWidgetOptions { Width = -1 })) typing.Typed(Environment.TickCount64);
             if (compact) ui.SameLine(0, kit.U(8));
             int categoryIndex = Math.Max(0, Array.IndexOf(state.Categories, category));
             if (TabCardControls.Pages(ui, kit, "props.categories", state.Categories.Select(PropCatalogue.CategoryWord).ToArray(), ref categoryIndex))
