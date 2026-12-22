@@ -183,24 +183,31 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             data.Set("faces", await SendPreview(ctx, plan, removedObjects: markers));
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would", name, What(ctx.Language, shown, counts, pick.Taken.Length)) + pick.Note + costNote, data: data);
         }
-        var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box);
-        if (costRefusal is not null) return costRefusal;
+        // Counting the materials of a big change takes milliseconds: only when they cost something, and then off the tick.
+        var payment = MaterialPayment.Free;
+        if (MaterialCostGate.IsActive(ctx))
+        {
+            var materials = await ctx.OffTick("shaper.materials", _ => plan.MaterialCounts());
+            var (charged, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, materials, plan.Box);
+            if (costRefusal is not null) return costRefusal;
+            payment = charged!;
+        }
         if (pick.Taken.Length == 0)
         {
-            var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
+            var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
             JobOutcome done;
             try { done = await Apply(ctx, plan, tracker?.Handler); }
             catch
             {
-                await payment!.RefundAsync();
+                await payment.RefundAsync();
                 throw;
             }
-            string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, done.RollbackComplete, done.CellsChanged, tracker?.Written);
+            string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, done.RollbackComplete, done.CellsChanged, tracker?.Written);
             var result = OperationOutcome.FromJob(done, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, 0, done: true)) + pick.Note, ctx.Language);
             if (refundNote.Length > 0) result = result with { Text = result.Text + refundNote };
             return result.Ok ? result with { Data = data } : result;
         }
-        return await WithObjects(ctx, plan, pick, counts, data, payment!);
+        return await WithObjects(ctx, plan, pick, counts, data, payment);
     }
 
     /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no
