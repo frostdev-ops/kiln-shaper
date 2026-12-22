@@ -14,12 +14,13 @@ public sealed class RememberedBodiesTests
     private readonly RememberedBodies bodies;
     private Func<WorldAabb, bool> loaded = _ => true;
     private PlacedProp chair = Chair;
+    private Kiln.PropGeometry? rock; // reaches far
     private int unmeasured, searches;
     private bool ready = true;
     private long now = 1_000;
 
     public RememberedBodiesTests() => bodies = new(Search,
-        (min, max) => new WorldAabb(min, max).Contains(chair.Position) ? [chair] : [], id => id == chair.Entity ? chair : null, () => now);
+        (min, max) => new WorldAabb(min, max).Contains(chair.Position) ? [chair] : [], id => id == chair.Entity ? chair : id == rock?.Prop.Entity ? rock.Prop : null, () => now);
 
     private PropOverlap Search(WorldPosition min, WorldPosition max)
     {
@@ -29,7 +30,8 @@ public sealed class RememberedBodiesTests
         string[] why = [.. unmeasured > 0 ? [Unmeasured] : Array.Empty<string>(), .. loaded(box) ? [] : new[] { Ground }];
         var at = chair.Position;
         var body = new WorldAabb(new(at.X - .5, at.Y, at.Z - .5), new(at.X + .5, at.Y + 1, at.Z + .5));
-        return new(body.Intersects(box) ? [new Kiln.PropGeometry(chair, null, null, "") { Collider = body }] : [], why.Length == 0, string.Join("; ", why))
+        Kiln.PropGeometry[] all = [new(chair, null, null, "") { Collider = body }, .. rock is null ? [] : new[] { rock }];
+        return new([.. all.Where(g => g.Collider!.Intersects(box))], why.Length == 0, string.Join("; ", why))
         {
             Scanned = 100, Undecided = unmeasured,
         };
@@ -100,6 +102,33 @@ public sealed class RememberedBodiesTests
     }
 
     [Fact]
+    public void An_object_put_down_beyond_a_columns_border_is_seen_when_it_reaches_over_it()
+    {
+        Assert.Empty(At(RememberedBodies.Column).Matches);
+        chair = Chair with { Position = new(RememberedBodies.Column - .2, 2, 3) };
+        Assert.Equal(1, SearchesOf(() => Assert.Single(At(RememberedBodies.Column).Matches)));
+    }
+
+    [Fact]
+    public void The_top_of_the_world_does_not_spoil_the_answer_for_a_box_below_it()
+    {
+        loaded = area => area.Max.Y < 2560;
+        Assert.True(bodies.Meeting(new(0, 2550, 0), new(4, 2556, 6)).Complete);
+        Assert.False(bodies.Meeting(new(0, 2550, 0), new(4, 2560, 6)).Complete);
+    }
+
+    [Fact]
+    public void What_an_area_holds_is_looked_up_again_when_objects_were_still_loading()
+    {
+        unmeasured = 1;
+        Assert.False(At(0, ground: false).Complete);
+        Assert.Equal(0, SearchesOf(() => At(0, ground: false)));
+        unmeasured = 0;
+        now += RememberedBodies.Loading;
+        Assert.Equal(1, SearchesOf(() => Assert.True(At(0, ground: false).Complete)));
+    }
+
+    [Fact]
     public void What_an_area_holds_is_not_looked_up_again_for_ground_that_is_not_loaded()
     {
         loaded = _ => false;
@@ -123,6 +152,29 @@ public sealed class RememberedBodiesTests
     }
 
     [Fact]
+    public void An_undo_does_not_bring_back_an_answer_without_an_object_that_came_since()
+    {
+        Assert.Single(At(0).Matches);
+        chair = Chair with { Position = new(3, 2, 3) };
+        rock = new(PropsFixture.Chair(new(11), new(-20, 2, 3)), null, null, "") { Collider = new(new(-30, 0, 0), new(2, 6, 6)) };
+        Assert.Equal(2, At(0).Matches.Count);
+        chair = Chair;
+        Assert.Equal(2, At(0).Matches.Count);
+    }
+
+    [Fact]
+    public void Answers_that_are_no_longer_right_make_room_first()
+    {
+        At(100);
+        for (int x = 1; x <= 4; x++)
+        {
+            chair = Chair with { Position = new(x, 2, 3) };
+            At(0);
+        }
+        Assert.Equal(0, SearchesOf(() => At(100))); // another player's preview
+    }
+
+    [Fact]
     public void An_object_that_can_not_be_measured_is_first_taken_for_one_that_is_still_loading()
     {
         // Lab, 12-22: for a second a player who had just arrived read that nothing could be fitted there.
@@ -142,6 +194,10 @@ public sealed class RememberedBodiesTests
         Assert.Equal(1, SearchesOf(() => Assert.Equal(Unmeasured, At(100).Reason)));
         loaded = Without(-1);
         Assert.Contains(Ground, At(-1).Reason);
+
+        loaded = _ => true;
+        now += 600_000; // nobody asked: that can be another one, for a player who has just arrived
+        Assert.Contains("not loaded", At(0).Reason);
     }
 
     [Fact]

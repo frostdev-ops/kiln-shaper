@@ -21,6 +21,9 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
     /// loaded, so the room around a box never reaches into a column the box itself doesn't touch.</summary>
     internal const double Column = 128;
 
+    /// <summary>The top of the game's world, in metres. Kiln's answer is incomplete for a box that reaches it.</summary>
+    internal const double Top = 2560;
+
     private const long Lasting = 60_000;
     /// <summary>Ground round a player who has just arrived is loaded within seconds, and then the same question has a full answer. Until
     /// then it is asked again this often: a preview that is moved about asks several times a second.</summary>
@@ -30,7 +33,14 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
     internal const long Appearing = 10_000;
     private const int Most = 4;
 
-    private sealed record Search(WorldAabb Area, PropOverlap Found, IReadOnlyList<PlacedProp> Standing, PlacedProp[] FromOutside, long At)
+    /// <param name="Area">What was searched.</param>
+    /// <param name="Watched">Where an object that comes, goes or moves makes the answer too old: the room on every side of the box,
+    /// also where the search stopped at a column's border. A body reaches over that border.</param>
+    /// <param name="Found">Kiln's answer.</param>
+    /// <param name="Standing">The objects whose position is in <paramref name="Watched"/>.</param>
+    /// <param name="FromOutside">Those that were found and stand farther off.</param>
+    /// <param name="At">When.</param>
+    private sealed record Search(WorldAabb Area, WorldAabb Watched, PropOverlap Found, IReadOnlyList<PlacedProp> Standing, PlacedProp[] FromOutside, long At)
     {
         /// <summary>Some ground it was asked about wasn't loaded.</summary>
         public bool Unloaded { get; } = ForItsGround(Found);
@@ -41,8 +51,8 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
 
     // The newest last.
     private readonly List<Search> searches = [];
-    // Since when every answer had an object that can't be measured.
-    private long? unmeasured;
+    // Since when every answer had an object that can't be measured, and the last one that did.
+    private (long Since, long Last)? unmeasured;
 
     /// <param name="min">The box's low corner.</param>
     /// <param name="max">Its high corner.</param>
@@ -57,18 +67,24 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
         foreach (var s in searches.AsEnumerable().Reverse().OrderBy(s => s.Changed).ToArray())
         {
             if (!s.Area.Contains(min) || !s.Area.Contains(max)) continue;
-            if (ground && s.Unloaded && (at - s.At >= Loading || Columns(s.Area) != Columns(box))) continue;
+            // An object that couldn't be measured while it was being loaded can be soon, and nothing else tells.
+            if (s.Unloaded && (at - s.At >= Loading ? ground || s.Found.Undecided > 0 : ground && Columns(s.Area) != Columns(box))) continue;
             s.Changed = !Unchanged(s);
             if (!s.Changed) return In(s.Found, box);
         }
         var area = WithRoom(box);
         var found = search(area.Min, area.Max);
         if (!found.Complete && found.Scanned == 0) return found; // Kiln couldn't look at all
-        unmeasured = found.Undecided > 0 ? unmeasured ?? at : null;
-        if (at - unmeasured < Appearing && !ForItsGround(found)) found = found with { Reason = found.Reason + "; it may be not loaded yet" };
-        searches.RemoveAll(s => s.Area == area && !s.Changed); // its answer is too old now
-        if (searches.Count == Most) searches.RemoveAt(0);
-        searches.Add(new(area, found, standing(area.Min, area.Max), [.. found.Matches.Select(m => m.Prop).Where(p => !area.Contains(p.Position))], at));
+        // After a while without a question it may be another object, one that is being loaded now.
+        unmeasured = found.Undecided == 0 ? null : unmeasured is { } known && at - known.Last < 2 * Lasting ? known with { Last = at } : (at, at);
+        if (at - unmeasured?.Since < Appearing && !ForItsGround(found)) found = found with { Reason = found.Reason + "; it may be not loaded yet" };
+        // Answers that are too old now, or don't know an object that reaches in from far off: it came since.
+        searches.RemoveAll(s => s.Area == area && !s.Changed || found.Matches.Any(m => m.Collider is { } body && body.Intersects(s.Area) &&
+            !s.Watched.Contains(m.Prop.Position) && !s.FromOutside.Contains(m.Prop)));
+        if (searches.Count == Most) searches.Remove(searches.Find(s => s.Changed || s.Unloaded) ?? searches[0]);
+        var watched = new WorldAabb(new(min.X - Room, min.Y - Room, min.Z - Room), new(max.X + Room, max.Y + Room, max.Z + Room));
+        searches.Add(new(area, watched, found, standing(watched.Min, watched.Max),
+            [.. found.Matches.Select(m => m.Prop).Where(p => !watched.Contains(p.Position))], at));
         return In(found, box);
     }
 
@@ -89,15 +105,15 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
 
     private static WorldAabb WithRoom(WorldAabb box)
     {
-        const double Hair = 0.001; // a box that ends on a column's border touches the next one
+        const double Hair = 0.001; // a box that ends on a border touches what is behind it
         var (x0, z0, x1, z1) = Columns(box);
         double Low(double at, double border) => Math.Max(at - Room, border);
-        double High(double at, double column) => Math.Max(at, Math.Min(at + Room, (column + 1) * Column - Hair));
+        double High(double at, double border) => Math.Max(at, Math.Min(at + Room, border - Hair));
         return new(new(Low(box.Min.X, x0 * Column), box.Min.Y < 0 ? box.Min.Y - Room : Low(box.Min.Y, 0), Low(box.Min.Z, z0 * Column)),
-            new(High(box.Max.X, x1), box.Max.Y + Room, High(box.Max.Z, z1)));
+            new(High(box.Max.X, (x1 + 1) * Column), High(box.Max.Y, Top), High(box.Max.Z, (z1 + 1) * Column)));
     }
 
-    private bool Unchanged(Search s) => s.FromOutside.All(p => get(p.Entity) == p) && standing(s.Area.Min, s.Area.Max).SequenceEqual(s.Standing);
+    private bool Unchanged(Search s) => s.FromOutside.All(p => get(p.Entity) == p) && standing(s.Watched.Min, s.Watched.Max).SequenceEqual(s.Standing);
 
     private static PropOverlap In(PropOverlap found, WorldAabb box) =>
         found with { Matches = found.Matches.Where(m => m.Collider is not { } body || body.Intersects(box)).ToArray() };
