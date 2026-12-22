@@ -148,12 +148,12 @@ public sealed partial class SharePanelActions
             if (!galleryStarted && !Busy) { galleryStarted = true; Browse(search, tag, 0, source == 1); }
             if (source == 0)
             {
-                ui.SearchField("##share.search", ref search, ShaperLocale.Get("share.gallery.find"));
+                ui.SearchField("##share.search", ref search, ShaperLocale.Get("share.gallery.find"), options: new() { Width = -1 });
                 if (search.Length > 100) search = search[..100];
                 if (Choose(ui, "share.alltags", ShaperLocale.Get("share.gallery.all"), tag is null)) tag = null;
                 foreach (var choice in ShareGalleryClient.AllowedTags)
                 {
-                    if (Choose(ui, "share.tag." + choice, choice, tag == choice, beside: true)) tag = choice;
+                    if (Choose(ui, "share.tag." + choice, BlueprintBrowser.TagText(choice), tag == choice, beside: true)) tag = choice;
                 }
             }
             if (Choose(ui, "share.find", ShaperLocale.Get("share.gallery.search"))) { galleryOffset = 0; galleryConflict = null; galleryConflictEntry = null; Browse(search, tag, 0, source == 1); }
