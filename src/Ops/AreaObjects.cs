@@ -60,8 +60,14 @@ internal static class AreaObjects
             ? null : word;
 
     /// <summary>The field of a preview's answer with <see cref="AreaObjectPick.KeptItems"/>, for the card's one-time switch
-    /// "Also take chests with items (2)"; missing when nothing stays for its items. The switch sends <c>confirm=1</c>.</summary>
+    /// "Also take chests with items (2)"; missing when nothing stays for its items. The switch sends <c>confirm=1</c>. Where
+    /// nothing but those is left to change, the preview is refused, and the refusal has the field.</summary>
     public const string KeptItemsKey = "chests.kept";
+
+    /// <summary><paramref name="refused"/>, a preview's answer that there is nothing to change, with the number of objects that
+    /// stay for their items (<see cref="KeptItemsKey"/>).</summary>
+    public static OperationOutcome WithKept(OperationContext ctx, OperationOutcome refused, int keptItems) =>
+        ctx.PreviewOnly && keptItems > 0 ? refused with { Data = new ShaperArgs().Set(KeptItemsKey, keptItems) } : refused;
 
     /// <summary>A typed <c>confirm</c> word, or <c>confirm=1</c> (<c>yes</c>), typed or from the card.</summary>
     public static bool Confirmed(OperationContext ctx) => ctx.Args.GetBool("confirm") || ctx.Args.Items.Any(IsConfirmWord);

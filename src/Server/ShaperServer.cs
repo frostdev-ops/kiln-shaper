@@ -256,7 +256,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         if (outcome.Ok)
             SendTo(caller.Player, new ShaperResult(request.Id, request.Op, true, outcome.CellsChanged, outcome.JournalId, outcome.Text,
                 outcome.Data ?? ShaperArgs.Empty));
-        else SendTo(caller.Player, new ShaperRefusal(request.Id, request.Op, outcome.Code, outcome.Text));
+        else SendTo(caller.Player, new ShaperRefusal(request.Id, request.Op, outcome.Code, outcome.Text, outcome.Data));
         if (Registry.TryGet(request.Op, out var op) && AlsoToChat(request, TraitsOf(op, request), outcome) &&
             Pipeline.TryGetState(caller.Player, out var state) && TakeChatEcho(state, Environment.TickCount64))
             TellChat(caller.Player, outcome.Text);
