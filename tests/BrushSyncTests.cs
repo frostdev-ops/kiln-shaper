@@ -94,7 +94,7 @@ public sealed class BrushSyncTests : IDisposable
         session = new PipelineSession(pipe);
         var aim = new ShaperToolClick(new CellPos(0, -1, 0), false, KeyMods.None, false)
         { Ray = new AimRay(new WorldPosition(0.25, 3, 0.25), -Vector3.UnitY, Solid: new CellPos(0, -1, 0), Outside: new CellPos(0, 0, 0)) };
-        brush = new BrushController(() => true, () => true, session, () => aim, BrushPreset.Default, _ => { }, saved.Add, _ => { }, inputs,
+        brush = new BrushController(() => 1, () => true, session, () => aim, BrushPreset.Default, _ => { }, (_, p) => saved.Add(p), _ => { }, inputs,
             new ShaperHintBoard(), a => a(), () => now);
     }
 
@@ -147,7 +147,7 @@ public sealed class BrushSyncTests : IDisposable
         Assert.Equal(0.55, Assert.Single(saved.Distinct()).Strength, 3);
 
         var r = Typed("size=8");
-        Assert.StartsWith("Brush set: dig, size 8, strength 55%", r.Text);
+        Assert.StartsWith("Shaper Brush set: dig, size 8, strength 55%", r.Text);
         Assert.Equal(0.55, brush.Preset.Strength, 3);
         loading.SetResult();
     }
@@ -164,7 +164,7 @@ public sealed class BrushSyncTests : IDisposable
         now += 60_000;
         brush.Tick();
         Assert.Single(session.Sent);
-        Assert.StartsWith("Your brush: dig, size 3,", (await pipe.Submit(new ShaperCaller(Ada, "Ada", 0, FromCommand: true),
+        Assert.StartsWith("Shaper Brush: dig, size 3,", (await pipe.Submit(new ShaperCaller(Ada, "Ada", 0, FromCommand: true),
             new ShaperRequest(9, "brush", null, new ShaperArgs(), RequestFlags.None))).Text);
     }
 }

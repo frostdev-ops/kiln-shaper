@@ -89,7 +89,7 @@ public sealed class BrushDabTool : IShaperTool, KilnShaper.Preview.IAimLookTool
     }
 
     /// <summary>Q+wheel: cells above (or below) the landing.</summary>
-    internal int Lift => offsetY;
+    internal int Lift { get => offsetY; set => offsetY = value; }
 
     /// <summary>The stroke of the last dab sent; the next press sends the one after.</summary>
     internal long Stroke => stroke;

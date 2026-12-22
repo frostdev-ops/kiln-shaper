@@ -25,7 +25,7 @@ public readonly record struct GiveResult(GiveOutcome Outcome, string Text)
 /// <summary>One of Kiln Shaper's own items (the Shaper Wand, the Shaper Brush): its id once defined, whether it is in a
 /// player's bag, and giving one. Each item keeps its own block (<see cref="ShaperWandItem"/>, <see cref="ShaperBrushItem"/>);
 /// this is what they share. <see cref="InBag"/> and <see cref="Give"/> run on the tick thread.</summary>
-public sealed class ShaperItem(string blockName, string displayName)
+public sealed class ShaperItem(string blockName, string displayName, Func<string?, string>? nameIn = null)
 {
     private ItemId? id;
 
@@ -35,8 +35,9 @@ public sealed class ShaperItem(string blockName, string displayName)
     /// <summary>Its name in messages ("Shaper Wand"), in English (logs).</summary>
     public string DisplayName { get; } = displayName;
 
-    /// <summary>Its name in <paramref name="language"/> (a player's): <c>ops.items.&lt;block&gt;.name</c>.</summary>
-    public string NameIn(string? language) =>
+    /// <summary>Its name in <paramref name="language"/> (a player's): <c>ops.items.&lt;block&gt;.name</c>, unless the item
+    /// names itself (the numbered brushes).</summary>
+    public string NameIn(string? language) => nameIn?.Invoke(language) ??
         ShaperLocale.In(language, "ops.items." + BlockName.Replace('-', '_') + ".name"); // text-keys: ops.items.*.name
 
     /// <summary>The item's game id once defined; null where blocks are not available.</summary>

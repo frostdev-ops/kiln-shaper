@@ -7,6 +7,7 @@ namespace KilnShaper.Tests;
 
 /// <summary>s6-adopt item 2: the client reads its own hand (Kiln 32.17's <c>GameInput.HeldItem</c>) for the Shaper Wand and
 /// the Shaper Brush; the server's poll stays only for a client whose game input can't read it.</summary>
+[Collection(HeldBrushCollection.Name)]
 public sealed class HeldItemTests : IDisposable
 {
     private static readonly ItemId Wand = new(42), Brush = new(77), Torch = new(5);
@@ -79,7 +80,36 @@ public sealed class HeldItemTests : IDisposable
         var old = new NetWriter();
         old.VarInt(ShaperProtocol.Version).String("0.2.3"); // a 0.2.x client
         var reader = new NetReader(old.ToArray());
-        Assert.False(ShaperHello.Decode(ref reader).ReadsHand);
+        var older = ShaperHello.Decode(ref reader);
+        Assert.False(older.ReadsHand);
+        Assert.Equal(1, older.Brushes); // it knows one brush
+    }
+
+    [Fact]
+    public void Hello_says_how_many_brushes_the_client_knows()
+    {
+        var w = new NetWriter();
+        new ShaperHello(ShaperProtocol.Version, "1.9.0", true, ShaperBrushItem.Count).Encode(w);
+        var r = new NetReader(w.ToArray());
+        Assert.Equal(8, ShaperHello.Decode(ref r).Brushes);
+    }
+
+    [Fact]
+    public void The_hand_read_source_tells_which_brush_it_is()
+    {
+        ShaperBrushItem.Of(2).Use(new ItemId(102));
+        try
+        {
+            ItemId? held = Brush;
+            using var source = new HandReadWandSource(() => held, () => true);
+            Assert.Equal(1, source.BrushNumber);
+            held = new ItemId(102);
+            Assert.Equal(2, source.BrushNumber);
+            Assert.True(source.BrushHeld);
+            held = Wand;
+            Assert.Equal(0, source.BrushNumber);
+        }
+        finally { ShaperBrushItem.Of(2).Forget(); }
     }
 
     [Fact]

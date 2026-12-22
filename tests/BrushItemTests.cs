@@ -21,7 +21,10 @@ public sealed class BrushItemTests : IDisposable
     private readonly FakeWorld world = new();
     private readonly RequestPipeline pipe;
     private readonly List<EntityId> given = [];
-    private bool inBag;
+    private readonly HashSet<int> bag = []; // the brush numbers in the bag
+    private readonly List<int> givenNumbers = [];
+    private bool inBag { get => bag.Contains(1); set { if (value) bag.Add(1); else bag.Remove(1); } }
+    private ItemId hand; // what the player holds
     private GiveOutcome giveAnswer = GiveOutcome.Given;
     private readonly Func<string, byte?>? oldNames = KernelArgs.MaterialNames;
     private readonly Func<byte, string>? oldNameOf = KernelArgs.MaterialNameOf;
@@ -35,22 +38,31 @@ public sealed class BrushItemTests : IDisposable
         pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
         perms.Grant(Ada, ShaperNodes.Use);
         perms.Grant(Root, ShaperNodes.Admin);
-        ShaperBrushItem.Item.Use(new ItemId(77));
-        ShaperBrushItem.Item.InBagOverride = _ => inBag;
-        ShaperBrushItem.Item.GiveOverride = p =>
+        for (int i = 1; i <= ShaperBrushItem.Count; i++)
         {
-            if (giveAnswer == GiveOutcome.Given) { given.Add(p); inBag = true; }
-            return Task.FromResult(new GiveResult(giveAnswer, giveAnswer == GiveOutcome.BagFull ? "full" : ""));
-        };
+            int number = i;
+            ShaperBrushItem.Of(number).Use(IdOf(number));
+            ShaperBrushItem.Of(number).InBagOverride = _ => bag.Contains(number);
+            ShaperBrushItem.Of(number).GiveOverride = p =>
+            {
+                if (giveAnswer == GiveOutcome.Given) { given.Add(p); givenNumbers.Add(number); bag.Add(number); }
+                return Task.FromResult(new GiveResult(giveAnswer, giveAnswer == GiveOutcome.BagFull ? "full" : ""));
+            };
+        }
+        ShaperBrushItem.HandOverride = _ => hand;
         KernelArgs.MaterialNames = n => n switch { "stone" => 9, "sand" => 12, _ => null };
         KernelArgs.MaterialNameOf = m => m switch { 9 => "stone", 12 => "sand", _ => m.ToString() };
     }
 
     public void Dispose()
     {
-        ShaperBrushItem.Item.InBagOverride = null;
-        ShaperBrushItem.Item.GiveOverride = null;
-        ShaperBrushItem.Item.Forget();
+        foreach (var item in ShaperBrushItem.Items)
+        {
+            item.InBagOverride = null;
+            item.GiveOverride = null;
+            item.Forget();
+        }
+        ShaperBrushItem.HandOverride = null;
         KernelArgs.MaterialNames = oldNames;
         KernelArgs.MaterialNameOf = oldNameOf;
     }
@@ -59,6 +71,21 @@ public sealed class BrushItemTests : IDisposable
     {
         var p = ShaperCommandLine.Parse(words, "brush", false, out var error) ?? throw new InvalidOperationException(error);
         var task = pipe.Submit(new ShaperCaller(who, "p", 0, FromCommand: true), new ShaperRequest(1, p.Op, null, p.Args, p.Flags));
+        Assert.True(task.IsCompleted);
+        return task.Result;
+    }
+
+    // Number 1 keeps the id the other tests know; the rest stand apart.
+    private static ItemId IdOf(int number) => new((uint)(number == 1 ? 77 : 100 + number));
+
+    // A game that says it knows every number (its hello), with a player holding none.
+    private void KnowsAll(EntityId who, int brushes = ShaperBrushItem.Count) => pipe.StateOf(who).Brushes = brushes;
+
+    private OperationOutcome Card(EntityId who, string number, params (string Key, string Value)[] settings)
+    {
+        var args = new ShaperArgs().Set(BrushPreset.SetKey, "1").Set(BrushPreset.NumberKey, number);
+        foreach (var (key, value) in settings) args.Set(key, value);
+        var task = pipe.Submit(new ShaperCaller(who, "p"), new ShaperRequest(9, "brush", null, args, RequestFlags.None));
         Assert.True(task.IsCompleted);
         return task.Result;
     }
@@ -173,6 +200,230 @@ public sealed class BrushItemTests : IDisposable
         });
     }
 
+    // ---- numbered brushes ----
+
+    [Fact]
+    public void Eight_brushes_each_have_their_own_name_item_colour_and_icon()
+    {
+        var blocks = Enumerable.Range(1, ShaperBrushItem.Count).Select(n => ShaperBrushItem.Block(n)).ToArray();
+        Assert.Equal(8, blocks.Length);
+        Assert.Equal(["Shaper Brush", "Shaper Brush 2", "Shaper Brush 3", "Shaper Brush 4", "Shaper Brush 5", "Shaper Brush 6",
+            "Shaper Brush 7", "Shaper Brush 8"], blocks.Select(b => b.Name));
+        Assert.Equal("shaper-brush", ShaperBrushItem.BlockNameOf(1));
+        Assert.Equal("shaper-brush-8", ShaperBrushItem.BlockNameOf(8));
+        Assert.Equal(8, blocks.Select(b => b.Visual!.Inline!.Tint).Distinct().Count());
+        Assert.Equal("#e07a3a", blocks[0].Visual!.Inline!.Tint); // number 1 as before
+        Assert.Equal(8, blocks.Select(b => b.Visual!.Inline!.Icon).Distinct().Count());
+        Assert.Equal("icons/shaper-brush.png", blocks[0].Visual!.Inline!.Icon);
+        for (int n = 1; n <= ShaperBrushItem.Count; n++)
+        {
+            Assert.Equal(n, ShaperBrushItem.NumberOf(IdOf(n)));
+            Assert.True(ShaperBrushItem.Is(IdOf(n)));
+            Assert.Equal(blocks[n - 1].Name, ShaperBrushItem.Of(n).NameIn(ShaperLocale.English));
+        }
+        Assert.Equal(0, ShaperBrushItem.NumberOf(new ItemId(5)));
+        Assert.Equal(0, ShaperBrushItem.NumberOf(default));
+        Assert.False(ShaperBrushItem.Is(new ItemId(5)));
+    }
+
+    [Fact]
+    public void The_notice_carries_the_number_and_old_and_new_read_each_other()
+    {
+        var w = new NetWriter();
+        WandHeldNotice.For(ShaperHeld.Brush, 3).Encode(w);
+        var r = new NetReader(w.ToArray());
+        Assert.Equal(3, WandHeldNotice.Decode(ref r).BrushNumber);
+        var older = new NetReader(w.ToArray()); // an older client reads the two flags and leaves the rest
+        Assert.False(older.Bool());
+        Assert.True(older.Bool());
+        var from = new NetWriter();
+        from.Bool(false);
+        from.Bool(true); // an older server: no number
+        var read = new NetReader(from.ToArray());
+        Assert.Equal(1, WandHeldNotice.Decode(ref read).BrushNumber);
+        var state = new WandHeldState();
+        state.Set(ShaperHeld.Brush, 1, 3);
+        Assert.Equal(3, state.BrushNumberIn(1));
+        Assert.Equal(0, state.BrushNumberIn(2));
+        state.Set(ShaperHeld.Wand, 1);
+        Assert.Equal(0, state.BrushNumberIn(1));
+        Assert.True(state.HeldIn(1));
+    }
+
+    [Fact]
+    public void A_switch_from_one_brush_to_another_is_told()
+    {
+        var t = new WandHeldTracker();
+        var sent = new List<int>();
+        bool Send(EntityId p, ShaperHeld h, int n) { sent.Add(n); return true; }
+        t.Update([(Ada, ShaperHeld.Brush, 2)], Send);
+        t.Update([(Ada, ShaperHeld.Brush, 2)], Send);
+        t.Update([(Ada, ShaperHeld.Brush, 3)], Send);
+        Assert.Equal([2, 3], sent);
+    }
+
+    [Fact]
+    public void Typed_brush_sets_the_one_in_the_hand_else_the_lowest_in_the_bag()
+    {
+        KnowsAll(Ada);
+        bag.UnionWith([2, 3]);
+        hand = IdOf(3);
+        var held = Brush(Ada, "dig", "2");
+        Assert.StartsWith("Shaper Brush 3 set: dig, size 2,", held.Text);
+        Assert.Equal("3", Forwarded(held).Get(BrushPreset.NumberKey));
+        hand = new ItemId(5); // something else in the hand
+        Assert.StartsWith("Shaper Brush 2 set: smooth,", Brush(Ada, "smooth").Text);
+        Assert.Empty(given);
+        hand = IdOf(3);
+        Assert.StartsWith("Shaper Brush 3: dig, size 2,", Brush(Ada).Text); // number 2's change left number 3 alone
+        bag.Clear();
+        hand = default;
+        var none = Brush(Ada, "paint");
+        Assert.Equal([1], givenNumbers);
+        Assert.False(Forwarded(none).Has(BrushPreset.NumberKey)); // left out: number 1
+    }
+
+    [Fact]
+    public void Brush_new_gets_the_lowest_free_number_from_the_default_setup()
+    {
+        KnowsAll(Ada);
+        Brush(Ada, "smooth", "9", "0.3"); // number 1, given
+        hand = IdOf(1);
+        var r = Brush(Ada, "new", "dig", "2", "mask=stone");
+        Assert.True(r.Ok, r.Text);
+        Assert.StartsWith("Shaper Brush 2 set: dig, size 2, strength 100%, firm edge, only stone.", r.Text);
+        Assert.EndsWith("Your Shaper Brush 2 is in your bag.", r.Text);
+        Assert.Equal("2", Forwarded(r).Get(BrushPreset.NumberKey));
+        Assert.Equal([1, 2], givenNumbers);
+        Assert.StartsWith("Shaper Brush: smooth, size 9,", Brush(Ada).Text); // number 1 untouched
+        Assert.StartsWith("Shaper Brush 3 set: raise,", Brush(Ada, "new", "add").Text); // typed new always gives one
+    }
+
+    [Fact]
+    public void With_every_number_in_the_bag_new_says_to_hold_one()
+    {
+        KnowsAll(Ada);
+        bag.UnionWith(Enumerable.Range(1, ShaperBrushItem.Count));
+        var r = Brush(Ada, "new", "dig");
+        Assert.False(r.Ok);
+        Assert.Contains("Hold the one you want to change", r.Text);
+        Assert.Empty(given);
+    }
+
+    [Fact]
+    public void The_card_s_new_brush_is_not_given_when_one_in_the_bag_is_set_up_like_it()
+    {
+        KnowsAll(Ada);
+        (string, string)[] dig = [("kind", "dig"), ("radius", "2"), ("strength", "1"), ("falloff", "none")];
+        var first = Card(Ada, BrushPreset.New, dig);
+        Assert.Equal([1], givenNumbers);
+        Assert.Equal("1", Forwarded(first).Get(BrushPreset.SetKey));
+        var again = Card(Ada, BrushPreset.New, dig);
+        Assert.True(again.Ok, again.Text);
+        Assert.Equal("Your Shaper Brush is already set up like this.", again.Text);
+        Assert.False(ClientCommand.IsForward(again.Data, out _, out _));
+        Assert.Equal([1], givenNumbers);
+        var other = Card(Ada, BrushPreset.New, ("kind", "smooth"), ("radius", "2"), ("strength", "1"), ("falloff", "none"));
+        Assert.Contains("Your Shaper Brush 2 is in your bag. Hold it to shape.", other.Text);
+        Assert.Equal([1, 2], givenNumbers);
+    }
+
+    [Fact]
+    public void The_card_sets_the_number_it_names_and_leaves_the_others()
+    {
+        KnowsAll(Ada);
+        bag.UnionWith([1, 2]);
+        var r = Card(Ada, "2", ("kind", "paint"), ("radius", "3"), ("strength", "1"), ("falloff", "none"));
+        Assert.StartsWith("Shaper Brush 2 set: paint, size 3,", r.Text);
+        Assert.EndsWith("Hold your Shaper Brush 2 to shape.", r.Text);
+        Assert.StartsWith("Shaper Brush: raise, size 4,", Brush(Ada).Text);
+    }
+
+    [Theory]
+    [InlineData("2")]
+    [InlineData("9")]
+    [InlineData("0")]
+    [InlineData("two")]
+    public void A_game_that_knows_one_brush_is_never_given_another_number(string number)
+    {
+        bag.UnionWith([1]);
+        hand = IdOf(2); // traded to them
+        var typed = Brush(Ada, "dig");
+        Assert.StartsWith("Shaper Brush set: dig,", typed.Text);
+        Assert.False(Forwarded(typed).Has(BrushPreset.NumberKey));
+        var asked = Card(Ada, number, ("kind", "dig"));
+        Assert.False(asked.Ok);
+        Assert.Equal($"There's no Shaper Brush {number}.", asked.Text);
+        Assert.False(Brush(Ada, "new", "add").Ok); // number 1 is in the bag
+        Assert.Empty(given);
+    }
+
+    [Fact]
+    public async Task A_second_new_brush_waits_for_the_one_on_its_way()
+    {
+        KnowsAll(Ada);
+        var gate = new TaskCompletionSource<GiveResult>();
+        ShaperBrushItem.Item.GiveOverride = p => { given.Add(p); return gate.Task; };
+        var first = pipe.Submit(new ShaperCaller(Ada, "p", 0, FromCommand: true), new ShaperRequest(1, "brush", null, new ShaperArgs().Set("#0", "new"), RequestFlags.None));
+        var second = await pipe.Submit(new ShaperCaller(Ada, "p", 0, FromCommand: true), new ShaperRequest(2, "brush", null, new ShaperArgs().Set("#0", "new"), RequestFlags.None));
+        Assert.False(second.Ok);
+        gate.SetResult(new GiveResult(GiveOutcome.Given, ""));
+        Assert.True((await first).Ok);
+        Assert.Equal([Ada], given);
+    }
+
+    [Fact]
+    public async Task Each_number_s_quiet_copy_is_kept_apart()
+    {
+        KnowsAll(Ada);
+        foreach (var (number, kind) in new[] { ("", "smooth"), ("2", "dig"), ("3", "paint") })
+        {
+            var args = new BrushPreset(kind, 5, 1, "none").Write(new ShaperArgs()).Set(BrushPreset.SetKey, BrushPreset.Sync);
+            if (number.Length > 0) args.Set(BrushPreset.NumberKey, number);
+            hand = IdOf(3); // the game's copy never goes by the hand
+            var r = await pipe.Submit(new ShaperCaller(Ada, "p"), new ShaperRequest(9, "brush", null, args, RequestFlags.None));
+            Assert.True(r.Ok, r.Text);
+        }
+        var state = pipe.StateOf(Ada);
+        Assert.Equal("smooth", ((BrushPreset)state.Extra[BrushPreset.StateKey]).Kind);
+        Assert.Equal("dig", ((BrushPreset)state.Extra[BrushPreset.StateKeyOf(2)]).Kind);
+        Assert.Equal("paint", ((BrushPreset)state.Extra[BrushPreset.StateKeyOf(3)]).Kind);
+        Assert.Empty(given);
+    }
+
+    [Fact]
+    public void The_settings_text_for_the_other_numbers_skips_a_broken_part()
+    {
+        var dig = new BrushPreset("dig", 2, 1, "none", Mask: "ground,5");
+        var paint = new BrushPreset("paint", 6.5, 0.45, "linear", Pattern: "9:2,12:1");
+        string text = BrushPreset.WithNumber(BrushPreset.WithNumber("", 3, paint), 2, dig);
+        Assert.Equal("2:" + dig.Text + "|3:" + paint.Text, text);
+        var read = BrushPreset.ParseNumbered(text + "|4:kind=wobbly|nonsense|12:" + dig.Text);
+        Assert.Equal([2, 3], read.Keys.Order());
+        Assert.Equal(dig, read[2]);
+        Assert.Equal(paint, read[3]);
+        Assert.Empty(BrushPreset.ParseNumbered(""));
+        Assert.Equal(paint, BrushPreset.ParseNumbered(BrushPreset.WithNumber(text, 2, paint))[2]);
+    }
+
+    [Fact]
+    public void Every_numbered_icon_ships_as_its_own_256_px_RGBA_png()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null && !File.Exists(Path.Combine(d.FullName, "KilnShaper.csproj"))) d = d.Parent;
+        Assert.NotNull(d);
+        var pictures = new HashSet<string>();
+        for (int n = 1; n <= ShaperBrushItem.Count; n++)
+        {
+            byte[] file = File.ReadAllBytes(Path.Combine(d.FullName, ShaperBrushItem.IconPathOf(n)));
+            Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }, file[..4]);
+            static int Be(byte[] b, int at) => b[at] << 24 | b[at + 1] << 16 | b[at + 2] << 8 | b[at + 3];
+            Assert.Equal((256, 256, 8, 6), (Be(file, 16), Be(file, 20), (int)file[24], (int)file[25]));
+            pictures.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)));
+        }
+        Assert.Equal(ShaperBrushItem.Count, pictures.Count);
+    }
+
     // ---- //brush ----
 
     [Fact]
@@ -180,7 +431,7 @@ public sealed class BrushItemTests : IDisposable
     {
         var r = Brush(Ada, "smooth", "6", "0.5", "edge=soft");
         Assert.True(r.Ok, r.Text);
-        Assert.Equal("Brush set: smooth, size 6, strength 50%, soft edge. A Shaper Brush is in your bag.", r.Text);
+        Assert.Equal("Shaper Brush set: smooth, size 6, strength 50%, soft edge. Your Shaper Brush is in your bag.", r.Text);
         Assert.Equal([Ada], given);
         r = Brush(Ada, "dig");
         Assert.True(r.Ok, r.Text);
@@ -199,7 +450,7 @@ public sealed class BrushItemTests : IDisposable
     {
         var r = Brush(Ada, a, b, c);
         Assert.True(r.Ok, r.Text);
-        Assert.StartsWith("Brush set: smooth, size 6, strength 50%, firm edge.", r.Text);
+        Assert.StartsWith("Shaper Brush set: smooth, size 6, strength 50%, firm edge.", r.Text);
         Assert.Equal(0.5, Forwarded(r).GetDouble("strength"));
     }
 
@@ -219,11 +470,11 @@ public sealed class BrushItemTests : IDisposable
     {
         Brush(Ada, "smooth", "6", "0.5", "edge=soft");
         var r = Brush(Ada, "8");
-        Assert.StartsWith("Brush set: smooth, size 8, strength 50%, soft edge.", r.Text);
+        Assert.StartsWith("Shaper Brush set: smooth, size 8, strength 50%, soft edge.", r.Text);
         r = Brush(Ada, "strength=0.25");
-        Assert.StartsWith("Brush set: smooth, size 8, strength 25%, soft edge.", r.Text);
+        Assert.StartsWith("Shaper Brush set: smooth, size 8, strength 25%, soft edge.", r.Text);
         r = Brush(Ada, "paint", "stone");
-        Assert.StartsWith("Brush set: paint, size 8, strength 25%, soft edge, stone.", r.Text);
+        Assert.StartsWith("Shaper Brush set: paint, size 8, strength 25%, soft edge, stone.", r.Text);
         var args = Forwarded(r);
         Assert.Equal("paint", args.Get("kind"));
         Assert.Equal(8, args.GetInt("radius"));
@@ -232,7 +483,7 @@ public sealed class BrushItemTests : IDisposable
         Assert.Equal("9", args.Get("pattern"));
         // Another player's brush is their own.
         perms.Grant(Bo, ShaperNodes.Use);
-        Assert.StartsWith("Brush set: dig, size 4, strength 100%, firm edge.", Brush(Bo, "dig").Text);
+        Assert.StartsWith("Shaper Brush set: dig, size 4, strength 100%, firm edge.", Brush(Bo, "dig").Text);
     }
 
     [Fact]
@@ -242,7 +493,7 @@ public sealed class BrushItemTests : IDisposable
         inBag = false;
         var r = Brush(Ada);
         Assert.True(r.Ok, r.Text);
-        Assert.Equal("Your brush: level, size 3, strength 100%, firm edge. A Shaper Brush is in your bag.", r.Text);
+        Assert.Equal("Shaper Brush: level, size 3, strength 100%, firm edge. Your Shaper Brush is in your bag.", r.Text);
         Assert.Equal(2, given.Count);
         Assert.Equal("flatten", Forwarded(r).Get("kind"));
     }
@@ -253,10 +504,10 @@ public sealed class BrushItemTests : IDisposable
         giveAnswer = GiveOutcome.BagFull;
         var r = Brush(Ada, "dig", "5");
         Assert.True(r.Ok, r.Text);
-        Assert.Equal("Brush set: dig, size 5, strength 100%, firm edge. Your bag is full, so there's no brush to hold. Settings saved.", r.Text);
+        Assert.Equal("Shaper Brush set: dig, size 5, strength 100%, firm edge. Your bag is full, so there's no Shaper Brush to hold. Settings saved.", r.Text);
         Assert.Equal("dig", Forwarded(r).Get("kind"));
         giveAnswer = GiveOutcome.Given;
-        Assert.StartsWith("Your brush: dig, size 5", Brush(Ada).Text);
+        Assert.StartsWith("Shaper Brush: dig, size 5", Brush(Ada).Text);
     }
 
     // ---- review fixes (s3-brush review of 8dd42ee) ----
@@ -266,15 +517,15 @@ public sealed class BrushItemTests : IDisposable
     {
         var r = Brush(Ada, "flatten", "6", "y=40");
         Assert.True(r.Ok, r.Text);
-        Assert.StartsWith("Brush set: level, size 6, strength 100%, firm edge, levels to y=40.", r.Text);
+        Assert.StartsWith("Shaper Brush set: level, size 6, strength 100%, firm edge, levels to y=40.", r.Text);
         Assert.Equal(40, Forwarded(r).GetInt("y"));
         r = Brush(Ada, "8");
-        Assert.StartsWith("Brush set: level, size 8, strength 100%, firm edge, levels to y=40.", r.Text);
+        Assert.StartsWith("Shaper Brush set: level, size 8, strength 100%, firm edge, levels to y=40.", r.Text);
         var preset = BrushPreset.Read(Forwarded(r).Items)!;
         Assert.Equal(40, preset.Y);
         Assert.Equal(preset, BrushPreset.Parse(preset.Text));
         r = Brush(Ada, "y=none");
-        Assert.StartsWith("Brush set: level, size 8, strength 100%, firm edge.", r.Text);
+        Assert.StartsWith("Shaper Brush set: level, size 8, strength 100%, firm edge.", r.Text);
         Assert.False(Forwarded(r).Has("y"));
         Assert.False(Brush(Ada, "y=high").Ok);
     }
@@ -289,7 +540,7 @@ public sealed class BrushItemTests : IDisposable
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.BadArguments, r.Code);
         Assert.Equal($"//brush doesn't know \"{key}=\". Type //brush [tool] [size] [strength] [material] [edge=…] [mask=…] [from=…] [y=…].", r.Text);
-        Assert.StartsWith("Your brush: smooth, size 6,", Brush(Ada).Text);
+        Assert.StartsWith("Shaper Brush: smooth, size 6,", Brush(Ada).Text);
     }
 
     [Fact]
@@ -318,9 +569,9 @@ public sealed class BrushItemTests : IDisposable
         var first = pipe.Submit(new ShaperCaller(Ada, "p", 0, FromCommand: true), new ShaperRequest(1, "brush", null, new ShaperArgs().Set("#0", "dig"), RequestFlags.None));
         var second = pipe.Submit(new ShaperCaller(Ada, "p", 0, FromCommand: true), new ShaperRequest(2, "brush", null, new ShaperArgs().Set("#0", "smooth"), RequestFlags.None));
         Assert.True(second.IsCompleted);
-        Assert.Contains("A Shaper Brush is on its way to your bag.", (await second).Text);
+        Assert.Contains("Your Shaper Brush is on its way to your bag.", (await second).Text);
         gate.SetResult(new GiveResult(GiveOutcome.Given, ""));
-        Assert.Contains("A Shaper Brush is in your bag.", (await first).Text);
+        Assert.Contains("Your Shaper Brush is in your bag.", (await first).Text);
         Assert.Equal([Ada], given);
     }
 
@@ -338,7 +589,7 @@ public sealed class BrushItemTests : IDisposable
         Assert.True(sync.Ok, sync.Text);
         var typed = Brush(Ada, "size=8");
         Assert.True(typed.Ok, typed.Text);
-        Assert.StartsWith("Brush set: smooth, size 8, strength 30%", typed.Text);
+        Assert.StartsWith("Shaper Brush set: smooth, size 8, strength 30%", typed.Text);
         loading.SetResult();
         Assert.True((await dab).Ok);
     }
@@ -359,7 +610,7 @@ public sealed class BrushItemTests : IDisposable
         var r = Brush(Ada, word);
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.BadArguments, r.Code);
-        Assert.StartsWith("Your brush: raise, size 4, strength 100%, firm edge, stone.", Brush(Ada).Text);
+        Assert.StartsWith("Shaper Brush: raise, size 4, strength 100%, firm edge, stone.", Brush(Ada).Text);
     }
 
     [Fact]
@@ -403,7 +654,7 @@ public sealed class BrushItemTests : IDisposable
         Assert.True(r.Ok, r.Text);
         Assert.Empty(given);
         Assert.False(ClientCommand.IsForward(r.Data, out _, out _));
-        Assert.StartsWith("Your brush: smooth, size 7, strength 40%, fading edge.", Brush(Ada).Text);
+        Assert.StartsWith("Shaper Brush: smooth, size 7, strength 40%, fading edge.", Brush(Ada).Text);
     }
 
     [Fact]
@@ -425,7 +676,7 @@ public sealed class BrushItemTests : IDisposable
         var p = ShaperCommandLine.Parse(["add", "1", "1", "stone", "at=0,0,0"], "brush", false, out _)!;
         var r = await pipe.Submit(new ShaperCaller(Root, "p", 0, FromCommand: true), new ShaperRequest(1, p.Op, null, p.Args, p.Flags));
         Assert.True(r.Ok || r.Code == RefusalCode.Unavailable, r.Text);
-        Assert.DoesNotContain("Brush set", r.Text);
+        Assert.DoesNotContain("Shaper Brush set", r.Text);
         Assert.False(ClientCommand.IsForward(r.Data, out _, out _));
         Assert.Empty(given);
     }

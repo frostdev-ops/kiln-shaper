@@ -82,6 +82,10 @@ public sealed class PlayerShaperState
     /// sends this player is in this language (<c>ShaperLocale.In</c>).</summary>
     public string? Language { get; set; }
 
+    /// <summary>How many numbered Shaper Brushes the player's client knows (its hello; 1 without one): no higher number is
+    /// given or picked.</summary>
+    public int Brushes { get; set; } = 1;
+
     /// <summary>Corner 1.</summary>
     public CellPos? Pos1 { get; private set; }
 

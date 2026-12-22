@@ -22,7 +22,8 @@ public sealed class ClientHandsTests
     private sealed class Hands : IWandHeldSource
     {
         public bool Held { get; set; }
-        public bool BrushHeld { get; set; }
+        public int BrushNumber { get; set; }
+        public bool BrushHeld { get => BrushNumber > 0; set => BrushNumber = value ? 1 : 0; }
         public bool ReadsHand => true;
         public void Dispose() { }
     }

@@ -16,6 +16,9 @@ public interface IShaperSession
     /// <summary>What the server makes that older ones don't.</summary>
     ServerCan ServerCan => ServerCan.All;
 
+    /// <summary>The number of the Shaper Brush in the player's hand, 0 for none (the card's button for the item).</summary>
+    int BrushInHand => 0;
+
     /// <summary>The selection the server holds for the player.</summary>
     ShaperSelectionState Selection { get; }
 

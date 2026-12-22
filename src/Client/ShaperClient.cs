@@ -54,6 +54,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     // s6-adopt review: what the last hello said about reading the hand, so a change is said again (the server polls the rest).
     private readonly Tools.HandSaid handSaid = new();
     private volatile bool brushActive;
+    private volatile int brushInHand; // the card reads it from the draw thread
     private uint nextId;
     private uint helloSession = uint.MaxValue;
     private readonly LanguageSaid languageSaid = new();
@@ -442,7 +443,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             () => wand?.Tool() is { } tool ? Tools.WandInput.ToolHints(tool, selection, modeKeyText) : Tools.WandInput.Hints(selection, modeKeyText, areaFeature?.View.Chosen ?? AreaForm.Box),
             () => settings.Value.ShowHud, m => context.Log.Debug(m), Hints, inputs,
             tool: new Tools.WandToolHooks(WandTool, ToolClick, () => grant.StrokesPerSecond, Toast, a => Post(a), () => Clock(), () => OverlayOpen()));
-        brush = new Tools.BrushController(() => held.BrushHeld, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
+        brush = new Tools.BrushController(() => held.BrushNumber, () => Connected && grant.CanUse && !modeOn, this, ToolClick,
             Ops.BrushPreset.Parse(settings.Value.Brush) ?? Ops.BrushPreset.Default, Toast, SaveBrush, m => context.Log.Debug(m),
             inputs, Hints, a => Post(a), () => Clock(),
             sampleKey: () => Shortcuts.Current["sample"],
@@ -453,7 +454,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             overlayOpen: () => OverlayOpen(),
             backKey: () => (Shortcuts.Current["back"], Shortcuts.Current.Label("back", "Esc")),
             onBack: name => { terrainSample.Slot.Clear(); Say(ShaperEscape.BackTo(name)); },
-            modeKey: () => modeKey is { Key.IsNone: true } ? null : modeKeyText, tell: Info);
+            modeKey: () => modeKey is { Key.IsNone: true } ? null : modeKeyText, tell: Info,
+            stored: Ops.BrushPreset.ParseNumbered(settings.Value.Brushes));
     }
 
     private IShaperPanel? MakePanel()
@@ -562,6 +564,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // Each item on its own too: a brush that throws must not stop the wand (or the other way round).
         bool wasBrush = brushActive;
         Tools.ShaperHands.Tick(hands?.BrushHeld == true, wandStep, brushStep);
+        // The open card may keep the game from sampling the hand: it stays on the brush it was opened with until another
+        // one (or the wand) shows.
+        if (hands is not null && (hands.BrushNumber is > 0 || hands.Held || panel?.IsOpen != true)) brushInHand = hands.BrushNumber;
         wandActive = wand?.Held == true;
         brushActive = brush?.Held == true;
         if (wasBrush && !brushActive) terrainSample.Invalidate(clearHold: true);
@@ -726,7 +731,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     }
 
     private void Hello() =>
-        transport.Hello(new ShaperHello(ShaperProtocol.Version, context?.Info.Version ?? "", handSaid.Say(hands?.ReadsHand == true)));
+        transport.Hello(new ShaperHello(ShaperProtocol.Version, context?.Info.Version ?? "", handSaid.Say(hands?.ReadsHand == true),
+            Tools.ShaperBrushItem.Count));
 
     /// <summary>The channel reached the server (a joined client): say hello.</summary>
     public void OnReady()
@@ -749,6 +755,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         EndMode();
         wandActive = false;
         brushActive = false;
+        brushInHand = 0;
         grant = ShaperGrant.None;
         selection = Empty;
         tallerFrom = null;
@@ -1632,30 +1639,38 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
 
     // ---- the Shaper Brush (s3-brush) ----
 
-    /// <summary>A forwarded <c>//brush</c> (or the panel's Start shaping): the brush in hand dabs with it now, and the settings
-    /// file keeps it.</summary>
-    public void UseBrush(Ops.BrushPreset preset) => GameClient.Post(() =>
+    /// <summary>A forwarded <c>//brush</c> (or the card's button): Shaper Brush <paramref name="number"/> dabs with it now, and
+    /// the settings file keeps it.</summary>
+    public void UseBrush(int number, Ops.BrushPreset preset) => GameClient.Post(() =>
     {
         // HeldBrush is written on the client's tick thread only (s5-holo reads it there).
-        brush?.Use(preset);
-        SaveBrush(preset);
+        brush?.Use(preset, number);
+        SaveBrush(number, preset);
     });
 
-    /// <summary>Keeps <paramref name="preset"/> in the client settings file. Called on the game's main thread (the client
-    /// tick's brush sync, Client.Post work), but <c>ConfigFile.TrySet</c> is tick-thread only: the write goes to Kiln's tick
-    /// thread (hotfix-101: at world load it threw five ticks in a row and Kiln dropped the whole client tick).</summary>
-    internal void SaveBrush(Ops.BrushPreset preset)
+    int IShaperSession.BrushInHand => brushInHand;
+
+    /// <summary>Keeps brush <paramref name="number"/>'s <paramref name="preset"/> in the client settings file. Called on the
+    /// game's main thread (the client tick's brush sync, Client.Post work), but <c>ConfigFile.TrySet</c> is tick-thread only:
+    /// the write goes to Kiln's tick thread (hotfix-101: at world load it threw five ticks in a row and Kiln dropped the
+    /// whole client tick).</summary>
+    internal void SaveBrush(int number, Ops.BrushPreset preset)
     {
-        string text = preset.Text;
         PostToTick(() =>
         {
-            if (settings.Value.Brush == text) return;
-            if (!settings.TrySet(BrushSettingKey, text, out string? error)) context?.Log.Debug($"Kiln Shaper: the brush settings weren't saved: {error}");
+            string key = number == 1 ? BrushSettingKey : BrushesSettingKey;
+            string old = number == 1 ? settings.Value.Brush : settings.Value.Brushes;
+            string text = number == 1 ? preset.Text : Ops.BrushPreset.WithNumber(old, number, preset);
+            if (old == text) return;
+            if (!settings.TrySet(key, text, out string? error)) context?.Log.Debug($"Kiln Shaper: the brush settings weren't saved: {error}");
         });
     }
 
     /// <summary>The settings file's key for <see cref="ShaperClientSettings.Brush"/>.</summary>
     internal const string BrushSettingKey = "brush";
+
+    /// <summary>The settings file's key for <see cref="ShaperClientSettings.Brushes"/>.</summary>
+    internal const string BrushesSettingKey = "brushes";
 
     // ---- helpers ----
 

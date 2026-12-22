@@ -32,7 +32,7 @@ public sealed class BrushOperation : ShaperOperation
     /// <inheritdoc/>
     public override bool SupportsPreview => true;
     /// <inheritdoc/>
-    public override string Usage => "brush [add|dig|smooth|paint|flatten|replace] [size] [strength 0-1] [material] [edge=firm|fading|soft] [mask=…] [from=material] [y=level] [at=x,y,z]";
+    public override string Usage => "brush [new] [add|dig|smooth|paint|flatten|replace] [size] [strength 0-1] [material] [edge=firm|fading|soft] [mask=…] [from=material] [y=level] [at=x,y,z]";
 
     /// <summary>A request that sets the player's Shaper Brush up instead of dabbing: anything but a preview that names no spot
     /// (no view ray, <c>at</c> or <c>center</c>): a typed <c>//brush</c>, the panel's Start shaping, the game's quiet copy
@@ -110,13 +110,16 @@ public sealed class BrushOperation : ShaperOperation
         return outcome with { Data = data.Set(BrushAim.LandedKey, center).Set(BrushAim.RadiusKey, radius) };
     }
 
-    /// <summary><c>//brush</c>: merges what was typed into the player's brush (only those values change), checks the result
-    /// with the same caps as a dab and the group's cell limit, keeps it, gives a Shaper Brush when the bag has none, and hands
-    /// the settings to the player's game, which applies them to the brush.</summary>
+    /// <summary><c>//brush</c>: merges what was typed into one of the player's numbered brushes (only those values change),
+    /// checks the result with the same caps as a dab and the group's cell limit, keeps it, gives that Shaper Brush when the bag
+    /// has none, and hands the settings to the player's game, which applies them to it. Which number: <see cref="PickNumber"/>.</summary>
     private static async Task<OperationOutcome> SetUp(OperationContext ctx)
     {
-        var current = ctx.State.Extra.TryGetValue(BrushPreset.StateKey, out var kept) && kept is BrushPreset p ? p : BrushPreset.Default;
         if (!BrushPreset.TryTyped(ctx.Args, out var typed, out string? error, ctx.Language)) return OperationOutcome.Refused(RefusalCode.BadArguments, error!);
+        string set = ctx.Args.Get(BrushPreset.SetKey) ?? "";
+        bool sync = set == BrushPreset.Sync, panel = set.Length > 0 && !sync && !ctx.Caller.FromCommand;
+        if (PickNumber(ctx, typed.Get(BrushPreset.NumberKey), sync, out bool isNew, out var refused) is not { } number) return refused!;
+        var current = isNew ? BrushPreset.Default : PresetOf(ctx.State, number);
         var merged = current.Merge(typed);
         var check = new OperationContext(ctx.Caller, ctx.Request with { Args = merged }, ctx.State, ctx.World, ctx.Grant, null,
             null, null, ctx.Cancel, ctx.Services, ctx.NextTick);
@@ -134,33 +137,89 @@ public sealed class BrushOperation : ShaperOperation
         var preset = new BrushPreset(settings.Kind.ToString().ToLowerInvariant(), settings.Radius, settings.Strength, settings.Falloff,
             settings.PatternText, settings.From?.ToString(CultureInfo.InvariantCulture), string.IsNullOrWhiteSpace(mask) ? null : mask.Trim(),
             settings.FlattenY);
-        ctx.State.Extra[BrushPreset.StateKey] = preset;
-        string set = ctx.Args.Get(BrushPreset.SetKey) ?? "";
-        if (set == BrushPreset.Sync) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.kept"));
-        bool panel = set.Length > 0 && !ctx.Caller.FromCommand;
-        bool typedAny = typed.Count > 0 || panel;
-        string text = typedAny ? ShaperLocale.In(ctx.Language, "ops.brush.set", preset.Describe(ctx.Language, ctx.MaterialName))
-            : ShaperLocale.In(ctx.Language, "ops.brush.yours", preset.Describe(ctx.Language, ctx.MaterialName));
-        if (Tools.ShaperBrushItem.Id is not null && ctx.State.GivingItem) text += " " + ShaperLocale.In(ctx.Language, "ops.brush.item_on_its_way");
-        else if (Tools.ShaperBrushItem.Id is not null && !Tools.ShaperBrushItem.Item.InBag(ctx.Caller.Player))
+        // The card's new brush, when one in the bag is exactly this already: a second would be no use.
+        if (isNew && panel && Twin(ctx, preset) is { } twin)
+            return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.already_set_up", Tools.ShaperBrushItem.NameIn(ctx.Language, twin)));
+        ctx.State.Extra[BrushPreset.StateKeyOf(number)] = preset;
+        if (sync) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.brush.kept"));
+        bool typedAny = typed.Items.Any(p => p.Key != BrushPreset.NumberKey) || panel;
+        string name = Tools.ShaperBrushItem.NameIn(ctx.Language, number), described = preset.Describe(ctx.Language, ctx.MaterialName);
+        string text = typedAny ? ShaperLocale.In(ctx.Language, "ops.brush.set", name, described)
+            : ShaperLocale.In(ctx.Language, "ops.brush.yours", name, described);
+        var item = Tools.ShaperBrushItem.Of(number);
+        if (Tools.ShaperBrushItem.Id is null) { }
+        else if (!item.InBag(ctx.Caller.Player))
         {
             // Set-ups don't wait for each other (no change slot): the first one gives, a second one meanwhile doesn't.
-            ctx.State.GivingItem = true;
-            Tools.GiveResult given;
-            try { given = await Tools.ShaperBrushItem.Item.Give(ctx.Caller.Player, ctx.Language); }
-            finally { ctx.State.GivingItem = false; }
-            text += given.Outcome switch
+            if (ctx.State.GivingItem) text += " " + ShaperLocale.In(ctx.Language, "ops.brush.item_on_its_way", name);
+            else
             {
-                Tools.GiveOutcome.Given => " " + (panel ? ShaperLocale.In(ctx.Language, "ops.brush.item_given_hold") : ShaperLocale.In(ctx.Language, "ops.brush.item_given")),
-                Tools.GiveOutcome.BagFull => " " + ShaperLocale.In(ctx.Language, "ops.brush.bag_full"),
-                _ => " " + ShaperLocale.In(ctx.Language, "ops.brush.give_failed", given.Text),
-            };
+                ctx.State.GivingItem = true;
+                Tools.GiveResult given;
+                try { given = await item.Give(ctx.Caller.Player, ctx.Language); }
+                finally { ctx.State.GivingItem = false; }
+                text += " " + given.Outcome switch
+                {
+                    Tools.GiveOutcome.Given => ShaperLocale.In(ctx.Language, panel ? "ops.brush.item_given_hold" : "ops.brush.item_given", name), // text-keys: ops.brush.item_given_hold, ops.brush.item_given
+                    Tools.GiveOutcome.BagFull => ShaperLocale.In(ctx.Language, "ops.brush.bag_full", name),
+                    _ => ShaperLocale.In(ctx.Language, "ops.brush.give_failed", given.Text),
+                };
+            }
         }
-        else if (panel && Tools.ShaperBrushItem.Id is not null) text += " " + ShaperLocale.In(ctx.Language, "ops.brush.hold_to_shape");
+        else if (panel) text += " " + ShaperLocale.In(ctx.Language, "ops.brush.hold_to_shape", name);
         var data = preset.Write(new ShaperArgs());
+        if (number > 1) data.Set(BrushPreset.NumberKey, number); // left out: number 1
         if (panel) data.Set(BrushPreset.SetKey, "1"); // the panel armed Shaper mode's brush itself
         data.Set(ClientCommand.Key, "brush");
         return OperationOutcome.Done(text, data: data);
+    }
+
+    private static BrushPreset PresetOf(PlayerShaperState state, int number) =>
+        state.Extra.TryGetValue(BrushPreset.StateKeyOf(number), out var kept) && kept is BrushPreset p ? p : BrushPreset.Default;
+
+    // The numbers this player's game knows.
+    private static int Known(PlayerShaperState state) => Math.Clamp(state.Brushes, 1, Tools.ShaperBrushItem.Count);
+
+    /// <summary>Which brush a set-up is for, never a number the player's game doesn't know. In order: the number asked for
+    /// (<see cref="BrushPreset.NumberKey"/>: the game's own copy, the card); for the game's copy without one, number 1;
+    /// <c>new</c>: the lowest the bag doesn't hold; else the brush in the hand, else the lowest in the bag, else number 1.
+    /// Null with the <paramref name="refusal"/> to answer.</summary>
+    private static int? PickNumber(OperationContext ctx, string? asked, bool sync, out bool isNew, out OperationOutcome? refusal)
+    {
+        isNew = false;
+        refusal = null;
+        int known = Known(ctx.State);
+        var player = ctx.Caller.Player;
+        if (asked is not null && asked != BrushPreset.New)
+        {
+            if (int.TryParse(asked, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number >= 1 && number <= known) return number;
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.no_such_number", asked));
+            return null;
+        }
+        if (sync) return 1;
+        if (asked == BrushPreset.New)
+        {
+            // Meanwhile the bag doesn't show the one being given: it would be picked again.
+            if (ctx.State.GivingItem) { refusal = OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(ctx.Language, "ops.brush.still_on_its_way")); return null; }
+            isNew = true;
+            for (int n = 1; n <= known; n++)
+                if (!Tools.ShaperBrushItem.Of(n).InBag(player)) return n;
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.brush.all_in_bag"));
+            return null;
+        }
+        if (Tools.ShaperBrushItem.Id is null) return 1;
+        if (Tools.ShaperBrushItem.NumberInHand(player) is var held && held >= 1 && held <= known) return held;
+        for (int n = 1; n <= known; n++)
+            if (Tools.ShaperBrushItem.Of(n).InBag(player)) return n;
+        return 1;
+    }
+
+    // The number of a brush in the bag that is already set up exactly so, else null.
+    private static int? Twin(OperationContext ctx, BrushPreset preset)
+    {
+        for (int n = 1; n <= Known(ctx.State); n++)
+            if (PresetOf(ctx.State, n) == preset && Tools.ShaperBrushItem.Of(n).InBag(ctx.Caller.Player)) return n;
+        return null;
     }
 
     // The pipeline asks for the footprint, then runs with the same context: the ray is cast once.

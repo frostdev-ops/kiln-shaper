@@ -150,7 +150,7 @@ public sealed class BrushOperationTests
             Assert.Equal("add", args.Get("kind"));
             Assert.Equal(4, args.GetInt("radius"));
             Assert.Equal("9", args.Get("pattern"));
-            Assert.StartsWith("Brush set: raise, size 4, strength 25%", result.Text); // s3-brush: the reply says what the brush now does
+            Assert.StartsWith("Shaper Brush set: raise, size 4, strength 25%", result.Text); // s3-brush: the reply says what the brush now does
             world.AssertUntouched();
             Assert.Empty(world.Reads);
         }

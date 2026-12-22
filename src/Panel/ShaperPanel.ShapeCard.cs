@@ -132,14 +132,36 @@ public sealed partial class ShaperPanel
         DrawMaterials(ui, k, v);
     }
 
-    /// <summary>The Shaper Brush item, set up as the brush on the card (one is given when the bag has none): only when the player asks
-    /// for it. The server's answer says so.</summary>
-    internal void GiveBrushItem()
+    /// <summary>The number of the brush the card's button sets up: the one in the hand; 0: none (the button gets a new one),
+    /// or a server that keeps only one brush.</summary>
+    private int BrushOnButton => (session.ServerCan & ServerCan.NumberedBrushes) != 0 ? session.BrushInHand : 0;
+
+    private (int Number, int Words, string Label, string Hint) brushButton = (-1, -1, "", "");
+
+    /// <summary>The card's button for the item, and what it does, with <paramref name="inHand"/> in the player's hand.</summary>
+    internal (string Label, string Hint) BrushItemButton(int inHand)
+    {
+        if (brushButton.Number != inHand || brushButton.Words != footerWords)
+            brushButton = inHand > 0
+                ? (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_set_up", Tools.ShaperBrushItem.Name(inHand)), ShaperLocale.Get("panel.ground.brush_set_up_hint"))
+                : (inHand, footerWords, ShaperLocale.Get("panel.ground.brush_item"), ShaperLocale.Get("panel.ground.brush_item_hint"));
+        return (brushButton.Label, brushButton.Hint);
+    }
+
+    /// <summary>The Shaper Brush item, set up as the brush on the card: the one in the hand, else a new one (the server says so
+    /// when one in the bag is already set up like this). Only when the player asks for it; the server's answer says what
+    /// happened. <paramref name="shown"/>: the number the button showed.</summary>
+    internal void GiveBrushItem(int? shown = null)
     {
         lock (gate)
         {
             if (VariantOf(job) is not { Kind: JobKind.Brush } v) return;
             var setUp = Ops.BrushPreset.PanelSetUp(MakeDraft(v).Parameters);
+            if ((session.ServerCan & ServerCan.NumberedBrushes) != 0)
+            {
+                int inHand = shown ?? BrushOnButton;
+                setUp.Set(Ops.BrushPreset.NumberKey, inHand > 0 ? inHand.ToString(System.Globalization.CultureInfo.InvariantCulture) : Ops.BrushPreset.New);
+            }
             incoming.Enqueue(() => brushSetUpId = session.Send("brush", setUp));
         }
     }

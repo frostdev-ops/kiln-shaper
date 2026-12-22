@@ -5,8 +5,8 @@ using KilnShaper.Protocol;
 
 namespace KilnShaper.Ops;
 
-/// <summary>A <c>//brush</c> the server checked and kept comes back here with the player's whole brush: the Shaper Brush in
-/// hand dabs with it from now on and the game's settings file keeps it (s3-brush). It also arms Shaper mode's brush, as
+/// <summary>A <c>//brush</c> the server checked and kept comes back here with the whole setup and which numbered brush it is
+/// for: that brush dabs with it from now on and the game's settings file keeps it (s3-brush). It also arms Shaper mode's brush, as
 /// before, unless the panel's Start shaping asked (the panel arms its own). This feature never writes the world.</summary>
 public sealed class BrushClientRuntime : IShaperClientFeature
 {
@@ -23,11 +23,12 @@ public sealed class BrushClientRuntime : IShaperClientFeature
         bool used = false;
         if (BrushPreset.Read(args.Items) is { } preset && session is Tools.IShaperBrushHost host)
         {
-            host.UseBrush(preset);
+            int number = args.TryGetLong(BrushPreset.NumberKey, out long n) && n is >= 1 and <= Tools.ShaperBrushItem.Count ? (int)n : 1;
+            host.UseBrush(number, preset);
             used = true;
         }
         if (args.Get(BrushPreset.SetKey) == "1") return used; // the panel's Start shaping armed its own
-        var parameters = args.Items.Where(p => !p.Key.StartsWith('#') && p.Key is not ("center" or "at" or BrushPreset.SetKey))
+        var parameters = args.Items.Where(p => !p.Key.StartsWith('#') && p.Key is not ("center" or "at" or BrushPreset.SetKey or BrushPreset.NumberKey))
             .ToDictionary(p => p.Key, p => p.Value);
         string kind = args.Get(ShaperToolIds.Kind)!;
         string tool = BrushPreset.Kinds.Contains(kind)

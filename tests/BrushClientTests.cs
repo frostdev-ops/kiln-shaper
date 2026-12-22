@@ -194,6 +194,38 @@ public sealed class BrushClientTests
         Assert.Single(said);
     }
 
+    [Theory]
+    [InlineData(ServerCan.All, 0, "new", "Get it as a Shaper Brush")]
+    [InlineData(ServerCan.All, 2, "2", "Set up Shaper Brush 2 like this")]
+    [InlineData(ServerCan.All, 1, "1", "Set up Shaper Brush like this")]
+    [InlineData(ServerCan.None, 2, null, "Get it as a Shaper Brush")]
+    public void The_card_s_button_says_and_asks_for_the_brush_in_the_hand(ServerCan can, int inHand, string? number, string label)
+    {
+        var session = new PanelSessionTests.Session { ServerCan = can, BrushInHand = inHand };
+        using var panel = new ShaperPanel(session);
+        Assert.True(panel.Choose("ground", "ground.smooth"));
+        int shown = can == ServerCan.None ? 0 : inHand;
+        Assert.Equal(label, panel.BrushItemButton(shown).Label);
+        panel.GiveBrushItem();
+        panel.Tick();
+        var setUp = Assert.Single(session.Sent, s => s.Op == "brush");
+        Assert.Equal(number, setUp.Args.Get(Ops.BrushPreset.NumberKey));
+    }
+
+    [Fact]
+    public void A_forwarded_brush_goes_to_the_number_it_names_and_shaper_mode_is_armed_without_it()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        var runtime = new Ops.BrushClientRuntime(null!, session, () => false);
+        var args = new Ops.BrushPreset("dig", 2, 1, "none").Write(new ShaperArgs());
+        runtime.TryCommand("brush", args.Set(Ops.BrushPreset.NumberKey, 3));
+        Assert.Equal([3], session.BrushNumbers);
+        var armed = Assert.IsType<Ops.BrushDabTool>(panel.ArmedTool); // as after any typed //brush
+        Assert.Equal("dig", armed.Settings["kind"]);
+        Assert.False(armed.Settings.ContainsKey(Ops.BrushPreset.NumberKey));
+    }
+
     [Fact]
     public void The_panel_s_material_or_mix_and_mask_become_the_brush_s()
     {

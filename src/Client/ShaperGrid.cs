@@ -385,6 +385,10 @@ public sealed class ShaperClientSettings
     [Comment("Your Shaper Brush's settings, as //brush last set them. Kiln Shaper keeps this up to date; type //brush to change it.")]
     public string Brush { get; set; } = "";
 
+    /// <summary>The settings of Shaper Brush 2 and up, the same way (<see cref="Ops.BrushPreset.ParseNumbered"/>).</summary>
+    [Comment("Your other Shaper Brushes' settings. Kiln Shaper keeps this up to date; hold one and type //brush to change it.")]
+    public string Brushes { get; set; } = "";
+
     /// <summary>Projected faces drawn per frame when depth-tested world faces are unavailable.</summary>
     [Comment("Preview detail without see-through faces. Lower this if the game feels slower while a preview is showing."), Range(100, 10000)]
     public int FallbackFaceBudget { get; set; } = 2000;

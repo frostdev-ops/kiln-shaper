@@ -24,8 +24,12 @@ public interface IWandHeldSource : IDisposable
     /// <summary>The local player holds the wand now.</summary>
     bool Held { get; }
 
-    /// <summary>The local player holds the Shaper Brush now (s3-brush; additive).</summary>
-    bool BrushHeld => false;
+    /// <summary>The number of the Shaper Brush the local player holds now, 1 to <see cref="ShaperBrushItem.Count"/>; 0: none
+    /// (s3-brush; additive).</summary>
+    int BrushNumber => 0;
+
+    /// <summary>The local player holds a Shaper Brush now.</summary>
+    bool BrushHeld => BrushNumber > 0;
 
     /// <summary>The client reads its own hand, so the server need not tell it (s6-adopt; additive).</summary>
     bool ReadsHand => false;
@@ -60,15 +64,16 @@ internal static class GameInputHand
 /// <param name="inGame">Whether a world is in play.</param>
 public sealed class HandReadWandSource(Func<ItemId?> read, Func<bool> inGame) : IWandHeldSource
 {
-    private ShaperHeld Now => inGame() && read() is { } item
-        ? ShaperWandItem.Is(item) ? ShaperHeld.Wand : ShaperBrushItem.Is(item) ? ShaperHeld.Brush : ShaperHeld.None
-        : ShaperHeld.None;
+    private ItemId? Now => inGame() ? read() : null;
 
     /// <inheritdoc/>
-    public bool Held => Now == ShaperHeld.Wand;
+    public bool Held => Now is { } item && ShaperWandItem.Is(item);
 
     /// <inheritdoc/>
-    public bool BrushHeld => Now == ShaperHeld.Brush;
+    public int BrushNumber => Now is { } item && !ShaperWandItem.Is(item) ? ShaperBrushItem.NumberOf(item) : 0;
+
+    /// <inheritdoc/>
+    public bool BrushHeld => BrushNumber > 0;
 
     /// <inheritdoc/>
     public bool ReadsHand => true;
@@ -82,7 +87,8 @@ internal sealed class HandOrServerWandSource(Func<bool> gameInput, HandReadWandS
 {
     public bool ReadsHand => gameInput();
     public bool Held => ReadsHand ? hand.Held : server.Held;
-    public bool BrushHeld => ReadsHand ? hand.BrushHeld : server.BrushHeld;
+    public int BrushNumber => ReadsHand ? hand.BrushNumber : server.BrushNumber;
+    public bool BrushHeld => BrushNumber > 0;
 
     public void Dispose()
     {
@@ -138,26 +144,35 @@ public sealed class HandReaders
 /// <param name="Held">The wand is in the player's hand now.</param>
 /// <param name="Brush">The brush is (s3-brush). It is a second byte, after the wand's: an older client reads only the first
 /// (Kiln's decoder leaves trailing bytes), and a notice from an older server has none (no brush).</param>
-public sealed record WandHeldNotice(bool Held, bool Brush = false) : INetMessage<WandHeldNotice>
+/// <param name="Number">Which brush, when <paramref name="Brush"/>. A third byte: an older client leaves it unread, and a
+/// notice from an older server has none (number 1).</param>
+public sealed record WandHeldNotice(bool Held, bool Brush = false, int Number = 0) : INetMessage<WandHeldNotice>
 {
-    /// <summary>The notice for <paramref name="held"/>.</summary>
-    public static WandHeldNotice For(ShaperHeld held) => new(held == ShaperHeld.Wand, held == ShaperHeld.Brush);
+    /// <summary>The notice for <paramref name="held"/>; <paramref name="number"/> is the brush's.</summary>
+    public static WandHeldNotice For(ShaperHeld held, int number = 0) => new(held == ShaperHeld.Wand, held == ShaperHeld.Brush,
+        held == ShaperHeld.Brush ? Math.Max(1, number) : 0);
 
     /// <summary>What it says is held.</summary>
     public ShaperHeld Item => Held ? ShaperHeld.Wand : Brush ? ShaperHeld.Brush : ShaperHeld.None;
+
+    /// <summary>The number of the brush it says is held; 0: no brush.</summary>
+    public int BrushNumber => Item == ShaperHeld.Brush ? Math.Max(1, Number) : 0;
 
     /// <inheritdoc/>
     public void Encode(NetWriter writer)
     {
         writer.Bool(Held);
         writer.Bool(Brush);
+        writer.Byte((byte)Number);
     }
 
     /// <inheritdoc/>
     public static WandHeldNotice Decode(ref NetReader reader)
     {
         bool wand = reader.Bool();
-        return new(wand, reader.Remaining > 0 && reader.Bool());
+        bool brush = reader.Remaining > 0 && reader.Bool();
+        int number = reader.Remaining > 0 ? reader.Byte() : brush ? 1 : 0;
+        return new(wand, brush, number);
     }
 }
 
@@ -166,7 +181,7 @@ public sealed record WandHeldNotice(bool Held, bool Brush = false) : INetMessage
 /// when they are back). Tick thread.</summary>
 public sealed class WandHeldTracker
 {
-    private readonly Dictionary<EntityId, ShaperHeld> told = [];
+    private readonly Dictionary<EntityId, (ShaperHeld Held, int Brush)> told = [];
     private readonly HashSet<EntityId> seen = [];
 
     /// <summary>The wand alone: <see cref="Update(IEnumerable{ValueTuple{EntityId, ShaperHeld}}, Func{EntityId, ShaperHeld, bool})"/>
@@ -174,16 +189,21 @@ public sealed class WandHeldTracker
     public void Update(IEnumerable<(EntityId Player, bool Held)> now, Func<EntityId, bool, bool> send) =>
         Update(now.Select(p => (p.Player, p.Held ? ShaperHeld.Wand : ShaperHeld.None)), (p, h) => send(p, h == ShaperHeld.Wand));
 
+    /// <summary><see cref="Update(IEnumerable{ValueTuple{EntityId, ShaperHeld, int}}, Func{EntityId, ShaperHeld, int, bool})"/>
+    /// with a held brush as number 1.</summary>
+    public void Update(IEnumerable<(EntityId Player, ShaperHeld Held)> now, Func<EntityId, ShaperHeld, bool> send) =>
+        Update(now.Select(p => (p.Player, p.Held, p.Held == ShaperHeld.Brush ? 1 : 0)), (p, h, _) => send(p, h));
+
     /// <summary>Compares <paramref name="now"/> with what each player was told and calls <paramref name="send"/> for each
-    /// change; <paramref name="send"/> returns whether the message went out.</summary>
-    public void Update(IEnumerable<(EntityId Player, ShaperHeld Held)> now, Func<EntityId, ShaperHeld, bool> send)
+    /// change (another brush number is one); <paramref name="send"/> returns whether the message went out.</summary>
+    public void Update(IEnumerable<(EntityId Player, ShaperHeld Held, int Brush)> now, Func<EntityId, ShaperHeld, int, bool> send)
     {
         seen.Clear();
-        foreach (var (player, held) in now)
+        foreach (var (player, held, brush) in now)
         {
             seen.Add(player);
             told.TryGetValue(player, out var was);
-            if (was != held && send(player, held)) told[player] = held;
+            if (was != (held, brush) && send(player, held, brush)) told[player] = (held, brush);
         }
         if (told.Count > seen.Count)
             foreach (var gone in told.Keys.Where(p => !seen.Contains(p)).ToArray()) told.Remove(gone);
@@ -199,24 +219,28 @@ public sealed class WandHeldTracker
 /// <summary>A held notice, for the world it came in: a notice from an older world counts for nothing.</summary>
 public sealed class WandHeldState
 {
-    private volatile int held;
+    private volatile int held; // the item, and the brush's number above it
     private uint session;
 
     /// <summary>Records a notice that came in world <paramref name="worldSession"/>.</summary>
     public void Set(bool isHeld, uint worldSession) => Set(isHeld ? ShaperHeld.Wand : ShaperHeld.None, worldSession);
 
-    /// <summary>Records a notice that came in world <paramref name="worldSession"/>.</summary>
-    public void Set(ShaperHeld item, uint worldSession)
+    /// <summary>Records a notice that came in world <paramref name="worldSession"/>; <paramref name="brush"/> is the held
+    /// brush's number (1 when not said).</summary>
+    public void Set(ShaperHeld item, uint worldSession, int brush = 0)
     {
         session = worldSession;
-        held = (int)item;
+        held = (int)item | (item == ShaperHeld.Brush ? Math.Max(1, brush) << 8 : 0);
     }
 
     /// <summary>Whether the wand is held, in world <paramref name="worldSession"/>.</summary>
-    public bool HeldIn(uint worldSession) => held == (int)ShaperHeld.Wand && session == worldSession;
+    public bool HeldIn(uint worldSession) => (held & 0xFF) == (int)ShaperHeld.Wand && session == worldSession;
 
-    /// <summary>Whether the brush is held, in world <paramref name="worldSession"/>.</summary>
-    public bool BrushIn(uint worldSession) => held == (int)ShaperHeld.Brush && session == worldSession;
+    /// <summary>Whether a brush is held, in world <paramref name="worldSession"/>.</summary>
+    public bool BrushIn(uint worldSession) => BrushNumberIn(worldSession) > 0;
+
+    /// <summary>The held brush's number in world <paramref name="worldSession"/>; 0: none.</summary>
+    public int BrushNumberIn(uint worldSession) => session == worldSession ? held >> 8 : 0;
 }
 
 /// <summary>The optional channel <c>kiln-shaper:wand</c>, shared by both halves on a host (an in-process hand-off for the
@@ -252,9 +276,9 @@ internal static class WandHeldChannel
     }
 
     /// <summary>Tells <paramref name="player"/>'s game; false when it could not be reached.</summary>
-    internal static bool Send(EntityId player, ShaperHeld held)
+    internal static bool Send(EntityId player, ShaperHeld held, int brush)
     {
-        var notice = WandHeldNotice.For(held);
+        var notice = WandHeldNotice.For(held, brush);
         if (GameClient.IsHosting && GameClient.LocalPlayer == player)
         {
             GameClient.Post(() => Received?.Invoke(notice));
@@ -280,7 +304,7 @@ public sealed class WandHeldServer : IShaperServerFeature
     private readonly ModContext context;
     private readonly WandHeldTracker tracker = new();
     private readonly HandReaders readers = new();
-    private readonly List<(EntityId, ShaperHeld)> now = [];
+    private readonly List<(EntityId, ShaperHeld, int)> now = [];
     private int countdown;
     private bool off;
     private readonly IDisposable left, stopping;
@@ -312,7 +336,7 @@ public sealed class WandHeldServer : IShaperServerFeature
         try
         {
             foreach (var p in Players.All)
-                if (readers.Polled(p.Entity)) now.Add((p.Entity, HeldOf(Items.Held(p.Entity).Item)));
+                if (readers.Polled(p.Entity)) now.Add((p.Entity, HeldOf(Items.Held(p.Entity).Item, out int brush), brush));
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -324,8 +348,16 @@ public sealed class WandHeldServer : IShaperServerFeature
     }
 
     /// <summary>Which of Shaper's items <paramref name="item"/> is.</summary>
-    public static ShaperHeld HeldOf(ItemId item) =>
-        ShaperWandItem.Is(item) ? ShaperHeld.Wand : ShaperBrushItem.Is(item) ? ShaperHeld.Brush : ShaperHeld.None;
+    public static ShaperHeld HeldOf(ItemId item) => HeldOf(item, out _);
+
+    /// <summary><see cref="HeldOf(ItemId)"/>, and the brush's number (0: not a brush).</summary>
+    public static ShaperHeld HeldOf(ItemId item, out int brush)
+    {
+        brush = 0;
+        if (ShaperWandItem.Is(item)) return ShaperHeld.Wand;
+        brush = ShaperBrushItem.NumberOf(item);
+        return brush > 0 ? ShaperHeld.Brush : ShaperHeld.None;
+    }
 
     /// <inheritdoc/>
     public void Dispose()
@@ -352,9 +384,11 @@ internal sealed class ServerPollWandSource : IWandHeldSource
 
     public bool Held => GameClient.InGame && state.HeldIn(GameClient.ClientWorldSession);
 
-    public bool BrushHeld => GameClient.InGame && state.BrushIn(GameClient.ClientWorldSession);
+    public int BrushNumber => GameClient.InGame ? state.BrushNumberIn(GameClient.ClientWorldSession) : 0;
 
-    private void OnNotice(WandHeldNotice n) => state.Set(n.Item, GameClient.ClientWorldSession);
+    public bool BrushHeld => BrushNumber > 0;
+
+    private void OnNotice(WandHeldNotice n) => state.Set(n.Item, GameClient.ClientWorldSession, n.BrushNumber);
 
     public void Dispose()
     {

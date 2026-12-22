@@ -102,10 +102,11 @@ internal static class ShaperHands
     }
 }
 
-/// <summary>Keeps the server's copy of the brush in step with the game's (s3-brush review): a wheel change (after a pause) or
-/// joining sends it quietly (<see cref="BrushPreset.Sync"/>). A refused or unanswered send goes again, a little later each
-/// time, until the server has it, so a later <c>//brush</c> merges onto what the player last chose. A refusal the server
-/// will always give (settings it won't take, no permission) stops it. Client tick thread.</summary>
+/// <summary>Keeps the server's copy of each numbered brush in step with the game's (s3-brush review): a wheel change (after a
+/// pause) or joining sends it quietly (<see cref="BrushPreset.Sync"/>). What waits is kept by number, and one send is on its
+/// way at a time. A refused or unanswered send goes again, a little later each time, until the server has it, so a later
+/// <c>//brush</c> merges onto what the player last chose. A refusal the server will always give (settings it won't take, no
+/// permission) stops it. Client tick thread.</summary>
 internal sealed class BrushSync(Func<long> clock)
 {
     /// <summary>The pause after a wheel change.</summary>
@@ -117,48 +118,60 @@ internal sealed class BrushSync(Func<long> clock)
     /// <summary>A send with no answer this long goes again.</summary>
     public const long LostMs = 10_000;
 
-    private BrushPreset? pending;
-    private long dueAt, sentAt, retry = RetryMs;
+    private sealed class Waits
+    {
+        public required BrushPreset Preset;
+        public long DueAt, Retry = RetryMs;
+    }
+
+    private readonly SortedDictionary<int, Waits> pending = [];
+    private int sentNumber;
+    private long sentAt;
     private uint sentId;
 
     /// <summary>Something waits to reach the server.</summary>
-    public bool Pending => pending is not null;
+    public bool Pending => pending.Count > 0;
 
-    /// <summary>The wheel changed the brush: send it after a pause.</summary>
-    public void Changed(BrushPreset preset) => Queue(preset, clock() + PauseMs);
+    /// <summary>The wheel changed brush <paramref name="number"/>: send it after a pause.</summary>
+    public void Changed(int number, BrushPreset preset) => Queue(number, preset, clock() + PauseMs);
 
     /// <summary>Send it now (joining).</summary>
-    public void Now(BrushPreset preset) => Queue(preset, clock());
+    public void Now(int number, BrushPreset preset) => Queue(number, preset, clock());
 
     /// <summary>The server sent its own copy (a <c>//brush</c>): nothing to send.</summary>
-    public void Settled()
+    public void Settled(int number)
     {
-        pending = null;
-        sentId = 0;
+        pending.Remove(number);
+        if (sentNumber == number) sentId = 0;
     }
 
-    private void Queue(BrushPreset preset, long at)
+    private void Queue(int number, BrushPreset preset, long at)
     {
-        pending = preset;
-        dueAt = at;
-        sentId = 0;
-        retry = RetryMs;
+        pending[number] = new Waits { Preset = preset, DueAt = at };
+        if (sentNumber == number) sentId = 0; // the send on its way is out of date: its answer counts for nothing
     }
 
-    /// <summary>Each tick: sends when due. <paramref name="send"/> answers the request's id (0: not sent).</summary>
-    public void Tick(Func<BrushPreset, uint> send)
+    /// <summary>Each tick: sends what is due. <paramref name="send"/> answers the request's id (0: not sent, so later; null:
+    /// this server takes none of it, so forget it).</summary>
+    public void Tick(Func<int, BrushPreset, uint?> send)
     {
-        if (pending is not { } preset) return;
+        if (pending.Count == 0) return;
         long now = clock();
         if (sentId != 0)
         {
             if (now - sentAt < LostMs) return;
             sentId = 0; // no answer: send again
         }
-        else if (now < dueAt) return;
-        uint id = send(preset);
-        if (id == 0) { Later(now); return; }
-        sentId = id;
+        int number = 0;
+        foreach (var (n, w) in pending)
+            if (w.DueAt <= now && (number == 0 || w.DueAt < pending[number].DueAt)) number = n;
+        if (number == 0) return;
+        var waits = pending[number];
+        uint? id = send(number, waits.Preset);
+        if (id is null) { pending.Remove(number); return; }
+        if (id == 0) { Later(waits, now); return; }
+        sentNumber = number;
+        sentId = id.Value;
         sentAt = now;
     }
 
@@ -167,41 +180,44 @@ internal sealed class BrushSync(Func<long> clock)
     {
         if (id == 0 || id != sentId) return;
         sentId = 0;
+        if (!pending.TryGetValue(sentNumber, out var waits)) return;
         if (ok || code is RefusalCode.BadArguments or RefusalCode.TooLarge or RefusalCode.NoPermission or RefusalCode.TabNotAllowed
                 or RefusalCode.UnknownOperation or RefusalCode.ProtocolMismatch)
         {
-            pending = null;
+            pending.Remove(sentNumber);
             return;
         }
-        Later(clock());
+        Later(waits, clock());
     }
 
-    private void Later(long now)
+    private static void Later(Waits waits, long now)
     {
-        dueAt = now + retry;
-        retry = Math.Min(retry * 2, MaxRetryMs);
+        waits.DueAt = now + waits.Retry;
+        waits.Retry = Math.Min(waits.Retry * 2, MaxRetryMs);
     }
 }
 
-/// <summary>Where a forwarded <c>//brush</c> puts its settings: the game's Shaper Brush (and its settings file).</summary>
+/// <summary>Where a forwarded <c>//brush</c> puts its settings: the game's Shaper Brushes (and its settings file).</summary>
 internal interface IShaperBrushHost
 {
-    /// <summary>The Shaper Brush dabs with <paramref name="preset"/> from now on, and the game keeps it for the next session.</summary>
-    void UseBrush(BrushPreset preset);
+    /// <summary>Shaper Brush <paramref name="number"/> dabs with <paramref name="preset"/> from now on, and the game keeps it for
+    /// the next session.</summary>
+    void UseBrush(int number, BrushPreset preset);
 }
 
-/// <summary>Runs the Shaper Brush while it is held and Shaper mode is off: takes the mouse buttons and Q, so a left click
+/// <summary>Runs the Shaper Brush while one is held and Shaper mode is off: takes the mouse buttons and Q, so a left click
 /// dabs and holding it repeats at the group's brush rate (one dab on its way at a time); Shift, Alt and Q with the wheel
-/// change size, strength and height; shows the brush's hint row and publishes <see cref="HeldBrush"/>. Putting the brush
-/// away (or turning Shaper mode on) hands everything straight back to the game. Client main thread.</summary>
+/// change size, strength and height; shows the brush's hint row and publishes <see cref="HeldBrush"/>. Each numbered brush
+/// has its own setup; the one in the hand is the one that dabs and changes. Putting the brush away (or turning Shaper mode
+/// on) hands everything straight back to the game. Client main thread.</summary>
 internal sealed class BrushController : IDisposable
 {
-    private readonly Func<bool> held;
+    private readonly Func<int> held;
     private readonly Func<bool> allowed;
     private readonly IShaperSession session;
     private readonly Func<ShaperToolClick?> aim;
     private readonly Action<string> say, tell;
-    private readonly Action<BrushPreset> save;
+    private readonly Action<int, BrushPreset> save;
     private readonly BrushSync sync;
     private readonly ShaperHintBoard hints;
     private readonly Action<Action> post;
@@ -221,7 +237,10 @@ internal sealed class BrushController : IDisposable
     private readonly Func<bool>? sampleBlocksPaint;
     private readonly Action? onPaintStart;
     private readonly Action? onInputEnded;
-    private BrushPreset preset;
+    private BrushPreset preset; // of brush `number`
+    private int number = 1; // the brush the tool, hints and HeldBrush are about: the last one in the hand
+    private readonly BrushPreset?[] presets = new BrushPreset?[ShaperBrushItem.Count]; // by number - 1; null: never set up
+    private readonly int[] lifts = new int[ShaperBrushItem.Count]; // Q+wheel height, by number - 1
     private string changeName = "";
     private bool changeSampled; // Replace: the last sample filled what it changes, the next one what it becomes
     private BrushPreset? beforeSample; // what a sample switched to Paint; the back key returns to it until the next dab
@@ -230,7 +249,7 @@ internal sealed class BrushController : IDisposable
     private int sampleContextVersion;
     private string? shownStatus;
     private bool published;
-    private readonly Func<BrushPreset, uint> sendSync; // made once: Tick runs 60 times a second, the brush in the hand or not
+    private readonly Func<int, BrushPreset, uint?> sendSync; // made once: Tick runs 60 times a second, the brush in the hand or not
     private bool running; // in the hand and ticking: only then is the end of its input news for the sample
     private volatile bool qDown, sampleKeyDown;
 
@@ -244,26 +263,31 @@ internal sealed class BrushController : IDisposable
         set => Volatile.Write(ref activeSampleKeyBits, ((long)(int)value.Mods << 32) | value.VirtualKey);
     }
 
-    /// <param name="held">The brush is in the hand.</param>
+    /// <param name="held">The number of the brush in the hand (0: none).</param>
     /// <param name="allowed">Connected, allowed to use Shaper, and Shaper mode off.</param>
     /// <param name="session">Where dabs go.</param>
     /// <param name="aim">This tick's aim, with its view ray; null without one.</param>
-    /// <param name="preset">The settings to start with (the settings file's, else the default).</param>
+    /// <param name="preset">Number 1's settings to start with (the settings file's, else the default).</param>
     /// <param name="say">Tells the player why something was turned down (a dab), in plain words.</param>
     /// <param name="tell">Tells the player what became of an undo or a redo (null: <paramref name="say"/>).</param>
-    /// <param name="save">Keeps the settings in the game's settings file (when a wheel change goes to the server).</param>
+    /// <param name="save">Keeps a brush's settings in the game's settings file (when a change goes to the server).</param>
     /// <param name="log">A debug line.</param>
     /// <param name="inputs">Kiln's tool input (tests: a fake).</param>
     /// <param name="hints">The hint board (tests: their own).</param>
     /// <param name="post">Runs on the client main thread (tests: now).</param>
     /// <param name="clock">Milliseconds.</param>
-    public BrushController(Func<bool> held, Func<bool> allowed, IShaperSession session, Func<ShaperToolClick?> aim, BrushPreset preset,
-        Action<string> say, Action<BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
+    /// <param name="stored">The settings of the numbers above 1 that the settings file has.</param>
+    public BrushController(Func<int> held, Func<bool> allowed, IShaperSession session, Func<ShaperToolClick?> aim, BrushPreset preset,
+        Action<string> say, Action<int, BrushPreset> save, Action<string> log, IToolInputSource? inputs = null, ShaperHintBoard? hints = null,
         Action<Action>? post = null, Func<long>? clock = null, Func<KeyChord>? sampleKey = null,
         Action<bool, bool>? onSampleKey = null, Func<bool>? sampleBlocksPaint = null, Action? onPaintStart = null,
         Action? onInputEnded = null, Func<string?>? modeKey = null, Func<bool>? overlayOpen = null,
-        Func<(KeyChord Key, string Label)>? backKey = null, Action<string>? onBack = null, Action<string>? tell = null)
+        Func<(KeyChord Key, string Label)>? backKey = null, Action<string>? onBack = null, Action<string>? tell = null,
+        IReadOnlyDictionary<int, BrushPreset>? stored = null)
     {
+        presets[0] = preset;
+        foreach (var (n, p) in stored ?? new Dictionary<int, BrushPreset>())
+            if (n is > 1 and <= ShaperBrushItem.Count) presets[n - 1] = p;
         this.backKey = backKey;
         this.onBack = onBack;
         this.modeKey = modeKey;
@@ -305,6 +329,12 @@ internal sealed class BrushController : IDisposable
     /// <summary>What it does now, wheel changes included.</summary>
     public BrushPreset Preset => preset;
 
+    /// <summary>Which brush that is.</summary>
+    public int Number => number;
+
+    /// <summary>What brush <paramref name="n"/> does.</summary>
+    public BrushPreset PresetOf(int n) => presets[n - 1] ?? BrushPreset.Default;
+
     internal string SampleContextToken => $"{sampleContextVersion}|{preset.Kind}|{preset.Pattern}|{preset.From}";
 
     /// <summary>Stops an active held paint repeat without giving up the held brush.</summary>
@@ -336,9 +366,9 @@ internal sealed class BrushController : IDisposable
             : before is "add" or "replace" ? preset with { Pattern = id }
             : preset with { Kind = "paint", Pattern = id, From = null, Y = null };
         changeSampled = change;
-        preset = next;
+        Keep(next);
         tool.Use(Settings(next));
-        sync.Changed(next);
+        sync.Changed(number, next);
         if (Held) ShowHints();
         Publish();
         // sample-review: the same cue as in Shaper mode when the sample switched the tool ("Now on Paint with Clay. Esc: back
@@ -367,13 +397,14 @@ internal sealed class BrushController : IDisposable
     /// <summary>The back key: the tool, its materials and height from before the sample; the size and strength stay as they are now.</summary>
     private void GoBack(KeyChord pressed)
     {
+        Follow();
         if (!Active || beforeSample is not { } was || pressed != backTaken) return;
         beforeSample = null;
         onPaintStart?.Invoke(); // a sample still on its way must not switch to Paint again
         clicks.Stop();
-        preset = preset with { Kind = was.Kind, Pattern = was.Pattern, From = was.From, Y = was.Y };
+        Keep(preset with { Kind = was.Kind, Pattern = was.Pattern, From = was.From, Y = was.Y });
         tool.Use(Settings(preset));
-        sync.Changed(preset);
+        sync.Changed(number, preset);
         ShowHints();
         Publish();
         onBack?.Invoke(ShaperToolText.BrushName(was.Kind));
@@ -382,13 +413,50 @@ internal sealed class BrushController : IDisposable
     private static Dictionary<string, string> Settings(BrushPreset p) =>
         p.Write(new ShaperArgs()).Items.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
 
-    /// <summary>Sends the game's copy to the server (joining).</summary>
-    public void SyncNow() => sync.Now(preset);
-
-    private uint SendSync(BrushPreset p)
+    /// <summary>Sends the game's copies to the server (joining): number 1, and each other one that has been set up.</summary>
+    public void SyncNow()
     {
-        save(p);
-        return session.Send("brush", p.Write(new ShaperArgs()).Set(BrushPreset.SetKey, BrushPreset.Sync));
+        for (int n = 1; n <= ShaperBrushItem.Count; n++)
+            if (n == 1 || presets[n - 1] is not null) sync.Now(n, PresetOf(n));
+    }
+
+    // A server without numbered brushes keeps only number 1: the others stay in the game's settings file.
+    private uint? SendSync(int n, BrushPreset p)
+    {
+        save(n, p);
+        var args = p.Write(new ShaperArgs()).Set(BrushPreset.SetKey, BrushPreset.Sync);
+        if (n > 1)
+        {
+            if ((session.ServerCan & ServerCan.NumberedBrushes) == 0) return null;
+            args.Set(BrushPreset.NumberKey, n);
+        }
+        return session.Send("brush", args);
+    }
+
+    private void Keep(BrushPreset next) => presets[number - 1] = preset = next;
+
+    // The hand holds another brush than the one the tool is set up for: it gets its own setup first, so nothing goes out with
+    // another brush's. A running stroke ends, and a sample's way back is forgotten with it.
+    private void Switch(int next)
+    {
+        clicks.Stop();
+        lifts[number - 1] = tool.Lift;
+        number = next;
+        preset = PresetOf(next);
+        tool.Lift = lifts[next - 1];
+        tool.Use(Settings(preset));
+        beforeSample = null;
+        changeSampled = false;
+        sampleContextVersion++;
+        shownStatus = null;
+        if (Held) ShowHints();
+        Publish();
+    }
+
+    // Input comes between ticks: the hand may have changed since the last one.
+    private void Follow()
+    {
+        if (Held && held() is var now && now > 0 && now != number) Switch(now);
     }
 
     private void SyncAnswered(ShaperResult r)
@@ -403,14 +471,17 @@ internal sealed class BrushController : IDisposable
         if (historyRequests.Remove(r.Id)) say(ShaperToasts.Words(r));
     }
 
-    /// <summary>Dabs with <paramref name="next"/> from now on (a <c>//brush</c>, the panel, the settings file).</summary>
-    public void Use(BrushPreset next)
+    /// <summary>Brush <paramref name="n"/> dabs with <paramref name="next"/> from now on (a <c>//brush</c>, the panel). Another
+    /// brush than the one in the hand is only kept.</summary>
+    public void Use(BrushPreset next, int n = 1)
     {
+        presets[n - 1] = next;
+        sync.Settled(n); // the server's own copy
+        if (n != number) return;
         preset = next;
         beforeSample = null;
         changeSampled = false;
         sampleContextVersion++;
-        sync.Settled(); // the server's own copy
         tool.Use(Settings(next));
         if (Held) ShowHints();
         Publish();
@@ -419,8 +490,10 @@ internal sealed class BrushController : IDisposable
     /// <summary>Each client tick: starts, runs or stops the brush.</summary>
     public void Tick()
     {
-        Held = held() && allowed();
+        int inHand = allowed() ? held() : 0;
+        Held = inHand > 0;
         gate.Tick();
+        if (Held && inHand != number) Switch(inHand);
         sync.Tick(sendSync);
         if (!Held)
         {
@@ -529,6 +602,7 @@ internal sealed class BrushController : IDisposable
 
     private void Press()
     {
+        Follow();
         if (!Active || sampleBlocksPaint?.Invoke() == true) return;
         onPaintStart?.Invoke();
         var click = aim();
@@ -563,11 +637,12 @@ internal sealed class BrushController : IDisposable
 
     private void Wheel(int steps, KeyMods mods, bool q)
     {
+        Follow();
         if (!Active || !tool.TryWheel(steps, mods, q)) return;
         if (BrushPreset.Read(tool.Settings) is { } next && next != preset)
         {
-            preset = next;
-            sync.Changed(next);
+            Keep(next);
+            sync.Changed(number, next);
         }
         ShowHints();
         Publish();

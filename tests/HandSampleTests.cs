@@ -196,8 +196,8 @@ public sealed class HandSampleTests
     public void The_Shaper_Brush_in_the_hand_takes_it_the_same_way()
     {
         var session = new PanelSessionTests.Session();
-        BrushController Holding(BrushPreset preset) => new(() => true, () => true, session, () => null, preset,
-            _ => { }, _ => { }, _ => { }, new BrushControllerTests.FakeInputs(), new ShaperHintBoard(), a => a(), () => 1_000);
+        BrushController Holding(BrushPreset preset) => new(() => 1, () => true, session, () => null, preset,
+            _ => { }, (_, _) => { }, _ => { }, new BrushControllerTests.FakeInputs(), new ShaperHintBoard(), a => a(), () => 1_000);
         TerrainSampleMatch Of(byte id, string name) => new(id, name, "Ground", new(88), default);
 
         using var raise = Holding(new("add", 6, .5, "smooth", Pattern: "9"));

@@ -58,6 +58,22 @@ public sealed class CardBodyTests
         for (int i = 1; i < words.Length; i++) Assert.True(row.X[i] >= row.X[i - 1] + row.Width[i - 1]);
     }
 
+    [Theory]
+    [InlineData("en", 1f)]
+    [InlineData("en", 1.4f)]
+    [InlineData("ko", 1f)]
+    [InlineData("ko", 1.4f)]
+    public void The_brush_s_item_button_stands_beside_More_options(string language, float text)
+    {
+        string set = ShaperLocale.In(language, "panel.ground.brush_set_up", KilnShaper.Tools.ShaperBrushItem.NameIn(language, 8));
+        foreach (string item in new[] { set, ShaperLocale.In(language, "panel.ground.brush_item") })
+        {
+            var row = Buttons(null, text, item, ShaperLocale.In(language, "panel.options.more"));
+            Assert.Equal(1, row.Lines);
+            Assert.True(row.X[^1] + row.Width[^1] <= Room + .01f, item);
+        }
+    }
+
     [Fact]
     public void Buttons_that_can_t_share_a_row_go_to_the_next_line_at_their_full_size()
     {

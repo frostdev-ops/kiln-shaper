@@ -452,7 +452,7 @@ public sealed class VoiceTests : IDisposable
         var session = new PanelSessionTests.Session();
         List<string> red = [], told = [];
         Tools.HeldBrush.Reset();
-        using var brush = new Tools.BrushController(() => true, () => true, session, () => null, new("dig", 6, .5, "smooth"), red.Add, _ => { }, _ => { },
+        using var brush = new Tools.BrushController(() => 1, () => true, session, () => null, new("dig", 6, .5, "smooth"), red.Add, (_, _) => { }, _ => { },
             hints: new ShaperHintBoard(), post: a => a(), clock: () => 1000, tell: told.Add);
         var asked = (HashSet<uint>)typeof(Tools.BrushController).GetField("historyRequests", Any)!.GetValue(brush)!;
         uint undo = session.Send("undo"); asked.Add(undo);

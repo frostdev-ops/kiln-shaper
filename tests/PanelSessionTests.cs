@@ -11,7 +11,10 @@ public sealed class PanelSessionTests
     {
         /// <summary>s3-brush: settings a forwarded //brush gave the Shaper Brush.</summary>
         public List<KilnShaper.Ops.BrushPreset> Brushes = [];
-        public void UseBrush(KilnShaper.Ops.BrushPreset preset) => Brushes.Add(preset);
+        /// <summary>The numbers those were for.</summary>
+        public List<int> BrushNumbers = [];
+        public void UseBrush(int number, KilnShaper.Ops.BrushPreset preset) { BrushNumbers.Add(number); Brushes.Add(preset); }
+        public int BrushInHand { get; set; }
         public bool Connected { get; set; } = true;
         public ServerCan ServerCan { get; set; } = ServerCan.All;
         public ShaperGrant Grant { get; set; } = new(true, true, "admin", ShaperTabs.All, 4_000_000, 100, 10, false, true, true, true, true, false, 64, "Ready");

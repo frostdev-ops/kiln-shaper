@@ -257,9 +257,14 @@ public sealed partial class ShaperPanel
         RowButton more = new(ChipLabel(ShaperLocale.Get("panel.options.more"), "more"), Hint: on.Count > 0 ? on.All : null);
         var c = ui.Cursor;
         float top = c.ScreenY, right = c.ScreenX + c.AvailWidth, size = Sz(k, CardBody.Text);
-        int hit = brush
-            ? ButtonRow(ui, k, "more.brush", [new(ChipLabel(ShaperLocale.Get("panel.ground.brush_item"), "brush.item"), Hint: ShaperLocale.Get("panel.ground.brush_item_hint")), more])
-            : ButtonRow(ui, k, "more", [more]);
+        int hit, inHand = 0;
+        if (brush)
+        {
+            inHand = BrushOnButton;
+            var (label, hint) = BrushItemButton(inHand);
+            hit = ButtonRow(ui, k, "more.brush", [new(ChipLabel(label, "brush.item"), Hint: hint), more], version: inHand);
+        }
+        else hit = ButtonRow(ui, k, "more", [more]);
 
         if (on.Count > 0)
         {
@@ -275,7 +280,7 @@ public sealed partial class ShaperPanel
             else Sentence(ui, k, MostNamed(k, on, c.AvailWidth / k.Scale - 2, size) ?? on.All, UiToken.Gold);
         }
         if (hit == (brush ? 1 : 0)) ToggleMoreOptions();
-        else if (hit == 0) GiveBrushItem();
+        else if (hit == 0) GiveBrushItem(inHand);
     }
 
     /// <summary>Options that are on, in short words. <paramref name="Shorter"/>: with fewer and fewer of them named, "Protected too +2".

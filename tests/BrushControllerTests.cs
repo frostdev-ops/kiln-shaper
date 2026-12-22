@@ -80,6 +80,8 @@ public sealed class BrushControllerTests : IDisposable
     private readonly List<BrushPreset> saved = [];
     private long now = 1_000;
     private bool held = true, allowed = true;
+    private int number = 1; // which brush is in the hand while one is
+    private int InHand => held ? number : 0;
     private ShaperToolClick? aim = new ShaperToolClick(new CellPos(4, 0, 6), false, KeyMods.None, false)
     { Ray = new AimRay(new WorldPosition(1, 2, 3), Vector3.UnitZ, Solid: new CellPos(4, -1, 6), Outside: new CellPos(4, 0, 6)) };
     private readonly BrushController brush;
@@ -87,8 +89,8 @@ public sealed class BrushControllerTests : IDisposable
     public BrushControllerTests()
     {
         HeldBrush.Reset();
-        brush = new BrushController(() => held, () => allowed, session, () => aim, new BrushPreset("dig", 6, 0.5, "smooth"), said.Add,
-            saved.Add, _ => { }, inputs, board, a => a(), () => now);
+        brush = new BrushController(() => InHand, () => allowed, session, () => aim, new BrushPreset("dig", 6, 0.5, "smooth"), said.Add,
+            (_, p) => saved.Add(p), _ => { }, inputs, board, a => a(), () => now);
     }
 
     public void Dispose()
@@ -294,7 +296,7 @@ public sealed class BrushControllerTests : IDisposable
     }
 
     private BrushController WithSample(Action<Action> post, KeyChord back, KeyChord? sample = null, Action<bool, bool>? onSampleKey = null) =>
-        new(() => held, () => allowed, session, () => aim, new BrushPreset("flatten", 6, 0.5, "smooth"), said.Add, saved.Add, _ => { }, inputs, board,
+        new(() => InHand, () => allowed, session, () => aim, new BrushPreset("flatten", 6, 0.5, "smooth"), said.Add, (_, p) => saved.Add(p), _ => { }, inputs, board,
             post, () => now, sampleKey: () => sample ?? new KeyChord(ShaperInput.Middle, KeyMods.None), onSampleKey: onSampleKey,
             backKey: () => (back, back.ToString()), onBack: name => said.Add("Back to " + name));
 
@@ -431,6 +433,119 @@ public sealed class BrushControllerTests : IDisposable
         Assert.Equal(["Flame Altar (about 12 m north) is protected."], said);
     }
 
+    // ---- numbered brushes ----
+
+    private static readonly BrushPreset Paint = new("paint", 2, 1, "none", Pattern: "9");
+
+    [Fact]
+    public void A_switch_mid_stroke_ends_the_stroke_and_the_next_dab_carries_the_new_brush_s_setup()
+    {
+        brush.Use(Paint, 2);
+        brush.Tick();
+        inputs.Key(Left, down: true);
+        inputs.Session!.Down.Add(Left);
+        session.Answer(session.Sent[0].Id);
+        number = 2; // one hotbar press, the button still held
+        brush.Tick();
+        Assert.Equal(2, brush.Number);
+        Assert.Equal(Paint, brush.Preset);
+        Assert.Equal(Paint, HeldBrush.Preset);
+        Assert.Equal("1", session.Sent[^1].Args.Get(BrushAim.EndKey)); // the dig stroke is over
+        int sent = session.Sent.Count;
+        now += 1_000;
+        brush.Tick();
+        Assert.Equal(sent, session.Sent.Count); // no repeat: it takes a new press
+        inputs.Key(Left, down: false);
+        inputs.Key(Left, down: true);
+        var dab = session.Sent[^1].Args;
+        Assert.Equal(("paint", "2", "9"), (dab.Get("kind"), dab.Get("radius"), dab.Get("pattern")));
+    }
+
+    [Fact]
+    public void A_click_right_after_a_switch_dabs_with_the_brush_now_in_the_hand()
+    {
+        brush.Use(Paint, 2);
+        brush.Tick();
+        number = 2; // no tick yet
+        inputs.Key(Left, down: true);
+        Assert.Equal("paint", Assert.Single(session.Sent).Args.Get("kind"));
+    }
+
+    [Fact]
+    public void A_wheel_change_then_a_switch_saves_and_sends_each_brush_as_itself()
+    {
+        brush.Use(Paint, 2);
+        brush.Tick();
+        inputs.Wheel(WandInput.WheelUp, KeyMods.Shift); // number 1: size 6 to 7
+        number = 2;
+        brush.Tick();
+        inputs.Wheel(WandInput.WheelUp, KeyMods.Shift); // number 2: size 2 to 3
+        Assert.Equal(7, brush.PresetOf(1).Size);
+        Assert.Equal(3, brush.PresetOf(2).Size);
+        now += 2_000;
+        brush.Tick();
+        var first = session.Sent[^1];
+        session.Answer(first.Id);
+        brush.Tick();
+        var second = session.Sent[^1];
+        var syncs = new[] { first, second }.ToDictionary(s => s.Args.Get(BrushPreset.NumberKey) ?? "1", s => (s.Args.Get("kind"), s.Args.Get("radius")));
+        Assert.Equal(("dig", "7"), syncs["1"]);
+        Assert.Equal(("paint", "3"), syncs["2"]);
+        Assert.Equal(2, saved.Count);
+    }
+
+    [Fact]
+    public void Each_brush_keeps_its_own_height()
+    {
+        brush.Tick();
+        inputs.Key(Q, down: true);
+        inputs.Wheel(WandInput.WheelUp);
+        inputs.Key(Q, down: false);
+        Assert.Equal(1, HeldBrush.Lift);
+        number = 2;
+        brush.Tick();
+        Assert.Equal(0, HeldBrush.Lift);
+        number = 1;
+        brush.Tick();
+        Assert.Equal(1, HeldBrush.Lift);
+    }
+
+    [Fact]
+    public void A_setup_for_a_brush_that_is_not_in_the_hand_leaves_the_hand_alone()
+    {
+        brush.Tick();
+        brush.Use(Paint, 3);
+        Assert.Equal("dig", brush.Preset.Kind);
+        Assert.Equal("dig", HeldBrush.Preset.Kind);
+        number = 3;
+        brush.Tick();
+        Assert.Equal("paint", brush.Preset.Kind);
+        number = 4; // never set up
+        brush.Tick();
+        Assert.Equal(BrushPreset.Default, brush.Preset);
+    }
+
+    [Theory]
+    [InlineData(ServerCan.All, 3)]
+    [InlineData(ServerCan.None, 1)]
+    public void Joining_sends_every_stored_brush_a_server_can_keep(ServerCan can, int sends)
+    {
+        session.ServerCan = can;
+        using var joined = new BrushController(() => 0, () => true, session, () => aim, BrushPreset.Default, said.Add, (_, p) => saved.Add(p), _ => { },
+            new FakeInputs(), new ShaperHintBoard(), a => a(), () => now,
+            stored: new Dictionary<int, BrushPreset> { [2] = Paint, [5] = Paint with { Size = 4 } });
+        joined.SyncNow();
+        for (int i = 0; i < 6; i++)
+        {
+            joined.Tick();
+            if (session.Sent.Count > 0) session.Answer(session.Sent[^1].Id);
+        }
+        Assert.Equal(sends, session.Sent.Count);
+        Assert.False(session.Sent[0].Args.Has(BrushPreset.NumberKey)); // number 1 goes as before
+        if (sends == 3) Assert.Equal(["2", "5"], session.Sent.Skip(1).Select(s => s.Args.Get(BrushPreset.NumberKey)));
+        Assert.Equal(Paint, joined.PresetOf(2));
+    }
+
     private sealed class WandSource(Func<bool> held) : IWandHeldSource
     {
         public bool Held => held();
@@ -445,7 +560,7 @@ public sealed class BrushControllerTests : IDisposable
         var shared = new FakeInputs { Exclusive = true };
         bool brushHeld = fromBrush;
         using var wand = new WandController(new WandSource(() => !brushHeld), () => true, _ => { }, _ => { }, () => WandInput.Hints(new KilnShaper.Protocol.ShaperSelectionState(0, null, null, null, 0), "T"), () => false, _ => { }, board, shared);
-        using var other = new BrushController(() => brushHeld, () => true, session, () => aim, BrushPreset.Default, said.Add, saved.Add, _ => { },
+        using var other = new BrushController(() => brushHeld ? 1 : 0, () => true, session, () => aim, BrushPreset.Default, said.Add, (_, p) => saved.Add(p), _ => { },
             shared, board, a => a(), () => now);
         ShaperHands.Tick(brushHeld, wand.Tick, other.Tick);
         Assert.Equal(fromBrush, other.Active);

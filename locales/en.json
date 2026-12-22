@@ -536,6 +536,9 @@
       "level_note": "Levels to the height of the area's first corner.",
       "brush_item": "Get it as a Shaper Brush",
       "brush_item_hint": "Puts a Shaper Brush set up like this in your bag. It works outside Shaper mode too.",
+      // {0} the brush in the hand (ops.items.shaper_brush.*)
+      "brush_set_up": "Set up {0} like this",
+      "brush_set_up_hint": "Hold the Shaper Wand instead to get another brush.",
       "edge": {
         "none": "Firm",
         "linear": "Fading",
@@ -1812,7 +1815,7 @@
       "no_actions": "There are no actions to show.",
       "area": "Area shapes: //sel box, sphere, ellipsoid, cylinder or outline picks what your clicks mark. If an area is marked, it changes to that shape (add keep to leave it as it is). Box, oval and cylinder: left click one corner, right click the opposite one (or //pos1 and //pos2). Ball: left click the centre, right click a point on its edge. Outline: left click each corner, then right click (or //polygon finish) to end it; Shift + left click (or //polygon undo) removes the last point. It is as tall as the points reach; Shift + wheel makes it taller or shorter.",
       "curve": "A curve bends through the points you mark: //sel curve (or //sel curve flat for a level road or a wall), then left click where it should go, point by point, or hold the button and sweep to draw it. Right click moves the nearest point, Shift + left click removes the last one, Shift + right click (or a click on the first point) closes it into a loop. Shift + wheel makes it thicker or thinner; Alt + wheel makes it bigger or smaller around the point you aim at. Typed: //curve add [x y z], undo, move, close, open, round, flat, radius=, width=, height=, size=, clear. Fill, replace, cut, copy, walls and saving a blueprint all work on it.",
-      "brush": "//brush gives you a Shaper Brush (once) and sets what it does; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to shape one spot there at once.",
+      "brush": "//brush sets up the Shaper Brush you hold and gives you one if you have none. There are up to eight, each with its own setup: put them side by side on your hotbar. //brush new gets you another; type only what you want to change, or //brush alone to see it. Size is the radius in cells (0 up; no limit unless your server sets one). Strength is 0 to 1 or a percentage (0.5 or 50%). Edges: edge=firm, fading or soft. Flatten levels to y=row when you give one (y=none: where each stroke starts). Hold the brush and left click to shape where you aim; Shift, Alt or Q with the mouse wheel change size, strength and height. Each held stroke is one undo step (Ctrl+Z to undo, Ctrl+Y to redo). Add at=x,y,z to shape one spot there at once.",
       "wand": "//wand gives you a Shaper Wand (left click: corner 1, right click: corner 2, Shift + wheel: bigger or smaller). //wand mode turns Shaper mode on, //wand off turns it off. /sh wand does the same.",
       "blueprints": "Add terrain=no to save building blocks without terrain (terrain=yes keeps terrain, the default), or props=no to leave objects out.",
       // the help groups (after "/sh help", players type the key on the left)
@@ -2030,24 +2033,29 @@
     },
     "brush": {
       "name": "Brush stroke",
-      "usage": "brush [add|dig|smooth|paint|flatten|replace] [size] [strength 0-1] [material] [edge=firm|fading|soft] [mask=…] [from=material] [y=level] [at=x,y,z]",
+      "usage": "brush [new] [add|dig|smooth|paint|flatten|replace] [size] [strength 0-1] [material] [edge=firm|fading|soft] [mask=…] [from=material] [y=level] [at=x,y,z]",
       "release_needs_stroke": "A brush release needs its stroke.",
       "stroke_finished": "Brush stroke finished.",
       "aim_at_spot": "Aim at a spot to brush.",
       // {0} the largest brush size the group may use
       "size_limit": "Your group can use brushes up to {0} cells across (size {1}).",
       "kept": "Your brush stays as it was.",
-      // {0} the brush's settings (ops.brush.kind.*, ops.brush.describe.*)
-      "set": "Brush set: {0}.",
-      "yours": "Your brush: {0}.",
-      // follow ops.brush.set
-      "item_on_its_way": "A Shaper Brush is on its way to your bag.",
-      "item_given": "A Shaper Brush is in your bag.",
-      "item_given_hold": "A Shaper Brush is in your bag. Hold it to shape.",
-      "bag_full": "Your bag is full, so there's no brush to hold. Settings saved.",
+      // {0} the brush (ops.items.shaper_brush.*), {1} its settings (ops.brush.kind.*, ops.brush.describe.*)
+      "set": "{0} set: {1}.",
+      "yours": "{0}: {1}.",
+      // follow ops.brush.set; {0} the brush
+      "item_on_its_way": "Your {0} is on its way to your bag.",
+      "still_on_its_way": "A Shaper Brush is still on its way to your bag. Try again in a moment.",
+      "item_given": "Your {0} is in your bag.",
+      "item_given_hold": "Your {0} is in your bag. Hold it to shape.",
+      "bag_full": "Your bag is full, so there's no {0} to hold. Settings saved.",
       // {0} why the brush couldn't be given
       "give_failed": "{0} Settings saved.",
-      "hold_to_shape": "Hold your Shaper Brush to shape.",
+      "hold_to_shape": "Hold your {0} to shape.",
+      // {0} the number asked for
+      "no_such_number": "There's no Shaper Brush {0}.",
+      "all_in_bag": "You're carrying every Shaper Brush already. Hold the one you want to change.",
+      "already_set_up": "Your {0} is already set up like this.",
       "outside_world": "That brush spot is outside the world's cell range.",
       // ray=x,y,z,dx,dy,dz is typed as is
       "bad_ray": "The brush aim must be a point and a direction: ray=x,y,z,dx,dy,dz.",
@@ -2683,7 +2691,9 @@
       "shaper_brush": {
         "name": "Shaper Brush",
         "description": "Hold it and left click to shape the ground. Shift, Alt or Q with the mouse wheel change its size, strength and height; //brush picks what it does.",
-        "source": "Type //brush"
+        "source": "Type //brush",
+        // {0} the brush's number, 2 and up
+        "numbered": "Shaper Brush {0}"
       },
       // {0} the item's name (ops.items.*.name)
       "not_available": "The {0} isn't available on this server.",

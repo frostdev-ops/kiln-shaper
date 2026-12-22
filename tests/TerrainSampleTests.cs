@@ -782,13 +782,13 @@ public sealed class TerrainSampleTests
             clock: () => now);
 
         controller = new BrushController(
-            () => true,
+            () => 1,
             () => true,
             session,
             () => target.ToToolClick(),
             new BrushPreset("dig", 6, 0.5, "smooth"),
             t => toasts.Add(t),
-            saved.Add,
+            (_, p) => saved.Add(p),
             _ => { },
             inputs,
             board,
@@ -1492,13 +1492,13 @@ public sealed class TerrainSampleTests
                 ShaperTargetKind.Terrain));
             var inputs = new BrushControllerTests.FakeInputs();
             using var heldBrush = new BrushController(
-                () => true,
+                () => 1,
                 () => true,
                 rig.Client,
                 () => rig.Client.Target?.ToToolClick(),
                 BrushPreset.Default,
                 _ => { },
-                _ => { },
+                (_, _) => { },
                 _ => { },
                 inputs,
                 new ShaperHintBoard(),
@@ -1634,13 +1634,13 @@ public sealed class TerrainSampleTests
             clock: () => now);
 
         controller = new BrushController(
-            () => true,
+            () => 1,
             () => true,
             session,
             () => target.ToToolClick(),
             new BrushPreset("flatten", 6, 0.5, "smooth", Y: 40),
             t => toasts.Add(t),
-            _ => { },
+            (_, _) => { },
             _ => { },
             inputs,
             board,
@@ -2016,8 +2016,8 @@ public sealed class TerrainSampleTests
     {
         var inputs = new BrushControllerTests.FakeInputs();
         var session = new PanelSessionTests.Session();
-        using var controller = new BrushController(() => true, () => true, session, () => null, new BrushPreset("flatten", 6, 1, "none"),
-            _ => { }, _ => { }, _ => { }, inputs, new ShaperHintBoard(), a => a(), () => 1_000);
+        using var controller = new BrushController(() => 1, () => true, session, () => null, new BrushPreset("flatten", 6, 1, "none"),
+            _ => { }, (_, _) => { }, _ => { }, inputs, new ShaperHintBoard(), a => a(), () => 1_000);
         var limestone = new TerrainSampleMatch(12, "Limestone", "Ground", new(88), default);
 
         // Level to Paint: it says so. No Esc step back: Esc is the game's while Shaper mode is off.

@@ -134,6 +134,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     {
         var state = Pipeline.StateOf(net.Player);
         state.Protocol = hello.Protocol;
+        state.Brushes = Math.Clamp(hello.Brushes, 1, Tools.ShaperBrushItem.Count);
         state.CopySizeSaid = null;
         Tools.WandHeldServer.Resync(net.Player, hello.ReadsHand);
         net.Reply(Welcome(net.Player, hello.Protocol));
@@ -210,6 +211,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     {
         var state = Pipeline.StateOf(player);
         state.Protocol = hello.Protocol;
+        state.Brushes = Math.Clamp(hello.Brushes, 1, Tools.ShaperBrushItem.Count);
         state.CopySizeSaid = null;
         Tools.WandHeldServer.Resync(player, hello.ReadsHand);
         SendTo(player, Welcome(player, hello.Protocol));

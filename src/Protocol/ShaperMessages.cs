@@ -121,17 +121,20 @@ public enum ShaperJobState : byte
 /// <param name="ReadsHand">The client reads its own held item (Kiln 32.17's <c>GameInput.HeldItem</c>), so the server need not
 /// poll this player's hand for the Shaper Wand and Brush (s6-adopt). A trailing byte: an older server leaves it unread and an
 /// older client sends none (read as false), so the protocol version stays.</param>
-public sealed record ShaperHello(int Protocol, string ModVersion, bool ReadsHand = false) : INetMessage<ShaperHello>
+/// <param name="Brushes">How many numbered Shaper Brushes the client knows; the server never gives or picks a number above
+/// it. A second trailing field: an older client sends none (read as 1).</param>
+public sealed record ShaperHello(int Protocol, string ModVersion, bool ReadsHand = false, int Brushes = 1) : INetMessage<ShaperHello>
 {
     /// <inheritdoc />
-    public void Encode(NetWriter w) => w.VarInt(Protocol).String(ModVersion).Bool(ReadsHand);
+    public void Encode(NetWriter w) => w.VarInt(Protocol).String(ModVersion).Bool(ReadsHand).VarInt(Brushes);
 
     /// <inheritdoc />
     public static ShaperHello Decode(ref NetReader r)
     {
         int protocol = (int)r.VarInt();
         string version = r.String(64);
-        return new(protocol, version, r.Remaining > 0 && r.Bool());
+        bool readsHand = r.Remaining > 0 && r.Bool();
+        return new(protocol, version, readsHand, r.Remaining > 0 ? (int)Math.Clamp(r.VarInt(), 1, int.MaxValue) : 1);
     }
 }
 
@@ -146,8 +149,10 @@ public enum ServerCan : uint
     /// <summary>Raise, Lower and Level take an area taller than the marked one and change only the ground at the marked heights
     /// (<see cref="Panel.ShaperToolIds.Marked"/>).</summary>
     FollowsGround = 2,
+    /// <summary>It keeps a setup for each numbered Shaper Brush (<see cref="Ops.BrushPreset.NumberKey"/>).</summary>
+    NumberedBrushes = 4,
     /// <summary>All this version makes.</summary>
-    All = AimedShapes | FollowsGround,
+    All = AimedShapes | FollowsGround | NumberedBrushes,
 }
 
 /// <summary>Server to client: what this player may do. Sent after <see cref="ShaperHello"/> and whenever the

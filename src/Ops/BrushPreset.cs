@@ -4,9 +4,9 @@ using Ids = KilnShaper.Panel.ShaperToolIds;
 
 namespace KilnShaper.Ops;
 
-/// <summary>A player's Shaper Brush settings (s3-brush): what <c>//brush</c> sets and the held brush dabs with. The server
-/// keeps one per player for the session (<see cref="StateKey"/>) and merges each <c>//brush</c> into it: only the values
-/// typed change. The game keeps a copy in its own settings file and gives it back to the server on joining
+/// <summary>One Shaper Brush's settings (s3-brush): what <c>//brush</c> sets and the held brush dabs with. The server
+/// keeps one per player and brush number for the session (<see cref="StateKeyOf"/>) and merges each <c>//brush</c> into it:
+/// only the values typed change. The game keeps a copy in its own settings file and gives it back to the server on joining
 /// (<see cref="Sync"/>), so a relog keeps it. Request keys are the brush operation's own (kind, radius/size, strength,
 /// falloff, pattern, from, mask); players type <c>edge=firm|fading|soft</c> (<c>falloff=</c> stays a hidden alias).</summary>
 /// <param name="Kind">add, dig, smooth, paint, flatten or replace.</param>
@@ -31,8 +31,19 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
     /// whose box one array can't hold is refused when it lands; a group with a selection limit has a smaller one.</summary>
     public const int MaxSize = KernelArgs.NoMax;
 
-    /// <summary>The server's per-player copy in <c>PlayerShaperState.Extra</c>.</summary>
+    /// <summary>The server's per-player copy in <c>PlayerShaperState.Extra</c> (number 1's).</summary>
     public const string StateKey = "brush.preset";
+
+    /// <summary><see cref="StateKey"/> for brush <paramref name="number"/>.</summary>
+    public static string StateKeyOf(int number) => number == 1 ? StateKey : StateKey + "." + number.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Request and answer key: which numbered brush a set-up is for, "1" to "8", or <see cref="New"/> (a request). Left
+    /// out: the server picks (a typed command), or number 1. Only sent to a server with
+    /// <see cref="ServerCan.NumberedBrushes"/>.</summary>
+    public const string NumberKey = "brush.n";
+
+    /// <summary><see cref="NumberKey"/>'s value, and the word players type, for a brush the bag doesn't hold yet.</summary>
+    public const string New = "new";
 
     /// <summary>The brush before anything is set: add, size 4, full strength, firm edge, the ground's own material.</summary>
     public static BrushPreset Default { get; } = new("add", 4, 1, "none");
@@ -73,7 +84,7 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
 
     /// <summary>What a set-up understands: the brush's own keys, the words players type, and the set-up marker.</summary>
     private static readonly HashSet<string> SetUpKeys =
-        [Ids.Kind, Ids.Size, Ids.Radius, Ids.Strength, Ids.Material, Ids.Pattern, Ids.From, Ids.Mask, "falloff", "edge", YKey, SetKey];
+        [Ids.Kind, Ids.Size, Ids.Radius, Ids.Strength, Ids.Material, Ids.Pattern, Ids.From, Ids.Mask, "falloff", "edge", YKey, SetKey, NumberKey];
 
     /// <summary>Reads settings someone already checked (a forward, the settings file): missing values take the defaults; null
     /// without a tool or with numbers that aren't.</summary>
@@ -133,6 +144,36 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
         return Read(items);
     }
 
+    /// <summary>The settings file's text for numbers 2 and up: <c>2:kind=dig;radius=2|3:kind=…</c> (no setting holds <c>|</c>).
+    /// A broken part is left out; the others are kept.</summary>
+    public static IReadOnlyDictionary<int, BrushPreset> ParseNumbered(string? text)
+    {
+        var all = new Dictionary<int, BrushPreset>();
+        foreach (var (number, settings) in Parts(text))
+            if (Parse(settings) is { } preset) all[number] = preset;
+        return all;
+    }
+
+    /// <summary><paramref name="text"/> (<see cref="ParseNumbered"/>) with <paramref name="number"/> set to
+    /// <paramref name="preset"/>.</summary>
+    public static string WithNumber(string? text, int number, BrushPreset preset)
+    {
+        var all = new SortedDictionary<int, string>(Parts(text).ToDictionary(p => p.Number, p => p.Settings)) { [number] = preset.Text };
+        return string.Join("|", all.Select(p => p.Key.ToString(CultureInfo.InvariantCulture) + ":" + p.Value));
+    }
+
+    private static IEnumerable<(int Number, string Settings)> Parts(string? text)
+    {
+        var seen = new HashSet<int>();
+        foreach (string part in (text ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int colon = part.IndexOf(':');
+            if (colon > 0 && int.TryParse(part[..colon], NumberStyles.None, CultureInfo.InvariantCulture, out int number) &&
+                number is > 1 and <= Tools.ShaperBrushItem.Count && seen.Add(number))
+                yield return (number, part[(colon + 1)..]);
+        }
+    }
+
     /// <summary>The values a <c>//brush</c> typed, as request keys (an empty material or mask clears it). Positional words go
     /// by what they are: a tool, an edge word, a number (size, then strength; "50%" is a strength), else a material.</summary>
     public static bool TryTyped(ShaperArgs args, out ShaperArgs typed, out string? error, string? language = null)
@@ -156,6 +197,7 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
                 case Ids.From: typed.Set(Ids.From, Clears(value) ? "" : value); break;
                 case YKey: typed.Set(YKey, Clears(value) ? "" : value); break;
                 case Ids.Mask: typed.Set(Ids.Mask, Clears(value) || value.Equals("all", StringComparison.OrdinalIgnoreCase) ? "" : value); break;
+                case NumberKey: typed.Set(NumberKey, value.ToLowerInvariant()); break;
                 case "falloff": typed.Set("falloff", value.ToLowerInvariant()); break;
                 case "edge":
                     if (EdgeToFalloff(value) is not { } falloff) { error = ShaperLocale.In(language, "ops.brush.bad_edge"); return false; }
@@ -167,7 +209,11 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
         for (int i = 0; args.Positional(i) is { } raw; i++)
         {
             string word = raw.Trim(), lower = word.ToLowerInvariant();
-            if (Kinds.Contains(lower))
+            if (lower == New)
+            {
+                if (!typed.Has(NumberKey)) typed.Set(NumberKey, New);
+            }
+            else if (Kinds.Contains(lower))
             {
                 if (!typed.Has(Ids.Kind)) typed.Set(Ids.Kind, lower);
                 else if (typed.Get(Ids.Kind) != lower) { error = ShaperLocale.In(language, "ops.brush.one_tool"); return false; }
@@ -209,6 +255,7 @@ public sealed record BrushPreset(string Kind, double Size, double Strength, stri
         foreach (var (k, v) in Write(new ShaperArgs()).Items) merged[k] = v;
         foreach (var (k, v) in typed.Items)
         {
+            if (k == NumberKey) continue; // which brush, not one of its settings
             if (v.Length == 0) { merged.Remove(k); continue; }
             merged[k] = v;
             if (k == Ids.Radius) merged[Ids.Size] = v;

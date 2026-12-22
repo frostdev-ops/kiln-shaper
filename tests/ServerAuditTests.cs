@@ -269,6 +269,25 @@ public sealed class ServerStateTests
     }
 
     [Fact]
+    public void Typed_brush_new_completes_and_reaches_the_brush()
+    {
+        using var kiln = new KilnHarness();
+        Load(kiln);
+        var ada = Join(kiln, """{ "players": { "7656119": { "name": "Ada", "nodes": ["shaper.use"] } } }""");
+        IReadOnlyList<string> Complete(string line) =>
+            kiln.Run(() => Commands.Complete(CommandSource.ForPlayer(ada.Entity, ada.Name), line, 50).Suggestions);
+        Assert.Contains("new", Complete("//brush n"));
+        Assert.Contains("dig", Complete("//brush d"));
+        Assert.Contains("dig", Complete("//brush new d"));
+        // The word is one the brush reads: a new one starts from the default, not from the brush already set.
+        var first = kiln.RunCommand(ada, "//brush dig 2");
+        Assert.True(first.Ok, first.Text);
+        var second = kiln.RunCommand(ada, "//brush new 6");
+        Assert.True(second.Ok, second.Text);
+        Assert.Contains("raise, size 6", second.Text);
+    }
+
+    [Fact]
     public void A_changed_setting_reaches_the_players_who_are_online()
     {
         using var kiln = new KilnHarness();

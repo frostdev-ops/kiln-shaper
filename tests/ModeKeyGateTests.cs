@@ -16,6 +16,7 @@ public sealed class ModeKeyGateTests
     private sealed class FakeHands : IWandHeldSource
     {
         public bool Held { get; set; }
+        public int BrushNumber => BrushHeld ? 1 : 0;
         public bool BrushHeld { get; set; }
         public bool ReadsHand => true;
         public void Dispose() { }

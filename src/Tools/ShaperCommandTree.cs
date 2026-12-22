@@ -212,14 +212,9 @@ public sealed class ShaperCommandTree : IDisposable
         }
         else if (op.Id.Equals(BrushOp, StringComparison.OrdinalIgnoreCase))
         {
-            // //brush [tool] [size] [strength] [material] [edge=…]: words go by what they are, so this only guides Tab.
-            var edge = Commands.Argument("edge", Suggesting((typed, _) => CommandSuggestions.Edges(typed))).Executes(handler).Then(Rest("more", handler));
-            var material = Commands.Argument("material", Suggesting((typed, source) => suggestions.BrushMaterials(typed, source.Player)))
-                .Executes(handler).Then(edge).Then(Rest("more", handler));
-            var strength = Commands.Argument("strength", Arg.Word()).Executes(handler).Then(material);
-            var size = Commands.Argument("size", Arg.Word()).Executes(handler).Then(strength.Then(Rest("rest", handler))).Then(Rest("rest", handler));
-            root.Then(Commands.Argument("tool", Suggesting((typed, _) => CommandSuggestions.BrushTools(typed))).Executes(handler)
-                .Then(size).Then(Rest("rest", handler)));
+            // //brush [new] [tool] [size] [strength] [material] [edge=…]: words go by what they are, so this only guides Tab.
+            root.Then(BrushWords(suggestions, handler));
+            root.Then(Commands.Literal(Ops.BrushPreset.New).Executes(handler).Then(BrushWords(suggestions, handler)).Then(Rest("rest", handler)));
         }
         else if (op.Id.Equals(SelOp, StringComparison.OrdinalIgnoreCase))
         {
@@ -254,6 +249,18 @@ public sealed class ShaperCommandTree : IDisposable
         }
         else if (Options(op, handler) is { } options) root.Then(options);
         return root.Then(Rest("words", handler));
+    }
+
+    // //brush's words from the tool on (made anew for each place in the tree).
+    private static ArgumentNode BrushWords(CommandSuggestions suggestions, CommandHandler handler)
+    {
+        var edge = Commands.Argument("edge", Suggesting((typed, _) => CommandSuggestions.Edges(typed))).Executes(handler).Then(Rest("more", handler));
+        var material = Commands.Argument("material", Suggesting((typed, source) => suggestions.BrushMaterials(typed, source.Player)))
+            .Executes(handler).Then(edge).Then(Rest("more", handler));
+        var strength = Commands.Argument("strength", Arg.Word()).Executes(handler).Then(material);
+        var size = Commands.Argument("size", Arg.Word()).Executes(handler).Then(strength.Then(Rest("rest", handler))).Then(Rest("rest", handler));
+        return Commands.Argument("tool", Suggesting((typed, _) => CommandSuggestions.BrushTools(typed))).Executes(handler)
+            .Then(size).Then(Rest("rest", handler));
     }
 
     /// <summary>Tab's <see cref="OptionWords"/> for an action that takes objects along, for the next three words (after a

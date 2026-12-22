@@ -86,7 +86,7 @@ public sealed class TickThreadTests
                 TestFeatures = [Feature],
             });
             // The real wiring (ShaperClient.Start): the brush saves through the client's SaveBrush.
-            Client.TestBrush = new BrushController(() => BrushThrows ? throw new InvalidOperationException("the brush broke") : true,
+            Client.TestBrush = new BrushController(() => BrushThrows ? throw new InvalidOperationException("the brush broke") : 1,
                 () => true, Client, () => null, BrushPreset.Default, _ => { }, Client.SaveBrush, _ => { }, Inputs, Board, a => a(), () => Now);
         }
 
@@ -130,7 +130,14 @@ public sealed class TickThreadTests
     {
         using var rig = new Rig("save");
         var preset = new BrushPreset("paint", 4, 0.25, "linear");
-        rig.Client.SaveBrush(preset); // Client.Post work (UseBrush) runs on the game's main thread
+        var second = new BrushPreset("dig", 2, 1, "none", Mask: "ground,5");
+        var eighth = new BrushPreset("smooth", 9, 0.5, "smooth");
+        rig.Client.SaveBrush(2, second);
+        rig.Client.SaveBrush(8, eighth);
+        var kept = BrushPreset.ParseNumbered(rig.Config.Value.Brushes); // a relog reads these
+        Assert.Equal(second, kept[2]);
+        Assert.Equal(eighth, kept[8]);
+        rig.Client.SaveBrush(1, preset); // Client.Post work (UseBrush) runs on the game's main thread
         Assert.Equal(preset.Text, rig.Config.Value.Brush);
     }
 
@@ -263,9 +270,9 @@ public sealed class TickThreadTests
             panel.SetBrushHologram(false);
             var a = new BrushPreset("paint", 4, 0.25, "linear");
             var b = new BrushPreset("dig", 6, 0.5, "smooth");
-            client.SaveBrush(a);
-            client.SaveBrush(b);
-            client.SaveBrush(a);
+            client.SaveBrush(1, a);
+            client.SaveBrush(1, b);
+            client.SaveBrush(1, a);
             Assert.True(config.Value.ShowBrushHologram); // nothing written before Kiln's step
             Step();
             panel.Tick();
