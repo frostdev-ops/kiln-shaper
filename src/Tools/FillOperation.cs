@@ -15,7 +15,8 @@ namespace KilnShaper.Tools;
 /// <c>pos=x,y,z</c> starts at that cell instead of the feet. The panel uses it to pin a preview.
 /// It works like the kernels: one plan from the read, a preview of K3 pages from that plan, and an apply that writes it as one
 /// Kiln.Build job (one undo entry), leaving any cell that changed since the read. A typed command applies at once.
-/// It is capped at Kiln's largest read box and the player's cells at once.</summary>
+/// It is capped at Kiln's largest read box and the player's cells at once. With a size limit it also looks through no more
+/// than <see cref="Selections.SelectionLimits.SizeHeadroom"/> times that limit, from the top down.</summary>
 public sealed class FillHoleOperation : ShaperOperation
 {
     /// <summary>The largest radius (s8-1218: no limit of Shaper's own; the fill's box must fit one array).</summary>
@@ -49,7 +50,14 @@ public sealed class FillHoleOperation : ShaperOperation
     /// <remarks><c>fill water</c> pours Kiln.Water into the same basin (s4-water).</remarks>
     public override string? HandOff(ShaperRequest request) => WaterOps.WaterIds.NamesWater(request.Args) ? WaterOps.WaterIds.Fill : null;
 
-    private sealed record Setup(CellPos Start, int Radius, int Depth, ICellPattern Pattern, CellBox Box);
+    // How deep the first look goes when a size limit doesn't allow the whole box.
+    private const int FirstDepth = 4;
+
+    private sealed record Setup(CellPos Start, int Radius, int Depth, ICellPattern Pattern, CellBox Box)
+    {
+        // The part of the box down to a depth.
+        public CellBox To(int depth) => depth == Depth ? Box : FloodFill.Bounds(Start.ToCore(), Radius, depth).ToKiln();
+    }
 
     private Setup? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
@@ -75,15 +83,29 @@ public sealed class FillHoleOperation : ShaperOperation
         CellBox box;
         try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
         catch (OverflowException) { return Refuse(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.past_edge"), out refusal); }
-        // A group's size limit covers what the fill looks through too, as with curves and round shapes.
         long cells = SafeCells.Count(box);
-        if (Selections.SelectionLimits.TooManyToScan(cells, ctx.Grant))
-            return Refuse(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_wide", ctx.Grant.MaxCells), out refusal);
         // s8-1218: no size limit of Shaper's own; the fill plans its whole box at once, which one array must hold (and, on
         // a world without direct cells, one Kiln.Build job must take).
         if ((!ctx.World.DirectCells && cells > KernelOperation.ReadLimit) || cells > Array.MaxLength)
             return Refuse(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_far"), out refusal);
-        return new Setup(start, radius, depth, pattern, box);
+        var setup = new Setup(start, radius, depth, pattern, box);
+        return FirstLook(ctx, setup) > 0 ? setup : Refuse(RefusalCode.TooLarge, TooWide(ctx), out refusal);
+    }
+
+    private static string TooWide(OperationContext ctx) => ShaperLocale.In(ctx.Language, "ops.fill.too_wide", ctx.Grant.MaxCells);
+
+    // A group's size limit covers what the fill looks through too, as with curves and round shapes. A box within that is read
+    // at once; a bigger one from the top down, each time twice as deep, until the hole ends. 0: not even the top fits.
+    private static int FirstLook(OperationContext ctx, Setup s) =>
+        !Selections.SelectionLimits.TooManyToScan(s.Box.Count, ctx.Grant) ? s.Depth : NextLook(ctx, s, 0, 0);
+
+    // The depth of the look after one down to depth, with read cells looked at so far; 0 when the limit allows no deeper one.
+    private static int NextLook(OperationContext ctx, Setup s, int depth, long read)
+    {
+        long level = (long)s.Box.SizeX * s.Box.SizeZ;
+        long fits = (ctx.Grant.MaxCells * Selections.SelectionLimits.SizeHeadroom - read) / level - 1;
+        long next = Math.Min(Math.Min(s.Depth, depth == 0 ? FirstDepth : 2L * depth), fits);
+        return next > depth ? (int)next : 0;
     }
 
     private static Setup? Refuse(RefusalCode code, string text, out OperationOutcome? refusal)
@@ -102,14 +124,34 @@ public sealed class FillHoleOperation : ShaperOperation
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
     {
         if (Prepare(ctx, out var refusal) is not { } s) return refusal!;
+        long read = 0;
+        for (int depth = FirstLook(ctx, s); ;)
+        {
+            var look = await LookAsync(ctx, s, s.To(depth), depth);
+            if (!look.Deeper)
+            {
+                using var plan = look.Plan;
+                return look.Refusal ?? await FinishAsync(ctx, plan!);
+            }
+            read += look.Read;
+            depth = NextLook(ctx, s, depth, read);
+            if (depth == 0) return OperationOutcome.Refused(RefusalCode.TooLarge, TooWide(ctx));
+        }
+    }
+
+    // What one look found: the plan or a refusal, or that the hole goes on below what was read.
+    private readonly record struct Look(KernelPlan? Plan, OperationOutcome? Refusal, bool Deeper = false, long Read = 0);
+
+    private static async Task<Look> LookAsync(OperationContext ctx, Setup s, CellBox box, int depth)
+    {
         Voxel[] voxels;
-        try { voxels = await CellIo.ReadAsync(ctx, s.Box); }
+        try { voxels = await CellIo.ReadAsync(ctx, box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
-            return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.fill.unreadable_loaded"));
+            return new(null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.fill.unreadable_loaded")));
         }
-        if (voxels.Length != s.Box.Count)
-            return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.fill.unreadable"));
+        if (voxels.Length != box.Count)
+            return new(null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "ops.fill.unreadable")));
         ctx.Cancel.ThrowIfCancellationRequested();
         // Block occupancy (Kiln.Build's BlockAt) is a tick-thread read; the flood and the plan run off the tick (perf-mod).
         KilnShaper.Core.CellVolume? asked = null;
@@ -117,25 +159,30 @@ public sealed class FillHoleOperation : ShaperOperation
         {
             await ctx.NextTick();
             ctx.Cancel.ThrowIfCancellationRequested();
-            asked = KernelOperation.Volume(s.Box, voxels, asks);
+            asked = KernelOperation.Volume(box, voxels, asks);
         }
         long max = ctx.Grant.MaxCells > 0 ? ctx.Grant.MaxCells : long.MaxValue;
-        var (flood, plan) = await ctx.OffTick("shaper.fill", cancel =>
+        var (flood, plan, deeper) = await ctx.OffTick("shaper.fill", cancel =>
         {
-            var volume = asked ?? KernelOperation.Volume(s.Box, voxels);
-            var f = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, s.Depth, s.Pattern, max);
+            var volume = asked ?? KernelOperation.Volume(box, voxels);
+            var f = FloodFill.Run(volume, s.Start.ToCore(), s.Radius, depth, s.Pattern, max);
             cancel.ThrowIfCancellationRequested();
-            return (f, f.StartBlocked || f.TooMany ? KernelPlan.Empty : KernelPlan.From(f.Changes, s.Box, pooled: true));
+            // The hole goes on below when the fill reached the lowest level it was shown and was asked to go further.
+            bool more = depth < s.Depth && f.Changes.Exists(c => c.Position.Y == s.Start.Y - depth);
+            return (f, f.StartBlocked || f.TooMany || more ? KernelPlan.Empty : KernelPlan.From(f.Changes, box, pooled: true), more);
         });
-        using var owned = plan;
+        if (deeper) return new(null, null, true, box.Count);
         if (flood.StartBlocked)
-            return OperationOutcome.Refused(RefusalCode.BadArguments,
-                ShaperLocale.In(ctx.Language, "ops.fill.inside_solid"));
+            return new(plan, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.fill.inside_solid")));
         if (flood.TooMany)
-            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_many_cells", max));
-        if (plan.Count == 0)
-            return OperationOutcome.Refused(RefusalCode.Nothing,
-                ShaperLocale.In(ctx.Language, "ops.fill.no_hole"));
+            return new(plan, OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.fill.too_many_cells", max)));
+        return new(plan, plan.Count > 0 ? null
+            : OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "ops.fill.no_hole")));
+    }
+
+    // Shows the plan, or pays for it and writes it.
+    private static async Task<OperationOutcome> FinishAsync(OperationContext ctx, KernelPlan plan)
+    {
         var data = plan.Data();
         if (ctx.PreviewOnly)
         {
