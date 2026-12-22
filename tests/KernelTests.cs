@@ -512,6 +512,22 @@ public sealed class KernelTests
         PreviewMatchesApply(r);
         Assert.All(r.Applied.Keys, c => Assert.True(ball.Contains(c)));
     }
+
+    [Fact]
+    public async Task Recolour_refuses_a_mix_it_can_t_paint_whatever_the_seed()
+    {
+        await Select(0, -2, 0, 2, -1, 2);
+        // One in a thousand: which one the seed finds first must not decide whether it works.
+        for (long seed = 1; seed <= 40; seed++)
+        {
+            var air = await Run("tapestry", RequestFlags.Preview, seed, $"pattern={Stone}:1000,air:1");
+            Assert.Equal("Recolour needs a material, not air.", air.Text);
+            var both = await Run("tapestry", RequestFlags.Preview, seed, $"pattern={Stone}:1000,{Brick}:1");
+            Assert.Equal(RefusalCode.BadArguments, both.Code);
+        }
+        Assert.True((await Run("tapestry", RequestFlags.Preview, 1, $"pattern={Stone}:3,12:1")).Ok);
+    }
+
     [Fact]
     public async Task A_sphere_of_radius_r_is_2r_plus_1_wide_around_the_selection_centre()
     {

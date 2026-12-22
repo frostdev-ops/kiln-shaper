@@ -35,6 +35,8 @@ public sealed class WeightedPattern : ICellPattern
         this.cells = cells.ToArray(); this.seed = seed;
         foreach (var c in cells) { if (c.Weight <= 0) throw new ArgumentOutOfRangeException(nameof(cells), "Weights must be positive."); total = checked(total + (ulong)c.Weight); }
     }
+    /// <summary>Everything this pattern may give.</summary>
+    public IReadOnlyList<WeightedCell> Palette => cells;
     /// <summary>Samples without allocation or mutable random state.</summary>
     public Cell Sample(CellPos position)
     {

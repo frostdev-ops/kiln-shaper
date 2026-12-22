@@ -313,13 +313,19 @@ public sealed class TapestryOperation : KernelOperation
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
-        var sample = pattern.Sample(default);
-        if (sample.IsAir)
+        // A mix is judged by all it may give, not by what this seed happens to give first.
+        CoreCell[] palette = pattern is WeightedPattern mix ? mix.Palette.Select(c => c.Cell).ToArray() : [pattern.Sample(default)];
+        if (palette.Any(c => c.IsAir))
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.tapestry.not_air"));
             return null;
         }
-        var cls = sample.Class;
+        var cls = palette[0].Class;
+        if (palette.Any(c => c.Class != cls))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx.Language), ShaperLocale.In(ctx.Language, "ops.kernel.why.same_kind")));
+            return null;
+        }
         return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls)) { Slices = true, Streams = true };
     }
 }
