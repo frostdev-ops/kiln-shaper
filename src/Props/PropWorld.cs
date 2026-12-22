@@ -151,13 +151,17 @@ internal sealed class ContentCache<T> where T : class
     private T? value;
 
     /// <param name="setting">Names from the server's settings that go into the value.</param>
-    public T Get(IReadOnlyList<ItemInfo> items, IReadOnlyList<string> setting, Func<T> make)
+    /// <param name="whole">Whether the value was made from everything the game has: one made while the game was still
+    /// loading its objects isn't kept.</param>
+    public T Get(IReadOnlyList<ItemInfo> items, IReadOnlyList<string> setting, Func<T> make, Func<T, bool>? whole = null)
     {
         if (value is { } kept && ReferenceEquals(madeFrom, items) && settings.AsSpan().SequenceEqual(setting.ToArray())) return kept;
-        value = make();
+        var made = make();
+        if (whole?.Invoke(made) == false) return made;
+        value = made;
         madeFrom = items;
         settings = setting.ToArray();
-        return value;
+        return made;
     }
 }
 
@@ -181,14 +185,17 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
         {
             if (!kiln.TemplatesAvailable || !kiln.BuildAvailable) throw new KilnUnavailableException("kiln.build", "Props aren't ready yet.");
             var items = kiln.Items;
-            return catalogue.Get(items, [], () => Make(items));
+            return catalogue.Get(items, [], () => Make(items), whole: _ => loaded);
         }
     }
+
+    private bool loaded;
 
     private PropCatalogue Make(IReadOnlyList<ItemInfo> items)
     {
         var templates = kiln.Templates;
         if (templates.Count == 0) throw new InvalidOperationException("Props are still loading. Try again shortly.");
+        loaded = templates.Any(t => t.LoadedByGame);
         var icons = new Dictionary<Guid, uint>();
         foreach (var item in items)
             if (kiln.TemplateOf(item.Id.Value) is { } guid) icons.TryAdd(guid, item.Id.Value);

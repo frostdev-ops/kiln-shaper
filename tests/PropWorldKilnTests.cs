@@ -109,19 +109,42 @@ public sealed class PropWorldKilnTests
     }
 
     [Fact]
-    public void A_removal_that_can_be_undone_is_remembered_and_one_that_cant_is_not()
+    public void A_moved_object_is_remembered_for_its_undo()
     {
         var table = PropsFixture.Chair(new(11), new(4, 2, 3)) with { ItemId = 123 };
-        foreach (bool journal in new[] { false, true })
-        {
-            kiln.Live[table.Entity] = table;
-            Assert.Equal(PropRemoval.Removed, world.TryRemove(table.Entity, Options(journal), keepFilled: false));
-            world.Moved(table, table with { Entity = new(12), Position = new(5, 2, 3) });
-            host.Live[new(13)] = table with { Entity = new(13) };
-            history.Reversed(BuildEditKind.Undo, [new(13)], []);
-            Assert.Equal([new EntityId(13)], host.Cleared);
-            host.Cleared.Clear();
-        }
+        kiln.Live[table.Entity] = table;
+        Assert.Equal(PropRemoval.Removed, world.TryRemove(table.Entity, Options(), keepFilled: false));
+        world.Moved(table, table with { Entity = new(12), Position = new(5, 2, 3) });
+        host.Live[new(13)] = table with { Entity = new(13) };
+        history.Reversed(BuildEditKind.Undo, [new(13)], []);
+        Assert.Equal([new EntityId(13)], host.Cleared);
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void Only_a_removal_that_can_be_undone_is_remembered(bool journal, int remembered)
+    {
+        var chest = PropsFixture.Chair(new(11), new(4, 2, 3)) with { TemplateName = "LootChest_Test" };
+        kiln.Live[chest.Entity] = chest;
+        host.Rolled = () => true;
+        Assert.Equal(PropRemoval.Removed, world.TryRemove(chest.Entity, Options(journal), keepFilled: false));
+        host.Live[new(13)] = chest with { Entity = new(13) };
+        history.Reversed(BuildEditKind.Undo, [new(13)], []);
+        Assert.Equal(remembered, host.Suppressed.Count);
+    }
+
+    [Fact]
+    public void An_object_list_made_while_the_game_still_loads_isnt_kept()
+    {
+        kiln.Loaded = false;
+        _ = world.Catalogue;
+        _ = world.Catalogue;
+        Assert.Equal(2, kiln.TemplateReads);
+        kiln.Loaded = true;
+        var whole = world.Catalogue;
+        Assert.Same(whole, world.Catalogue);
+        Assert.Equal(3, kiln.TemplateReads);
     }
 
     [Fact]
@@ -185,6 +208,7 @@ public sealed class PropWorldKilnTests
         public InventoryContents? Inventory;
         public bool LootPolicy, AltarClass, Held, Rolls;
         public int TemplateReads;
+        public bool Loaded = true;
         public bool BuildAvailable => true;
         public PlacedProp? Prop(EntityId entity) => Live.GetValueOrDefault(entity);
         public IReadOnlyList<PlacedProp> Props(CellBox box) => Live.Values.ToArray();
@@ -215,7 +239,7 @@ public sealed class PropWorldKilnTests
         public bool TemplatesAvailable => true;
         public IReadOnlyList<TemplateInfo> Templates
         {
-            get { TemplateReads++; return [new TemplateInfo(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, true)]; }
+            get { TemplateReads++; return [new TemplateInfo(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, Loaded)]; }
         }
         public IReadOnlyList<ItemInfo> Items { get; set; } = [new ItemInfo(new(5), "Chair", "Chair", 1, default, default, false, 0, 0, 0, 0, Guid.Empty)];
         public Guid? TemplateOf(uint item) => PropsCatalogueTests.ChairId;

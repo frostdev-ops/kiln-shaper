@@ -113,7 +113,7 @@ public abstract class ChestOperationBase(IChestBackend backend) : IShaperOperati
 public sealed class ChestOperation : ChestOperationBase
 {
     public ChestOperation() : this(new KilnChestBackend()) { }
-    public ChestOperation(ShaperServices services) : this(new KilnChestBackend(() => services.Settings)) { }
+    public ChestOperation(ShaperServices services) : this(KilnChestBackend.For(services)) { }
     public ChestOperation(IChestBackend backend) : base(backend) { }
     public override string Id => "chest";
     public override OperationTraits Traits => OperationTraits.Edits | OperationTraits.Props;
@@ -314,7 +314,7 @@ public sealed class ChestJumpOperation : ChestOperationBase
 public sealed class ChestCatalogOperation : ChestOperationBase
 {
     public ChestCatalogOperation() : this(new KilnChestBackend()) { }
-    public ChestCatalogOperation(ShaperServices services) : this(new KilnChestBackend(() => services.Settings)) { }
+    public ChestCatalogOperation(ShaperServices services) : this(KilnChestBackend.For(services)) { }
     public ChestCatalogOperation(IChestBackend backend) : base(backend) { }
     // Read-only: M1's read budget, never the edit budget (opening the tab must not make the next edit "too fast").
     public override OperationTraits Traits => OperationTraits.Read;
