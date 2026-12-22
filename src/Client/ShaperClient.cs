@@ -129,7 +129,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     private bool modeSuspended;
     private long resumeAt, modeOffToastAt = -1, playHudSeenAt;
     private const long ResumeRetryMs = 250, ModeOffToastMs = 60_000, PlayHudFreshMs = 250;
-    // 1.5.1: when the wand reminder (T without the wand) last showed; one reminder stays up as long as Kiln shows a toast (4 s).
+    // 1.5.1: when the wand reminder (T without the wand or the brush) last showed; one reminder stays up as long as Kiln shows a toast (4 s).
     private long? modeKeyHintAt;
     internal const long ModeKeyHintGapMs = 4_000;
     /// <summary>Begins Shaper mode's input (Kiln's tool input; null where there is none). Tests fake it.</summary>
@@ -811,21 +811,21 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     internal bool ModeKeyAllowed() => modeOn || (Connected && grant.CanUse && (hands?.Held == true || hands?.BrushHeld == true));
 
     /// <summary>Keeps the mode key's <see cref="KeyBinding.Consume"/> in sync with <see cref="ModeKeyAllowed"/>: Kiln's input
-    /// dispatcher lets T pass straight through to the game whenever the wand is not held and Shaper mode is off. The binding
-    /// itself stays enabled (1.5.1), so a press without the wand still reaches <see cref="ToggleMode"/> and can say why nothing
+    /// dispatcher lets T pass straight through to the game whenever neither the wand nor the brush is held and Shaper mode is off. The
+    /// binding itself stays enabled (1.5.1), so a press without them still reaches <see cref="ToggleMode"/> and can say why nothing
     /// happened (<see cref="HintWand"/>); a disabled binding never fires.</summary>
     internal void SyncModeKey()
     {
         if (modeKey is { } key) key.Consume = ModeKeyAllowed();
     }
 
-    /// <summary>The mode key was pressed: with the wand in hand (or in Shaper mode) it switches the mode; without it, it only
-    /// reminds the player of the wand (<see cref="HintWand"/>) and the game keeps the key.</summary>
+    /// <summary>The mode key was pressed: with the wand or the brush in hand (or in Shaper mode) it switches the mode; without
+    /// them it only reminds the player of the wand (<see cref="HintWand"/>) and the game keeps the key.</summary>
     internal void ToggleMode()
     {
         if (!modeOn && !ModeKeyAllowed())
         {
-            SyncModeKey(); // Kiln reads Consume as this returns: a wand put away since the last tick must not keep this T
+            SyncModeKey(); // Kiln reads Consume as this returns: a wand or brush put away since the last tick must not keep this T
             HintWand();
             return;
         }

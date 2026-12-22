@@ -263,6 +263,26 @@ public sealed class ModeToolPickingTests
     });
 
     [Fact]
+    public void The_ring_held_with_a_controller_button_gets_its_release_although_the_ring_has_the_controller_by_then() => Run(r =>
+    {
+        static KeyPress Pad(string chord, bool down, bool captured) => new(KeyChord.Parse(chord).VirtualKey, 0, KeyMods.None, down, false, false, captured);
+        r.Client.Shortcuts.Register();
+        Assert.True(KeyBindings.Rebind("kiln-shaper.tool.tools", "Pad:Y"));
+        r.Tick();
+        var press = r.Pads!;
+        Assert.True(press(Pad("Pad:Y", down: true, captured: false)));
+        Assert.True(r.Panel.PickerHeld);
+        r.Tick(); // the ring changes what Esc does: not while the button is down, or its release would reach nobody
+        Assert.Same(press, r.Pads);
+        Assert.False(press(Pad("Pad:Y", down: true, captured: true))); // the ring's own use of a button is not Shaper's shortcut
+        r.Now += 700;
+        r.Panel.PalettePointer(0, -180);
+        press(Pad("Pad:Y", down: false, captured: true));
+        Assert.False(r.Panel.PickerOpen);
+        Assert.Equal("fill", r.Panel.CurrentJob?.Id);
+    });
+
+    [Fact]
     public void The_keys_page_has_all_mode_actions_and_disposal_releases_every_row() => Run(r =>
     {
         r.Client.Shortcuts.Register();

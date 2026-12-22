@@ -66,6 +66,7 @@ public sealed class ClientHandsTests
         public readonly List<string?> Toasts = [];
         public readonly ShaperClient Client;
         public readonly ShaperPanel Panel;
+        public readonly ShaperClientSettings Settings;
         public long Now = 1_000;
         public bool Overlay;
 
@@ -73,6 +74,7 @@ public sealed class ClientHandsTests
         {
             HeldBrush.Reset();
             var config = Kiln.Run(() => Config.Register<ShaperClientSettings>(ConfigKind.Client, "client-hands-" + name));
+            Settings = config.Value;
             Client = Kiln.Run(() => new ShaperClient(null!, Transport, config)
             {
                 TickPost = a => Kiln.Run(a),
@@ -326,6 +328,40 @@ public sealed class ClientHandsTests
         rig.Now += 1_000;
         rig.Tick();
         Assert.Equal(2, rig.Transport.Sent.Count(r => r.Op == "brush" && !r.Args.Has(BrushAim.EndKey)));
+    }
+
+    [Fact]
+    public void While_a_game_menu_has_Shaper_mode_suspended_a_late_wheel_notch_changes_nothing()
+    {
+        using var rig = new Rig("late-wheel");
+        rig.Client.OnSelection(Box(1, 4));
+        rig.Client.SwitchMode(true);
+        var input = rig.ModeInputs[^1];
+        input.Options.OnWheel!(new ToolInputWheel(1, false, KeyMods.None));
+        int sent = rig.Transport.Sent.Count;
+        Assert.Equal("expand", rig.Transport.Sent[^1].Op);
+        input.Dispose();
+        input.Options.OnEnd!(ToolInputEnd.GameMenu);
+        input.Options.OnWheel!(new ToolInputWheel(1, false, KeyMods.None)); // on its way as the menu opened
+        Assert.True(rig.Client.ModeOn);
+        Assert.Equal(sent, rig.Transport.Sent.Count);
+    }
+
+    [Fact]
+    public void A_changed_air_distance_counts_at_once_and_does_not_undo_the_wheel()
+    {
+        using var rig = new Rig("air");
+        double Distance() => (double)typeof(ShaperClient).GetField("airDistance", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(rig.Client)!;
+        rig.Client.SwitchMode(true);
+        double start = Distance();
+        rig.ModeInputs[^1].Options.OnWheel!(new ToolInputWheel(1, false, KeyMods.None)); // nothing selected: the aim point moves
+        double wheeled = Distance();
+        Assert.NotEqual(start, wheeled);
+        rig.Tick();
+        Assert.Equal(wheeled, Distance());
+        rig.Settings.AirDistance = 20;
+        rig.Tick();
+        Assert.Equal(20, Distance());
     }
 
     [Fact]
