@@ -493,4 +493,47 @@ public sealed class SelectAuditTests
         Assert.Null(pipe.StateOf(Ada).Selection);
         Assert.Null(pipe.StateOf(Ada).Pos2);
     }
+
+    // ---- the curve ----
+
+    [Fact]
+    public void A_curve_that_would_pass_the_worlds_edge_is_refused_in_plain_words()
+    {
+        Adapters.CoreSelection.Register();
+        Assert.True(Sh(Ada, 0, "curve", "add", "pos=2147483600,5,5").Ok);
+        var move = Sh(Ada, 0, "curve", "move", "pos=2147483647,5,5");
+        Assert.Equal(RefusalCode.TooLarge, move.Code);
+        Assert.Contains("too far", move.Text);
+        var thicker = Sh(Ada, 0, "curve", "radius=60");
+        Assert.Equal(RefusalCode.TooLarge, thicker.Code);
+        Assert.Contains("too big", thicker.Text);
+        Assert.Equal(2147483600, CurveSelections.Held(pipe.StateOf(Ada))!.Points[0].Cell.X);
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public void Moving_a_curves_point_to_you_needs_a_world()
+    {
+        Adapters.CoreSelection.Register();
+        Assert.True(Sh(Ada, 0, "curve", "add", "pos=5,5,5").Ok);
+        locator.Positions[Ada.Value] = new WorldPosition(1, 1, 1);
+        world.Available = false;
+        Assert.Equal(RefusalCode.Unavailable, Sh(Ada, 0, "curve", "move").Code);
+    }
+
+    [Fact]
+    public void Curve_mode_ends_with_the_session()
+    {
+        var session = new PanelSessionTests.Session();
+        using var feature = new CurveClientFeature(session, () => true, _ => { }, _ => { });
+        Assert.True(feature.TryCommand("sel", new ShaperArgs().Set("shape", "curve")));
+        session.Connected = false;
+        session.GrantChange();
+        Assert.False(feature.On);
+        // The next server starts with boxes: clicks set corners again until a curve is picked.
+        session.Connected = true;
+        session.GrantChange();
+        Assert.False(feature.On);
+        Assert.Null(feature.ArmedTool);
+    }
 }

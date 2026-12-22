@@ -1,6 +1,7 @@
 using Kiln;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
+using CoreCurve = KilnShaper.Core.Selections.Curve;
 
 namespace KilnShaper.Operations;
 
@@ -256,7 +257,12 @@ public sealed class SelOperation : ShaperOperation
         settings.Keep(ctx.State);
         if (CurveSelections.Held(ctx.State) is { } held)
         {
-            var curve = held.Section == settings.Section ? held : held.With(section: settings.Section);
+            CoreCurve curve;
+            try { curve = held.Section == settings.Section ? held : held.With(section: settings.Section); }
+            catch (Exception e) when (e is ArgumentException or OverflowException)
+            {
+                return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.size_too_big"));
+            }
             ISelection made = ReferenceEquals(curve, held) ? ctx.State.Selection! : Adapters.CoreSelection.FromCurve(curve);
             if (ctx.ChargeCount(made) is { } busy) return No(RefusalCode.RateLimited, busy);
             if (!ReferenceEquals(curve, held)) ctx.State.SetSelection(made);

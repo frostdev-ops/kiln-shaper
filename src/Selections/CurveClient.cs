@@ -36,6 +36,7 @@ public sealed class CurveClientFeature : IShaperClientFeature
         Tool = new CurveTool(session, Sent, warn);
         hadCurve = session.Selection.Selection?.Shape == SelectionShape.Curve;
         session.SelectionChanged += SelectionChanged;
+        session.GrantChanged += GrantChanged;
         session.Result += Answered;
         session.Refusal += Refused;
     }
@@ -89,6 +90,16 @@ public sealed class CurveClientFeature : IShaperClientFeature
         hadCurve = curve;
     }
 
+    private void GrantChanged(ShaperGrant grant)
+    {
+        // A new session (or none): the server starts with boxes again, and no answer to this one will come.
+        if (session.Connected) return;
+        Set(false);
+        hadCurve = false;
+        sent.Clear();
+        quiet.Clear();
+    }
+
     private void Sent(uint id, bool quietResult)
     {
         if (id == 0)
@@ -116,6 +127,7 @@ public sealed class CurveClientFeature : IShaperClientFeature
     public void Dispose()
     {
         session.SelectionChanged -= SelectionChanged;
+        session.GrantChanged -= GrantChanged;
         session.Result -= Answered;
         session.Refusal -= Refused;
         Tool.Cancel();

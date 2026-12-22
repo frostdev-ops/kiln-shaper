@@ -237,7 +237,12 @@ public sealed class CurveOperation : ShaperOperation
                 settings.Keep(state);
                 return Done(ShaperLocale.In(ctx.Language, "tools.curve.next_curve", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language)));
             }
-            var changed = held.With(section: settings.Section, radius: settings.Radius, width: settings.Width, height: settings.Height);
+            CoreCurve changed;
+            try { changed = held.With(section: settings.Section, radius: settings.Radius, width: settings.Width, height: settings.Height); }
+            catch (Exception e) when (e is ArgumentException or OverflowException)
+            {
+                return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.size_too_big"));
+            }
             if (ctx.Args.Has("size"))
             {
                 if (!Size(ctx, changed, out changed, out string sizeText)) return No(RefusalCode.BadArguments, sizeText);
@@ -250,7 +255,7 @@ public sealed class CurveOperation : ShaperOperation
         if (sweep is not null) added.AddRange(sweep);
         else
         {
-            var cell = CellAfter(ctx.Args, 1, out bool badCell);
+            var cell = OperationArgs.Cell(ctx.Args, out bool badCell, 1);
             if (badCell) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_point"));
             if (cell is null)
             {
@@ -308,10 +313,11 @@ public sealed class CurveOperation : ShaperOperation
     private Task<OperationOutcome> Move(OperationContext ctx, CoreCurve? held)
     {
         if (held is null) return No(RefusalCode.NoSelection, ShaperLocale.In(ctx.Language, "tools.curve.no_curve"));
-        var cell = CellAfter(ctx.Args, 1, out bool badCell);
+        var cell = OperationArgs.Cell(ctx.Args, out bool badCell, 1);
         if (badCell) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.bad_move"));
         if (cell is null)
         {
+            if (!ctx.World.Available) return No(RefusalCode.Unavailable, ctx.World.WhyUnavailableIn(ctx.Language));
             if (ctx.Services?.Players is not { } players || !players.TryGetPosition(ctx.Caller.Player, out var where))
                 return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "tools.curve.no_move_position"));
             cell = ctx.World.CellOf(where);
@@ -319,7 +325,13 @@ public sealed class CurveOperation : ShaperOperation
         if (!PointIndex(ctx.Args, held, cell.Value, ctx.Language, out int index, out string? why)) return No(RefusalCode.BadArguments, why!);
         var points = held.Points.ToArray();
         points[index] = points[index] with { Cell = cell.Value.ToCore() };
-        return Apply(ctx, held.With(points: points), ShaperLocale.In(ctx.Language, "tools.curve.moved", index + 1, ShaperText.Cell(cell.Value)));
+        CoreCurve moved;
+        try { moved = held.With(points: points); }
+        catch (Exception e) when (e is ArgumentException or OverflowException)
+        {
+            return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.point_too_far"));
+        }
+        return Apply(ctx, moved, ShaperLocale.In(ctx.Language, "tools.curve.moved", index + 1, ShaperText.Cell(cell.Value)));
     }
 
     // size=150 or size=+10: the named point, the one nearest pos=, or the last.
@@ -336,7 +348,7 @@ public sealed class CurveOperation : ShaperOperation
         var near = ctx.Args.GetCell("pos");
         if (!PointIndex(ctx.Args, curve, near, ctx.Language, out int index, out string? why)) { text = why!; return false; }
         var points = curve.Points.ToArray();
-        int size = Math.Clamp(relative ? points[index].Size + value : value, CoreCurvePoint.MinSize, CoreCurvePoint.MaxSize);
+        int size = (int)Math.Clamp(relative ? (long)points[index].Size + value : value, CoreCurvePoint.MinSize, CoreCurvePoint.MaxSize);
         points[index] = points[index] with { Size = size };
         try { changed = curve.With(points: points); }
         catch (Exception e) when (e is ArgumentException or OverflowException)
@@ -383,27 +395,6 @@ public sealed class CurveOperation : ShaperOperation
         value = fallback;
         if (args.Get(key) is not { } text) return true;
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value) && value >= min && value <= max;
-    }
-
-    // A cell from pos=, or the positional words from index on (three whole numbers or one x,y,z word).
-    private static CellPos? CellAfter(ShaperArgs args, int start, out bool bad)
-    {
-        bad = false;
-        if (args.Get("pos") is { } pos)
-        {
-            if (ShaperArgs.TryParseCell(pos, out var c)) return c;
-            bad = true;
-            return null;
-        }
-        int n = args.PositionalCount - start;
-        if (n <= 0) return null;
-        if (n == 1 && ShaperArgs.TryParseCell(args.Positional(start)!, out var one)) return one;
-        if (n == 3 && int.TryParse(args.Positional(start), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) &&
-            int.TryParse(args.Positional(start + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) &&
-            int.TryParse(args.Positional(start + 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z))
-            return new CellPos(x, y, z);
-        bad = true;
-        return null;
     }
 
     private static Task<OperationOutcome> Apply(OperationContext ctx, CoreCurve curve, string said)
