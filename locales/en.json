@@ -236,7 +236,7 @@
       "entered": "Plan View is on. {0} leaves it.",
       "exited": "Plan View is off.",
       "camera_unavailable": "Plan View doesn't work with this version of Kiln or the game.",
-      "camera_busy": "Something else is moving the camera. Try again after it.",
+      "camera_busy": "Something else is moving the camera. Try again when it's done.",
       "camera_superseded": "Plan View closed because something else moves the camera now.",
       "camera_lost": "Plan View closed because the game took the camera back.",
       "needs_mode": "Plan View needs Shaper mode. Turn it on first.",
@@ -266,7 +266,7 @@
       // {0} a percent step (80, 100, 120 or 140)
       "text_step": "{0}%",
       // {0} Kiln's own Text size in percent
-      "text_now": "Sets the words of Shaper's ring, strip, hints and cards. Kiln's own Text size is {0}% now.",
+      "text_now": "Text size is for Shaper's ring, its cards and the rows at the bottom. Kiln's own Text size is {0}% now.",
       "preview_heading": "Preview and outlines",
       "preview_detail": "Preview detail",
       "preview_detail_note": "Lower detail helps when your game cannot draw see-through faces.",
@@ -279,7 +279,7 @@
       "saving_heading": "Saving your changes",
       "kept": "Kept",
       "temporary": "Temporary",
-      "temporary_note": "Your changes go at the next server restart.",
+      "temporary_note": "Your changes are gone after the next server restart.",
       "kept_note": "Your changes stay after a restart. Objects outside a base don't: the game removes them.",
       "default_note": "This is the default for your next edits. It doesn't change edits you already made.",
       "undo_heading": "Undo",
@@ -357,7 +357,7 @@
           "sphere": "Makes a solid ball.",
           "hollowsphere": "Makes a ball with nothing inside.",
           "ellipsoid": "Makes a ball you can make taller or flatter.",
-          "cyl": "Makes a round column.",
+          "cyl": "Makes a round pillar.",
           "cone": "Makes a round shape with a pointed top.",
           "pyramid": "Makes four sloped sides that meet in a point.",
           "wedge": "Makes a ramp.",
@@ -440,7 +440,7 @@
       "mask_all": "Every material",
       "mask_ground": "Ground only",
       "mask_blocks": "Blocks only",
-      "temporary_note": "Your changes are temporary: they go at the next restart (Settings).",
+      "temporary_note": "Your changes are temporary: gone at the next restart (Settings).",
       "temporary_once": "Temporary: gone at the next restart",
       "include_protected": "Include protected objects and zones",
       // under that switch: it is for one change only
@@ -456,7 +456,7 @@
       "also_chests_note": "Only this once, and what is protected in the area too."
     },
     "footer": {
-      "cancel": "Cancel",
+      "cancel": "Stop",
       // {0} what the job is doing, {1} how far, in percent
       "progress": "{0} · {1}",
       // the card's footer buttons; G, Enter and Esc are key caps
@@ -548,7 +548,7 @@
       "where_copied": "Back where it was copied",
       "in_a_row": "{0} in a row, with the original.",
       "upside_down": "Upside down",
-      "include_props": "Copy objects too",
+      "include_props": "Bring its objects along",
       "replaces": {
         "label": "It replaces",
         "touches": "What it touches",
@@ -707,7 +707,7 @@
     },
     "messages": {
       // the card's message line
-      "start": "Pick a tool. You see everything before it happens.",
+      "start": "Pick a tool. You see a change before you make it.",
       "preview_timeout": "The preview took too long. Please try again.",
       "no_server": "Can't reach the server. Try again.",
       "preparing": "Preparing your preview",
@@ -847,7 +847,7 @@
       // followed by the reason
       "not_saved": "Your tips choice could not be saved.",
       "world_tools": "WORLD TOOLS",
-      "first_use": "Hold {0}, point at a tool, then let go. Tap {0} to use clicks. Keys {1} open tool cards; {2} opens the card of your tool.",
+      "first_use": "Hold {0}, point at a tool, then let go. Or tap {0} and click a tool. Keys {1} open tool cards; {2} opens the card of your tool.",
       "got_it": "Got it"
     },
     "ring": {
@@ -1480,7 +1480,7 @@
       "summary": "Preview detail, saving and kept areas."
     },
     // the caption of the admin pills (Loot chests, Zones, Tool tuning)
-    "world_admin": "World admin"
+    "world_admin": "World tools"
   },
   "tuning": {
     // the Tool tuning tab (World admin)
@@ -1595,8 +1595,8 @@
     "no_selection": "Mark an area first: left click one corner, right click the opposite corner.",
     // the same for a typed command
     "no_selection_typed": "Mark an area first: click its two corners with the Shaper Wand, or type //pos1 and //pos2.",
-    "canceled_nothing_changed": "Canceled. Nothing was changed.",
-    "canceled": "Canceled.",
+    "canceled_nothing_changed": "Stopped. Nothing was changed.",
+    "canceled": "Stopped.",
     "something_went_wrong": "Something went wrong. The server's log has the details.",
     // {0} the action's name (ops.*.name)
     "action_failed": "{0} failed. The server's log has the details.",
@@ -1675,7 +1675,7 @@
       "in_the_way_admin_typed": "{0} is protected. To change it, add -p to the command.",
       // the same for the object tools, whose cards have no "More options": the switch comes to their card with this refusal
       "in_the_way_admin_card": "{0} is protected. To change it, tick \"Include protected objects and zones\" on this tool's card (turns off after each change).",
-      "in_the_way": "{0} is protected, so nothing was changed.",
+      "in_the_way": "{0} is protected, so nothing was changed. Keep away from it, or ask an admin.",
       // where a protected object is from the player: {0} its name, {1} metres (whole), {2} a direction (errors.protected.dir.*)
       "where": "{0} (about {1:N0} m {2})",
       // {0} its name, when it is within a couple of metres of the player
@@ -1759,7 +1759,7 @@
     // the /sh command (its words after /sh are commands players type: keep them)
     "sh": {
       "players_only": "Only a player in the world can use Kiln Shaper.",
-      "canceling": "Canceling your change.",
+      "canceling": "Stopping your change.",
       "nothing_running": "Nothing of yours is running.",
       "working": "Working on it...",
       // {0} the word the player typed
@@ -1856,7 +1856,7 @@
     "no_water_drained": "There was no water to drain there.",
     "no_room": "There was no room for more water there: it's already full of water or solid.",
     // {0} columns done, {1} columns planned, {2} water.what.*, {3} water.back.*
-    "canceled_after": "Canceled after {0:N0} of {1:N0} columns: {2}. {3}",
+    "canceled_after": "Stopped after {0:N0} of {1:N0} columns: {2}. {3}",
     // {0} why it stopped (water.reasons.*), {1} water.what.*, {2} water.back.*
     "refused_before": "{0} Before that, {1}. {2}",
     // {0} why it stopped (water.reasons.*)
@@ -1957,7 +1957,7 @@
       "confirm_undo_off": "Undo is off on this server. To do it: {0}",
       "ground_refused": "The world refused part of the ground change.",
       "couldnt_finish": "The change couldn't finish.",
-      "canceled": "Canceled.",
+      "canceled": "Stopped.",
       "terrain_back": "The ground is back as it was.",
       "terrain_not_back": "Some of the ground couldn't be put back.",
       // {0} water.words.volume_*, {1} water.back.*
@@ -2238,7 +2238,7 @@
       "can_undo_other": "You can undo {0} changes.",
       // {0} how many changes
       "can_redo": "{0} can be redone.",
-      "gone_after_restart": "The history is gone after a server restart."
+      "gone_after_restart": "The history is gone when you leave or the server restarts."
     },
     "hollow": {
       "name": "Hollow out",
@@ -2512,7 +2512,8 @@
       // {0} the curve described (points, thickness, size)
       "curve": "Curve: {0}.",
       // {0} the curve's thickness
-      "curve_mode": "You're drawing a curve ({0}): left click adds a point where you aim, or hold and sweep to draw. Right click moves the nearest point."
+      "curve_mode": "You're drawing a curve ({0}): left click adds a point where you aim, or hold and sweep to draw. Right click moves the nearest point.",
+      "curve_rest_typed": "/sh help curve tells you the rest."
     },
     "set": {
       "name": "Fill",
@@ -2787,7 +2788,7 @@
       // props=no is typed as is
       "unreadable": "The objects here couldn't be read. Try again in a moment.",
       // after over_limit, unreadable and ops.clipboard.unplaceable, for a typed command
-      "leave_out_typed": "props=no leaves objects alone.",
+      "leave_out_typed": "Add props=no to do it without objects.",
       "remove_failed": "An object couldn't be removed.",
       // follows a reply; {0} ops.objects.count_one
       "stayed_one": "{0} changed in the meantime and stayed where it is.",
@@ -2813,7 +2814,7 @@
         "protected": "the area has a protected object in it.",
         "settings": "those settings don't work here."
       },
-      "canceled": "Canceled.",
+      "canceled": "Stopped.",
       // follows a failure
       "put_back": "Everything was put back.",
       // follows a failure
@@ -2997,8 +2998,8 @@
       // the same two where Undo is turned off
       "stopped_partway_no_undo": "Stopped partway: {0:N0} cells changed. Undo is off here, so they stay.",
       "stopped_partway_because_no_undo": "Stopped partway ({0}): {1:N0} cells changed. Undo is off here, so they stay.",
-      "canceled_put_back": "Canceled. Everything it changed is back as it was.",
-      "canceled_not_all_put_back": "Canceled. Some of what it changed could not be put back.",
+      "canceled_put_back": "Stopped. Everything it changed is back as it was.",
+      "canceled_not_all_put_back": "Stopped. Some of what it changed could not be put back.",
       "world_refused": "The world refused the change."
     },
     // pos1 and pos2: the two corners of a selection
@@ -3126,8 +3127,8 @@
       "wait": "Wait a moment before changing the server library again.",
       "bad_name": "Use a blueprint name with letters, numbers, dashes or underscores, not a path.",
       // {0} the blueprint's name
-      "confirm_remove": "Remove {0} in the server library? Nothing has changed.",
-      "confirm_replace": "Replace {0} in the server library? Nothing has changed.",
+      "confirm_remove": "Remove {0} from the server library? Nothing has changed yet.",
+      "confirm_replace": "Replace {0} in the server library? Nothing has changed yet.",
       // {0} delete or save, {1} the blueprint's name: typed as they are
       "confirm_command": "Run /sh share.library {0} {1} confirm",
       "confirm_choose": "Choose Confirm to continue.",
@@ -3151,7 +3152,7 @@
       "choose_library": "Choose the server library to download that blueprint.",
       "ended": "Blueprint download ended.",
       "bad_action": "Choose a blueprint download action.",
-      "busy": "A blueprint download is already running. Wait or cancel it first.",
+      "busy": "A blueprint download is already running. Wait until it's done, or stop it first.",
       "gone": "The blueprint download ended. Try again.",
       "checking": "The server is still checking this blueprint. Wait a moment.",
       "order": "Download the blueprint pages in order.",
@@ -3159,7 +3160,7 @@
     },
     // sending a blueprint from the PC to the server
     "transfer": {
-      "canceled": "Blueprint transfer canceled.",
+      "canceled": "Blueprint transfer stopped.",
       "sent_replaced": "The blueprint is on the server now, in place of your copy with the same name. Nothing is placed yet.",
       "sent": "The blueprint is on the server now. Nothing is placed yet.",
       "sending": "Sending blueprint…",
@@ -3178,7 +3179,7 @@
       "order": "Send the blueprint pages in order.",
       "incomplete": "The blueprint transfer is incomplete.",
       "changed": "The blueprint changed during its transfer. Try again.",
-      "busy": "A blueprint transfer is already running. Wait or cancel it first.",
+      "busy": "A blueprint transfer is already running. Wait until it's done, or stop it first.",
       "ended": "The blueprint transfer ended. Try again.",
       "too_fast": "Blueprint transfer is going too quickly. Wait a moment and try again."
     },
@@ -3253,20 +3254,20 @@
     // the sharing panel's status line
     "panel": {
       "start": "Choose a saved blueprint, look on Crucible, or enter a Crucible code.",
-      "canceled": "Blueprint task canceled. Nothing was placed.",
+      "canceled": "Stopped. Nothing was placed.",
       "wait": "Wait for the current blueprint task to finish.",
       "failed": "The blueprint task could not finish. Try again.",
       "server_not_ready": "The server is not ready. Try again in a moment.",
       "server_slow": "The server took too long to answer. Try again.",
       "checking": "Checking blueprint…",
       "ready": "Blueprint ready. Choose where to place it, then see its preview.",
-      "not_personal": "Choose a blueprint from your personal library.",
+      "not_personal": "Choose one of the blueprints on this PC.",
       // {0} bytes sent so far, {1} all the bytes
       "sending": "Sending blueprint… {0:N0} of {1:N0} bytes",
       "fetching": "Getting the blueprint from Crucible…",
       // {0} the Crucible code
       "code_saved_replaced": "Saved {0}, replacing the copy with the same name. Refresh your blueprints to use it.",
-      "code_saved": "Saved {0} to your library. Refresh your blueprints to use it.",
+      "code_saved": "Saved {0} to your PC. Refresh your blueprints to use it.",
       "pick_pull": "Choose a saved blueprint to copy to your PC.",
       "no_share": "You cannot share blueprints on this server.",
       // {0} the blueprint's name
@@ -3289,7 +3290,7 @@
       "from_game": "Shared from this game: copy a code or remove a share.",
       "none_from_account": "Nothing shared from your Crucible account yet.",
       "none_found": "No blueprints found on Crucible.",
-      "pick_found": "Choose a blueprint to save it in your library.",
+      "pick_found": "Choose a blueprint to save to your PC.",
       // {0} the Crucible code
       "already_saved": "{0} is already on this PC (same version).",
       // {0} the Crucible code, {1} the new local filename
@@ -3353,7 +3354,7 @@
       "unnamed": "Blueprint",
       // {0} objects, {1} the builder, {2} downloads, {3} who can open it, or its tags
       "card": "{0:N0} objects · {1} · {2:N0} downloads · {3}",
-      "save": "Save to your library",
+      "save": "Save to your PC",
       "hidden": "Hidden while the Kiln team looks at reports about it. It can't be saved until then.",
       "removed": "The Kiln team took this blueprint down. Its code no longer works.",
       "expired": "This blueprint expired on Crucible and can no longer be saved.",
@@ -3372,8 +3373,8 @@
       "download": "Save to your PC",
       "remove": "Remove from server library",
       // {0} the blueprint's name
-      "confirm_remove": "Remove {0} in the server library? This cannot be undone.",
-      "confirm_replace": "Replace {0} in the server library? This cannot be undone.",
+      "confirm_remove": "Remove {0} from the server library? This can't be undone.",
+      "confirm_replace": "Replace {0} in the server library? This can't be undone.",
       "confirm": "Confirm",
       "keep": "Keep it",
       "pending": "Nothing has changed. Choose Confirm to continue.",
@@ -3401,7 +3402,7 @@
       "smaller_area": "Mark a smaller area first.",
       "preview_expired": "That preview is out of date. Preview the props again.",
       // {0} props this would change, {1} the player's limit
-      "over_limit": "This would change {0:N0} props; your limit is {1:N0} per edit.",
+      "over_limit": "That's {0:N0} props. You can change up to {1:N0} at once. Choose fewer, or mark a smaller area.",
       "no_plan": "Choose the props and preview again.",
       "prop_gone": "That prop is no longer available. Choose another.",
       "held_changed": "That object changed since you picked it up. Put it back and pick it up again.",
@@ -3430,7 +3431,7 @@
       "size_unavailable": "This server can't place objects at a different size.",
       "no_move_in_place": "This Kiln can't move objects in place yet.",
       "protection_unavailable": "Area protection isn't available right now.",
-      "area_protected": "This area doesn't allow changing objects.",
+      "area_protected": "This area doesn't allow changing objects. Try a spot outside it.",
       // an admin, for a tool whose card has the switch (panel.options.include_protected under panel.options.more)
       "area_protected_admin": "This area doesn't allow changing objects. To change them anyway, tick \"Include protected objects and zones\" in \"More options\" (it turns off after each change).",
       // an admin's typed command
@@ -3453,10 +3454,13 @@
     "unopened_one": "{0:N0} chest hasn't been opened yet, and its loot doesn't come through this. Open it first to keep the loot.",
     "unopened_other": "{0:N0} chests haven't been opened yet, and their loot doesn't come through this. Open them first to keep the loot.",
     // {0} how many props
-    "ready": "Ready: {0} prop(s).",
+    "ready_one": "Ready: {0:N0} prop.",
+    "ready_other": "Ready: {0:N0} props.",
     // {0} the tool's name (ops.*.name), {1} how many props changed
-    "done": "{0}: {1} prop(s).",
-    "selected": "Selected {0} prop(s).",
+    "done_one": "{0}: {1:N0} prop.",
+    "done_other": "{0}: {1:N0} props.",
+    "selected_one": "Selected {0:N0} prop.",
+    "selected_other": "Selected {0:N0} props.",
     "failed": {
       "empty_copy": "Couldn't disable random loot on the copied chest. The server requires empty copies.",
       "move": "The object couldn't be moved.",
@@ -3616,7 +3620,7 @@
       "copying": "Copying: {0}",
       "moving": "Moving: {0}",
       "selected": "Selected: {0}",
-      "how": "Left click previews in the world; {0} places it. {1} drops the preview.",
+      "how": "Left click shows it in the world. Click it there or press {0} to place it. {1} drops the preview.",
       "kept_note": "Props inside a base are kept. Outside a base the game removes them at the next restart. They give nothing back when taken apart.",
       "search": "Search props",
       "previous": "Previous props",
@@ -3656,7 +3660,8 @@
       "change_heading": "Change props already in the world",
       "select_area": "Select props in area",
       "select_aimed": "Select aimed prop",
-      "selected_count": "{0} props selected",
+      "selected_count_one": "{0} prop selected",
+      "selected_count_other": "{0} props selected",
       "select_first": "Select an object or mark an area first.",
       "affects_selected": "This changes the selected props.",
       "affects_area": "This changes every prop in your marked area.",
@@ -3707,6 +3712,7 @@
       "lock_item_gone": "Choose a lock item from the list. That item is no longer available.",
       "nothing_to_apply": "Choose loot or add a lock first.",
       "outside_grid": "Choose a place inside the world's building grid.",
+      "protected_admin": "{0} is protected. Change the zone's rules first (World tools > Zones), or aim outside it.",
       "pick_action": "Choose what to do with the chest.",
       "aim_place": "Aim at a place inside the world's building grid first.",
       "temporary": "A loot chest has to stay so its loot and lock are saved. Choose Kept in Settings first.",
@@ -3889,7 +3895,7 @@
       "long_name": "Keep the zone's name to 100 letters on one line.",
       "preview_changed": "That preview is missing or has changed. Preview the zone again.",
       "on_or_off": "Choose on or off for that switch.",
-      "groups": "Choose exemption groups from the server's group list.",
+      "groups": "Choose the groups from the server's group list.",
       // the typed command keeps its words: x,y,z
       "fallback": "The fallback needs three positions in metres: x,y,z."
     },
@@ -4060,7 +4066,7 @@
       "use_position": "Use where I'm standing",
       "clear_fallback": "Remove fallback",
       "altar": {
-        "aim": "Aim at a Flame Altar. These switches replace its current choices; they use the exempt groups on the Zone rules page.",
+        "aim": "Aim at a Flame Altar. These switches replace its current choices. The groups you allow on the Zone rules page may ignore them.",
         "host_only": "Allowed groups: host only",
         // {0} the groups, joined with ", "
         "groups": "Allowed groups: host, {0}",
@@ -4151,6 +4157,8 @@
       "package_framing": "This blueprint file is damaged.",
       "package_not_supported": "This kind of blueprint file can't be read.",
       "preview_stale": "The world changed after this preview. Preview it again.",
+      "protected_admin": "{0} is protected. Aim somewhere else, or turn off \"Fit it to the ground\".",
+      "protected_admin_typed": "{0} is protected. Aim somewhere else, or paste without site=yes.",
       "scaled_props_unsupported": "Resized objects can't be fitted to the ground yet. Leave objects out, or turn off \"Fit it to the ground\".",
       // {0} {1} {2} local cell coordinates
       "support_needs_floor_solid": "Cell ({0}, {1}, {2}) isn't part of your copy's floor, so it can't have a support.",

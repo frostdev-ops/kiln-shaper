@@ -67,7 +67,9 @@ public sealed class PropsOperationsTests
         var ctx = f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", "Prop_Chair").Set("item", 999), RequestFlags.Refund);
         op.Footprint(ctx, out var refusal);
         Assert.Null(refusal);
-        Assert.True((await op.RunAsync(ctx)).Ok);
+        var one = await op.RunAsync(ctx);
+        Assert.True(one.Ok, one.Text);
+        Assert.StartsWith("Place prop: 1 prop.", one.Text);
         Assert.Equal(123u, f.Props.Placements.Single().Item);
         var next = f.Context("prop-place", PropsFixture.Position(1, 2, 3).Set("template", "Prop_Chair"));
         op.Footprint(next, out _);
@@ -247,7 +249,7 @@ public sealed class PropsOperationsTests
         var area = id == "prop-place" ? null : new CuboidSelection(new(0, 0, 0, 8, 8, 8));
 
         op.Footprint(f.Context(id, args, selection: area), out var without);
-        Assert.Equal("This area doesn't allow changing objects.", without!.Text);
+        Assert.Equal("This area doesn't allow changing objects. Try a spot outside it.", without!.Text);
         Assert.Null(without.Data);
         // only the panel of an admin is told that its switch helps
         Assert.True(AsAdmin(typed: false)!.Data!.Has(ShaperProtocol.AnywayKey));

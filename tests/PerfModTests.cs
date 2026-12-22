@@ -400,7 +400,7 @@ public sealed class PerfModTests
         go.Release(100);
         var r = await running;
         Assert.False(r.Ok);
-        Assert.Equal("Canceled. Everything it changed is back as it was.", r.Text);
+        Assert.Equal("Stopped. Everything it changed is back as it was.", r.Text);
         Assert.Equal([77L], world.UndoneEntries);
         Assert.Equal(1, Assert.Single(world.Groups).Commits);
     }

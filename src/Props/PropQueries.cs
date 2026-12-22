@@ -112,7 +112,8 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
         }
         else return Task.FromResult(OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(context.Language, "props.refusals.nothing_chosen")));
         if (!context.PreviewOnly) PropSelection.Set(context.State, selected);
-        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.selected", selected.Length), data: new ShaperArgs().Set("kind", Id).Set("count", selected.Length)));
+        string says = selected.Length == 1 ? ShaperLocale.In(context.Language, "props.selected_one", 1) : ShaperLocale.In(context.Language, "props.selected_other", selected.Length);
+        return Task.FromResult(OperationOutcome.Done(says, data: new ShaperArgs().Set("kind", Id).Set("count", selected.Length)));
     }
     internal static double DistanceSquared(WorldPosition a, WorldPosition b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z);
 }

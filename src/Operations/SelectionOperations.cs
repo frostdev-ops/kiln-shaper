@@ -270,7 +270,8 @@ public sealed class SelOperation : ShaperOperation
                 ShaperLocale.In(ctx.Language, "ops.sel.curve", CurveSelections.Describe(curve, s.CellCount, ctx.World.CellSize, ctx.Language)) + ShaperText.OverLimit(ctx.Language, s, ctx.Grant)));
         }
         return Task.FromResult(ClientCommand.Forward(ctx,
-            ShaperLocale.In(ctx.Language, "ops.sel.curve_mode", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language))));
+            ShaperLocale.In(ctx.Language, "ops.sel.curve_mode", CurveSelections.Thickness(settings, ctx.World.CellSize, ctx.Language))
+            + (ctx.Caller.FromCommand ? " " + ShaperLocale.In(ctx.Language, "ops.sel.curve_rest_typed") : "")));
     }
 }
 

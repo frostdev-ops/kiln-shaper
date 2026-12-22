@@ -562,7 +562,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             await pace.Step();
             if (Props.Catalogue.ResolveObject(p.Template) is null) return ShaperLocale.In(ctx.Language, "ops.clipboard.unplaceable") + AreaObjects.LeaveOutLine(ctx);
             if (!PropScales.IsNormal(p.Scale) && !Props.ScaleAvailable)
-                return ShaperLocale.In(ctx.Language, "ops.clipboard.no_sizes");
+                return ShaperLocale.In(ctx.Language, "ops.clipboard.no_sizes") + AreaObjects.LeaveOutLine(ctx);
             if (!w.Footprint.Contains(ctx.World.CellOf(ClipboardProps.Position(ctx, p)))) return ShaperLocale.In(ctx.Language, "ops.clipboard.outside_checked");
             if (zones && Props.MayChange(ctx.Caller.Player, ClipboardProps.Position(ctx, p), false) is { Ok: false } denied) return denied.TextFor(ctx);
         }
@@ -573,7 +573,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             if (!removed.Contains(p.Entity.Value)) continue;
             await pace.Step();
             if (Props.Get(p.Entity) != p) return ShaperLocale.In(ctx.Language, "ops.clipboard.object_changed");
-            if (Props.IdentityState(p.Entity) != PropIdentityState.None) return ShaperLocale.In(ctx.Language, "ops.clipboard.special_settings");
+            if (Props.IdentityState(p.Entity) != PropIdentityState.None) return ShaperLocale.In(ctx.Language, "ops.clipboard.special_settings") + AreaObjects.LeaveOutLine(ctx);
             // Items put in a container after the preview (or while the area was read) would be destroyed with it.
             if (!confirmed && Props.ItemsInside(p.Entity) is not 0) return ShaperLocale.In(ctx.Language, "ops.clipboard.container_changed");
             if (zones && Props.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied) return denied.TextFor(ctx);

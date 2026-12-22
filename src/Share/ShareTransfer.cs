@@ -135,7 +135,7 @@ public sealed class ShareTransferStore(Func<long>? clock = null) : IDisposable
     public ShareTransfer Begin(uint player, string token, int length, int headerLength, string hash, long maxCells)
     {
         Sweep();
-        if (token.Length is < 1 or > 64 || entries.ContainsKey(player)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.busy"), "A blueprint transfer is already running. Wait or cancel it first.");
+        if (token.Length is < 1 or > 64 || entries.ContainsKey(player)) throw TextErrors.InvalidData(TextRef.Of("share.transfer.busy"), "A blueprint transfer is already running. Wait until it's done, or stop it first.");
         var transfer = new ShareTransfer(length, headerLength, hash, maxCells);
         entries.Add(player, new(token, transfer) { Touched = Now }); return transfer;
     }

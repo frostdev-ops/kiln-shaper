@@ -253,7 +253,7 @@ public sealed class PropsClearTests
         {
             var refused = await f.Run(op, op == "set" ? new[] { "air" } : Array.Empty<string>());
             Assert.Equal(RefusalCode.TooLarge, refused.Code);
-            Assert.Equal("That's 7 objects. You can change up to 6 at once. Mark a smaller area. props=no leaves objects alone.", refused.Text);
+            Assert.Equal("That's 7 objects. You can change up to 6 at once. Mark a smaller area. Add props=no to do it without objects.", refused.Text);
         }
         Assert.Empty(props.Removed);
         f.World.AssertUntouched();
@@ -1024,7 +1024,7 @@ public sealed class PropsClearTests
         var f = TabArea();
         var result = await RunTool(f, id, new ShaperArgs().Set("dx", 1).Set("yaw", 90), TabSelection);
         Assert.True(result.Ok, result.Text);
-        Assert.Contains(id == "prop-delete" ? "Remove objects: removed 4 objects." : ": 4 prop(s).", result.Text);
+        Assert.Contains(id == "prop-delete" ? "Remove objects: removed 4 objects." : ": 4 props.", result.Text);
         Assert.Contains(id == "prop-duplicate" ? "1 Flame Altar or protected object was left out." : "1 Flame Altar or protected object was left in place.", result.Text);
         if (id == "prop-duplicate") Assert.Empty(f.Props.Removed);
         else
@@ -1135,7 +1135,7 @@ public sealed class PropsClearTests
     {
         var f = TabArea();
         var ctx = f.Context("props-select", new ShaperArgs(), selection: TabSelection);
-        Assert.Contains("Selected 4 prop(s).", (await new SelectPropsOperation(f.Props).RunAsync(ctx)).Text);
+        Assert.Contains("Selected 4 props.", (await new SelectPropsOperation(f.Props).RunAsync(ctx)).Text);
         var op = new DeletePropsOperation(f.Props);
         var delete = new OperationContext(ctx.Caller, new(2, "prop-delete", null, new ShaperArgs().Set("picked", true), 0), ctx.State, f.World, ctx.Grant,
             null, null, null, default) { Edit = ctx.Edit };

@@ -221,8 +221,8 @@ public sealed class AnywayTests
         var no = AnywayWords.Local(new ShaperRefusal(r.Last.Id, "prop-place", RefusalCode.WorldRefused, Zone, Data: Mark));
         r.Refuse(no.Id, no.Op, no.Code, no.Text, no.Data);
         Assert.Equal(no.Text, r.Panel.Message);
-        Assert.Equal("This area doesn't allow changing objects.", Foot(r)); // also for a card opened after it was said in the world
-        Assert.Equal("This area doesn't allow changing objects.", Foot(r));
+        Assert.Equal(ShaperLocale.Get("props.refusals.area_protected"), Foot(r)); // also for a card opened after it was said in the world
+        Assert.Equal(ShaperLocale.Get("props.refusals.area_protected"), Foot(r));
         r.Panel.Drop();                                      // the switch goes, and the words that name it
         Assert.DoesNotContain("tick", r.Panel.Message);
 

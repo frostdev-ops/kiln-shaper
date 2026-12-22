@@ -76,7 +76,7 @@ public sealed class LocaleLaneCTests : IDisposable
             Assert.Equal("그 청사진은 서버 보관함에 없습니다.", missing.Text);
 
             // Bo's client never said a language: English, word for word as before.
-            Assert.Equal("Replace tower in the server library? Nothing has changed. Choose Confirm to continue.", (await Send(Bo, Save())).Text);
+            Assert.Equal("Replace tower in the server library? Nothing has changed yet. Choose Confirm to continue.", (await Send(Bo, Save())).Text);
             Assert.Equal("That blueprint is not in the server library.", (await Send(Bo, Missing())).Text);
         }
         Assert.Equal("Blueprint saved in the server library.", services.Library.Save("other", ShareTests.FileBytes(), "Bo").Text);

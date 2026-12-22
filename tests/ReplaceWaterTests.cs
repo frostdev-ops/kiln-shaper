@@ -182,8 +182,8 @@ public sealed class ReplaceWaterTests
         Assert.Equal(0, world.Groups[0].Commits); // never close while the water call holds its lease
         gate.SetResult();
         var result = await running;
-        Assert.False(result.Ok); Assert.Contains("Canceled", result.Text);
-        Assert.Equal("Canceled. The ground is back as it was. The water already poured stays (about 1 cell of water). Undo takes back what's still there.", result.Text);
+        Assert.False(result.Ok); Assert.Contains("Stopped", result.Text);
+        Assert.Equal("Stopped. The ground is back as it was. The water already poured stays (about 1 cell of water). Undo takes back what's still there.", result.Text);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
         Assert.Equal(Voxel.Of(5, 255), world.Cells[new(1, 20, 0)]);
         Assert.Single(water.Calls); Assert.Single(world.Groups); Assert.Equal(1, world.Groups[0].Commits);

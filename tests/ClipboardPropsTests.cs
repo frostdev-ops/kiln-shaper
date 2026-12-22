@@ -375,8 +375,8 @@ public sealed class ClipboardPropsTests
     }
 
     [Theory]
-    [InlineData(true, "Canceled. Everything it changed is back as it was.")]
-    [InlineData(false, "Canceled. Some of what it changed could not be put back.")]
+    [InlineData(true, "Stopped. Everything it changed is back as it was.")]
+    [InlineData(false, "Stopped. Some of what it changed could not be put back.")]
     public async Task Canceling_while_objects_are_placed_says_canceled_not_failed(bool putBack, string words)
     {
         // box-cap (props-clear review): a cancel between two placements was worded as a failure ("The objects couldn't be changed.").
