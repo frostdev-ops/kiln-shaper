@@ -1598,7 +1598,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                     Volatile.Read(ref lastPressAt), Volatile.Read(ref lastClickRefusedAt));
             }
         }
-        var toast = ShaperToasts.Slot.At(Environment.TickCount64);
+        var toast = ShaperToasts.Slot.At(Environment.TickCount64, covered: ShaperModeHud.UnderRing(panel?.PickerOpen == true));
         if (toast is { } t) ShaperModeHud.DrawToast(e.PlayHud, e.Width, u, t.Text, t.Alpha, t.Refusal);
         // In Shaper mode the strip shows the material and the toast says how to go back.
         if (!modeOn && brushActive && terrainSample.Slot.At(Clock()) is { } sampled)

@@ -332,7 +332,7 @@ public sealed class RequestPipeline
             var onTop = new List<(GuardedObject Object, CellBox Under)>();
             if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas, onTop) is { } inTheWay)
                 return Task.FromResult(inTheWay);
-            if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, losing)));
+            if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, losing, traits)));
             ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
@@ -397,7 +397,7 @@ public sealed class RequestPipeline
             var searched = cells && footprint.Takes != OnTop.Never ? OnTop.WithTop(box) : box;
             var found = dab ? Services.Guard.ProtectedAt(searched, language) : Services.Guard.ProtectedIn(searched, language, footprint.Bodies);
             var prot = found.Where(p => p.Entity.IsNone || InItsWay(p)).ToArray();
-            if (prot.Length > 0) return ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, prot);
+            if (prot.Length > 0) return ObjectsInTheWay(Services, player, grant, caller.FromCommand, language, prot, traits);
 
             bool InItsWay(GuardedObject p)
             {
@@ -422,26 +422,30 @@ public sealed class RequestPipeline
 
         OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
 
-        OperationOutcome InTheWay(string what) => RequestPipeline.InTheWay(grant, caller.FromCommand, language, what);
+        OperationOutcome InTheWay(string what) => RequestPipeline.InTheWay(grant, caller.FromCommand, language, what, traits);
     }
 
     /// <summary>The refusal for protected objects: it names the nearest of those the player can see. <paramref name="typed"/>: as in
-    /// <see cref="InTheWay(ShaperGrant, bool, string, string)"/>.</summary>
-    internal static OperationOutcome ObjectsInTheWay(ShaperServices services, EntityId player, ShaperGrant grant, bool typed, string language, GuardedObject[] objects)
+    /// <see cref="InTheWay(ShaperGrant, bool, string, string, OperationTraits)"/>.</summary>
+    internal static OperationOutcome ObjectsInTheWay(ShaperServices services, EntityId player, ShaperGrant grant, bool typed, string language, GuardedObject[] objects,
+        OperationTraits traits = OperationTraits.None)
     {
         if (SightOf(services, player, grant) is { } near)
             objects = objects.Where(p => p.Entity.IsNone || Distance(p.Position, near.Player) <= near.Metres).ToArray();
         if (objects.Length == 0) return OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
         string named = Located(services, Nearest(services, objects, player), player, language);
         return InTheWay(grant, typed, language,
-            objects.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, objects.Length - 1) : named);
+            objects.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, objects.Length - 1) : named, traits);
     }
 
     /// <summary>The refusal for something protected, by its name. protect-scope: an admin reads how to change it anyway, a typed
-    /// command (<paramref name="typed"/>) about -p, the panel about its switch.</summary>
-    internal static OperationOutcome InTheWay(ShaperGrant grant, bool typed, string language, string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
-        ? ShaperLocale.In(language, typed ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way*
-        : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+    /// command (<paramref name="typed"/>) about -p, the panel about its switch: it goes off after a change, but stays on with a brush
+    /// (<paramref name="traits"/>).</summary>
+    internal static OperationOutcome InTheWay(ShaperGrant grant, bool typed, string language, string what, OperationTraits traits = OperationTraits.None) =>
+        OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, !grant.Admin ? "errors.protected.in_the_way"
+            : typed ? "errors.protected.in_the_way_admin_typed"
+            : (traits & OperationTraits.Brush) != 0 ? "errors.protected.in_the_way_admin_brush"
+            : "errors.protected.in_the_way_admin", what)); // text-keys: errors.protected.in_the_way*
 
     /// <summary>How far from the player a refusal still names what is in the way, when the tier's brush has no reach of its own.</summary>
     public const double NamedWithinMetres = 128;

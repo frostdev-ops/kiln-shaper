@@ -390,6 +390,21 @@ public sealed class VoiceTests : IDisposable
     }
 
     [Fact]
+    public void A_refusal_under_the_open_ring_can_still_be_read_when_the_ring_has_closed()
+    {
+        var slot = new ShaperToastSlot();
+        slot.Show("You cannot build here.", 1000, refused: true);
+        long closed = 1000 + 3 * ShaperToastSlot.RefusalMs;
+        for (long now = 1000; now <= closed; now += 100) Assert.NotNull(slot.At(now, covered: true));
+        Assert.Equal(1f, slot.At(closed + ShaperToastSlot.RefusalMs - ShaperToastSlot.FadeMs - ShaperUiMotion.TextMs)!.Value.Alpha);
+        Assert.Null(slot.At(closed + ShaperToastSlot.RefusalMs + 1));
+        // A plain message is no reason to wait: it goes when its time is over.
+        slot.Show("Marked.", 20_000);
+        Assert.NotNull(slot.At(20_000 + ShaperToastSlot.ShowMs - 1, covered: true));
+        Assert.Null(slot.At(20_001 + ShaperToastSlot.ShowMs, covered: true));
+    }
+
+    [Fact]
     public void Korean_gets_the_time_its_syllables_take()
     {
         string korean = new('가', 50), english = new('a', 100);

@@ -1671,6 +1671,8 @@
       // {0} what is in the way. Says where the admin's switch is: its words are panel.options.more and
       // panel.options.include_protected
       "in_the_way_admin": "{0} is protected. To change it, tick \"Include protected objects and zones\" in \"More options\" (turns off after each change).",
+      // the same with a brush: the switch stays on (panel.options.include_protected_brush)
+      "in_the_way_admin_brush": "{0} is protected. To change it, tick \"Include protected objects and zones\" in \"More options\" (it stays on until you turn it off).",
       // the same for an admin's typed command: -p is the command's word for the switch (players type it as is)
       "in_the_way_admin_typed": "{0} is protected. To change it, add -p to the command.",
       // the same for the object tools, whose cards have no "More options": the switch comes to their card with this refusal
