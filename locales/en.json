@@ -1994,7 +1994,8 @@
       "name": "Make path",
       "usage": "path <material or mix> [width=1-128] [depth=1-16] [clear=0-32] [search=1-64] [mask=...]",
       "need_curve": "Place Curve markers first (Area → Curve, or /sh sel curve flat and /sh curve add).",
-      "not_air": "Make path needs a solid material, not air."
+      "not_air": "Make path needs a solid material, not air.",
+      "too_far": "That path spans too much ground to look at in one piece. Make it shorter, or split it in parts."
     },
     "panel_catalog": {
       "name": "Materials",

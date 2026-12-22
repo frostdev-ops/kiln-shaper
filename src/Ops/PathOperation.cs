@@ -5,6 +5,7 @@ using KilnShaper.Core.Patterns;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
+using KilnShaper.Server;
 using CoreCurve = KilnShaper.Core.Selections.Curve;
 using CoreSel = KilnShaper.Core.Selections.Selection;
 
@@ -87,16 +88,34 @@ public sealed class PathOperation : KernelOperation
 
     protected override long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds)
     {
-        if (ReadArgs(ctx, out _) is not { } p) return bounds.Count;
+        if (ReadArgs(ctx, out _) is not { } p) return SafeCells.Count(bounds);
         double w = p.WidthOverride ?? p.Curve.PathWidth;
         double est = (p.Curve.Length + 1 + w) * (w + 1) * (p.Depth + p.ClearAbove);
-        return Math.Min(bounds.Count, Math.Max(1L, (long)Math.Ceiling(est)));
+        return Math.Min(SafeCells.Count(bounds), Math.Max(1L, (long)Math.Ceiling(est)));
     }
 
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         if (ReadArgs(ctx, out refusal) is not { } p) return null;
+        if (ReadsTooMuch(ctx, p))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.path.too_far"));
+            return null;
+        }
         return new KernelCall((v, _) => PathOperations.FollowGround(v, p.Curve, p.Mask, p.Pattern,
             p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove));
+    }
+
+    // A path reads the whole box around its curve, however thin it is. A group with a size limit gets one part's worth, or
+    // SizeHeadroom times its limit where that is more, the rule curves and round shapes follow; without a limit all of it.
+    private static bool ReadsTooMuch(OperationContext ctx, Parsed p)
+    {
+        if (ctx.Grant.MaxCells <= 0) return false;
+        try
+        {
+            var box = PathOperations.SearchBounds(p.Curve, p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove).ToKiln();
+            return SafeCells.Count(box) > Math.Max(KernelStream.PartCells(ctx), (double)ctx.Grant.MaxCells * SelectionLimits.SizeHeadroom);
+        }
+        catch (OverflowException) { return false; } // the footprint refuses it in its own words
     }
 }

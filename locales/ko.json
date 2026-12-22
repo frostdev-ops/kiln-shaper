@@ -1686,7 +1686,8 @@
       "name": "길 만들기",
       "usage": "path <재료 또는 혼합> [width=1-128] [depth=1-16] [clear=0-32] [search=1-64] [mask=...]",
       "need_curve": "먼저 곡선 표시 지점을 찍으세요(영역 → 곡선 또는 /sh sel curve flat 후 /sh curve add).",
-      "not_air": "길 만들기에는 공기가 아닌 고체 재료가 필요합니다."
+      "not_air": "길 만들기에는 공기가 아닌 고체 재료가 필요합니다.",
+      "too_far": "길이 걸친 범위가 너무 넓어 한 번에 살펴볼 수 없습니다. 길을 짧게 하거나 나누어 만드세요."
     },
     "panel_catalog": {
       "name": "재료",

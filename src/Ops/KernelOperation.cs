@@ -90,7 +90,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
 
     /// <summary>Cell count reported to policy checks; the selection's cell count by default.</summary>
     protected virtual long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds) =>
-        bounds == selection.Bounds ? selection.CellCount : bounds.Count;
+        bounds == selection.Bounds ? selection.CellCount : SafeCells.Count(bounds);
 
     private static OperationContext WithSelection(OperationContext ctx, ISelection sel) => ReferenceEquals(sel, ctx.Selection) ? ctx
         : new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, sel,
@@ -632,7 +632,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this). A world without direct
         // cells reads the whole box in one Kiln.Build call, which takes up to ReadLimit; one array holds up to Array.MaxLength.
-        if ((!ctx.World.DirectCells && readBox.Count > ReadLimit) || readBox.Count > Array.MaxLength)
+        if (SafeCells.Count(readBox) > (ctx.World.DirectCells ? Array.MaxLength : ReadLimit))
             return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx.Language), ctx.Language)));
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }
