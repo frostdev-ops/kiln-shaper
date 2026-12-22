@@ -79,6 +79,13 @@ public sealed class PerfModTests
         Assert.Equal(10, world.BlockAsks);
     }
 
+    /// <summary>A gate that says when the work has come to it, then holds it.</summary>
+    private static Task Held(SemaphoreSlim begun, Task hold)
+    {
+        begun.Release();
+        return hold;
+    }
+
     private Task<OperationOutcome> OnTick(TickThread tick, string op, RequestFlags flags, params string[] words) =>
         tick.Run(() => Run(op, flags, 7, words));
 
@@ -532,12 +539,15 @@ public sealed class PerfModTests
         using var tick = new TickThread();
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool holding = false;
-        var tasks = new PoolTasks { Gate = (name, _) => name == "shaper.count" && Volatile.Read(ref holding) ? hold.Task : Task.CompletedTask };
+        using var begun = new SemaphoreSlim(0);
+        var tasks = new PoolTasks { Gate = (name, _) => name == "shaper.count" && Volatile.Read(ref holding) ? Held(begun, hold.Task) : Task.CompletedTask };
         services.Tasks = tasks;
         // Thick (radius 30), every count goes to a task; the later ones wait.
         Assert.True((await OnTick(tick, "curve", RequestFlags.None, "add", "pos=0,0,0", "radius=30")).Ok);
         Volatile.Write(ref holding, true);
-        var adds = new[] { "pos=30,0,0", "pos=30,0,30" }.Select(at => OnTick(tick, "curve", RequestFlags.None, "add", at)).ToArray();
+        var first = OnTick(tick, "curve", RequestFlags.None, "add", "pos=30,0,0");
+        await begun.WaitAsync(TestContext.Current.CancellationToken); // one that hasn't begun would never run: its area is replaced
+        Task<OperationOutcome>[] adds = [first, OnTick(tick, "curve", RequestFlags.None, "add", "pos=30,0,30")];
         // Every add is the player's selection at once; their counts wait.
         await tick.Run(() => Task.FromResult(0));
         Assert.All(adds, a => Assert.False(a.IsCompleted));
@@ -573,11 +583,13 @@ public sealed class PerfModTests
     {
         using var tick = new TickThread();
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tasks = new PoolTasks { Gate = (name, _) => name == "shaper.count" ? hold.Task : Task.CompletedTask };
+        using var begun = new SemaphoreSlim(0);
+        var tasks = new PoolTasks { Gate = (name, _) => name == "shaper.count" ? Held(begun, hold.Task) : Task.CompletedTask };
         services.Tasks = tasks;
         static SelectionWire Curve(int x) =>
             CoreSelection.FromCurve(CoreCurve.Create([new(new SCellPos(0, 0, 0)), new(new SCellPos(x, 0, 0))], radius: 30)).ToWire();
         var first = tick.Run(() => RunWith(Curve(40), "sel", RequestFlags.None));
+        await begun.WaitAsync(TestContext.Current.CancellationToken); // one that hasn't begun would never run: its area is replaced
         var second = tick.Run(() => RunWith(Curve(50), "sel", RequestFlags.None));
         await tick.Run(() => Task.FromResult(0));
         Assert.False(first.IsCompleted);

@@ -76,7 +76,7 @@ internal sealed class AreaCounts
 
         async Task Run()
         {
-            try { await tasks.Run("shaper.count", area.CountCells, told.Token); }
+            try { await tasks.Run("shaper.count", cancel => Core.LongWork.Job(() => area.CountCells(cancel)), told.Token); }
             catch (OperationCanceledException) when (told.IsCancellationRequested) { }
             finally
             {

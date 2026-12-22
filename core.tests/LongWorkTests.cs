@@ -35,6 +35,36 @@ public sealed class LongWorkTests
         return LongWork.Steps - before;
     }
 
+    /// <summary>On a busy processor a rest gives away several milliseconds. The tick and the frame would hold everybody up with it.</summary>
+    [Fact]
+    public void A_job_rests_and_the_tick_does_not()
+    {
+        long before = 0, onTick = 0, inJob = 0, after = 0;
+        var tick = new Thread(() =>
+        {
+            before = Work(20, () => false);
+            onTick = LongWork.Rests;
+            LongWork.Job(() => inJob = Work(10_000, () => LongWork.Rests > 2));
+            after = LongWork.Rests;
+            Work(20, () => false);
+            after = LongWork.Rests - after;
+        });
+        tick.Start();
+        tick.Join();
+        Assert.True(before > 0 && inJob > 0);
+        Assert.Equal(0, onTick);
+        Assert.Equal(0, after); // a job that ran inline leaves nothing behind
+
+        // Steps until it is enough, or for so many milliseconds; how many it made.
+        static long Work(int ms, Func<bool> enough)
+        {
+            long n = 0;
+            for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < ms && !enough(); n++) LongWork.Step();
+            Assert.True(n > 0 && (ms < 1000 || enough()));
+            return n;
+        }
+    }
+
     private static readonly CellBox Box = new(0, 0, 0, 40, 32, 40);
 
     /// <summary>Ground in hills with a few blocks and holes in it.</summary>

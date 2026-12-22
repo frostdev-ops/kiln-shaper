@@ -25,19 +25,37 @@ public static class LongWork
     [ThreadStatic]
     private static long steps;
 
+    [ThreadStatic]
+    private static long rests;
+
     /// <summary>How many steps this thread has made: the tests count the cells between two.</summary>
     internal static long Steps => steps;
 
-    /// <summary>Goes on, or ends the work. Every few milliseconds it also gives other threads a turn.</summary>
+    /// <summary>How many of them rested, for the tests.</summary>
+    internal static long Rests => rests;
+
+    /// <summary>Runs a job off the tick. Its first rest comes a few milliseconds after it began, so a small one makes none: on a
+    /// busy processor every rest can cost a turn of several milliseconds.</summary>
+    public static T Job<T>(Func<T> work)
+    {
+        long outer = rested;
+        rested = Stopwatch.GetTimestamp();
+        try { return work(); }
+        finally { rested = outer; }
+    }
+
+    /// <summary>Goes on, or ends the work. Every few milliseconds a job (<see cref="Job"/>) or a thread of the pool also gives other
+    /// threads a turn; the tick and the frame never do, they hold up their own thread anyway.</summary>
     /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired.</exception>
     public static void Step(CancellationToken cancel = default)
     {
         steps++;
         cancel.ThrowIfCancellationRequested();
         long now = Stopwatch.GetTimestamp();
-        if (now - rested < Between) return;
+        if (now - rested < Between || rested == 0 && !Thread.CurrentThread.IsThreadPoolThread) return;
         Thread.Yield(); // proven under Wine 9 and 11, Proton 10 and GE-Proton 11; looking at the token isn't enough
         rested = Stopwatch.GetTimestamp();
+        rests++;
     }
 
     /// <summary>After <paramref name="cells"/> more cells (a row, a column): a <see cref="Step"/> once <paramref name="most"/> have
