@@ -333,4 +333,44 @@ public sealed class InterruptedWriteTests
         Assert.Equal((entries, cells), (world.Depths[^1].Entries, world.Depths[^1].Cells)); // the server's own limits again
         Assert.Empty(world.History(world.Depths[^1].Owner));
     }
+
+    [Fact]
+    public async Task A_move_that_cannot_be_put_back_never_offers_undo_where_undo_is_off()
+    {
+        settings.HistoryEntries = 0;
+        world.PatchCells = true;
+        world.CellHistory = null;
+        world.UndoEntryCompletes = false;
+        House();
+        await Select(0, 0, 0, 31, 31, 31);
+        int writes = 0;
+        world.NotLoaded = _ => writes >= 30;
+        world.BeforeWrite = _ => writes++;
+        var r = await Run("move", "100", "east");
+        Assert.False(r.Ok);
+        Assert.EndsWith("Some changes remain, and Undo is off here.", r.Text);
+    }
+
+    // ---- a move cut off for good (DATA-10) ----
+
+    [Theory]
+    [InlineData("east", true)]
+    [InlineData("west", true)]
+    [InlineData("up", true)]
+    [InlineData("north", true)]
+    [InlineData("south", true)]
+    [InlineData("east", false)]
+    [InlineData("up", false)]
+    public async Task A_move_places_every_block_before_it_takes_the_original_away(string direction, bool patches)
+    {
+        world.PatchCells = patches;
+        House();
+        await Select(0, 0, 0, 31, 31, 31);
+        long least = long.MaxValue;
+        world.BeforeWrite = _ => least = Math.Min(least, Count(Dirt));
+        var r = await Run("move", "40", direction);
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(32 * 32 * 32, least);
+        Assert.Equal(32 * 32 * 32, Count(Dirt));
+    }
 }

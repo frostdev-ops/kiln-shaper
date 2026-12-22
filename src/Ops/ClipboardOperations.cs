@@ -415,7 +415,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             // move canceled halfway, or refused in part, is put back (review): half of it would leave the area half moved.
             if (data.GetInt("props") == 0)
             {
-                var whole = w.Action is "cut" or "move" ? new EditObjects([]) { PutBackOnCancel = true, AllOrNothing = true } : null;
+                var whole = w.Action is "cut" or "move" ? new EditObjects([]) { PutBackOnCancel = true, AllOrNothing = true, MovedBy = Moved(w) } : null;
                 var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
                 JobOutcome written;
                 var before = StoppedWrite.Entries(ctx);
@@ -428,8 +428,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 }
                 if (whole?.Failure is { } refusedPart)
                 {
-                    string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, whole.PutBack, 0);
-                    return OperationOutcome.Refused(RefusalCode.WorldRefused, refusedPart + " " + PutBack(whole.PutBack, ctx.Language) + failRefund);
+                    string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, whole.PutBack, written.CellsChanged, tracker?.Written);
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, refusedPart + " " + KernelOperation.PutBackWords(ctx, whole.PutBack) + failRefund);
                 }
                 string cellRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment!, written.RollbackComplete, written.CellsChanged, tracker?.Written);
                 var done = OperationOutcome.FromJob(written, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), written.CellsChanged, 0)
@@ -526,7 +526,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", OperationText.Name(this, ctx.Language), result.CellsChanged, data.GetInt("props"))
                 + note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
             if (propFailure is not null) return outcome with { Ok = false, Code = RefusalCode.WorldRefused, Text = (canceled && putBack
-                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + PutBack(putBack, ctx.Language) + goAhead) + jobRefund };
+                ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed") : propFailure + " " + KernelOperation.PutBackWords(ctx, putBack) + goAhead) + jobRefund };
             if (jobRefund.Length > 0) outcome = outcome with { Text = outcome.Text + jobRefund };
             if (outcome.Ok && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
             return outcome with { Data = data };
@@ -571,7 +571,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 return ObjectCall.Fail(AreaObjects.KeptFailure(r, ctx.Language));
             });
         }
-        var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move" };
+        var edit = new EditObjects(calls) { PutBackOnCancel = true, AllOrNothing = w.Action is "cut" or "move", MovedBy = Moved(w) };
         string name = OperationText.Name(this, ctx.Language);
         var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
         JobOutcome result;
@@ -585,17 +585,13 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         }
         if (edit.Failure is { } failure)
         {
-            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, 0);
-            return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + PutBack(edit.PutBack, ctx.Language) + goAhead + failRefund);
+            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, result.CellsChanged, tracker?.Written);
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + KernelOperation.PutBackWords(ctx, edit.PutBack) + goAhead + failRefund);
         }
         string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, result.RollbackComplete, result.CellsChanged, tracker?.Written);
         // review: objects placed before the cancel came count too, even with no cell written yet.
         var outcome = result.Partial && (result.CellsChanged > 0 || edit.Done > 0)
-            ? OperationOutcome.Done(result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
-                    ? ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway", result.CellsChanged, AreaObjects.Objects(ctx.Language, edit.Done))
-                    : ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged,
-                        AreaObjects.Objects(ctx.Language, edit.Done)),
-                result.CellsChanged, result.JournalId)
+            ? OperationOutcome.Done(StoppedPartway(ctx.Language, result, AreaObjects.Objects(ctx.Language, edit.Done)), result.CellsChanged, result.JournalId)
             : OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.clipboard.did", name, result.CellsChanged, edit.Done) + note + MirrorNote(w.Clipboard, ctx.Language), ctx.Language);
         if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
         if (outcome.Ok && result.Succeeded && w.Action == "cut") ClipboardStore.Put(ctx, w.Captured!, w.Offset);
@@ -696,9 +692,15 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     };
     private static string MirrorNote(CellClipboard? c, string? language) =>
         c?.HasMirroredAsymmetricProps == true ? " " + ShaperLocale.In(language, "ops.clipboard.mirror_note") : "";
-    // After a failure: whether everything was put back.
-    private static string PutBack(bool putBack, string? language) =>
-        putBack ? ShaperLocale.In(language, "ops.kernel.put_back") : ShaperLocale.In(language, "ops.kernel.changes_remain");
+    // How far a move carries its cells (EditObjects.MovedBy); nothing for the other actions.
+    private static CellPos Moved(Work w) => w.Action == "move" ? w.Step.ToKiln() : default;
+    // "Stopped partway (why): ...", with Undo as the way back only where it works.
+    private static string StoppedPartway(string? language, JobOutcome result, string objects) =>
+        result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
+            ? result.NotUndoable ? ShaperLocale.In(language, "ops.clipboard.stopped_partway_no_undo", result.CellsChanged, objects)
+                : ShaperLocale.In(language, "ops.clipboard.stopped_partway", result.CellsChanged, objects)
+            : result.NotUndoable ? ShaperLocale.In(language, "ops.clipboard.stopped_partway_because_no_undo", result.Reason.TrimEnd('.'), result.CellsChanged, objects)
+                : ShaperLocale.In(language, "ops.clipboard.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged, objects);
     /// <summary>The refusal for what stopped a clipboard action, in <paramref name="language"/> (the player's).</summary>
     protected static OperationOutcome Refusal(Exception e, string? language) => e switch
     {

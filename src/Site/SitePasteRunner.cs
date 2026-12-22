@@ -267,7 +267,7 @@ internal static class SitePasteRunner
                     : await RefundForFailedApplyAsync(ctx, payment!, applied);
                 if (!putBack && (applied.Applied.Count > 0 || applied.Unverified.Count > 0))
                     RecordKeptArea(ctx, evaluated.Plan);
-                string backNote = putBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain");
+                string backNote = KernelOperation.PutBackWords(ctx, putBack);
                 string text = ShaperLocale.In(ctx.Language, "props.failed.empty_copy") + " " + backNote + refundNote;
                 return putBack
                     ? OperationOutcome.Refused(RefusalCode.WorldRefused, text)

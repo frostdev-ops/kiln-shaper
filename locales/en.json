@@ -2629,6 +2629,9 @@
       "stopped_partway": "Stopped partway: {0:N0} cells changed and {1} moved or placed. Undo takes them back.",
       // {0} why it stopped (the world's words), {1} cells changed, {2} ops.objects.count_*
       "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed and {2} moved or placed. Undo takes them back.",
+      // the same two where Undo is turned off
+      "stopped_partway_no_undo": "Stopped partway: {0:N0} cells changed and {1} moved or placed. Undo is off here, so they stay.",
+      "stopped_partway_because_no_undo": "Stopped partway ({0}): {1:N0} cells changed and {2} moved or placed. Undo is off here, so they stay.",
       // added to a paste's answer; {0} is "3 objects"
       "already_there": "{0} already there, left as is.",
       "stopped_unsure": "That couldn't be finished, and part of it may be in place. Look there before you use Undo.",
