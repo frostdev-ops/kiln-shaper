@@ -444,7 +444,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             {
                 Ok = false, Code = RefusalCode.WorldRefused,
                 Text = (canceled && result.RollbackComplete ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed")
-                    : failure + " " + (result.RollbackComplete ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain"))) + refundNote,
+                    : failure + " " + PutBackWords(ctx, result.RollbackComplete)) + refundNote,
             };
         if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
         if (!outcome.Ok) return outcome;
@@ -518,9 +518,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         if (edit.Failure is { } failure)
         {
-            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, 0);
-            return OperationOutcome.Refused(RefusalCode.WorldRefused,
-                failure + " " + (edit.PutBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain")) + failRefund);
+            string failRefund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, edit.PutBack, result.CellsChanged, tracker?.Written);
+            return OperationOutcome.Refused(RefusalCode.WorldRefused, failure + " " + PutBackWords(ctx, edit.PutBack) + failRefund);
         }
         long cells = CountShown(ctx, plan.Count, plan.VisibleCount);
         if (stream is not null)
@@ -548,12 +547,24 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         return outcome with { Data = data.Set("props", removed) };
     }
 
+    /// <summary>What follows a failure that ended an edit: everything is back, or some of it still stands (with Undo as the way
+    /// back only where Undo works: not with undo turned off, nor while materials are paid for).</summary>
+    public static string PutBackWords(OperationContext ctx, bool putBack) =>
+        putBack ? ShaperLocale.In(ctx.Language, "ops.kernel.put_back")
+        : UndoWorks(ctx) ? ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain") : ShaperLocale.In(ctx.Language, "ops.kernel.changes_remain_no_undo");
+
+    /// <summary>Whether this player can undo here: the server keeps undo steps, and materials aren't being paid for (undo is
+    /// refused then).</summary>
+    public static bool UndoWorks(OperationContext ctx) => ctx.Grant.HistoryEntries > 0 && !MaterialCostGate.IsActive(ctx);
+
     /// <summary>"Stopped partway (why): 1,234 cells changed and 3 objects removed. Undo takes them back." for a partial
     /// edit with objects; <paramref name="objects"/> is <see cref="AreaObjects.Objects"/> in the same language.</summary>
     public static string StoppedPartway(string? language, JobOutcome result, string objects) =>
         result.Canceled || string.IsNullOrWhiteSpace(result.Reason)
-            ? ShaperLocale.In(language, "ops.kernel.stopped_partway", result.CellsChanged, objects)
-            : ShaperLocale.In(language, "ops.kernel.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged, objects);
+            ? result.NotUndoable ? ShaperLocale.In(language, "ops.kernel.stopped_partway_no_undo", result.CellsChanged, objects)
+                : ShaperLocale.In(language, "ops.kernel.stopped_partway", result.CellsChanged, objects)
+            : result.NotUndoable ? ShaperLocale.In(language, "ops.kernel.stopped_partway_because_no_undo", result.Reason.TrimEnd('.'), result.CellsChanged, objects)
+                : ShaperLocale.In(language, "ops.kernel.stopped_partway_because", result.Reason.TrimEnd('.'), result.CellsChanged, objects);
 
     private static string Stayed(string? language, int n) => n <= 0 ? ""
         : " " + (n == 1 ? ShaperLocale.In(language, "ops.objects.stayed_one", AreaObjects.Objects(language, n))

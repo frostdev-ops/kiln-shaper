@@ -123,6 +123,19 @@ public sealed class PerfModObjectsTests
         Assert.Empty(world.ChunkWrites);
     }
 
+    [Theory]
+    [InlineData(100, "An object couldn't be removed. Some changes remain; use Undo to put them back.")]
+    [InlineData(0, "An object couldn't be removed. Some changes remain, and Undo is off here.")]
+    public async Task What_a_failed_removal_leaves_behind_names_undo_only_where_undo_works(int steps, string text)
+    {
+        settings.HistoryEntries = steps;
+        world.UndoEntryCompletes = false;
+        await Select(0, 0, 0, 3, 0, 0);
+        Trees(10);
+        props.FailRemoving = new EntityId(6);
+        Assert.Equal(text, (await Run("set", "air")).Text);
+    }
+
     [Fact]
     public async Task A_zone_that_forbids_removing_an_object_refuses_before_anything_is_written()
     {
