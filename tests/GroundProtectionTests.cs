@@ -266,6 +266,38 @@ public sealed class GroundProtectionTests
         Refused(RefusalCode.Protected, await running);
     }
 
+    // ---- what a refusal costs ----
+
+    [Fact]
+    public void A_refused_change_gives_the_turn_back()
+    {
+        settings.Builder.OperationsPerMinute = 1;
+        Put(Altar, 2, 22, 2);
+        for (int i = 0; i < 3; i++) Refused(RefusalCode.Protected, Run("raise"));
+        guard.Protected.Clear();
+        Went(Run("raise"));
+        Assert.Equal(RefusalCode.RateLimited, Run("raise").Code);
+    }
+
+    // ---- nobody to ask about the plan ----
+
+    [Theory]
+    [InlineData("raise")]
+    [InlineData("lower")]
+    [InlineData("flatten")]
+    public void Without_a_check_of_the_plan_the_whole_area_is_checked(string op)
+    {
+        Assert.True(pipe.Services.Registry.TryGet(op, out var operation));
+        var request = Request(op);
+        var ctx = new OperationContext(new ShaperCaller(Ada, "p"), request, pipe.StateOf(Ada), world, pipe.Grant(Ada), new CuboidSelection(Tall),
+            null, null, default, pipe.Services);
+        Assert.Equal(Tall, operation.Footprint(ctx, out var refusal).Box);
+        Assert.Null(refusal);
+        ctx.PlanCheck = (_, _) => null;
+        Assert.Null(operation.Footprint(ctx, out refusal).Box);
+        Assert.Null(refusal);
+    }
+
     // ---- undo and redo ----
 
     [Theory]

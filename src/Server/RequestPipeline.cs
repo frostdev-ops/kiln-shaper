@@ -298,6 +298,25 @@ public sealed class RequestPipeline
 
         Task<OperationOutcome> Checked()
         {
+            var baseAreas = new List<CellBox>();
+            bool waited = prepared;
+            // Before the footprint: an operation leaves these checks to its plan only when there is somebody to ask then.
+            ctx.PlanCheck = (planned, changed) =>
+            {
+                if (CheckArea(caller, grant, planned, traits, flags, language, baseAreas) is { } no)
+                {
+                    // It cost no more than a preview, and those have a budget of their own: the turn comes back, as from the checks
+                    // before the run.
+                    prepared = waited;
+                    return no;
+                }
+                // Not every base in the box: without this Kiln itself refuses a write that touches one. It looks at the box around
+                // what it writes, so a base only that box meets has to count.
+                ctx.Edit = ctx.Edit with { InBases = baseAreas.Any(b => BoxMath.Overlaps(b, changed)) };
+                job.Footprint = planned;
+                if (edits && !preview) HistoryAreas.Note(ctx, planned, traits);
+                return null;
+            };
             var footprint = op.Footprint(ctx, out var refusal);
             if (refusal is not null) return Task.FromResult(refusal);
             if (footprint.Box is { } area)
@@ -310,20 +329,9 @@ public sealed class RequestPipeline
             if (grant.MaxCells > 0 && cells > grant.MaxCells)
                 return No(RefusalCode.TooLarge, ShaperLocale.In(language, "errors.too_many_cells", cells, grant.MaxCells));
 
-            var baseAreas = new List<CellBox>();
             if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas) is { } inTheWay)
                 return Task.FromResult(inTheWay);
             ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
-            ctx.PlanCheck = (planned, changed) =>
-            {
-                if (CheckArea(caller, grant, planned, traits, flags, language, baseAreas) is { } no) return no;
-                // Not every base in the box: without this Kiln itself refuses a write that touches one. It looks at the box around
-                // what it writes, so a base only that box meets has to count.
-                ctx.Edit = ctx.Edit with { InBases = baseAreas.Any(b => BoxMath.Overlaps(b, changed)) };
-                job.Footprint = planned;
-                if (edits && !preview) HistoryAreas.Note(ctx, planned, traits);
-                return null;
-            };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
             // Undo and redo check the area of the edit they reverse; Kiln's history doesn't tell it.
