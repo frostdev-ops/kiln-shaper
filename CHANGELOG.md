@@ -9,7 +9,8 @@ We went through every part of Shaper for this version. These are the things you 
 **New and easier**
 
 - Shapes, copies, Blueprints and props are placed the same way: click to see it there, click the preview or press Enter to make it, right click to pick it up again.
-- The tool cards fit on the screen without scrolling, also on a small screen with big text, and their main button is always in view. Each tool remembers its own size.
+- The tool cards fit on the screen without scrolling, also on a small screen with big text, and their main button is always in view.
+- Each tool remembers its own size, height and amount.
 - The rows at the bottom show your tool, its size and material, and what each key does right now. A controller button you set shows beside its key.
 - The tool ring has bigger names and says what each tool does.
 - Buttons say what they do: "Fill it", "Clear it", "Place it".
@@ -21,7 +22,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Arch stands across your view, as deep as you like, and can open the wall it stands in. An arch of even width now fills its area to the top.
 - Thick line can run from one point to another.
 - Raise, Lower and Level for an area follow the ground you marked and leave cellars, caves and cliffs alone.
-- An arrow at the marked area shows which way Move, Repeat and a ramp go. Chosen props move left, right, towards you or away, no longer by compass.
+- An arrow at the marked area shows which way Move and Repeat go, and the low side of a Wedge. Chosen props move left, right, towards you or away, no longer by compass.
 - Blueprints, Props and Settings open on what you came for.
 - Saving a Blueprint from its card never replaces another without asking.
 - "Site fit" is now called "Fit it to the ground" and stands on the Paste card as one switch. Its details are under More options.
@@ -33,23 +34,22 @@ We went through every part of Shaper for this version. These are the things you 
 
 **Bases, zones and protection**
 
-- Protected zones now stop ground and block changes too, not just objects and water. An admin can still change everything inside one with "Include protected objects and zones", objects as well, except when a copy is fitted to the ground. You can build right beside a zone when the server runs Kiln 0.2.0-dev.33.26 or newer; on an older one, the blocks touching a zone count as part of it.
+- Protected zones now stop ground and block changes too, not just objects and water. An admin can still change everything inside one with "Include protected objects and zones", objects as well, except when a copy is fitted to the ground. You can build right beside a zone when the server runs Kiln 0.2.0-dev.33.26 or newer; only water and new objects keep half a metre away. On an older one, the blocks touching a zone count as part of it.
 - A protected zone also stops a new loot chest and releasing a kept area, however small the zone is. Undo and redo of objects, water and loot chests follow the zones too.
 - Undo and redo follow the same rules as every other change: other players' bases, own bases only, and protected Flame Altars and chests. A step that isn't allowed stays in your history.
 - Copying a build in a base, or saving it as a Blueprint, now needs the same right as changing it. Admins copy anywhere.
-- Brushes, paths and round areas are checked only where they reach, not in the whole box around them.
+- Brushes, Make path, Fill hole and round areas are checked only where they reach, not in the whole box around them. A full chest in a cellar under the path, or a Flame Altar, a zone or someone's base beside it, no longer stops them.
 - A change that is partly inside a protected area says so instead of "done". Replace into Water does too.
 - A chest whose contents can't be checked counts as protected.
 - Clear, Lower, Dig, Cut, Move and every other tool that takes ground away no longer take it from under a full chest or a Flame Altar that stands right on top of the area. You can still repaint or swap the floor under it, and smooth it as long as it sinks less than 3 cm.
 - Undo and redo don't take the ground from under a full chest or a Flame Altar that was put there since. The step stays in your history.
 - Releasing a kept area is refused while a full chest or a Flame Altar stands in it or right on top of it. An admin can include it, as with a zone.
-- Make path and Fill hole are no longer refused because of a full chest, a Flame Altar, a zone or someone's base that they don't reach, such as a chest in a cellar under the path.
 - "Include protected objects and zones" goes off when you change servers or lose your admin rights. Before, the server then refused every change.
 
 **Big changes and what happens when they stop**
 
 - When a paste, cut, move or fill has to stop partway, Shaper says how much stands, and that Undo takes it back where undo is on. Before, it could say that nothing was changed, and a piece could stay behind after an undo.
-- A cut or move goes back whole when part of its area unloads or when you leave the server. If the server itself stops in the middle of a move, no block is lost any more; some may be there twice.
+- When you cancel a change, what is already made stays, as one step you can undo. A cut or move goes back whole, also when part of its area unloads or when you leave the server. If the server itself stops in the middle of a move, no block is lost any more; some may be there twice.
 - Survival building gives back exactly the materials that weren't used, also when you cancel, or leave before a build ends. What it still owes you comes the next time you use Shaper.
 - `/sh cancel` also stops a copy, a Blueprint save, a preview and a row of undos.
 - The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet.
@@ -70,18 +70,20 @@ We went through every part of Shaper for this version. These are the things you 
 - Raise, Lower and Top layer follow natural slopes. They used to turn them into steps, or leave a hollow layer or a gap.
 - Raise, Smooth and Level, and the ground brushes, use the material you see on top when you pick none, not the soil under the grass.
 - Thin slanted lines have no gaps, and hollow shapes with thick walls take a moment instead of a minute.
-- `//fill` looks through less ground, and stops at the bottom of the world.
+- `//fill` looks through less ground. `//fill`, `//fill water` and `//drain` stop at the bottom of the world.
+- Recolour gives the same answer for the same mix every time.
+- Smooth area and Level area work after you turned a brush's strength down to 0 %.
 - `//masonry` with `anchor=` builds the whole shape on the anchor. A path leaves everything alone that your mask leaves out.
 
 **Tools, cards and the side panel**
 
 - When the server turns something down, you hear why: for a copy, a corner, a brush stroke, a shape or a Blueprint, also with the card closed. A held brush says it once, not at every step.
 - Picking one material ends an older mix. Before, the card named the new material and the change still used the mix. While a mix is on, the card and the side panel say so.
-- The material picker shows every material, in your game's language, and finds them by their English names too.
-- With large text, the messages and names on cards are no longer cut off.
+- The material picker shows every material, in your game's language, finds them by their English names too, and starts at the top after a new search.
+- Long messages and the names of tools, materials and objects are no longer cut off, also with large text.
 - With Kiln 0.2.0-dev.33.25 or newer, the side panel stays where it is: it can't be dragged away or resized by accident.
 - The side panel says why a tool is greyed out, its hints show your own keys, and all of Undo and Redo can be clicked at every Windows display scaling.
-- After "Clear UI placement" in Kiln's settings, Shaper's cards fit themselves to each tool again without a restart.
+- After "Clear UI placement" in Kiln's settings, Shaper's cards fit themselves to each tool again without a restart. The side panel follows "Match game UI scale" at once.
 - Shaper does less work while you don't use it, and its ring, cards and big previews are less work for your PC.
 
 **Keys, mouse and controller**
@@ -91,19 +93,21 @@ We went through every part of Shaper for this version. These are the things you 
 - T (or your own key) turns Shaper mode on with the Shaper Brush in your hand too, and always turns it off again.
 - If a sample switched your Shaper Brush to Paint, Esc takes you back to the tool you had. Once you paint, Esc is the game's again.
 - Shaper's shortcuts work on controller buttons in Shaper mode; set them on Kiln's Keys page. With a controller, tools, materials and buttons say what they are and why one is locked.
+- A slow mouse can take the tool ring back from the stick or the wheel.
+- Changing how far the aim point sits in the air counts right away, without a restart.
 - Opening Kiln's menu ends a held brush stroke. It used to go on painting behind the menu.
-- When you join another server, your marked area there shows at once, and nothing from the last server is left waiting for Enter.
+- When you join another server, your marked area there shows at once, Curve mode is off, and nothing from the last server is left waiting for Enter.
 
 **Blueprints**
 
-- Fit it to the ground (it was called Site fit) works for loaded Blueprints that have objects in them. When it can't go somewhere, it says why in your language.
+- "Fit it to the ground" works for loaded Blueprints that have objects in them. When it can't go somewhere, it says why in your language.
 - A Blueprint keeps the shape of a sphere, curve or outline. Pasting it with air clears only that shape, not the box around it, and one saved without terrain no longer digs out the ground. This counts for Blueprints saved from this version on.
 - Pasting something right where you copied it no longer puts a second copy of every object on top of the first.
-- A click on a Blueprint always places the one you clicked. If its file was changed or deleted since Shaper read it, Shaper says so and shows the new list.
+- A click on a Blueprint always places the one you clicked, also after you replaced it with its newer version. Moving a slider afterwards no longer swaps it for the ground brush. If its file was changed or deleted since Shaper read it, Shaper says so and shows the new list. If the server doesn't answer, you can try again after 30 seconds.
 - The Blueprints card has room for its list again, no longer cuts names short, and opens without a hitch when you have many saved Blueprints. Server libraries with more than 96 Blueprints are listed completely.
 - Every player can send and fetch Blueprints at the same time. Before, four transfers blocked everyone else.
-- Fetching a share code again keeps your own changes to that Blueprint. The download is saved next to it.
-- A Blueprint with settings for fitting it to the ground can be saved to your PC and to the server library, and Blueprints with more than 50,000 objects can be saved.
+- Fetching a share code again keeps your own changes to that Blueprint. The download is saved next to it. The key that lets you take back a Blueprint you shared is no longer lost when its file can't be read for a moment.
+- A Blueprint with settings for fitting it to the ground can be saved to your PC and to the server library; sharing it leaves those settings out. Blueprints with more than 50,000 objects can be saved.
 - Loading Blueprints from your PC no longer pushes out the copies you saved on the server.
 - A file that claims far more cells than there is memory for is refused before it is opened.
 
@@ -113,9 +117,10 @@ We went through every part of Shaper for this version. These are the things you 
 - Shaper no longer promises that props outside a base stay: the game removes them at the next restart. Placing, moving or copying one there says so before and after.
 - Moving, turning or removing a loot chest of the world that nobody has opened yet now says that its loot is lost, so you can open it first.
 - Moving, turning, copying or removing many props no longer makes the server stutter. One that somebody else used in the meantime stays where it is.
-- A large marked area no longer stops you from placing a prop, or from moving the one you aim at, hold or have chosen.
-- The outlines of the game's invisible walls show only while you use the Props tool or tab. To see them with every tool, turn on "Always show wall outlines" in the Props tab.
-- Setting a zone with a name that already exists says that it replaces that zone and its rules. Jumping to a zone puts you on the ground at its middle, foot or top. If there is none, you go back to where you were, and the Zones tab says so.
+- A large marked area no longer stops you from placing a prop, or from moving the one you aim at, hold or have chosen. The number of chosen props is right again after you remove some, undo, or mark another area.
+- The outlines of the game's invisible walls show only while you use the Props tool or its card. To see them with every tool, turn on "Always show wall outlines" on that card or in Settings.
+- Setting a zone with a name that already exists says that it replaces that zone and its rules. Jumping to a zone puts you on the ground at its middle, foot or top. If there is none, you go back to where you were, and the Zones card says so.
+- Messages about loot chests you set up say where to clear their settings.
 - Searching in Props and Loot chests no longer fails when you type a longer word.
 
 **Plan View**
@@ -124,12 +129,14 @@ We went through every part of Shaper for this version. These are the things you 
 - Previews, brush rings, ghosts and props now show and go where you point. Before, they were drawn for your character's view.
 - It no longer opens without its overhead picture after you closed it, or opened a menu or the chat, while the view was moving.
 - The view no longer keeps moving after Alt+Tab with a key held, and no longer stops finding the ground after you turned the wheel while looking at the sky.
-- Shift + wheel and Alt + wheel change the brush instead of zooming, and the Edge pan button is remembered.
-- The pointer also says when a protected zone is in the way.
+- Shift + wheel and Alt + wheel change the brush instead of zooming, and "Move at the edge" is remembered.
+- The pointer also says when a protected zone is in the way, long messages beside it wrap, and it looks again by itself where the ground wasn't loaded yet.
+- `/sh plan on` typed in the chat works.
 
 **Language**
 
-- Material names, Blueprint tags and more messages are in your game's language, also why an object can't be placed or removed. On a dedicated server the panel now names materials in your language as well: costs, what is missing and the brush's settings. Chat and typed commands still use the English names. Korean: the replies to grow, shrink and move, and the brush's left click, use the right words.
+- Blueprint tags and more messages are in your game's language, also why an object can't be placed or removed. On a dedicated server the panel now names materials in your language as well: costs, what is missing and the brush's settings. Chat and typed commands still use the English names.
+- Korean: the replies to grow, shrink and move, and the brush's left click, use the right words.
 
 **For server owners**
 
@@ -138,6 +145,7 @@ We went through every part of Shaper for this version. These are the things you 
 - A tier's size limit now covers every box, and how much ground `//fill water` and `//path` look through.
 - A refusal names only the bases, altars and full chests near the player, also when a copy is fitted to the ground and in Plan View.
 - Uploads need the right to import and are limited in size.
+- `/sh help` leaves out object actions for a group that may not change objects.
 - Shaper no longer offers Undo where it is off, or while players pay for materials. When the server's store of temporary changes is full, it says so and names Kept as the way on.
 - Saving Blueprints, the server library, aiming a copy that fits itself to the ground and very large water areas are less work for the server.
 

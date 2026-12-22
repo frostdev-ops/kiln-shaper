@@ -121,7 +121,7 @@ holds just that file.) To update, replace the old file; don't keep two versions 
 Blueprints are kept.
 
 <table>
-<tr><td width="50%"><img src="docs/readme/guide-1-wand.webp" alt="Step 1: type //wand for a Shaper Wand, hold it, then press T for Shaper mode"></td><td width="50%"><img src="docs/readme/guide-2-mark-an-area.webp" alt="Step 2: left click corner 1, right click the opposite corner; the wheel makes it taller or moves the side you look at, Shift and the wheel grow or shrink every side"></td></tr>
+<tr><td width="50%"><img src="docs/readme/guide-1-wand.webp" alt="Step 1: type //wand for a Shaper Wand, hold it, then press T for Shaper mode"></td><td width="50%"><img src="docs/readme/guide-2-mark-an-area.webp" alt="Step 2: left click corner 1, right click the opposite corner; in Shaper mode the wheel makes it taller or moves the side you look at, Shift and the wheel grow or shrink every side"></td></tr>
 <tr><td><img src="docs/readme/guide-3-pick-a-tool.webp" alt="Step 3: hold Tab for the tool ring, move towards a tool and let go"></td><td><img src="docs/readme/guide-4-preview-and-enter.webp" alt="Step 4: pick a material, the preview builds by itself, Enter fills it, and Esc steps back or stops a change"></td></tr>
 <tr><td><img src="docs/readme/guide-5-undo.webp" alt="Step 5: Ctrl+Z undoes, Ctrl+Y redoes, //undo does the same from chat"></td><td><img src="docs/readme/guide-6-copy-paste-blueprint.webp" alt="Bonus: Ctrl+C copies, Ctrl+V takes the copy in your hand, R and M turn or mirror it, a click shows it there and a click on it places it, a right click picks it up again, //bp save keeps it as a Blueprint"></td></tr>
 </table>
@@ -557,7 +557,7 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 **Zones and language**
 
 - **The row of blocks touching a zone** is refused with it, on every side, while the server runs Kiln 0.2.0-dev.33.25 or
-  older. From 33.26 you can build right beside a zone.
+  older. From 33.26 you can build right beside a zone; only water and new objects keep half a metre away from it.
 - **On a dedicated server, chat answers name materials in English**, and object names are English in all of the server's
   messages. Typed commands take the English names.
 
