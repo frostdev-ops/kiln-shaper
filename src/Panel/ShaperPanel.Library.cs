@@ -38,7 +38,9 @@ public sealed partial class ShaperPanel
             // Across the picture: the viewer looks from the +x, +z corner, and a line towards that corner is a dot.
             ? shape == GenerateKind.Line ? Generation.Line(new(1, 1, 9), new(9, 9, 1), 2)
             // The Wedge low on the east, so its slope faces the picture's viewer (who looks from the +x, +z corner).
-            : shape == GenerateKind.Wedge ? Generation.Wedge(new(0, 0, 0, n, 8, n), KilnShaper.Core.Face.East) : new(shape, bounds)
+            : shape == GenerateKind.Wedge ? Generation.Wedge(new(0, 0, 0, n, 8, n), KilnShaper.Core.Face.East)
+            // An Oval lower than it is wide, or it is the Ball's picture.
+            : shape == GenerateKind.Ellipsoid ? new(shape, new SCellBox(0, 2, 0, n, 6, n)) : new(shape, bounds)
             : null;
         for (int z = 0; z < n; z++) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
         {
@@ -54,6 +56,8 @@ public sealed partial class ShaperPanel
                 MasonryKind.RoundFloor => round && y == 0,
                 _ => false
             };
+            // The Hollow ball without the quarter toward the viewer: its inside shows.
+            if (choice.Shape == GenerateKind.HollowSphere && x > 5 && z > 5) filled = false;
             if (filled) cells[(z * n + y) * n + x] = 0xff01;
         }
         return SchematicThumbnails.Render(new(n, n, n), cells, new Dictionary<byte, ThumbnailColor> { [1] = new(170, 185, 165) }).Png;
