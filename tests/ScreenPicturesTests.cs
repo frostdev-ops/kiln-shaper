@@ -1,0 +1,502 @@
+using System.IO.Compression;
+using System.Net;
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Kiln;
+using Kiln.TestKit;
+using KilnShaper.Client;
+using KilnShaper.Core.Schematics;
+using KilnShaper.Panel;
+using KilnShaper.Props;
+using KilnShaper.Protocol;
+using KilnShaper.Server;
+using KilnShaper.Share;
+using KilnShaper.Tests.ScreenPictures;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>Opt-in pictures of Shaper's whole screen, drawn by the real code: a real <see cref="ShaperClient"/> and
+/// <see cref="ShaperPanel"/> draw through Kiln 33.7's own UI and render code (tests/screens/build-shim.sh) into memory, and the
+/// real request pipeline answers them over the tests' pretend world. No game, no server, no network. What is not the game's: the
+/// fonts (a free serif narrowed to the game's text widths), Kiln's art (grey stand-ins), the materials, props and their pictures (made up here), the landscape, and
+/// the game's own HUD, which isn't drawn. Use tests/screens/pictures.sh; never commit the output.</summary>
+public sealed class ScreenPicturesTests
+{
+    private static string? Var(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
+
+    [Fact]
+    public void Draw_the_screens_when_requested()
+    {
+        if (Var("SHAPER_SCREEN_PICTURES") is not { } output || Var("SHAPER_SCREEN_LIB") is not { } library) return;
+        Directory.CreateDirectory(output);
+        var size = (Var("SHAPER_SCREEN_SIZE") ?? "1920x1080").Split('x').Select(int.Parse).ToArray();
+        float text = float.Parse(Var("SHAPER_SCREEN_TEXT") ?? "100", System.Globalization.CultureInfo.InvariantCulture) / 100;
+        var only = Var("SHAPER_SCREEN_SCENES")?.Split(',');
+        // The gallery is on the web: nothing here may reach it.
+        HttpClient.DefaultProxy = new WebProxy("http://127.0.0.1:9");
+        ScreenLibrary.Open(library, size[0], size[1]);
+        ScreenLibrary.UiType("PlayerLook").GetField("PathOverride", ScreenLibrary.Any)!.SetValue(null, Look(output, text));
+        using var stage = new ScreenStage(output, size[1] == 1080 && text == 1 ? "" : $"-{size[1]}p-{text * 100:0}");
+        foreach (var (name, scene) in Scenes(starredOnly: size[1] != 1080))
+            if (only is null || only.Any(o => name.StartsWith(o, StringComparison.Ordinal))) stage.Play(name, scene);
+        stage.Finish();
+        Assert.Empty(stage.Broken);
+    }
+
+    // Kiln's own Text size, as the player sets it in Kiln's settings (Shaper follows it: "Same as Kiln")
+    private static string Look(string output, float text)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"shaper-screens-{Environment.ProcessId}.json");
+        File.WriteAllText(path, "{ \"ui\": { \"text_scale\": " + text.ToString(System.Globalization.CultureInfo.InvariantCulture) + " } }");
+        return path;
+    }
+
+    private static IEnumerable<(string Name, Action<ScreenStage> Scene)> Scenes(bool starredOnly)
+    {
+        (string Name, bool Starred, Action<ScreenStage> Scene)[] all =
+        [
+            ("01-mode-on", true, s => s.ModeOn()),
+            ("02-one-corner", false, s => { s.ModeOn(); s.LookAt(ScreenStage.CornerA); s.Click(ShaperInput.Left); s.LookAt(new(2.5f, 20, 14)); }),
+            ("03-ring-fill", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.HoldTab(); s.PointAtSection(0); s.OpenGroup(); }),
+            ("03b-ring-section", false, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.HoldTab(); s.PointAtSection(0); }),
+            ("04-fill-card", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); }),
+            ("05-material-picker", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(600); s.OpenPicker(); }),
+            ("06-ball-in-hand", true, s => { s.ModeOn(); s.Calm(); s.Pick("shapes", "shapes.sphere"); }),
+            ("07-ball-ready", true, s => { s.ModeOn(); s.Calm(); s.Pick("shapes", "shapes.sphere"); s.Run(600); s.Click(ShaperInput.Left); }),
+            ("08-shapes-ball", true, s => { s.ModeOn(); s.Calm(); s.Open("shapes"); s.Tile("shapes", "shapes.sphere"); }),
+            ("09-shapes-wedge", false, s => { s.ModeOn(); s.Calm(); s.Open("shapes"); s.Tile("shapes", "shapes.wedge"); }),
+            ("10-ground-raise", true, s => { s.ModeOn(); s.Calm(); s.Open("ground"); s.Tile("ground", "ground.add"); }),
+            ("11-brushing", false, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.add"); s.Run(600); s.Hold(ShaperInput.Left); s.Run(900); }),
+            ("12-copy-empty", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); }),
+            ("13-copy-held", false, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); }),
+            ("14-blueprints-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
+            ("15-blueprints-six", false, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
+            ("16-props", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); }),
+            ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
+            ("18-area-curve", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); }),
+            ("19-history", true, s => { s.Edits(); s.ModeOn(); s.Calm(); s.Open("history"); }),
+            ("20-settings", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); }),
+            ("21-refusal", false, s => { s.Altar(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(600); s.Build(); }),
+            // the card at the size a player gave theirs, to compare text and button widths with their screenshot; last, because Shaper keeps the size
+            ("99-check-player-size", false, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); s.Run(600); s.Widen(793, 1005); }),
+        ];
+        return all.Where(s => s.Starred || !starredOnly).Select(s => (s.Name, s.Scene));
+    }
+}
+
+/// <summary>One process's stage: a harness with one small mod that owns the client, and one scene after another on it.</summary>
+internal sealed unsafe class ScreenStage : IDisposable
+{
+    public sealed class PictureMod : Mod { }
+
+    public static readonly Vector3 Eye = new(-1.5f, 23.2f, 2), CornerA = new(-2, 20, 11);
+    private static readonly Vector3 CornerB = new(5, 23, 15.5f), Rest = new(1.3f, 21.3f, 13);
+    private const double Ground = 20;
+
+    private readonly KilnHarness kiln;
+    private readonly ModHandle mod;
+    private readonly string output, suffix, home;
+    private readonly ModConfig<ShaperClientSettings> config;
+    private readonly StringBuilder log = new();
+    private readonly object budgets;
+    private ShaperClient? client;
+    private ScreenInput? input;
+    private ScreenServer server = null!;
+    private EventSubscription? frames;
+    private IDisposable? gallery;
+    private CrosshairTargetSource.CrosshairSample? aim;
+    public List<string> Broken { get; } = [];
+
+    public ShaperClient Client => client!;
+    public ShaperPanel Panel { get; private set; } = null!;
+    public ScreenInput Input => input!;
+
+    public ScreenStage(string output, string suffix)
+    {
+        (this.output, this.suffix) = (output, suffix);
+        kiln = new KilnHarness(new KilnHarnessOptions { CallTimeout = TimeSpan.FromMinutes(10), TestTimeout = TimeSpan.FromMinutes(30), ThrowOnModFault = false, FaultLimit = 1_000_000 });
+        mod = kiln.Load<PictureMod>(new ModManifest("kiln-shaper") { Name = "Kiln Shaper", Version = "1.7.2" });
+        kiln.Step();
+        Assert.True(mod.IsLoaded, mod.Error ?? kiln.DumpLogs());
+        string root = TuningTests.FindRoot();
+        foreach (string icon in new[] { "mod-icon.png", "icons/shaper-wand.png" })
+            if (File.Exists(Path.Combine(root, icon))) File.Copy(Path.Combine(root, icon), Path.Combine(mod.Folder, "mod-icon.png"), true);
+        budgets = ScreenLibrary.UiType("RenderDispatch").GetField("Budgets", ScreenLibrary.Any)!.GetValue(null)!;
+        home = Path.Combine(On(() => Config.Directory), "kiln-shaper");
+        config = On(() =>
+        {
+            ScreenLibrary.UiType("UiEngine").GetMethod("EnsureStarted", ScreenLibrary.Any)!.Invoke(null, null);
+            MadeUp.Install();
+            return Config.Register<ShaperClientSettings>(ConfigKind.Client);
+        });
+        config.Value.AirDistance = 14;
+    }
+
+    private string BlueprintFolder => Path.Combine(home, "schematics");
+
+    private void On(Action work) => kiln.As(mod, work);
+    private T On<T>(Func<T> work) => kiln.As(mod, work);
+
+    // ---- one scene ----
+
+    public void Play(string name, Action<ScreenStage> scene)
+    {
+        log.AppendLine($"== {name}{suffix}");
+        try
+        {
+            On(Begin);
+            Run(300);
+            Settle();
+            scene(this);
+            Run(1200);
+            On(() => Shoot(name));
+        }
+        catch (Exception e) { Broken.Add($"{name}: {e.Message}"); log.AppendLine("BROKEN " + e); }
+        finally
+        {
+            if (server is not null) lock (server.Log) foreach (string line in server.Log) log.AppendLine("  server " + line);
+            try { On(End); } catch (Exception e) { log.AppendLine("END " + e); }
+            Run(100);
+            File.WriteAllText(Path.Combine(output, $"log{suffix}.txt"), log + "\n" + kiln.DumpLogs());
+        }
+    }
+
+    private void Begin()
+    {
+        server = new ScreenServer { Script = MadeUp.Answer };
+        for (int z = 0; z < 70; z++) for (int x = -40; x < 50; x++) for (int y = 34; y < 40; y++)
+            server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(3 | 0xFF00));
+        server.World.HistoryList.Add(new(1, "Fill", 640, DateTimeOffset.UtcNow));
+        server.Locator.Positions[ScreenServer.Me.Value] = new(Eye.X, Ground, Eye.Z + 3);
+        server.Locator.Aims[ScreenServer.Me.Value] = Vector3.Normalize(Rest - Eye);
+        typeof(ShaperToastSlot).GetFields(ScreenLibrary.Any).FirstOrDefault(f => f.FieldType == typeof(string))?.SetValue(ShaperToasts.Slot, null);
+        ScreenLibrary.Mouse(-1, -1, false);
+        LookAt(Rest);
+        client = new ShaperClient(mod.Context, server, config)
+        {
+            BeginSession = o => input = new ScreenInput(o),
+            TickPost = a => a(),
+            GameLanguage = () => "en-us",
+            WarnLine = l => log.AppendLine("  warn " + l),
+        };
+        client.TargetSource = new CrosshairTargetSource(() => aim);
+        client.Start();
+        Panel = (ShaperPanel)typeof(ShaperClient).GetField("panel", ScreenLibrary.Any)!.GetValue(client)!;
+        var actions = new SharePanelActions(client, new ShareGalleryClient(new HttpClient(new EmptyGallery())), Path.Combine(home, "schematics"), Path.Combine(home, "exports"), new NoDesktop());
+        gallery = ShaperSchematicActions.Register(actions);
+        frames = Events.On<RenderFrameEvent>(client.OnFrame);
+    }
+
+    private void End()
+    {
+        frames?.Dispose();
+        gallery?.Dispose();
+        client?.Dispose();
+        client = null;
+        if (Directory.Exists(BlueprintFolder)) Directory.Delete(BlueprintFolder, true);
+        Frame();
+    }
+
+    /// <summary>Ticks and frames for this many milliseconds (at least six), as the game would run them.</summary>
+    public void Run(int milliseconds)
+    {
+        long until = Environment.TickCount64 + milliseconds;
+        for (int n = 0; n < 6 || Environment.TickCount64 < until; n++)
+        {
+            On(() =>
+            {
+                ClientTable.Step();
+                if (client is { } c) server.Pump(c);
+                Frame();
+            });
+            kiln.Step();
+            Thread.Sleep(5);
+        }
+    }
+
+    private byte* Frame()
+    {
+        // drawn on the processor, a frame takes longer than Kiln lets a mod's drawing take in the game
+        budgets.GetType().GetMethod("Clear")!.Invoke(budgets, null);
+        return ScreenLibrary.Frame();
+    }
+
+    /// <summary>Waits for the fonts and frames Kiln's look makes the first time something needs them.</summary>
+    private void Settle() { for (int i = 0; i < 100 && !ScreenLibrary.Ready; i++) Run(50); }
+
+    private void Shoot(string name)
+    {
+        for (int i = 0; i < 100 && !ScreenLibrary.Ready; i++) { Frame(); Thread.Sleep(50); }
+        string file = Path.Combine(output, "raw", $"now-{name}{suffix}");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        ScreenLibrary.WritePng(file + ".png", Frame(), ScreenLibrary.Width, ScreenLibrary.Height);
+        File.WriteAllText(file + ".windows.txt", ScreenLibrary.Windows());
+        log.AppendLine($"  drawn; message '{Panel.Message}', preview {Panel.State.Phase}, status {Panel.Status()}, selection {client!.Selection.Cells} cells; aim {client.AimTool.Kind}, side panel {Panel.SideState.Show}, Kiln menu {Ui.MenuOpen}, pointer taken {PanelChrome.OverlayCaptured}");
+    }
+
+    public void Finish() => File.WriteAllText(Path.Combine(output, $"log{suffix}.txt"), log + "\n" + kiln.DumpLogs());
+
+    public void Dispose() => kiln.Dispose();
+
+    // ---- what the player does ----
+
+    /// <summary>The view turns to a point: the crosshair hits the ground there, or nothing (the point hangs in the air).</summary>
+    public void LookAt(Vector3 to)
+    {
+        ScreenLibrary.Camera(Eye, to, 60, Ground);
+        var d = Vector3.Normalize(to - Eye);
+        float t = d.Y < 0 ? (float)(Ground - Eye.Y) / d.Y : float.MaxValue;
+        var hit = Eye + d * t;
+        aim = t < 20 ? new CrosshairTargetSource.CrosshairSample(true, false, new WorldPosition(hit.X, hit.Y, hit.Z), Vector3.UnitY)
+            : new CrosshairTargetSource.CrosshairSample(false, false, null, null);
+        if (client is not null) Run(150);
+    }
+
+    public void ModeOn() { On(() => client!.SwitchMode(true)); Run(100); }
+
+    /// <summary>Waits until the last toast has gone, so a picture shows only what its own moment says.</summary>
+    public void Calm()
+    {
+        LookAt(Rest);
+        for (int i = 0; i < 60 && ShaperToasts.Slot.At(Environment.TickCount64) is not null; i++) Run(200);
+    }
+
+    public void Hold(uint button) => On(() => input!.Key(button, true));
+
+    public void Click(uint button)
+    {
+        On(() => input!.Key(button, true));
+        Run(60);
+        On(() => input!.Key(button, false));
+        Run(300);
+    }
+
+    public void MarkArea()
+    {
+        LookAt(CornerA); Click(ShaperInput.Left);
+        LookAt(CornerB); Click(ShaperInput.Right);
+        LookAt(Rest);
+    }
+
+    public void CurvePoints()
+    {
+        foreach (var p in new Vector3[] { new(-3, 20, 9), new(-1, 20, 13), new(3, 20, 14), new(6, 20, 11) }) { LookAt(p); Click(ShaperInput.Left); }
+        LookAt(Rest);
+    }
+
+    public void HoldTab()
+    {
+        ScreenLibrary.Mouse(ScreenLibrary.Width / 2f, ScreenLibrary.Height / 2f, false);
+        On(() => input!.Key(ShaperInput.Tab, true));
+        Run(500);
+    }
+
+    public void PointAtSection(int section)
+    {
+        var layout = new ShaperUiLayout(ScreenLibrary.Width, ScreenLibrary.Height, ShaperHints.Scale(ScreenLibrary.Width, ScreenLibrary.Height), ShaperTextScale.Current);
+        double a = (section * 45 - 90) * Math.PI / 180, r = (PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2 * layout.Unit;
+        foreach (double part in new[] { .4, .7, 1 }) { ScreenLibrary.Mouse((float)(layout.CentreX + Math.Cos(a) * r * part), (float)(layout.CentreY + Math.Sin(a) * r * part), false); Run(60); }
+        Run(400);
+    }
+
+    /// <summary>The wheel to the pointed section's first group, and its use.</summary>
+    public void OpenGroup()
+    {
+        On(() => log.AppendLine($"  ring step {Panel.StepBand(1)}"));
+        Run(150);
+        On(() => typeof(ShaperPanel).GetMethod("Handle", ScreenLibrary.Any)!.Invoke(Panel, [Panel.Palette.Click(Panel.Palette.Hover)]));
+        Run(300);
+    }
+
+    public void Open(string job) => On(() => log.AppendLine($"  card {job}: {Panel.OpenJob(job)}"));
+
+    /// <summary>A pick on the ring: the panel closes and the tool is in hand.</summary>
+    public void Pick(string job, string variant) => On(() => log.AppendLine($"  ring pick {variant}: {Panel.Choose(job, variant)}"));
+
+    /// <summary>The player drags the card to this size (units).</summary>
+    public void Widen(float width, float height) => On(() =>
+    {
+        var card = (UiWindow)typeof(ShaperPanel).GetField("card", ScreenLibrary.Any)!.GetValue(Panel)!;
+        card.Resize(width, height);
+        card.MoveTo((1 - width / ScreenLibrary.Width) / 2, (1 - height / ScreenLibrary.Height) / 2, 0, 0);
+    });
+
+    public void OpenPicker() => On(() => Panel.OpenMaterialPicker());
+    public void Build() => On(() => log.AppendLine($"  build: {Panel.Apply()}"));
+    public void Copy() => On(() => client!.Send("copy"));
+
+    /// <summary>A click on a card's tile: the tool, and the card stays.</summary>
+    public void Tile(string job, string variant)
+    {
+        Run(300);
+        On(() =>
+        {
+            var j = ShaperJobs.ById(job)!;
+            var choose = typeof(ShaperPanel).GetMethods(ScreenLibrary.Any).First(m => m.Name == "Choose" && m.GetParameters().Length == 4);
+            log.AppendLine($"  tile {variant}: {choose.Invoke(Panel, [j, j.Variants.First(v => v.Id == variant), false, true])}");
+        });
+    }
+
+    // ---- what the world holds ----
+
+    /// <summary>A small stone house in the marked area.</summary>
+    public void House()
+    {
+        for (int x = -2; x <= 7; x++) for (int z = 23; z <= 28; z++) for (int y = 40; y < 45; y++)
+            if (x is -2 or 7 || z is 23 or 28) server.World.Cells[new CellPos(x, y, z)] = new Voxel((ushort)(130 | 0xFF00));
+    }
+
+    public void Altar() => server.Guard.Protected.Add((new CellBox(1, 41, 25, 1, 1, 1), new GuardedObject(new EntityId(900), "Flame Altar", new WorldPosition(.5, 20.5, 12.5))));
+
+    public void Edits()
+    {
+        var now = DateTimeOffset.UtcNow;
+        server.World.HistoryList.Clear();
+        (string Name, long Cells, int Minutes)[] edits = [("Fill", 5_460, 1), ("Ball", 4_189, 3), ("Walls", 1_312, 6), ("Raise", 268, 9), ("Paste", 12_800, 15),
+            ("Smooth", 911, 22), ("Dig out", 2_048, 41), ("Fill", 96, 64)];
+        for (int i = 0; i < edits.Length; i++) server.World.HistoryList.Add(new(1008 - i, edits[i].Name, edits[i].Cells, now.AddMinutes(-edits[i].Minutes)));
+    }
+
+    public void SaveBlueprints()
+    {
+        string folder = BlueprintFolder;
+        Directory.CreateDirectory(folder);
+        (string Name, int X, int Y, int Z, string Tag, Func<int, int, int, bool> In)[] builds =
+        [
+            ("My hill house", 14, 10, 12, "house", (x, y, z) => y == 0 || y < 6 && (x is 0 or 13 || z is 0 or 11) || y >= 6 && Math.Abs(z - 5.5) < 10 - y),
+            ("Gatehouse with stairs", 18, 14, 8, "castle", (x, y, z) => x < 6 || x > 11 || y > 8),
+            ("Bridge", 24, 6, 6, "bridge", (x, y, z) => y == 4 || y < 4 && x % 8 == 3 || y == 5 && z is 0 or 5),
+            ("Watchtower", 8, 20, 8, "tower", (x, y, z) => (x - 3.5) * (x - 3.5) + (z - 3.5) * (z - 3.5) <= (y > 16 ? 17 : 10)),
+            ("Garden walls", 20, 4, 16, "garden", (x, y, z) => x is 0 or 19 || z is 0 or 15 || y == 0),
+            ("Hut", 8, 7, 8, "house", (x, y, z) => y < 4 && (x is 0 or 7 || z is 0 or 7) || y >= 4 && Math.Abs(x - 3.5) < 7.5 - y),
+        ];
+        int n = 0;
+        foreach (var b in builds)
+        {
+            var cells = new ushort[b.X * b.Y * b.Z];
+            for (int z = 0, i = 0; z < b.Z; z++) for (int y = 0; y < b.Y; y++) for (int x = 0; x < b.X; x++, i++) if (b.In(x, y, z)) cells[i] = 0xFF82;
+            var raw = new byte[cells.Length * 2];
+            Buffer.BlockCopy(cells, 0, raw, 0, raw.Length);
+            var json = JsonSerializer.SerializeToUtf8Bytes(new { format = "kiln.schematic", version = 1, name = b.Name, size = new[] { b.X, b.Y, b.Z }, cellSize = .5,
+                anchor = new[] { 0, 0, 0 }, cellOrder = "x,y,z", cellEncoding = "u16le material|fill<<8, deflate", props = Array.Empty<object>() });
+            using var packed = new MemoryStream();
+            using (var deflate = new DeflateStream(packed, CompressionLevel.SmallestSize, true)) deflate.Write(raw);
+            string path = Path.Combine(folder, b.Name.ToLowerInvariant().Replace(' ', '-') + ".kschem");
+            using (var writer = new BinaryWriter(File.Create(path)))
+            {
+                writer.Write("KSCHEM\r\n"u8); writer.Write(1u); writer.Write(json.Length); writer.Write(json); writer.Write((int)packed.Length); writer.Write(packed.ToArray());
+            }
+            SchematicHeaders.UpdateFile(path, new ShaperMetadata { Tags = [b.Tag], Author = "Ada", CellCount = cells.LongCount(c => c != 0),
+                ThumbnailPng = SchematicThumbnails.Render(new(b.X, b.Y, b.Z), cells, new Dictionary<byte, ThumbnailColor> { [130] = new((byte)(150 + n * 9), 160, (byte)(175 - n * 14)) }).Png });
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(-(++n) * 7));
+        }
+    }
+
+    private sealed class NoDesktop : IShareDesktop
+    {
+        public Task OpenUrlAsync(string url) => Task.CompletedTask;
+        public void Copy(string text) { }
+    }
+
+    /// <summary>The web gallery with nothing in it.</summary>
+    private sealed class EmptyGallery : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"blueprints":[],"page":1,"more":false,"tags":[],"total":0}""", Encoding.UTF8, "application/json") });
+    }
+}
+
+/// <summary>What only the game knows, made up: materials, props and a flat picture for each.</summary>
+internal static class MadeUp
+{
+    private static readonly (byte Id, string Name, byte R, byte G, byte B)[] Materials =
+    [
+        (3, "Stone", 128, 130, 134), (4, "Dirt", 112, 82, 56), (5, "Desert Sand", 206, 176, 118), (6, "Snow", 226, 234, 240), (7, "Clay", 164, 98, 70),
+        (8, "Rubble", 104, 100, 96), (9, "Ancient Land Stone", 88, 104, 98), (10, "Grass", 92, 126, 62), (11, "Mud", 82, 66, 52), (12, "Salt", 214, 206, 200),
+        (13, "Volcanic Stone", 62, 56, 60), (14, "Gravel", 140, 134, 124),
+        (130, "Rough Wood Block", 136, 100, 64), (131, "Refined Wood Block", 158, 114, 70), (132, "Castle Stone Block", 150, 148, 142), (133, "Cobblestone Block", 118, 118, 122),
+        (134, "Flintstone Block", 86, 92, 104), (135, "Clay Brick Block", 168, 88, 62), (136, "Plastered Wall Block", 214, 202, 178), (137, "Thatched Roof Block", 186, 154, 84),
+        (138, "Fired Brick Block", 150, 72, 56), (139, "Dark Tile Roof Block", 66, 70, 84), (140, "Marble Block", 224, 220, 214), (141, "Desert Stone Block", 196, 160, 112),
+    ];
+
+    private static readonly string[] PropNames =
+    [
+        "Wooden Chair", "Wooden Table", "Small Bookshelf", "Candle Holder", "Standing Torch", "Rug with a Border", "Barrel", "Crate", "Tall Wardrobe", "Fireplace",
+        "Hanging Lantern", "Flower Pot", "Weapon Rack", "Banner of the Flame", "Wall Shelf with Books", "Garden Bench", "Stone Well", "Market Stall", "Hay Bale", "Anvil",
+        "Loom", "Pottery Wheel", "Wooden Fence", "Iron Gate", "Street Lamp", "Fountain", "Statue of a Knight", "Bird House", "Scarecrow", "Beehive", "Cooking Pot", "Bunk Bed",
+    ];
+    private static readonly string[] Kinds = ["Furniture", "Lights", "Storage", "Garden", "Workshop", "Decoration"];
+
+    /// <summary>The answers the pretend world can't give; null: the real operation answers.</summary>
+    public static object? Answer(ShaperRequest r)
+    {
+        switch (r.Op)
+        {
+            case "panel.catalog":
+                var rows = Materials.Select(m => new MaterialChoice(m.Id, m.Name, m.Id < 128 ? "Ground" : "Blocks", new ItemId(5000u + m.Id), new Color(m.R, m.G, m.B))).ToArray();
+                return Ok(r, "Materials ready.", MaterialCatalogue.Page(rows, r.Args.GetInt("offset"), .5, default, 0));
+            case "props-list":
+                string kind = r.Args.Get("category") ?? "All", search = r.Args.GetString("search");
+                var props = PropNames.Select((n, i) => new PropTemplate(new Guid(i + 1, 1, 1, new byte[8]), n.Replace(" ", ""), n, Kinds[i % Kinds.Length], 6000u + (uint)i))
+                    .Where(p => (kind == "All" || p.Category == kind) && p.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+                int offset = Math.Clamp(r.Args.GetInt("offset"), 0, props.Length);
+                var page = props.Skip(offset).Take(PropChoiceWire.PageSize).ToArray();
+                var data = new ShaperArgs().Set("kind", r.Op).Set("offset", offset).Set("next", offset + page.Length < props.Length ? offset + page.Length : -1).Set("total", props.Length)
+                    .Set("categories", JsonSerializer.Serialize(Kinds)).Set("cellSize", .5).Set("originX", 0d).Set("originY", 0d).Set("originZ", 0d);
+                for (int i = 0; i < page.Length; i++) data.Set("p" + i, PropChoiceWire.Encode(page[i]));
+                return Ok(r, ShaperLocale.In("en-us", "props.list_ready"), data);
+            case "props-walls": return Ok(r, "", new ShaperArgs().Set("kind", r.Op));
+            default: return null;
+        }
+    }
+
+    private static ShaperResult Ok(ShaperRequest r, string text, ShaperArgs data) => new(r.Id, r.Op, true, 0, 0, text, data);
+
+    /// <summary>Kiln's item pictures come from here instead of the game's files: a bevelled square in the material's colour, a
+    /// round one for a prop.</summary>
+    public static unsafe void Install()
+    {
+        void Set(string field, object value) => ScreenLibrary.UiType("ItemIcons").GetField(field, ScreenLibrary.Any)!.SetValue(null, value);
+        Set("GameItem", (Func<ItemId, Guid?>)(id => new Guid((int)id.Value, 0, 0, new byte[8])));
+        Set("IconState", (Func<Guid, int>)(_ => 0));
+        Set("Session", (Func<uint>)(() => 1));
+        Set("Decode", (Func<Guid, int, (byte[] Rgba, int W, int H)?>)Draw);
+        Set("Synchronous", true);
+        // the kit's kiln.assets says it can't read textures; the pictures above come from Decode, so nothing calls this
+        var store = typeof(ModContext).Assembly.GetType("Kiln.ResourceStore", true)!;
+        int slot = (int)Marshal.OffsetOf(store.GetNestedType("TableReads", ScreenLibrary.Any)!, "TextureRgba");
+        var table = store.GetProperty("T", ScreenLibrary.Any)?.GetValue(null) ?? store.GetField("T", ScreenLibrary.Any)!.GetValue(null)!;
+        byte* reads = (byte*)Pointer.Unbox(table);
+        if (reads != null) *(nint*)(reads + slot) = 1;
+    }
+
+    private static (byte[] Rgba, int W, int H)? Draw(Guid id, int pixels)
+    {
+        const int n = 128;
+        uint item = BitConverter.ToUInt32(id.ToByteArray());
+        var m = Materials.FirstOrDefault(x => x.Id + 5000u == item);
+        bool prop = m.Name is null;
+        if (prop) { int h = (int)(item * 47 % 360); var c = Hue(h); m = ((byte)0, "", c.R, c.G, c.B); }
+        var rgba = new byte[n * n * 4];
+        var random = new Random((int)item);
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+        {
+            double dx = (x - 63.5) / 58, dy = (y - 63.5) / 58;
+            if (prop ? dx * dx + dy * dy > 1 : Math.Abs(dx) > 1 || Math.Abs(dy) > 1) continue;
+            double light = 1.12 - .3 * (dy + 1) / 2 + (random.NextDouble() - .5) * .16;
+            int o = (y * n + x) * 4;
+            rgba[o] = (byte)Math.Clamp(m.R * light, 0, 255); rgba[o + 1] = (byte)Math.Clamp(m.G * light, 0, 255); rgba[o + 2] = (byte)Math.Clamp(m.B * light, 0, 255); rgba[o + 3] = 255;
+        }
+        return (rgba, n, n);
+    }
+
+    private static (byte R, byte G, byte B) Hue(int h)
+    {
+        double C(double k) { k = (k + h / 30.0) % 12; return .55 - .18 * Math.Max(-1, Math.Min(Math.Min(k - 3, 9 - k), 1)); }
+        return ((byte)(C(0) * 255), (byte)(C(8) * 255), (byte)(C(4) * 255));
+    }
+}

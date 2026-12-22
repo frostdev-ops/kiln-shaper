@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Shaper's screens as pictures, without the game (tests/ScreenPicturesTests.cs says what is real in them):
+#   tests/screens/pictures.sh <kiln repository> <out folder> [scenes, comma separated: 01,04,17]
+# Writes <out>/now-*.png with a caption under each, and <out>/raw/ with the bare pictures and the measured windows.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+kiln=$1 out=$2 scenes=${3:-}
+lib=$(bash "$here/build-shim.sh" "$kiln" "$out/build" | tail -1)
+cd "$root"
+dotnet build tests/KilnShaper.Tests.csproj -c Release -v quiet -nologo -clp:ErrorsOnly
+rc=0
+for screen in "1920x1080 100" "1280x720 140"; do
+  read -r size text <<<"$screen"
+  SHAPER_SCREEN_PICTURES=$out SHAPER_SCREEN_LIB=$lib SHAPER_SCREEN_SIZE=$size SHAPER_SCREEN_TEXT=$text SHAPER_SCREEN_SCENES=$scenes \
+    dotnet test tests/KilnShaper.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ScreenPicturesTests" || rc=$?
+done
+python3 -I "$here/captions.py" "$out"
+exit $rc
