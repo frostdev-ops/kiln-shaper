@@ -2127,10 +2127,14 @@
       "no_such_area": "There is no area {0}. /sh kept lists them.",
       // the area grew, shrank or went since the player saw it (in the list or a preview)
       "changed": "That area changed since you looked at it. Look at the list again and pick it there.",
+      // a typed number the player hasn't been shown yet; /sh kept is typed as it is
+      "look_first": "The numbers change when people build. Type /sh kept first, then release the area by the number you see there.",
       "not_yours": "Someone else's edits keep that area. Ask an admin to release it.",
       "confirm": "Release this saved area? The ground there goes back to how the game made it at the next restart.",
       // a label on the area in the world
       "marker": "Release saved area",
+      // canceled, or the world closed, after part of the areas in the selection were released
+      "stopped": "Stopped partway. What was already released stays released: the ground there goes back to how the game made it at the next restart.",
       "done": "Released. The ground there goes back to how the game made it at the next restart, unless a base covers it. Digging and building there is no longer kept either."
     },
     "replace": {

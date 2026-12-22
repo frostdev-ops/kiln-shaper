@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Kiln;
 using KilnShaper.Ops;
 using KilnShaper.Protocol;
@@ -40,7 +42,7 @@ public sealed class KeptOperation(ShaperServices services) : ShaperOperation
         var shown = visible.Skip(offset).Take(limit).ToList();
         var data = new ShaperArgs().Set("count", shown.Count).Set("total", all.Count).Set("visible", visible.Count);
         ResultPages.Mark(data, offset, shown.Count, visible.Count);
-        SeenAreas.Of(ctx.State).List(shown, first: offset == 0);
+        SeenAreas.Of(ctx.State).List(shown);
         for (int i = 0; i < shown.Count; i++)
         {
             var (a, index) = shown[i];
@@ -109,20 +111,22 @@ internal sealed class SeenAreas
         return seen;
     }
 
-    /// <summary>The player was shown a page of the list (the first one starts it anew).</summary>
-    public void List(IEnumerable<(KeptArea Area, int Index)> shown, bool first)
+    /// <summary>The player was shown these in the list. A number from another page keeps its meaning.</summary>
+    public void List(IEnumerable<(KeptArea Area, int Index)> shown)
     {
-        if (first) byNumber.Clear();
-        foreach (var (area, index) in shown) byNumber[index + 1] = area;
+        foreach (var (area, index) in shown) Show(index + 1, area);
     }
 
     /// <summary>The player was shown this area under <paramref name="number"/>.</summary>
     public void Show(int number, KeptArea area) => byNumber[number] = area;
 
+    /// <summary>Whether the player was ever shown an area under <paramref name="number"/>.</summary>
+    public bool Knows(int number) => byNumber.ContainsKey(number);
+
     /// <summary>The area <paramref name="number"/> means to the player: the one they saw under it, wherever it is in
-    /// <paramref name="all"/> now, or the one that has it now when they never saw that number. Null when what they saw changed
-    /// (<paramref name="changed"/>) or there is no such number. A preview (<paramref name="preview"/>) shows the area again, so
-    /// one that only grew or shrank is still found.</summary>
+    /// <paramref name="all"/> now, or the one that has it now when they never saw that number (<see cref="Knows"/>). Null when
+    /// what they saw changed (<paramref name="changed"/>) or there is no such number. A preview (<paramref name="preview"/>)
+    /// shows the area again, so one that only grew or shrank is still found.</summary>
     public KeptArea? Find(int number, IReadOnlyList<KeptArea> all, bool preview, out bool changed)
     {
         changed = false;
@@ -131,6 +135,16 @@ internal sealed class SeenAreas
         if (preview && all.FirstOrDefault(a => a.Parts.Any(p => was.Parts.Any(w => BoxMath.Overlaps(p, w)))) is { } grown) return grown;
         changed = true;
         return null;
+    }
+
+    /// <summary>What a preview's answer calls the area it showed (<see cref="Panel.ShaperPreviewKeys.Token"/>), and what the
+    /// panel's Enter sends back: exactly these chunks edited by exactly these players, whatever the list says meanwhile.</summary>
+    public static string Token(KeptArea area)
+    {
+        var numbers = new List<long>(area.Parts.Count * 3 + area.Owners.Count);
+        foreach (var p in area.Parts) numbers.AddRange([p.X, p.Y, p.Z]);
+        foreach (ulong owner in area.Owners) numbers.Add(unchecked((long)owner));
+        return Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(numbers))), 0, 16);
     }
 
     private static bool Same(KeptArea a, KeptArea b) =>
@@ -186,7 +200,11 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
         {
             if (!int.TryParse(what, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1) return Which(language);
             var seen = SeenAreas.Of(ctx.State);
-            var area = seen.Find(n, services.Kept.Areas(), ctx.PreviewOnly, out bool changed);
+            var all = services.Kept.Areas();
+            // Enter on a preview releases what that preview showed; a typed number what the player saw under it.
+            string? token = ctx.PreviewOnly ? null : ctx.Args.Get(Panel.ShaperPreviewKeys.Token);
+            bool changed = token is not null;
+            var area = token is not null ? all.FirstOrDefault(a => SeenAreas.Token(a) == token) : seen.Find(n, all, ctx.PreviewOnly, out changed);
             if (area is null)
                 return changed ? OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(language, "ops.release.changed"))
                     : OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.release.no_such_area", n));
@@ -195,8 +213,12 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
             if (ctx.PreviewOnly)
             {
                 seen.Show(n, area);
-                return OperationOutcome.Done(ShaperLocale.In(language, "ops.release.confirm"), data: Shown(ctx, area));
+                return OperationOutcome.Done(ShaperLocale.In(language, "ops.release.confirm"),
+                    data: Shown(ctx, area).Set(Panel.ShaperPreviewKeys.Token, SeenAreas.Token(area)));
             }
+            // The numbers move with every edit and there is no undo, so a number means nothing before the player saw it.
+            if (token is null && !seen.Knows(n))
+                return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.release.look_first"));
             bounds = area.Bounds;
             boxes = Merged(area.Parts);
         }
@@ -204,16 +226,31 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
         // is forgotten in the same tick: an edit there in between is kept anew. An area is finished even when the player leaves;
         // a selection can be any size, so a cancel stops it.
         long chunks = 0;
-        var pacer = new CellIo.Pacer(ctx, int.MaxValue, throwOnCancel: selection);
-        foreach (var box in boxes)
+        bool whole = false;
+        var pacer = new CellIo.Pacer(ctx, int.MaxValue, throwOnCancel: false);
+        try
         {
-            await pacer.Step();
-            if (!ctx.World.Available) return OperationOutcome.Refused(RefusalCode.Unavailable, ctx.World.WhyUnavailableIn(language));
-            chunks += ctx.World.Release(box);
-            services.Kept.Forget(box);
+            foreach (var box in boxes)
+            {
+                await pacer.Step();
+                if (selection && ctx.Cancel.IsCancellationRequested)
+                    return OperationOutcome.Refused(RefusalCode.Failed, chunks == 0 ? ShaperLocale.In(language, "errors.canceled_nothing_changed") : Partly());
+                if (!ctx.World.Available)
+                    return OperationOutcome.Refused(RefusalCode.Unavailable, (chunks == 0 ? "" : Partly() + " ") + ctx.World.WhyUnavailableIn(language));
+                chunks += ctx.World.Release(box);
+                services.Kept.Forget(box);
+            }
+            whole = true;
         }
-        services.Log($"Kiln Shaper: {ctx.Caller.Name} released kept area {bounds} ({chunks} chunks).");
+        finally
+        {
+            // There is no undo: the log always has what went, also when it stopped partway.
+            if (whole || chunks > 0)
+                services.Log($"Kiln Shaper: {ctx.Caller.Name} released {(whole ? "" : "part of ")}kept area {bounds} ({chunks} chunks).");
+        }
         return OperationOutcome.Done(ShaperLocale.In(language, "ops.release.done"), data: new ShaperArgs().Set("chunks", chunks));
+
+        string Partly() => ShaperLocale.In(language, "ops.release.stopped");
     }
 
     private static OperationOutcome Which(string language) =>

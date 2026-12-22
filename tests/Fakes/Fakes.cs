@@ -302,7 +302,9 @@ public sealed class FakeWorld : IShaperWorld
     public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => CellHistory?.History(owner, forward: true) ?? RedoList;
     public void ConfigureHistory(string owner, int entries, long cells) => Depths.Add((owner, entries, cells));
     public void ForgetHistory(string owner) { Forgotten.Add(owner); CellHistory?.Forget(owner); }
-    public long Release(CellBox box) { Released.Add(box); return 1; }
+    /// <summary>Tests: runs after each release, with how many there were.</summary>
+    public Action<int>? OnRelease { get; set; }
+    public long Release(CellBox box) { Released.Add(box); OnRelease?.Invoke(Released.Count); return 1; }
 }
 
 /// <summary>s8-1218: Kiln 32.18's BuildPatchSet as the fake world applies it: cells binned into blocks of

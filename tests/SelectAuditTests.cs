@@ -58,6 +58,7 @@ public sealed class SelectAuditTests
         services.Kept.Record(theirs, 222);
         Assert.Equal(2, services.Kept.Count);
 
+        Assert.True(Sh(Ada, 111, "kept").Ok);
         var r = Sh(Ada, 111, "release", "1");
 
         Assert.True(r.Ok, r.Text);
@@ -80,6 +81,7 @@ public sealed class SelectAuditTests
     {
         services.Kept.Record(new CellBox(0, 0, 0, 20 * Chunk, 5 * Chunk, 20 * Chunk), 111);
 
+        Assert.True(Sh(Ada, 111, "kept").Ok);
         Assert.True(Sh(Ada, 111, "release", "1").Ok);
 
         Assert.Equal(0, services.Kept.Count);
@@ -138,6 +140,97 @@ public sealed class SelectAuditTests
         Assert.Equal(1, services.Kept.Count);
         Assert.True(Sh(Ada, 111, "release", "2").Ok);
         Assert.Equal(0, services.Kept.Count);
+    }
+
+    // The panel's own way: the preview's answer names the area, and Enter sends that back.
+    [Fact]
+    public void Enter_releases_the_previewed_area_also_when_the_list_was_read_again_meanwhile()
+    {
+        services.Kept.Record(new CellBox(0, 0, 0, 2 * Chunk, 4, 4), 111);
+        services.Kept.Record(ChunkAt(100, 0, 0), 222);
+        string token = Sh(Root, 999, RequestFlags.Preview, "release", "1").Data!.GetString(Panel.ShaperPreviewKeys.Token);
+        Assert.NotEmpty(token);
+        services.Kept.Record(new CellBox(100 * Chunk, 0, 0, 5 * Chunk, 4, 4), 222); // the largest now
+        Assert.Equal(2, Sh(Root, 999, "kept").Data!.GetInt("count"));                // so the list calls it number 1
+
+        var r = Sh(Root, 999, "release", "1", "preview.token=" + token);
+
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal([new CellBox(0, 0, 0, 2 * Chunk, Chunk, Chunk)], world.Released);
+        Assert.Equal([222UL], Assert.Single(services.Kept.Areas()).Owners);
+    }
+
+    [Fact]
+    public void Enter_releases_nothing_when_the_previewed_area_changed_and_the_list_was_read_again()
+    {
+        services.Kept.Record(ChunkAt(0, 0, 0), 111);
+        string token = Sh(Root, 999, RequestFlags.Preview, "release", "1").Data!.GetString(Panel.ShaperPreviewKeys.Token);
+        services.Kept.Record(ChunkAt(1, 0, 0), 222); // someone builds against it
+        Assert.True(Sh(Root, 999, "kept").Ok);
+
+        var r = Sh(Root, 999, "release", "1", "preview.token=" + token);
+
+        Assert.False(r.Ok);
+        Assert.Contains("changed", r.Text);
+        Assert.Empty(world.Released);
+    }
+
+    [Fact]
+    public void A_preview_token_is_no_way_to_someone_elses_area()
+    {
+        services.Kept.Record(ChunkAt(0, 0, 0), 222);
+        string token = Sh(Root, 999, RequestFlags.Preview, "release", "1").Data!.GetString(Panel.ShaperPreviewKeys.Token);
+        Assert.Equal(RefusalCode.NoPermission, Sh(Ada, 111, "release", "1", "preview.token=" + token).Code);
+        Assert.Empty(world.Released);
+    }
+
+    [Fact]
+    public void A_number_from_a_later_page_keeps_its_meaning_when_the_first_page_is_read_again()
+    {
+        for (int i = 0; i < 14; i++) services.Kept.Record(ChunkAt(i * 10, 0, 0), 111);
+        Assert.True(Sh(Ada, 111, "kept", "offset=12").Ok); // 13 is the area at x = 120 chunks
+        services.Kept.Record(ChunkAt(131, 0, 0), 111);       // the one at 130 is the largest now: every other one moves up
+        Assert.True(Sh(Ada, 111, "kept").Ok);
+
+        Assert.True(Sh(Ada, 111, "release", "13").Ok);
+
+        Assert.Equal([ChunkAt(120, 0, 0)], world.Released);
+    }
+
+    // The numbers move with every edit, and a release can't be undone: a number never shown means nothing.
+    [Fact]
+    public void A_typed_number_the_player_never_saw_releases_nothing()
+    {
+        services.Kept.Record(ChunkAt(0, 0, 0), 111);
+        var r = Sh(Ada, 111, "release", "1");
+        Assert.False(r.Ok);
+        Assert.Contains("/sh kept", r.Text);
+        Assert.Empty(world.Released);
+        Assert.True(Sh(Ada, 111, RequestFlags.Preview, "release", "1").Ok); // a preview shows it
+        Assert.True(Sh(Ada, 111, "release", "1").Ok);
+    }
+
+    [Fact]
+    public async Task A_release_that_is_canceled_partway_says_so_and_is_logged()
+    {
+        settings.EditMsPerTick = 0.25;
+        var state = pipe.StateOf(Root);
+        state.SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 5120, 64, 5120))); // some 400 boxes for Kiln
+        using var cancel = new CancellationTokenSource();
+        world.OnRelease = n => { Thread.Sleep(1); if (n == 3) cancel.Cancel(); };
+        OperationContext Asked() => new(new ShaperCaller(Root, "root"), new ShaperRequest(1, "release", null, new ShaperArgs().Set("area", "selection"), RequestFlags.None),
+            state, world, new ShaperPolicy(perms, () => settings).GrantFor(Root), null, null, null, cancel.Token, services, () => Task.CompletedTask);
+
+        var r = await new ReleaseOperation(services).RunAsync(Asked());
+
+        Assert.False(r.Ok);
+        Assert.InRange(world.Released.Count, 3, 10);
+        Assert.Contains("already released", r.Text);
+        Assert.Contains(log, l => l.Contains("released part of", StringComparison.Ordinal) && l.Contains($"({world.Released.Count} chunks)"));
+        // Canceled before anything went.
+        world.Released.Clear();
+        Assert.Contains("Nothing was changed", (await new ReleaseOperation(services).RunAsync(Asked())).Text);
+        Assert.Empty(world.Released);
     }
 
     // DATA-6: Kiln.Build stops a reversal when a tile doesn't load; the entry stays, and undoing again finishes it.
