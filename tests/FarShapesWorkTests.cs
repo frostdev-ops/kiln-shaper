@@ -373,7 +373,7 @@ public sealed class FarShapesWorkTests
 
     [Theory]
     [InlineData("water.set", 200, 3)]
-    [InlineData("drain", 200, 2)]
+    [InlineData("drain", 200, 3)]
     [InlineData("water.set", 60, 0)]
     [InlineData("drain", 60, 0)]
     public async Task Water_goes_over_a_long_list_of_columns_off_the_tick(string op, int size, int times)
@@ -385,7 +385,7 @@ public sealed class FarShapesWorkTests
         var r = await tick.Run(() => Run(op, RequestFlags.None));
         Assert.True(r.Ok, r.Text);
         Assert.NotEmpty(water.Calls);
-        // Its size, the plan, and for water poured how much work that is.
+        // Its size, the plan, and how much work that is for water poured, or where a drain looks for water that flowed back.
         Assert.Equal(times, tasks.Runs.Count(x => x.Name == "shaper.water.columns"));
         Assert.All(tasks.Runs, x => Assert.NotEqual(tick.ThreadId, x.Thread));
     }
