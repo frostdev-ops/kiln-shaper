@@ -116,11 +116,11 @@ public sealed partial class ShaperPanel
                 incoming.Enqueue(() =>
                 {
                     libraryReading = false;
-                    if (files is not null) libraryFiles = files;
-                    RefreshLocal();
-                    if (!libraryReadAgain) return;
+                    bool again = libraryReadAgain;
                     libraryReadAgain = false;
-                    ReadLibrary();
+                    // the folder changed since this read began: what it found only counts while there is nothing else to show
+                    if (!again || libraryFiles is null) { if (files is not null) libraryFiles = files; RefreshLocal(); }
+                    if (again) ReadLibrary();
                 });
             }
         });
@@ -839,7 +839,7 @@ public sealed partial class ShaperPanel
             try
             {
                 (result, var files) = finishedImport.GetAwaiter().GetResult();
-                if (files is not null) { libraryFiles = files; RefreshLocal(); }
+                if (files is not null) { libraryFiles = files; libraryReadAgain |= libraryReading; RefreshLocal(); }
             }
             catch (Exception e)
             {

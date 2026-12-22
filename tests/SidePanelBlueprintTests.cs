@@ -317,4 +317,33 @@ public sealed class SidePanelBlueprintTests : IDisposable
         Assert.Equal(2, panel.Blueprints.Items.Count);
         Assert.False(panel.LibraryReading);
     }
+
+    [Fact]
+    public void A_read_that_began_before_the_folder_changed_does_not_undo_a_newer_list()
+    {
+        Save("a", "Mill");
+        var held = new Queue<Action>();
+        using var panel = new ShaperPanel(new PanelSessionTests.Session())
+        {
+            Clock = () => now, SideMenuOpen = () => false, MenuOpen = () => false, BlueprintActionsOverride = new Bridge(),
+            LibraryWork = work => { held.Enqueue(work); return Task.CompletedTask; },
+        };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        while (held.TryDequeue(out var first)) { first(); panel.Tick(); }
+        string shown = Assert.Single(panel.Blueprints.Items).Sha256!;
+
+        panel.OpenJob("blueprints"); // reads the folder; meanwhile an import puts a newer file there and has read it (TickBlueprints)
+        held.Dequeue()();
+        Save("a", "Mill, one floor more");
+        var newer = new Dictionary<string, KilnShaper.Share.BlueprintLocalFileInfo?>
+        { [Path.Combine(root, "a.kschem")] = new KilnShaper.Share.BlueprintLocalIndex().InspectPath(Path.Combine(root, "a.kschem")) };
+        Set(panel, "libraryFiles", newer); Set(panel, "libraryReadAgain", true);
+        panel.Tick();
+        Assert.Same(newer, Field<object>(panel, "libraryFiles"));
+        Assert.True(panel.LibraryReading); // and the folder is read once more
+        while (held.TryDequeue(out var again)) { again(); panel.Tick(); }
+        Assert.NotEqual(shown, Assert.Single(panel.Blueprints.Items).Sha256);
+        Assert.False(panel.LibraryReading);
+    }
 }

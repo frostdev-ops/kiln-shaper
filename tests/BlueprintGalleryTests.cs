@@ -1519,6 +1519,46 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Contains(session.Sent, s => s.Op == "share.transfer" && s.Args.GetString("sha256") == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(v2)));
     }
 
+    /// <summary>A read of the folder that began before an import saved its file can end after it, without that file.</summary>
+    [Fact]
+    public async Task An_import_that_ends_while_the_folder_is_being_read_has_it_read_once_more()
+    {
+        const string code = "KS-8J3M-4N5P";
+        byte[] house = MakeSchematicBytes("Harbor House", "Mina", withTerrain: false);
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        using var http = new HttpClient(new AsyncHttp((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/file", StringComparison.Ordinal)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(house) });
+            if (path.EndsWith("/thumbnail", StringComparison.Ordinal)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(BlueprintPicturesTests.Tavern()) });
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" + EntryJson(code, "Harbor House", sha256: BlueprintProvenance.Sha256Hex(house)) + "],\"page\":1,\"more\":false}"));
+        }));
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        bool hold = false; var held = new Queue<Action>();
+        using var panel = new ShaperPanel(session)
+        {
+            BlueprintActionsOverride = actions,
+            LibraryWork = work => { if (hold) { held.Enqueue(work); return Task.CompletedTask; } return Task.Run(work); },
+        };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 2 && !panel.LibraryReading && !panel.GalleryLoading);
+
+        hold = true;
+        panel.OpenJob("blueprints");
+        Assert.True(panel.SaveCodeToPc(code));
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Any(c => c.Source == BlueprintSource.ThisPc && c.Code == code));
+        Assert.Single(held).Invoke(); // the read that began before
+        held.Dequeue();
+        panel.Tick();
+        Assert.True(panel.LibraryReading);
+        Assert.Single(held).Invoke();
+        panel.Tick();
+        Assert.False(panel.LibraryReading);
+        Assert.Contains(panel.Blueprints.Items, c => c.Source == BlueprintSource.ThisPc && c.Code == code);
+    }
+
     /// <summary>The share bridge does one job at a time and dropped a second one without a word.</summary>
     [Fact]
     public async Task A_blueprint_action_while_the_bridge_is_busy_says_to_wait_instead_of_being_dropped()
