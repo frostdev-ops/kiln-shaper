@@ -43,6 +43,10 @@ public sealed class BrushOperation : ShaperOperation
     private static bool IsSetUp(OperationContext ctx) => !ctx.PreviewOnly && IsSetUp(ctx.Request);
 
     /// <inheritdoc/>
+    public override string NameFor(ShaperRequest request, string? language) =>
+        BrushSettings.KindOf(request.Args) is { } kind ? BrushSettings.LabelIn(kind, language) : base.NameFor(request, language);
+
+    /// <inheritdoc/>
     public override OperationTraits TraitsFor(ShaperRequest request) => IsEnd(request) || IsSetUp(request) ? OperationTraits.Free : Traits;
 
     internal static bool IsEnd(ShaperRequest request) => request.Args.Get(BrushAim.EndKey) == "1";
@@ -297,7 +301,7 @@ public sealed class BrushOperation : ShaperOperation
     {
         public override string Id => "brush";
         public override string DisplayName => settings.Label;
-        protected override string NameIn(string? language) => settings.LabelIn(language);
+        public override string NameFor(ShaperRequest request, string? language) => settings.LabelIn(language);
         public override string Usage => "brush";
         protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
         {
@@ -337,19 +341,25 @@ internal sealed record BrushSettings(BrushKind Kind, double Radius, double Stren
 
     /// <summary>The brush's name for a player (replies, progress, the undo entry), in <paramref name="language"/>: the
     /// server's words for <see cref="Label"/>.</summary>
-    public string LabelIn(string? language) =>
-        ShaperLocale.In(language, "ops.brush.label." + Kind.ToString().ToLowerInvariant()); // text-keys: ops.brush.label.*
+    public string LabelIn(string? language) => LabelIn(Kind, language);
+
+    /// <summary>The name of the brush that does <paramref name="kind"/>, in <paramref name="language"/>.</summary>
+    public static string LabelIn(BrushKind kind, string? language) =>
+        ShaperLocale.In(language, "ops.brush.label." + kind.ToString().ToLowerInvariant()); // text-keys: ops.brush.label.*
+
+    /// <summary>The kind of brush a request names, or null.</summary>
+    public static BrushKind? KindOf(ShaperArgs args) => args.NamedOr(Ids.Kind, 0)?.ToLowerInvariant() switch
+    {
+        "add" => BrushKind.Add, "dig" => BrushKind.Dig, "smooth" => BrushKind.Smooth,
+        "paint" => BrushKind.Paint, "flatten" => BrushKind.Flatten, "replace" => BrushKind.Replace, _ => null,
+    };
 
     public static BrushSettings? Read(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
         string? error = null;
         string kindText = (ctx.Args.NamedOr(Ids.Kind, 0) ?? "").ToLowerInvariant();
-        BrushKind? kind = kindText switch
-        {
-            "add" => BrushKind.Add, "dig" => BrushKind.Dig, "smooth" => BrushKind.Smooth,
-            "paint" => BrushKind.Paint, "flatten" => BrushKind.Flatten, "replace" => BrushKind.Replace, _ => null,
-        };
+        var kind = KindOf(ctx.Args);
         string sizeKey = ctx.Args.Has(Ids.Radius) ? Ids.Radius : Ids.Size;
         double radius = 4, strength = 1;
         if (kind is null) error = ShaperLocale.In(ctx.Language, "ops.brush.bad_kind");

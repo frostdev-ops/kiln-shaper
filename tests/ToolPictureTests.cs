@@ -18,6 +18,14 @@ public sealed class ToolPictureTests
         }
     }
 
+    [Fact]
+    public void No_two_shapes_of_a_group_have_the_same_picture()
+    {
+        // Ball, Hollow ball and Oval were three pictures of one ball. (Solid round is a Cylinder in the other group.)
+        foreach (var group in ShapeChoices.All.GroupBy(s => s.Masonry is null))
+            Assert.All(group.GroupBy(s => Convert.ToHexString(ShaperPanel.ShapeThumbnail(s))), same => Assert.Single(same.Select(s => s.Name)));
+    }
+
     /// <summary>The picture's size and its first and last column with something in it (RGBA8, no filtering: PngEncoder).</summary>
     private static (int Size, int Left, int Right) Across(byte[] png)
     {

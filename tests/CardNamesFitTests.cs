@@ -5,7 +5,7 @@ using Xunit;
 namespace KilnShaper.Tests;
 
 /// <summary>audit-ring: the card's title and the name under a material slot are shown whole at every Text size, in English and
-/// Korean. At 140 % "Smooth area", "Round room" and "Swap material" ended in "…" beside the long key line, and a long
+/// Korean. At 140 % "Smooth area", "Round room" (now "Solid round") and "Swap material" ended in "…" beside the long key line, and a long
 /// material name was cut to the slot's width although the rest of the row was free.</summary>
 public sealed class CardNamesFitTests
 {

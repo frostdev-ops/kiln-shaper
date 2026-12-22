@@ -85,6 +85,7 @@
       "clearcube": "비우기",
       "hollow": "속 비우기",
       "drain": "배수",
+      "objects": "제거하기",
       "overlay": "윗면 덮기",
       "path": "길 만들기",
       "tapestry": "색 바꾸기",
@@ -280,6 +281,7 @@
           "excavate": "영역 전체를 비웁니다.",
           "clearcube": "조준한 곳의 큐브를 비웁니다.",
           "drain": "영역에서 물을 빼냅니다.",
+          "objects": "영역에서 오브젝트만 제거합니다.",
           "ceiling": "영역의 맨 위층만 채웁니다.",
           "outline": "영역의 모서리만 채웁니다.",
           "hollow": "속을 비우고 껍데기만 남깁니다.",
@@ -630,7 +632,7 @@
     "fragments": {
       "name": "떠 있는 조각 지우기",
       "option": "떠 있는 조각만 지우기",
-      "help": "표시한 영역에서 떨어져 나온 거의 빈 조각을 없애고, 빈 칸에 남은 땅 재료를 초기화합니다. 형태는 그대로 유지됩니다."
+      "help": "표시한 영역에서 너무 얇아 보이지 않는 조각만 지웁니다. 형태는 그대로 유지됩니다. 눈에 보이는 덩어리는 파기로 없애세요."
     },
     "curve": {
       "how_first": "곡선이 지나갈 곳을 한 점씩 왼쪽 클릭하거나, 누른 채 쓸어서 그리세요. 오른쪽 클릭은 가장 가까운 점을 옮깁니다.",
@@ -655,7 +657,7 @@
       "metres_flat": "너비 {0:0.##} m, 높이 {1:0.##} m",
       "metres_round": "지름 {0:0.##} m",
       "path_heading": "지형 따라 길 만들기",
-      "path_note": "곡선 너비에 맞춰 표시한 지점 사이의 언덕과 골짜기를 따라가는 길을 만듭니다.",
+      "path_note": "곡선을 따라 곡선 너비만큼 길을 칠합니다. 땅의 형태는 그대로 유지됩니다.",
       "build_heading": "만들기",
       "build_note": "곡선은 위치만 표시합니다. 블록으로 길이나 벽을 만들려면 채우세요:",
       "fill_it": "재료로 채우기",
@@ -663,7 +665,7 @@
       "make_path": "지형을 따라 길 만들기"
     },
     "path": {
-      "note": "곡선 표시 지점 사이의 지면 높이를 따라갑니다. 너비는 영역 → 곡선에서 바꿀 수 있습니다.",
+      "note": "곡선을 따라 곡선 너비만큼 길을 칠합니다. 땅의 형태는 그대로 유지됩니다.",
       "edit_curve": "경로 지점 편집",
       "depth": "길 깊이(칸)",
       "clear_above": "위쪽 비우기(칸)"
@@ -980,6 +982,7 @@
         "excavate": "비우기",
         "clearcube": "큐브 비우기",
         "drain": "배수",
+        "objects": "오브젝트 제거",
         "ceiling": "천장",
         "outline": "외곽선",
         "hollow": "속 비우기",
@@ -1011,7 +1014,7 @@
         "box_solid": "속 찬 상자",
         "box_walls": "사면 벽",
         "box_floor": "상자 바닥",
-        "round_solid": "원형 방",
+        "round_solid": "속 찬 원형",
         "round_walls": "원형 벽",
         "round_floor": "원형 바닥",
         "wedge": "쐐기"
@@ -1533,7 +1536,7 @@
     },
     "label": {
       "water": "물: {0}",
-      "drain": "물 배수: {0}",
+      "drain": "배수: {0}",
       "replace": "물로 바꾸기: {0:N0}칸"
     },
     "words": {
@@ -1626,8 +1629,10 @@
     },
     "arch": {
       "name": "아치",
-      "usage": "arch <재료 또는 혼합> [반경] [높이] [thickness=<칸>]",
-      "doesnt_fit": "이 크기로는 아치를 만들 수 없습니다."
+      "usage": "arch <재료 또는 혼합> [반경] [높이] [thickness=<칸>] [facing=north|east|south|west|me] [depth=<칸>] [open=yes] [props=no] [confirm]",
+      "doesnt_fit": "이 크기로는 아치를 만들 수 없습니다.",
+      "bad_facing": "\"{0}\"은(는) 아치의 앞쪽 방향이 아닙니다. facing=north, east, south, west(또는 n, e, s, w)를 쓰거나, 보는 방향을 가로지르게 세우려면 facing=me를 쓰세요.",
+      "bad_open": "아치 아래 공간을 비우려면 open=yes를, 그대로 두려면 open=no를 사용하세요."
     },
     "brush": {
       "name": "브러시 획(샘플 하나)",
@@ -1657,7 +1662,7 @@
       "bad_kind": "브러시 종류로 올리기, 파기, 다듬기, 칠하기, 평탄화, 바꾸기 중 하나를 고르세요.",
       "bad_edge": "브러시 가장자리를 고르세요: firm, fading 또는 soft.",
       "bad_from": "바꾸기 브러시가 바꿀 재료를 고르세요.",
-      "needs_from": "from=재료 형식으로 바꿀 재료를 고르세요.",
+      "needs_from": "먼저 바꿀 재료를 고르세요. 카드에서는 원본, 명령어에서는 from=<재료>입니다.",
       "unknown_key": "//brush는 \"{0}=\"을(를) 알 수 없습니다. //brush [도구] [크기] [세기] [재료] [edge=…] [mask=…] [from=…] [y=…] 형식으로 입력하세요.",
       "one_tool": "브러시 도구를 하나만 고르세요: add, dig, smooth, paint, flatten 또는 replace.",
       "strength_once": "세기는 한 번만 입력하세요: 0.5 또는 50%.",
@@ -1670,7 +1675,7 @@
         "smooth": "다듬기",
         "flatten": "평탄화",
         "paint": "칠하기",
-        "replace": "재료 바꾸기"
+        "replace": "재료 교체"
       },
       "kind": {
         "add": "올리기",
@@ -1769,7 +1774,7 @@
       "doesnt_fit": "이 크기로는 원기둥을 만들 수 없습니다."
     },
     "drain": {
-      "name": "물 빼기",
+      "name": "배수",
       "usage": "drain [반경]"
     },
     "ellipsoid": {
@@ -1778,9 +1783,9 @@
       "doesnt_fit": "이 크기로는 타원체를 만들 수 없습니다."
     },
     "excavate": {
-      "name": "파내기",
+      "name": "비우기",
       "usage": "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]",
-      "bad_filter": "ground, blocks, all 중 무엇을 파낼지 고르세요."
+      "bad_filter": "ground, blocks, all 중 무엇을 비울지 고르세요."
     },
     "expand": {
       "name": "선택 영역 늘리기",
@@ -1809,7 +1814,7 @@
       "undo_takes_back": "//undo로 되돌릴 수 있습니다."
     },
     "flatten": {
-      "name": "땅 평탄화",
+      "name": "영역 평탄화",
       "usage": "flatten [바닥 위 높이(칸)] [y=<칸 높이>] [strength=0.01-1]"
     },
     "flip": {
@@ -1857,11 +1862,12 @@
     },
     "line": {
       "name": "굵은 선",
-      "usage": "line <재료 또는 혼합> [thickness=<칸>]",
-      "doesnt_fit": "이 크기로는 굵은 선을 만들 수 없습니다."
+      "usage": "line <재료 또는 혼합> [thickness=<칸>] [start=x,y,z end=x,y,z]",
+      "doesnt_fit": "이 크기로는 굵은 선을 만들 수 없습니다.",
+      "bad_ends": "선의 양 끝을 모두 정수 칸 좌표로 입력하세요. 예: start=10,4,-3 end=22,4,-3."
     },
     "lower": {
-      "name": "땅 내리기",
+      "name": "영역 내리기",
       "usage": "lower [칸]"
     },
     "masonry": {
@@ -1940,7 +1946,7 @@
       "usage": "plan.pick ray=x,y,z,dx,dy,dz near=0.1 far=500 [air=8] [snap=0|1]"
     },
     "prop_delete": {
-      "name": "소품 제거",
+      "name": "오브젝트 제거",
       "usage": "prop-delete [선택 영역 또는 조준한 소품] [confirm]"
     },
     "prop_duplicate": {
@@ -1989,7 +1995,7 @@
       "doesnt_fit": "이 크기로는 피라미드를 만들 수 없습니다."
     },
     "raise": {
-      "name": "땅 올리기",
+      "name": "영역 올리기",
       "usage": "raise [칸] [material=...]"
     },
     "redo": {
@@ -2089,7 +2095,7 @@
       "usage": "shift <칸> [up|down|north|south|east|west]"
     },
     "smooth": {
-      "name": "다듬기",
+      "name": "영역 다듬기",
       "usage": "smooth [세기 0.01-1] [material=...] [fragments=yes]",
       "bad_fragments": "떠 있는 조각만 지우려면 fragments=yes를, 다듬으려면 fragments=no를 사용하세요."
     },
@@ -2253,6 +2259,7 @@
       "strength": "세기",
       "size": "크기",
       "height": "높이",
+      "depth": "깊이",
       "cells": "칸 수"
     },
     "objects": {
@@ -2305,6 +2312,7 @@
       "would": "{0}: {1} 예정입니다.",
       "would_in_parts": "{0}: {1} 예정입니다. 너무 커서 칸 단위로 보여 줄 수 없으며, {2:N0}개 부분으로 나눠 진행합니다.",
       "did": "{0}: {1}.",
+      "cut_at_edge": "형태가 표시한 영역보다 커서 영역 가장자리에서 잘립니다.",
       "cant": "{0}은(는) 여기서 할 수 없습니다: {1}",
       "why": {
         "ground_material": "땅 재료를 고르세요.",
@@ -2803,6 +2811,7 @@
       "select_again": "먼저 소품을 다시 선택하세요.",
       "nothing_chosen": "먼저 영역을 선택하거나 소품을 조준하세요.",
       "none_editable": "선택 영역에 편집할 수 있는 소품이 없습니다.",
+      "no_objects": "표시한 영역에 제거할 오브젝트가 없습니다.",
       "nothing_to_change": "바꿀 것이 없습니다.",
       "unsafe": "이 소품 중 하나는 안전하게 편집할 수 없습니다.",
       "stretched": "고르지 않게 늘어난 소품은 이동, 회전, 복사할 수 없습니다.",

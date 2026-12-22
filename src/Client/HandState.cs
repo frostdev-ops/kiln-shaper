@@ -241,6 +241,7 @@ public static class HandWords
         "clearcube" => ShaperLocale.Get("hand.make.clearcube"),
         "hollow" => ShaperLocale.Get("hand.make.hollow"),
         "drain" => ShaperLocale.Get("hand.make.drain"),
+        ShaperJobs.RemoveObjects => ShaperLocale.Get("hand.make.objects"),
         "overlay" => ShaperLocale.Get("hand.make.overlay"),
         "path" => ShaperLocale.Get("hand.make.path"),
         "tapestry" => ShaperLocale.Get("hand.make.tapestry"),

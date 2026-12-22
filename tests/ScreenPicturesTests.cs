@@ -357,7 +357,7 @@ internal sealed unsafe class ScreenStage : IDisposable
         var now = DateTimeOffset.UtcNow;
         server.World.HistoryList.Clear();
         (string Name, long Cells, int Minutes)[] edits = [("Fill", 5_460, 1), ("Ball", 4_189, 3), ("Walls", 1_312, 6), ("Raise", 268, 9), ("Paste", 12_800, 15),
-            ("Smooth", 911, 22), ("Dig out", 2_048, 41), ("Fill", 96, 64)];
+            ("Smooth", 911, 22), ("Clear", 2_048, 41), ("Fill", 96, 64)];
         for (int i = 0; i < edits.Length; i++) server.World.HistoryList.Add(new(1008 - i, edits[i].Name, edits[i].Cells, now.AddMinutes(-edits[i].Minutes)));
     }
 
