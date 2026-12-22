@@ -302,6 +302,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         else if (!surfaceReceived && Marker is null && !historyPreview && SitePreview is null) return;
         if (!State.Ready(State.PreviewId)) return;
         Signals.Raise(UiSignal.PreviewReady, Clock());
+        if (SitePreview is { Blocked: true, Refusal.Length: > 0 } cannot) SayUnseen(cannot.Refusal);
         Message = SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite ? blockedSite.Refusal
                 : SitePreview is { Ok: true } ? SiteConfirmationLabel() + " · " + ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
                 : historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
@@ -335,6 +336,8 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (!r.Ok) { TurnedDown(r.Text); return; }
         Message = r.Text;
         Signals.Raise(UiSignal.Applied, Clock(), r.Text);
+        lastMade = r.Op;
+        if (!FooterShows) EscapeToast(r.Text);
         // An undo or redo makes no change of its own: it moves one to the other list, so the server's lists are read again.
         if (r.Op is "undo" or "redo") RefreshHistoryQuietly();
         else if (r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
@@ -355,8 +358,8 @@ public sealed partial class ShaperPanel : IShaperPanel
             return;
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
-        if (r.Id == State.PreviewId) { Drop(); TurnedDown(r.Text); }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(r.Text); }
+        if (r.Id == State.PreviewId) { Drop(); TurnedDown(ShaperToasts.Words(r)); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(ShaperToasts.Words(r)); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
@@ -475,8 +478,10 @@ public sealed partial class ShaperPanel : IShaperPanel
     /// <paramref name="reason"/>: what counts as the same when the words change with every dab ("about 12 m north").</summary>
     private void SayUnseen(string text, string? reason = null)
     {
-        if ((!State.Open || Palette.Open) && closedRefusals.Show(reason ?? text, Clock())) Say?.Invoke(text);
+        if (!FooterShows && closedRefusals.Show(reason ?? text, Clock())) Say?.Invoke(text);
     }
+    // The card is open and not under the ring: its footer says what a toast would.
+    private bool FooterShows => State.Open && !Palette.Open;
     private bool quietHistory;
     /// <summary>Reads the history again without its summary taking the footer from what was just said there (an undo's own
     /// words).</summary>

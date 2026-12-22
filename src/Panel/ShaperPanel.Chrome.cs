@@ -62,7 +62,7 @@ public sealed partial class ShaperPanel
 
     internal void ObserveHelpUse()
     {
-        if (job is { Variants.Count: > 0 } || armedTool is not null || HasPreview) HelpProgress?.Complete();
+        if (job is { Variants.Count: > 0 } || armedTool is not null || HasPreview) HelpProgress?.Used();
     }
 
     private void DisposeChrome()

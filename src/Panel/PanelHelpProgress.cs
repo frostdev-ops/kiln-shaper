@@ -11,8 +11,23 @@ internal sealed class PanelHelpProgress(Func<string?> read, Action<string> write
     internal ulong Player { get; set; }
     internal bool Visible { get { Load(); return !completed!.Contains(Player); } }
 
+    // The player asked for the tip again: using a tool does not take it away, only "Got it" does.
+    private bool asked;
+
+    /// <summary>Shows the help once more, until the player dismisses it.</summary>
+    internal void Again()
+    {
+        Load();
+        asked = true;
+        dirty |= completed!.Remove(Player);
+    }
+
+    /// <summary>The player used a tool: help they did not ask for has done its work.</summary>
+    internal void Used() { if (!asked) Complete(); }
+
     internal void Complete()
     {
+        asked = false;
         Load();
         dirty |= completed!.Add(Player);
     }
