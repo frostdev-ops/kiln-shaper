@@ -82,7 +82,7 @@ public sealed class HandSampleTests
         r.Tick();
         Sample(r, 12, "Limestone");
         Assert.Equal(("12", "9"), Slots());
-        Assert.StartsWith("Change: Limestone.", r.Said[^1]);
+        Assert.Equal("Change: Limestone. Middle button again for Into.", r.Said[^1]);
         Assert.Equal("Change · Limestone", Banner(r));
         Sample(r, 15, "Clay");
         Assert.Equal(("12", "15"), Slots());

@@ -26,32 +26,30 @@ public sealed class RingTextScaleTests
         foreach (var j in ShaperJobs.Ring)
         {
             string key = j.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            string kind = j.Id == "area" ? "" : j.KindLine.ToUpperInvariant();
+            string kind = j.KindLine.ToUpperInvariant();
             yield return (kind, j.RingTitle, j.Id == "area" ? ShaperLocale.Get("panel.ring.mark_area") : j.Description, key, false);
             yield return (kind, j.RingTitle, ShaperLocale.Get("panel.why.group_cant_use", j.Title.ToLowerInvariant()), "", true);
             yield return (kind, j.RingTitle, ShaperLocale.Get("panel.why.not_available"), "", true);
             if (j.RingGroups.Count == 0)
                 foreach (var v in j.Fan)
                 {
-                    string over = (ShaperPanel.AreaTileShape(v) is null ? j.RingTitle : ShaperLocale.Get("panel.ring.area_shape")).ToUpperInvariant();
+                    string over = ShaperPanel.AreaTileShape(v) is null ? "" : ShaperLocale.Get("panel.ring.area_shape").ToUpperInvariant();
                     yield return (over, v.Label, ShaperPanel.Does(v), key, false);
                     yield return (over, v.Label, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
                 }
-            // 1.7.0's groups: a group (pointed at, or open), its Back, and each of its tools under "SECTION · GROUP".
+            // 1.7.0's groups: a group (pointed at, or open), its Back, and each of its tools by its full name.
             string section = j.RingTitle.ToUpperInvariant();
             if (j.RingGroups.Count > 0) yield return (section, ShaperLocale.Get("panel.ring.back"), j.Description, key, false);
             foreach (var g in j.RingGroups)
             {
                 string summary = g.Summary ?? j.Description;
-                yield return (section, g.Name, summary, key, false);
-                yield return (section, g.Name, ShaperLocale.Get("panel.why.group_cant_use", g.Name.ToLowerInvariant()), "", true);
-                string caption = ShaperLocale.Get("panel.ring.in_group", j.RingTitle, g.Name).ToUpperInvariant();
+                yield return ("", g.Name, summary, key, false);
+                yield return ("", g.Name, ShaperLocale.Get("panel.why.group_cant_use", g.Name.ToLowerInvariant()), "", true);
                 foreach (var id in g.Tools)
                 {
                     var v = j.Fan.First(x => x.Id == id);
-                    string title = g.NamesKind ? v.InGroupLabel : v.Label;
-                    yield return (caption, title, ShaperPanel.Does(v), key, false);
-                    yield return (caption, title, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
+                    yield return ("", v.Label, ShaperPanel.Does(v), key, false);
+                    yield return ("", v.Label, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
                 }
             }
         }
@@ -251,33 +249,42 @@ public sealed class RingTextScaleTests
         Assert.True(Pixels(.8f) < Pixels(1) && Pixels(1) < Pixels(1.2f) && Pixels(1.2f) < Pixels(1.4f), $"{Pixels(.8f)} {Pixels(1)} {Pixels(1.2f)} {Pixels(1.4f)}");
     }
 
-    /// <summary>Over a tool the middle says in one line what it does and needs: whole, two lines at the most at 140 %, with its
-    /// group's name above it.</summary>
+    /// <summary>Over a tool the middle says its full name and in one line what it does and needs: both whole, the line in two at
+    /// the most at 140 %. Over a group, what the group is for (a Korean one may take three at 140 %).</summary>
     [Theory]
     [InlineData("en-us")]
     [InlineData("ko-kr")]
-    public void The_middle_says_what_each_tool_does_in_two_lines_under_its_groups_name(string language)
+    public void The_middle_says_what_each_group_is_for_and_each_tool_does_in_two_lines(string language)
     {
         using var locale = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), language));
         var said = new Dictionary<string, string>();
+        void Whole(string what, string caption, string title, string says, int most = 2)
+        {
+            foreach (float ts in TextSizes.Append(1.2f))
+            {
+                var c = RingTextLayout.Centre(caption, title, says, "1", false, ts, M);
+                Assert.True(c.Description.Count >= 1 && c.Description.Count <= (ts > 1.2f ? most : 2), $"{language} {what} at {ts}: {c.Description.Count} lines");
+                Assert.Equal(says.Replace(" ", ""), string.Concat(c.Description.Select(l => l.Text)).Replace(" ", ""));
+                Assert.Equal(title.Replace(" ", ""), string.Concat(c.Title.Select(l => l.Text)).Replace(" ", ""));
+                Assert.Equal(caption, c.Caption?.Text ?? "");
+            }
+        }
         foreach (var j in ShaperJobs.Ring)
+        {
+            foreach (var g in j.RingGroups)
+            {
+                string purpose = g.Summary ?? j.Description;
+                Assert.True(said.TryAdd(purpose, g.Id), $"{g.Id} says the same as {said[purpose]}");
+                Whole(g.Id, "", g.Name, purpose, language == "ko-kr" ? 3 : 2);
+            }
             foreach (var v in j.Fan)
             {
                 string does = ShaperPanel.Does(v);
                 Assert.DoesNotContain("panel.ring.does", does);
                 Assert.True(said.TryAdd(does, v.Id), $"{v.Id} says the same as {said[does]}");
-                var g = j.RingGroups.FirstOrDefault(x => x.Tools.Contains(v.Id));
-                string title = g is { NamesKind: true } ? v.InGroupLabel : v.Label;
-                string shortCaption = (g?.Name ?? (j.Id == "area" ? ShaperLocale.Get("panel.ring.area_shape") : j.RingTitle)).ToUpperInvariant();
-                string caption = g is null ? shortCaption : ShaperLocale.Get("panel.ring.in_group", j.RingTitle, g.Name).ToUpperInvariant();
-                foreach (float ts in TextSizes.Append(1.2f))
-                {
-                    var c = RingTextLayout.Centre(caption, title, does, "1", false, ts, M, shortCaption);
-                    Assert.True(c.Description.Count is 1 or 2, $"{language} {v.Id} at {ts}: {c.Description.Count} lines");
-                    Assert.Equal(does.Replace(" ", ""), string.Concat(c.Description.Select(l => l.Text)).Replace(" ", ""));
-                    Assert.True(c.Caption is not null, $"{language} {v.Id} at {ts}: its group's name is gone");
-                }
+                Whole(v.Id, ShaperPanel.AreaTileShape(v) is null ? "" : ShaperLocale.Get("panel.ring.area_shape").ToUpperInvariant(), v.Label, does);
             }
+        }
     }
 
     [Fact]

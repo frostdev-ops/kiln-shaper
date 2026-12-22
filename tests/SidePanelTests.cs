@@ -149,8 +149,8 @@ public sealed class SidePanelTests : IDisposable
             var config = Config.Register<ShaperClientSettings>(ConfigKind.Client, "kiln-shaper"); // kiln-shaper-client.json
             Assert.Same(config, Config.Find("kiln-shaper-client")); // the one the panel saves in
             var said = new List<string>();
-            using var panel = Panel(new PanelSessionTests.Session(), now: 5_000);
-            panel.Say = t => { if (t is not null) said.Add(t); };
+            using var panel = new ShaperPanel(new PanelSessionTests.Session())
+                { Clock = () => 5_000, SideMenuOpen = () => false, MenuOpen = () => false, EscapeToast = said.Add, Say = _ => Assert.Fail("not a refusal") };
             Register(panel);
             var key = Assert.IsType<KeyBinding>(KeyBindings.Find(SidePanelRules.ShowKeyId));
             var use = Assert.IsType<KeyBinding>(KeyBindings.Find(SidePanelRules.KeyId));

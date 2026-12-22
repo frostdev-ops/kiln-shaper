@@ -98,9 +98,11 @@ public sealed class HandKeysTests
         Assert.True(r.Panel.Choose(card, tile));
         r.Transport.Sent.Clear();
         r.Said.Clear();
+        r.Warned = [];
         Press(r, key);
         Assert.Empty(r.Transport.Sent);
-        Assert.Equal(r.Panel.ArmedTool!.Name + said, Assert.Single(r.Said));
+        Assert.Equal(r.Panel.ArmedTool!.Name + said, Assert.Single(r.Warned)); // why the key did nothing: red
+        Assert.Empty(r.Said);
     });
 
     [Theory]

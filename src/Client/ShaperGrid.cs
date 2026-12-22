@@ -117,7 +117,8 @@ public static class ShaperHud
     /// <param name="esc">What the next Esc does.</param>
     /// <param name="picking">The tool ring is open.</param>
     /// <param name="pickerHeld">Tab is held: letting go picks.</param>
-    /// <param name="cardOpen">A card is open: the clicks are its own and it names its keys itself, so there is no row.</param>
+    /// <param name="cardOpen">A card, the side panel or Kiln's menu has the pointer: the clicks are its own and it names its keys
+    /// itself, so there is no row.</param>
     /// <param name="area">The shape the two clicks mark.</param>
     public static ShaperHintRow ModeRow(HandState hand, ShaperSelectionState selection, bool connected, EscapeStep esc, bool picking = false,
         bool pickerHeld = false, bool cardOpen = false, AreaForm area = AreaForm.Box)
@@ -221,7 +222,8 @@ public static class ShaperHud
             Button(row, keys, ShaperHint.Left(Hold(hand.Tool.Id)) with { Main = true });
             if (hand.Phase == HandPhase.Ready) Enter(row, hand); // a cut waiting while a brush is out
         }
-        else Placing(row, hand);
+        // With the free hammer the game's own hammer builds: a click previews nothing. The wheel still moves the spot.
+        else if (hand.Kind != HandKind.Prop || hand.Tool.Id.Length > 0) Placing(row, hand);
         if (hand.Can(HandKeys.Turn) && hand.KeyFor(HandKeys.Turn) is { } turn) row.Add(ShaperHint.Press(turn, ShaperLocale.Get("hints.turn")) with { Spare = SpareTurn });
         if (hand.Can(HandKeys.Mirror) && hand.KeyFor(HandKeys.Mirror) is { } mirror) row.Add(ShaperHint.Press(mirror, ShaperLocale.Get("hints.mirror")) with { Spare = SpareMirror });
         // An Outline and a Curve name Shift + wheel themselves: it is their height and their thickness.
@@ -287,14 +289,15 @@ public static class ShaperHud
     // A mouse button, or the key the player gave it.
     private static void Button(List<ShaperHint> row, ShortcutMap keys, ShaperHint hint)
     {
-        if (keys.Hint(hint) is { } mine) row.Add(mine with { Main = hint.Main, Or = hint.Or, Spare = hint.Spare });
+        if (keys.Hint(hint) is { } mine) row.Add(mine);
     }
 
     // The wheel, alone or with a key held; the player's keys for up and down when they changed them.
     private static void Wheel(List<ShaperHint> row, ShortcutMap keys, string label, string held = "", bool main = false, int spare = 0)
     {
-        if (!keys.Changed("up") && !keys.Changed("down")) row.Add(ShaperHint.Wheel(label, held) with { Main = main, Spare = spare });
-        else if (keys.NamedPair("up", "down", "") is { } pair) row.Add(ShaperHint.Press(held.Length > 0 ? held + " + " + pair : pair, label) with { Main = main, Spare = spare });
+        if (keys.Hint(ShaperHint.Wheel(label) with { Main = main, Spare = spare }) is not { } wheel) return;
+        if (held.Length == 0) row.Add(wheel);
+        else row.Add(wheel with { Key = wheel.Input == ShaperHintInput.Key ? held + " + " + wheel.Key : held });
     }
 
     private static void Size(List<ShaperHint> row, ShortcutMap keys, string label)

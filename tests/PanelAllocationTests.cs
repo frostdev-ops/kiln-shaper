@@ -1,5 +1,8 @@
+using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Panel;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using Xunit;
 
 namespace KilnShaper.Tests;
@@ -63,6 +66,31 @@ public sealed class PanelAllocationTests
         int seen = 0;
         // the client's tick, then the frame
         Assert.Equal(0, Least(() => { panel.Hold(); var (title, settings) = panel.StripText(); seen += title.Length + settings.Length; }));
+        Assert.True(seen > 0);
+    }
+
+    /// <summary>A whole tick of the client's words: what is in the hand, the row and the strip.</summary>
+    [Theory, InlineData("", ""), InlineData("shapes", "shapes.sphere"), InlineData("fill", "fill.walls"), InlineData("ground", "ground.dig"),
+        InlineData("area", "area.curve"), InlineData("area", "area.polygon")]
+    public void The_hint_row_and_the_strip_allocate_nothing_while_nothing_changes(string job, string variant)
+    {
+        using var texts = ShaperLocale.Scope(new KilnTexts());
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session) { Clock = () => 1000, EscapeToast = _ => { } };
+        var outline = new AreaView(AreaForm.Outline, new CellPos[3], true);
+        IShaperTool? tool = variant switch
+        {
+            "area.curve" => new CurveTool(session),
+            "area.polygon" => new OutlineTool(session, () => outline),
+            _ => null,
+        };
+        if (job.Length > 0 && tool is null) Assert.True(panel.Choose(job, variant));
+        int seen = 0;
+        Assert.Equal(0, Least(() =>
+        {
+            var hand = panel.Hold(tool);
+            seen += ShaperHud.ModeRow(hand, session.Selection, true, EscapeStep.Disarm).Hints.Count + panel.StripNow().Name.Length;
+        }));
         Assert.True(seen > 0);
     }
 

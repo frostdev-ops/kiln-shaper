@@ -44,10 +44,9 @@ public sealed record JobVariant(string Id, string LabelKey, string Op, JobKind K
 
 /// <summary>One group of a busy ring section (1.7.0, HadToRegister's design): its name and its tools, by variant id
 /// (<c>fill.walls</c>), in the order the band shows them. <paramref name="NamesKind"/>: the group's name says what kind its
-/// tools are (Ground's Brushes and Area), so its tiles drop the kind (<see cref="JobVariant.InGroupLabel"/>, no kind line)
-/// and the centre's caption names it ("GROUND · AREA"). <paramref name="SummaryKey"/>: what the group holds, said in the
-/// centre over the group and its tools, more exactly than the section's summary (Fill &amp; replace's groups: separate tools,
-/// for the whole area or only part of it); null: the section's.</summary>
+/// tools are (Ground's Brushes and Area), so its tiles drop the kind (<see cref="JobVariant.InGroupLabel"/>); the centre says
+/// the tool's full name. <paramref name="SummaryKey"/>: what the group is for, said in the centre over it, more exactly than
+/// the section's summary; null: the section's.</summary>
 public sealed record RingGroup(string Id, string NameKey, IReadOnlyList<string> Tools, bool NamesKind = false, string? SummaryKey = null)
 {
     /// <summary>The group's name in the game's language ("Solids").</summary>
@@ -82,12 +81,13 @@ public sealed record ShaperJob(string Id, int Number, string? CaptionKey, Shaper
     public IReadOnlyList<JobVariant> Group(string group) => Variants.Where(v => v.Group == group).ToArray();
     public IReadOnlyList<JobVariant> Fan => Variants;
     public int FanCount => Variants.Count;
-    /// <summary>"Uses the marked area" / "Works where you aim" (the ring's centre caption).</summary>
+    /// <summary>"Uses the marked area" / "Works where you aim", over the section's name in the ring's centre; empty when there is
+    /// nothing to say but that name again.</summary>
     public string KindLine => Variants.FirstOrDefault()?.Kind switch
     {
         JobKind.Area => ShaperLocale.Get("panel.ring.uses_area"),
         JobKind.Aimed or JobKind.Brush => ShaperLocale.Get("panel.ring.where_you_aim"),
-        _ => Caption,
+        _ => CaptionKey is null ? "" : Caption,
     };
 }
 
@@ -121,7 +121,7 @@ public static class ShaperJobs
             V("fill", "tapestry", "tapestry", JobKind.Area, "op.tapestry"),
         ], Groups:
         [
-            // HadToRegister read the names as combined actions at first: the summaries say they are separate tools.
+            // HadToRegister read the names as combined actions at first: the summaries say "or".
             new("clear", "tools.fill.groups.clear", ["fill.set", "fill.replace", "fill.excavate", "fill.clearcube", "fill.objects", "fill.drain", "fill.overlay", "fill.tapestry"],
                 SummaryKey: "tools.fill.group_summaries.clear"),
             new("walls", "tools.fill.groups.walls", ["fill.walls", "fill.floor", "fill.ceiling", "fill.outline", "fill.hollow", "fill.path"],

@@ -25,7 +25,7 @@ public sealed class PanelLocaleTests
             Named(job.Title, job.Id + " title");
             Named(job.Caption, job.Id + " caption");
             Named(job.Description, job.Id + " summary");
-            Named(job.KindLine, job.Id + " kind line");
+            if (job.KindLine.Length > 0) Named(job.KindLine, job.Id + " kind line");
             foreach (var v in job.Variants) Named(v.Label, v.Id);
         }
         foreach (var shape in ShapeChoices.All) Named(shape.Name, shape.NameKey);

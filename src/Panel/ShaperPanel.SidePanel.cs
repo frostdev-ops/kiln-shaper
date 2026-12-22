@@ -227,7 +227,7 @@ public sealed partial class ShaperPanel
             ReadSideSettings();
             bool on = !sideOn;
             SetSideOn(on);
-            Say?.Invoke(on ? ShaperLocale.Get("side_panel.shown_toast") : ShaperLocale.Get("side_panel.hidden_toast", SideShowKeyName));
+            EscapeToast(on ? ShaperLocale.Get("side_panel.shown_toast") : ShaperLocale.Get("side_panel.hidden_toast", SideShowKeyName));
         }
     }
 
