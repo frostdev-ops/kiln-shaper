@@ -65,4 +65,8 @@ public interface ISitePropBoundsProvider
 
     /// <summary>Finds all props whose authored collider overlaps the world metre box [<paramref name="min"/>, <paramref name="max"/>].</summary>
     PropOverlap OverlapsCollider(WorldPosition min, WorldPosition max);
+
+    /// <summary>The same for what an area holds now: an answer from before ground there was loaded is good enough while the same objects
+    /// stand there.</summary>
+    PropOverlap BodiesIn(WorldPosition min, WorldPosition max) => OverlapsCollider(min, max);
 }

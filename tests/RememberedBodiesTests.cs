@@ -13,12 +13,13 @@ public sealed class RememberedBodiesTests
     private static readonly PlacedProp Chair = PropsFixture.Chair(new(10), new(1, 2, 3));
     private readonly RememberedBodies bodies;
     private Func<WorldAabb, bool> loaded = _ => true;
+    private PlacedProp chair = Chair;
     private int unmeasured, searches;
     private bool ready = true;
     private long now = 1_000;
 
     public RememberedBodiesTests() => bodies = new(Search,
-        (min, max) => new WorldAabb(min, max).Contains(Chair.Position) ? [Chair] : [], id => id == Chair.Entity ? Chair : null, () => now);
+        (min, max) => new WorldAabb(min, max).Contains(chair.Position) ? [chair] : [], id => id == chair.Entity ? chair : null, () => now);
 
     private PropOverlap Search(WorldPosition min, WorldPosition max)
     {
@@ -26,14 +27,15 @@ public sealed class RememberedBodiesTests
         if (!ready) return new([], false, "not every candidate could be decided");
         var box = new WorldAabb(min, max);
         string[] why = [.. unmeasured > 0 ? [Unmeasured] : Array.Empty<string>(), .. loaded(box) ? [] : new[] { Ground }];
-        var body = new WorldAabb(new(.5, 2, 2.5), new(1.5, 3, 3.5));
-        return new(body.Intersects(box) ? [new Kiln.PropGeometry(Chair, null, null, "") { Collider = body }] : [], why.Length == 0, string.Join("; ", why))
+        var at = chair.Position;
+        var body = new WorldAabb(new(at.X - .5, at.Y, at.Z - .5), new(at.X + .5, at.Y + 1, at.Z + .5));
+        return new(body.Intersects(box) ? [new Kiln.PropGeometry(chair, null, null, "") { Collider = body }] : [], why.Length == 0, string.Join("; ", why))
         {
             Scanned = 100, Undecided = unmeasured,
         };
     }
 
-    private PropOverlap At(double x) => bodies.Meeting(new(x, 0, 0), new(x + 4, 6, 6));
+    private PropOverlap At(double x, bool ground = true) => bodies.Meeting(new(x, 0, 0), new(x + 4, 6, 6), ground);
 
     private int SearchesOf(Action ask)
     {
@@ -42,40 +44,103 @@ public sealed class RememberedBodiesTests
         return searches - before;
     }
 
+    // Kiln's own check: every column of the ground that a box touches, its borders too.
+    private static Func<WorldAabb, bool> Without(params int[] columns) => area =>
+    {
+        for (int c = (int)Math.Floor(area.Min.X / RememberedBodies.Column); c <= (int)Math.Floor(area.Max.X / RememberedBodies.Column); c++)
+            if (columns.Contains(c)) return false;
+        return true;
+    };
+
     [Fact]
     public void Ground_that_is_still_loading_is_asked_about_again_soon()
     {
         // Lab, 12-22: complete about 6 s after the player arrived, with nothing else changed.
         loaded = _ => false;
-        Assert.Contains("not loaded", At(0).Reason);
+        Assert.Equal(1, SearchesOf(() => Assert.Contains("not loaded", At(0).Reason)));
         now += RememberedBodies.Loading - 1;
-        Assert.Equal(0, SearchesOf(() => Assert.False(At(0).Complete))); // aiming on doesn't ask each time
-        Assert.Equal(1, SearchesOf(() => Assert.False(At(1).Complete))); // the box alone
+        Assert.Equal(0, SearchesOf(() => { Assert.False(At(0).Complete); Assert.False(At(1).Complete); })); // aiming on doesn't ask each time
         loaded = _ => true;
-        now += RememberedBodies.Loading;
+        now++;
         Assert.InRange(RememberedBodies.Loading, 1_000, 3_000);
         Assert.Equal(1, SearchesOf(() => Assert.True(At(0).Complete)));
-        Assert.Equal(0, SearchesOf(() => Assert.True(At(2).Complete))); // with room round it again
+        Assert.Equal(0, SearchesOf(() => Assert.True(At(2).Complete)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(123.999)]
+    [InlineData(124)]   // ends on the border of the next column, so it touches it
+    [InlineData(126)]
+    [InlineData(-4)]
+    [InlineData(-4.001)]
+    public void One_search_tells_whether_the_boxs_own_ground_is_loaded(double x)
+    {
+        // Lab, 12-22: a Save looked twice in one tick, 0.4 s: with room round it, and the area alone. Every search reads all objects.
+        foreach (int column in new[] { -1, 0, 1 })
+        {
+            loaded = Without(column);
+            bodies.Reset();
+            bool own = loaded(new(new(x, 0, 0), new(x + 4, 6, 6)));
+            Assert.Equal(1, SearchesOf(() => Assert.Equal(own, At(x).Complete)));
+        }
     }
 
     [Fact]
-    public void The_edge_of_the_loaded_ground_makes_only_previews_there_ask_for_each_step()
+    public void A_preview_beside_ground_that_is_not_loaded_is_not_held_up_by_it()
     {
-        loaded = area => area.Min.X >= 0;
+        loaded = Without(-1);
         Assert.True(At(0).Complete);
-        Assert.Equal(1, SearchesOf(() => Assert.True(At(1).Complete)));
-        Assert.Equal(1, SearchesOf(() => At(100)));
-        Assert.Equal(0, SearchesOf(() => { At(101); At(102); }));
+        Assert.Contains(Ground, At(-1).Reason);
+        Assert.Equal(0, SearchesOf(() => Assert.True(At(1).Complete)));
+        bodies.Reset();
+        Assert.False(At(-1).Complete);
+        Assert.Equal(1, SearchesOf(() => Assert.True(At(1).Complete))); // the answer for both columns says nothing about this one
     }
 
     [Fact]
-    public void An_answer_names_the_ground_only_when_it_is_the_boxs_own()
+    public void What_an_area_holds_is_not_looked_up_again_for_ground_that_is_not_loaded()
     {
+        loaded = _ => false;
+        Assert.Single(At(0, ground: false).Matches);
+        now += 50_000;
+        Assert.Equal(0, SearchesOf(() => Assert.Single(At(1, ground: false).Matches)));
+        chair = PropsFixture.Chair(new(11), new(2, 2, 3)); // loaded meanwhile
+        Assert.Equal(1, SearchesOf(() => Assert.Equal(new(11), At(0, ground: false).Matches[0].Prop.Entity)));
+    }
+
+    [Fact]
+    public void An_undo_brings_back_what_was_known_before_the_change()
+    {
+        Assert.Single(At(0).Matches);
+        chair = Chair with { Position = new(3, 2, 3) };
+        Assert.Equal(1, SearchesOf(() => Assert.Equal(3, At(0).Matches[0].Prop.Position.X)));
+        chair = Chair;
+        Assert.Equal(0, SearchesOf(() => Assert.Equal(1, At(0).Matches[0].Prop.Position.X)));
+        now += 60_000; // nothing is kept for ever
+        Assert.Equal(1, SearchesOf(() => At(0)));
+    }
+
+    [Fact]
+    public void An_object_that_can_not_be_measured_is_first_taken_for_one_that_is_still_loading()
+    {
+        // Lab, 12-22: for a second a player who had just arrived read that nothing could be fitted there.
         unmeasured = 1;
-        loaded = area => area.Min.X >= 0;
-        Assert.Equal(Unmeasured, At(0).Reason);
-        now += 30_000; // that object is the same for every box: remembered as long as any answer
-        Assert.Equal(0, SearchesOf(() => At(0)));
+        Assert.Contains("not loaded", At(0).Reason);
+        now += RememberedBodies.Loading;
+        unmeasured = 0;
+        Assert.True(At(0).Complete);
+
+        unmeasured = 1;
+        chair = PropsFixture.Chair(new(11), new(2, 2, 3));
+        long began = now;
+        for (; now - began < RememberedBodies.Appearing; now += RememberedBodies.Loading) Assert.Contains("not loaded", At(0).Reason);
+        Assert.Equal(Unmeasured, At(0).Reason); // that one never can be
+        now += 30_000; // it is the same for every box: remembered as long as any answer
+        Assert.Equal(0, SearchesOf(() => Assert.Equal(Unmeasured, At(0).Reason)));
+        Assert.Equal(1, SearchesOf(() => Assert.Equal(Unmeasured, At(100).Reason)));
+        loaded = Without(-1);
         Assert.Contains(Ground, At(-1).Reason);
     }
 

@@ -269,7 +269,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     public IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max)
     {
         if (!kiln.BuildAvailable) return [];
-        try { return kiln.FindsModels ? kiln.Overlapping(min, max) : OverlapsCollider(min, max).Matches; }
+        try { return kiln.FindsModels ? kiln.Overlapping(min, max) : BodiesIn(min, max).Matches; }
         catch (Exception e) when (e is KilnUnavailableException or BuildException)
         {
             // A world transition can take away this optional warning after the capability check.

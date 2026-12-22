@@ -40,13 +40,17 @@ internal sealed partial class KilnPropWorld : ISitePropBoundsProvider
     }
 
     // One search for the note about what reaches into a copied area, the copy's own objects, and every step of a preview.
-    public PropOverlap OverlapsCollider(WorldPosition min, WorldPosition max)
+    public PropOverlap OverlapsCollider(WorldPosition min, WorldPosition max) => Meeting(min, max, ground: true);
+
+    public PropOverlap BodiesIn(WorldPosition min, WorldPosition max) => Meeting(min, max, ground: false);
+
+    private PropOverlap Meeting(WorldPosition min, WorldPosition max, bool ground)
     {
         if (!kiln.BuildAvailable || !kiln.FindsBodies)
             return new PropOverlap([], Complete: false, "Collider overlap check is unavailable.");
         try
         {
-            return bodies.Meeting(min, max);
+            return bodies.Meeting(min, max, ground);
         }
         catch (Exception e) when (e is KilnUnavailableException or BuildException)
         {

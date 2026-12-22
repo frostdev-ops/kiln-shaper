@@ -3,9 +3,10 @@ using Kiln;
 namespace KilnShaper.Props;
 
 /// <summary>The objects whose body meets a box, without asking Kiln each time. For every question Kiln reads the shapes of all
-/// loaded objects, on the tick, and the preview of a copy that is moved about asks again for each step. So one search takes in some
-/// room around the box, and later questions inside it are answered from that search, as long as the same objects still stand there
-/// (their positions are quick to read). Tick thread.</summary>
+/// loaded objects, on the tick and however small the box is (0.2 to 0.3 s on a server with 25,000 objects), and the preview of a copy
+/// that is moved about asks again for each step. So one search takes in some room around the box, and later questions inside it are
+/// answered from that search, as long as the same objects stand there (their positions are quick to read). A question costs one search
+/// at most. Tick thread.</summary>
 /// <param name="search">Kiln's search.</param>
 /// <param name="standing">The objects whose position is in a box.</param>
 /// <param name="get">An object as it is now, or null when it is gone.</param>
@@ -16,42 +17,59 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
     /// <summary>The room around a box a search takes in, in metres.</summary>
     internal const double Room = 8;
 
+    /// <summary>The game loads its ground in columns this wide, in metres. Kiln's answer is incomplete when one that the box touches isn't
+    /// loaded, so the room around a box never reaches into a column the box itself doesn't touch.</summary>
+    internal const double Column = 128;
+
     private const long Lasting = 60_000;
     /// <summary>Ground round a player who has just arrived is loaded within seconds, and then the same question has a full answer. Until
     /// then it is asked again this often: a preview that is moved about asks several times a second.</summary>
     internal const long Loading = 2_000;
+    /// <summary>An object that is just being loaded can't be measured either, for a moment. One that still can't after this long is one
+    /// Kiln never can.</summary>
+    internal const long Appearing = 10_000;
     private const int Most = 4;
 
-    private sealed record Search(WorldAabb Area, PropOverlap Found, IReadOnlyList<PlacedProp> Standing, PlacedProp[] FromOutside, long Until);
+    private sealed record Search(WorldAabb Area, PropOverlap Found, IReadOnlyList<PlacedProp> Standing, PlacedProp[] FromOutside, long At)
+    {
+        /// <summary>Some ground it was asked about wasn't loaded.</summary>
+        public bool Unloaded { get; } = ForItsGround(Found);
+
+        /// <summary>Something else stood there when it was last looked at. An undo can put that right.</summary>
+        public bool Changed { get; set; }
+    }
 
     // The newest last.
     private readonly List<Search> searches = [];
-    // Where room around the box made an answer incomplete (ground there isn't loaded): until then only the box itself is searched there.
-    private readonly List<(WorldAabb Area, long Until)> exact = [];
+    // Since when every answer had an object that can't be measured.
+    private long? unmeasured;
 
-    public PropOverlap Meeting(WorldPosition min, WorldPosition max)
+    /// <param name="min">The box's low corner.</param>
+    /// <param name="max">Its high corner.</param>
+    /// <param name="ground">Whether it matters that all the ground there is loaded: a place for a copy has to be known to be free. What an
+    /// area holds is a matter of the objects that are there now.</param>
+    public PropOverlap Meeting(WorldPosition min, WorldPosition max, bool ground = true)
     {
         var box = new WorldAabb(min, max);
         long at = now();
-        searches.RemoveAll(s => at >= s.Until);
-        for (int i = searches.Count - 1; i >= 0; i--)
+        searches.RemoveAll(s => at - s.At >= Lasting);
+        // Those that fitted the last time first: each look reads the objects that stand there.
+        foreach (var s in searches.AsEnumerable().Reverse().OrderBy(s => s.Changed).ToArray())
         {
-            var s = searches[i];
             if (!s.Area.Contains(min) || !s.Area.Contains(max)) continue;
-            if (Unchanged(s)) return In(s.Found, box);
-            searches.RemoveAt(i);
+            if (ground && s.Unloaded && (at - s.At >= Loading || Columns(s.Area) != Columns(box))) continue;
+            s.Changed = !Unchanged(s);
+            if (!s.Changed) return In(s.Found, box);
         }
-        exact.RemoveAll(e => at >= e.Until);
-        if (!exact.Exists(e => e.Area.Contains(min) && e.Area.Contains(max)))
-        {
-            var wide = new WorldAabb(new(min.X - Room, min.Y - Room, min.Z - Room), new(max.X + Room, max.Y + Room, max.Z + Room));
-            var around = search(wide.Min, wide.Max);
-            if (!around.Complete && around.Scanned == 0) return around; // Kiln couldn't look at all, nor will it for less
-            if (!ForItsGround(around)) return In(Keep(wide, around, at), box);
-            if (exact.Count == Most) exact.RemoveAt(0);
-            exact.Add((wide, at + Loading));
-        }
-        return Keep(box, search(min, max), at);
+        var area = WithRoom(box);
+        var found = search(area.Min, area.Max);
+        if (!found.Complete && found.Scanned == 0) return found; // Kiln couldn't look at all
+        unmeasured = found.Undecided > 0 ? unmeasured ?? at : null;
+        if (at - unmeasured < Appearing && !ForItsGround(found)) found = found with { Reason = found.Reason + "; it may be not loaded yet" };
+        searches.RemoveAll(s => s.Area == area && !s.Changed); // its answer is too old now
+        if (searches.Count == Most) searches.RemoveAt(0);
+        searches.Add(new(area, found, standing(area.Min, area.Max), [.. found.Matches.Select(m => m.Prop).Where(p => !area.Contains(p.Position))], at));
+        return In(found, box);
     }
 
     // Whether an answer is incomplete for the ground it was asked about. An object Kiln can't measure makes every answer incomplete,
@@ -63,17 +81,20 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
     public void Reset()
     {
         searches.Clear();
-        exact.Clear();
+        unmeasured = null;
     }
 
-    private PropOverlap Keep(WorldAabb area, PropOverlap found, long at)
+    private static (double X0, double Z0, double X1, double Z1) Columns(WorldAabb box) =>
+        (Math.Floor(box.Min.X / Column), Math.Floor(box.Min.Z / Column), Math.Floor(box.Max.X / Column), Math.Floor(box.Max.Z / Column));
+
+    private static WorldAabb WithRoom(WorldAabb box)
     {
-        if (!found.Complete && found.Scanned == 0) return found;
-        var here = standing(area.Min, area.Max);
-        if (searches.Count == Most) searches.RemoveAt(0);
-        searches.Add(new(area, found, here, found.Matches.Select(m => m.Prop).Where(p => !area.Contains(p.Position)).ToArray(),
-            at + (ForItsGround(found) ? Loading : Lasting)));
-        return found;
+        const double Hair = 0.001; // a box that ends on a column's border touches the next one
+        var (x0, z0, x1, z1) = Columns(box);
+        double Low(double at, double border) => Math.Max(at - Room, border);
+        double High(double at, double column) => Math.Max(at, Math.Min(at + Room, (column + 1) * Column - Hair));
+        return new(new(Low(box.Min.X, x0 * Column), box.Min.Y < 0 ? box.Min.Y - Room : Low(box.Min.Y, 0), Low(box.Min.Z, z0 * Column)),
+            new(High(box.Max.X, x1), box.Max.Y + Room, High(box.Max.Z, z1)));
     }
 
     private bool Unchanged(Search s) => s.FromOutside.All(p => get(p.Entity) == p) && standing(s.Area.Min, s.Area.Max).SequenceEqual(s.Standing);

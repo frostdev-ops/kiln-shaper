@@ -77,11 +77,12 @@ public sealed class PropWorldKilnTests
     {
         kiln.IsLoaded = area => area.Min.X >= 0;
         Assert.True(world.OverlapsCollider(new(0, 0, 0), new(4, 6, 6)).Complete);
-        Assert.Equal(2, kiln.Searches);
         Assert.True(world.OverlapsCollider(new(0, 0, 0), new(4, 6, 6)).Complete);
-        Assert.Equal(2, kiln.Searches);
+        Assert.Equal(1, kiln.Searches);
         Assert.False(world.OverlapsCollider(new(-1, 0, 0), new(4, 6, 6)).Complete);
-        Assert.Equal(3, kiln.Searches); // the box alone
+        Assert.Equal(2, kiln.Searches);
+        Assert.Equal([Chair], world.BodiesIn(new(-1, 0, 0), new(4, 6, 6)).Matches.Select(m => m.Prop.Entity)); // a copy takes what is there
+        Assert.Equal(2, kiln.Searches);
     }
 
     [Fact]

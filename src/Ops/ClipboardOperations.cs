@@ -270,7 +270,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     private Dictionary<ulong, WorldAabb>? MeasureColliders(OperationContext ctx, ISitePropBoundsProvider provider, CellBox area, PlacedProp[] objects)
     {
         var found = new Dictionary<ulong, WorldAabb>(objects.Length);
-        foreach (var hit in provider.OverlapsCollider(ctx.World.CornerOf(area.Min), ctx.World.CornerOf(area.End)).Matches)
+        foreach (var hit in provider.BodiesIn(ctx.World.CornerOf(area.Min), ctx.World.CornerOf(area.End)).Matches)
             if (hit.Collider is { } body) found[hit.Prop.Entity.Value] = body;
         var measured = new Dictionary<ulong, WorldAabb>(objects.Length);
         foreach (var o in objects)
