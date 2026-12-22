@@ -24,6 +24,7 @@ public sealed partial class ShaperPanel
             Palette.Escape();
             if (job is null && armedTool is null) { OpenJob("area"); return; }
             OpenPanel();
+            if (job?.Id == "history") RefreshHistoryQuietly(); // a Shaper Brush or a typed command may have changed something since
         }
     }
 
