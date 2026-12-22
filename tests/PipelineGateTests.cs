@@ -177,7 +177,7 @@ public sealed class PipelineGateTests
     [Fact]
     public async Task A_refusal_after_a_long_preparation_costs_a_turn()
     {
-        var op = new SlowStart("slowstart", Fill);
+        var op = new SlowStart("slowstart", Fill) { Sized = true };
         registry.Register(op);
         settings.Builder.MaxSelectionCells = 10;
         Select(Ada, new CellBox(0, 0, 0, 4, 4, 4));
@@ -187,7 +187,9 @@ public sealed class PipelineGateTests
             op.Warming[^1].SetResult();
             Assert.Equal(RefusalCode.TooLarge, (await refused).Code);
         }
-        Assert.Equal(RefusalCode.RateLimited, (await Send(Ada, "slowstart")).Code);
+        var eleventh = Send(Ada, "slowstart");
+        Assert.True(eleventh.IsCompleted); // refused at once, before it prepares anything
+        Assert.Equal(RefusalCode.RateLimited, (await eleventh).Code);
         Assert.Equal(10, op.Warming.Count);
     }
 
@@ -208,12 +210,19 @@ public sealed class PipelineGateTests
     {
         public List<TaskCompletionSource> Warming { get; } = [];
         public int Runs { get; private set; }
+        /// <summary>Tells the pipeline its area, so a size limit counts for it.</summary>
+        public bool Sized { get; init; }
         public override string Id => id;
         public override string DisplayName => "Slow start";
         public override ShaperTabs Tab => ShaperTabs.Shape;
         public override OperationTraits Traits => traits;
         public override bool SupportsPreview => true;
         public override string Usage => Id;
+        public override OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
+        {
+            refusal = null;
+            return Sized && context.Selection is { } s ? OperationFootprint.Of(s) : base.Footprint(context, out refusal);
+        }
         public Task? WarmUp(OperationContext context) { Warming.Add(new()); return Warming[^1].Task; }
         public override Task<OperationOutcome> RunAsync(OperationContext context) { Runs++; return Task.FromResult(OperationOutcome.Done("ran")); }
     }
@@ -245,7 +254,9 @@ public sealed class PipelineGateTests
         var op = Add("bigcopy", Copy, _ => gate.Task);
         Select(Ada, new CellBox(0, 0, 0, 2, 2, 2));
         var first = Send(Ada, "bigcopy");
-        var second = await Send(Ada, "bigcopy");
+        var waiting = Send(Ada, "bigcopy");
+        Assert.True(waiting.IsCompleted); // one that ran would wait for the gate for ever
+        var second = await waiting;
         Assert.Equal((RefusalCode.Busy, "Your last change is still running. Wait for it, or type /sh cancel."), (second.Code, second.Text));
         Assert.Equal(1, op.Runs);
         // Another player's, an edit and a list are not held up.
