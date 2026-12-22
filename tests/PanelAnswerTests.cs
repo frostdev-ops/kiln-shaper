@@ -167,6 +167,26 @@ public sealed class PanelAnswerTests
         Assert.Empty(said);
     }
 
+    [Fact] public void Swap_material_asks_for_the_material_to_change_before_it_dabs()
+    {
+        var (session, panel, said) = Rig();
+        using var p = panel;
+        p.OpenJob("ground");
+        Assert.True(p.Choose("ground", "ground.replace"));
+        var line = p.EnterLine();
+        Assert.False(line.Ready);
+        Assert.Equal(ShaperLocale.Get("panel.enter.pick_from"), line.Reason);
+        p.ArmedTool!.Primary(Click());
+        p.ArmedTool!.Primary(Click(repeat: true));
+        p.Tick();
+        Assert.DoesNotContain(session.Sent, s => s.Op == "brush");   // the server would only refuse each dab
+        Assert.Equal([ShaperLocale.Get("panel.enter.pick_from")], said);
+        p.SetFromMaterial(12);
+        Assert.True(p.EnterLine().Ready);
+        p.ArmedTool!.Primary(Click());
+        Assert.Equal("12", session.Sent.Single(s => s.Op == "brush").Args.GetString("from"));
+    }
+
     // ---- History ----
 
     [Fact] public void Undo_picked_on_the_ring_reads_the_list_its_card_shows()

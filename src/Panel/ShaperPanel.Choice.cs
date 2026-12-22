@@ -409,6 +409,7 @@ public sealed partial class ShaperPanel
             return new(ShaperLocale.Get("panel.enter.corners"), "", true);
         switch (KindOf(v))
         {
+            case JobKind.Brush when v.Value == "replace" && fromMaterial is null: return new("", ShaperLocale.Get("panel.enter.pick_from"), false);
             case JobKind.Brush: return new(ShaperLocale.Get("panel.enter.brush"), "", true);
             case JobKind.Aimed:
                 if (v.Op == "paste" && (siteFit || SitePreview is not null))

@@ -53,6 +53,13 @@ internal sealed class BrushDabGate(IShaperSession inner, Func<long> clock, Actio
                 if (onItsWay != 0) { end = args; return 0; }
                 return inner.Send(op, args, flags, selection, seed);
             }
+            // Swap material before its "Change" material is picked: the server would turn every dab down, naming a typed
+            // command's argument. Say what the card says instead, and send nothing.
+            if (op == "brush" && args?.Get(ShaperToolIds.Kind) == "replace" && string.IsNullOrEmpty(args.Get(ShaperToolIds.From)))
+            {
+                refused?.Invoke(new(0, op, RefusalCode.BadArguments, ShaperLocale.Get("panel.enter.pick_from")));
+                return 0;
+            }
             if (Waiting) return 0;
             if (onItsWay != 0) Stop(); // a timed-out dab: send its queued end before starting another stroke
             uint id = inner.Send(op, args, flags, selection, seed);
