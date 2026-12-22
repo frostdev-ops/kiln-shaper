@@ -300,17 +300,16 @@ public static class PlanEdgePan
 {
     /// <summary>Computes normalized pan axes (Forward in [-1, 1], Right in [-1, 1]) from cursor position, rendered
     /// viewport rectangle, UI scale (used ONLY to scale the activation strip width, never to rescale pointer/viewport),
-    /// focus state, and active UI exclusion rectangles.</summary>
+    /// and active UI exclusion rectangles.</summary>
     public static (double Forward, double Right) Sample(
         bool enabled,
-        bool focused,
         Vector2? pointer,
         PlanViewport viewport,
         float uiScale,
         int marginPixelsAtScaleOne,
         IReadOnlyList<PlanRect>? blockedRects = null)
     {
-        if (!enabled || !focused || pointer is not { } p || !viewport.IsValid)
+        if (!enabled || pointer is not { } p || !viewport.IsValid)
             return (0, 0);
 
         var rect = viewport.Rect;

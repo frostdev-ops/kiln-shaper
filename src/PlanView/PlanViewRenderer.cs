@@ -230,6 +230,7 @@ public static class PlanViewRenderer
         PlanViewport viewport,
         ShaperGrid grid,
         PlanTargetSnapshot target,
+        Vector2? pointer,
         double airDistance,
         float u)
     {
@@ -278,7 +279,8 @@ public static class PlanViewRenderer
             }
         }
 
-        if (target.CursorPixel is not { } px || !viewport.Rect.Contains(px)) return;
+        // The ring is the pointer: it never waits for the server.
+        if (pointer is not { } px || !viewport.Rect.Contains(px)) return;
 
         // Cursor reticle ring + distinct badge/reason pill near the cursor.
         Color ringColor = target.IsBlocked

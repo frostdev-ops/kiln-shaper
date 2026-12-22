@@ -111,25 +111,24 @@ public readonly record struct PlanEnvironmentSnapshot(
     bool PopupOpen,
     bool KilnMenuOpen,
     bool OpenKilnScreens,
-    bool WindowFocused,
     bool TextInputActive,
     bool ShaperPanelOpen,
     IReadOnlyList<PlanRect>? ExtraBlockedRects = null)
 {
-    /// <summary>True when a menu, chat, popup, Kiln menu/screen, text input or focus loss requires Plan View to suspend.</summary>
+    /// <summary>True when a menu, chat, popup, Kiln menu/screen or text input requires Plan View to suspend.</summary>
     public bool ShouldSuspend =>
         Screen != ScreenKind.InGame ||
         PopupOpen ||
         KilnMenuOpen ||
         OpenKilnScreens ||
-        !WindowFocused ||
         TextInputActive;
 
     /// <summary>True when the world or player state requires Plan View to tear down completely.</summary>
     public bool ShouldTeardown => !InGame || ClientWorldSession == 0 || !PlayerAlive;
 }
 
-/// <summary>Reads environment state (screen, focus, world sessions, player position/alive). Replaced by a fake in tests.</summary>
+/// <summary>Reads environment state (screen, world sessions, player position/alive), once a client tick. Replaced by a fake in
+/// tests.</summary>
 public interface IPlanEnvironment
 {
     PlanEnvironmentSnapshot Read();
@@ -137,17 +136,8 @@ public interface IPlanEnvironment
 
 /// <summary>Production <see cref="IPlanEnvironment"/> reading Kiln's client, UI and player services.</summary>
 [ClientOnly]
-internal sealed class KilnPlanEnvironment : IPlanEnvironment
+internal sealed class KilnPlanEnvironment(Func<bool> readPanelOpen) : IPlanEnvironment
 {
-    private readonly Func<bool> readFocus;
-    private readonly Func<bool> readPanelOpen;
-
-    public KilnPlanEnvironment(Func<bool> readFocus, Func<bool> readPanelOpen)
-    {
-        this.readFocus = readFocus;
-        this.readPanelOpen = readPanelOpen;
-    }
-
     public PlanEnvironmentSnapshot Read()
     {
         bool inGame = Kiln.Client.InGame;
@@ -181,7 +171,6 @@ internal sealed class KilnPlanEnvironment : IPlanEnvironment
             PopupOpen: screen.PopupOpen,
             KilnMenuOpen: kilnMenu,
             OpenKilnScreens: openScreens,
-            WindowFocused: readFocus(),
             TextInputActive: textActive,
             ShaperPanelOpen: readPanelOpen());
     }

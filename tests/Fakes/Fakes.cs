@@ -435,8 +435,14 @@ public sealed class FakeGuard : IWorldGuard
         return ProtectedIn(box);
     }
 
-    public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) =>
-        Bases.Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
+    /// <summary>How often the bases around an area were looked up.</summary>
+    public int BaseCalls { get; set; }
+
+    public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box)
+    {
+        BaseCalls++;
+        return Bases.Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
+    }
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box)
     {

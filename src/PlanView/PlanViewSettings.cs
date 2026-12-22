@@ -9,6 +9,9 @@ public sealed class PlanViewSettings
     /// <summary>Config suffix registered with <see cref="Config.Register{T}(ConfigKind, string?)"/>.</summary>
     public const string ConfigName = "plan-view";
 
+    /// <summary>The settings file's key for <see cref="EdgePanEnabled"/> (the bar's button writes it).</summary>
+    internal const string EdgePanKey = "edgePanEnabled";
+
     /// <summary>Pan the overhead camera when the pointer approaches an unobstructed viewport edge. Off by default.</summary>
     [Comment("Pan the overhead camera when the cursor nears an unobstructed edge of the game picture. Off by default.")]
     public bool EdgePanEnabled { get; set; }

@@ -42,6 +42,9 @@ public static class PlanPickKeys
     /// single-precision narrowing at multi-kilometre world coordinates never rounds a segment over 256 m.</summary>
     public const double MaxSegmentMetres = 250.0;
 
+    /// <summary>A near plane further away than this is no camera's.</summary>
+    internal const double MaxNearMetres = 1000.0;
+
     /// <summary>Maximum total travel distance queried per overhead pick (3 segments of 250 m max).</summary>
     public const double MaxTotalTravelMetres = 750.0;
 
@@ -157,7 +160,7 @@ public sealed class PlanPickOperation : ShaperOperation
         if (!PlanPickKeys.TryParseRay(ctx.Args.Get(PlanPickKeys.Ray), out var origin, out var direction))
             return No(RefusalCode.BadArguments, PlanViewText.OpPickBadRayIn(ctx.Language));
 
-        double near = ctx.Args.TryGetDouble(PlanPickKeys.Near, out double parsedNear) && double.IsFinite(parsedNear) && parsedNear >= 0
+        double near = ctx.Args.TryGetDouble(PlanPickKeys.Near, out double parsedNear) && parsedNear is >= 0 and <= PlanPickKeys.MaxNearMetres
             ? parsedNear : 0.05;
         double far = ctx.Args.TryGetDouble(PlanPickKeys.Far, out double parsedFar) && double.IsFinite(parsedFar) && parsedFar > near
             ? parsedFar : near + PlanPickKeys.MaxTotalTravelMetres;
@@ -218,7 +221,7 @@ public sealed class PlanPickOperation : ShaperOperation
         }
 
         // Every queried segment was loaded and clear -> explicit Air target.
-        double airT = Math.Clamp(near + airDist, near + 0.05, maxEnd);
+        double airT = Math.Min(near + airDist, maxEnd);
         var airPoint = At(origin, direction, airT);
         var airCell = ctx.World.CellOf(airPoint);
         var (airBlock, airReason) = CheckAdvisoryAccess(ctx, airCell, airCell);
@@ -244,9 +247,9 @@ public sealed class PlanPickOperation : ShaperOperation
             }
 
             var box = new CellBox(targetCell.X, targetCell.Y, targetCell.Z, 1, 1, 1);
-            var touched = services.Guard.BasesTouching(player, box, ctx.Language);
             if (!ctx.Grant.Admin)
             {
+                var touched = services.Guard.BasesTouching(player, box, ctx.Language);
                 foreach (var t in touched)
                 {
                     if (!ctx.Grant.Bases)
