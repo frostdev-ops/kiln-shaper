@@ -363,7 +363,7 @@ public sealed partial class ShaperPanel
     private void ReadSideBlueprints(long now)
     {
         sideBlueprintsAt = now;
-        if (!sideBlueprintsAsked)
+        if (!sideBlueprintsAsked && session.Connected) // (without a server the question would be lost, and not asked again)
         {
             // the tab was chosen in an earlier world: this one's server copies are not known yet
             sideBlueprintsAsked = true;
