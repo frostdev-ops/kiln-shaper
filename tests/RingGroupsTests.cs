@@ -236,12 +236,12 @@ public sealed class RingGroupsTests : IDisposable
         panel.PalettePointer(rooms.X, rooms.Y);
         panel.Palette.Click(panel.Palette.Hover);
         Assert.Equal(1, panel.Palette.BandGroup(Shapes));
-        Assert.Equal("Esc · Back to groups", panel.EscapeLabel());
+        Assert.Equal("Back to groups · Esc", panel.EscapeLabel());
         panel.Back();
         Assert.Equal(-1, panel.Palette.BandGroup(Shapes));
         Assert.True(panel.PickerOpen);
         Assert.Equal("Back to the groups", toasts[^1]);
-        Assert.Equal("Esc · Close tools", panel.EscapeLabel());
+        Assert.Equal("Close tools · Esc", panel.EscapeLabel());
         panel.Back();
         Assert.False(panel.PickerOpen);
         Assert.Equal(PanelBack.CloseGroup, PanelEscape.Step(false, true, false, true, true, group: true));

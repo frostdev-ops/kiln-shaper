@@ -294,7 +294,7 @@ public sealed class SidePanelTests : IDisposable
     }
 
     [Fact]
-    public void A_brush_picked_while_Water_is_chosen_says_that_only_Fill_takes_it_and_keeps_the_pointer()
+    public void A_brush_picked_while_Water_is_chosen_comes_to_hand_with_the_last_material()
     {
         var said = new List<string>();
         using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1, SideMenuOpen = () => false, MenuOpen = () => false, Say = said.Add };
@@ -303,13 +303,10 @@ public sealed class SidePanelTests : IDisposable
         panel.PickWater();
         panel.ToggleSideFocus();
         Assert.True(panel.SideFocus);
-        Assert.False(panel.SidePick(false, 4)); // Paint: nothing is in the player's hand
-        Assert.Null(panel.ArmedTool);
-        Assert.Equal([ShaperPanel.WaterOnlyFill], said);
-        Assert.True(panel.SideFocus);
-        panel.SidePickMaterial(9);              // the way out is on the panel
+        Assert.True(panel.SidePick(false, 4)); // Paint
         Assert.NotNull(panel.ArmedTool);
-        Assert.True(panel.SidePick(false, 0));
+        Assert.False(panel.WaterChosen);
+        Assert.Empty(said);
         Assert.False(panel.SideFocus);
     }
 

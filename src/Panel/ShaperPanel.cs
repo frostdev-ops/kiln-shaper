@@ -392,6 +392,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false;
         message = ShaperLocale.Get("panel.messages.start"); messageFor = null; // nothing this server said is told on the next
         curveSliders.Forget();
+        copySize = null; CopiedAt = null; copyUnknown = false; firstCorner = null; cornerArea = null; heightEdit = null; resizedAt = null;
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
         propBounds.Clear();
         History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();

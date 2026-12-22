@@ -89,18 +89,19 @@ public sealed class PanelWaterTests
         Assert.Equal("water", session.Sent[^1].Args.Get("material"));
     }
 
-    [Fact] public void Water_works_with_Fill_only_and_a_material_puts_it_back()
+    [Fact] public void Water_ends_when_a_tool_is_taken_that_cannot_use_it_and_the_last_material_is_back()
     {
         var session = new PanelSessionTests.Session(); using var p = Panel(session, out var later);
-        p.Choose("fill", "fill.set"); p.PickWater();
-        p.Choose("fill", "fill.walls"); later(); p.Tick();
-        Assert.Equal(new PanelEnterLine("", ShaperPanel.WaterOnlyFill, false), p.EnterLine());
-        Assert.DoesNotContain(session.Sent, s => s.Op == "walls");
-        Assert.True(p.Choose("shapes", "shapes.sphere"));
-        Assert.Null(p.ArmedTool);                                  // never a ball of the old material
-        Assert.Equal(ShaperPanel.WaterOnlyFill, p.Message);
         p.SetMaterial(9);
+        p.Choose("fill", "fill.set"); p.PickWater();
+        p.Choose("fill", "fill.replace");
+        Assert.True(p.WaterChosen);                                // Replace takes water too
+        p.Choose("fill", "fill.walls"); later(); p.Tick();
         Assert.False(p.WaterChosen);
+        Assert.Equal("9", session.Sent.Last(s => s.Op == "walls").Args.Get("material")); // the row shows it, and the walls are made of it
+        p.Choose("fill", "fill.set"); p.PickWater();
+        p.Choose("fill", "fill.drain");                            // Drain uses no material: water stays
+        Assert.True(p.WaterChosen);
         Assert.True(p.Choose("shapes", "shapes.sphere"));
         Assert.NotNull(p.ArmedTool);
         var sphere = ShaperJobs.Ring[1].Variants.First(v => v.Op == "sphere");
