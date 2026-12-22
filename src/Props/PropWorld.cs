@@ -235,19 +235,23 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     }
 
     private bool loaded;
+    private int made; // how often the list was made, or begun
 
-    /// <summary>Makes the list of the game's objects before anybody needs it: the first time takes about a quarter of a second, in
-    /// one tick. Costs nothing while the list is there and the items are the same.</summary>
-    internal void Prepare()
+    /// <summary>Makes the list of the game's objects before anybody needs it: that takes about a quarter of a second, in one tick.
+    /// Costs nothing while the list is there and the items are the same.</summary>
+    /// <returns>Whether it took that time now. A list made before the game has loaded its objects isn't kept.</returns>
+    internal bool Prepare()
     {
-        if (!kiln.TemplatesAvailable || !kiln.BuildAvailable || kiln.Items.Count == 0) return;
+        int before = made;
         try
         {
+            if (!kiln.TemplatesAvailable || !kiln.BuildAvailable || kiln.Items.Count == 0) return false;
             var list = Catalogue;
             _ = list.Categories;
             _ = list.ResolveObject(Guid.Empty); // sorts them by id
         }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { /* still loading: the next time */ }
+        catch (Exception e) when (e is not OutOfMemoryException) { /* whoever needs it is told */ }
+        return made != before;
     }
 
     /// <summary>The server stops: the next one makes its own list of objects.</summary>
@@ -260,6 +264,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
 
     private PropCatalogue Make(IReadOnlyList<ItemInfo> items)
     {
+        made++;
         var templates = kiln.Templates;
         if (templates.Count == 0) throw new InvalidOperationException("Props are still loading. Try again shortly.");
         loaded = templates.Any(t => t.LoadedByGame);

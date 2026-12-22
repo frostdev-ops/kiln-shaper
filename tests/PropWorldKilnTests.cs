@@ -347,20 +347,33 @@ public sealed class PropWorldKilnTests
     {
         var items = kiln.Items;
         kiln.Items = [];
-        world.Prepare();
+        Assert.False(world.Prepare());
         Assert.Equal(0, kiln.TemplateReads); // the game hasn't loaded its items yet
         kiln.Items = items;
         kiln.Loaded = false;
-        world.Prepare();
-        world.Prepare();
+        Assert.True(world.Prepare());
+        Assert.True(world.Prepare());
         Assert.Equal(2, kiln.TemplateReads); // nor all of its objects
         kiln.Loaded = true;
-        for (int i = 0; i < 3; i++) world.Prepare();
+        Assert.True(world.Prepare());
+        for (int i = 0; i < 3; i++) Assert.False(world.Prepare());
         Assert.NotNull(world.Catalogue.ResolveObject(PropsCatalogueTests.ChairId));
         Assert.Equal(3, kiln.TemplateReads);
         world.Reset();
-        world.Prepare();
+        Assert.True(world.Prepare());
         Assert.Equal(4, kiln.TemplateReads);
+    }
+
+    [Fact]
+    public void A_list_that_can_not_be_made_does_not_fault_the_tick()
+    {
+        // Kiln stops calling a mod whose tick handler throws again and again.
+        kiln.TemplatesFail = new BuildException("the voxel world is not running yet");
+        Assert.True(world.Prepare());
+        Assert.Throws<BuildException>(() => world.Catalogue);
+        kiln.TemplatesFail = null;
+        Assert.True(world.Prepare());
+        Assert.False(world.Prepare());
     }
 
     private sealed class FakeKiln : IPropKiln
@@ -373,6 +386,7 @@ public sealed class PropWorldKilnTests
         public InventoryContents? Inventory;
         public bool LootPolicy, AltarClass, Held, Rolls;
         public int TemplateReads;
+        public Exception? TemplatesFail;
         public bool Loaded = true;
         public bool BuildAvailable => true;
         public PlacedProp? Prop(EntityId entity) => Live.GetValueOrDefault(entity);
@@ -430,7 +444,7 @@ public sealed class PropWorldKilnTests
         public bool TemplatesAvailable => true;
         public IReadOnlyList<TemplateInfo> Templates
         {
-            get { TemplateReads++; return [new TemplateInfo(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, Loaded)]; }
+            get { TemplateReads++; if (TemplatesFail is { } e) throw e; return [new TemplateInfo(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, Loaded)]; }
         }
         public IReadOnlyList<ItemInfo> Items { get; set; } = [new ItemInfo(new(5), "Chair", "Chair", 1, default, default, false, 0, 0, 0, 0, Guid.Empty)];
         public Guid? TemplateOf(uint item) => PropsCatalogueTests.ChairId;
