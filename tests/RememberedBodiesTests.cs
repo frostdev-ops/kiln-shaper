@@ -16,6 +16,7 @@ public sealed class RememberedBodiesTests
     private PlacedProp chair = Chair;
     private Kiln.PropGeometry? rock; // reaches far
     private int unmeasured, searches;
+    private string open = "";
     private bool ready = true;
     private long now = 1_000;
 
@@ -27,7 +28,7 @@ public sealed class RememberedBodiesTests
         searches++;
         if (!ready) return new([], false, "not every candidate could be decided");
         var box = new WorldAabb(min, max);
-        string[] why = [.. unmeasured > 0 ? [Unmeasured] : Array.Empty<string>(), .. loaded(box) ? [] : new[] { Ground }];
+        string[] why = [.. open.Length > 0 ? [open] : Array.Empty<string>(), .. unmeasured > 0 ? [Unmeasured] : Array.Empty<string>(), .. loaded(box) ? [] : new[] { Ground }];
         var at = chair.Position;
         var body = new WorldAabb(new(at.X - .5, at.Y, at.Z - .5), new(at.X + .5, at.Y + 1, at.Z + .5));
         Kiln.PropGeometry[] all = [new(chair, null, null, "") { Collider = body }, .. rock is null ? [] : new[] { rock }];
@@ -197,6 +198,25 @@ public sealed class RememberedBodiesTests
 
         loaded = _ => true;
         now += 600_000; // nobody asked: that can be another one, for a player who has just arrived
+        Assert.Contains("not loaded", At(0).Reason);
+    }
+
+    [Theory]
+    [InlineData("a prop's parts could not be followed")]
+    [InlineData("cell residency could not be checked")]
+    [InlineData("not every candidate could be decided")]
+    public void Whatever_Kiln_can_not_tell_yet_is_first_taken_for_something_that_is_still_loading(string why)
+    {
+        // Lab, 12-22: the second teleport to a place told to turn off "Fit it to the ground" 2.6 s after the player got there.
+        open = why;
+        long began = now;
+        for (; now - began < RememberedBodies.Appearing; now += RememberedBodies.Loading) Assert.Contains("not loaded", At(0).Reason);
+        Assert.Equal(why, At(0).Reason);
+        now += RememberedBodies.Loading;
+        open = "";
+        Assert.True(At(0).Complete);
+        now += 60_000;
+        open = why;
         Assert.Contains("not loaded", At(0).Reason);
     }
 

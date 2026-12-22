@@ -28,10 +28,12 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
     /// <summary>Ground round a player who has just arrived is loaded within seconds, and then the same question has a full answer. Until
     /// then it is asked again this often: a preview that is moved about asks several times a second.</summary>
     internal const long Loading = 2_000;
-    /// <summary>An object that is just being loaded can't be measured either, for a moment. One that still can't after this long is one
-    /// Kiln never can.</summary>
+    /// <summary>An object that is just being loaded can't be measured either, or its parts can't be followed, for a moment. What Kiln
+    /// still can't tell after this long it never can.</summary>
     internal const long Appearing = 10_000;
     private const int Most = 4;
+    // Kiln's words, which the preview goes by.
+    private const string NotLoaded = "not loaded";
 
     /// <param name="Area">What was searched.</param>
     /// <param name="Watched">Where an object that comes, goes or moves makes the answer too old: the room on every side of the box,
@@ -51,8 +53,8 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
 
     // The newest last.
     private readonly List<Search> searches = [];
-    // Since when every answer had an object that can't be measured, and the last one that did.
-    private (long Since, long Last)? unmeasured;
+    // Since when every answer left more open than ground that isn't loaded, and the last one that did.
+    private (long Since, long Last)? unsure;
 
     /// <param name="min">The box's low corner.</param>
     /// <param name="max">Its high corner.</param>
@@ -76,8 +78,10 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
         var found = search(area.Min, area.Max);
         if (!found.Complete && found.Scanned == 0) return found; // Kiln couldn't look at all
         // After a while without a question it may be another object, one that is being loaded now.
-        unmeasured = found.Undecided == 0 ? null : unmeasured is { } known && at - known.Last < 2 * Lasting ? known with { Last = at } : (at, at);
-        if (at - unmeasured?.Since < Appearing && !ForItsGround(found)) found = found with { Reason = found.Reason + "; it may be not loaded yet" };
+        bool named = found.Reason.Contains(NotLoaded, StringComparison.Ordinal);
+        unsure = found.Complete || named && found.Undecided == 0 ? null
+            : unsure is { } known && at - known.Last < 2 * Lasting ? known with { Last = at } : (at, at);
+        if (!named && at - unsure?.Since < Appearing) found = found with { Reason = found.Reason + "; it may be " + NotLoaded + " yet" };
         // Answers that are too old now, or don't know an object that reaches in from far off: it came since.
         searches.RemoveAll(s => s.Area == area && !s.Changed || found.Matches.Any(m => m.Collider is { } body && body.Intersects(s.Area) &&
             !s.Watched.Contains(m.Prop.Position) && !s.FromOutside.Contains(m.Prop)));
@@ -91,13 +95,13 @@ internal sealed class RememberedBodies(Func<WorldPosition, WorldPosition, PropOv
     // Whether an answer is incomplete for the ground it was asked about. An object Kiln can't measure makes every answer incomplete,
     // wherever it stands, and Kiln counts those. Its reason can name both.
     private static bool ForItsGround(PropOverlap found) => !found.Complete && (found.Undecided == 0 ||
-        found.Reason.Contains("not loaded", StringComparison.Ordinal) || found.Reason.Contains("residency", StringComparison.Ordinal));
+        found.Reason.Contains(NotLoaded, StringComparison.Ordinal) || found.Reason.Contains("residency", StringComparison.Ordinal));
 
     /// <summary>The server stops: the next one in this process has other objects.</summary>
     public void Reset()
     {
         searches.Clear();
-        unmeasured = null;
+        unsure = null;
     }
 
     private static (double X0, double Z0, double X1, double Z1) Columns(WorldAabb box) =>
