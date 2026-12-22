@@ -508,7 +508,7 @@ public sealed partial class ShaperPanel
             if (v.Op is "raise" or "lower") Number(ui, ShaperLocale.Get("panel.ground.move_cells"), ref amount, 1, 256);
             if (!FragmentRepair(v))
             {
-                if (v.Op is "smooth" or "flatten") Number(ui, ShaperLocale.Get("panel.ground.strength"), ref strength, 1, 100);
+                if (v.Op is "smooth" or "flatten") { strength = StrengthFor(v); Number(ui, ShaperLocale.Get("panel.ground.strength"), ref strength, 1, 100); }
                 DrawMaterialSlot(ui, k, v);
             }
             DrawMoreOptions(ui);

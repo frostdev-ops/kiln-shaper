@@ -341,4 +341,16 @@ public sealed class PanelAnswerTests
         Assert.False(p.CardsAtDpi);
     }
 
+    [Fact] public void A_brush_turned_down_to_nothing_leaves_Smooth_area_and_Level_area_a_strength_the_server_takes()
+    {
+        var (_, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("ground");
+        p.SideNumber("strength", 0);
+        var ground = ShaperJobs.ById("ground")!;
+        foreach (var v in ground.Group("area").Where(v => v.Op is "smooth" or "flatten"))
+            Assert.Equal("0.01", p.DraftFor(v).Parameters!["strength"]);
+        Assert.Equal("0", p.DraftFor(ground.Variants.First(v => v.Op == "brush")).Parameters!["strength"]);
+    }
+
 }

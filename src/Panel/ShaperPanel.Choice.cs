@@ -467,6 +467,10 @@ public sealed partial class ShaperPanel
     private PanelDraft BuildDraft(string op) => MakeDraft(ShaperJobs.Ring.SelectMany(j => j.Variants).FirstOrDefault(v => v.Op == op)
         ?? new JobVariant(op, "", op, JobKind.Area, "more") { Text = PlainOperation(op) });
 
+    /// <summary>The strength <paramref name="v"/> is sent with: a brush may be turned down to 0 %, but Smooth area and Level area
+    /// (whose slider starts at 1 %) are refused at 0, so a brush's 0 counts as 1 % there.</summary>
+    private int StrengthFor(JobVariant v) => v.Op is "smooth" or "flatten" ? Math.Max(1, strength) : strength;
+
     private PanelDraft MakeDraft(JobVariant v)
     {
         static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
@@ -484,7 +488,7 @@ public sealed partial class ShaperPanel
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),
             [ShaperToolIds.Radius] = N(radius), [ShaperToolIds.Size] = N(radius), [ShaperToolIds.Height] = N(height),
-            [ShaperToolIds.Thickness] = N(thickness), [ShaperToolIds.Strength] = (strength / 100d).ToString("R", CultureInfo.InvariantCulture),
+            [ShaperToolIds.Thickness] = N(thickness), [ShaperToolIds.Strength] = (StrengthFor(v) / 100d).ToString("R", CultureInfo.InvariantCulture),
             [ShaperToolIds.Count] = N(repeats), [ShaperToolIds.Cells] = N(amount), [ShaperToolIds.Direction] = Direction(false),
             [ShaperToolIds.Merge] = merge ? "1" : "0", [ShaperToolIds.Air] = includeAir ? "1" : "0", [ShaperToolIds.Props] = includeProps ? "1" : "0",
         };
