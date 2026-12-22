@@ -158,7 +158,8 @@ public sealed class WaterAuditTests
             if (!(x >= 0 && x < width && z >= 0 && z < width && y >= -depth)) world.Cells[new CellPos(x, y, z)] = Voxel.Of(5, 255);
     }
 
-    private long CellsRead => world.DirectReads.Concat(world.ReadIntos).Sum(b => b.Count);
+    // The fake world lists every read here, those of ReadInto too.
+    private long CellsRead => world.DirectReads.Sum(b => b.Count);
 
     [Theory]
     [InlineData(60, 40)]
@@ -181,7 +182,6 @@ public sealed class WaterAuditTests
         var whole = water.Calls.Select(c => c.Box).ToArray();
         water.Calls.Clear();
         world.DirectReads.Clear();
-        world.ReadIntos.Clear();
         settings.Admin.MaxSelectionCells = 1300;
         var r = await Run("water.fill", "radius=6", "depth=12", "pos=0,0,0");
         Assert.True(r.Ok, r.Text);
