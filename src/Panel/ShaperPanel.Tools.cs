@@ -52,7 +52,7 @@ public sealed partial class ShaperPanel
                     // way round); one reference write, read under the panel's lock.
                     Volatile.Write(ref sampleReturn, null);
                 })
-                : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond);
+                : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond, job?.Id == "blueprints");
             if (close) Close();
             Signals.Raise(UiSignal.ToolArmed, Clock(), name);
             Message = draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
@@ -107,8 +107,8 @@ public sealed partial class ShaperPanel
     });
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
     { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };
-    private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats) : IShaperTool, KilnShaper.Preview.IAimLookTool,
-        IShaperTurnTool
+    private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats, bool blueprint) : IShaperTool,
+        KilnShaper.Preview.IAimLookTool, IShaperTurnTool
     {
         public KilnShaper.Preview.AimToolState AimLook
         {
@@ -130,25 +130,46 @@ public sealed partial class ShaperPanel
         /// <summary>Q+wheel asks the server for a moved preview at most this often (the server's previews are 3 a second).</summary>
         internal const long LiftGapMs = 350;
         public string Name => name;
-        public string Summary
-        {
-            get
-            {
-                var shown = draft;
-                if (Volatile.Read(ref summaryLine) is { } line && ReferenceEquals(line.Of, shown)) return line.Text;
-                string text = shown.Operation == "wedge" ? WedgeSummary(shown) : shown.Operation == "paste" ? Name
-                    : shown.Operation == "clearcube" ? ShaperLocale.Get("panel.strip.clearcube", Name, ClearSize(shown.Parameters))
-                    : ShaperLocale.Get("panel.strip.size", Name, shown.Parameters?.GetValueOrDefault("radius") ?? "4") +
-                    (ShapeChoices.HasHeight(shown.Operation, shown.Parameters?.GetValueOrDefault(ShaperToolIds.Kind)) ? ShaperLocale.Get("panel.strip.height", shown.Parameters?.GetValueOrDefault("height") ?? "8") : "");
-                Volatile.Write(ref summaryLine, new(shown, text));
-                return text;
-            }
-        }
+        public string Summary => Said().Summary;
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
-        // The strip's line (the Wedge's with its slope readout), made when the draft changes (never per frame). One reference, so
-        // the client's tick (the badge, no panel lock) and the strip (panel lock) never see one draft with another's words.
-        private sealed record SummaryLine(PanelDraft Of, string Text);
-        private SummaryLine? summaryLine;
+        public HandTool? InHand => Said();
+        // What the tool says of itself (the Wedge with its slope readout), made when the draft, the lift, the player's keys or the
+        // language change (never per tick). One reference, so no thread sees one draft with another's words.
+        private sealed record Line(PanelDraft Of, int Lift, ShortcutMap Keys, string Language, HandTool Is);
+        private Line? line;
+        private HandTool Said()
+        {
+            var shown = draft;
+            int lift = offsetY;
+            var keys = ShaperShortcuts.Display;
+            string language = HandWords.Language;
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, shown) && kept.Lift == lift && ReferenceEquals(kept.Keys, keys) && kept.Language == language)
+                return kept.Is;
+            var made = Describe(shown) with { Click = ClickHint, Lift = lift };
+            Volatile.Write(ref line, new(shown, lift, keys, language, made));
+            return made;
+        }
+        private HandTool Describe(PanelDraft shown)
+        {
+            var p = shown.Parameters;
+            if (shown.Operation == "paste")
+                return new(blueprint ? HandKind.Blueprint : HandKind.Paste, "paste", name) { Keys = HandKeys.Turn | HandKeys.Mirror | HandKeys.Lift };
+            if (shown.Operation == "clearcube")
+                return new(HandKind.ClearCube, "clearcube", name)
+                {
+                    Summary = ShaperLocale.Get("panel.strip.clearcube", name, ClearSize(p)), Size = ClearSize(p), Keys = HandKeys.Size | HandKeys.Lift,
+                };
+            bool wedge = shown.Operation == "wedge", high = ShapeChoices.HasHeight(shown.Operation, p?.GetValueOrDefault(ShaperToolIds.Kind));
+            return new(HandKind.Shape, shown.Operation, name)
+            {
+                Summary = wedge ? WedgeSummary(shown) : ShaperLocale.Get("panel.strip.size", name, p?.GetValueOrDefault("radius") ?? "4") +
+                    (high ? ShaperLocale.Get("panel.strip.height", p?.GetValueOrDefault("height") ?? "8") : ""),
+                Size = p is null ? 4 : ShaperToolText.Number(p, "radius", 4),
+                Height = high ? p is null ? 8 : (int)ShaperToolText.Number(p, "height", 8) : null,
+                Material = HandMaterial.Of(p),
+                Keys = HandKeys.Size | HandKeys.Lift | (wedge ? HandKeys.Turn : 0),
+            };
+        }
         // The side the Wedge's last staged preview faces (Face me resolved at its click).
         private string? shownFacing;
         private string WedgeSummary(PanelDraft shown)
@@ -201,8 +222,10 @@ public sealed partial class ShaperPanel
             }
         }
         /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="last"/>.</summary>
-        private bool OwnPreviewShown => last is not null && previewId != 0 && panel.State.PreviewId == previewId &&
+        internal bool OwnPreviewShown => last is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
+        /// <summary>The cell its preview was asked for at.</summary>
+        internal CellBox? Spot => last is { } at ? new(at.X, at.Y, at.Z, 1, 1, 1) : null;
         /// <summary>Q+wheel moved a preview on screen and its rebuild has not been asked for yet: what shows is out of date.</summary>
         internal bool LiftPending => liftPending && OwnPreviewShown;
         /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot (with a Q+wheel

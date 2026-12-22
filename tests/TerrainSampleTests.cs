@@ -1866,8 +1866,8 @@ public sealed class TerrainSampleTests
             // The cue: the toast names Paint, the material and the way back; the strip's title is Paint.
             string toast = rig.Toasts[^1]!;
             Assert.Equal($"Now on Paint with Clay. Esc: back to {raise}.", toast);
-            Assert.Equal("Paint", rig.Panel.StripText().Title);
             rig.Tick();
+            Assert.Equal("Paint", rig.Panel.StripText().Title);
             Assert.Equal("Back to the last tool", rig.Panel.GlanceEscape());
 
             // Esc: back to Raise, with the material it had before the sample.

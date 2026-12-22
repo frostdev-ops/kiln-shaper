@@ -14,7 +14,7 @@ public sealed class UiMergeTests
     [InlineData(true)]
     public void Picker_has_one_close_hint_and_a_mouse_button_for_picking(bool held)
     {
-        var row = ShaperHud.ModeRow(new PanelSessionTests.Session().Selection, false, true, true, ShaperGrid.Default,
+        var row = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true,
             null, null, EscapeStep.ClosePanel, picking: true, pickerHeld: held);
         Assert.Single(row.Hints, h => h.Label == "Close tools");
         var pick = Assert.Single(row.Hints, h => h.Label == "Pick tool");

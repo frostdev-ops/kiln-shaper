@@ -100,22 +100,18 @@ public static class ShaperHud
     /// <summary>Shaper mode's hint row (panel-fix, <see cref="ShaperHints"/>): what the buttons and keys do in a word or two
     /// (the armed tool's click, else the corners; Tab for the tools; Esc when it has a layer to peel), and the status apart:
     /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
-    public static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
-        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false,
-        string? areaTool = null, Selections.AreaForm area = Selections.AreaForm.Box) =>
-        ModeRow(selection, temporary, connected, canUse, grid, airMetres, tool, esc, picking, pickerHeld, confirm, areaTool, ShortcutMap.Default, area);
-
-    internal static ShaperHintRow ModeRow(ShaperSelectionState selection, bool temporary, bool connected, bool canUse, ShaperGrid grid,
-        double? airMetres, IShaperTool? tool, EscapeStep esc, bool picking, bool pickerHeld, bool confirm, string? areaTool, ShortcutMap keys,
-        Selections.AreaForm area = Selections.AreaForm.Box)
+    public static ShaperHintRow ModeRow(HandState hand, ShaperSelectionState selection, bool temporary, bool connected, bool canUse,
+        EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false, Selections.AreaForm area = Selections.AreaForm.Box)
     {
+        var tool = hand.Armed;
+        var keys = hand.Shortcuts;
         if (picking)
         {
             var pickingHints = new List<ShaperHint>();
-            if (pickerHeld && !keys["tools"].IsNone) pickingHints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.picker.release")));
+            if (pickerHeld && keys.Named("tools") is { } held) pickingHints.Add(ShaperHint.Press(held, ShaperLocale.Get("hints.picker.release")));
             pickingHints.Add(ShaperHint.Left(ShaperLocale.Get("hints.picker.pick")));
             if (keys.HasCardKeys) pickingHints.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
-            if (!keys["back"].IsNone) pickingHints.Add(ShaperHint.Press(keys.Label("back", "Esc"), ShaperLocale.Get("hints.picker.close")));
+            if (keys.Named("back", "Esc") is { } close) pickingHints.Add(ShaperHint.Press(close, ShaperLocale.Get("hints.picker.close")));
             return new(pickingHints, Priority: ShaperHints.ModePriority);
         }
         if (!connected) return new([], ShaperLocale.Get("hints.status.waiting"), ShaperHints.ModePriority);
@@ -135,17 +131,18 @@ public static class ShaperHud
             if (keys.Hint(hints[i]) is { } mapped) hints[i] = mapped;
             else hints.RemoveAt(i);
         }
-        if (tool is Ops.BrushDabTool && !keys["sample"].IsNone)
-            hints.Add(ShaperHint.Press(keys.Label("sample"), TerrainSampleText.HintLabel()));
-        if (!keys["tools"].IsNone) hints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.tools")));
-        if (!keys["settings"].IsNone) hints.Add(ShaperHint.Press(keys.Label("settings"), ShaperLocale.Get("hints.settings")));
-        if (confirm && !keys["confirm"].IsNone) hints.Add(ShaperHint.Press(keys.Label("confirm"), ShaperLocale.Get("hints.make_change")));
-        if (ShaperEscape.Short(esc) is { } next && !keys["back"].IsNone) hints.Add(ShaperHint.Press(keys.Label("back", "Esc"), next));
+        if (hand.Can(HandKeys.TakeMaterial) && hand.KeyFor(HandKeys.TakeMaterial) is { } sample)
+            hints.Add(ShaperHint.Press(sample, TerrainSampleText.HintLabel()));
+        if (keys.Named("tools") is { } tools) hints.Add(ShaperHint.Press(tools, ShaperLocale.Get("hints.tools")));
+        if (keys.Named("settings") is { } settings) hints.Add(ShaperHint.Press(settings, ShaperLocale.Get("hints.settings")));
+        if (confirm && keys.Named("confirm") is { } make) hints.Add(ShaperHint.Press(make, ShaperLocale.Get("hints.make_change")));
+        if (ShaperEscape.Short(esc) is { } next && keys.Named("back", "Esc") is { } back) hints.Add(ShaperHint.Press(back, next));
         string what = selection.Selection is { } w
             ? ShaperLocale.Get("hints.status.size", Selections.AreaGuide.Label(Selections.AreaGuide.ShapeOf(w)), w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ)
             : selection.Pos1 is not null || selection.Pos2 is not null ? ShaperLocale.Get("hints.status.one_corner") : ShaperLocale.Get("hints.status.nothing");
-        if ((tool?.Name ?? areaTool) is { } name) what = name + " · " + what;
-        if (airMetres is { } a) what += " · " + ShaperLocale.Get("hints.status.aim", a);
+        // Every tool but the area tools: of those only Clear floating bits is named here so far.
+        if (tool is not null || hand.Tool.Id == HandWords.Fragments) what = hand.Name + " · " + what;
+        if (hand.AirMetres is { } a) what += " · " + ShaperLocale.Get("hints.status.aim", a);
         if (temporary) what += " · " + ShaperLocale.Get("hints.status.temporary");
         return new(hints, what, ShaperHints.ModePriority);
     }

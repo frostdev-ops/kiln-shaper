@@ -64,6 +64,39 @@
       }
     }
   },
+  "hand": {
+    "make": {
+      // the word for making it, on a button and in the hint row: one or two words, no key names, no full stop
+      // what is in the hand: shapes, copies, blueprints, props
+      "place": "Place it",
+      // the tools for the marked area, each with its own verb
+      "set": "Fill it",
+      "replace": "Replace it",
+      "walls": "Build the walls",
+      "floor": "Build the floor",
+      "ceiling": "Build the ceiling",
+      "outline": "Build the outline",
+      "excavate": "Clear it",
+      "clearcube": "Clear it",
+      "hollow": "Hollow it out",
+      "drain": "Drain it",
+      "overlay": "Cover it",
+      "path": "Make the path",
+      "tapestry": "Recolour it",
+      "smooth": "Smooth it",
+      "fragments": "Clear the bits",
+      "flatten": "Level it",
+      "raise": "Raise it",
+      "lower": "Lower it",
+      "cut": "Cut it",
+      "stack": "Repeat it",
+      "move": "Move it",
+      "undo": "Undo it",
+      "redo": "Redo it",
+      // anything else
+      "other": "Make it"
+    }
+  },
   "shortcuts": {
     "tools": "Tool ring (hold) or tools panel (tap)",
     "settings": "Open tool settings",

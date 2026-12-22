@@ -91,7 +91,7 @@ public sealed class UiPassTests
     [Fact]
     public void Picker_has_one_contextual_row_not_world_edit_instructions()
     {
-        var row = ShaperHud.ModeRow(new PanelSessionTests.Session().Selection, false, true, true, ShaperGrid.Default,
+        var row = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true,
             null, null, EscapeStep.ClosePanel, picking: true);
         Assert.DoesNotContain(row.Hints, h => h.Label.Contains("Corner"));
         Assert.Single(row.Hints, h => h.Key == "1–8"); Assert.Null(row.Status);
@@ -102,11 +102,11 @@ public sealed class UiPassTests
     [Fact]
     public void A_tapped_open_picker_does_not_tell_the_player_to_release_an_already_released_key()
     {
-        var row = ShaperHud.ModeRow(new PanelSessionTests.Session().Selection, false, true, true, ShaperGrid.Default,
+        var row = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true,
             null, null, EscapeStep.ClosePanel, picking: true);
         Assert.DoesNotContain(row.Hints, h => h.Key == "Tab");
         Assert.Equal("Close tools", Assert.Single(row.Hints, h => h.Key == "Esc").Label);
-        var heldRow = ShaperHud.ModeRow(new PanelSessionTests.Session().Selection, false, true, true, ShaperGrid.Default,
+        var heldRow = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true,
             null, null, EscapeStep.ClosePanel, picking: true, pickerHeld: true);
         Assert.Equal("Release to pick", Assert.Single(heldRow.Hints, h => h.Key == "Tab").Label);
         using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1000 };
