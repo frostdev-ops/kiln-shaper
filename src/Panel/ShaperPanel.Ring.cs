@@ -226,8 +226,8 @@ public sealed partial class ShaperPanel
             if (GlyphImage(j.Icon, 255, 255, 255) is { } icon) d.Image(icon, iconX - half, iconY - half, iconX + half, iconY + half, ink);
             if (!l.Allowed) DrawLock(d, iconX + .425f * iconUnits * u, iconY - .4f * iconUnits * u, u * iconUnits / RingTextLayout.SectorIcon,
                 RingInk(pointed == s ? Warm : Muted, l.Alpha));
-            for (int i = 0; i < label.Title.Count; i++) RingText(d, label.Title[i], ox, oy, u, ink);
-            if (label.Key is { } key) RingText(d, key, ox, oy, u, ink);
+            for (int i = 0; i < label.Title.Count; i++) RingText(d, label.Title[i], ox, oy, u, ink, OnCream(l.Lit));
+            if (label.Key is { } key) RingText(d, key, ox, oy, u, ink, OnCream(l.Lit));
         }
         DrawRingCentre(d, u, grant, f, textScale, measure);
         DrawFan(d, u, hover, f, textScale, measure);
@@ -275,7 +275,7 @@ public sealed partial class ShaperPanel
         if (show <= .01f) motion.NeedleAngle.Snap(aim);
         else motion.NeedleAngle.To(ShaperUiMotion.NearestAngle(motion.NeedleAngle.At(now), aim), now, RingLook.NeedleMs);
         if (show <= .01f) return;
-        float angle = motion.NeedleAngle.At(now), rim = PaletteGeometry.InnerRadius - 9;
+        float angle = motion.NeedleAngle.At(now), rim = RingLook.NeedleTip; // on the rim, clear of the words
         var color = RingInk(pointed < 0 ? Caption : allowed ? Gold : Warm, show);
         d.FillTriangle(R(rim, angle), R(rim - RingLook.NeedleUnits, angle - RingLook.NeedleHalfDegrees),
             R(rim - RingLook.NeedleUnits, angle + RingLook.NeedleHalfDegrees), color);
@@ -310,8 +310,12 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>A line of the ring's text, centred on its bounds (ring units, moved by <paramref name="ox"/>, <paramref name="oy"/>).</summary>
-    private void RingText(RenderDraw d, RingLine line, float ox, float oy, float u, Color ink) =>
-        d.Text(drawX + (line.Bounds.X + line.Bounds.Width / 2 + ox) * u, drawY + (line.Bounds.Y + oy) * u, line.Text, ink, line.Size * u, TextAlign.Center);
+    private void RingText(RenderDraw d, RingLine line, float ox, float oy, float u, Color ink, TextStyle style = TextStyle.Shadow) =>
+        d.Text(drawX + (line.Bounds.X + line.Bounds.Width / 2 + ox) * u, drawY + (line.Bounds.Y + oy) * u, line.Text, ink, line.Size * u,
+            TextAlign.Center, style);
+
+    /// <summary>The style of words on a slice or tile lit this far: dark ink on cream has no shadow (a dark shadow smears it).</summary>
+    internal static TextStyle OnCream(float lit) => lit > .5f ? TextStyle.Plain : TextStyle.Shadow;
 
     // The slices' labels, laid out once per name, key and Text size (measured again each time the ring opens: BandMeasure).
     // One per slice, checked by its words, so drawing a settled ring looks them up without hashing or allocating.
@@ -346,7 +350,8 @@ public sealed partial class ShaperPanel
         {
             var (name, caption) = BandWords(sector, group, tile);
             (t.Label, t.TextScale) = (label, textScale);
-            t.Words = ToolArcContent.Words(RingBands.Arc(sector, group, tile), name, caption, measure, textScale);
+            t.Words = ToolArcContent.Words(RingBands.Arc(sector, group, tile), name, caption, measure, textScale,
+                RingBands.Tile(sector, group, tile).Kind == BandTileKind.Tool);
             t.Content = null;
         }
         if (t.Content is null || t.Arc != arc) (t.Arc, t.Content) = (arc, ToolArcContent.Layout(arc, t.Words));
@@ -367,8 +372,8 @@ public sealed partial class ShaperPanel
         };
     }
 
-    /// <summary>A band tile's words: its name and the line under it (a tool's kind, unless its group names it; a group's tool
-    /// count; none for Back). Formats, so only for a tile being laid out.</summary>
+    /// <summary>A band tile's words: its name and the line under it (a group's tool count; none for a tool or Back: the centre
+    /// says what a tool does and needs). Formats, so only for a tile being laid out.</summary>
     internal static (string Name, string Caption) BandWords(int sector, int group, int tile)
     {
         var j = ShaperJobs.Ring[sector];
@@ -376,7 +381,6 @@ public sealed partial class ShaperPanel
         string name = BandLabel(sector, group, tile);
         return t.Kind switch
         {
-            BandTileKind.Tool => (name, InGroup(j, group) is { NamesKind: true } ? "" : KindCaption(j.Fan[t.Index])),
             BandTileKind.Group => (name, ShaperLocale.Get("panel.ring.group_tools", RingBands.Tools(sector, t.Index).Count)),
             _ => (name, ""),
         };
@@ -487,8 +491,9 @@ public sealed partial class ShaperPanel
         centreShortCaption = "";
         if (v is not null)
         {
-            // A tool: its kind, or its section and group ("GROUND · AREA") inside a group (whose tiles may drop the kind).
-            centreCaptionText = g is not null ? GroupCaption(sector, level) : Upper(KindCaption(v));
+            // A tool: its section and group ("GROUND · AREA"), its section, or for MARK AREA's tiles what they are.
+            centreCaptionText = g is not null ? GroupCaption(sector, level)
+                : Upper(AreaTileShape(v) is not null ? ShaperLocale.Get("panel.ring.area_shape") : j!.RingTitle);
             if (g is not null) centreShortCaption = GroupShortCaption(sector, level);
             centreTitleText = g is { NamesKind: true } ? v.InGroupLabel : v.Label;
         }
@@ -506,14 +511,16 @@ public sealed partial class ShaperPanel
         }
         else
         {
-            centreCaptionText = j is null ? "KILN SHAPER" : Upper(j.KindLine);
+            // (MARK AREA has no kind line, and its own name twice says nothing.)
+            centreCaptionText = j is null ? "KILN SHAPER" : j.Id == "area" ? "" : Upper(j.KindLine);
             centreTitleText = j?.RingTitle ?? ShaperLocale.Get("panel.pick_tool");
         }
         centreDescriptionText = j is null ? CentreSentence(null, grant)
             : !jobAllowed ? CentreSentence(j, grant) : v is not null && !allowed ? CentreSentence(v, grant)
             : v is null && g is not null && !allowed ? GroupWhy(g)
-            // The most specific words known: an area shape's clicks, else the group's own summary, else the section's.
-            : v is not null && AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape)
+            // The most specific words known: what the tool does, else the group's own summary, else the section's.
+            : v is not null ? Does(v)
+            : j.Id == "area" ? ShaperLocale.Get("panel.ring.mark_area")
             : tile.Kind == BandTileKind.Back ? j.Description : g?.Summary ?? j.Description;
         centreKeyText = j is null || !allowed ? "" : Shortcuts.Card(j.Number);
     }
@@ -541,7 +548,7 @@ public sealed partial class ShaperPanel
         if (!f.Closing) DrawRingCentreWords(grant);
         float alpha = f.CentreAlpha, slide = RingLook.CentreSlideUnits * u;
         // One layout for the words showing (RingTextLayout.Centre): the name wraps, the description takes the lines the disc
-        // has room for at the player's Text size (up to three, the key's cap and then the caption giving way before it is cut).
+        // has room for at the player's Text size (two where it can, the key's cap and then the caption giving way for that).
         var layout = CentreFor(new(centreCaptionText, centreTitleText, centreDescriptionText, centreKeyText, centreLocked, textScale,
             centreShortCaption), measure);
         // Incoming words rise from below into place; outgoing ones keep rising as they fade.
@@ -569,17 +576,17 @@ public sealed partial class ShaperPanel
             if (CentreOf(t.Text, static w => w.Key) is not { KeyCap: { } cap, Key: { } key }) continue;
             float rise = Rise(t, centreKeyText);
             d.FillRect(drawX + cap.X * u, drawY + (cap.Y + rise) * u, drawX + cap.Right * u, drawY + (cap.Bottom + rise) * u, RingInk(Cream, alpha * t.Alpha), 3 * u);
-            RingText(d, key, 0, rise, u, RingInk(DarkInk, alpha * t.Alpha));
+            RingText(d, key, 0, rise, u, RingInk(DarkInk, alpha * t.Alpha), OnCream(1));
         }
     }
 
-    private static string KindCaption(JobVariant v) => v.Kind switch
-    {
-        JobKind.Brush => ShaperLocale.Get("panel.ring.kind_brush"),
-        JobKind.Area => ShaperLocale.Get("panel.ring.kind_area"),
-        JobKind.Aimed => ShaperLocale.Get("panel.ring.kind_aimed"),
-        _ => ShaperLocale.Get("panel.ring.kind_action"),
-    };
+    // Each tool's key, made once (the centre reads it every frame).
+    private static readonly Dictionary<string, string> doesKeys = ShaperJobs.Ring.SelectMany(j => j.Variants)
+        .ToDictionary(v => v.Id, v => "panel.ring.does." + v.Id.Replace('.', '_').ToLowerInvariant(), StringComparer.Ordinal);
+
+    /// <summary>What a tool does and needs, in one sentence: the ring's middle over its tile ("Paints a path along a curve.").
+    /// Short enough for two lines at the largest Text size.</summary>
+    internal static string Does(JobVariant v) => ShaperLocale.Get(doesKeys[v.Id]); // text-keys: panel.ring.does.*
 
     /// <summary>Why one tool of an allowed job is greyed out (its own tab is not the group's).</summary>
     internal static string WhyVariant(JobVariant v, Protocol.ShaperGrant grant) =>
@@ -648,16 +655,16 @@ public sealed partial class ShaperPanel
                     drawX + image.Right * u, drawY + image.Bottom * u, glyph ? ink : RingInk(allowed ? Color.White : Muted, alpha));
                 if (!allowed) DrawLock(d, drawX + image.Right * u, drawY + image.Y * u + 2 * u, .8f * u, RingInk(focus > .01f ? Warm : Muted, alpha));
                 void Text(ShaperRect bounds, string text, float size, Color color) =>
-                    d.Text(drawX + bounds.X * u, drawY + bounds.Y * u, text, color, size * u);
+                    d.Text(drawX + bounds.X * u, drawY + bounds.Y * u, text, color, size * u, TextAlign.Left, OnCream(focus));
                 for (int n = 0; n < content.NameLines.Count; n++) Text(content.NameLines[n].Bounds, content.NameLines[n].Text, content.NameLines[n].Size, ink);
                 if (content.CaptionLine is { } captionLine) Text(captionLine.Bounds, captionLine.Text, captionLine.Size, ink);
                 if (t.Kind == BandTileKind.Tool && IsPicked(j.Fan[t.Index]))
                 {
-                    var gold = RingInk(Gold, alpha * Math.Max(readyLit, .35f));
+                    var gold = RingInk(PanelMotion.Mix(Gold, DarkInk, focus), alpha * Math.Max(readyLit, .35f));
                     var r = content.Ready;
                     float tick = r.Height * u;
-                    DrawTick(d, drawX + r.X * u - tick - 2 * u, drawY + r.Y * u, tick, gold, 1.6f * u);
-                    Text(content.Ready, ready, content.ReadySize, gold);
+                    DrawTick(d, drawX + r.X * u - (content.ReadyWord ? tick + 2 * u : 0), drawY + r.Y * u, tick, gold, 1.6f * u);
+                    if (content.ReadyWord) Text(content.Ready, ready, content.ReadySize, gold);
                 }
             }
         }

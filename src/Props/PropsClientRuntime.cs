@@ -221,7 +221,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             PropHandKey.Copy => Model.PickUp(copy: true),
             _ => Model.PlaceMore(),
         };
-        if (refused is not null && Ui.Available) Hud.Toast(refused, ToastKind.Warning, KilnShaper.Client.ShaperUiMotion.ReadSeconds(refused));
+        if (refused is not null) KilnShaper.Client.ShaperToasts.Refuse(refused);
     }
 
     private static uint? HeldItemOf(EntityId player) =>

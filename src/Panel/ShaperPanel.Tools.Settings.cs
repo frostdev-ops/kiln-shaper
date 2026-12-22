@@ -26,7 +26,7 @@ public sealed partial class ShaperPanel
                 DrawPlanViewEntry(ui, k);
                 DrawSidePanelSettings(ui); // side-panel
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.tips_heading"));
-                ui.Toggle(ShaperLocale.Get("panel.settings.tips"), ref showTips);
+                DrawReminders(ui);
                 break;
             case 1:
                 ui.SectionDivider(ShaperLocale.Get("panel.settings.saving_heading"));

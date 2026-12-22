@@ -33,7 +33,7 @@ public sealed class AreaShapeClientFeature : IShaperClientFeature
 
     /// <summary>The mod's constructor (found by <see cref="ShaperFeatures.StartClient"/>).</summary>
     public AreaShapeClientFeature(ModContext context, IShaperSession session, Func<bool> modeActive)
-        : this(session, modeActive, t => Hud.Toast(t, ToastKind.Info, ShaperUiMotion.ReadSeconds(t)), t => Hud.Toast(t, ToastKind.Warning, ShaperUiMotion.ReadSeconds(t))) { }
+        : this(session, modeActive, ShaperToasts.Show, ShaperToasts.Refuse) { }
 
     /// <summary>Tests: their own toasts.</summary>
     internal AreaShapeClientFeature(IShaperSession session, Func<bool> modeActive, Action<string> info, Action<string> warn)
@@ -203,11 +203,20 @@ public sealed class OutlineTool : IShaperTool
     public string ClickHint => AreaGuide.Strip(AreaForm.Outline);
 
     /// <inheritdoc/>
-    public IReadOnlyList<ShaperHint> Hints =>
-    [
-        ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.add_point")), ShaperHint.Right(ShaperLocale.Get("tools.outline.hints.finish")),
-        ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.undo_point"), "Shift"), ShaperHint.Wheel(ShaperLocale.Get("tools.outline.hints.height"), "Shift"),
-    ];
+    /// <remarks>What works at this point only: nothing to take back before the first corner, and no height before the third
+    /// (two corners are no area yet).</remarks>
+    public IReadOnlyList<ShaperHint> Hints
+    {
+        get
+        {
+            int points = view().Points.Length;
+            var hints = new List<ShaperHint> { ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.add_point")) };
+            if (points >= 3) hints.Add(ShaperHint.Right(ShaperLocale.Get("tools.outline.hints.finish")));
+            if (points >= 1) hints.Add(ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.undo_point"), "Shift"));
+            if (points >= 3) hints.Add(ShaperHint.Wheel(ShaperLocale.Get("tools.outline.hints.height"), "Shift"));
+            return hints;
+        }
+    }
 
     /// <inheritdoc/>
     public void Primary(ShaperToolClick click)

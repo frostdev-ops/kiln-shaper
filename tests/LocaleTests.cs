@@ -121,17 +121,16 @@ public sealed class LocaleTests
     public void The_badge_and_the_hint_row_read_the_locale()
     {
         var none = new ShaperSelectionState(0, null, null, null, 0);
-        var english = Hands.Row(none, true, true, true, 12.4, null, EscapeStep.None);
-        Assert.Equal("Shaper mode · Select", ShaperModeText.Badge(null));
-        Assert.Equal(["Corner 1", "Corner 2", "Tools", "Settings"], english.Hints.Select(h => h.Label));
-        Assert.Equal("Nothing selected · aim 12 m · Temporary", english.Status);
-        Assert.Equal("Waiting for the server", Hands.Row(none, false, false, true, null, null, EscapeStep.None).Status);
+        var english = Hands.Row(none, true, 12.4, null, EscapeStep.None);
+        Assert.Equal("Shaper mode · Mark area", ShaperModeText.Badge(null));
+        Assert.Equal(["Corner 1", "Corner 2", "Nearer / farther", "Tools"], english.Hints.Select(h => h.Label));
+        Assert.Null(english.Status);
+        Assert.Equal("Waiting for the server", Hands.Row(none, false, null, null, EscapeStep.None).Status);
         using (ShaperLocale.Scope(WithKorean()))
         {
-            Assert.Equal("셰이퍼 모드 · 선택", ShaperModeText.Badge(" "));
-            var korean = Hands.Row(none, false, true, true, null, null, EscapeStep.None);
-            Assert.Equal(["모서리 1", "Corner 2", "Tools", "Settings"], korean.Hints.Select(h => h.Label));
-            Assert.Equal("선택 없음", korean.Status);
+            Assert.Equal("셰이퍼 모드 · Mark area", ShaperModeText.Badge(" ")); // this Korean has no word for it yet: English
+            var korean = Hands.Row(none, true, null, null, EscapeStep.None);
+            Assert.Equal(["모서리 1", "Corner 2", "Tools"], korean.Hints.Select(h => h.Label));
         }
     }
 

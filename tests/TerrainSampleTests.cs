@@ -2019,8 +2019,8 @@ public sealed class TerrainSampleTests
         Assert.Equal("Now on Paint with Limestone.", first.Notice!.FeedbackText);
         Assert.Equal("paint", controller.Preset.Kind);
 
-        // Already Paint: only the material changed.
-        Assert.Equal("Sampled Limestone for Paint.", controller.ApplySampledMaterial(limestone).Notice!.FeedbackText);
+        // Already Paint: the same words, and they name the tool.
+        Assert.Equal("Now on Paint with Limestone.", controller.ApplySampledMaterial(limestone).Notice!.FeedbackText);
     }
 
     [Fact]

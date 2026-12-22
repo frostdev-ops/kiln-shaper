@@ -11,6 +11,8 @@
     // Shaper mode's badge at the top of the screen: {0} is the tool in use (or badge.select)
     "mode": "Shaper mode · {0}",
     "select": "Select",
+    // the badge and the strip with no tool in the hand and no area marked: the clicks mark one
+    "mark_area": "Mark area",
     // after the mode key's cap: "[T] to leave"
     "leave": "to leave"
   },
@@ -25,8 +27,45 @@
     "place": "Place",
     "sample": "Sample",
     "tools": "Tools",
-    "settings": "Settings",
-    "make_change": "Make change",
+    // between two ways to do the same: a mouse picture "or" the key Enter
+    "or": "or",
+    // what a left click does with the thing in the hand
+    "preview_here": "Preview here",
+    "move_preview": "Move preview here",
+    // a right click: the preview follows the crosshair again
+    "pick_up": "Pick it up",
+    "turn": "Turn",
+    "mirror": "Mirror",
+    "size": "Size",
+    "strength": "Strength",
+    // the lift key held with the wheel
+    "lift": "Up / down",
+    // the wheel while the crosshair is in the air
+    "distance": "Nearer / farther",
+    // an area is marked and no tool is chosen yet
+    "choose_tool": "Choose a tool",
+    // the tool in the hand still needs something from its card
+    "tool_settings": "Tool settings",
+    // the wheel with an area marked: the side the camera looks at
+    "taller": "Taller",
+    "deeper": "Deeper",
+    "longer": "Longer",
+    // Shift + wheel with an area marked: every side grows or shrinks
+    "all_sides": "All sides",
+    // both mouse buttons: set the two corners of the area again
+    "corners": "Corners",
+    "centre_edge": "Centre and edge",
+    // Esc with an area marked
+    "unmark": "Unmark",
+    "hold": {
+      // the left button with a brush
+      "raise": "Hold to raise",
+      "dig": "Hold to dig",
+      "smooth": "Hold to smooth",
+      "level": "Hold to level",
+      "paint": "Hold to paint",
+      "swap": "Hold to swap"
+    },
     "picker": {
       "release": "Release to pick",
       "pick": "Pick tool",
@@ -34,15 +73,7 @@
       "close": "Close tools"
     },
     "status": {
-      "waiting": "Waiting for the server",
-      "no_access": "You can't use Kiln Shaper on this server",
-      "nothing": "Nothing selected",
-      "one_corner": "One corner set",
-      // {0} the selection's shape ("Box"), {1} {2} {3} its size in cells
-      "size": "{0} {1} × {2} × {3} cells",
-      // {0} metres from the camera to the aim point in the air
-      "aim": "aim {0:0} m",
-      "temporary": "Temporary"
+      "waiting": "Waiting for the server"
     },
     "escape": {
       // what the next Esc will do (the glance card)
@@ -229,6 +260,10 @@
       "preview_detail_note": "Lower detail helps when your game cannot draw see-through faces.",
       "tips_heading": "Tips",
       "tips": "Show control reminders",
+      // brings back the tip a new player sees beside the tool ring
+      "first_tip": "Show the first tip again",
+      // {0} the key that opens the ring
+      "first_tip_back": "The tip is beside the tool ring again. Hold {0} to see it.",
       "saving_heading": "Saving your changes",
       "kept": "Kept",
       "temporary": "Temporary",
@@ -289,7 +324,6 @@
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
     "card": {
       // the card's header; Tab and G are key caps
-      "all_tools": "All tools · {0}",
       "world_short": "{0} · World",
       "world": "{0} · Back to the world",
       // the last tile when a job has more tiles than fit
@@ -654,11 +688,64 @@
       "click_hint": "click to preview; click again or {0} to make the change",
       // {0} tool name ("Clear cube"), {1} cube edge in cells
       "clearcube": "{0} · {1} × {1} × {1}",
-      // the tool strip's title for a tool that uses the marked area; {0} the tool
+      // a tool that uses the marked area, in one line; {0} the tool
       "marked_area": "{0} · marked area",
+      // beside the key cap of the tool ring, on the strip
+      "pick_tools": "Pick tools",
+      // the strip's name for the marked area, with its size after it
+      "area": "Area",
+      "metres": "{0:0.#} × {1:0.#} × {2:0.#} m",
+      // how wide a shape or a brush is: {0} cells
+      "across_one": "{0} cell across",
+      "across_other": "{0} cells across",
+      // {0} cells
+      "high": "{0} high",
+      // lifted above where the crosshair is; Raise area: how much higher the ground gets
+      "up_one": "{0} cell up",
+      "up_other": "{0} cells up",
+      "down_one": "{0} cell down",
+      "down_other": "{0} cells down",
+      "strength": "strength {0:0}%",
+      // Raise with no material picked
+      "own_material": "the ground's own material",
+      // the next changes are temporary
+      "temporary": "temporary",
+      "state": {
+        // one short line on what is going on; no key names here
+        "follows": "Follows your crosshair",
+        // {0} metres from the camera
+        "in_air": "In the air, {0:0} m away",
+        "building": "Building the preview…",
+        "ready": "Preview. Nothing is made yet.",
+        // the preview shows, but its spot is blocked
+        "blocked": "It can't go here.",
+        "making": "Making it…",
+        "making_percent": "Making it · {0}%",
+        // the change is in the world
+        "made": "Made.",
+        // the same for undo, Clear, Cut, Drain, Smooth and Level
+        "done": "Done.",
+        // the server turned it down; the toast says why
+        "refused": "Nothing was changed.",
+        "marked": "Marked. Choose what to do with it.",
+        "no_area": "No area marked yet.",
+        "one_corner": "One corner set. The other one is next.",
+        // marking a ball
+        "centre_set": "Centre set. The edge is next.",
+        "edge_set": "Edge set. The centre is next.",
+        // a tool for the marked area is in the hand
+        "on_area": "Works on the marked area.",
+        "needs_area": "Needs a marked area first.",
+        "brush": "Works on the ground you point at.",
+        "level": "Levels to the height where you press.",
+        // a brush pointed at the sky
+        "no_ground": "No ground there. Point at the ground.",
+        "outline": "Mark the corners of the area one by one.",
+        "curve": "Mark the points of the curve one by one.",
+        // Props with no prop chosen
+        "objects": "Works on the object you point at."
+      },
       // G and Tab are key caps
-      "settings_key": "{0} · Tool settings",
-      "tools_key": "{0} · Pick tools",
       // {0} the brush's name
       "brush_settings": "{0} · Tool settings",
       "brush_help": "{0} or {1} returns to the world. {2} changes size; {3} changes strength.",
@@ -739,11 +826,6 @@
     "ring": {
       // the tool ring (hold Tab)
       "how": "Move towards a tool, then let go of {0}.",
-      // under a tool on the ring: how it works
-      "kind_brush": "Brush",
-      "kind_area": "Whole area",
-      "kind_aimed": "At aim",
-      "kind_action": "Action",
       // the ring's centre caption for a job
       "uses_area": "Uses the marked area",
       "where_you_aim": "Works where you aim",
@@ -754,7 +836,65 @@
       // the tile that leads from an open group back to the section's groups
       "back": "Back",
       // the ring's centre caption over a tool inside a group: {0} the section, {1} the group ("Ground · Area")
-      "in_group": "{0} · {1}"
+      "in_group": "{0} · {1}",
+      // the ring's middle over MARK AREA's tiles, above the shape's name
+      "area_shape": "Area shape",
+      "mark_area": "Choose the shape your two clicks mark.",
+      "does": {
+        // what a tool does and needs, in the ring's middle: two lines at most at Text size 140 %, so keep it short
+        "fill_set": "Fills the area with material.",
+        "fill_replace": "Swaps a material in the area.",
+        "fill_excavate": "Takes everything out, ground too.",
+        "fill_clearcube": "Empties a cube where you aim.",
+        "fill_objects": "Takes only the objects away.",
+        "fill_drain": "Takes the water out of the area.",
+        "fill_overlay": "Lays a layer on the ground.",
+        "fill_tapestry": "Repaints only the surface.",
+        "fill_walls": "Fills only the area's sides.",
+        "fill_floor": "Fills only the bottom layer.",
+        "fill_ceiling": "Fills only the top layer.",
+        "fill_outline": "Fills only the area's edges.",
+        "fill_hollow": "Empties the area, keeps a shell.",
+        "fill_path": "Paints a path along a curve.",
+        "shapes_sphere": "A solid ball where you aim.",
+        "shapes_hollowsphere": "A ball that is empty inside.",
+        "shapes_ellipsoid": "A ball you can stretch.",
+        "shapes_cyl": "A round pillar where you aim.",
+        "shapes_cone": "A round shape with a tip.",
+        "shapes_pyramid": "Four sides and a tip.",
+        "shapes_wedge": "A ramp where you aim.",
+        "shapes_arch": "An arch where you aim.",
+        "shapes_line": "A thick line where you aim.",
+        "shapes_masonry_boxsolid": "A solid box where you aim.",
+        "shapes_masonry_boxwalls": "Four walls where you aim.",
+        "shapes_masonry_boxfloor": "A square floor where you aim.",
+        "shapes_masonry_roundsolid": "A round block where you aim.",
+        "shapes_masonry_roundwalls": "A round wall where you aim.",
+        "shapes_masonry_roundfloor": "A round floor where you aim.",
+        "ground_add": "Raises the ground where you aim.",
+        "ground_dig": "Digs the ground where you aim.",
+        "ground_smooth": "Smooths bumps where you aim.",
+        "ground_flatten": "Takes the height where you press.",
+        "ground_paint": "Paints the ground where you aim.",
+        "ground_replace": "Swaps a material where you aim.",
+        "ground_area_smooth": "Smooths the area's ground.",
+        "ground_area_flatten": "Levels the area's ground.",
+        "ground_area_raise": "Raises the area's ground.",
+        "ground_area_lower": "Lowers the area's ground.",
+        "copy_copy": "Copies the marked area.",
+        "copy_cut": "Copies the area and empties it.",
+        "copy_paste": "Places your copy where you aim.",
+        "copy_stack": "Repeats the area in a row.",
+        "copy_move": "Moves what is in the area.",
+        "area_cuboid": "Two corners mark a box.",
+        "area_sphere": "Its centre, then its edge.",
+        "area_ellipsoid": "Two corners mark an oval.",
+        "area_cylinder": "Two corners mark a cylinder.",
+        "area_polygon": "One click for each corner.",
+        "area_curve": "One click for each bend.",
+        "history_undo": "Takes back your last change.",
+        "history_redo": "Makes an undone change again."
+      }
     },
     "why": {
       // why a tool is greyed out
@@ -959,10 +1099,10 @@
   },
   "toasts": {
     // T (or the player's key) turns Shaper mode on and off
-    "mode_on": "Shaper mode on: clicks shape the world",
-    "mode_off": "Shaper mode off: clicks are the game's again",
-    // T without the Shaper Wand in hand does nothing else: say how to get going (//wand is the chat command, keep it)
-    "mode_key_needs_wand": "Hold the Shaper Wand to use Shaper mode (type //wand to get one)",
+    "mode_on": "Shaper mode on",
+    "mode_off": "Shaper mode off",
+    // T without one of them in hand does nothing else: say what to hold and how to get it (//wand is the chat command, keep it)
+    "mode_key_needs_wand": "Hold the Shaper Wand or the Shaper Brush to use Shaper mode. Type //wand to get a wand.",
     "escape": {
       // what Esc just did, a short toast
       "nothing": "Nothing to step back from",
@@ -994,6 +1134,8 @@
     "select_first": "Select an area first.",
     "getting_preview": "Getting a preview... {0} makes the change, {1} drops it.",
     "preview_not_ready": "The preview isn't ready yet.",
+    // after the reason an undo or a redo was turned down
+    "undo_stays": "The change stays in your history.",
     "select_first_corners": "Select an area first: left click and right click set the corners.",
     // {0} the brush's name (Raise)
     "brush_ready": "{0} brush ready",
@@ -1424,6 +1566,8 @@
     "past_the_edge": "That area goes past the edge of the world. Make it smaller or move it back.",
     // /sh cancel is a command: keep it as it is
     "still_running": "Your last change is still running. Wait for it, or type /sh cancel.",
+    // a big copy or a Blueprint save is still running
+    "still_copying": "Still copying. Wait for it, or press Esc.",
     // {0} seconds to wait
     "too_fast_one": "Too fast. Try again in {0} second.",
     "too_fast_other": "Too fast. Try again in {0} seconds.",
@@ -2410,8 +2554,8 @@
     "wand": {
       "name": "Shaper Wand",
       "usage": "wand [mode|off]",
-      "already_have": "You already have a Shaper Wand in your bag. Hold it to use Shaper.",
-      "given": "A Shaper Wand is in your bag. Hold it: left click sets corner 1, right click corner 2, Shift and the mouse wheel grow or shrink the selection.",
+      "already_have": "You already have a Shaper Wand in your bag. Hold it and press T for all tools.",
+      "given": "A Shaper Wand is in your bag. Left click sets corner 1, right click corner 2, Shift and the mouse wheel grow or shrink the area. Hold it and press T for all tools.",
       "mode_off": "Shaper mode is off.",
       // T is a key on the keyboard, /sh wand off a chat command: keep both. The server can't know the player's own key
       "mode_on": "Shaper mode is on. Left click sets corner 1, right click corner 2; press your Shaper key (T unless you changed it) or type /sh wand off to stop."

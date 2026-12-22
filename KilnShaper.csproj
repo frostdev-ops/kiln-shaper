@@ -12,7 +12,7 @@
     <PackageProjectUrl>https://www.nexusmods.com/enshrouded/mods/484</PackageProjectUrl>
     <KilnUpdatesRepository>frostdev-ops/kiln-shaper</KilnUpdatesRepository>
     <KilnUpdatesAsset>kiln-shaper-{version}.zip</KilnUpdatesAsset>
-    <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo.</Description>
+    <Description>Shape the world: select, fill, carve, copy and paste terrain and buildings, with previews and undo. Press T in the game to start.</Description>
     <Authors>Frostdev</Authors>
     <!-- The wand's picture is the mod's icon (kiln.mod.json "icon"): Kiln's menus show it, and Shaper mode's badge draws it
          through ModIcons (panel-fix). -->

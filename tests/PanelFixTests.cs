@@ -237,14 +237,15 @@ public sealed class PanelFixTests
 
     [Fact] public void The_mode_badge_names_the_tool_and_the_key_that_leaves()
     {
-        Assert.Equal("Shaper mode · Select", ShaperModeText.Badge(null));
+        Assert.Equal("Shaper mode · Mark area", ShaperModeText.Badge(null));
         Assert.Equal("Shaper mode · Fill & replace", ShaperModeText.Badge("Fill & replace"));
         Assert.Equal("T to leave", ShaperModeText.Leave("T"));
         // with the mode key taken away, the badge and the hints name the commands instead of a key called "None"
         Assert.Equal(("F6", "F6"), ShaperModeText.Keys(KeyChord.Parse("F6")));
         Assert.Equal(("/sh wand mode", "/sh wand off"), ShaperModeText.Keys(KeyChord.None));
-        Assert.Equal("Shaper mode on: clicks shape the world", ShaperModeText.On);
-        Assert.Equal("Shaper mode off: clicks are the game's again", ShaperModeText.Off);
+        // what a click does now is the hint row's; with the wand still in hand the clicks were not the game's again
+        Assert.Equal("Shaper mode on", ShaperModeText.On);
+        Assert.Equal("Shaper mode off", ShaperModeText.Off);
     }
 
     [Theory]
@@ -298,14 +299,14 @@ public sealed class PanelFixTests
 
     [Fact] public void Shaper_mode_shows_its_hints_with_the_next_Esc_and_the_status_apart()
     {
-        var row = Hands.Row(Nothing, false, true, true, null, null, EscapeStep.None);
+        var row = Hands.Row(Nothing, true, null, null, EscapeStep.None);
         Assert.Equal(ShaperHints.ModePriority, row.Priority);
-        Assert.Equal([ShaperHint.Left("Corner 1"), ShaperHint.Right("Corner 2"), ShaperHint.Press("Tab", "Tools"), ShaperHint.Press("G", "Settings")], row.Hints);
-        Assert.Equal("Nothing selected", row.Status);
-        var boxed = Hands.Row(Box, true, true, true, 12, null, EscapeStep.ClearSelection);
-        Assert.Contains(ShaperHint.Press("Esc", "Clear"), boxed.Hints);
-        Assert.Equal("Box 6 × 4 × 10 cells · aim 12 m · Temporary", boxed.Status);
-        Assert.Equal("Waiting for the server", Hands.Row(Box, false, false, true, null, null, EscapeStep.None).Status);
-        Assert.All(boxed.Hints, h => Assert.True(h.Label.Length <= 14));
+        Assert.Equal([ShaperHint.Left("Corner 1") with { Main = true }, ShaperHint.Right("Corner 2"), ShaperHint.Press("Tab", "Tools") with { Spare = ShaperHud.SpareTools }], row.Hints);
+        Assert.Null(row.Status); // what is marked is the strip's
+        var boxed = Hands.Row(Box, true, 12, null, EscapeStep.ClearSelection);
+        Assert.Contains(ShaperHint.Press("Esc", "Unmark"), boxed.Hints);
+        Assert.Null(boxed.Status);
+        Assert.Equal("Waiting for the server", Hands.Row(Box, false, null, null, EscapeStep.None).Status);
+        Assert.All(boxed.Hints, h => Assert.True(h.Label.Length <= 17, h.Label)); // "Nearer / farther"
     }
 }

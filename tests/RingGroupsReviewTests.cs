@@ -96,16 +96,13 @@ public sealed class RingGroupsReviewTests : IDisposable
             foreach (var (where, words, layout) in EveryCentre().Where(c => c.Where.Contains("level 0") || c.Where.Contains("level 1")))
             {
                 if (words.Title == ShaperLocale.Get("panel.ring.back")) continue;
-                // Only a name on two lines (Swap material at 140 %) leaves the disc no room for the caption over a whole
-                // description; the group's summary under it still says what the group is for.
-                if (layout.Title.Count > 1) continue;
                 Assert.True(layout.Caption is not null, $"{percent}% {where}: the caption gave way");
             }
         }
     }
 
     [Fact]
-    public void Tools_inside_a_group_say_the_groups_own_summary_not_the_whole_sections()
+    public void A_group_says_its_own_summary_and_each_of_its_tools_what_that_tool_does()
     {
         foreach (int s in new[] { Fill, Shapes, Ground })
         {
@@ -126,10 +123,20 @@ public sealed class RingGroupsReviewTests : IDisposable
                 {
                     var tool = OnTile(s, g, i);
                     panel.PalettePointer(tool.X, tool.Y);
-                    Assert.Equal(group.Summary, panel.CentreNow().Description);
+                    Assert.Equal(ShaperPanel.Does(job.Fan[RingBands.Tile(s, g, i).Index]), panel.CentreNow().Description);
                 }
             }
         }
+        using (var panel = Panel())
+        {
+            panel.TabDown(); panel.TabUp();
+            panel.PalettePointer(OnSection(6).X, OnSection(6).Y); // MARK AREA: its clicks, not the card's sentence
+            Assert.Equal(("", "Mark area", "Choose the shape your two clicks mark."), panel.CentreNow());
+            var box = OnTile(6, -1, 0);
+            panel.PalettePointer(box.X, box.Y);
+            Assert.Equal("AREA SHAPE", panel.CentreNow().Caption); // was ACTION
+        }
+        Assert.Equal("Takes the height where you press.", ShaperPanel.Does(ShaperJobs.Ring[Ground].Fan.First(v => v.Id == "ground.flatten")));
         // The owner's example: Ground → Area → Raise no longer says "Raise, dig, smooth or paint the ground."
         Assert.Equal("Change the ground in the whole marked area.", ShaperJobs.Ring[Ground].RingGroups[1].Summary);
         Assert.Equal("Shape the ground where you aim.", ShaperJobs.Ring[Ground].RingGroups[0].Summary);

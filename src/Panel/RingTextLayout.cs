@@ -34,6 +34,9 @@ internal static class ArcRoom
 internal static class RingWords
 {
     public const string Ellipsis = "…";
+    /// <summary>How much wider than its room a text may measure and still count as fitting: a box made as wide as its own words
+    /// comes out a hair narrower after a division and a multiplication (UXB-28: words cut though there was room).</summary>
+    public const float Slack = .5f;
     private const char Joiner = '·';
 
     /// <summary><paramref name="text"/>, or its start and "…" when wider than <paramref name="width"/> units at
@@ -45,7 +48,7 @@ internal static class RingWords
     /// static function and its state, so a caller drawing every frame makes no closure. Allocates only when the text is cut.</summary>
     public static string Shorten<T>(string text, float size, float width, T state, Func<T, string, float, float> measure)
     {
-        if (measure(state, text, size) <= width) return text;
+        if (measure(state, text, size) <= width + Slack) return text;
         int lo = 0, hi = text.Length;
         while (lo < hi)
         {
@@ -126,7 +129,7 @@ internal static class RingWords
                 current += Join(pieces, w, pieces.Count, leading: true);
                 w = pieces.Count;
             }
-            if (measure(current, size).Width > room) { complete = false; current = Shorten(current, size, room, measure); }
+            if (measure(current, size).Width > room + Slack) { complete = false; current = Shorten(current, size, room, measure); }
             lines.Add(current);
         }
         if (w < pieces.Count) complete = false;
@@ -146,19 +149,31 @@ internal sealed record CentreLayout(RingLine? Caption, IReadOnlyList<RingLine> T
 
 /// <summary>The tool ring's text, laid out in ring units for the player's Text size (<see cref="ShaperTextScale"/>). The
 /// ring's own size comes from the screen (<see cref="ShaperUiLayout"/>), so the words grow inside fixed slices: an icon
-/// gives up room first, a name takes a second line, the tool tiles' kind caption (the centre says it on hover) goes, and
-/// only then is a name cut with "…" (the centre shows it whole on hover). Pure: drawing, the host tests and the picture
+/// gives up room first, a name takes a second line, a group tile's tool count goes, and only then is a name cut with "…"
+/// (the centre shows it whole on hover). Pure: drawing, the host tests and the picture
 /// exporter use the same answers. <paramref name="measure"/> everywhere: a text's width and height in units at a size in units.</summary>
 internal static class RingTextLayout
 {
     /// <summary>Sizes at Text size 100 %, in units: the slice's name and number, the centre's caption, name, description and
     /// key, and the slice's icon (largest and smallest).</summary>
-    public const float SectorTitle = 15, SectorKey = 12, CentreCaption = 12, CentreTitle = 22, CentreText = 15, CentreKey = 15,
+    public const float SectorTitle = 20, SectorKey = 13, CentreCaption = 12, CentreTitle = 22, CentreText = 15, CentreKey = 15,
         SectorIcon = 40, SectorIconLeast = 26;
     /// <summary>The slice's clearance from its edges, dividers and rims; the centre disc's (from the inner rim).</summary>
     public const float SectorInset = 6, CentreInset = 8;
     /// <summary>The centre disc's radius: the slices' inner rim (drawn at InnerRadius − 6).</summary>
     public const float CentreRadius = PaletteGeometry.InnerRadius - 6;
+
+    /// <summary>The size in units of a slice's name at a Text size: the longest ("FILL &amp; REPLACE") all but fills its slice at
+    /// 100 %, so past that the names grow by two fifths of the step.</summary>
+    public static float SectorTitleAt(float textScale) => SectorTitle * Grown(textScale, .4f);
+
+    /// <summary>The size in units of the name in the centre at a Text size. The disc is the screen's, so past 100 % the name grows
+    /// by a quarter of the step: a name of two words stays on one line, and the words around it keep their room ("Remove
+    /// objects" at 140 % took two lines, and its group's name was gone).</summary>
+    public static float CentreTitleAt(float textScale) => CentreTitle * Grown(textScale, .25f);
+
+    /// <summary>A Text size as a factor of which only <paramref name="share"/> counts past 100 %.</summary>
+    internal static float Grown(float textScale, float share) => textScale <= 1 ? textScale : 1 + (textScale - 1) * share;
 
     /// <summary>A text line's height: the face's line (1.2 em), or more when the font measures taller.</summary>
     internal static float LineHeight(string text, float size, Func<string, float, (float Width, float Height)> measure) =>
@@ -170,7 +185,7 @@ internal static class RingTextLayout
     public static SectorLabel Sector(int sector, string title, string key, float textScale,
         Func<string, float, (float Width, float Height)> measure, bool twoLines = false)
     {
-        float ts = ShaperTextScale.Of(textScale), titleSize = SectorTitle * ts, keySize = SectorKey * ts;
+        float ts = ShaperTextScale.Of(textScale), titleSize = SectorTitleAt(ts), keySize = SectorKey * ts;
         float axis = PaletteGeometry.SectorDegrees(sector);
         var arc = new PaletteArc(axis, 360f / PaletteGeometry.Sectors, PaletteGeometry.InnerRadius, PaletteGeometry.OuterRadius);
         var options = new List<string[]> { new[] { title } };
@@ -252,29 +267,32 @@ internal static class RingTextLayout
     /// cap (<paramref name="key"/>, empty for none) or the padlock.
     /// <paramref name="shortCaption"/>: a shorter caption saying the same (a group's tools: "AREA" for "GROUND · AREA"), shown
     /// only where the caption itself doesn't fit the disc.
-    /// The description reads whole (HadToRegister, 1.6.1 and 1.7.0): it takes up to <see cref="CentreLines"/> lines, and where
-    /// it still doesn't fit, the key's cap gives way, then the caption (its short form first). Only a text too long for the
-    /// disc even then is cut with "…".</summary>
+    /// The description reads whole (HadToRegister, 1.6.1 and 1.7.0), in <see cref="CentreFewLines"/> lines where it can: the
+    /// key's cap gives way for that. A longer one takes up to <see cref="CentreLines"/> lines, and the caption gives way last.
+    /// Only a text too long for the disc even then is cut with "…".</summary>
     public static CentreLayout Centre(string caption, string title, string description, string key, bool locked,
         float textScale, Func<string, float, (float Width, float Height)> measure, string? shortCaption = null)
     {
         float ts = ShaperTextScale.Of(textScale);
         var titles = new List<string[]> { new[] { title } };
-        if (RingWords.TwoLines(title, CentreTitle * ts, measure) is { } two) titles.Add(two);
+        if (RingWords.TwoLines(title, CentreTitleAt(ts), measure) is { } two) titles.Add(two);
         var captions = caption.Length > 0 && shortCaption is { Length: > 0 } && shortCaption != caption ? new[] { caption, shortCaption } : [caption];
-        // Whole words first: the name on one line, then two; the description in as few lines as it needs (with the short
-        // caption where the caption is what doesn't fit).
-        foreach (var shownCaption in captions)
-            foreach (var t in titles)
-                for (int lines = 1; lines <= CentreLines; lines++)
-                    if (TryCentre(shownCaption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
-        // The description still whole: the key's cap gives way, then the caption.
-        if (description.Trim().Length > 0)
-            foreach (var shownCaption in caption.Length > 0 ? captions.Append("") : [""])
+        foreach (int most in new[] { CentreFewLines, CentreLines })
+        {
+            // Whole words first: the name on one line, then two; the description in as few lines as it needs (with the short
+            // caption where the caption is what doesn't fit).
+            foreach (var shownCaption in captions)
                 foreach (var t in titles)
-                    for (int lines = 1; lines <= CentreLines; lines++)
-                        if (TryCentre(shownCaption, t, description, lines, "", locked, ts, 1, measure, cut: false) is { } fit)
-                            return shownCaption.Length < caption.Length ? fit with { Shortened = true } : fit;
+                    for (int lines = 1; lines <= most; lines++)
+                        if (TryCentre(shownCaption, t, description, lines, key, locked, ts, 1, measure, cut: false) is { } fit) return fit;
+            // The description still whole: the key's cap gives way, and for a long one the caption as well.
+            if (description.Trim().Length > 0)
+                foreach (var shownCaption in most == CentreLines && caption.Length > 0 ? captions.Append("") : captions)
+                    foreach (var t in titles)
+                        for (int lines = 1; lines <= most; lines++)
+                            if (TryCentre(shownCaption, t, description, lines, "", locked, ts, 1, measure, cut: false) is { } fit)
+                                return shownCaption.Length < caption.Length ? fit with { Shortened = true } : fit;
+        }
         // Then the most description lines that fit, cut with "…", then no description, then the short caption, then no
         // caption. The name and the caption are never cut (the name is where a slice's or tile's cut name shows whole); only a
         // name too long for the disc on two lines shrinks the centre.
@@ -287,8 +305,9 @@ internal static class RingTextLayout
         return new(null, [], [], null, null, null, true);
     }
 
-    /// <summary>The most lines the centre's description takes.</summary>
-    public const int CentreLines = 4;
+    /// <summary>The most lines the centre's description takes, and the most it should: a tool's own line stays under that at
+    /// every Text size.</summary>
+    public const int CentreLines = 4, CentreFewLines = 2;
 
     /// <summary>The block centred first, then slid down or up a little: the top row (the caption) is often the widest and the
     /// bottom one (the key cap) the narrowest, so the middle is not always where the words fit.</summary>
@@ -306,7 +325,7 @@ internal static class RingTextLayout
         float ts, float scale, Func<string, float, (float Width, float Height)> measure, bool cut, float shift)
     {
         float r = CentreRadius - CentreInset;
-        float cs = CentreCaption * ts * scale, tsz = CentreTitle * ts * scale, ds = CentreText * ts * scale, ks = CentreKey * ts * scale;
+        float cs = CentreCaption * ts * scale, tsz = CentreTitleAt(ts) * scale, ds = CentreText * ts * scale, ks = CentreKey * ts * scale;
         float grow = ShaperTextScale.Grow(ts) * scale;
         float ch = caption.Length > 0 ? LineHeight(caption, cs, measure) : 0;
         float th = LineHeight(title[0], tsz, measure), dh = ds * 1.15f;

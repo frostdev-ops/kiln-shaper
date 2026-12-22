@@ -522,12 +522,14 @@ public sealed class AreaShapeTests
     [Fact]
     public void The_hint_rows_name_a_sphere_s_clicks()
     {
-        var row = Hands.Row(Sel(null, null), false, true, true, null, null, EscapeStep.None, area: AreaForm.Sphere);
+        var row = Hands.Row(Sel(null, null), true, null, null, EscapeStep.None, area: AreaForm.Sphere);
         Assert.Equal(["Centre", "Edge"], row.Hints.Take(2).Select(h => h.Label));
         var wand = Tools.WandInput.Hints(Sel(null, null), "T", AreaForm.Sphere);
         Assert.Equal(["Centre", "Edge"], wand.Hints.Take(2).Select(h => h.Label));
-        var held = Hands.Row(Sel(null, null, AreaShapes.SphereWire(new CellPos(0, 0, 0), 2)), false, true, true, null, null, EscapeStep.None);
-        Assert.StartsWith("Ball 5 × 5 × 5", held.Status);
+        // both can be set again once the ball is marked; what it is and its size are the strip's
+        var held = Hands.Row(Sel(null, null, AreaShapes.SphereWire(new CellPos(0, 0, 0), 2)), true, null, null, EscapeStep.None, area: AreaForm.Sphere);
+        Assert.Contains(held.Hints, h => h.Input == ShaperHintInput.BothClicks && h.Label == "Centre and edge");
+        Assert.Null(held.Status);
     }
 
     // ---- the ghost ----

@@ -91,8 +91,7 @@ public sealed class UiPassTests
     [Fact]
     public void Picker_has_one_contextual_row_not_world_edit_instructions()
     {
-        var row = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true,
-            null, null, EscapeStep.ClosePanel, picking: true);
+        var row = Hands.Row(new PanelSessionTests.Session().Selection, true, null, null, EscapeStep.ClosePanel, picking: true);
         Assert.DoesNotContain(row.Hints, h => h.Label.Contains("Corner"));
         Assert.Single(row.Hints, h => h.Key == "1–8"); Assert.Null(row.Status);
         var options = ShaperInput.Options(false, false, _ => { }, _ => { }, _ => { });
@@ -102,12 +101,10 @@ public sealed class UiPassTests
     [Fact]
     public void A_tapped_open_picker_does_not_tell_the_player_to_release_an_already_released_key()
     {
-        var row = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true,
-            null, null, EscapeStep.ClosePanel, picking: true);
+        var row = Hands.Row(new PanelSessionTests.Session().Selection, true, null, null, EscapeStep.ClosePanel, picking: true);
         Assert.DoesNotContain(row.Hints, h => h.Key == "Tab");
         Assert.Equal("Close tools", Assert.Single(row.Hints, h => h.Key == "Esc").Label);
-        var heldRow = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true,
-            null, null, EscapeStep.ClosePanel, picking: true, pickerHeld: true);
+        var heldRow = Hands.Row(new PanelSessionTests.Session().Selection, true, null, null, EscapeStep.ClosePanel, picking: true, pickerHeld: true);
         Assert.Equal("Release to pick", Assert.Single(heldRow.Hints, h => h.Key == "Tab").Label);
         using var panel = new ShaperPanel(new PanelSessionTests.Session()) { Clock = () => 1000 };
         panel.TabDown(); Assert.True(panel.PickerHeld);
@@ -123,7 +120,8 @@ public sealed class UiPassTests
         {
             var l = new ShaperUiLayout(w, h, scale);
             var rects = new List<ShaperRect> { l.Menu, l.Strip, l.Hint, l.BadgeZone };
-            for (int i = 0; i < job.FanCount; i++)
+            // (a section with groups never shows every tool at once: RingGroupsTests)
+            for (int i = 0; i < job.FanCount && job.RingGroups.Count == 0; i++)
             {
                 var tileBounds = l.Tile(job.Number - 1, i, job.FanCount);
                 Assert.True(tileBounds.X >= l.Menu.X - .01f && tileBounds.Y >= l.Menu.Y - .01f && tileBounds.Right <= l.Menu.Right + .01f && tileBounds.Bottom <= l.Menu.Bottom + .01f);

@@ -217,7 +217,7 @@ public sealed class RequestPipeline
         const OperationTraits WholeArea = OperationTraits.Read | OperationTraits.NeedsSelection;
         bool reads = !automatic && (preview && op.Id is not ("undo" or "redo") || (traits & WholeArea) == WholeArea);
         if (reads && state.AreaRead is { Preview: false })
-            return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
+            return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_copying"));
 
         // perf-mod: an automatic preview also stops when a newer one replaces it.
         var cts = superseded.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(superseded) : new CancellationTokenSource();
