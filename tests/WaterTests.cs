@@ -971,7 +971,9 @@ public sealed class WaterTests
         water.Amount = b => { reads++; return b.X < 40 ? 4 : 0; };
         var r = await Run(Root, "drain");
         Assert.True(r.Ok, r.Text);
-        Assert.Contains("There's still about 8,000 cells of water here", r.Text);
+        var still = System.Text.RegularExpressions.Regex.Match(r.Text, "There's still about ([0-9,]+) cells of water here");
+        Assert.True(still.Success, r.Text);
+        Assert.InRange(int.Parse(still.Groups[1].Value.Replace(",", "")), 7_900, 8_100);
         Assert.Equal(DrainPlan.Samples, reads);
 
         // A puddle isn't worth a word, nor is a column that can't be read.
@@ -1122,6 +1124,38 @@ public sealed class WaterTests
         Assert.NotNull(await plan.Left(spread, _ => { bool failed = first; first = false; return failed ? null : 2; }, () => { ticks++; return Task.CompletedTask; }, default));
         Assert.Null(await plan.Left(spread, _ => null, () => { ticks++; return Task.CompletedTask; }, default));
         Assert.InRange(ticks, 2, 20);
+    }
+
+    /// <summary>A lake is deeper in the middle than at its edges, and fills up again from one side.</summary>
+    [Theory]
+    [InlineData(400, 400)]
+    [InlineData(400, 200)]
+    [InlineData(200, 400)]
+    [InlineData(1200, 800)]
+    [InlineData(137, 211)]
+    [InlineData(20, 20)]
+    [InlineData(3000, 1)]
+    [InlineData(1, 3000)]
+    public async Task What_is_left_of_a_lake_is_measured_all_over_it(int width, int depth)
+    {
+        var plan = DrainPlan.Of([new(-7, 5, 11, width, 6, depth)], .5, true, 5000);
+        Func<double, double, double>[] lakes =
+        [
+            (x, _) => x, (_, z) => z, (x, _) => 1 - x, (_, z) => 1 - z,
+            (x, z) => Math.Max(0, 1 - 2 * Math.Sqrt((x - .5) * (x - .5) + (z - .5) * (z - .5))),
+        ];
+        var spread = plan.Spread();
+        Assert.Equal(Math.Min(DrainPlan.Samples, width * depth), spread.Columns.Count);
+        if (width * depth <= DrainPlan.Samples) Assert.Equal(spread.Columns.Count, spread.Columns.Distinct().Count());
+        foreach (var lake in lakes)
+        {
+            double Water(int x, int z) => 6 * lake((x + .5) / width, (z + .5) / depth);
+            double all = 0;
+            for (int z = 0; z < depth; z++)
+            for (int x = 0; x < width; x++) all += Water(x, z);
+            var left = await plan.Left(spread, b => Water(b.X + 7, b.Z - 11), () => Task.CompletedTask, default);
+            Assert.InRange(left!.Value / all, .985, 1.015);
+        }
     }
 
     [Fact]

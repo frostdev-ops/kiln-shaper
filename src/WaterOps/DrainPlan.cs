@@ -312,20 +312,24 @@ public sealed class DrainPlan
     /// <summary>How many columns <see cref="Left"/> looks at, at most.</summary>
     internal const int Samples = 400;
 
-    /// <summary>Columns spread evenly over the area, for <see cref="Left"/>, and how many it has in all.</summary>
+    /// <summary>Columns spread evenly over the area, for <see cref="Left"/>, and how many it has in all. The rows take turns, and
+    /// each time another place in the row: with every 400th column, all of them stood on one edge of a lake 400 wide (lab, 12-22: it said
+    /// a quarter too little).</summary>
     public (IReadOnlyList<CellBox> Columns, long All) Spread()
     {
         long all = 0;
         foreach (var s in WaterSpans.InTurn(spans)) all += (long)s.SizeX * s.SizeZ;
         long count = Math.Min(all, Samples), passed = 0, next = 0;
+        const double golden = 0.6180339887498949; // its multiples fill 0 to 1 evenly, however many there are
         var columns = new List<CellBox>((int)count);
         foreach (var s in WaterSpans.InTurn(spans))
         {
             long end = passed + (long)s.SizeX * s.SizeZ;
-            for (; next < count && all * next / count is var at && at < end; next++)
+            for (; next < count && (2 * next + 1) * all / (2 * count) is var at && at < end; next++)
             {
-                int i = (int)(at - passed);
-                columns.Add(new(s.X + i % s.SizeX, s.Y, s.Z + i / s.SizeX, 1, s.SizeY, 1));
+                var (row, place) = Math.DivRem((int)(at - passed), s.SizeX);
+                if (count < all) place = (int)(next * golden % 1 * s.SizeX); // else every column once
+                columns.Add(new(s.X + place, s.Y, s.Z + row, 1, s.SizeY, 1));
             }
             passed = end;
         }
