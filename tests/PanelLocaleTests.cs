@@ -43,7 +43,7 @@ public sealed class PanelLocaleTests
     {
         Assert.Equal("Fill & replace", ShaperJobs.ById("fill")!.Title);
         Assert.Equal("Yours · This server · Crucible", ShaperJobs.ById("blueprints")!.Caption);
-        Assert.Equal("World admin", ShaperJobs.ById("zones")!.Caption);
+        Assert.Equal("World tools", ShaperJobs.ById("zones")!.Caption);
         Assert.Equal("Swap material", ShaperJobs.ById("ground")!.Variants.First(v => v.Id == "ground.replace").Label);
         Assert.Equal("Level area", ShaperJobs.ById("ground")!.Variants.First(v => v.Id == "ground.area.flatten").Label);
         Assert.Equal("Round floor", ShapeChoices.All[^1].Name);

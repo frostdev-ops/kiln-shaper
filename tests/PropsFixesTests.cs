@@ -123,7 +123,7 @@ public sealed class PropsFixesTests
             ShaperGrant.None with { Group = tier, Props = true, MaxCells = 4_000_000 }, new CuboidSelection(new(0, 0, 0, 8, 8, 8)), null, null, default, services);
         var op = new DeletePropsOperation(f.Props); op.Footprint(c, out var refusal);
         Assert.NotNull(refusal); Assert.Equal(RefusalCode.TooLarge, refusal.Code);
-        Assert.Equal("This would change 3,120 props; your limit is 2,000 per edit.", refusal.Text); Assert.Equal(0, f.World.Groups);
+        Assert.Equal("That's 3,120 objects. You can change up to 2,000 at once. Mark a smaller area.", refusal.Text); Assert.Equal(0, f.World.Groups);
         settings = JsonSerializer.Deserialize<ShaperServerSettings>("""{"Admin":{"MaxPropsPerEdit":3120},"Trusted":{"MaxPropsPerEdit":3120},"Builder":{"MaxPropsPerEdit":3120}}""")!;
         op.Footprint(c, out refusal); Assert.Null(refusal); Assert.True((await op.RunAsync(c)).Ok);
     }

@@ -122,7 +122,7 @@ public sealed class CardFooterTests : IDisposable
         foreach (float ts in new[] { 1f, 1.4f })
         {
             var idle = CardFooterLayout.Build(Input(NarrowCardUnits, 1.5f, ts, "Waiting for the server"), font);
-            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1.5f, ts, "Waiting for the server", apply: "Cancel##shaper.cancel", active: true), font);
+            var l = CardFooterLayout.Build(Input(NarrowCardUnits, 1.5f, ts, "Waiting for the server", apply: "Stop##shaper.cancel", active: true), font);
             Assert.Single(l.Buttons);
             OneRow(l, $"{ts}");
             Assert.True(l.Meter.X >= l.Fitted[0] + CardFooterLayout.ButtonGapUnits);

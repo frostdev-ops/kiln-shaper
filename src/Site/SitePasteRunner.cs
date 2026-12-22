@@ -142,7 +142,7 @@ internal static class SitePasteRunner
             foreach (var p in clipboard.Props)
             {
                 if (!PropScales.IsNormal(p.Scale))
-                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "site.errors.scaled_props_unsupported"));
+                    return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "site.errors.scaled_props_unsupported") + AreaObjects.LeaveOutLine(ctx));
                 if (props.Catalogue.ResolveObject(p.Template) is null)
                     return OperationOutcome.Refused(RefusalCode.WorldRefused, ShaperLocale.In(ctx.Language, "ops.clipboard.unplaceable") + AreaObjects.LeaveOutLine(ctx));
             }
@@ -436,8 +436,8 @@ internal static class SitePasteRunner
             case "Uncertain": return Say("uncertain", at.X, at.Y, at.Z);
             case "Cost" when ctx.Grant.MaxCells > 0 && plan.Writes.Count > ctx.Grant.MaxCells:
                 return ShaperLocale.In(ctx.Language, "errors.too_many_cells", plan.Writes.Count, ctx.Grant.MaxCells);
-            case "PropBounds" when !string.IsNullOrEmpty(unmeasured): return Say("object_size", unmeasured);
-            case "PropBounds" or "Coverage": return Say("coverage");
+            case "PropBounds" when !string.IsNullOrEmpty(unmeasured): return Say("object_size", unmeasured) + AreaObjects.LeaveOutLine(ctx);
+            case "PropBounds" or "Coverage": return Say("coverage") + AreaObjects.LeaveOutLine(ctx);
             case "Outside": return Say("outside");
             case "Unloaded": return Say("unloaded");
             case "Protected": return Say("protected");
@@ -756,14 +756,17 @@ internal static class SitePasteRunner
             var denied = Denied(OperationTraits.Edits);
             if (denied is null && services.Guard.ZoneDenying(ctx.Caller.Player, plan.Footprint, null, ctx.Language) is { } zone)
                 // Kiln's site placement respects every zone, whoever asks: an admin isn't told to include it.
-                denied = ctx.Grant.Admin ? OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(ctx.Language, "errors.protected.in_the_way", zone))
+                denied = ctx.Grant.Admin ? Elsewhere(zone)
                     : Denied(OperationTraits.Edits | OperationTraits.Destructive);
             if (denied is null && !ctx.Edit.IncludeProtected)
             {
                 var measured = bodies?.Known(plan);
                 var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language, measured);
                 diag.GuardedObjects.AddRange(guarded);
-                if (guarded.Count > 0) denied = Denied(OperationTraits.Edits | OperationTraits.Destructive, measured);
+                if (guarded.Count > 0)
+                    denied = ctx.Grant.Admin && !ctx.Caller.FromCommand // the card has no switch for it while the copy is fitted
+                        ? Elsewhere(guarded.Count == 1 ? guarded[0].Name : ShaperLocale.In(ctx.Language, "errors.protected.and_more", guarded[0].Name, guarded.Count - 1))
+                        : Denied(OperationTraits.Edits | OperationTraits.Destructive, measured);
             }
             if (denied is not null)
             {
@@ -771,6 +774,10 @@ internal static class SitePasteRunner
                 return denied.Text;
             }
         }
+
+        // What an admin can do about it: another place, or a paste that isn't fitted to the ground.
+        OperationOutcome Elsewhere(string what) => OperationOutcome.Refused(RefusalCode.Protected, ctx.Caller.FromCommand
+            ? ShaperLocale.In(ctx.Language, "site.errors.protected_admin_typed", what) : ShaperLocale.In(ctx.Language, "site.errors.protected_admin", what));
 
         OperationOutcome? Denied(OperationTraits kind, IReadOnlyList<Kiln.PropGeometry>? measured = null) =>
             ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count) { Bodies = measured }, kind, ctx.Request.Flags);

@@ -189,7 +189,7 @@ public sealed class PerfModObjectsTests
         onTick = () => { if (props.Removals.Count == 2) { onTick = null; pipe.Forget(Player); } };
         var result = await Run("move", "4", "up");
         Assert.False(result.Ok);
-        Assert.Equal("Canceled. Everything it changed is back as it was.", result.Text);
+        Assert.Equal("Stopped. Everything it changed is back as it was.", result.Text);
         Assert.Equal([77L], world.UndoneEntries);
         Assert.Single(world.Forgotten);
     }

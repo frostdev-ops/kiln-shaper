@@ -135,7 +135,7 @@ public sealed class ShareClientLibraryTests
             Assert.False(Directory.Exists(root));
             session.Sent.Clear(); Pull(actions, "tower", false); session.Connected = false;
             await Drive(actions, session, (_, _) => throw new InvalidOperationException("No request should be sent after disconnect."));
-            Assert.Contains("canceled", actions.Status, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("Stopped. Nothing was placed.", actions.Status);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

@@ -644,7 +644,7 @@ public sealed class WaterTests
         gate.SetResult();
         var r = await running;
         Assert.False(r.Ok);
-        Assert.StartsWith("Canceled after 4 of 16 columns", r.Text);
+        Assert.StartsWith("Stopped after 4 of 16 columns", r.Text);
         Assert.Single(water.Calls);
         Assert.Equal(1, water.Commits);
 
@@ -850,7 +850,7 @@ public sealed class WaterTests
         };
         var result = await Run(Root, "set", "water");
         Assert.False(result.Ok);
-        Assert.StartsWith("Canceled after 12 of 12 columns", result.Text);
+        Assert.StartsWith("Stopped after 12 of 12 columns", result.Text);
         Assert.Equal(1, water.Commits);
         Assert.Equal([0, 0, 0, 8], water.Calls.Select(c => c.Box.Y));
     }
@@ -1011,7 +1011,7 @@ public sealed class WaterTests
         gate.SetResult();
         var r = await running;
         Assert.False(r.Ok);
-        Assert.StartsWith("Canceled after 4 of 12 columns: drained about 8 cells of water from 4 columns", r.Text);
+        Assert.StartsWith("Stopped after 4 of 12 columns: drained about 8 cells of water from 4 columns", r.Text);
         Assert.Single(water.Calls);
         Assert.Equal(1, water.Commits);
         world.HistoryList.Add(new HistoryEntry(77, "Drain: 12 columns", 8, DateTimeOffset.UnixEpoch));

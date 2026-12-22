@@ -20,14 +20,15 @@ public sealed class WordsTests
         (@"select(s|ed|ing)?", ["*.usage", "chat.*", "props.*", "chests.panel.*"]),
         (@"clipboard", []),
         (@"spheres?", ["*.usage", "chat.*", "ops.sel.pick_shape"]),
-        (@"site", ["*.usage", "chat.*"]),
+        (@"site", ["*.usage", "chat.*", "*_typed"]),
         (@"sampl(e|es|ed|ing)", ["*.usage"]),
+        (@"cancel(s|l?ed|l?ing)?", ["chat.*", "*_typed", "panel.blueprints.conflict_cancel"]), // a change is stopped
     ];
 
     private static readonly (string Word, string[] May)[] Korean =
     [
         ("선택 영역", []), ("클립보드", []), ("미리 보기", []), ("세계", []), ("강도", []), ("물체", []), ("부지", []), ("추출", []),
-        ("소속 그룹", []), ("권한 그룹", []), ("새로 고침", []), ("반경", []), ("구체", []),
+        ("소속 그룹", []), ("권한 그룹", []), ("새로 고침", []), ("반경", []), ("구체", []), ("선택기", []),
     ];
 
     // What only a typed command answers; everything else can stand in the panel or a toast after a click.
