@@ -177,6 +177,16 @@ public sealed class SelectAuditTests
         Assert.Equal("Redo stopped before it was finished. Redo again to finish it.", r.Text);
     }
 
+    // Going closer helps only where Kiln names ground that isn't loaded.
+    [Fact]
+    public void An_undo_that_Kiln_can_not_do_here_does_not_send_the_player_closer()
+    {
+        world.HistoryThrows = _ => new KilnUnavailableException("kiln.build", "the service did not load");
+        var r = Sh(Ada, 0, "undo");
+        Assert.False(r.Ok);
+        Assert.DoesNotContain("closer", r.Text);
+    }
+
     // PLAY-25: "선택 영역을 west 방향으로 3칸 늘렸습니다."
     [Theory]
     [InlineData("expand", "west", "서쪽")]
@@ -398,23 +408,143 @@ public sealed class SelectAuditTests
         Assert.True(Sh(Ada, 0, "undo").Ok);
     }
 
-    // A held stroke is one undo entry of many dabs: checked along the stroke, not over the whole box around it.
-    [Fact]
-    public void A_strokes_undo_is_checked_along_the_stroke()
+    private const OperationTraits BrushDab = OperationTraits.Edits | OperationTraits.Destructive | OperationTraits.Brush;
+
+    // The dabs of one held stroke, then its undo entry.
+    private void Stroke(IEnumerable<OperationFootprint> dabs)
     {
         var state = pipe.StateOf(Ada);
         world.HistoryList.Add(new(1, "Before", 1, default));
         HistoryAreas.Of(state).Settle(state, world);
-        for (int i = 0; i < 400; i++) // an L, 200 dabs each way
-            HistoryAreas.Open(state, world, Dab(7), new OperationFootprint(i < 200 ? new CellBox(i * 2, 0, 0, 8, 8, 8) : new CellBox(400, 0, (i - 200) * 2, 8, 8, 8), 0),
-                OperationTraits.Edits | OperationTraits.Destructive | OperationTraits.Brush, false);
+        foreach (var dab in dabs) HistoryAreas.Open(state, world, Dab(7), dab, BrushDab, false);
         world.HistoryList.Insert(0, new(2, "Smooth", 1, default));
+    }
+
+    // A held stroke is one undo entry of many dabs: checked along the stroke, not over the whole box around it.
+    [Fact]
+    public void A_strokes_undo_is_checked_along_the_stroke()
+    {
+        // an L, 200 dabs each way
+        Stroke(Enumerable.Range(0, 400).Select(i => new OperationFootprint(i < 200 ? new CellBox(i * 2, 0, 0, 8, 8, 8) : new CellBox(400, 0, (i - 200) * 2, 8, 8, 8), 0)));
 
         AltarAt(new CellPos(100, 4, 300)); // inside the box around the stroke, far from it
         Assert.True(Sh(Ada, 0, "undo").Ok);
-        Assert.InRange(guard.ProtectedCalls, 1, HistoryAreas.MostParts);
+        Assert.InRange(guard.ProtectedCalls, 1, 8);
+        Assert.Equal(guard.ProtectedCalls, guard.LightCalls); // no bodies measured, as for the dabs themselves
         AltarAt(new CellPos(404, 4, 300)); // on it
         Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+    }
+
+    // Smoothing round and round your own Flame Altar never touched it, so nothing stands in the way of taking it back.
+    [Fact]
+    public void A_stroke_around_an_altar_can_be_undone()
+    {
+        Stroke(Enumerable.Range(0, 720).Select(i => new OperationFootprint(
+            new CellBox((int)(40 * Math.Cos(i * Math.Tau / 36)), 0, (int)(40 * Math.Sin(i * Math.Tau / 36)), 8, 8, 8), 0)));
+        AltarAt(new CellPos(4, 4, 4));
+
+        var r = Sh(Ada, 0, "undo");
+
+        Assert.True(r.Ok, r.Text);
+        Assert.InRange(guard.ProtectedCalls, 1, 2 * 720);
+        AltarAt(new CellPos(44, 4, 4)); // where the ring passes
+        Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+    }
+
+    private static OperationFootprint Ball(int x, int y, int z, int radius) =>
+        new(new CellBox(x - radius, y - radius, z - radius, 2 * radius + 1, 2 * radius + 1, 2 * radius + 1), 0)
+        {
+            Scope = new FootprintScope(Adapters.CoreSelection.From(Core.Selections.Selection.Sphere(new Core.CellPos(x, y, z), radius)), 1),
+        };
+
+    // A dab that knows its shape keeps it for its undo.
+    [Fact]
+    public void A_round_dabs_undo_is_checked_by_the_ball_not_its_box()
+    {
+        Stroke(Enumerable.Range(0, 60).Select(i => Ball(i, 0, 0, 40)));
+        AltarAt(new CellPos(30, 38, 38)); // in the corner of every box, outside every ball
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        AltarAt(new CellPos(30, 30, 0));
+        Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+    }
+
+    [Fact]
+    public void A_small_dab_in_the_corner_of_a_round_ones_box_counts_too()
+    {
+        Stroke([Ball(0, 0, 0, 40), Ball(36, 36, 36, 3)]);
+        AltarAt(new CellPos(36, 36, 36));
+        Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+    }
+
+    // A very long stroke: old and new dabs alike stay checked, close to where they were.
+    [Fact]
+    public void A_very_long_stroke_keeps_a_bounded_number_of_areas()
+    {
+        Stroke(Enumerable.Range(0, 5000).Select(i => new OperationFootprint(new CellBox(i * 2, 0, i % 2 * 4, 8, 8, 8), 0)));
+        AltarAt(new CellPos(3000, 4, 40)); // beside it
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+        foreach (int x in new[] { 1, 3001, 9999 })
+        {
+            guard.Protected.Clear();
+            AltarAt(new CellPos(x, 4, 5));
+            Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+        }
+        Assert.InRange(HistoryAreas.Of(pipe.StateOf(Ada)).Parts(2), 1, HistoryAreas.MostParts);
+    }
+
+    // An edit planned from the ground (a Blueprint fitted to its site) learns its area late.
+    [Fact]
+    public void An_area_noted_right_before_the_edit_writes_counts_for_its_undo()
+    {
+        var state = pipe.StateOf(Ada);
+        world.HistoryList.Add(new(1, "Before", 1, default));
+        HistoryAreas.Open(state, world, new ShaperRequest(1, "paste", null, new ShaperArgs(), RequestFlags.None),
+            new OperationFootprint(null, 64), OperationTraits.Edits | OperationTraits.Destructive, false);
+        HistoryAreas.Note(new OperationContext(new ShaperCaller(Ada, "p"), new ShaperRequest(1, "paste", null, new ShaperArgs(), RequestFlags.None),
+            state, world, new ShaperPolicy(perms, () => settings).GrantFor(Ada), null, null, null, default, services), Ground);
+        world.HistoryList.Insert(0, new(2, "Paste", 1, default));
+        AltarAt(new CellPos(1, 3, 1));
+        Assert.Equal(RefusalCode.Protected, Sh(Ada, 0, "undo").Code);
+        guard.Protected.Clear();
+        Assert.True(Sh(Ada, 0, "undo").Ok);
+    }
+
+    // Areas of changes that are gone (a new edit drops the redo list, the history has a depth) don't pile up.
+    [Fact]
+    public void Areas_of_changes_that_left_the_history_are_forgotten()
+    {
+        var state = pipe.StateOf(Ada);
+        var areas = HistoryAreas.Of(state);
+        for (int i = 1; i <= 50; i++)
+        {
+            HistoryAreas.Open(state, world, new ShaperRequest(1, "set", null, new ShaperArgs(), RequestFlags.None),
+                new OperationFootprint(new CellBox(i * 10, 0, 0, 4, 4, 4), 0), OperationTraits.Edits, false);
+            world.HistoryList.Insert(0, new(i, "Edit", 1, default));
+            if (world.HistoryList.Count > 5) world.HistoryList.RemoveAt(5);
+        }
+        areas.Settle(state, world);
+        Assert.Equal(5, areas.Entries);
+        // One that was undone keeps its area for the redo.
+        world.RedoList.Add(world.HistoryList[0]);
+        world.HistoryList.RemoveAt(0);
+        areas.Settle(state, world);
+        Assert.Equal(5, areas.Entries);
+        BaseOver(new CellBox(500, 0, 0, 4, 4, 4));
+        Assert.Equal(RefusalCode.Base, Sh(Ada, 0, "redo").Code);
+    }
+
+    // Kiln finishes a small undo inside the call, so a jump far back would do all of them in one tick.
+    [Fact]
+    public async Task A_jump_far_back_goes_over_several_ticks()
+    {
+        int ticks = 0;
+        var paced = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), replies, null, () => { ticks++; return Task.CompletedTask; });
+        for (int i = 40; i > 0; i--) world.HistoryList.Add(new(i, "Fill", 1, default));
+        world.HistoryThrows = _ => { Thread.Sleep(1); return null; };
+        var r = await paced.Submit(new ShaperCaller(Ada, "p"), new ShaperRequest(1, "undo", null, new ShaperArgs().Set("to", 1), RequestFlags.None));
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(40, world.Undos.Count);
+        Assert.InRange(ticks, 10, 200);
     }
 
     private static ShaperRequest Dab(long stroke) => new(1, "brush", null, new ShaperArgs().Set(Ops.BrushAim.StrokeKey, stroke), RequestFlags.None);
