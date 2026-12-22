@@ -214,7 +214,7 @@ public sealed class ChestOperation : ChestOperationBase
             });
             var result = clear ? Backend.Clear(p.Target!.Chest, change.Options) : Backend.Set(p.Target!.Chest, p.Policy!, change.Options);
             long journal = change.Commit();
-            string undo = context.Grant.HistoryEntries <= 0 ? ShaperLocale.In(context.Language, "chests.undo_off")
+            string undo = !Ops.KernelOperation.UndoWorks(context) ? ShaperLocale.In(context.Language, "chests.undo_off")
                 : clear ? ShaperLocale.In(context.Language, "chests.undo_clear") : ShaperLocale.In(context.Language, "chests.undo_change");
             var outcome = ChestFeedback.Outcome(result, (clear
                 ? ShaperLocale.In(context.Language, "chests.cleared")

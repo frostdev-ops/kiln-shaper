@@ -732,52 +732,28 @@ internal static class SitePasteRunner
         }
         if (ctx.Services is { } services && !plan.Footprint.IsEmpty)
         {
-            var touched = services.Guard.BasesTouching(ctx.Caller.Player, plan.Footprint, ctx.Language);
-            if (!ctx.Grant.Admin)
+            // The pipeline's own checks and words for the area with its supports. They look for protected objects only when there
+            // is one to name, so a preview measures the objects no more than it must.
+            var denied = Denied(OperationTraits.Edits);
+            if (denied is null && services.Guard.ZoneDenying(ctx.Caller.Player, plan.Footprint, null, ctx.Language) is { } zone)
+                // Kiln's site placement respects every zone, whoever asks: an admin isn't told to include it.
+                denied = ctx.Grant.Admin ? OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(ctx.Language, "errors.protected.in_the_way", zone))
+                    : Denied(OperationTraits.Edits | OperationTraits.Destructive);
+            if (denied is null && !ctx.Edit.IncludeProtected)
             {
-                foreach (var t in touched)
-                {
-                    if (!ctx.Grant.Bases)
-                    {
-                        diag.Code = RefusalCode.Base;
-                        return ShaperLocale.In(ctx.Language, "errors.bases.reaches_into", t.Name);
-                    }
-                    if (!t.MayBuild)
-                    {
-                        diag.Code = RefusalCode.Base;
-                        return string.IsNullOrWhiteSpace(t.Reason)
-                            ? ShaperLocale.In(ctx.Language, "errors.bases.cant_build_in", t.Name)
-                            : t.Reason;
-                    }
-                }
-                if (ctx.Grant.OwnBasesOnly && !RequestPipeline.Covered(plan.Footprint, touched.Where(t => t.MayBuild).Select(t => t.Area).ToList()))
-                {
-                    diag.Code = RefusalCode.OutsideOwnBases;
-                    return ShaperLocale.In(ctx.Language, "errors.bases.keep_inside");
-                }
-            }
-
-            if (!ctx.Edit.IncludeProtected)
-            {
-                if (services.Guard.ZoneDenying(ctx.Caller.Player, plan.Footprint, null, ctx.Language) is { } zone)
-                {
-                    diag.Code = RefusalCode.Protected;
-                    return ShaperLocale.In(ctx.Language, ctx.Grant.Admin ? "errors.protected.in_the_way_admin" : "errors.protected.in_the_way", zone); // text-keys: errors.protected.in_the_way*
-                }
                 var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language);
-                if (guarded.Count > 0)
-                {
-                    diag.GuardedObjects.AddRange(guarded);
-                    diag.Code = RefusalCode.Protected;
-                    string what = guarded.Count > 1
-                        ? ShaperLocale.In(ctx.Language, "errors.protected.and_more", guarded[0].Name, guarded.Count - 1)
-                        : guarded[0].Name;
-                    return ctx.Grant.Admin
-                        ? ShaperLocale.In(ctx.Language, "errors.protected.in_the_way_admin", what)
-                        : ShaperLocale.In(ctx.Language, "errors.protected.in_the_way", what);
-                }
+                diag.GuardedObjects.AddRange(guarded);
+                if (guarded.Count > 0) denied = Denied(OperationTraits.Edits | OperationTraits.Destructive);
+            }
+            if (denied is not null)
+            {
+                diag.Code = denied.Code;
+                return denied.Text;
             }
         }
+
+        OperationOutcome? Denied(OperationTraits kind) =>
+            ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count), kind, ctx.Request.Flags);
 
         bool allowLoot = ctx.Services?.Settings.AllowPastedChestLoot == true;
         foreach (var sp in plan.Props)
@@ -793,10 +769,10 @@ internal static class SitePasteRunner
                 diag.Code = RefusalCode.Unavailable;
                 return ShaperLocale.In(ctx.Language, "props.failed.empty_copy");
             }
-            if (props.MayChange(ctx.Caller.Player, sp.Position, removal: false) is { Ok: false } denied)
+            if (props.MayChange(ctx.Caller.Player, sp.Position, removal: false) is { Ok: false } no)
             {
                 diag.Code = RefusalCode.WorldRefused;
-                return denied.Text;
+                return no.TextIn(ctx.Language);
             }
         }
 
@@ -840,9 +816,12 @@ internal static class SitePasteRunner
         var riskNames = new List<string>();
         var riskCells = new List<CellPos>();
         var seenEntities = new HashSet<uint>();
+        // Where the area itself is refused, what stands there is told only as far as the refusal's words tell it.
+        bool told = diag.Code is not (RefusalCode.Base or RefusalCode.OutsideOwnBases or RefusalCode.Protected);
+        bool Tell(WorldPosition where) => told || RequestPipeline.MayName(ctx, where);
         foreach (var c in conflicts)
         {
-            if (!c.Prop.IsNone && seenEntities.Add(c.Prop.Value))
+            if (!c.Prop.IsNone && (c.Cell is not { } at || Tell(ctx.World.CornerOf(at))) && seenEntities.Add(c.Prop.Value))
             {
                 riskNames.Add(c.DisplayName);
                 if (c.Cell is { } cc) riskCells.Add(cc);
@@ -850,7 +829,7 @@ internal static class SitePasteRunner
         }
         foreach (var g in diag.GuardedObjects)
         {
-            if (g.Entity.IsNone || seenEntities.Add(g.Entity.Value))
+            if (g.Entity.IsNone || Tell(g.Position) && seenEntities.Add(g.Entity.Value))
             {
                 riskNames.Add(g.Name);
                 riskCells.Add(ctx.World.CellOf(g.Position));
@@ -858,7 +837,7 @@ internal static class SitePasteRunner
         }
         foreach (var (prop, cell) in inTheWay.Objects)
         {
-            if (!seenEntities.Add(prop.Entity.Value)) continue;
+            if (!Tell(prop.Position) || !seenEntities.Add(prop.Entity.Value)) continue;
             riskNames.Add(ObjectAt(ctx, props, prop, cell));
             riskCells.Add(cell);
         }
@@ -1115,9 +1094,12 @@ internal static class SitePasteRunner
         string reason = why ?? ShaperLocale.In(ctx.Language, "site.errors.apply_failed");
         if (applied.Applied.Count == 0 && applied.Props.Count == 0 && applied.Unverified.Count == 0)
             return reason;
+        bool undo = KernelOperation.UndoWorks(ctx);
         if (applied.Unverified.Count > 0)
-            return ShaperLocale.In(ctx.Language, "site.errors.apply_unverified", reason, applied.Unverified.Count);
-        return ShaperLocale.In(ctx.Language, "site.errors.apply_partial", reason, applied.Applied.Count, applied.Props.Count);
+            return undo ? ShaperLocale.In(ctx.Language, "site.errors.apply_unverified", reason, applied.Unverified.Count)
+                : ShaperLocale.In(ctx.Language, "site.errors.apply_unverified_no_undo", reason, applied.Unverified.Count);
+        return undo ? ShaperLocale.In(ctx.Language, "site.errors.apply_partial", reason, applied.Applied.Count, applied.Props.Count)
+            : ShaperLocale.In(ctx.Language, "site.errors.apply_partial_no_undo", reason, applied.Applied.Count, applied.Props.Count);
     }
 
     private static OperationOutcome RefusalFromConflict(OperationContext ctx, SiteConflict conflict, AuthDiagnostics diag) =>
