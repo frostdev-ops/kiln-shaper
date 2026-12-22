@@ -27,11 +27,11 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
-        var from = KernelArgs.Materials(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0), out var error);
+        var from = KernelArgs.Materials(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0), out var error, ctx.Language);
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
         if (from is null || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? Usage);
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         var targets = ReferenceEquals(mask, CellMask.All) ? from : from.And(mask);
@@ -97,8 +97,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             ctx.Cancel.ThrowIfCancellationRequested();
             if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
             if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
-            string material = ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
-            if (byte.TryParse(material, out byte id)) material = KernelArgs.MaterialName(id);
+            string material = Named(ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
             string label = ShaperLocale.In(ctx.Language, "water.label.replace", matched);
             bool undoOff = ctx.Grant.HistoryEntries <= 0;
             if (ctx.PreviewOnly)
@@ -120,6 +119,11 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         }
         finally { whole?.Dispose(); }
     }
+
+    // The panel sends material numbers, several with commas; the reply names each one.
+    private static string? Named(string? from) => from is null ? null : string.Join(", ",
+        from.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(w => KernelArgs.TryMaterial(w, out byte m) ? KernelArgs.MaterialName(m) : w));
 
     private OperationOutcome? ColumnLimit(OperationContext ctx, int columns) =>
         Limits(ctx).WaterColumnsPerEdit is > 0 and var limit && columns > limit

@@ -88,10 +88,9 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// <param name="Box">The area for the pipeline's base checks.</param>
     /// <param name="Cells">Cells for the group's size limit (0: checked on the plan).</param>
     /// <param name="Start">The cell it starts from (fill and a drain radius), frozen by a preview.</param>
-    /// <param name="Spans">The spans, when known before reading the world.</param>
-    protected sealed record Target(CellBox Box, long Cells, CellPos? Start, IReadOnlyList<CellBox>? Spans)
+    protected sealed record Target(CellBox Box, long Cells, CellPos? Start)
     {
-        /// <summary>A fill's radius in cells.</summary>
+        /// <summary>A fill's or a round drain's radius in cells (0: the selection).</summary>
         public int Radius { get; init; }
 
         /// <summary>A fill's depth in levels.</summary>
@@ -119,9 +118,16 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// <summary>The area, before the checks. <paramref name="frozen"/> is the start a preview pinned.</summary>
     protected abstract Target? Aim(OperationContext ctx, CellPos? frozen, out OperationOutcome? refusal);
 
-    /// <summary>The spans, reading the world when it must.</summary>
-    protected virtual Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target) =>
-        Task.FromResult<(Work?, OperationOutcome?)>((new Work(target.Spans ?? [], -1), null));
+    /// <summary>The spans, reading the world when it must; listed off the tick (a big round area has millions of cells to
+    /// ask). Here: the selection's, or the round area's around <see cref="Target.Start"/>.</summary>
+    protected virtual async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
+    {
+        var selection = ctx.Selection;
+        IReadOnlyList<CellBox> spans = await ctx.OffTick("shaper.water.plan", cancel =>
+            target is { Start: { } centre, Radius: > 0 } ? WaterSpans.Disc(centre, target.Radius)
+            : selection is null ? [] : WaterSpans.OfSelection(selection, cancel));
+        return (new Work(spans, -1), null);
+    }
 
     /// <inheritdoc/>
     public sealed override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
@@ -144,6 +150,11 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
             frozen = saved.Start;
         }
         if (Aim(ctx, frozen, out refusal) is not { } target) return OperationFootprint.None;
+        if (WaterSpans.WiderThanTheWorld(target.Box))
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.past_edge"));
+            return OperationFootprint.None;
+        }
         targets.AddOrUpdate(ctx, target);
         return new OperationFootprint(target.Box, target.Cells);
     }
@@ -300,7 +311,7 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         int calls = 0;
         // Review fix: the slabs are cut as the drain reaches them (a huge area never holds columns × slabs boxes at once),
         // and the work for the progress is counted without cutting them.
-        long work = plan.Work(), worked = 0;
+        long work = await ctx.OffTick("shaper.water.work", _ => plan.Work()), worked = 0;
         var touched = new HashSet<(int X, int Z)>();
         int Shown() => work == 0 ? 0 : (int)Math.Min(columns, columns * worked / work);
         foreach (var (box, tickAfter) in plan.Steps())
@@ -336,9 +347,13 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// <summary>box-cap: a selection over the player's size limit, refused before its columns are listed (a long box lists one
     /// span per row) with the request pipeline's own words; null when it fits.</summary>
     protected static OperationOutcome? OverLimit(OperationContext ctx, Selections.ISelection s) =>
-        ctx.Grant.MaxCells > 0 && s.CellCount > ctx.Grant.MaxCells
-            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.over_limit", s.CellCount, ctx.Grant.MaxCells))
+        ctx.Grant.MaxCells > 0 && CellsOf(s) is var cells && cells > ctx.Grant.MaxCells
+            ? OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.over_limit", cells, ctx.Grant.MaxCells))
             : null;
+
+    /// <summary>The selection's cells, for the size limit. A whole box is counted here (<see cref="SafeCells"/>): its own count
+    /// wraps round when it is absurdly big.</summary>
+    protected static long CellsOf(Selections.ISelection s) => s.CellCount == s.Bounds.Count ? SafeCells.Count(s.Bounds) : s.CellCount;
 
     /// <summary>The refusal for an area taller than the tier's <c>WaterMaxHeight</c> (0: no limit), or null.</summary>
     protected OperationOutcome? TooTall(OperationContext ctx, int cells)
@@ -468,7 +483,7 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
         }
         if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
         if (OverLimit(ctx, s) is { } over) { refusal = over; return null; }
-        return new Target(s.Bounds, s.CellCount, null, WaterSpans.OfSelection(s));
+        return new Target(s.Bounds, CellsOf(s), null);
     }
 
     /// <inheritdoc/>
@@ -476,28 +491,36 @@ public sealed class WaterSetOperation(ShaperServices services) : WaterOperation(
     /// an apply leaves the counting to Kiln.</remarks>
     protected override async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
     {
-        var spans = target.Spans ?? [];
-        if (!ctx.PreviewOnly || ctx.Selection is not { } s) return (new Work(spans, -1), null);
+        var (planned, _) = await base.Plan(ctx, target);
+        if (!ctx.PreviewOnly || ctx.Selection is not { } s) return (planned, null);
         var box = s.Bounds;
         // s8-1218: the preview counts the cells it would fill when one array holds the area (Kiln-sized reads, CellIo).
-        if (box.Count > Array.MaxLength) return (new Work(spans, -1), null);
+        if (SafeCells.Count(box) > Array.MaxLength) return (planned, null);
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
-            return (new Work(spans, -1), null);
+            return (planned, null);
         }
-        if (voxels.Length != box.Count) return (new Work(spans, -1), null);
+        if (voxels.Length != box.Count) return (planned, null);
+        long open = await ctx.OffTick("shaper.water.count", cancel => OpenCells(voxels, box, s, cancel));
+        if (open == 0) return (null, OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.set.no_open_space")));
+        return (planned! with { Cells = open }, null);
+    }
+
+    private static long OpenCells(Voxel[] voxels, CellBox box, Selections.ISelection s, CancellationToken cancel)
+    {
         long open = 0;
         bool cuboid = s.CellCount == box.Count;
-        for (int i = 0; i < voxels.Length; i++)
+        int i = 0;
+        for (int z = box.Z; z < box.Z + box.SizeZ; z++)
+        for (int y = box.Y; y < box.Y + box.SizeY; y++)
         {
-            if (!voxels[i].IsAir || voxels[i].IsBuilding) continue;
-            if (!cuboid && !s.Contains(new CellPos(box.X + i % box.SizeX, box.Y + i / box.SizeX % box.SizeY, box.Z + i / (box.SizeX * box.SizeY)))) continue;
-            open++;
+            cancel.ThrowIfCancellationRequested();
+            for (int x = box.X; x < box.X + box.SizeX; x++, i++)
+                if (voxels[i].IsAir && !voxels[i].IsBuilding && (cuboid || s.Contains(new CellPos(x, y, z)))) open++;
         }
-        if (open == 0) return (null, OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.set.no_open_space")));
-        return (new Work(spans, open), null);
+        return open;
     }
 }
 
@@ -548,46 +571,96 @@ public sealed class WaterFillOperation(ShaperServices services) : WaterOperation
         }
         if (StartOf(ctx, frozen, out refusal) is not { } start) return null;
         CellBox box;
-        try { box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln(); }
+        try
+        {
+            depth = start.Y - WaterSpans.Bottom(start.Y, depth);
+            box = FloodFill.Bounds(start.ToCore(), radius, depth).ToKiln();
+        }
         catch (OverflowException)
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.past_edge"));
             return null;
         }
-        if (box.Count > Array.MaxLength)
+        if (SafeCells.Count(box) > MostRead(ctx, 0))
         {
-            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far"));
-            return null;
+            // With a size limit the search starts shallow and goes deeper only where the hole does (Search).
+            var shallow = FloodFill.Bounds(start.ToCore(), radius, Math.Min(depth, FirstDepth)).ToKiln();
+            if (ctx.Grant.MaxCells <= 0 || SafeCells.Count(shallow) > MostRead(ctx, 0))
+            {
+                refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far"));
+                return null;
+            }
         }
-        return new Target(box, 0, start, null) { Radius = radius, Depth = depth };
+        return new Target(box, 0, start) { Radius = radius, Depth = depth };
     }
+
+    // How deep the search looks first under a size limit.
+    private const int FirstDepth = 4;
+
+    // How many more cells the search may read: what one array holds, and for a group with a size limit SizeHeadroom times
+    // that limit in all, the rule curves and round shapes follow.
+    private static long MostRead(OperationContext ctx, long read) => ctx.Grant.MaxCells is > 0 and var max
+        ? Math.Min(Array.MaxLength, (max > long.MaxValue / Selections.SelectionLimits.SizeHeadroom ? long.MaxValue : max * Selections.SelectionLimits.SizeHeadroom) - read)
+        : Array.MaxLength;
 
     /// <inheritdoc/>
     protected override async Task<(Work? Work, OperationOutcome? Refusal)> Plan(OperationContext ctx, Target target)
     {
+        // A group's size limit also limits what is read: a hole is looked at from the top, twice as deep each time, until it
+        // ends or holds more than the player may change.
+        bool limited = ctx.Grant.MaxCells > 0;
+        long read = 0;
+        for (int depth = limited ? Math.Min(target.Depth, FirstDepth) : target.Depth; ; depth = (int)Math.Min(target.Depth, 2L * depth))
+        {
+            var box = FloodFill.Bounds(target.Start!.Value.ToCore(), target.Radius, depth).ToKiln();
+            if (SafeCells.Count(box) > MostRead(ctx, read))
+                return (null, OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_far")));
+            read += box.Count;
+            var (work, refusal, deeper) = await Search(ctx, target, box, depth);
+            if (!deeper) return (work, refusal);
+        }
+    }
+
+    // One look at the hole down to a depth; Deeper when it goes on below that and was asked to.
+    private static async Task<(Work? Work, OperationOutcome? Refusal, bool Deeper)> Search(OperationContext ctx, Target target, CellBox box, int depth)
+    {
         var start = target.Start!.Value;
         Voxel[] voxels;
-        try { voxels = await CellIo.ReadAsync(ctx, target.Box); }
+        try { voxels = await CellIo.ReadAsync(ctx, box); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
         {
-            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.fill.unreadable_loaded")));
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.fill.unreadable_loaded")), false);
         }
-        if (voxels.Length != target.Box.Count)
-            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.fill.unreadable")));
-        await ctx.NextTick();
+        if (voxels.Length != box.Count)
+            return (null, OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(ctx.Language, "water.fill.unreadable")), false);
         ctx.Cancel.ThrowIfCancellationRequested();
-        var volume = KernelOperation.Volume(target.Box, voxels, KernelOperation.Asks(ctx.World));
+        // As //fill: block occupancy (Kiln.Build's BlockAt) is a tick-thread read, the flood runs off the tick.
+        KilnShaper.Core.CellVolume? asked = null;
+        if (KernelOperation.Asks(ctx.World) is { } asks)
+        {
+            await ctx.NextTick();
+            ctx.Cancel.ThrowIfCancellationRequested();
+            asked = KernelOperation.Volume(box, voxels, asks);
+        }
         long max = ctx.Grant.MaxCells > 0 ? ctx.Grant.MaxCells : long.MaxValue;
-        var flood = FloodFill.Run(volume, start.ToCore(), target.Radius, target.Depth, new SinglePattern(CoreCell.Of(1)), max);
+        var (flood, spans, deeper) = await ctx.OffTick("shaper.water.plan", cancel =>
+        {
+            var volume = asked ?? KernelOperation.Volume(box, voxels);
+            var f = FloodFill.Run(volume, start.ToCore(), target.Radius, depth, new SinglePattern(CoreCell.Of(1)), max);
+            cancel.ThrowIfCancellationRequested();
+            bool more = depth < target.Depth && f.Changes.Exists(c => c.Position.Y == start.Y - depth);
+            return (f, f.StartBlocked || f.TooMany || more ? [] : WaterSpans.OfCells(f.Changes.Select(c => c.Position.ToKiln())), more);
+        });
+        if (deeper) return (null, null, true);
         if (flood.StartBlocked)
             return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
-                ShaperLocale.In(ctx.Language, "water.fill.inside_solid")));
+                ShaperLocale.In(ctx.Language, "water.fill.inside_solid")), false);
         if (flood.TooMany)
-            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_many_cells", max)));
+            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.fill.too_many_cells", max)), false);
         if (flood.Changes.Count == 0)
             return (null, OperationOutcome.Refused(RefusalCode.Nothing,
-                ShaperLocale.In(ctx.Language, "water.fill.no_hole")));
-        return (new Work(WaterSpans.OfCells(flood.Changes.Select(c => c.Position.ToKiln())), flood.Changes.Count), null);
+                ShaperLocale.In(ctx.Language, "water.fill.no_hole")), false);
+        return (new Work(spans, flood.Changes.Count), null, false);
     }
 }
 
@@ -638,27 +711,29 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
             }
             if (TooTall(ctx, s.Bounds.SizeY) is { } tall) { refusal = tall; return null; }
             if (OverLimit(ctx, s) is { } over) { refusal = over; return null; }
-            return new Target(s.Bounds, s.CellCount, null, WaterSpans.OfSelection(s));
+            return new Target(s.Bounds, CellsOf(s), null);
         }
-        // Without a height limit only the size limit bounds the radius: refuse what surely exceeds it before building the
-        // area (the square inside the circle is in it, all 2 × radius + 1 cells tall).
+        // Without a height limit only the world and the size limit bound the radius: refuse what surely exceeds them before
+        // building the area (the square inside the circle is in it, the area's whole height).
         long max = ctx.Grant.MaxCells;
         double inside = 2.0 * Math.Floor(radius / Math.Sqrt(2)) + 1;
-        if (max > 0 && inside * inside * (2.0 * radius + 1) > max)
-        {
-            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.drain.too_many_cells", max));
-            return null;
-        }
         if (StartOf(ctx, frozen, out refusal) is not { } start) return null;
-        List<CellBox> disc;
-        try { disc = WaterSpans.Disc(start, radius); }
-        catch (OverflowException)
+        CellBox box;
+        try { box = WaterSpans.DiscBounds(start, radius); }
+        catch (OverflowException) { box = default; }
+        if (box.IsEmpty || radius > WaterSpans.MaxDiscRadius)
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "water.past_edge"));
             return null;
         }
-        long cells = disc.Sum(d => d.Count);
-        return new Target(WaterSpans.Bounds(disc), cells, start, disc);
+        if (max > 0 && inside * inside * box.SizeY > max)
+        {
+            refusal = OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "water.drain.too_many_cells", max));
+            return null;
+        }
+        // The size limit needs the exact count; the check above keeps that area small.
+        long cells = max > 0 ? WaterSpans.Disc(start, radius).Sum(d => d.Count) : 0;
+        return new Target(box, cells, start) { Radius = radius };
     }
 }
 

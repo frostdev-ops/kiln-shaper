@@ -50,8 +50,9 @@ public sealed class DrainPlan
     public const double CellCost = 4;
 
     private readonly IReadOnlyList<CellBox> spans;
-    private readonly Dictionary<(int X, int Z), (int Lo, int Hi)> extents = [];
+    // Each searched column's highest slab with water; only what the search has reached, so a big area isn't listed up front.
     private readonly Dictionary<(int X, int Z), int> firstWet = [];
+    private bool searched, foundWater;
 
     private DrainPlan(IReadOnlyList<CellBox> spans, int thickness, IReadOnlyList<(int Lo, int Hi)> slabs, int pace, double tickBudget)
     {
@@ -60,11 +61,24 @@ public sealed class DrainPlan
         Slabs = slabs;
         Pace = pace;
         TickBudget = tickBudget;
-        foreach (var s in spans)
-        for (int z = s.Z; z < s.Z + s.SizeZ; z++)
-        for (int x = s.X; x < s.X + s.SizeX; x++)
-            extents[(x, z)] = extents.TryGetValue((x, z), out var e)
-                ? (Math.Min(e.Lo, s.Y), Math.Max(e.Hi, s.Y + s.SizeY)) : (s.Y, s.Y + s.SizeY);
+    }
+
+    /// <summary>The spans' columns from their lowest cell to their highest, in the spans' order. A column's runs of cells
+    /// follow each other in the lists <see cref="WaterSpans"/> makes, and count as one.</summary>
+    private IEnumerable<(int X, int Z, int Lo, int Hi)> Extents()
+    {
+        for (int i = 0; i < spans.Count; i++)
+        {
+            var s = spans[i];
+            int lo = s.Y, hi = s.Y + s.SizeY;
+            for (; i + 1 < spans.Count && WaterSpans.SameColumn(s, spans[i + 1]); i++)
+            {
+                lo = Math.Min(lo, spans[i + 1].Y);
+                hi = Math.Max(hi, spans[i + 1].Y + spans[i + 1].SizeY);
+            }
+            for (int z = s.Z; z < s.Z + s.SizeZ; z++)
+            for (int x = s.X; x < s.X + s.SizeX; x++) yield return (x, z, lo, hi);
+        }
     }
 
     /// <summary>A pour visits the same slabs lowest first, without the drain's search for water.</summary>
@@ -83,10 +97,10 @@ public sealed class DrainPlan
     public double TickBudget { get; }
 
     /// <summary>Distinct columns.</summary>
-    public int Columns => extents.Count;
+    public int Columns => WaterSpans.Columns(spans);
 
     /// <summary>Whether any column takes part in a slab (false once the search found no water anywhere).</summary>
-    public bool AnyWater => extents.Keys.Any(c => firstWet.GetValueOrDefault(c) < Slabs.Count);
+    public bool AnyWater => searched ? foundWater : spans.Count > 0 && Slabs.Count > 0;
 
     /// <summary>The plan for <paramref name="spans"/> at <paramref name="perStep"/> full-height columns a tick.</summary>
     /// <param name="spans">The drain's spans (<see cref="WaterSpans"/>).</param>
@@ -145,9 +159,11 @@ public sealed class DrainPlan
 
     /// <summary>The spans cut to [<paramref name="lo"/>, <paramref name="hi"/>), keeping only the columns
     /// <paramref name="active"/> lets in: one box per run of such columns in a row, in the spans' order.</summary>
-    public static List<CellBox> Cut(IReadOnlyList<CellBox> spans, int lo, int hi, Func<int, int, bool> active)
+    public static List<CellBox> Cut(IReadOnlyList<CellBox> spans, int lo, int hi, Func<int, int, bool> active) =>
+        CutLazily(spans, lo, hi, active).ToList();
+
+    private static IEnumerable<CellBox> CutLazily(IReadOnlyList<CellBox> spans, int lo, int hi, Func<int, int, bool> active)
     {
-        var cut = new List<CellBox>();
         foreach (var s in spans)
         {
             int y0 = Math.Max(s.Y, lo), y1 = Math.Min(s.Y + s.SizeY, hi);
@@ -161,28 +177,29 @@ public sealed class DrainPlan
                     if (on) start ??= x;
                     else if (start is { } from)
                     {
-                        cut.Add(new CellBox(from, y0, z, x - from, y1 - y0, 1));
+                        yield return new CellBox(from, y0, z, x - from, y1 - y0, 1);
                         start = null;
                     }
                 }
             }
         }
-        return cut;
     }
 
     /// <summary>The Kiln calls for slab <paramref name="slab"/> (0 is the highest).</summary>
-    public List<CellBox> Calls(int slab) =>
-        Cut(spans, Slabs[slab].Lo, Slabs[slab].Hi, (x, z) => firstWet.GetValueOrDefault((x, z)) <= slab);
+    public List<CellBox> Calls(int slab) => CallsLazily(slab).ToList();
+
+    private IEnumerable<CellBox> CallsLazily(int slab) =>
+        CutLazily(spans, Slabs[slab].Lo, Slabs[slab].Hi, (x, z) => firstWet.GetValueOrDefault((x, z)) <= slab);
 
     /// <summary>The drain's Kiln calls, slab by slab from the highest, each cut to what is left of the tick's
     /// <see cref="Pace"/>; <c>TickAfter</c> is true when the pace is used and the drain waits a tick. A call is never wider
-    /// than the pace, so Kiln never waits inside one and every tick clears the pace (the last one the rest). Lazy: a slab is
-    /// cut when the drain reaches it, so a huge area never holds every slab's calls at once.</summary>
+    /// than the pace, so Kiln never waits inside one and every tick clears the pace (the last one the rest). Lazy: a row is
+    /// cut when the drain reaches it, so a huge area never holds a slab's calls at once, nor cuts them all in one tick.</summary>
     public IEnumerable<(CellBox Box, bool TickAfter)> Steps()
     {
         int used = 0;
         for (int slab = 0; slab < Slabs.Count; slab++)
-        foreach (var box in Calls(slab))
+        foreach (var box in CallsLazily(slab))
         for (int z = box.Z; z < box.Z + box.SizeZ; z++) // a cut is one row (SizeZ 1)
         for (int x = box.X, end = box.X + box.SizeX; x < end;)
         {
@@ -196,7 +213,8 @@ public sealed class DrainPlan
     }
 
     /// <summary>How many slab columns the drain clears in all (for its progress): per column of a span, the slabs the span
-    /// reaches from the column's first wet one down. Counted without cutting the slabs.</summary>
+    /// reaches from the column's first wet one down. Counted without cutting the slabs; a drain looks at every column, so it
+    /// counts off the tick.</summary>
     public long Work()
     {
         if (Slabs.Count == 0) return 0;
@@ -207,6 +225,11 @@ public sealed class DrainPlan
         {
             if (s.SizeY <= 0) continue;
             int first = SlabOf((long)s.Y + s.SizeY - 1), last = SlabOf(s.Y);
+            if (firstWet.Count == 0) // nothing was searched: every column takes part in every slab
+            {
+                work += (long)s.SizeX * s.SizeZ * (last - first + 1);
+                continue;
+            }
             for (int z = s.Z; z < s.Z + s.SizeZ; z++)
             for (int x = s.X; x < s.X + s.SizeX; x++)
                 work += Math.Max(0, last - Math.Max(first, firstWet.GetValueOrDefault((x, z))) + 1);
@@ -223,10 +246,12 @@ public sealed class DrainPlan
     public async Task<bool> Scan(Func<CellBox, bool?> wet, Func<Task> nextTick, CancellationToken cancel)
     {
         firstWet.Clear();
+        searched = foundWater = false;
         if (Slabs.Count <= 1) return !cancel.IsCancellationRequested;
+        searched = true;
         double spent = 0;
         bool retry = true;
-        foreach (var (column, (lo, hi)) in extents)
+        foreach (var (columnX, columnZ, lo, hi) in Extents())
         {
             int found = Slabs.Count;
             for (int i = 0; i < Slabs.Count; i++)
@@ -234,7 +259,7 @@ public sealed class DrainPlan
                 int y0 = Math.Max(lo, Slabs[i].Lo), y1 = Math.Min(hi, Slabs[i].Hi);
                 if (y1 <= y0) continue;
                 if (cancel.IsCancellationRequested) return false;
-                var read = new CellBox(column.X, y0, column.Z, 1, y1 - y0, 1);
+                var read = new CellBox(columnX, y0, columnZ, 1, y1 - y0, 1);
                 bool? water = wet(read);
                 if (water is null && retry)
                 {
@@ -251,9 +276,9 @@ public sealed class DrainPlan
                     spent = 0;
                     await nextTick();
                 }
-                if (water != false) { found = i; break; }
+                if (water != false) { found = i; foundWater = true; break; }
             }
-            firstWet[column] = found;
+            firstWet[(columnX, columnZ)] = firstWet.TryGetValue((columnX, columnZ), out int earlier) ? Math.Min(earlier, found) : found;
         }
         return !cancel.IsCancellationRequested;
     }

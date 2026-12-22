@@ -11,32 +11,37 @@ namespace KilnShaper.WaterOps;
 /// is the player's tier's <c>WaterMaxHeight</c> (checked by the operations), not a Kiln constant.</summary>
 public static class WaterSpans
 {
-    /// <summary>The selection's spans.</summary>
-    public static List<CellBox> OfSelection(ISelection s)
+    /// <summary>The selection's spans, row by row. A round area asks every cell of its box, so the operations do it off the
+    /// tick; a box's rows are worked out one at a time as they are asked for.</summary>
+    public static IReadOnlyList<CellBox> OfSelection(ISelection s, CancellationToken cancel = default)
     {
+        ArgumentNullException.ThrowIfNull(s);
         var b = s.Bounds;
-        var spans = new List<CellBox>();
         if (s.CellCount == b.Count)
         {
             // s8-1218: a row longer than one Kiln call takes (4,096 cells across, 4,194,304 in all) goes in pieces.
             int piece = (int)Math.Clamp(Ops.CellIo.KilnBoxCells / Math.Max(1, b.SizeY), 1, Ops.CellIo.KilnAxisCells);
-            for (int z = 0; z < b.SizeZ; z++)
-            for (int x = 0; x < b.SizeX; x += piece)
-                spans.Add(new CellBox(b.X + x, b.Y, b.Z + z, Math.Min(piece, b.SizeX - x), b.SizeY, 1));
-            return spans;
+            int pieces = b.IsEmpty ? 0 : (b.SizeX - 1) / piece + 1;
+            return new Rows(checked(pieces * b.SizeZ), i =>
+            {
+                int x = i % pieces * piece;
+                return new CellBox(b.X + x, b.Y, b.Z + i / pieces, Math.Min(piece, b.SizeX - x), b.SizeY, 1);
+            });
         }
+        var spans = new List<CellBox>();
         for (int z = b.Z; z < b.Z + b.SizeZ; z++)
         for (int x = b.X; x < b.X + b.SizeX; x++)
         {
-            int start = -1;
+            cancel.ThrowIfCancellationRequested();
+            int? start = null; // cells may be below zero: no -1 sentinel
             for (int y = b.Y; y <= b.Y + b.SizeY; y++)
             {
                 bool inside = y < b.Y + b.SizeY && s.Contains(new CellPos(x, y, z));
-                if (inside && start < 0) start = y;
-                else if (!inside && start >= 0)
+                if (inside) start ??= y;
+                else if (start is { } from)
                 {
-                    spans.Add(new CellBox(x, start, z, 1, y - start, 1));
-                    start = -1;
+                    spans.Add(new CellBox(x, from, z, 1, y - from, 1));
+                    start = null;
                 }
             }
         }
@@ -61,33 +66,105 @@ public static class WaterSpans
         return spans;
     }
 
-    /// <summary>A round area around <paramref name="centre"/>: the columns within <paramref name="radius"/> cells (as
-    /// <c>//fill</c> counts them), from <paramref name="radius"/> cells below the centre to as many above. One span per row.</summary>
-    public static List<CellBox> Disc(CellPos centre, int radius)
+    /// <summary>The widest a water area may be in cells: 26 km, far more than the whole world (10 km across). Anything wider
+    /// is past the world's edge on some side.</summary>
+    public const int MaxAcross = 52_001;
+
+    /// <summary>The largest radius of a <see cref="Disc"/> in cells (<see cref="MaxAcross"/>).</summary>
+    public const int MaxDiscRadius = (MaxAcross - 1) / 2;
+
+    /// <summary>Whether <paramref name="box"/> is wider or taller than any world.</summary>
+    public static bool WiderThanTheWorld(CellBox box) => box.SizeX > MaxAcross || box.SizeY > MaxAcross || box.SizeZ > MaxAcross;
+
+    /// <summary>The box around a <see cref="Disc"/>.</summary>
+    public static CellBox DiscBounds(CellPos centre, int radius)
     {
-        var spans = new List<CellBox>();
-        int y = checked(centre.Y - radius), height = checked(2 * radius + 1);
-        for (int dz = -radius; dz <= radius; dz++)
-        {
-            int dx = radius;
-            while (dx >= 0 && !Tools.FloodFill.InRadius(dx, dz, radius)) dx--;
-            if (dx < 0) continue;
-            spans.Add(new CellBox(checked(centre.X - dx), y, checked(centre.Z + dz), 2 * dx + 1, height, 1));
-        }
-        return spans;
+        int size = checked(2 * radius + 1);
+        _ = checked(centre.X + radius + 1);
+        _ = checked(centre.Z + radius + 1);
+        int bottom = Bottom(centre.Y, radius);
+        return new CellBox(checked(centre.X - radius), bottom, checked(centre.Z - radius), size, checked(centre.Y + radius + 1 - bottom), size);
     }
 
-    /// <summary>How many columns the spans cover.</summary>
-    public static int Columns(IEnumerable<CellBox> spans) =>
-        spans.SelectMany(s => Enumerable.Range(0, s.SizeX).SelectMany(x => Enumerable.Range(0, s.SizeZ).Select(z => (s.X + x, s.Z + z))))
-            .Distinct().Count();
+    /// <summary>The lowest cell <paramref name="depth"/> levels below <paramref name="y"/>. The world's cells begin at 0 and
+    /// Kiln refuses a whole column that reaches lower, so a deep area ends there.</summary>
+    internal static int Bottom(int y, int depth) => y > 0 ? Math.Max(0, y - depth) : checked(y - depth);
+
+    /// <summary>A round area around <paramref name="centre"/>: the columns within <paramref name="radius"/> cells (as
+    /// <c>//fill</c> counts them), from <paramref name="radius"/> cells below the centre (not below the world) to as many
+    /// above. One span per row, worked out when it is asked for.</summary>
+    public static IReadOnlyList<CellBox> Disc(CellPos centre, int radius)
+    {
+        var box = DiscBounds(centre, radius);
+        return new Rows(box.SizeZ, i =>
+        {
+            int dz = i - radius;
+            // The square root lands on the row's last column or next to it; the shared test decides.
+            int dx = (int)Math.Sqrt((double)radius * radius + radius - (double)dz * dz);
+            while (dx < radius && Tools.FloodFill.InRadius(dx + 1, dz, radius)) dx++;
+            while (dx > 0 && !Tools.FloodFill.InRadius(dx, dz, radius)) dx--;
+            return new CellBox(centre.X - dx, box.Y, centre.Z + dz, 2 * dx + 1, box.SizeY, 1);
+        });
+    }
+
+    /// <summary>Spans worked out from their number, so an area with very many rows is never listed.</summary>
+    private sealed class Rows(int count, Func<int, CellBox> at) : IReadOnlyList<CellBox>
+    {
+        public int Count => count;
+
+        public CellBox this[int index] => (uint)index < (uint)count ? at(index) : throw new ArgumentOutOfRangeException(nameof(index));
+
+        public IEnumerator<CellBox> GetEnumerator()
+        {
+            for (int i = 0; i < count; i++) yield return at(i);
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>How many columns the spans cover, each counted once. Spans listed row by row (all of this class's are) are
+    /// counted in one pass.</summary>
+    public static int Columns(IReadOnlyList<CellBox> spans)
+    {
+        long columns = 0;
+        for (int i = 0; i < spans.Count; i++)
+        {
+            var s = spans[i];
+            if (i > 0)
+            {
+                var last = spans[i - 1];
+                if (SameColumn(last, s)) continue; // another run of cells in the same column
+                bool after = last.SizeZ == 1 && s.SizeZ == 1 && (s.Z > last.Z || (s.Z == last.Z && s.X >= last.X + last.SizeX));
+                if (!after) return Distinct(spans);
+            }
+            columns += (long)s.SizeX * s.SizeZ;
+        }
+        return (int)Math.Min(columns, int.MaxValue);
+    }
+
+    /// <summary>Whether two spans are runs of cells in one and the same column.</summary>
+    internal static bool SameColumn(CellBox a, CellBox b) =>
+        a.X == b.X && a.Z == b.Z && a is { SizeX: 1, SizeZ: 1 } && b is { SizeX: 1, SizeZ: 1 };
+
+    private static int Distinct(IReadOnlyList<CellBox> spans)
+    {
+        var columns = new HashSet<(int X, int Z)>();
+        foreach (var s in spans)
+            for (int z = s.Z; z < s.Z + s.SizeZ; z++)
+            for (int x = s.X; x < s.X + s.SizeX; x++) columns.Add((x, z));
+        return columns.Count;
+    }
 
     /// <summary>The bounds of the spans (an empty box when there are none).</summary>
     public static CellBox Bounds(IReadOnlyList<CellBox> spans)
     {
         if (spans.Count == 0) return default;
-        int x0 = spans.Min(s => s.X), y0 = spans.Min(s => s.Y), z0 = spans.Min(s => s.Z);
-        int x1 = spans.Max(s => s.X + s.SizeX), y1 = spans.Max(s => s.Y + s.SizeY), z1 = spans.Max(s => s.Z + s.SizeZ);
+        int x0 = int.MaxValue, y0 = int.MaxValue, z0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue, z1 = int.MinValue;
+        foreach (var s in spans)
+        {
+            x0 = Math.Min(x0, s.X); y0 = Math.Min(y0, s.Y); z0 = Math.Min(z0, s.Z);
+            x1 = Math.Max(x1, s.X + s.SizeX); y1 = Math.Max(y1, s.Y + s.SizeY); z1 = Math.Max(z1, s.Z + s.SizeZ);
+        }
         return new CellBox(x0, y0, z0, x1 - x0, y1 - y0, z1 - z0);
     }
 }
