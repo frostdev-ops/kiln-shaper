@@ -25,6 +25,10 @@ public static class MaterialCatalogue
         }
         catch (JsonException) { return null; }
     }
+    /// <summary><paramref name="c"/> with this client's own name for its item: a dedicated server knows the English names only,
+    /// and a host's are in the host's language. No name here (yet): as it is.</summary>
+    public static MaterialChoice Named(MaterialChoice c, Func<ItemId, string?> nameOf) =>
+        nameOf(c.Icon) is { } own && !string.IsNullOrWhiteSpace(own) && own != c.Name ? c with { Name = own, ServerName = c.ServerName ?? c.Name } : c;
     public static IReadOnlyList<MaterialChoice> FromItems(IEnumerable<ItemInfo> items, Func<uint, byte> materialOf) =>
         items.Select(i => (Item: i, Material: materialOf(i.Id.Value)))
             .Where(x => x.Material != 0 && !string.IsNullOrWhiteSpace(x.Item.DisplayName))

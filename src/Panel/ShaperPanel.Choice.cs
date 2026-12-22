@@ -425,7 +425,7 @@ public sealed partial class ShaperPanel
         if (v.Op == "path" && s.Selection?.Shape != SelectionShape.Curve)
             return new("", ShaperLocale.Get("panel.enter.need_curve"), false);
         if (s.Selection is null) return new("", ShaperLocale.Get("panel.enter.mark_area"), false);
-        string Name(int? id) => id is { } m ? Materials.Choices.FirstOrDefault(c => c.Material == m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
+        string Name(int? id) => id is { } m ? Materials.Of((byte)m)?.Name ?? ShaperLocale.Get("panel.enter.the_material") : "";
         if (WaterBlocked(v) is { } why) return new("", why, false);
         if (v.NeedsMaterial && (material == 0 && !water && !air || v.Op == "path" && air)) return new("", ShaperLocale.Get("panel.enter.pick_material"), false);
         if (v.Op == "replace" && fromMaterial is null) return new("", ShaperLocale.Get("panel.enter.pick_from"), false);

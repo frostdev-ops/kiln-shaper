@@ -187,6 +187,26 @@ public sealed class PanelAnswerTests
         Assert.Equal("12", session.Sent.Single(s => s.Op == "brush").Args.GetString("from"));
     }
 
+    [Fact] public void Materials_have_this_players_names_and_the_search_finds_both()
+    {
+        var names = new Dictionary<uint, string>();
+        var session = new PanelSessionTests.Session();
+        long now = 10_000;
+        using var p = new ShaperPanel(session) { Clock = () => now, EscapeToast = _ => { }, ItemName = id => names.GetValueOrDefault(id.Value) };
+        p.SetMaterials([Stone, Sand]);
+        p.Tick();
+        Assert.Equal("Stone Block", p.Materials.Of(9)!.Name);            // the game's texts aren't loaded yet
+        names[77] = "돌 블록";
+        now += 5000; p.Tick();
+        Assert.Equal("돌 블록", p.Materials.Of(9)!.Name);
+        Assert.Equal("Sand", p.Materials.Of(12)!.Name);
+        Assert.Equal((byte)9, Assert.Single(p.Materials.Find("All", "돌")).Material);
+        Assert.Equal((byte)9, Assert.Single(p.Materials.Find("All", "stone")).Material);
+        names[77] = "Stone Block";                                       // the player goes back to English
+        now += 5000; p.Tick();
+        Assert.Equal("Stone Block", p.Materials.Of(9)!.Name);
+    }
+
     // ---- History ----
 
     [Fact] public void Undo_picked_on_the_ring_reads_the_list_its_card_shows()

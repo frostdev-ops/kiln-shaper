@@ -105,6 +105,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > 25_000)
             { Drop(); Message = ShaperLocale.Get("panel.messages.preview_timeout"); }
             if (debounce.Due(Clock())) AutoPreview();
+            NameMaterials(Clock());
             if (armedTool is PanelTool lifting) lifting.Tick();
             TickBlueprints();
             if (!started) return;
@@ -394,6 +395,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         foreach (var (key, value) in r.Data.Items)
             if (key.StartsWith("m", StringComparison.Ordinal) && MaterialCatalogue.TryDecode(value) is { } choice && catalog.Count < 255) catalog.Add(choice);
         SetMaterials(catalog);
+        namesAt = 0; // this client's own names, on this tick
         int next = r.Data.GetInt("next", -1);
         if (next > catalogOffset && next < 256) { catalogOffset = next; catalogId = session.Send("panel.catalog", new ShaperArgs().Set("offset", next)); }
         TryReady();
@@ -406,6 +408,21 @@ public sealed partial class ShaperPanel : IShaperPanel
             material = first.Material; PatternColour = first.Swatch;
             OptionsChanged(); // a tool may have been chosen before the first catalogue reply
         }
+    }
+    /// <summary>The game's name for an item in this player's language, or null (tests: their own).</summary>
+    internal Func<ItemId, string?> ItemName { get; init; } = GameItemName;
+    private static string? GameItemName(ItemId id)
+    { try { return Items.DisplayName(id); } catch (Exception e) when (e is not OutOfMemoryException) { return null; } }
+    private long namesAt;
+    /// <summary>Names the materials in this player's language. The game's texts load in the background and the player can
+    /// change the language, so the names are looked at again every few seconds.</summary>
+    private void NameMaterials(long now)
+    {
+        if (now < namesAt || Materials.Choices.Count == 0) return;
+        namesAt = now + 3000;
+        bool changed = false;
+        foreach (var c in Materials.Choices) changed |= !ReferenceEquals(MaterialCatalogue.Named(c, ItemName), c);
+        if (changed) Materials = new(Materials.Choices.Select(c => MaterialCatalogue.Named(c, ItemName)));
     }
     // What a card's button asked the server for (copy, turn, a corner, the area), until its answer is here, and the tool it
     // was asked with. Bounded: a lost answer never comes.

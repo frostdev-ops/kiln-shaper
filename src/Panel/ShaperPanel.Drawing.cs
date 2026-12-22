@@ -316,7 +316,7 @@ public sealed partial class ShaperPanel
 
     private void MaterialSlot(UiKit k, string id, float x, float y, float side, byte value, string caption, bool from, bool isWater = false, bool isAir = false)
     {
-        var choice = isWater || isAir ? null : Materials.Choices.FirstOrDefault(m => m.Material == value);
+        var choice = isWater || isAir ? null : Materials.Of(value);
         long now = Clock();
         string slotId = "##" + id;
         // a new material in the slot (picked in the picker, a recent one, a number key): the slot pops
@@ -737,7 +737,7 @@ public sealed partial class ShaperPanel
             byte current = siteSupportSlot ? siteSupportMaterial : fromSlot ? (byte)(fromMaterial ?? 0) : water || air ? (byte)0 : material;
             // card-footer: the picker's bottom part (the name line and Done) is fixed under the grid, sized from its words
             // (last frame's hover names it, so it is measured before the grid is drawn); only the grid scrolls.
-            var named = flyoutHovered ?? Materials.Choices.FirstOrDefault(x => x.Material == current);
+            var named = flyoutHovered ?? Materials.Of(current);
             string note = flyoutHoveredAir ? ShaperLocale.Get("panel.picker.air_note", AirName)
                 : flyoutHoveredWater ? WaterDenied(waterFill) ?? ShaperLocale.Get("panel.picker.water_note") : named?.Name ?? (air && !fromSlot && !siteSupportSlot ? AirName : water && !fromSlot && !siteSupportSlot ? WaterName
                 : siteSupportSlot ? ShaperLocale.Get("site.panel.pick_support_material")
