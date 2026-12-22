@@ -67,9 +67,8 @@ public static class BrushInput
     internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey) => Hints(preset, sampleKey, null);
 
     /// <summary>The row with the mode key's hint last (level-grass, Echo D. Void: "Tab is only for the Shaper tool, not the
-    /// brush?"): the typed //brush has no ring or G of its own; <paramref name="modeKey"/> turns Shaper mode on, where they are,
-    /// once the Shaper Wand is in the hand (with the brush in it the key only says so). Null or empty: no such hint (no mode
-    /// key).</summary>
+    /// brush?"): the typed //brush has no ring or G of its own; <paramref name="modeKey"/> turns Shaper mode on, where they are.
+    /// Null or empty: no such hint (no mode key).</summary>
     internal static ShaperHintRow Hints(BrushPreset preset, KeyChord? sampleKey, string? modeKey, string? backKey = null)
     {
         var hints = new List<ShaperHint>

@@ -1927,10 +1927,10 @@ public sealed class TerrainSampleTests
             Assert.Equal(holes.Matches(e).Select(m => m.Value).Order(), holes.Matches(k).Select(m => m.Value).Order());
         }
 
-        // The typed //brush has no ring of its own: its hint row says the mode key opens the ring, and that it
-        // takes the wand (with the brush in the hand the key only says "Hold the Shaper Wand": ModeKeyGateTests).
+        // The typed //brush has no ring of its own: its hint row says the mode key turns Shaper mode on, where the ring is
+        // (ModeKeyGateTests: with the brush in the hand too).
         var row = BrushInput.Hints(BrushPreset.Default, null, "T");
-        Assert.Contains(row.Hints, h => h.Input == ShaperHintInput.Key && h.Key == "T" && h.Label == "Tool ring (hold the Shaper Wand)");
+        Assert.Contains(row.Hints, h => h.Input == ShaperHintInput.Key && h.Key == "T" && h.Label == "Tool ring: Shaper mode");
         using (ShaperLocale.Scope(ko))
             Assert.Contains(BrushInput.Hints(BrushPreset.Default, null, "T").Hints, h => h.Input == ShaperHintInput.Key && h.Key == "T" && h.Label == ko.Text("ops.held.brush.ring", []));
     }

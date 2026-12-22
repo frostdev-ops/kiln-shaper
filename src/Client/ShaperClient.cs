@@ -807,9 +807,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     // ---- Shaper mode ----
 
     /// <summary>Whether the mode hotkey (T) may turn Shaper mode on and take the key from the game: always while Shaper mode
-    /// is already on (so T always leaves the mode); otherwise only while connected, permitted and holding the Shaper Wand (so
-    /// T never switches the mode or gets stolen during normal gameplay, without the wand, or while holding another item).</summary>
-    internal bool ModeKeyAllowed() => modeOn || (Connected && grant.CanUse && hands?.Held == true);
+    /// is already on (so T always leaves the mode); otherwise only while connected, permitted and holding the Shaper Wand or the
+    /// Shaper Brush (so T never switches the mode or gets stolen during normal gameplay or while holding another item).</summary>
+    internal bool ModeKeyAllowed() => modeOn || (Connected && grant.CanUse && (hands?.Held == true || hands?.BrushHeld == true));
 
     /// <summary>Keeps the mode key's <see cref="KeyBinding.Consume"/> in sync with <see cref="ModeKeyAllowed"/>: Kiln's input
     /// dispatcher lets T pass straight through to the game whenever the wand is not held and Shaper mode is off. The binding
