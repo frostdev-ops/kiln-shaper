@@ -49,7 +49,10 @@ public sealed class PropsPanelTab : IShaperPanelTab
 
     private string search = "", category = "All", materialSearch = "";
     private readonly PropsAnswer answer = new();
-    private float dx = .5f, dy, dz;
+    // How far the chosen objects go, in the world: turning around changes what the sliders call it, not where the objects land (as the
+    // sides of Move on the Copy & Paste card). It starts as half a metre to the player's right.
+    private float dx, dy, dz;
+    private bool wayStarted;
     private PropChange change;
     private bool materialsRequested;
     private int page, turnAxis, turnStep = 2, materialPage;
@@ -182,12 +185,18 @@ public sealed class PropsPanelTab : IShaperPanelTab
             // only what the choice uses: a move never turns, a copy goes beside its original as it stands
             if (change is PropChange.Move or PropChange.Copy)
             {
-                string east = ShaperLocale.Get("props.panel.move_x"), up = ShaperLocale.Get("props.panel.move_y"), north = ShaperLocale.Get("props.panel.move_z");
-                float column = CardRows.Column(kit, "props.move.column", [east, up, north]);
-                bool moved = CardRows.Number(ui, kit, "props.move.x", east, ref dx, -64, 64, .5f, "%.1f", column);
-                moved |= CardRows.Number(ui, kit, "props.move.y", up, ref dy, -64, 64, .5f, "%.1f", column);
-                moved |= CardRows.Number(ui, kit, "props.move.z", north, ref dz, -64, 64, .5f, "%.1f", column);
-                if (moved) container.Drop(); // a preview shows the way it was made with
+                if (!wayStarted) { wayStarted = true; (dx, dz) = SideChoice.InWorld(.5f, 0, container.ToViewer); }
+                string side = ShaperLocale.Get("props.panel.move_side"), up = ShaperLocale.Get("props.panel.move_up"), away = ShaperLocale.Get("props.panel.move_away");
+                float column = CardRows.Column(kit, "props.move.column", [side, up, away]);
+                var (toRight, toAway) = SideChoice.Seen(dx, dz, container.ToViewer);
+                bool moved = CardRows.Number(ui, kit, "props.move.side", side, ref toRight, -64, 64, .5f, "%.1f", column);
+                moved |= CardRows.Number(ui, kit, "props.move.up", up, ref dy, -64, 64, .5f, "%.1f", column);
+                moved |= CardRows.Number(ui, kit, "props.move.away", away, ref toAway, -64, 64, .5f, "%.1f", column);
+                if (moved)
+                {
+                    (dx, dz) = SideChoice.InWorld(toRight, toAway, container.ToViewer);
+                    container.Drop(); // a preview shows the way it was made with
+                }
             }
             else if (change == PropChange.Turn) Rotation(ofChosen: true);
             // Remove objects was easy to look for here: it is a tool of its own now

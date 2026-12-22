@@ -14,6 +14,9 @@ public sealed record PanelTabContainer(UiDraw Draw, UiKit Kit, UiRect Area, Func
     /// <summary>The switch for a change something protected stopped (Props).</summary>
     internal IAnywaySwitch? Anyway { get; init; }
 
+    /// <summary>The side of the world that is on the player's side (null: they look north), for left, right and away.</summary>
+    internal Selections.ShaperFace? ToViewer { get; init; }
+
     /// <summary>The shared card navigation uses native game buttons: the same spacing, hover, keyboard/controller focus,
     /// selected and disabled states as the tab contents. Button rows wrap instead of squeezing their labels.</summary>
     internal static string? Navigation(UiDraw ui, UiKit kit, string? current, Protocol.ShaperGrant grant, bool compact = false)

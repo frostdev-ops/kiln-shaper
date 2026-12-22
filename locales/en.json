@@ -3683,9 +3683,10 @@
       "preview_removal": "Preview removal",
       // {0}: the tool "Remove objects"; {1}: its group "Fill & clear".
       "remove_all": "To take every object out of an area, use {0} under {1}.",
-      "move_x": "Move east or west (metres)",
-      "move_y": "Move up or down (metres)",
-      "move_z": "Move north or south (metres)",
+      // the slider's left end is the first word, its right end the second, as the player looks now
+      "move_side": "Left or right (metres)",
+      "move_up": "Down or up (metres)",
+      "move_away": "Towards me or away (metres)",
       "load_materials": "Load hammer materials",
       "own_material": "Use the hammer's own material",
       "search_materials": "Search hammer materials",
