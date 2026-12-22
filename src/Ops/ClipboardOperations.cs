@@ -408,7 +408,9 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 var whole = w.Action is "cut" or "move" ? new EditObjects([]) { PutBackOnCancel = true, AllOrNothing = true } : null;
                 var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
                 JobOutcome written;
+                var before = StoppedWrite.Entries(ctx);
                 try { written = await CellIo.WriteAsync(ctx, plan, OperationText.Name(this, ctx.Language), whole, onWritten: tracker?.Handler); }
+                catch (Exception e) when (StoppedWrite.Is(e)) { return await StoppedWrite.OutcomeAsync(ctx, e, before, payment!, tracker, objects: 0); }
                 catch
                 {
                     await payment!.RefundAsync();
@@ -563,7 +565,9 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         string name = OperationText.Name(this, ctx.Language);
         var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
         JobOutcome result;
+        var before = StoppedWrite.Entries(ctx);
         try { result = await CellIo.WriteAsync(ctx, plan, name, edit, onWritten: tracker?.Handler); }
+        catch (Exception e) when (StoppedWrite.Is(e)) { return await StoppedWrite.OutcomeAsync(ctx, e, before, payment, tracker, edit.Done); }
         catch
         {
             await payment.RefundAsync();

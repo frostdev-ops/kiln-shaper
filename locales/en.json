@@ -2592,6 +2592,7 @@
       "stopped_partway": "Stopped partway: {0:N0} cells changed and {1} moved or placed. Undo takes them back.",
       // {0} why it stopped (the world's words), {1} cells changed, {2} ops.objects.count_*
       "stopped_partway_because": "Stopped partway ({0}): {1:N0} cells changed and {2} moved or placed. Undo takes them back.",
+      "stopped_unsure": "That couldn't be finished, and part of it may be in place. Look there before you use Undo.",
       // props=no is typed as is
       "unplaceable": "One of the objects can't be placed on this server. Leave objects out with props=no.",
       "no_sizes": "This server can't place objects at a different size. Leave objects out.",

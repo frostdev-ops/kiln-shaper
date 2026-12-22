@@ -9,6 +9,7 @@ using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
 using KilnShaper.Selections;
+using KilnShaper.Site;
 using SCellPos = KilnShaper.Core.CellPos;
 using SCellBox = KilnShaper.Core.CellBox;
 using SPasteMode = KilnShaper.Core.Clipboard.PasteMode;
@@ -220,5 +221,46 @@ internal static class ClipboardProps
             box = ClipboardArgs.Union(box, new(lo.X, lo.Y, lo.Z, checked(hi.X - lo.X + 1), checked(hi.Y - lo.Y + 1), checked(hi.Z - lo.Z + 1)));
         }
         return box;
+    }
+}
+
+/// <summary>The answer when the world throws while a paste, cut, move or repeat is being written (its journal is full, tiles
+/// went away). What was written by then stays and is one undo entry, so the player is told what stands and gets back only
+/// the materials that weren't used. "Nothing was changed" is said only when that is certain: a player who hears it pastes
+/// again, and one undo then leaves the first paste's part standing.</summary>
+internal static class StoppedWrite
+{
+    /// <summary>Whether <paramref name="e"/> is the world stopping a write (a cancel and a full memory go on as they are).</summary>
+    public static bool Is(Exception e) => e is not (OperationCanceledException or OutOfMemoryException);
+
+    /// <summary>The player's undo entries before the write, or null when they can't be read.</summary>
+    public static HashSet<long>? Entries(OperationContext ctx)
+    {
+        try { return ctx.World.History(ctx.Edit.Owner).Select(e => e.JournalId).ToHashSet(); }
+        catch (Exception e) when (Is(e)) { return null; }
+    }
+
+    /// <param name="before"><see cref="Entries"/> before the write.</param>
+    /// <param name="tracker">What a paid write placed, or null when nobody counted.</param>
+    /// <param name="objects">Objects placed or removed before it stopped.</param>
+    public static async Task<OperationOutcome> OutcomeAsync(OperationContext ctx, Exception e, HashSet<long>? before,
+        MaterialPayment payment, MaterialWriteTracker? tracker, int objects)
+    {
+        ctx.Services?.Log($"Kiln Shaper: {ctx.Edit.Label} from {ctx.Caller.Name} stopped partway: {e}");
+        HistoryEntry? entry = null;
+        if (before is not null)
+        {
+            try { entry = ctx.World.History(ctx.Edit.Owner).FirstOrDefault(h => !before.Contains(h.JournalId)); }
+            catch (Exception again) when (Is(again)) { }
+        }
+        long placed = tracker?.Written.Values.Sum() ?? 0, cells = Math.Max(entry?.Cells ?? 0, placed);
+        string refund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: false, cells, tracker?.Written);
+        if (entry is not null)
+            return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway", entry.Cells,
+                AreaObjects.Objects(ctx.Language, objects)) + refund, entry.Cells, entry.JournalId);
+        // A paid write counts each chunk as it is written: none counted and no object placed means nothing was.
+        bool nothing = tracker is not null && placed == 0 && objects == 0;
+        return OperationOutcome.Refused(RefusalCode.Unavailable,
+            (nothing ? ShaperLocale.In(ctx.Language, "ops.cells.unreadable") : ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_unsure")) + refund);
     }
 }
