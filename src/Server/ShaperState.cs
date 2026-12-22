@@ -39,10 +39,28 @@ public sealed record EditSettings(string Owner, EntityId Actor, bool Temporary, 
 /// <param name="Cancel">Cancels it (Kiln.Build puts back what it wrote).</param>
 public sealed record ActiveJob(uint RequestId, string Op, CancellationTokenSource Cancel)
 {
+    /// <summary>It only shows what would happen, so a newer request may stop it.</summary>
+    internal bool Preview { get; init; }
+
+    /// <summary>A newer request stopped this preview: the locale key of what its player reads.</summary>
+    internal string? Superseded { get; set; }
+
+    /// <summary>Kiln told which cells this job wrote (<see cref="RequestPipeline.Wrote"/>), so nobody has to guess.</summary>
+    internal bool WritesKnown { get; set; }
+
+    /// <summary>What it may change, once it runs.</summary>
+    internal Operations.OperationFootprint Footprint { get; set; }
+
+    /// <summary>The cells a shaped job reaches in its box (null: all of it).</summary>
+    internal FootprintReach? Reach => reach ??= FootprintReach.For(Footprint);
+
+    private FootprintReach? reach;
+
     // A release can arrive while a dab is still reading/planning, before it has borrowed an edit group.
     internal long BrushStroke { get; init; }
     internal bool BrushReleased { get; set; }
-    // A composed edit can still hold a water lease after cancellation; its history must be forgotten after it closes.
+    // Set by the water replace, whose edit can still hold a water lease after a cancel. The pipeline treats every job that
+    // is still running when its player leaves that way (RequestPipeline.Forget), so nothing reads this any more.
     internal bool HistoryPending { get; set; }
 }
 
@@ -97,15 +115,32 @@ public sealed class PlayerShaperState
     /// <summary>The running job, or null.</summary>
     public ActiveJob? Job { get; set; }
 
-    /// <summary>perf-mod: a request still in its warm-up (<see cref="Operations.IShaperWarmUp"/>, reading before its
-    /// checks), so a cancel, leaving or a stopping server reaches it too.</summary>
+    /// <summary>perf-mod: an edit still in its warm-up (<see cref="Operations.IShaperWarmUp"/>, reading before its checks), so
+    /// a cancel, leaving or a stopping server reaches it too. It holds the edit slot, as <see cref="Job"/> does.</summary>
     public ActiveJob? WarmingUp { get; set; }
+
+    /// <summary>The one request that may read a whole area next to an edit: a copy, a Blueprint save or a preview (automatic
+    /// previews have their own queue). A newer request replaces a preview; a copy or save is waited for.</summary>
+    internal ActiveJob? AreaRead { get; set; }
+
+    /// <summary>The player's SteamID64 as their last request gave it (0: unknown).</summary>
+    internal ulong SteamId { get; set; }
+
+    /// <summary>Requests that run without holding the edit slot (a copy, a Blueprint save, a preview), oldest first, so a
+    /// cancel, leaving or a stopping server reaches them too.</summary>
+    internal List<ActiveJob> Reading { get; } = [];
 
     /// <summary>One of Shaper's items is being given to the player now (s3-brush: two quick <c>//brush</c> give one brush).</summary>
     public bool GivingItem { get; set; }
 
     /// <summary>Whether the player's history depth was set in Kiln.Build (on their first edit).</summary>
-    public bool HistoryConfigured { get; internal set; }
+    public bool HistoryConfigured => HistoryDepth is not null;
+
+    /// <summary>What the player was last told about their rights and limits.</summary>
+    internal ShaperWelcome? Welcomed { get; set; }
+
+    /// <summary>The history depth set in Kiln.Build for the player, or null before their first edit.</summary>
+    internal (int Entries, long Cells)? HistoryDepth { get; set; }
 
     /// <summary>Operations per minute.</summary>
     public TokenBucket Ops { get; } = new();
@@ -118,6 +153,9 @@ public sealed class PlayerShaperState
 
     /// <summary>Read-only requests (<see cref="Operations.OperationTraits.Read"/>) per minute.</summary>
     public TokenBucket Reads { get; } = new();
+
+    /// <summary>Refused changes that cost none of the player's changes a minute (<see cref="Ops"/>).</summary>
+    internal TokenBucket Refusals { get; } = new();
 
     /// <summary>1.5.1: answers also put in this player's chat (<c>ShaperServer.AlsoToChat</c>): a short burst, then one every
     /// few seconds, so a repeating tool or an admin with no limits can't fill the chat.</summary>
@@ -249,6 +287,12 @@ public sealed class TokenBucket
         if (tokens < 1) return false;
         tokens -= 1;
         return true;
+    }
+
+    /// <summary>Puts one taken token back.</summary>
+    public void GiveBack()
+    {
+        if (!double.IsNaN(tokens)) tokens = Math.Min(Capacity, tokens + 1);
     }
 
     /// <summary>Milliseconds until one token is there (0 when one is).</summary>

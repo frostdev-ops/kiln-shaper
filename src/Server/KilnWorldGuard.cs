@@ -2,49 +2,42 @@ using Kiln;
 
 namespace KilnShaper.Server;
 
-/// <summary><see cref="IWorldGuard"/> on Kiln: bases from Kiln.Blocks (<c>Bases.All</c>, <c>Bases.MayBuild</c>, K12) or
-/// Kiln.Build's base list; altars from the bases' altar entities and props; occupied chests from Kiln.Items. When a
-/// base's rights cannot be read, the base counts as not buildable (fail closed).</summary>
+/// <summary><see cref="IWorldGuard"/> on Kiln (<see cref="KilnGuardSource"/>): other players' bases, Flame Altars, chests that
+/// hold something, protected zones. What can't be read counts as protected, or as not buildable (fail closed).</summary>
 [ServerOnly]
-internal sealed class KilnWorldGuard : IWorldGuard
+internal sealed class KilnWorldGuard(IGuardSource? source = null) : IWorldGuard
 {
+    private readonly IGuardSource kiln = source ?? new KilnGuardSource();
+
     public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) => BasesTouching(player, box, ShaperLocale.English);
 
     public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box, string? language)
     {
         var result = new List<TouchedBase>();
         // No world to edit without Kiln.Build: the pipeline refuses before it asks.
-        if (!Build.Available) return result;
-        var who = Players.Available ? Players.Find(player) : null;
-        if (Bases.Available && Capabilities.Is("stations.read"))
+        if (!kiln.Available) return result;
+        foreach (var (given, area, right) in kiln.Bases(player))
         {
-            foreach (var b in Bases.All)
+            if (!Selections.BoxMath.Overlaps(area, box)) continue;
+            string name = string.IsNullOrWhiteSpace(given) ? ShaperLocale.In(language, "errors.bases.a_base") : given;
+            var may = right();
+            result.Add(new(name, area, may == BaseRight.Allowed, may switch
             {
-                var area = BoxOf(b.Min, b.Max);
-                if (!Selections.BoxMath.Overlaps(area, box)) continue;
-                string name = string.IsNullOrWhiteSpace(b.Name) ? ShaperLocale.In(language, "errors.bases.a_base") : b.Name!;
-                if (who is null) { result.Add(new(name, area, false, ShaperLocale.In(language, "errors.bases.no_player"))); continue; }
-                if (!Bases.MayBuildAvailable)
-                {
-                    result.Add(new(name, area, false, ShaperLocale.In(language, "errors.bases.rights_unknown")));
-                    continue;
-                }
-                var check = Bases.MayBuild(who, b);
-                result.Add(new(name, area, check.Allowed, check.Allowed ? "" : ShaperLocale.In(language, "errors.bases.cant_build_in", name)));
-            }
-            return result;
-        }
-        // Kiln.Blocks' bases unavailable: Kiln.Build's own list (no rights: fail closed for non-admins).
-        foreach (var b in Build.Bases)
-        {
-            if (b.Abandoned) continue;
-            var min = new WorldPosition(b.Center.X - b.Half.X, b.Center.Y - b.Half.Y, b.Center.Z - b.Half.Z);
-            var max = new WorldPosition(b.Center.X + b.Half.X, b.Center.Y + b.Half.Y, b.Center.Z + b.Half.Z);
-            var area = BoxOf(min, max);
-            if (Selections.BoxMath.Overlaps(area, box))
-                result.Add(new(ShaperLocale.In(language, "errors.bases.a_base"), area, false, ShaperLocale.In(language, "errors.bases.rights_unknown")));
+                BaseRight.Allowed => "",
+                BaseRight.Denied => ShaperLocale.In(language, "errors.bases.cant_build_in", name),
+                BaseRight.NoPlayer => ShaperLocale.In(language, "errors.bases.no_player"),
+                _ => ShaperLocale.In(language, "errors.bases.rights_unknown"),
+            }));
         }
         return result;
+    }
+
+    public string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language)
+    {
+        if (!kiln.Available) return null;
+        if (ZoneCheck.Denying(kiln.Zones, box, reach, kiln.CornerOf, p => kiln.DeniedAt(player, p)) is not { } zone) return null;
+        return string.IsNullOrWhiteSpace(zone.Name) ? ShaperLocale.In(language, "errors.protected.zone_unnamed")
+            : ShaperLocale.In(language, "errors.protected.zone", zone.Name);
     }
 
     public IReadOnlyList<GuardedObject> ProtectedIn(CellBox box) => ProtectedIn(box, ShaperLocale.English);
@@ -58,65 +51,69 @@ internal sealed class KilnWorldGuard : IWorldGuard
     // brush dab (up to 60 a second), the likely cause of Wulfhram's report (12-21: pulled back while moving with the Level
     // brush; not measured in a game). Build.Props below is not free either: it walks the loaded entities once, but reads only
     // each one's position, then details for those near the box.
-    private static IReadOnlyList<GuardedObject> Protected(CellBox box, string? language, bool measureBodies)
+    private IReadOnlyList<GuardedObject> Protected(CellBox box, string? language, bool measureBodies)
     {
         var result = new List<GuardedObject>();
-        if (!Build.Available) return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), default)];
-        var altars = new HashSet<uint>(Build.Bases.Select(b => b.Altar.Value));
+        if (!kiln.Available) return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), default)];
+        var altars = new HashSet<uint>(kiln.Altars.Select(a => a.Value));
         IReadOnlyList<PlacedProp> props;
-        try { props = Build.Props(box, PropFilter.All); }
+        try { props = kiln.Props(box); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException)
         {
             // Props cannot be read: count the selection as holding something protected (fail closed).
-            return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), Build.CornerOf(box.Min))];
+            return [new GuardedObject(EntityId.None, ShaperLocale.In(language, "errors.protected.unchecked"), kiln.CornerOf(box.Min))];
         }
         // protect-review: one collider query for the whole box (one scan of the loaded entities, not one per object). It adds
         // the props whose body meets the box though their centre is outside it, and gives each one's body for the pipeline's
         // reach test. Without it, each protected prop is measured on its own (below), or gets the fixed reach.
         Dictionary<uint, WorldAabb?>? bodies = null;
-        if (measureBodies && Capabilities.Is("build.props_overlap_collider"))
+        if (measureBodies && kiln.FindsBodies)
         {
-            try
-            {
-                var overlap = Build.PropsOverlapping(Build.CornerOf(box.Min), FarCorner(box), PropExtent.Collider, PropFilter.All);
-                props = WithOverlapping(props, overlap.Matches, out bodies);
-            }
+            try { props = WithOverlapping(props, kiln.Overlapping(box), out bodies); }
             catch (Exception e) when (e is KilnUnavailableException or BuildException or ArgumentException) { bodies = null; }
         }
         if (props.Count == 0) return result;
         Func<Guid, string>? familyOf = null;
-#if KILN_3218
-        if (Spawn.Available)
+        if (kiln.FamilyOf is { } family)
         {
-            Dictionary<Guid, string>? families = null;
+            Dictionary<Guid, string> families = [];
             familyOf = template =>
             {
-                families ??= new();
-                if (!families.TryGetValue(template, out var family))
-                    families[template] = family = Spawn.Template(template)?.Family ?? "";
-                return family;
+                if (!families.TryGetValue(template, out var known)) families[template] = known = family(template);
+                return known;
             };
         }
-#endif
-        bool measure = measureBodies && bodies is null && Capabilities.Is("build.prop_collider_bounds");
+        bool measure = measureBodies && bodies is null && kiln.MeasuresBodies;
         foreach (var p in props)
-        {
-            if (altars.Contains(p.Entity.Value))
-            {
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, bodies, measure) });
-                continue;
-            }
-            if (IsLivingProp(p, familyOf)) continue;
-            if (p.TemplateName.Contains("Altar", StringComparison.OrdinalIgnoreCase))
-            {
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.flame_altar"), p.Position) { Extent = Body(p, bodies, measure) });
-                continue;
-            }
-            if (IsOccupiedChest(p))
-                result.Add(new(p.Entity, ShaperLocale.In(language, "errors.protected.chest_with_items", p.DisplayName), p.Position) { Extent = Body(p, bodies, measure) });
-        }
+            if (Named(p, altars.Contains(p.Entity.Value), kiln.Contents, familyOf, language) is { } name)
+                result.Add(new(p.Entity, name, p.Position) { Extent = Body(p, bodies, measure) });
         return result;
     }
+
+    /// <summary>What a protected object is called in a refusal, or null when an edit may take it: Flame Altars and anything
+    /// that holds items are protected, animals and villagers aren't objects. A container whose items can't be read counts as
+    /// protected.</summary>
+    internal static string? Named(PlacedProp p, bool baseAltar, Func<EntityId, InventoryContents?> read, Func<Guid, string>? familyOf,
+        string? language)
+    {
+        if (baseAltar) return ShaperLocale.In(language, "errors.protected.flame_altar");
+        if (IsLivingProp(p, familyOf)) return null;
+        if (p.TemplateName.Contains("Altar", StringComparison.OrdinalIgnoreCase)) return ShaperLocale.In(language, "errors.protected.flame_altar");
+        try
+        {
+            return read(p.Entity) is { IsPlayer: false, IsNpc: false, UsedSlots: > 0 }
+                ? ShaperLocale.In(language, "errors.protected.chest_with_items", p.DisplayName) : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or NotSupportedException) // Kiln.Items is off, or can't read this world
+        {
+            return MayHoldItems(p, familyOf) ? ShaperLocale.In(language, "errors.protected.unchecked") : null;
+        }
+    }
+
+    // The game's families for objects with an inventory; by name where the family isn't known.
+    private static bool MayHoldItems(PlacedProp p, Func<Guid, string>? familyOf) => familyOf?.Invoke(p.Template) is { Length: > 0 } family
+        ? family is "Container" or "Factory"
+        : p.TemplateName.Contains("Chest", StringComparison.OrdinalIgnoreCase) || p.TemplateName.Contains("Storage", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>protect-review: the props found by position in a box plus those whose body meets it
     /// (<paramref name="overlapping"/>, Kiln's collider query), each once, and every overlapping prop's body by entity
@@ -138,28 +135,15 @@ internal sealed class KilnWorldGuard : IWorldGuard
         return more is null ? byPosition : [.. byPosition, .. more];
     }
 
-    // The box's far corner, a hair inside it, so a body that only touches the box's outer face doesn't count.
-    private static WorldPosition FarCorner(CellBox box)
-    {
-        var far = Build.CornerOf(new CellPos(box.X + box.SizeX, box.Y + box.SizeY, box.Z + box.SizeZ));
-        return new WorldPosition(far.X - 1e-3, far.Y - 1e-3, far.Z - 1e-3);
-    }
-
     // protect-scope: the object's collider box, so a shaped edit is checked against its whole body: from the box's collider
     // query, else measured on its own (Kiln 33.3+ build.prop_collider_bounds; each measurement scans the loaded entities).
     // Null when Kiln can't measure it: the pipeline then uses a fixed reach around its position.
-    private static WorldAabb? Body(PlacedProp p, Dictionary<uint, WorldAabb?>? bodies, bool measure)
+    private WorldAabb? Body(PlacedProp p, Dictionary<uint, WorldAabb?>? bodies, bool measure)
     {
         if (bodies is not null) return bodies.GetValueOrDefault(p.Entity.Value);
         if (!measure) return null;
-        try { return Build.PropColliderBounds(p.Entity)?.Collider; }
+        try { return kiln.Body(p.Entity); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException) { return null; }
-    }
-
-    private static bool IsOccupiedChest(PlacedProp p)
-    {
-        try { return Items.Read(p.Entity) is { IsPlayer: false, IsNpc: false, UsedSlots: > 0 }; }
-        catch (KilnUnavailableException) { return false; }
     }
 
     internal static bool IsLivingProp(PlacedProp p, Func<Guid, string>? familyOf = null)
@@ -168,12 +152,5 @@ internal sealed class KilnWorldGuard : IWorldGuard
             return true;
         string family = familyOf?.Invoke(p.Template) ?? "";
         return !string.IsNullOrEmpty(family) && Props.PropCatalogue.LivingFamilies.Contains(family);
-    }
-
-    private static CellBox BoxOf(WorldPosition min, WorldPosition max)
-    {
-        var a = Build.CellOf(min);
-        var b = Build.CellOf(max);
-        return CellBox.FromCorners(a, b);
     }
 }

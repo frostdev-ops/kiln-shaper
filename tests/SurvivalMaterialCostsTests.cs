@@ -393,6 +393,8 @@ public sealed class SurvivalMaterialCostsTests
         var res = await rig.Run(Ada, "set", RequestFlags.None, Stone.ToString());
         Assert.False(res.Ok);
         Assert.Equal(RefusalCode.InsufficientMaterials, res.Code);
+        // Kiln's technical reason ("stale chest slot") is for the log.
+        Assert.Equal("Couldn't take the required materials. Your items may have moved meanwhile. Nothing was changed. Try again.", res.Text);
         Assert.Equal(5, rig.Bank.Backpack[StoneItem]);
         Assert.Equal(10, rig.Bank.MagicChests[StoneItem]);
         Assert.Single(rig.Bank.Refunds);
@@ -695,10 +697,19 @@ public sealed class SurvivalMaterialCostsTests
         }
         public Task<ItemsResult> TakeItemsAsync(EntityId owner, ItemId item, int count, SlotId slot) =>
             throw new NotSupportedException();
-        public Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId slot)
+        public Dictionary<uint, ulong> SteamIds { get; } = [];
+        public Dictionary<ulong, OwedMaterials> Ledger { get; } = [];
+        public ulong SteamIdOf(EntityId player) => SteamIds.GetValueOrDefault(player.Value);
+        public OwedMaterials? Owed(ulong steamId) => Ledger.GetValueOrDefault(steamId);
+        public bool SaveOwed(ulong steamId, OwedMaterials? owed)
         {
-            GivenBack.Add((owner, item, count, slot));
-            return Task.FromResult(OnGiveItems?.Invoke(owner, item, count, slot)
+            if (owed is null) Ledger.Remove(steamId); else Ledger[steamId] = owed;
+            return true;
+        }
+        public Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId? slot)
+        {
+            GivenBack.Add((owner, item, count, slot ?? default));
+            return Task.FromResult(OnGiveItems?.Invoke(owner, item, count, slot ?? default)
                 ?? new ItemsResult(ItemsStatus.Done, owner, item, count, count, [], "", 0, 1, false));
         }
         public BaseInfo? StandingBase(EntityId player) => StandingFn?.Invoke(player);
@@ -805,6 +816,81 @@ public sealed class SurvivalMaterialCostsTests
         Assert.True(second.Complete);
         Assert.Equal(0, second.Refunded);
         Assert.Single(api.RefundedReceipts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Materials_of_a_build_whose_player_left_wait_for_them_and_never_go_to_the_next_player(bool wholeRefund)
+    {
+        var api = new FakeKilnMaterialApi { BasesReadable = false };
+        api.Inventories[Ada.Value] = new InventoryContents(Ada, true, 1, 1, 1, [],
+            [new InventorySlot(new SlotId(1), StoneItem, 30, EntityId.None, 0, null, InventoryCategory.Generic, 0, false, false, false, 0)]);
+        api.OnTakeReceipt = (_, s, count, reqId) => new CostReceipt(s.Item, count, count, true) { RequestId = reqId };
+        api.OnRefundReceipt = (_, _) => throw new InvalidOperationException("the owner is not in game");
+        api.SteamIds[Ada.Value] = 7656;
+        var bank = new KilnMaterialBank(new FakeWorld(), null, api);
+        var charged = await bank.ChargeAsync(Ada, new CellBox(0, 0, 0, 4, 4, 4), false, [new MaterialRequirement(Stone, StoneItem, "Stone", 30)], "en");
+        Assert.True(charged.Ok);
+
+        // Ada leaves, and the next player gets their entity id before the edit has stopped.
+        api.SteamIds[Ada.Value] = 9999;
+        long unused = wholeRefund ? 30 : 20;
+        var refund = wholeRefund ? await charged.Payment.RefundAsync()
+            : await charged.Payment.RefundExcessAsync(new Dictionary<uint, long> { [StoneItem.Value] = unused });
+        Assert.True(refund.Complete);
+        Assert.Empty(api.GivenBack);
+        Assert.Equal(unused, api.Ledger[7656].Items[StoneItem.Value]);
+        Assert.Empty(await bank.ReturnOwedAsync(Ada));
+
+        // Ada is back with another entity id and a bag that has room for 15.
+        var back = new EntityId(77);
+        api.SteamIds[back.Value] = 7656;
+        api.OnGiveItems = (owner, item, count, _) => new ItemsResult(ItemsStatus.Partial, owner, item, count, 15, [], "", 0, 1, false);
+        Assert.Equal(15, Assert.Single(await bank.ReturnOwedAsync(back)).Count);
+        Assert.Equal(unused - 15, api.Ledger[7656].Items[StoneItem.Value]);
+        api.OnGiveItems = null;
+        Assert.Equal(unused - 15, Assert.Single(await bank.ReturnOwedAsync(back)).Count);
+        Assert.Empty(api.Ledger);
+        Assert.Empty(await bank.ReturnOwedAsync(back));
+    }
+
+    [Fact]
+    public async Task A_very_big_debt_comes_back_in_parts_kiln_can_give()
+    {
+        var api = new FakeKilnMaterialApi();
+        api.SteamIds[Ada.Value] = 7656;
+        api.Ledger[7656] = new() { Items = new() { [StoneItem.Value] = 250_000 } };
+        api.OnGiveItems = (owner, item, count, _) => count > ItemCosts.MaxCount
+            ? new ItemsResult(ItemsStatus.Invalid, owner, item, 0, 0, [], "", 0, 0, false)
+            : new ItemsResult(ItemsStatus.Done, owner, item, count, count, [], "", 0, 1, false);
+        var bank = new KilnMaterialBank(new FakeWorld(), null, api);
+        Assert.Equal(100_000, Assert.Single(await bank.ReturnOwedAsync(Ada)).Count);
+        Assert.Equal(150_000, api.Ledger[7656].Items[StoneItem.Value]);
+        await bank.ReturnOwedAsync(Ada);
+        Assert.Equal(50_000, Assert.Single(await bank.ReturnOwedAsync(Ada)).Count);
+        Assert.Empty(api.Ledger);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Owed_materials_stay_owed_when_giving_them_is_cut_short(bool left)
+    {
+        var api = new FakeKilnMaterialApi();
+        api.SteamIds[Ada.Value] = 7656;
+        api.Ledger[7656] = new() { Items = new() { [StoneItem.Value] = 30, [StoneItem.Value + 1] = 40 } };
+        api.OnGiveItems = (owner, item, count, _) =>
+        {
+            if (!left) throw new TimeoutException("no answer");
+            api.SteamIds[Ada.Value] = 9999; // they leave, and the next player gets their entity id
+            return new ItemsResult(ItemsStatus.Done, owner, item, count, count, [], "", 0, 1, false);
+        };
+        var bank = new KilnMaterialBank(new FakeWorld(), null, api);
+        var given = await bank.ReturnOwedAsync(Ada);
+        Assert.Equal(left ? 1 : 0, given.Count);
+        Assert.Equal(left ? 1 : 2, api.GivenBack.Count);
+        Assert.Equal(70, given.Sum(g => g.Count) + api.Ledger[7656].Items.Values.Sum());
     }
 
     [Fact]

@@ -14,6 +14,8 @@ public sealed class FakeWorld : IShaperWorld
     public Action? OnGridRead { get; set; }
     public double CellSize { get { OnGridRead?.Invoke(); return 0.5; } }
     public WorldPosition Origin { get { OnGridRead?.Invoke(); return default; } }
+    /// <summary>The cells the world has; null: no edge.</summary>
+    public CellBox? Extent { get; set; }
     public CellPos CellOf(WorldPosition p) => new((int)Math.Floor(p.X / 0.5), (int)Math.Floor(p.Y / 0.5), (int)Math.Floor(p.Z / 0.5));
     public WorldPosition CornerOf(CellPos c) => new(c.X * 0.5, c.Y * 0.5, c.Z * 0.5);
 
@@ -282,13 +284,14 @@ public sealed class FakeWorld : IShaperWorld
     public bool UndoEntryCompletes { get; set; } = true;
     /// <summary>Commits each new group refuses before one works (a commit off the tick, say).</summary>
     public int FailCommits { get; set; }
-    public Task<HistoryStep?> UndoEntry(long journalId)
+    public async Task<HistoryStep?> UndoEntry(long journalId)
     {
         UndoneEntries.Add(journalId);
+        if (HistoryTurn is { } turn) await turn; // Kiln's one queue for every undo
         // As Kiln.Build: an entry the owner's history no longer holds (ForgetHistory drops them all) isn't found.
-        if (Forgotten.Count > 0) return Task.FromResult<HistoryStep?>(null);
-        if (CellHistory is { } history) return Task.FromResult(history.Reverse("", journalId: journalId));
-        return Task.FromResult<HistoryStep?>(new HistoryStep(journalId, "", 0, 0, UndoEntryCompletes, UndoEntryCompletes ? "" : "Some cells changed."));
+        if (Forgotten.Count > 0) return null;
+        if (CellHistory is { } history) return history.Reverse("", journalId: journalId);
+        return new HistoryStep(journalId, "", 0, 0, UndoEntryCompletes, UndoEntryCompletes ? "" : "Some cells changed.");
     }
     public async Task<HistoryStep?> Redo(string owner)
     {
@@ -308,6 +311,9 @@ public sealed class FakeWorld : IShaperWorld
     }
     public void ForgetHistory(string owner) { Forgotten.Add(owner); CellHistory?.Forget(owner); }
     public long Release(CellBox box) { Released.Add(box); return 1; }
+    /// <summary>Kiln's kept chunks; null: this Kiln can't tell.</summary>
+    public List<KeptChunk>? Kept { get; set; }
+    public IReadOnlyList<KeptChunk>? KeptChunks() => Kept;
 }
 
 /// <summary>s8-1218: Kiln 32.18's BuildPatchSet as the fake world applies it: cells binned into blocks of
@@ -449,6 +455,11 @@ public sealed class FakeGuard : IWorldGuard
         return ProtectedIn(box);
     }
 
+    /// <summary>Protected zones: what a player reads as their name, and where.</summary>
+    public List<(string Name, CellBox Area)> Zones { get; } = [];
+    public string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language) =>
+        Zones.Where(z => Selections.BoxMath.Overlaps(z.Area, box) && reach?.Reaches(z.Area) != false).Select(z => z.Name).FirstOrDefault();
+
     public IReadOnlyList<TouchedBase> BasesTouching(EntityId player, CellBox box) =>
         LookedUp().Where(b => Selections.BoxMath.Overlaps(b.Area, box)).ToArray();
 
@@ -494,7 +505,14 @@ public sealed class FakeLocator : IPlayerLocator
     public Dictionary<uint, WorldPosition> Positions { get; } = [];
     public Dictionary<uint, Vector3> Aims { get; } = [];
 
-    public bool TryGetPosition(EntityId player, out WorldPosition position) => Positions.TryGetValue(player.Value, out position);
+    /// <summary>How often a player was looked for.</summary>
+    public int Asked { get; private set; }
+
+    public bool TryGetPosition(EntityId player, out WorldPosition position)
+    {
+        Asked++;
+        return Positions.TryGetValue(player.Value, out position);
+    }
 
     public bool TryGetAim(EntityId player, out WorldPosition origin, out Vector3 direction)
     {

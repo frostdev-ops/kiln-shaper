@@ -1234,8 +1234,11 @@
     "rule_off": "Kiln's server rules have this switched off. Saving On here cannot override that rule.",
     "multiplier": "Size multiplier",
     "limit": "Kiln's server limit is ×{0:0.##}. Higher saved values are limited to that size.",
+    // {0} "On" or "Off" (tuning.on, tuning.off), or a size like ×1.5
     "active_group": "This group's active value: {0}",
     "active_server": "Server's active value: {0}",
+    "on": "On",
+    "off": "Off",
     "fields": {
       "dig_radius": "Pickaxe size and damage",
       "rake_radius": "Rake strength",
@@ -1319,11 +1322,11 @@
     "something_went_wrong": "Something went wrong. The server's log has the details.",
     // {0} the action's name (ops.*.name)
     "action_failed": "{0} failed. The server's log has the details.",
-    "water_still_finishing": "A previous water change is still finishing. Try again in a moment.",
+    "edit_still_finishing": "An earlier change is still finishing. Try again in a moment.",
     // {0} the word the player typed; /sh help is a command: keep it
     "unknown_action": "There's no Shaper action called \"{0}\". Try /sh help.",
-    // {0} the action's name (ops.*.name), {1} its panel tab (errors.tabs.*)
-    "tab_not_allowed": "Your group can't use {0} (the {1} tab).",
+    // {0} the action's name (ops.*.name)
+    "tab_not_allowed": "Your group can't use {0} on this server. Ask its owner.",
     // {0} the action's name
     "no_permission": "You don't have permission to use {0}.",
     // {0} the action's name
@@ -1334,7 +1337,9 @@
     "include_protected_admins_only": "Only admins can include protected things like Flame Altars.",
     // {0} cells in the change, {1} the most the player may change at once
     "too_many_cells": "That's {0:N0} cells. You can change up to {1:N0} at once.",
-    "still_running": "Your last change is still running. Wait for it, or cancel it.",
+    "past_the_edge": "That area goes past the edge of the world. Make it smaller or move it back.",
+    // /sh cancel is a command: keep it as it is
+    "still_running": "Your last change is still running. Wait for it, or type /sh cancel.",
     // {0} seconds to wait
     "too_fast_one": "Too fast. Try again in {0} second.",
     "too_fast_other": "Too fast. Try again in {0} seconds.",
@@ -1344,20 +1349,6 @@
       "replaced": "A newer preview replaced this one.",
       "stopped": "Preview stopped.",
       "failed": "The preview couldn't be made. Try again."
-    },
-    // the panel's tabs, inside errors.tab_not_allowed
-    "tabs": {
-      "select": "Select",
-      "shape": "Shape",
-      "brush": "Brush",
-      "clipboard": "Clipboard",
-      "schematics": "Blueprints",
-      "props": "Props",
-      "chests": "Chests",
-      "zones": "Zones",
-      "tuning": "Tuning",
-      "history": "History",
-      "settings": "Settings"
     },
     "no_library": "This server has no blueprint library.",
     // a player whose Kiln Shaper speaks another protocol version than the server's
@@ -1388,6 +1379,11 @@
       "flame_altar": "Flame Altar",
       // {0} the chest's name from the game
       "chest_with_items": "{0} with items in it",
+      // {0} the zone's name as its maker typed it; zone_unnamed when it has none. Both inside the same sentence as above
+      "zone": "The zone \"{0}\"",
+      "zone_unnamed": "This area",
+      // instead of the name, distance and count, when it is far from the player
+      "far": "Something protected is in that area.",
       // {0} one protected object's name, {1} how many more
       "and_more": "{0} and {1} more",
       // {0} what is in the way. Says where the admin's switch is: its words are panel.options.more and
@@ -1425,8 +1421,7 @@
       "unplaceable": "Can't place {0} (#{1}) in survival mode because it has no building item.",
       // {0} formatted missing materials list
       "short": "Not enough materials (checked backpack and base Magic chests): {0}.",
-      // {0} inventory error reason
-      "charge_failed": "Couldn't take the required materials ({0}). Nothing was changed.",
+      "charge_failed": "Couldn't take the required materials. Your items may have moved meanwhile. Nothing was changed. Try again.",
       "world_changed": "the world changed beyond your paid material budget"
     },
     "select_first": "Select an area first.",
@@ -1978,9 +1973,9 @@
       "name": "Kept areas",
       "usage": "kept [offset=<n>] [limit=<n>]",
       // /sh kept: the areas kept edits hold outside bases; {0} how many
-      "none": "Kiln Shaper's kept edits hold no areas outside bases.",
-      "areas_one": "Kiln Shaper's kept edits hold {0} area outside bases; each shows as one extra Flame Altar in the world list.",
-      "areas_other": "Kiln Shaper's kept edits hold {0} areas outside bases; each shows as one extra Flame Altar in the world list.",
+      "none": "No changed ground is kept in the save outside bases.",
+      "areas_one": "This world's save keeps {0} changed area outside bases. It shows as one extra Flame Altar in the world list.",
+      "areas_other": "This world's save keeps {0} changed areas outside bases. Each shows as one extra Flame Altar in the world list.",
       // {0} how many of the areas are the player's own
       "yours": "{0} of them are yours.",
       // one listed area, for a typed /sh kept: {0} its number, {1} its parts (16 m blocks); joined by commas
@@ -2285,7 +2280,9 @@
       "preview_short": "Missing materials: {0}.",
       "refunded": "Materials were returned.",
       // {0} count of items that could not be refunded
-      "refund_partial": "Couldn't return {0:N0} items (check your inventory space)."
+      "refund_partial": "Couldn't return {0:N0} items (check your inventory space).",
+      // {0} formatted list of items
+      "owed_returned": "Unused materials from a build you left are back in your bag: {0}."
     },
     "survival": {
       "name": "Survival materials",

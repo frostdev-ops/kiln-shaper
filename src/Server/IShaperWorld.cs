@@ -23,6 +23,9 @@ public interface IShaperWorld
     /// <summary>The grid's origin (cell (0,0,0)'s low corner) in world metres.</summary>
     WorldPosition Origin { get; }
 
+    /// <summary>The cells the world has: no area is worked on past it (<see cref="SafeCells.PastTheEdge"/>). Null: unknown.</summary>
+    CellBox? Extent => null;
+
     /// <summary>The cell holding a world position.</summary>
     CellPos CellOf(WorldPosition p);
 
@@ -65,6 +68,10 @@ public interface IShaperWorld
     /// <summary>Stops keeping a box in the save (Kiln.Build's <c>Release</c>): the terrain there reverts at the next
     /// restart. Returns the kept chunks released.</summary>
     long Release(CellBox box);
+
+    /// <summary>The 16 m chunks Kiln keeps in the save, every mod's (<c>Build.KeptChunks</c>), or null when it can't
+    /// tell.</summary>
+    IReadOnlyList<KeptChunk>? KeptChunks() => null;
 
     /// <summary>Reads the cells of a box (x fastest, then y, then z), loading its tiles first (Kiln.Build's
     /// <c>ReadAsync</c>). Tick thread.</summary>
@@ -232,7 +239,8 @@ public interface IShaperJob
 /// <param name="JournalId">Its undo entry, or 0.</param>
 /// <param name="CellsChanged">Cells it changed.</param>
 /// <param name="Reason">Why it stopped (empty on success).</param>
-/// <param name="NotUndoable">It was larger than the history keeps (undoable only while it is the newest edit).</param>
+/// <param name="NotUndoable">It was larger than the history keeps (undoable only while it is the newest edit), or undo is off here,
+/// or materials are being paid for.</param>
 public sealed record JobOutcome(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, long CellsChanged,
     string Reason, bool NotUndoable = false)
 {
@@ -287,7 +295,11 @@ public sealed record HistoryStep(long JournalId, string Label, long CellsRestore
 /// <param name="Label">Its label.</param>
 /// <param name="Cells">Cells it holds (before and after values).</param>
 /// <param name="At">When it was made.</param>
-public sealed record HistoryEntry(long JournalId, string Label, long Cells, DateTimeOffset At);
+public sealed record HistoryEntry(long JournalId, string Label, long Cells, DateTimeOffset At)
+{
+    /// <summary>Objects it placed or took away.</summary>
+    public int Objects { get; init; }
+}
 
 /// <summary>Bases and protected objects, for the pipeline's checks. The server's implementation is
 /// <see cref="KilnWorldGuard"/>. Tick thread only.</summary>
@@ -312,9 +324,15 @@ public interface IWorldGuard
     /// <summary>brush-stutter: <see cref="ProtectedIn(CellBox, string?)"/> for a check that runs again and again (a held
     /// brush's dabs, up to 60 a second; Plan View's pointer). It finds objects by their position only and measures no body
     /// (<see cref="GuardedObject.Extent"/> stays null), because measuring reads the parts and collision shapes of every loaded
-    /// object. An object whose body reaches into the box from outside is not found. Don't use it for a footprint with a
-    /// <see cref="FootprintScope"/>: its reach test needs the body. Defaults to the full check.</summary>
+    /// object. An object whose body reaches into the box from outside is not found. With a <see cref="FootprintScope"/> the
+    /// reach test then takes a usual size around the object's position. Defaults to the full check.</summary>
     IReadOnlyList<GuardedObject> ProtectedAt(CellBox box, string? language) => ProtectedIn(box, language);
+
+    /// <summary>The protected zone (Shaper's Zones card, or any mod's <c>Gameplay.Protect</c>) that stops
+    /// <paramref name="player"/> from building or changing ground somewhere in <paramref name="box"/>, as its name for players
+    /// in <paramref name="language"/>, or null. <paramref name="reach"/>: the cells a shaped edit really reaches. Cheap with no
+    /// zone near (a held brush asks for every dab). Defaults to none.</summary>
+    string? ZoneDenying(EntityId player, CellBox box, FootprintReach? reach, string? language) => null;
 }
 
 /// <summary>A base an edit reaches into.</summary>

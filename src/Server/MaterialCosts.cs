@@ -22,6 +22,17 @@ public sealed record MaterialStockCheck(bool Ok, IReadOnlyList<MaterialShortage>
 /// <summary>Result of refunding a committed <see cref="MaterialPayment"/>.</summary>
 public sealed record MaterialRefundOutcome(bool Complete, long Refunded, long Unreturned);
 
+/// <summary>Items a player paid for an edit that ended after they left: they get them the next time they use Shaper in this
+/// world (saved with it, by Steam id).</summary>
+public sealed class OwedMaterials
+{
+    /// <summary>Item id to count.</summary>
+    public Dictionary<uint, long> Items { get; set; } = [];
+}
+
+/// <summary>An item given back by <see cref="IMaterialBank.ReturnOwedAsync"/>.</summary>
+public readonly record struct ReturnedMaterial(string Name, long Count);
+
 /// <summary>A committed material payment that can be refunded cleanly if the build fails, is rolled back, or changes zero cells.</summary>
 public sealed class MaterialPayment
 {
@@ -113,6 +124,10 @@ public interface IMaterialBank
     /// <summary>Atomically deducts <paramref name="requirements"/> (bag first, then accessible base Magic chests). If any
     /// slot fails mid-way, already-taken items are refunded before returning failure.</summary>
     Task<MaterialChargeOutcome> ChargeAsync(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements, string? language);
+
+    /// <summary>Gives <paramref name="player"/> what an edit of theirs could not return because they had left, and says what
+    /// they got. What doesn't fit in their bag stays owed.</summary>
+    Task<IReadOnlyList<ReturnedMaterial>> ReturnOwedAsync(EntityId player) => Task.FromResult<IReadOnlyList<ReturnedMaterial>>([]);
 }
 
 /// <summary>Fallback bank when no Kiln item service is wired.</summary>
@@ -268,8 +283,9 @@ public static class MaterialCostGate
         if (charged.Missing.Count > 0)
             return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials,
                 ShaperLocale.In(ctx.Language, "errors.materials.short", FormatMissing(ctx.Language, charged.Missing))));
-        return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials,
-            ShaperLocale.In(ctx.Language, "errors.materials.charge_failed", charged.FailureReason ?? "")));
+        // Kiln's reason is a technical English line: for the server's log, not for the player.
+        ctx.Services.Log($"Kiln Shaper: taking survival materials from player {ctx.Caller.Player.Value} failed: {charged.FailureReason}");
+        return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials, ShaperLocale.In(ctx.Language, "errors.materials.charge_failed")));
     }
 
     /// <summary>Refunds <paramref name="payment"/> when the edit changed zero cells or was rolled back completely, returning
@@ -392,7 +408,13 @@ internal interface IKilnMaterialApi
     Task<CostReceipt> TakeReceiptAsync(EntityId owner, InventorySlot slot, int count, Guid requestId);
     Task<CostReceipt> RefundReceiptAsync(CostReceipt receipt, Guid requestId);
     Task<ItemsResult> TakeItemsAsync(EntityId owner, ItemId item, int count, SlotId slot);
-    Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId slot);
+    Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId? slot);
+    /// <summary>The Steam id of the player who has this entity id now; 0 when nobody does or it isn't known.</summary>
+    ulong SteamIdOf(EntityId player);
+    /// <summary>What the account is owed in this world, or null.</summary>
+    OwedMaterials? Owed(ulong steamId);
+    /// <summary>Saves what the account is owed with the world (null: nothing any more). False when it can't be saved here.</summary>
+    bool SaveOwed(ulong steamId, OwedMaterials? owed);
     BaseInfo? StandingBase(EntityId player);
     IReadOnlyList<BaseInfo> AllBases { get; }
     bool? CanBuildInBase(EntityId player, BaseInfo @base);
@@ -436,10 +458,22 @@ internal sealed class LiveKilnMaterialApi : IKilnMaterialApi
         Items.Available
             ? Items.Take(owner, item, count, from: slot, exactSlot: true)
             : throw new KilnUnavailableException("kiln.items");
-    public Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId slot) =>
+    public Task<ItemsResult> GiveItemsAsync(EntityId owner, ItemId item, int count, SlotId? slot) =>
         Items.Available
             ? Items.Give(owner, item, count, slot: slot)
             : throw new KilnUnavailableException("kiln.items");
+
+    private const string OwedKey = "owed-materials";
+    public ulong SteamIdOf(EntityId player) => Players.Available && Players.Find(player) is { } who ? who.SteamId : 0;
+    public OwedMaterials? Owed(ulong steamId) =>
+        Capabilities.Is("kiln.saves") && PlayerData.TryGet<OwedMaterials>(steamId, OwedKey, out var owed) ? owed : null;
+    public bool SaveOwed(ulong steamId, OwedMaterials? owed)
+    {
+        if (!Capabilities.Is("kiln.saves")) return false;
+        if (owed is null) PlayerData.Remove(steamId, OwedKey);
+        else PlayerData.Set(steamId, OwedKey, owed);
+        return true;
+    }
     public BaseInfo? StandingBase(EntityId player) =>
         Bases.Available && Capabilities.Is(Bases.Capability) ? Bases.Of(player) : null;
     public IReadOnlyList<BaseInfo> AllBases =>
@@ -588,15 +622,76 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         }
         if (missing.Count > 0) return MaterialChargeOutcome.Short(missing);
 
+        var payer = new Payer(player, api.SteamIdOf(player));
         if (api.ItemStacksAvailable)
-            return await ChargeExactAsync(requirements, plan);
-        return await ChargeFallbackAsync(requirements, plan);
+            return await ChargeExactAsync(payer, requirements, plan);
+        return await ChargeFallbackAsync(payer, requirements, plan);
+    }
+
+    /// <summary>Who paid. Their entity id goes to the next player once they leave, so a refund checks the account too.</summary>
+    private readonly record struct Payer(EntityId Player, ulong SteamId);
+
+    /// <summary>The items go back to a bag whose player has left: they are owed instead. False: give them back as usual.</summary>
+    private bool OweIfGone(Payer payer, EntityId owner, ItemId item, long count)
+    {
+        if (payer.SteamId == 0 || owner != payer.Player || count <= 0) return false;
+        try
+        {
+            if (api.SteamIdOf(owner) == payer.SteamId) return false;
+            return Owe(payer.SteamId, new() { [item.Value] = count });
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or InvalidDataException)
+        {
+            log?.Invoke($"Kiln Shaper: {count} of item {item} owed to a player who left could not be saved: {e.Message}");
+            return false;
+        }
+    }
+
+    private bool Owe(ulong steamId, Dictionary<uint, long> items)
+    {
+        var all = new Dictionary<uint, long>(api.Owed(steamId)?.Items ?? []);
+        foreach (var (item, count) in items)
+        {
+            all[item] = all.GetValueOrDefault(item) + count;
+            if (all[item] <= 0) all.Remove(item);
+        }
+        return api.SaveOwed(steamId, all.Count == 0 ? null : new OwedMaterials { Items = all });
+    }
+
+    public async Task<IReadOnlyList<ReturnedMaterial>> ReturnOwedAsync(EntityId player)
+    {
+        ulong steamId = api.SteamIdOf(player);
+        if (steamId == 0 || !api.ItemsAvailable || api.Owed(steamId) is not { Items.Count: > 0 } owed) return [];
+        var given = new List<ReturnedMaterial>();
+        foreach (var (id, count) in owed.Items.ToArray())
+        {
+            if (count <= 0) continue;
+            // Giving takes a tick or more: they may have left, and their entity id gone to the next player.
+            if (api.SteamIdOf(player) != steamId) break;
+            var item = new ItemId(id);
+            int part = (int)Math.Min(count, ItemCosts.MaxCount); // the most Kiln gives at once; the rest comes next time
+            // Off the list first, so that nothing is given twice; what doesn't fit goes back on it.
+            if (!Owe(steamId, new() { [id] = -part })) break;
+            int got = 0;
+            try
+            {
+                var result = await api.GiveItemsAsync(player, item, part, null);
+                if (result.Succeeded) got = result.Done;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                log?.Invoke($"Kiln Shaper: giving player {player.Value} the {part} of item {item} they are owed failed: {e.Message}");
+            }
+            if (got > 0) given.Add(new(api.GetItem(item)?.DisplayName is { Length: > 0 } name ? name : item.ToString(), got));
+            if (got < part) Owe(steamId, new() { [id] = part - got });
+        }
+        return given;
     }
 
     private sealed record PlannedTake(EntityId Owner, InventorySlot Slot, int Count);
     private sealed record FallbackTake(EntityId Owner, ItemId Item, SlotId Slot, int Count);
 
-    private async Task<MaterialChargeOutcome> ChargeExactAsync(IReadOnlyList<MaterialRequirement> requirements, List<PlannedTake> plan)
+    private async Task<MaterialChargeOutcome> ChargeExactAsync(Payer payer, IReadOnlyList<MaterialRequirement> requirements, List<PlannedTake> plan)
     {
         var taken = new List<(PlannedTake Step, CostReceipt Receipt)>(plan.Count);
         foreach (var step in plan)
@@ -608,19 +703,19 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
             {
-                await RefundReceiptsAsync(taken.Select(t => t.Receipt));
+                await RefundReceiptsAsync(payer, taken);
                 return MaterialChargeOutcome.Failed(e.Message);
             }
             if (receipt.Uncertain)
             {
                 log?.Invoke($"Kiln Shaper survival cost uncertain for item {step.Slot.Item} (owner {step.Owner.Value}): {receipt.Reason}");
-                await RefundReceiptsAsync(taken.Select(t => t.Receipt));
+                await RefundReceiptsAsync(payer, taken);
                 return MaterialChargeOutcome.Failed(string.IsNullOrWhiteSpace(receipt.Reason) ? "uncertain inventory change" : receipt.Reason);
             }
             if (!receipt.Committed || receipt.Taken < step.Count)
             {
                 if (receipt.Committed && receipt.Taken > 0) taken.Add((step, receipt));
-                await RefundReceiptsAsync(taken.Select(t => t.Receipt));
+                await RefundReceiptsAsync(payer, taken);
                 string why = !string.IsNullOrWhiteSpace(receipt.Reason) ? receipt.Reason : receipt.Refusal.ToString();
                 return MaterialChargeOutcome.Failed(why);
             }
@@ -628,13 +723,14 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         }
         return MaterialChargeOutcome.Charged(new MaterialPayment(
             requirements,
-            () => RefundReceiptsAsync(taken.Select(t => t.Receipt)),
-            excess => RefundExcessExactAsync(taken, excess)));
+            () => RefundReceiptsAsync(payer, taken),
+            excess => RefundExcessExactAsync(payer, taken, excess)));
     }
 
-    private async Task<(long Refunded, long Unreturned)> TryRefundReceiptAsync(CostReceipt r, string context)
+    private async Task<(long Refunded, long Unreturned)> TryRefundReceiptAsync(Payer payer, EntityId owner, CostReceipt r, string context)
     {
         if (!r.Committed || r.Uncertain || r.Taken <= 0) return (0, 0);
+        if (OweIfGone(payer, owner, r.Item, r.Taken)) return (r.Taken, 0);
         if (!api.ItemStacksAvailable) return (0, r.Taken);
         try
         {
@@ -654,9 +750,10 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         }
     }
 
-    private async Task<(long Refunded, long Unreturned)> TryGiveBackAsync(EntityId owner, ItemId item, int count, SlotId slot, string context)
+    private async Task<(long Refunded, long Unreturned)> TryGiveBackAsync(Payer payer, EntityId owner, ItemId item, int count, SlotId slot, string context)
     {
         if (count <= 0) return (0, 0);
+        if (OweIfGone(payer, owner, item, count)) return (count, 0);
         if (!api.ItemsAvailable) return (0, count);
         try
         {
@@ -671,20 +768,19 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         }
     }
 
-    private async Task<MaterialRefundOutcome> RefundReceiptsAsync(IEnumerable<CostReceipt> receipts)
+    private async Task<MaterialRefundOutcome> RefundReceiptsAsync(Payer payer, List<(PlannedTake Step, CostReceipt Receipt)> taken)
     {
-        var list = receipts as IList<CostReceipt> ?? receipts.ToList();
         long refunded = 0, unreturned = 0;
-        for (int i = list.Count - 1; i >= 0; i--)
+        for (int i = taken.Count - 1; i >= 0; i--)
         {
-            var (got, lost) = await TryRefundReceiptAsync(list[i], "survival refund");
+            var (got, lost) = await TryRefundReceiptAsync(payer, taken[i].Step.Owner, taken[i].Receipt, "survival refund");
             refunded += got;
             unreturned += lost;
         }
         return new(unreturned == 0, refunded, unreturned);
     }
 
-    private async Task<MaterialRefundOutcome> RefundExcessExactAsync(List<(PlannedTake Step, CostReceipt Receipt)> taken,
+    private async Task<MaterialRefundOutcome> RefundExcessExactAsync(Payer payer, List<(PlannedTake Step, CostReceipt Receipt)> taken,
         IReadOnlyDictionary<uint, long> excessByItem)
     {
         var remaining = new Dictionary<uint, long>(excessByItem);
@@ -698,14 +794,14 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
             if (r.Taken <= need)
             {
                 remaining[r.Item.Value] = need - r.Taken;
-                var (got, lost) = await TryRefundReceiptAsync(r, "survival partial refund");
+                var (got, lost) = await TryRefundReceiptAsync(payer, step.Owner, r, "survival partial refund");
                 refunded += got;
                 unreturned += lost;
                 continue;
             }
             int give = (int)need;
             remaining[r.Item.Value] = 0;
-            var (given, missing) = await TryGiveBackAsync(step.Owner, step.Slot.Item, give, step.Slot.Slot, "survival partial give-back");
+            var (given, missing) = await TryGiveBackAsync(payer, step.Owner, step.Slot.Item, give, step.Slot.Slot, "survival partial give-back");
             refunded += given;
             unreturned += missing;
         }
@@ -714,7 +810,7 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
         return new(unreturned == 0, refunded, unreturned);
     }
 
-    private async Task<MaterialChargeOutcome> ChargeFallbackAsync(IReadOnlyList<MaterialRequirement> requirements, List<PlannedTake> plan)
+    private async Task<MaterialChargeOutcome> ChargeFallbackAsync(Payer payer, IReadOnlyList<MaterialRequirement> requirements, List<PlannedTake> plan)
     {
         var taken = new List<FallbackTake>(plan.Count);
         foreach (var step in plan)
@@ -726,36 +822,36 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
             {
-                await RefundFallbackAsync(taken);
+                await RefundFallbackAsync(payer, taken);
                 return MaterialChargeOutcome.Failed(e.Message);
             }
             if (res.Done > 0) taken.Add(new(step.Owner, step.Slot.Item, step.Slot.Slot, res.Done));
             if (!res.Ok || res.Done < step.Count)
             {
-                await RefundFallbackAsync(taken);
+                await RefundFallbackAsync(payer, taken);
                 return MaterialChargeOutcome.Failed(string.IsNullOrWhiteSpace(res.Message) ? res.Status.ToString() : res.Message);
             }
         }
         return MaterialChargeOutcome.Charged(new MaterialPayment(
             requirements,
-            () => RefundFallbackAsync(taken),
-            excess => RefundExcessFallbackAsync(taken, excess)));
+            () => RefundFallbackAsync(payer, taken),
+            excess => RefundExcessFallbackAsync(payer, taken, excess)));
     }
 
-    private async Task<MaterialRefundOutcome> RefundFallbackAsync(List<FallbackTake> taken)
+    private async Task<MaterialRefundOutcome> RefundFallbackAsync(Payer payer, List<FallbackTake> taken)
     {
         long refunded = 0, unreturned = 0;
         for (int i = taken.Count - 1; i >= 0; i--)
         {
             var t = taken[i];
-            var (got, lost) = await TryGiveBackAsync(t.Owner, t.Item, t.Count, t.Slot, "survival fallback refund");
+            var (got, lost) = await TryGiveBackAsync(payer, t.Owner, t.Item, t.Count, t.Slot, "survival fallback refund");
             refunded += got;
             unreturned += lost;
         }
         return new(unreturned == 0, refunded, unreturned);
     }
 
-    private async Task<MaterialRefundOutcome> RefundExcessFallbackAsync(List<FallbackTake> taken, IReadOnlyDictionary<uint, long> excessByItem)
+    private async Task<MaterialRefundOutcome> RefundExcessFallbackAsync(Payer payer, List<FallbackTake> taken, IReadOnlyDictionary<uint, long> excessByItem)
     {
         var remaining = new Dictionary<uint, long>(excessByItem);
         long refunded = 0, unreturned = 0;
@@ -766,7 +862,7 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
             if (need <= 0) continue;
             int give = (int)Math.Min(need, t.Count);
             remaining[t.Item.Value] = need - give;
-            var (got, lost) = await TryGiveBackAsync(t.Owner, t.Item, give, t.Slot, "survival partial fallback refund");
+            var (got, lost) = await TryGiveBackAsync(payer, t.Owner, t.Item, give, t.Slot, "survival partial fallback refund");
             refunded += got;
             unreturned += lost;
         }

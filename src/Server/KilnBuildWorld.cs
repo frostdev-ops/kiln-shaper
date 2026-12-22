@@ -5,8 +5,10 @@ namespace KilnShaper.Server;
 /// <summary><see cref="IShaperWorld"/> on Kiln.Build (K2: transactions, sliced jobs, redo, per-owner history).
 /// Every edit names the player as its actor, so it lands in the player's own history (<c>player:&lt;id&gt;</c>).</summary>
 [ServerOnly]
-internal sealed partial class KilnBuildWorld : IShaperWorld
+internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null) : IShaperWorld
 {
+    private readonly Func<CellBox, long> release = release ?? (static box => Build.Available ? Build.Release(box) : 0); // a test's own
+
     public bool Available => Build.Available && Build.TransactionsAvailable && Build.JobsAvailable && Build.Grid is not null;
 
     public string WhyUnavailable => WhyUnavailableIn(ShaperLocale.English);
@@ -24,6 +26,11 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
 
     public WorldPosition Origin => Build.Available ? Build.Grid?.Origin ?? default : default;
 
+    // Kiln's grid is this many cells high on every world; its VoxelGrid only carries the width and the length.
+    private const int WorldHeight = 8192;
+
+    public CellBox? Extent => Build.Available && Build.Grid is { CellsX: > 0, CellsZ: > 0 } g ? new CellBox(0, 0, 0, g.CellsX, WorldHeight, g.CellsZ) : null;
+
     public CellPos CellOf(WorldPosition p) => Build.Available ? Build.CellOf(p) : throw Off();
 
     public WorldPosition CornerOf(CellPos c) => Build.Available ? Build.CornerOf(c) : throw Off();
@@ -31,7 +38,7 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
     public BuildOptions OptionsFor(EditSettings s) => new()
     {
         Actor = s.Actor,
-        Flags = Flags(s),
+        Flags = Flags(s, Gameplay.Available),
         Journal = true,
         Label = s.Label,
     };
@@ -74,7 +81,21 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
         Build.ConfigureHistory(depth, owner);
     }
 
-    public long Release(CellBox box) => Build.Available ? Build.Release(box) : 0;
+    public long Release(CellBox box) => release(box);
+
+    public IReadOnlyList<KeptChunk>? KeptChunks()
+    {
+        if (!Build.Available) return null;
+        try { return WithBases(Build.KeptChunks(), Build.Bases.Where(b => !b.Abandoned).Select(KilnGuardSource.AreaOf).ToArray()); }
+        // No list on this build, or no world: Shaper goes by its own marks.
+        catch (Exception e) when (e is KilnUnavailableException or BuildException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Kiln learns which chunks a base saves at the next world save. Until then the bases' areas tell, so an edit in
+    /// one's own base doesn't show as a kept area for a while.</summary>
+    internal static IReadOnlyList<KeptChunk> WithBases(IReadOnlyList<KeptChunk> chunks, IReadOnlyList<CellBox> bases) =>
+        bases.Count == 0 || chunks.All(c => c.SavedByBase is not null) ? chunks
+            : chunks.Select(c => c.SavedByBase is null && bases.Any(b => KeptAreas.Inside(c.Bounds, b)) ? c with { SavedByBase = true } : c).ToArray();
 
     public Task<Voxel[]> ReadAsync(CellBox box) => Build.Available ? Build.ReadAsync(box, TimeSpan.FromSeconds(30)) : throw Off();
 
@@ -94,7 +115,12 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
         ReadOnlySpan<bool> mask)
     {
         if (!Build.Available) throw Off();
-        var r = Build.WriteIfUnchanged(box, cells, expected, options, mask);
+        return Written(Build.WriteIfUnchanged(box, cells, expected, options, mask));
+    }
+
+    /// <summary>Kiln's answer to a write, as Shaper's.</summary>
+    internal static CellWrite Written(BuildResult r)
+    {
         var refusal = r.Refusal switch
         {
             BuildRefusal.None or BuildRefusal.DryRun => CellWriteRefusal.None,
@@ -137,9 +163,13 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
 
     private KilnUnavailableException Off() => new("kiln.build", WhyUnavailable);
 
-    internal static BuildFlags Flags(EditSettings s)
+    /// <summary>What Kiln checks for an edit. Protected zones stop everyone except an admin who included protected objects,
+    /// the rule water edits have too. <paramref name="zones"/> false: Kiln.Gameplay is off, so no zone is in force anywhere, and
+    /// Kiln would refuse every edit that asks for the check.</summary>
+    internal static BuildFlags Flags(EditSettings s, bool zones = true)
     {
         var f = BuildFlags.None;
+        if (zones && !s.IncludeProtected) f |= BuildFlags.RespectZones;
         if (s.Temporary) f |= BuildFlags.Transient;
         if (s.InBases) f |= BuildFlags.InBases;
         return f;
@@ -153,7 +183,7 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
         };
 
     private static IReadOnlyList<HistoryEntry> Entries(IReadOnlyList<JournalInfo> list) =>
-        list.Select(j => new HistoryEntry(j.Id, j.Label, j.Cells, j.At)).ToArray();
+        list.Select(j => new HistoryEntry(j.Id, j.Label, j.Cells, j.At) { Objects = j.PropsPlaced + j.PropsRemoved }).ToArray();
 
     private sealed class Job(BuildJob job) : IShaperJob
     {
@@ -185,7 +215,7 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
         public BuildOptions OptionsFor(EditSettings call) => new()
         {
             Actor = call.Actor,
-            Flags = Flags(call),
+            Flags = Flags(call, Gameplay.Available),
             Journal = true,
             Label = call.Label,
             Transaction = tx,
@@ -200,7 +230,7 @@ internal sealed partial class KilnBuildWorld : IShaperWorld
             ClearProps = from?.ClearProps ?? false,
             LoadTimeout = from?.LoadTimeout ?? TimeSpan.FromSeconds(30),
             Actor = settings.Actor,
-            Flags = (from?.Flags ?? BuildFlags.None) | Flags(settings),
+            Flags = (from?.Flags ?? BuildFlags.None) | Flags(settings, Gameplay.Available),
             Journal = true,
             Label = settings.Label,
             Transaction = tx,

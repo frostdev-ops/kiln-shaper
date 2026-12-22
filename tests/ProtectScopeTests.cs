@@ -372,6 +372,7 @@ public sealed class ProtectScopeTests
         var line = new CountingSelection(new CellBox(0, 0, 0, 4000, 64, 4000), p => p.Z == 0);
         for (int i = 0; i < 50; i++) Put(new EntityId(1000u + (uint)i), "Flame Altar", 40 + i * 70, 30, 1000 + i * 50, measured: true);
         Select(Root, line);
+        world.Kept = []; // Kiln lists its kept chunks, so the edit's own cells aren't gone through for them afterwards
         var r = Run(Root);
         Assert.True(r.Ok, r.Text);
         Assert.Equal(1, op.Runs);

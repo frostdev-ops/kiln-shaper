@@ -17,9 +17,16 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     /// <summary>The WorldData key of the kept-area list.</summary>
     public const string KeptKey = "kept-areas";
 
+    /// <summary>Where a kept-area list that couldn't be read is put, so the next save doesn't overwrite it.</summary>
+    public const string UnreadableKeptKey = "kept-areas-unreadable";
+
     private readonly ModContext context;
     private readonly Func<ShaperServerSettings> settings;
     private readonly Dictionary<uint, ChunkJoiner> uploads = [];
+    private readonly HashSet<uint> uploadsReported = [];
+    private readonly Dictionary<uint, long> uploadedMs = []; // when a player's last part came
+    private string groupsReported = "";
+    private readonly Dictionary<uint, long> owedNextMs = []; // when to look again for items owed to a player
     private readonly HashSet<string> commandNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CommandRegistration> commands = [];
     private Tools.ShaperCommandTree? trees;
@@ -38,7 +45,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         Registry = new OperationRegistry();
         var world = new KilnBuildWorld();
         Services = new ShaperServices(world, new KilnWorldGuard(), new KilnPlayerLocator(), settings, Registry,
-            new KeptAreas(), line => context.Log.Info(line))
+            log: line => context.Log.Info(line))
         {
             Water = new WaterOps.KilnWater(),
             Tasks = new KilnShaperTasks(context),
@@ -114,6 +121,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         features = ShaperFeatures.StartServer(context, Services, (t, e) => context.Log.Warn($"Kiln Shaper: {t.Name} failed to start: {e.Message}"));
         context.Log.Info($"Kiln Shaper server: {found} actions, " + (stubs > 0 ? $"{stubs} still to come, " : "") + $"{features.Count} features.");
         bool chatAvailable = IsChatAvailable();
+        ReportGroups();
         int commandCount = (shRegistered ? 1 : 0) + doubledCount;
         bool doubledAvailable = chatAvailable && IsDoubledPrefixAvailable() && !doublePrefixUnavailable;
         context.Log.Info(FormatCommandLog(commandCount, doubledCount, chatAvailable, doubledAvailable, shRegistered));
@@ -137,16 +145,63 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     public void OnCancel(ShaperCancel cancel, NetContext net) => Pipeline.Cancel(net.Player, cancel.Id);
 
-    public void OnChunk(ShaperChunk chunk, NetContext net)
+    public void OnChunk(ShaperChunk chunk, NetContext net) => Upload(net.Player, chunk);
+
+    /// <summary>The largest upload: what its one reader, the site import, takes.</summary>
+    internal const int MaxUploadBytes = Core.Schematics.SchematicSiteMetadata.MaxMetadataBytes;
+
+    /// <summary>How long an upload nobody finishes or asks for is kept.</summary>
+    internal const long UploadIdleMs = 60_000;
+
+    /// <summary>Tests: the clock uploads go stale by.</summary>
+    internal Func<long> UploadClock { get; init; } = () => Environment.TickCount64;
+
+    /// <summary>One part of a payload a request will name. No request answers for it, so it is checked here: only a player who
+    /// may import may upload (anyone else's parts are dropped; their request hears why), one finished payload waits per
+    /// player (a newer one replaces it) for about a minute, and a broken upload is logged once per player.</summary>
+    internal void Upload(EntityId player, ShaperChunk chunk)
     {
-        if (!uploads.TryGetValue(net.Player.Value, out var joiner)) uploads[net.Player.Value] = joiner = new ChunkJoiner();
+        DropIdleUploads();
+        if (player.IsNone || Pipeline.Grant(player) is not { CanUse: true, Import: true })
+        {
+            uploads.Remove(player.Value);
+            return;
+        }
+        uploadedMs[player.Value] = UploadClock();
+        if (!uploads.TryGetValue(player.Value, out var joiner)) uploads[player.Value] = joiner = new ChunkJoiner(MaxUploadBytes);
         var payload = joiner.Add(chunk, out var error);
-        if (error is not null) context.Log.Warn($"Kiln Shaper: upload from player {net.Player.Value} dropped: {error}");
-        if (payload is not null) Pipeline.StateOf(net.Player).Extra[PayloadKey(chunk.Id)] = payload;
+        if (error is not null && uploadsReported.Add(player.Value))
+            context.Log.Warn($"Kiln Shaper: upload from player {player.Value} dropped: {error}");
+        if (payload is null) return;
+        var state = Pipeline.StateOf(player);
+        DropPayloads(state);
+        state.Extra[PayloadKey(chunk.Id)] = payload;
     }
 
+    private static void DropPayloads(PlayerShaperState state)
+    {
+        foreach (string old in state.Extra.Keys.Where(k => k.StartsWith(PayloadPrefix, StringComparison.Ordinal)).ToArray()) state.Extra.Remove(old);
+    }
+
+    private void DropIdleUploads()
+    {
+        if (uploadedMs.Count == 0) return;
+        long now = UploadClock();
+        foreach (uint player in uploadedMs.Where(u => now - u.Value >= UploadIdleMs).Select(u => u.Key).ToArray())
+        {
+            uploadedMs.Remove(player);
+            uploads.Remove(player);
+            if (Pipeline.TryGetState(new EntityId(player), out var state)) DropPayloads(state);
+        }
+    }
+
+    /// <summary>The memory a player's uploads hold, in bytes (tests).</summary>
+    internal long UploadBytes(EntityId player) => uploads.TryGetValue(player.Value, out var joiner) ? joiner.Buffered : 0;
+
     /// <summary>The <see cref="PlayerShaperState.Extra"/> key of a finished upload (a request's <c>Payload</c>).</summary>
-    public static string PayloadKey(uint id) => "payload." + id;
+    public static string PayloadKey(uint id) => PayloadPrefix + id;
+
+    private const string PayloadPrefix = "payload.";
 
     /// <summary>The hosting game's own client: hello.</summary>
     public void LocalHello(EntityId player, ShaperHello hello)
@@ -174,6 +229,13 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     private ShaperWelcome Welcome(EntityId player, int protocol)
     {
+        var welcome = WelcomeNow(player, protocol);
+        if (Pipeline.TryGetState(player, out var state)) state.Welcomed = welcome;
+        return welcome;
+    }
+
+    private ShaperWelcome WelcomeNow(EntityId player, int protocol)
+    {
         if (protocol != ShaperProtocol.Version)
             return new ShaperWelcome(ShaperProtocol.Version, ShaperGrant.None with { Text = ShaperProtocol.MismatchIn(LanguageOf(player)) });
         var world = Services.World;
@@ -200,14 +262,36 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
             TellChat(caller.Player, outcome.Text);
     }
 
-    /// <summary>Runs a request through the pipeline, keeping the kept-area list per world and saved.</summary>
+    /// <summary>Gives a player the materials of an edit that ended after they left. Looked up with a request of theirs, at
+    /// most once a minute (their bag may have been too full for all of it).</summary>
+    private async Task ReturnOwed(EntityId player)
+    {
+        long now = Environment.TickCount64;
+        if (player.IsNone || owedNextMs.TryGetValue(player.Value, out long next) && now < next) return;
+        owedNextMs[player.Value] = now + 60_000;
+        try
+        {
+            var back = await Services.Materials.ReturnOwedAsync(player);
+            if (back.Count == 0) return;
+            string language = Pipeline.TryGetState(player, out var state) ? state.Language ?? ShaperLocale.English : ShaperLocale.English;
+            string list = string.Join(", ", back.Select(g => ShaperLocale.In(language, "ops.cost.item_count", g.Name, g.Count)));
+            TellChat(player, ShaperLocale.In(language, "ops.cost.owed_returned", list));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            context.Log.Warn($"Kiln Shaper: materials owed to player {player.Value} could not be returned: {e.Message}");
+        }
+    }
+
+    /// <summary>Runs a request through the pipeline, with the kept-area list of the world that is open.</summary>
     private async Task<OperationOutcome> Submit(ShaperCaller caller, ShaperRequest request)
     {
         LoadKept();
-        int before = Services.Kept.Chunks;
+        DropIdleUploads();
         var outcome = await Pipeline.Submit(caller, request);
-        if (Services.Kept.Chunks != before) SaveKept();
-        if (request.Payload != 0) Pipeline.StateOf(caller.Player).Extra.Remove(PayloadKey(request.Payload));
+        _ = ReturnOwed(caller.Player);
+        // The player may have left meanwhile: their state must not come back.
+        if (request.Payload != 0 && Pipeline.TryGetState(caller.Player, out var state)) state.Extra.Remove(PayloadKey(request.Payload));
         return outcome;
     }
 
@@ -433,6 +517,9 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     {
         Pipeline.Forget(player);
         uploads.Remove(player.Value);
+        uploadsReported.Remove(player.Value);
+        uploadedMs.Remove(player.Value);
+        owedNextMs.Remove(player.Value);
         Services.Schematics.Forget(player);
     }
 
@@ -443,11 +530,42 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
                 SendTo(player, Welcome(player, s.Protocol));
     }
 
+    /// <summary>kiln-shaper-server.json was edited, or a setting was changed in the game: players who are online hear their
+    /// new limits (their panel shows them). Those whose limits stay the same hear nothing, so what they have open stays as it
+    /// is. Every check reads the settings itself.</summary>
+    public void SettingsChanged()
+    {
+        ReportGroups();
+        foreach (var player in Players.Available ? Players.All.Select(p => p.Entity).ToArray() : [])
+            if (Pipeline.TryGetState(player, out var s) && s.Protocol != 0 && s.Welcomed != WelcomeNow(player, s.Protocol))
+                SendTo(player, Welcome(player, s.Protocol));
+    }
+
+    /// <summary>Tells the log which lines of the settings' <c>groups</c> name no tier, once per change: the owner would not
+    /// notice otherwise that a group got other limits than they wrote.</summary>
+    private void ReportGroups()
+    {
+        var unreadable = settings().UnreadableGroups();
+        string all = string.Join('\n', unreadable);
+        if (all == groupsReported) return;
+        groupsReported = all;
+        foreach (string line in unreadable)
+            context.Log.Warn($"Kiln Shaper: can't read \"{line}\" under groups in kiln-shaper-server.json. Write <group>=<tier>, " +
+                "with admin, trusted, builder or limited as the tier. Until then that group gets limited.");
+    }
+
+    /// <summary>The world is about to be saved: the kept-area list goes with it. Kiln stores mod data with the world file, so
+    /// once per save is enough, and a brush dab or an edit never pays for it.</summary>
+    public void WorldSaving() => SaveKept();
+
     public void Stopping()
     {
         SaveKept();
         Pipeline.Clear();
         uploads.Clear();
+        uploadsReported.Clear();
+        uploadedMs.Clear();
+        owedNextMs.Clear();
         keptWorld = null;
         Services.Kept.Clear();
     }
@@ -459,11 +577,35 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         string? world;
         try { world = WorldData.WorldId; }
         catch (KilnUnavailableException) { return; }
+        LoadKept(world, StoredKept);
+    }
+
+    private static KeptAreasData? StoredKept()
+    {
+        if (!Capabilities.Is("kiln.saves")) return null;
+        try { return WorldData.TryGet<KeptAreasData>(KeptKey, out var data) ? data : null; }
+        catch (InvalidDataException e)
+        {
+            if (!WorldData.TryGet<System.Text.Json.Nodes.JsonNode>(KeptKey, out var raw)) throw;
+            WorldData.Set(UnreadableKeptKey, raw);
+            throw new InvalidDataException($"{e.Message} It stays in the world's data as \"{UnreadableKeptKey}\"", e);
+        }
+    }
+
+    internal void LoadKept(string? world, Func<KeptAreasData?> stored)
+    {
         if (world is null || world == keptWorld) return;
+        // A new world has no id before its first save: what was edited until then is this world's (a stopping server clears
+        // the list), so it stays when nothing is stored.
+        bool first = keptWorld is null;
         keptWorld = world;
         Services.Kept.UseCellSize(Services.World.CellSize);
-        try { Services.Kept.Load(WorldData.TryGet<KeptAreasData>(KeptKey, out var data) ? data : null); }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or System.Text.Json.JsonException)
+        try
+        {
+            var data = stored();
+            if (data is not null || !first) Services.Kept.Load(data);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
         {
             context.Log.Warn($"Kiln Shaper: the kept-area list could not be read ({e.Message}); starting a new one.");
             Services.Kept.Clear();
@@ -472,8 +614,14 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     private void SaveKept()
     {
+        if (!Services.Kept.Unsaved) return;
+        LoadKept(); // a new world's first save: it has an id now
         if (keptWorld is null) return;
-        try { WorldData.Set(KeptKey, Services.Kept.Data()); }
+        try
+        {
+            WorldData.Set(KeptKey, Services.Kept.Data());
+            Services.Kept.Saved();
+        }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
         {
             context.Log.Warn($"Kiln Shaper: the kept-area list could not be saved ({e.Message}).");
@@ -488,8 +636,12 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         return new ShaperCaller(player, name ?? p?.Name ?? $"player {player.Value}", p?.SteamId ?? 0, fromCommand);
     }
 
+    /// <summary>Tests: sees every message sent to a player.</summary>
+    internal Action<EntityId, object>? OnSend { get; set; }
+
     private void SendTo<T>(EntityId player, T message) where T : INetMessage<T>
     {
+        OnSend?.Invoke(player, message);
         if (LocalClient is { } local && GameClient.IsHosting && player == GameClient.LocalPlayer)
         {
             object boxed = message;
@@ -517,5 +669,6 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         doubledCount = 0;
         doublePrefixUnavailable = false;
         Pipeline.Clear();
+        SaveKept(); // a mod reload: the next instance reads it back
     }
 }

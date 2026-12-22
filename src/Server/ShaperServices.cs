@@ -18,7 +18,7 @@ public sealed class ShaperServices
         Players = players;
         this.settings = settings;
         Registry = registry;
-        Kept = kept ?? new KeptAreas();
+        Kept = kept ?? new KeptAreas(world.KeptChunks);
         Log = log ?? (_ => { });
         Schematics = new MemorySchematicInbox(maxBytesTotal: () => (long)Math.Clamp(settings().SchematicMemoryMiB, 16, 4096) << 20);
     }
@@ -40,7 +40,8 @@ public sealed class ShaperServices
     /// <summary>The operations.</summary>
     public OperationRegistry Registry { get; }
 
-    /// <summary>The areas Shaper's kept edits hold in the save (extra Flame Altars in the world list).</summary>
+    /// <summary>The areas outside bases the save keeps (extra Flame Altars in the world list), and whose Shaper edits they
+    /// hold.</summary>
     public KeptAreas Kept { get; }
 
     /// <summary>Schematics players sent this session (M10 fills it; the schem operations read it). A lane may replace the

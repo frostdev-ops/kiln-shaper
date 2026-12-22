@@ -25,15 +25,19 @@ public interface IShaperReplies
 /// the operation exists → the player may use Shaper (<c>shaper.use</c>) → their group allows the operation's tab → they
 /// hold its extra node → a preview is only asked of an operation that has one → props / schematic import / refunds /
 /// "include protected" are theirs → there is a selection when
-/// it needs one → the operation's own footprint check → the world can be edited → the size limit → no job of theirs is
-/// running → the rate limit → every base it touches is one they may build in (K12), and inside them with "own bases
-/// only" → no protected object in the way. Then it runs the operation with the player's history owner and the
+/// it needs one → that selection is inside the world → the world can be edited → no job of theirs is running (an edit next
+/// to an edit, a copy or save next to another) → the rate limit → the operation's own footprint check, which can read a lot →
+/// the area it works on is inside the world → the size limit → every base it touches is one they may build in (K12), and
+/// inside them with "own bases only" → no protected zone and no protected object in the way. Then it runs the operation with the player's history owner and the
 /// request's Kept/Temporary switch. Tick thread.</summary>
 public sealed class RequestPipeline
 {
     private readonly Dictionary<uint, PlayerShaperState> states = [];
-    // Do not lend a departed actor id to another request while an old composed edit can still commit into its history.
+    // Players who left while an edit, undo or redo of theirs still ran: it can still commit into the history of their entity
+    // id, which the next player gets, or put itself back from it. That id's requests wait until it ended and its history was
+    // dropped (Run).
     private readonly Dictionary<uint, PlayerShaperState> retiring = [];
+    private int session; // grows when the server stops: what still ends then belongs to no world's kept-area list
     private readonly Dictionary<uint, AutomaticPreviewQueue> automaticPreviews = [];
     private readonly IShaperReplies replies;
     private readonly Func<long> clockMs;
@@ -66,6 +70,11 @@ public sealed class RequestPipeline
 
     /// <summary>Read-only requests a player may send in a burst, and per minute after it (admins: no limit).</summary>
     public const int ReadBurst = 12, ReadsPerMinute = 60;
+
+    /// <summary>Changes refused at once that give a player their turn back, in a burst and per minute after it: an altar in the
+    /// way or a mistyped material must not use up the few changes a small tier has. More than that cost a turn like any
+    /// change, because the checks cost the server too, and so does one that had to read or count a lot first.</summary>
+    public const int RefusalBurst = 12, RefusalsPerMinute = 60;
 
     /// <summary>The player's state (made on first use).</summary>
     public PlayerShaperState StateOf(EntityId player)
@@ -100,6 +109,7 @@ public sealed class RequestPipeline
         s.Strokes.Configure(strokes, strokes);
         s.Previews.Configure(grant.Admin ? 0 : PreviewBurst, PreviewsPerSecond);
         s.Reads.Configure(grant.Admin ? 0 : ReadBurst, ReadsPerMinute / 60.0);
+        s.Refusals.Configure(RefusalBurst, RefusalsPerMinute / 60.0);
         return grant;
     }
 
@@ -138,9 +148,10 @@ public sealed class RequestPipeline
         if (retiring.TryGetValue(player.Value, out var leaving))
         {
             string said = TryGetState(player, out var joined) ? joined.Language ?? ShaperLocale.English : leaving.Language ?? ShaperLocale.English;
-            return No(RefusalCode.Busy, ShaperLocale.In(said, "errors.water_still_finishing"));
+            return No(RefusalCode.Busy, ShaperLocale.In(said, "errors.edit_still_finishing"));
         }
         var state = StateOf(player);
+        if (caller.SteamId != 0) state.SteamId = caller.SteamId;
         string language = state.Language ?? ShaperLocale.English;
         // A client that said hello with another protocol version can't read what the answer may carry (a curve, since 2):
         // nothing runs for it, and it hears what to do. 0 is a player whose client never said hello (a typed command).
@@ -156,7 +167,7 @@ public sealed class RequestPipeline
         var grant = Grant(player);
         if (!grant.CanUse && (traits & OperationTraits.Public) == 0) return No(RefusalCode.NoPermission, grant.Text);
         if (op.Tab != ShaperTabs.None && (grant.Tabs & op.Tab) == 0 && (traits & OperationTraits.Public) == 0)
-            return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "errors.tab_not_allowed", OperationText.Name(op, language), TabName(op.Tab, language)));
+            return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "errors.tab_not_allowed", OperationText.Name(op, language)));
         if (op.PermissionNode is { } node && !grant.Admin && !Policy.Permissions.Has(player, node))
             return No(RefusalCode.NoPermission, ShaperLocale.In(language, "errors.no_permission", OperationText.Name(op, language)));
         var flags = request.Flags;
@@ -189,6 +200,25 @@ public sealed class RequestPipeline
         if ((traits & OperationTraits.NeedsSelection) != 0 && selection is null)
             return No(RefusalCode.NoSelection, ShaperLocale.In(language, "errors.no_selection"));
 
+        bool edits = (traits & OperationTraits.Edits) != 0, preview = (flags & RequestFlags.Preview) != 0;
+        // Kiln's undo/redo can wait in its global queue before selecting an entry, then run over several ticks.
+        // Keep this player's edit slot for that whole wait, not just for ordinary edits.
+        bool changes = !preview && (edits || op.Id is "undo" or "redo");
+        // An area that isn't there costs nothing: refused before anything counts, lists or reads its cells. A selection edit
+        // (free) may still work on one, to make it smaller.
+        if ((traits & (OperationTraits.NeedsSelection | OperationTraits.Free)) == OperationTraits.NeedsSelection && PastTheEdge(selection!.Bounds, language) is { } edge)
+            return No(RefusalCode.BadArguments, edge);
+        if (edits && !Services.World.Available)
+            return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
+        if ((changes || op.Id is "undo" or "redo" or "history") && (state.Job ?? state.WarmingUp) is not null)
+            return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
+        // One read of a whole area at a time: a copy, a Blueprint save or a preview somebody asked for (an undo's only reads the
+        // history).
+        const OperationTraits WholeArea = OperationTraits.Read | OperationTraits.NeedsSelection;
+        bool reads = !automatic && (preview && op.Id is not ("undo" or "redo") || (traits & WholeArea) == WholeArea);
+        if (reads && state.AreaRead is { Preview: false })
+            return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
+
         // perf-mod: an automatic preview also stops when a newer one replaces it.
         var cts = superseded.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(superseded) : new CancellationTokenSource();
         var ctx = new OperationContext(caller, request, state, Services.World, grant, selection,
@@ -208,44 +238,72 @@ public sealed class RequestPipeline
             cts.Dispose();
             return No(RefusalCode.RateLimited, busy);
         }
-        if (WarmUp(op, ctx, counts) is { IsCompleted: false } pending)
-            return AfterWarmUp(pending, player, state, new ActiveJob(request.Id, op.Id, cts), Checked);
-        return Checked();
+        // Before the warm-up and the footprint, which can read a lot. A change refused without all that gets its turn back
+        // (Refusals).
+        if (!(automatic && preview) && !TakeRate(state, traits, preview, out var rate))
+        {
+            cts.Dispose();
+            return No(RefusalCode.RateLimited, rate);
+        }
+
+        var job = new ActiveJob(request.Id, op.Id, cts) { Preview = preview, BrushStroke = changes ? BrushStrokeHistory.StrokeOf(request) : 0 };
+        if (reads)
+        {
+            if (state.AreaRead is { } older)
+            {
+                older.Superseded = preview ? "errors.preview.replaced" : "errors.preview.stopped";
+                CancelQuietly(older);
+            }
+            state.AreaRead = job;
+        }
+        bool prepared = false; // it read or counted something that took a while, or it ran
+        return Go();
+
+        async Task<OperationOutcome> Go()
+        {
+            if (!changes) state.Reading.Add(job);
+            OperationOutcome outcome;
+            try
+            {
+                var pending = WarmUp(op, ctx, counts);
+                prepared = pending is { IsCompleted: false };
+                outcome = prepared && !await WarmedUp(pending!, player, state, job, changes)
+                    ? OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"))
+                    : await Checked();
+            }
+            // Submit's own catch may be long gone here: a check that throws must still answer the player.
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Services.Log($"Shaper request '{request.Op}' from {caller.Name} failed: {e}");
+                outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.something_went_wrong"));
+            }
+            finally
+            {
+                state.Reading.Remove(job);
+                if (ReferenceEquals(state.AreaRead, job)) state.AreaRead = null;
+                cts.Dispose();
+            }
+            if (!prepared && !outcome.Ok && BucketFor(state, traits, preview) == state.Ops && state.Refusals.TryTake(clockMs())) state.Ops.GiveBack();
+            return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
+        }
 
         Task<OperationOutcome> Checked()
         {
             var footprint = op.Footprint(ctx, out var refusal);
-            if (refusal is not null) { cts.Dispose(); return Task.FromResult(refusal); }
-
-            bool edits = (traits & OperationTraits.Edits) != 0;
-            bool preview = (flags & RequestFlags.Preview) != 0;
-            if ((edits || footprint.Box is not null) && !Services.World.Available)
+            if (refusal is not null) return Task.FromResult(refusal);
+            if (footprint.Box is { } area)
             {
-                cts.Dispose();
-                return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
+                if (PastTheEdge(area, language) is { } outside) return No(RefusalCode.BadArguments, outside);
+                if (!Services.World.Available) return No(RefusalCode.Unavailable, Services.World.WhyUnavailableIn(language));
             }
-            if (grant.MaxCells > 0 && footprint.Cells > grant.MaxCells)
-            {
-                cts.Dispose();
-                return No(RefusalCode.TooLarge, ShaperLocale.In(language, "errors.too_many_cells", footprint.Cells, grant.MaxCells));
-            }
-            if (state.Job is not null && (edits && !preview || op.Id is "undo" or "redo" or "history"))
-            {
-                cts.Dispose();
-                return No(RefusalCode.Busy, ShaperLocale.In(language, "errors.still_running"));
-            }
-            if (!(automatic && preview) && !TakeRate(state, traits, preview, out var rate))
-            {
-                cts.Dispose();
-                return No(RefusalCode.RateLimited, rate);
-            }
+            // An operation counts its box in a plain long; one too big for that is over every limit.
+            long cells = footprint.Box is { } all && SafeCells.Count(all) == long.MaxValue ? long.MaxValue : footprint.Cells;
+            if (grant.MaxCells > 0 && cells > grant.MaxCells)
+                return No(RefusalCode.TooLarge, ShaperLocale.In(language, "errors.too_many_cells", cells, grant.MaxCells));
 
             var baseAreas = new List<CellBox>();
             if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas) is { } inTheWay)
-            {
-                cts.Dispose();
                 return Task.FromResult(inTheWay);
-            }
             bool inBases = baseAreas.Count > 0;
 
             bool temporary = (flags & RequestFlags.Temporary) != 0;
@@ -255,14 +313,18 @@ public sealed class RequestPipeline
             BrushStrokeHistory.Before(state, request, op.Id, traits);
             // Undo and redo check the area of the edit they reverse; Kiln's history doesn't tell it.
             if (edits && !preview) HistoryAreas.Open(state, Services.World, request, footprint, traits, ctx.Edit.IncludeProtected);
-            // Kiln's undo/redo can wait in its global queue before selecting an entry, then run over several ticks.
-            // Keep this player's edit slot for that whole wait, not just for ordinary edits.
-            return Run(op, ctx, state, cts, !preview && (edits || op.Id is "undo" or "redo"), footprint, baseAreas, caller);
+            prepared = true;
+            return Run(op, ctx, state, job, changes, footprint, baseAreas, caller);
         }
     }
 
-    /// <summary>The checks on where an edit works: other players' bases, "own bases only", and the protected objects (Flame
-    /// Altars, chests with items) a <see cref="OperationTraits.Destructive"/> edit would reach. The refusal, or null when
+    /// <summary>"That is past the edge of the world" for an area the world doesn't have, else null. Not a size limit: a whole map
+    /// is fine.</summary>
+    private string? PastTheEdge(CellBox box, string language) =>
+        Services.World.Extent is { } world && SafeCells.PastTheEdge(box, world) ? ShaperLocale.In(language, "errors.past_the_edge") : null;
+
+    /// <summary>The checks on where an edit works: other players' bases, "own bases only", and the protected zones and objects
+    /// (Flame Altars, chests with items) a <see cref="OperationTraits.Destructive"/> edit would reach. The refusal, or null when
     /// <paramref name="caller"/> may change <paramref name="footprint"/>; the bases it touches are added to
     /// <paramref name="baseAreas"/>. Every edit and preview with an area goes through it before it runs, and an operation that learns
     /// its area later asks it through <see cref="OperationContext.AreaCheck"/>. Tick thread.</summary>
@@ -275,21 +337,31 @@ public sealed class RequestPipeline
         // protect-scope: a curve, sphere, cylinder or outline is checked by the cells it really reaches, not its
         // whole box (an altar or base inside the rectangle around a long curve no longer refuses it).
         var reach = FootprintReach.For(footprint);
+        // Only a refusal needs it, and a held brush asks for every dab.
+        (WorldPosition Player, double Metres)? sight = null;
+        bool looked = false;
+        TouchedBase? closed = null;
         foreach (var t in touched)
         {
             baseAreas.Add(t.Area);
-            if (grant.Admin) continue;
-            if (reach is not null && !reach.Reaches(t.Area)) continue;
-            if (!grant.Bases)
-                return OperationOutcome.Refused(RefusalCode.Base, ShaperLocale.In(language, "errors.bases.reaches_into", t.Name));
-            if (!t.MayBuild)
-                return OperationOutcome.Refused(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", t.Name) : t.Reason);
+            if (grant.Admin || (grant.Bases && t.MayBuild) || (reach is not null && !reach.Reaches(t.Area))) continue;
+            if (closed is null || (Sight() is { } here && Distance(t.Area, here.Player) < Distance(closed.Area, here.Player))) closed = t;
         }
+        if (closed is not null)
+            return OperationOutcome.Refused(RefusalCode.Base,
+                Sight() is { } near && !(Distance(closed.Area, near.Player) <= near.Metres) ? ShaperLocale.In(language, "errors.protected.far")
+                : !grant.Bases ? ShaperLocale.In(language, "errors.bases.reaches_into", closed.Name)
+                : string.IsNullOrWhiteSpace(closed.Reason) ? ShaperLocale.In(language, "errors.bases.cant_build_in", closed.Name)
+                : closed.Reason);
         if (!grant.Admin && grant.OwnBasesOnly && !(reach?.Covered(OwnAreas(touched)) ?? Covered(box, OwnAreas(touched))))
             return OperationOutcome.Refused(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
         bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
         if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
         {
+            // Kiln checks each write against the zones too; asked first, an edit that only partly reaches into one changes
+            // nothing and costs nothing. Objects are checked one by one where they are placed (IPropWorld.MayChange).
+            if ((traits & OperationTraits.Props) == 0 && ZoneIn(box) is { } zone)
+                return Sight() is not { } s ? InTheWay(zone) : InSight(box, s) is { IsEmpty: false } part && ZoneIn(part) is { } seen ? InTheWay(seen) : TooFar();
             // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
             bool dab = (traits & OperationTraits.Brush) != 0;
             var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
@@ -298,16 +370,63 @@ public sealed class RequestPipeline
                 .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
             if (prot.Length > 0)
             {
+                if (Sight() is { } s) prot = prot.Where(p => p.Entity.IsNone || Distance(p.Position, s.Player) <= s.Metres).ToArray();
+                if (prot.Length == 0) return TooFar();
                 var first = Nearest(prot, player);
                 string named = Located(first, player, language);
                 string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
-                // protect-scope: a typed command is told about -p, the panel about its switch.
-                return OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
-                    ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
-                    : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+                return InTheWay(what);
             }
         }
         return null;
+
+        (WorldPosition Player, double Metres)? Sight()
+        {
+            if (looked) return sight;
+            looked = true;
+            return sight = SightOf(player, grant);
+        }
+
+        string? ZoneIn(CellBox area) => Services.Guard.ZoneDenying(player, area, reach is null ? null : FootprintReach.For(footprint), language);
+
+        OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
+
+        // protect-scope: a typed command is told about -p, the panel about its switch.
+        OperationOutcome InTheWay(string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
+            ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
+            : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+    }
+
+    /// <summary>How far from the player a refusal still names what is in the way, when the tier's brush has no reach of its own.</summary>
+    public const double NamedWithinMetres = 128;
+
+    /// <summary>Where the player stands and how far a refusal may tell them what is there: their brush's reach. Farther away it
+    /// only says that something protected is in the area, so nobody finds bases, altars and full chests by asking about a huge
+    /// box. Null: names everything (an admin; a player who can't be found).</summary>
+    private (WorldPosition Player, double Metres)? SightOf(EntityId player, ShaperGrant grant)
+    {
+        if (grant.Admin || !Services.Players.TryGetPosition(player, out var at)) return null;
+        return (at, Services.Settings.Find(grant.Group) is { BrushReachMetres: > 0 and var reach } ? reach : NamedWithinMetres);
+    }
+
+    // The part of a box within the player's sight (a cube around them).
+    private CellBox InSight(CellBox box, (WorldPosition Player, double Metres) sight)
+    {
+        var (at, r) = sight;
+        var low = Services.World.CellOf(new WorldPosition(at.X - r, at.Y - r, at.Z - r));
+        var high = Services.World.CellOf(new WorldPosition(at.X + r, at.Y + r, at.Z + r));
+        long x = Math.Max(box.X, low.X), y = Math.Max(box.Y, low.Y), z = Math.Max(box.Z, low.Z);
+        static long Size(long first, int start, int size, int last) => Math.Max(0, Math.Min((long)start + size, (long)last + 1) - first);
+        return new CellBox((int)x, (int)y, (int)z, (int)Size(x, box.X, box.SizeX, high.X), (int)Size(y, box.Y, box.SizeY, high.Y), (int)Size(z, box.Z, box.SizeZ, high.Z));
+    }
+
+    // From a point to the nearest point of a box (0 inside it).
+    private double Distance(CellBox box, WorldPosition at)
+    {
+        var low = Services.World.CornerOf(box.Min);
+        double cell = Services.World.CellSize;
+        static double Off(double p, double start, double size) => Math.Max(0, Math.Max(start - p, p - start - size));
+        return Distance(at, new WorldPosition(at.X + Off(at.X, low.X, box.SizeX * cell), at.Y + Off(at.Y, low.Y, box.SizeY * cell), at.Z + Off(at.Z, low.Z, box.SizeZ * cell)));
     }
 
     /// <summary>perf-mod: the work before a request's checks: its selection's cells counted when it uses the selection and
@@ -337,31 +456,25 @@ public sealed class RequestPipeline
             : ShaperLocale.In(state.Language, "errors.too_many_shapes_other", seconds);
     }
 
-    /// <summary>Waits for an operation's warm-up (<see cref="IShaperWarmUp"/>; the await comes back on the tick), then goes on
-    /// with the request's checks. A failed warm-up is left to the footprint to refuse. A cancel, the player leaving or the
-    /// server stopping meanwhile ends the request there: nothing was changed.</summary>
-    private async Task<OperationOutcome> AfterWarmUp(Task pending, EntityId player, PlayerShaperState state, ActiveJob warming,
-        Func<Task<OperationOutcome>> then)
+    /// <summary>Waits for an operation's warm-up (<see cref="IShaperWarmUp"/>; the await comes back on the tick), an edit in the
+    /// player's edit slot. A failed warm-up is left to the footprint to refuse. False: a cancel, the player leaving or the
+    /// server stopping meanwhile ended the request; nothing was changed.</summary>
+    private async Task<bool> WarmedUp(Task pending, EntityId player, PlayerShaperState state, ActiveJob job, bool changes)
     {
-        state.WarmingUp = warming;
+        if (changes) state.WarmingUp = job;
         try { await pending; }
         catch (Exception e) when (e is not OutOfMemoryException) { }
-        finally { if (ReferenceEquals(state.WarmingUp, warming)) state.WarmingUp = null; }
-        if (warming.Cancel.IsCancellationRequested || !states.TryGetValue(player.Value, out var now) || !ReferenceEquals(now, state))
-        {
-            warming.Cancel.Dispose();
-            return OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(state.Language, "errors.canceled_nothing_changed"));
-        }
-        return await then();
+        finally { if (ReferenceEquals(state.WarmingUp, job)) state.WarmingUp = null; }
+        return !job.Cancel.IsCancellationRequested && states.TryGetValue(player.Value, out var now) && ReferenceEquals(now, state);
     }
 
     private async Task<OperationOutcome> Run(IShaperOperation op, OperationContext ctx, PlayerShaperState state,
-        CancellationTokenSource cts, bool holdsJob, OperationFootprint footprint, List<CellBox> baseAreas, ShaperCaller caller)
+        ActiveJob job, bool holdsJob, OperationFootprint footprint, List<CellBox> baseAreas, ShaperCaller caller)
     {
         uint revision = state.Revision;
-        var job = holdsJob ? new ActiveJob(ctx.Request.Id, op.Id, cts)
-        { BrushStroke = BrushStrokeHistory.StrokeOf(ctx.Request) } : null;
-        if (job is not null) state.Job = job;
+        int startedIn = session;
+        job.Footprint = footprint;
+        if (holdsJob) state.Job = job;
         OperationOutcome outcome;
         try { outcome = await op.RunAsync(ctx); }
         catch (OperationCanceledException) { FinishBrushQuietly(state); outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.canceled")); }
@@ -373,13 +486,13 @@ public sealed class RequestPipeline
         }
         finally
         {
-            if (job is not null && ReferenceEquals(state.Job, job)) state.Job = null;
-            if (job is { BrushReleased: true }) FinishBrushQuietly(state);
-            cts.Dispose();
-            if (retiring.TryGetValue(caller.Player.Value, out var old) && ReferenceEquals(old, state))
+            if (ReferenceEquals(state.Job, job)) state.Job = null;
+            if (job.BrushReleased) FinishBrushQuietly(state);
+            job.Cancel.Dispose();
+            if (state.Job is null && retiring.TryGetValue(caller.Player.Value, out var old) && ReferenceEquals(old, state))
             {
-                // Forget ran before Water.Run's pending lease could finish. Drop that final commit too, before the
-                // actor id can edit again (or a later player could inherit this water in their undo history).
+                // Its player left before this edit ended (a put-back waiting its turn, a water lease, an undo under way). Now
+                // it is over: drop their history, before the actor id can edit again (or a later player could undo it as theirs).
                 if (state.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(state.HistoryOwner);
                 retiring.Remove(caller.Player.Value);
             }
@@ -390,19 +503,32 @@ public sealed class RequestPipeline
             Services.Log($"Shaper {op.Id}: {tooMany.Count} result fields (at most {ShaperProtocol.MaxArgs}); sent without them.");
             outcome = outcome with { Data = null };
         }
-        if (outcome.Ok && holdsJob && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
-            Services.Kept.Record(box, caller.SteamId, baseAreas);
+        // Also when it failed partway: what it wrote is kept all the same.
+        if (holdsJob && !job.WritesKnown && startedIn == session && !ctx.Edit.Temporary && outcome.CellsChanged > 0 && footprint.Box is { } box)
+            Services.Kept.Record(box, caller.SteamId, baseAreas, job.Reach);
         // perf-mod: a selection still being counted (a later request set it) is sent when that request ends.
         if (state.Revision != revision && state.Selection is not { CellCountKnown: false }) replies.Selection(caller.Player, state.Snapshot());
         return outcome;
     }
 
-    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs).</summary>
+    /// <summary>Kiln wrote <paramref name="box"/> for an edit of <paramref name="player"/>'s and keeps it in the save: the
+    /// chunks there are theirs too (<see cref="KeptAreas"/>). Tick thread.</summary>
+    public void Wrote(EntityId player, CellBox box)
+    {
+        // One who left and still has an edit running comes first: whoever has their entity id now can't edit before it ends.
+        if (!retiring.TryGetValue(player.Value, out var state) && !states.TryGetValue(player.Value, out state)) return;
+        if (state.Job is { } job) job.WritesKnown = true;
+        Services.Kept.Record(box, state.SteamId, reach: state.Job?.Reach);
+    }
+
+    /// <summary>Cancels the player's running request <paramref name="id"/> (0: whatever runs: their edit, else a request
+    /// getting ready, else the newest copy, save or preview).</summary>
     public bool Cancel(EntityId player, uint id)
     {
         if (!states.TryGetValue(player.Value, out var s)) return false;
         var job = s.Job is { } running && (id == 0 || running.RequestId == id) ? running
-            : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming : null;
+            : s.WarmingUp is { } warming && (id == 0 || warming.RequestId == id) ? warming
+            : s.Reading.LastOrDefault(r => id == 0 || r.RequestId == id);
         if (job is null)
         {
             if (id != 0 || !BrushStrokeHistory.IsOpen(s)) return false;
@@ -424,28 +550,33 @@ public sealed class RequestPipeline
         catch (AggregateException e) { Services.Log($"Shaper: canceling a request: {e.InnerException?.Message ?? e.Message}"); }
     }
 
+    private void CancelAll(PlayerShaperState s)
+    {
+        CancelQuietly(s.Job);
+        CancelQuietly(s.WarmingUp);
+        foreach (var reading in s.Reading.ToArray()) CancelQuietly(reading);
+        FinishBrushQuietly(s);
+    }
+
     /// <summary>A player left: cancel their job, drop their history (their entity id goes to the next player) and state.</summary>
     public void Forget(EntityId player)
     {
         if (automaticPreviews.Remove(player.Value, out var previews)) previews.Dispose();
         if (!states.Remove(player.Value, out var s)) return;
-        if (s.Job is { HistoryPending: true }) retiring[player.Value] = s;
-        CancelQuietly(s.Job);
-        CancelQuietly(s.WarmingUp);
-        FinishBrushQuietly(s);
-        if (s.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(s.HistoryOwner);
+        CancelAll(s);
+        // Still running after the cancel: a cut or move may be waiting for its turn to put the build back, which needs its
+        // history entry. Run drops the history when it ends.
+        if (s.Job is not null) retiring[player.Value] = s;
+        else if (s.HistoryConfigured && Services.World.Available) Services.World.ForgetHistory(s.HistoryOwner);
     }
 
     /// <summary>The server stops: cancel every job, drop every state.</summary>
     public void Clear()
     {
-        foreach (var s in states.Values)
-        {
-            CancelQuietly(s.Job);
-            CancelQuietly(s.WarmingUp);
-            FinishBrushQuietly(s);
-        }
+        session++;
+        foreach (var s in states.Values.ToArray()) CancelAll(s);
         states.Clear();
+        retiring.Clear(); // Kiln drops every history with the world; the next world's players wait for nothing
         foreach (var previews in automaticPreviews.Values) previews.Dispose();
         automaticPreviews.Clear();
     }
@@ -461,26 +592,31 @@ public sealed class RequestPipeline
 
     private void EnsureHistory(PlayerShaperState state)
     {
-        if (state.HistoryConfigured || !Services.World.Available) return;
-        var s = Services.Settings;
-        Services.World.ConfigureHistory(state.HistoryOwner, s.HistoryEntries, s.HistoryCells);
-        state.HistoryConfigured = true;
+        if (!Services.World.Available) return;
+        // Again when the server's settings changed: a changed depth counts for players who are already online.
+        var depth = (Services.Settings.HistoryEntries, Services.Settings.HistoryCells);
+        if (state.HistoryDepth == depth) return;
+        Services.World.ConfigureHistory(state.HistoryOwner, depth.HistoryEntries, depth.HistoryCells);
+        state.HistoryDepth = depth;
     }
 
     private bool TakeRate(PlayerShaperState state, OperationTraits traits, bool preview, out string why)
     {
         why = "";
         long now = clockMs();
-        TokenBucket? bucket = preview ? state.Previews
-            : (traits & OperationTraits.Brush) != 0 ? state.Strokes
-            : (traits & OperationTraits.Read) != 0 ? state.Reads
-            : (traits & OperationTraits.Free) != 0 ? null
-            : state.Ops;
+        var bucket = BucketFor(state, traits, preview);
         if (bucket is null || bucket.TryTake(now)) return true;
         double seconds = Math.Max(1, Math.Ceiling(bucket.WaitMs(now) / 1000.0));
         why = seconds == 1 ? ShaperLocale.In(state.Language, "errors.too_fast_one", seconds) : ShaperLocale.In(state.Language, "errors.too_fast_other", seconds);
         return false;
     }
+
+    // What a request is paced by; null: nothing.
+    private static TokenBucket? BucketFor(PlayerShaperState state, OperationTraits traits, bool preview) => preview ? state.Previews
+        : (traits & OperationTraits.Brush) != 0 ? state.Strokes
+        : (traits & OperationTraits.Read) != 0 ? state.Reads
+        : (traits & OperationTraits.Free) != 0 ? null
+        : state.Ops;
 
     /// <summary>Whether <paramref name="areas"/> together cover every cell of <paramref name="box"/>.</summary>
     public static bool Covered(CellBox box, IReadOnlyList<CellBox> areas) => Uncovered(box, areas).Count == 0;
@@ -561,18 +697,6 @@ public sealed class RequestPipeline
             4 => "south", 5 => "south_west", 6 => "west", _ => "north_west",
         };
     }
-
-    /// <summary>A tab's name for players, in English.</summary>
-    public static string TabName(ShaperTabs tab) => TabName(tab, ShaperLocale.English);
-
-    /// <summary>A tab's name for players, in <paramref name="language"/> (<c>errors.tabs.*</c>).</summary>
-    public static string TabName(ShaperTabs tab, string? language) => tab switch
-    {
-        ShaperTabs.Select or ShaperTabs.Shape or ShaperTabs.Brush or ShaperTabs.Clipboard or ShaperTabs.Schematics or ShaperTabs.Props
-            or ShaperTabs.Chests or ShaperTabs.Zones or ShaperTabs.Tuning or ShaperTabs.History or ShaperTabs.Settings =>
-            ShaperLocale.In(language, "errors.tabs." + tab.ToString().ToLowerInvariant()), // text-keys: errors.tabs.*
-        _ => tab.ToString(),
-    };
 
     /// <summary>The language a player reads (their client's; English when it never said one).</summary>
     private string LanguageOf(EntityId player) => TryGetState(player, out var s) ? s.Language ?? ShaperLocale.English : ShaperLocale.English;

@@ -12,6 +12,10 @@ namespace KilnShaper;
 public sealed class KilnShaperMod : Mod, IShaperTransport
 {
     private ShaperServer? server;
+
+    /// <summary>The server half (tests).</summary>
+    internal ShaperServer? Server => server;
+
     private ShaperClient? client;
     private NetChannel? channel;
     private IDisposable? texts;
@@ -29,6 +33,7 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
         Tools.ShaperBrushItem.Define(Log);
         var serverSettings = Config.Register<ShaperServerSettings>(ConfigKind.Server);
         server = new ShaperServer(Context, () => serverSettings.Value);
+        serverSettings.Changed += _ => server?.SettingsChanged();
         if (GameClient.IsClient)
             client = new ShaperClient(Context, this, Config.Register<ShaperClientSettings>(ConfigKind.Client));
 
@@ -105,6 +110,15 @@ public sealed class KilnShaperMod : Mod, IShaperTransport
 
     [Subscribe]
     private void OnServerStopping(ServerStoppingEvent e) => server?.Stopping();
+
+    [Subscribe]
+    private void OnWorldSaving(WorldSavingEvent e) => server?.WorldSaving();
+
+    [Subscribe]
+    private void OnBuilt(BuildEditEvent e)
+    {
+        if (e.Origin == Context.Info.Id && e.Result is { Changed: true, Kept: true } && !e.Actor.IsNone) server?.Pipeline.Wrote(e.Actor, e.Box);
+    }
 
     [Subscribe]
     private void OnPermissionsChanged(PermissionsChangedEvent e) => server?.PermissionsChanged();

@@ -32,6 +32,7 @@ public sealed class FootprintReach
     private readonly IReadOnlyList<CellBox> extra;
     private readonly long weight;
     private long budget;
+    private Dictionary<CellBox, bool>? known;
 
     private FootprintReach(ISelection selection, CellBox box, int border, IReadOnlyList<CellBox> extra, long budget)
     {
@@ -120,6 +121,39 @@ public sealed class FootprintReach
                     if (selection.Contains(new CellPos(x, y, z))) return true;
                 }
         return false;
+    }
+
+    /// <summary><see cref="Reaches(CellBox)"/>, worked out once for each area: for one asked about again and again.</summary>
+    public bool ReachesOnce(CellBox area)
+    {
+        known ??= [];
+        if (!known.TryGetValue(area, out bool reaches)) known[area] = reaches = Reaches(area);
+        return reaches;
+    }
+
+    /// <summary>The bounds of the reached cells in <paramref name="area"/>, or null when there are none. Out of budget: all of
+    /// the area that is in the box. For a small area: it looks at every cell.</summary>
+    public CellBox? Within(CellBox area)
+    {
+        if (Intersect(area, box) is not { } clip) return null;
+        CellBox? found = null;
+        if (extra.Count > 0 && !Spend(extra.Count)) return clip;
+        foreach (var e in extra)
+            if (Intersect(e, clip) is { } part) Add(part);
+        if (Intersect(clip, bounds) is not { } inside) return found;
+        var search = Intersect(Grow(inside, border), bounds)!.Value;
+        long cost = search.Count;
+        if (cost > budget / weight) { Exhausted(); return clip; }
+        budget -= cost * weight;
+        Tested += cost;
+        var end = search.End;
+        for (int z = search.Z; z < end.Z; z++)
+            for (int y = search.Y; y < end.Y; y++)
+                for (int x = search.X; x < end.X; x++)
+                    if (selection.Contains(new CellPos(x, y, z)) && Intersect(Grow(new CellBox(x, y, z, 1, 1, 1), border), inside) is { } cells) Add(cells);
+        return found;
+
+        void Add(CellBox part) => found = found is { } so ? BoxMath.Union(so, part) : part;
     }
 
     /// <summary>Whether the edit reaches <paramref name="o"/>'s body (<see cref="BodyCells"/>).</summary>

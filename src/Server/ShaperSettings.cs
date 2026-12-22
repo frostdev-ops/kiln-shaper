@@ -62,12 +62,12 @@ public sealed class ShaperServerSettings
     public long HistoryCells { get; set; } = 24L << 20;
 
     /// <summary>The most faces one preview sends (thinned beyond).</summary>
-    [Comment("The most faces one preview sends; larger previews are thinned."), Range(1000, 500000)]
+    [Comment("The most faces one preview sends (at most 50000); larger previews are thinned."), Range(1000, Preview.SurfacePreview.FaceLimit)]
     public int PreviewFaces { get; set; } = 50_000;
 
     /// <summary>perf-mod: milliseconds of each server tick one edit may spend reading and writing cells (Kiln Shaper picks
     /// its own pace: at least one chunk per tick, then more while time is left).</summary>
-    [Comment("Milliseconds of each server tick one big edit may spend reading and writing cells. Lower is smoother, higher finishes sooner."), Range(0.25, 50.0)]
+    [Comment("Milliseconds of each server tick one big edit may spend reading and writing cells. Lower is smoother, higher finishes sooner. All big edits running at once share at most four times this."), Range(0.25, 50.0)]
     public double EditMsPerTick { get; set; } = 2.0;
 
     /// <summary>perf-mod: the most 32-cell game chunks one edit writes per tick (0: as many as <see cref="EditMsPerTick"/>
@@ -112,16 +112,33 @@ public sealed class ShaperServerSettings
         return g;
     }
 
-    /// <summary>The tier <see cref="Groups"/> gives a permissions.json group, or null.</summary>
+    /// <summary>The tier <see cref="Groups"/> gives a permissions.json group, or null when no line names it. A line whose tier
+    /// can't be read gives "limited": a spelling mistake must not hand out more than its writer meant.</summary>
     public string? TierOf(string permissionGroup)
     {
         foreach (var line in Groups)
-        {
-            int eq = line.IndexOf('=');
-            if (eq <= 0) continue;
-            if (string.Equals(line[..eq].Trim(), permissionGroup, StringComparison.OrdinalIgnoreCase)) return line[(eq + 1)..].Trim();
-        }
+            if (IsFor(line, permissionGroup)) return TierIn(line) ?? "limited";
         return null;
+    }
+
+    /// <summary>The lines of <see cref="Groups"/> that don't say "group=tier" with one of the four tiers.</summary>
+    public IReadOnlyList<string> UnreadableGroups() => Groups.Where(line => !string.IsNullOrWhiteSpace(line) && TierIn(line) is null).ToArray();
+
+    private static string? TierIn(string line)
+    {
+        int eq = line.IndexOf('=');
+        if (eq < 0 || string.IsNullOrWhiteSpace(line[..eq])) return null;
+        string tier = line[(eq + 1)..].Trim().ToLowerInvariant();
+        return tier is "admin" or "trusted" or "builder" or "limited" ? tier : null;
+    }
+
+    // Without its "=" a line is for the group it starts with ("guests limited", "guests: limited").
+    private static bool IsFor(string line, string group)
+    {
+        int eq = line.IndexOf('=');
+        string named = (eq < 0 ? line : line[..eq]).Trim();
+        if (string.Equals(named, group, StringComparison.OrdinalIgnoreCase)) return true;
+        return eq < 0 && group.Length > 0 && named.StartsWith(group, StringComparison.OrdinalIgnoreCase) && named[group.Length] is ' ' or '\t' or ':';
     }
 }
 
