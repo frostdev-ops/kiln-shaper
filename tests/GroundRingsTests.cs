@@ -95,6 +95,8 @@ public sealed class GroundRingsTests
         long now = 0;
         var kiln = new Fake { CanDraw = false };
         using var ground = new GroundRings(kiln, () => now);
+        ground.Show(default, [Ring]);
+        now = GroundRings.WarmUpMs;
         Assert.False(ground.Show(default, [Ring]));
         kiln.CanDraw = true;
         Assert.True(ground.Show(default, [Ring]));
@@ -104,9 +106,34 @@ public sealed class GroundRingsTests
         Assert.True(kiln.Last.Disposed);
         (kiln.CanDraw, kiln.Live) = (true, true);
         Assert.False(ground.Show(default, [Ring])); // not at every frame
-        now = GroundRings.RetryMs;
+        now += GroundRings.RetryMs;
         Assert.True(ground.Show(default, [Ring]));
         Assert.Equal(2, kiln.Made.Count);
+    }
+
+    [Fact]
+    public void No_circle_flashes_while_Kiln_makes_up_its_mind_and_none_is_held_back_where_it_never_draws()
+    {
+        long now = 0;
+        var kiln = new Fake { CanDraw = false };
+        using var ground = new GroundRings(kiln, () => now);
+        Assert.True(ground.Show(default, [Ring])); // Kiln's first frame is still to come
+        kiln.CanDraw = true;
+        now = 500;
+        Assert.True(ground.Show(default, [Ring]));
+        ground.EndFrame();
+        ground.EndFrame(); // the brush is put away and taken out again
+        kiln.CanDraw = false;
+        now = 1000;
+        Assert.True(ground.Show(default, [Ring]));
+        now += GroundRings.WarmUpMs - 1;
+        Assert.True(ground.Show(default, [Ring]));
+        now++;
+        Assert.False(ground.Show(default, [Ring])); // the upscaler was turned off meanwhile
+        ground.EndFrame();
+        ground.EndFrame();
+        now = 2000;
+        Assert.False(ground.Show(default, [Ring])); // known by now: the circle at once
     }
 
     [Fact]
@@ -176,8 +203,11 @@ public sealed class GroundRingsTests
     {
         int circles = Drawn(null);
         Assert.True(circles >= 3 * TargetLook.MinSegments, $"{circles} lines");
+        long now = 0;
         var kiln = new Fake { CanDraw = false };
-        using var ground = new GroundRings(kiln, () => 0);
+        using var ground = new GroundRings(kiln, () => now);
+        Drawn(ground);
+        now = GroundRings.WarmUpMs;
         Assert.Equal(circles, Drawn(ground));                               // no scene depth
         kiln.CanDraw = true;
         Assert.Equal(Drawn(null, lift: 3), Drawn(ground, lift: 3));         // floating over the ground

@@ -33,6 +33,9 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
 {
     /// <summary>How long after a batch ended, or could not be made, the next one is tried.</summary>
     internal const long RetryMs = 1000;
+    /// <summary>How long rings that just appeared may take: Kiln says whether it can draw them a frame or two later, and a circle for
+    /// that moment would flash.</summary>
+    internal const long WarmUpMs = 80;
     /// <summary>How long rings stay without a frame that asks for them.</summary>
     internal const long StaleMs = 1000;
 
@@ -40,10 +43,10 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
     private IGroundRingBatch? batch;
     private GroundRing[] shown = [];
     private WorldPosition at;
-    private long retryAt = long.MinValue, askedAt;
-    private bool hidden, asked, off;
+    private long retryAt = long.MinValue, askedAt, appearedAt;
+    private bool hidden, asked, off, drew = true; // drew: the last ones were drawn, or there were none yet
 
-    /// <summary>Lays <paramref name="rings"/> around <paramref name="middle"/> for this frame. False while they can't be seen: draw
+    /// <summary>Lays <paramref name="rings"/> around <paramref name="middle"/> for this frame. False while they can't be drawn: draw
     /// something else then.</summary>
     public bool Show(WorldPosition middle, ReadOnlySpan<GroundRing> rings)
     {
@@ -59,7 +62,7 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
                     retryAt = now + RetryMs;
                     if (!backend.Available) return false;
                     batch = backend.Create(rings, middle);
-                    (shown, at, hidden) = (rings.ToArray(), middle, false);
+                    (shown, at, hidden, appearedAt) = (rings.ToArray(), middle, false, now);
                 }
                 else
                 {
@@ -68,6 +71,7 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
                         batch.Set(rings);
                         shown = rings.ToArray();
                     }
+                    if (hidden) appearedAt = now;
                     if (hidden || at != middle)
                     {
                         batch.Place(middle, hidden: false);
@@ -75,8 +79,10 @@ internal sealed class GroundRings(IGroundRingBackend backend, Func<long>? clock 
                     }
                 }
                 (asked, askedAt) = (true, now);
-                if (batch.CanDraw) return true;
+                if (batch.CanDraw) return drew = true;
                 if (!batch.Live) Drop();
+                else if (drew && now - appearedAt < WarmUpMs) return true;
+                else drew = false;
             }
             catch (Exception e) when (e is not OutOfMemoryException) { GiveUp(e); }
             return false;
