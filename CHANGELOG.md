@@ -62,7 +62,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Stop and `/sh cancel` also end a copy, turning a big copy, a preview, a row of undos, an area that is still loading, and work on a Blueprint you save, send, fetch or fit to the ground. A preview you drop stops on the server too.
 - The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet. For a huge area the preview says how many cells it changes at the most.
 - Big changes in a Ball, Oval or Cylinder skip the empty corners around it, so they finish sooner.
-- Changes, undo and the preview of a copy you move about cause shorter hitches on a server with many trees, rocks and props.
+- Changes, undo and the preview of a copy you move about cause shorter hitches on a server with many trees, rocks and props. The first use of a tool after a server start does too.
 - Smooth, Level, Raise and Lower area, copies, moves and saving a Blueprint tell you right away when an area can't fit in the server's memory, before they load it. When the memory runs out later, Shaper says that too instead of giving no answer.
 - Filling, replacing or removing more than the server's memory can hold stops while it can still be undone, and says how many cells it changed. If an undo runs out of memory partway, undo again and it goes on.
 - When many players edit at once, their edits share the server's time instead of adding up. You can run one copy or Blueprint save at a time, next to one change.
@@ -131,7 +131,6 @@ We went through every part of Shaper for this version. These are the things you 
 - Shaper no longer promises that props outside a base stay: the game removes them at the next restart. Placing, moving or copying one there says so before and after.
 - Moving, turning or removing a loot chest of the world that nobody has opened yet now says that its loot is lost, so you can open it first.
 - Removing many props no longer makes the server stutter, and moving, turning or copying many makes it stutter less. One that somebody else used in the meantime stays where it is.
-- The first prop somebody places, moves, copies or removes after a server start no longer makes the server pause for a moment.
 - A large marked area no longer stops you from placing a prop, or from moving the one you aim at, hold or have chosen. The number of chosen props is right again after you remove some, undo, or mark another area.
 - The outlines of the game's invisible walls show only while you use the Props tool or its card. To see them with every tool, turn on "Always show wall outlines" on that card or in Settings.
 - Setting a zone with a name that already exists says that it replaces that zone and its rules. Jumping to a zone puts you on the ground at its middle, foot or top. If there is none, you go back to where you were, and the Zones card says so.
