@@ -318,6 +318,12 @@ upscalers on, it follows the ground itself, over every bump. (With the brush's c
 held stroke is one undo step. `//brush`, or **Get it as a Shaper Brush** on the card, gives you a **Shaper Brush**, which
 paints outside Shaper mode too.
 
+**Several brushes.** There are up to eight: **Shaper Brush**, **Shaper Brush 2** and so on, each with its own colour and
+its own tool, size, strength, edge, material and mask. Put them side by side on the hotbar, say one that digs only one
+material and one that smooths. To get another, type `//brush new` with what it should do (`//brush new dig 2 mask=stone`),
+or hold something else and use the card's button. Holding a brush, `//brush` and **Set up Shaper Brush 2 like this** on
+the card change that one. The setup is yours, so a brush you give away works with the other player's own setup.
+
 - **Smooth** moves ground from bumps into the dips beside them, so let the brush cover the low spot too. Level ground
   stays as it is. For a flat cut, use **Level**.
 - **Smooth** and **Level** always use the material that is already there: ground they add looks like the ground on top.
@@ -390,7 +396,7 @@ A mix gives weights: `stone:3,dirt:1`. **Masks** pick which cells change: `mask=
 | **Shapes** | In your area, or `radius` around its middle: `//sphere <material> [radius]` · `//hollowsphere <material> [radius] [thickness=]` · `//ellipsoid`, `//cyl`, `//cone`, `//pyramid <material> [radius] [height]` · `//wedge <material> [radius] [height] [facing=n\|e\|s\|w] [angle=free or 1 to 89]` · `//arch <material> [radius] [height] [thickness=] [facing=n\|e\|s\|w\|me] [depth=] [open=yes] [props=no] [confirm]` (`open=yes` empties the space under it) · `//line <material> [thickness=] [start=x,y,z end=x,y,z]` (as thick as you set it, also past the edge of the marked box) · `//masonry <material> [solid\|walls\|floor\|round\|roundwalls\|roundfloor] [anchor=x,y,z]` (with an anchor it stands on that cell instead) |
 | **Ground** | `//smooth [strength 0.01-1] [fragments=yes]` · `//flatten [height]` · `//raise [cells] [material=]` · `//lower [cells]` · `//path <material or mix> [width=] [depth=] [clear=]` (along your Curve) |
 | **Water** | `//set water` (your area) · `//replace <from material> water` · `//fill water [radius] [depth]` (the hole around you) · `//drain [radius]` (your area, or a circle around you). `//set air` leaves water alone |
-| **Brushes** | `//brush <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` (the size is the radius in cells) |
+| **Brushes** | `//brush [new] <add\|dig\|smooth\|paint\|flatten\|replace> <size> [strength 0-1] [material] [from=<material>] [edge=firm\|fading\|soft]` (the size is the radius in cells; it sets up the Shaper Brush you hold, `new` gives you another) |
 | **Copy** | `//copy [props=no]` · `//cut [props=no] [confirm]` · `//paste [merge=yes] [air=yes] [props=no] [site=yes] [at=x,y,z] [dx= dy= dz=]` · `//site` ([its own page](docs/SITE-PLACEMENT.md#commands)) · `//rotate <90\|180\|270>` · `//flip [east-west\|north-south\|up-down]` · `//stack <count> [direction] [props=no]` · `//move <cells> [direction] [props=no] [confirm]` |
 | **Blueprints** | `//bp list` · `//bp save <name> [terrain=no] [props=no]` · `//bp load <name>` · `//bp paste <name>` · `//bp pull <name> [library]` (copy to your PC) · `/sh share.library list\|save\|delete\|pull <name> [confirm]` (the server's library). `//blueprint` and `//schem` work too |
 | **Props** | `//prop-place` · `//prop-move`, `//prop-rotate`, `//prop-delete [confirm]` · `//prop-duplicate` · `//props-select` · `//props-walls`. The Props card is the easy way |
