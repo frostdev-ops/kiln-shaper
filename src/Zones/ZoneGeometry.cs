@@ -9,18 +9,9 @@ namespace KilnShaper.Zones;
 
 public static class ZoneGeometry
 {
-    /// <summary>How far a box's or cylinder's faces lie inside its cells' outer edges, in metres. Kiln counts touching a face
-    /// as inside, so on the edge itself a zone would also stop edits of the cells right beside it.</summary>
-    public const double FaceGap = .01;
-
-    /// <summary>Boxes use outer cell edges, less <see cref="FaceGap"/>; round shapes pass through the extreme selected cell
-    /// centres, matching core, so their round side touches no edge.
+    /// <summary>Boxes use outer cell edges; round shapes pass through the extreme selected cell centres, matching core.
     /// Kiln has spheres and circular cylinders, not ellipsoids or polygon zones: never silently replace those by boxes.</summary>
-    /// <remarks>The foot stays on the edge: objects and players on a flat floor stand exactly there, and a zone marked from the
-    /// floor up must hold them. Only the cells right below it are refused with it.
-    /// <para>Zones saved with their faces on the edges keep them: moving one would take the protection off whatever sits on it,
-    /// without anyone asking for it.</para>
-    /// <para>A refusal's words are in <paramref name="language"/> (a player's; null: English).</para></remarks>
+    /// <remarks>A refusal's words are in <paramref name="language"/> (a player's; null: English).</remarks>
     public static RuleZone FromSelection(ISelection selection, IShaperWorld grid, string? language = null)
     {
         var b = selection.Bounds;
@@ -28,10 +19,7 @@ public static class ZoneGeometry
         var min = grid.CornerOf(b.Min);
         var max = new WorldPosition(min.X + b.SizeX * grid.CellSize, min.Y + b.SizeY * grid.CellSize, min.Z + b.SizeZ * grid.CellSize);
         var center = Mid(min, max);
-        var z = new RuleZone
-        {
-            Min = new(min.X + FaceGap, min.Y, min.Z + FaceGap), Max = new(max.X - FaceGap, max.Y - FaceGap, max.Z - FaceGap), Center = center,
-        };
+        var z = new RuleZone { Min = min, Max = max, Center = center };
         if (selection.Shape == SelectionShape.Cuboid) return z;
         // s7-curve: a curve isn't a cylinder, however square its box.
         if (selection.Shape is SelectionShape.PolygonPrism or SelectionShape.Curve)
@@ -83,9 +71,10 @@ public static class ZoneGeometry
         var (min, max) = Bounds(z); var c = Mid(min, max);
         if (z.Shape == ZoneShape.Box && grid is not null && grid.CellSize > 0)
         {
-            var start = grid.CellOf(min); var low = grid.CornerOf(start);
-            if (Cells(low.X, min.X, max.X, grid.CellSize) is { } sx && Cells(low.Y, min.Y, max.Y, grid.CellSize) is { } sy && Cells(low.Z, min.Z, max.Z, grid.CellSize) is { } sz)
-                return Operations.PreviewMarkers.Box(new(start.X, start.Y, start.Z, sx, sy, sz), grid, z.Name);
+            var start = grid.CellOf(min);
+            double sx = (max.X - min.X) / grid.CellSize, sy = (max.Y - min.Y) / grid.CellSize, sz = (max.Z - min.Z) / grid.CellSize;
+            if (grid.CornerOf(start) == min && Whole(sx) && Whole(sy) && Whole(sz))
+                return Operations.PreviewMarkers.Box(new(start.X, start.Y, start.Z, (int)sx, (int)sy, (int)sz), grid, z.Name);
         }
         var a = new ShaperArgs().Set(ShaperPreviewKeys.X, c.X).Set(ShaperPreviewKeys.Y, c.Y).Set(ShaperPreviewKeys.Z, c.Z);
         if (z.Altar.IsNone && z.Shape == ZoneShape.Sphere)
@@ -93,14 +82,7 @@ public static class ZoneGeometry
         return a.Set(ShaperPreviewKeys.Marker, "box").Set(ShaperPreviewKeys.SizeX, max.X - min.X)
             .Set(ShaperPreviewKeys.SizeY, max.Y - min.Y).Set(ShaperPreviewKeys.SizeZ, max.Z - min.Z);
     }
-    // How many whole cells a zone made from cells covers along one axis, counted from the edge below its lower face; null when
-    // its faces are neither on cell edges nor FaceGap inside them.
-    private static int? Cells(double edge, double min, double max, double cell)
-    {
-        double n = Math.Round((max - edge) / cell);
-        return n >= 1 && n <= int.MaxValue && Near(min - edge) && Near(edge + n * cell - max) ? (int)n : null;
-        static bool Near(double gap) => gap > -1e-6 && gap < FaceGap + 1e-6;
-    }
+    private static bool Whole(double n) => double.IsFinite(n) && n >= 1 && n <= int.MaxValue && n == Math.Truncate(n);
     /// <summary>Conservative cells for pipeline size and K12 base checks. No voxel read or write.</summary>
     public static CellBox Footprint(WorldPosition min, WorldPosition max, IShaperWorld grid)
     {

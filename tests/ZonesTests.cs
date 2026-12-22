@@ -27,51 +27,48 @@ public sealed class ZonesTests
     private static ZoneEntry Entry(string key, RuleZone zone, long order = 1, bool active = true) =>
         ZoneGeometry.Entry(key, "kiln-shaper", zone, order, active, zone.Rules, "");
 
-    [Fact] public void Box_ends_a_centimetre_inside_its_cells_and_on_the_edge_only_at_its_foot()
+    [Fact] public void Box_uses_world_grid_origin_and_exclusive_cell_edges()
     {
         var z = ZoneGeometry.FromSelection(Box(), world);
         Assert.Equal(ZoneShape.Box, z.Shape);
-        Assert.Equal(new WorldPosition(-1.99, 1, 4.01), z.Min);
-        Assert.Equal(new WorldPosition(.99, 2.99, 8.99), z.Max);
+        Assert.Equal(new WorldPosition(-2, 1, 4), z.Min);
+        Assert.Equal(new WorldPosition(1, 3, 9), z.Max);
         Assert.Equal(new WorldPosition(-.5, 2, 6.5), z.Center);
     }
-
-    private static readonly Dictionary<string, CellBox> Beside = new()
+    private static ProtectionZone Protect(RuleZone z, string name = "hub", GameplayActions deny = GameplayActions.Build) => new()
     {
-        ["west"] = new(-5, 2, 8, 1, 4, 10), ["east"] = new(2, 2, 8, 1, 4, 10), ["north"] = new(-4, 2, 7, 6, 4, 1),
-        ["south"] = new(-4, 2, 18, 6, 4, 1), ["above"] = new(-4, 6, 8, 6, 1, 10), ["below"] = new(-4, 1, 8, 6, 1, 10),
+        Name = name, Shape = z.Shape, Center = z.Center, Radius = z.Radius, Min = z.Min, Max = z.Max, Deny = deny, Overlap = ZoneOverlap.SmallestWins,
     };
-    private static ProtectionZone Protect(RuleZone z) => new() { Name = "hub", Shape = z.Shape, Center = z.Center, Radius = z.Radius, Min = z.Min, Max = z.Max };
-    private bool Stopped(RuleZone z, CellBox cells) => ZoneCheck.Denying([Protect(z)], cells, null, world.CornerOf, p => Protect(z).Contains(p) ? Protect(z) : null) is not null;
-
-    [Theory] [InlineData("west")] [InlineData("east")] [InlineData("north")] [InlineData("south")] [InlineData("above")]
-    public void The_cells_right_beside_a_new_zone_can_be_changed_and_none_of_its_own(string side)
-    {
-        var z = ZoneGeometry.FromSelection(Box(), world);
-        Assert.False(Stopped(z, Beside[side]));
-        var b = Box().Bounds;
-        foreach (int x in new[] { b.X, b.End.X - 1 }) foreach (int y in new[] { b.Y, b.End.Y - 1 }) foreach (int q in new[] { b.Z, b.End.Z - 1 })
-            Assert.True(Stopped(z, new(x, y, q, 1, 1, 1)), $"cell {x},{y},{q}");
-    }
+    // Things stand exactly on their cells' edges: a chest on a floor, a sign on a wall, a lamp where two zones meet. A zone that
+    // ended even a centimetre inside its cells would let go of them.
     [Theory] [InlineData(SelectionShape.Cuboid)] [InlineData(SelectionShape.Cylinder)]
-    public void What_stands_on_a_zones_lowest_cells_is_protected_and_only_the_cells_below_stay_refused(SelectionShape shape)
+    public void What_stands_on_a_zones_own_faces_is_protected(SelectionShape shape)
     {
-        // An object on a flat floor stands exactly on a cell's edge: a zone marked from there up must hold it.
-        var s = CoreSelection.FromWire(new(shape, new(0, 2, 0, 5, 8, 5), 1, []));
-        var z = ZoneGeometry.FromSelection(s, world);
-        Assert.True(Protect(z).Contains(new(1.25, 1, 1.25)));
-        Assert.True(Stopped(z, new(2, 1, 2, 1, 1, 1)));
-        Assert.False(Stopped(z, new(2, 10, 2, 1, 1, 1))); // right above
+        var z = Protect(ZoneGeometry.FromSelection(CoreSelection.FromWire(new(shape, new(0, 2, 0, 5, 8, 5), 1, [])), world));
+        Assert.True(z.Contains(new(1.25, 1, 1.25)));
+        Assert.True(z.Contains(new(1.25, 5, 1.25)));
+        if (shape == SelectionShape.Cuboid)
+            foreach (var at in new WorldPosition[] { new(0, 3, 1.25), new(2.5, 3, 1.25), new(1.25, 3, 0), new(1.25, 3, 2.5) }) Assert.True(z.Contains(at), at.ToString());
     }
-    [Fact] public void A_saved_zones_marker_shows_the_same_cells_as_a_new_ones()
+    [Fact] public void Between_two_zones_side_by_side_nothing_is_left_out()
     {
-        var made = ZoneGeometry.FromSelection(Box(), world) with { Name = "Hub" };
-        var saved = made with { Min = new(-2, 1, 4), Max = new(1, 3, 9) }; // from before the centimetre
-        var cells = PreviewMarkers.Box(Box().Bounds, world, "Hub").Items.ToArray();
-        Assert.Equal(cells, ZoneGeometry.Marker(made, world).Items.ToArray());
-        Assert.Equal(cells, ZoneGeometry.Marker(saved, world).Items.ToArray());
-        // Another mod's zone, off the grid: its own size.
-        Assert.Equal(2.8, ZoneGeometry.Marker(saved with { Max = new(.8, 3, 9) }, world).GetDouble("sizeX"), 6);
+        var west = Protect(ZoneGeometry.FromSelection(new CuboidSelection(new(0, 0, 0, 8, 8, 8)), world));
+        var east = Protect(ZoneGeometry.FromSelection(new CuboidSelection(new(8, 0, 0, 8, 8, 8)), world));
+        Assert.True(west.Contains(new(4, 1, 2)) && east.Contains(new(4, 1, 2)));
+    }
+    [Fact] public void A_plots_outermost_cells_belong_to_the_plot_and_not_to_the_zone_around_it()
+    {
+        var plot = new CuboidSelection(new(8, 0, 8, 8, 8, 8));
+        ProtectionZone town = Protect(ZoneGeometry.FromSelection(new CuboidSelection(new(0, 0, 0, 32, 32, 32)), world), "Town"),
+            mine = Protect(ZoneGeometry.FromSelection(plot, world), "Plot", GameplayActions.None);
+        // Kiln: of the zones that hold a point the smallest decides.
+        ProtectionZone? At(WorldPosition p) => mine.Contains(p) ? null : town.Contains(p) ? town : null;
+        bool Stopped(CellBox cells) => ZoneCheck.Denying([town, mine], cells, null, world.CornerOf, At) is not null;
+        var b = plot.Bounds;
+        Assert.False(Stopped(b));
+        foreach (int x in new[] { b.X, b.End.X - 1 }) foreach (int y in new[] { b.Y, b.End.Y - 1 }) foreach (int z in new[] { b.Z, b.End.Z - 1 })
+            Assert.False(Stopped(new(x, y, z, 1, 1, 1)), $"cell {x},{y},{z}");
+        Assert.True(Stopped(new(b.X - 1, 0, b.Z, 1, 1, 1)));
     }
     [Fact] public void Round_shapes_use_cell_centres_not_a_bounding_box_disguised_as_a_sphere()
     {
@@ -83,7 +80,7 @@ public sealed class ZonesTests
         var cylinder = CoreSelection.FromWire(new(SelectionShape.Cylinder, new(0, 2, 0, 5, 8, 5), 1, []));
         z = ZoneGeometry.FromSelection(cylinder, world);
         Assert.Equal(ZoneShape.Cylinder, z.Shape); Assert.Equal(1, z.Radius);
-        Assert.Equal(1, z.Min.Y); Assert.Equal(4.99, z.Max.Y);
+        Assert.Equal(1, z.Min.Y); Assert.Equal(5, z.Max.Y);
     }
     [Fact] public void Unsupported_ellipsoids_and_elliptic_columns_are_refused_without_mutation()
     {
@@ -214,7 +211,7 @@ public sealed class ZonesTests
         Assert.False(op.SupportsPreview);
         var r = await op.RunAsync(Context("zone.jump", a, true)); Assert.False(r.Ok); AssertNoMutation();
         r = await op.RunAsync(Context("zone.jump", a)); Assert.True(r.Ok, r.Text);
-        Assert.Equal(0, new WorldPosition(-.5, 1.995, 6.5).DistanceTo(Assert.Single(zones.Jumps)), 6);
+        Assert.Equal(new WorldPosition(-.5, 2, 6.5), Assert.Single(zones.Jumps));
     }
     [Fact] public async Task Removing_a_zone_without_its_preview_confirmation_is_refused()
     {
