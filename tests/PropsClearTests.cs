@@ -361,11 +361,11 @@ public sealed class PropsClearTests
         Assert.False(f.Settings.AllowPastedChestLoot);
         Assert.True((await f.Run("schem", "save", "chest")).Ok);
         Assert.True((await f.Run("schem", "load", "chest")).Ok);
-        Assert.True((await f.Run("paste", "at=8,0,0")).Ok);
+        Assert.True((await f.Run("paste", "at=0,0,40")).Ok);
         Assert.Single(props.GuardedChests);
         props.GuardedChests.Clear();
         f.Settings.AllowPastedChestLoot = true;
-        Assert.True((await f.Run("paste", "at=16,0,0")).Ok);
+        Assert.True((await f.Run("paste", "at=0,0,80")).Ok);
         Assert.Empty(props.GuardedChests);
         f.Settings.AllowPastedChestLoot = false;
         var repeated = await f.Run("stack", "2", "east");
