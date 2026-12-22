@@ -271,7 +271,7 @@
         "done": "Done",
         "refused": "Turned down"
       },
-      // why Make change can't be clicked yet (shown when it is hovered)
+      // why the button that makes the change can't be clicked yet (shown when it is hovered)
       "why": {
         "building": "The preview is still building.",
         "no_preview": "Click in the world or mark an area."
@@ -397,10 +397,10 @@
       // {0} what the job is doing, {1} how far, in percent
       "progress": "{0} · {1}",
       // the card's footer buttons; G, Enter and Esc are key caps
+      // {0} the word for making it (hand.make.*), {1} the key
+      "make": "{0} · {1}",
       "world_short": "World · {0}",
       "world": "Back to world · {0}",
-      "apply_short": "Apply · {0}",
-      "apply": "Make change · {0}",
       "undo": "Undo",
       "esc": {
         // the footer's Esc button: what the next Esc does (Esc is the key cap)

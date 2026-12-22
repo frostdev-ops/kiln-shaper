@@ -43,9 +43,9 @@ public sealed class CardFooterTests : IDisposable
         public static int Lines(string text, float size, float wrap) => SidePanelLayout.Wrap(text, size, wrap, M).Count;
     }
 
-    internal static FooterInput Input(float widthUnits, float scale, float textScale, string? message, string apply = "Make change · Enter##footer.apply",
+    internal static FooterInput Input(float widthUnits, float scale, float textScale, string? message, string apply = "Build the outline · Enter##footer.apply",
         string esc = "Esc · Fewer options##footer.esc", bool active = false, float room = 0) =>
-        new(widthUnits * scale, scale, active, apply, "Apply · Enter##footer.apply", active ? null : esc, active ? null : "Fewer · Esc##footer.esc",
+        new(widthUnits * scale, scale, active, apply, "Build the outline##footer.apply", active ? null : esc, active ? null : "Fewer · Esc##footer.esc",
             active ? null : "Undo##footer.undo", message, 1, textScale, room);
 
     /// <summary>What the footer region's content takes: the rule, the line's block, the row of buttons and the room for their glow.
@@ -156,7 +156,7 @@ public sealed class CardFooterTests : IDisposable
         var font = new Font();
         const string esc = "Esc · Fewer options##footer.esc", escShort = "Fewer · Esc##footer.esc";
         var wide = CardFooterLayout.Build(Input(900 - 48, 1, 1, null), font);
-        Assert.StartsWith("Make change", wide.Buttons[0].Label);
+        Assert.Equal("Build the outline · Enter##footer.apply", wide.Buttons[0].Label);
         Assert.Equal(esc, wide.Buttons[1].Label);
         Assert.Equal(CardFooterLayout.ButtonTextUnits, wide.ButtonText);
         int last = 0;
@@ -165,7 +165,7 @@ public sealed class CardFooterTests : IDisposable
             var l = CardFooterLayout.Build(Input(width, 1, 1.4f, null), font);
             Assert.All(l.Breaks, b => Assert.False(b));                       // never a second row
             Assert.True(l.Buttons[1].Label is esc or escShort);               // Esc always says what it does
-            bool shortEsc = l.Buttons[1].Label == escShort, shortApply = l.Buttons[0].Label.StartsWith("Apply", StringComparison.Ordinal), small = l.ButtonText < CardFooterLayout.ButtonTextUnits * 1.4f;
+            bool shortEsc = l.Buttons[1].Label == escShort, shortApply = !l.Buttons[0].Label.Contains("Enter", StringComparison.Ordinal), small = l.ButtonText < CardFooterLayout.ButtonTextUnits * 1.4f;
             Assert.True(!shortApply || shortEsc, $"{width}");
             Assert.True(!small || shortApply, $"{width}");
             int step = small ? 3 : shortApply ? 2 : shortEsc ? 1 : 0;
@@ -185,14 +185,14 @@ public sealed class CardFooterTests : IDisposable
         string S(string key) => ShaperLocale.In(lang, key, ArgsFor(key, lang));
         var steps = Enum.GetValues<PanelBack>().Select(b => (Long: PanelEscape.Label(b), Short: PanelEscape.ShortLabel(b))).ToList();
         foreach (float ts in new[] { .8f, 1f, 1.2f, 1.4f })
-            foreach (string first in new[] { "apply", "world" })
+            foreach (string first in Keys(@"^hand\.make\.").Append("world"))
                 foreach (string step in Keys(@"^panel\.footer\.esc\."))
                 {
                     string shortKey = "panel.footer.esc_short." + step["panel.footer.esc.".Length..] switch
                     {
                         "back_groups" or "groups" => "groups", "fewer_options" or "fewer" => "fewer", "put_tool_away" => "put_away", "drop_preview" => "drop", _ => "close",
                     };
-                    var l = CardFooterLayout.Build(new(NarrowCardUnits, 1, false, S("panel.footer." + first) + "##a", S($"panel.footer.{first}_short") + "##a",
+                    var l = CardFooterLayout.Build(new(NarrowCardUnits, 1, false, (first == "world" ? S("panel.footer.world") : ShaperLocale.In(lang, "panel.footer.make", S(first), "Enter")) + "##a", S(first == "world" ? "panel.footer.world_short" : first) + "##a",
                         S(step) + "##b", S(shortKey) + "##b", S("panel.footer.undo") + "##c", "Ready", 1, ts), font);
                     OneRow(l, $"{lang} {ts} {first} {step}");
                     Assert.True(l.ButtonText >= Math.Min(13, CardFooterLayout.ButtonTextUnits * ts) - .001f, $"{lang} {ts} {first} {step}: {l.ButtonText}-unit words");
@@ -217,7 +217,7 @@ public sealed class CardFooterTests : IDisposable
         @"^errors\.canceled_nothing_changed$", @"^panel\.picker\.(pick|pick_change|air_note|water_note)$",
     ];
 
-    /// <summary>The footer's button labels: Make change / Back to world, every Esc step, Undo, Cancel, a site's Place.</summary>
+    /// <summary>The footer's button labels: Back to world, every Esc step, Undo, Cancel, a site's Place.</summary>
     private static readonly string[] FooterLabels = [@"^panel\.footer\.(?!progress)", @"^site\.panel\.apply_site$"];
 
     private static object[] ArgsFor(string key, string lang)
@@ -239,6 +239,7 @@ public sealed class CardFooterTests : IDisposable
             "panel.water.not_checked" or "panel.water.not_checked_refused" => [ko ? "바쁨." : "Busy."],
             "ops.kernel.nothing_to_change" => [tool],
             "panel.messages.preview_ready" or "toasts.preview_ready_keys" => ["Enter", "Esc"],
+            "panel.footer.make" => [ko ? "길 만들기" : "Make the path", "Enter"],
             _ when key.StartsWith("panel.footer.esc", StringComparison.Ordinal) => ["Esc"],
             _ when key.StartsWith("tools.area.how.", StringComparison.Ordinal) => [ko ? "왼쪽 클릭" : "Left click", ko ? "오른쪽 클릭" : "Right click"],
             _ => ["Enter", "Esc", stone],
@@ -261,6 +262,22 @@ public sealed class CardFooterTests : IDisposable
 
     private static IEnumerable<string> Keys(params string[] patterns) =>
         Raw("en").Keys.Where(k => patterns.Any(p => Regex.IsMatch(k, p))).ToList();
+
+    [Fact]
+    public void The_first_button_says_what_it_makes_in_the_shared_record_s_word()
+    {
+        var session = new PanelSessionTests.Session();
+        using var p = Panel(session, []);
+        string First() => p.FooterLayout(852, 1, 1, new Font()).Buttons[0].Label.Split("##")[0];
+        Assert.True(p.OpenJob("fill"));
+        Assert.True(p.Choose("fill", "fill.walls"));
+        Assert.Equal("Make it · Enter", First());                            // nothing read yet: never "Make change"
+        void Hold(string id, string make) => p.InHand(new HandState(null, new(HandKind.AreaTool, id, id), default, HandAim.None, null, null, 0, make, ShaperShortcuts.Display));
+        Hold("walls", HandWords.Make("walls")!);
+        Assert.Equal(ShaperLocale.Get("hand.make.walls") + " · Enter", First());
+        Hold("drain", HandWords.Make("drain")!);                             // another tool: the button follows at once
+        Assert.Equal(ShaperLocale.Get("hand.make.drain") + " · Enter", First());
+    }
 
     [Theory]
     [InlineData("en")]

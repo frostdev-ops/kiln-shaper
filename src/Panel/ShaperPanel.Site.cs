@@ -211,9 +211,9 @@ public sealed partial class ShaperPanel
                 return ShaperLocale.Get("site.panel.apply_with_cost", ShaperLocale.Key("confirm"), costs);
             return ShaperLocale.Get("site.panel.apply_site", ShaperLocale.Key("confirm"));
         }
-        return compact
-            ? ShaperLocale.Get("panel.footer.apply_short", ShaperLocale.Key("confirm"))
-            : ShaperLocale.Get("panel.footer.apply", ShaperLocale.Key("confirm"));
+        // the word the strip and the hint row say for it too ("Build the walls")
+        string make = hand?.Make ?? ShaperLocale.Get("hand.make.other");
+        return compact ? make : ShaperLocale.Get("panel.footer.make", make, ShaperLocale.Key("confirm"));
     }
 
     private void DrawSiteControls(UiDraw ui, UiKit k)

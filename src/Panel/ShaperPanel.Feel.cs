@@ -125,7 +125,7 @@ public sealed partial class ShaperPanel
 
     // ---- the footer ----
 
-    /// <summary>Why Make change can't be clicked yet (its hover and its hint).</summary>
+    /// <summary>Why the button that makes the change can't be clicked yet (its hover and its hint).</summary>
     internal string ApplyWhy()
     {
         if (SiteApplyBlocked) return SitePreview?.Refusal is { Length: > 0 } refusal ? refusal : ShaperLocale.Get("site.panel.confirm_blocked");

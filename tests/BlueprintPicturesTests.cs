@@ -131,7 +131,7 @@ public sealed class BlueprintPicturesTests
         Text(layout.Status.X, layout.Status.Y, "Blueprint ready. Save a server copy to your PC to keep one.", 13 * u, "#b3bec8");
         svg.Append("</g>");
         float footer = bodyTop + rooms.Body + 8 * u;
-        Text(x, footer + 4 * u, "Make change · Enter       Esc · Close       Undo", 14 * u);
+        Text(x, footer + 4 * u, "Place it · Enter       Esc · Close       Undo", 14 * u);
         Text(24, height - 24, "Offline layout render, not a game screenshot. Native fonts and widget padding are approximated.", 11, "#a5b6c5");
         svg.Append("</svg>"); return svg.ToString();
     }

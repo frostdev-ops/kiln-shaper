@@ -47,7 +47,7 @@ public sealed partial class ShaperPanel
         air ? names.Air : water ? names.Water : choice?.Name ?? "";
 
     /// <summary>What the footer's labels depend on (they are read again only when this changes).</summary>
-    private readonly record struct FooterLabels(bool Active, bool ToWorld, PanelBack Esc, SitePreviewState? Site, int Words);
+    private readonly record struct FooterLabels(bool Active, bool ToWorld, PanelBack Esc, SitePreviewState? Site, string? Make, int Words);
 
     /// <summary>The footer's layout this frame, for a card <paramref name="width"/> pixels wide: the last one while nothing it
     /// depends on changed.</summary>
@@ -59,7 +59,7 @@ public sealed partial class ShaperPanel
         {
             ReadFooterWords(Clock());
             bool active = Job.Active, toWorld = !HasPreview && armedTool is not null;
-            var labels = new FooterLabels(active, toWorld, active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, footerWords);
+            var labels = new FooterLabels(active, toWorld, active ? PanelBack.ClosePanel : BackStep(), active ? null : SitePreview, active ? null : hand?.Make, footerWords);
             if (!footerLabelsRead || labels != footerLabelsFor)
             {
                 footerLabelsFor = labels;
@@ -124,7 +124,7 @@ public sealed partial class ShaperPanel
         ui.EndChild();
     }
 
-    /// <summary>The rule and the status line, then one row: Make change, the Esc button (it says what Esc does next and does it)
+    /// <summary>The rule and the status line, then one row: the button that makes the change, the Esc button (it says what Esc does next and does it)
     /// and Undo; a job's Cancel and progress while one runs. Everything sits where <see cref="CardFooterLayout"/> put it.</summary>
     private void DrawFooter(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed = false)
     {

@@ -345,8 +345,7 @@
       "progress": "{0} · {1}",
       "world_short": "세계 · {0}",
       "world": "세계로 돌아가기 · {0}",
-      "apply_short": "적용 · {0}",
-      "apply": "변경하기 · {0}",
+      "make": "{0} · {1}",
       "undo": "실행 취소",
       "esc": {
         "close_picker": "{0} · 선택기 닫기",

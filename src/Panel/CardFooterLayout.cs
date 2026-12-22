@@ -22,8 +22,8 @@ internal interface IFooterMeasure
 /// <param name="Width">The footer region's width in pixels (the card's content width).</param>
 /// <param name="Scale">Pixels per UI unit.</param>
 /// <param name="Active">A job runs: Cancel, the progress meter and the message.</param>
-/// <param name="Apply">The first button's label with its id (Make change, Back to world), or Cancel while a job runs.</param>
-/// <param name="ApplyShort">Its short label, for a row that is too wide ("Apply · Enter").</param>
+/// <param name="Apply">The first button's label with its id ("Build the walls · Enter", Back to world), or Cancel while a job runs.</param>
+/// <param name="ApplyShort">Its short label, for a row that is too wide (without its key).</param>
 /// <param name="Esc">The Esc button's label with its id (none while a job runs).</param>
 /// <param name="EscShort">Its short label, for a row that is too wide; it still says what Esc does ("Put away · Esc").</param>
 /// <param name="Undo">Undo's label with its id (none while a job runs).</param>
