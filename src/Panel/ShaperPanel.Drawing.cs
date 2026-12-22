@@ -147,10 +147,16 @@ public sealed partial class ShaperPanel
         // Kiln's Text size: the caption, the title and the key line grow; the title moves down under a taller caption and
         // the header grows to hold it.
         float captionSize = Sz(k, 12), titleSize = Sz(k, 22), keySize = Sz(k, 14);
-        string world = CompactCard ? ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings")) : ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings"));
-        float tx = x + side + k.U(14) - k.U(FeelLook.TitleSlideUnits) * (1 - BodyEntered(now));
-        float keyWidth = Math.Max(k.U(CompactCard ? 100 : 170), k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
         string title = armedTool is not null && VariantOf(job) is null ? armedTool.Name : VariantOf(job)?.Label ?? job.Title;
+        float tx = x + side + k.U(14) - k.U(FeelLook.TitleSlideUnits) * (1 - BodyEntered(now));
+        // The key line on the right gives way to its short form before the title would be cut (a longer name at 140 %).
+        string world = ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings"));
+        float keyWidth = CompactCard ? 0 : Math.Max(k.U(170), k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
+        if (CompactCard || PanelLayout.ShortKeyLine(right - x - side - k.U(14), k.Measure(title, GameTextStyle.UiSubsection, titleSize).Width, keyWidth))
+        {
+            world = ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings"));
+            keyWidth = Math.Max(CompactCard ? k.U(100) : 0, k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
+        }
         float titleY = CompactCard ? y + k.U(4) : y + k.U(2) + k.LineHeight(GameTextStyle.UiCaption, captionSize) + k.U(1.6f);
         if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, captionSize);
         k.Text(tx, titleY, k.Fit(title, GameTextStyle.UiSubsection, titleSize, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, titleSize);
@@ -290,14 +296,15 @@ public sealed partial class ShaperPanel
         if (!v.NeedsMaterial && !swap) return;
         ui.SectionDivider(swap ? ShaperLocale.Get("panel.material.change_into") : ShaperLocale.Get("panel.material.heading"));
         var c = ui.Cursor;
-        float x = c.ScreenX, y = c.ScreenY, side = k.U(64), gap = k.U(12);
+        float x = c.ScreenX, y = c.ScreenY, side = k.U(64), gap = k.U(12), left = x, end = x + c.AvailWidth;
         if (swap)
         {
-            MaterialSlot(k, "slot.from", x, y, side, fromMaterial is { } f ? (byte)f : (byte)0, ShaperLocale.Get("panel.material.change"), true);
+            MaterialSlot(k, "slot.from", x, y, side, fromMaterial is { } f ? (byte)f : (byte)0, ShaperLocale.Get("panel.material.change"), left, x + side + gap * 1.5f, true);
             k.Text(x + side + gap, y + side / 2 - k.LineHeight(GameTextStyle.UiSubsection, Sz(k, 22)) / 2, "→", GameTextStyle.UiSubsection, Sz(k, 22));
             x += side + gap * 3;
+            left = x - gap * 1.5f;
         }
-        MaterialSlot(k, "slot.into", x, y, side, material, swap ? ShaperLocale.Get("panel.material.into") : air ? AirName : water ? WaterName : Materials.Choices.FirstOrDefault(m => m.Material == material)?.Name ?? ShaperLocale.Get("panel.material.pick_one"), false, water, air);
+        MaterialSlot(k, "slot.into", x, y, side, material, swap ? ShaperLocale.Get("panel.material.into") : air ? AirName : water ? WaterName : Materials.Of(material)?.Name ?? ShaperLocale.Get("panel.material.pick_one"), left, end, false, water, air);
         float rx = x + side + gap * 2, small = k.U(40);
         int shownRecent = 0;
         for (int i = 0; i < recent.Count && shownRecent < 4; i++)
@@ -318,7 +325,7 @@ public sealed partial class ShaperPanel
         if (Chip(ui, "mix.clear", ShaperLocale.Get("panel.material.clear_mix"), beside: true)) { mix.Clear(); OptionsChanged(); }
     }
 
-    private void MaterialSlot(UiKit k, string id, float x, float y, float side, byte value, string caption, bool from, bool isWater = false, bool isAir = false)
+    private void MaterialSlot(UiKit k, string id, float x, float y, float side, byte value, string caption, float left, float right, bool from, bool isWater = false, bool isAir = false)
     {
         var choice = isWater || isAir ? null : Materials.Of(value);
         long now = Clock();
@@ -329,9 +336,13 @@ public sealed partial class ShaperPanel
         if (MaterialShown(id, shown)) feel.PickAt = Math.Max(1, now);
         bool open = flyoutOpen && !siteSupportSlot && fromSlot == from;
         var (clicked, item) = FeelDraw.Slot(k, slotId, x, y, x + side, y + side, isAir ? AirPicture() : isWater ? WaterPicture() : choice is null ? null : Ui.ItemImage(choice.Icon), open, now: now, badge: false);
-        k.Text(x + side / 2, y + side + k.U(2), k.Fit(caption, GameTextStyle.UiControl, Sz(k, 14), side + k.U(40)), GameTextStyle.UiControl, Sz(k, 14), open ? UiToken.Gold : null, TextAlign.Center);
-        if (item.Hovered && (isWater || isAir || choice is not null)) k.Tip(x, y - k.U(24), isAir ? AirName : isWater ? WaterName : choice!.Name, x + k.U(420));
-        if (item.Hovered) Hint(from ? ShaperLocale.Get("panel.feel.hint.pick_from") : ShaperLocale.Get("panel.feel.hint.pick_material"));
+        // the name under its slot, moved over when it is wider: a long material name has the card's width before it is cut
+        string name = k.Fit(caption, GameTextStyle.UiControl, Sz(k, 14), Math.Max(1, right - left));
+        k.Text(PanelLayout.Under(x + side / 2, k.Measure(name, GameTextStyle.UiControl, Sz(k, 14)).Width, left, right), y + side + k.U(2), name,
+            GameTextStyle.UiControl, Sz(k, 14), open ? UiToken.Gold : null);
+        bool pointed = Pointed(k, item);
+        if (pointed && (isWater || isAir || choice is not null)) k.Tip(x, y - k.U(24), isAir ? AirName : isWater ? WaterName : choice!.Name, x + k.U(420));
+        if (pointed) Hint(from ? ShaperLocale.Get("panel.feel.hint.pick_from") : ShaperLocale.Get("panel.feel.hint.pick_material"));
         if (clicked) OpenFlyout(from);
     }
 

@@ -215,6 +215,15 @@ internal static class PanelLayout
         ui.Image(image, size, size);
     }
 
+    /// <summary>Where a name <paramref name="width"/> wide starts: centred on <paramref name="centre"/>, moved over so that it
+    /// stays between <paramref name="left"/> and <paramref name="right"/>.</summary>
+    internal static float Under(float centre, float width, float left, float right) =>
+        Math.Clamp(centre - width / 2, left, Math.Max(left, right - width));
+
+    /// <summary>The card header's key line takes its short form: the title doesn't fit in <paramref name="room"/> beside the
+    /// long one.</summary>
+    internal static bool ShortKeyLine(float room, float title, float longKey) => title > room - longKey;
+
     /// <summary>Which items of a row start a new line: items of <paramref name="widths"/> go left to right with
     /// <paramref name="spacing"/> between them, and one that would pass <paramref name="available"/> goes to the next line.
     /// An item wider than the line is cut to it (<paramref name="fitted"/>). Pure, for the host tests.</summary>
