@@ -376,7 +376,11 @@ internal sealed unsafe class ScreenStage : IDisposable
     });
 
     /// <summary>The panel's words in Korean. The stand-in font has no Korean letters: a picture shows boxes about as wide.</summary>
-    public void Korean() => korean = ShaperLocale.Scope(new KoreanTexts());
+    public void Korean()
+    {
+        korean = ShaperLocale.Install(new KoreanTexts());
+        if (On(() => ShaperLocale.Get("panel.footer.undo")) == ShaperLocale.In("en-us", "panel.footer.undo")) Broken.Add("the panel is not in Korean");
+    }
     private IDisposable? korean;
 
     private sealed class KoreanTexts : ITextSource
