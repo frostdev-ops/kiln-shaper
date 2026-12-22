@@ -451,7 +451,7 @@ public sealed class SelectAuditTests
     {
         world.CellHistory = null;
         (step == "undo" ? world.HistoryList : world.RedoList).Add(new HistoryEntry(9, "Paste", 12, DateTimeOffset.UnixEpoch) { Objects = 2 });
-        world.NextUndo = new HistoryStep(9, "Paste", 12);
+        world.NextUndo = new HistoryStep(9, "Paste", 12, 0, true, "");
 
         var r = Sh(Ada, 0, step);
 
