@@ -10,10 +10,13 @@ internal sealed class BlueprintCardLayout
     /// <summary>What Kiln's look keeps free inside the browser's and the detail pane's frames, in units: left and right, and
     /// above and below.</summary>
     public const float PaneSide = 32, PaneTop = 24;
+    /// <summary>What a region needs under its last item, in units: ImGui counts the space after an item (8 units). A region even
+    /// one pixel too full gets a scroll bar, and keeps the mouse wheel from the card.</summary>
+    public const float RegionEnd = 9;
     private const float Gap = 10, BrowserPart = .54f;
     /// <summary>A pane's room for what is drawn in it.</summary>
     public static ShaperRect Inside(ShaperRect pane, float unit) => new(pane.X + PaneSide * unit, pane.Y + PaneTop * unit,
-        Math.Max(1, pane.Width - 2 * PaneSide * unit), Math.Max(1, pane.Height - 2 * PaneTop * unit));
+        Math.Max(1, pane.Width - 2 * PaneSide * unit), Math.Max(1, pane.Height - (2 * PaneTop + RegionEnd) * unit));
 
     /// <summary>The height for the lists and the status, in pixels: what is left (<paramref name="available"/>) where a full
     /// page's words and buttons fit it at their own size. Else as much as they need with pictures, and the card's body, which
@@ -27,7 +30,7 @@ internal sealed class BlueprintCardLayout
         {
             float tiles = rows * (BlueprintTileLayout.WordUnits(grow) + picture) + (rows - 1) * Gap;
             float actions = BlueprintDetailLayout.WordUnits(MostActions, detail, unit, grow) + picture;
-            float panes = (Math.Max(tiles, actions) + 2 * PaneTop + Gap) * unit;
+            float panes = (Math.Max(tiles, actions) + 2 * PaneTop + RegionEnd + Gap) * unit;
             return Math.Min(panes + Math.Max(StatusUnits * grow * unit, statusText), panes / (1 - StatusMost)); // the status takes no more than that part
         }
         return available >= Need(0) ? available : Need(PictureUnits);

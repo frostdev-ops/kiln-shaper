@@ -1107,7 +1107,7 @@ public sealed partial class ShaperPanel
         float statusSize = Sz(k, 13), statusLine = k.LineHeight(GameTextStyle.UiSecondary, statusSize);
         var said = status.Length == 0 ? null : blueprintTexts.Fit(status, GameTextStyle.UiSecondary, statusSize, statusSize, c.AvailWidth, float.MaxValue, 12);
         float saidHeight = said is null ? 0 : said.Lines.Count * statusLine, grow = Client.ShaperTextScale.Grow(k);
-        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, BlueprintCardLayout.HeightFor(c.AvailHeight, c.AvailWidth, k.Scale, grow, saidHeight)),
+        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, BlueprintCardLayout.HeightFor(c.AvailHeight - k.U(BlueprintCardLayout.RegionEnd), c.AvailWidth, k.Scale, grow, saidHeight)),
             k.Scale, grow, saidHeight);
         if (blueprints.Tab == BlueprintTab.Gallery && galleryTools && actions?.Available == true && session.Grant.Share)
         {
@@ -1133,7 +1133,7 @@ public sealed partial class ShaperPanel
     {
         var items = blueprints.PageItems;
         var c = ui.Cursor;
-        var area = new ShaperRect(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight));
+        var area = new ShaperRect(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight - k.U(BlueprintCardLayout.RegionEnd)));
         if (items.Count == 0)
         {
             PanelLayout.Note(ui, blueprints.Tab is BlueprintTab.All or BlueprintTab.Mine && libraryReading ? ShaperLocale.Get("panel.blueprints.reading")
@@ -1183,7 +1183,7 @@ public sealed partial class ShaperPanel
             BlueprintBrowser.LocalStatusText(card),
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
         string line2 = string.Join(" · ", new[] { card.Size, card.TerrainText, BlueprintBrowser.PropsDisplay(card) }.Concat(card.Tags.Take(ShareGalleryClient.AllowedTags.Length).Select(BlueprintBrowser.TagText)).Where(x => x.Length > 0));
-        var words = new BlueprintDetailText(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight)), k.Scale, Client.ShaperTextScale.Of(k), list.Count,
+        var words = new BlueprintDetailText(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight - k.U(BlueprintCardLayout.RegionEnd))), k.Scale, Client.ShaperTextScale.Of(k), list.Count,
             card.Name, line1, line2, blueprintTexts.Fit);
         var layout = words.Layout;
         BlueprintTexts.Draw(k, words.Name, layout.Name.X, layout.Name.Y, GameTextStyle.UiSubsection, step: layout.NameStep);
