@@ -334,7 +334,8 @@ Pour it with Fill's material picker (**Water**), or turn one material into water
 
 Water rises from the bottom up and drains from the top down. It's the game's own water: some can flow past the area
 afterwards, and lakes and rivers can flow back after a drain. When a good part of it is back already, the answer says how
-much, so you can drain again. Replace changes only the cells of that material, not a cave beside them.
+much, so you can drain again. Undoing a drain brings back only part of the water (about half to two thirds of a pool), and
+the answer says how much; `//set water` fills it up again. Replace changes only the cells of that material, not a cave beside them.
 
 ### Copying, pasting and moving
 

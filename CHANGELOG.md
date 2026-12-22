@@ -83,7 +83,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Raise, Smooth and Level, and the ground brushes, add the material you see on top when you pick none, not the soil under the grass.
 - Thin slanted lines have no gaps, and hollow shapes with thick walls take a moment instead of a minute.
 - `//fill` looks through less ground. `//fill`, `//fill water` and `//drain` stop at the bottom of the world.
-- Drain goes over a pool or a small lake again when part of the water flowed back in the meantime, still as one undo step. When a good part of a wide lake is left at the end, it says how much, so you can drain again.
+- Drain goes over a pool or a small lake again when part of the water flowed back in the meantime, still as one undo step. When a good part of a wide lake is left at the end, it says how much, so you can drain again. Undoing a drain brings back only part of the water, more than before; the answer says how much.
 - Recolour gives the same answer for the same mix every time.
 - Smooth area and Level area work after you turned a brush's strength down to 0 %.
 - `//masonry` with `anchor=` builds the whole shape on the anchor. A path leaves everything alone that your mask leaves out.
