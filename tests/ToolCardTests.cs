@@ -18,9 +18,9 @@ public sealed class ToolCardTests
         public readonly ShaperPanel Panel;
         public long Now = 1000;
 
-        public Rig(SelectionWire? area = null, CellPos? corner = null)
+        public Rig(SelectionWire? area = null, CellPos? corner = null, Func<ShaperFace?>? look = null)
         {
-            Panel = new ShaperPanel(Session) { Clock = () => Now, Say = Said.Add, EscapeToast = _ => { }, UnixNow = () => 1_000_000 };
+            Panel = new ShaperPanel(Session) { Clock = () => Now, Say = Said.Add, EscapeToast = _ => { }, UnixNow = () => 1_000_000, WedgeLook = look ?? (() => null) };
             Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), default), new(12, "Sand", "Ground", new(78), default)]);
             Panel.SetGrid(.5, default);
             Panel.SetMaterial(9);
@@ -338,6 +338,61 @@ public sealed class ToolCardTests
         Assert.EndsWith("away · Esc##footer.esc", r.Button(1)); // word first, then the key
         Assert.True(r.Panel.Choose("fill", "fill.set"));     // greyed until its preview is ready, never "Back to the world"
         Assert.False(r.Panel.FooterToWorld());
+    }
+
+    [Fact]
+    public void The_way_back_to_the_world_stands_on_a_card_once()
+    {
+        using var r = new Rig();
+        void Once(string card, bool footer, params FooterPart[] parts)
+        {
+            Assert.Equal(footer, r.Panel.HeaderToWorld(false) is null);
+            Assert.Equal(footer, r.Button().Contains("World", StringComparison.OrdinalIgnoreCase)); // "World · G" where the row is short of room
+            Assert.True(parts.SequenceEqual(r.Parts), $"{card}: {string.Join(", ", r.Parts)}");
+        }
+        Assert.True(r.Panel.OpenJob("area"));
+        Once("area", true, FooterPart.First, FooterPart.Undo);
+        Assert.True(r.Panel.OpenJob("history"));
+        Once("history", true, FooterPart.First, FooterPart.Undo, FooterPart.Redo);
+        Assert.True(r.Panel.Choose("ground", "ground.add")); // Esc puts the tool away first
+        Once("a brush", true, FooterPart.First, FooterPart.Esc, FooterPart.Undo);
+        Assert.True(r.Panel.Choose("fill", "fill.set"));
+        Once("fill", false, FooterPart.First, FooterPart.Esc, FooterPart.Undo);
+        Assert.Contains("Back to the world", r.Panel.HeaderToWorld(false));
+        Assert.True(r.Panel.OpenJob("settings")); // it has no footer
+        Assert.NotNull(r.Panel.HeaderToWorld(false));
+    }
+
+    [Fact]
+    public void History_is_called_History_and_its_footer_undoes_and_redoes()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.OpenJob("history"));
+        Assert.Equal(("Kiln Shaper", "History"), r.Panel.CardTitle());
+        var (_, line) = ShaperPanel.SideToolOf(r.Panel.CurrentJob, r.Panel.CurrentVariant, null);
+        Assert.Equal(ShaperLocale.Get("side_panel.pick_ground"), line);
+        foreach (var (part, op) in new[] { (FooterPart.Undo, "undo"), (FooterPart.Redo, "redo") })
+        {
+            r.Panel.FooterClicked(part);
+            Assert.Equal(op, r.Session.Sent[^1].Op);
+            r.Session.AnswerAs(r.Session.Sent[^1].Id, op, 0, "Done."); r.Panel.Tick();
+        }
+        Assert.True(r.Panel.Choose("fill", "fill.walls"));
+        Assert.Equal("Walls", r.Panel.CardTitle().Title);
+    }
+
+    [Fact]
+    public void Undo_back_to_here_makes_what_it_showed_and_nothing_newer()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.OpenJob("history"));
+        Assert.True(r.Panel.Stage(new("undo", false, Parameters: new Dictionary<string, string> { ["to"] = "7" })));
+        r.Session.Answer(r.Panel.State.PreviewId, data: new ShaperArgs().Set("steps", 3).Set("cells", 40).Set("to", 7)); r.Panel.Tick();
+        // the way back is what the first button does now, so nothing beside it undoes something else
+        Assert.Equal([FooterPart.First, FooterPart.Esc], r.Parts);
+        r.Panel.FooterClicked(FooterPart.First);
+        var sent = r.Session.Sent[^1];
+        Assert.Equal(("undo", "7", 3), (sent.Op, sent.Args.Get("to"), sent.Args.GetInt(Operations.HistoryStepOperation.ShownSteps)));
     }
 
     [Fact]

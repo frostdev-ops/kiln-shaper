@@ -45,7 +45,7 @@ public sealed partial class ShaperPanel
     private int resizeBy = 1;
 
     /// <inheritdoc/>
-    public bool CoversArea => State.Open && (Palette.Open || job?.Id != "area"); // read by the frame, without the lock
+    public bool CoversArea => State.Open && (Palette.Open || job?.Id != "area" && sideShown is null); // read by the frame, without the lock
 
     /// <summary>Both corners are set and nothing is being drawn: the steps have nothing left to say.</summary>
     internal static bool AreaMarked(AreaView area, ShaperSelectionState s) => s.Selection is not null && !area.Drawing;

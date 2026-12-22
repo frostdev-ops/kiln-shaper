@@ -33,12 +33,9 @@ public interface IShaperPanel : IDisposable
     /// <summary>Whether a preview is staged (Esc drops it before it puts the armed tool away).</summary>
     bool HasPreview => false;
 
-    /// <summary>The marked area's outline goes while the panel is in front of it: not while the Area card is open, which is about it.</summary>
+    /// <summary>The marked area's outline goes while the panel is in front of it: not while the Area card is open, or a tool that goes to
+    /// one side of the area: they are about it.</summary>
     bool CoversArea => IsOpen;
-
-    /// <summary>The side of the world Move, Repeat or the area is set to go, for the arrow at the marked area; null: none picked, or no such
-    /// tool chosen.</summary>
-    Selections.ShaperFace? PickedSide => null;
 
     /// <summary>The change being made that can still be stopped, as <see cref="HandTool.Id"/>; null when there is none.</summary>
     string? Stoppable => null;

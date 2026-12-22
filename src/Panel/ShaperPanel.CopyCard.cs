@@ -162,13 +162,6 @@ public sealed partial class ShaperPanel
     private ShaperFace? pickedSide;
     private bool everySide;
 
-    /// <summary>The side of the world Move, Repeat or the area goes to, once the player picked one or a preview fixed it: the arrow in
-    /// the world shows it while such a tool is chosen.</summary>
-    public ShaperFace? PickedSide
-    {
-        get { lock (gate) return !everySide && VariantOf(job) is { } v && (TakesSide(v) || job!.Id == "area" && State.Open) ? pickedSide : null; }
-    }
-
     internal static bool TakesSide(JobVariant v) => v.Op is "stack" or "move";
 
     /// <summary>The picker's button as clicking it does ("left", "up", "all").</summary>

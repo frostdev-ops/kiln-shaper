@@ -62,6 +62,23 @@ public sealed partial class PlanViewTests
         Assert.Equal(9, sink.Lines.Count);
     }
 
+    [Theory]
+    [InlineData(ShaperFace.Up, 0, 1.25, 0)]      // from the middle of the area, a metre past it
+    [InlineData(ShaperFace.West, -4, .5, 0)]     // on its top, half its width past it
+    [InlineData(ShaperFace.South, 0, .5, -6)]
+    public void The_arrow_of_the_picked_side_starts_on_the_area_and_has_the_tool_s_name_at_its_tip(ShaperFace side, double x, double y, double z)
+    {
+        var sink = new RecordingDrawSink();
+        var world = CanvasOf(sink, Overhead(new(-14, 30, 20), new(0, 0, 0)));
+        var tip = SideArrow.Draw(world, new(-2, 0, -3), new(2, .5, 3), side, "Move");
+        Assert.Equal((x, y, z), (Math.Round(tip.X, 3), Math.Round(tip.Y, 3), Math.Round(tip.Z, 3)));
+        Assert.True(world.ToScreen(tip, out var at));
+        Assert.Equal(5, sink.Lines.Count);
+        Assert.All(sink.Lines, l => Assert.True(Vector2.Distance(l.B, at) < .01f || Vector2.Distance(l.A, at) < .01f));
+        Assert.DoesNotContain(sink.Lines, l => l.Color == TargetLook.Gold); // the wheel's side is gold
+        Assert.Equal("Move", Assert.Single(sink.Texts).Text);
+    }
+
     [Fact]
     public void The_canvas_projects_exactly_as_Kilns_drawn_camera()
     {

@@ -110,6 +110,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             NameMaterials(Clock());
             if (armedTool is PanelTool lifting) lifting.Tick();
             TickRenewal();
+            TickSideArrow();
             TickBlueprints();
             if (!started) return;
             if (!Kiln.Client.InGame || !session.Connected)
@@ -155,6 +156,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (disposed) return;
             if (frame.PlayHudShown && Marker is { } marker) marker.Draw(KilnShaper.Preview.WorldCanvas.Of(frame), propBounds.Read(marker.Template));
             DrawSiteOverlay(frame);
+            DrawSideArrow(frame);
             long now = Clock();
             bool ring = State.Open && Palette.Open;
             motion.Update(now, ring, Palette.Hover, modeOn && (!State.Open || Palette.Open), Palette.BandGroup(Palette.Hover.Sector));
