@@ -143,8 +143,9 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
     /// each), and a round area's are listed first (24). Where a drain's water starts is noted too, but only as its search gets there, so
     /// that isn't asked for: it runs out before anything is changed.</summary>
     private OperationOutcome? TooManyColumns(OperationContext ctx, long columns, bool listed) =>
-        BlueprintMemory.HasRoom(columns * (20 + (listed ? 24 : 0))) ? null
-            : OperationOutcome.Refused(RefusalCode.TooLarge, KernelOperation.TooBigInOnePiece(OperationText.Name(this, ctx.Language), ctx.Language));
+        columns * (20 + (listed ? 24 : 0)) is var bytes && BlueprintMemory.HasRoom(bytes) ? null
+            : OperationOutcome.Refused(RefusalCode.TooLarge, KernelOperation.TooBigInOnePiece(OperationText.Name(this, ctx.Language), ctx.Language))
+                with { ForMemory = BlueprintMemory.CouldFit(bytes) };
 
     /// <inheritdoc/>
     public sealed override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)

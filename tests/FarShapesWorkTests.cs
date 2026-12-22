@@ -202,6 +202,45 @@ public sealed class FarShapesWorkTests
     }
 
     [Fact]
+    public async Task An_edit_that_runs_out_of_memory_says_so_when_its_history_can_t_be_read_either()
+    {
+        services.Tasks = new PoolTasks { Gate = (what, _) => what == "shaper.plan" ? Task.FromException(new OutOfMemoryException()) : Task.CompletedTask };
+        world.HistoryUnreadable = new OutOfMemoryException();
+        Mark(SelectionShape.Ellipsoid, 9, 9, 9);
+        world.Cells[new CellPos(4, 4, 4)] = Voxel.Of(5, 255);
+        var r = await Run("set", RequestFlags.Preview, "9");
+        Assert.Equal((RefusalCode.TooLarge, "Fill needs more memory than is free now. Mark a smaller area, or do it in parts."), (r.Code, r.Text));
+    }
+
+    [Theory]
+    [InlineData("smooth", "strength=1", 257, true)]
+    [InlineData("copy", "", 257, true)]
+    [InlineData("move", "3 up", 257, true)]
+    [InlineData("drain", "", 2400, true)]
+    [InlineData("smooth", "strength=1", 1300, false)] // more cells than one array holds
+    public async Task An_area_with_no_room_names_big_undo_steps_only_when_it_could_fit_without_them(string op, string words, int side, bool named)
+    {
+        Mark(SelectionShape.Cuboid, 3, 3, 3);
+        await Run("set", RequestFlags.Preview, "9"); // the player has a history from here on
+        world.HistoryList.Add(new HistoryEntry(77, "Drain", 1_000_000, DateTimeOffset.UnixEpoch));
+        Memory(64);
+        Mark(SelectionShape.Cuboid, side, op == "drain" ? 3 : side, side);
+        var r = await Run(op, RequestFlags.None, words.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Equal(named, r.Text.EndsWith(". Your undo steps take up memory too. Leave and join again to free it; you can't undo those changes after that.", StringComparison.Ordinal));
+        world.AssertUntouched();
+    }
+
+    [Fact]
+    public void What_no_memory_could_hold_never_fits()
+    {
+        Assert.True(BlueprintMemory.CouldFit(1));
+        Assert.False(BlueprintMemory.CouldFit(1L << 50));
+        Assert.True(BlueprintMemory.CouldOpen(1));
+        Assert.False(BlueprintMemory.CouldOpen(1L << 40));
+    }
+
+    [Fact]
     public async Task A_water_preview_that_can_t_count_the_cells_still_says_what_it_would_fill()
     {
         Memory(64);

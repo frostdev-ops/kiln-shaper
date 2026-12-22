@@ -110,6 +110,10 @@ public sealed record OperationOutcome(bool Ok, RefusalCode Code, string Text, lo
     /// <summary>It did not run.</summary>
     public static OperationOutcome Refused(RefusalCode code, string text) => new(false, code, text);
 
+    /// <summary>far-shapes: refused because too little memory is free, and more could be: the pipeline then names the player's own undo
+    /// steps when they take up much of it.</summary>
+    internal bool ForMemory { get; init; }
+
     /// <summary>The outcome of a job: <paramref name="done"/> when it wrote everything, else why it stopped, in
     /// <paramref name="language"/> (the asking player's, <see cref="OperationContext.Language"/>).</summary>
     public static OperationOutcome FromJob(JobOutcome job, string done, string? language)

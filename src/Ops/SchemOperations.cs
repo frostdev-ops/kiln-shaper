@@ -191,7 +191,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             // A size one array can't hold stops here, before decoding any cells (Kiln 32.23 has no cell cap of its own).
             if (header.CellCount > Array.MaxLength) throw new TextArgumentException(TextRef.Of("ops.schem.too_big", Array.MaxLength));
             CheckLimit(header.CellCount, maxCells);
-            if (BlueprintMemory.WhyNot(header.CellCount) is { } why) throw new ClipboardLimitException(why);
+            if (BlueprintMemory.WhyNot(header.CellCount) is { } why) throw new ClipboardLimitException(why) { ForMemory = BlueprintMemory.CouldOpen(header.CellCount) };
             ClipboardArgs.CheckBox(new(0, 0, 0, header.Size.X, header.Size.Y, header.Size.Z));
             if (Math.Abs(header.CellSize - worldCellSize) > 1e-9) throw new TextArgumentException(TextRef.Of("ops.schem.other_block_size"));
             stream.Position = 0;

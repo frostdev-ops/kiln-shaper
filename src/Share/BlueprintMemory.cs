@@ -32,6 +32,13 @@ internal static class BlueprintMemory
     /// anything is loaded or read, for what it takes at the very least: what is turned down couldn't have been done.</summary>
     public static bool HasRoom(long bytes) => Fits(bytes);
 
+    /// <summary>Whether <paramref name="bytes"/> could fit at all, with everything else out of memory: only then does it help to free
+    /// some.</summary>
+    public static bool CouldFit(long bytes) => bytes <= GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+
+    /// <summary><see cref="CouldFit"/> for a blueprint of this many cells.</summary>
+    public static bool CouldOpen(long cells) => cells <= Array.MaxLength && CouldFit(cells * BytesPerCell);
+
     /// <summary>The same for work that takes more bit by bit and can stop at any point: nothing is tried regardless.</summary>
     public static bool HasRoomForMore(long bytes) => Measured(bytes);
 

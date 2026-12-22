@@ -64,6 +64,9 @@ internal class TextArgumentException(TextRef text) : ArgumentException(ShaperLoc
 internal sealed class ClipboardLimitException(TextRef text) : TextArgumentException(text)
 {
     public ClipboardLimitException() : this(TextRef.Of("ops.clipboard.too_big")) { }
+
+    /// <summary><see cref="Operations.OperationOutcome.ForMemory"/>.</summary>
+    public bool ForMemory { get; init; }
 }
 
 internal static class ClipboardArgs
@@ -195,12 +198,13 @@ internal static class ClipboardArgs
     /// <summary>far-shapes: whether the area <paramref name="action"/> has to read fits in memory (a turn or mirror reads none). A
     /// copy is made from the cells read, so both are there at once.</summary>
     public static bool Fits(CellBox b, string action) => b.IsEmpty || action is "rotate" or "flip" ||
-        b.Count <= Array.MaxLength && BlueprintMemory.HasRoom(b.Count * (action is "copy" or "cut" or "save" ? CellIo.CopyBytes : CellIo.ReadBytes));
+        b.Count <= Array.MaxLength && BlueprintMemory.HasRoom(Bytes(b, action));
+    private static long Bytes(CellBox b, string action) => b.Count * (action is "copy" or "cut" or "save" ? CellIo.CopyBytes : CellIo.ReadBytes);
     /// <summary><see cref="CheckBox(CellBox)"/>, and that the area fits in memory (<see cref="Fits"/>).</summary>
     public static void CheckBox(CellBox b, string action)
     {
         CheckBox(b);
-        if (!Fits(b, action)) throw new ClipboardLimitException();
+        if (!Fits(b, action)) throw new ClipboardLimitException { ForMemory = BlueprintMemory.CouldFit(Bytes(b, action)) };
     }
 }
 

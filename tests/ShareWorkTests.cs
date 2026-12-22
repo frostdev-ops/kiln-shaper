@@ -109,7 +109,13 @@ public sealed class ShareWorkTests : IDisposable
                 Assert.Equal(RefusalCode.TooLarge, refused.Code);
                 Assert.Contains("enough free memory", refused.Text);
                 Assert.Contains("27,000,000", refused.Text);
+                Assert.DoesNotContain("undo", refused.Text);
             }
+            // The player's own undo steps take up much of it: they hear that too.
+            f.World.HistoryList.Add(new HistoryEntry(77, "Drain", 1_000_000, DateTimeOffset.UnixEpoch));
+            await f.Run("undo");
+            Assert.EndsWith(" MB. Your undo steps take up memory too. Leave and join again to free it; you can't undo those changes after that.",
+                (await f.Run("schem", "load", "big")).Text);
             Assert.Contains("enough free memory", Assert.Throws<InvalidDataException>(() => new ShareTransfer(file.Length, ShareFiles.Prefix(file).Length, new string('0', 64), 0).AddHeader(0, ShareFiles.Prefix(file))).Message);
             // A small one never depends on what the machine reports.
             BlueprintMemory.Allowed.Value = 0;

@@ -267,7 +267,9 @@ public sealed class FakeWorld : IShaperWorld
         return CellHistory is { } h ? h.Reverse(owner, forward: true) : NextUndo;
     }
     public List<HistoryEntry> HistoryList { get; } = [];
-    public IReadOnlyList<HistoryEntry> History(string owner) => CellHistory?.History(owner) ?? (HistoryList.Count > 0 ? HistoryList : [new(1, "Fill", 10, DateTimeOffset.UnixEpoch)]);
+    /// <summary>What reading the history throws.</summary>
+    public Exception? HistoryUnreadable { get; set; }
+    public IReadOnlyList<HistoryEntry> History(string owner) => HistoryUnreadable is { } fault ? throw fault : CellHistory?.History(owner) ?? (HistoryList.Count > 0 ? HistoryList : [new(1, "Fill", 10, DateTimeOffset.UnixEpoch)]);
     public List<HistoryEntry> RedoList { get; } = [];
     public IReadOnlyList<HistoryEntry> RedoHistory(string owner) => CellHistory?.History(owner, forward: true) ?? RedoList;
     public void ConfigureHistory(string owner, int entries, long cells)

@@ -645,7 +645,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     /// <summary>The refusal for what stopped a clipboard action, in <paramref name="language"/> (the player's).</summary>
     protected static OperationOutcome Refusal(Exception e, string? language) => e switch
     {
-        ClipboardLimitException => OperationOutcome.Refused(RefusalCode.TooLarge, TextArgumentException.Words(e, language)),
+        ClipboardLimitException limit => OperationOutcome.Refused(RefusalCode.TooLarge, TextArgumentException.Words(e, language)) with { ForMemory = limit.ForMemory },
         ArgumentException => OperationOutcome.Refused(RefusalCode.BadArguments, TextArgumentException.Words(e, language)),
         OverflowException => OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.clipboard.too_far")),
         InvalidDataException => OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.clipboard.unreadable_blueprint")),

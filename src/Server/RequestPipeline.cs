@@ -296,6 +296,8 @@ public sealed class RequestPipeline
                 cts.Dispose();
             }
             if (state.OwesSelection) replies.Selection(player, state.Snapshot());
+            if (outcome.ForMemory && FullHistory(ctx))
+                outcome = outcome with { Text = outcome.Text + " " + ShaperLocale.In(language, "errors.no_memory_history") };
             if (ctx.Names.Count > 0) outcome = outcome with { Names = ctx.Names };
             if (!prepared && !outcome.Ok && BucketFor(state, traits, preview) == state.Ops && state.Refusals.TryTake(clockMs())) state.Ops.GiveBack();
             return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
@@ -542,13 +544,20 @@ public sealed class RequestPipeline
     private OperationOutcome NoMemory(IShaperOperation op, OperationContext ctx)
     {
         Services.Log($"Shaper {op.Id} from {ctx.Caller.Name} ran out of memory.");
-        string why = ShaperLocale.In(ctx.Language, "errors.no_memory", op.NameFor(ctx.Request, ctx.Language));
-        return OperationOutcome.Refused(RefusalCode.TooLarge, FullHistory(ctx) ? why + " " + ShaperLocale.In(ctx.Language, "errors.no_memory_history") : why);
+        return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "errors.no_memory", op.NameFor(ctx.Request, ctx.Language)))
+            with { ForMemory = true };
     }
 
     // Three drains of a 200 m lake keep about 170 MB (lab, 12-22), a third of what Kiln gives all mods, until the player leaves.
-    private static bool FullHistory(OperationContext ctx) => ctx.State.HistoryConfigured && ctx.World.Available &&
-        ctx.World.History(ctx.State.HistoryOwner).Concat(ctx.World.RedoHistory(ctx.State.HistoryOwner)).Sum(e => e.Cells) >= FullHistoryCells;
+    private static bool FullHistory(OperationContext ctx)
+    {
+        try
+        {
+            return ctx.State.HistoryConfigured && ctx.World.Available &&
+                ctx.World.History(ctx.State.HistoryOwner).Concat(ctx.World.RedoHistory(ctx.State.HistoryOwner)).Sum(e => e.Cells) >= FullHistoryCells;
+        }
+        catch (Exception) { return false; } // out of memory again, or the world stopped: the refusal itself still gets out
+    }
 
     /// <summary>From how many cells on a player's own undo steps are named when the memory runs out: 5 to 50 MB of it.</summary>
     internal const long FullHistoryCells = 1_000_000;

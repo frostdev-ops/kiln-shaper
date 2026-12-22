@@ -623,7 +623,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this); one array holds up to
         // Array.MaxLength, and the area has to fit in memory.
         if (SafeCells.Count(readBox) is var cells && (cells > Array.MaxLength || !BlueprintMemory.HasRoom(cells * CellIo.ReadBytes)))
-            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx), ctx.Language)));
+            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx), ctx.Language))
+                with { ForMemory = cells <= Array.MaxLength && BlueprintMemory.CouldFit(cells * CellIo.ReadBytes) });
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
