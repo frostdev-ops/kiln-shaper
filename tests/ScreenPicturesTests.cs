@@ -336,8 +336,8 @@ internal sealed unsafe class ScreenStage : IDisposable
         On(() =>
         {
             var j = ShaperJobs.ById(job)!;
-            var choose = typeof(ShaperPanel).GetMethods(ScreenLibrary.Any).First(m => m.Name == "Choose" && m.GetParameters().Length == 4);
-            log.AppendLine($"  tile {variant}: {choose.Invoke(Panel, [j, j.Variants.First(v => v.Id == variant), false, true])}");
+            Panel.PickTile(j.Variants.First(v => v.Id == variant));
+            log.AppendLine($"  tile {variant}: {Panel.CurrentVariant?.Id == variant}");
         });
     }
 
