@@ -265,6 +265,20 @@ public sealed class AnswerNamesTests : IDisposable
         Assert.DoesNotContain("desert_sand", preview.Text);
     }
 
+    [Theory]
+    [InlineData("brush", "kind=add", "size=2", "material=128", "at=4,4,4")]
+    [InlineData("line", "128", "thickness=3")]
+    public async Task An_edit_that_works_on_an_area_of_its_own_names_its_materials_too(string op, params string[] words)
+    {
+        var rig = new Rig();
+        await rig.Select();
+        for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) rig.World.Cells[new(x, 0, z)] = Voxel.Of(Sand, 255);
+        var refused = await rig.Ask(op, 0, words);
+        Assert.Equal((RefusalCode.InsufficientMaterials, true), (refused.Said.Code, refused.Said.Text.Contains("Stone Block")));
+        Assert.Contains("돌 블록", refused.Text);
+        Assert.DoesNotContain("Stone", refused.Text);
+    }
+
     [Fact]
     public async Task The_brush_s_settings_name_its_materials()
     {
