@@ -1960,6 +1960,11 @@
       "areas_other": "Kiln Shaper's kept edits hold {0} areas outside bases; each shows as one extra Flame Altar in the world list.",
       // {0} how many of the areas are the player's own
       "yours": "{0} of them are yours.",
+      // one listed area, for a typed /sh kept: {0} its number, {1} its parts (16 m blocks); joined by commas
+      "row_one": "{0}: {1:N0} part",
+      "row_other": "{0}: {1:N0} parts",
+      // {0} how many more areas there are, {1} the offset to type
+      "more": "And {0:N0} more: /sh kept offset={1}",
       "release_hint": "Release an area you no longer need (/sh release <number>)."
     },
     "line": {
@@ -2118,6 +2123,8 @@
       "selection_admins_only": "Only admins can release a selection. Pick one of your areas by number.",
       // {0} the number the player gave
       "no_such_area": "There is no area {0}. /sh kept lists them.",
+      // the area grew, shrank or went since the player saw it (in the list or a preview)
+      "changed": "That area changed since you looked at it. Look at the list again and pick it there.",
       "not_yours": "Someone else's edits keep that area. Ask an admin to release it.",
       "confirm": "Release this saved area? The ground there goes back to how the game made it at the next restart.",
       // a label on the area in the world
