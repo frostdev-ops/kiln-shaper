@@ -413,8 +413,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
 
     private OperationOutcome AtMost(OperationContext ctx, long cells, int parts, AreaObjectPick pick)
     {
-        var data = new ShaperArgs().Set("cells", cells).Set("parts", parts).Set("faces", 0);
-        if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
+        // Without "cells" and "props": the panel would say them as what changes.
+        var data = new ShaperArgs().Set("parts", parts).Set("faces", 0);
         if (pick.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, pick.KeptItems);
         return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would_in_parts", NameIn(ctx),
             What(ctx.Language, cells, ShaperLocale.In(ctx.Language, "ops.kernel.counts.up_to", cells), pick.Taken.Length), parts) + pick.Note, data: data);

@@ -152,7 +152,7 @@ public sealed class FarShapesWorkTests
         long cells = pipe.StateOf(Root).Selection!.CellCount;
         var (_, parts) = KernelStream.Tiles(new CellBox(0, 0, 0, size, size, size), 0, ShaperServerSettings.DefaultEditPartCells);
         Assert.Equal($"{name} would change up to {Number(cells)} cells. That's too big to show cell by cell; it goes in {Number(parts)} parts.", r.Text);
-        Assert.Equal((cells, parts), (r.Data!.GetLong("cells"), r.Data.GetInt("parts")));
+        Assert.Equal((false, parts), (r.Data!.Has("cells"), r.Data.GetInt("parts"))); // the panel would take it for the exact number
         Assert.All(world.Reads, b => Assert.True(b.X >= 200 && b.X + b.SizeX <= 500 && b.Z >= 200 && b.Z + b.SizeZ <= 500, $"{b}"));
         Assert.InRange(world.Reads.Sum(b => b.Count), 1, ShaperServerSettings.DefaultEditPartCells);
         world.AssertUntouched();
