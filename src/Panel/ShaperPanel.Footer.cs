@@ -198,7 +198,7 @@ public sealed partial class ShaperPanel
     private readonly record struct ReadyFacts(long Cells, long Objects, string Said);
     private ReadyFacts readyFacts;
 
-    private void NoteReady(ShaperResult r) => readyFacts = new(r.Data.GetLong("cells"), r.Data.GetLong("props"), r.Text);
+    private void NoteReady(ShaperResult r) => readyFacts = new(r.Data.GetLong("cells"), r.Data.GetLong("props"), ChestWords(r.Text, r.Data));
 
     /// <summary>"784 cells. Nothing is made yet." and, after it, what stays or stands outside a base.</summary>
     private string ReadyLine()

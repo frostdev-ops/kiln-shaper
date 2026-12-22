@@ -241,6 +241,7 @@ public sealed partial class ShaperPanel
     /// <summary>The More options fold: masks, a one-off temporary change, protected objects (admins).</summary>
     private void DrawMoreOptions(UiDraw ui, UiKit k, JobVariant v)
     {
+        DrawChestSwitch(ui, k);
         if (!HasMoreOptions(v)) return;
         if (SmallLine(ui, k, "more", moreOpen ? ShaperLocale.Get("panel.options.fewer") : ShaperLocale.Get("panel.options.more"), moreOpen)) ToggleMoreOptions();
         if (!moreOpen) return;

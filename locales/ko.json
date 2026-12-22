@@ -378,7 +378,9 @@
       "temporary_note": "변경 내용은 임시이며 다음 재시작 때 사라집니다(설정).",
       "temporary_once": "임시: 이 변경은 다음 재시작 때 사라집니다",
       "include_protected": "보호된 오브젝트와 구역도 포함",
-      "include_protected_once": "변경할 때마다 꺼집니다."
+      "include_protected_once": "변경할 때마다 꺼집니다.",
+      "also_chests": "아이템이 있을 수 있는 상자도 포함 ({0})",
+      "also_chests_note": "이번 변경에만 적용됩니다. 영역 안의 보호된 오브젝트와 구역도 함께 바뀝니다."
     },
     "footer": {
       "cancel": "취소",
@@ -388,6 +390,10 @@
       "make": "{0} · {1}",
       "ready_both": "{0}, {1}",
       "ready": "{0}. 아직 적용하지 않았습니다.",
+      "chests_stay_one": "아이템이 있을 수 있는 상자 {0:N0}개는 그대로 둡니다.",
+      "chests_stay_other": "아이템이 있을 수 있는 상자 {0:N0}개는 그대로 둡니다.",
+      "chests_empty_one": "아이템이 있을 수 있는 상자 {0:N0}개는 그대로 둡니다. 함께 처리하려면 먼저 비우세요.",
+      "chests_empty_other": "아이템이 있을 수 있는 상자 {0:N0}개는 그대로 둡니다. 함께 처리하려면 먼저 비우세요.",
       "undo": "실행 취소",
       "esc": {
         "close_picker": "선택기 닫기 · {0}",

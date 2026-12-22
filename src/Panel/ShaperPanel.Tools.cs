@@ -298,6 +298,14 @@ public sealed partial class ShaperPanel : IPreviewHost
             draft = draft with { Parameters = parameters };
             Changed();
         }
+        /// <summary>The change was sent: what the card switched on for it alone (chests that may hold items, protected objects, a
+        /// temporary change) goes with no other. Panel lock held.</summary>
+        internal void EndOneTime(bool chests, bool temporary)
+        {
+            var parameters = draft.Parameters;
+            if (chests && parameters is not null) parameters = parameters.Where(p => p.Key != ConfirmKey).ToDictionary();
+            draft = draft with { Parameters = parameters, IncludeProtected = false, Temporary = temporary };
+        }
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         /// <summary>Left click: on its preview it makes it (once the preview is there: a double click never makes what nobody saw),
         /// anywhere else it sets it down there.</summary>

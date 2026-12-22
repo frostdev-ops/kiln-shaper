@@ -252,7 +252,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (EnterWaits() || EnterAfterRenewal() || State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
             if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
-            Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
+            Job.Start(applyId); EndOneTime(); Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
     }
@@ -362,10 +362,10 @@ public sealed partial class ShaperPanel : IShaperPanel
             return;
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
-        if (r.Id == State.PreviewId) { Drop(); TurnedDown(ShaperToasts.Words(r)); }
+        if (r.Id == State.PreviewId) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); TurnedDown(why); }
         if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(ShaperToasts.Words(r)); }
     });
-    private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); Drop(); Changed(); });
+    private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); ForgetChests(); Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
     {
         bool rightsChanged = (lastGrant with { Text = g.Text }) != g;
@@ -377,7 +377,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (!g.CanUse || armedTab != ShaperTabs.None && (g.Tabs & armedTab) == 0) Disarm();
         if (!g.CanUse) { Close(); return; }
         // Only admins have the switch, and the server turns down every change that carries it from anyone else.
-        if (!g.Admin && includeProtected) { includeProtected = false; OptionsChanged(); }
+        if (!g.Admin && (includeProtected || alsoChests)) { includeProtected = false; ForgetChests(); OptionsChanged(); }
         if (started) RequestCatalog();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
         RefreshWaterStatus();
@@ -389,7 +389,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = 0;
-        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false;
+        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false; ForgetChests();
         message = ShaperLocale.Get("panel.messages.start"); messageFor = null; // nothing this server said is told on the next
         curveSliders.Forget();
         copySize = null; CopiedAt = null; copyUnknown = false; firstCorner = null; cornerArea = null; heightEdit = null; resizedAt = null;

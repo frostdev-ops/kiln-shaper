@@ -440,7 +440,10 @@
       "temporary_once": "Temporary: this change goes at the next restart",
       "include_protected": "Include protected objects and zones",
       // under that switch: it is for one change only
-      "include_protected_once": "Turns off after each change."
+      "include_protected_once": "Turns off after each change.",
+      // admins, where a preview leaves chests alone: a switch for this one change. {0} how many; some of them can't be looked into, so not all are sure to hold items
+      "also_chests": "Also take chests that may hold items ({0})",
+      "also_chests_note": "For this one change. Protected objects and zones in the area go along too."
     },
     "footer": {
       "cancel": "Cancel",
@@ -451,6 +454,12 @@
       "make": "{0} · {1}",
       "ready_both": "{0} and {1}",
       "ready": "{0}. Nothing is made yet.",
+      // after "784 cells. Nothing is made yet.": chests the change leaves alone; {0} how many
+      "chests_stay_one": "{0:N0} chest that may hold items stays.",
+      "chests_stay_other": "{0:N0} chests that may hold items stay.",
+      // the same for players without the admins' switch: what they can do
+      "chests_empty_one": "{0:N0} chest that may hold items stays. Empty it first to take it along.",
+      "chests_empty_other": "{0:N0} chests that may hold items stay. Empty them first to take them along.",
       "world_short": "World · {0}",
       "world": "Back to the world · {0}",
       "undo": "Undo",

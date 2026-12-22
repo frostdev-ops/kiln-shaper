@@ -490,7 +490,7 @@ public sealed partial class ShaperPanel
     /// slider and its ghost say.</summary>
     private int RadiusFor(JobVariant v) => IsShape(v) ? Math.Max(1, radius) : radius;
 
-    private PanelDraft MakeDraft(JobVariant v)
+    private PanelDraft DraftOf(JobVariant v)
     {
         static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
         if (v.Op == "clearcube")
