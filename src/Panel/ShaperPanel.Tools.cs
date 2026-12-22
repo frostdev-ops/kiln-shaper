@@ -179,8 +179,8 @@ public sealed partial class ShaperPanel : IPreviewHost
             if (draft.Operation != "arch") return draft;
             var p = draft.Parameters is null ? new Dictionary<string, string>() : new Dictionary<string, string>(draft.Parameters);
             p.TryAdd(ShaperToolIds.Facing, WedgeOptions.Me);
-            p.TryAdd(KilnShaper.Preview.AimShape.DepthKey, p.GetValueOrDefault(ShaperToolIds.Thickness) ?? "1");
-            p.TryAdd(KilnShaper.Preview.AimShape.OpenKey, "1");
+            p.TryAdd(ShaperToolIds.Depth, p.GetValueOrDefault(ShaperToolIds.Thickness) ?? "1");
+            p.TryAdd(ShaperToolIds.Open, "1");
             return draft with { Parameters = p };
         }
         /// <summary>The box it takes for a click, the same for the ghost and for what is sent. <paramref name="look"/>: the side toward
@@ -424,8 +424,8 @@ public sealed partial class ShaperPanel : IPreviewHost
             parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(corner);
             if (IsLine && start is { } first)
             {
-                parameters[KilnShaper.Preview.AimShape.StartKey] = ShaperArgs.FormatCell(first);
-                parameters[KilnShaper.Preview.AimShape.EndKey] = ShaperArgs.FormatCell(cell);
+                parameters[ShaperToolIds.Start] = ShaperArgs.FormatCell(first);
+                parameters[ShaperToolIds.End] = ShaperArgs.FormatCell(cell);
             }
             if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
             spot = at; aimed = click; front = side; previewId = panel.State.PreviewId;

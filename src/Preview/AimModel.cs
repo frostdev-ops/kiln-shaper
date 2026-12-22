@@ -187,7 +187,7 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
             if (operation == "arch")
             {
                 WedgeOptions.TryFacing(parameters?.GetValueOrDefault(ShaperToolIds.Facing), out var front);
-                int depth = int.TryParse(parameters?.GetValueOrDefault(DepthKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out int d)
+                int depth = int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Depth), NumberStyles.Integer, CultureInfo.InvariantCulture, out int d)
                     ? Math.Clamp(d, 1, KernelArgs.NoMax) : thickness;
                 return new(AimShapeKind.Held, radius, height, Lift: lift)
                 { Figure = AimFigure.Arch, Front = front ?? look ?? WedgeOperation.FallbackFacing, Depth = depth, Band = thickness };
@@ -213,10 +213,6 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
         }
         return new(AimShapeKind.Point, Lift: lift);
     }
-
-    /// <summary>The request keys of an arch and a line (<c>ShaperToolIds</c> has them too): how deep an arch is, whether it empties the
-    /// space under it, and a line's two ends.</summary>
-    internal const string DepthKey = "depth", OpenKey = "open", StartKey = "start", EndKey = "end";
 
     /// <summary>The cell it starts at for a click at <paramref name="aim"/>. The aimed cell is the empty one in front of a wall; an arch
     /// starts in the wall itself, or a thin one would stand before it and open nothing.</summary>
