@@ -112,7 +112,11 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             // The group's object limit, checked again for a frozen preview (the server's setting may have changed).
             if (AreaObjects.OverLimit(ctx, ObjectChanges(prepared)) is { } tooMany) { refusal = tooMany; return OperationFootprint.None; }
             work.Remove(ctx); work.Add(ctx, prepared);
-            return prepared.Action is "rotate" or "flip" ? OperationFootprint.None : new(prepared.Footprint, prepared.ReadBox.Count);
+            if (prepared.Action is "rotate" or "flip") return OperationFootprint.None;
+            var footprint = new OperationFootprint(prepared.Footprint, prepared.ReadBox.Count);
+            // An edit and a preview are checked by the request itself.
+            if (prepared.Action is "copy" or "save" && !ctx.PreviewOnly && CopyRule.WhyNot(ctx, footprint) is { } inBase) { refusal = inBase; return OperationFootprint.None; }
+            return footprint;
         }
         catch (Exception e) when (e is ArgumentException or OverflowException or InvalidDataException or KilnUnavailableException or InvalidOperationException)
         {

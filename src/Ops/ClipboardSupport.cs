@@ -270,6 +270,29 @@ internal static class StoppedWrite
     }
 }
 
+/// <summary>Copying a build and saving it as a Blueprint keep to the bases an edit there keeps to (a base's owner decides who
+/// takes it along), so both answer as their own preview does. Admins copy anywhere.</summary>
+internal static class CopyRule
+{
+    /// <summary>The refusal for copying <paramref name="footprint"/>, or null when the player may.</summary>
+    public static OperationOutcome? WhyNot(OperationContext ctx, OperationFootprint footprint)
+    {
+        if (ctx.Grant.Admin || ctx.Services is not { } services || footprint.Box is not { IsEmpty: false } box) return null;
+        var touched = services.Guard.BasesTouching(ctx.Caller.Player, box, ctx.Language);
+        var reach = FootprintReach.For(footprint);
+        foreach (var t in touched)
+        {
+            if (reach is not null && !reach.Reaches(t.Area)) continue;
+            if (!ctx.Grant.Bases) return OperationOutcome.Refused(RefusalCode.Base, ShaperLocale.In(ctx.Language, "errors.bases.reaches_into", t.Name));
+            if (!t.MayBuild)
+                return OperationOutcome.Refused(RefusalCode.Base, string.IsNullOrWhiteSpace(t.Reason) ? ShaperLocale.In(ctx.Language, "errors.bases.cant_build_in", t.Name) : t.Reason);
+        }
+        var own = touched.Where(t => t.MayBuild).Select(t => t.Area).ToList();
+        return ctx.Grant.OwnBasesOnly && !(reach?.Covered(own) ?? RequestPipeline.Covered(box, own))
+            ? OperationOutcome.Refused(RefusalCode.OutsideOwnBases, ShaperLocale.In(ctx.Language, "errors.bases.keep_inside")) : null;
+    }
+}
+
 /// <summary>What the clipboard tools of one server keep for a while and then let go: a preview's plan until it expires (a
 /// 4-million-cell paste keeps about 33 MB) and what was worked out for a Blueprint or a site nobody uses any more. Swept from
 /// the server's tick. Tick thread only.</summary>
