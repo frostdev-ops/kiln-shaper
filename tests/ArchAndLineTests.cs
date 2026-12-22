@@ -263,6 +263,36 @@ public sealed class ArchAndLineTests
         var refused = await f.Run("arch", $"{Brick}", "radius=4", "height=5", word);
         Assert.Equal(RefusalCode.BadArguments, refused.Code);
         Assert.Empty(f.World.Written);
+    // Cancels the player's request when a piece of its work starts.
+    private sealed class CancelAt(string work, Action cancel) : IShaperTasks
+    {
+        public bool Reached { get; private set; }
+        public bool OffTick => false;
+        public int Parallelism => 1;
+        public Task<T> Run<T>(string name, Func<CancellationToken, T> run, CancellationToken token)
+        {
+            if (name == work) { Reached = true; cancel(); }
+            return InlineShaperTasks.Instance.Run(name, run, token);
+        }
+    }
+
+    [Fact]
+    public async Task A_cancel_while_the_cut_is_looked_up_changes_nothing()
+    {
+        CoreSelection.Register();
+        await f.Select(40, 20, 40, 50, 26, 50);
+        Assert.True((await f.Run("sel", "cylinder")).Ok);
+        var cancel = new CancelAt("shaper.shape.cut", () =>
+        {
+            for (uint id = 0; id < 20; id++) f.Pipe.Cancel(ClipboardFixture.Player, id);
+        });
+        f.Services.Tasks = cancel;
+        var answer = await f.Run("pyramid", $"{Brick}", "radius=5");
+        Assert.True(cancel.Reached);
+        Assert.False(answer.Ok);
+        Assert.Empty(f.World.Written);
+    }
+
     }
 
     [Theory]

@@ -87,11 +87,13 @@ public abstract class GenerateOperation : KernelOperation
     }
 
     /// <inheritdoc/>
-    /// <remarks>A shape with a size of its own can be bigger than the marked area it stands in: the answer says it was cut.</remarks>
+    /// <remarks>A shape with a size of its own can be bigger than the marked area it stands in: the answer says it was cut.
+    /// Looked up before the change is made: a cancel after it would lose the answer to a change that stands.</remarks>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
+        bool cut = await Cut(ctx);
     {
         var done = await base.RunAsync(ctx);
-        return done.Ok && await Cut(ctx) ? done with { Text = done.Text + " " + ShaperLocale.In(ctx.Language, "ops.kernel.cut_at_edge") } : done;
+        return done.Ok && cut ? done with { Text = done.Text + " " + ShaperLocale.In(ctx.Language, "ops.kernel.cut_at_edge") } : done;
     }
 
     private Task<bool> Cut(OperationContext ctx)
