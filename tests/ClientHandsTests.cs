@@ -331,6 +331,33 @@ public sealed class ClientHandsTests
     }
 
     [Fact]
+    public void T_goes_from_the_brush_in_the_hand_to_Shaper_mode_and_back_to_the_brush()
+    {
+        using var rig = new Rig("brush-mode");
+        Assert.False(rig.Client.ModeKeyAllowed());
+        rig.Hands.BrushHeld = true;
+        rig.Tick();
+        var before = rig.HandInputs.Session!;
+        rig.HandInputs.Key(ShaperInput.Left, down: true); // T in the middle of a stroke
+        int sent = rig.Transport.Sent.Count;
+        rig.Client.ToggleMode();
+        Assert.True(rig.Client.ModeOn);
+        Assert.True(before.Disposed);
+        Assert.False(HeldBrush.Active);
+        rig.Now += 1_000;
+        rig.Tick();
+        Assert.Equal(sent, rig.Transport.Sent.Count(r => !r.Args.Has(BrushAim.EndKey))); // the stroke ended with the brush's turn
+        Assert.True(rig.ModeInputs[^1].Active);
+        rig.Client.ToggleMode();
+        Assert.False(rig.Client.ModeOn);
+        Assert.False(rig.ModeInputs[^1].Active);
+        rig.Tick();
+        Assert.True(rig.HandInputs.Session!.Active);
+        Assert.True(HeldBrush.Active);
+        Assert.Contains(rig.Client.Hints.Top!.Hints, h => h.Label == ShaperLocale.Get("ops.held.brush.ring"));
+    }
+
+    [Fact]
     public void While_a_game_menu_has_Shaper_mode_suspended_a_late_wheel_notch_changes_nothing()
     {
         using var rig = new Rig("late-wheel");
