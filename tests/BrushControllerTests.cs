@@ -418,6 +418,19 @@ public sealed class BrushControllerTests : IDisposable
         Assert.Equal(["That spot is protected."], said);
     }
 
+    [Fact]
+    public void A_stroke_past_a_protected_object_says_so_once_though_its_distance_changes()
+    {
+        brush.Tick();
+        for (int metres = 12; metres > 6; metres--)
+        {
+            inputs.Key(Left, down: true);
+            session.Refuse(session.Sent[^1].Id, RefusalCode.Protected, $"Flame Altar (about {metres} m north) is protected.");
+            inputs.Key(Left, down: false);
+        }
+        Assert.Equal(["Flame Altar (about 12 m north) is protected."], said);
+    }
+
     private sealed class WandSource(Func<bool> held) : IWandHeldSource
     {
         public bool Held => held();

@@ -420,7 +420,7 @@ public sealed partial class ShaperPanel : IShaperPanel
     }
     /// <summary>The game's name for an item in this player's language, or null (tests: their own).</summary>
     internal Func<ItemId, string?> ItemName { get; init; } = GameItemName;
-    private static string? GameItemName(ItemId id)
+    internal static string? GameItemName(ItemId id)
     { try { return Items.DisplayName(id); } catch (Exception e) when (e is not OutOfMemoryException) { return null; } }
     private long namesAt;
     /// <summary>Names the materials in this player's language. The game's texts load in the background and the player can

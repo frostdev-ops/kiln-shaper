@@ -21,6 +21,7 @@ internal sealed class TerrainSampleController
     private readonly Action stopActivePaint;
     private readonly Action<string?> say;
     private readonly Func<long> clock;
+    private readonly Func<ItemId, string?> itemName;
 
     private readonly Queue<uint> ignoredOrder = [];
     private readonly HashSet<uint> ignoredIds = [];
@@ -40,8 +41,10 @@ internal sealed class TerrainSampleController
         Action stopActivePaint,
         Action<string?> say,
         TerrainSampleSlot? slot = null,
-        Func<long>? clock = null)
+        Func<long>? clock = null,
+        Func<ItemId, string?>? itemName = null)
     {
+        this.itemName = itemName ?? Panel.ShaperPanel.GameItemName;
         this.session = session;
         this.readTarget = readTarget;
         this.canSampleInMode = canSampleInMode;
@@ -221,6 +224,8 @@ internal sealed class TerrainSampleController
         if (string.IsNullOrWhiteSpace(category)) category = material < 128 ? "Ground" : "Blocks";
         long rawIcon = r.Data.GetLong(BrushSampleKeys.Icon, 0);
         var icon = rawIcon > 0 && rawIcon <= uint.MaxValue ? new ItemId((uint)rawIcon) : default;
+        // This player's own name for it, as in the material picker: a server knows the English names only.
+        if (!icon.IsNone && itemName(icon) is { } own && !string.IsNullOrWhiteSpace(own)) name = own;
         CellPos cell = r.Data.Get(BrushSampleKeys.Cell) is { } cellText && ShaperArgs.TryParseCell(cellText, out var parsed) ? parsed : default;
 
         var outcome = applySample(new TerrainSampleMatch(material, name, category, icon, cell), forHeldBrush);

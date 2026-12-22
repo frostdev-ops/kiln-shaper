@@ -985,7 +985,7 @@ public sealed partial class ShaperPanel
     /// game's window thread: it only queues work for the client tick.</summary>
     private void ListenForKeys()
     {
-        try { keys = KeyInput.Listen(OnPanelKey, KeyListenFlags.Mouse); }
+        try { keys = KeyInput.Listen(OnPanelKey, KeyListenFlags.Mouse | KeyListenFlags.Pad); }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException) { keys = null; }
     }
 
@@ -1006,8 +1006,10 @@ public sealed partial class ShaperPanel
         // An owned release goes to the session. Keep a captured release even if a text box just gained focus.
         if (!k.Down && map["tools"].VirtualKey != 0 && k.Code == map["tools"].VirtualKey && k.Ended == KeyOwnEnd.None)
             incoming.Enqueue(TabUp);
-        if (!k.Down || k.Repeat || k.TextInput || !k.Captured || k.IsPad || k.IsPointer || MenuOpen()) return false;
+        if (!k.Down || k.Repeat || k.TextInput || !k.Captured || k.IsPointer || MenuOpen()) return false;
         var action = map.PanelKey(k.Chord);
+        // On a controller only the cards' own buttons: the rest is Kiln's navigation in the card.
+        if (k.IsPad && action?.StartsWith("card", StringComparison.Ordinal) != true) return false;
         // The bare wheel over the open ring (not bound to a panel key): the highlight steps along the pointed section's band,
         // down clockwise, up back; a click or Tab's release uses it (opens a group, goes back, picks a tool).
         if (action is null && k.Mods == KeyMods.None && k.Code is 0x100 or 0x101)

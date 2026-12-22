@@ -842,6 +842,30 @@ public sealed class TerrainSampleTests
         }
     }
 
+    [Theory]
+    [InlineData("Kalkstein", "Kalkstein")]
+    [InlineData(null, "Limestone")] // the game's texts aren't there yet: the server's name
+    [InlineData(" ", "Limestone")]
+    public void A_sampled_material_has_the_name_this_player_knows_it_by(string? own, string shown)
+    {
+        var session = new PanelSessionTests.Session();
+        var target = new ShaperTarget(new CellPos(4, 0, 0), false,
+            new AimRay(new(0.25, 0.25, 0.25), Vector3.UnitX, Solid: new(4, 0, 0), Outside: new(3, 0, 0)),
+            ShaperTargetKind.Terrain);
+        var got = new List<TerrainSampleMatch>();
+        var sample = new TerrainSampleController(
+            session, () => target, () => true, () => false, () => null,
+            (match, _) => { got.Add(match); return new TerrainSampleOutcome(true, false, null); },
+            () => { }, _ => { }, clock: () => 1_000,
+            itemName: id => { Assert.Equal(new ItemId(88), id); return own; });
+
+        sample.KeyDown(forHeldBrush: false, repeat: false);
+        sample.HandleResult(new ShaperResult(Assert.Single(session.Sent).Id, BrushSampleKeys.OperationId, true, 0, 0, "Sampled Limestone.",
+            new ShaperArgs().Set(BrushSampleKeys.Material, 12).Set(BrushSampleKeys.Name, "Limestone").Set(BrushSampleKeys.Icon, 88)));
+
+        Assert.Equal(shown, Assert.Single(got).Name);
+    }
+
     // ---- 7. Rebinding ----
 
     [Fact]

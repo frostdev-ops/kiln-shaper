@@ -167,6 +167,27 @@ public sealed class ModeToolPickingTests
     });
 
     [Fact]
+    public void A_card_key_on_a_controller_button_opens_its_card_from_an_open_one() => Run(r =>
+    {
+        KeyPress Pad(string chord) => new(KeyChord.Parse(chord).VirtualKey, 0, KeyChord.Parse(chord).Mods, true, false, false, true);
+        r.Client.Shortcuts.Register();
+        // beside the action's key, as a player does on Kiln's Keys page
+        Assert.True(KeyBindings.Rebind("kiln-shaper.tool.card2", "Pad:Y"));
+        Assert.True(KeyBindings.Rebind("kiln-shaper.tool.back", "Pad:X"));
+        r.Tick();
+        Assert.True(r.Panel.OpenJob("fill"));
+        r.PanelKey(Pad("Pad:Y"));
+        r.Panel.Tick();
+        Assert.Equal("shapes", r.Panel.CurrentJob?.Id);
+        // the other buttons are Kiln's own navigation in the card, whatever they are bound to
+        r.PanelKey(Pad("Pad:X"));
+        r.PanelKey(Pad("Pad:B"));
+        r.Panel.Tick();
+        Assert.True(r.Panel.IsOpen);
+        Assert.Equal("shapes", r.Panel.CurrentJob?.Id);
+    });
+
+    [Fact]
     public void Rebound_confirm_waits_for_a_preview_and_an_active_press_survives_a_rebind() => Run(r =>
     {
         r.Client.Shortcuts.Register();

@@ -133,6 +133,16 @@ public sealed class Generation
     /// <summary>A wedge's terrain fill for the cell (0–255): its share under the slope, so the top cell of every column carries
     /// the rest of the slope and terrain reads as an even ramp, not stairs.</summary>
     public byte TerrainFill(CellPos p) => (byte)Math.Clamp(Math.Round(Coverage(p) * 255), 0, 255);
+    /// <summary>Whether <paramref name="p"/> lies in an even-height ellipsoid's two middle rows, inside its widest outline. No cell
+    /// centre lies on the centre line then, so by the centres alone no row was as wide as the box, and one two cells high was a
+    /// single column.</summary>
+    private bool InMiddleRows(CellPos p)
+    {
+        long row = (long)p.Y - Bounds.Y;
+        if (Bounds.SizeY % 2 != 0 || row != Bounds.SizeY / 2 && row != Bounds.SizeY / 2 - 1) return false;
+        double x = Selection.Unit(p.X, Bounds.X, Bounds.SizeX), z = Selection.Unit(p.Z, Bounds.Z, Bounds.SizeZ);
+        return x * x + z * z <= 1 + 1e-12;
+    }
     /// <summary>A capsule centered on an inclusive segment; thickness is its diameter in cells.</summary>
     public static Generation Line(CellPos start, CellPos end, double thickness)
     {
@@ -163,7 +173,8 @@ public sealed class Generation
         if (!Bounds.Contains(p)) return false;
         switch (Kind)
         {
-            case GenerateKind.Sphere: case GenerateKind.Ellipsoid: case GenerateKind.Cylinder: return outer.Contains(p);
+            case GenerateKind.Sphere: case GenerateKind.Cylinder: return outer.Contains(p);
+            case GenerateKind.Ellipsoid: return outer.Contains(p) || InMiddleRows(p);
             case GenerateKind.HollowSphere: return outer.Contains(p) && !(inner?.Contains(p) ?? false);
             case GenerateKind.Cone: case GenerateKind.Pyramid:
             {

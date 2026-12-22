@@ -166,7 +166,7 @@ internal sealed class ShortcutMap
     {
         if (key.IsNone) return null;
         for (int i = 0; i < keys.Length; i++)
-            if (key == keys[i] && (i >= Cards || Rows[i].Id is "tools" or "settings" or "back" or "confirm"))
+            if ((key == keys[i] || pads is not null && key == pads[i]) && (i >= Cards || Rows[i].Id is "tools" or "settings" or "back" or "confirm"))
                 return Rows[i].Id;
         return null;
     }

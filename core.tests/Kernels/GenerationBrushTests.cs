@@ -36,6 +36,26 @@ public class GenerationBrushTests
         Check(Generation.Line(new(0, 0, 0), new(0, 0, 0), 2), cross);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void AnEllipsoidIsAsWideAsItsBoxAtEveryHeight(int height)
+    {
+        var box = new CellBox(-4, 0, -4, 9, height, 9);
+        var shape = new Generation(GenerateKind.Ellipsoid, box);
+        var byCentres = Selection.Ellipsoid(box);
+        var cells = Enumerable.Range(0, 9 * height * 9).Select(i => new CellPos(i % 9 - 4, i / 81, i / 9 % 9 - 4)).Where(shape.Contains).ToHashSet();
+        Assert.Contains(new(-4, height / 2, 0), cells);
+        Assert.Contains(new(0, height / 2, 4), cells);
+        Assert.All(cells, p => Assert.Contains(new(p.X, height - 1 - p.Y, p.Z), cells)); // the same upside down
+        // only the two middle rows of an even height gain cells; an odd height is what it always was
+        Assert.All(cells.Where(p => !byCentres.Contains(p)), p => Assert.True(height % 2 == 0 && (p.Y == height / 2 || p.Y == height / 2 - 1)));
+        Assert.All(byCentres.Cells(), p => Assert.Contains(p, cells));
+    }
+
     [Fact]
     public void GenerationRespectsTargetSelectionMaskAndThickness()
     {

@@ -23,7 +23,7 @@ public sealed class AimedShapeTests
     {
         var data = new TheoryData<string, int, int>();
         foreach (var v in ShaperJobs.ById("shapes")!.Variants)
-            foreach (var (radius, height) in new[] { (4, 20), (4, 3), (3, 7) }) data.Add(v.Id, radius, height);
+            foreach (var (radius, height) in new[] { (4, 8), (4, 20), (4, 3), (3, 7), (4, 2), (1, 1) }) data.Add(v.Id, radius, height);
         return data;
     }
 
@@ -56,12 +56,6 @@ public sealed class AimedShapeTests
             // its low edge runs out to nothing, so the last row or two may stay empty
             Assert.Equal((footprint.Y, footprint.SizeY), (built.Y, built.SizeY));
             Assert.All(cells, c => Assert.True(footprint.Contains(c)));
-        }
-        else if (v.Op == "ellipsoid" && height % 2 == 0)
-        {
-            // An oval with an even height has no middle row, so the one cell at the tip of its widest row (X and Z) is rounded off.
-            Assert.Equal((footprint.Y, footprint.SizeY), (built.Y, built.SizeY));
-            Assert.Equal((footprint.X + 1, footprint.SizeX - 2, footprint.Z + 1, footprint.SizeZ - 2), (built.X, built.SizeX, built.Z, built.SizeZ));
         }
         else Assert.Equal(footprint, built);
 

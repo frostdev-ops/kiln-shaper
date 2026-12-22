@@ -591,11 +591,12 @@ internal sealed class BrushController : IDisposable
         if (running && wasSampleDown) onSampleKey?.Invoke(false, false);
     }
 
-    // A refused dab: the ground hint is the game's own (once per stroke); Busy never comes here; the rest once in a while.
+    // A refused dab: the ground hint is the game's own (once per stroke); Busy never comes here; the rest once in a while,
+    // by its reason: how far a protected object is changes with every dab while the player walks.
     private void Refused(ShaperRefusal r)
     {
         if (r.Code == RefusalCode.Nothing) return;
-        if (refusals.Show(r.Text, clock())) say(r.Text);
+        if (refusals.Show(r.Code.ToString(), clock())) say(r.Text);
     }
 
     /// <summary>Hands the buttons, Q and the wheel back to the game and takes the hint row away (the brush left the hand,
