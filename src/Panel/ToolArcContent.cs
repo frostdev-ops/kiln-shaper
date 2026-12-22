@@ -3,7 +3,7 @@ using KilnShaper.Client;
 namespace KilnShaper.Panel;
 
 /// <summary>What a tool tile shows, chosen once for its settled wedge (<see cref="ToolArcContent.Words"/>): the icon's size,
-/// the name's lines, whether the kind caption keeps its room, and every row measured at full size. Placing it in a wedge
+/// the name's lines, whether the line under it (a group's tool count) keeps its room, and every row measured at full size. Placing it in a wedge
 /// (<see cref="ToolArcContent.Layout(PaletteArc, ToolArcWords)"/>) measures nothing, so the ring can place its tiles every
 /// frame; a tile still unfolding shows these words scaled down to its room.</summary>
 internal sealed class ToolArcWords
@@ -12,7 +12,7 @@ internal sealed class ToolArcWords
         Func<string, float, (float Width, float Height)> measure)
     {
         (Icon, Name, Caption, ShowsCaption, Shortened, TextScale, Ready) = (icon, name, caption, showsCaption, shortened, textScale, ready);
-        float rs = ToolArcContent.ReadyText * textScale, ns = ToolArcContent.NameText * textScale, cs = ToolArcContent.CaptionText * textScale;
+        float rs = ToolArcContent.ReadySizeAt(textScale), ns = ToolArcContent.NameSizeAt(textScale), cs = ToolArcContent.CaptionText * textScale;
         (ReadyWidth, ReadyHeight) = (measure(ready, rs).Width, RingTextLayout.LineHeight(ready, rs, measure));
         NameWidths = new float[name.Length];
         NameHeights = new float[name.Length];
@@ -25,7 +25,7 @@ internal sealed class ToolArcWords
     /// <summary>The name's lines (one or two; the last may end in "…").</summary>
     public string[] Name { get; }
     public string Caption { get; }
-    /// <summary>The kind caption keeps its room (false: it gave it to the name; the centre says it on hover).</summary>
+    /// <summary>The line under the name keeps its room (false: it gave it to the name, or there is none).</summary>
     public bool ShowsCaption { get; }
     /// <summary>The name was cut with "…".</summary>
     public bool Shortened { get; }
@@ -42,26 +42,33 @@ internal sealed class ToolArcWords
 
 /// <summary>Tool-band content in ring units, with top-origin text bounds shared by drawing and offline evidence. The words
 /// follow the player's Text size: in a tile too small for them the icon gives up room first, then the name takes a second
-/// line, then the kind caption goes (the centre says it on hover), then the name is cut with "…" (the centre shows it
-/// whole on hover). Only a tile still unfolding is smaller: it shows the settled tile's words, scaled to the room it has.</summary>
+/// line, then the line under it goes, then the name is cut with "…" (the centre shows it whole on hover). Only a tile still unfolding is smaller: it shows the settled tile's words, scaled to the room it has.</summary>
 internal sealed class ToolArcContent
 {
-    /// <summary>Sizes at Text size 100 %, in units: the READY mark, the name and the kind caption; the icon (largest, smallest).</summary>
-    public const float ReadyText = 9, NameText = 14, CaptionText = 10, IconSize = 26, IconLeast = 18;
+    /// <summary>Sizes at Text size 100 %, in units: the READY mark, the name and the line under a group's name; the icon
+    /// (largest, smallest).</summary>
+    public const float ReadyText = 11, NameText = 20, CaptionText = 13, IconSize = 26, IconLeast = 18;
+
+    /// <summary>The name's size in units at a Text size: as large as every tool's name fits its tile whole, in English and
+    /// Korean. The tile's size is the screen's, so past 100 % the name grows by a quarter of the step only.</summary>
+    public static float NameSizeAt(float textScale) => NameText * Grown(textScale, .25f);
+    /// <summary>The READY mark's size in units at a Text size: it leaves the name its room.</summary>
+    public static float ReadySizeAt(float textScale) => ReadyText * Grown(textScale, .35f);
+    private static float Grown(float textScale, float share) => textScale <= 1 ? textScale : 1 + (textScale - 1) * share;
     private const float Gap = 3, Inset = 2;
 
     public ShaperRect Ready { get; private init; }
     public ShaperRect Icon { get; private init; }
     /// <summary>The name's bounds: all its lines (<see cref="NameLines"/>).</summary>
     public ShaperRect Name { get; private init; }
-    /// <summary>The kind caption's bounds; empty (no width) when it gave its room to the name.</summary>
+    /// <summary>The bounds of the line under the name; empty (no width) when it gave its room to the name.</summary>
     public ShaperRect Caption { get; private init; }
     public float ReadySize { get; private init; } = ReadyText;
     public float NameSize { get; private init; } = NameText;
     public float CaptionSize { get; private init; } = CaptionText;
     /// <summary>The name's lines as drawn (one or two; the last may end in "…").</summary>
     public IReadOnlyList<RingLine> NameLines { get; private init; } = [];
-    /// <summary>The kind caption as drawn; null when it gave its room to the name.</summary>
+    /// <summary>The line under the name as drawn; null when it gave its room to the name.</summary>
     public RingLine? CaptionLine { get; private init; }
     /// <summary>The name was cut with "…".</summary>
     public bool Shortened { get; private init; }
@@ -95,8 +102,8 @@ internal sealed class ToolArcContent
         float ts = ShaperTextScale.Of(textScale);
         string ready = ShaperLocale.Get("panel.ring.ready");
         var names = new List<string[]> { new[] { name } };
-        if (RingWords.TwoLines(name, NameText * ts, measure) is { } two) names.Add(two);
-        // No caption (a tile whose group names its kind, a group's Back): only the layouts without one.
+        if (RingWords.TwoLines(name, NameSizeAt(ts), measure) is { } two) names.Add(two);
+        // No caption (every tile but a group's): only the layouts without one.
         foreach (bool keepCaption in caption.Length > 0 ? new[] { true, false } : new[] { false })
             foreach (float icon in new[] { IconSize, 22f, IconLeast })
                 foreach (var lines in names)
@@ -106,7 +113,7 @@ internal sealed class ToolArcContent
                 }
         // Cut the name with "…": on one line, or on two with the first line whole, whichever shows the most of it. Only
         // the last line is ever cut ("Round / col…" or "Round c…", never "Ro… / col…").
-        float size = NameText * ts, full = measure(name, size).Width;
+        float size = NameSizeAt(ts), full = measure(name, size).Width;
         ToolArcWords? best = null;
         int bestShown = -1;
         void Consider(Func<float, float[]> widths)
@@ -139,7 +146,7 @@ internal sealed class ToolArcContent
     // scale, so nothing is measured again. Without build it only answers whether it fits (Fit, allocating nothing).
     private static ToolArcContent? Place(PaletteArc arc, ToolArcWords w, float scale, bool build)
     {
-        float rs = ReadyText * w.TextScale * scale, ns = NameText * w.TextScale * scale, cs = CaptionText * w.TextScale * scale;
+        float rs = ReadySizeAt(w.TextScale) * scale, ns = NameSizeAt(w.TextScale) * scale, cs = CaptionText * w.TextScale * scale;
         float icon = w.Icon * scale, gap = Gap * scale, inset = Inset * scale;
         float readyW = w.ReadyWidth * scale, readyH = w.ReadyHeight * scale, capW = w.CaptionWidth * scale, capH = w.CaptionHeight * scale;
         // A unit between the name's lines (and between every row), so no two rows ever touch.
