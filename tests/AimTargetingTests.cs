@@ -167,10 +167,10 @@ public sealed class AimTargetingTests : IDisposable
     }
 
     [Fact]
-    public void The_size_label_says_size_and_strength()
+    public void The_size_label_says_the_width_the_strip_says_and_the_strength()
     {
-        Assert.Equal("Size 4 · 60%", BrushFootprint.Label(new BrushLook("add", 4, .6, "none", 0, 0)));
-        Assert.Equal("Size 2.5 · 100%", BrushFootprint.Label(new BrushLook("add", 2.5, 1, "none", 0, 0)));
+        Assert.Equal("9 across · 60%", BrushFootprint.Label(new BrushLook("add", 4, .6, "none", 0, 0)));
+        Assert.Equal("5 across · 100%", BrushFootprint.Label(new BrushLook("add", 2.5, 1, "none", 0, 0)));
     }
 
     [Fact]

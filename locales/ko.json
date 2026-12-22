@@ -1,7 +1,7 @@
 // Kiln Shaper in Korean: machine-drafted from en.json, review welcome. Keys and placeholders follow en.json.
 {
   "aim": {
-    "brush_size": "크기 {0} · 세기 {1}%",
+    "brush_size": "지름 {0}칸 · 세기 {1}%",
     "sphere_radius": "반지름 {0:0.#}m"
   },
   "badge": {

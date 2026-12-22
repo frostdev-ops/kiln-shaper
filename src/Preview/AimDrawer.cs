@@ -167,7 +167,8 @@ internal sealed class AimDrawer
         // The grid cells it will really take: crisp corner brackets on the snapped box, the ghost glides into them.
         Brackets(w, min, max, colour);
         w.Marker(g.CenterOf(shape.Lifted(t.Cell)), colour, TargetLook.AimDot, MarkerShape.Diamond);
-        w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Fade(Color.White, .85f));
+        // The size of a shape is on the strip.
+        if (!shape.SizeOnStrip) w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Fade(Color.White, .85f));
     }
 
     /// <summary>The Wedge's slope inside its ghost box: both side profiles (low edge on the floor, up the slope, flat to the rear)

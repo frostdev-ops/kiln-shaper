@@ -114,7 +114,7 @@ public sealed partial class ShaperPanel
                 if (LoadedSize() is { } size) facts.Add(new(Box(size.X, size.Y, size.Z)));
                 break;
             case HandKind.Shape or HandKind.Brush when tool.Size is { } radius:
-                facts.Add(new(Cells(2 * (int)Math.Floor(Math.Max(0, radius)) + 1, "across")));
+                facts.Add(new(Cells(KilnShaper.Preview.BrushFootprint.Across(radius), "across")));
                 if (tool.Height is { } high) facts.Add(new(ShaperLocale.Get("panel.strip.high", high), SpareHeight));
                 break;
             // A tool that says its values itself (a Curve, an Outline, a prop being moved).

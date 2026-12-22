@@ -180,13 +180,13 @@ public sealed partial class PlanViewTests
     }
 
     [Fact]
-    public void An_aimed_shape_shows_its_ghost_and_size()
+    public void An_aimed_shape_shows_its_ghost_and_leaves_its_size_to_the_strip()
     {
         using var rig = LaggyRig();
         rig.Session.DeferReplies = false;
         rig.ArmedTool = new LookTool(AimToolState.ForShape(new AimShape(AimShapeKind.Column, Radius: 3, Height: 5)));
         var sink = DrawPlan(rig, PixelOf(rig, new(6, 0, 4)));
-        Assert.Contains(sink.Texts, t => t.Text == Tools.SelectionDisplay.Label(new CellBox(3, 0, 1, 7, 5, 7)));
+        Assert.DoesNotContain(sink.Texts, t => t.Text == Tools.SelectionDisplay.Label(new CellBox(3, 0, 1, 7, 5, 7)));
         Assert.Contains(sink.Lines, l => l.Color == PlanViewRenderer.SurfaceColor);
     }
 

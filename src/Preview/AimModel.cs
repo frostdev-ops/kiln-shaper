@@ -135,6 +135,9 @@ internal readonly record struct AimShape(AimShapeKind Kind, int Radius = 0, int 
 {
     private static readonly HashSet<string> Shapes = new(ShapeChoices.All.Select(s => s.Id), StringComparer.Ordinal);
 
+    /// <summary>The tool strip says how big it is ("9 cells across · 8 high"), so its ghost doesn't.</summary>
+    public bool SizeOnStrip => Kind is AimShapeKind.Shape or AimShapeKind.Column or AimShapeKind.ClearCube;
+
     /// <summary>The footprint rule of <paramref name="operation"/> with <paramref name="parameters"/> and a Q+wheel
     /// <paramref name="lift"/> (cells). <paramref name="look"/>: the side toward the camera, for a Face-me wedge.</summary>
     public static AimShape Of(string operation, IReadOnlyDictionary<string, string>? parameters, int lift, Selections.ShaperFace? look = null)
@@ -388,9 +391,11 @@ internal static class BrushFootprint
     public static int Segments(double metres) =>
         Math.Clamp((int)(metres * TargetLook.SegmentsPerMetre), TargetLook.MinSegments, TargetLook.MaxSegments);
 
-    /// <summary>The size label: "Size 4 · 60%".</summary>
-    public static string Label(BrushLook b) =>
-        ShaperLocale.Get("aim.brush_size", b.Size.ToString("0.#", CultureInfo.InvariantCulture), (int)Math.Round(b.Strength * 100));
+    /// <summary>How many cells a brush or a shape of <paramref name="size"/> cells from its middle is across.</summary>
+    public static int Across(double size) => 2 * (int)Math.Floor(Math.Max(0, size)) + 1;
+
+    /// <summary>The label after a wheel change: "9 across · 60%", as wide as the strip says.</summary>
+    public static string Label(BrushLook b) => ShaperLocale.Get("aim.brush_size", Across(b.Size), (int)Math.Round(b.Strength * 100));
 
     private static WorldPosition Mid(WorldPosition a, WorldPosition b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2);
 }
