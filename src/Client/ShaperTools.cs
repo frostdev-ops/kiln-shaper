@@ -40,6 +40,10 @@ public interface IShaperTool
     /// <summary>What the tool is, with its values and keys, for the badge, the strip and the hint row (<see cref="HandState"/>).
     /// Read every tick: keep it until a value changes. Null: it is read by its type.</summary>
     HandTool? InHand => null;
+
+    /// <summary>The panel's preview (<paramref name="preview"/>), with what only this tool knows of it: that it set it down, where, and the
+    /// cells it covers. The panel's own tools leave it as it is. Read every tick.</summary>
+    HandPreview Own(in HandPreview preview) => preview;
 }
 
 /// <summary>Where a tool click lands.</summary>

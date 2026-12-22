@@ -7,7 +7,7 @@ using KilnShaper.Selections;
 
 namespace KilnShaper.Panel;
 
-public sealed partial class ShaperPanel
+public sealed partial class ShaperPanel : IPreviewHost
 {
     private IShaperTool? armedTool;
     private readonly HashSet<BrushDabGate> pendingBrushDabs = [];
@@ -15,7 +15,15 @@ public sealed partial class ShaperPanel
     private ShaperTabs armedTab;
     public bool HasPreview => State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
     public IShaperTool? ArmedTool => armedTool;
-    public void Disarm() { lock (gate) { armedTool = null; toolRequested = false; armedTab = ShaperTabs.None; } }
+    /// <summary>Puts the tool away, and its preview with it: Enter must not make what is no longer in the hand.</summary>
+    public void Disarm()
+    {
+        lock (gate)
+        {
+            if (armedTool is PanelTool { OwnPreviewShown: true }) Drop();
+            armedTool = null; toolRequested = false; armedTab = ShaperTabs.None;
+        }
+    }
     public bool ArmTool(PanelDraft draft, string? name = null, double repeatsPerSecond = 0)
     {
         lock (gate)
@@ -30,7 +38,7 @@ public sealed partial class ShaperPanel
         }
     }
     /// <summary>Arms a tool for the world. Brushes are the direct dab tool (they shape while held, no Enter); everything else
-    /// previews on the first click and applies on the second or on Enter. <paramref name="close"/> hands the world back.</summary>
+    /// is set down by the first click and made by a click on its preview or by Enter. <paramref name="close"/> hands the world back.</summary>
     private bool Arm(PanelDraft draft, string? name, double repeatsPerSecond, bool close)
     {
         lock (gate)
@@ -74,10 +82,24 @@ public sealed partial class ShaperPanel
         }
     }
     /// <summary>The preview on screen is out of date and Enter, a click or the Apply button must not place it: a paste preview
-    /// while R or M is turning the clipboard (<see cref="IShaperSession.ClipboardTurnPending"/>), or a preview Q+wheel has
-    /// moved whose rebuild is still waiting.</summary>
+    /// while R or M is turning the clipboard (<see cref="IShaperSession.ClipboardTurnPending"/>), or a preview the wheel or R
+    /// has changed whose rebuild is still waiting.</summary>
     private bool PreviewStale() =>
-        State.Draft is { Operation: "paste" } && session.ClipboardTurnPending || armedTool is PanelTool { LiftPending: true };
+        State.Draft is { Operation: "paste" } && session.ClipboardTurnPending || armedTool is PanelTool { RebuildPending: true } ||
+        outOfDate != 0 && outOfDate == State.PreviewId;
+    private uint outOfDate; // the preview a feature's tool is about to ask for again
+    uint IPreviewHost.PreviewShown { get { lock (gate) return HasPreview ? State.PreviewId : 0; } }
+    bool IPreviewHost.PreviewReady { get { lock (gate) return State.Phase == PreviewPhase.Ready && !PreviewStale(); } }
+    bool IPreviewHost.Making { get { lock (gate) return Job.Active; } }
+    void IPreviewHost.SayStillMaking() { lock (gate) SayStillMaking(); }
+    void IPreviewHost.OutOfDate(uint preview) { lock (gate) outOfDate = preview; }
+    /// <summary>The cells the preview covers, where the client knows them; its tool's when it came from the hand. A paste, and
+    /// what features stage ("prop-place"), don't use the area the preview was sent with.</summary>
+    private CellBox? PreviewBox(PanelTool? own) => State.Draft is not { } draft ? null
+        : draft.Operation == "paste" ? own?.Spot
+        : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null : frozenSelection?.Bounds;
+    /// <summary>A click while a change runs: nothing is made or moved, and the player hears why.</summary>
+    private void SayStillMaking() => SayUnseen(ShaperLocale.Get("toasts.still_making", ShaperLocale.Key("back")));
     /// <summary>Tells the player something with the panel closed (the game's toast).</summary>
     internal Action<string>? Say { get; set; }
     private uint brushSetUpId;
@@ -114,21 +136,23 @@ public sealed partial class ShaperPanel
         {
             get
             {
-                var shown = draft;
-                return KilnShaper.Preview.AimToolState.ForShape(KilnShaper.Preview.AimShape.Of(shown.Operation, shown.Parameters, offsetY,
-                    shown.Operation == "wedge" ? panel.SafeWedgeLook() : null));
+                var now = draft;
+                return KilnShaper.Preview.AimToolState.ForShape(KilnShaper.Preview.AimShape.Of(now.Operation, now.Parameters, offsetY,
+                    now.Operation == "wedge" ? panel.SafeWedgeLook() : null));
             }
         }
         private PanelDraft draft = original;
-        private CellPos? last;
-        private uint previewId;
         private int offsetY;
-        // The height offset the preview on screen was built with, and whether Q+wheel has moved past it (the rebuild waits).
-        private int shownOffset;
-        private bool liftPending;
-        private long? lastLiftAt;
-        /// <summary>Q+wheel asks the server for a moved preview at most this often (the server's previews are 3 a second).</summary>
-        internal const long LiftGapMs = 350;
+        // Where the player set it down (the aimed cell, the lift not in it), and the preview that shows it there: what it was
+        // asked for with, so that a wheel turned back to it asks for nothing.
+        private CellPos? spot;
+        private uint previewId;
+        private (CellPos Spot, PanelDraft Draft, int Lift) shown;
+        // The wheel or R changed it since: the preview is asked for again, now or when the last rebuild is old enough.
+        private bool rebuildPending;
+        private long? lastRebuildAt;
+        /// <summary>The wheel and R ask the server for a new preview at most this often (the server's previews are 3 a second).</summary>
+        internal const long RebuildGapMs = 350;
         public string Name => name;
         public string Summary => Said().Summary;
         public string ClickHint => ShaperLocale.Get("panel.strip.click_hint", ShaperLocale.Key("confirm"));
@@ -139,14 +163,14 @@ public sealed partial class ShaperPanel
         private Line? line;
         private HandTool Said()
         {
-            var shown = draft;
+            var now = draft;
             int lift = offsetY;
             var keys = ShaperShortcuts.Display;
             string language = HandWords.Language;
-            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, shown) && kept.Lift == lift && ReferenceEquals(kept.Keys, keys) && kept.Language == language)
+            if (Volatile.Read(ref line) is { } kept && ReferenceEquals(kept.Of, now) && kept.Lift == lift && ReferenceEquals(kept.Keys, keys) && kept.Language == language)
                 return kept.Is;
-            var made = Describe(shown) with { Click = ClickHint, Lift = lift };
-            Volatile.Write(ref line, new(shown, lift, keys, language, made));
+            var made = Describe(now) with { Click = ClickHint, Lift = lift };
+            Volatile.Write(ref line, new(now, lift, keys, language, made));
             return made;
         }
         private HandTool Describe(PanelDraft shown)
@@ -198,92 +222,109 @@ public sealed partial class ShaperPanel
                 parameters[ShaperToolIds.Facing] = panel.wedgeFacing = KilnShaper.Operations.ShaperText.Face(side);
                 draft = draft with { Parameters = parameters };
                 panel.EscapeToast(ShaperLocale.Get("panel.shapes.wedge_turned", WedgeFacingLabel(KilnShaper.Operations.ShaperText.Face(side))));
-                if (OwnPreviewShown && !panel.Job.Active)
-                {
-                    if (!StageWanted()) { panel.Drop(); last = null; }
-                }
-                else { liftPending = false; panel.Drop(); last = null; }
+                Changed();
                 return true;
             }
         }
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
+        /// <summary>Left click: on its preview it makes it (once the preview is there: a double click never makes what nobody saw),
+        /// anywhere else it sets it down there.</summary>
         public void Primary(ShaperToolClick click)
         {
             lock (panel.gate)
             {
-                if (panel.disposed || panel.Job.Active) return;
-                CellPos at;
-                try { at = new(click.Cell.X, checked(click.Cell.Y + offsetY), click.Cell.Z); }
-                catch (OverflowException) { return; }
-                bool ownPreview = previewId != 0 && panel.State.PreviewId == previewId;
-                if (ownPreview && last == at && panel.State.Phase == PreviewPhase.Loading) return;
-                if (ownPreview && last == at && panel.State.Phase == PreviewPhase.Ready) { panel.Apply(); return; }
-                StageCell(at);
+                if (panel.disposed) return;
+                if (panel.Job.Active) { panel.SayStillMaking(); return; }
+                if (panel.PreviewInHand is { OfHand: true } preview && preview.IsAimedAt(click.Cell, click.Ray, panel.session.Grid)) panel.Apply();
+                else Stage(click.Cell);
             }
         }
-        /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="last"/>.</summary>
-        internal bool OwnPreviewShown => last is not null && previewId != 0 && panel.State.PreviewId == previewId &&
+        /// <summary>Right click: picks it up again, so it follows the crosshair. With nothing set down it does nothing.</summary>
+        public bool Secondary(ShaperToolClick click)
+        {
+            lock (panel.gate) if (OwnPreviewShown) PickUp();
+            return true;
+        }
+        private void PickUp() { panel.Drop(); spot = null; rebuildPending = false; }
+        /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="SetDownAt"/>.</summary>
+        internal bool OwnPreviewShown => spot is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
-        /// <summary>The cell its preview was asked for at.</summary>
-        internal CellBox? Spot => last is { } at ? new(at.X, at.Y, at.Z, 1, 1, 1) : null;
-        /// <summary>Q+wheel moved a preview on screen and its rebuild has not been asked for yet: what shows is out of date.</summary>
-        internal bool LiftPending => liftPending && OwnPreviewShown;
-        /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot (with a Q+wheel
-        /// lift still waiting, at the lifted spot), and stays this tool's (a click there still applies it). False when it has no
-        /// paste preview showing.</summary>
+        /// <summary>The cell the player set it down at.</summary>
+        internal CellPos? SetDownAt => spot;
+        /// <summary>The cell its preview was asked for at: the lift is in it.</summary>
+        internal CellBox? Spot => spot is null ? null : new(shown.Spot.X, shown.Spot.Y + shown.Lift, shown.Spot.Z, 1, 1, 1);
+        /// <summary>The preview on screen is out of date and its rebuild has not been asked for yet.</summary>
+        internal bool RebuildPending => rebuildPending && OwnPreviewShown;
+        /// <summary>The clipboard was turned or mirrored: this tool's paste preview is built again at the same spot, and stays this
+        /// tool's (a click on it still makes it). False when it has no paste preview showing.</summary>
         internal bool Restage()
         {
             lock (panel.gate)
             {
                 if (panel.disposed || panel.Job.Active || draft.Operation != "paste" || !OwnPreviewShown) return false;
-                return StageWanted();
+                return Stage(spot!.Value);
             }
         }
-        /// <summary>Previews the shown spot again with the height the wheel has now.</summary>
-        private bool StageWanted()
+        /// <summary>The wheel or R changed what is in the hand. Set down, its preview is built again where it stands; else only
+        /// what follows the crosshair changes. Panel lock held.</summary>
+        private void Changed()
         {
-            var at = last!.Value;
-            try { return StageCell(new(at.X, checked(at.Y + (offsetY - shownOffset)), at.Z)); }
-            catch (OverflowException) { return false; }
+            rebuildPending = OwnPreviewShown && !panel.Job.Active && (shown.Spot != spot || shown.Lift != offsetY || !Same(shown.Draft, draft));
+            if (rebuildPending) Rebuild();
         }
-        /// <summary>The panel's tick: a Q+wheel lift that had to wait is asked for now. Panel lock held.</summary>
+        private static bool Same(PanelDraft a, PanelDraft b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a.Parameters is not { } of || b.Parameters is not { } with || of.Count != with.Count) return false;
+            foreach (var (key, value) in of) if (with.GetValueOrDefault(key) != value) return false;
+            return true;
+        }
+        /// <summary>The panel's tick: a rebuild that had to wait is asked for now. Panel lock held.</summary>
         internal void Tick()
         {
-            if (!liftPending) return;
-            if (!OwnPreviewShown || panel.Job.Active) { liftPending = false; return; }
-            Lift();
+            if (!rebuildPending) return;
+            if (!OwnPreviewShown || panel.Job.Active) rebuildPending = false;
+            else Rebuild();
         }
-        /// <summary>Moves the preview on screen to the wheel's height: at once, or (a fast wheel) when the last move is
-        /// <see cref="LiftGapMs"/> old, so only the height the wheel stops at is asked of the server. A move the server refuses,
-        /// or one that can't be asked, puts the preview away. Panel lock held.</summary>
-        private void Lift()
+        /// <summary>Asks for the changed preview: at once, or (a fast wheel) when the last rebuild is <see cref="RebuildGapMs"/> old,
+        /// so only what the wheel stops at is asked of the server. One that can't be asked for puts the preview away.</summary>
+        private void Rebuild()
         {
             long now = panel.Clock();
-            if (lastLiftAt is { } was && now - was < LiftGapMs) return;
-            liftPending = false;
-            lastLiftAt = now;
-            if (!StageWanted()) { panel.Drop(); last = null; }
+            if (lastRebuildAt is { } was && now - was < RebuildGapMs) return;
+            lastRebuildAt = now;
+            if (!Stage(spot!.Value)) PickUp();
         }
-        /// <summary>Previews the tool at <paramref name="at"/> (the height offset already in it).</summary>
-        private bool StageCell(CellPos at)
+        /// <summary>Sets it down at <paramref name="at"/>: asks for its preview there, the lift added. Panel lock held.</summary>
+        private bool Stage(CellPos at)
         {
+            CellPos cell;
+            try { cell = new(at.X, checked(at.Y + offsetY), at.Z); }
+            catch (OverflowException) { return false; }
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
-            parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(at);
-            if (draft.Operation == "wedge") { panel.ResolveWedgeAtClick(parameters); shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing); }
+            parameters["center"] = parameters["at"] = ShaperArgs.FormatCell(cell);
+            if (draft.Operation == "wedge")
+            {
+                // Face me is the side at the click. Built again where it stands (a new size, a lift) it keeps that side, wherever the
+                // player looks from by now.
+                if (at == spot && OwnPreviewShown && shownFacing is not null && WedgeOptions.TryFacing(parameters.GetValueOrDefault(ShaperToolIds.Facing), out var side) && side is null)
+                    parameters[ShaperToolIds.Facing] = shownFacing;
+                else panel.ResolveWedgeAtClick(parameters);
+                shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing);
+            }
             SelectionWire? footprint = null;
             // The ghost's own rule (the lift is in the cell already), so what is sent is what the player saw.
             var rule = KilnShaper.Preview.AimShape.Of(draft.Operation, parameters, lift: 0);
             if (rule.Kind != KilnShaper.Preview.AimShapeKind.Point)
             {
-                if (rule.Box(at) is not { } box) return false;
+                if (rule.Box(cell) is not { } box) return false;
                 footprint = new(SelectionShape.Cuboid, box, 1, []);
             }
             if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
-            last = at; previewId = panel.State.PreviewId;
-            shownOffset = offsetY; liftPending = false;
+            spot = at; previewId = panel.State.PreviewId;
+            shown = (at, draft, offsetY); rebuildPending = false;
             return true;
         }
-        public bool Secondary(ShaperToolClick click) { panel.Drop(); last = null; return true; }
         private static int ClearSize(IReadOnlyDictionary<string, string>? parameters) =>
             int.TryParse(parameters?.GetValueOrDefault(ShaperToolIds.Size), NumberStyles.Integer, CultureInfo.InvariantCulture, out int s)
                 ? Math.Clamp(s, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize)
@@ -293,52 +334,27 @@ public sealed partial class ShaperPanel
         private static int Radius(IReadOnlyDictionary<string, string> parameters) =>
             double.TryParse(parameters.GetValueOrDefault("radius", "4"), NumberStyles.Float, CultureInfo.InvariantCulture, out double r) &&
             double.IsFinite(r) ? (int)Math.Clamp(Math.Ceiling(r), 0, BrushPreset.MaxSize) : 4;
+        /// <summary>Q + wheel: up and down, at most 256 cells either way. Shift + wheel: its size; a copy has none to change.</summary>
         public bool TryWheel(int steps, KeyMods mods, bool vertical)
         {
             lock (panel.gate)
             {
-                if (vertical)
-                {
-                    // Q+wheel: a preview on screen moves up or down with the height (a placed blueprint follows the wheel as a
-                    // paste does); with none, the next click lands higher or lower. The height stays within 256 cells either way.
-                    int before = offsetY;
-                    offsetY = PanelNumbers.Step(offsetY, steps, -256, 256);
-                    if (offsetY == before) return true;
-                    if (OwnPreviewShown && !panel.Job.Active)
-                    {
-                        if (offsetY == shownOffset) liftPending = false; // back where the preview is
-                        else { liftPending = true; Lift(); }
-                        return true;
-                    }
-                    liftPending = false;
-                    panel.Drop(); last = null; return true;
-                }
-                if (draft.Operation == "brush" && (mods & KeyMods.Alt) != 0)
-                {
-                    var brushParameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
-                    double value = double.TryParse(brushParameters.GetValueOrDefault("strength", "1"), NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed) ? parsed : 1;
-                    int nextStrength = PanelNumbers.Step((int)Math.Round(value * 100), steps * 5, 1, 100);
-                    brushParameters["strength"] = (nextStrength / 100d).ToString("R", CultureInfo.InvariantCulture);
-                    draft = draft with { Parameters = brushParameters };
-                    panel.strength = nextStrength; panel.Drop(); last = null;
-                    return true;
-                }
+                if (vertical) { offsetY = PanelNumbers.Step(offsetY, steps, -256, 256); Changed(); return true; }
                 if ((mods & KeyMods.Shift) == 0) return false;
+                if (draft.Operation == "paste") return true;
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 if (draft.Operation == "clearcube")
                 {
-                    int nextSize = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
-                    parameters[ShaperToolIds.Size] = nextSize.ToString(CultureInfo.InvariantCulture);
-                    draft = draft with { Parameters = parameters };
-                    panel.clearSize = nextSize; panel.Drop(); last = null;
-                    return true;
+                    panel.clearSize = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
+                    parameters[ShaperToolIds.Size] = panel.clearSize.ToString(CultureInfo.InvariantCulture);
                 }
-                int current = Radius(parameters);
-                int next = PanelNumbers.Step(current, steps, 1, draft.Operation == "brush" ? 64 : 128);
-                parameters["radius"] = parameters["size"] = next.ToString(CultureInfo.InvariantCulture);
+                else
+                {
+                    panel.radius = PanelNumbers.Step(Radius(parameters), steps, 1, 128);
+                    parameters["radius"] = parameters["size"] = panel.radius.ToString(CultureInfo.InvariantCulture);
+                }
                 draft = draft with { Parameters = parameters };
-                panel.radius = next; panel.Drop(); last = null;
+                Changed();
                 return true;
             }
         }

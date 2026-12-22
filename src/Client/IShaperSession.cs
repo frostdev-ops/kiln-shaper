@@ -49,6 +49,9 @@ public interface IShaperSession
     /// the panel's guide reads it. Any thread.</summary>
     Selections.AreaView Area => Selections.AreaView.Default;
 
+    /// <summary>The server's cell grid. Any thread.</summary>
+    ShaperGrid Grid => ShaperGrid.Default;
+
     /// <summary>Current world target snapshot from the active <see cref="IShaperTargetSource"/> (crosshair or detached
     /// plan-view cursor), or null when unavailable.</summary>
     ShaperTarget? Target => null;

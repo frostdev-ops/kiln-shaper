@@ -71,7 +71,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         this.session = session;
         lastGrant = session.Grant;
         renderer = new(backend);
-        stagingLease = ShaperPanelStaging.Attach(Stage, ArmTool);
+        stagingLease = ShaperPanelStaging.Attach(Stage, ArmTool, this);
         session.Preview += ReceivePreview; session.Result += ReceiveResult; session.Progress += ReceiveProgress;
         session.Refusal += ReceiveRefusal; session.SelectionChanged += ReceiveSelection; session.GrantChanged += ReceiveGrant;
     }

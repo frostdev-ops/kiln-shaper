@@ -229,6 +229,9 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     public ShaperTarget? Target => CurrentTarget();
 
     /// <inheritdoc/>
+    public ShaperGrid Grid => grid;
+
+    /// <inheritdoc/>
     public AreaView Area => areaFeature?.View ?? AreaView.Default;
 
     internal ShaperTarget? CurrentTarget()
@@ -644,6 +647,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         // Ctrl+V, Ctrl+X and Delete without a panel that could take them.
         if (preview.Phase == HandPhase.Following && staged.Operation is { } operation)
             preview = new(staged.Ready ? HandPhase.Ready : HandPhase.Building, Id: operation);
+        if (tool is not null) preview = tool.Own(preview);
         var target = CurrentTarget();
         bool marked = selection.Selection is not null;
         ShaperFace? side = tool is null && marked && target is not { IsAvailable: true, InAir: true } ? WheelSide() : null;

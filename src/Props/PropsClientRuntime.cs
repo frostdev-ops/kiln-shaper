@@ -32,6 +32,7 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     public IShaperTool? ArmedTool => Permitted && (Model.Tool.Template is not null || Model.Tool.FreeHammer || Model.Held is not null) ? placementTool : null;
     public void Disarm()
     {
+        placementTool.PickUp(); // its preview too: Enter must not make what is no longer in the hand
         // prop-hands: Esc while holding puts the object back (it never moved) and the tool goes back to what it was.
         if (Model.PutBack()) return;
         Model.Tool = Model.Tool with { Template = null, FreeHammer = false, Refund = false, Material = 0, Scale = 1 };
@@ -43,12 +44,6 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         Model.PutBack(restore: false);
         Disarm();
     }
-    public bool TryWheel(int steps, bool vertical)
-    {
-        if (!Permitted || !modeActive() || (!Model.Tool.FreeHammer && Model.Tool.Template is null)) return false;
-        Wheel(steps, vertical);
-        return true;
-    }
 
     public PropsClientRuntime(ModContext context, IShaperSession session, Func<bool> modeActive)
     {
@@ -57,7 +52,10 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         this.session = session; this.modeActive = modeActive;
         Model = PropsClientModels.For(session);
         keys = new PropHandKeys(key => Kiln.Client.Post(() => tickGuard.Run("props keys", () => Pressed(key))));
-        placementTool = new PropsPlacementTool(Model, session, Panel.ShaperPanelStaging.TryStage, keys.Name);
+        placementTool = new PropsPlacementTool(Model, session, Panel.ShaperPanelStaging.TryStage, keys.Name)
+        {
+            Host = static () => Panel.ShaperPanelStaging.Host, Bounds = preview.Read,
+        };
         Model.KeyName = keys.Name;
         Model.ToolChosen += TakeTheMouse;
         Kiln.Client.Tick += OnTick;
@@ -70,14 +68,6 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     private void TakeTheMouse()
     {
         if (!disposed && ArmedTool is not null) session.PutOtherToolsAway(this);
-    }
-
-    /// <summary>M1 routes wheel input here for the Props tool (Q: vertical offset).</summary>
-    public void Wheel(int steps, bool vertical = false)
-    {
-        var tool = Model.Tool;
-        Model.Tool = vertical ? tool with { Height = Math.Clamp(tool.Height + steps * .5, -64, 64) }
-            : tool with { Distance = Math.Clamp(tool.Distance + steps * .5, 2, 64) };
     }
 
     // hotfix-101: a failure is logged once and never makes Kiln drop the handler.
@@ -128,13 +118,16 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             try
             {
                 var p = PropGeometry.AirTarget(camera.Position, camera.Forward, tool.Distance);
-                p = PropGeometry.Snap(p, tool.Snap, Model.Snapshot.Origin, Model.Snapshot.CellSize, hit);
+                // On a surface, with none in sight: it hangs at the wheel's distance, as every other tool does.
+                var snap = tool.Snap == PropSnap.Surface && hit is null ? PropSnap.Free : tool.Snap;
+                p = PropGeometry.Snap(p, snap, Model.Snapshot.Origin, Model.Snapshot.CellSize, hit);
                 target = new WorldPosition(p.X, p.Y + tool.Height, p.Z);
                 PropGeometry.Validate(target.Value);
             }
             catch (ArgumentException) { target = null; }
         }
         Model.Target(target, normal);
+        placementTool.Tick();
         // A game screen or menu over the world doesn't put a held object back; leaving Shaper mode, dying or losing the
         // right to use props does.
         var lookAt = Hands(mode, permitted && alive && currentWorld != 0 && modeActive(), aimed, local);
@@ -247,11 +240,19 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         var (snapshot, tool, held) = Model.ReadPreviewState();
         if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(world, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
         if (modeOn && held is null && snapshot.Look is { } look) DrawLook(world, look, snapshot.Walls, Environment.TickCount64);
-        if (!modeOn || snapshot.Target is not { } at) return;
-        if (tool.FreeHammer || (held?.Template ?? tool.Template) is not { } template ||
-            !double.IsFinite(tool.Yaw) || !double.IsFinite(tool.Pitch) || !double.IsFinite(tool.Roll)) return;
-        var turn = held?.Turned(tool) ?? PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
-        PropPreviewLookup.Draw(world, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), Color.Yellow);
+        if (!modeOn) return;
+        // Set down, it stands there: as this ghost until its preview shows, and at the crosshair only where a click would move it.
+        var (down, ready) = placementTool.Drawn;
+        if (down is not null && !ready) Ghost(down.Asked, down.Tool, down.Held);
+        if (snapshot.Target is { } at && (down is null || !placementTool.AimedAt(down))) Ghost(at, tool, held);
+
+        void Ghost(WorldPosition at, PropsToolSettings tool, PropHeld? held)
+        {
+            if (tool.FreeHammer || (held?.Template ?? tool.Template) is not { } template ||
+                !double.IsFinite(tool.Yaw) || !double.IsFinite(tool.Pitch) || !double.IsFinite(tool.Roll)) return;
+            var turn = held?.Turned(tool) ?? PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
+            PropPreviewLookup.Draw(world, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), KilnShaper.Preview.TargetLook.Gold);
+        }
     }
     /// <summary>ui-target: the object under the crosshair that the hands-on keys would act on, highlighted: its outline when
     /// it is a building piece Shaper knows, else a ring at its foot; gold when it can be picked up, copied or placed again,

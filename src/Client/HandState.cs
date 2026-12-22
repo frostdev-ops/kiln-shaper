@@ -126,6 +126,8 @@ public readonly record struct HandTool(HandKind Kind, string Id, string Name)
     /// <summary>Cells above (below) the aim.</summary>
     public int Lift { get; init; }
     public HandMaterial Material { get; init; }
+    /// <summary>Metres to what follows the crosshair, for a tool that keeps its own distance (props); null: the aim point's.</summary>
+    public double? Distance { get; init; }
 }
 
 /// <summary>The preview on screen, or the change being made.</summary>
@@ -133,7 +135,40 @@ public readonly record struct HandTool(HandKind Kind, string Id, string Name)
 /// <param name="Id">What Enter makes, as <see cref="HandTool.Id"/>. It can be something else than the hand holds (Ctrl+X).</param>
 /// <param name="Box">The cells it covers, where the client knows them.</param>
 /// <param name="OfHand">It came from the tool in the hand, so a right click picks that up again.</param>
-public readonly record struct HandPreview(HandPhase Phase, int Percent = 0, string? Id = null, CellBox? Box = null, bool OfHand = false);
+public readonly record struct HandPreview(HandPhase Phase, int Percent = 0, string? Id = null, CellBox? Box = null, bool OfHand = false)
+{
+    /// <summary>The cell the crosshair was on when the player set it down. Q + wheel can lift the preview away from it.</summary>
+    public CellPos? SetDownAt { get; init; }
+
+    /// <summary>Whether a click aimed there means this preview: the view ray meets its box, the aimed cell is in it or beside it, or
+    /// it is the cell it was set down at. The hint row and the tools both ask here, so a click does what the hint says.</summary>
+    public bool IsAimedAt(CellPos cell, AimRay? ray, in ShaperGrid grid) =>
+        SetDownAt == cell || Box is { } box && (Near(box, cell) || ray is { } r && Meets(box, r, grid));
+
+    /// <summary>Cells round the preview that still count as it.</summary>
+    internal const int Slack = 1;
+
+    private static bool Near(in CellBox b, CellPos c) =>
+        Within(c.X, b.X, b.SizeX) && Within(c.Y, b.Y, b.SizeY) && Within(c.Z, b.Z, b.SizeZ);
+    private static bool Within(long at, long low, long size) => at >= low - Slack && at < low + size + Slack;
+
+    // The part of the ray inside the box on all three axes. A ray that starts inside meets it.
+    private static bool Meets(in CellBox b, in AimRay ray, in ShaperGrid grid)
+    {
+        double from = 0, to = double.PositiveInfinity, size = grid.CellSize;
+        return Clip(ray.Origin.X, ray.Direction.X, grid.Origin.X + b.X * size, b.SizeX * size, ref from, ref to) &&
+            Clip(ray.Origin.Y, ray.Direction.Y, grid.Origin.Y + b.Y * size, b.SizeY * size, ref from, ref to) &&
+            Clip(ray.Origin.Z, ray.Direction.Z, grid.Origin.Z + b.Z * size, b.SizeZ * size, ref from, ref to);
+    }
+    private static bool Clip(double origin, double direction, double low, double length, ref double from, ref double to)
+    {
+        if (Math.Abs(direction) < 1e-9) return origin >= low && origin <= low + length;
+        double a = (low - origin) / direction, b = (low + length - origin) / direction;
+        from = Math.Max(from, Math.Min(a, b));
+        to = Math.Min(to, Math.Max(a, b));
+        return from <= to;
+    }
+}
 
 /// <summary>What the player holds now. Never changes: another one replaces it.</summary>
 public sealed class HandState
@@ -282,21 +317,22 @@ internal sealed class HandReader(IShaperSession session)
         ShaperFace? wheelSide, AreaForm marks, ShortcutMap shortcuts)
     {
         var tool = armed is not null ? armed.InHand ?? Described(armed) : area ?? Nothing(marks);
-        double? metres = aim is { IsAvailable: true, InAir: true } ? airDistance : null;
+        double? metres = aim is not { IsAvailable: true } ? null : tool.Distance ?? (aim.InAir ? airDistance : null);
         var keys = tool.Keys;
         if (metres is not null && tool.Kind != HandKind.Brush) keys |= HandKeys.Distance; // a brush only lands on ground
         if (armed is null && marked) keys |= HandKeys.Size | HandKeys.Lift;
         if (preview.OfHand) keys |= HandKeys.PickUpAgain;
-        var where = Where(aim, preview.Box);
+        var where = Where(aim, preview, armed is null || preview.OfHand);
         string? make = HandWords.Make(preview.Id ?? tool.Id);
         if (now is { } same && same.Says(armed, tool, preview, where, metres, wheelSide, keys, make, shortcuts)) return same;
         return now = new(armed, tool, preview, where, metres, wheelSide, keys, make, shortcuts);
     }
 
-    /// <summary>Whether the crosshair is on the preview: its cell is. The only place that decides it.</summary>
-    private static HandAim Where(ShaperTarget? aim, CellBox? preview) =>
+    /// <summary>Whether the crosshair is on the preview (<see cref="HandPreview.IsAimedAt"/>). With a tool in the hand only that
+    /// tool's own preview counts: a click on another one doesn't make it.</summary>
+    private HandAim Where(ShaperTarget? aim, in HandPreview preview, bool counts) =>
         aim is not { IsAvailable: true } a ? HandAim.None
-        : preview is { } box && box.Contains(a.Cell) ? HandAim.OnPreview
+        : counts && preview.IsAimedAt(a.Cell, a.Ray, session.Grid) ? HandAim.OnPreview
         : a.InAir ? HandAim.InAir : HandAim.Elsewhere;
 
     /// <summary>Select. The badge names the shape the clicks mark, a plain box aside.</summary>
@@ -314,11 +350,6 @@ internal sealed class HandReader(IShaperSession session)
             case BrushDabTool brush: return Brush(brush);
             case CurveTool: return Words(HandKind.Curve, "curve", HandKeys.Size | HandKeys.Strength);
             case OutlineTool: return Words(HandKind.Outline, "polygon", HandKeys.Size);
-            case PropsPlacementTool:
-                var props = PropsClientModels.For(session);
-                const HandKeys wheel = HandKeys.Distance | HandKeys.Lift;
-                return props.Held is not null ? Words(HandKind.HeldObject, "prop-move", wheel)
-                    : Words(HandKind.Prop, props.Tool.Template is null ? "" : "prop-place", wheel);
             default: return tool.RepeatPerSecond > 0 ? Words(HandKind.Brush, "brush", 0) : Words(HandKind.Shape, HandWords.Place, 0);
         }
         HandTool Words(HandKind kind, string id, HandKeys keys) => new(kind, id, tool.Name) { Summary = tool.Summary, Click = tool.ClickHint, Keys = keys };

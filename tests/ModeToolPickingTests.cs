@@ -823,7 +823,7 @@ public sealed class ModeToolPickingTests
         Assert.Null(r.Panel.ArmedTool);              // Raise is not left armed underneath
         Assert.Same(props.ArmedTool, ShaperClickRouter.Armed(r.Panel, r.Features, null));
         Assert.Equal("Shaper mode · Copying Wooden chair", r.Badge);
-        Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Copy Wooden chair here");
+        Assert.Contains(r.Hints.Top!.Hints, h => h.Label == "Preview here");
         Assert.Equal("Copying Wooden chair", r.Panel.StripText().Title);
         r.Click();
         Assert.DoesNotContain(r.Transport.Sent.Skip(sent), q => q.Op == "brush"); // a left click raises no ground

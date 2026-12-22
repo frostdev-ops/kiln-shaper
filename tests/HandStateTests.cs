@@ -223,7 +223,9 @@ public sealed class HandStateTests
         Assert.Equal(HandAim.OnPreview, Now(r).Aim);
         AimAt(r, new(24, 6, 20)); // the ball's edge
         Assert.Equal(HandAim.OnPreview, Now(r).Aim);
-        AimAt(r, new(25, 6, 20));
+        AimAt(r, new(25, 6, 20)); // one cell beside it
+        Assert.Equal(HandAim.OnPreview, Now(r).Aim);
+        AimAt(r, new(26, 6, 20));
         Assert.Equal(HandAim.Elsewhere, Now(r).Aim);
         AimAt(r, new(60, 6, 20), air: true);
         Assert.Equal((HandAim.InAir, true), (Now(r).Aim, r.Client.Hand!.Can(HandKeys.Distance)));
@@ -236,7 +238,7 @@ public sealed class HandStateTests
         AimAt(r, new(20, 6, 20));
         r.Click();
         Assert.Equal(HandAim.OnPreview, Now(r).Aim);
-        AimAt(r, new(21, 6, 20));
+        AimAt(r, new(22, 6, 20));
         Assert.Equal(HandAim.Elsewhere, Now(r).Aim);
     });
 

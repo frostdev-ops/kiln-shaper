@@ -292,11 +292,8 @@ public sealed partial class ShaperPanel
                 if (State.Draft is not { } draft) return new(phase);
                 var own = armedTool as PanelTool;
                 bool ofHand = own?.OwnPreviewShown == true;
-                // A paste, and what features stage ("prop-place"), don't use the area the preview was sent with.
-                var box = draft.Operation == "paste" ? ofHand ? own!.Spot : null
-                    : draft.Operation is "undo" or "redo" || draft.Operation.Contains('-') ? null : frozenSelection?.Bounds;
                 string id = HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material), draft.Parameters?.GetValueOrDefault("fragments"));
-                return new(phase, phase == HandPhase.Running ? (int)(Job.Fraction * 100) : 0, id, box, ofHand);
+                return new(phase, phase == HandPhase.Running ? (int)(Job.Fraction * 100) : 0, id, PreviewBox(ofHand ? own : null), ofHand) { SetDownAt = ofHand ? own!.SetDownAt : null };
             }
         }
     }

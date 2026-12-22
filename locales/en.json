@@ -946,6 +946,8 @@
     "select_first": "Select an area first.",
     "getting_preview": "Getting a preview... {0} makes the change, {1} drops it.",
     "preview_not_ready": "The preview isn't ready yet.",
+    // a click while a change is being made; {0} the key that stops it (Esc)
+    "still_making": "Still making the last change. {0} stops it.",
     "select_first_corners": "Select an area first: left click and right click set the corners.",
     // {0} the brush's name (Raise)
     "brush_ready": "{0} brush ready",
@@ -3303,11 +3305,12 @@
     },
     // hint row; {0} the object's name
     "hints": {
-      "copy_here": "Copy {0} here",
-      "put_here": "Put {0} here",
       "keep_copying": "Keep copying",
       "place_it": "Place it",
-      "put_down": "Put it down",
+      // the first click, a click beside its preview, and the right click on a prop that was set down
+      "preview_here": "Preview here",
+      "move_preview": "Move preview here",
+      "pick_up_again": "Pick it up",
       "place": "Place",
       "pick_up": "Pick up {0}",
       "pick_up_button": "Pick up",
