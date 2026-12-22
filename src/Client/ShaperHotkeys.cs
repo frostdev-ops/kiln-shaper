@@ -95,7 +95,7 @@ public sealed class HotkeyStager(Func<string, ShaperArgs, RequestFlags, Selectio
     public bool HasPreview => staged is not null;
 
     /// <summary>What the staged preview makes (<see cref="HandTool.Id"/>); null: none is staged.</summary>
-    public string? Operation => staged is { } s ? HandWords.IdOf(s.Op, s.Args.Get("material"), s.Args.Get("fragments")) : null;
+    public string? Operation => staged is { } s ? HandWords.IdOf(s.Op, s.Args.Get("material"), s.Args.Get("fragments"), s.Args.Get("action")) : null;
 
     /// <summary>Whether the staged preview is a paste (the one R and M change).</summary>
     public bool IsPaste => staged is { Op: "paste" };

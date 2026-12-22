@@ -504,7 +504,9 @@ public sealed partial class ShaperPanel
             ReadFooterWords(now);
             var tabs = PickerTabs();
             flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Names.Length - 1);
-            ui.TabStrip("##shaper.material.tabs", tabs.Names, ref flyoutCategory);
+            // buttons, as on the Props page: they go on a second line where big letters need one. Kiln's tabs run past the picker's
+            // edge there, and nobody would know that there is a Water tab.
+            using (CardRows.Begin(ui, k)) CardRows.Pages(ui, k, "shaper.material.tabs", tabs.Names, ref flyoutCategory);
             var page = PickerPageNow();
             var list = page.List;
             bool showWater = page.Water, showAir = page.Air;

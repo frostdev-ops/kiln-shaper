@@ -13,6 +13,7 @@ using KilnShaper.Core.Schematics;
 using KilnShaper.Panel;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
+using KilnShaper.Site;
 using KilnShaper.Server;
 using KilnShaper.Share;
 using KilnShaper.Zones;
@@ -78,6 +79,9 @@ public sealed class ScreenPicturesTests
             ("11-brushing", false, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.add"); s.Run(600); s.Hold(ShaperInput.Left); s.Run(900); }),
             ("12-copy-empty", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); }),
             ("13-copy-held", false, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); }),
+            ("13b-copy-fit", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Do(p => p.SetSiteFit(true)); }),
+            ("13c-copy-fit-ready", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Do(p => p.SetSiteFit(true)); s.Run(300); s.FitPreview(); }),
+            ("13d-copy-fit-options", true, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); s.Do(p => { p.SetSiteFit(true); p.SetSiteSupportMaterial(139); p.ToggleMoreOptions(); }); }),
             ("14-blueprints-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("15-blueprints-six", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("16-props", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); }),
@@ -441,6 +445,15 @@ internal sealed unsafe class ScreenStage : IDisposable
                 On(() => { Panel.PickTile(v); Panel.SetWedge("me", 30); });
                 if (Panel.OffersChests || v.Op is "excavate" or "cut" or "move") { Run(400); if (Panel.OffersChests) On(() => Panel.AlsoChests = true); }
                 Fits(v.Id + state);
+                if (v.Op == "paste")
+                {
+                    On(() => { Panel.SetSiteFit(true); Panel.SetSiteReplaceBuildings(true); });
+                    FitPreview();
+                    Fits(v.Id + state + " fitted to the ground");
+                    On(() => Panel.ToggleMoreOptions());
+                    Fits(v.Id + state + " fitted to the ground with options");
+                    On(() => { Panel.ToggleMoreOptions(); Panel.ResetSiteFit(); Panel.SetSiteFit(false); });
+                }
                 if (!options || id == "area" || !ShaperPanel.HasMoreOptions(v)) continue;
                 On(() => Panel.ToggleMoreOptions());
                 Fits(v.Id + state + " with options");
@@ -481,6 +494,11 @@ internal sealed unsafe class ScreenStage : IDisposable
     public void Build() => On(() => log.AppendLine($"  build: {Panel.Apply()}"));
     public void Copy() => On(() => client!.Send("copy"));
     public void Flat() => On(() => client!.Send("curve", new ShaperArgs().Set("#0", "flat")));
+
+    /// <summary>What a server finds when it fits the copy to the ground (this one has no objects to measure, so it can't).</summary>
+    public void FitPreview() => Set("<SitePreview>k__BackingField", SitePreviewState.Parse(new ShaperArgs().Set(SiteArgs.ResultMode, 1).Set(SiteArgs.ResultOk, 1)
+        .Set(SiteArgs.ResultFootprint, "14,7,8").Set(SiteArgs.ResultAddWrites, 784).Set(SiteArgs.ResultClearWrites, 126).Set(SiteArgs.ResultSupportWrites, 38)
+        .Set(SiteArgs.ResultDeepest, 5).Set(SiteArgs.ResultBill, MadeUp.Name("Stone") + " ×784, " + MadeUp.Name("Wood") + " ×38"), .5, default)!);
 
     /// <summary>A mix of materials with long names in the slot.</summary>
     public void LongMix() => Do(p => { p.SetMaterial(136); p.PickMaterial(139, true); p.PickMaterial(9, true); p.PickMaterial(135, true); });

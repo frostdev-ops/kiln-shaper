@@ -58,6 +58,10 @@ public sealed class PropsPanelTab : IShaperPanelTab
     private (string[] From, string[] Words)? categoryWords;
     private readonly SearchPause typing = new();
     private readonly CardTiles tiles = new();
+    /// <summary>A new angle ends the preview of how the chosen objects turn: it was made with the old one. A prop that is set down stays
+    /// where it is and is asked for again, as with R.</summary>
+    internal static bool TurnEndsPreview(bool ofChosen, PropsToolSettings before, PropsToolSettings now) => ofChosen && now != before;
+
     public ShaperTabs Tab => ShaperTabs.Props;
     public string Title => ShaperLocale.Get("props.panel.title");
     public int Order => ShaperPanelTabs.Order(Tab);
@@ -150,7 +154,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             float distance = (float)tool.Distance, height = (float)tool.Height;
             if (CardRows.Number(ui, kit, "props.distance", distanceWords, ref distance, 2, 64, .5f, "%.1f", column)) tool = tool with { Distance = distance };
             if (CardRows.Number(ui, kit, "props.height", heightWords, ref height, -64, 64, .5f, "%.1f", column)) tool = tool with { Height = height };
-            Rotation();
+            Rotation(ofChosen: false);
             bool may = context.Session.Grant.Admin || context.Session.Grant.PropsRefund, refund = tool.Refund && may;
             if (may) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
             tool = tool with { Refund = refund };
@@ -185,7 +189,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 moved |= CardRows.Number(ui, kit, "props.move.z", north, ref dz, -64, 64, .5f, "%.1f", column);
                 if (moved) container.Drop(); // a preview shows the way it was made with
             }
-            else if (change == PropChange.Turn) Rotation();
+            else if (change == PropChange.Turn) Rotation(ofChosen: true);
             // Remove objects was easy to look for here: it is a tool of its own now
             else CardRows.Note(ui, kit, ShaperLocale.Get("props.panel.remove_all", ShaperLocale.Get("tools.fill.variants.objects"), ShaperLocale.Get("tools.fill.groups.clear")));
             var (label, op) = change switch
@@ -314,7 +318,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             PanelLayout.ClaimAt(ui, kit, nx, ny, size + kit.U(10) + room, size);
         }
 
-        void Rotation()
+        void Rotation(bool ofChosen)
         {
             var before = tool;
             string turn = ShaperLocale.Get("props.panel.turn"), step = ShaperLocale.Get("props.panel.turn_step");
@@ -334,7 +338,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             free = tool.FreeRotation;
             if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.turn_freely") + "##props.free", ref free, beside: true))
                 tool = free ? tool with { FreeRotation = true } : PropTurn.Snap(tool);
-            if (tool != before) container.Drop();
+            if (TurnEndsPreview(ofChosen, before, tool)) container.Drop();
         }
 
         void Commit()

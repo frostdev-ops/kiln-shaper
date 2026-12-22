@@ -123,4 +123,16 @@ public sealed class PropsCardTests
             Assert.Same(notes, panel.SettingNotes());
         });
     }
+
+    /// <summary>Clockwise on the card and R do the same to a prop that is set down: it stays there and is shown turned.</summary>
+    [Fact]
+    public void Turning_on_the_card_keeps_a_prop_where_it_was_set_down()
+    {
+        var tool = new PropsToolSettings();
+        var turned = PropTurn.By(tool, 0, 15);
+        Assert.NotEqual(tool, turned);
+        Assert.False(PropsPanelTab.TurnEndsPreview(ofChosen: false, tool, turned));
+        Assert.True(PropsPanelTab.TurnEndsPreview(ofChosen: true, tool, turned)); // the chosen objects: made with the old angle
+        Assert.False(PropsPanelTab.TurnEndsPreview(ofChosen: true, tool, tool));
+    }
 }

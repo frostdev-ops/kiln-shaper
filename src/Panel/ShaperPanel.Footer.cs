@@ -229,7 +229,7 @@ public sealed partial class ShaperPanel
     /// <summary>"784 cells. Nothing is made yet." and, after it, what stays or stands outside a base.</summary>
     private string ReadyLine()
     {
-        string counted = ReadyLine(readyFacts.Cells, readyFacts.Objects) ?? ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"));
+        string counted = ReadyLine(readyFacts.Cells, readyFacts.Objects) ?? ShaperLocale.Get("panel.strip.state.ready");
         return counted + AfterFirstSentence(readyFacts.Said);
     }
 
@@ -292,7 +292,7 @@ public sealed partial class ShaperPanel
     /// width): wrapped inside what is left and measured as drawn.</summary>
     private void DrawFooterLine(UiDraw ui, UiKit k, CardFooterLayout foot, long now, bool squeezed)
     {
-        string shown = foot.Input.Message ?? "";
+        string shown = DrawnWords.Of(foot.Input.Message ?? "");
         var c = ui.Cursor;
         var (wrap, block) = squeezed ? foot.SqueezedLine(shown, c.AvailWidth, footerMeasure.For(ui, k)) : (foot.Wrap, foot.LineHeight);
         DrawFading(ui, footerText, shown, now, c.ScreenX, c.ScreenY, k.TokenColor(UiToken.Ink), foot.TextSize, wrap);
@@ -323,6 +323,6 @@ public sealed partial class ShaperPanel
             int id = label.IndexOf("##", StringComparison.Ordinal);
             return k!.Measure(id >= 0 ? label[..id] : label, GameTextStyle.UiButton, size).Width / Math.Max(.01f, k.Scale);
         }
-        public float TextHeight(string text, float size, float wrap) => ui!.MeasureText(text, size, wrap).Height;
+        public float TextHeight(string text, float size, float wrap) => ui!.MeasureText(DrawnWords.Of(text), size, wrap).Height;
     }
 }

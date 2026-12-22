@@ -114,13 +114,13 @@ public sealed partial class ShaperPanel
         if (!from && !mixed) foreach (byte m in recent) if ((m != material || isWater || isAir) && Materials.Of(m) is not null) others++;
         float line = k.LineHeight(GameTextStyle.UiControl, size), captionHigh = caption is null ? 0 : k.LineHeight(GameTextStyle.UiCaption, small);
         float captionWide = caption is null ? 0 : WordsWidth(k, caption, GameTextStyle.UiCaption, small);
-        float nameWide = Math.Max(captionWide, WordsWidth(k, name, GameTextStyle.UiControl, size)), wordWide = Math.Max(captionWide, LongestWord(k, name, size));
-        float ending = mixed ? clearWide + CardBody.Gap : 0;
+        float nameOnly = WordsWidth(k, name, GameTextStyle.UiControl, size), ending = mixed ? clearWide + CardBody.Gap : 0;
         int nameLines = Math.Max(1, (int)((k.U(slot) - captionHigh) / line));
-        var row = MaterialRowLayout.Build(width, slot, nameWide, wordWide, others, allWide + ending, nameLines);
-        // "All" says what it is only beside the ones used last
-        if (row.Recents == 0 && MaterialRowLayout.Build(width, slot, nameWide, wordWide, 0, moreWide + ending, nameLines) is var fuller && fuller.NameWidth >= Math.Min(nameWide, row.NameWidth))
-            (row, all, allWide) = (fuller, more, moreWide);
+        string? plain = next && caption is not null ? SwapCaption(from, next: false) : null;
+        float plainWide = plain is null ? captionWide : WordsWidth(k, plain, GameTextStyle.UiCaption, small);
+        var (row, longer, keyless) = MaterialRowLayout.Fit(width, slot, nameOnly, LongestWord(k, name, size), captionWide, plainWide, others, allWide + ending, moreWide + ending, nameLines);
+        if (longer) (all, allWide) = (more, moreWide);
+        if (keyless) caption = plain;
 
         // the name wraps between its words; the row grows with it
         float wrap = k.U(row.NameWidth), px = k.U(size);
@@ -287,7 +287,7 @@ public sealed partial class ShaperPanel
     internal OptionsNamed OptionsOn(JobVariant v)
     {
         bool masks = !WaterTool(v) && v.Op != "clearcube";
-        int on = (includeProtected && OffersProtected(v) ? 1 : 0) | (temporaryOnce && !temporary ? 2 : 0) | (masks && maskCategory == "Ground" ? 4 : 0) |
+        int on = Fitted(v) ? 0 : (includeProtected && OffersProtected(v) ? 1 : 0) | (temporaryOnce && !temporary ? 2 : 0) | (masks && maskCategory == "Ground" ? 4 : 0) |
             (masks && maskCategory == "Blocks" ? 8 : 0) | (masks && maskSurface ? 16 : 0) | (masks && maskSolid ? 32 : 0) | (masks && maskAir ? 64 : 0);
         return optionsOn.On == on && optionsOn.Words == footerWords ? optionsOn : optionsOn = NameOptions(on, footerWords);
     }
@@ -321,6 +321,13 @@ public sealed partial class ShaperPanel
     {
         if (!moreOpen || !HasMoreOptions(v)) return false;
         Section(ui, k, ShaperLocale.Get("panel.options.more"));
+        if (Fitted(v))
+        {
+            // the server places all of a fitted copy, for good and nothing protected with it: its options are how it fits
+            DrawSiteControls(ui, k);
+            if (SmallLine(ui, k, "more", ShaperLocale.Get("panel.options.fewer"), selected: true)) ToggleMoreOptions();
+            return true;
+        }
         bool changed = false;
         if (WaterTool(v)) Sentence(ui, k, WaterNoMask);
         else if (v.Op != "clearcube")

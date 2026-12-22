@@ -193,7 +193,7 @@ public static class ShaperHud
                 ShaperFace.Up => ShaperLocale.Get("hints.taller"),
                 ShaperFace.Down => ShaperLocale.Get("hints.deeper"),
                 _ => ShaperLocale.Get("hints.longer"),
-            }, main: !tool);
+            }, main: !tool && hand.Phase != HandPhase.Ready); // one thing at a time: a cut that waits needs Enter
         else Distance(row, hand);
         if (hand.Can(HandKeys.Size)) Size(row, keys, ShaperLocale.Get("hints.all_sides"));
         Lift(row, hand);
@@ -211,6 +211,7 @@ public static class ShaperHud
     private static void Holding(List<ShaperHint> row, HandState hand, IReadOnlyList<ShaperHint>? own)
     {
         var keys = hand.Shortcuts;
+        bool taking = false;
         if (own is { Count: > 0 })
         {
             // The tool's own words for its clicks (an Outline's points, the prop aimed at).
@@ -219,7 +220,10 @@ public static class ShaperHud
         }
         else if (hand.Kind == HandKind.Brush)
         {
-            Button(row, keys, ShaperHint.Left(Hold(hand.Tool.Id)) with { Main = true });
+            // What a swap changes comes first; a hold before that only asks for it.
+            taking = hand.Tool.WantsChange && Take(hand) is not null;
+            if (taking) row.Add(Take(hand)!.Value with { Main = true });
+            Button(row, keys, ShaperHint.Left(Hold(hand.Tool.Id)) with { Main = !taking });
             if (hand.Phase == HandPhase.Ready) Enter(row, hand); // a cut waiting while a brush is out
         }
         // With the free hammer the game's own hammer builds: a click previews nothing. The wheel still moves the spot.
@@ -232,9 +236,11 @@ public static class ShaperHud
             row.Add(strength with { Spare = SpareStrength });
         Lift(row, hand);
         Distance(row, hand);
-        if (hand.Can(HandKeys.TakeMaterial) && hand.KeyFor(HandKeys.TakeMaterial) is { } take)
-            row.Add(ShaperHint.Press(take, TerrainSampleText.HintLabel()) with { Spare = SpareMaterial });
+        if (!taking && Take(hand) is { } take) row.Add(take with { Spare = SpareMaterial });
     }
+
+    private static ShaperHint? Take(HandState hand) =>
+        hand.Can(HandKeys.TakeMaterial) && hand.KeyFor(HandKeys.TakeMaterial) is { } take ? ShaperHint.Press(take, TerrainSampleText.HintLabel()) : null;
 
     // Something that is put down: the first click shows it, a click on what it shows makes it, a click elsewhere moves it.
     private static void Placing(List<ShaperHint> row, HandState hand)

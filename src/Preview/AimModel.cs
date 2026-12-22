@@ -104,6 +104,10 @@ internal readonly record struct BrushLook(string Kind, double Size, double Stren
         return new(kind, size, strength, falloff, material, lift);
     }
 
+    /// <summary>Swap material before the player has said which material to change: the server would refuse each dab.</summary>
+    public static bool WantsChange(IReadOnlyDictionary<string, string>? settings) =>
+        string.Equals(settings?.GetValueOrDefault(ShaperToolIds.Kind), "replace", StringComparison.OrdinalIgnoreCase) && !settings!.ContainsKey(ShaperToolIds.From);
+
     /// <summary>The first material number of a pattern ("9", "9:2,12:1"); 0 for none or "none".</summary>
     internal static byte FirstMaterial(string? pattern)
     {

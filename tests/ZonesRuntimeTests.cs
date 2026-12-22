@@ -212,7 +212,7 @@ public sealed class ZonesRuntimeTests
         Assert.StartsWith("Spawn town already exists. This replaces its area and rules (No gliding) with spawn (No building", asked.Text);
         Assert.Contains("It can't be undone.", asked.Text);
         Assert.Empty(z.Sets);
-        Assert.StartsWith("Spawn town already exists.", (await op.RunAsync(C(null, RequestFlags.Preview))).Text);
+        Assert.Equal("Zone preview. Spawn town already exists: this replaces its area and rules.", (await op.RunAsync(C(null, RequestFlags.Preview))).Text);
         Assert.True((await op.RunAsync(C("confirm"))).Ok);
         Assert.Equal("spawn", Assert.Single(z.Sets).Key);
     }

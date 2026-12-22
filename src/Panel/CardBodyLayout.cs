@@ -141,5 +141,24 @@ internal readonly record struct MaterialRowLayout(float Name, float NameWidth, f
         return new(at, room, at + (name <= room ? used : room) + Gap, shown, width - all);
     }
 
+    /// <summary>The row with the button that says the most: "All" says what it is only beside the ones used last, so without them it
+    /// reads "More materials" where that fits. The key in a caption ("Change (Middle button)") gives way to it, because the hint row
+    /// names that key too and so the two rows of a swap have the same button.</summary>
+    /// <param name="caption">The width of the caption over the name; 0 for none.</param>
+    /// <param name="plain">The same without its key.</param>
+    /// <returns>The row, whether its button has the longer words, and whether the caption goes without its key.</returns>
+    public static (MaterialRowLayout Row, bool Longer, bool Keyless) Fit(float width, float slot, float name, float word, float caption, float plain,
+        int recents, float all, float more, int lines)
+    {
+        float wide = Math.Max(caption, name);
+        var row = Build(width, slot, wide, Math.Max(caption, word), recents, all, lines);
+        if (row.Recents > 0) return (row, false, false);
+        var longer = Build(width, slot, wide, Math.Max(caption, word), 0, more, lines);
+        if (longer.NameWidth >= Math.Min(wide, row.NameWidth)) return (longer, true, false);
+        wide = Math.Max(plain, name);
+        longer = Build(width, slot, wide, Math.Max(plain, word), 0, more, lines);
+        return plain < caption && longer.NameWidth >= Math.Min(wide, row.NameWidth) ? (longer, true, true) : (row, false, false);
+    }
+
     private static float Small(int count) => count == 0 ? 0 : Gap + count * SmallSlot + (count - 1) * SmallGap;
 }

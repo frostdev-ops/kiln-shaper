@@ -80,7 +80,7 @@ their builds. [More about Blueprints](#saving-and-sharing-blueprints).
 you want them, even in the air. Pick one up or copy it by hand, or place more of the one you aim at. Place the hammer's
 pieces in the air, build them in any ground material, and see the game's invisible walls.</td>
 <td width="50%" valign="top"><b>Zones.</b> Give a box, a ball, a cylinder or a Flame Altar's area its own rules: no
-building, no ground changes, no gliding, no respawning, or visit without taking. <b>Architect altars</b> can stay out of
+building, no ground changes, no gliding, no respawning, or visitors who can't take things. <b>Architect altars</b> can stay out of
 the altar count, be hidden from other players, or be closed to fast travel.</td>
 </tr>
 <tr>
@@ -213,7 +213,7 @@ where it is, and you can build as far from it as in the normal view.
 | <kbd>Home</kbd> | Back to your area, or to your character |
 | <kbd>F6</kbd> | Leave |
 
-The bar at the top has buttons to go back to the area, for **Edge pan** and to leave. With Edge pan on, the view moves
+The bar at the top has buttons to go back to the area, for **Move at the edge** and to leave. With that on, the view moves
 when the pointer is near the edge of the picture. Shaper remembers it. The keys are on Kiln's **Keys** page. Speeds, zoom
 and angle are in `kiln-shaper-plan-view-client.json`. Typed: `/sh plan [on|off|toggle|center|reset]`.
 
@@ -260,9 +260,11 @@ The rest of the time, <kbd>F</kbd>, <kbd>C</kbd> and <kbd>E</kbd> are the game's
 
 ### Turn an object
 
-In **Props**, under **Position** or **Move & copy**, choose **Yaw**, **Pitch** or **Roll** and press **Clockwise** or
-**Counterclockwise**. One press is 1°, 15° or 90°, or any angle you type from 0.01° to 180°. **Turn freely** is on for
-angles between the 15° marks; turn it off to snap to them again. What you copied turns by quarter turns only.
+With a prop in your hand, <kbd>R</kbd> turns it a quarter turn. For other angles open **Props**, **Position**: choose
+**Yaw**, **Pitch** or **Roll**, set the angle, or pick 1°, 5°, 15°, 45° or 90° under **Degrees per click** and press
+**Clockwise** or **Counterclockwise**. Objects you chose in the world turn the same way under **Move & copy**, **Turn**.
+**Turn freely** allows angles between the 15° marks; turn it off to snap to them again. What you copied turns by quarter
+turns only.
 
 ## The tools in detail
 
@@ -495,12 +497,15 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Bases.** Changing or copying a base needs `shaper.bases` and a base you may build in (admins: any base). Saving it as
   a Blueprint needs the same. A tier with `ownBasesOnly` works only inside such bases.
 - **Zones** stop everyone but the groups you name and a world's host. An admin can change everything in one with
-  *Include protected objects and zones* (typed: `-p`), except with Site fit: exempt a group for that. To release a kept
-  area there, an admin presses **Preview releasing it anyway** in Settings or types `-p`.
+  *Include protected objects and zones* (typed: `-p`), except with **Fit it to the ground**: exempt a group for that. To
+  release a kept area there, an admin presses **Preview releasing it anyway** in Settings or types `-p`.
 - **Flame Altars and chests with items** stop a change that would remove them or take away the ground they stand on, and
-  they stop the release of a kept area they stand in or on. An admin can turn on *Include protected objects and zones* for
-  one change (typed: `-p`). Even then, a chest or station with items stays [unless you say so too](#filling-and-clearing),
+  they stop the release of a kept area they stand in or on. Painting or swapping the material under them is fine. An admin
+  can turn on *Include protected objects and zones* for one change (typed: `-p`); with a brush it stays on until you turn
+  it off. Even then, a chest or station with items stays [unless you say so too](#filling-and-clearing),
   and Flame Altars always stay. Copies and Blueprints leave altars out.
+- **Admins:** when something protected stops a prop, its card offers **Include protected objects and zones** for that one
+  change, and **History** offers **Undo it anyway** or **Redo it anyway** for that one step.
 - **A change says what it leaves behind:** objects with special settings, objects Shaper can't place again at their size,
   and what is protected.
 - **Water** goes only where you may build. After that it flows like the game's own water.
@@ -732,7 +737,7 @@ All of them are in Kiln 0.2.0-dev.33.7 (mod API 0.2.63), the oldest version Shap
 | `ToolInput`, `GameInput.HeldItem`, `KeyBindings`, `KeyInput` | Shaper mode's mouse and keys, what is in your hand, the Keys page |
 | `Render`, `Crosshair`, `Camera`, `Hud` | Previews, the aim point, Plan View, the hint row and messages |
 | `Ui` | The ring, the cards and the side panel |
-| `BuildCursor`, `HammerMaterials`, `WorldTables` | Free hammer placement, any material on the hammer, the bigger pieces |
+| `BuildCursor`, `HammerMaterials`, `WorldTables` | Build in the air, any material on the hammer, the bigger pieces |
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 

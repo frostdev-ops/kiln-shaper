@@ -66,7 +66,7 @@ public sealed class PanelListPagingTests
         session.Refuse(first.Id, RefusalCode.Protected, "The zone \"Town\" is protected. To change it, add -p to the command."); p.Tick();
         Assert.Equal(3, p.ReleaseStopped);
         Assert.DoesNotContain("-p", p.SettingsSaid);
-        Assert.Equal(ShaperLocale.Get("panel.settings.release_protected_admin"), p.SettingsSaid);
+        Assert.Equal("The zone \"Town\" is protected. Releasing this area anyway changes the protected part too, for this one release.", p.SettingsSaid);
 
         Assert.True(p.PreviewRelease(3, anyway: true));
         Assert.Equal(0, p.ReleaseStopped);
@@ -92,6 +92,23 @@ public sealed class PanelListPagingTests
         Assert.False(session.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
         session.Refuse(session.Sent[^1].Id, RefusalCode.Protected, "The zone \"Town\" is protected and in the way."); p.Tick();
         Assert.Equal("The zone \"Town\" is protected and in the way. An admin can release this area anyway.", p.SettingsSaid);
+    }
+
+    /// <summary>The server's sentence speaks of a change ("nothing was changed. Keep away from it"): a release says what it means here.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public void A_stopped_release_names_what_is_in_the_way_and_who_can_go_on(bool admin)
+    {
+        var (session, p) = WithOneKeptArea(admin);
+        using var _ = p;
+        const string chest = "Large Chest with items in it (about 12 m north)";
+        Assert.True(p.PreviewRelease(3));
+        session.Refuse(session.Sent[^1].Id, RefusalCode.Protected, admin ? ShaperLocale.Get("errors.protected.in_the_way_admin_typed", chest) : ShaperLocale.Get("errors.protected.in_the_way", chest)); p.Tick();
+        Assert.Equal(chest + (admin ? " is protected. Releasing this area anyway changes the protected part too, for this one release."
+            : " is protected, so this area can't be released. An admin can release it anyway."), p.SettingsSaid);
+        // far away the server names nothing
+        Assert.True(p.PreviewRelease(3));
+        session.Refuse(session.Sent[^1].Id, RefusalCode.Protected, ShaperLocale.Get("errors.protected.far")); p.Tick();
+        Assert.Equal(admin ? ShaperLocale.Get("panel.settings.release_protected_admin") : "Something protected is in that area. An admin can release this area anyway.", p.SettingsSaid);
     }
 
     /// <summary>The audit's rule: no words offer Undo where it is off or while materials are paid for.</summary>

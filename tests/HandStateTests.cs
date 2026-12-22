@@ -366,4 +366,23 @@ public sealed class HandStateTests
         r.Tick();
         Assert.Equal(("Sprinkler", "sprinkle here"), (r.Panel.StripNow().Name, r.Panel.StripNow().State)); // a feature's tool: its own words
     });
+
+    [Theory]
+    [InlineData("zone", "set", "Save it", "저장하기"), InlineData("zone", "edit", "Save it", "저장하기"), InlineData("zone", "remove", "Remove", "제거하기")]
+    [InlineData("altar", "set", "Save it", "저장하기"), InlineData("tuning", null, "Save it", "저장하기")]
+    [InlineData("chest", "place", "Place it", "놓기"), InlineData("chest", "edit", "Save it", "저장하기"), InlineData("chest", "clear", "Remove", "제거하기")]
+    [InlineData("release", null, "Release it", "해제하기"), InlineData("prop-rotate", null, "Place it", "놓기")]
+    public void A_page_of_the_world_tools_says_what_its_preview_does(string op, string? action, string english, string korean) => Run(r =>
+    {
+        Assert.True(r.Panel.Stage(new(op, Parameters: action is null ? null : new Dictionary<string, string> { ["action"] = action })));
+        Assert.Equal(english, Now(r).Make);
+        using var texts = ShaperLocale.Scope(new OneLanguage("ko"));
+        Assert.Equal(korean, HandWords.Make(HandWords.IdOf(op, null, null, action)));
+    });
+
+    [Theory]
+    [InlineData("sphere", true), InlineData("walls", true), InlineData("paste", true), InlineData("prop-place", true), InlineData("path", true)]
+    [InlineData("replace", false), InlineData("tapestry", false), InlineData("prop-move", false), InlineData(ShaperJobs.RemoveObjects, false), InlineData("smooth", false)]
+    [InlineData("undo", false), InlineData("zone", false), InlineData("release", false), InlineData(null, false)]
+    public void Only_what_puts_something_new_there_is_made(string? op, bool builds) => Assert.Equal(builds, HandWords.Builds(op));
 }
