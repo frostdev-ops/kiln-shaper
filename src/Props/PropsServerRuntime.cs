@@ -26,17 +26,34 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         context.Tick.Pre += OnTick;
         left = Events.On<PlayerLeftEvent>(e => leases.Leave(e.Player.Entity));
         chests = new PastedChestLoot(services.Log);
-        redone = Events.On<BuildEditEvent>(e => chests.Redone(e, services.Settings.AllowPastedChestLoot));
-        stopping = Events.On<ServerStoppingEvent>(_ => { leases.Reset(); chests.Reset(); });
+        PropHistory.Shared.Log = services.Log;
+        redone = Events.On<BuildEditEvent>(e =>
+        {
+            chests.Redone(e, services.Settings.AllowPastedChestLoot);
+            // SEC-4: whoever asked for the undo (Shaper, Kiln's own command, an edit that put itself back).
+            PropHistory.Shared.Reversed(e.Kind, e.Label, e.PropsPlaced, e.PropsRemoved);
+        });
+        stopping = Events.On<ServerStoppingEvent>(_ =>
+        {
+            leases.Reset(); chests.Reset(); PropHistory.Shared.Reset();
+            KilnPropWorld.For(services).Reset(); Chests.KilnChestBackend.For(services).Reset();
+        });
     }
-    private void OnTick(in TickInfo _) { leases.Sweep(); chests.RestoreMatches(); }
+    private void OnTick(in TickInfo _)
+    {
+        leases.Sweep();
+        chests.RestoreMatches();
+        if (++tick % WatchEveryTicks == 0) PropHistory.Shared.Watch();
+    }
+    private const int WatchEveryTicks = 20;
+    private uint tick;
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
         context.Tick.Pre -= OnTick;
         // Operations keep this services-scoped object too; a restarted feature must be able to renew it.
-        left.Dispose(); stopping.Dispose(); redone.Dispose(); leases.Reset(); chests.Reset();
+        left.Dispose(); stopping.Dispose(); redone.Dispose(); leases.Reset(); chests.Reset(); PropHistory.Shared.Reset();
     }
 }
 

@@ -199,7 +199,7 @@
       "kept": "Kept",
       "temporary": "Temporary",
       "temporary_note": "Your changes go at the next server restart.",
-      "kept_note": "Your changes stay after a restart.",
+      "kept_note": "Your changes stay after a restart. Objects outside a base don't: the game removes them.",
       "default_note": "This is the default for your next edits. It doesn't change edits you already made.",
       "undo_heading": "Undo",
       "undo_note": "The server keeps your newest {0:N0} undo steps. They are lost at a restart, even for kept changes.",
@@ -2122,7 +2122,7 @@
     },
     "props_walls": {
       "name": "Props",
-      "usage": "props-walls [look.x look.y look.z]"
+      "usage": "props-walls [look.x look.y look.z] [aimed]"
     },
     "pyramid": {
       "name": "Pyramid",
@@ -2622,7 +2622,7 @@
       // 1.5.1: Enter on a paste preview after the clipboard turned (//rotate, //flip typed in chat) or changed (a new copy, cut or Blueprint load)
       "preview_clipboard_changed": "The clipboard turned or changed after this preview, so nothing was placed. Wait for the new preview, or preview the paste again.",
       "bad_action": "Choose copy, cut, paste, turn, mirror, stack or move.",
-      "temporary_objects": "Objects are kept in the world. Turn off Temporary or leave objects out.",
+      "temporary_objects": "Objects can't be temporary. Turn off Temporary or leave objects out.",
       "ready_to_turn": "Ready to turn the copied blueprint.",
       // {0} the action's name (Turn, Mirror)
       "turned": "{0}: the copied blueprint is ready.",
@@ -3103,7 +3103,7 @@
   },
   "props": {
     "refusals": {
-      "temporary": "Props are kept in the world. Turn off Temporary before editing props.",
+      "temporary": "Props can't be temporary. Turn off Temporary before editing props.",
       "smaller_area": "Select a smaller area first.",
       "preview_expired": "That preview expired or changed. Preview the props again.",
       // {0} props this would change, {1} the player's limit
@@ -3143,6 +3143,12 @@
     // the preview's name for several props; {0} how many
     "preview_name": "{0} props",
     "plain_chest_copies": "Copies are plain chests.",
+    // follow a reply about props or a loot chest; {0} "3 objects" (ops.objects.count_*)
+    "outside_base_one": "{0} is outside a base: the game removes it at the next restart.",
+    "outside_base_other": "{0} are outside a base: the game removes them at the next restart.",
+    // follow the preview and the reply; {0} how many
+    "unopened_one": "{0:N0} chest hasn't been opened yet, and its loot doesn't come through this. Open it first to keep the loot.",
+    "unopened_other": "{0:N0} chests haven't been opened yet, and their loot doesn't come through this. Open them first to keep the loot.",
     // {0} how many props
     "ready": "Ready: {0} prop(s).",
     // {0} the tool's name (ops.*.name), {1} how many props changed
@@ -3155,11 +3161,16 @@
       "remove": "A prop couldn't be removed.",
       "partly": "Some props changed; use Undo to put them back."
     },
+    // follows the reply to an undo or redo; {0} how many
+    "history": {
+      "no_item_one": "{0:N0} object came back without its item, because the object it was moved to had been taken apart or changed since.",
+      "no_item_other": "{0:N0} objects came back without their items, because the objects they were moved to had been taken apart or changed since."
+    },
     "hold_warning": "Couldn't check for holds on this server, so a hold on these props won't follow them.",
     "identity": {
       "cant_check_chest": "This server can't check this chest's settings right now. Try moving or turning it again later.",
-      "loot_chest_remove": "This is a set-up loot chest. Clear it from the Chests tab before removing it.",
-      "loot_chest_move": "This is a set-up loot chest. Move it from the Chests tab, or clear it first.",
+      "loot_chest_remove": "This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), then remove it.",
+      "loot_chest_move": "This is a set-up loot chest. Clear its loot settings first (World tools > Loot chests > Saved chests), move it, then set it up again.",
       "altar": "This altar has special settings. Clear them before changing it.",
       "hidden": "This prop is hidden from some players. Clear that setting before changing it."
     },
@@ -3184,7 +3195,7 @@
       "cant_change_here": "You can't change objects here.",
       "cant_place_here": "You can't place objects here.",
       "cant_check_settings": "This server can't check this object's settings right now, so it stays where it is. Try again later.",
-      "loot_chest": "This is a set-up loot chest, and its settings wouldn't follow it: Kiln can't move things in place yet. Move it from the Chests tab, or clear its settings first.",
+      "loot_chest": "This is a set-up loot chest, and its settings wouldn't follow it. Clear them first (World tools > Loot chests > Saved chests), move it, then set it up again.",
       "altar": "This altar has special settings that wouldn't follow it. Clear them before picking it up.",
       "hidden": "This object is hidden from some players, and that wouldn't follow it. Clear that setting before picking it up.",
       // {0} the command to type (keep it as it is)
@@ -3307,14 +3318,14 @@
       "selected_none": "Selected: no prop yet",
       "how": "Left click previews in the world; {0} places it. {1} drops the preview.",
       "choose": "Choose a prop",
-      "kept_note": "Props are kept in the world. They give nothing back when taken apart.",
+      "kept_note": "Props inside a base are kept. Outside a base the game removes them at the next restart. They give nothing back when taken apart.",
       "search": "Search props",
       "previous": "Previous props",
       "more": "More props",
       "refresh": "Refresh props",
       "total": "{0} props",
       // {0} the tab's status line
-      "kept_short": "Props stay in the world and give nothing back when taken apart. {0}",
+      "kept_short": "Props inside a base are kept; outside one the game removes them at the next restart. They give nothing back when taken apart. {0}",
       "pictures_loading": "The prop pictures are loading…",
       "no_match": "No props match. Try another search, category, or Refresh props.",
       "placement": "Placement",
@@ -3340,7 +3351,7 @@
       "pitch": "Tilt forward or back (degrees)",
       "roll": "Tilt sideways (degrees)",
       "show_walls": "Always show wall outlines",
-      "walls_note": "Includes invisible walls outside Shaper mode. Outlines are markers, not exact collision edges.",
+      "walls_note": "Shows invisible walls near you with every tool, and outside Shaper mode too. Outlines are markers, not exact collision edges.",
       "free_hammer": "Build in the air",
       "refund": "Return its item",
       "change_heading": "Change props already in the world",
@@ -3583,10 +3594,13 @@
     // {0} the zone's or altar's name, {1} its rules (zones.rules.*), {2} its size (zones.area), {3} the command to type (keep it as it is)
     "confirm": {
       "create": "This creates {0} ({1}, {2}). It can't be undone. To do it: {3}",
+      // {0} the zone that is there now, {1} its rules, {2} the new name, {3} the new rules, {4} its size, {5} the command
+      "replace": "{0} already exists. This replaces its area and rules ({1}) with {2} ({3}, {4}). It can't be undone. To do it: {5}",
       "edit": "This changes {0} ({1}, {2}). It can't be undone. To do it: {3}",
       "remove": "This removes {0} ({1}, {2}). It can't be undone. To do it: {3}"
     },
     "preview_remove": "Remove this zone? Press Enter to confirm. Nothing has changed yet.",
+    "preview_replace": "{0} already exists. Press Enter to replace its area and rules with this. Nothing has changed yet.",
     "preview": "Zone preview. Press Enter to save it.",
     "removed": "Zone removed. This can't be undone.",
     "saved_note": "Zone saved. Edit or remove it to change it again.",
@@ -3622,6 +3636,8 @@
       "no_preview": "Jump has no preview. Nothing was changed.",
       "missing": "That zone isn't here. Refresh the list.",
       "done": "Moved to the zone.",
+      "no_ground": "There's no ground in the middle of that zone, so you're back where you were.",
+      "no_ground_left": "Moved to the zone, but there's no ground in the middle of it: you may be in the air or under the ground.",
       "failed": "You couldn't be moved there."
     },
     "write": {
