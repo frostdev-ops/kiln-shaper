@@ -19,7 +19,9 @@ public sealed class UploadTests
         public override void OnLoad() { }
     }
 
-    private static void With(string node, Action<ShaperServer, EntityId, KilnHarness> test)
+    private long now;
+
+    private void With(string node, Action<ShaperServer, EntityId, KilnHarness> test, ShaperServerSettings? settings = null)
     {
         using var kiln = new KilnHarness();
         var host = kiln.Load<HostMod>(new ModManifest("upload-host"));
@@ -30,7 +32,7 @@ public sealed class UploadTests
         kiln.Step();
         kiln.As(host, () =>
         {
-            using var server = new ShaperServer(((Mod)host.Instance!).Context, () => new ShaperServerSettings()) { IsChatAvailable = () => false };
+            using var server = new ShaperServer(((Mod)host.Instance!).Context, () => settings ?? new ShaperServerSettings()) { IsChatAvailable = () => false, UploadClock = () => now };
             server.Start(null);
             test(server, ada.Entity, kiln);
         });
@@ -95,6 +97,29 @@ public sealed class UploadTests
         server.PlayerLeft(ada);
         gate.SetResult(OperationOutcome.Done("late"));
         Assert.False(server.Pipeline.TryGetState(ada, out _));
+    });
+
+    [Fact]
+    public void An_upload_larger_than_its_reader_takes_is_dropped() => With("shaper.admin", (server, ada, kiln) =>
+    {
+        server.Upload(ada, new ShaperChunk(1, 0, 2, ShaperServer.MaxUploadBytes + 1, new byte[1000]));
+        Assert.Equal(0, server.UploadBytes(ada));
+        server.Upload(ada, new ShaperChunk(2, 0, 2, ShaperServer.MaxUploadBytes, new byte[1000]));
+        Assert.NotEqual(0, server.UploadBytes(ada));
+    });
+
+    [Fact]
+    public void Uploads_nobody_finishes_or_asks_for_go_after_a_minute() => With("shaper.admin", (server, ada, kiln) =>
+    {
+        server.Upload(ada, new ShaperChunk(1, 0, 1, 3, [1, 2, 3]));
+        server.Upload(ada, new ShaperChunk(2, 0, 2, 4000, new byte[2000]));
+        now += ShaperServer.UploadIdleMs - 1;
+        server.LocalRequest(ada, new ShaperRequest(1, "help", null, new ShaperArgs(), RequestFlags.None));
+        Assert.Single(Payloads(server, ada));
+        now += 1;
+        server.LocalRequest(ada, new ShaperRequest(2, "help", null, new ShaperArgs(), RequestFlags.None));
+        Assert.Empty(Payloads(server, ada));
+        Assert.Equal(0, server.UploadBytes(ada));
     });
 
     [Fact]

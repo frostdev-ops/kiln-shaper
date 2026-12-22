@@ -24,6 +24,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private readonly Func<ShaperServerSettings> settings;
     private readonly Dictionary<uint, ChunkJoiner> uploads = [];
     private readonly HashSet<uint> uploadsReported = [];
+    private readonly Dictionary<uint, long> uploadedMs = []; // when a player's last part came
     private readonly Dictionary<uint, long> owedNextMs = []; // when to look again for items owed to a player
     private readonly HashSet<string> commandNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CommandRegistration> commands = [];
@@ -144,24 +145,52 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
 
     public void OnChunk(ShaperChunk chunk, NetContext net) => Upload(net.Player, chunk);
 
+    /// <summary>The largest upload: what its one reader, the site import, takes.</summary>
+    internal const int MaxUploadBytes = Core.Schematics.SchematicSiteMetadata.MaxMetadataBytes;
+
+    /// <summary>How long an upload nobody finishes or asks for is kept.</summary>
+    internal const long UploadIdleMs = 60_000;
+
+    /// <summary>Tests: the clock uploads go stale by.</summary>
+    internal Func<long> UploadClock { get; init; } = () => Environment.TickCount64;
+
     /// <summary>One part of a payload a request will name. No request answers for it, so it is checked here: only a player who
     /// may import may upload (anyone else's parts are dropped; their request hears why), one finished payload waits per
-    /// player (a newer one replaces it), and a broken upload is logged once per player.</summary>
+    /// player (a newer one replaces it) for about a minute, and a broken upload is logged once per player.</summary>
     internal void Upload(EntityId player, ShaperChunk chunk)
     {
+        DropIdleUploads();
         if (player.IsNone || Pipeline.Grant(player) is not { CanUse: true, Import: true })
         {
             uploads.Remove(player.Value);
             return;
         }
-        if (!uploads.TryGetValue(player.Value, out var joiner)) uploads[player.Value] = joiner = new ChunkJoiner();
+        uploadedMs[player.Value] = UploadClock();
+        if (!uploads.TryGetValue(player.Value, out var joiner)) uploads[player.Value] = joiner = new ChunkJoiner(MaxUploadBytes);
         var payload = joiner.Add(chunk, out var error);
         if (error is not null && uploadsReported.Add(player.Value))
             context.Log.Warn($"Kiln Shaper: upload from player {player.Value} dropped: {error}");
         if (payload is null) return;
-        var extra = Pipeline.StateOf(player).Extra;
-        foreach (string old in extra.Keys.Where(k => k.StartsWith(PayloadPrefix, StringComparison.Ordinal)).ToArray()) extra.Remove(old);
-        extra[PayloadKey(chunk.Id)] = payload;
+        var state = Pipeline.StateOf(player);
+        DropPayloads(state);
+        state.Extra[PayloadKey(chunk.Id)] = payload;
+    }
+
+    private static void DropPayloads(PlayerShaperState state)
+    {
+        foreach (string old in state.Extra.Keys.Where(k => k.StartsWith(PayloadPrefix, StringComparison.Ordinal)).ToArray()) state.Extra.Remove(old);
+    }
+
+    private void DropIdleUploads()
+    {
+        if (uploadedMs.Count == 0) return;
+        long now = UploadClock();
+        foreach (uint player in uploadedMs.Where(u => now - u.Value >= UploadIdleMs).Select(u => u.Key).ToArray())
+        {
+            uploadedMs.Remove(player);
+            uploads.Remove(player);
+            if (Pipeline.TryGetState(new EntityId(player), out var state)) DropPayloads(state);
+        }
     }
 
     /// <summary>The memory a player's uploads hold, in bytes (tests).</summary>
@@ -256,6 +285,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
     private async Task<OperationOutcome> Submit(ShaperCaller caller, ShaperRequest request)
     {
         LoadKept();
+        DropIdleUploads();
         var outcome = await Pipeline.Submit(caller, request);
         _ = ReturnOwed(caller.Player);
         // The player may have left meanwhile: their state must not come back.
@@ -486,6 +516,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         Pipeline.Forget(player);
         uploads.Remove(player.Value);
         uploadsReported.Remove(player.Value);
+        uploadedMs.Remove(player.Value);
         owedNextMs.Remove(player.Value);
         Services.Schematics.Forget(player);
     }
@@ -517,6 +548,7 @@ internal sealed class ShaperServer : IShaperReplies, IDisposable
         Pipeline.Clear();
         uploads.Clear();
         uploadsReported.Clear();
+        uploadedMs.Clear();
         owedNextMs.Clear();
         keptWorld = null;
         Services.Kept.Clear();
