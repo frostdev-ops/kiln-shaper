@@ -4,6 +4,8 @@ using KilnShaper.Operations;
 using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
 using Xunit;
 
 namespace KilnShaper.Tests;
@@ -20,43 +22,107 @@ public sealed class PropHistoryTests
 
     private int Items => world.Items;
 
+    // What the player reads about objects without their item when they undo or redo.
+    private static string Told(Action reverse)
+    {
+        var note = PropHistory.Listen();
+        reverse();
+        return note.Text("en");
+    }
+
     [Fact]
     public void Undoing_a_move_whose_copy_was_taken_apart_brings_the_object_back_without_its_item()
     {
         var copy = world.Move(Table(1), 2);
         world.TakeApart(copy);
-        world.Undo();
+        string told = Told(() => world.Undo());
         var back = Assert.Single(world.Live.Values);
         Assert.Equal(1, back.Position.X);
         Assert.Equal(0u, back.ItemId);
-        Assert.Contains("without", History.TakeNote(Journal.Player, "en"));
-        Assert.Equal("", History.TakeNote(Journal.Player, "en"));
+        Assert.Contains("1 object", told);
+        Assert.Equal("", Told(() => { })); // it was that undo's
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Two_players_who_moved_equal_objects_from_one_spot_each_hear_about_their_own(bool secondFirst)
+    {
+        var second = new Journal.Owner();
+        var mine = world.Move(Table(1), 2);
+        var theirs = world.Move(Table(1), 3, second);
+        world.TakeApart(mine);
+        world.TakeApart(theirs);
+        Assert.Contains("1 object", Told(() => world.Undo(secondFirst ? second : null)));
+        Assert.Contains("1 object", Told(() => world.Undo(secondFirst ? null : second)));
+        Assert.Equal(0, Items);
     }
 
     [Fact]
-    public void Each_player_hears_only_about_the_objects_of_their_own_undo()
+    public void Of_two_equal_objects_only_the_one_that_was_taken_apart_comes_back_without_its_item()
     {
-        var second = new Journal.Owner { Player = new(9002) };
+        var second = new Journal.Owner();
         world.TakeApart(world.Move(Table(1), 2));
-        world.TakeApart(world.Move(Table(5), 6, second));
-        // Their undos overlap: the second one starts, and clears its own note, before the first one tells its player.
-        world.Undo();
-        Assert.Equal("", History.TakeNote(second.Player, "en"));
-        world.Undo(second);
-        Assert.Contains("1 object", History.TakeNote(Journal.Player, "en"));
-        Assert.Contains("1 object", History.TakeNote(second.Player, "en"));
+        world.Move(Table(1), 3, second);
+        Assert.Contains("1 object", Told(() => world.Undo()));
+        Assert.Equal("", Told(() => world.Undo(second)));
+        Assert.Equal(1, Items);
+    }
+
+    // Both undos wait for Kiln at once, and either may be let go first; Kiln tells what came back inside each call.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_undos_at_the_same_moment_each_tell_their_own_player(bool secondFirst)
+    {
+        EntityId ada = new(3), bo = new(4);
+        var second = new Journal.Owner();
+        world.TakeApart(world.Move(Table(1), 2));
+        world.TakeApart(world.Move(Table(1), 3, second));
+        world.TakeApart(world.Move(Table(1), 4, second)); // the second one's second undo
+
+        var cells = new FakeWorld();
+        var perms = new FakePermissions();
+        foreach (var who in new[] { ada, bo }) perms.Grant(who, ShaperNodes.Use, ShaperNodes.Props);
+        var settings = new ShaperServerSettings();
+        var registry = new OperationRegistry();
+        var services = new ShaperServices(cells, new FakeGuard(), new FakeLocator(), () => settings, registry);
+        registry.Discover(services);
+        var pipe = new RequestPipeline(services, new ShaperPolicy(perms, () => settings), new FakeReplies());
+        uint id = 0;
+        Journal.Owner? turn = null;
+        cells.HistoryThrows = _ => { world.Undo(turn); return null; };
+        Task<OperationOutcome> Undo(EntityId who, Task wait)
+        {
+            cells.HistoryTurn = wait;
+            return pipe.Submit(new ShaperCaller(who, "p", who.Value), new ShaperRequest(++id, "undo", null, new ShaperArgs(), RequestFlags.None, 0));
+        }
+        TaskCompletionSource one = new(), two = new();
+        Task<OperationOutcome> first = Undo(ada, one.Task), other = Undo(bo, two.Task);
+        Assert.False(first.IsCompleted || other.IsCompleted);
+        foreach (bool theirs in new[] { secondFirst, !secondFirst })
+        {
+            turn = theirs ? second : null;
+            (theirs ? two : one).SetResult();
+            Assert.Contains("1 object came back without its item", (await (theirs ? other : first)).Text);
+        }
+        // The next one tells about its own object, and one that brings nothing back about none.
+        turn = second;
+        Assert.Contains("1 object came back without its item", (await Undo(bo, Task.CompletedTask)).Text);
+        cells.HistoryThrows = null;
+        Assert.DoesNotContain("without", (await Undo(bo, Task.CompletedTask)).Text);
+        Assert.DoesNotContain("without", (await Undo(ada, Task.CompletedTask)).Text);
+        Assert.Equal(0, Items);
     }
 
     [Fact]
     public void A_redo_of_someones_move_tells_them_too()
     {
-        var second = new Journal.Owner { Player = new(9002) };
+        var second = new Journal.Owner();
         world.Move(Table(1), 2, second);
         world.Undo(second);
         world.TakeApart(world.Live.Values.Single());
-        world.Redo(second);
-        Assert.Contains("without", History.TakeNote(second.Player, "en"));
-        Assert.Equal("", History.TakeNote(Journal.Player, "en"));
+        Assert.Contains("without", Told(() => world.Redo(second)));
     }
 
     [Fact]
@@ -65,12 +131,11 @@ public sealed class PropHistoryTests
         world.Move(Table(1), 2);
         for (int i = 0; i < 3; i++)
         {
-            world.Undo();
+            Assert.Equal("", Told(() => world.Undo()));
             Assert.Equal((1, TableItem), Only());
-            world.Redo();
+            Assert.Equal("", Told(() => world.Redo()));
             Assert.Equal((2, TableItem), Only());
         }
-        Assert.Equal("", History.TakeNote(Journal.Player, "en"));
     }
 
     [Fact]

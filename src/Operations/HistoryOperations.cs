@@ -98,7 +98,7 @@ public abstract class HistoryStepOperation : ShaperOperation
 
         // The pipeline holds this player's edit slot for the entire queued/paced reversal. Kiln does a small step right inside
         // the call, so many of them are spread over ticks here.
-        _ = Props.PropHistory.Shared.TakeNote(ctx.Caller.Player, language); // what an earlier undo left there isn't this one's
+        var note = Props.PropHistory.Listen();
         var done = new List<HistoryStep>();
         OperationOutcome? stopped = null;
         var turns = new CellIo.Pacer(ctx, int.MaxValue, throwOnCancel: false);
@@ -162,7 +162,7 @@ public abstract class HistoryStepOperation : ShaperOperation
         // Never looks whole when it wasn't: Kiln gives no reason for cells whose write back was refused or did not read back.
         if (text.Length == whole && done.Any(s => !s.Complete))
             text += " " + (Forward ? ShaperLocale.In(language, "ops.history_step.part_not_redone") : ShaperLocale.In(language, "ops.history_step.part_not_undone"));
-        text += Props.PropHistory.Shared.TakeNote(ctx.Caller.Player, language); // an object that came back without its item
+        text += note.Text(language); // an object that came back without its item
         if (stopped is not null) text += " " + stopped.Text;
         if (done.Count < count) text += " " + ShaperLocale.In(language, "ops.history_step.stopped_after", done.Count, count);
         var data = new ShaperArgs().Set("steps", done.Count).Set("cells", restored).Set("kept", kept);
