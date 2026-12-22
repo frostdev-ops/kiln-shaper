@@ -168,6 +168,7 @@ internal static class CardRows
     public static void Note(UiDraw ui, UiKit k, string? words, UiToken ink = UiToken.Sub)
     {
         if (string.IsNullOrWhiteSpace(words)) return;
+        words = DrawnWords.Of(words);
         var c = ui.Cursor;
         float size = k.U(CardRowRules.NoteUnits * ShaperTextScale.Of(k)), wrap = Math.Max(1, c.AvailWidth - 1);
         ui.DrawText(UiLayer.Window, c.ScreenX, c.ScreenY, words, k.TokenColor(ink), size, wrap);
@@ -180,8 +181,8 @@ internal static class CardRows
     {
         var c = ui.Cursor;
         float size = k.U(CardRowRules.NoteUnits * ShaperTextScale.Of(k)), wrap = Math.Max(1, c.AvailWidth - 1), height = 0;
-        foreach (string each in all) height = Math.Max(height, NoteHeight(ui, k, each, size, wrap));
-        if (words.Length > 0) ui.DrawText(UiLayer.Window, c.ScreenX, c.ScreenY, words, k.TokenColor(UiToken.Sub), size, wrap);
+        foreach (string each in all) height = Math.Max(height, NoteHeight(ui, k, DrawnWords.Of(each), size, wrap));
+        if (words.Length > 0) ui.DrawText(UiLayer.Window, c.ScreenX, c.ScreenY, DrawnWords.Of(words), k.TokenColor(UiToken.Sub), size, wrap);
         PanelLayout.ClaimAt(ui, k, c.ScreenX, c.ScreenY, wrap, height);
     }
 

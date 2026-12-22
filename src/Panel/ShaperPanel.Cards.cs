@@ -114,13 +114,13 @@ public sealed partial class ShaperPanel
         if (!from && !mixed) foreach (byte m in recent) if ((m != material || isWater || isAir) && Materials.Of(m) is not null) others++;
         float line = k.LineHeight(GameTextStyle.UiControl, size), captionHigh = caption is null ? 0 : k.LineHeight(GameTextStyle.UiCaption, small);
         float captionWide = caption is null ? 0 : WordsWidth(k, caption, GameTextStyle.UiCaption, small);
-        float nameWide = Math.Max(captionWide, WordsWidth(k, name, GameTextStyle.UiControl, size)), wordWide = Math.Max(captionWide, LongestWord(k, name, size));
-        float ending = mixed ? clearWide + CardBody.Gap : 0;
+        float nameOnly = WordsWidth(k, name, GameTextStyle.UiControl, size), ending = mixed ? clearWide + CardBody.Gap : 0;
         int nameLines = Math.Max(1, (int)((k.U(slot) - captionHigh) / line));
-        var row = MaterialRowLayout.Build(width, slot, nameWide, wordWide, others, allWide + ending, nameLines);
-        // "All" says what it is only beside the ones used last
-        if (row.Recents == 0 && MaterialRowLayout.Build(width, slot, nameWide, wordWide, 0, moreWide + ending, nameLines) is var fuller && fuller.NameWidth >= Math.Min(nameWide, row.NameWidth))
-            (row, all, allWide) = (fuller, more, moreWide);
+        string? plain = next && caption is not null ? SwapCaption(from, next: false) : null;
+        float plainWide = plain is null ? captionWide : WordsWidth(k, plain, GameTextStyle.UiCaption, small);
+        var (row, longer, keyless) = MaterialRowLayout.Fit(width, slot, nameOnly, LongestWord(k, name, size), captionWide, plainWide, others, allWide + ending, moreWide + ending, nameLines);
+        if (longer) (all, allWide) = (more, moreWide);
+        if (keyless) caption = plain;
 
         // the name wraps between its words; the row grows with it
         float wrap = k.U(row.NameWidth), px = k.U(size);
