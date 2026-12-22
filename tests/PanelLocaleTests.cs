@@ -47,7 +47,7 @@ public sealed class PanelLocaleTests
         Assert.Equal("Swap material", ShaperJobs.ById("ground")!.Variants.First(v => v.Id == "ground.replace").Label);
         Assert.Equal("Level area", ShaperJobs.ById("ground")!.Variants.First(v => v.Id == "ground.area.flatten").Label);
         Assert.Equal("Round floor", ShapeChoices.All[^1].Name);
-        Assert.Equal("Box", SelectionFactory.Describe(SelectionShape.Cuboid));
+        Assert.Equal("Box", SelectionFactory.ShapeNameIn(ShaperLocale.English, SelectionShape.Cuboid));
         Assert.Equal("Edit", new JobVariant("x", "", "x", JobKind.Area, "more") { Text = "Edit" }.Label);
     }
 

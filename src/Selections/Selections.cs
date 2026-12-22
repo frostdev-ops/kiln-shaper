@@ -281,10 +281,6 @@ public static class SelectionFactory
         }
     }
 
-    /// <summary>A shape in plain words, in English (the server's older sentences; <see cref="ShapeName"/> and
-    /// <see cref="ShapeNameIn"/> say it in a language).</summary>
-    public static string Describe(SelectionShape shape) => ShapeNameIn(ShaperLocale.English, shape);
-
     /// <summary>A shape's name in the game's language ("Box"), for the client's UI.</summary>
     public static string ShapeName(SelectionShape shape) => ShaperLocale.Get("units.shape." + ShapeId(shape)); // text-keys: units.shape.*
 

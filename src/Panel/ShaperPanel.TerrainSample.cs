@@ -324,8 +324,7 @@ public sealed partial class ShaperPanel
     internal void DrawTerrainSampleNotice(UiDraw ui, UiKit k, JobVariant v)
     {
         if (v.Group == "area") return;
-        var sampleKey = Shortcuts["sample"];
-        if (!sampleKey.IsNone && sampleKey.VirtualKey <= 0x103)
+        if (!Shortcuts["sample"].IsNone)
             PanelLayout.Note(ui, TerrainSampleText.PanelHint(Shortcuts.Label("sample")));
         if (lastTerrainSample is not { } notice) return;
         var c = ui.Cursor;
