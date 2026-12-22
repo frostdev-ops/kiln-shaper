@@ -325,10 +325,12 @@ public sealed class ChestPanelTab : IShaperPanelTab
         };
         int clicked = CardRows.Choice(ui, kit, "chests.rarity", rarest, CardRows.Fill(ref rarityWords, rarityChoices, static r => r is { } one ? RarityWord(one) : ShaperLocale.Get("chests.panel.own_rarity")),
             draft.MaxRarity is { } most ? Array.IndexOf(Rarities, most) + 1 : 0, drawn: rarityButtons, labelBeside: true);
+        // the colour as a dot before the word: a line under it would look like the one under the choice that is lit
         for (int i = 0; i < Rarities.Length; i++)
         {
             var at = rarityButtons[i + 1];
-            kit.Rect(at.MinX + kit.U(12), at.MaxY - kit.U(5), at.MaxX - kit.U(12), at.MaxY - kit.U(3), RarityColor(Rarities[i]));
+            float x = at.MinX + kit.U(8), y = (at.MinY + at.MaxY) / 2, half = kit.U(3);
+            kit.Rect(x, y - half, x + 2 * half, y + half, RarityColor(Rarities[i]));
         }
         return clicked < 0 ? draft : draft with { MaxRarity = clicked == 0 ? null : Rarities[clicked - 1] };
     }

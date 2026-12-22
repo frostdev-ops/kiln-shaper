@@ -87,13 +87,15 @@ public sealed class PropsPanelTab : IShaperPanelTab
         // Only this frame's edits; never over a hands-on key's change at the same moment.
         Commit();
 
-        // The pictures at once: a click takes one in hand. With none chosen, the line under them says what F and C do.
+        // The pictures at once: a click takes one in hand.
         void Choose()
         {
             string total = state.Choices.Length == 0 ? "" : ShaperLocale.Get("props.panel.total", state.Total);
-            float room = CardRows.Room(ui, kit), beside = total.Length == 0 ? 0 : CardRows.WordUnits(kit, total) + CardRowRules.GapUnits;
+            string refresh = ShaperLocale.Get("props.panel.refresh") + "##props.refresh";
+            float room = CardRows.Room(ui, kit), beside = (total.Length == 0 ? 0 : CardRows.WordUnits(kit, total) + CardRowRules.GapUnits) + CardRows.ButtonUnits(kit, refresh) + CardRowRules.GapUnits;
             if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"), options: new() { Width = Math.Max(1, room - beside) })) typing.Typed(Environment.TickCount64);
             if (total.Length > 0) CardRows.Words(ui, kit, total, field: true);
+            if (CardRows.Button(ui, kit, refresh, beside: true)) { typing.Clear(); model.Load(search, category, state.Offset); }
             int chosen = Math.Max(0, Array.IndexOf(state.Categories, category));
             if (CardRows.Pages(ui, kit, "props.categories", CategoryWords(state.Categories), ref chosen))
             { category = state.Categories[chosen]; typing.Clear(); model.Load(search, category); }
@@ -118,14 +120,13 @@ public sealed class PropsPanelTab : IShaperPanelTab
                     model.Load(search, category, Math.Max(0, state.Offset - page));
                 if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.more") + "##props.more", disabled: next < 0, beside: true)) model.Load(search, category, next);
             }
-            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.refresh") + "##props.refresh", beside: pages)) model.Load(search, category, state.Offset);
             bool always = tool.AlwaysShowWalls;
-            if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref always, beside: true)) tool = tool with { AlwaysShowWalls = always };
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref always, beside: pages)) tool = tool with { AlwaysShowWalls = always };
             bool onWalls = ui.LastItem.Hovered;
             InHand();
-            if (model.Held is null && tool.Template is null) CardRows.Note(ui, kit, HandsOn());
-            string kept = ShaperLocale.Get("props.panel.kept_note"), outlines = ShaperLocale.Get("props.panel.walls_note");
-            CardRows.Explain(ui, kit, onWalls ? outlines : kept, [kept, outlines]);
+            // with nothing in hand what F and C do; with a prop what becomes of it
+            string hands = HandsOn(), kept = ShaperLocale.Get("props.panel.kept_note"), outlines = ShaperLocale.Get("props.panel.walls_note");
+            CardRows.Explain(ui, kit, onWalls ? outlines : model.Held is null && tool.Template is null ? hands : kept, [hands, kept, outlines]);
         }
 
         void Position()

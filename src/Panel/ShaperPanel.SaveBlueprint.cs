@@ -171,6 +171,7 @@ public sealed partial class ShaperPanel
     private void DrawSaveRows(UiDraw ui, UiKit k, ISchematicPanelActions actions, PageFoot? foot = null)
     {
         SuggestSaveName();
+        foot?.NoUndo(); // it would take back a change to the world, not the save
         string called = ShaperLocale.Get("panel.save.name"), source = ShaperLocale.Get("panel.save.source");
         float column = CardRows.Column(k, "blueprint.save.column", [called, source]);
         var (save, shorter) = blueprintSaveAsks is { } asks ? SaveReplaceLabel(asks) : (ChipLabel(ShaperLocale.Get("panel.blueprints.actions.save_to_pc"), "blueprint.save.pc"), null);
