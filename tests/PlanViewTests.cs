@@ -1235,6 +1235,7 @@ public sealed partial class PlanViewTests
         feature.Tick();
         var target = feature.Read(frame);
         Assert.Equal(new CellPos(16, 6, 16), target!.Cell);
+        session.LastTarget = target; // as the client does each frame
 
         // Arm Blueprint/Site paste tool with site=1 parameters and click twice (preview -> apply).
         var pasteDraft = new PanelDraft("paste", false, 33, new Dictionary<string, string>

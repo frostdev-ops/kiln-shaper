@@ -37,7 +37,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private readonly IPlanActionSink fallbackSink;
     private readonly TickGuard? tickGuard;
     private readonly IDisposable? renderSub;
-    private readonly KeyListener? keyListener;
+    private readonly KeyListener? keyListener, heldKeyListener;
     private readonly bool liveMode;
 
     private UiWindow? inputWindow;
@@ -55,6 +55,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private double airDistance = 8.0;
     private bool snapToFace;
     private Vector2? lastPointer;
+    private volatile bool edgeWaits;       // edge pan does nothing until the pointer moves
     private PlanViewport lastViewport;
     private float lastSurfaceWidth = 1920f;
     private float lastSurfaceHeight = 1080f;
@@ -165,12 +166,18 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         renderSub = Events.On<RenderFrameEvent>(OnRenderFrame);
         if (Ui.Available)
         {
-            var listener = KeyInput.Listen(OnKeyInput, KeyListenFlags.Mouse);
-            if (listener.Ok) keyListener = listener;
-            else listener.Dispose();
+            keyListener = Listening(KeyInput.Listen(OnKeyInput, KeyListenFlags.Mouse));
+            heldKeyListener = Listening(KeyInput.Listen(OnHeldKey, KeyListenFlags.Mouse | KeyListenFlags.Own));
         }
         Register();
         WorldCanvas.Follow(this);
+    }
+
+    private static KeyListener? Listening(KeyListener listener)
+    {
+        if (listener.Ok) return listener;
+        listener.Dispose();
+        return null;
     }
 
     // ui-feel: the card's way in (Settings → Display): the running Plan View of a session.
@@ -543,7 +550,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         var (keyFwd, keyRight, keyTurn) = heldNav.Axes();
         if (Math.Abs(keyFwd) > 1e-6 || Math.Abs(keyRight) > 1e-6)
             rig.Pan(keyFwd, keyRight, dt, edgePan: false);
-        else if (EdgePanEnabled)
+        else if (EdgePanEnabled && !edgeWaits)
         {
             var (edgeFwd, edgeRight) = PlanEdgePan.Sample(
                 enabled: true,
@@ -711,6 +718,10 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     internal void ProcessPointer(Vector2? pointer, bool leftDown, bool rightDown, bool middleDown, KeyMods mods,
         float surfaceWidth, float surfaceHeight, float uiScale)
     {
+        // When the window loses the focus Kiln has no pointer for one frame, and after it the one from before, wherever the
+        // hand is now (on another screen: the way there leads over the edge).
+        if (pointer is null) edgeWaits = true;
+        else if (lastPointer is { } before && before != pointer) edgeWaits = false;
         lastPointer = pointer;
         heldMods = mods;
         lastSurfaceWidth = surfaceWidth;
@@ -785,7 +796,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
             if (!planOn || suspended || pausedForPanel) return;
             if (sample is null) Act(hand, mods, null);
             // The pointer rested here and the client already aims at it: no wait.
-            else if (presses.Count == 0 && sample.Answer is { } known && Same(lastRead, known)) Act(hand, mods, known);
+            else if (presses.Count == 0 && sample.Answer is { } known && Same(lastRead, known) && ClientAimsAt(known)) ActAt(hand, mods, known);
             else presses.Enqueue(new PlanPress(hand, mods, sample, clock()));
         });
     }
@@ -825,10 +836,20 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
                 return;
             }
             presses.Dequeue();
-            Act(press.Hand, press.Mods, answer);
-            if (press.Released) LetGo(press.Hand);
-            clicked = null;
+            ActAt(press.Hand, press.Mods, answer, press.Released);
         }
+    }
+
+    // Whoever asks where the pointer is while the click is acted on hears the click's own place.
+    private void ActAt(PlanHand hand, KeyMods mods, PlanTargetSnapshot at, bool released = false)
+    {
+        clicked = at;
+        try
+        {
+            Act(hand, mods, at);
+            if (released) LetGo(hand);
+        }
+        finally { clicked = null; }
     }
 
     private bool ClientAimsAt(PlanTargetSnapshot answer) =>
@@ -878,6 +899,22 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     }
 
     // ---- keyboard & wheel input ----
+
+    /// <summary>The keys that work for as long as they are held (pan, turn, height, a sample key). Plan View owns such a press
+    /// until it ends: only an owner hears that it ended because the window lost the focus (alt-tab), where the release goes to
+    /// another window. Every other press is for <see cref="OnKeyInput"/>.</summary>
+    internal bool OnHeldKey(KeyPress k)
+    {
+        if (k.Owned)
+        {
+            OnKeyInput(k);
+            return false;
+        }
+        if (!k.Down || k.Repeat || k.TextInput || !planOn || suspended || pausedForPanel) return false;
+        var shaper = ShaperShortcuts.Display;
+        bool held = !k.Chord.IsNone && (k.Chord == shaper["height"] || k.Chord == shaper["sample"] || bindings.Current.MatchHold(k.Chord) is not null);
+        return held && OnKeyInput(k);
+    }
 
     /// <summary>Handles keyboard, side-mouse and wheel input from <see cref="KeyInput.Listen"/> (or tests).
     /// Returns true when the input was consumed by Plan View.</summary>
@@ -1031,8 +1068,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         // Terrain sample shortcut (respects #20 rebind when moved to a keyboard/side-mouse key).
         if (!shaper["sample"].IsNone && k.Chord == shaper["sample"])
         {
-            if (k.Repeat) postToClient(() => sink.SampleKeyDown(repeat: true));
-            else Press(PlanHand.Sample, KeyMods.None, lastPointer);
+            Press(PlanHand.Sample, KeyMods.None, lastPointer);
             return true;
         }
 
@@ -1233,6 +1269,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         if (liveMode) Kiln.Client.Tick -= OnClientTick;
         renderSub?.Dispose();
         keyListener?.Dispose();
+        heldKeyListener?.Dispose();
         inputWindow?.Dispose();
         inputWindow = null;
         leaseController.Dispose();

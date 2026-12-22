@@ -78,6 +78,9 @@ public sealed partial class PlanViewTests
         var lens = ViewLens.Of(view, PlanViewport.Full(1920, 1080));
         Assert.True(lens.Line(new(0, 20, 0), new(3, 0, 0), out var from, out var to));
         Assert.All(new[] { from, to }, p => Assert.True(p.X is >= -.01f and <= 1920.01f && p.Y is >= -.01f and <= 1080.01f, p.ToString()));
+        // straight through the eye: a line has no place on the picture there
+        Assert.True(lens.Line(new(0, 20, -2), new(0, 0, 2), out from, out to));
+        Assert.All(new[] { from, to }, p => Assert.True(Vector2.Distance(p, new(960, 540)) < .1f, p.ToString()));
         // both ends far off the picture, the middle across it
         Assert.True(lens.Line(new(-900, 0, 0), new(900, 0, 0), out from, out to));
         Assert.InRange(Math.Abs(to.X - from.X), 1919, 1921);
@@ -322,6 +325,7 @@ public sealed partial class PlanViewTests
                 PlanViewRenderer.DrawPointer(sink, PlanViewport.Full(w, h), target, at, 8, new PlanPill(), u, text);
                 Assert.Equal(reason.Replace(" ", ""), string.Concat(sink.Words.Select(l => l.Text)).Replace(" ", ""));
                 Assert.All(sink.Words, l => Assert.True(l.X >= 0 && l.X + l.Width <= w && l.Y - l.Size / 2 >= 0 && l.Y + l.Size / 2 <= h, $"{l} on {w} x {h}"));
+                Assert.All(sink.Words, l => Assert.True(l.Width <= PlanPill.MaxLine * ShaperTextScale.Grow(text) * u + 1, $"{l} is too long a line"));
                 var back = sink.Backing;
                 Assert.All(sink.Words, l => Assert.True(l.X >= back.X && l.X + l.Width <= back.Right && l.Y - l.Size * .6f >= back.Y && l.Y + l.Size * .6f <= back.Bottom, $"{l} in {back}"));
                 Assert.All(sink.Words.Zip(sink.Words.Skip(1)), p => Assert.True(p.Second.Y - p.First.Y >= p.First.Size * 1.2f));

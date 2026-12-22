@@ -285,7 +285,11 @@ internal sealed class PlanCursorPicker(
     /// clicked, at once when the pointer rested there. Null when there is nothing to pick.</summary>
     public PlanPickSample? Pin(Vector2 pixel, PlanViewport viewport, double airDistance, bool snapToFace)
     {
-        if (!viewport.CanPick(pixel) || View(out _) is not { } view) return null;
+        if (!viewport.CanPick(pixel)) return null;
+        // A click comes once: a picture that changed under the read is read again.
+        var view = View(out var block);
+        for (int again = 0; again < 3 && view is null && block == PlanBlockReason.StaleFrame; again++) view = View(out block);
+        if (view is null) return null;
         uint client = readClientSession(), server = readServerSession();
         lock (gate)
         {
@@ -310,7 +314,7 @@ internal sealed class PlanCursorPicker(
         var before = camera.GetVisual();
         if (!before.Ok || before.Snapshot is not { } view)
         {
-            if (before.ReasonCode == CameraReason.SnapshotStale) block = PlanBlockReason.StaleFrame;
+            if (before.ReasonCode is CameraReason.SnapshotStale or CameraReason.SnapshotBusy) block = PlanBlockReason.StaleFrame;
             return null;
         }
         var after = camera.GetVisual();
@@ -394,6 +398,10 @@ internal sealed class PlanCursorPicker(
         inFlightId = 0;
         if (sample.Pinned && sample.Answer is null) sample.Answer = None(sample, PlanBlockReason.TerrainUnavailable, PlanViewText.ReasonUnavailable());
         if (ReferenceEquals(sample, wanted)) queued ??= sample;
+        if (ReferenceEquals(answered, wanted)) return;
+        // The pointer left that place long ago: a held brush must not go on there.
+        answered = null;
+        current = None(sample, PlanBlockReason.TerrainUnavailable, PlanViewText.ReasonUnavailable());
     }
 
     /// <summary>Consumes a server result from <see cref="IShaperSession.Result"/> if it answers a pick.</summary>
@@ -445,6 +453,12 @@ internal sealed class PlanCursorPicker(
         }
         lock (gate)
         {
+            // The server had no time to look again: what it said about this very place still stands.
+            if (found.Block == PlanBlockReason.QueryBusy && ReferenceEquals(sample, answered) && current.HasWorldTarget)
+            {
+                answeredAt = clock();
+                return;
+            }
             sample.Answer = found;
             bool pointerHasIts = ReferenceEquals(wanted, answered) && !ReferenceEquals(wanted, sample);
             if (wanted is null || pointerHasIts)

@@ -81,7 +81,17 @@ internal sealed class KilnPlanCameraBackend : IPlanCameraBackend
     {
         if (!Capabilities.Is("camera.rendered_snapshot"))
             return new CameraVisualResult(false, "camera.rendered_snapshot unavailable", CameraReason.NoCameraFrame, null);
-        try { return Camera.GetVisual(); }
+        try
+        {
+            var visual = Camera.GetVisual();
+            // Busy: the picture is being noted down this very moment, which takes far less than a frame.
+            for (int again = 0; again < 8 && visual.ReasonCode == CameraReason.SnapshotBusy; again++)
+            {
+                Thread.SpinWait(50);
+                visual = Camera.GetVisual();
+            }
+            return visual;
+        }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
         {
             return new CameraVisualResult(false, e.Message, CameraReason.NoCameraFrame, null);

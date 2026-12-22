@@ -48,7 +48,7 @@ public sealed partial class PlanViewTests
     private sealed class HandSink : IPlanActionSink
     {
         public required LiveServerSession Session { get; init; }
-        public List<string> Said { get; } = [];
+        public bool Fails { get; init; }
         public List<(string What, CellPos? Cell, CellPos? Seen)> Did { get; } = [];
         public bool PanelOpen => false;
         public bool HasPendingEscapeLayer => false;
@@ -56,7 +56,11 @@ public sealed partial class PlanViewTests
         public IShaperTool? ArmedTool => null;
         public string ModeKeyLabel => "T";
         private void Note(string what, CellPos? cell) => Did.Add((what, cell, Session.LastTarget is { IsAvailable: true } t ? t.Cell : null));
-        public void PrimaryPress(ShaperToolClick? click, KeyMods mods, bool isBrushOverheadSafe) => Note("left", click?.Cell);
+        public void PrimaryPress(ShaperToolClick? click, KeyMods mods, bool isBrushOverheadSafe)
+        {
+            if (Fails) throw new InvalidOperationException("the tool failed");
+            Note("left", click?.Cell);
+        }
         public void PrimaryRepeat(ShaperToolClick? click) { }
         public void PrimaryRelease() => Did.Add(("left up", null, null));
         public void SecondaryPress(ShaperToolClick? click, KeyMods mods) => Note("right", click?.Cell);
@@ -177,16 +181,34 @@ public sealed partial class PlanViewTests
         finally { PlanViewClientBridge.Detach(rig.Session); }
     }
 
-    [Fact]
-    public void Alt_tab_with_a_key_held_lets_go_of_it_and_Plan_View_goes_on()
+    /// <summary>A key as Kiln hands it out: the owning listener first; whoever keeps the press there gets its end too, nobody
+    /// else hears of it.</summary>
+    private static Action<KeyOwnEnd> PressKey(PlanTestRig rig, uint key)
+    {
+        var press = new KeyPress(key, 0, KeyMods.None, true, false, false, true);
+        bool owned = rig.Feature.OnHeldKey(press);
+        if (!owned) rig.Feature.OnKeyInput(press);
+        return end =>
+        {
+            var up = press with { Down = false };
+            if (owned) rig.Feature.OnHeldKey(up with { Owned = true, Ended = end });
+            else if (end == KeyOwnEnd.None) rig.Feature.OnKeyInput(up); // the end without a release only comes to an owner
+        };
+    }
+
+    [Theory]
+    [InlineData(KeyOwnEnd.None)]
+    [InlineData(KeyOwnEnd.Focus)]
+    public void A_held_key_stops_with_its_release_and_with_alt_tab(KeyOwnEnd how)
     {
         using var rig = new PlanTestRig();
         rig.FillFloor(-20, 20, -20, 20);
         Assert.True(rig.Feature.Enter());
-        Assert.True(rig.Feature.OnKeyInput(new KeyPress(0x57, 0, KeyMods.None, true, false, false, true)));
+        var start = rig.Rig.Focus;
+        var w = PressKey(rig, 0x57);
         rig.Advance(50);
-        // The window loses the keyboard while W is down: Kiln ends the press, and no "focus is back" ever comes.
-        rig.Feature.OnKeyInput(new KeyPress(0x57, 0, KeyMods.None, false, false, false, true) { Owned = true, Ended = KeyOwnEnd.Focus });
+        Assert.NotEqual(start, rig.Rig.Focus);
+        w(how);
         rig.Advance(50);
         var focus = rig.Rig.Focus;
         rig.Advance(200);
@@ -195,6 +217,150 @@ public sealed partial class PlanViewTests
         Assert.False(rig.Feature.Suspended);
         Assert.True(rig.Feature.HasCameraLease);
         Assert.True(rig.StepPick(new Vector2(960, 540))!.IsAvailable);
+
+        PressKey(rig, 'Q')(how); // the height key: the wheel zooms again
+        double distance = rig.Rig.Distance;
+        Assert.True(rig.Feature.OnKeyInput(new KeyPress(0x100, 0, KeyMods.None, true, false, false, true)));
+        Assert.NotEqual(distance, rig.Rig.Distance);
+    }
+
+    [Fact]
+    public void Plan_View_owns_only_the_keys_it_holds_and_only_while_it_is_in_use()
+    {
+        using var rig = new PlanTestRig();
+        static KeyPress Down(uint key) => new(key, 0, KeyMods.None, true, false, false, true);
+        Assert.False(rig.Feature.OnHeldKey(Down(0x57)));                       // off: W walks
+        Assert.True(rig.Feature.Enter());
+        Assert.True(rig.Feature.OnHeldKey(Down(0x57)));
+        Assert.False(rig.Feature.OnHeldKey(Down(0x57) with { Repeat = true })); // held since before Plan View: not ours
+        Assert.False(rig.Feature.OnHeldKey(Down(0x57) with { TextInput = true }));
+        foreach (uint other in new uint[] { 0x75 /* F6 */, 0x24 /* Home */, 0x1B /* Esc */, 'T', 'F' })
+            Assert.False(rig.Feature.OnHeldKey(Down(other)));
+        Assert.True(rig.Feature.Enabled);
+        rig.PanelOpen = true;
+        rig.Env.State = rig.Env.State with { ShaperPanelOpen = true };
+        rig.Advance(20);
+        Assert.False(rig.Feature.OnHeldKey(Down(0x57)));
+    }
+
+    [Fact]
+    public void Edge_pan_waits_for_the_pointer_to_move_after_the_window_lost_the_focus()
+    {
+        using var rig = new PlanTestRig();
+        Assert.True(rig.Feature.Enter());
+        rig.Feature.ToggleEdgePan();
+        void At(Vector2? pointer)
+        {
+            rig.Feature.ProcessPointer(pointer, false, false, false, KeyMods.None, 1920, 1080, 1f);
+            rig.Advance(50);
+        }
+        var start = rig.Rig.Focus;
+        At(new Vector2(4, 540));
+        Assert.NotEqual(start, rig.Rig.Focus);
+        At(null);                    // the frame of the focus loss, then the old place again
+        At(new Vector2(4, 540));
+        var left = rig.Rig.Focus;
+        for (int i = 0; i < 20; i++) At(new Vector2(4, 540));
+        Assert.Equal(left, rig.Rig.Focus);
+        At(new Vector2(5, 541));     // the hand is back
+        Assert.NotEqual(left, rig.Rig.Focus);
+    }
+
+    [Fact]
+    public void A_server_with_no_time_to_look_again_leaves_the_target_as_it_was()
+    {
+        using var rig = LaggyRig();
+        var at = PixelOf(rig, new CellPos(2, 0, 2));
+        for (int i = 0; i < 10; i++) LiveStep(rig, at, 2);
+        var target = rig.Feature.CurrentPlanTarget;
+        Assert.Equal(new CellPos(2, 0, 2), target.Cell);
+        rig.World.RaysKnown = false;
+        rig.World.RaysUnknownBecause = "the read budget is used up";
+        int sent = rig.Session.Sent.Count;
+        for (int i = 0; i < 200; i++)
+        {
+            LiveStep(rig, at, 2);
+            Assert.Same(target, rig.Feature.CurrentPlanTarget);
+        }
+        Assert.InRange(rig.Session.Sent.Count - sent, 2, 6);
+        for (int i = 0; i < 10; i++) LiveStep(rig, at + new Vector2(200, 0), 2); // elsewhere it has nothing to stand on
+        Assert.Equal(PlanBlockReason.QueryBusy, rig.Feature.CurrentPlanTarget.Block);
+    }
+
+    [Fact]
+    public void A_target_the_pointer_left_is_dropped_when_the_server_stops_answering()
+    {
+        using var rig = LaggyRig();
+        var at = PixelOf(rig, new CellPos(2, 0, 2));
+        for (int i = 0; i < 10; i++) LiveStep(rig, at, 2);
+        at += new Vector2(150, 0);
+        for (int i = 0; i < 100; i++) LiveStep(rig, at, 100_000);
+        Assert.True(rig.Feature.CurrentPlanTarget.HasWorldTarget); // a slow answer may still come
+        for (int i = 0; i < 150; i++) LiveStep(rig, at, 100_000);
+        Assert.False(rig.Feature.CurrentPlanTarget.HasWorldTarget);
+        Assert.False(rig.Session.LastTarget!.IsAvailable);         // a held brush stops here
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_click_is_not_lost_when_the_picture_changes_under_the_read(bool busy)
+    {
+        using var rig = LaggyRig();
+        var sink = new HandSink { Session = rig.Session };
+        PlanViewClientBridge.Attach(rig.Session, sink);
+        try
+        {
+            var at = PixelOf(rig, new CellPos(2, 0, 2));
+            for (int i = 0; i < 10; i++) LiveStep(rig, at, 2);
+            var shown = rig.Camera.Visual;
+            int reads = 0;
+            rig.Camera.VisualProvider = () => ++reads > 2 ? shown
+                : busy ? new CameraVisualResult(false, "being written", CameraReason.SnapshotBusy, null)
+                : shown with { Snapshot = shown.Snapshot! with { Frame = shown.Snapshot.Frame + (ulong)reads } };
+            LiveStep(rig, at, 2, left: true);
+            LiveStep(rig, at, 2);
+            Assert.Equal(("left", new CellPos(2, 0, 2)), (sink.Did[0].What, sink.Did[0].Cell));
+        }
+        finally { PlanViewClientBridge.Detach(rig.Session); }
+    }
+
+    [Fact]
+    public void A_click_waits_until_the_client_aims_at_its_cell_too()
+    {
+        using var rig = LaggyRig();
+        var sink = new HandSink { Session = rig.Session };
+        PlanViewClientBridge.Attach(rig.Session, sink);
+        try
+        {
+            var cell = new CellPos(2, 0, 2);
+            var at = PixelOf(rig, cell);
+            for (int i = 0; i < 10; i++) LiveStep(rig, at, 2);
+            rig.Session.LastTarget = null; // corners take this one: it still has to be the clicked cell
+            rig.Feature.ProcessPointer(at, true, false, false, KeyMods.None, 1920, 1080, 1f);
+            Assert.Empty(sink.Did);
+            for (int i = 0; i < 4; i++) LiveStep(rig, at, 2, left: true);
+            Assert.Equal(("left", cell, cell), Assert.Single(sink.Did));
+        }
+        finally { PlanViewClientBridge.Detach(rig.Session); }
+    }
+
+    [Fact]
+    public void A_click_that_fails_does_not_hold_the_pointer()
+    {
+        using var rig = LaggyRig();
+        var sink = new HandSink { Session = rig.Session, Fails = true };
+        PlanViewClientBridge.Attach(rig.Session, sink);
+        try
+        {
+            for (int i = 0; i < 6; i++) LiveStep(rig, new Vector2(700 + 9 * i, 500), 2);
+            LiveStep(rig, PixelOf(rig, new CellPos(2, 0, 2)), 2, left: true);
+            Assert.Throws<InvalidOperationException>(() => { for (int i = 0; i < 20; i++) LiveStep(rig, new Vector2(900, 500), 2); });
+            var next = new CellPos(-6, 0, 3);
+            for (int i = 0; i < 10; i++) LiveStep(rig, PixelOf(rig, next), 2);
+            Assert.Equal(next, rig.Session.LastTarget!.Cell);
+        }
+        finally { PlanViewClientBridge.Detach(rig.Session); }
     }
 
     [Fact]
