@@ -315,7 +315,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Signals.Raise(UiSignal.PreviewReady, Clock());
         if (SitePreview is { Blocked: true, Refusal.Length: > 0 } cannot) SayUnseen(cannot.Refusal);
         Message = SitePreview is { Blocked: true, Refusal.Length: > 0 } blockedSite ? blockedSite.Refusal
-                : SitePreview is { Ok: true } ? SiteConfirmationLabel() + " · " + ShaperLocale.Get("panel.messages.preview_ready", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
+                : SitePreview is { Ok: true } ? ShaperLocale.Get("panel.footer.ready", SiteConfirmationLabel())
                 : historyPreview ? Message + " " + ShaperLocale.Get("toasts.preview_ready_keys", ShaperLocale.Key("confirm"), ShaperLocale.Key("back"))
                 : ReadyLine();
     }

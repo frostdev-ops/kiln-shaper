@@ -24,10 +24,11 @@ public sealed partial class ShaperPanel : IPreviewHost
         get
         {
             lock (gate)
-                return !Job.Active || !Job.CanCancel ? null : State.Draft is not { } draft ? HandWords.Place
-                    : HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material), draft.Parameters?.GetValueOrDefault("fragments"));
+                return !Job.Active || !Job.CanCancel ? null : State.Draft is not { } draft ? HandWords.Place : IdOf(draft);
         }
     }
+    private static string IdOf(PanelDraft draft) => HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material),
+        draft.Parameters?.GetValueOrDefault("fragments"), draft.Parameters?.GetValueOrDefault("action"));
     public void StopChange() => CancelJob();
     /// <summary>Puts the tool away, and its preview with it: Enter must not make what is no longer in the hand.</summary>
     public void Disarm()
@@ -81,7 +82,8 @@ public sealed partial class ShaperPanel : IPreviewHost
                 : new PanelTool(this, snapshot, name ?? PlainOperation(draft.Operation), repeatsPerSecond, job?.Id == "blueprints");
             if (close) Close();
             Signals.Raise(UiSignal.ToolArmed, Clock(), name);
-            Message = draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
+            Message = KilnShaper.Preview.BrushLook.WantsChange(draft.Operation == "brush" ? snapshot.Parameters : null) ? ShaperLocale.Get("panel.enter.pick_from")
+                : draft.Operation == "brush" ? ShaperLocale.Get("panel.messages.brush_armed")
                 : ShaperLocale.Get("panel.messages.tool_armed", ShaperLocale.Key("confirm"));
             return true;
         }

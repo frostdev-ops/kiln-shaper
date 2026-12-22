@@ -442,10 +442,10 @@ public sealed class RequestPipeline
     /// command (<paramref name="typed"/>) about -p, the panel about its switch: it goes off after a change, but stays on with a brush
     /// (<paramref name="traits"/>).</summary>
     internal static OperationOutcome InTheWay(ShaperGrant grant, bool typed, string language, string what, OperationTraits traits = OperationTraits.None) =>
-        OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, !grant.Admin ? "errors.protected.in_the_way"
+        OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, !grant.Admin ? "errors.protected.in_the_way" // text-keys: errors.protected.in_the_way*
             : typed ? "errors.protected.in_the_way_admin_typed"
             : (traits & OperationTraits.Brush) != 0 ? "errors.protected.in_the_way_admin_brush"
-            : "errors.protected.in_the_way_admin", what)); // text-keys: errors.protected.in_the_way*
+            : "errors.protected.in_the_way_admin", what));
 
     /// <summary>How far from the player a refusal still names what is in the way, when the tier's brush has no reach of its own.</summary>
     public const double NamedWithinMetres = 128;

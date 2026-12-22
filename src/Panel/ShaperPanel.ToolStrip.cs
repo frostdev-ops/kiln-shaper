@@ -156,7 +156,7 @@ public sealed partial class ShaperPanel
         {
             KeySize = size, CapHeight = 17 * g * u, Tile = 38 * g * u,
             Settings = Key("settings", ShaperLocale.Get("hints.tool_settings")),
-            Tools = tips ? Key("tools", ShaperLocale.Get("panel.strip.pick_tools")) : default,
+            Tools = tips ? Key("tools", ShaperLocale.Get("hints.tools")) : default,
             Pictures = words.Pictures.Select(p => p.Icon.IsNone || !Ui.Available ? null : Ui.ItemImage(p.Icon)).ToArray(),
         };
         laid.KeyColumn = Math.Max(laid.Settings.WordsWidth, laid.Tools.WordsWidth);
@@ -339,7 +339,7 @@ public sealed partial class ShaperPanel
                 if (State.Draft is not { } draft) return new(phase);
                 var own = armedTool as PanelTool;
                 bool ofHand = own?.OwnPreviewShown == true;
-                string id = HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material), draft.Parameters?.GetValueOrDefault("fragments"));
+                string id = IdOf(draft);
                 return new(phase, phase == HandPhase.Running ? (int)(Job.Fraction * 100) : 0, id, PreviewBox(ofHand ? own : null), ofHand) { SetDownAt = ofHand ? own!.SetDownAt : null };
             }
         }

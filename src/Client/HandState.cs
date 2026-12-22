@@ -129,6 +129,8 @@ public readonly record struct HandTool(HandKind Kind, string Id, string Name)
     /// <summary>Cells above (below) the aim.</summary>
     public int Lift { get; init; }
     public HandMaterial Material { get; init; }
+    /// <summary>A brush that swaps one material for another, before the player has said which one: a hold only asks for it.</summary>
+    public bool WantsChange { get; init; }
     /// <summary>Metres to what follows the crosshair, for a tool that keeps its own distance (props); null: the aim point's.</summary>
     public double? Distance { get; init; }
 }
@@ -268,14 +270,25 @@ public static class HandWords
     internal const string Fragments = "fragments";
     /// <summary>Anything else that is put where the player aims.</summary>
     internal const string Place = "place";
+    /// <summary>The settings of a page: a zone's, an altar's, a chest's, a game tool's.</summary>
+    internal const string Save = "save";
 
     private static readonly HashSet<string> Shapes = new(ShapeChoices.All.Select(s => s.Id), StringComparer.Ordinal);
 
-    /// <summary>The <see cref="HandTool.Id"/> of a request.</summary>
-    internal static string IdOf(string operation, string? material, string? fragments) =>
+    /// <summary>The <see cref="HandTool.Id"/> of a request. <paramref name="action"/>: what a page of the world tools asks for.</summary>
+    internal static string IdOf(string operation, string? material, string? fragments, string? action = null) =>
         operation == "smooth" && fragments == "yes" ? Fragments
         : operation == "set" && material == "0" ? "excavate" // the Delete key
+        : operation == "chest" && action == "place" ? Place
+        : (operation, action) is ("chest", "clear") or ("zone", "remove") ? ShaperJobs.RemoveObjects
+        : operation is "chest" or "zone" or "altar" or "tuning" ? Save
         : operation;
+
+    /// <summary>Whether the operation puts something into the world ("Made."), rather than changing or taking away what is there ("Done.").</summary>
+    internal static bool Builds(string? operation) =>
+        operation is "set" or "fill" or "walls" or "floor" or "ceiling" or "outline" or "overlay" or "path" or "raise" or "stack" or "paste"
+            or "prop-place" or "prop-duplicate" or WaterOps.WaterIds.Set or WaterOps.WaterIds.Fill
+        || operation is not null && Shapes.Contains(operation);
 
     /// <summary>"Place it" for what is in the hand, the area tool's own verb otherwise. Null: nothing is made in one go.</summary>
     public static string? Make(string? id) => id switch
@@ -305,7 +318,9 @@ public static class HandWords
         "move" => ShaperLocale.Get("hand.make.move"),
         "undo" => ShaperLocale.Get("hand.make.undo"),
         "redo" => ShaperLocale.Get("hand.make.redo"),
-        Place or "paste" or "prop-place" or "prop-move" or "prop-duplicate" => ShaperLocale.Get("hand.make.place"),
+        "release" => ShaperLocale.Get("hand.make.release"),
+        Save => ShaperLocale.Get("hand.make.save"),
+        Place or "paste" or "prop-place" or "prop-move" or "prop-rotate" or "prop-duplicate" => ShaperLocale.Get("hand.make.place"),
         _ when Shapes.Contains(id) => ShaperLocale.Get("hand.make.place"),
         _ when id.StartsWith("brush", StringComparison.Ordinal) => null,
         _ => ShaperLocale.Get("hand.make.other"),
@@ -390,6 +405,7 @@ internal sealed class HandReader(IShaperSession session)
                 "smooth" or "flatten" => new(HandMaterialKind.Own),
                 _ => HandMaterial.Of(settings),
             },
+            WantsChange = BrushLook.WantsChange(settings),
         };
         brushKept = (brush, settings, lift, language, made);
         return made;

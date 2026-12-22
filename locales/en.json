@@ -136,6 +136,10 @@
       "move": "Move it",
       "undo": "Undo it",
       "redo": "Redo it",
+      // a kept area: its temporary changes go
+      "release": "Release it",
+      // a zone's, an altar's, a chest's or a game tool's settings
+      "save": "Save it",
       // anything else
       "other": "Make it"
     }
@@ -298,6 +302,9 @@
       // An admin's second step, after "Preview releasing this area" was stopped by something protected.
       "release_anyway": "Preview releasing it anyway",
       "release_protected_admin": "Something protected is in this area. Releasing it anyway changes the protected part too, for this one release.",
+      // {0} what is protected and where ("Large Chest with items in it (about 12 m north)")
+      "release_protected_what_admin": "{0} is protected. Releasing this area anyway changes the protected part too, for this one release.",
+      "release_protected_what": "{0} is protected, so this area can't be released. An admin can release it anyway.",
       // {0}: the server's sentence about what is protected ("The zone "Town" is protected and in the way.").
       "release_protected": "{0} An admin can release this area anyway.",
       "hologram": "Show what the brush will change",
@@ -712,7 +719,6 @@
       "no_server": "Can't reach the server. Try again.",
       "preparing": "Preparing your preview",
       "waiting": "Waiting for the server",
-      "preview_ready": "Preview ready: {0} makes it, {1} drops it.",
       "preview_too_big": "Too big to preview. Mark a smaller area.",
       "brush_armed": "Hold left click on the ground.",
       "tool_armed": "Click for a preview, then {0} makes it."
@@ -730,7 +736,6 @@
       // a tool that uses the marked area, in one line; {0} the tool
       "marked_area": "{0} · marked area",
       // beside the key cap of the tool ring, on the strip
-      "pick_tools": "Pick tools",
       // the strip's name for the marked area, with its size after it
       "area": "Area",
       "metres": "{0:0.#} × {1:0.#} × {2:0.#} m",
@@ -762,7 +767,7 @@
         "making_percent": "Making it · {0}%",
         // the change is in the world
         "made": "Made.",
-        // the same for undo, Clear, Cut, Drain, Smooth and Level
+        // the same where nothing new stands there: undo, Clear, Replace, Smooth, a moved prop
         "done": "Done.",
         // the server turned it down; the toast says why
         "refused": "Nothing was changed.",
@@ -3567,7 +3572,7 @@
     },
     "tool": {
       "name": "Props",
-      "free_hammer": "Free hammer placement",
+      "free_hammer": "Build in the air",
       // {0} the object's name
       "copying": "Copying {0}",
       "moving": "Moving {0}",
@@ -3911,9 +3916,9 @@
       "edit": "This changes {0} ({1}, {2}). It can't be undone. To do it: {3}",
       "remove": "This removes {0} ({1}, {2}). It can't be undone. To do it: {3}"
     },
-    "preview_remove": "Remove this zone? Press Enter to confirm. Nothing has changed yet.",
-    "preview_replace": "{0} already exists. Press Enter to replace its area and rules with this. Nothing has changed yet.",
-    "preview": "Zone preview. Press Enter to save it.",
+    "preview_remove": "Zone preview. This removes the zone.",
+    "preview_replace": "Zone preview. {0} already exists: this replaces its area and rules.",
+    "preview": "Zone preview.",
     "removed": "Zone removed. This can't be undone.",
     "saved_note": "Zone saved. Edit or remove it to change it again.",
     // {0} {1} {2} where the altar is (metres)
@@ -3939,7 +3944,7 @@
       // {0} the altar (zones.altar_at…), {1} what changes (zones.altars.choices.*), {2} the command to type (keep it as it is)
       "confirm": "This changes {0}: {1}. It can't be undone. To do it: {2}",
       // {0} zones.room.*
-      "preview": "Altar preview. Press Enter to confirm. {0}",
+      "preview": "Altar preview. {0}",
       "preview_changed": "The aimed altar or its switches changed. Preview it again.",
       // {0} zones.room.*
       "saved_room": "Altar saved. {0}"
@@ -3994,7 +3999,7 @@
       "no_terraforming": "No ground changes",
       "no_glider": "No gliding",
       "no_respawn": "No respawning",
-      "visitors_only": "Visit without taking"
+      "visitors_only": "Visitors can't take things"
     },
     // what a player stopped by a zone reads; {0} the zone's name
     "notices": {
@@ -4195,9 +4200,9 @@
     },
     "panel": {
       // {0} confirm key
-      "apply_site": "Place it ({0})",
+      "apply_site": "Place it · {0}",
       // {0} confirm key, {1} material cost summary
-      "apply_with_cost": "Place it ({0}) · {1}",
+      "apply_with_cost": "Place it · {0} · {1}",
       "clear_auto": "Rooms and doorways",
       "clear_enclosed": "Rooms only",
       "clear_none": "Nothing",

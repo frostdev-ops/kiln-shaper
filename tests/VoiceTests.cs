@@ -188,7 +188,7 @@ public sealed class VoiceTests : IDisposable
     }
     private sealed class FreeHammer : IShaperTool
     {
-        public string Name => "Free hammer placement";
+        public string Name => "Build in the air";
         public string ClickHint => Name;
         public HandTool? InHand => new(HandKind.Prop, "", Name) { Keys = HandKeys.Distance | HandKeys.Lift };
         public void Primary(ShaperToolClick click) { }
@@ -660,5 +660,48 @@ public sealed class VoiceTests : IDisposable
         var bytes = raw.ToArray(); var rgba = new byte[w * h * 4];
         for (int y = 0; y < h; y++) { Assert.Equal(0, bytes[y * (w * 4 + 1)]); Array.Copy(bytes, y * (w * 4 + 1) + 1, rgba, y * w * 4, w * 4); }
         return (w, h, rgba);
+    }
+
+    [Fact]
+    public void A_swap_without_a_material_to_change_asks_for_it_everywhere() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        r.Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), new(1, 2, 3, 4)), new(12, "Clay", "Ground", new(78), new(5, 6, 7, 8))]);
+        Assert.True(r.Panel.Choose("ground", "ground.replace"));
+        AimAt(r, new(20, 6, 20));
+        string pick = ShaperLocale.Get("panel.enter.pick_from"), hold = ShaperLocale.Get("hints.hold.swap"), take = TerrainSampleText.HintLabel();
+        Assert.Equal((pick, pick), (Strip(r).State, r.Panel.Message));
+        Assert.Equal((take, true), (Row(r)[0].Label, Row(r)[0].Main));
+        Assert.False(Assert.Single(Row(r), h => h.Label == hold).Main);
+        Assert.Single(Row(r), h => h.Label == take);
+
+        r.Panel.SetFromMaterial(12);
+        Assert.Equal(ShaperLocale.Get("panel.strip.state.brush"), Strip(r).State);
+        Assert.Equal(ShaperLocale.Get("panel.messages.brush_armed"), r.Panel.Message);
+        Assert.Equal((hold, true), (Row(r)[0].Label, Row(r)[0].Main));
+        Assert.False(Assert.Single(Row(r), h => h.Label == take).Main);
+    });
+
+    [Fact]
+    public void A_preview_without_a_count_says_that_nothing_is_made_yet_and_leaves_the_keys_to_the_buttons() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Assert.True(r.Panel.Stage(new("zone", Parameters: new Dictionary<string, string> { ["action"] = "remove", ["key"] = "town" })));
+        var asked = r.Transport.Sent[^1];
+        r.Client.OnResult(new(asked.Id, "zone", true, 0, 0, ShaperLocale.Get("zones.preview_remove"), new ShaperArgs().Set("preview", "point").Set("x", 1).Set("y", 2).Set("z", 3)));
+        r.Panel.Tick();
+        Assert.Equal(PreviewPhase.Ready, r.Panel.State.Phase);
+        Assert.Equal("Preview. Nothing is made yet. This removes the zone.", r.Panel.Message);
+        foreach (string language in new[] { "en", "ko" })
+            foreach (string key in new[] { "zones.preview", "zones.preview_replace", "zones.preview_remove", "zones.altars.preview" })
+                Assert.DoesNotContain("Enter", ShaperLocale.In(language, key, "Town"));
+    });
+
+    /// <summary>A thing has one name: on its switch, in the strip and in a list.</summary>
+    [Theory, InlineData("en"), InlineData("ko")]
+    public void A_switch_and_what_names_it_elsewhere_say_the_same(string language)
+    {
+        Assert.Equal(ShaperLocale.In(language, "props.panel.free_hammer"), ShaperLocale.In(language, "props.tool.free_hammer"));
+        Assert.Equal(ShaperLocale.In(language, "zones.panel.rules.visitors_only"), ShaperLocale.In(language, "zones.rules.visitors_only"));
     }
 }
