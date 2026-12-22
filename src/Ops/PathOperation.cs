@@ -1,10 +1,12 @@
 using Kiln;
+using KilnShaper.Adapters;
 using KilnShaper.Core.Ops;
 using KilnShaper.Core.Patterns;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using CoreCurve = KilnShaper.Core.Selections.Curve;
+using CoreSel = KilnShaper.Core.Selections.Selection;
 
 namespace KilnShaper.Ops;
 
@@ -73,6 +75,15 @@ public sealed class PathOperation : KernelOperation
         var box = PathOperations.SearchBounds(p.Curve, p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove);
         return new CellBox(box.X, box.Y, box.Z, box.SizeX, box.SizeY, box.SizeZ);
     }
+
+    /// <remarks>The ground along the curve, piece by piece: an altar or a base inside a long bend's box, but nowhere near the
+    /// path, doesn't stop it.</remarks>
+    protected override FootprintScope? WiderScope(OperationContext ctx, ISelection selection, CellBox bounds) =>
+        ReadArgs(ctx, out _) is not { } p ? null
+            // The pieces say it all; the curve itself may hang over the ground or be wider than this path, so the scope's own
+            // selection is only the first marker.
+            : new FootprintScope(CoreSelection.From(CoreSel.Sphere(p.Curve.Points[0].Cell, 0)), Border,
+                PathOperations.ReachBoxes(p.Curve, p.WidthOverride, p.Depth, p.SearchRange, p.ClearAbove).Select(b => b.ToKiln()).ToArray());
 
     protected override long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds)
     {

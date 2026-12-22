@@ -84,6 +84,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// every cell they can touch.</summary>
     protected virtual CellBox PlanBounds(OperationContext ctx, ISelection selection) => selection.Bounds;
 
+    /// <summary>The cells a kernel with a widened <see cref="PlanBounds"/> really reaches, for the checks of bases and
+    /// protected objects. Null, the default: all of the box.</summary>
+    protected virtual FootprintScope? WiderScope(OperationContext ctx, ISelection selection, CellBox bounds) => null;
+
     /// <summary>Cell count reported to policy checks; the selection's cell count by default.</summary>
     protected virtual long FootprintCells(OperationContext ctx, ISelection selection, CellBox bounds) =>
         bounds == selection.Bounds ? selection.CellCount : bounds.Count;
@@ -119,11 +123,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             return OperationFootprint.None;
         }
         // protect-scope: a kernel that changes only the selection's own cells (ChangesOnlySelectedCells) is checked for
-        // bases and protected objects by those cells and its border, not the whole box. Any other kernel (masonry fills the
-        // box, a path follows the ground) and a widened box (PathOperation) keep the box check.
+        // bases and protected objects by those cells and its border, not the whole box. A widened box says its own
+        // (WiderScope). Any other kernel (masonry fills the box) keeps the box check.
         var footprint = bounds == s.Bounds
             ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
-            : new OperationFootprint(bounds, FootprintCells(context, s, bounds));
+            : new OperationFootprint(bounds, FootprintCells(context, s, bounds)) { Scope = WiderScope(context, s, bounds) };
         if (objects is null || !EmptiesArea(context)) return footprint;
         var scoped = WithSelection(context, s);
         AreaObjectPick pick;
