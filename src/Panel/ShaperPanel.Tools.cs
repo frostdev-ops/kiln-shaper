@@ -93,16 +93,17 @@ public sealed partial class ShaperPanel
         if (id != brushSetUpId || brushSetUpId == 0) return false;
         brushSetUpId = 0;
         Message = text;
-        Say?.Invoke(text);
+        SayUnseen(text);
         return true;
     }
     /// <summary>A dab turned down for a reason the player should hear (not Busy): the footer has it, and since brushes work
-    /// with the card closed, a toast says it once per held stroke. A brush that found no ground is left to the client's own
+    /// with the card closed, a toast says it once per held stroke (by its reason: how far a protected object is changes while
+    /// the player walks). A brush that found no ground is left to the client's own
     /// hint (<see cref="ShaperClient.OnRefusal"/>).</summary>
     private void DabRefused(ShaperRefusal r) => incoming.Enqueue(() =>
     {
         Message = r.Text;
-        if (r.Code != RefusalCode.Nothing) SayUnseen(r.Text);
+        if (r.Code != RefusalCode.Nothing) SayUnseen(r.Text, "dab:" + r.Code);
     });
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
     { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };

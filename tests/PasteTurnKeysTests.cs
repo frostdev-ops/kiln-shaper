@@ -221,8 +221,7 @@ public sealed class PasteTurnKeysTests
         tool.Primary(Aim);                        // the click on the preview's own spot would place it
         Assert.Single(session.Sent);
         Assert.Equal(PreviewPhase.Ready, panel.State.Phase);
-        Assert.Equal(2, said.Count);
-        Assert.All(said, line => Assert.Equal(ShaperLocale.Get("toasts.preview_not_ready"), line));
+        Assert.Equal(ShaperLocale.Get("toasts.preview_not_ready"), Assert.Single(said)); // audit-ring: both at once say it once
         // The turn was refused (nothing changed): the preview was never out of date, and Enter places it.
         session.ClipboardTurnPending = false;
         Assert.True(panel.Apply());

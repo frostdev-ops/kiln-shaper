@@ -240,35 +240,31 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
             if (started && Environment.CurrentManagedThreadId != clientThread)
             {
-                if (State.Phase != PreviewPhase.Ready || SiteApplyBlocked) return false;
+                // too early or blocked: the tick says why (never placed later, when the player no longer expects it)
+                if (State.Phase != PreviewPhase.Ready || SiteApplyBlocked) { incoming.Enqueue(() => EnterWaits()); return false; }
                 uint id = State.PreviewId;
                 incoming.Enqueue(() => { if (id == State.PreviewId) Apply(); });
                 return true;
             }
-            if (State.Phase == PreviewPhase.Ready && PreviewStale())
-            {
-                // R, M or Q+wheel changed what the preview should show: Enter waits for the new one, never places the old.
-                Message = ShaperLocale.Get("toasts.preview_not_ready");
-                Say?.Invoke(Message);
-                return false;
-            }
-            if (SiteApplyBlocked)
-            {
-                Message = SitePreview?.Refusal is { Length: > 0 } why ? why : ShaperLocale.Get("site.panel.confirm_blocked");
-                Say?.Invoke(Message);
-                return false;
-            }
-            if (State.Apply() is not { } draft)
-            {
-                // Enter before the server has answered the preview: say so, as for a stale one.
-                if (State.Phase == PreviewPhase.Loading) { Message = ShaperLocale.Get("toasts.preview_not_ready"); Say?.Invoke(Message); }
-                return false;
-            }
+            if (EnterWaits() || State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
             if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
+    }
+    /// <summary>Whether Enter can't make the previewed change, and says why: in the footer, or as a toast when the footer isn't
+    /// on screen. The server hasn't answered the preview yet; R, M or Q+wheel changed what it should show (Enter waits for the
+    /// new one, never places the old); or the building site is blocked.</summary>
+    private bool EnterWaits()
+    {
+        string why;
+        if (State.Phase == PreviewPhase.Loading || State.Phase == PreviewPhase.Ready && PreviewStale()) why = ShaperLocale.Get("toasts.preview_not_ready");
+        else if (SiteApplyBlocked) why = SitePreview?.Refusal is { Length: > 0 } refusal ? refusal : ShaperLocale.Get("site.panel.confirm_blocked");
+        else return false;
+        Message = why;
+        SayUnseen(why);
+        return true;
     }
     public void Drop()
     {
@@ -373,6 +369,8 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (rightsChanged) Drop();
         if (!g.CanUse || armedTab != ShaperTabs.None && (g.Tabs & armedTab) == 0) Disarm();
         if (!g.CanUse) { Close(); return; }
+        // Only admins have the switch, and the server turns down every change that carries it from anyone else.
+        if (!g.Admin && includeProtected) { includeProtected = false; OptionsChanged(); }
         if (started) RequestCatalog();
         // Water rights are permission nodes, not part of the grant: ask again (the server sends a grant on every change).
         RefreshWaterStatus();
@@ -384,7 +382,8 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = 0;
-        cardAsks.Clear();
+        cardAsks.Clear(); cardRefusal = null; quietHistory = includeProtected = false;
+        message = ShaperLocale.Get("panel.messages.start"); messageFor = null; // nothing this server said is told on the next
         curveSliders.Forget();
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
         propBounds.Clear();
@@ -472,23 +471,35 @@ public sealed partial class ShaperPanel : IShaperPanel
         Signals.Raise(UiSignal.Refused, Clock(), text);
         SayUnseen(text);
     }
-    /// <summary>A toast for words the footer can't show now; the same words again only after a pause (a held brush).</summary>
-    private void SayUnseen(string text)
+    /// <summary>A toast for words the footer can't show now; the same words again only after a pause (a held brush).
+    /// <paramref name="reason"/>: what counts as the same when the words change with every dab ("about 12 m north").</summary>
+    private void SayUnseen(string text, string? reason = null)
     {
-        if ((!State.Open || Palette.Open) && closedRefusals.Show(text, Clock())) Say?.Invoke(text);
+        if ((!State.Open || Palette.Open) && closedRefusals.Show(reason ?? text, Clock())) Say?.Invoke(text);
     }
     private bool quietHistory;
     /// <summary>Reads the history again without its summary taking the footer from what was just said there (an undo's own
     /// words).</summary>
     private void RefreshHistoryQuietly() { quietHistory = true; RefreshHistory(); }
+    /// <summary>The player asks for the history (its card, Refresh): its summary goes in the footer, even while a quiet reading
+    /// is still on its way.</summary>
+    private void AskHistory() { quietHistory = false; RefreshHistory(); }
     /// <summary>An answer to the history or kept areas list (<paramref name="read"/>). The history's summary goes in the footer
-    /// only when the player asked for the list and still has its card open.</summary>
+    /// only when the player asked for the list and still has its card open. The server sends twelve changes at a time: until the
+    /// last of them is here, the old rows fill the list up to its old length, so the card stays where it is scrolled to.</summary>
     private bool ReadList(Func<bool> read)
     {
         bool quiet = historyId != 0 && (quietHistory || job?.Id != "history");
         var (words, said) = (message, messageFor);
         uint asked = historyId;
+        PanelHistoryEntry[] old = asked != 0 ? [.. History.Entries] : [];
         if (!read()) return false;
+        if (historyId != 0 && historyId != asked && History.Entries.Count < old.Length)
+        {
+            PanelHistoryEntry[] fresh = [.. History.Entries];
+            var ids = fresh.Select(e => e.Id).ToHashSet();
+            History.Replace([.. fresh, .. old.Where(e => !ids.Contains(e.Id)).TakeLast(old.Length - fresh.Length)]);
+        }
         if (quiet && historyId != asked) (message, messageFor) = (words, said);
         if (historyId == 0) quietHistory = false;
         return true;

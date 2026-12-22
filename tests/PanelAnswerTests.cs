@@ -157,6 +157,25 @@ public sealed class PanelAnswerTests
         Assert.Equal(2, said.Count);
     }
 
+    [Fact] public void A_stroke_past_a_protected_object_says_so_once_though_its_distance_changes()
+    {
+        long now = 1000;
+        var (session, panel, said) = Rig(() => now);
+        using var p = panel;
+        p.Choose("ground", "ground.dig");
+        var tool = p.ArmedTool!;
+        tool.Primary(Click());
+        for (int metres = 12; metres > 6; metres--)
+        {
+            session.Refuse(session.Sent[^1].Id, RefusalCode.Protected, $"Flame Altar (about {metres} m north) is protected: move the selection."); p.Tick();
+            now += 100;
+            tool.Primary(Click(repeat: true));
+        }
+        Assert.Equal(["Flame Altar (about 12 m north) is protected: move the selection."], said);
+        session.Refuse(session.Sent[^1].Id, RefusalCode.TooLarge, "Too big for one dab."); p.Tick();   // another reason is news
+        Assert.Equal(2, said.Count);
+    }
+
     [Fact] public void A_dab_that_found_no_ground_is_left_to_the_clients_own_hint()
     {
         var (session, panel, said) = Rig();
@@ -198,6 +217,17 @@ public sealed class PanelAnswerTests
         Assert.Equal([ShaperLocale.Get("toasts.preview_not_ready")], said);
         session.Answer(1); p.Tick();
         Assert.True(p.Apply());
+    }
+
+    [Fact] public void Enter_too_early_with_the_card_open_is_said_once_in_its_footer()
+    {
+        var (_, panel, said) = Rig();
+        using var p = panel;
+        p.OpenJob("fill");
+        Assert.True(p.Stage(new("set")));
+        Assert.False(p.Apply());
+        Assert.Equal(ShaperLocale.Get("toasts.preview_not_ready"), p.Message);
+        Assert.Empty(said);                               // no toast with the same words over the card
     }
 
     [Fact] public void A_big_area_gets_longer_than_a_small_one_before_its_preview_counts_as_lost()
@@ -313,6 +343,88 @@ public sealed class PanelAnswerTests
         var row = Assert.Single(p.History.Entries);
         Assert.True(row.Undone);
         Assert.Equal("Undid Fill.", p.Message);              // the undo's own words stay
+    }
+
+    private static ShaperArgs HistoryPage(int offset, long[] undo, long[] redo, int total)
+    {
+        var data = new ShaperArgs().Set("offset", offset).Set("undo", undo.Length).Set("redo", redo.Length);
+        int next = offset + undo.Length + redo.Length;
+        data.Set("next", next < total ? next : -1).Set("more", next < total);
+        for (int i = 0; i < undo.Length; i++) data.Set($"undo.{i}.id", undo[i]).Set($"undo.{i}.label", "Fill").Set($"undo.{i}.cells", 10);
+        for (int i = 0; i < redo.Length; i++) data.Set($"redo.{i}.id", redo[i]).Set($"redo.{i}.label", "Fill").Set($"redo.{i}.cells", 10);
+        return data;
+    }
+
+    [Fact] public void A_long_history_keeps_its_length_while_its_pages_are_read_again()
+    {
+        // The list is what the card scrolls: cut to its first page, it would jump up to row 12 after every undo.
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        void Page(int offset, long[] undo, long[] redo) { session.Answer(session.Sent[^1].Id, data: HistoryPage(offset, undo, redo, 30)); p.Tick(); }
+        long[] ids = [.. Enumerable.Range(0, 30).Select(i => 130L - i)];
+        p.OpenJob("history"); p.Tick();
+        Page(0, ids[..12], []);
+        Assert.Equal(12, p.History.Entries.Count);           // nothing to keep yet: rows show as they come
+        Page(12, ids[12..24], []); Page(24, ids[24..], []);
+        Assert.Equal(ids, p.History.Entries.Select(e => e.Id));
+        p.RefreshHistory();                                  // two changes were undone
+        Page(0, ids[2..14], []);
+        Assert.Equal(30, p.History.Entries.Count);
+        Assert.Equal(ids[2..14], p.History.Entries.Take(12).Select(e => e.Id));
+        Assert.Equal(30, p.History.Entries.Select(e => e.Id).Distinct().Count());
+        Page(12, ids[14..26], []);
+        Assert.Equal(30, p.History.Entries.Count);
+        Page(24, ids[26..], ids[..2]);
+        Assert.Equal([.. ids[2..], .. ids[..2]], p.History.Entries.Select(e => e.Id));   // applied first, then undone
+        Assert.Equal(2, p.History.Entries.Count(e => e.Undone));
+    }
+
+    [Fact] public void Refresh_says_its_summary_even_while_a_quiet_reading_is_on_its_way()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        Assert.True(p.Choose("history", "history.undo"));    // reads the list without a word
+        p.OpenJob("history"); p.Tick();
+        session.AnswerAs(session.Sent.Last(s => s.Op == "history").Id, "history", 0, "You can undo 3 changes."); p.Tick();
+        Assert.Equal("You can undo 3 changes.", p.Message);
+    }
+
+    // ---- another server ----
+
+    [Fact] public void Nothing_from_the_last_server_is_said_or_sent_on_the_next_one()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        session.Grant = session.Grant with { Admin = true };
+        p.OpenJob("fill");
+        p.SetIncludeProtected(true);
+        p.PickTile(ShaperJobs.ById("fill")!.Variants[0]);
+        Assert.True(p.DraftFor(p.CurrentVariant!).IncludeProtected);
+        p.Stage(new("set"));
+        session.Refuse(p.State.PreviewId); p.Tick();
+        Assert.Equal("You cannot build here.", p.Message);
+        session.Connected = false; session.GrantChange(); p.Tick();
+        session.Connected = true;
+        session.Grant = session.Grant with { Admin = false };
+        session.GrantChange(); p.Tick();
+        p.OpenJob("fill");
+        Assert.DoesNotContain("You cannot build here.", p.Message);
+        // the switch only admins see would make this server turn every change down
+        Assert.False(p.DraftFor(p.CurrentVariant!).IncludeProtected);
+    }
+
+    [Fact] public void Losing_admin_rights_turns_Include_protected_off_in_the_tool_in_hand_too()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        session.Grant = session.Grant with { Admin = true };
+        p.OpenJob("shapes");
+        p.SetIncludeProtected(true);
+        p.Choose("shapes", "shapes.sphere");
+        session.Grant = session.Grant with { Admin = false };
+        session.GrantChange(); p.Tick();
+        p.ArmedTool!.Primary(Click());
+        Assert.False(session.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
     }
 
     [Fact] public void A_change_is_named_in_the_games_language()

@@ -700,7 +700,7 @@ public sealed partial class ShaperPanel
         PanelLayout.Note(ui, ShaperLocale.Get("panel.history.intro"));
         if (Chip(ui, "history.undo", ShaperLocale.Get("panel.history.undo"))) Stage(new("undo", session.Temporary));
         if (Chip(ui, "history.redo", ShaperLocale.Get("panel.history.redo"), beside: true)) Stage(new("redo", session.Temporary));
-        if (Chip(ui, "history.read", ShaperLocale.Get("panel.refresh"), beside: true)) RefreshHistory();
+        if (Chip(ui, "history.read", ShaperLocale.Get("panel.refresh"), beside: true)) AskHistory();
         var entries = History.Entries;
         if (entries.Count == 0) { PanelLayout.Note(ui, ShaperLocale.Get("panel.history.empty")); return; }
         // Every change the server keeps has its row, but only the rows in view are drawn. A row's height is measured from the

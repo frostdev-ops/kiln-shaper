@@ -176,7 +176,7 @@ public sealed partial class ShaperPanel
             OpenPanel();
             switch (j.Id)
             {
-                case "history": RefreshHistory(); break;
+                case "history": AskHistory(); break;
                 case "settings": RefreshKept(); break;
                 case "blueprints": RefreshBlueprints(); break;
             }
@@ -309,6 +309,9 @@ public sealed partial class ShaperPanel
 
     /// <summary>The fold's one-off temporary switch, as its toggle sets it (the host tests).</summary>
     internal void SetTemporaryOnce(bool on) { lock (gate) temporaryOnce = on; }
+
+    /// <summary>The fold's "include protected" switch (admins), as its toggle sets it (the host tests).</summary>
+    internal void SetIncludeProtected(bool on) { lock (gate) { includeProtected = on; OptionsChanged(); } }
 
     /// <summary>Whether More options is open (the host tests).</summary>
     internal bool MoreOptionsOpen { get { lock (gate) return moreOpen; } }
