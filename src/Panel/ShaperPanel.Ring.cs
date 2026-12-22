@@ -275,7 +275,7 @@ public sealed partial class ShaperPanel
         if (show <= .01f) motion.NeedleAngle.Snap(aim);
         else motion.NeedleAngle.To(ShaperUiMotion.NearestAngle(motion.NeedleAngle.At(now), aim), now, RingLook.NeedleMs);
         if (show <= .01f) return;
-        float angle = motion.NeedleAngle.At(now), rim = PaletteGeometry.InnerRadius - 9;
+        float angle = motion.NeedleAngle.At(now), rim = RingLook.NeedleTip; // on the rim, clear of the words
         var color = RingInk(pointed < 0 ? Caption : allowed ? Gold : Warm, show);
         d.FillTriangle(R(rim, angle), R(rim - RingLook.NeedleUnits, angle - RingLook.NeedleHalfDegrees),
             R(rim - RingLook.NeedleUnits, angle + RingLook.NeedleHalfDegrees), color);
@@ -576,7 +576,7 @@ public sealed partial class ShaperPanel
             if (CentreOf(t.Text, static w => w.Key) is not { KeyCap: { } cap, Key: { } key }) continue;
             float rise = Rise(t, centreKeyText);
             d.FillRect(drawX + cap.X * u, drawY + (cap.Y + rise) * u, drawX + cap.Right * u, drawY + (cap.Bottom + rise) * u, RingInk(Cream, alpha * t.Alpha), 3 * u);
-            RingText(d, key, 0, rise, u, RingInk(DarkInk, alpha * t.Alpha));
+            RingText(d, key, 0, rise, u, RingInk(DarkInk, alpha * t.Alpha), OnCream(1));
         }
     }
 

@@ -1477,7 +1477,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (!SourceDrawsOwnMarker(ActiveTargetSource()) && CurrentTarget()?.DrawsOwnMarker != true)
             {
                 ShaperModeHud.DrawBadge(e.PlayHud, e.Width, u, badgeTool, modeLeaveText, modIcon is { } icon ? ModIcons.Image(icon) : null);
-                aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64,
+                if (panel?.PickerOpen != true) aimDrawer.DrawCrosshair(e.PlayHud, e.Width, e.Height, u, CurrentTarget(), Environment.TickCount64, // (the ring's middle has words there)
                     Volatile.Read(ref lastPressAt), Volatile.Read(ref lastClickRefusedAt));
             }
         }

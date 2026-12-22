@@ -387,6 +387,15 @@ public sealed class VoiceTests : IDisposable
     // ---- the ring ----
 
     [Fact]
+    public void The_ring_s_needle_stays_off_the_words_in_the_middle()
+    {
+        // The words keep to the disc less its inset; the needle's flat end lies on that circle (it covered "FILL & CLEAR").
+        float end = (RingLook.NeedleTip - RingLook.NeedleUnits) * MathF.Cos(RingLook.NeedleHalfDegrees * MathF.PI / 180);
+        Assert.InRange(end, RingTextLayout.CentreRadius - RingTextLayout.CentreInset - 1.5f, RingLook.NeedleTip);
+        Assert.True(RingLook.NeedleTip <= PaletteGeometry.InnerRadius);
+    }
+
+    [Fact]
     public void Words_on_the_lit_cream_have_no_shadow()
     {
         Assert.Equal(TextStyle.Plain, ShaperPanel.OnCream(1));
