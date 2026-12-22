@@ -39,11 +39,29 @@ public sealed partial class ShaperPanel
     {
         bool held = ui.ButtonHeld(UiMouseButton.Left), pressed = held && !leftWasHeld;
         leftWasHeld = held;
-        if (Palette.Open && PadInput.Available && PadInput.Read(0) is { Connected: true } pad)
+        if (PadInput.Available && PadInput.Read(0) is { Connected: true } pad
+            && RingPadInput(pad.LeftStick, pad.IsDown(PadButtons.A), pad.IsDown(PadButtons.LB), pad.IsDown(PadButtons.RB))) return;
+        RingPointerInput(ui.Width, ui.Height, ui.Pointer, pressed);
+    }
+
+    private int padOpening = -1;
+    private Vector2? padRest;
+    /// <summary>A controller over the ring, once a frame: the left stick points, LB and RB move along the band, A uses what is
+    /// highlighted (true: it did). A button held since before the ring opened (the tools shortcut can be on one) is not a press in
+    /// it, and a stick tilted since then (walking) points only once it moved, as the mouse does (<see cref="RingPointer"/>).</summary>
+    internal bool RingPadInput(Vector2 stick, bool a, bool lb, bool rb)
+    {
+        lock (gate)
         {
-            var stick = pad.LeftStick;
+            if (!Palette.Open) return false;
+            if (padOpening != Palette.Opening)
+            {
+                (padOpening, padRest, padSteering) = (Palette.Opening, stick, false);
+                (padAWas, padLbWas, padRbWas) = (a, lb, rb);
+            }
+            if (padRest is { } rest && Vector2.DistanceSquared(stick, rest) > .1f) padRest = null;
             // The stick's direction, on the middle of the band (a half tilt must not stop in the centre's dead zone).
-            if (stick.LengthSquared() > .25f)
+            if (padRest is null && stick.LengthSquared() > .25f)
             {
                 padSteering = true;
                 var at = Vector2.Normalize(new(stick.X, -stick.Y)) * ((PaletteGeometry.InnerRadius + PaletteGeometry.OuterRadius) / 2);
@@ -52,15 +70,14 @@ public sealed partial class ShaperPanel
                 if (!bandSteered || PaletteGeometry.SectorAt(at.X, at.Y) != Palette.Hover.Sector) { bandSteered = false; PalettePointer(at.X, at.Y); }
             }
             // LB / RB: along the pointed section's band (its tools, its groups, or the open group's Back and tools); A uses it.
-            bool lb = pad.IsDown(PadButtons.LB), rb = pad.IsDown(PadButtons.RB);
             if (lb && !padLbWas && StepBand(-1)) padSteering = true;
             if (rb && !padRbWas && StepBand(1)) padSteering = true;
             (padLbWas, padRbWas) = (lb, rb);
-            bool a = pad.IsDown(PadButtons.A);
-            if (a && !padAWas && padSteering) { Handle(Palette.Click(Palette.Hover)); padAWas = a; return; }
+            bool used = a && !padAWas && padSteering;
             padAWas = a;
+            if (used) Handle(Palette.Click(Palette.Hover));
+            return used;
         }
-        RingPointerInput(ui.Width, ui.Height, ui.Pointer, pressed);
     }
 
     /// <summary>The mouse over the ring: <paramref name="pointer"/> in the overlay's pixels (Kiln's <c>UiDraw.Pointer</c>,
