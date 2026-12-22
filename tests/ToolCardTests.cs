@@ -11,7 +11,7 @@ namespace KilnShaper.Tests;
 /// the footer's button and line, and undo at once.</summary>
 public sealed class ToolCardTests
 {
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public readonly PanelSessionTests.Session Session = new();
         public readonly List<string> Said = [];
@@ -46,8 +46,8 @@ public sealed class ToolCardTests
         public void Dispose() => Panel.Dispose();
     }
 
-    private static SelectionWire Box(int x, int y, int z, int sx, int sy, int sz) => new(SelectionShape.Cuboid, new(x, y, z, sx, sy, sz), 1, []);
-    private static JobVariant Variant(string id) => ShaperJobs.Ring.SelectMany(j => j.Variants).First(v => v.Id == id);
+    internal static SelectionWire Box(int x, int y, int z, int sx, int sy, int sz) => new(SelectionShape.Cuboid, new(x, y, z, sx, sy, sz), 1, []);
+    internal static JobVariant Variant(string id) => ShaperJobs.Ring.SelectMany(j => j.Variants).First(v => v.Id == id);
 
     // ---------------------------------------------------------------- Raise, Lower and Level reach past a flat area
 

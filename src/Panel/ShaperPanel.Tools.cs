@@ -13,6 +13,10 @@ public sealed partial class ShaperPanel : IPreviewHost
     private readonly HashSet<BrushDabGate> pendingBrushDabs = [];
     private bool toolRequested; // a refused material can be corrected; Esc explicitly clears this intent
     private ShaperTabs armedTab;
+    // The card's tool the thing in the hand was made from; null for a typed command's, whose numbers are its own.
+    private JobVariant? armedFor;
+    /// <summary>What the wheel sets on the tool in the hand is its card's number too.</summary>
+    private bool ArmedIsCards => armedFor is not null && ReferenceEquals(armedFor, numbersFor);
     public bool HasPreview => State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
     public IShaperTool? ArmedTool => armedTool;
     public string? Stoppable
@@ -31,6 +35,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         lock (gate)
         {
             if (armedTool is PanelTool { OwnPreviewShown: true }) Drop();
+            SyncArmedSettings();
             armedTool = null; toolRequested = false; armedTab = ShaperTabs.None;
         }
     }
@@ -40,6 +45,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         {
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
             session.PutOtherToolsAway();
+            SyncArmedSettings();
             // An external draft (//brush) owns its settings. An old card must not describe it or rebuild it as a shape.
             job = null;
             ForgetOtherToolsMessage(null);
@@ -60,6 +66,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             // Water only fills a marked area (Fill): an aimed tool or brush never takes it, nor keeps an older material.
             if (draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material) == "water") { armedTool = null; Message = WaterOnlyFill; return false; }
             Drop();
+            armedFor = VariantOf(job);
             var snapshot = Snapshot(draft);
             armedTool = draft.Operation == "brush"
                 ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs =>
@@ -292,7 +299,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 draft = draft with { Parameters = parameters };
                 if (draft.Operation == "wedge")
                 {
-                    panel.wedgeFacing = side;
+                    if (panel.ArmedIsCards) panel.wedgeFacing = side;
                     panel.EscapeToast(ShaperLocale.Get("panel.shapes.wedge_turned", WedgeFacingLabel(side)));
                 }
                 Changed();
@@ -499,18 +506,21 @@ public sealed partial class ShaperPanel : IPreviewHost
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 if (draft.Operation == "clearcube")
                 {
-                    panel.clearSize = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
-                    parameters[ShaperToolIds.Size] = panel.clearSize.ToString(CultureInfo.InvariantCulture);
+                    int size = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
+                    if (panel.ArmedIsCards) panel.clearSize = size;
+                    parameters[ShaperToolIds.Size] = size.ToString(CultureInfo.InvariantCulture);
                 }
                 else if (IsLine)
                 {
-                    panel.thickness = PanelNumbers.Step(Thickness(parameters), steps, 1, 32); // as far as its slider goes
-                    parameters[ShaperToolIds.Thickness] = panel.thickness.ToString(CultureInfo.InvariantCulture);
+                    int thick = PanelNumbers.Step(Thickness(parameters), steps, 1, 32); // as far as its slider goes
+                    if (panel.ArmedIsCards) panel.thickness = thick;
+                    parameters[ShaperToolIds.Thickness] = thick.ToString(CultureInfo.InvariantCulture);
                 }
                 else
                 {
-                    panel.radius = PanelNumbers.Step(Radius(parameters), steps, 1, 128);
-                    parameters["radius"] = parameters["size"] = panel.radius.ToString(CultureInfo.InvariantCulture);
+                    int radius = PanelNumbers.Step(Radius(parameters), steps, 1, 128);
+                    if (panel.ArmedIsCards) panel.radius = radius;
+                    parameters["radius"] = parameters["size"] = radius.ToString(CultureInfo.InvariantCulture);
                 }
                 draft = draft with { Parameters = parameters };
                 Changed();

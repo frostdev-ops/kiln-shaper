@@ -105,6 +105,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             }
             if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > stagedPatience)
             { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_timeout")); }
+            TickBrushSettings();
             if (debounce.Due(Clock())) AutoPreview();
             NameMaterials(Clock());
             if (armedTool is PanelTool lifting) lifting.Tick();
