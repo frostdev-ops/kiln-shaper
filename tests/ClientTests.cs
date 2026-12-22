@@ -179,8 +179,8 @@ public sealed class ClientTests
     [Fact]
     public void Esc_peels_one_layer_at_a_time()
     {
-        Assert.Equal(EscapeStep.Disarm, ShaperClickRouter.Escape(true, true, true, true));
-        Assert.Equal(EscapeStep.DropPreview, ShaperClickRouter.Escape(false, true, true, true));
+        Assert.Equal(EscapeStep.DropPreview, ShaperClickRouter.Escape(true, true, true, true));
+        Assert.Equal(EscapeStep.Disarm, ShaperClickRouter.Escape(true, false, true, true));
         Assert.Equal(EscapeStep.ClosePanel, ShaperClickRouter.Escape(false, false, true, true));
         Assert.Equal(EscapeStep.ClearSelection, ShaperClickRouter.Escape(false, false, false, true));
         Assert.Equal(EscapeStep.None, ShaperClickRouter.Escape(false, false, false, false));   // panel-fix: nothing left, Esc is the game's

@@ -15,6 +15,16 @@ public sealed partial class ShaperPanel : IPreviewHost
     private ShaperTabs armedTab;
     public bool HasPreview => State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
     public IShaperTool? ArmedTool => armedTool;
+    public string? Stoppable
+    {
+        get
+        {
+            lock (gate)
+                return !Job.Active || !Job.CanCancel ? null : State.Draft is not { } draft ? HandWords.Place
+                    : HandWords.IdOf(draft.Operation, draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material), draft.Parameters?.GetValueOrDefault("fragments"));
+        }
+    }
+    public void StopChange() => CancelJob();
     /// <summary>Puts the tool away, and its preview with it: Enter must not make what is no longer in the hand.</summary>
     public void Disarm()
     {
@@ -207,7 +217,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             return slope.Length == 0 ? sized : sized + " · " + slope;
         }
         /// <summary>R while the Wedge is aimed: its low side a quarter turn on (from the camera's side for Face me). A preview on
-        /// screen is built again at the same spot; false for every other tool (R turns the clipboard).</summary>
+        /// screen is built again at the same spot; false for every other tool.</summary>
         public bool Turn(int quarters)
         {
             lock (panel.gate)
@@ -278,6 +288,16 @@ public sealed partial class ShaperPanel : IPreviewHost
             if (a.Parameters is not { } of || b.Parameters is not { } with || of.Count != with.Count) return false;
             foreach (var (key, value) in of) if (with.GetValueOrDefault(key) != value) return false;
             return true;
+        }
+        /// <summary>The wheel in the air: its preview goes nearer or farther with the aim point.</summary>
+        public void Push(CellPos from, CellPos to)
+        {
+            lock (panel.gate)
+            {
+                if (panel.disposed || !OwnPreviewShown || panel.Job.Active || from == to || spot is not { } at) return;
+                spot = new(at.X + to.X - from.X, at.Y + to.Y - from.Y, at.Z + to.Z - from.Z);
+                Changed();
+            }
         }
         /// <summary>The panel's tick: a rebuild that had to wait is asked for now. Panel lock held.</summary>
         internal void Tick()

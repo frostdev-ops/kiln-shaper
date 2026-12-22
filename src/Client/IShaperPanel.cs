@@ -4,8 +4,8 @@ namespace KilnShaper.Client;
 /// the one class implementing this with a public constructor taking an <see cref="IShaperSession"/>, makes it when the
 /// client half starts, calls <see cref="SetLibraryDirectory"/> and <see cref="Start"/> once and <see cref="Tick"/> every client tick, and disposes it at unload.
 /// In Shaper mode with the window closed, Tab calls <see cref="Toggle"/> and Enter <see cref="Apply"/>; Esc peels one layer
-/// per press: <see cref="Disarm"/> an armed tool, <see cref="Drop"/> a preview, close the window, clear the selection; with
-/// nothing left Esc is the game's (T leaves the mode). Client main thread.</summary>
+/// per press: <see cref="StopChange"/> a running change, <see cref="Drop"/> a preview, <see cref="Disarm"/> an armed tool, close the
+/// window, clear the selection; with nothing left Esc is the game's (T leaves the mode). Client main thread.</summary>
 public interface IShaperPanel : IDisposable
 {
     /// <summary>Whether the window is open.</summary>
@@ -30,8 +30,14 @@ public interface IShaperPanel : IDisposable
     /// <summary>Drops the current preview.</summary>
     void Drop();
 
-    /// <summary>Whether a preview is staged (Esc drops it before anything else, after putting an armed tool away).</summary>
+    /// <summary>Whether a preview is staged (Esc drops it before it puts the armed tool away).</summary>
     bool HasPreview => false;
+
+    /// <summary>The change being made that can still be stopped, as <see cref="HandTool.Id"/>; null when there is none.</summary>
+    string? Stoppable => null;
+
+    /// <summary>Esc while a change is being made: asks the server to stop it.</summary>
+    void StopChange() { }
 
     /// <summary>R or M turned or mirrored the clipboard on the server: a paste preview on screen (a placed blueprint, Paste,
     /// Ctrl+V) is built again at the same spot from the turned clipboard. False when no paste preview was showing.</summary>

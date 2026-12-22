@@ -30,6 +30,10 @@ public interface IShaperTool
     /// held (Shift: brush size), <paramref name="vertical"/> while Q is held (paste and masonry offset). True: consumed.</summary>
     bool TryWheel(int steps, KeyMods mods, bool vertical) => false;
 
+    /// <summary>The wheel moved the aim point in the air from cell <paramref name="from"/> to <paramref name="to"/> while the crosshair is
+    /// on this tool's own preview: the preview goes along.</summary>
+    void Push(CellPos from, CellPos to) { }
+
     /// <summary>s7-curve: the held left button came up (or the hold ended: mode off, tool put away, a new press). Only for a
     /// tool that repeats (<see cref="RepeatPerSecond"/> above 0), once per press. The curve tool sends its swept path here.</summary>
     void Released() { }
@@ -97,6 +101,8 @@ public enum EscapeStep
     CancelSample,
     /// <summary>level-grass: a sample just switched the tool to Paint; go back to the tool (and material) from before it.</summary>
     BackToTool,
+    /// <summary>Stop the change being made (<see cref="IShaperPanel.Stoppable"/>).</summary>
+    StopChange,
 }
 
 /// <summary>Esc's words (panel-fix): the short toast after a step, and what the next press will do for the glance card and
@@ -111,11 +117,21 @@ public static class ShaperEscape
     public static string BackTo(string? tool) =>
         string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("toasts.escape.back_to_tool") : ShaperLocale.Get("toasts.escape.back_to", tool);
 
+    /// <summary>What Esc just did to the running change (<paramref name="id"/>: <see cref="HandTool.Id"/>): a cut and a move are put
+    /// back whole, everything else keeps what it wrote as one undo step. The server's answer says how much that was.</summary>
+    public static string Stopping(string? id) => id switch
+    {
+        "cut" or "move" => ShaperLocale.Get("toasts.escape.stopping_puts_back"),
+        "undo" or "redo" or "prop-move" => ShaperLocale.Get("toasts.escape.stopping"),
+        _ => ShaperLocale.Get("toasts.escape.stopping_keeps", ShaperLocale.Key("undo")),
+    };
+
     /// <summary>What Esc just did ("Preview dropped").</summary>
     public static string? Done(EscapeStep step) => step switch
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeDone(),
         EscapeStep.BackToTool => ShaperLocale.Get("toasts.escape.back_to_tool"),
+        EscapeStep.StopChange => ShaperLocale.Get("toasts.escape.stopping"),
         EscapeStep.Disarm => ShaperLocale.Get("toasts.escape.tool_put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("toasts.escape.preview_dropped"),
         EscapeStep.ClosePanel => ShaperLocale.Get("toasts.escape.panel_closed"),
@@ -128,6 +144,7 @@ public static class ShaperEscape
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeNext(),
         EscapeStep.BackToTool => ShaperLocale.Get("hints.escape.back_to_tool"),
+        EscapeStep.StopChange => ShaperLocale.Get("hints.escape.stop_change"),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.put_tool_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.drop_preview"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.close_panel"),
@@ -140,6 +157,7 @@ public static class ShaperEscape
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeShort(),
         EscapeStep.BackToTool => ShaperLocale.Get("hints.escape.short.back"),
+        EscapeStep.StopChange => ShaperLocale.Get("hints.escape.short.stop"),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.short.put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.short.drop"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.short.close"),
@@ -184,22 +202,19 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
         return null;
     }
 
-    /// <summary>Which layer Esc peels: the tool, the preview, the window, the selection; then none (Esc is the game's).</summary>
+    /// <summary>Which layer Esc peels: the preview, the tool, the window, the selection; then none (Esc is the game's).</summary>
     public static EscapeStep Escape(bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
-        Escape(sampling: false, toolArmed, panelPreview, panelOpen, anythingSelected);
+        Escape(sampling: false, making: false, backFromSample: false, toolArmed, panelPreview, panelOpen, anythingSelected);
 
-    /// <summary>Which layer Esc peels: an in-flight terrain sample first, then the tool, the preview, the window, the
-    /// selection; then none (Esc is the game's).</summary>
-    public static EscapeStep Escape(bool sampling, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
-        Escape(sampling, backFromSample: false, toolArmed, panelPreview, panelOpen, anythingSelected);
-
-    /// <summary>As above, with the way back from a sample (level-grass) right after an in-flight sample: while the Paint tool a
-    /// sample switched to is still in hand and unused, Esc goes back to the tool before it instead of putting Paint away.</summary>
-    public static EscapeStep Escape(bool sampling, bool backFromSample, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
+    /// <summary>As above, after what is under way: an in-flight terrain sample, then the change being made. The way back from a sample
+    /// (level-grass) comes next: while the Paint tool a sample switched to is still in hand and unused, Esc goes back to the tool before
+    /// it instead of putting Paint away.</summary>
+    public static EscapeStep Escape(bool sampling, bool making, bool backFromSample, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
         sampling ? EscapeStep.CancelSample
+        : making ? EscapeStep.StopChange
         : backFromSample ? EscapeStep.BackToTool
-        : toolArmed ? EscapeStep.Disarm
         : panelPreview ? EscapeStep.DropPreview
+        : toolArmed ? EscapeStep.Disarm
         : panelOpen ? EscapeStep.ClosePanel
         : anythingSelected ? EscapeStep.ClearSelection
         : EscapeStep.None;
@@ -270,11 +285,10 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
     public void Stop() => EndHold();
 }
 
-/// <summary>An armed tool the rotate key (R) turns instead of the clipboard: the Wedge turns which side is low a quarter at
-/// a time while it is aimed. Other tools leave R to the clipboard.</summary>
+/// <summary>An armed tool the rotate key (R) turns itself: the Wedge turns which side is low a quarter at a time, a prop itself.
+/// With Paste or a Blueprint in the hand R turns the copy; what can't be turned says so.</summary>
 public interface IShaperTurnTool
 {
-    /// <summary>Turns the tool <paramref name="quarters"/> quarter turns; false when it has nothing to turn (R then turns the
-    /// clipboard as before).</summary>
+    /// <summary>Turns the tool <paramref name="quarters"/> quarter turns; false when it has nothing to turn.</summary>
     bool Turn(int quarters);
 }

@@ -666,9 +666,10 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
     {
         terrainSample.CheckContext();
         tool = ArmedTool();
-        bool preview = staged.HasPreview, open = false;
+        bool preview = staged.HasPreview, open = false, making = false;
         try
         {
+            making = panel?.Stoppable is not null;
             preview |= panel?.HasPreview == true;
             open = panel?.IsOpen == true;
         }
@@ -680,7 +681,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         try { back = panel?.CanGoBackFromSample == true; }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn("the panel failed", e); }
         var s = selection;
-        return ShaperClickRouter.Escape(terrainSample.Pending, back, tool is not null, preview, open,
+        return ShaperClickRouter.Escape(terrainSample.Pending, making, back, tool is not null, preview, open,
             s.Selection is not null || s.Pos1 is not null || s.Pos2 is not null);
     }
 
@@ -1122,6 +1123,14 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             {
                 Warn($"{tool.GetType().Name} failed on the wheel", e);
             }
+            // The wheel is for what is in the hand, never for the area behind it. An Outline or a Curve is itself the area:
+            // Q + wheel lifts it and Shift + wheel sizes it.
+            if (route != WheelRoute.OwnVertical && !shift)
+            {
+                WheelInAir(w.Delta, tool);
+                return;
+            }
+            if (tool is not (OutlineTool or CurveTool)) return;
         }
         if (route == WheelRoute.OwnVertical)
         {
@@ -1146,22 +1155,28 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         Mode("expand", new ShaperArgs().Set("cells", w.Delta).Set("face", ShaperText.Face(WheelSide())));
     }
 
+    /// <summary>The wheel in the air: the aim point goes nearer or farther, and the armed tool's own preview with it while the crosshair
+    /// is on that.</summary>
+    private void WheelInAir(int steps, IShaperTool? tool)
+    {
+        if (CurrentTarget() is not { IsAvailable: true, InAir: true } a) return;
+        double was = airDistance;
+        airDistance = ShaperAim.Wheel(airDistance, steps);
+        if (tool is null || airDistance == was || a.Ray is not { } ray || hand is not { Aim: HandAim.OnPreview, Preview.OfHand: true }) return;
+        var g = grid;
+        CellPos At(double metres) => g.CellOf(ShaperAim.AirPoint(ray.Origin, ray.Direction, metres));
+        try { tool.Push(At(was), At(airDistance)); }
+        catch (Exception e) when (e is not OutOfMemoryException) { Warn($"{tool.GetType().Name} failed on the wheel", e); }
+    }
+
     /// <summary>A hotkey: world changes are staged as a preview (Enter applies), the rest go at once.</summary>
     private void Hotkey(Hotkey key)
     {
-        // R with the Wedge aimed turns its low side (the clipboard stays as it is).
-        if (key.Op == "rotate" && ArmedTool() is IShaperTurnTool turning)
+        // R and M act on what is in the hand. Only with the copy there, or nothing, do they turn the copy.
+        if (key.Op is "rotate" or "flip" && ArmedTool() is { } armed && !HoldsCopy(armed))
         {
-            try
-            {
-                if (turning.Turn(1)) return;
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                // The press was meant for the Wedge: a failed turn must not turn the clipboard instead.
-                Warn($"{turning.GetType().Name} failed to turn", e);
-                return;
-            }
+            TurnInHand(armed, turn: key.Op == "rotate");
+            return;
         }
         switch (key.Kind)
         {
@@ -1188,6 +1203,22 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 else if (!viaPanel) Info(ShaperLocale.Get("toasts.getting_preview", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
                 break;
         }
+    }
+
+    private bool HoldsCopy(IShaperTool armed)
+    {
+        try { return armed.InHand is { Kind: HandKind.Paste or HandKind.Blueprint }; }
+        catch (Exception e) when (e is not OutOfMemoryException) { Warn($"{armed.GetType().Name} failed to say what it is", e); return false; }
+    }
+
+    private void TurnInHand(IShaperTool armed, bool turn)
+    {
+        try
+        {
+            if (turn && armed is IShaperTurnTool turning && turning.Turn(1)) return;
+            Say(turn ? ShaperLocale.Get("toasts.cant_turn", armed.Name) : ShaperLocale.Get("toasts.cant_mirror", armed.Name));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { Warn($"{armed.GetType().Name} failed to turn", e); }
     }
 
     /// <summary>The server answered a turn or mirror (R, M): once the last one in flight is answered, the clipboard is what it
@@ -1300,8 +1331,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         return click;
     }
 
-    /// <summary>Esc: one layer per press (pending sample, tool, preview, window, selection), each said in a short toast. With
-    /// nothing left Shaper doesn't hold Esc back (ModeTick), so the game gets it and Shaper shows nothing; T leaves the mode.</summary>
+    /// <summary>Esc: one layer per press (pending sample, running change, preview, tool, window, selection), each said in a short toast.
+    /// With nothing left Shaper doesn't hold Esc back (ModeTick), so the game gets it and Shaper shows nothing; T leaves the mode.</summary>
     private void Escape()
     {
         var step = NextEscape(out _);
@@ -1313,6 +1344,13 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (panel is { } back) Safe(() => name = back.BackFromSample());
             terrainSample.Slot.Clear(); // its "Paint · Clay" banner no longer says what is in hand
             Say(ShaperEscape.BackTo(name));
+            return;
+        }
+        if (step == EscapeStep.StopChange)
+        {
+            string? id = null;
+            if (panel is { } making) Safe(() => { id = making.Stoppable; making.StopChange(); });
+            Say(ShaperEscape.Stopping(id));
             return;
         }
         // Nothing left: Shaper lets Esc go to the game on the next tick; a press before that still says something.
@@ -1593,7 +1631,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         public bool PanelOpen => client.panel?.IsOpen == true || client.panel?.PickerOpen == true || client.panel is Panel.ShaperPanel { SideFocus: true };
 
         public bool HasPendingEscapeLayer =>
-            client.NextEscape(out _) is EscapeStep.CancelSample or EscapeStep.BackToTool or EscapeStep.Disarm or EscapeStep.DropPreview or EscapeStep.ClosePanel;
+            client.NextEscape(out _) is EscapeStep.CancelSample or EscapeStep.StopChange or EscapeStep.BackToTool or EscapeStep.Disarm or EscapeStep.DropPreview or EscapeStep.ClosePanel;
 
         public bool DrivesOwnHeldRepeat => true;
 

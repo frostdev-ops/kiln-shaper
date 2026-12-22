@@ -53,12 +53,14 @@
       "clear_selection": "Clear selection",
       // level-grass: a sample just switched to Paint; Esc goes back to the tool before it
       "back_to_tool": "Back to the last tool",
+      "stop_change": "Stop the change",
       "short": {
         // the hint row's one or two words for the next Esc, after the Esc key cap
         "cancel_sample": "Cancel",
         "back": "Back",
         "put_away": "Put away",
         "drop": "Drop",
+        "stop": "Stop",
         "close": "Close",
         "clear": "Clear"
       }
@@ -929,7 +931,11 @@
       "sample_canceled": "Sample canceled",
       // level-grass: Esc went back from Paint to the tool before a sample; {0} that tool ("Raise", "Select")
       "back_to": "Back to {0}",
-      "back_to_tool": "Back to the last tool"
+      "back_to_tool": "Back to the last tool",
+      // Esc stopped the change being made. A cut and a move go back whole; the rest keeps what it wrote, {0} the Undo key (Ctrl+Z)
+      "stopping": "Stopping the change",
+      "stopping_puts_back": "Stopping. Everything goes back as it was.",
+      "stopping_keeps": "Stopping. What was already made stays; {0} takes it back."
     },
     "aim_first": "Aim at a spot first.",
     // a "… where I aim" button while Plan View is on: its cursor waits while the card is open
@@ -948,6 +954,9 @@
     "preview_not_ready": "The preview isn't ready yet.",
     // a click while a change is being made; {0} the key that stops it (Esc)
     "still_making": "Still making the last change. {0} stops it.",
+    // R or M with something in the hand that has no sides to turn; {0} its name (Ball)
+    "cant_turn": "{0} can't be turned.",
+    "cant_mirror": "{0} can't be mirrored.",
     "select_first_corners": "Select an area first: left click and right click set the corners.",
     // {0} the brush's name (Raise)
     "brush_ready": "{0} brush ready",

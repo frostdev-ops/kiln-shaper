@@ -51,8 +51,9 @@ public sealed class ModeToolPickingTests
         public bool CanSend => true;
         public List<ShaperRequest> Sent { get; } = [];
         public void Hello(ShaperHello hello) { }
+        public List<uint> Canceled { get; } = [];
         public void Request(ShaperRequest request) => Sent.Add(request);
-        public void Cancel(uint id) { }
+        public void Cancel(uint id) => Canceled.Add(id);
     }
 
     internal sealed class Rig : IDisposable
@@ -65,6 +66,8 @@ public sealed class ModeToolPickingTests
         public ShaperClient Client { get; }
         public ShaperPanel Panel { get; }
         public long Now = 1000;
+        /// <summary>Shaper's own short toasts.</summary>
+        public List<string?> Said { get; } = [];
         public bool MenuOpen;
         /// <summary>The controller's buttons go here while Shaper listens to them; true: kept from the game.</summary>
         public Func<KeyPress, bool>? Pads;
@@ -88,7 +91,7 @@ public sealed class ModeToolPickingTests
                 },
                 EvadeHoldAvailable = () => true,
                 ListenPads = press => { Pads = press; return new PadLease(this, press); },
-                Post = a => a(), Hints = Hints, Say = _ => { }, Alert = Assert.Fail,
+                Post = a => a(), Hints = Hints, Say = t => Said.Add(t), Alert = Assert.Fail,
                 TestFeatures = Features,
             };
             Client.OnWelcome(new(ShaperProtocol.Version,
