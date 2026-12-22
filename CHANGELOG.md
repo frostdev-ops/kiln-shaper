@@ -48,11 +48,16 @@ We went through every part of Shaper for this version. These are the things you 
 
 **Big changes and what happens when they stop**
 
+- Marking a very large Ball, Oval, Cylinder, Outline or Curve no longer freezes the game or the server. Its cells are counted in a moment, and Stop, `/sh cancel` or marking another area ends the count.
+- On Linux and on servers that run under Wine or Proton, big edits, previews, copies, water and Blueprints no longer make the game or the server stand still while Shaper works on them.
+- A click more than 512 m from the rest of an area starts a new one there, and Shaper says so. A corner you left behind before travelling no longer makes an area across half the map. An outline or a curve of three or more points only goes at a second click. What you type still goes any distance.
 - When a paste, cut, move or fill has to stop partway, Shaper says how much stands, and that Undo takes it back where undo is on. Before, it could say that nothing was changed, and a piece could stay behind after an undo.
 - When you cancel a change, what is already made stays, as one step you can undo. A cut or move goes back whole, also when part of its area unloads or when you leave the server. If the server itself stops in the middle of a move, no block is lost any more; some may be there twice.
 - Survival building gives back exactly the materials that weren't used, also when you cancel, or leave before a build ends. What it still owes you comes the next time you use Shaper.
-- `/sh cancel` also stops a copy, a Blueprint save, a preview and a row of undos.
-- The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet.
+- Stop and `/sh cancel` also end a copy, turning a big copy, a preview, a row of undos, an area that is still loading, and work on a Blueprint you save, check or fit to the ground. A preview you drop stops on the server too.
+- The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet. For a huge area the preview says how many cells it changes at the most.
+- Big changes in a Ball, Oval or Cylinder skip the empty corners around it, so they finish sooner.
+- Smooth, Level, Raise and Lower area, copies, moves and saving a Blueprint tell you right away when an area can't fit in the server's memory, before they load it. When the memory runs out later, Shaper says that too instead of giving no answer.
 - When many players edit at once, their edits share the server's time instead of adding up. You can run one copy or Blueprint save at a time, next to one change.
 - An area that goes past the edge of the world is refused at once.
 - A change that is refused at once no longer uses up one of your changes a minute.

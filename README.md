@@ -108,7 +108,7 @@ to the ground, blocks or water goes away at the next restart: good for trying th
 2. **Turn on Shaper mode.** Type `//wand` for a **Shaper Wand**, hold it, and press <kbd>T</kbd>. A **Shaper Brush** in
    your hand works too. With neither, <kbd>T</kbd> only shows a reminder and the game keeps the key.
 3. **Mark an area.** Left click one corner, right click the opposite corner. The wheel makes a flat area taller. Shift
-   and the wheel grow or shrink it on every side.
+   and the wheel grow or shrink it on every side. A click more than 512 m away starts a new area.
 4. **Pick a tool.** Hold <kbd>Tab</kbd>, move towards **Fill & replace**, and let go: you have **Fill**. Pick a material
    in its card. The preview shows up by itself.
 5. **Make the change.** Press <kbd>Enter</kbd>. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it. <kbd>T</kbd> leaves Shaper mode.
@@ -546,7 +546,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 **Size**
 
 - **Very big changes take time and memory.** They run in parts, all in one undo step. Smoothing, levelling, raising and
-  lowering look at the whole area at once, and so does `mask=surface`, so they stop at about two billion cells.
+  lowering look at the whole area at once, and so does `mask=surface`, so they only work on an area that fits in
+  the server's memory.
 - **Curves** hold up to 256 points. A round one has a radius of 0.5 to 64 cells; a flat one is 1 to 128 cells wide and
   tall. `size=` makes a point 10% to 400% as thick. Sweep slowly through tight bends.
 - **Long diagonal curves** take longer than their size suggests, because Shaper reads the whole box around them. Split a
