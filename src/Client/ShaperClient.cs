@@ -187,6 +187,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         textSizeSource = () => this.settings.Value.TextSize;
         ShaperTextScale.Use(textSizeSource); // Shaper's own Text size (Settings card), read each time Shaper draws text
         clicks = new ShaperClickRouter(ArmedTool, Corner, Toast);
+        replaceDrawn = new(() => Clock(), Toast);
         handReader = new HandReader(this);
         staged = new HotkeyStager((op, args, flags, sel, seed) => Send(op, args, flags, sel, seed));
         tickGuard = new TickGuard(line => (WarnLine ?? (l => this.context.Log.Warn(l)))(line));
@@ -656,15 +657,33 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (tool is not null) preview = tool.Own(preview);
         var target = CurrentTarget();
         bool marked = selection.Selection is not null;
-        ShaperFace? side = tool is null && marked && target is not { IsAvailable: true, InAir: true } ? WheelSide() : null;
+        // Over Plan View's picture the wheel zooms.
+        ShaperFace? side = tool is null && marked && !PlanView.PlanViewClientFeature.WheelZooms(this) ? WheelSide() : null;
         return handReader.Read(tool, area, preview, target, airDistance, marked, side, marks, modeKeys.Map);
     }
 
-    /// <summary>The side of the marked area the wheel moves: the one the camera looks at.</summary>
+    /// <summary>The side of the marked area the wheel moves: the one the camera looks at. An area marked flat on the ground wants
+    /// height first: up, until the player looks another way. Client main thread.</summary>
     private ShaperFace WheelSide()
     {
-        var f = PlanView.PlanViewClientFeature.Looking(this) ?? (Render.CameraAvailable ? Render.Camera.Forward : Vector3.UnitZ);
-        return ShaperFaces.FromDirection(f.X, f.Y, f.Z);
+        var play = MainDirection(PlayLook());
+        if (tallerFrom == play) return ShaperFace.Up;
+        tallerFrom = null;
+        return PlanView.PlanViewClientFeature.Looking(this) is { } above ? MainDirection(above) : play;
+    }
+    private static ShaperFace MainDirection(Vector3 f) => ShaperFaces.FromDirection(f.X, f.Y, f.Z);
+    /// <summary>Which way the character's own camera looks (tests: their own).</summary>
+    internal Func<Vector3> PlayLook { get; set; } = static () => Render.CameraAvailable ? Render.Camera.Forward : Vector3.UnitZ;
+    private ShaperFace? tallerFrom; // the way the player looked when they marked an area one cell high
+    private bool cornerSent;        // the next area comes from a corner click, not from the wheel
+
+    private void NoteFlatArea(ShaperSelectionState s)
+    {
+        bool corner = cornerSent;
+        cornerSent = false;
+        if (s.Selection is not { } now) tallerFrom = null;
+        else if (corner || selection.Selection is not { } was || was.Polygon.Count != now.Polygon.Count)
+            tallerFrom = now.Bounds.SizeY == 1 ? MainDirection(PlayLook()) : null;
     }
 
     /// <summary>The layer the next Esc peels in Shaper mode (<see cref="ShaperClickRouter.Escape"/>).</summary>
@@ -717,6 +736,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         brushActive = false;
         grant = ShaperGrant.None;
         selection = Empty;
+        tallerFrom = null;
         copy = null;
         temporarySet = false;
         previews.Clear();
@@ -783,6 +803,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         if (s.Revision < selection.Revision && selection.Revision - s.Revision < 1_000_000) return;
         // A new selection drops a staged hotkey preview (it was for the old area).
         if (s.Revision != selection.Revision) staged.Drop();
+        NoteFlatArea(s);
         selection = s;
         SelectionChanged?.Invoke(s);
     }
@@ -1149,19 +1170,19 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 Mode("shift", new ShaperArgs().Set("cells", Math.Abs(w.Delta)).Set("face", w.Delta > 0 ? "up" : "down"));
             return;
         }
-        var a = CurrentTarget();
         if (shift)
         {
             if (selection.Selection is not null)
                 Mode("expand", new ShaperArgs().Set("cells", w.Delta).Set("face", "all"));
             return;
         }
-        if (a is { IsAvailable: true, InAir: true } || selection.Selection is null)
+        // A corner is still to come: how far away the aim point in the air is.
+        if (selection.Selection is null)
         {
             airDistance = ShaperAim.Wheel(airDistance, w.Delta);
             return;
         }
-        // With a selection: push or pull the face the camera looks at.
+        // Once an area is marked the wheel is for that, wherever the crosshair is.
         Mode("expand", new ShaperArgs().Set("cells", w.Delta).Set("face", ShaperText.Face(WheelSide())));
     }
 
@@ -1400,8 +1421,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             Toast(string.IsNullOrWhiteSpace(current?.UnavailableReason) ? ShaperLocale.Get("toasts.aim_first") : current!.UnavailableReason);
             return;
         }
+        if (!replaceDrawn.Allows(selection)) return;
+        cornerSent = true;
         Mode(op, new ShaperArgs().Set("pos", a.Cell));
     }
+    private readonly ReplaceDrawnArea replaceDrawn;
 
     private void Mode(string op, ShaperArgs? args = null)
     {
@@ -1460,7 +1484,12 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             if (w.Shape != SelectionShape.Cuboid)
                 KilnShaper.Preview.AimDrawer.DrawShape(e.World, g, w, Tools.SelectionDisplay.Tint(SelectionColor, style), bright ? 2 : 1.5f);
             var top = new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2);
-            if (bright) e.World.Label(top, Tools.SelectionDisplay.Label(w.Bounds), LabelColor);
+            if (bright && modeOn && hand?.WheelSide is { } side)
+            {
+                var tip = aimDrawer.WheelSide(KilnShaper.Preview.WorldCanvas.Of(e), min, max, side);
+                if (side == ShaperFace.Up) top = tip;
+            }
+            if (bright) e.World.Label(top, aimDrawer.AreaLabel(w.Bounds), LabelColor);
         }
         if (curveFeature?.Tool.Pending is { Count: > 1 } sweep) DrawSweep(e, g, sweep, now);
         var moments = aimDrawer.Moments;

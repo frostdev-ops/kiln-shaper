@@ -87,6 +87,10 @@ internal static class TargetLook
     /// <summary>A selection just made: the outline sweep's time and line thickness.</summary>
     public const long SweepMs = 560;
     public const float SweepLine = 2.6f;
+    /// <summary>The side of the marked area the wheel moves: its light, its edges, and its arrow (thickness; its length as a share of the
+    /// side's shorter edge, within these metres).</summary>
+    public static readonly Color WheelSideFill = new(255, 214, 120, 62);
+    public const float WheelSideLine = 2.2f, WheelArrowLine = 3f, WheelArrowShare = .5f, WheelArrowMin = .6f, WheelArrowMax = 1.6f;
 
     // ---- aimed tools ----
 

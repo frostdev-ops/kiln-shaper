@@ -253,8 +253,8 @@ public sealed class HandStateTests
         r.Input.Options.OnWheel!(new(1, false, KeyMods.None));
         var sent = r.Transport.Sent[^1];
         Assert.Equal(("expand", Operations.ShaperText.Face(side.Value)), (sent.Op, sent.Args.Get("face")));
-        AimAt(r, new(60, 6, 20), air: true); // the wheel moves the aim point
-        Assert.Null(Now(r).WheelSide);
+        AimAt(r, new(60, 6, 20), air: true); // the wheel is still the area's
+        Assert.Equal(side, Now(r).WheelSide);
         AimAt(r, new(8, 6, 4));
         Take(r, "ball");
         Assert.Null(Now(r).WheelSide);

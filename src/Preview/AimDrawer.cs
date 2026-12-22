@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kiln;
 using KilnShaper.Client;
 using KilnShaper.Protocol;
@@ -528,6 +529,40 @@ internal sealed class AimDrawer
             boxLabel = Tools.SelectionDisplay.Label(box);
         }
         return boxLabel;
+    }
+
+    // ---- the marked area ----
+
+    private (CellBox Of, string Language, string Is)? areaLabel;
+    /// <summary>The marked area's size, made again only when it or the language changes.</summary>
+    public string AreaLabel(CellBox box)
+    {
+        string language = KilnShaper.Client.HandWords.Language;
+        if (areaLabel is not { } kept || kept.Of != box || kept.Language != language)
+            areaLabel = kept = (box, language, Tools.SelectionDisplay.Label(box));
+        return kept.Is;
+    }
+
+    /// <summary>The side of the marked area the wheel moves: lit, with an arrow the way it goes. Returns the arrow's tip.</summary>
+    public WorldPosition WheelSide(WorldCanvas w, WorldPosition min, WorldPosition max, ShaperFace side)
+    {
+        var step = side.Step();
+        // The side's first corner and its two edges.
+        var corner = new WorldPosition(step.X > 0 ? max.X : min.X, step.Y > 0 ? max.Y : min.Y, step.Z > 0 ? max.Z : min.Z);
+        Vector3 x = new((float)(max.X - min.X), 0, 0), y = new(0, (float)(max.Y - min.Y), 0), z = new(0, 0, (float)(max.Z - min.Z));
+        var (u, v) = step.X != 0 ? (y, z) : step.Y != 0 ? (z, x) : (x, y);
+        w.Fill(new WorldFace(Vector3.Zero, u, v, TargetLook.WheelSideFill), corner);
+        WorldPosition At(Vector3 by) => new(corner.X + by.X, corner.Y + by.Y, corner.Z + by.Z);
+        w.Line(corner, At(u), TargetLook.Gold, TargetLook.WheelSideLine); w.Line(At(u), At(u + v), TargetLook.Gold, TargetLook.WheelSideLine);
+        w.Line(At(u + v), At(v), TargetLook.Gold, TargetLook.WheelSideLine); w.Line(At(v), corner, TargetLook.Gold, TargetLook.WheelSideLine);
+        float length = Math.Clamp(Math.Min(u.Length(), v.Length()) * TargetLook.WheelArrowShare, TargetLook.WheelArrowMin, TargetLook.WheelArrowMax);
+        Vector3 out_ = new(step.X, step.Y, step.Z), foot = (u + v) / 2, tip = foot + out_ * length;
+        w.Line(At(foot), At(tip), TargetLook.Gold, TargetLook.WheelArrowLine);
+        // Four strokes, so that it is an arrow from wherever one looks.
+        Vector3 back = tip - out_ * (length * .35f), across = Vector3.Normalize(u) * (length * .22f), along = Vector3.Normalize(v) * (length * .22f);
+        w.Line(At(tip), At(back + across), TargetLook.Gold, TargetLook.WheelArrowLine); w.Line(At(tip), At(back - across), TargetLook.Gold, TargetLook.WheelArrowLine);
+        w.Line(At(tip), At(back + along), TargetLook.Gold, TargetLook.WheelArrowLine); w.Line(At(tip), At(back - along), TargetLook.Gold, TargetLook.WheelArrowLine);
+        return At(tip);
     }
 
     // ---- the selection's moments ----

@@ -68,6 +68,8 @@ public sealed class ModeToolPickingTests
         public long Now = 1000;
         /// <summary>Shaper's own short toasts.</summary>
         public List<string?> Said { get; } = [];
+        /// <summary>Shaper's warnings; a test that expects none leaves this null.</summary>
+        public List<string>? Warned;
         public bool MenuOpen;
         /// <summary>The controller's buttons go here while Shaper listens to them; true: kept from the game.</summary>
         public Func<KeyPress, bool>? Pads;
@@ -91,7 +93,7 @@ public sealed class ModeToolPickingTests
                 },
                 EvadeHoldAvailable = () => true,
                 ListenPads = press => { Pads = press; return new PadLease(this, press); },
-                Post = a => a(), Hints = Hints, Say = t => Said.Add(t), Alert = Assert.Fail,
+                Post = a => a(), Hints = Hints, Say = t => Said.Add(t), Alert = t => { if (Warned is { } heard) heard.Add(t); else Assert.Fail(t); },
                 TestFeatures = Features,
             };
             Client.OnWelcome(new(ShaperProtocol.Version,

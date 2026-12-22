@@ -1011,6 +1011,8 @@
     "preview_not_ready": "The preview isn't ready yet.",
     "preview_changed": "Something changed here, so this is a new preview. Press {0} or click it again to make it.",
     // a click while a change is being made; {0} the key that stops it (Esc)
+    // {0} how many points the outline or curve has that the click would throw away
+    "replace_points": "This area has {0} points. Click again to replace it with a new one.",
     "still_making": "Still making the last change. {0} stops it.",
     // R or M with something in the hand that has no sides to turn; {0} its name (Ball)
     "cant_turn": "{0} can't be turned.",

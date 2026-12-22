@@ -45,6 +45,23 @@ public sealed partial class PlanViewTests
     private static void Near(Vector2 expected, Vector2 actual, float within = .05f) =>
         Assert.True(Vector2.Distance(expected, actual) <= within, $"expected {expected}, got {actual}");
 
+    [Theory]
+    [InlineData(ShaperFace.Up, 0, 2.1, 0)]
+    [InlineData(ShaperFace.West, -2.6, .25, 0)]
+    [InlineData(ShaperFace.North, 0, .25, 3.6)]
+    public void The_side_the_wheel_moves_is_lit_and_an_arrow_points_the_way(ShaperFace side, double x, double y, double z)
+    {
+        var sink = new RecordingDrawSink();
+        var world = CanvasOf(sink, Overhead(new(-14, 30, 20), new(0, 0, 0)));
+        // A flat area, 4 m by 6 m and half a metre high.
+        var tip = new AimDrawer().WheelSide(world, new(-2, 0, -3), new(2, .5, 3), side);
+        Assert.Equal((x, y, z), (Math.Round(tip.X, 3), Math.Round(tip.Y, 3), Math.Round(tip.Z, 3)));
+        Assert.Equal(TargetLook.WheelSideFill, Assert.Single(sink.Polygons).Color);
+        Assert.True(world.ToScreen(tip, out var at));
+        Assert.Contains(sink.Lines, l => Vector2.Distance(l.B, at) < .01f || Vector2.Distance(l.A, at) < .01f);
+        Assert.Equal(9, sink.Lines.Count);
+    }
+
     [Fact]
     public void The_canvas_projects_exactly_as_Kilns_drawn_camera()
     {

@@ -320,7 +320,8 @@ internal sealed class HandReader(IShaperSession session)
         var tool = armed is not null ? armed.InHand ?? Described(armed) : area ?? Nothing(marks);
         double? metres = aim is not { IsAvailable: true } ? null : tool.Distance ?? (aim.InAir ? airDistance : null);
         var keys = tool.Keys;
-        if (metres is not null && tool.Kind != HandKind.Brush) keys |= HandKeys.Distance; // a brush only lands on ground
+        // A brush only lands on ground, and a marked area has the wheel for itself.
+        if (metres is not null && tool.Kind != HandKind.Brush && !(armed is null && marked)) keys |= HandKeys.Distance;
         if (armed is null && marked) keys |= HandKeys.Size | HandKeys.Lift;
         if (preview.OfHand) keys |= HandKeys.PickUpAgain;
         var where = Where(aim, preview, armed is null || preview.OfHand);

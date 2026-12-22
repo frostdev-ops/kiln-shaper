@@ -1,4 +1,6 @@
 using Kiln;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
 
 namespace KilnShaper.Client;
 
@@ -164,6 +166,36 @@ public static class ShaperEscape
         EscapeStep.ClearSelection => ShaperLocale.Get("hints.escape.short.clear"),
         _ => null,
     };
+}
+
+/// <summary>One stray click must not throw away an outline or a curve somebody drew point by point: the first click that would says
+/// so and does nothing, a second one does it. Client main thread.</summary>
+internal sealed class ReplaceDrawnArea(Func<long> clock, Action<string> say)
+{
+    internal const int Points = 3;
+    /// <summary>How long the question stands.</summary>
+    internal const long AskMs = 10_000;
+    private (uint Revision, long At)? asked;
+
+    /// <summary>Whether a click that starts a new area may go on.</summary>
+    public bool Allows(ShaperSelectionState marked)
+    {
+        int points = marked.Selection switch
+        {
+            { Shape: SelectionShape.Curve, Curve: { } curve } => curve.Points.Count,
+            { Shape: SelectionShape.PolygonPrism } outline => outline.Polygon.Count,
+            _ => 0,
+        };
+        long now = clock();
+        if (points < Points || asked is { } was && was.Revision == marked.Revision && now - was.At <= AskMs)
+        {
+            asked = null;
+            return true;
+        }
+        asked = (marked.Revision, now);
+        say(ShaperLocale.Get("toasts.replace_points", points));
+        return false;
+    }
 }
 
 /// <summary>Routes Shaper mode's mouse buttons: to the armed tool (with held repeats at the brush rate), else to the

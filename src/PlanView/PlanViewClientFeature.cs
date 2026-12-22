@@ -278,6 +278,10 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         return Vector3.Transform(Vector3.UnitZ, Quaternion.Normalize(view.Pose.Rotation));
     }
 
+    /// <summary>While <paramref name="session"/>'s Plan View shows its picture the plain wheel zooms, unless the player gave zooming to
+    /// other keys.</summary>
+    internal static bool WheelZooms(IShaperSession session) => For(session) is { ShowsPicture: true } plan && plan.bindings.Current.UsesWheelZoom;
+
     /// <summary>True while <paramref name="session"/>'s Plan View shows its picture: its pointer aims then, not the character's
     /// crosshair. <paramref name="at"/> is the point under it (a click's own point while that click is acted on), the way the
     /// surface there faces and whether it is a point in the air; null when there is none. Any thread.</summary>
