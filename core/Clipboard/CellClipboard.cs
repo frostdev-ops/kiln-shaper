@@ -105,8 +105,9 @@ public sealed class CellClipboard
         return new(Bounds, cells, included, props, mirrored, site, copy);
     }
 
-    /// <summary>Returns a tightly bounded copy with every terrain cell omitted as air, or false when no building blocks
-    /// and no props remain. <paramref name="offset"/> is the local low-corner shift from this clipboard's bounds.</summary>
+    /// <summary>Returns a tightly bounded copy without its terrain, or false when no building blocks
+    /// and no props remain. A former terrain cell is air that isn't part of the building any more, so pasting with air leaves
+    /// the ground there alone. <paramref name="offset"/> is the local low-corner shift from this clipboard's bounds.</summary>
     public bool TryWithoutTerrain(out CellClipboard? filtered, out CellPos offset)
     {
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
@@ -150,8 +151,8 @@ public sealed class CellClipboard
         for (int x = 0; x < sizeX; x++, dst++)
         {
             int src = Bounds.Index(minX + x, minY + y, minZ + z);
-            outIncluded[dst] = included[src];
             var cell = cells[src];
+            outIncluded[dst] = included[src] && cell.Class != MaterialClass.Terrain;
             outCells[dst] = included[src] && cell.Class == MaterialClass.Block ? cell : Cell.Air;
         }
         var shift = new Vector3(minX, minY, minZ);

@@ -273,7 +273,8 @@ public static class ShareExports
         var schematic = Schematic.Read(stream);
         var props = includeProps ? SchemOperation.ReadProps(schematic, header.Shaper?.PropScales) : [];
         var propNames = includeProps ? schematic.Props.Select(p => p.Name ?? "").ToArray() : [];
-        var clipboard = SchemOperation.ToClipboard(schematic, props);
+        var clipboard = SchemOperation.ToClipboard(schematic, props,
+            included: header.Shaper?.Included is { } shape ? SchematicShape.Decode(shape, schematic.Cells.Length) : null);
         SCellPos delta = default;
         if (!includeTerrain)
         {

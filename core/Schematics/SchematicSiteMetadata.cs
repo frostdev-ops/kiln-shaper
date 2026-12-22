@@ -64,17 +64,23 @@ public static class SchematicSiteMetadataCodec
     {
         if (bits.Length > SchematicSiteMetadata.MaxMaskCells)
             throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
-        int byteLen = (bits.Length + 7) / 8;
+        string text = PackBits(bits);
+        if (text.Length > SchematicSiteMetadata.MaxMaskBase64Chars)
+            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
+        return text;
+    }
+
+    /// <summary><see cref="EncodeBitset"/> without its limits.</summary>
+    internal static string PackBits(ReadOnlySpan<bool> bits)
+    {
+        int byteLen = (int)((bits.Length + 7L) / 8);
         byte[] packed = new byte[byteLen];
         for (int i = 0; i < bits.Length; i++)
             if (bits[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
         using var output = new MemoryStream();
         using (var deflate = new DeflateStream(output, CompressionLevel.SmallestSize, leaveOpen: true))
             deflate.Write(packed, 0, packed.Length);
-        string text = Convert.ToBase64String(output.ToArray());
-        if (text.Length > SchematicSiteMetadata.MaxMaskBase64Chars)
-            throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
-        return text;
+        return Convert.ToBase64String(output.GetBuffer(), 0, (int)output.Length);
     }
 
     /// <summary>Decodes a bounded compressed bitset of exactly <paramref name="expectedBits"/> flags.</summary>
@@ -85,6 +91,12 @@ public static class SchematicSiteMetadataCodec
             throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_too_large"), "The site metadata is empty or too large.");
         if (encoded.Length == 0 || encoded.Length > SchematicSiteMetadata.MaxMaskBase64Chars)
             throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.");
+        return UnpackBits(encoded, expectedBits);
+    }
+
+    /// <summary><see cref="DecodeBitset"/> without its limits: the caller has checked them.</summary>
+    internal static bool[] UnpackBits(string encoded, long expectedBits)
+    {
         byte[] compressed;
         try { compressed = Convert.FromBase64String(encoded); }
         catch (FormatException ex) { throw TextErrors.InvalidData(TextRef.Of("site.errors.metadata_mask_invalid"), "The site mask encoding is invalid.", ex); }

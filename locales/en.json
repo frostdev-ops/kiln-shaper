@@ -1436,6 +1436,7 @@
       "prop_size": "A prop size must be above 0 and belong to a prop in the blueprint.",
       "tags": "Tags must not be blank and counts must not be negative.",
       "thumbnail": "An embedded thumbnail must be a PNG of at most 512 KiB.",
+      "shape": "The blueprint's saved shape is damaged.",
       "cells_incomplete": "The blueprint cell data is incomplete.",
       "fewer_cells": "The blueprint has fewer cells than its dimensions.",
       "more_cells": "The blueprint has more cells than its dimensions."
@@ -2157,6 +2158,10 @@
       // {0} the blueprint's name, {1} cells, {2} objects
       "saved": "Saved '{0}' ({1:N0} cells, {2:N0} objects).",
       "nothing_without_terrain": "Nothing to save: no building blocks or objects remain without terrain.",
+      // added to "Saved ..." when the selection's shape (a sphere, a curve) doesn't fit in the file
+      "shape_not_kept": "Its shape is too detailed for the file, so pasting it with air clears its whole box.",
+      // added to "Saved ..." when the Site fit settings of a very large building don't fit in the file
+      "site_not_kept": "It is too large to keep its Site fit settings, so choose them again after loading it.",
       // {0} the blueprint's name
       "pull_preview": "This copies {0} to your PC.",
       "pulling": "Copying the blueprint to your PC...",

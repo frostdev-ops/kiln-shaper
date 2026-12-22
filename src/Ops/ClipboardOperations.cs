@@ -65,10 +65,10 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
     protected virtual CellClipboard Source(OperationContext ctx) => ClipboardStore.Get(ctx);
     /// <summary>The source's WorldEdit copy offset from the player; loaded buildings have none.</summary>
     protected virtual SCellPos? SourceOffset(OperationContext ctx) => ClipboardStore.OffsetOf(ctx);
-    protected virtual OperationOutcome Captured(OperationContext ctx, CellClipboard clipboard, string note)
+    protected virtual Task<OperationOutcome> Captured(OperationContext ctx, CellClipboard clipboard, string note)
     {
         ClipboardStore.Put(ctx, clipboard, ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds));
-        return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.copied", clipboard.Bounds.Count, clipboard.Props.Length) + note);
+        return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.copied", clipboard.Bounds.Count, clipboard.Props.Length) + note));
     }
 
     public override OperationFootprint Footprint(OperationContext ctx, out OperationOutcome? refusal)
@@ -373,7 +373,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             }
             ctx.Cancel.ThrowIfCancellationRequested();
             if (w.Action is "copy" or "save")
-                return ctx.PreviewOnly ? OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.ready_to_copy"), data: PreviewMarkers.Box(w.ReadBox, ctx.World, OperationText.Name(this, ctx.Language))) : Captured(ctx, w.Captured!, w.Note);
+                return ctx.PreviewOnly ? OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.ready_to_copy"), data: PreviewMarkers.Box(w.ReadBox, ctx.World, OperationText.Name(this, ctx.Language))) : await Captured(ctx, w.Captured!, w.Note);
             if (await ValidateProps(ctx, w) is { } denied) return OperationOutcome.Refused(RefusalCode.WorldRefused, denied);
             var plan = w.Plan!;
             var data = plan.Data().Set("props", w.Edit!.PropsToPlace.Count + w.Edit.PropsToRemove.Count);

@@ -193,9 +193,11 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             // Validate site masks against decoded schematic cells eagerly so corrupt KLSITE packages fail immediately
             // and never enter DecodeCache as a broken lazy entry.
             if (siteMeta is not null) ValidateSiteCells(schematic, siteMeta);
+            // The shape of a building that isn't its whole box (a package's settings bring their own).
+            var included = siteMeta?.Included ?? (header.Shaper?.Included is { } shape ? SchematicShape.Decode(shape, schematic.Cells.Length) : null);
             // perf-mod: the cells are mapped when first needed (off the tick for a paste): one pass, one array, handed to
             // the clipboard without another copy.
-            var clipboard = new Lazy<CellClipboard>(() => ToClipboard(schematic, props, siteMeta), LazyThreadSafetyMode.ExecutionAndPublication);
+            var clipboard = new Lazy<CellClipboard>(() => ToClipboard(schematic, props, siteMeta, included), LazyThreadSafetyMode.ExecutionAndPublication);
             // A malicious file must not use far-away prop anchors to reach outside its checked paste footprint.
             foreach (var p in props)
                 if (p.Position.X < 0 || p.Position.Y < 0 || p.Position.Z < 0 ||
@@ -232,12 +234,12 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 Scale: sizes?.GetValueOrDefault(i, 1f) ?? 1f);
         }).ToArray();
 
-    internal static CellClipboard ToClipboard(Schematic schematic, PropRecord[] props, SchematicSiteMetadata? siteMeta = null)
+    internal static CellClipboard ToClipboard(Schematic schematic, PropRecord[] props, SchematicSiteMetadata? siteMeta = null, bool[]? included = null)
     {
         var source = schematic.Cells;
         var cells = new CoreCell[source.Length];
         for (int i = 0; i < cells.Length; i++) cells[i] = new CoreCell(source[i].Raw, source[i].IsBuilding);
-        var clip = siteMeta?.Included is { } inc
+        var clip = (siteMeta?.Included ?? included) is { } inc
             ? new CellClipboard(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props, inc)
             : CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
         // Never trust prop bounds embedded in an untrusted schematic file; restore only validated site masks/options.
@@ -267,6 +269,12 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
 
     internal static byte[] BuildSchematicBytes(CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset,
         string? description = null, IReadOnlyList<string>? tags = null, DateTimeOffset? created = null,
+        IReadOnlyList<string>? propNames = null, bool preserveItemIds = false) =>
+        BuildSchematicBytes(clipboard, name, author, cellSize, offset, out _, description, tags, created, propNames, preserveItemIds);
+
+    /// <param name="shapeLost">The building isn't its whole box and that shape was too intricate to go into the file.</param>
+    private static byte[] BuildSchematicBytes(CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset, out bool shapeLost,
+        string? description = null, IReadOnlyList<string>? tags = null, DateTimeOffset? created = null,
         IReadOnlyList<string>? propNames = null, bool preserveItemIds = false)
     {
         var bounds = clipboard.Bounds;
@@ -289,11 +297,12 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         {
             Tags = tags ?? [], Author = author, Created = created ?? DateTimeOffset.UtcNow, CellCount = bounds.Count,
             PropCount = objects.Length, ThumbnailPng = thumbnail.Png, PropScales = sizes.Count > 0 ? sizes : null,
+            Included = SchematicShape.Encode(clipboard.Included, out shapeLost),
         });
         return output.ToArray();
     }
 
-    protected override OperationOutcome Captured(OperationContext ctx, CellClipboard clipboard, string note)
+    protected override async Task<OperationOutcome> Captured(OperationContext ctx, CellClipboard clipboard, string note)
     {
         string name = Name(ctx.Args);
         bool includeTerrain = ClipboardArgs.Terrain(ctx.Args);
@@ -307,34 +316,48 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                 note += " " + ShaperLocale.In(ctx.Language, "ops.objects.no_props_place");
             }
         }
+        if (clipboard.Bounds.Count > Array.MaxLength) return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language));
         var offset = (ctx.Args.GetBool("clipboard") ? ClipboardStore.OffsetOf(ctx) : ClipboardArgs.CopyOffset(ctx, ctx.Selection!.Bounds)) ?? default;
+        var (args, author, cellSize) = (ctx.Args, ctx.Caller.Name, ctx.World.CellSize);
+        // The picture, the packing and the header of a big build take a good part of a second: off the tick.
+        BuiltFile? built;
+        try { built = await ctx.OffTick("shaper.schem.save", _ => BuildFile(args, clipboard, name, author, cellSize, offset, includeTerrain)); }
+        // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.
+        catch (IOException) { return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language)); }
+        ctx.Cancel.ThrowIfCancellationRequested();
+        if (built is not { } file) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "ops.schem.nothing_without_terrain"));
+        if (file.ShapeLost) note += " " + ShaperLocale.In(ctx.Language, "ops.schem.shape_not_kept");
+        if (file.SiteLost) note += " " + ShaperLocale.In(ctx.Language, "ops.schem.site_not_kept");
+        string? earlier = ctx.Services?.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
+        if (ctx.Services?.Schematics.Accept(ctx.Caller.Player, earlier ?? name, file.Bytes) != true)
+            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.schem.too_large_to_keep"));
+        return OperationOutcome.Done((earlier is not null ? ShaperLocale.In(ctx.Language, "ops.schem.saved_replaced", name.Replace(' ', '_'))
+                : ShaperLocale.In(ctx.Language, "ops.schem.saved", name.Replace(' ', '_'), file.Cells, file.Props)) + note,
+            data: new ShaperArgs().Set("saved.name", earlier ?? name));
+    }
+
+    /// <summary>A saved building's file, and what of it a file has no room for.</summary>
+    private sealed record BuiltFile(byte[] Bytes, long Cells, int Props, bool ShapeLost, bool SiteLost);
+
+    /// <summary>Makes the file (any thread); null when nothing is left without the terrain.</summary>
+    private static BuiltFile? BuildFile(ShaperArgs args, CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset, bool includeTerrain)
+    {
         if (!includeTerrain)
         {
-            if (!clipboard.TryWithoutTerrain(out var filtered, out var delta))
-                return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "ops.schem.nothing_without_terrain"));
+            if (!clipboard.TryWithoutTerrain(out var filtered, out var delta)) return null;
             clipboard = filtered!;
             offset = new SCellPos(checked(offset.X + delta.X), checked(offset.Y + delta.Y), checked(offset.Z + delta.Z));
         }
-        var bounds = clipboard.Bounds;
-        if (bounds.Count > Array.MaxLength) return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language));
-        byte[] file;
-        try
+        byte[] bytes = BuildSchematicBytes(clipboard, name, author, cellSize, offset, out bool shapeLost);
+        bool siteLost = false;
+        if (SiteArgs.IsSiteMode(args, clipboard))
         {
-            file = BuildSchematicBytes(clipboard, name, ctx.Caller.Name, ctx.World.CellSize, offset);
-            if (SiteArgs.IsSiteMode(ctx.Args, clipboard))
-            {
-                var (siteToSave, _) = SitePasteRunner.ResolveEffectiveSite(ctx.Args, clipboard, includeTerrain: true);
-                file = SchematicSitePackage.Write(file, siteToSave, clipboard.Included);
-            }
+            var (site, _) = SitePasteRunner.ResolveEffectiveSite(args, clipboard, includeTerrain: true);
+            // A package only holds the settings of so many cells: a bigger building is kept without them.
+            try { (bytes, shapeLost) = (SchematicSitePackage.Write(bytes, site, clipboard.Included), false); }
+            catch (InvalidDataException) { siteLost = true; }
         }
-        // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.
-        catch (IOException) { return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language)); }
-        string? earlier = ctx.Services?.Schematics.Names(ctx.Caller.Player).FirstOrDefault(n => SchemNames.Word(n) == SchemNames.Word(name));
-        if (ctx.Services?.Schematics.Accept(ctx.Caller.Player, earlier ?? name, file) != true)
-            return OperationOutcome.Refused(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "ops.schem.too_large_to_keep"));
-        return OperationOutcome.Done((earlier is not null ? ShaperLocale.In(ctx.Language, "ops.schem.saved_replaced", name.Replace(' ', '_'))
-                : ShaperLocale.In(ctx.Language, "ops.schem.saved", name.Replace(' ', '_'), bounds.Count, clipboard.Props.Length)) + note,
-            data: new ShaperArgs().Set("saved.name", earlier ?? name));
+        return new(bytes, clipboard.Bounds.Count, clipboard.Props.Length, shapeLost, siteLost);
     }
     /// <summary><c>schem pull &lt;name&gt; [library]</c>: the player's client copies a blueprint to the PC (the share
     /// feature's <c>TryCommand</c>). Forwarded as op=schem #0=pull #1=&lt;name&gt; library=1 (server library) or library=0 (the
@@ -357,7 +380,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         {
             if (action == "save" && ctx.Args.GetBool("clipboard"))
                 return ctx.PreviewOnly ? OperationOutcome.Refused(RefusalCode.NoPreview, ShaperLocale.In(ctx.Language, "ops.schem.save_no_preview"))
-                    : Captured(ctx, ClipboardStore.Get(ctx), "");
+                    : await Captured(ctx, ClipboardStore.Get(ctx), "");
             if (action == "list")
             {
                 var names = SchemNames.ForList(ctx.Services!, ctx.Caller.Player);
@@ -380,11 +403,11 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
                     var clipboard = await ctx.OffTick("shaper.decode", _ => include ? entry.Clipboard.Value : entry.Clipboard.Value.WithoutProps());
                     ClipboardStore.Put(ctx, clipboard, offset);
                 }
+                if (!ctx.PreviewOnly) return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.schem.loaded", Name(ctx.Args).Replace(' ', '_')) + note);
                 var at = ClipboardArgs.Target(ctx, offset);
-                return OperationOutcome.Done((ctx.PreviewOnly ? ShaperLocale.In(ctx.Language, "ops.schem.ready_to_load", Name(ctx.Args).Replace(' ', '_'))
-                        : ShaperLocale.In(ctx.Language, "ops.schem.loaded", Name(ctx.Args).Replace(' ', '_'))) + note,
-                    data: ctx.PreviewOnly ? PreviewMarkers.Box(new CellBox(at.X, at.Y, at.Z, entry.Size.SizeX, entry.Size.SizeY, entry.Size.SizeZ), ctx.World,
-                        OperationText.Name(this, ctx.Language)) : null);
+                return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.schem.ready_to_load", Name(ctx.Args).Replace(' ', '_')) + note,
+                    data: PreviewMarkers.Box(new CellBox(at.X, at.Y, at.Z, entry.Size.SizeX, entry.Size.SizeY, entry.Size.SizeZ), ctx.World,
+                        OperationText.Name(this, ctx.Language)));
             }
             if (action == "pull") return Pull(ctx);
             return await base.RunAsync(ctx);
