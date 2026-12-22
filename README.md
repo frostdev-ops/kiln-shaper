@@ -331,8 +331,8 @@ Pour it with Fill's material picker (**Water**), or turn one material into water
 `//set water`, `//fill water`, `//replace stone water`. **Drain** is under Fill & replace.
 
 Water rises from the bottom up and drains from the top down. It's the game's own water: some can flow past the area
-afterwards, and lakes and rivers can flow back after a drain. Replace changes only the cells of that material, not a cave
-beside them.
+afterwards, and lakes and rivers can flow back after a drain. When a good part of it is back already, the answer says how
+much, so you can drain again. Replace changes only the cells of that material, not a cave beside them.
 
 ### Copying, pasting and moving
 
@@ -563,8 +563,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **On a dedicated server, chat answers name materials in English**, and object names are English in all of the server's
   messages. Typed commands take the English names.
 
-**Not yet checked in a running game:** whether a removed tree grows back after a server restart, and whether players far away
-still see it until they come closer.
+**Removed trees** stay gone after a server restart. Not yet checked in a running game: whether players far away still see one
+until they come closer.
 
 ## FAQ
 

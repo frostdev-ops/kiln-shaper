@@ -80,7 +80,15 @@ internal interface IPropKiln
     bool BuildAvailable { get; }
     PlacedProp? Prop(EntityId entity);
     IReadOnlyList<PlacedProp> Props(CellBox box);
+    IReadOnlyList<PlacedProp> Props(WorldPosition min, WorldPosition max);
+    /// <summary>Kiln knows how big objects look (never on a dedicated server).</summary>
+    bool FindsModels { get; }
+    /// <summary>The objects that can be seen in a box.</summary>
     IReadOnlyList<Kiln.PropGeometry> Overlapping(WorldPosition min, WorldPosition max);
+    /// <summary>Kiln knows the objects' bodies.</summary>
+    bool FindsBodies { get; }
+    /// <summary>The objects whose body meets a box: reads every loaded object's shapes (see <see cref="RememberedBodies"/>).</summary>
+    PropOverlap Bodies(WorldPosition min, WorldPosition max);
     bool ScaleAvailable { get; }
     EntityId Place(Guid template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options);
     PropRemoveRefusal Remove(EntityId entity, BuildOptions options);
@@ -116,9 +124,14 @@ internal sealed class PropKiln : IPropKiln
     [RequiresCapability("kiln.build")]
     public IReadOnlyList<PlacedProp> Props(CellBox box) => Build.Props(box, PropFilter.All);
     [RequiresCapability("kiln.build")]
+    public IReadOnlyList<PlacedProp> Props(WorldPosition min, WorldPosition max) => Build.Props(min, max, PropFilter.All);
+    public bool FindsModels => Capabilities.Is("build.props_overlap");
+    [RequiresCapability("kiln.build")]
     public IReadOnlyList<Kiln.PropGeometry> Overlapping(WorldPosition min, WorldPosition max) =>
-        Capabilities.Is("build.props_overlap") ? Build.PropsOverlapping(min, max, PropExtent.Model, PropFilter.All).Matches :
-        Capabilities.Is("build.props_overlap_collider") ? Build.PropsOverlapping(min, max, PropExtent.Collider, PropFilter.All).Matches : [];
+        Build.PropsOverlapping(min, max, PropExtent.Model, PropFilter.All).Matches;
+    public bool FindsBodies => Capabilities.Is("build.props_overlap_collider");
+    [RequiresCapability("kiln.build")]
+    public PropOverlap Bodies(WorldPosition min, WorldPosition max) => Build.PropsOverlapping(min, max, PropExtent.Collider, PropFilter.All);
     public bool ScaleAvailable => Build.PropScaleAvailable;
     [RequiresCapability("kiln.build")]
     public EntityId Place(Guid template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options) =>
@@ -186,6 +199,9 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     private readonly IPropKiln kiln = kiln ?? PropKiln.Instance;
     private readonly PropHistory history = history ?? PropHistory.Shared;
     private readonly ContentCache<PropCatalogue> catalogue = new();
+    private readonly RememberedBodies bodies = Remembering(kiln ?? PropKiln.Instance);
+
+    private static RememberedBodies Remembering(IPropKiln kiln) => new(kiln.Bodies, kiln.Props, kiln.Prop, () => Environment.TickCount64);
 
     // The server's exclusions are read live by the catalogue itself, so a changed setting needs no new one.
     public PropCatalogue Catalogue
@@ -201,7 +217,11 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     private bool loaded;
 
     /// <summary>The server stops: the next one makes its own list of objects.</summary>
-    internal void Reset() => catalogue.Reset();
+    internal void Reset()
+    {
+        catalogue.Reset();
+        bodies.Reset();
+    }
 
     private PropCatalogue Make(IReadOnlyList<ItemInfo> items)
     {
@@ -228,7 +248,7 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     public IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max)
     {
         if (!kiln.BuildAvailable) return [];
-        try { return kiln.Overlapping(min, max); }
+        try { return kiln.FindsModels ? kiln.Overlapping(min, max) : OverlapsCollider(min, max).Matches; }
         catch (Exception e) when (e is KilnUnavailableException or BuildException)
         {
             // A world transition can take away this optional warning after the capability check.

@@ -22,16 +22,20 @@ internal sealed class KilnWater : IShaperWater
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool Probe() => global::Kiln.Water.Available && Build.TransactionsAvailable;
 
-    public bool? HasWater(CellBox column)
+    public bool? HasWater(CellBox column) => Column(column) is { } read ? Wet(read) : null; // unknown: the drain clears it anyway
+
+    public double? WaterIn(CellBox column) => Column(column) is { } read ? Amount(read) : null;
+
+    private static WaterColumn? Column(CellBox column)
     {
         try
         {
-            return Wet(global::Kiln.Water.Column(column.X, column.Z, column.Y, column.Y + column.SizeY));
+            return global::Kiln.Water.Column(column.X, column.Z, column.Y, column.Y + column.SizeY);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KilnUnavailableException or BuildException
                                       or TypeLoadException or MissingMethodException)
         {
-            return null; // unknown: the drain clears it anyway
+            return null;
         }
     }
 
@@ -65,6 +69,10 @@ internal sealed class KilnWater : IShaperWater
 
     /// <summary>Whether a sampled column holds water; null when Kiln couldn't read it.</summary>
     internal static bool? Wet(WaterColumn column) => column.Ok ? column.Units.Any(units => units > 0) : null;
+
+    /// <summary>The water in a sampled column, in cells; null when Kiln couldn't read it.</summary>
+    internal static double? Amount(WaterColumn column) =>
+        column.Ok ? column.Units.Sum(units => (long)units) / (double)global::Kiln.Water.UnitsPerCell : null;
 
     /// <summary>A finished call's result, its refused columns included.</summary>
     internal static WaterCall Of(WaterResult r) => new(r.Ok, r.Reason ?? "", r.CellsAdded, r.CellsRemoved, r.Columns, r.ColumnsRefused);

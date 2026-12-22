@@ -1876,6 +1876,8 @@
     "refused_nothing": "{0} Nothing was changed.",
     // {0} water.words.volume_*, {1} water.words.columns_*, {2} water.back.*
     "drained": "Drained {0} from {1}. Lakes and rivers can flow back in. {2}",
+    // follows water.drained; {0} water.words.volume_*
+    "still_there": "There's still {0} here: it flowed back meanwhile. Drain again to take that too.",
     "poured": "Water: {0} in {1}. Water flows, so some may spread past the area. {2}",
     // follows a water edit's sentence when edits are temporary
     "temporary": "It's temporary: gone after a restart, except inside bases and kept areas, where the game saves water anyway.",
@@ -4140,9 +4142,13 @@
       // {0} the object's name
       "object_size": "The game doesn't say how much room {0} needs, so it can't be fitted to the ground. Leave objects out, or turn off \"Fit it to the ground\".",
       "coverage": "The room for an object can't be checked here. Leave objects out, or turn off \"Fit it to the ground\".",
+      // something standing there has a size the game doesn't give, or can't be read
+      "unchecked": "The server can't check every object that stands around here, so nothing can be fitted to the ground. Turn off \"Fit it to the ground\" to place it as it is.",
       "protected": "It reaches into a protected area.",
       "changed": "The area changed. Preview again.",
       "history": "It changes more than Undo can keep in one step.",
+      // {0} the most cells the building may take up, with its supports and the room cleared for it
+      "too_big": "Fitted to the ground this is too big: with its supports it can take up {0:N0} cells at most. Use a smaller part, or turn off \"Fit it to the ground\".",
       "refused": "The server refused it here. Its log says why."
     },
     "errors": {

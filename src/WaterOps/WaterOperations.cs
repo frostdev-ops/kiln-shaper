@@ -285,6 +285,9 @@ public abstract class WaterOperation(ShaperServices services) : ShaperOperation
         string text = Drains
             ? ShaperLocale.In(lang, "water.drained", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back)
             : ShaperLocale.In(lang, "water.poured", WaterWords.Volume(lang, volume), WaterWords.Columns(lang, done), back);
+        // A wide lake flows back behind the drain: about two fifths of one 200 m wide were still there (lab, 12-22).
+        if (drain is not null && await drain.Left(Services.Water.WaterIn, ctx.NextTick, ctx.Cancel) is { } left && left >= Math.Max(8, volume / 10))
+            text += " " + ShaperLocale.In(lang, "water.still_there", WaterWords.Volume(lang, left));
         if (ctx.Edit.Temporary)
             text += " " + ShaperLocale.In(lang, "water.temporary");
         return OperationOutcome.Done(text, cells, journal, data);

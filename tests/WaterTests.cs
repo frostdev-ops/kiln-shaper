@@ -33,6 +33,11 @@ public sealed class FakeWater : IShaperWater
     /// <summary>drain-order: whether a read finds water (null: the read failed). Unset: every read fails.</summary>
     public Func<CellBox, bool?>? Wet { get; set; }
 
+    /// <summary>The water in a column, in cells (null: the read failed). Unset: every read fails.</summary>
+    public Func<CellBox, double?>? Amount { get; set; }
+
+    public double? WaterIn(CellBox column) => Amount?.Invoke(column);
+
     public bool? HasWater(CellBox column)
     {
         Reads.Add(column);
@@ -919,6 +924,41 @@ public sealed class WaterTests
         foreach (var slab in water.Calls.GroupBy(c => c.Box.Y))
             Assert.Equal(12, slab.SelectMany(c => Enumerable.Range(c.Box.X, c.Box.SizeX).Select(x => (x, c.Box.Z))).Distinct().Count());
         Assert.True(water.Calls.Zip(water.Calls.Skip(1)).All(p => p.First.Box.Y >= p.Second.Box.Y));
+    }
+
+    [Fact]
+    public async Task A_lake_that_flowed_back_behind_the_drain_is_told()
+    {
+        // Lab, 12-22: 234,714 of 543,870 cells were still in a lake 200 m wide, and the answer didn't say so.
+        await Select(Root, "0,0,0", "79,7,49"); // 4,000 columns
+        int reads = 0;
+        water.Amount = b => { reads++; return b.X < 40 ? 3 : 0; };
+        var r = await Run(Root, "drain");
+        Assert.True(r.Ok, r.Text);
+        Assert.Contains("There's still about 6,000 cells of water here", r.Text);
+        Assert.Equal(DrainPlan.Samples, reads);
+
+        // A puddle isn't worth a word, nor is a column that can't be read.
+        water.Amount = _ => .1;
+        Assert.DoesNotContain("still", (await Run(Root, "drain")).Text);
+        water.Amount = _ => null;
+        Assert.DoesNotContain("still", (await Run(Root, "drain")).Text);
+    }
+
+    [Fact]
+    public async Task What_is_left_is_measured_over_uneven_rows_too()
+    {
+        CellBox[] rows = [new(0, 0, 0, 7, 4, 1), new(3, 0, 1, 1, 9, 1), new(-5, 2, 2, 900, 3, 1), new(0, 0, 3, 40, 1, 5)];
+        var plan = DrainPlan.Of(rows, .5, true, 64);
+        var seen = new HashSet<CellBox>();
+        int ticks = 0;
+        double? left = await plan.Left(b => { Assert.True(seen.Add(b)); return 2; }, () => { ticks++; return Task.CompletedTask; }, default);
+        Assert.Equal(2 * (7 + 1 + 900 + 200), left!.Value, 6);
+        Assert.All(seen, b => Assert.Contains(rows, r => b.Y == r.Y && b.SizeY == r.SizeY && b.X >= r.X && b.X < r.X + r.SizeX && b.Z >= r.Z && b.Z < r.Z + r.SizeZ));
+        bool first = true;
+        Assert.NotNull(await plan.Left(_ => { bool failed = first; first = false; return failed ? null : 2; }, () => { ticks++; return Task.CompletedTask; }, default));
+        Assert.Null(await plan.Left(_ => null, () => { ticks++; return Task.CompletedTask; }, default));
+        Assert.InRange(ticks, 2, 20);
     }
 
     [Fact]

@@ -57,6 +57,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Stop and `/sh cancel` also end a copy, turning a big copy, a preview, a row of undos, an area that is still loading, and work on a Blueprint you save, send, fetch or fit to the ground. A preview you drop stops on the server too.
 - The preview of a very big area is no longer given up after 25 seconds, and Enter says when the preview isn't ready yet. For a huge area the preview says how many cells it changes at the most.
 - Big changes in a Ball, Oval or Cylinder skip the empty corners around it, so they finish sooner.
+- Changes, undo and the preview of a copy you move about cause shorter hitches on a server with many trees, rocks and props.
 - Smooth, Level, Raise and Lower area, copies, moves and saving a Blueprint tell you right away when an area can't fit in the server's memory, before they load it. When the memory runs out later, Shaper says that too instead of giving no answer.
 - When many players edit at once, their edits share the server's time instead of adding up. You can run one copy or Blueprint save at a time, next to one change.
 - An area that goes past the edge of the world is refused at once.
@@ -76,6 +77,7 @@ We went through every part of Shaper for this version. These are the things you 
 - Raise, Smooth and Level, and the ground brushes, use the material you see on top when you pick none, not the soil under the grass.
 - Thin slanted lines have no gaps, and hollow shapes with thick walls take a moment instead of a minute.
 - `//fill` looks through less ground. `//fill`, `//fill water` and `//drain` stop at the bottom of the world.
+- When a good part of a lake has flowed back by the time Drain is done, it says how much is left, so you can drain again.
 - Recolour gives the same answer for the same mix every time.
 - Smooth area and Level area work after you turned a brush's strength down to 0 %.
 - `//masonry` with `anchor=` builds the whole shape on the anchor. A path leaves everything alone that your mask leaves out.

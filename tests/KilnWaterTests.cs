@@ -40,6 +40,8 @@ public sealed class KilnWaterTests
         Assert.Null(KilnWater.Wet(new WaterColumn(false, "chunk not loaded", box, [])));
         Assert.False(KilnWater.Wet(new WaterColumn(true, "", box, [0, 0, 0])));
         Assert.True(KilnWater.Wet(new WaterColumn(true, "", box, [0, 0, 1])));
+        Assert.Null(KilnWater.Amount(new WaterColumn(false, "chunk not loaded", box, [])));
+        Assert.Equal(1.5, KilnWater.Amount(new WaterColumn(true, "", box, [256, 128, 0])));
     }
 
     [Fact]

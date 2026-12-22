@@ -270,7 +270,7 @@ public sealed class SitePreviewWorkTests
         await f.CopyCottageWithYardApron();
         Ground(f, 50, 50);
         f.Pipe.StateOf(Player).Language = "ko";
-        foreach (string code in (string[])["Occupied", "Depth", "Uncertain", "Coverage", "Outside", "Unloaded", "Protected", "Changed", "History", "Write"])
+        foreach (string code in (string[])["Occupied", "Depth", "Uncertain", "Coverage", "Outside", "Unloaded", "Protected", "Changed", "History", "Size", "Write"])
         {
             f.World.CustomApplyOverride = _ => new SchematicSiteResult([], [], 0, new SiteConflict(code, "An internal note.", new CellPos(51, 30, 51)), []);
             var r = await f.Run("paste", At(50, 30, 50));
@@ -278,6 +278,50 @@ public sealed class SitePreviewWorkTests
             Assert.DoesNotContain("internal note", r.Text);
             Assert.Contains(r.Text, c => c is >= '가' and <= '힣');
         }
+    }
+
+    [Theory]
+    [InlineData("a streaming cell of the box is not loaded", "Go closer and try again")]
+    [InlineData("some props' collider extents are unknown", "can't check every object that stands around here")]
+    public async Task A_site_Kiln_cannot_check_says_why_and_its_preview_does_not_ask_twice(string kilns, string said)
+    {
+        // The lab, 12-22: "Leave objects out" for a building without any, after two searches and a plan in one tick of two seconds.
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        Ground(f, 50, 50);
+        f.Props.Unfinished = kilns;
+        int before = f.Props.OverlapCalls;
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50));
+        Assert.Equal(before + 1, f.Props.OverlapCalls);
+        Assert.Equal(0, f.World.SitePlanCalls);
+        Assert.Equal(1, preview.Data!.GetInt(SiteArgs.ResultBlocked));
+        Assert.Equal("Coverage", preview.Data.GetString(SiteArgs.ResultRefusalCode));
+        Assert.Contains(said, preview.Data.GetString(SiteArgs.ResultRefusal));
+        var enter = await f.Run("paste", At(50, 30, 50));
+        Assert.False(enter.Ok);
+        Assert.Contains(said, enter.Text);
+        // What is known to stand in the way is named first.
+        var id = new EntityId(77);
+        f.Props.Live[id] = SitePropsBackendFake.MakeProp(id, SitePropsBackendFake.ChestGuid, "Prop_StorageChest", new(26.25, 15, 26.25));
+        f.Props.Colliders[id] = new WorldAabb(new(26, 15, 26), new(26.5, 15.5, 26.5));
+        Assert.Contains("Storage Chest", (await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50))).Data!.GetString(SiteArgs.ResultRefusal));
+        // Looked at in full again: it goes.
+        f.Props.Live.Remove(id);
+        f.Props.Unfinished = null;
+        Assert.Equal(1, (await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50))).Data!.GetInt(SiteArgs.ResultOk));
+    }
+
+    [Fact]
+    public async Task A_building_too_big_for_one_step_with_its_supports_says_so()
+    {
+        // 160 x 96 x 260 cells grew to 160 x 101 x 260: "The server refused it here. Its log says why." (lab, 12-22)
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        Ground(f, 50, 50);
+        f.World.CustomApplyOverride = _ => new SchematicSiteResult([], [], 0, new SiteConflict("Size", "cell box is empty or too big"), []);
+        var r = await f.Run("paste", At(50, 30, 50));
+        Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Contains("4,194,304 cells at most", r.Text);
     }
 
     [Fact]

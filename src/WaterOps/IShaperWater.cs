@@ -18,6 +18,9 @@ public interface IShaperWater
     /// no waits). Null when it can't be read (the step's read budget is spent, the water isn't ready, an older host): the
     /// drain asks again next tick, and counts it as wet when that fails too.</summary>
     bool? HasWater(CellBox column) => null;
+
+    /// <summary>How much water a one-column box holds, in cells; null when it can't be read (see <see cref="HasWater"/>).</summary>
+    double? WaterIn(CellBox column) => null;
 }
 
 /// <summary>Who a water edit is for and what Kiln checks on every column it writes.</summary>

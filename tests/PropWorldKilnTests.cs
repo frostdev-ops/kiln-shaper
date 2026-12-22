@@ -48,6 +48,54 @@ public sealed class PropWorldKilnTests
     }
 
     [Fact]
+    public void A_preview_moved_about_makes_Kiln_read_all_objects_once()
+    {
+        // 1.7.2: 0.2 to 0.5 s on the tick for every step.
+        EntityId[] Near(double x) => world.OverlapsCollider(new(x, 0, 0), new(x + 4, 6, 6)).Matches.Select(m => m.Prop.Entity).ToArray();
+        kiln.Live[new(11)] = PropsFixture.Chair(new(11), new(8, 2, 3));
+        Assert.Equal([Chair], Near(0));
+        Assert.Equal([Chair], Near(1));
+        Assert.Equal([new(11)], Near(6));
+        Assert.Equal([Chair], world.Overlaps(new(0, 0, 0), new(4, 6, 6)).Select(m => m.Prop.Entity)); // the note of a copy
+        Assert.Equal(1, kiln.Searches);
+
+        // Something that moved, went or came is seen at once.
+        kiln.Live[new(11)] = PropsFixture.Chair(new(11), new(12, 2, 3));
+        Assert.Empty(Near(6));
+        kiln.Live.Remove(Chair);
+        Assert.Empty(Near(0));
+        kiln.Live[new(12)] = PropsFixture.Chair(new(12), new(3, 2, 3));
+        Assert.Equal([new(12)], Near(0));
+        Assert.Equal(4, kiln.Searches);
+        world.Reset();
+        Near(0);
+        Assert.Equal(5, kiln.Searches);
+    }
+
+    [Fact]
+    public void Ground_that_is_not_loaded_beside_a_preview_does_not_make_its_answer_uncertain()
+    {
+        kiln.IsLoaded = area => area.Min.X >= 0;
+        Assert.True(world.OverlapsCollider(new(0, 0, 0), new(4, 6, 6)).Complete);
+        Assert.Equal(2, kiln.Searches);
+        Assert.True(world.OverlapsCollider(new(0, 0, 0), new(4, 6, 6)).Complete);
+        Assert.Equal(2, kiln.Searches);
+        Assert.False(world.OverlapsCollider(new(-1, 0, 0), new(4, 6, 6)).Complete);
+        Assert.Equal(3, kiln.Searches); // the box alone
+    }
+
+    [Fact]
+    public void An_object_without_a_known_body_leaves_the_answer_uncertain()
+    {
+        kiln.Unknown.Add(Chair);
+        Assert.False(world.OverlapsCollider(new(0, 0, 0), new(4, 6, 6)).Complete);
+        Assert.False(world.OverlapsCollider(new(1, 0, 0), new(5, 6, 6)).Complete);
+        Assert.Equal(1, kiln.Searches);
+        kiln.FindsBodies = false;
+        Assert.False(world.OverlapsCollider(new(0, 0, 0), new(4, 6, 6)).Complete);
+    }
+
+    [Fact]
     public void A_protected_area_stops_a_placement_and_a_removal_before_Kiln_is_asked()
     {
         kiln.Denied = GameplayActions.Build;
@@ -275,7 +323,25 @@ public sealed class PropWorldKilnTests
         public bool BuildAvailable => true;
         public PlacedProp? Prop(EntityId entity) => Live.GetValueOrDefault(entity);
         public IReadOnlyList<PlacedProp> Props(CellBox box) => Live.Values.ToArray();
-        public IReadOnlyList<Kiln.PropGeometry> Overlapping(WorldPosition min, WorldPosition max) => [];
+        public IReadOnlyList<PlacedProp> Props(WorldPosition min, WorldPosition max) =>
+            Live.Values.Where(p => new WorldAabb(min, max).Contains(p.Position)).ToArray();
+        public bool FindsModels => false;
+        public IReadOnlyList<Kiln.PropGeometry> Overlapping(WorldPosition min, WorldPosition max) => throw new BuildException("no models here");
+        public bool FindsBodies { get; set; } = true;
+        public int Searches;
+        public Func<WorldAabb, bool> IsLoaded = _ => true;
+        public HashSet<EntityId> Unknown { get; } = [];
+        /// <summary>Every object is a metre wide and stands on its position.</summary>
+        public PropOverlap Bodies(WorldPosition min, WorldPosition max)
+        {
+            Searches++;
+            var box = new WorldAabb(min, max);
+            var hits = Live.Values.Where(p => !Unknown.Contains(p.Entity)).Select(p => new Kiln.PropGeometry(p, null, null, "")
+            {
+                Collider = new WorldAabb(new(p.Position.X - .5, p.Position.Y, p.Position.Z - .5), new(p.Position.X + .5, p.Position.Y + 1, p.Position.Z + .5)),
+            }).Where(g => g.Collider!.Intersects(box)).ToArray();
+            return new(hits, Complete: Unknown.Count == 0 && IsLoaded(box), "") { Scanned = Live.Count, Undecided = Unknown.Count };
+        }
         public bool ScaleAvailable => true;
         public EntityId Place(Guid template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options)
         {

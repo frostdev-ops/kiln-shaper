@@ -250,7 +250,7 @@ internal sealed class FakeSiteWorld : IShaperWorld, IShaperSiteWorld
         }
         if (IncompletePropCoverage || !overlap.Complete)
         {
-            extra.Add(new("Coverage", "Prop coverage is incomplete."));
+            extra.Add(new("Coverage", $"Prop coverage is incomplete. {overlap.Reason}"));
             return;
         }
         foreach (var prop in Props.Live.Values)
@@ -433,8 +433,11 @@ internal sealed class SitePropsBackendFake : IPropWorld, ISitePropBoundsProvider
                 hits.Add(new Kiln.PropGeometry(prop, null, null, "no collider"));
             }
         }
-        return new PropOverlap(hits, Complete: true, "");
+        return new PropOverlap(hits, Complete: Unfinished is null, Unfinished ?? "") { Scanned = Math.Max(1, Live.Count) };
     }
+
+    /// <summary>Why Kiln's search couldn't look at everything, or null.</summary>
+    public string? Unfinished { get; set; }
 
     public static PlacedProp MakeProp(EntityId id, Guid template, string name, WorldPosition pos, Quaternion? rot = null) =>
         new(id, template, name, pos, rot ?? Quaternion.Identity, Vector3.One, 0, TemplateKind.Prop, PropFlags.None);

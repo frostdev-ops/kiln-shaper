@@ -297,4 +297,43 @@ public sealed class DrainPlan
         }
         return !cancel.IsCancellationRequested;
     }
+
+    /// <summary>How many columns <see cref="Left"/> looks at, at most.</summary>
+    internal const int Samples = 400;
+
+    /// <summary>About how much water the area holds now, in cells, from columns spread evenly over it; null when it can't be told.
+    /// Paced like the search.</summary>
+    public async Task<double?> Left(Func<CellBox, double?> water, Func<Task> nextTick, CancellationToken cancel)
+    {
+        long all = 0;
+        foreach (var s in spans) all += (long)s.SizeX * s.SizeZ;
+        if (all == 0) return null;
+        long count = Math.Min(all, Samples), passed = 0, next = 0;
+        double found = 0, spent = 0;
+        foreach (var s in spans)
+        {
+            long end = passed + (long)s.SizeX * s.SizeZ;
+            for (; next < count && all * next / count is var at && at < end; next++)
+            {
+                if (cancel.IsCancellationRequested) return null;
+                int i = (int)(at - passed);
+                var column = new CellBox(s.X + i % s.SizeX, s.Y, s.Z + i / s.SizeX, 1, s.SizeY, 1);
+                if ((spent += ReadCost(s.SizeY)) > TickBudget)
+                {
+                    spent = ReadCost(s.SizeY);
+                    await nextTick();
+                }
+                if (water(column) is not { } amount)
+                {
+                    spent = 0;
+                    await nextTick();
+                    if (water(column) is not { } again) return null;
+                    amount = again;
+                }
+                found += amount;
+            }
+            passed = end;
+        }
+        return found * all / count;
+    }
 }

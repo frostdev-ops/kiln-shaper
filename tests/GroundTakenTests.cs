@@ -273,7 +273,7 @@ public sealed class GroundTakenTests
             Went(Run(line, Preview));
             objects.All.Clear();
             Stand(Chest, foot: foot);
-            Stand(Altar, foot: foot);
+            Stand(Altar, x: 2.51, foot: foot); // elsewhere, so its body is looked for again
             var before = Now();
             Went(Run(line, Preview));
             Went(Run(line));
@@ -700,11 +700,12 @@ public sealed class GroundTakenTests
     {
         Select(Around);
         Stand(Chest);
+        int measured = objects.BodyQueries;
         foreach (string line in new[] { "excavate props=no", "tapestry 7", "cut props=no", "replace 5 water" })
         {
-            int before = objects.PositionQueries, bodies = objects.BodyQueries;
+            int before = objects.PositionQueries;
             Run(line, Preview);
-            Assert.Equal((before + 1, bodies + 1), (objects.PositionQueries, objects.BodyQueries));
+            Assert.Equal((before + 1, measured + 1), (objects.PositionQueries, objects.BodyQueries)); // the chest, once for all of them
         }
         foreach (string kind in new[] { "dig", "smooth", "flatten", "add" })
         {

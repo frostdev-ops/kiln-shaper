@@ -32,13 +32,23 @@ public sealed class GuardTests
 
         public IEnumerable<(string? Name, CellBox Area, Func<BaseRight> Right)> Bases(EntityId player) => AllBases;
         public IEnumerable<EntityId> Altars => AltarList;
-        public IReadOnlyList<PlacedProp> Props(CellBox box) => Broken ? throw new BuildException("broken") : Objects;
+        public IReadOnlyList<PlacedProp> Props(CellBox box)
+        {
+            if (Broken) throw new BuildException("broken");
+            var area = new WorldAabb(CornerOf(box.Min), CornerOf(box.End));
+            return Objects.Where(o => area.Contains(o.Position)).ToArray();
+        }
         public bool Broken { get; set; }
         public bool FindsBodies { get; set; } = true;
         public List<PropGeometry> Bodies { get; } = [];
-        public IReadOnlyList<PropGeometry> Overlapping(CellBox box) { BodyReads++; return Bodies; }
-        public bool MeasuresBodies => true;
-        public WorldAabb? Body(EntityId entity) { BodyReads++; return null; }
+        public IReadOnlyList<PropGeometry> Overlapping(CellBox box)
+        {
+            BodyReads++;
+            var area = new WorldAabb(CornerOf(box.Min), CornerOf(box.End));
+            return Bodies.Where(b => b.Collider?.Intersects(area) == true).ToArray();
+        }
+        public bool MeasuresBodies { get; set; } = true;
+        public WorldAabb? Body(EntityId entity) { BodyReads++; return Bodies.FirstOrDefault(b => b.Prop.Entity == entity)?.Collider; }
         public InventoryContents? Contents(EntityId entity) => Read(entity);
         public Func<Guid, string>? FamilyOf { get; set; }
         public WorldPosition CornerOf(CellPos c) => new(c.X * 0.5, c.Y * 0.5, c.Z * 0.5);
@@ -146,12 +156,55 @@ public sealed class GuardTests
         Assert.Equal(0, kiln.BodyReads);
         Assert.Equal([1u, 4u], found.Select(g => g.Entity.Value));
         Assert.Equal(inside.Collider, found[0].Extent);
-        // the same answer as Kiln's own question for this box
-        kiln.Bodies.AddRange([inside, unmeasured]);
-        Assert.Equal(found, Guard.ProtectedIn(Box, "en"));
+    }
+
+    private void Stand(uint id, WorldPosition at, double reach, string template = "Prop_FlameAltar", float size = 1)
+    {
+        var prop = Prop(id, template) with { Position = at, Scale = new(size) };
+        kiln.Objects.Add(prop);
+        kiln.Bodies.Add(new(prop, null, null, "")
+        {
+            Collider = new WorldAabb(new(at.X - reach, at.Y, at.Z - reach), new(at.X + reach, at.Y + 2 * reach, at.Z + reach)), ColliderKnown = true,
+        });
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void An_altar_that_reaches_in_from_outside_is_found_and_one_beside_the_box_is_not(bool finds, bool measures)
+    {
+        (kiln.FindsBodies, kiln.MeasuresBodies) = (finds, measures);
+        Stand(1, new(11.5, 2, 2), 2);        // Box is 0 to 10 m
+        Stand(2, new(12, 2, 6), 2);          // only touches its side
+        Stand(3, new(25, 2, 9), 18, size: 6); // six times its size, 15 m away
+        Stand(4, new(5, 5, 5), 1);
+        Stand(5, new(11, 2, 8), 2, "Prop_Chair");
+        var found = Guard.ProtectedIn(Box, "en");
+        Assert.Equal([1u, 3u, 4u], found.Select(g => g.Entity.Value).Order());
+        Assert.All(found, g => Assert.NotNull(g.Extent));
+    }
+
+    [Fact]
+    public void Bodies_are_measured_only_near_something_protected_and_once()
+    {
+        // Undo, Smooth, Clear and Paste: Kiln reads every loaded object's shapes for it, 0.2 to 0.5 s.
+        var guard = Guard;
+        for (uint i = 100; i < 200; i++) Stand(i, new(i % 10, 1, i / 10 % 10), 1, "Prop_Chair");
+        Stand(1, new(23, 2, 2), 2);
+        Assert.Empty(guard.ProtectedIn(Box, "en"));
+        Assert.Equal(0, kiln.BodyReads);
+
+        Stand(2, new(11.5, 2, 2), 2);
+        Stand(3, new(4, 2, 2), 2);
+        for (int i = 0; i < 5; i++) Assert.Equal(2, guard.ProtectedIn(Box, "en").Count);
         Assert.Equal(1, kiln.BodyReads);
-        // not known: it asks
-        Assert.Equal(found, Guard.ProtectedIn(Box, "en", null));
+
+        // Moved: measured again, on its own.
+        kiln.Objects.RemoveAll(o => o.Entity.Value == 2);
+        kiln.Bodies.RemoveAll(o => o.Prop.Entity.Value == 2);
+        Stand(2, new(12.5, 2, 2), 2);
+        for (int i = 0; i < 5; i++) Assert.Equal(3u, Assert.Single(guard.ProtectedIn(Box, "en")).Entity.Value);
         Assert.Equal(2, kiln.BodyReads);
     }
 

@@ -398,8 +398,9 @@ internal static class SitePasteRunner
     }
 
     /// <summary>Objects standing where the site goes. <paramref name="Certain"/> false: an object's body isn't known, so only
-    /// Kiln.Build's own check may call the site clear.</summary>
-    private sealed record InTheWay(IReadOnlyList<(PlacedProp Prop, CellPos Cell)> Objects, bool Certain);
+    /// Kiln.Build's own check may call the site clear. <paramref name="Unchecked"/>: Kiln's search couldn't look at everything, for
+    /// this reason, and its own check would refuse the site for the same.</summary>
+    private sealed record InTheWay(IReadOnlyList<(PlacedProp Prop, CellPos Cell)> Objects, bool Certain, string? Unchecked = null);
 
     /// <summary>A preview's plan, made off the tick from a copy of the cells, with the checks a server plan adds; null when
     /// only <see cref="IShaperSiteWorld.PlanSiteAsync"/> can answer (part of the area isn't loaded, a zone or a protected place
@@ -428,7 +429,8 @@ internal static class SitePasteRunner
         if (options.Authorize?.Invoke(plan) is { } denied) return (new(plan, [new("Denied", denied)], ServerBound: false), null);
         if (!siteWorld.SiteLooksClear(plan) || ctx.Services is { Settings.HistoryCells: var kept } && kept < plan.Bounds.Count) return default;
         var inTheWay = await FindInTheWayAsync(ctx, plan, props, bodies);
-        if (!inTheWay.Certain) return (null, inTheWay);
+        if (inTheWay is { Objects.Count: 0, Unchecked: { } why }) return (new(plan, [new("Coverage", why)], ServerBound: false), inTheWay);
+        if (!inTheWay.Certain && inTheWay.Unchecked is null) return (null, inTheWay);
         return inTheWay.Objects.Count == 0
             ? (new(plan, [], ServerBound: true), inTheWay)
             : (new(plan, [.. inTheWay.Objects.Take(1).Select(o => new SiteConflict("Occupied", ObjectAt(ctx, props, o.Prop, o.Cell), o.Cell, o.Prop.Entity))], ServerBound: false), inTheWay);
@@ -456,12 +458,15 @@ internal static class SitePasteRunner
             case "Cost" when ctx.Grant.MaxCells > 0 && plan.Writes.Count > ctx.Grant.MaxCells:
                 return ShaperLocale.In(ctx.Language, "errors.too_many_cells", plan.Writes.Count, ctx.Grant.MaxCells);
             case "PropBounds" when !string.IsNullOrEmpty(unmeasured): return Say("object_size", unmeasured) + AreaObjects.LeaveOutLine(ctx);
-            case "PropBounds" or "Coverage": return Say("coverage") + AreaObjects.LeaveOutLine(ctx);
+            case "PropBounds": return Say("coverage") + AreaObjects.LeaveOutLine(ctx);
+            // Kiln names "a streaming cell of the box" that "is not loaded"; else an object standing there has no size it can read.
+            case "Coverage": return Say(conflict.Reason.Contains("not loaded", StringComparison.Ordinal) ? "unloaded" : "unchecked");
             case "Outside": return Say("outside");
             case "Unloaded": return Say("unloaded");
             case "Protected": return Say("protected");
             case "Changed" or "Session" or "Actor": return Say("changed");
             case "History": return Say("history");
+            case "Size": return Say("too_big", CellIo.KilnBoxCells);
         }
         // Previews ask again and again while the player aims: the same reason is logged once.
         string note = $"{conflict.Code}: {conflict.DisplayName}";
@@ -508,6 +513,7 @@ internal static class SitePasteRunner
         if (measured is null || plan.Footprint.IsEmpty) return new([], Certain: false);
         var overlap = measured.Round(plan);
         bool certain = overlap.Complete;
+        string? why = !certain && overlap.Scanned > 0 ? overlap.Reason : null;
         var seen = new HashSet<uint>();
         var bodies = new List<(PlacedProp Prop, WorldAabb Body)>();
         foreach (var hit in overlap.Matches)
@@ -518,7 +524,7 @@ internal static class SitePasteRunner
         // An object known to have no body still stands at its own spot.
         foreach (var prop in props.Query(plan.Footprint))
             if (seen.Add(prop.Entity.Value)) bodies.Add((prop, new(prop.Position, prop.Position)));
-        if (bodies.Count == 0) return new([], certain);
+        if (bodies.Count == 0) return new([], certain, why);
         double size = ctx.World.CellSize;
         var origin = ctx.World.Origin;
         var reached = await ctx.OffTick("shaper.site.objects", cancel =>
@@ -538,7 +544,7 @@ internal static class SitePasteRunner
             }
             return found;
         });
-        return new(reached.Select(i => (bodies[i].Prop, ctx.World.CellOf(bodies[i].Prop.Position))).ToArray(), certain);
+        return new(reached.Select(i => (bodies[i].Prop, ctx.World.CellOf(bodies[i].Prop.Position))).ToArray(), certain, why);
     }
 
     // Whether a body touches a planned cell or a planned object (touching faces count, as in Kiln.Build's own check).
