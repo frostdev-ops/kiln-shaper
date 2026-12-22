@@ -212,17 +212,25 @@ public sealed class Curve
         return false;
     }
 
-    /// <summary>The exact number of cells, counted bucket by bucket (cached).</summary>
+    /// <summary>The exact number of cells, counted row by row (cached).</summary>
     public long Count
     {
         get
         {
             long c = Interlocked.Read(ref count);
             if (c >= 0) return c;
-            c = CountCells();
-            Interlocked.Exchange(ref count, c);
-            return c;
+            return CountCells(default, null);
         }
+    }
+
+    /// <summary><see cref="Count"/>, but <paramref name="cancel"/> stops it (a long, thick curve takes seconds).</summary>
+    internal long CountCells(CancellationToken cancel, CountSteps? steps)
+    {
+        long c = Interlocked.Read(ref count);
+        if (c >= 0) return c;
+        c = CountRows(cancel, steps);
+        Interlocked.Exchange(ref count, c);
+        return c;
     }
 
     /// <summary>The horizontal footprint width of this curve in cells (its flat width, or twice its round radius).</summary>
@@ -641,6 +649,7 @@ public sealed class Curve
         var counts = new int[g.Buckets + 1];
         for (int i = 0; i < prims; i++)
         {
+            LongWork.Step(); // a thick one lies in hundreds of buckets
             var b = Box(i);
             var r = ranges[i] = (Cell(b.X0, 0, nx, size), Cell(b.Y0, 1, ny, size), Cell(b.Z0, 2, nz, size),
                 Cell(b.X1, 0, nx, size), Cell(b.Y1, 1, ny, size), Cell(b.Z1, 2, nz, size));
@@ -654,6 +663,7 @@ public sealed class Curve
         var fill = (int[])counts.Clone();
         for (int i = 0; i < prims; i++)
         {
+            LongWork.Step();
             var r = ranges[i];
             for (int bz = r.Z0; bz <= r.Z1; bz++)
             for (int by = r.Y0; by <= r.Y1; by++)
@@ -669,29 +679,87 @@ public sealed class Curve
     private int Cell(double local, int axis, int n, int size) =>
         Math.Clamp((int)Math.Floor((Math.Floor(local - boundsMin[axis] + Eps)) / size), 0, n - 1);
 
-    private long CountCells()
+    // Row by row: a piece is only asked about the cells between its two ends (RowSpan), and only those no other piece has. Along a
+    // thick curve each bucket holds a hundred pieces, and a cell lies between the ends of one or two.
+    private long CountRows(CancellationToken cancel, CountSteps? steps)
     {
         var g = GridOf();
         long total = 0;
+        var taken = new bool[Math.Min(g.Size, Bounds.SizeX)];
         for (int bz = 0; bz < g.NZ; bz++)
         for (int by = 0; by < g.NY; by++)
         for (int bx = 0; bx < g.NX; bx++)
         {
             int b = (bz * g.NY + by) * g.NX + bx;
-            int start = g.Start[b], end = g.Start[b + 1];
-            if (start == end) continue;
+            var pieces = g.Items.AsSpan(g.Start[b], g.Start[b + 1] - g.Start[b]);
+            if (pieces.IsEmpty) continue;
             int x0 = bx * g.Size, y0 = by * g.Size, z0 = bz * g.Size;
-            int x1 = Math.Min(x0 + g.Size, Bounds.SizeX), y1 = Math.Min(y0 + g.Size, Bounds.SizeY), z1 = Math.Min(z0 + g.Size, Bounds.SizeZ);
+            int y1 = Math.Min(y0 + g.Size, Bounds.SizeY), z1 = Math.Min(z0 + g.Size, Bounds.SizeZ);
+            var row = taken.AsSpan(0, Math.Min(g.Size, Bounds.SizeX - x0));
             for (int z = z0; z < z1; z++)
-            for (int y = y0; y < y1; y++)
-            for (int x = x0; x < x1; x++)
             {
-                double lx = boundsMin[0] + x, ly = boundsMin[1] + y, lz = boundsMin[2] + z;
-                for (int i = start; i < end; i++)
-                    if (Inside(g.Items[i], lx, ly, lz)) { total++; break; }
+                long tests = 0;
+                for (int y = y0; y < y1; y++)
+                {
+                    double lx = boundsMin[0] + x0, ly = boundsMin[1] + y, lz = boundsMin[2] + z;
+                    int found = 0;
+                    row.Clear();
+                    foreach (int piece in pieces)
+                    {
+                        var (from, to) = RowSpan(piece, lx, lx + row.Length - 1, ly, lz);
+                        for (int x = (int)(from - lx), end = (int)(to - lx); x <= end; x++)
+                        {
+                            if (row[x]) continue;
+                            tests++;
+                            if (!Inside(piece, lx + x, ly, lz)) continue;
+                            row[x] = true;
+                            found++;
+                        }
+                        if (found == row.Length) break;
+                    }
+                    total += found;
+                    LongWork.Step(cancel);
+                }
+                steps?.Add(y1 - y0, tests);
             }
         }
         return total;
+    }
+
+    // The cells of a row from x0 to x1 a piece can reach: those between the two planes at its ends (a bend: the planes of the pieces
+    // it joins), and a cell more on either side. Never too few; Inside decides. Empty: to < from.
+    private (double From, double To) RowSpan(int prim, double x0, double x1, double y, double z)
+    {
+        if (px.Length == 1) return (x0, x1);
+        bool flat = Section == CurveSection.Flat;
+        if (prim < Segments)
+        {
+            double dx = px[prim + 1] - px[prim], dy = flat ? 0 : py[prim + 1] - py[prim], dz = pz[prim + 1] - pz[prim];
+            double length2 = dx * dx + dy * dy + dz * dz;
+            // A flat curve's upright piece has no planes (Segment).
+            return flat && length2 < 1e-12 ? (x0, x1) : Between(prim, dx, dy, dz, 0, length2, (x0, x1));
+        }
+        int j = JointSample(prim), prev = Closed && j == 0 ? Segments - 1 : j - 1;
+        double ux = px[prev + 1] - px[prev], uy = flat ? 0 : py[prev + 1] - py[prev], uz = pz[prev + 1] - pz[prev];
+        double vx = px[j + 1] - px[j], vy = flat ? 0 : py[j + 1] - py[j], vz = pz[j + 1] - pz[j];
+        if (flat && (ux * ux + uz * uz < 1e-12 || vx * vx + vz * vz < 1e-12)) return (x0, x1);
+        return Between(j, vx, vy, vz, double.NegativeInfinity, 0, Between(j, ux, uy, uz, 0, double.PositiveInfinity, (x0, x1)));
+
+        // Where min <= (point - sample) . (dx, dy, dz) <= max along the row.
+        (double From, double To) Between(int sample, double dx, double dy, double dz, double min, double max, (double From, double To) span)
+        {
+            double at = px[sample], rest = (y - py[sample]) * dy + (z - pz[sample]) * dz, give = Eps * (1 + dx * dx + dy * dy + dz * dz);
+            (min, max) = (min - give, max + give); // what Segment and Joint allow
+            if (Math.Abs(dx) < 1e-6)
+            {
+                // The row runs along the planes: all of it is between them, or none.
+                double room = 1e-6 * (1 + Math.Max(Math.Abs(x0 - at), Math.Abs(x1 - at)));
+                return rest < min - room || rest > max + room ? (x0, x0 - 1) : span;
+            }
+            double a = at + (min - rest) / dx, b = at + (max - rest) / dx;
+            if (a > b) (a, b) = (b, a);
+            return (Math.Max(span.From, Math.Floor(a) - 1), Math.Min(span.To, Math.Ceiling(b) + 1));
+        }
     }
 
     private sealed class Grid(int size, int nx, int ny, int nz)
