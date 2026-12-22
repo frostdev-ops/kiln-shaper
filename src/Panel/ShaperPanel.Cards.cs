@@ -281,7 +281,12 @@ public sealed partial class ShaperPanel
         bool masks = !WaterTool(v) && v.Op != "clearcube";
         int on = (includeProtected && OffersProtected(v) ? 1 : 0) | (temporaryOnce && !temporary ? 2 : 0) | (masks && maskCategory == "Ground" ? 4 : 0) |
             (masks && maskCategory == "Blocks" ? 8 : 0) | (masks && maskSurface ? 16 : 0) | (masks && maskSolid ? 32 : 0) | (masks && maskAir ? 64 : 0);
-        if (optionsOn.On == on && optionsOn.Words == footerWords) return optionsOn;
+        return optionsOn.On == on && optionsOn.Words == footerWords ? optionsOn : optionsOn = NameOptions(on, footerWords);
+    }
+
+    // On its own: its lambda would cost the steady frame an object.
+    private static OptionsNamed NameOptions(int on, int language)
+    {
         List<string> words = [];
         if ((on & 1) != 0) words.Add(ShaperLocale.Get("panel.options.on_protected"));
         if ((on & 2) != 0) words.Add(ShaperLocale.Get("panel.options.on_temporary"));
@@ -291,7 +296,7 @@ public sealed partial class ShaperPanel
         if ((on & 32) != 0) words.Add(ShaperLocale.Get("panel.options.mask_solid"));
         if ((on & 64) != 0) words.Add(ShaperLocale.Get("panel.options.mask_air"));
         var shorter = Enumerable.Range(1, Math.Max(0, words.Count - 1)).Select(left => string.Join(" · ", words.SkipLast(left)) + " +" + left).ToArray();
-        return optionsOn = new(on, footerWords, words.Count, string.Join(" · ", words), shorter);
+        return new(on, language, words.Count, string.Join(" · ", words), shorter);
     }
 
     // As many of them by name as there is room for; null: not even one.
