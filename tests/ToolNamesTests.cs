@@ -102,7 +102,8 @@ public sealed class ToolNamesTests
     public async Task The_answer_the_undo_entry_and_undo_itself_use_that_name(string name, string op, params string[] words)
     {
         var f = new ClipboardFixture();
-        f.World.DirectCells = true;
+        f.World.DirectCells = true; // the fakes from audit-upkeep on are always so: this line goes with them
+        f.World.PatchCells = f.World.ReadsInPlace = f.World.OccupancyFromVoxel = true;
         f.World.CellHistory = new Fakes.FakeCellHistory(f.World);
         for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) for (int y = 0; y < (x < 4 ? 6 : 3); y++) f.World.Cells[new(x, y, z)] = Voxel.Of(5);
         await f.Select(0, 0, 0, 7, 7, 7);

@@ -20,6 +20,13 @@ public sealed class ArchAndLineTests
     private static readonly EntityId Ada = new(31);
     private readonly ClipboardFixture f = new();
 
+    // A world that writes as a real server does.
+    public ArchAndLineTests()
+    {
+        f.World.DirectCells = true; // the fakes from audit-upkeep on are always so: this line goes with them
+        f.World.PatchCells = f.World.ReadsInPlace = f.World.OccupancyFromVoxel = true;
+    }
+
     private void Solid(CellBox b)
     {
         for (int x = b.X; x < b.X + b.SizeX; x++)
@@ -100,7 +107,6 @@ public sealed class ArchAndLineTests
     [Fact]
     public async Task An_open_arch_empties_the_space_under_it_and_nothing_else()
     {
-        f.World.DirectCells = true;
         f.World.CellHistory = new Fakes.FakeCellHistory(f.World);
         await Arch("depth=3", "open=no");
         var band = Built();
@@ -149,7 +155,7 @@ public sealed class ArchAndLineTests
         Assert.Equal(new EntityId(1), Assert.Single(props.Removed));
         Assert.Contains("1 container with items stayed where it is", done.Text);
         Assert.Contains("open=1 confirm", done.Text);
-        Assert.Same(f.World.LastJob!.Options, props.LastOptions); // one undo entry for cells and objects
+        Assert.Same(f.World.Groups[^1].Options, props.LastOptions); // one undo entry for cells and objects
         Assert.EndsWith(", 1 object", f.Services.HistoryLabels.For(done.JournalId, "Arch"));
         await Arch("depth=3", "open=1", "confirm");
         Assert.Equal([new(1), new(5)], props.Removed);

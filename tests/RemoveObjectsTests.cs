@@ -16,7 +16,11 @@ public sealed class RemoveObjectsTests
     private readonly PropsBackendFake props = Backend();
     private readonly ClipboardFixture f = new();
 
-    public RemoveObjectsTests() => f.Services.Registry.Register(new DeletePropsOperation(props));
+    public RemoveObjectsTests()
+    {
+        f.World.DirectCells = true; // the fakes from audit-upkeep on are always so: this line goes with them
+        f.Services.Registry.Register(new DeletePropsOperation(props));
+    }
 
     private static JobVariant Tile => ShaperJobs.ById("fill")!.Variants.Single(v => v.Id == "fill.objects");
 
@@ -35,7 +39,6 @@ public sealed class RemoveObjectsTests
     [Fact]
     public async Task It_takes_the_areas_objects_and_leaves_the_ground()
     {
-        f.World.DirectCells = true;
         await Area();
         var preview = await f.RunFlags(Tile.Op, RequestFlags.Preview);
         Assert.True(preview.Ok, preview.Text);
@@ -58,7 +61,6 @@ public sealed class RemoveObjectsTests
     [Fact]
     public async Task A_full_chest_stays_unless_confirmed()
     {
-        f.World.DirectCells = true;
         await Area();
         props.ItemsIn[new(35)] = 3;
         var done = await f.Run(Tile.Op);
