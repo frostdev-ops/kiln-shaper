@@ -171,8 +171,8 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
                 pass = await WaterOperation.Pour(ctx, water, pour, cut.Columns, label, justCut: services.Water);
                 canceled = pass.Canceled || ctx.Cancel.IsCancellationRequested;
                 if (pass.Why is { Length: > 0 }) failure = WaterWords.Plain(ctx.Language, pass.Why);
-                // No water went in and none flowed in from beside it: an empty hole isn't what was asked for.
-                else if (!canceled && pass.Added <= 0 && !cut.Runs.Take(256).Any(r => services.Water.WaterIn(r.Box) is > 0))
+                // No water went in and none flowed in from beside: an empty hole isn't what was asked for.
+                else if (!canceled && pass.Added <= 0 && !pass.Wet)
                     failure = ShaperLocale.In(ctx.Language, "water.replace.took_none");
             }
         }

@@ -411,6 +411,119 @@ public sealed class ReplaceWaterTests
     }
 
     [Fact]
+    public async Task Water_that_flowed_in_on_the_far_side_of_a_big_hole_counts_too()
+    {
+        await Select("0,0,299"); AllowWater();
+        for (int z = 0; z < 300; z++) Put(0, 0, z);
+        water.Answer = (_, b, _) => new(true, "", 0, 0, 1, 0);
+        water.Amount = c => c.Z == 299 ? c.Count : 0; // a lake runs in there
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("no water poured", result.Text);
+        Assert.True(world.Cells[new(0, 0, 0)].IsAir);
+    }
+
+    [Fact]
+    public async Task Water_that_runs_off_is_not_poured_again()
+    {
+        await Select(); AllowWater();
+        for (int y = 0; y < 8; y++) { Put(0, y); Put(1, y); }
+        var full = new Dictionary<int, long>();
+        water.Answer = (_, b, _) =>
+        {
+            full[b.X] = world.Tick;
+            return new(true, "", b.X == 0 ? 8 : 3, 0, 1, 0); // 5 cells of the first column's water stand in the second
+        };
+        water.Amount = c => full.TryGetValue(c.X, out long at) && at == world.Tick ? c.Count : 0; // open ground: gone a tick later
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Equal(2, water.Calls.Count);
+        Assert.Contains("about 11 cells of water poured", result.Text);
+    }
+
+    [Fact]
+    public async Task No_more_water_goes_in_than_was_cut_but_for_the_last_column()
+    {
+        await Select("0,7,19"); AllowWater();
+        for (int z = 0; z < 20; z++)
+        for (int y = 0; y < 8; y++) Put(0, y, z);
+        // The game takes a part first, and what it took runs off at once.
+        var poured = new HashSet<int>();
+        double added = 0;
+        water.Answer = (_, b, _) => { double a = poured.Add(b.Z) ? 7 : 8; added += a; return new(true, "", a, 0, 1, 0); };
+        water.Amount = _ => 0;
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.InRange(added, 160, 167);
+    }
+
+    [Fact]
+    public async Task Many_columns_that_take_nothing_are_given_up_after_as_many_ticks_as_one()
+    {
+        settings.Builder.WaterColumnsPerStep = 1;
+        await Select("0,0,59"); AllowWater();
+        for (int z = 0; z < 60; z++) Put(0, 0, z);
+        long last = 0;
+        water.Answer = (_, b, n) => { if (n == 60) last = world.Tick; return new(true, "", b.Z == 0 ? 1 : 0, 0, 1, 0); };
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("about 1 cell of water poured", result.Text);
+        Assert.InRange(world.Tick - last, WaterOps.WaterOperation.SettleTicks, WaterOps.WaterOperation.SettleTicks + 3);
+    }
+
+    [Fact]
+    public async Task Pouring_again_keeps_to_the_pace_also_in_the_tick_before_the_next_layer()
+    {
+        settings.Builder.WaterColumnsPerStep = 4;
+        await Select("0,23,7"); AllowWater();
+        for (int z = 0; z < 8; z++) { Put(0, 0, z); Put(0, 20, z); }
+        long first = -1;
+        var perTick = new Dictionary<long, int>();
+        water.Answer = (_, b, _) =>
+        {
+            if (first < 0) first = world.Tick;
+            perTick[world.Tick] = perTick.GetValueOrDefault(world.Tick) + 1;
+            return new(true, "", b.Y == 0 && world.Tick < first + 3 ? 0 : 1, 0, 1, 0);
+        };
+        var result = await Run("replace", "5", "water");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("about 16 cells of water poured", result.Text);
+        Assert.InRange(perTick.Values.Max(), 1, Assert.Single(water.Begins).ColumnsPerStep);
+    }
+
+    [Theory]
+    [InlineData("cancel", false)]
+    [InlineData("cancel", true)]
+    [InlineData("leave", false)]
+    [InlineData("leave", true)]
+    [InlineData("stop", false)]
+    [InlineData("stop", true)]
+    public async Task Ended_while_it_pours_again_the_ground_is_back_at_once_and_gets_no_water(string how, bool inTheCall)
+    {
+        await Select(); AllowWater(); Put(0, 0);
+        water.Answer = (_, b, _) => new(true, "", 0, 0, 1, 0);
+        var gate = new TaskCompletionSource();
+        if (inTheCall) onTick = () => { if (water.Calls.Count == 2) water.Gate = gate; };
+        else waitTick = () => water.Calls.Count == 2 ? gate.Task : Task.CompletedTask;
+        var running = Run("replace", "5", "water");
+        int calls = water.Calls.Count;
+        try
+        {
+            Assert.False(running.IsCompleted);
+            if (how == "leave") Pipe().Forget(player);
+            else if (how == "stop") Pipe().Clear();
+            else Assert.True(Pipe().Cancel(player, 0));
+            Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+            Assert.Equal(0, world.Groups[0].Commits); // open until the water call has ended
+        }
+        finally { gate.TrySetResult(); await running; }
+        Assert.False((await running).Ok);
+        Assert.Equal(calls, water.Calls.Count);
+        Assert.Equal(1, world.Groups[0].Commits);
+        Assert.Equal(Voxel.Of(5, 255), world.Cells[new(0, 0, 0)]);
+    }
+
+    [Fact]
     public async Task A_water_begin_failure_restores_known_cuts_without_needing_retained_undo_history()
     {
         settings.HistoryEntries = 0;
