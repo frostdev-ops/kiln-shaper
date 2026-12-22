@@ -60,6 +60,17 @@ public sealed partial class PlanViewTests
         public Func<CameraOverride, CameraResult>? OnSetLocal { get; set; }
         public event Action<CameraChange>? Changed;
 
+        /// <summary>As Kiln does it: the answer to a request comes at a later step. Each entry here gives one.</summary>
+        public bool AnswersLater { get; set; }
+        public Queue<Action> Later { get; } = [];
+        private Task<CameraResult> Answer(CameraResult result)
+        {
+            if (!AnswersLater) return Task.FromResult(result);
+            var answer = new TaskCompletionSource<CameraResult>();
+            Later.Enqueue(() => answer.SetResult(result));
+            return answer.Task;
+        }
+
         public CameraCapability LocalCapabilities() => Capabilities;
 
         public Task<CameraResult> SetLocal(CameraOverride request)
@@ -82,17 +93,17 @@ public sealed partial class PlanViewTests
             Calls.Add(("SetLocal", lease.Value, request));
             if (request.Path is { Keys.Count: > 0 } path)
                 SetVisualFromPose(path.Keys[0].Pose, request.Lens?.FieldOfViewDegrees ?? 60f);
-            return Task.FromResult(new CameraResult(true, null, CameraReason.None, lease, 1, CameraCommitScope.ClientFrame));
+            return Answer(new CameraResult(true, null, CameraReason.None, lease, 1, CameraCommitScope.ClientFrame));
         }
 
         public Task<CameraResult> Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing)
         {
             Calls.Add(("Update", lease.Value, replacement));
             if (ActiveLease is not { } active || active.Value != lease.Value)
-                return Task.FromResult(new CameraResult(false, "unknown lease", CameraReason.UnknownLease, lease, 0, CameraCommitScope.None));
+                return Answer(new CameraResult(false, "unknown lease", CameraReason.UnknownLease, lease, 0, CameraCommitScope.None));
             if (replacement.Path is { Keys.Count: > 0 } path)
                 SetVisualFromPose(path.Keys[0].Pose, replacement.Lens?.FieldOfViewDegrees ?? 60f);
-            return Task.FromResult(new CameraResult(true, null, CameraReason.None, lease, 2, CameraCommitScope.ClientFrame));
+            return Answer(new CameraResult(true, null, CameraReason.None, lease, 2, CameraCommitScope.ClientFrame));
         }
 
         public Task<CameraResult> End(CameraLease lease)

@@ -243,6 +243,40 @@ public sealed partial class PlanViewTests
         Assert.False(rig.Feature.OnHeldKey(Down(0x57)));
     }
 
+    [Theory]
+    [InlineData(false, false)] // closed before Kiln confirmed the camera
+    [InlineData(false, true)]
+    [InlineData(true, false)]  // closed while the view moved: an update is always on its way then
+    [InlineData(true, true)]
+    public void Closing_Plan_View_while_Kiln_still_answers_never_costs_it_the_camera(bool moving, bool answersFirst)
+    {
+        using var rig = new PlanTestRig();
+        var camera = rig.Camera;
+        camera.AnswersLater = true;
+        void Answers() { while (camera.Later.TryDequeue(out var next)) next(); }
+        Assert.True(rig.Feature.Enter());
+        if (moving)
+        {
+            Answers();
+            rig.Feature.OnHeldKey(new KeyPress(0x57, 0, KeyMods.None, true, false, false, true));
+            rig.Advance(50);
+        }
+        Assert.Single(camera.Later);
+        rig.Feature.Exit();
+        if (answersFirst) Answers();
+        Assert.False(rig.Feature.HasCameraLease);
+
+        Assert.True(rig.Feature.Enter());
+        for (int i = 0; i < 3; i++) { Answers(); rig.Advance(50); }
+        Assert.True(rig.Feature.Enabled);
+        Assert.True(rig.Feature.HasCameraLease);
+        Assert.Equal(camera.ActiveLease, rig.Feature.CameraLease);
+
+        rig.Feature.Exit();
+        Answers();
+        Assert.Null(camera.ActiveLease); // and the game has its own back
+    }
+
     [Fact]
     public void Edge_pan_waits_for_the_pointer_to_move_after_the_window_lost_the_focus()
     {

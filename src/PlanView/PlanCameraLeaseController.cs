@@ -144,10 +144,12 @@ internal sealed class PlanCameraLeaseController : IDisposable
 
     private CameraLease? lease;
     private bool wanted;
-    private bool inFlight;
+    // Kiln answers at a later step, and one request goes out at a time: the one whose answer counts (0: none is awaited), and
+    // whether it asks for a lease or updates the one we have.
+    private int flight, flights;
+    private bool flightApplies;
     private bool dirty;
     private bool disposed;
-    private int epoch;
     private long lastSubmittedAt = long.MinValue;
     private ulong lastSubmittedRigRevision = ulong.MaxValue;
     private bool useLens;
@@ -190,7 +192,7 @@ internal sealed class PlanCameraLeaseController : IDisposable
     public bool Acquire(PlanCameraRig rig)
     {
         if (!IsSupported(out bool supportsLens)) return false;
-        int myEpoch;
+        int mine;
         CameraOverride request;
         ulong rev;
         lock (gate)
@@ -206,13 +208,14 @@ internal sealed class PlanCameraLeaseController : IDisposable
                 FlushLocked(rig);
                 return true;
             }
-            if (inFlight)
+            if (flight != 0)
             {
+                // Asked for before we let go of the camera, not answered yet: its lease will do, moved to the new pose.
                 dirty = true;
                 return true;
             }
-            myEpoch = ++epoch;
-            inFlight = true;
+            mine = flight = ++flights;
+            flightApplies = true;
             rev = rig.Revision;
             lastSubmittedRigRevision = rev;
             lastSubmittedAt = clock();
@@ -225,12 +228,12 @@ internal sealed class PlanCameraLeaseController : IDisposable
         {
             lock (gate)
             {
-                if (epoch == myEpoch) { inFlight = false; wanted = false; }
+                if (flight == mine) { flight = 0; wanted = false; }
             }
             onLost(PlanCameraLossKind.Ended, e.Message);
             return false;
         }
-        ObserveResult(task, myEpoch, isApply: true, rig);
+        ObserveResult(task, mine, isApply: true, rig);
         return true;
     }
 
@@ -256,10 +259,11 @@ internal sealed class PlanCameraLeaseController : IDisposable
         {
             wanted = false;
             dirty = false;
-            epoch++;
             toEnd = lease;
             lease = null;
-            // If an apply is still in flight, ObserveResult checks epoch/wanted and ends that lease if it applied.
+            // An update of the lease that ends here: its answer means nothing any more. An apply under way still brings a lease;
+            // HandleResultOnClient ends that one, or keeps it when the camera is wanted again by then.
+            if (!flightApplies) flight = 0;
         }
         if (toEnd is { Value: > 0 } owned)
             EndLeaseSafely(owned);
@@ -273,17 +277,16 @@ internal sealed class PlanCameraLeaseController : IDisposable
         {
             wanted = false;
             dirty = false;
-            inFlight = false;
+            flight = 0;
             lease = null;
-            epoch++;
         }
     }
 
     private void FlushLocked(PlanCameraRig rig)
     {
-        if (!wanted || !dirty || inFlight || lease is not { Value: > 0 } active) return;
-        int myEpoch = epoch;
-        inFlight = true;
+        if (!wanted || !dirty || flight != 0 || lease is not { Value: > 0 } active) return;
+        int mine = flight = ++flights;
+        flightApplies = false;
         dirty = false;
         lastSubmittedRigRevision = rig.Revision;
         lastSubmittedAt = clock();
@@ -293,28 +296,28 @@ internal sealed class PlanCameraLeaseController : IDisposable
         try { task = backend.Update(active, replacement, CameraUpdateTiming.Restart); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            inFlight = false;
+            flight = 0;
             wanted = false;
             lease = null;
             postToClient(() => onLost(PlanCameraLossKind.Ended, e.Message));
             return;
         }
-        ObserveResult(task, myEpoch, isApply: false, rig);
+        ObserveResult(task, mine, isApply: false, rig);
     }
 
-    private void ObserveResult(Task<CameraResult> task, int myEpoch, bool isApply, PlanCameraRig rig)
+    private void ObserveResult(Task<CameraResult> task, int mine, bool isApply, PlanCameraRig rig)
     {
         if (task.IsCompletedSuccessfully)
         {
             var result = task.Result;
-            postToClient(() => HandleResultOnClient(result, myEpoch, isApply, rig));
+            postToClient(() => HandleResultOnClient(result, mine, isApply, rig));
             return;
         }
         _ = task.ContinueWith(t =>
         {
             if (t.IsCanceled)
             {
-                lock (gate) { if (epoch == myEpoch) inFlight = false; }
+                lock (gate) { if (flight == mine) flight = 0; }
                 return;
             }
             if (t.IsFaulted)
@@ -323,12 +326,12 @@ internal sealed class PlanCameraLeaseController : IDisposable
                 bool notify = false;
                 lock (gate)
                 {
-                    if (epoch == myEpoch)
+                    if (flight == mine)
                     {
-                        inFlight = false;
+                        flight = 0;
+                        notify = wanted;
                         wanted = false;
                         lease = null;
-                        notify = true;
                     }
                 }
                 if (notify) postToClient(() => onLost(PlanCameraLossKind.Ended, msg));
@@ -336,11 +339,11 @@ internal sealed class PlanCameraLeaseController : IDisposable
             }
 
             var result = t.Result;
-            postToClient(() => HandleResultOnClient(result, myEpoch, isApply, rig));
+            postToClient(() => HandleResultOnClient(result, mine, isApply, rig));
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private void HandleResultOnClient(CameraResult result, int myEpoch, bool isApply, PlanCameraRig rig)
+    private void HandleResultOnClient(CameraResult result, int mine, bool isApply, PlanCameraRig rig)
     {
         CameraLease? orphanToEnd = null;
         PlanCameraLossKind? loss = null;
@@ -348,7 +351,9 @@ internal sealed class PlanCameraLeaseController : IDisposable
 
         lock (gate)
         {
-            if (disposed || epoch != myEpoch || !wanted)
+            bool awaited = flight == mine;
+            if (awaited) flight = 0;
+            if (disposed || !awaited || !wanted)
             {
                 // Released or superseded while request was in flight.
                 // End the lease ONLY if it is a freshly applied lease of ours that succeeded or MayHaveApplied
@@ -358,11 +363,9 @@ internal sealed class PlanCameraLeaseController : IDisposable
                 {
                     orphanToEnd = result.Lease;
                 }
-                if (epoch == myEpoch) inFlight = false;
             }
             else
             {
-                inFlight = false;
                 if (result.Ok)
                 {
                     lease = result.Lease;
@@ -432,8 +435,7 @@ internal sealed class PlanCameraLeaseController : IDisposable
                 lease = null;
                 wanted = false;
                 dirty = false;
-                inFlight = false;
-                epoch++;
+                flight = 0;
             }
         }
         if (!ours) return;
@@ -473,7 +475,6 @@ internal sealed class PlanCameraLeaseController : IDisposable
             disposed = true;
             wanted = false;
             dirty = false;
-            epoch++;
             toEnd = lease;
             lease = null;
         }

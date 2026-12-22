@@ -245,6 +245,7 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
     /// <summary>Whether Plan View currently holds an active local camera lease.</summary>
     public bool HasCameraLease => leaseController.HasLease;
+    internal CameraLease? CameraLease => leaseController.CurrentLease;
 
     /// <summary>Underlying overhead camera rig.</summary>
     public PlanCameraRig Rig => rig;
