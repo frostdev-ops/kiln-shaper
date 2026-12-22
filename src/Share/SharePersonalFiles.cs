@@ -8,7 +8,19 @@ namespace KilnShaper.Share;
 
 public static class SharePersonalFiles
 {
-    public static string Save(string directory, string name, byte[] bytes, CancellationToken cancel)
+    /// <summary>Saves a blueprint that must not replace another one: where <paramref name="name"/> is taken it gets the next free
+    /// name (<see cref="BlueprintNames.Next"/>), also when the file there appears while this one is written.</summary>
+    public static string SaveNew(string directory, string name, byte[] bytes, CancellationToken cancel)
+    {
+        while (true)
+        {
+            string free = BlueprintNames.Next(name, n => File.Exists(Path.Combine(directory, n + ".kschem")));
+            try { return Save(directory, free, bytes, cancel, replace: false); }
+            catch (IOException) when (File.Exists(Path.Combine(directory, free + ".kschem"))) { }
+        }
+    }
+
+    public static string Save(string directory, string name, byte[] bytes, CancellationToken cancel, bool replace = true)
     {
         ShareFiles.Validate(bytes); cancel.ThrowIfCancellationRequested();
         if (!ShareServerLibrary.SafeName(name)) throw TextErrors.InvalidData(TextRef.Of("share.files.bad_saved_name"), "The saved blueprint name is invalid.");
@@ -17,7 +29,7 @@ public static class SharePersonalFiles
         string path = Path.Combine(directory, name + ".kschem");
         if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw TextErrors.InvalidData(TextRef.Of("share.files.saved_link"), "The saved blueprint cannot be a link.");
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { ShareFiles.WriteNew(temp, bytes); cancel.ThrowIfCancellationRequested(); File.Move(temp, path, true); return path; }
+        try { ShareFiles.WriteNew(temp, bytes); cancel.ThrowIfCancellationRequested(); File.Move(temp, path, replace); return path; }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
     public static byte[] Thumbnail(byte[] bytes)

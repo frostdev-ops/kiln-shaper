@@ -363,9 +363,10 @@ public sealed class SidePanelEchoTests : IDisposable
             for (int i = 0; i < l.Tools.Count; i++) Whole(names[i], l.Tools[i].Lines);
         }
         foreach (var n in l.Numbers)
-            Whole(n.Key switch { "size" => words.Size, "strength" => words.Strength, "level" => words.Level, _ => words.Cells }, n.Label);
+            Whole(n.Key switch { "size" => words.Size, "strength" => words.Strength, _ => l.Input.Tool.Index == 2 ? words.Height : words.Depth }, n.Label);
         Whole(words.Undo, l.Undo!.Lines);
         Whole(words.Redo, l.Redo!.Lines);
+        if (l.GroundsOwn is { } own) Whole(words.GroundsOwn, own.Lines);
         if (l.MoreMaterials is { } more) Whole(words.MoreMaterials, more.Lines);
         if (l.Eyedropper is { } eye) Whole(words.Eyedropper, eye.Lines);
     }
@@ -378,7 +379,7 @@ public sealed class SidePanelEchoTests : IDisposable
         if (l.Scrolls) Assert.Equal(SidePanelLayout.ScrollbarPixels(l.Unit), l.Scrollbar);
         var boxes = l.Switch.Concat(l.Tools).Concat(l.BlueprintTiles).Select(b => b.Box).Concat(l.MaterialTiles)
             .Concat(l.Numbers.SelectMany(n => new[] { n.Less, n.Slider, n.More }))
-            .Concat(new[] { l.MoreMaterials, l.Eyedropper, l.BlueprintsButton }.Where(b => b is not null).Select(b => b!.Box));
+            .Concat(new[] { l.GroundsOwn, l.MoreMaterials, l.Eyedropper, l.BlueprintsButton }.Where(b => b is not null).Select(b => b!.Box));
         foreach (var r in boxes)
             Assert.True(r.X >= -.5f && r.Right <= shown + .5f, $"{where}: {r} ends at {r.Right}, the body shows {shown}");
         foreach (var line in l.OtherNote.Concat(l.AreaNote).Concat(l.MaterialHeading).Concat(l.BlueprintsEmpty).Concat(l.BodyHints))

@@ -509,7 +509,7 @@ public sealed class RingTextPicturesTests
             cx += w + 8;
         }
         y += 46;
-        foreach (string line in RingWords.Wrap(ShaperLocale.Get("panel.settings.text_note", 100), 14, [right - x0, right - x0, right - x0], M, out _))
+        foreach (string line in RingWords.Wrap(ShaperLocale.Get("panel.settings.text_now", 100), 14, [right - x0, right - x0, right - x0], M, out _))
         {
             svg.Text(x0, y, line, 14, Sub, "start");
             y += 19;

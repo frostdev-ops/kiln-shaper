@@ -338,6 +338,190 @@ public sealed class SidePanelTests : IDisposable
         Assert.Null(Pattern());
     }
 
+    /// <summary>ux-library: the panel said 4 where the card says 9.</summary>
+    [Fact]
+    public void Size_is_in_cells_across_as_on_the_card()
+    {
+        using var panel = Panel(new PanelSessionTests.Session());
+        panel.ModeChanged(true);
+        Assert.True(panel.SidePick(false, 2)); // Smooth
+        string Radius() => ((KilnShaper.Ops.BrushDabTool)panel.ArmedTool!).Settings[ShaperToolIds.Radius];
+        Assert.Equal((9, 1, 129), panel.SideNumberRange("size"));
+        Assert.Equal("4", Radius());
+        panel.SideNumber("size", 11); // one step up
+        Assert.Equal((11, "5"), (panel.SideNumberRange("size").Value, Radius()));
+        panel.SideNumber("size", 1);
+        Assert.Equal((1, "0"), (panel.SideNumberRange("size").Value, Radius()));
+        panel.SideNumber("size", 500);
+        Assert.Equal((129, "64"), (panel.SideNumberRange("size").Value, Radius()));
+    }
+
+    /// <summary>ux-library: the panel lit a material while Raise used the ground's own.</summary>
+    [Fact]
+    public void Raise_shows_the_grounds_own_material_until_a_material_is_picked()
+    {
+        using var panel = Panel(new PanelSessionTests.Session());
+        panel.SetMaterials([new(9, "Limestone", "Ground", default, default), new(15, "Clay", "Ground", default, default)]);
+        panel.ModeChanged(true);
+        Assert.True(panel.SidePick(false, 4)); // Paint, with a mix
+        panel.SetMaterial(9);
+        panel.PickMaterial(15, true);
+        panel.TickSidePanel();
+        Assert.False(panel.SideGroundsOwn);
+        Assert.Equal(2, panel.SideMaterialState.Mix.Length);
+
+        Assert.True(panel.SidePick(false, 0)); // Raise: the ground's own, so neither the material nor the mix shows
+        panel.TickSidePanel();
+        Assert.True(panel.SideGroundsOwn);
+        Assert.Empty(panel.SideMaterialState.Mix);
+        panel.GroundsOwn = false; // the button: the mix is what Raise uses
+        panel.TickSidePanel();
+        Assert.False(panel.SideGroundsOwn);
+        Assert.Equal(2, panel.SideMaterialState.Mix.Length);
+        panel.GroundsOwn = true;
+        panel.TickSidePanel();
+        Assert.Empty(panel.SideMaterialState.Mix);
+        panel.SidePickMaterial(9); // a tile: that material, as on the card
+        panel.TickSidePanel();
+        Assert.False(panel.SideGroundsOwn);
+        Assert.False(panel.GroundsOwn);
+    }
+
+    /// <summary>ux-library: Level's number did nothing; the area's first corner sets the height. Only Raise has the button for the
+    /// ground's own material.</summary>
+    [Fact]
+    public void A_ground_page_has_only_the_settings_its_tool_uses()
+    {
+        var words = SideWords.Read("F2");
+        SidePanelLayout At(bool area, int index) => SidePanelLayout.Build(new(1920, 1080, 1, 1, SideDock.Right, false, SideTab.Terrain,
+            new(area, index, false), false, 8, 0, 1), words, [], null, M);
+        string Said(IReadOnlyList<SideLine> lines) => string.Join(" ", lines.Select(l => l.Text));
+        Assert.Equal(["strength"], At(true, 1).Numbers.Select(n => n.Key));
+        Assert.Equal(words.LevelNote, Said(At(true, 1).AreaNote));
+        Assert.Equal(words.AreaNote, Said(At(true, 0).AreaNote));
+        Assert.Equal((words.Height, words.Depth), (Said(At(true, 2).Numbers[0].Label), Said(At(true, 3).Numbers[0].Label)));
+        for (int i = 0; i < 6; i++) Assert.Equal(i == 0, At(false, i).GroundsOwn is not null);
+        Assert.Empty(At(false, 0).MaterialHeading); // the button says it
+        Assert.Equal(words.Material, Said(At(false, 4).MaterialHeading));
+    }
+
+    /// <summary>ux-library: Swap material had no way on the panel to say what changes: the tiles filled "Into" only, and the
+    /// brush did nothing until the card gave it a "Change" material.</summary>
+    [Fact]
+    public void Swap_material_fills_Change_first_then_Into_and_a_lit_slot_takes_the_next_tile()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = Panel(session);
+        panel.SetMaterials([new(9, "Limestone", "Ground", default, default), new(15, "Clay", "Ground", default, default), new(20, "Sand", "Ground", default, default)]);
+        panel.ModeChanged(true);
+        panel.SetMaterial(20);
+        Assert.True(panel.SidePick(false, 5));
+        panel.TickSidePanel();
+        string? From() => ((KilnShaper.Ops.BrushDabTool)panel.ArmedTool!).Settings.GetValueOrDefault(ShaperToolIds.From);
+        string? Into() => ((KilnShaper.Ops.BrushDabTool)panel.ArmedTool!).Settings.GetValueOrDefault(ShaperToolIds.Material);
+        Assert.Equal((true, "Pick one", "Sand"), Shown());
+
+        panel.SidePickMaterial(9); panel.TickSidePanel();
+        Assert.Equal((false, "Limestone", "Sand"), Shown());
+        Assert.Equal(("9", "20"), (From(), Into()));
+        panel.SidePickMaterial(15); panel.TickSidePanel(); // the next tile is "Into"
+        Assert.Equal((true, "Limestone", "Clay"), Shown()); // and it begins with "Change" again, as the middle click does
+        Assert.Equal(("9", "15"), (From(), Into()));
+
+        panel.SideLightSlot(change: false);
+        panel.SideNumber("size", 13); // another setting leaves the slot lit
+        panel.TickSidePanel();
+        Assert.False(Shown().FillsChange);
+        panel.SidePickMaterial(20); panel.TickSidePanel();
+        Assert.Equal((true, "Limestone", "Sand"), Shown());
+
+        // the middle click fills the slot that is lit here, and lights the other one
+        TerrainSampleMatch Sampled(byte id, string name) => new(id, name, "Ground", new(99), default);
+        Assert.True(panel.ApplyTerrainSample(Sampled(15, "Clay")).Applied); panel.TickSidePanel();
+        Assert.Equal((false, "Clay", "Sand"), Shown());
+        panel.SidePickMaterial(9); panel.TickSidePanel();
+        Assert.Equal((true, "Clay", "Limestone"), Shown());
+        panel.SideLightSlot(change: false);
+        Assert.True(panel.ApplyTerrainSample(Sampled(20, "Sand")).Applied); panel.TickSidePanel();
+        Assert.Equal((true, "Clay", "Sand"), Shown());
+
+        panel.SideLightSlot(change: true);
+        panel.SideMoreMaterials(); // the full picker fills the same slot
+        Assert.True(panel.PickerFillsChange);
+        panel.PickMaterial(9, addToMix: false); panel.TickSidePanel(); // and lights the other one, as a tile does
+        Assert.Equal((false, "Limestone", "Sand"), Shown());
+        panel.SideMoreMaterials();
+        Assert.False(panel.PickerFillsChange);
+        panel.PickMaterial(15, addToMix: true); panel.TickSidePanel(); // a mix goes on in "Into"
+        Assert.False(Shown().FillsChange);
+        panel.PickMaterial(15, addToMix: false); panel.TickSidePanel();
+        Assert.Equal((true, "Limestone", "Clay"), Shown());
+        panel.Close();
+        // Paint has no "Change": its tiles are its material
+        Assert.True(panel.SidePick(false, 4));
+        panel.SidePickMaterial(9);
+        Assert.Equal("9", Into());
+        panel.SideMoreMaterials();
+        Assert.False(panel.PickerFillsChange);
+
+        (bool FillsChange, string Change, string Into) Shown() { var s = panel.SideMaterialState; return (s.FillsChange, s.Change, s.Into); }
+    }
+
+    [Fact]
+    public void A_mix_is_shown_by_its_own_materials_and_their_shares_and_a_steady_tick_with_one_allocates_nothing()
+    {
+        using var panel = Panel(new PanelSessionTests.Session(), now: 5_000);
+        panel.SetMaterials([.. Enumerable.Range(1, 12).Select(i => new MaterialChoice((byte)i, "m" + i, "Ground", default, default)), new(200, "Oak", "Blocks", default, default)]);
+        panel.ModeChanged(true);
+        Assert.True(panel.SidePick(false, 5));
+        panel.SetFromMaterial(3);
+        panel.SetMaterial(11);
+        panel.TickSidePanel();
+        Assert.Empty(panel.SideMaterialState.Mix);
+        panel.SideLightSlot(change: false);
+        panel.PickMaterial(200, addToMix: true); panel.PickMaterial(200, addToMix: true);
+        panel.TickSidePanel();
+        Assert.Equal(["m11 ×1", "Oak ×2"], panel.SideMaterialState.Mix); // Oak was not among the panel's tiles
+
+        for (int i = 0; i < 500; i++) panel.TickSidePanel();
+        long[] windows = new long[3];
+        for (int w = 0; w < windows.Length; w++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 500; i++) panel.TickSidePanel();
+            windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Assert.True(windows.Min() == 0, $"a steady tick allocates: {string.Join(", ", windows)} bytes per 500 ticks");
+
+        panel.SidePickMaterial(5); panel.TickSidePanel(); // a plain pick ends it
+        Assert.Empty(panel.SideMaterialState.Mix);
+        Assert.Equal("m5", panel.SideMaterialState.Into);
+    }
+
+    [Fact]
+    public void Swap_material_s_slots_stand_whole_and_need_no_scrolling_that_Paint_does_not()
+    {
+        foreach (string language in new[] { "en", "ko-kr" })
+        {
+            using var scope = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), language));
+            var words = SideWords.Read("F2");
+            var worse = new List<string>();
+            foreach (var (w, h) in Screens)
+                foreach (float ts in TextSizes)
+                {
+                    SidePanelLayout Of(int tool) => SidePanelLayout.Build(new(w, h, Math.Min(w / 1920, h / 1080), ts, SideDock.Right, false, SideTab.Terrain, new(false, tool, false), true, 8, 0, 1), words, [], null, M);
+                    SidePanelLayout paint = Of(4), swap = Of(5);
+                    Assert.Empty(paint.Slots);
+                    Assert.Equal(2, swap.Slots.Count);
+                    Assert.True(swap.Slots[0].Box.Right < swap.Slots[1].Box.X && swap.Slots[1].Box.Right <= swap.Body.Width + .5f && swap.Slots[1].Box.Bottom < swap.MaterialTiles[0].Y);
+                    Assert.Equal(paint.TextScale, swap.TextScale);
+                    worse.Add($"{language} {w}x{h} {ts}: paint {paint.BodyHeight:0}/{paint.Body.Height:0} swap {swap.BodyHeight:0}/{swap.Body.Height:0}");
+                    if (swap.Scrolls && !paint.Scrolls) worse[^1] += " SCROLLS";
+                }
+            Assert.True(worse.All(x => !x.EndsWith("SCROLLS")), string.Join("\n", worse));
+        }
+    }
+
     [Fact]
     public void A_ring_pick_shows_on_the_panel_and_another_tool_shows_the_using_line()
     {
@@ -480,7 +664,7 @@ public sealed class SidePanelTests : IDisposable
         foreach (var t in l.Tabs) Assert.True(t.Box.X >= w.X && t.Box.Right <= w.Right + .5f, $"{where}: a tab outside the panel");
         Assert.True(l.FoldButton.Right <= w.Right + .5f && l.FoldButton.X >= l.Tabs[1].Box.Right, $"{where}: fold button");
         foreach (var b in new[] { l.Undo!, l.Redo! }) Assert.True(b.Box.X >= w.X && b.Box.Right <= w.Right + .5f && b.Box.Bottom <= w.Bottom + .5f, $"{where}: undo/redo outside");
-        foreach (var r in l.Switch.Concat(l.Tools).Concat(l.BlueprintTiles).Select(b => b.Box).Concat(l.MaterialTiles)
+        foreach (var r in l.Switch.Concat(l.Tools).Concat(l.BlueprintTiles).Concat(l.Slots).Select(b => b.Box).Concat(l.MaterialTiles)
                      .Concat(l.Numbers.SelectMany(n => new[] { n.Less, n.Slider, n.More })))
             Assert.True(r.X >= -.5f && r.Right <= l.Body.Width + .5f && r.Width > 0, $"{where}: a body part wider than the body {r} {l.Body.Width}");
     }
@@ -684,7 +868,7 @@ public sealed class SidePanelTests : IDisposable
             "side_panel.size", "side_panel.strength", "side_panel.more_materials", "side_panel.eyedropper", "side_panel.undo",
             "side_panel.redo", "side_panel.brush_hint", "side_panel.area_hint", "side_panel.area_note", "side_panel.use_key", "side_panel.back_key",
             "side_panel.blueprints_empty", "side_panel.open_blueprints", "side_panel.all_blueprints", "side_panel.other_tool",
-            "side_panel.key", "side_panel.settings_heading", "side_panel.on", "side_panel.off", "side_panel.right", "side_panel.left",
+            "side_panel.key", "side_panel.settings_heading", "side_panel.off", "side_panel.right", "side_panel.left",
             "side_panel.settings_note", "side_panel.pick_ground", "side_panel.toggle_key", "side_panel.hidden_toast", "side_panel.shown_toast",
             "side_panel.no_brushes", "side_panel.no_area_tools",
         ];

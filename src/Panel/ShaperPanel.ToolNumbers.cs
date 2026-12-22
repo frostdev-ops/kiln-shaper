@@ -27,6 +27,9 @@ public sealed partial class ShaperPanel
         (radius, strength, height, amount, thickness, Lands) = (n.Radius, n.Strength, n.Height, n.Amount, n.Thickness, n.Lands);
     }
 
+    /// <summary>The current tool's height in cells, as its card's slider sets it (tests).</summary>
+    internal int ToolHeight { set { lock (gate) { height = Math.Clamp(value, 1, 256); OptionsChanged(); } } }
+
     // ---- the material a tool can use ----
 
     /// <summary>Raise uses the ground's own material until the player picks one for it.</summary>

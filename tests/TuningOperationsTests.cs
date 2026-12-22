@@ -55,6 +55,24 @@ public sealed class TuningOperationsTests
         Assert.False(result.Ok); Assert.Single(writes);
     }
 
+    /// <summary>ux-library: a group's own value took two saves, the value and then the group's switch.</summary>
+    [Fact]
+    public async Task One_save_gives_a_group_its_own_value_and_makes_it_use_it()
+    {
+        var writes = new List<(string, object)>();
+        var op = new TuningSetOperation((path, value) => { writes.Add((path, value)); return null; });
+        var args = new ShaperArgs().Set("tier", "trusted").Set("field", "digRadius").Set("part", "value").Set("value", 3).Set("own", "1").Set("confirm", "1");
+        Assert.True((await op.RunAsync(Context("tuning", args))).Ok);
+        Assert.Equal(new (string, object)[] { ("tuning.trusted.digRadius.value", 3d), ("tuning.trusted.digRadius.override", true) }, writes);
+        // the server's own values have no switch
+        writes.Clear();
+        Assert.True((await op.RunAsync(Context("tuning", args.Set("tier", "server")))).Ok);
+        Assert.Equal("tuning.server.digRadius", Assert.Single(writes).Item1);
+        // a switch that doesn't save is said
+        var half = new TuningSetOperation((path, _) => path.EndsWith("override", StringComparison.Ordinal) ? "Disk full" : null);
+        Assert.False((await half.RunAsync(Context("tuning", args.Set("tier", "trusted")))).Ok);
+    }
+
     [Fact]
     public async Task Write_failures_are_not_reported_as_saved_and_read_results_fit_the_wire_budget()
     {

@@ -66,6 +66,8 @@ internal static class PanelChromeLayout
         return new(Math.Clamp(x, 0, Math.Max(0, width - w)), Math.Clamp(card.Y, 0, Math.Max(0, height - h)), w, h);
     }
 
+    /// <summary>The room kept for the world tools beside the ring; <see cref="WorldTools"/> is the box drawn in it.
+    /// <paramref name="scale"/>: the display's or the game look's, whichever is larger (Kiln draws the box's buttons at the second).</summary>
     internal static ShaperRect Navigation(float width, float height, float scale)
     {
         // Reserve the largest possible ring envelope, so a game-scale change cannot put it over these buttons.
@@ -73,6 +75,28 @@ internal static class PanelChromeLayout
         float right = envelope.X - 24, w = Math.Min(Math.Max(190, 220 * Unit(scale)), right - 24);
         float h = Math.Min(360 * Unit(scale), height * .6f);
         return new(right - w, envelope.Y + (envelope.Height - h) / 2, w, h);
+    }
+
+    /// <summary>Between the world tools' box and what is in it, in units.</summary>
+    internal const float WorldToolsPad = 14;
+
+    /// <summary>The world tools' caption, in units at Text size 100 %.</summary>
+    internal const float WorldToolsCaption = 13;
+
+    /// <summary>The box of the world tools: as tall as its caption and its <paramref name="entries"/> buttons, in the middle of
+    /// <see cref="Navigation"/>'s room, so nothing in it scrolls.</summary>
+    /// <param name="scale">The display's scale.</param>
+    /// <param name="unit">Pixels per unit of the buttons: the game look's scale.</param>
+    internal static (ShaperRect Box, ShaperRect Buttons) WorldTools(float width, float height, float scale, float unit, float text, int entries)
+    {
+        unit = Unit(unit);
+        var room = Navigation(width, height, Math.Max(Unit(scale), unit));
+        float pad = WorldToolsPad * unit, top = pad + (WorldToolsCaption * text * BlueprintText.LineEm + CardRowRules.RowGapUnits) * unit;
+        // each button with the space under it: the last one's lies in the box's lower edge
+        float buttons = MathF.Ceiling(entries * (CardRowRules.RowHeight(text) + CardRowRules.RowGapUnits) * unit) + 1;
+        float h = Math.Min(room.Height, top + buttons + pad - CardRowRules.RowGapUnits * unit);
+        ShaperRect box = new(room.X, room.Y + (room.Height - h) / 2, room.Width, h);
+        return (box, new(box.X + pad, box.Y + top, box.Width - 2 * pad, Math.Min(buttons, h - top)));
     }
 
     /// <summary>Too little height for the whole card (a big Kiln size on a small screen): one-line header, menus for rows of

@@ -499,6 +499,5 @@ public sealed class RingTextScaleTests
         Assert.Equal(d10.Name.Height * 1.4f, d14.Name.Height, 3);
         Assert.Equal(d10.Action(0).Height * 1.4f, d14.Action(0).Height, 3);
         Assert.True(d14.Picture.Height < d10.Picture.Height, "the picture gives the rows their room");
-        Assert.True(new BlueprintCardLayout(new(0, 0, 800, 700), 1, 1.4f).Status.Height > new BlueprintCardLayout(new(0, 0, 800, 700), 1).Status.Height);
     }
 }

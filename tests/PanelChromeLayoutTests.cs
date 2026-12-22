@@ -105,4 +105,26 @@ public sealed class PanelChromeLayoutTests
         Assert.True(nav.X >= 0 && nav.Y >= 120 * height / 1080f && nav.Bottom <= height - 160 * height / 1080f);
         Assert.True(nav.Height >= 240 && nav.Width >= 190);
     }
+
+    [Theory, MemberData(nameof(Viewports))]
+    public void The_world_tools_box_is_as_tall_as_its_entries_and_stays_in_the_room_kept_for_it(int width, int height, float scale)
+    {
+        // Kiln draws the buttons at the game look's scale: less than the display's on a small screen, more on a big one
+        foreach (float unit in new[] { height / 1080f, scale, Math.Max(scale, height / 1080f) })
+        foreach (float text in new[] { 1f, 1.4f })
+        {
+            var room = PanelChromeLayout.Navigation(width, height, Math.Max(scale, unit));
+            float row = CardRowRules.RowHeight(text) * unit, gap = CardRowRules.RowGapUnits * unit, last = 0;
+            for (int entries = 1; entries <= ShaperJobs.Pills.Count; entries++)
+            {
+                var (box, buttons) = PanelChromeLayout.WorldTools(width, height, scale, unit, text, entries);
+                Assert.InRange(buttons.Height, entries * (row + gap), entries * (row + gap) + 2.01f); // no scrolling
+                float under = box.Bottom - (buttons.Y + entries * row + (entries - 1) * gap), over = buttons.Y - box.Y;
+                Assert.InRange(under, PanelChromeLayout.WorldToolsPad * unit - .1f, PanelChromeLayout.WorldToolsPad * unit + 2.1f); // no empty space
+                Assert.True(over >= PanelChromeLayout.WorldToolsPad * unit && box.Height > last && box.X == room.X && box.Width == room.Width);
+                Assert.True(box.Y >= room.Y && box.Bottom <= room.Bottom);
+                last = box.Height;
+            }
+        }
+    }
 }

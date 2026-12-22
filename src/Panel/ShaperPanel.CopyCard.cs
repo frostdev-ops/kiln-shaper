@@ -22,7 +22,7 @@ public sealed partial class ShaperPanel
             case "copy":
                 Section(ui, k, ShaperLocale.Get("panel.copy.heading"));
                 DrawCopyHeld(ui, k);
-                DrawSaveBlueprint(ui);
+                DrawCopyActions(ui, k, back: null);
                 return;
             case "stack":
                 CellsOrCount(ui, k, "stack.count", ShaperLocale.Get("panel.copy.copies"), ref repeats, 1, 64, null);
@@ -69,8 +69,7 @@ public sealed partial class ShaperPanel
             bool fit = false;
             if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.copy.fit_ground"), "copy.site"), ref fit)) SetSiteFit(fit);
         }
-        if (CopiedAt is { } from && SmallLine(ui, k, "copy.back", ShaperLocale.Get("panel.copy.where_copied"))) PasteBack(from);
-        DrawSaveBlueprint(ui);
+        DrawCopyActions(ui, k, CopiedAt);
         DrawMoreOptions(ui, k, v);
     }
 

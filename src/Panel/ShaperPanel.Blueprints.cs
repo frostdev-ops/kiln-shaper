@@ -57,13 +57,13 @@ public sealed partial class ShaperPanel
     private BlueprintVersionConflict? blueprintConflict;
     private enum PlaceStep { None, Importing, Loading }
     private PlaceStep placeStep;
-    private string? placeCode, placeName;
+    private string? placeCode, placeName, placeSize, placedName;
     private int placeLoadsBefore, pendingImportGeneration;
     private Task? placeTask, refreshAfter;
     private Task<(BlueprintImportResult Result, Dictionary<string, BlueprintLocalFileInfo?>? Files)>? pendingImportTask;
     private BlueprintCard? pendingImportCard;
     private ShareGalleryEntry? pendingImportRemote;
-    private bool pendingImportForPlace;
+    private bool pendingImportForPlace, pendingImportByCode;
     private long blueprintLoadAt;
     private const long BlueprintLoadWaitMs = 30_000; // as the share bridge waits for its answers
     // this PC's library: read, hashed and unpacked by a worker, never by the tick or a frame
@@ -83,7 +83,7 @@ public sealed partial class ShaperPanel
     public string BlueprintStatus => blueprintStatus;
     public byte[]? GalleryPictureBytes(string code) => galleryPng.TryGetValue(code, out var png) ? png : null;
 
-    private void RefreshBlueprints()
+    internal void RefreshBlueprints()
     {
         if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(RefreshBlueprints); return; }
         RefreshOwnBlueprints();
@@ -139,8 +139,11 @@ public sealed partial class ShaperPanel
         return files;
     }
 
-    private void RefreshLocal() =>
+    private void RefreshLocal()
+    {
         blueprints.SetLocal(library?.Search(maxCells: session.Grant.MaxCells) ?? [], localBlueprintIndex, libraryFiles);
+        blueprintNames++;
+    }
 
     private void RefreshServerBlueprints()
     {
@@ -688,6 +691,7 @@ public sealed partial class ShaperPanel
                         remote is not null ? BlueprintBrowser.SizeText(remote.Size) : ShaperLocale.Get("panel.blueprints.size_unknown"),
                         "", remote?.Tags ?? [], 0) { Code = canonical, CrucibleState = remote?.State, Sha256 = remote?.Sha256 };
                 StartCrucibleImport(share, card, remote, canonical, forPlace: false, conflictMode, prefetchedBytes: null);
+                pendingImportByCode = true;
                 return true;
             }
             actions.ImportCode(canonical);
@@ -737,7 +741,7 @@ public sealed partial class ShaperPanel
                             : ShaperLocale.Get("panel.blueprints.why.not_ready");
                         return false;
                     }
-                    placeName = conflict.Local.Name;
+                    placeName = conflict.Local.Name; placeSize = BlueprintBrowser.SizeText(conflict.Local.Size);
                     placeLoadsBefore = (actions as SharePanelActions)?.LoadsDone ?? 0;
                     actions.Load(conflict.Local);
                     placeTask = (actions as SharePanelActions)?.Completion ?? Task.CompletedTask;
@@ -788,9 +792,9 @@ public sealed partial class ShaperPanel
         pendingImportGeneration = gen;
         pendingImportCard = card;
         pendingImportRemote = remote;
-        pendingImportForPlace = forPlace;
+        pendingImportForPlace = forPlace; pendingImportByCode = false;
         placeCode = canonicalCode;
-        placeName = card.Name;
+        placeName = card.Name; placeSize = card.Size;
         // no earlier Place's finished load may stand in for this one: its old local copy would be placed instead
         if (forPlace) { placeStep = PlaceStep.Importing; placeTask = null; }
         pendingImportTask = Task.Run<(BlueprintImportResult Result, Dictionary<string, BlueprintLocalFileInfo?>? Files)>(async () =>
@@ -873,6 +877,7 @@ public sealed partial class ShaperPanel
                     BlueprintImportOutcomeKind.UpdatedExisting when card is not null => ShaperLocale.Get("panel.blueprints.updated_saved_copy", card.Name),
                     _ => result.Status,
                 };
+                if (pendingImportByCode && result.SavedPath is { } onThisPc) OfferToPlace(onThisPc, card?.Name);
                 return;
             }
 
@@ -920,6 +925,18 @@ public sealed partial class ShaperPanel
         else PlaceFailed(actions?.Status ?? "");
     }
 
+    /// <summary>ux-library: a blueprint fetched by its code is the chosen one, with Place it as its first button, and the line
+    /// says so: it was fetched to be placed.</summary>
+    private void OfferToPlace(string path, string? name)
+    {
+        if (blueprints.Tab is BlueprintTab.ThisServer or BlueprintTab.Gallery) blueprints.Tab = BlueprintTab.Mine;
+        blueprints.SetLookup(null);
+        blueprints.Select("pc:" + (library?.Entries.FirstOrDefault(e => string.Equals(Path.GetFullPath(e.Path), Path.GetFullPath(path), StringComparison.Ordinal))?.Path ?? path));
+        if (blueprintRows == BlueprintRows.Code) blueprintRows = BlueprintRows.None;
+        if (blueprints.Selected is not { } saved || CannotPlaceLocal() is not null) return;
+        blueprintStatus = ShaperLocale.Get("panel.blueprints.fetched", saved.Name.Length > 0 ? saved.Name : name ?? "", BlueprintBrowser.Label(BlueprintAction.Place));
+    }
+
     /// <summary>Why a blueprint of this PC can't be placed now (the player's rights may have changed while it was fetched), or null.</summary>
     private string? CannotPlaceLocal() =>
         !session.Connected ? ShaperLocale.Get("panel.blueprints.why.offline")
@@ -943,7 +960,8 @@ public sealed partial class ShaperPanel
         actions is not SharePanelActions share || share.LoadsDone > loadsBefore;
 
     /// <summary>The blueprint is in your clipboard on the server: arm Paste so it follows the crosshair.</summary>
-    private void ArmPlace(string name)
+    private void ArmPlace(string name) => HoldPlace(name, close: true);
+    private void HoldPlace(string name, bool close)
     {
         var paste = ShaperJobs.ById("copy")!.Variants.First(v => v.Op == "paste");
         // It replaces the tool in hand like a pick does. From the side panel that is often a ground brush: were Ground still
@@ -951,9 +969,12 @@ public sealed partial class ShaperPanel
         session.PutOtherToolsAway();
         debounce.Cancel();
         if (job?.Id != "blueprints") { job = ShaperJobs.ById("blueprints"); FoldMoreOptionsOnSwitch(); }
-        if (!Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close: true)) { PlaceFailed(Message); return; }
+        if (!Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close)) { PlaceFailed(Message); return; }
+        placedName = name;
         armedTab = paste.Tab; // put away if the player's group loses it
-        Message = ShaperLocale.Get("panel.blueprints.place_how", name, ShaperLocale.Key("confirm"));
+        // what is in hand now: its name and how big it is
+        string held = placeSize is { } size && size != ShaperLocale.Get("panel.blueprints.size_unknown") ? ShaperLocale.Get("panel.blueprints.place_named", name, size) : name;
+        Message = ShaperLocale.Get("panel.blueprints.place_how", held, ShaperLocale.Key("confirm"));
     }
 
     private bool ReadBlueprintResult(ShaperResult r)
@@ -980,7 +1001,7 @@ public sealed partial class ShaperPanel
         int next = (fromLibrary ? libraryListOffset : copyListOffset) + count, total = r.Data.GetInt("total");
         bool more = count > 0 && next < total && rows.Count < ServerRowsMax;
         // read again from its start, a long list keeps what it shows until the new one is as long
-        if (!more || !fromLibrary || rows.Count >= blueprints.ServerLibraryCount) blueprints.SetServer(fromLibrary, rows);
+        if (!more || !fromLibrary || rows.Count >= blueprints.ServerLibraryCount) { blueprints.SetServer(fromLibrary, rows); blueprintNames++; }
         if (!more) return true;
         if (fromLibrary) libraryListOffset = next; else copyListOffset = next;
         AskServerList(fromLibrary);
@@ -1017,138 +1038,228 @@ public sealed partial class ShaperPanel
         galleryLoading = lookupLoading = false; gallerySearchAt = -1;
         placeStep = PlaceStep.None; placeTask = refreshAfter = null;
         pendingImportTask = null; pendingImportCard = null; pendingImportRemote = null; pendingImportForPlace = false;
-        blueprintConfirm = null; blueprintConflict = null;
+        blueprintConfirm = null; blueprintConflict = null; blueprintJustSaved = null;
         blueprintStatus = ""; // it was about the world that is gone
     }
 
     // ---- the card ----
 
-    private int compactBlueprintPage;
-    private void DrawCompactBlueprints(UiDraw ui, UiKit k)
+    /// <summary>The rows that stay behind their button: saving a Blueprint, and getting one by its Crucible code.</summary>
+    internal enum BlueprintRows { None, Save, Code }
+
+    private BlueprintRows? blueprintRows;
+
+    /// <summary>Which of them the card shows. A card without any blueprint opens on how to make the first one.</summary>
+    internal BlueprintRows ShownBlueprintRows => blueprintRows
+        ?? (blueprints.Items.Count == 0 && !libraryReading && !galleryLoading && !BlueprintsFiltered && ActiveSchematicActions is { CanSave: true } ? BlueprintRows.Save : BlueprintRows.None);
+
+    /// <summary>Its button: opens the rows and closes the other ones, or closes them again.</summary>
+    internal void ToggleBlueprintRows(BlueprintRows rows) => blueprintRows = ShownBlueprintRows == rows ? BlueprintRows.None : rows;
+
+    private bool BlueprintsFiltered => blueprints.Search.Length > 0 || blueprints.TagFilter is not null || blueprints.BuilderFilter is not null || blueprints.LookupCard is not null;
+
+    /// <summary>The right half always shows a blueprint: the one picked, or the page's first.</summary>
+    internal void ShowABlueprint()
     {
-        TabCardControls.Pages(ui, k, "blueprints.pages", [ShaperLocale.Get("panel.blueprints.pages.browse"), ShaperLocale.Get("panel.blueprints.pages.find"), ShaperLocale.Get("panel.blueprints.pages.save")], ref compactBlueprintPage);
-        if (compactBlueprintPage == 2) { DrawSaveBlueprint(ui); return; }
-        DrawBlueprints(ui, k, compact: true, find: compactBlueprintPage == 1);
+        if (blueprints.Selected is null && blueprints.PageItems is [var first, ..]) blueprints.Select(first.Key);
     }
 
-    private void DrawBlueprints(UiDraw ui, UiKit k, bool compact = false, bool find = false)
+    private static readonly BlueprintTab[] BlueprintTabs = [BlueprintTab.All, BlueprintTab.Mine, BlueprintTab.ThisServer, BlueprintTab.Gallery];
+    private readonly string[] blueprintTabWords = new string[4];
+    private (int Words, int All, int Mine, int Server, int Crucible) blueprintTabsFor = (-1, 0, 0, 0, 0);
+    private (int Words, int Page, int Pages, bool More, string Text) blueprintPageWords = (-1, 0, 0, false, "");
+    private (int Words, string[] Labels, float Width, float Scale, float Text)? blueprintTagWords;
+
+    /// <summary>The tabs with their counts, made again when one changes.</summary>
+    private string[] BlueprintTabWords()
+    {
+        var now = (footerWords, blueprints.Count(BlueprintTab.All), blueprints.Count(BlueprintTab.Mine), blueprints.Count(BlueprintTab.ThisServer), blueprints.Count(BlueprintTab.Gallery));
+        if (now == blueprintTabsFor) return blueprintTabWords;
+        blueprintTabsFor = now;
+        blueprintTabWords[0] = ShaperLocale.Get("panel.blueprints.tab_count", ShaperLocale.Get("panel.blueprints.tabs.all"), now.Item2);
+        blueprintTabWords[1] = ShaperLocale.Get("panel.blueprints.tab_count", ShaperLocale.Get("panel.blueprints.tabs.mine"), now.Item3);
+        blueprintTabWords[2] = ShaperLocale.Get("panel.blueprints.tab_count", ShaperLocale.Get("panel.blueprints.tabs.server"), now.Item4);
+        blueprintTabWords[3] = ShaperLocale.Get("panel.blueprints.tab_count", ShaperLocale.Get("panel.blueprints.tabs.crucible"), now.Item5);
+        return blueprintTabWords;
+    }
+
+    /// <summary>"Page 1 of 2", or nothing where one page holds them all.</summary>
+    private string BlueprintPageWords()
+    {
+        var (page, pages, more) = (blueprints.Page + 1, blueprints.PageCount, CanLoadMoreGallery());
+        if (pages <= 1 && !more) return "";
+        if (blueprintPageWords is var kept && (kept.Words, kept.Page, kept.Pages, kept.More) == (footerWords, page, pages, more)) return kept.Text;
+        string text = more ? ShaperLocale.Get("panel.blueprints.page_more", page, pages) : ShaperLocale.Get("panel.blueprints.page", page, pages);
+        blueprintPageWords = (footerWords, page, pages, more, text);
+        return text;
+    }
+
+    /// <summary>Crucible's tags and how wide their drop-down must be to show each whole.</summary>
+    private (string[] Labels, float Width) BlueprintTagWords(UiKit k)
+    {
+        float text = Client.ShaperTextScale.Of(k);
+        if (blueprintTagWords is not { } kept || (kept.Words, kept.Scale, kept.Text) != (footerWords, k.Scale, text))
+        {
+            string[] labels = [ShaperLocale.Get("panel.blueprints.filter_all_tags"), .. ShareGalleryClient.AllowedTags.Select(BlueprintBrowser.TagText)];
+            float widest = labels.Max(l => k.Measure(l, GameTextStyle.UiControl, CardRowRules.LabelUnits * text).Width) / k.Scale;
+            blueprintTagWords = kept = (footerWords, labels, MathF.Ceiling(widest) + 26 + CardRowRules.FieldHeight(text), k.Scale, text);
+        }
+        return (kept.Labels, kept.Width);
+    }
+
+    private string blueprintSaid = "", blueprintSaidOwn = "", blueprintSaidBridge = "";
+
+    /// <summary>What the card has to say (its own status and the share bridge's) goes to the footer's line, once when it changes;
+    /// when there is nothing more to say, its words leave the line again.</summary>
+    internal void SayBlueprintStatus(ISchematicPanelActions? actions)
+    {
+        string bridge = actions is SharePanelActions { Untouched: true } ? "" : actions?.Status ?? "";
+        if (ReferenceEquals(blueprintSaidOwn, blueprintStatus) && blueprintSaidBridge == bridge) return;
+        (blueprintSaidOwn, blueprintSaidBridge) = (blueprintStatus, bridge);
+        // the bridge's words while it works, then what came of it
+        string say = BridgeBusy(actions) && bridge.Length > 0 ? bridge : blueprintStatus.Length > 0 ? blueprintStatus : bridge;
+        if (say == blueprintSaid) return;
+        if (say.Length > 0 || Message == blueprintSaid) Message = say;
+        blueprintSaid = say;
+    }
+
+    private void DrawBlueprints(UiDraw ui, UiKit k)
     {
         var actions = ActiveSchematicActions;
         blueprintTexts.Begin(k);
-        BlueprintTab[] order = [BlueprintTab.All, BlueprintTab.Mine, BlueprintTab.ThisServer, BlueprintTab.Gallery];
-        string[] names = [ShaperLocale.Get("panel.blueprints.tabs.all"), ShaperLocale.Get("panel.blueprints.tabs.mine"), ShaperLocale.Get("panel.blueprints.tabs.server"), ShaperLocale.Get("panel.blueprints.tabs.crucible")];
-        var labels = order.Select((t, i) => ShaperLocale.Get("panel.blueprints.tab_count", names[i], blueprints.Count(t))).ToArray();
-        int tab = Array.IndexOf(order, blueprints.Tab);
-        bool changedTab;
-        if (compact && !find)
-        {
-            ui.NextItemWidth(blueprintTexts.ChoiceFor(labels, ui.Cursor.AvailWidth));
-            changedTab = ui.Combo("##blueprints.tabs", ref tab, labels);
-        }
-        else changedTab = ui.TabStrip("##blueprints.tabs", labels, ref tab);
-        if (changedTab)
-        { blueprints.Tab = order[Math.Clamp(tab, 0, 3)]; blueprints.Page = 0; blueprintConfirm = null; blueprintConflict = null; }
-        if (!compact || find)
-        {
-            // Kiln's search field has 41 units before its words and 14 after them, a text box 12 on each side
-            var search = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.search"), k.U(56), ui.Cursor.AvailWidth);
-            if (ui.SearchField("##blueprints.search", ref blueprintSearch, search.Text, new() { Width = search.Width / k.Scale })) QueueBlueprintSearch(blueprintSearch);
-
-            // Direct Crucible code lookup and deduplicated import stay distinct actions.
-            var code = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.code_hint"), k.U(26), ui.Cursor.AvailWidth);
-            ui.TextBox("##blueprints.code", ref shareCodeText, code.Text, 32, new() { Width = code.Width / k.Scale });
-            bool valid = ShareGalleryClient.TryCode(shareCodeText, out var canonical);
-            if (valid)
-            {
-                if (Chip(ui, "blueprints.code.lookup", ShaperLocale.Get("panel.blueprints.code_lookup"), beside: true))
-                    LookupBlueprintCode(canonical!);
-                if (actions?.Available == true && Chip(ui, "blueprints.code.add", ShaperLocale.Get("panel.blueprints.code_add"), beside: true))
-                    SaveCodeToPc(canonical!);
-            }
-            else if (shareCodeText.Length > 0)
-                PanelLayout.Note(ui, actions?.Available != true ? ShaperLocale.Get("panel.blueprints.code_not_ready") : ShaperLocale.Get("panel.blueprints.code_bad"));
-
-            // Tag filter and active builder filter / navigation
-            string[] tagLabels = [ShaperLocale.Get("panel.blueprints.filter_all_tags"), .. ShareGalleryClient.AllowedTags.Select(BlueprintBrowser.TagText)];
-            int tagIndex = blueprints.TagFilter is null ? 0 : Array.IndexOf(ShareGalleryClient.AllowedTags, blueprints.TagFilter) + 1;
-            ui.NextItemWidth(blueprintTexts.ChoiceFor(tagLabels, ui.Cursor.AvailWidth));
-            if (ui.Combo("##blueprints.tag", ref tagIndex, tagLabels))
-                FilterBlueprintsByTag(tagIndex <= 0 ? null : ShareGalleryClient.AllowedTags[Math.Clamp(tagIndex - 1, 0, ShareGalleryClient.AllowedTags.Length - 1)]);
-
-            if (blueprints.BuilderFilter is { } activeBuilder)
-            {
-                if (Chip(ui, "blueprints.builder.active", ShaperLocale.Get("panel.blueprints.filter_builder", activeBuilder), selected: true, beside: true))
-                    FilterBlueprintsByBuilder((string?)null);
-            }
-            else if (blueprints.Selected is { HasPublicAttribution: true } selectedForBuilder)
-            {
-                if (Chip(ui, "blueprints.builder.more", ShaperLocale.Get("panel.blueprints.more_by", selectedForBuilder.Author), beside: true))
-                    FilterBlueprintsByBuilder(selectedForBuilder);
-            }
-            if ((blueprints.Search.Length > 0 || blueprints.TagFilter is not null || blueprints.BuilderFilter is not null || blueprints.LookupCard is not null)
-                && Chip(ui, "blueprints.filters.clear", ShaperLocale.Get("panel.blueprints.filter_clear"), beside: true))
-                ClearBlueprintFilters();
-
-            if (compact) { PanelLayout.Note(ui, blueprintStatus); return; }
-        }
-
-        bool previous = blueprints.Page > 0;
-        if (previous && Chip(ui, "blueprints.previous", ShaperLocale.Get("panel.blueprints.previous"), beside: compact)) PreviousBlueprintPage();
-        bool nextLocal = blueprints.Page < blueprints.PageCount - 1;
-        bool loadMore = !nextLocal && CanLoadMoreGallery();
-        if (nextLocal && Chip(ui, "blueprints.next", ShaperLocale.Get("panel.blueprints.next"), beside: compact || previous)) NextBlueprintPage();
-        else if (loadMore && Chip(ui, "blueprints.load_more", ShaperLocale.Get("panel.blueprints.load_more"), disabled: galleryLoading, beside: compact || previous)) NextBlueprintPage();
-        if (Chip(ui, "blueprints.refresh", ShaperLocale.Get("panel.refresh"), beside: compact || previous || nextLocal || loadMore)) RefreshBlueprints();
-        if (blueprints.Tab == BlueprintTab.Gallery && actions?.Available == true && session.Grant.Share &&
-            Chip(ui, "blueprints.uploads", galleryTools ? ShaperLocale.Get("panel.blueprints.back_to_cards") : ShaperLocale.Get("panel.blueprints.shares"), beside: true)) galleryTools = !galleryTools;
-        if (!compact) PanelLayout.Note(ui, CanLoadMoreGallery()
-            ? ShaperLocale.Get("panel.blueprints.page_more", blueprints.Page + 1, blueprints.PageCount)
-            : ShaperLocale.Get("panel.blueprints.page", blueprints.Page + 1, blueprints.PageCount));
+        SayBlueprintStatus(actions);
+        ShowABlueprint();
+        bool sharing = blueprints.Tab == BlueprintTab.Gallery && actions?.Available == true && session.Grant.Share;
+        using (CardRows.Begin(ui, k)) DrawBlueprintRows(ui, k, actions, sharing);
 
         var c = ui.Cursor;
-        // Both operation messages get a bounded, full-width status band of their own, away from the code field and from the
-        // outer card's Message/footer: as high as they need to be read whole.
-        string status = string.Join(" · ", new[] { blueprintStatus, actions?.Status }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
-        float statusSize = Sz(k, 13), statusLine = k.LineHeight(GameTextStyle.UiSecondary, statusSize);
-        var said = status.Length == 0 ? null : blueprintTexts.Fit(status, GameTextStyle.UiSecondary, statusSize, statusSize, c.AvailWidth, float.MaxValue, 12);
-        float saidHeight = said is null ? 0 : said.Lines.Count * statusLine, grow = Client.ShaperTextScale.Grow(k);
-        var layout = new BlueprintCardLayout(new(c.ScreenX, c.ScreenY, c.AvailWidth, BlueprintCardLayout.HeightFor(c.AvailHeight - k.U(BlueprintCardLayout.RegionEnd), c.AvailWidth, k.Scale, grow, saidHeight)),
-            k.Scale, grow, saidHeight);
-        if (blueprints.Tab == BlueprintTab.Gallery && galleryTools && actions?.Available == true && session.Grant.Share)
+        float grow = Client.ShaperTextScale.Grow(k);
+        var area = new ShaperRect(c.ScreenX, c.ScreenY, c.AvailWidth,
+            BlueprintCardLayout.HeightFor(c.AvailHeight - k.U(BlueprintCardLayout.RegionEnd), c.AvailWidth, k.Scale, grow));
+        var layout = new BlueprintCardLayout(area, k.Scale);
+        if (sharing && galleryTools)
         {
             // The legacy sharing view has its own selection and actions. Give it the whole width, not a second browser
             // squeezed beside an unrelated selection in the detail pane.
-            PanelLayout.Region(ui, k, "##blueprints.sharing", c.AvailWidth, layout.Browser.Height,
-                () => actions.DrawGallery(new PanelTabContainer(ui, k, k.ContentArea, Stage, Drop)));
+            PanelLayout.Region(ui, k, "##blueprints.sharing", c.AvailWidth, area.Height,
+                () => actions!.DrawGallery(new PanelTabContainer(ui, k, k.ContentArea, Stage, Drop)));
+            return;
+        }
+        if (blueprints.PageItems.Count == 0)
+        {
+            CardRows.Note(ui, k, NoBlueprints());
+            // none at all: the card is as tall as its words. While a search or a list is on its way it keeps the pictures' room.
+            if (!libraryReading && !galleryLoading && !lookupLoading && !BlueprintsFiltered) return;
         }
         else
         {
-            PanelLayout.Region(ui, k, "##blueprints.grid", layout.Browser.Width, layout.Browser.Height, () => DrawBlueprintGrid(ui, k));
-            ui.SameLine(0, k.U(10));
-            PanelLayout.Region(ui, k, "##blueprints.detail", layout.Detail.Width, layout.Detail.Height, () => DrawBlueprintDetail(ui, k, actions));
+            DrawBlueprintGrid(ui, k, layout.Browser);
+            if (blueprints.Selected is { } card) DrawBlueprintDetail(ui, k, card, layout.Detail, actions);
         }
-        if (said is not null)
-            BlueprintTexts.Draw(k, blueprintTexts.Fit(status, GameTextStyle.UiSecondary, statusSize, Math.Min(statusSize, 13 * BlueprintTileLayout.Smallest),
-                layout.Status.Width, layout.Status.Height, 12), layout.Status.X, layout.Status.Y, GameTextStyle.UiSecondary, UiToken.Sub);
-        // Claim the band with an item even when the text is empty.
-        PanelLayout.Block(ui, k, layout.Status.X, layout.Status.Y, layout.Status.Right, layout.Status.Bottom);
+        PanelLayout.Block(ui, k, area.X, area.Y, area.Right, area.Bottom);
     }
 
-    private void DrawBlueprintGrid(UiDraw ui, UiKit k)
+    /// <summary>The rows above the pictures: the four lists and the two buttons, then search, tags and pages, then what a button
+    /// opened.</summary>
+    private void DrawBlueprintRows(UiDraw ui, UiKit k, ISchematicPanelActions? actions, bool sharing)
+    {
+        int tab = Array.IndexOf(BlueprintTabs, blueprints.Tab);
+        if (CardRows.Pages(ui, k, "blueprints.tabs", BlueprintTabWords(), ref tab))
+        { blueprints.Tab = BlueprintTabs[tab]; blueprints.Page = 0; blueprintConfirm = null; blueprintConflict = null; }
+        var rows = ShownBlueprintRows;
+        if (actions is { CanSave: true } && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.pages.save"), "blueprint.save.open"), selected: rows == BlueprintRows.Save, beside: true))
+            ToggleBlueprintRows(BlueprintRows.Save);
+        if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.code"), "blueprints.code.open"), selected: rows == BlueprintRows.Code, beside: true))
+            ToggleBlueprintRows(BlueprintRows.Code);
+        if (sharing && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get(galleryTools ? "panel.blueprints.back_to_cards" : "panel.blueprints.shares"), "blueprints.uploads"), selected: galleryTools, beside: true)) // text-keys: panel.blueprints.back_to_cards, panel.blueprints.shares
+            galleryTools = !galleryTools;
+
+        DrawBlueprintSearch(ui, k);
+        if (rows == BlueprintRows.Save && actions is { CanSave: true }) DrawSaveRows(ui, k, actions);
+        if (rows == BlueprintRows.Code) DrawBlueprintCode(ui, k, actions);
+    }
+
+    /// <summary>The widest the search box gets, in units, unless its hint needs more: "More by …" of the chosen blueprint then has
+    /// room in the same row.</summary>
+    private const float SearchMost = 320;
+
+    /// <summary>Search, tags, the builder and the pages in one row: the search box takes what the others leave.</summary>
+    private void DrawBlueprintSearch(UiDraw ui, UiKit k)
+    {
+        var (tags, tagWidth) = BlueprintTagWords(k);
+        bool previous = blueprints.Page > 0, nextLocal = blueprints.Page < blueprints.PageCount - 1, more = !nextLocal && CanLoadMoreGallery();
+        string page = BlueprintPageWords(), refresh = ChipLabel(ShaperLocale.Get("panel.refresh"), "blueprints.refresh"),
+            back = ChipLabel(ShaperLocale.Get("panel.blueprints.previous"), "blueprints.previous"),
+            on = more ? ChipLabel(ShaperLocale.Get("panel.blueprints.load_more"), "blueprints.load_more") : ChipLabel(ShaperLocale.Get("panel.blueprints.next"), "blueprints.next");
+        const float gap = CardRowRules.GapUnits;
+        float others = tagWidth + gap + CardRows.ButtonUnits(k, refresh) + gap;
+        if (page.Length > 0) others += CardRows.WordUnits(k, page) + gap;
+        if (previous) others += CardRows.ButtonUnits(k, back) + gap;
+        if (nextLocal || more) others += CardRows.ButtonUnits(k, on) + gap;
+        float room = CardRows.Room(ui, k), least = 200 * Client.ShaperTextScale.Grow(k), left = room - others - 2 >= least ? room - others - 2 : room;
+        // Kiln's search field has 41 units before its words and 14 after them; its hint is in larger letters than the text
+        var hint = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.search"), k.U(56), k.U(left));
+        float search = Math.Min(left, Math.Max(SearchMost, MathF.Ceiling(hint.Width / k.Scale)));
+        if (ui.SearchField("##blueprints.search", ref blueprintSearch, hint.Text, new() { Width = search })) QueueBlueprintSearch(blueprintSearch);
+        int tag = blueprints.TagFilter is null ? 0 : Array.IndexOf(ShareGalleryClient.AllowedTags, blueprints.TagFilter) + 1;
+        PanelLayout.Beside(ui, k, tagWidth);
+        if (ui.Dropdown("##blueprints.tag", ref tag, tags, new() { Width = tagWidth }))
+            FilterBlueprintsByTag(tag <= 0 ? null : ShareGalleryClient.AllowedTags[Math.Clamp(tag - 1, 0, ShareGalleryClient.AllowedTags.Length - 1)]);
+        if (previous && CardRows.Button(ui, k, back, beside: true)) PreviousBlueprintPage();
+        if (page.Length > 0) CardRows.Words(ui, k, page);
+        if ((nextLocal || more) && CardRows.Button(ui, k, on, disabled: more && galleryLoading, beside: true)) NextBlueprintPage();
+        if (CardRows.Button(ui, k, refresh, beside: true)) RefreshBlueprints();
+
+        if (blueprints.BuilderFilter is { } builder)
+        {
+            if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.filter_builder", builder), "blueprints.builder.active"), selected: true))
+                FilterBlueprintsByBuilder((string?)null);
+            if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.filter_clear"), "blueprints.filters.clear"), beside: true)) ClearBlueprintFilters();
+        }
+        else if (BlueprintsFiltered && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.filter_clear"), "blueprints.filters.clear"), beside: true))
+            ClearBlueprintFilters();
+        if (blueprints.BuilderFilter is null && blueprints.Selected is { HasPublicAttribution: true, Source: BlueprintSource.Gallery or BlueprintSource.ServerLibrary } of
+            && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.more_by", of.Author.Trim()), "blueprints.more_by"), beside: true))
+            FilterBlueprintsByBuilder(of);
+    }
+
+    /// <summary>A Crucible code: look at its blueprint, or get it right away.</summary>
+    private void DrawBlueprintCode(UiDraw ui, UiKit k, ISchematicPanelActions? actions)
+    {
+        // no label: its lit button and its hint say what goes in
+        var code = blueprintTexts.FieldFor(ShaperLocale.Get("panel.blueprints.code_hint"), k.U(26), ui.Cursor.AvailWidth);
+        ui.TextBox("##blueprints.code", ref shareCodeText, code.Text, 32, new() { Width = code.Width / k.Scale });
+        bool valid = ShareGalleryClient.TryCode(shareCodeText, out var canonical), ready = actions?.Available == true;
+        if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.code_lookup"), "blueprints.code.lookup"), disabled: !valid, beside: true))
+            LookupBlueprintCode(canonical!);
+        if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.code_add"), "blueprints.code.add"), disabled: !valid || !ready, beside: true))
+            SaveCodeToPc(canonical!);
+        if (!valid && shareCodeText.Length > 0)
+            CardRows.Note(ui, k, ready ? ShaperLocale.Get("panel.blueprints.code_bad") : ShaperLocale.Get("panel.blueprints.code_not_ready"));
+    }
+
+    private string NoBlueprints() => blueprints.Tab is BlueprintTab.All or BlueprintTab.Mine && libraryReading ? ShaperLocale.Get("panel.blueprints.reading")
+        : blueprints.Tab is BlueprintTab.All or BlueprintTab.Gallery && (galleryLoading || lookupLoading) ? ShaperLocale.Get("panel.blueprints.looking")
+        : BlueprintsFiltered ? ShaperLocale.Get("panel.blueprints.no_match")
+        : blueprints.Tab == BlueprintTab.ThisServer ? ShaperLocale.Get("panel.blueprints.server_empty")
+        : blueprints.Tab == BlueprintTab.Gallery ? ShaperLocale.Get("panel.blueprints.crucible_empty")
+        : ShaperLocale.Get("panel.blueprints.empty");
+
+    /// <summary>"Fit it to the ground" beside Place it: for the next blueprint placed, and for the one already in hand.</summary>
+    internal void SetBlueprintFit(bool fit)
+    {
+        lock (gate)
+        {
+            if (siteFit == fit) return;
+            SetSiteFit(fit);
+            // the blueprint in hand was armed with the other choice
+            if (job?.Id == "blueprints" && armedTool is PanelTool && placedName is { } name) HoldPlace(name, close: false);
+        }
+    }
+
+    private void DrawBlueprintGrid(UiDraw ui, UiKit k, ShaperRect area)
     {
         var items = blueprints.PageItems;
-        var c = ui.Cursor;
-        var area = new ShaperRect(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight - k.U(BlueprintCardLayout.RegionEnd)));
-        if (items.Count == 0)
-        {
-            PanelLayout.Note(ui, blueprints.Tab is BlueprintTab.All or BlueprintTab.Mine && libraryReading ? ShaperLocale.Get("panel.blueprints.reading")
-                : blueprints.Tab is BlueprintTab.All or BlueprintTab.Gallery && (galleryLoading || lookupLoading) ? ShaperLocale.Get("panel.blueprints.looking")
-                : blueprints.Search.Length > 0 || blueprints.TagFilter is not null || blueprints.BuilderFilter is not null ? ShaperLocale.Get("panel.blueprints.no_match")
-                : blueprints.Tab == BlueprintTab.ThisServer ? ShaperLocale.Get("panel.blueprints.server_empty")
-                : blueprints.Tab == BlueprintTab.Gallery ? ShaperLocale.Get("panel.blueprints.crucible_empty")
-                : ShaperLocale.Get("panel.blueprints.empty"));
-            return;
-        }
         var grid = new BlueprintGridLayout(area, k.Scale, items.Count);
         string? selected = blueprints.Selected?.Key;
         long now = Clock();
@@ -1169,17 +1280,10 @@ public sealed partial class ShaperPanel
             if (words.Name.Cut && (tile.Item.Hovered || tile.Item.Focused)) k.Tip(b.X, b.Bottom + k.U(2), card.Name, ui.Width);
             if (clicked) { blueprints.Select(card.Key); blueprintConfirm = null; blueprintConflict = null; }
         }
-        PanelLayout.Block(ui, k, area.X, area.Y, area.Right, area.Bottom);
     }
 
-    private void DrawBlueprintDetail(UiDraw ui, UiKit k, ISchematicPanelActions? actions)
+    private void DrawBlueprintDetail(UiDraw ui, UiKit k, BlueprintCard card, ShaperRect area, ISchematicPanelActions? actions)
     {
-        if (blueprints.Selected is not { } card)
-        {
-            ui.TextWrapped(ShaperLocale.Get("panel.blueprints.pick"));
-            return;
-        }
-        var c = ui.Cursor;
         var list = BlueprintBrowser.Actions(card, session.Grant);
         string line1 = string.Join(" · ", new[]
         {
@@ -1188,8 +1292,9 @@ public sealed partial class ShaperPanel
             BlueprintBrowser.LocalStatusText(card),
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
         string line2 = string.Join(" · ", new[] { card.Size, card.TerrainText, BlueprintBrowser.PropsDisplay(card) }.Concat(card.Tags.Take(ShareGalleryClient.AllowedTags.Length).Select(BlueprintBrowser.TagText)).Where(x => x.Length > 0));
-        var words = new BlueprintDetailText(new(c.ScreenX, c.ScreenY, c.AvailWidth, Math.Max(1, c.AvailHeight - k.U(BlueprintCardLayout.RegionEnd))), k.Scale, Client.ShaperTextScale.Of(k), list.Count,
-            card.Name, line1, line2, blueprintTexts.Fit);
+        bool ground = BlueprintActionUnavailable(BlueprintAction.Place, card, actions) is null || placeStep != PlaceStep.None;
+        var words = new BlueprintDetailText(area, k.Scale, Client.ShaperTextScale.Of(k), list.Count,
+            card.Name, line1, line2, blueprintTexts.Fit, ground);
         var layout = words.Layout;
         BlueprintTexts.Draw(k, words.Name, layout.Name.X, layout.Name.Y, GameTextStyle.UiSubsection, step: layout.NameStep);
         for (int i = 0; i < list.Count; i++)
@@ -1211,26 +1316,35 @@ public sealed partial class ShaperPanel
             if (item.Hovered) Hint(why ?? plain);
             if (clicked && why is null) RunBlueprintAction(action, card, actions);
         }
+        if (ground)
+        {
+            using var look = CardRows.Begin(ui, k);
+            PanelLayout.MoveTo(k, layout.Fit.X, layout.Fit.Y);
+            bool fit = siteFit;
+            if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.fit_ground"), "blueprint.fit"), ref fit)) SetBlueprintFit(fit);
+            if (ui.LastItem.Hovered) Hint(ShaperLocale.Get("panel.blueprints.fit_ground_hint"));
+        }
         if (words.From is { } from) BlueprintTexts.Draw(k, from, layout.Metadata.X, layout.Metadata.Y, GameTextStyle.UiSecondary, UiToken.Sub, layout.MetadataStep);
         if (words.Holds is { } holds) BlueprintTexts.Draw(k, holds, layout.Metadata.X, words.HoldsTop, GameTextStyle.UiSecondary, step: layout.MetadataStep);
         if (blueprintConflict is { } conflict && conflict.Card.Key == card.Key)
         {
             PanelLayout.For(ui, k).MoveTo(layout.Picture.X, layout.Picture.Y);
-            PanelLayout.Region(ui, k, "##blueprint.conflict", layout.Picture.Width, Math.Max(1, layout.Picture.Height), () =>
+            PanelLayout.PlainRegion(ui, "##blueprint.conflict", layout.Picture.Width, Math.Max(1, layout.Picture.Height), () =>
             {
-                PanelLayout.Note(ui, conflict.Kind == BlueprintLocalMatchKind.LocallyEdited
+                using var look = CardRows.Begin(ui, k);
+                CardRows.Note(ui, k, conflict.Kind == BlueprintLocalMatchKind.LocallyEdited
                     ? ShaperLocale.Get("panel.blueprints.conflict_local_edited", card.Name)
                     : ShaperLocale.Get("panel.blueprints.conflict_remote_changed", card.Name));
-                if (Chip(ui, "blueprint.conflict.local", ShaperLocale.Get("panel.blueprints.conflict_use_local")))
+                if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.conflict_use_local"), "blueprint.conflict.local")))
                     ResolveBlueprintConflict(BlueprintImportConflictMode.KeepLocal);
-                if (Chip(ui, "blueprint.conflict.new", ShaperLocale.Get("panel.blueprints.conflict_save_new"), beside: true))
+                if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.conflict_save_new"), "blueprint.conflict.new"), beside: true))
                     ResolveBlueprintConflict(BlueprintImportConflictMode.SaveAsNewCopy);
                 string replaceLabel = conflict.Kind == BlueprintLocalMatchKind.LocallyEdited
                     ? ShaperLocale.Get("panel.blueprints.conflict_replace")
                     : ShaperLocale.Get("panel.blueprints.conflict_update");
-                if (Chip(ui, "blueprint.conflict.replace", replaceLabel, beside: true))
+                if (CardRows.Button(ui, k, ChipLabel(replaceLabel, "blueprint.conflict.replace"), beside: true))
                     ResolveBlueprintConflict(BlueprintImportConflictMode.ReplaceExisting);
-                if (Chip(ui, "blueprint.conflict.cancel", ShaperLocale.Get("panel.blueprints.conflict_cancel"), beside: true))
+                if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.conflict_cancel"), "blueprint.conflict.cancel"), beside: true))
                     CancelBlueprintConflict();
             });
         }
@@ -1238,22 +1352,22 @@ public sealed partial class ShaperPanel
         {
             // Confirmation can scroll in the picture's slot; it never moves or covers the action toolbar.
             PanelLayout.For(ui, k).MoveTo(layout.Picture.X, layout.Picture.Y);
-            PanelLayout.Region(ui, k, "##blueprint.confirmation", layout.Picture.Width, Math.Max(1, layout.Picture.Height), () =>
+            PanelLayout.PlainRegion(ui, "##blueprint.confirmation", layout.Picture.Width, Math.Max(1, layout.Picture.Height), () =>
             {
-                PanelLayout.Note(ui, ask.Action == BlueprintAction.Remove
+                using var look = CardRows.Begin(ui, k);
+                CardRows.Note(ui, k, ask.Action == BlueprintAction.Remove
                     ? ShaperLocale.Get("panel.blueprints.confirm_remove", card.Name)
                     : ShaperLocale.Get("panel.blueprints.confirm_add", card.Name));
-                if (Chip(ui, "blueprint.confirm", ShaperLocale.Get("panel.blueprints.yes")))
+                if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.yes"), "blueprint.confirm")))
                 {
                     if (BridgeBusy(actions)) { blueprintStatus = ShaperLocale.Get("share.panel.wait"); return; } // it would be dropped: ask again
                     (actions as SharePanelActions)?.ChangeServerLibrary(ask.Action == BlueprintAction.Remove ? "delete" : "save", card.ServerName!, confirm: true);
                     refreshAfter = (actions as SharePanelActions)?.Completion; blueprintConfirm = null;
                 }
-                if (Chip(ui, "blueprint.keep", ShaperLocale.Get("panel.blueprints.no"), beside: true)) blueprintConfirm = null;
+                if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.blueprints.no"), "blueprint.keep"), beside: true)) blueprintConfirm = null;
             });
         }
         else DrawBlueprintPicture(ui, k, card, layout.Picture, placeholderNote: true);
-        PanelLayout.Block(ui, k, layout.Area.X, layout.Area.Y, layout.Area.Right, layout.Area.Bottom);
     }
 
     private string? BlueprintActionUnavailable(BlueprintAction action, BlueprintCard card, ISchematicPanelActions? actions) => action switch
@@ -1315,7 +1429,7 @@ public sealed partial class ShaperPanel
         switch (action)
         {
             case BlueprintAction.Place:
-                placeName = card.Name;
+                placeName = card.Name; placeSize = card.Size;
                 placeLoadsBefore = share?.LoadsDone ?? 0;
                 if (card.Source == BlueprintSource.ThisPc && card.Local is { } local && actions is not null)
                 { actions.Load(local); placeTask = share?.Completion ?? Task.CompletedTask; placeStep = PlaceStep.Loading; }

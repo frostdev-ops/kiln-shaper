@@ -8,7 +8,7 @@ using KilnShaper.Protocol;
 namespace KilnShaper.Props;
 
 public sealed record PropsToolSettings(PropTemplate? Template = null, double Distance = 6, double Height = 0,
-    double Yaw = 0, double Pitch = 0, double Roll = 0, bool FreeRotation = false, PropSnap Snap = PropSnap.Free,
+    double Yaw = 0, double Pitch = 0, double Roll = 0, bool FreeRotation = false, PropSnap Snap = PropSnap.Surface,
     bool FreeHammer = false, bool AlwaysShowWalls = false, bool Refund = false, int Material = 0, float Scale = 1, bool KeepCopying = false)
 {
     // prop-hands: Scale is the size the next placement asks for (Place more's eyedropper: the aimed object's own; 1: the usual

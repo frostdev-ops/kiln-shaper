@@ -23,7 +23,7 @@ public sealed class ChestPanelModel : IDisposable
     private ChestDraft draft = new();
     private IReadOnlyList<ChestListRow> chests = [];
     private uint selected;
-    private string selectedName = "", message = ShaperLocale.Get("chests.panel.start");
+    private string selectedName = "", said = "", message = ShaperLocale.Get("chests.panel.start");
     private int listPage, listTotal;
     private bool disposed, started;
     private static long nextSeed;
@@ -39,8 +39,12 @@ public sealed class ChestPanelModel : IDisposable
     }
 
     public bool Allowed => session.Connected && session.Grant.CanUse && (session.Grant.Tabs & ShaperTabs.Chests) != 0;
+    /// <summary>What Undo takes back, or that it is off here.</summary>
+    public string UndoNote => ShaperPanel.UndoWorks(session.Grant) ? ShaperLocale.Get("chests.panel.undo_note") : ShaperLocale.Get("chests.undo_off");
     public ChestDraft Draft { get { lock (gate) return draft; } }
     public string Message { get { lock (gate) return message; } }
+    /// <summary>What the last jump or edit came to; the lists say theirs with <see cref="LoadNote"/>.</summary>
+    public string Said { get { lock (gate) return said; } }
     public uint Selected { get { lock (gate) return selected; } }
     public string SelectedName { get { lock (gate) return selectedName; } }
     public IReadOnlyList<ChestListRow> Chests { get { lock (gate) return chests; } }
@@ -138,6 +142,7 @@ public sealed class ChestPanelModel : IDisposable
         {
             if (disposed || !pending.Remove(result.Id, out var request) || generations.GetValueOrDefault(request.Kind) != request.Generation) return;
             message = result.Text;
+            if (request.Kind is "jump" or "edit") said = result.Text;
             feedback[request.Kind] = result.Ok ? "" : result.Text;
             if (!result.Ok || !Allowed) return;
             try
@@ -164,7 +169,10 @@ public sealed class ChestPanelModel : IDisposable
     {
         lock (gate)
             if (!disposed && pending.Remove(refusal.Id, out var request) && generations.GetValueOrDefault(request.Kind) == request.Generation)
+            {
                 feedback[request.Kind] = message = refusal.Text;
+                if (request.Kind is "jump" or "edit") said = refusal.Text;
+            }
     }
     private void GrantChanged(ShaperGrant grant)
     {
@@ -249,10 +257,14 @@ public sealed class ChestPanelTab : IShaperPanelTab
     private IShaperSession? session;
     private ChestPanelModel? model;
     private string looksSearch = "", lootSearch = "", itemsSearch = "";
-    private bool showItems;
+    private bool asksItem, choosesItem;
     private int page;
     private ChestRefillUnit refillUnit = ChestRefillUnit.Minutes;
     private readonly Props.SearchPause looksTyping = new(), lootTyping = new(), itemsTyping = new();
+    private readonly CardTiles tiles = new();
+    private readonly BlueprintTexts entries = new();
+    private readonly UiItem[] rarityButtons = new UiItem[Rarities.Length + 1];
+    private static readonly ItemRarity[] Rarities = Enum.GetValues<ItemRarity>();
 
     public void Build(ShaperPanelContext context)
     {
@@ -270,112 +282,136 @@ public sealed class ChestPanelTab : IShaperPanelTab
         if (lootTyping.Take(now)) m.LoadPicker("loot", 0, lootSearch);
         if (itemsTyping.Take(now)) m.LoadPicker("items", 0, itemsSearch);
         var kit = frame.Kit;
-        TabCardControls.Pages(ui, kit, "chests.pages", TabCardControls.ChestPages, ref page);
+        using var look = CardRows.Begin(ui, kit);
+        entries.Begin(kit);
+        CardRows.Pages(ui, kit, "chests.pages", TabCardControls.ChestPages, ref page);
+        if (page == 3) { Saved(frame, m); return; }
+        var before = m.Draft;
+        var draft = page switch
+        {
+            0 => Look(ui, kit, m, before),
+            1 => Loot(ui, kit, m, before),
+            _ => LockAndRefill(ui, kit, m, before),
+        };
+        if (draft != before) m.UpdateDraft(before, draft);
+        Actions(frame, m);
+    }
+
+    private ChestDraft Look(UiDraw ui, UiKit kit, ChestPanelModel m, ChestDraft draft) =>
+        Picker(ui, kit, m, "looks", ShaperLocale.Get("chests.panel.search_looks"), ref looksSearch, looksTyping, draft.Look) is { } picked ? draft with { Look = picked } : draft;
+
+    private ChestDraft Loot(UiDraw ui, UiKit kit, ChestPanelModel m, ChestDraft draft)
+    {
+        // instead of a loot table: what the chest has now, or none. A new chest has only the second, beside the search.
+        string none = ShaperLocale.Get("chests.panel.lock_only");
+        if (m.Selected != 0)
+        {
+            int instead = CardRows.Choice(ui, kit, "chests.loot.instead", "", [ShaperLocale.Get("chests.panel.keep_loot"), none], draft.Loot == "existing" ? 0 : draft.Loot == "none" ? 1 : -1);
+            if (instead >= 0) draft = draft with { Loot = instead == 0 ? "existing" : "none" };
+        }
+        if (Picker(ui, kit, m, "loot", ShaperLocale.Get("chests.panel.search_loot"), ref lootSearch, lootTyping, draft.Loot, m.Selected == 0 ? none : null) is { } picked) draft = draft with { Loot = picked };
+        string gear = ShaperLocale.Get("chests.panel.gear_level"), stacks = ShaperLocale.Get("chests.panel.stacks"), rarest = ShaperLocale.Get("chests.panel.rarest");
+        float column = CardRows.Column(kit, "chests.loot.column", [gear, stacks]);
+        draft = draft with
+        {
+            Tier = Number(ui, kit, "tier", gear, draft.Tier, 0, 255, column),
+            Slots = Number(ui, kit, "slots", stacks, draft.Slots, 0, 120, column),
+        };
+        int clicked = CardRows.Choice(ui, kit, "chests.rarity", rarest, [ShaperLocale.Get("chests.panel.own_rarity"), .. Rarities.Select(RarityWord)],
+            draft.MaxRarity is { } most ? Array.IndexOf(Rarities, most) + 1 : 0, drawn: rarityButtons, labelBeside: true);
+        for (int i = 0; i < Rarities.Length; i++)
+        {
+            var at = rarityButtons[i + 1];
+            kit.Rect(at.MinX + kit.U(12), at.MaxY - kit.U(5), at.MaxX - kit.U(12), at.MaxY - kit.U(3), RarityColor(Rarities[i]));
+        }
+        return clicked < 0 ? draft : draft with { MaxRarity = clicked == 0 ? null : Rarities[clicked - 1] };
+    }
+
+    private ChestDraft LockAndRefill(UiDraw ui, UiKit kit, ChestPanelModel m, ChestDraft draft)
+    {
+        draft = draft with { RefillSeconds = RefillPicker(ui, kit, draft.RefillSeconds) };
+        CardRows.Heading(ui, kit, ShaperLocale.Get("chests.panel.lock"));
+        bool locked = draft.LockItem != 0 || asksItem;
+        if (CardRows.Switch(ui, kit, ShaperLocale.Get("chests.panel.ask_item"), ref locked))
+        {
+            asksItem = choosesItem = locked;
+            if (!locked) draft = draft with { LockItem = 0 };
+        }
+        if (!locked) return draft;
+        // The pictures until an item is chosen; then what it asks for, with the pictures behind a button.
+        if (draft.LockItem == 0 || choosesItem)
+        {
+            if (Picker(ui, kit, m, "items", ShaperLocale.Get("chests.panel.search_items"), ref itemsSearch, itemsTyping, draft.LockItem.ToString(CultureInfo.InvariantCulture)) is { } picked
+                && uint.TryParse(picked, NumberStyles.None, CultureInfo.InvariantCulture, out var item))
+            { draft = draft with { LockItem = item }; choosesItem = false; }
+            if (draft.LockItem == 0) CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.no_lock_yet"));
+            return draft;
+        }
+        var c = ui.Cursor;
+        float side = kit.U(CardRowRules.RowHeight(ShaperTextScale.Of(kit)));
+        kit.ItemSlot(c.ScreenX, c.ScreenY, c.ScreenX + side, c.ScreenY + side, Ui.ItemImage(new(draft.LockItem)), false, default);
+        PanelLayout.ClaimAt(ui, kit, c.ScreenX, c.ScreenY, side, side);
+        CardRows.Words(ui, kit, ShaperLocale.Get("chests.panel.lock_item"), ink: UiToken.Ink);
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.other_item") + "##chests.lock.other", beside: true)) choosesItem = true;
+        draft = draft with { LockAmount = Number(ui, kit, "amount", ShaperLocale.Get("chests.panel.items_needed"), draft.LockAmount, 1, 65535) };
+        int pay = CardRows.Choice(ui, kit, "chests.lock.pay", "", [ShaperLocale.Get("chests.panel.pay_once"), ShaperLocale.Get("chests.panel.pay_each")],
+            draft.LockMode == LootChestLockMode.OneShot ? 0 : draft.LockMode == LootChestLockMode.Repeating ? 1 : -1);
+        if (pay >= 0) draft = draft with { LockMode = pay == 0 ? LootChestLockMode.OneShot : LootChestLockMode.Repeating };
+        bool customHint = draft.Hint is not null;
+        if (CardRows.Switch(ui, kit, ShaperLocale.Get("chests.panel.write_hint"), ref customHint)) draft = draft with { Hint = customHint ? "" : null };
+        if (!customHint) return draft;
+        string hint = draft.Hint ?? "", label = ShaperLocale.Get("chests.panel.hint");
+        CardRows.Label(ui, kit, label, over: false, CardRows.Column(kit, "chests.hint.column", [label]), field: true);
+        if (ui.TextBox("##chests.hint", ref hint, "", 800, new() { Width = CardRows.Room(ui, kit) })) draft = draft with { Hint = hint };
+        CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.hint_note"));
+        return draft;
+    }
+
+    /// <summary>What can be done with the choices, under them on each of their pages: a new chest, the aimed one or the one
+    /// picked from the saved ones; what is still missing, or how the preview goes on and that Undo takes it back.</summary>
+    private static void Actions(PanelTabContainer frame, ChestPanelModel m)
+    {
+        var ui = frame.Draw; var kit = frame.Kit;
         var aim = Aim();
         string? placeWhy = m.StageReason("place", aim), applyWhy = m.StageReason("apply", aim);
-        switch (PanelButtonRow.Draw(ui, kit,
-        [
-            new(ShaperLocale.Get("chests.panel.preview_new") + "##chests.place", UiButtonKind.Primary, Disabled: placeWhy is not null),
-            new(ShaperLocale.Get("chests.panel.use_aimed") + "##chests.apply", Disabled: applyWhy is not null),
-        ]))
+        CardRows.Heading(ui, kit, "", above: 2);
+        CardRows.Note(ui, kit, m.LoadNote("edit")); // a saved chest on its way, or why it can't be changed
+        if (m.Selected != 0)
         {
-            case 0: Stage(frame, m, "place", aim); break;
-            case 1: Stage(frame, m, "apply", aim); break;
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.preview_selected") + "##chests.edit", UiButtonKind.Primary, disabled: m.StageReason("edit", null) is not null)) Stage(frame, m, "edit", null);
+            CardRows.Words(ui, kit, m.SelectedName, ink: UiToken.Ink);
         }
-        if (m.Selected != 0 && PanelLayout.Button(ui, kit, ShaperLocale.Get("chests.panel.preview_selected") + "##chests.edit",
-            disabled: m.StageReason("edit", null) is not null)) Stage(frame, m, "edit", null);
-        PanelLayout.Note(ui, placeWhy ?? applyWhy ?? ShaperLocale.Get("chests.panel.enter_applies", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
-        PanelLayout.Note(ui, m.Message);
-        var before = m.Draft;
-        var draft = before;
-        if (page == 0)
-            Picker(ui, kit, m, "looks", ShaperLocale.Get("chests.panel.look"), ShaperLocale.Get("chests.panel.search_looks"), ref looksSearch, looksTyping, draft.Look, row => draft = draft with { Look = row.Id });
-        if (page == 1)
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.preview_new") + "##chests.place", m.Selected == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary, disabled: placeWhy is not null)) Stage(frame, m, "place", aim);
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.use_aimed") + "##chests.apply", disabled: applyWhy is not null, beside: true)) Stage(frame, m, "apply", aim);
+        CardRows.Note(ui, kit, placeWhy ?? applyWhy ?? ShaperLocale.Get("chests.panel.enter_applies", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
+        CardRows.Note(ui, kit, m.UndoNote);
+    }
+
+    private void Saved(PanelTabContainer frame, ChestPanelModel m)
+    {
+        var ui = frame.Draw; var kit = frame.Kit;
+        string note = m.LoadNote("list");
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.refresh") + "##chests.refresh")) m.Refresh(m.ListPage);
+        // before the first try: what Clear leaves, and that Undo takes it back
+        CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.clear_note"));
+        CardRows.Note(ui, kit, m.UndoNote);
+        // where a jump went, or why it or an edit didn't
+        CardRows.Note(ui, kit, note.Length > 0 ? note : m.Said);
+        if (m.Chests.Count == 0 && note.Length == 0) CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.none_saved"));
+        string edit = ShaperLocale.Get("chests.panel.edit") + "##chests.edit", jump = ShaperLocale.Get("chests.panel.jump") + "##chests.jump", clear = ShaperLocale.Get("chests.panel.clear") + "##chests.clear";
+        float buttons = CardRows.ButtonUnits(kit, edit) + CardRows.ButtonUnits(kit, jump) + CardRows.ButtonUnits(kit, clear) + 3 * CardRowRules.GapUnits;
+        foreach (var chest in m.Chests)
         {
-            if (m.Selected != 0 && ui.Selectable(ShaperLocale.Get("chests.panel.keep_loot"), draft.Loot == "existing")) draft = draft with { Loot = "existing" };
-            if (ui.Selectable(ShaperLocale.Get("chests.panel.lock_only"), draft.Loot == "none")) draft = draft with { Loot = "none" };
-            Picker(ui, kit, m, "loot", ShaperLocale.Get("chests.panel.loot"), ShaperLocale.Get("chests.panel.search_loot"), ref lootSearch, lootTyping, draft.Loot, row => draft = draft with { Loot = row.Id });
-            draft = draft with
-            {
-                Tier = Number(ui, kit, "tier", ShaperLocale.Get("chests.panel.gear_level"), draft.Tier, 0, 255),
-                Slots = Number(ui, kit, "slots", ShaperLocale.Get("chests.panel.stacks"), draft.Slots, 0, 120),
-            };
-            ui.Separator(ShaperLocale.Get("chests.panel.rarest"));
-            if (ui.Selectable(ShaperLocale.Get("chests.panel.own_rarity"), draft.MaxRarity is null)) draft = draft with { MaxRarity = null };
-            foreach (var rarity in Enum.GetValues<ItemRarity>())
-            {
-                string chip = draft.MaxRarity == rarity ? ShaperLocale.Get("chests.panel.chosen") : ShaperLocale.Get("chests.panel.choose");
-                string word = RarityWord(rarity);
-                // A rarity and its button stay together; the pair wraps instead of running past the card (panel-fix).
-                if ((int)rarity > 0) PanelLayout.SameLineIfFits(ui, ui.MeasureText(word).Width + ui.MeasureText(chip).Width + 24 * ui.Scale);
-                ui.Text(RarityColor(rarity), word);
-                ui.SameLine();
-                if (ui.SmallButton(chip + "##rarity" + rarity)) draft = draft with { MaxRarity = rarity };
-            }
+            using var id = ui.Id("chest" + chest.Chest);
+            string name = chest.Locked ? ShaperLocale.Get("chests.panel.row_locked", chest.DisplayName) : ShaperLocale.Get("chests.panel.row_open", chest.DisplayName);
+            CardRows.Entry(ui, kit, entries, chest.Active ? name : ShaperLocale.Get("chests.panel.row_waiting", name),
+                ShaperLocale.Get("chests.panel.row_detail", chest.Fills, chest.X, chest.Y, chest.Z), Math.Max(120, CardRows.Room(ui, kit) - buttons));
+            if (CardRows.Button(ui, kit, edit)) { m.Edit(chest.Chest); page = 0; }
+            if (CardRows.Button(ui, kit, jump, beside: true)) m.Jump(chest.Chest);
+            if (CardRows.Button(ui, kit, clear, beside: true)) Stage(frame, m, "clear", null, chest.Chest);
         }
-        if (page == 2)
-        {
-            draft = draft with { RefillSeconds = RefillPicker(ui, kit, draft.RefillSeconds) };
-            ui.Separator(ShaperLocale.Get("chests.panel.lock"));
-            bool locked = draft.LockItem != 0;
-            if (ui.Checkbox(ShaperLocale.Get("chests.panel.ask_item"), ref locked))
-            {
-                if (!locked) draft = draft with { LockItem = 0 };
-                else showItems = true;
-            }
-            // Showing the item picker is independent of having chosen an item yet.
-            if (showItems || locked)
-            {
-                if (draft.LockItem == 0) PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.no_lock_yet"));
-                if (ui.Button(ShaperLocale.Get("chests.panel.no_lock"))) { draft = draft with { LockItem = 0 }; showItems = false; }
-                if (draft.LockItem != 0)
-                {
-                    ui.ItemIcon(new ItemId(draft.LockItem), 40 * ui.Scale);
-                    ui.SameLine(); ui.Text(ShaperLocale.Get("chests.panel.lock_item"));
-                }
-                Picker(ui, kit, m, "items", ShaperLocale.Get("chests.panel.item_needed"), ShaperLocale.Get("chests.panel.search_items"), ref itemsSearch, itemsTyping,
-                    draft.LockItem.ToString(CultureInfo.InvariantCulture), row =>
-                    {
-                        if (uint.TryParse(row.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var item)) draft = draft with { LockItem = item };
-                    });
-                if (draft.LockItem != 0)
-                {
-                    draft = draft with { LockAmount = Number(ui, kit, "amount", ShaperLocale.Get("chests.panel.items_needed"), draft.LockAmount, 1, 65535) };
-                    if (ui.Selectable(ShaperLocale.Get("chests.panel.pay_once"), draft.LockMode == LootChestLockMode.OneShot)) draft = draft with { LockMode = LootChestLockMode.OneShot };
-                    if (ui.Selectable(ShaperLocale.Get("chests.panel.pay_each"), draft.LockMode == LootChestLockMode.Repeating)) draft = draft with { LockMode = LootChestLockMode.Repeating };
-                    bool customHint = draft.Hint is not null;
-                    if (ui.Checkbox(ShaperLocale.Get("chests.panel.write_hint"), ref customHint)) draft = draft with { Hint = customHint ? "" : null };
-                    if (customHint)
-                    {
-                        string hint = draft.Hint ?? "";
-                        if (ui.InputText(ShaperLocale.Get("chests.panel.hint") + "##chests.hint", ref hint, 800)) draft = draft with { Hint = hint };
-                        PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.hint_note"));
-                    }
-                }
-            }
-        }
-        if (draft != before) m.UpdateDraft(before, draft);
-        if (page == 3)
-        {
-            ui.Separator(ShaperLocale.Get("chests.panel.existing"));
-            if (ui.Button(ShaperLocale.Get("chests.panel.refresh"))) m.Refresh(m.ListPage);
-            PanelLayout.Note(ui, m.LoadNote("list"));
-            if (m.Chests.Count == 0 && m.LoadNote("list").Length == 0) PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.none_saved"));
-            string edit = ShaperLocale.Get("chests.panel.edit"), jump = ShaperLocale.Get("chests.panel.jump"), clear = ShaperLocale.Get("chests.panel.clear");
-            foreach (var chest in m.Chests)
-            {
-                using var id = ui.Id("chest" + chest.Chest);
-                string name = chest.Locked ? ShaperLocale.Get("chests.panel.row_locked", chest.DisplayName) : ShaperLocale.Get("chests.panel.row_open", chest.DisplayName);
-                ui.TextWrapped(chest.Active ? name : ShaperLocale.Get("chests.panel.row_waiting", name));
-                PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.row_detail", chest.Fills, chest.X, chest.Y, chest.Z));
-                if (ui.SmallButton(edit + "##chests.edit")) m.Edit(chest.Chest);
-                PanelLayout.SameLineIfFits(ui, ui.MeasureText(jump).Width + 20 * ui.Scale); if (ui.SmallButton(jump + "##chests.jump")) m.Jump(chest.Chest);
-                PanelLayout.SameLineIfFits(ui, ui.MeasureText(clear).Width + 20 * ui.Scale); if (ui.SmallButton(clear + "##chests.clear")) Stage(frame, m, "clear", null, chest.Chest);
-            }
-            Pages(ui, m.ListPage, m.ListTotal, p => m.Refresh(p));
-            PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.clear_note"));
-            PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.undo_note"));
-        }
+        int step = Pages(ui, kit, "chests.saved", m.ListPage, m.ListTotal);
+        if (step != 0) m.Refresh(m.ListPage + step);
     }
 
     private static WorldPosition? Aim() => Crosshair.TryGet(out var hit) && hit.IsHit ? hit.Position : null;
@@ -388,75 +424,68 @@ public sealed class ChestPanelTab : IShaperPanelTab
     /// until the player changes it.</summary>
     private int RefillPicker(UiDraw ui, UiKit kit, int seconds)
     {
-        using var id = ui.Id("refill");
-        ui.Separator(ShaperLocale.Get("chests.panel.refill"));
         var unit = seconds <= 0 ? ChestRefillUnit.Once
             : refillUnit == ChestRefillUnit.Hours && seconds >= 3600 ? ChestRefillUnit.Hours
             : refillUnit == ChestRefillUnit.Minutes && seconds <= 86400 ? ChestRefillUnit.Minutes
             : ChestRefill.UnitOf(seconds);
-        if (ui.Selectable(ShaperLocale.Get("chests.panel.fill_once"), unit == ChestRefillUnit.Once)) { seconds = 0; unit = ChestRefillUnit.Once; }
-        if (ui.Selectable(ShaperLocale.Get("chests.panel.wait_minutes"), unit == ChestRefillUnit.Minutes) && unit != ChestRefillUnit.Minutes)
+        int picked = CardRows.Choice(ui, kit, "chests.refill.unit", ShaperLocale.Get("chests.panel.refill"),
+            [ShaperLocale.Get("chests.panel.fill_once"), ShaperLocale.Get("chests.panel.wait_minutes"), ShaperLocale.Get("chests.panel.wait_hours")], (int)unit);
+        if (picked >= 0 && picked != (int)unit)
         {
-            unit = refillUnit = ChestRefillUnit.Minutes;
-            seconds = ChestRefill.Seconds(unit, ChestRefill.AmountOf(seconds, unit));
-        }
-        if (ui.Selectable(ShaperLocale.Get("chests.panel.wait_hours"), unit == ChestRefillUnit.Hours) && unit != ChestRefillUnit.Hours)
-        {
-            unit = refillUnit = ChestRefillUnit.Hours;
-            seconds = ChestRefill.Seconds(unit, ChestRefill.AmountOf(seconds, unit));
+            unit = (ChestRefillUnit)picked;
+            if (unit != ChestRefillUnit.Once) refillUnit = unit;
+            seconds = unit == ChestRefillUnit.Once ? 0 : ChestRefill.Seconds(unit, ChestRefill.AmountOf(seconds, unit));
         }
         if (unit != ChestRefillUnit.Once)
         {
             var (min, max) = ChestRefill.Range(unit);
             int before = ChestRefill.AmountOf(seconds, unit);
-            int after = unit == ChestRefillUnit.Minutes ? Number(ui, kit, "minutes", ShaperLocale.Get("chests.panel.minutes"), before, min, max)
-                : Number(ui, kit, "hours", ShaperLocale.Get("chests.panel.hours"), before, min, max);
+            int after = Number(ui, kit, "refill." + unit, unit == ChestRefillUnit.Minutes ? ShaperLocale.Get("chests.panel.minutes") : ShaperLocale.Get("chests.panel.hours"), before, min, max);
             if (after != before) seconds = ChestRefill.Seconds(unit, after);
         }
-        PanelLayout.Note(ui, ChestRefill.Describe(seconds));
+        CardRows.Note(ui, kit, ChestRefill.Describe(seconds));
         return seconds;
     }
 
-    private static int Number(UiDraw ui, UiKit kit, string id, string label, int value, int min, int max)
+    private static int Number(UiDraw ui, UiKit kit, string id, string label, int value, int min, int max, float column = 0)
     {
         float n = value;
-        TabCardControls.Number(ui, kit, "chests." + id, label, ref n, min, max, 1, "%.0f");
+        CardRows.Number(ui, kit, "chests." + id, label, ref n, min, max, 1, "%.0f", column);
         return Math.Clamp((int)MathF.Round(n), min, max);
     }
-    private static void Picker(UiDraw ui, UiKit kit, ChestPanelModel model, string kind, string label, string searchHint, ref string search, Props.SearchPause typing, string selected, Action<ChestPickerRow> choose)
+
+    /// <summary>A search and a page of pictures; answers the id of the one clicked, or null.</summary>
+    /// <param name="none">A button beside the search that answers "none", when given.</param>
+    private string? Picker(UiDraw ui, UiKit kit, ChestPanelModel m, string kind, string searchHint, ref string search, Props.SearchPause typing, string selected, string? none = null)
     {
-        using var id = ui.Id("chest-picker-" + kind);
-        ui.Separator(label);
-        if (ui.SearchField("search", ref search, searchHint, options: new() { Width = -1 })) typing.Typed(Environment.TickCount64);
-        var page = model.Picker(kind);
-        string note = model.LoadNote(kind);
-        PanelLayout.Note(ui, note);
-        if (page.Rows.Count == 0 && note.Length == 0) PanelLayout.Note(ui, ShaperLocale.Get("chests.panel.no_matches"));
-        var cursor = ui.Cursor;
-        var grid = TabCardControls.Grid(cursor.AvailWidth, kit.Scale, 64, Client.ShaperTextScale.Grow(kit));
-        for (int i = 0; i < page.Rows.Count; i++)
+        string refresh = ShaperLocale.Get("chests.panel.refresh_choices") + "##chests.choices." + kind;
+        float left = CardRows.Room(ui, kit) - CardRows.ButtonUnits(kit, refresh) - CardRowRules.GapUnits;
+        if (none is not null)
         {
-            var row = page.Rows[i];
-            var tile = grid.Tile(cursor.ScreenX, cursor.ScreenY, i);
-            var (clicked, item) = Panel.FeelDraw.Slot(kit, "##chest.choice." + kind + "." + row.Id, tile.X, tile.Y, tile.Right, tile.Bottom, row.Icon == 0 ? null : Ui.ItemImage(new ItemId(row.Icon)), row.Id == selected);
-            if (row.Icon == 0) kit.IconOr("icons.genericIcons.build", tile.X + tile.Width * .2f, tile.Y + tile.Height * .2f, tile.Width * .6f, Color.White);
-            kit.Text(tile.X, tile.Bottom + kit.U(2), kit.Fit(row.DisplayName, GameTextStyle.UiControl, ShaperTextScale.Sz(kit, 14), tile.Width), GameTextStyle.UiControl, ShaperTextScale.Sz(kit, 14));
-            if (item.Hovered) kit.Tip(tile.X, tile.Y - kit.U(22), row.DisplayName, cursor.ScreenX + cursor.AvailWidth);
-            if (clicked) choose(row);
+            none += "##chests.choices.none." + kind;
+            // under the search where its hint would be cut (Kiln's field: 55 units around its words)
+            float less = left - CardRows.ButtonUnits(kit, none) - CardRowRules.GapUnits;
+            if (less >= entries.FieldFor(searchHint, kit.U(56), kit.U(left)).Width / kit.Scale) left = less;
         }
-        if (page.Rows.Count > 0) PanelLayout.Block(ui, kit, cursor.ScreenX, cursor.ScreenY, cursor.ScreenX + grid.Width, cursor.ScreenY + grid.Height(page.Rows.Count));
-        string term = search;
-        Pages(ui, page.Page, page.Total, p => model.LoadPicker(kind, p, term));
-        if (ui.SmallButton(ShaperLocale.Get("chests.panel.refresh_choices") + "##chests.choices")) model.LoadPicker(kind, page.Page, search);
+        if (ui.SearchField("##chests.find." + kind, ref search, searchHint, options: new() { Width = Math.Max(1, left) }))
+            typing.Typed(Environment.TickCount64);
+        var shown = m.Picker(kind);
+        if (CardRows.Button(ui, kit, refresh, beside: true)) m.LoadPicker(kind, shown.Page, search);
+        string? picked = none is not null && CardRows.Button(ui, kit, none, selected: selected == "none", beside: true) ? "none" : null;
+        string note = m.LoadNote(kind);
+        CardRows.Note(ui, kit, note.Length == 0 && shown.Rows.Count == 0 ? ShaperLocale.Get("chests.panel.no_matches") : note);
+        tiles.Begin(ui, kit);
+        foreach (var row in shown.Rows)
+            if (tiles.Tile("##chest.choice." + kind + "." + row.Id, row.Icon, row.DisplayName, row.Id == selected)) picked = row.Id;
+        tiles.End(ui);
+        int step = Pages(ui, kit, "chests." + kind, shown.Page, shown.Total);
+        if (step != 0) m.LoadPicker(kind, shown.Page + step, search);
+        return picked;
     }
-    private static void Pages(UiDraw ui, int page, int total, Action<int> load)
-    {
-        if (page > 0 && ui.SmallButton(ShaperLocale.Get("chests.panel.previous") + "##chests.previous")) load(page - 1);
-        if (page > 0) ui.SameLine();
-        ui.Text(ShaperLocale.Get("chests.panel.page", page + 1, total));
-        if ((long)(page + 1) * ChestWire.PageSize < total)
-        { ui.SameLine(); if (ui.SmallButton(ShaperLocale.Get("chests.panel.next") + "##chests.next")) load(page + 1); }
-    }
+
+    private static int Pages(UiDraw ui, UiKit kit, string id, int page, int total) => total <= ChestWire.PageSize && page == 0 ? 0
+        : CardTiles.Pager(ui, kit, id, page > 0, (long)(page + 1) * ChestWire.PageSize < total, ShaperLocale.Get("chests.panel.page", page + 1, total));
+
     /// <summary>A rarity's name in the game's language (<c>chests.rarity.*</c>).</summary>
     internal static string RarityWord(ItemRarity rarity) => rarity switch
     {

@@ -8,22 +8,19 @@ namespace KilnShaper.Tests;
 
 public sealed class PropsGeometryTests
 {
-    [Theory]
-    [InlineData("15", 15)]
-    [InlineData(" 0.25 ", .25)]
-    [InlineData("180", 180)]
-    [InlineData("0.001", 0)]
-    [InlineData("0", 0)]
-    [InlineData("-1", 0)]
-    [InlineData("181", 0)]
-    [InlineData("NaN", 0)]
-    [InlineData("Infinity", 0)]
-    [InlineData("1e2", 0)]
-    [InlineData("", 0)]
-    public void Turn_step_is_a_positive_bounded_angle(string text, double degrees)
+    /// <summary>The steps are buttons: each turns by what it says, and one back is where it was.</summary>
+    [Fact]
+    public void Every_turn_step_on_the_card_turns_by_its_degrees()
     {
-        Assert.Equal(degrees > 0, PropTurn.TryStep(text, out double step));
-        Assert.Equal(degrees, step);
+        Assert.Equal(new[] { 1d, 5, 15, 45, 90 }, PropsPanelTab.TurnSteps);
+        foreach (double step in PropsPanelTab.TurnSteps)
+            for (int axis = 0; axis < 3; axis++)
+            {
+                var turned = PropTurn.By(new PropsToolSettings(), axis, step);
+                Assert.Equal(step, PropTurn.Angle(turned, axis));
+                Assert.Equal(step % 15 != 0, turned.FreeRotation);
+                Assert.Equal(0, PropTurn.Angle(PropTurn.By(turned, axis, -step), axis));
+            }
     }
 
     [Fact]
@@ -39,14 +36,8 @@ public sealed class PropsGeometryTests
     }
 
     [Fact]
-    public void Turn_step_handles_null_and_wrap_rounds_cleanly_without_negative_zero()
+    public void Turning_past_the_half_circle_rounds_cleanly_without_negative_zero()
     {
-        Assert.False(PropTurn.TryStep(null, out double step));
-        Assert.Equal(0, step);
-        Assert.True(PropTurn.TryStep("0.01", out step));
-        Assert.Equal(0.01, step);
-        Assert.False(PropTurn.TryStep("0.005", out _));
-
         var wrappedPos = PropTurn.By(new PropsToolSettings(Yaw: 179.99, FreeRotation: true), 0, 0.02);
         Assert.Equal(-179.99, wrappedPos.Yaw);
         var wrappedNeg = PropTurn.By(new PropsToolSettings(Yaw: -179.99, FreeRotation: true), 0, -0.02);

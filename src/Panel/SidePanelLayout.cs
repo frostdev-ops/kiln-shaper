@@ -6,8 +6,8 @@ namespace KilnShaper.Panel;
 internal sealed record SideWords(
     string Terrain, string Blueprints, string Tab, string Fold, string Brush, string Area,
     IReadOnlyList<string> BrushNames, IReadOnlyList<string> AreaNames,
-    string Size, string Strength, string Level, string Cells, string Material, string ChangeInto, string MoreMaterials,
-    string Eyedropper, string Undo, string Redo, string BrushHint, string AreaHint, string AreaNote, string UseKey, string BackKey,
+    string Size, string Strength, string Height, string Depth, string GroundsOwn, string Material, string Change, string Into, string MoreMaterials,
+    string Eyedropper, string Undo, string Redo, string BrushHint, string AreaHint, string AreaNote, string LevelNote, string UseKey, string BackKey,
     string BlueprintsEmpty, string OpenBlueprints, string AllBlueprints, string BlueprintsReading)
 {
     /// <summary>The materials the brush mixes ("Mix: Stone ×2 · Clay ×1"), in place of the material heading; null: one material.</summary>
@@ -23,12 +23,13 @@ internal sealed record SideWords(
             // groups show (an area tool without "area", which its group already says)
             ShaperLocale.Get("side_panel.fold"), ShaperLocale.Get("tools.ground.groups.brushes"), ShaperLocale.Get("tools.ground.groups.area"),
             ground.Group("").Select(v => v.InGroupLabel).ToArray(), ground.Group("area").Select(v => v.InGroupLabel).ToArray(),
-            ShaperLocale.Get("side_panel.size"), ShaperLocale.Get("side_panel.strength"), ShaperLocale.Get("panel.ground.level_row"),
-            ShaperLocale.Get("panel.ground.move_cells"), ShaperLocale.Get("panel.material.heading"), ShaperLocale.Get("panel.material.change_into"),
+            ShaperLocale.Get("side_panel.size"), ShaperLocale.Get("side_panel.strength"), ShaperLocale.Get("panel.row.height"),
+            ShaperLocale.Get("panel.row.depth"), ShaperLocale.Get("panel.material.grounds_own"), ShaperLocale.Get("panel.material.heading"),
+            ShaperLocale.Get("panel.material.change"), ShaperLocale.Get("panel.material.into"),
             ShaperLocale.Get("side_panel.more_materials"), ShaperLocale.Get("side_panel.eyedropper"),
             ShaperLocale.Get("side_panel.undo", ShaperLocale.Key("undo")), ShaperLocale.Get("side_panel.redo", ShaperLocale.Key("redo")),
             ShaperLocale.Get("side_panel.brush_hint", ShaperLocale.Key("size_pair"), ShaperLocale.Key("strength_pair")),
-            ShaperLocale.Get("side_panel.area_hint", ShaperLocale.Key("confirm")), ShaperLocale.Get("side_panel.area_note"),
+            ShaperLocale.Get("side_panel.area_hint", ShaperLocale.Key("confirm")), ShaperLocale.Get("side_panel.area_note"), ShaperLocale.Get("panel.ground.level_note"),
             ShaperLocale.Get("side_panel.use_key", key), ShaperLocale.Get("side_panel.back_key", key, ShaperLocale.Key("back")),
             ShaperLocale.Get("side_panel.blueprints_empty"), ShaperLocale.Get("side_panel.open_blueprints"),
             ShaperLocale.Get("side_panel.all_blueprints"), ShaperLocale.Get("panel.blueprints.reading"));
@@ -44,6 +45,8 @@ internal readonly record struct SideTool(bool Area, int Index, bool Other)
     /// <summary>The brushes that take a material: Raise (add), Paint and Swap (replace).</summary>
     public bool Materials => !Area && Index is 0 or 4 or 5 && !Other;
     public bool Replace => !Area && Index == 5 && !Other;
+    /// <summary>The Raise brush: it can use the ground's own material.</summary>
+    public bool Raise => !Area && Index == 0 && !Other;
 }
 
 /// <summary>Everything the layout depends on. Equal inputs give the same layout: the panel lays out again only when one changes.
@@ -136,6 +139,12 @@ internal sealed class SidePanelLayout
     public IReadOnlyList<SideLine> AreaNote { get; init; } = [];
     public IReadOnlyList<SideNumber> Numbers { get; init; } = [];
     public IReadOnlyList<SideLine> MaterialHeading { get; init; } = [];
+    /// <summary>Raise's "The ground's own material", over the materials it can use instead: lit while it is on.</summary>
+    public SideBox? GroundsOwn { get; init; }
+    /// <summary>Swap material's two slots, "Change" and "Into": each a square with its word over it. Empty for every other tool.</summary>
+    public IReadOnlyList<SideBox> Slots { get; init; } = [];
+    /// <summary>The arrow between them.</summary>
+    public ShaperRect SlotArrow { get; init; }
     public IReadOnlyList<ShaperRect> MaterialTiles { get; init; } = [];
     public SideBox? MoreMaterials { get; init; }
     public SideBox? Eyedropper { get; init; }
@@ -217,7 +226,8 @@ internal sealed class SidePanelLayout
         foreach (var o in Obstacles(width, height, scale, textScale, navScale, cardScale, cards, dock))
             inner = dock == SideDock.Right ? Math.Max(inner, o.Right) : Math.Min(inner, o.X);
         // Beside the tool strip too, where the panel keeps its usual width there: over it the room would end above the strip.
-        float usual = PreferredUnits * hu * ShaperTextScale.Grow(textScale) + gap + margin;
+        // (its width is in its own unit: the HUD's stops growing on a small screen, the panel's words don't)
+        float usual = PreferredUnits * Math.Max(hu, float.IsFinite(scale) ? scale : 0) * ShaperTextScale.Grow(textScale) + gap + margin;
         if (dock == SideDock.Right && width - hud.Strip.Right >= usual) inner = Math.Max(inner, hud.Strip.Right);
         else if (dock == SideDock.Left && hud.Strip.X >= usual) inner = Math.Min(inner, hud.Strip.X);
         float x0 = dock == SideDock.Right ? inner + gap : margin;
@@ -236,7 +246,7 @@ internal sealed class SidePanelLayout
     {
         var hud = new ShaperUiLayout(width, height, scale, textScale);
         yield return hud.Menu;
-        yield return PanelChromeLayout.Navigation(width, height, navScale > 0 ? navScale : scale);
+        yield return PanelChromeLayout.Navigation(width, height, Math.Max(navScale, scale));
         float cs = cardScale > 0 ? cardScale : scale;
         for (int i = 0; i < Cards.Length && i < cards; i++)
         {
@@ -383,10 +393,11 @@ internal sealed class SidePanelLayout
         float body = 2 * (Word(small, words.Brush, words.Area) + 2 * space) + space;
         body = Math.Max(body, 3 * (Word(small, [.. words.BrushNames]) + 2 * space) + 2 * space);
         body = Math.Max(body, 2 * (Word(small, [.. words.AreaNames]) + 2 * space) + space);
-        body = Math.Max(body, Word(text, words.Size, words.Strength, words.Level, words.Cells) / LabelShare);
+        body = Math.Max(body, Word(text, words.Size, words.Strength, words.Height, words.Depth) / LabelShare);
         body = Math.Max(body, 2 * (Word(small, words.MoreMaterials, words.Eyedropper) + 2 * space) + space);
-        body = Math.Max(body, Word(small, words.Eyedropper, words.OpenBlueprints, words.AllBlueprints) + 4 * space);
-        body = Math.Max(body, Word(text, words.Material, words.ChangeInto, words.AreaNote, words.BlueprintsEmpty, words.AreaHint, words.BrushHint));
+        body = Math.Max(body, Word(small, words.Eyedropper, words.OpenBlueprints, words.AllBlueprints, words.GroundsOwn) + 4 * space);
+        body = Math.Max(body, SlotsWidth(words.Change, words.Into, text, u, measure));
+        body = Math.Max(body, Word(text, words.Material, words.AreaNote, words.LevelNote, words.BlueprintsEmpty, words.AreaHint, words.BrushHint));
         float footer = Math.Max(2 * (Word(small, words.Undo, words.Redo) + 2 * space) + space,
             Word(small, words.BrushHint, words.AreaHint, words.UseKey, words.BackKey));
         return 2 * pad + Math.Max(header, Math.Max(body + ScrollbarPixels(u) + space, footer)) + 1;
@@ -520,7 +531,7 @@ internal sealed class SidePanelLayout
             Input = input, Dock = dock, Window = window, Room = room, CardsKept = cards, Unit = u, TextScale = ts, TextSize = text, SmallSize = small, TitleSize = title,
             Tabs = tabs, FoldButton = foldRect, Body = bodyRect, BodyHeight = Claim(body.Height), Scrollbar = scrolls ? bar : 0,
             Switch = body.Switch, Tools = body.Tools, ToolIcon = body.Icon, ToolBadge = body.Badge, OtherNote = body.OtherNote, AreaNote = body.AreaNote, Numbers = body.Numbers,
-            MaterialHeading = body.MaterialHeading, MaterialTiles = body.Materials, MoreMaterials = body.More, Eyedropper = body.Eyedropper,
+            MaterialHeading = body.MaterialHeading, GroundsOwn = body.GroundsOwn, Slots = body.Slots, SlotArrow = body.SlotArrow, MaterialTiles = body.Materials, MoreMaterials = body.More, Eyedropper = body.Eyedropper,
             BlueprintTiles = body.BlueprintTiles, BlueprintsEmpty = body.Empty, BlueprintsButton = body.BlueprintsButton, BodyHints = body.Hints,
             Footer = new(x0, footerTop, width, y0 + height - footerTop), Undo = undo, Redo = redo, Hints = hints, KeyLine = keyLine,
         };
@@ -537,7 +548,7 @@ internal sealed class SidePanelLayout
     {
         // the number rows' labels share one column (the page's widest label, at most about a third of the row)
         string[] numberLabels = !input.Tool.Picked ? [] : !input.Tool.Area ? [words.Size, words.Strength]
-            : input.Tool.Index switch { 0 => [words.Strength], 1 => [words.Level, words.Strength], _ => [words.Cells] };
+            : input.Tool.Index switch { 0 or 1 => [words.Strength], 2 => [words.Height], _ => [words.Depth] };
         float labelColumn = numberLabels.Length == 0 ? 0 : numberLabels.Max(t => measure(t, text).Width);
         var body = new BodyBuilder(width, u, space, text, small, measure, Math.Min(labelColumn, width * LabelShare));
         var parts = new BodyParts();
@@ -552,9 +563,8 @@ internal sealed class SidePanelLayout
             {
                 if (input.Tool.Area)
                 {
-                    parts.AreaNote = body.Note(words.AreaNote);
-                    if (input.Tool.Index == 1) parts.Numbers.Add(body.Number(words.Level, "level"));
-                    if (input.Tool.Index is 2 or 3) parts.Numbers.Add(body.Number(words.Cells, "cells"));
+                    parts.AreaNote = body.Note(input.Tool.Index == 1 ? words.LevelNote : words.AreaNote); // (the area's first corner sets Level's height)
+                    if (input.Tool.Index is 2 or 3) parts.Numbers.Add(body.Number(input.Tool.Index == 2 ? words.Height : words.Depth, "cells"));
                     if (input.Tool.Index is 0 or 1) parts.Numbers.Add(body.Number(words.Strength, "strength"));
                 }
                 else
@@ -563,7 +573,10 @@ internal sealed class SidePanelLayout
                     parts.Numbers.Add(body.Number(words.Strength, "strength"));
                     if (input.Tool.Materials)
                     {
-                        parts.MaterialHeading = body.Note(words.Mix ?? (input.Tool.Replace ? words.ChangeInto : words.Material));
+                        // Swap: what changes and into what, in two slots; the tiles below fill the one that is lit
+                        if (input.Tool.Replace) (parts.Slots, parts.SlotArrow) = body.Slots(words.Change, words.Into);
+                        if (input.Tool.Raise) parts.GroundsOwn = body.Button(words.GroundsOwn, "##side.ground.own");
+                        if (words.Mix is not null || !input.Tool.Replace && !input.Tool.Raise) parts.MaterialHeading = body.Note(words.Mix ?? words.Material);
                         parts.Materials = body.Materials(Math.Clamp(input.MaterialTiles, 0, 8), MaterialUnits * u);
                         (parts.More, parts.Eyedropper) = body.Buttons(words.MoreMaterials, "##side.more", words.Eyedropper, "##side.eyedropper");
                     }
@@ -585,11 +598,12 @@ internal sealed class SidePanelLayout
 
     private sealed class BodyParts
     {
-        public IReadOnlyList<SideBox> Switch = [], Tools = [], BlueprintTiles = [];
+        public IReadOnlyList<SideBox> Switch = [], Tools = [], BlueprintTiles = [], Slots = [];
         public IReadOnlyList<SideLine> OtherNote = [], AreaNote = [], MaterialHeading = [], Empty = [], Hints = [];
+        public ShaperRect SlotArrow;
         public readonly List<SideNumber> Numbers = [];
         public IReadOnlyList<ShaperRect> Materials = [];
-        public SideBox? More, Eyedropper, BlueprintsButton;
+        public SideBox? GroundsOwn, More, Eyedropper, BlueprintsButton;
         public float Icon, Height;
         public bool Badge = true;
     }
@@ -599,11 +613,12 @@ internal sealed class SidePanelLayout
     {
         foreach (var l in TabLabel) yield return (l, Window.Width);
         foreach (var b in Tabs.Concat(Switch).Concat(Tools).Concat(BlueprintTiles)) foreach (var l in b.Lines) yield return (l, b.Box.Width);
-        foreach (var b in new[] { MoreMaterials, Eyedropper, BlueprintsButton, Undo, Redo })
+        foreach (var b in new[] { GroundsOwn, MoreMaterials, Eyedropper, BlueprintsButton, Undo, Redo })
             if (b is not null) foreach (var l in b.Lines) yield return (l, b.Box.Width);
         float body = Body.Width - (Scrolls ? Scrollbar : 0);
         foreach (var l in OtherNote.Concat(AreaNote).Concat(MaterialHeading).Concat(BlueprintsEmpty).Concat(BodyHints)) yield return (l, body);
         foreach (var n in Numbers) foreach (var l in n.Label) yield return (l, body);
+        foreach (var l in Slots.SelectMany(s => s.Lines)) yield return (l, body);
         foreach (var l in Hints.Concat(KeyLine)) yield return (l, Window.Width - 2 * Pad * Unit);
     }
 
@@ -655,6 +670,12 @@ internal sealed class SidePanelLayout
         }
         return lines;
     }
+
+    /// <summary>The arrow's width in units. It is drawn, not written: not every font has one.</summary>
+    private const float ArrowUnits = 16;
+    /// <summary>The width the two slots take: each as wide as its word or its square, and the arrow between them.</summary>
+    private static float SlotsWidth(string change, string into, float text, float u, Measure measure) =>
+        Math.Max(measure(change, text).Width, MaterialUnits * u) + (ArrowUnits + 2 * Space) * u + Math.Max(measure(into, text).Width, MaterialUnits * u);
 
     /// <summary>Stacks the body's parts from its top, in body pixels.</summary>
     private sealed class BodyBuilder(float width, float u, float space, float text, float small, Measure measure, float labelColumn)
@@ -737,6 +758,18 @@ internal sealed class SidePanelLayout
             Height = y + rowHeight;
             return new(placed, new(x, row, step, h), new(x + step + space, row, width - x - 2 * (step + space), h), new(width - step, row, step, h),
                 id, "##side.n." + id + ".less", "##side.n." + id + ".slider", "##side.n." + id + ".more");
+        }
+
+        /// <summary>"Change" and "Into", each word over its slot, with the arrow between the slots.</summary>
+        public (IReadOnlyList<SideBox> Slots, ShaperRect Arrow) Slots(string change, string into)
+        {
+            float side = MaterialUnits * u, y = Next, lh = Line(text, measure), top = y + lh + 2 * u;
+            float arrow = ArrowUnits * u;
+            float arrowAt = Math.Max(measure(change, text).Width, side) + space, second = arrowAt + arrow + space;
+            Height = top + side;
+            return ([new(new(0, top, side, side), Lines([change], 0, y, text, measure), "##side.slot.change"),
+                new(new(second, top, side, side), Lines([into], second, y, text, measure), "##side.slot.into")],
+                new(arrowAt, top + (side - arrow) / 2, arrow, arrow));
         }
 
         public IReadOnlyList<ShaperRect> Materials(int count, float most)

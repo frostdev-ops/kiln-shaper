@@ -370,6 +370,11 @@ public sealed class ShaperClientSettings
     [Comment("Show a see-through preview of what your Shaper Brush would do where you aim it.")]
     public bool ShowBrushHologram { get; set; } = true;
 
+    /// <summary>Show the outlines of the walls nearby all the time, not only with the Props tool (the Settings and Props cards'
+    /// "Always show wall outlines").</summary>
+    [Comment("Always show the outlines of the walls near you, not only while you use the Props tool.")]
+    public bool AlwaysShowWallOutlines { get; set; }
+
     /// <summary>The Shaper Brush's settings, kept across sessions (s3-brush; written by the game, not meant for editing).</summary>
     [Comment("Your Shaper Brush's settings, as //brush last set them. Kiln Shaper keeps this up to date; type //brush to change it.")]
     public string Brush { get; set; } = "";

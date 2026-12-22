@@ -14,11 +14,11 @@ public sealed partial class ShaperPanel
     internal const string RemindersKey = "controlReminders";
 
     /// <summary>The Settings card's Tips: the reminders' switch, and the first tip once more after it has gone.</summary>
-    private void DrawReminders(UiDraw ui)
+    private void DrawReminders(UiDraw ui, UiKit k)
     {
         bool show = showTips;
-        if (ui.Toggle(ShaperLocale.Get("panel.settings.tips"), ref show)) SetReminders(show);
-        if (HelpProgress is { Visible: false } && Chip(ui, "tips.first", ShaperLocale.Get("panel.settings.first_tip"))) ShowFirstTip();
+        if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.settings.tips"), "tips.reminders"), ref show)) SetReminders(show);
+        if (HelpProgress is { Visible: false } && CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.settings.first_tip"), "tips.first"), beside: true)) ShowFirstTip();
     }
 
     /// <summary>Turns the control reminders on or off and saves it.</summary>
@@ -42,7 +42,7 @@ public sealed partial class ShaperPanel
     {
         HelpProgress?.Again();
         if (!showTips) SetReminders(true);
-        Message = ShaperLocale.Get("panel.settings.first_tip_back", ShaperLocale.Key("tools"));
+        Message = settingsSaid = ShaperLocale.Get("panel.settings.first_tip_back", ShaperLocale.Key("tools")); // the Settings card has no footer
     }
 
     /// <summary>The old look-only glance card is now the central tool strip, clear of game area banners.</summary>

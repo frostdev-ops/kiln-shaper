@@ -159,7 +159,8 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     {
         try
         {
-            var p = PropGeometry.Snap(point, tool.Snap, origin, cellSize, inAir ? null : point);
+            // on a surface with none under the pointer: it hangs there, as at the crosshair
+            var p = PropGeometry.Snap(point, inAir && tool.Snap == PropSnap.Surface ? PropSnap.Free : tool.Snap, origin, cellSize, inAir ? null : point);
             p = new WorldPosition(p.X, p.Y + tool.Height, p.Z);
             PropGeometry.Validate(p);
             return p;

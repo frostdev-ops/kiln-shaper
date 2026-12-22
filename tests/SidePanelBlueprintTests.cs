@@ -164,7 +164,7 @@ public sealed class SidePanelBlueprintTests : IDisposable
         Assert.Contains("Mill", paste.Name);
         Assert.False(panel.SideTool.Picked);           // Raise is no longer shown as picked
         Assert.Contains("Mill", panel.SideOtherLine);
-        panel.SideNumber("size", 7);
+        panel.SideNumber("size", 15);
         panel.SetMaterial(3);
         Assert.Same(paste, panel.ArmedTool);
     }

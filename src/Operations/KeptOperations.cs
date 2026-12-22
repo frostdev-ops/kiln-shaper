@@ -256,7 +256,7 @@ public sealed class ReleaseOperation(ShaperServices services) : ShaperOperation
         string Partly() => ShaperLocale.In(language, "ops.release.stopped");
 
         // Released ground changes at the next restart, so a zone stops it like an edit there; Kiln's Release asks no zone. The
-        // card has no "include protected" switch: an admin types -p.
+        // card has no "include protected" switch: an admin types -p, or takes the card's second step after this refusal.
         async Task<OperationOutcome?> ZoneInTheWay()
         {
             if (ctx.Grant.Admin && (ctx.Request.Flags & RequestFlags.IncludeProtected) != 0) return null;
