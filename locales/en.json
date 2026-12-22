@@ -2231,7 +2231,7 @@
       "can_undo_other": "You can undo {0} changes.",
       // {0} how many changes
       "can_redo": "{0} can be redone.",
-      "gone_after_restart": "The history is gone after a server restart."
+      "gone_after_restart": "The history is gone when you leave or the server restarts."
     },
     "hollow": {
       "name": "Hollow out",
