@@ -142,6 +142,20 @@ public sealed class ZonesRuntimeTests
         Assert.True(model.Watched(admin: false, mode: true, 10_100));
         Assert.False(model.Watched(admin: false, mode: true, 10_600));
     }
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789x")]
+    public async Task A_jump_without_a_real_zone_name_is_refused_in_plain_words(string? key)
+    {
+        var args = new ShaperArgs();
+        if (key is not null) args.Set("key", key);
+        var state = new PlayerShaperState(new(3));
+        var result = await new ZoneJumpOperation(new ZoneFake()).RunAsync(new(new(new(3), "Player"), new(1, "zone.jump", null, args, RequestFlags.None), state, new FakeWorld(),
+            ShaperGrant.None, null, null, null, CancellationToken.None));
+        Assert.False(result.Ok);
+        Assert.Equal("That zone isn't here. Refresh the list.", result.Text);
+    }
     // DATA-14
     [Fact] public async Task Setting_a_zone_that_exists_says_that_it_is_replaced()
     {

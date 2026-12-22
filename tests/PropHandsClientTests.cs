@@ -178,6 +178,11 @@ public sealed class PropHandsClientTests
             "Flame Altars can't be picked up.", null, "Flame Altars can't be copied.", null, "Flame Altars can't be placed."));
         using var altarLease = altar;
         Assert.Equal(new[] { ShaperHint.Press("F", "Can't pick up Flame Altar") }, PropsPlacementTool.Hint(altar));
+        // A long name stays whole: the row shrinks to fit (ShaperHintBoard.Lay).
+        const string Long = "Large ornate bookshelf with candles and old maps";
+        var (_, shelf) = Aimed(new PropLook(13, Long, Chest, new(5, 2, 3), Quaternion.Identity, 1, 77));
+        using var shelfLease = shelf;
+        Assert.Contains(ShaperHint.Press("F", "Pick up " + Long), PropsPlacementTool.Hint(shelf)!);
     }
 
     [Fact]

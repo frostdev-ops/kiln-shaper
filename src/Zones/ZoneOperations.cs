@@ -207,7 +207,8 @@ public sealed class ZoneJumpOperation : ShaperOperation
     {
         if (c.PreviewOnly) return OperationOutcome.Refused(RefusalCode.NoPreview, ShaperLocale.In(c.Language, "zones.jump.no_preview"));
         if (!zones.Available) return OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(c.Language, "zones.unavailable"));
-        if (zones.Get(c.Args.NamedOr("key", 0) ?? "") is not { Active: true } z) return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(c.Language, "zones.jump.missing"));
+        // Kiln takes a zone's key at 1 to 100 characters and throws at any other.
+        if (c.Args.NamedOr("key", 0) is not { Length: > 0 and <= 100 } key || zones.Get(key) is not { Active: true } z) return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(c.Language, "zones.jump.missing"));
         c.Cancel.ThrowIfCancellationRequested();
         var r = await zones.Jump(c.Caller.Player, ZoneGeometry.Mid(z.Min, z.Max));
         return r.Ok ? OperationOutcome.Done(r.TextIn(c.Language)) : OperationOutcome.Refused(RefusalCode.WorldRefused, r.TextIn(c.Language));

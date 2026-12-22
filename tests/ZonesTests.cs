@@ -261,7 +261,9 @@ internal sealed class ZoneFake : IZonesWorld, IAltarRoomSource
     public List<(EntityId Altar, AltarClass Class)> AltarSets { get; } = [];
     public List<EntityId> AltarRemoves { get; } = [];
     public List<WorldPosition> Jumps { get; } = [];
-    public ZoneEntry? Get(string key) => Entries.FirstOrDefault(z => z.Key == key);
+    // Kiln's own check of a key.
+    public ZoneEntry? Get(string key) => key.Length is 0 or > 100 ? throw new ArgumentException("a rule zone's key is 1 to 100 characters", nameof(key))
+        : Entries.FirstOrDefault(z => z.Key == key);
     public PlayerBase? AimedAltar(EntityId player) => Bases.FirstOrDefault(b => b.Altar == Aimed);
     public PlayerBase? Base(EntityId altar) => Bases.FirstOrDefault(b => b.Altar == altar);
     public AltarClass? ClassOf(EntityId altar) => null;
