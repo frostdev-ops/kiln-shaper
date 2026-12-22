@@ -146,7 +146,9 @@ public sealed class FillHoleOperation : ShaperOperation
             return OperationOutcome.Done((plan.Count == 1 ? ShaperLocale.In(ctx.Language, "ops.fill.would_one", plan.Count)
                 : ShaperLocale.In(ctx.Language, "ops.fill.would_other", plan.Count)) + costNote, data: data);
         }
-        var (payment, costRefusal) = await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box);
+        // Counting visits every planned cell on the tick: only when something is charged for them.
+        var (payment, costRefusal) = MaterialCostGate.IsActive(ctx)
+            ? await MaterialCostGate.ChargeAsync(ctx, plan.MaterialCounts(), plan.Box) : (MaterialPayment.Free, null);
         if (costRefusal is not null) return costRefusal;
         var tracker = MaterialWriteTracker.For(payment!, ctx.World, plan);
         JobOutcome job;
