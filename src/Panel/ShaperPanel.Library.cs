@@ -56,8 +56,8 @@ public sealed partial class ShaperPanel
                 MasonryKind.RoundFloor => round && y == 0,
                 _ => false
             };
-            // The Hollow ball without the quarter toward the viewer: its inside shows.
-            if (choice.Shape == GenerateKind.HollowSphere && x > 5 && z > 5) filled = false;
+            // The Hollow ball with its top off: its inside shows, at a tile's size too.
+            if (choice.Shape == GenerateKind.HollowSphere && y > 7) filled = false;
             if (filled) cells[(z * n + y) * n + x] = 0xff01;
         }
         return SchematicThumbnails.Render(new(n, n, n), cells, new Dictionary<byte, ThumbnailColor> { [1] = new(170, 185, 165) }).Png;
