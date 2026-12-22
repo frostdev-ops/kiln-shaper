@@ -193,6 +193,8 @@ public sealed class PropWorldKilnTests
         var second = world.Catalogue;
         Assert.NotSame(first, second);
         Assert.Equal(2, kiln.TemplateReads);
+        world.Reset(); // the server stopped; another one in this process may have other objects
+        Assert.NotSame(second, world.Catalogue);
     }
 
     [Fact]

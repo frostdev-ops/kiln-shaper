@@ -42,6 +42,9 @@ public sealed class ChestBackendKilnTests
         settings.UnsafeProps = ["Prop_Storage_Chest"];
         Assert.DoesNotContain(backend.Catalog.Looks, l => l.Id == FakeKiln.ChestId.ToString("D"));
         Assert.Equal(3, kiln.TemplateReads);
+        backend.Reset(); // the server stopped; another one in this process may have other objects
+        _ = backend.Catalog;
+        Assert.Equal(4, kiln.TemplateReads);
     }
 
     [Fact]

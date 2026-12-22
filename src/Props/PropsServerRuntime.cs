@@ -36,6 +36,7 @@ public sealed class PropsServerRuntime : IShaperServerFeature
         stopping = Events.On<ServerStoppingEvent>(_ =>
         {
             leases.Reset(); chests.Reset(); PropHistory.Shared.Reset();
+            KilnPropWorld.For(services).Reset(); Chests.KilnChestBackend.For(services).Reset();
         });
     }
     private void OnTick(in TickInfo _)

@@ -90,6 +90,9 @@ internal sealed class KilnChestBackend : IChestBackend
     /// <summary>PERF-15: one backend, and so one list of choices, for every chest operation of a server.</summary>
     public static KilnChestBackend For(ShaperServices services) => shared.GetValue(services, s => new KilnChestBackend(() => s.Settings));
 
+    /// <summary>The server stops: the next one makes its own list of choices.</summary>
+    internal void Reset() => choices.Reset();
+
     public KilnChestBackend(Func<ShaperServerSettings>? settings = null, IChestKiln? kiln = null)
     {
         this.settings = settings;

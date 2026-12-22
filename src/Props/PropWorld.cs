@@ -163,6 +163,9 @@ internal sealed class ContentCache<T> where T : class
         settings = setting.ToArray();
         return made;
     }
+
+    /// <summary>The server stops: the next one in this process may have other content.</summary>
+    public void Reset() => (value, madeFrom) = (null, null);
 }
 
 [ServerOnly]
@@ -190,6 +193,9 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     }
 
     private bool loaded;
+
+    /// <summary>The server stops: the next one makes its own list of objects.</summary>
+    internal void Reset() => catalogue.Reset();
 
     private PropCatalogue Make(IReadOnlyList<ItemInfo> items)
     {
