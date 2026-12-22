@@ -26,7 +26,7 @@ public sealed class ClearCubeOperation : KernelOperation
     public ClearCubeOperation() { }
 
     /// <summary>Server clear cube: removes loose objects in the cube unless <c>props=no</c>.</summary>
-    public ClearCubeOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public ClearCubeOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
 
     /// <summary>Clear cube backed by <paramref name="objects"/>.</summary>
     public ClearCubeOperation(IPropWorld objects) : base(objects) { }

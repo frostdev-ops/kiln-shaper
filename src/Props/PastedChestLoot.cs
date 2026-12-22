@@ -112,6 +112,9 @@ internal sealed class PastedChestLoot
     public static bool Applies(string template, bool allow) =>
         !allow && template.StartsWith("LootChest_", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Takes an object away outside any undo step, unless it holds items (or that can't be read).</summary>
+    internal static bool RemoveUnchangedEmpty(EntityId entity) => DefaultHost.RemoveUnchangedEmptyProp(entity);
+
     public static Task<bool> Suppress(EntityId entity) => SuppressAsync(DefaultHost, entity, writeMark: true);
 
     internal static async Task<bool> SuppressAsync(IPastedChestHost host, EntityId entity, bool writeMark = true)

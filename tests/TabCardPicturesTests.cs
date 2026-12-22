@@ -117,7 +117,7 @@ public sealed class TabCardPicturesTests
             case "props":
                 if (!before) { Pages(TabCardControls.PropsPages); Buttons(["Preview prop"]); if (!compact) Note("Selected: Oak chair · Enter places it; Esc drops the preview."); }
                 else { Heading("Object you aim at"); Note("Aim at an object to pick it up, copy it or place more of it."); }
-                if (!compact) { Heading("Choose a prop"); Note("Props are kept in the world. They give nothing back when taken apart."); }
+                if (!compact) { Heading("Choose a prop"); Note(before ? "Props are kept in the world. They give nothing back when taken apart." : ShaperLocale.In("en", "props.panel.kept_note")); }
                 if (compact) Buttons(["Search props…", "All ▾"]);
                 else { Buttons(["Search props…"]); Pages(["All", "Furniture", "Walls", "Lights"]); }
                 Tiles(24); Buttons(["Previous props", "More props", "Refresh props"]);

@@ -52,6 +52,13 @@ public interface IPropWorld
     /// when that can't be read. Removing an object takes what is in it too; Kiln 32.18's undo brings the items back.</summary>
     int? ItemsInside(EntityId entity) => null;
 
+    /// <summary>SEC-4: the edit removed <paramref name="before"/> and <paramref name="copy"/> stands for it now, so an undo that
+    /// can't take the copy away again must not bring the original's item back.</summary>
+    void Moved(PlacedProp before, PlacedProp copy) { }
+
+    /// <summary>A world loot chest whose loot the game hasn't rolled yet: nobody opened it.</summary>
+    bool LootWaiting(PlacedProp prop) => false;
+
     /// <summary>prop-hands: Kiln can move an object in place, keeping its entity (its items, chest settings and holds),
     /// journaled in the edit's transaction: the planned <c>Build.SetPropTransform</c>. No Kiln has it yet (it was dropped
     /// from 32.17: the game makes a static object's collision once), so this stays false until one does.</summary>
@@ -66,64 +73,175 @@ public interface IPropWorld
     string NameOf(PlacedProp prop) => prop.DisplayName;
 }
 
-[ServerOnly]
-internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusions) : IPropWorld
+/// <summary>KILN-5: the plain Kiln calls behind <see cref="KilnPropWorld"/>, one call each and no decisions, so the decisions
+/// there (what is refused, which flags a write gets, what a refusal means) run in tests.</summary>
+internal interface IPropKiln
 {
-    private PropCatalogue? catalogue;
+    bool BuildAvailable { get; }
+    PlacedProp? Prop(EntityId entity);
+    IReadOnlyList<PlacedProp> Props(CellBox box);
+    IReadOnlyList<Kiln.PropGeometry> Overlapping(WorldPosition min, WorldPosition max);
+    bool ScaleAvailable { get; }
+    EntityId Place(Guid template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options);
+    PropRemoveRefusal Remove(EntityId entity, BuildOptions options);
+    bool ItemsAvailable { get; }
+    InventoryContents? Contents(EntityId entity);
+    bool LootChestsAvailable { get; }
+    bool HasLootPolicy(EntityId entity);
+    bool HasAltarClass(EntityId entity);
+    bool HoldsAvailable { get; }
+    bool IsHeld(EntityId entity);
+    bool GameplayAvailable { get; }
+    bool IsDenied(EntityId player, WorldPosition position, GameplayActions actions);
+    bool RollsLoot(EntityId entity);
+    bool TemplatesAvailable { get; }
+    IReadOnlyList<TemplateInfo> Templates { get; }
+    /// <summary>The same list as long as the game's items stay the same (Kiln makes a new one when a mod or a data pack
+    /// changes them).</summary>
+    IReadOnlyList<ItemInfo> Items { get; }
+    Guid? TemplateOf(uint item);
+}
+
+/// <summary>The running server's. <see cref="KilnPropWorld"/> asks for what a call needs (RequiresCapability) before each one.</summary>
+[ServerOnly]
+internal sealed class PropKiln : IPropKiln
+{
+    public static PropKiln Instance { get; } = new();
+    public bool BuildAvailable => Build.Available;
+    [RequiresCapability("kiln.build")]
+    public PlacedProp? Prop(EntityId entity) => Build.Prop(entity);
+    [RequiresCapability("kiln.build")]
+    public IReadOnlyList<PlacedProp> Props(CellBox box) => Build.Props(box, PropFilter.All);
+    [RequiresCapability("kiln.build")]
+    public IReadOnlyList<Kiln.PropGeometry> Overlapping(WorldPosition min, WorldPosition max) =>
+        Capabilities.Is("build.props_overlap") ? Build.PropsOverlapping(min, max, PropExtent.Model, PropFilter.All).Matches :
+        Capabilities.Is("build.props_overlap_collider") ? Build.PropsOverlapping(min, max, PropExtent.Collider, PropFilter.All).Matches : [];
+    public bool ScaleAvailable => Build.PropScaleAvailable;
+    [RequiresCapability("kiln.build")]
+    public EntityId Place(Guid template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options) =>
+        Build.PlaceProp(template, position, rotation, usedItem, options);
+    [RequiresCapability("kiln.build")]
+    public PropRemoveRefusal Remove(EntityId entity, BuildOptions options) => Build.TryRemoveProp(entity, options).Refusal;
+    public bool ItemsAvailable => Kiln.Items.Available;
+    [RequiresCapability("kiln.items")]
+    public InventoryContents? Contents(EntityId entity) => Kiln.Items.Read(entity);
+    public bool LootChestsAvailable => LootChests.Available;
+    [RequiresCapability("world.loot_chests")]
+    public bool HasLootPolicy(EntityId entity) => LootChests.Get(entity) is not null;
+    public bool HasAltarClass(EntityId entity) => AltarClasses.Available && AltarClasses.Get(entity) is not null;
+    public bool HoldsAvailable => NetEntityHolds.Available;
+    [RequiresCapability("net.entity_hold")]
+    public bool IsHeld(EntityId entity) => NetEntityHolds.IsHeld(entity);
+    public bool GameplayAvailable => Gameplay.Available;
+    [RequiresCapability("kiln.gameplay")]
+    public bool IsDenied(EntityId player, WorldPosition position, GameplayActions actions) => Gameplay.IsDenied(player, position, actions, out _);
+    public bool RollsLoot(EntityId entity) => World.Available && World.Has(entity, "RandomLoot") && World.Has(entity, "RandomLootContainer");
+    public bool TemplatesAvailable => Spawn.Available;
+    public IReadOnlyList<TemplateInfo> Templates => Spawn.Templates;
+    public IReadOnlyList<ItemInfo> Items => Kiln.Items.Available ? Kiln.Items.All : [];
+    public Guid? TemplateOf(uint item) => Build.TemplateOf(item);
+}
+
+/// <summary>PERF-15: a value made from the game's items and templates, kept until the items change (the game's lists are
+/// large, and Kiln hands out the same item list until a mod or a data pack changes it).</summary>
+internal sealed class ContentCache<T> where T : class
+{
+    private IReadOnlyList<ItemInfo>? madeFrom;
+    private string[] settings = [];
+    private T? value;
+
+    /// <param name="setting">Names from the server's settings that go into the value.</param>
+    /// <param name="whole">Whether the value was made from everything the game has: one made while the game was still
+    /// loading its objects isn't kept.</param>
+    public T Get(IReadOnlyList<ItemInfo> items, IReadOnlyList<string> setting, Func<T> make, Func<T, bool>? whole = null)
+    {
+        if (value is { } kept && ReferenceEquals(madeFrom, items) && settings.AsSpan().SequenceEqual(setting.ToArray())) return kept;
+        var made = make();
+        if (whole?.Invoke(made) == false) return made;
+        value = made;
+        madeFrom = items;
+        settings = setting.ToArray();
+        return made;
+    }
+
+    /// <summary>The server stops: the next one in this process may have other content.</summary>
+    public void Reset() => (value, madeFrom) = (null, null);
+}
+
+[ServerOnly]
+internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusions, IPropKiln? kiln = null, PropHistory? history = null) : IPropWorld
+{
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Server.ShaperServices, KilnPropWorld> shared = new();
+
+    /// <summary>PERF-15: one prop world, and so one list of the game's objects, for every operation of a server.</summary>
+    public static KilnPropWorld For(Server.ShaperServices services) =>
+        shared.GetValue(services, static s => new KilnPropWorld(() => s.Settings.UnsafeProps));
+
+    private readonly IPropKiln kiln = kiln ?? PropKiln.Instance;
+    private readonly PropHistory history = history ?? PropHistory.Shared;
+    private readonly ContentCache<PropCatalogue> catalogue = new();
+
+    // The server's exclusions are read live by the catalogue itself, so a changed setting needs no new one.
     public PropCatalogue Catalogue
     {
         get
         {
-            if (catalogue is not null) return catalogue;
-            if (!Spawn.Available || !Build.Available) throw new KilnUnavailableException("kiln.build", "Props aren't ready yet.");
-            var templates = Spawn.Templates;
-            if (templates.Count == 0) throw new InvalidOperationException("Props are still loading. Try again shortly.");
-            var icons = new Dictionary<Guid, uint>();
-            if (Items.Available)
-                foreach (var item in Items.All)
-                    if (Build.TemplateOf(item.Id.Value) is { } guid) icons.TryAdd(guid, item.Id.Value);
-            var source = PropCatalogue.FromTemplates(templates, () => [], FamilyOf);
-            var areaTemplates = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid>(icons.Keys), FamilyOf)
-                .Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }).ToArray();
-            return catalogue = new PropCatalogue(source.Search().Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }), exclusions)
-            {
-                AreaTemplates = areaTemplates,
-                LivingTemplates = source.LivingTemplates,
-            };
+            if (!kiln.TemplatesAvailable || !kiln.BuildAvailable) throw new KilnUnavailableException("kiln.build", "Props aren't ready yet.");
+            var items = kiln.Items;
+            return catalogue.Get(items, [], () => Make(items), whole: _ => loaded);
         }
     }
-    // s8-1218: the game's family of a template (Kiln 32.18 TemplateInfo.Family; "" when unknown or on an older SDK).
-#if KILN_3218
+
+    private bool loaded;
+
+    /// <summary>The server stops: the next one makes its own list of objects.</summary>
+    internal void Reset() => catalogue.Reset();
+
+    private PropCatalogue Make(IReadOnlyList<ItemInfo> items)
+    {
+        var templates = kiln.Templates;
+        if (templates.Count == 0) throw new InvalidOperationException("Props are still loading. Try again shortly.");
+        loaded = templates.Any(t => t.LoadedByGame);
+        var icons = new Dictionary<Guid, uint>();
+        foreach (var item in items)
+            if (kiln.TemplateOf(item.Id.Value) is { } guid) icons.TryAdd(guid, item.Id.Value);
+        var source = PropCatalogue.FromTemplates(templates, () => [], FamilyOf);
+        var areaTemplates = PropCatalogue.AreaTemplatesOf(templates, new HashSet<Guid>(icons.Keys), FamilyOf)
+            .Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }).ToArray();
+        return new PropCatalogue(source.Search().Select(t => t with { ItemId = icons.GetValueOrDefault(t.Id) }), exclusions)
+        {
+            AreaTemplates = areaTemplates,
+            LivingTemplates = source.LivingTemplates,
+        };
+    }
+
+    // s8-1218: the game's family of a template (Kiln 32.18 TemplateInfo.Family; "" when unknown).
     private static string FamilyOf(TemplateInfo t) => t.Family ?? "";
-#else
-    private static string FamilyOf(TemplateInfo t) => "";
-#endif
-    public PlacedProp? Get(EntityId entity) => Build.Available ? Build.Prop(entity) : null;
-    public IReadOnlyList<PlacedProp> Query(CellBox box) => Build.Available ? Build.Props(box, PropFilter.All) : [];
+    public PlacedProp? Get(EntityId entity) => kiln.BuildAvailable ? kiln.Prop(entity) : null;
+    public IReadOnlyList<PlacedProp> Query(CellBox box) => kiln.BuildAvailable ? kiln.Props(box) : [];
     public IReadOnlyList<Kiln.PropGeometry> Overlaps(WorldPosition min, WorldPosition max)
     {
-        if (!Build.Available) return [];
-        try
-        {
-            if (Capabilities.Is("build.props_overlap"))
-                return Build.PropsOverlapping(min, max, PropExtent.Model, PropFilter.All).Matches;
-            if (Capabilities.Is("build.props_overlap_collider"))
-                return Build.PropsOverlapping(min, max, PropExtent.Collider, PropFilter.All).Matches;
-        }
+        if (!kiln.BuildAvailable) return [];
+        try { return kiln.Overlapping(min, max); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException)
         {
             // A world transition can take away this optional warning after the capability check.
+            return [];
         }
-        return [];
     }
     public int? ItemsInside(EntityId entity)
     {
-        if (!Items.Available) return null;
-        try { return Items.Read(entity)?.UsedSlots ?? 0; }
+        if (!kiln.ItemsAvailable) return null;
+        try
+        {
+            // An inventory the game hasn't set up yet (a chest that just loaded) reads as empty but may hold items: that is
+            // "can't check", as Kiln's own check at the removal says too.
+            return kiln.Contents(entity) is { } inside ? inside.Initialized ? inside.UsedSlots : null : 0;
+        }
         catch (KilnUnavailableException) { return null; }
     }
-    public bool LootChestsAvailable => LootChests.Available;
-    public bool NetworkHoldsAvailable => NetEntityHolds.Available;
+    public bool LootChestsAvailable => kiln.LootChestsAvailable;
+    public bool NetworkHoldsAvailable => kiln.HoldsAvailable;
     // prop-hands: MoveInPlaceAvailable/MoveInPlace keep their "not yet" defaults. When a Kiln ships Build.SetPropTransform,
     // they call it here (with ProtectedOptions, like Place and Remove) behind that Kiln's #if.
     public string NameOf(PlacedProp prop)
@@ -131,38 +249,56 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
         try { return prop.DisplayName; }
         catch (KilnUnavailableException) { return Catalogue.ResolveObject(prop.Template)?.DisplayName ?? prop.TemplateName; }
     }
-#if KILN_3217
-    public bool ScaleAvailable => Build.PropScaleAvailable;
-#endif
+    public bool ScaleAvailable => kiln.ScaleAvailable;
     public PropIdentityState IdentityState(EntityId entity)
     {
         var state = PropIdentityState.None;
-        if (LootChests.Available && LootChests.Get(entity) is not null) state |= PropIdentityState.LootChest;
-        if (AltarClasses.Available && AltarClasses.Get(entity) is not null) state |= PropIdentityState.AltarClass;
-        if (NetEntityHolds.Available && NetEntityHolds.IsHeld(entity)) state |= PropIdentityState.NetworkHold;
+        if (kiln.LootChestsAvailable && kiln.HasLootPolicy(entity)) state |= PropIdentityState.LootChest;
+        if (kiln.HasAltarClass(entity)) state |= PropIdentityState.AltarClass;
+        if (kiln.HoldsAvailable && kiln.IsHeld(entity)) state |= PropIdentityState.NetworkHold;
         return state;
     }
     public PropActionResult MayChange(EntityId player, WorldPosition position, bool removal)
     {
-        if (!Gameplay.Available) return PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.protection_unavailable"));
-        return Gameplay.IsDenied(player, position, removal ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build, out _)
+        if (!kiln.GameplayAvailable) return PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.protection_unavailable"));
+        return kiln.IsDenied(player, position, removal ? GameplayActions.Build | GameplayActions.Break : GameplayActions.Build)
             ? PropActionResult.Refused(Core.Texts.TextRef.Of("props.refusals.area_protected")) : PropActionResult.Done();
     }
-    public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null) =>
-        Build.Available && MayChange(options.Actor, position, false).Ok ? Build.PlaceProp(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale)) : EntityId.None;
+    public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null)
+    {
+        if (!kiln.BuildAvailable || !MayChange(options.Actor, position, false).Ok) return EntityId.None;
+        var placed = kiln.Place(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale));
+        if (!placed.IsNone && options.Journal)
+        {
+            bool followed = usedItem is not (0 or uint.MaxValue) || PastedChestLoot.Applies(template.Name, false);
+            history.Placed(placed, followed ? kiln.Prop(placed) : null, options);
+        }
+        return placed;
+    }
     public Task<bool> SuppressRandomLoot(EntityId entity) => PastedChestLoot.Suppress(entity);
-    public bool Remove(EntityId entity, BuildOptions options) => Build.Available && Build.Prop(entity) is { } prop &&
-        MayChange(options.Actor, prop.Position, true).Ok && Build.RemoveProp(entity, ProtectedOptions(options));
-    // keepFilled: s8-1218, Kiln 32.18's BuildOptions.KeepFilledContainers, for TryRemove only (PropWorld.Kiln3218.cs).
+    public bool LootWaiting(PlacedProp prop) =>
+        PastedChestLoot.Applies(prop.TemplateName, false) && kiln.RollsLoot(prop.Entity) && !history.Rolled(prop);
+    public void Moved(PlacedProp before, PlacedProp copy) => history.Moved(before, copy);
+    public bool Remove(EntityId entity, BuildOptions options) => TryRemove(entity, options, keepFilled: false) == PropRemoval.Removed;
+    public PropRemoval TryRemove(EntityId entity, BuildOptions options, bool keepFilled)
+    {
+        if (!kiln.BuildAvailable || kiln.Prop(entity) is not { } prop || !MayChange(options.Actor, prop.Position, true).Ok) return PropRemoval.Failed;
+        bool rolled = options.Journal && history.Rolled(prop);
+        var did = kiln.Remove(entity, ProtectedOptions(options, keepFilled: keepFilled)) switch
+        {
+            PropRemoveRefusal.None => PropRemoval.Removed,
+            PropRemoveRefusal.HoldsItems => PropRemoval.HoldsItems,
+            PropRemoveRefusal.ItemsUnreadable => PropRemoval.ItemsUnreadable,
+            _ => PropRemoval.Failed,
+        };
+        if (did == PropRemoval.Removed && options.Journal) history.Removed(prop, rolled, options);
+        return did;
+    }
+    // A zone's rules always count, and keepFilled (s8-1218, Kiln 32.18's KeepFilledContainers) is for TryRemove only.
     private static BuildOptions ProtectedOptions(BuildOptions options, float? scale = null, bool keepFilled = false) => new()
     {
         Actor = options.Actor, Flags = options.Flags | BuildFlags.RespectZones, Journal = options.Journal,
         LoadTimeout = options.LoadTimeout, Label = options.Label, Transaction = options.Transaction,
-#if KILN_3217
-        Scale = scale,
-#endif
-#if KILN_3218
-        KeepFilledContainers = keepFilled,
-#endif
+        Scale = scale, KeepFilledContainers = keepFilled,
     };
 }

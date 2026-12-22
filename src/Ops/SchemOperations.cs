@@ -19,7 +19,7 @@ namespace KilnShaper.Ops;
 /// <summary>schem list/save/load/paste on the same server clipboard path. Share-code loads go back to M10's client.</summary>
 public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
 {
-    public SchemOperation(ShaperServices s) : this(new KilnPropWorld(() => s.Settings.UnsafeProps)) { }
+    public SchemOperation(ShaperServices s) : this(KilnPropWorld.For(s)) { }
     public override string Id => "schem";
     public override string DisplayName => "Blueprint";
     public override ShaperTabs Tab => ShaperTabs.Schematics;

@@ -14,6 +14,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
     private int page, turnAxis;
     private string turnStep = "15";
     private uint materialWorld;
+    private readonly SearchPause typing = new();
     public ShaperTabs Tab => ShaperTabs.Props;
     public string Title => ShaperLocale.Get("props.panel.title");
     public int Order => ShaperPanelTabs.Order(Tab);
@@ -29,7 +30,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
         model.SeenTab(); // prop-hands: the tab being shown counts as the Props tool being out (the hands-on keys work)
         var state = model.Snapshot;
         var tool = model.Tool;
-        if (state.Fresh) model.Load(search, category);
+        if (state.Fresh || typing.Take(Environment.TickCount64)) { typing.Clear(); model.Load(search, category); }
         var frameTool = tool;
         TabCardControls.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page);
         // The active action comes before the catalogue and details, not after several screens of controls.
@@ -65,11 +66,11 @@ public sealed class PropsPanelTab : IShaperPanelTab
                 PanelLayout.Note(ui, ShaperLocale.Get("props.panel.kept_note"));
             }
             if (compact) ui.NextItemWidth(ui.Cursor.AvailWidth * .55f);
-            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"))) model.Load(search, category);
+            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"), options: compact ? default : new UiWidgetOptions { Width = -1 })) typing.Typed(Environment.TickCount64);
             if (compact) ui.SameLine(0, kit.U(8));
             int categoryIndex = Math.Max(0, Array.IndexOf(state.Categories, category));
             if (TabCardControls.Pages(ui, kit, "props.categories", state.Categories.Select(PropCatalogue.CategoryWord).ToArray(), ref categoryIndex))
-            { category = state.Categories[categoryIndex]; model.Load(search, category); }
+            { category = state.Categories[categoryIndex]; typing.Clear(); model.Load(search, category); }
             float x = ui.Cursor.ScreenX, y = ui.Cursor.ScreenY;
             for (int i = 0; i < state.Choices.Length; i++)
             {
@@ -137,6 +138,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             {
                 if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.Position is { } p)
                     model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", p.X).Set("y", p.Y).Set("z", p.Z));
+                else model.NothingAimed();
             }
             PanelLayout.Note(ui, ShaperLocale.Get("props.panel.selected_count", state.Selected));
             PanelLayout.Note(ui, state.Selected == 0 ? ShaperLocale.Get("props.panel.select_first") : ShaperLocale.Get("props.panel.affects_selected"));
@@ -167,7 +169,7 @@ public sealed class PropsPanelTab : IShaperPanelTab
             { materialsRequested = true; materialWorld = Kiln.Client.ClientWorldSession; model.LoadMaterials(); }
             if (state.Materials.Length == 0 && ui.ActionButton(ShaperLocale.Get("props.panel.load_materials") + "##props.materials.load", UiButtonKind.Secondary)) model.LoadMaterials();
             if (ui.ActionButton(ShaperLocale.Get("props.panel.own_material") + "##props.materials.own", UiButtonKind.Secondary)) { tool = tool with { Material = 0 }; Commit(); }
-            ui.SearchField("##props.material.find", ref materialSearch, ShaperLocale.Get("props.panel.search_materials"));
+            ui.SearchField("##props.material.find", ref materialSearch, ShaperLocale.Get("props.panel.search_materials"), options: new() { Width = -1 });
             DrawMaterials();
         }
 

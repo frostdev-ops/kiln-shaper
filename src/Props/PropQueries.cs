@@ -67,7 +67,7 @@ public abstract class PropReadOperation(IPropWorld props) : IShaperOperation
 }
 public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(props)
 {
-    public ListPropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public ListPropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "props-list";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
@@ -83,7 +83,7 @@ public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(pro
 }
 public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(props)
 {
-    public SelectPropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public SelectPropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "props-select";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
@@ -111,7 +111,7 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
                 (p.Flags & PropFlags.Altar) == 0 && Props.Catalogue.ResolveObject(p.Template) is not null).ToArray();
         }
         else return Task.FromResult(OperationOutcome.Refused(RefusalCode.NoSelection, ShaperLocale.In(context.Language, "props.refusals.nothing_chosen")));
-        if (!context.PreviewOnly) context.State.Extra["props.selection"] = selected;
+        if (!context.PreviewOnly) PropSelection.Set(context.State, selected);
         return Task.FromResult(OperationOutcome.Done(ShaperLocale.In(context.Language, "props.selected", selected.Length), data: new ShaperArgs().Set("kind", Id).Set("count", selected.Length)));
     }
     internal static double DistanceSquared(WorldPosition a, WorldPosition b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z);
@@ -120,22 +120,31 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
 public sealed class NearbyWallsOperation : PropReadOperation
 {
     private readonly IPlayerLocator players;
-    public NearbyWallsOperation(ShaperServices services) : base(new KilnPropWorld(() => services.Settings.UnsafeProps)) => players = services.Players;
+    public NearbyWallsOperation(ShaperServices services) : base(KilnPropWorld.For(services)) => players = services.Players;
     /// <summary>On a prop world and locator (tests).</summary>
     public NearbyWallsOperation(IPropWorld props, IPlayerLocator players) : base(props) => this.players = players;
     public override string Id => "props-walls";
     /// <summary>prop-hands: with <c>look.x</c>/<c>look.y</c>/<c>look.z</c> (the crosshair's hit) the answer also says what object
     /// the player aims at (<see cref="PropLook"/>, under <c>look</c>): the Props tool's hint row and tab. It rides on this
-    /// once-a-second request, so it costs no extra reads.</summary>
-    public override string Usage => "props-walls [look.x look.y look.z]";
+    /// request, so it costs no extra reads. PERF-5: with <see cref="LookOnly"/> only that is answered, and the objects around
+    /// the player aren't looked at (in a large base there are thousands).</summary>
+    public override string Usage => "props-walls [look.x look.y look.z] [aimed]";
+
+    /// <summary>The key that asks for the aimed object only; the answer carries it too when the walls weren't looked for.</summary>
+    public const string LookOnly = "aimed";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
         if (!players.TryGetPosition(context.Caller.Player, out var pos)) return Task.FromResult(OperationOutcome.Refused(RefusalCode.Unavailable, ShaperLocale.In(context.Language, "props.refusals.no_position")));
-        var a = context.World.CellOf(new(pos.X - 32, pos.Y - 32, pos.Z - 32));
-        var b = context.World.CellOf(new(pos.X + 32, pos.Y + 32, pos.Z + 32));
-        var walls = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
-            .Where(p => PropCatalogue.IsWall(p.TemplateName)).OrderBy(p => SelectPropsOperation.DistanceSquared(p.Position, pos)).Take(48).ToArray();
         var data = new ShaperArgs().Set("kind", Id);
+        PlacedProp[] walls = [];
+        if (context.Args.GetBool(LookOnly)) data.Set(LookOnly, true);
+        else
+        {
+            var a = context.World.CellOf(new(pos.X - 32, pos.Y - 32, pos.Z - 32));
+            var b = context.World.CellOf(new(pos.X + 32, pos.Y + 32, pos.Z + 32));
+            walls = Props.Query(new(a.X, a.Y, a.Z, b.X - a.X + 1, b.Y - a.Y + 1, b.Z - a.Z + 1))
+                .Where(p => PropCatalogue.IsWall(p.TemplateName)).OrderBy(p => SelectPropsOperation.DistanceSquared(p.Position, pos)).Take(48).ToArray();
+        }
         for (int i = 0; i < walls.Length; i++)
         {
             var p = walls[i];
