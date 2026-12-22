@@ -188,7 +188,7 @@ public sealed class ReplaceOperation : KernelOperation
     {
         refusal = null;
         bool named = ctx.Args.Has(Ids.From);
-        var from = KernelArgs.Materials(named ? ctx.Args.Get(Ids.From) : ctx.Args.Positional(0), out var error);
+        var from = KernelArgs.Materials(named ? ctx.Args.Get(Ids.From) : ctx.Args.Positional(0), out var error, ctx.Language);
         var pattern = error is null ? KernelArgs.Pattern(ctx, named ? 0 : 1, out error) : null;
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
         if (from is null || pattern is null || mask is null)

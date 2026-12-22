@@ -106,10 +106,11 @@ public sealed class ExcavateOperation : KernelOperation
             "blocks" or "building" => ExcavationFilter.Blocks,
             _ => null,
         };
-        var mask = filter is null ? null : KernelArgs.Mask(ctx, out var error);
+        string? error = null;
+        var mask = filter is null ? null : KernelArgs.Mask(ctx, out error);
         if (filter is not { } f || mask is null)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? ShaperLocale.In(ctx.Language, "ops.excavate.bad_filter") : OperationText.Usage(this, ctx.Language));
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, filter is null ? ShaperLocale.In(ctx.Language, "ops.excavate.bad_filter") : error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Excavate(v, s, mask, f)) { Slices = true, Streams = true };
@@ -305,7 +306,7 @@ public sealed class TapestryOperation : KernelOperation
         string? from = ctx.Args.Get(Ids.From);
         if (mask is not null && from is not null && from != "0")
         {
-            var only = KernelArgs.Materials(from, out error);
+            var only = KernelArgs.Materials(from, out error, ctx.Language);
             mask = only is null ? null : ReferenceEquals(mask, CellMask.All) ? only : mask.And(only);
         }
         if (pattern is null || mask is null)
