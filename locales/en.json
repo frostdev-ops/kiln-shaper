@@ -835,7 +835,7 @@
       "across": "Cells across",
       "anchor_bottom": "From aim up",
       "anchor_center": "Centred",
-      "props": "Also clear loose objects"
+      "props": "Also clear the objects"
     },
     "pick_tool": "Pick a tool",
     "help": {
@@ -1332,12 +1332,12 @@
       // how each shape is made, in one short line (the ring's centre reads it whole at 140 %, the tiles, the toast): {0} {1} the left
       // and right buttons in the player's words
       "how": {
-        "cuboid": "{0}: a corner, {1}: the other",
-        "sphere": "{0}: the centre, {1}: the edge",
-        "ellipsoid": "{0}: a corner, {1}: the other",
-        "cylinder": "{0}: a corner, {1}: the other",
-        "polygon": "{0}: each corner, {1}: finish",
-        "curve": "{0}: the points it bends through"
+        "cuboid": "{0}: one corner. {1}: the other.",
+        "sphere": "{0}: the centre. {1}: the edge.",
+        "ellipsoid": "{0}: one corner. {1}: the other.",
+        "cylinder": "{0}: one corner. {1}: the other.",
+        "polygon": "{0}: each corner. {1}: finish.",
+        "curve": "{0}: the points it bends through."
       },
       "refusals": {
         // the server's answers about an area that can't be used
@@ -1816,7 +1816,7 @@
       // what an edit does with objects (furniture, props, chests...) in the area
       "objects": {
         "set": "/sh set air also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. Add props=no to keep them. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
-        "clearcube": "Clears terrain, blocks and loose objects inside the cube (props=no keeps objects; protected objects and filled chests stay safe unless confirm is added).",
+        "clearcube": "Clears the ground, blocks and objects inside the cube (props=no keeps the objects; chests with items stay unless you add confirm).",
         "excavate": "Clearing all (the default) also removes the objects in the area: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups. ground or blocks leave them, and so does props=no. A chest or station with items stays unless you add confirm: its items go with it, and undo brings the items back.",
         "cut": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them. A chest or station with items stays unless you add confirm: it comes along empty, and undo brings its items back.",
         "copy": "Objects come along: furniture, props, crafting stations, chests, trees, bushes, rocks and pickups, each at its own spot, turn and size. Add props=no to leave them out. Chests are copied empty.",

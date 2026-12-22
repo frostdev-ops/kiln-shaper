@@ -255,7 +255,8 @@ public sealed class PropsPanelTab : IShaperPanelTab
         }
 
         string Key(PropHandKey key) => model.KeyName(key) is { } k ? " · " + k : "";
-        string HandsOn() => ShaperLocale.Get("props.panel.hands.aim_how", Key(PropHandKey.PickUp), Key(PropHandKey.Copy), Key(PropHandKey.PlaceMore));
+        string InBrackets(PropHandKey key) => model.KeyName(key) is { } k ? " (" + k + ")" : ""; // inside a sentence
+        string HandsOn() => ShaperLocale.Get("props.panel.hands.aim_how", InBrackets(PropHandKey.PickUp), InBrackets(PropHandKey.Copy), InBrackets(PropHandKey.PlaceMore));
 
         // prop-hands: the object in hand, or the one aimed at, with its name and the hands-on buttons (their keys beside them).
         void Hands()
