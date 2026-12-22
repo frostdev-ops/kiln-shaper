@@ -337,8 +337,15 @@ public static class CellIo
         // Patch sets report totals only, so observed cuts use the same paced chunk path as older worlds.
         IShaperPatchSet? set = plan.Count > 0 && world.PatchCells && onWritten is null ? world.NewPatchSet() : null;
         var moved = objects?.MovedBy ?? default;
-        List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(plan, set, cancel, moved));
-        var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(plan, cancel, moved)) : [];
+        // For the undo and redo: what this edit takes from its area's top layer, or puts there. Part by part, before each is written.
+        var tops = HistoryAreas.Writing(ctx);
+        KernelPlan Told(KernelPlan writes)
+        {
+            foreach (var top in tops) top.Add(writes);
+            return writes;
+        }
+        List<PatchGroup> groups = set is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(Told(plan), set, cancel, moved));
+        var chunks = plan.Count > 0 && set is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(Told(plan), cancel, moved)) : [];
         long total = plan.Count + calls, done = 0, changed = 0, refused = 0;
         string stop = "";
         bool notLoaded = false;
@@ -586,8 +593,8 @@ public static class CellIo
                     if (part.Count == 0 || Stopped()) continue;
                     total += part.Count;
                     var partSet = world.PatchCells && onWritten is null ? world.NewPatchSet() : null;
-                    var partGroups = partSet is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(part, partSet, cancel));
-                    var partChunks = partSet is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(part, cancel)) : [];
+                    var partGroups = partSet is null ? [] : await ctx.OffTick("shaper.patches", cancel => Fill(Told(part), partSet, cancel));
+                    var partChunks = partSet is null ? await ctx.OffTick("shaper.chunks", cancel => Chunks(Told(part), cancel)) : [];
                     if (Stopped()) break;
                     await Cells(part, partSet, partGroups, partChunks);
                 }

@@ -102,6 +102,56 @@ public sealed class SitePreviewWorkTests
         public ProtectionZone? DeniedAt(EntityId player, WorldPosition at) => null;
     }
 
+    /// <summary>What stands right on top of the site isn't in it, but it keeps the ground it stands on.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_site_keeps_the_ground_under_an_altar_on_top_of_it(bool measured)
+    {
+        var f = new SiteFixture(guard: props => new KilnWorldGuard(new SameWorld(props)));
+        await f.CopyCottageWithYardApron();
+        f.World.Cells[new(12, 23, 12)] = Voxel.Of(Dirt, 100); // a thin patch of ground in the roof
+        Assert.True((await f.Run("copy")).Ok);
+        Ground(f, 50, 50);
+        var id = new EntityId(78);
+        CellPos under = new(52, 33, 52);
+        void Stand(double foot)
+        {
+            f.Props.Live[id] = SitePropsBackendFake.MakeProp(id, SitePropsBackendFake.ChairGuid, "Prop_FlameAltar", new(26.25, foot, 26.25));
+            if (measured) f.Props.Colliders[id] = new WorldAabb(new(26.05, foot, 26.05), new(26.45, foot + .5, 26.45));
+        }
+
+        // The patch replaces solid ground: some of it goes.
+        f.World.Cells[under] = Voxel.Of(Dirt);
+        Stand(17.02);
+        int calls = f.Props.OverlapCalls;
+        var blocked = await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50));
+        Assert.Equal(calls + 1, f.Props.OverlapCalls);
+        Assert.Contains("Flame Altar", blocked.Data!.GetString(SiteArgs.ResultRefusal));
+        Assert.False(blocked.Data.Has("preview.token"));
+        var refused = await f.Run("paste", At(50, 30, 50));
+        Assert.Equal(RefusalCode.Protected, refused.Code);
+        Assert.Contains("Flame Altar", refused.Text);
+        Assert.Empty(f.World.Written);
+
+        // On a shelf of its own it isn't on the site.
+        Stand(17.5);
+        Assert.True((await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50))).Data!.Has("preview.token"));
+
+        // The patch fills a hollow up under it: nothing goes. Taking it back does.
+        f.World.Cells[under] = Voxel.Of(Dirt, 50);
+        Stand(17.02);
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, At(50, 30, 50));
+        var built = await f.Run("paste", [.. At(50, 30, 50), $"preview.token={preview.Data!.GetString("preview.token")}"]);
+        Assert.True(built.Ok, built.Text);
+        Assert.Equal(RefusalCode.Protected, (await f.Run("undo")).Code);
+        f.Props.Live.Remove(id); f.Props.Colliders.Remove(id);
+        Assert.True((await f.Run("undo")).Ok);
+        Assert.Equal(Voxel.Of(Dirt, 50), f.World.Cells[under]);
+        Stand(17.02);
+        Assert.True((await f.Run("redo")).Ok); // that only puts it there again
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

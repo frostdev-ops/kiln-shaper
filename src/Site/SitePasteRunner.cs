@@ -221,10 +221,17 @@ internal static class SitePasteRunner
         paymentCharged = true;
 
         HistoryAreas.Note(ctx, evaluated.Plan.Footprint);
+        var tops = HistoryAreas.Writing(ctx);
         SchematicSiteResult applied;
         var before = StoppedWrite.Entries(ctx);
         try
         {
+            await ctx.OffTick("shaper.site.top", _ =>
+            {
+                foreach (var write in evaluated.Plan.Writes)
+                foreach (var top in tops) top.Add(write.Cell, Gain(write));
+                return true;
+            });
             applied = await siteWorld.ApplySiteAsync(evaluated, ctx.Cancel);
         }
         catch (Exception e) when (StoppedWrite.Is(e))
@@ -740,6 +747,11 @@ internal static class SitePasteRunner
 
     // How much a cell holds: a block fills it, ground as much as its fill says (Kiln's own site check reads them the same way).
     private static int Amount(Voxel? cell) => cell is not { } v ? 0 : v.IsBuilding ? byte.MaxValue : v.Fill;
+
+    // What a site's write adds to its cell, or null when nobody knows what was there. A block's material without a fill may be an
+    // unpainted block, or air beside one.
+    private static int? Gain(SiteCell write) =>
+        write.Before is not { } before || before is { IsBuilding: true, IsAir: true } ? null : Amount(write.After) - Amount(before);
 
     private static string? AuthorizePlan(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, SiteBodies? bodies, AuthDiagnostics diag, bool checkStock)
     {
