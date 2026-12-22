@@ -153,7 +153,7 @@ public sealed class ShaperTextSizeSettingTests : IDisposable
         });
         // The picker: a chip per step on the Settings card's first page, labelled from en.json.
         string tab = File.ReadAllText(Path.Combine(TuningTests.FindRoot(), "src/Panel/ShaperPanel.Tools.Settings.cs"));
-        Assert.Contains("DrawTextSize(ui);", tab);
+        Assert.Contains("DrawTextSize(ui, k, text, column);", tab);
         Assert.Equal("Same as Kiln", ShaperLocale.Get("panel.settings.text_same"));
         Assert.Equal("140%", ShaperLocale.Get("panel.settings.text_step", 140));
     }

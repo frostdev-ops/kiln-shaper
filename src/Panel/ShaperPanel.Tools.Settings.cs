@@ -1,5 +1,7 @@
 using Kiln;
 using KilnShaper.Client;
+using KilnShaper.Protocol;
+using KilnShaper.Operations;
 using KilnShaper.Tools;
 
 namespace KilnShaper.Panel;
@@ -9,56 +11,109 @@ namespace KilnShaper.Panel;
 public sealed partial class ShaperPanel
 {
     private int settingsPage;
+    // What a setting's save said (saved, or why not). It has its own line: a tool's words have no place on this card, and this
+    // card's words none on a tool's.
+    private string settingsSaid = "";
 
+    /// <summary>ux-library: a setting's name, its choices and its value on one row each, so that every page shows whole. What a
+    /// setting does is said in the line under the card's title while it is pointed at.</summary>
     private void DrawSettings(UiDraw ui, UiKit k)
     {
-        TabCardControls.Pages(ui, k, "settings.pages", TabCardControls.SettingsPages, ref settingsPage);
-        PanelLayout.Note(ui, Message);
+        using var look = CardRows.Begin(ui, k);
+        CardRows.Pages(ui, k, "settings.pages", TabCardControls.SettingsPages, ref settingsPage);
+        CardRows.Say(ui, k, settingsSaid);
         switch (settingsPage)
         {
-            case 0:
-                DrawTextSize(ui);
-                ui.SectionDivider(ShaperLocale.Get("panel.settings.preview_heading"));
-                float budget = renderer.FallbackBudget;
-                if (TabCardControls.Number(ui, k, "settings.detail", ShaperLocale.Get("panel.settings.preview_detail"), ref budget, 100, 10_000, 100, "%.0f")) SavePreviewBudget((int)MathF.Round(budget));
-                if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.preview_detail_note"));
-                DrawBrushHologram(ui);
-                DrawPlanViewEntry(ui, k);
-                DrawSidePanelSettings(ui); // side-panel
-                ui.SectionDivider(ShaperLocale.Get("panel.settings.tips_heading"));
-                ui.Toggle(ShaperLocale.Get("panel.settings.tips"), ref showTips);
-                break;
-            case 1:
-                ui.SectionDivider(ShaperLocale.Get("panel.settings.saving_heading"));
-                if (Chip(ui, "kept", ShaperLocale.Get("panel.settings.kept"), !temporary)) { temporary = false; session.Temporary = false; OptionsChanged(); }
-                if (Chip(ui, "temporary", ShaperLocale.Get("panel.settings.temporary"), temporary, beside: true)) { temporary = true; session.Temporary = true; OptionsChanged(); }
-                PanelLayout.Note(ui, temporary ? ShaperLocale.Get("panel.settings.temporary_note") : ShaperLocale.Get("panel.settings.kept_note"));
-                PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.default_note"));
-                ui.SectionDivider(ShaperLocale.Get("panel.settings.undo_heading"));
-                PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.undo_note", session.Grant.HistoryEntries));
-                if (session.Grant.RequireMaterials)
-                {
-                    ui.SectionDivider(ShaperLocale.Get("panel.settings.survival_heading"));
-                    PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.survival_note"));
-                }
-                break;
-            case 2:
-                ui.SectionDivider(ShaperLocale.Get("panel.settings.kept_heading"));
-                if (Chip(ui, "kept.read", ShaperLocale.Get("panel.settings.kept_refresh"))) RefreshKept();
-                if (State.Draft?.Operation == "release" && HasPreview && PanelLayout.Button(ui, k, ShaperLocale.Get("panel.settings.release", ShaperLocale.Key("confirm")) + "##settings.release", UiButtonKind.Destructive,
-                    disabled: State.Phase != PreviewPhase.Ready)) Apply();
-                PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.kept_altars", KeptAreas));
-                PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.release_note", ShaperLocale.Key("confirm")));
-                if (keptId != 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.kept_loading"));
-                else if (keptRows.Count == 0) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.kept_none"));
-                foreach (var row in keptRows)
-                {
-                    PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.kept_row", row.Index, row.Chunks));
-                    if (Chip(ui, "release." + row.Index, ShaperLocale.Get("panel.settings.release_preview")))
-                        Stage(new("release", Parameters: new Dictionary<string, string> { ["area"] = row.Index.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
-                }
-                break;
+            case 0: DrawDisplaySettings(ui, k); break;
+            case 1: DrawSavingSettings(ui, k); break;
+            case 2: DrawKeptAreas(ui, k); break;
         }
+    }
+
+    private void DrawDisplaySettings(UiDraw ui, UiKit k)
+    {
+        string text = ShaperLocale.Get("panel.settings.text_heading"), detail = ShaperLocale.Get("panel.settings.preview_detail"),
+            side = ShaperLocale.Get("side_panel.settings_heading"), overhead = ShaperLocale.Get("panel.settings.plan_heading");
+        float column = CardRows.Column(k, "settings.column", [text, detail, side, overhead]);
+        DrawTextSize(ui, k, text, column);
+        DrawSidePanelSettings(ui, k, side, column); // side-panel
+        DrawPlanViewEntry(ui, k, overhead, column);
+        CardRows.Heading(ui, k, ShaperLocale.Get("panel.settings.preview_heading"));
+        float budget = renderer.FallbackBudget, top = ui.Cursor.ScreenY;
+        if (CardRows.Number(ui, k, "settings.detail", detail, ref budget, 100, 10_000, 100, "%.0f", column)) SavePreviewBudget((int)MathF.Round(budget));
+        if (CardRows.Pointed(ui, top)) Hint(ShaperLocale.Get("panel.settings.preview_detail_note"));
+        bool hologram = BrushHologramShown;
+        if (CardRows.Switch(ui, k, ShaperLocale.Get("panel.settings.hologram"), ref hologram)) SetBrushHologram(hologram);
+        if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("panel.settings.hologram_note"));
+        if (session.Grant.Props && (session.Grant.Tabs & ShaperTabs.Props) != 0)
+        {
+            bool walls = WallOutlinesAlways;
+            if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("props.panel.show_walls"), "settings.walls"), ref walls, beside: true)) SetWallOutlines(walls);
+            if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("props.panel.walls_note"));
+        }
+        CardRows.Heading(ui, k, ShaperLocale.Get("panel.settings.tips_heading"));
+        CardRows.Switch(ui, k, ShaperLocale.Get("panel.settings.tips"), ref showTips);
+    }
+
+    private void DrawSavingSettings(UiDraw ui, UiKit k)
+    {
+        int kept = CardRows.Choice(ui, k, "settings.saving", ShaperLocale.Get("panel.settings.saving_heading"),
+            [ShaperLocale.Get("panel.settings.kept"), ShaperLocale.Get("panel.settings.temporary")], temporary ? 1 : 0);
+        if (kept >= 0 && temporary != (kept == 1)) { temporary = kept == 1; session.Temporary = temporary; OptionsChanged(); }
+        CardRows.Note(ui, k, temporary ? ShaperLocale.Get("panel.settings.temporary_note") : ShaperLocale.Get("panel.settings.kept_note"));
+        CardRows.Note(ui, k, ShaperLocale.Get("panel.settings.default_note"));
+        CardRows.Heading(ui, k, ShaperLocale.Get("panel.settings.undo_heading"));
+        CardRows.Note(ui, k, UndoNote());
+        if (session.Grant.RequireMaterials)
+        {
+            CardRows.Heading(ui, k, ShaperLocale.Get("panel.settings.survival_heading"));
+            CardRows.Note(ui, k, ShaperLocale.Get("panel.settings.survival_note"));
+        }
+    }
+
+    private void DrawKeptAreas(UiDraw ui, UiKit k)
+    {
+        if (CardRows.Button(ui, k, ChipLabel(ShaperLocale.Get("panel.settings.kept_refresh"), "settings.kept.read"))) RefreshKept();
+        string make = ShaperLocale.Key("confirm");
+        // The one that is previewed, beside Refresh: its row may be far down the list.
+        if (State.Draft?.Operation == "release" && HasPreview && CardRows.Button(ui, k, KeptReleaseLabel(make), UiButtonKind.Destructive,
+            disabled: State.Phase != PreviewPhase.Ready, beside: true)) Apply();
+        CardRows.Note(ui, k, KeptTotal());
+        CardRows.Note(ui, k, KeptReleaseNote(make));
+        if (keptId != 0 && keptRows.Count == 0) CardRows.Note(ui, k, ShaperLocale.Get("panel.settings.kept_loading"));
+        else if (keptRows.Count == 0) CardRows.Note(ui, k, ShaperLocale.Get("panel.settings.kept_none"));
+        string preview = ShaperLocale.Get("panel.settings.release_preview");
+        foreach (var row in keptRows)
+        {
+            if (CardRows.Button(ui, k, ChipLabel(preview, row.ButtonId)))
+                Stage(new("release", Parameters: new Dictionary<string, string> { ["area"] = row.Index.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
+            CardRows.Words(ui, k, row.Words, ink: UiToken.Ink);
+        }
+    }
+
+    private (int Words, int Entries, string Text) undoNote = (-1, 0, "");
+    private string UndoNote()
+    {
+        int entries = session.Grant.HistoryEntries;
+        if (undoNote.Words != footerWords || undoNote.Entries != entries) undoNote = (footerWords, entries, ShaperLocale.Get("panel.settings.undo_note", entries));
+        return undoNote.Text;
+    }
+
+    private (int Words, int Total, string Text) keptTotal = (-1, 0, "");
+    private string KeptTotal()
+    {
+        if (keptTotal.Words != footerWords || keptTotal.Total != KeptAreas) keptTotal = (footerWords, KeptAreas, ShaperLocale.Get("panel.settings.kept_altars", KeptAreas));
+        return keptTotal.Text;
+    }
+
+    private (string Key, int Words, string Note, string Label) keptRelease = ("", -1, "", "");
+    private string KeptReleaseNote(string make) => KeptRelease(make).Note;
+    private string KeptReleaseLabel(string make) => KeptRelease(make).Label;
+    private (string Key, int Words, string Note, string Label) KeptRelease(string make)
+    {
+        if (keptRelease.Key != make || keptRelease.Words != footerWords)
+            keptRelease = (make, footerWords, ShaperLocale.Get("panel.settings.release_note", make), ShaperLocale.Get("panel.settings.release", make) + "##settings.release");
+        return keptRelease;
     }
 
     // s5-holo: the brush hologram's switch.
@@ -67,13 +122,6 @@ public sealed partial class ShaperPanel
     /// <summary>Whether the held Shaper Brush shows its hologram (the player's ShowBrushHologram).</summary>
     internal bool BrushHologramShown =>
         showHologram ??= Config.Find("kiln-shaper-client") is ModConfig<ShaperClientSettings> c ? c.Value.ShowBrushHologram : true;
-
-    private void DrawBrushHologram(UiDraw ui)
-    {
-        bool show = BrushHologramShown;
-        if (ui.Toggle(ShaperLocale.Get("panel.settings.hologram"), ref show)) SetBrushHologram(show);
-        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.hologram_note"));
-    }
 
     /// <summary>Saves the hologram switch (client main thread, like the other settings).</summary>
     internal void SetBrushHologram(bool show)
@@ -84,19 +132,20 @@ public sealed partial class ShaperPanel
 
     // 1.6.1: Shaper's own Text size ("Same as Kiln", 80 %, 100 %, 120 %, 140 %), for players who want a bigger ring without
     // making all of Kiln bigger (HadToRegister).
-    private void DrawTextSize(UiDraw ui)
+    private void DrawTextSize(UiDraw ui, UiKit k, string label, float column)
     {
-        ui.SectionDivider(ShaperLocale.Get("panel.settings.text_heading"));
-        int own = ShaperTextScale.OwnPercent;
+        int own = ShaperTextScale.OwnPercent, kiln = (int)MathF.Round(ShaperTextScale.KilnScale * 100);
         var steps = ShaperTextScale.Steps;
-        for (int i = 0; i < steps.Count; i++)
-        {
-            int step = steps[i];
-            string label = step == 0 ? ShaperLocale.Get("panel.settings.text_same") : ShaperLocale.Get("panel.settings.text_step", step);
-            if (Chip(ui, "text." + step, label, own == step, beside: i > 0) && own != step) SetTextSize(step);
-        }
-        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.text_note", (int)MathF.Round(ShaperTextScale.KilnScale * 100)));
+        if (textSteps is not { } made || made.Words != footerWords || made.Kiln != kiln)
+            textSteps = made = (footerWords, kiln, steps.Select(step => step == 0 ? ShaperLocale.Get("panel.settings.text_same") : ShaperLocale.Get("panel.settings.text_step", step)).ToArray(),
+                ShaperLocale.Get("panel.settings.text_now", kiln));
+        int selected = -1;
+        for (int i = 0; i < steps.Count; i++) if (steps[i] == own) selected = i;
+        int picked = CardRows.Choice(ui, k, "settings.text", label, made.Labels, selected, column: column);
+        if (picked >= 0 && steps[picked] != own) SetTextSize(steps[picked]);
+        CardRows.Note(ui, k, made.Note);
     }
+    private (int Words, int Kiln, string[] Labels, string Note)? textSteps;
 
     /// <summary>Shaper's own Text size: <paramref name="percent"/> (0 for "Same as Kiln") applies now and is saved in the client
     /// settings file (<see cref="ShaperClientSettings.TextSize"/>) on Kiln's tick thread.</summary>
@@ -114,11 +163,49 @@ public sealed partial class ShaperPanel
         string error;
         try
         {
-            if (save(out error)) { incoming.Enqueue(() => Message = ShaperLocale.Get("panel.settings.saved")); return; }
+            if (save(out error)) { incoming.Enqueue(() => Message = settingsSaid = ShaperLocale.Get("panel.settings.saved")); return; }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { error = e.Message; }
-        incoming.Enqueue(() => Message = failed + " " + error);
+        incoming.Enqueue(() => Message = settingsSaid = failed + " " + error);
     });
 
     private delegate bool SaveSetting(out string error);
+
+    // ux-library: "Always show wall outlines" is on the Props card and here, and is remembered. The Props tool holds it.
+    private bool? wallsKept;
+
+    /// <summary>Whether the outlines of the walls nearby stay while the Props tool is away.</summary>
+    internal bool WallOutlinesAlways => Props.PropsClientModels.For(session).Tool.AlwaysShowWalls;
+
+    internal void SetWallOutlines(bool always) => Props.PropsClientModels.For(session).Edit(t => t with { AlwaysShowWalls = always });
+
+    /// <summary>The first tick gives the Props tool what the player chose the last time; after that a change, on either card, is
+    /// saved.</summary>
+    private void TickWallOutlines()
+    {
+        if (wallsKept is null)
+        {
+            bool saved = Config.Find("kiln-shaper-client") is ModConfig<ShaperClientSettings> { Value.AlwaysShowWallOutlines: true };
+            if (saved) SetWallOutlines(true);
+            wallsKept = WallOutlinesAlways;
+            return;
+        }
+        if (WallOutlinesAlways != wallsKept) KeepWallOutlines(!wallsKept.Value);
+    }
+
+    // On its own: what it captures is made only when there is something to save, not on every tick.
+    private void KeepWallOutlines(bool always)
+    {
+        wallsKept = always;
+        SaveOnTick((out string error) => SaveWallOutlines(Config.Find("kiln-shaper-client"), always, out error), ShaperLocale.Get("panel.settings.not_saved"));
+    }
+
+    /// <summary>The setting's key in <c>kiln-shaper-client.json</c>.</summary>
+    internal const string WallOutlinesKey = "alwaysShowWallOutlines";
+
+    private static bool SaveWallOutlines(ConfigFile? config, bool always, out string error)
+    {
+        if (config is null) { error = ShaperLocale.Get("panel.settings.file_not_loaded"); return false; }
+        return config.TrySet(WallOutlinesKey, always, out error);
+    }
 }

@@ -91,6 +91,7 @@ public sealed partial class ShaperPanel
     internal void TickSidePanel()
     {
         ReadSideSettings();
+        TickWallOutlines();
         long now = Clock();
         if (now - sideUiAt >= 1000)
         {
@@ -497,14 +498,21 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>Settings → Display: "Side panel: On · Off" and its edge, "Right · Left" (chips, as Text size).</summary>
-    private void DrawSidePanelSettings(UiDraw ui)
+    private void DrawSidePanelSettings(UiDraw ui, UiKit k, string label, float column)
     {
-        ui.SectionDivider(ShaperLocale.Get("side_panel.settings_heading"));
-        if (Chip(ui, "side.on", ShaperLocale.Get("side_panel.on"), sideOn) && !sideOn) SetSideOn(true);
-        if (Chip(ui, "side.off", ShaperLocale.Get("side_panel.off"), !sideOn, beside: true) && sideOn) SetSideOn(false);
-        if (Chip(ui, "side.right", ShaperLocale.Get("side_panel.right"), sideDock == SideDock.Right, disabled: !sideOn) && sideDock != SideDock.Right) SetSideDock(SideDock.Right);
-        if (Chip(ui, "side.left", ShaperLocale.Get("side_panel.left"), sideDock == SideDock.Left, disabled: !sideOn, beside: true) && sideDock != SideDock.Left) SetSideDock(SideDock.Left);
-        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("side_panel.settings_note", SideKeyName));
+        float top = ui.Cursor.ScreenY;
+        int picked = CardRows.Choice(ui, k, "settings.side", label,
+            [ShaperLocale.Get("side_panel.off"), ShaperLocale.Get("side_panel.left"), ShaperLocale.Get("side_panel.right")],
+            !sideOn ? 0 : sideDock == SideDock.Left ? 1 : 2, column: column);
+        if (CardRows.Pointed(ui, top)) Hint(ShaperLocale.Get("side_panel.settings_note", SideKeyName));
+        if (picked >= 0) ChooseSidePanel(picked);
+    }
+
+    /// <summary>The Settings card's row: 0 off, 1 at the left edge, 2 at the right edge.</summary>
+    internal void ChooseSidePanel(int choice)
+    {
+        if (choice > 0 && sideDock != (choice == 1 ? SideDock.Left : SideDock.Right)) SetSideDock(choice == 1 ? SideDock.Left : SideDock.Right);
+        if (sideOn != choice > 0) SetSideOn(choice > 0);
     }
 
     private string SideKeyName => sideKey is { } b ? KeyBindings.HintKey(b) ?? b.Key.ToString() : SidePanelRules.DefaultKey;

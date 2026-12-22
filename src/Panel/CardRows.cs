@@ -131,6 +131,14 @@ internal static class CardRows
     /// <summary>The room a row has, in UI units.</summary>
     public static float Room(UiDraw ui, UiKit k) => Math.Max(1, ui.Cursor.AvailWidth / Math.Max(.01f, k.Scale) - 1);
 
+    /// <summary>Whether the pointer is over the rows drawn since the cursor was at <paramref name="top"/>.</summary>
+    public static bool Pointed(UiDraw ui, float top)
+    {
+        if (ui.Pointer is not { } p) return false;
+        var c = ui.Cursor;
+        return p.Y >= top && p.Y < c.ScreenY && p.X >= c.ScreenX && p.X < c.ScreenX + c.AvailWidth;
+    }
+
     /// <summary>A section's caption in gold capitals with the thin rule after it.</summary>
     public static void Heading(UiDraw ui, UiKit k, string caption, float above = 6)
     {
@@ -307,6 +315,14 @@ internal static class CardRows
         float high = k.U(field ? CardRowRules.FieldHeight(text) : CardRowRules.RowHeight(text));
         k.Text(c.ScreenX, c.ScreenY + (high - k.LineHeight(GameTextStyle.UiControl, size)) / 2, words, GameTextStyle.UiControl, size, ink);
         PanelLayout.ClaimAt(ui, k, c.ScreenX, c.ScreenY, k.U(units), high);
+    }
+
+    /// <summary>What came of something: beside the last item where it fits, else wrapped on lines of its own.</summary>
+    public static void Say(UiDraw ui, UiKit k, string words)
+    {
+        if (words.Length == 0) return;
+        if (WordUnits(k, words) <= Room(ui, k)) Words(ui, k, words);
+        else Note(ui, k, words);
     }
 
     /// <summary>How wide <see cref="Words"/> are, in UI units.</summary>

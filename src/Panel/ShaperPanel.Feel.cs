@@ -224,21 +224,19 @@ public sealed partial class ShaperPanel
 
     // ---- Plan View's way in (Settings → Display) ----
 
-    private void DrawPlanViewEntry(UiDraw ui, UiKit k)
+    private void DrawPlanViewEntry(UiDraw ui, UiKit k, string label, float column)
     {
         if (PlanView.PlanViewClientFeature.For(session) is not { } plan) return;
-        ui.SectionDivider(ShaperLocale.Get("panel.settings.plan_heading"));
+        CardRows.Label(ui, k, label, over: false, column);
         string key = plan.Bindings.Current.Label(PlanView.PlanViewAction.Toggle);
         if (key.Length == 0) key = "—";
         bool on = plan.Enabled;
-        if (PanelLayout.Button(ui, k, (on ? ShaperLocale.Get("panel.settings.plan_leave", key) : ShaperLocale.Get("panel.settings.plan_open", key)) + "##settings.plan",
-            on ? UiButtonKind.Secondary : UiButtonKind.Primary, selected: on))
+        if (CardRows.Button(ui, k, ChipLabel(on ? ShaperLocale.Get("panel.settings.plan_leave", key) : ShaperLocale.Get("panel.settings.plan_open", key), "settings.plan"), selected: on))
             incoming.Enqueue(() =>
             {
                 // Plan View waits while the card is open: entering it hands the world back.
                 if (plan.Toggle() && plan.Enabled) Close();
             });
         if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("panel.settings.plan_note"));
-        if (!CompactCard) PanelLayout.Note(ui, ShaperLocale.Get("panel.settings.plan_note"));
     }
 }

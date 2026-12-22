@@ -687,7 +687,7 @@ public sealed class SidePanelTests : IDisposable
             "side_panel.size", "side_panel.strength", "side_panel.more_materials", "side_panel.eyedropper", "side_panel.undo",
             "side_panel.redo", "side_panel.brush_hint", "side_panel.area_hint", "side_panel.area_note", "side_panel.use_key", "side_panel.back_key",
             "side_panel.blueprints_empty", "side_panel.open_blueprints", "side_panel.all_blueprints", "side_panel.other_tool",
-            "side_panel.key", "side_panel.settings_heading", "side_panel.on", "side_panel.off", "side_panel.right", "side_panel.left",
+            "side_panel.key", "side_panel.settings_heading", "side_panel.off", "side_panel.right", "side_panel.left",
             "side_panel.settings_note", "side_panel.pick_ground", "side_panel.toggle_key", "side_panel.hidden_toast", "side_panel.shown_toast",
             "side_panel.no_brushes", "side_panel.no_area_tools",
         ];

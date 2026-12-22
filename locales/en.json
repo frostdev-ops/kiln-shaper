@@ -222,8 +222,8 @@
       "text_same": "Same as Kiln",
       // {0} a percent step (80, 100, 120 or 140)
       "text_step": "{0}%",
-      // {0} Kiln's own Text size in percent. Kiln's buttons, switches and notes (this note too) cannot follow Shaper's size.
-      "text_note": "Changes the text Shaper draws itself: the tool ring, the tool strip, the mode badge and hints, and the names on its cards. Kiln's own buttons, switches and notes (like this one) keep Kiln's Text size, now {0}%.",
+      // {0} Kiln's own Text size in percent
+      "text_now": "Sets the words of Shaper's ring, strip, hints and cards. Kiln's own Text size is {0}% now.",
       "preview_heading": "Preview and outlines",
       "preview_detail": "Preview detail",
       "preview_detail_note": "Lower detail helps when your game cannot draw see-through faces.",
@@ -239,7 +239,6 @@
       "undo_note": "The server keeps your newest {0:N0} undo steps. They are lost at a restart, even for kept changes.",
       "survival_heading": "Survival material costs",
       "survival_note": "This world uses materials from your backpack and linked base Magic chests when building. Clearing to air is free, and Creative mode builds free.",
-      "kept_heading": "Kept areas",
       "kept_refresh": "Refresh kept areas",
       "release": "Release it · {0}",
       "kept_altars": "Your kept areas add {0:N0} extra Flame Altars to the world's list. These are save areas, not usable altars.",
@@ -4088,7 +4087,6 @@
     "hidden_toast": "Side panel hidden · {0} shows it",
     "shown_toast": "Side panel shown",
     "settings_heading": "Side panel",
-    "on": "On",
     "off": "Off",
     "right": "Right edge",
     "left": "Left edge",
