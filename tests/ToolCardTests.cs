@@ -37,7 +37,7 @@ public sealed class ToolCardTests
         /// <summary>Waits out the preview's pause and gives the last request.</summary>
         public (uint Id, string Op, ShaperArgs Args, RequestFlags Flags, SelectionWire? Selection, long Seed) Rest()
         {
-            Panel.Tick(); Now += 300; Panel.Tick();
+            Panel.Tick(); Now += 300; Panel.Tick(); Panel.Tick(); // a card's own request goes out with the next tick
             return Session.Sent[^1];
         }
 
@@ -193,9 +193,9 @@ public sealed class ToolCardTests
         Assert.True(r.Panel.OpenJob("area"));
         r.Panel.PickSide(SideChoice.All);
         Assert.Null(r.Panel.PickedSide);
-        r.Panel.ResizeByCard("expand");
+        r.Panel.ResizeByCard("expand"); r.Panel.Tick();
         Assert.Equal(("expand", "all"), (r.Session.Sent[^1].Op, r.Session.Sent[^1].Args.GetString("face")));
-        r.Panel.ResizeByCard("shift");
+        r.Panel.ResizeByCard("shift"); r.Panel.Tick();
         Assert.NotEqual("all", r.Session.Sent[^1].Args.GetString("face"));
     }
 
@@ -206,11 +206,11 @@ public sealed class ToolCardTests
     {
         using var r = new Rig();
         Assert.Equal("1", r.Draft("shapes.arch")[ShaperToolIds.Depth]); // as thick as it is
-        Assert.False(r.Draft("shapes.arch").ContainsKey(ShaperToolIds.Open));
-        r.Panel.SetArch(5, true);
-        Assert.Equal(("5", "1"), (r.Draft("shapes.arch")[ShaperToolIds.Depth], r.Draft("shapes.arch")[ShaperToolIds.Open]));
+        Assert.Equal("1", r.Draft("shapes.arch")[ShaperToolIds.Open]); // it opens the wall it stands in
+        r.Panel.SetArch(5, false);
+        Assert.Equal(("5", "0"), (r.Draft("shapes.arch")[ShaperToolIds.Depth], r.Draft("shapes.arch")[ShaperToolIds.Open]));
         var fitted = r.Panel.DraftFor(Variant("shapes.arch") with { Kind = JobKind.Area }).Parameters!;
-        Assert.Equal((false, "1"), (fitted.ContainsKey(ShaperToolIds.Depth), fitted[ShaperToolIds.Open]));
+        Assert.Equal((false, "0"), (fitted.ContainsKey(ShaperToolIds.Depth), fitted[ShaperToolIds.Open]));
         Assert.False(r.Draft("shapes.sphere").ContainsKey(ShaperToolIds.Open));
     }
 
@@ -264,7 +264,7 @@ public sealed class ToolCardTests
     {
         using var r = new Rig();
         Assert.True(r.Panel.Choose("copy", "copy.paste"));
-        string Turn(int how) { r.Panel.TurnCopy(how); var s = r.Session.Sent[^1]; return s.Op + " " + (s.Args.Get("degrees") ?? s.Args.Get("axis")); }
+        string Turn(int how) { r.Panel.TurnCopy(how); r.Panel.Tick(); var s = r.Session.Sent[^1]; return s.Op + " " + (s.Args.Get("degrees") ?? s.Args.Get("axis")); }
         Assert.Equal(["rotate 270", "rotate 90", "flip ", "flip up-down"], Enumerable.Range(0, 4).Select(Turn));
     }
 
@@ -311,7 +311,7 @@ public sealed class ToolCardTests
         }
         Assert.True(r.Panel.Choose("ground", "ground.add")); // used out there
         Assert.True(r.Panel.FooterToWorld());
-        Assert.StartsWith("Put tool away · ", r.Button(1));
+        Assert.EndsWith("away · Esc##footer.esc", r.Button(1)); // word first, then the key
         Assert.True(r.Panel.Choose("fill", "fill.set"));     // greyed until its preview is ready, never "Back to the world"
         Assert.False(r.Panel.FooterToWorld());
     }

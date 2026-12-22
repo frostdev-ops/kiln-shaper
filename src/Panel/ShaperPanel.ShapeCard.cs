@@ -12,7 +12,7 @@ public sealed partial class ShaperPanel
     /// <summary>The Arch's depth in cells, front to back; 0: as deep as it is thick, until the player sets it.</summary>
     private int archDepth;
     /// <summary>The Arch empties the space under it.</summary>
-    private bool archOpen;
+    private bool archOpen = true;
 
     private void DrawShapes(UiDraw ui, UiKit k)
     {
@@ -63,7 +63,7 @@ public sealed partial class ShaperPanel
     private void AddArchParameters(Dictionary<string, string> p, JobKind kind)
     {
         if (kind != JobKind.Area) p[ShaperToolIds.Depth] = ArchDepth.ToString(CultureInfo.InvariantCulture);
-        if (archOpen) p[ShaperToolIds.Open] = "1";
+        p[ShaperToolIds.Open] = archOpen ? "1" : "0";
     }
 
     /// <summary>The Arch's rows as setting them does (tests).</summary>
