@@ -129,7 +129,7 @@ public sealed class AreaRingPickTests
         panel.Tick();
         Assert.DoesNotContain(session.Sent, s => s.Op == "pos1");
         Assert.Equal(ShaperLocale.Get("toasts.aim_first"), panel.Message);
-        Assert.Equal(UiSignal.Refused, panel.Signals.Latest(UiSignal.Refused));
+        Assert.NotEqual(0, panel.Signals.At(UiSignal.Refused));
     }
 
     [Fact]

@@ -6,6 +6,9 @@ namespace KilnShaper.Server;
 /// commit (out/s4-water/KILN-ASKS.md).</summary>
 public sealed class HistoryLabels
 {
+    /// <summary>The field of a change's answer that says what History calls it.</summary>
+    public const string NameKey = "label";
+
     /// <summary>How many renames it keeps; the oldest go first.</summary>
     public const int Capacity = 1024;
 

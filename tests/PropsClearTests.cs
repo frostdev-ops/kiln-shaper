@@ -79,7 +79,7 @@ public sealed class PropsClearTests
         Assert.Contains("2 Flame Altars or protected objects were left in place", result.Text);
         Assert.DoesNotContain("usual size", result.Text); // s8-1218: Kiln 32.18's undo keeps each one's size
         Assert.Equal(default(Voxel), f.World.Cells[new(0, 0, 0)]);
-        Assert.Equal("Fill: 1 cell, 7 objects", f.Services.HistoryLabels.For(result.JournalId, "Fill"));
+        Assert.Equal("Clear: 1 cell, 7 objects", f.Services.HistoryLabels.For(result.JournalId, "Clear"));
         Assert.Equal(7, result.Data!.GetInt("props"));
     }
 
@@ -162,7 +162,7 @@ public sealed class PropsClearTests
         Assert.Contains("removed 1 object", result.Text);
         // The job covers only the tree's cell and writes none of it (the fake counts every cell of a job as changed).
         Assert.Equal(new CellBox(0, 0, 0, 1, 1, 1), f.World.Jobs[0].Box);
-        Assert.Equal($"Fill: {result.CellsChanged} cell, 1 object", f.Services.HistoryLabels.For(result.JournalId, "Fill"));
+        Assert.Equal($"Clear: {result.CellsChanged} cell, 1 object", f.Services.HistoryLabels.For(result.JournalId, "Clear"));
     }
 
     [Fact]
@@ -1001,7 +1001,7 @@ public sealed class PropsClearTests
         var f = TabArea();
         var result = await RunTool(f, id, new ShaperArgs().Set("dx", 1).Set("yaw", 90), TabSelection);
         Assert.True(result.Ok, result.Text);
-        Assert.Contains(": 4 prop(s).", result.Text);
+        Assert.Contains(id == "prop-delete" ? "Remove objects: removed 4 objects." : ": 4 prop(s).", result.Text);
         Assert.Contains(id == "prop-duplicate" ? "1 Flame Altar or protected object was left out." : "1 Flame Altar or protected object was left in place.", result.Text);
         if (id == "prop-duplicate") Assert.Empty(f.Props.Removed);
         else

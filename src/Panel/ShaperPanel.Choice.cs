@@ -455,7 +455,7 @@ public sealed partial class ShaperPanel
         return v.Op switch
         {
             "replace" => new(ShaperLocale.Get("panel.enter.replace", cells, Name(fromMaterial), into), "", true),
-            "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" => new(cells, "", true),
+            "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" or ShaperJobs.RemoveObjects => new(cells, "", true),
             "drain" => new(ShaperLocale.Get("panel.enter.drain", s.Cells), "", true),
             _ => new(ShaperLocale.Get("panel.enter.with", cells, into), "", true),
         };
@@ -508,6 +508,8 @@ public sealed partial class ShaperPanel
             };
             return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), clearParams, includeProtected);
         }
+        // Takes the objects of the marked area; none of the options below are its own.
+        if (v.Op == ShaperJobs.RemoveObjects) return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(), includeProtected);
         var p = new Dictionary<string, string>
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),

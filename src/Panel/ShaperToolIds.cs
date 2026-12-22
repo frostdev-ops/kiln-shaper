@@ -15,6 +15,9 @@ public static class ShaperToolIds
          "sphere", "hollowsphere", "ellipsoid", "cyl", "cone", "pyramid", "wedge", "arch", "line", "masonry"];
     /// <summary>The Wedge's low side and slope (<see cref="Ops.WedgeOptions"/>).</summary>
     public const string Facing = Ops.WedgeOptions.Facing, Angle = Ops.WedgeOptions.Angle;
+    /// <summary>An arch's depth and opening (<see cref="Ops.ArchOptions"/>; it takes <see cref="Facing"/> too), and a thick line's two
+    /// ends (<see cref="Ops.LineOperation"/>).</summary>
+    public const string Depth = Ops.ArchOptions.Depth, Open = Ops.ArchOptions.Open, Start = "start", End = "end";
     public static IReadOnlyList<string> CommonParameters { get; } =
         [Material, From, Radius, Size, Height, Thickness, Strength, Kind, Count, Cells, Direction, Merge, Air, Props];
     // from is absent until explicitly picked. Generated shapes omit radius/size/height when using the selection size.

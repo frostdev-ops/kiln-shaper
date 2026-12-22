@@ -76,7 +76,7 @@ public sealed class ExcavateOperation : KernelOperation
     public override string Id => "excavate";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Dig out";
+    public override string DisplayName => "Clear";
 
     /// <inheritdoc/>
     public override string Usage => "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]";
@@ -128,7 +128,12 @@ public sealed class SmoothOperation : KernelOperation
     public override string Id => "smooth";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Smooth";
+    public override string DisplayName => "Smooth area";
+
+    /// <inheritdoc/>
+    /// <remarks><c>fragments=yes</c> is a tool of its own on the card.</remarks>
+    public override string NameFor(ShaperRequest request, string? language) =>
+        request.Args.GetBool("fragments") ? ShaperLocale.In(language, "panel.fragments.name") : base.NameFor(request, language);
 
     /// <inheritdoc/>
     public override string Usage => "smooth [strength 0.01-1] [material=...] [fragments=yes]";
@@ -178,7 +183,7 @@ public sealed class FlattenOperation : KernelOperation
     public override string Id => "flatten";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Level ground";
+    public override string DisplayName => "Level area";
 
     /// <inheritdoc/>
     public override string Usage => "flatten [height in cells above the bottom] [y=<cell height>] [strength=0.01-1]";
@@ -255,7 +260,7 @@ public sealed class RaiseOperation : RaiseLowerOperation
     public override string Id => "raise";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Raise ground";
+    public override string DisplayName => "Raise area";
 
     /// <inheritdoc/>
     public override string Usage => "raise [cells] [material=...]";
@@ -271,7 +276,7 @@ public sealed class LowerOperation : RaiseLowerOperation
     public override string Id => "lower";
 
     /// <inheritdoc/>
-    public override string DisplayName => "Lower ground";
+    public override string DisplayName => "Lower area";
 
     /// <inheritdoc/>
     public override string Usage => "lower [cells]";
@@ -324,7 +329,7 @@ public sealed class TapestryOperation : KernelOperation
         var cls = palette[0].Class;
         if (palette.Any(c => c.Class != cls))
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx.Language), ShaperLocale.In(ctx.Language, "ops.kernel.why.same_kind")));
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx), ShaperLocale.In(ctx.Language, "ops.kernel.why.same_kind")));
             return null;
         }
         return new KernelCall((v, s) => EditOperations.Tapestry(v, s, mask, pattern, cls)) { Slices = true, Streams = true };
@@ -346,12 +351,21 @@ public sealed class MasonryOperation : KernelOperation
     public override string Usage => "masonry <material or mix> [solid|walls|floor|round|roundwalls|roundfloor] [anchor=x,y,z]";
 
     /// <inheritdoc/>
+    /// <remarks>Each kind has a tile of its own ("Solid box", "Round walls").</remarks>
+    public override string NameFor(ShaperRequest request, string? language) =>
+        Kind(KindWord(request.Args)) is { } kind && Panel.ShapeChoices.All.FirstOrDefault(s => s.Masonry == kind) is { } shape
+            ? ShaperLocale.In(language, shape.NameKey) // text-keys: tools.shapes.variants.*
+            : base.NameFor(request, language);
+
+    private static string KindWord(ShaperArgs args) => args.Get(Ids.Kind) ?? args.Positional(1) ?? nameof(MasonryKind.BoxSolid);
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal)
     {
         refusal = null;
         var pattern = KernelArgs.Pattern(ctx, 0, out var error);
         var mask = error is null ? KernelArgs.Mask(ctx, out error) : null;
-        string word = ctx.Args.Get(Ids.Kind) ?? ctx.Args.Positional(1) ?? nameof(MasonryKind.BoxSolid);
+        string word = KindWord(ctx.Args);
         MasonryKind? kind = Kind(word);
         SCellPos? anchor = null;
         if (ctx.Args.Get("anchor") is { } a)

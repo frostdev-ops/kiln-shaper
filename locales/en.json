@@ -80,6 +80,7 @@
       "clearcube": "Clear it",
       "hollow": "Hollow it out",
       "drain": "Drain it",
+      "objects": "Remove",
       "overlay": "Cover it",
       "path": "Make the path",
       "tapestry": "Recolour it",
@@ -305,6 +306,7 @@
           "excavate": "Empties the whole area.",
           "clearcube": "Clears a cube where you aim.",
           "drain": "Takes the water out of the area.",
+          "objects": "Takes only the objects out of the area.",
           "ceiling": "Fills only the top layer of the area.",
           "outline": "Fills only the edges of the area.",
           "hollow": "Empties the inside and keeps a shell.",
@@ -670,7 +672,7 @@
       // Smooth area's repair option
       "name": "Clear floating bits",
       "option": "Clear floating bits only",
-      "help": "Removes detached near-empty bits and resets leftover ground material on the empty cells in the marked area. The shape stays as it is."
+      "help": "Clears only leftover bits too thin to see, in the marked area. The shape stays as it is. For clumps you can see, use Dig."
     },
     "curve": {
       // the Area card with the curve
@@ -697,7 +699,7 @@
       "metres_flat": "{0:0.##} m wide and {1:0.##} m tall",
       "metres_round": "{0:0.##} m across",
       "path_heading": "Follow-ground path",
-      "path_note": "Paint a path that hugs hills and valleys between your markers, using the curve's width.",
+      "path_note": "Paints a path along the curve, as wide as the curve. The ground keeps its shape.",
       // the curve only marks where: how to build the road or wall, and a button that opens Fill
       "build_heading": "Build it",
       "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it:",
@@ -707,7 +709,7 @@
       "make_path": "Make path along ground"
     },
     "path": {
-      "note": "Follows the ground height between your Curve markers. Change width on Area → Curve.",
+      "note": "Paints a path along a curve, as wide as the curve. The ground keeps its shape.",
       "edit_curve": "Edit path points",
       "depth": "Path depth (cells)",
       "clear_above": "Clear above (cells)"
@@ -1038,6 +1040,7 @@
         "excavate": "Clear",
         "clearcube": "Clear cube",
         "drain": "Drain",
+        "objects": "Remove objects",
         "ceiling": "Ceiling",
         "outline": "Outline",
         "hollow": "Hollow out",
@@ -1072,7 +1075,7 @@
         "box_solid": "Solid box",
         "box_walls": "Four walls",
         "box_floor": "Box floor",
-        "round_solid": "Round room",
+        "round_solid": "Solid round",
         "round_walls": "Round walls",
         "round_floor": "Round floor",
         "wedge": "Wedge"
@@ -1701,7 +1704,7 @@
     // undo history names; {0} water.words.columns_* (replace: {0} cells)
     "label": {
       "water": "Water: {0}",
-      "drain": "Drain water: {0}",
+      "drain": "Drain: {0}",
       "replace": "Replace with water: {0:N0} cells"
     },
     "words": {
@@ -1814,8 +1817,11 @@
     },
     "arch": {
       "name": "Arch",
-      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>]",
-      "doesnt_fit": "That arch doesn't fit these sizes."
+      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>] [facing=north|east|south|west|me] [depth=<cells>] [open=yes] [props=no] [confirm]",
+      "doesnt_fit": "That arch doesn't fit these sizes.",
+      // {0} the word typed
+      "bad_facing": "\"{0}\" isn't a side for the arch's front. Use facing=north, east, south or west (or n, e, s, w), or facing=me for one across your view.",
+      "bad_open": "Use open=yes to empty the space under the arch, or open=no to leave it."
     },
     "brush": {
       "name": "Brush stroke (one sample)",
@@ -1854,7 +1860,7 @@
       "bad_edge": "Pick a brush edge: firm, fading or soft.",
       "bad_from": "Pick a material the Replace brush should change.",
       // from=material is typed as is
-      "needs_from": "Pick the material to replace with from=material.",
+      "needs_from": "First choose the material to swap: Change on the card, or from=<material> in a command.",
       // {0} the setting the player typed; the //brush line is typed as is
       "unknown_key": "//brush doesn't know \"{0}=\". Type //brush [tool] [size] [strength] [material] [edge=…] [mask=…] [from=…] [y=…].",
       // the tools are typed as they are
@@ -1981,7 +1987,7 @@
       "doesnt_fit": "That cylinder doesn't fit these sizes."
     },
     "drain": {
-      "name": "Drain water",
+      "name": "Drain",
       "usage": "drain [radius]"
     },
     "ellipsoid": {
@@ -1990,10 +1996,10 @@
       "doesnt_fit": "That oval doesn't fit these sizes."
     },
     "excavate": {
-      "name": "Dig out",
+      "name": "Clear",
       "usage": "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]",
       // ground, blocks and all are typed as they are
-      "bad_filter": "Dig out ground, blocks or all."
+      "bad_filter": "Clear ground, blocks or all."
     },
     "expand": {
       "name": "Grow selection",
@@ -2028,7 +2034,7 @@
       "undo_takes_back": "//undo takes it back."
     },
     "flatten": {
-      "name": "Level ground",
+      "name": "Level area",
       "usage": "flatten [height in cells above the bottom] [y=<cell height>] [strength=0.01-1]"
     },
     "flip": {
@@ -2081,11 +2087,12 @@
     },
     "line": {
       "name": "Thick line",
-      "usage": "line <material or mix> [thickness=<cells>]",
-      "doesnt_fit": "That thick line doesn't fit these sizes."
+      "usage": "line <material or mix> [thickness=<cells>] [start=x,y,z end=x,y,z]",
+      "doesnt_fit": "That thick line doesn't fit these sizes.",
+      "bad_ends": "A line needs both of its ends as whole cells, like start=10,4,-3 end=22,4,-3."
     },
     "lower": {
-      "name": "Lower ground",
+      "name": "Lower area",
       "usage": "lower [cells]"
     },
     "masonry": {
@@ -2104,7 +2111,7 @@
       "usage": "outline <material or mix>"
     },
     "overlay": {
-      "name": "Cover the top",
+      "name": "Top layer",
       "usage": "overlay <material or mix>"
     },
     "path": {
@@ -2173,7 +2180,7 @@
       "usage": "plan.pick ray=x,y,z,dx,dy,dz near=0.1 far=500 [air=8] [snap=0|1]"
     },
     "prop_delete": {
-      "name": "Remove props",
+      "name": "Remove objects",
       "usage": "prop-delete [selection or aimed prop] [confirm]"
     },
     "prop_duplicate": {
@@ -2222,7 +2229,7 @@
       "doesnt_fit": "That pyramid doesn't fit these sizes."
     },
     "raise": {
-      "name": "Raise ground",
+      "name": "Raise area",
       "usage": "raise [cells] [material=...]"
     },
     "redo": {
@@ -2347,7 +2354,7 @@
       "usage": "shift <cells> [up|down|north|south|east|west]"
     },
     "smooth": {
-      "name": "Smooth",
+      "name": "Smooth area",
       "usage": "smooth [strength 0.01-1] [material=...] [fragments=yes]",
       // fragments=yes and fragments=no are typed as they are
       "bad_fragments": "Use fragments=yes to remove only floating fragments, or fragments=no to smooth."
@@ -2545,6 +2552,7 @@
       "strength": "Strength",
       "size": "Size",
       "height": "Height",
+      "depth": "Depth",
       "cells": "Cells"
     },
     "objects": {
@@ -2611,6 +2619,8 @@
       "would_in_parts": "{0} would {1}. That's too big to show cell by cell; it goes in {2:N0} parts.",
       // done: {0} the action's name, {1} ops.kernel.what.changed*/removed
       "did": "{0}: {1}.",
+      // after one of the two above: a shape with a size of its own in a marked area that is too small for it
+      "cut_at_edge": "The shape reaches past the marked area, so it's cut off at the area's edge.",
       // {0} the action's name, {1} ops.kernel.why.*
       "cant": "{0} can't do that here: {1}",
       "why": {
@@ -3218,6 +3228,7 @@
       "select_again": "Select the props again first.",
       "nothing_chosen": "Select an area or aim at a prop first.",
       "none_editable": "There are no editable props in that selection.",
+      "no_objects": "There are no objects to remove in the marked area.",
       // followed by what stayed and why
       "nothing_to_change": "Nothing to change.",
       "unsafe": "One of these props isn't safe to edit.",

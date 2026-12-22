@@ -673,7 +673,7 @@ public sealed class DrainOperation(ShaperServices services) : WaterOperation(ser
     public override string Id => WaterIds.Drain;
 
     /// <inheritdoc/>
-    public override string DisplayName => "Drain water";
+    public override string DisplayName => "Drain";
 
     /// <inheritdoc/>
     public override string Usage => "drain [radius]";

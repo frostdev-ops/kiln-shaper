@@ -29,7 +29,7 @@ public sealed class RingGroupsTests : IDisposable
     public void The_groups_are_HadToRegisters_splits_and_each_tool_is_in_exactly_one()
     {
         Assert.Equal(["Fill & clear", "Walls & floors"], ShaperJobs.Ring[Fill].RingGroups.Select(g => g.Name));
-        Assert.Equal(["fill.set", "fill.replace", "fill.excavate", "fill.clearcube", "fill.drain", "fill.overlay", "fill.tapestry"], Ids(Fill, 0));
+        Assert.Equal(["fill.set", "fill.replace", "fill.excavate", "fill.clearcube", "fill.objects", "fill.drain", "fill.overlay", "fill.tapestry"], Ids(Fill, 0));
         Assert.Equal(["fill.walls", "fill.floor", "fill.ceiling", "fill.outline", "fill.hollow", "fill.path"], Ids(Fill, 1));
 
         Assert.Equal(["Solids", "Rooms"], ShaperJobs.Ring[Shapes].RingGroups.Select(g => g.Name));
@@ -364,7 +364,8 @@ public sealed class RingGroupsTests : IDisposable
                     var v = fill.Fan.First(x => x.Id == id);
                     // The caption names section and group, or the group alone where the disc has no room for both.
                     var c = RingTextLayout.Centre(caption, v.Label, g.Summary!, "1", false, ts, M, g.Name.ToUpperInvariant());
-                    Assert.Contains(c.Caption?.Text, new[] { caption, g.Name.ToUpperInvariant() });
+                    // A name of two lines ("Remove objects" at 140 %) takes the caption's room too.
+                    if (ts == 1 || c.Title.Count == 1 || c.Caption is not null) Assert.Contains(c.Caption?.Text, new[] { caption, g.Name.ToUpperInvariant() });
                     Assert.Equal(v.Label.Replace(" ", ""), string.Concat(c.Title.Select(l => l.Text)).Replace(" ", ""));
                     Assert.Equal(g.Summary, string.Join(' ', c.Description.Select(l => l.Text)));
                 }

@@ -22,6 +22,9 @@ public abstract class ShaperOperation : IShaperOperation
     public abstract OperationTraits Traits { get; }
 
     /// <inheritdoc/>
+    public virtual string NameFor(ShaperRequest request, string? language) => OperationText.Name(this, language);
+
+    /// <inheritdoc/>
     public virtual OperationTraits TraitsFor(ShaperRequest request) => Traits;
 
     /// <inheritdoc/>

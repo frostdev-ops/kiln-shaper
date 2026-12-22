@@ -143,7 +143,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         SCellPos? offset = null;
         SCellBox size = default;
         Func<CellClipboard, CellClipboard>? transform = null;
-        int count = 1;
+        int count = 1, keptItems = 0;
         PropRecord[] sourceProps = [];
         Func<CellClipboard>? deferred = null;
         if (action == "paste" && Pending(ctx) is { } pending)
@@ -198,6 +198,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
             ClipboardArgs.CheckBox(readBox);
             var pick = warmed.TryGetValue(ctx, out var read) ? read : AreaObjects.Pick(ctx, Props, action is "cut" or "move" ? AreaObjectUse.Move : AreaObjectUse.Copy);
             originals = pick.Taken;
+            keptItems = pick.KeptItems;
             note += pick.Note;
             if (action is "stack" or "move")
             {
@@ -238,7 +239,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         ClipboardArgs.CheckBox(readBox);
         if (action is "cut") offset = ClipboardArgs.CopyOffset(ctx, readBox);
         return new(action, readBox, footprint, clipboard, originals, step, count, air, mode, note, offset)
-        { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length, SourceRevision = ClipboardRevision(ctx) };
+        { Transform = transform, Deferred = deferred, SourceProps = sourceProps.Length, SourceRevision = ClipboardRevision(ctx), KeptItems = keptItems };
     }
 
     /// <summary>perf-mod: a paste source whose cells can wait: its size, props and copy offset now (for the footprint),
@@ -402,6 +403,7 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
                 if (ctx.Services is { } services) ClipboardMemory.For(services).Keep(ctx.State, PreviewKey, saved, expires);
                 else ctx.State.Extra[PreviewKey] = saved;
                 data.Set("faces", sent).Set("preview.token", token);
+                if (w.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, w.KeptItems);
                 // M3 binds preview.token from marker results, including cell-only surface previews.
                 PreviewMarkers.Box(w.Footprint, ctx.World, OperationText.Name(this, ctx.Language), data);
                 return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.would", OperationText.Name(this, ctx.Language), plan.Count, data.GetInt("props")) + note + MirrorNote(w.Clipboard, ctx.Language) + costNote, data: data);
@@ -727,6 +729,8 @@ public abstract class ClipboardOperation(IPropWorld props) : ShaperOperation, IS
         public Func<CellClipboard>? Deferred { get; init; }
         /// <summary>The objects the source places (a deferred blueprint's, before its cells are made).</summary>
         public int SourceProps { get; init; }
+        /// <summary><see cref="AreaObjectPick.KeptItems"/> of the objects a cut or move takes.</summary>
+        public int KeptItems { get; init; }
         /// <summary>1.5.1: the clipboard's revision when the plan was made (a paste only; 0 otherwise): a frozen preview plan is
         /// refused once the clipboard has another one. Read with the clipboard, not when the preview is saved, which comes ticks
         /// later: a turn in between would stamp the old plan with the new revision.</summary>
