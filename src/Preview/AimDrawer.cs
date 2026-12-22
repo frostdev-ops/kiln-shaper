@@ -557,13 +557,7 @@ internal sealed class AimDrawer
         w.Line(corner, At(u), TargetLook.Gold, TargetLook.WheelSideLine); w.Line(At(u), At(u + v), TargetLook.Gold, TargetLook.WheelSideLine);
         w.Line(At(u + v), At(v), TargetLook.Gold, TargetLook.WheelSideLine); w.Line(At(v), corner, TargetLook.Gold, TargetLook.WheelSideLine);
         float length = Math.Clamp(Math.Min(u.Length(), v.Length()) * TargetLook.WheelArrowShare, TargetLook.WheelArrowMin, TargetLook.WheelArrowMax);
-        Vector3 out_ = new(step.X, step.Y, step.Z), foot = (u + v) / 2, tip = foot + out_ * length;
-        w.Line(At(foot), At(tip), TargetLook.Gold, TargetLook.WheelArrowLine);
-        // Four strokes, so that it is an arrow from wherever one looks.
-        Vector3 back = tip - out_ * (length * .35f), across = Vector3.Normalize(u) * (length * .22f), along = Vector3.Normalize(v) * (length * .22f);
-        w.Line(At(tip), At(back + across), TargetLook.Gold, TargetLook.WheelArrowLine); w.Line(At(tip), At(back - across), TargetLook.Gold, TargetLook.WheelArrowLine);
-        w.Line(At(tip), At(back + along), TargetLook.Gold, TargetLook.WheelArrowLine); w.Line(At(tip), At(back - along), TargetLook.Gold, TargetLook.WheelArrowLine);
-        return At(tip);
+        return SideArrow.Strokes(w, At((u + v) / 2), new Vector3(step.X, step.Y, step.Z) * length, Vector3.Normalize(u), length, TargetLook.Gold, TargetLook.WheelArrowLine);
     }
 
     // ---- the selection's moments ----

@@ -176,19 +176,25 @@ public sealed partial class ShaperPanel
     /// what it asks for is left as it is.</summary>
     private const float ContentSlack = 4;
 
+    private BodyScroll bodyScroll;
+
     /// <summary>The body region; it notes how tall its content is. <paramref name="room"/>: the most the body can get where the card
     /// is as tall as its content (nothing drawn in it may go by the height it has now, or the card would never settle);
     /// null: it has what it has.</summary>
     private void DrawCardBody(UiDraw ui, UiKit k, float width, float height, float? room, long now)
     {
-        bool begun = PanelLayout.BeginCardRegion(ui, k, "##shaper.card.body", width, height, CardFooterLayout.PadUnits, CardFooterLayout.PadUnits);
+        bool begun = PanelLayout.BeginCardRegion(ui, k, "##shaper.card.body", width, height, CardFooterLayout.PadUnits, CardFooterLayout.PadUnits,
+            bodyScroll.Bar ? UiWindowFlags.None : UiWindowFlags.NoScrollbar);
         try
         {
             if (!begun) return;
             TabCardControls.BodyRoom = room is null || DrawsItself(job!.Id) ? room : Math.Min(room.Value, k.U(HostedUnits));
             float top = ui.Cursor.ScreenY;
+            sparedBody = 0;
             DrawBody(ui, kit);
             cardContent = ui.Cursor.ScreenY - top + 2 * k.U(CardFooterLayout.PadUnits);
+            tightBody = TightBody(cardContent, sparedBody, room);
+            bodyScroll.Drawn(cardContent, room ?? height);
             Veil(ui, kit, BodyEntered(now), fromLeft: true);
             PanelLayout.End(ui);
         }
@@ -219,23 +225,44 @@ public sealed partial class ShaperPanel
         // Kiln's Text size: the caption, the title and the key line grow; the title moves down under a taller caption and
         // the header grows to hold it.
         float captionSize = Sz(k, 12), titleSize = Sz(k, 22), keySize = Sz(k, 14);
-        string title = armedTool is not null && VariantOf(job) is null ? armedTool.Name : VariantOf(job)?.Label ?? job.Title;
+        var (caption, title) = CardTitle();
         float tx = x + side + k.U(14) - k.U(FeelLook.TitleSlideUnits) * (1 - BodyEntered(now));
         // The key line on the right gives way to its short form before the title would be cut (a longer name at 140 %).
-        string world = ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings"));
-        float keyWidth = CompactCard ? 0 : Math.Max(k.U(170), k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
-        if (CompactCard || PanelLayout.ShortKeyLine(right - x - side - k.U(14), k.Measure(title, GameTextStyle.UiSubsection, titleSize).Width, keyWidth))
+        string? world = HeaderToWorld(shortForm: false);
+        float keyWidth = world is null || CompactCard ? 0 : Math.Max(k.U(170), k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
+        if (world is not null && (CompactCard || PanelLayout.ShortKeyLine(right - x - side - k.U(14), k.Measure(title, GameTextStyle.UiSubsection, titleSize).Width, keyWidth)))
         {
-            world = ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings"));
+            world = HeaderToWorld(shortForm: true)!;
             keyWidth = Math.Max(CompactCard ? k.U(100) : 0, k.Measure(world, GameTextStyle.UiSecondary, keySize).Width + k.U(16));
         }
         float titleY = CompactCard ? y + k.U(4) : y + k.U(2) + k.LineHeight(GameTextStyle.UiCaption, captionSize) + k.U(1.6f);
-        if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, captionSize);
+        if (!CompactCard) k.Text(tx, y + k.U(2), Capitals(caption), GameTextStyle.UiCaption, captionSize);
         k.Text(tx, titleY, k.Fit(title, GameTextStyle.UiSubsection, titleSize, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, titleSize);
-        k.Text(right, y + k.U(8), world, GameTextStyle.UiSecondary, keySize, null, TextAlign.Right);
+        if (world is not null) k.Text(right, y + k.U(8), world, GameTextStyle.UiSecondary, keySize, null, TextAlign.Right);
         float bottom = Math.Max(y + side, titleY + k.LineHeight(GameTextStyle.UiSubsection, titleSize)) + k.U(4);
         if (!CompactCard) bottom = DrawAbout(ui, k, x, bottom + k.U(4), right - x, now);
         PanelLayout.Block(ui, k, x, y, right, bottom);
+    }
+
+    /// <summary>What stands over the card and what the card is called: its tool. History is a list, not the Undo its section leads with.</summary>
+    internal (string Caption, string Title) CardTitle()
+    {
+        var j = job!;
+        var v = VariantOf(j);
+        string title = j.Id == "history" ? j.Title : v?.Label ?? armedTool?.Name ?? j.Title;
+        // never the same word twice: the mod's name, as over Settings
+        return (j.CaptionKey is null && title == j.Title ? ShaperLocale.Get("tools.settings.caption") : j.Caption, title);
+    }
+
+    private (int Words, string Long, string Short)? headerWorld;
+
+    /// <summary>"G · Back to the world" beside the title; null while the footer's first button says and does it.</summary>
+    internal string? HeaderToWorld(bool shortForm)
+    {
+        if (job?.Id != "settings" && FooterToWorld() && PageRow() is not { Leads: true }) return null;
+        if (headerWorld is not { } kept || kept.Words != footerWords)
+            headerWorld = kept = (footerWords, ShaperLocale.Get("panel.card.world", ShaperLocale.Key("settings")), ShaperLocale.Get("panel.card.world_short", ShaperLocale.Key("settings")));
+        return shortForm ? kept.Short : kept.Long;
     }
 
     private string aboutText = "";
@@ -249,8 +276,8 @@ public sealed partial class ShaperPanel
         : ShaperLocale.Get("panel.card.about." + v.Id); // text-keys: panel.card.about.*.*, panel.card.about.*.*.*
 
     /// <summary>The line under the title: what the card's tool does, or what the hovered control will do. It always has the room
-    /// the card's longest sentence takes, so the tiles under it stay put; a hint that needs more isn't shown here (its control
-    /// has it as a tip). Answers its bottom.</summary>
+    /// the card's longest sentence takes, so the tiles under it stay put; a hint that needs more lies over them, whole.
+    /// Answers its bottom.</summary>
     private float DrawAbout(UiDraw ui, UiKit k, float x, float y, float width, long now)
     {
         float size = k.U(Sz(k, CardFooterLayout.TextUnits)), wrap = Math.Max(1, width);
@@ -268,9 +295,20 @@ public sealed partial class ShaperPanel
             if (job!.Id != "history")
                 foreach (var each in job.Variants) aboutRoom = Math.Max(aboutRoom, ui.MeasureText(About(job, each), size, wrap).Height);
         }
-        string shown = CurrentHint(now) is { } hint && ui.MeasureText(hint, size, wrap).Height <= aboutRoom + .5f ? hint : aboutText;
-        DrawFading(ui, aboutWords, shown, now, x, y, k.TokenColor(UiToken.Sub), size, wrap);
+        string? hint = CurrentHint(now);
+        bool longer = hint is not null && ui.MeasureText(hint, size, wrap).Height > aboutRoom + .5f;
+        DrawFading(ui, aboutWords, longer ? aboutText : hint ?? aboutText, now, x, y, k.TokenColor(UiToken.Sub), size, wrap);
+        if (longer && !hoverHintTipped) DrawLongHint(ui, k, hint!, x, y, width, size);
         return y + aboutRoom + k.U(2);
+    }
+
+    /// <summary>A hint of more lines than the card keeps for one, in a tip as wide as the card's rows. It takes no clicks.</summary>
+    private static void DrawLongHint(UiDraw ui, UiKit k, string hint, float x, float y, float width, float size)
+    {
+        float side = k.U(8), over = k.U(6), wrap = Math.Max(1, width - 2 * side), high = ui.MeasureText(hint, size, wrap).Height;
+        ui.DrawRect(UiLayer.Foreground, x, y - over, x + width, y + high + over, k.TokenColor(UiToken.Tooltip));
+        ui.DrawRect(UiLayer.Foreground, x, y - over, x + width, y + high + over, k.TokenColor(UiToken.TooltipEdge), 0, Math.Max(1, k.U(1)));
+        ui.DrawText(UiLayer.Foreground, x + side, y, hint, k.TokenColor(UiToken.Ink), size, wrap);
     }
 
     private void DrawBody(UiDraw ui, UiKit k)
@@ -330,7 +368,7 @@ public sealed partial class ShaperPanel
             if (t.Second is not null) k.Text(x + side / 2, name + row.NameLine, t.Second, GameTextStyle.UiControl, row.NameSize, tone, TextAlign.Center);
             bool pointed = Pointed(k, item);
             if (pointed && why is not null) k.Tip(x, y - k.U(24), why, c.ScreenX + c.AvailWidth);
-            if (pointed && v is not null) Hint(why ?? TileHint(v));
+            if (pointed && v is not null) Hint(why ?? TileHint(v), tipped: why is not null);
             if (!tile.Clicked) continue;
             if (v is null) moreVariants = !moreVariants;
             else if (allowed) PickTile(v);
@@ -346,10 +384,17 @@ public sealed partial class ShaperPanel
     private void DrawToolMenu(UiDraw ui, UiKit k)
     {
         var current = VariantOf(job);
-        var group = job!.Group(current?.Group ?? "");
+        var group = CardGroup(job!, current?.Group ?? "");
         int selected = 0;
         for (int i = 0; i < group.Count; i++) if (group[i].Id == current?.Id) selected = i;
-        if (TabCardControls.Pages(ui, k, "variant." + job.Id, ToolMenuLabels(group), ref selected)) PickTile(group[selected]);
+        if (TabCardControls.Pages(ui, k, "variant." + job!.Id, ToolMenuLabels(group), ref selected)) PickTile(group[selected]);
+    }
+
+    private (ShaperJob Job, string Group, IReadOnlyList<JobVariant> Tools)? cardGroup;
+    private IReadOnlyList<JobVariant> CardGroup(ShaperJob j, string group)
+    {
+        if (cardGroup is not { } kept || !ReferenceEquals(kept.Job, j) || kept.Group != group) cardGroup = kept = (j, group, j.Group(group));
+        return kept.Tools;
     }
 
     private (IReadOnlyList<JobVariant>? Tools, long Locked, int Words, string[] Labels) toolMenu;
@@ -393,7 +438,7 @@ public sealed partial class ShaperPanel
         {
             if (job is null) return;
             if (WhyLocked(v) is { } why) TurnedDown(cardRefusal = why);
-            else Choose(job, v, close: false);
+            else { moreOpen = false; Choose(job, v, close: false); } // the tool in hand picked again: its rows
         }
     }
 

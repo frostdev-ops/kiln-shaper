@@ -13,6 +13,7 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         var v = VariantOf(job)!;
         CantUse(ui, k, v);
+        if (DrawOptions(ui, k, v)) return;
         if (v.Op == "paste") { DrawPaste(ui, k, v); return; }
         Section(ui, k, ShaperLocale.Get("panel.row.area"));
         DrawMarkedArea(ui, k);
@@ -160,13 +161,6 @@ public sealed partial class ShaperPanel
 
     private ShaperFace? pickedSide;
     private bool everySide;
-
-    /// <summary>The side of the world Move, Repeat or the area goes to, once the player picked one or a preview fixed it: the arrow in
-    /// the world shows it while such a tool is chosen.</summary>
-    public ShaperFace? PickedSide
-    {
-        get { lock (gate) return !everySide && VariantOf(job) is { } v && (TakesSide(v) || job!.Id == "area" && State.Open) ? pickedSide : null; }
-    }
 
     internal static bool TakesSide(JobVariant v) => v.Op is "stack" or "move";
 

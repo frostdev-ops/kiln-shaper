@@ -41,19 +41,40 @@ public sealed partial class ShaperPanel
 
     // ---- words ----
 
-    // Section names are capitals (as the header's caption is), made once.
-    private readonly Dictionary<string, string> sectionNames = [];
+    // Section names and the header's caption are capitals, made once.
+    private readonly Dictionary<string, string> capitals = [];
+    private string Capitals(string words)
+    {
+        if (!capitals.TryGetValue(words, out string? made)) capitals[words] = made = words.ToUpperInvariant();
+        return made;
+    }
+
+    // A body that would scroll does without its sections' names and the large picture of its material, and its rows move together.
+    // What that spares is noted, so that the next frame knows how tall the whole body would be.
+    private bool tightBody;
+    private float sparedBody;
+
+    /// <summary>Whether a body has to do without what it can spare, where it may be <paramref name="room"/> tall.</summary>
+    internal static bool TightBody(float content, float spared, float? room) => room is { } most && content + spared > most;
+
+    /// <summary>A row ends at <paramref name="bottom"/>, closer to the next one where the body is short of room.</summary>
+    private void EndRow(UiDraw ui, UiKit k, float x, float y, float right, float bottom)
+    {
+        if (tightBody) { float closer = k.U(CardBody.TightRows); bottom -= closer; sparedBody += closer; }
+        PanelLayout.Block(ui, k, x, y, right, bottom);
+    }
 
     /// <summary>A section's name in capitals and the rule after it.</summary>
     private void Section(UiDraw ui, UiKit k, string title)
     {
-        if (!sectionNames.TryGetValue(title, out string? name)) sectionNames[title] = name = title.ToUpperInvariant();
+        string name = Capitals(title);
         var c = ui.Cursor;
         float size = Sz(k, CardBody.Caption), y = c.ScreenY + k.U(5), line = k.LineHeight(GameTextStyle.UiCaption, size), right = c.ScreenX + c.AvailWidth;
+        if (tightBody) { sparedBody += y + line - c.ScreenY + k.U(CardBody.RowGap); return; }
         k.Text(c.ScreenX, y, name, GameTextStyle.UiCaption, size);
         float rule = c.ScreenX + k.U(WordsWidth(k, name, GameTextStyle.UiCaption, size) + 10);
         if (rule < right) k.Rule(rule, right, y + line / 2, UiToken.Divider, .5f);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, right, y + line);
+        EndRow(ui, k, c.ScreenX, c.ScreenY, right, y + line);
     }
 
     /// <summary>A sentence, wrapped to the card. Nothing for empty text.</summary>
@@ -64,7 +85,7 @@ public sealed partial class ShaperPanel
         float size = k.U(Sz(k, CardBody.Text)), wrap = Math.Max(1, c.AvailWidth - k.U(2));
         float height = ui.MeasureText(text, size, wrap).Height;
         ui.DrawText(UiLayer.Window, c.ScreenX, c.ScreenY, text, k.TokenColor(ink), size, wrap);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + height);
+        EndRow(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + height);
     }
 
     /// <summary>A value, what repeats it in other words muted after it (<paramref name="beside"/>, under it where it doesn't fit), and a
@@ -87,7 +108,7 @@ public sealed partial class ShaperPanel
             if (under) bottom = Math.Max(bottom, y + 2 * line);
         }
         bool clicked = button is not null && SmallButton(ui, k, button, c.ScreenX + k.U(width - buttonWide), c.ScreenY, buttonWide);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, bottom);
+        EndRow(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, bottom);
         return clicked;
     }
 
@@ -105,6 +126,9 @@ public sealed partial class ShaperPanel
     /// <summary>One button of a <see cref="ButtonRow"/>.</summary>
     /// <param name="Hint">What it does or why it can't, under the card's title while the pointer is on it.</param>
     private readonly record struct RowButton(string Label, bool Selected = false, bool Disabled = false, string? Hint = null);
+
+    /// <summary>Where the last <see cref="ButtonRow"/> ended, in screen pixels.</summary>
+    private float rowEnd;
 
     private readonly record struct RowFor(string Id, float Width, float Text, string Label, int Words);
     private readonly Dictionary<RowFor, ButtonRowLayout> rowsLaid = [];
@@ -132,6 +156,7 @@ public sealed partial class ShaperPanel
             if (row.LabelAbove) top += line + k.U(2);
         }
         int hit = -1;
+        rowEnd = c.ScreenX + k.U(row.X[^1] + row.Width[^1]);
         using (ui.TokenOverride(BodyTokens(k, row.Words)))
             for (int i = 0; i < buttons.Length; i++)
             {
@@ -139,7 +164,7 @@ public sealed partial class ShaperPanel
                 if (SmallButton(ui, k, b.Label, c.ScreenX + k.U(row.X[i]), top + row.Line[i] * k.U(high + CardBody.RowGap), row.Width[i], b.Selected, b.Disabled)) hit = i;
                 if (b.Hint is not null && Pointed(k, ui.LastItem)) Hint(b.Hint);
             }
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, top + k.U(row.Lines * (high + CardBody.RowGap) - CardBody.RowGap));
+        EndRow(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, top + k.U(row.Lines * (high + CardBody.RowGap) - CardBody.RowGap));
         return hit;
     }
 
@@ -186,7 +211,7 @@ public sealed partial class ShaperPanel
         FeelDraw.ValuePulse(ui, ids.Slider, slider, changed);
         if (beside is not null)
             k.Text(x + k.U(row.End), top + (high - k.LineHeight(GameTextStyle.UiControl, small)) / 2, beside, GameTextStyle.UiControl, small, UiToken.Muted, TextAlign.Right);
-        PanelLayout.Block(ui, k, x, c.ScreenY, x + c.AvailWidth, top + high);
+        EndRow(ui, k, x, c.ScreenY, x + c.AvailWidth, top + high);
         return changed;
     }
 

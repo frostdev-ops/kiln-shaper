@@ -19,9 +19,11 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         var v = VariantOf(job)!;
         CantUse(ui, k, v);
+        if (DrawOptions(ui, k, v)) return;
         DrawMaterials(ui, k, v);
         Section(ui, k, ShaperLocale.Get("panel.row.size"));
         if (Switch(ui, ChipLabel(ShaperLocale.Get("panel.shapes.fit_area"), "shapes.fit"), ref useSelectionSize)) Choose(job!, v, close: false);
+        var rows = ShapeRows.Of(v, useSelectionSize, AimsShapes);
         if (useSelectionSize)
         {
             DrawMarkedArea(ui, k);
@@ -30,32 +32,49 @@ public sealed partial class ShaperPanel
         else
         {
             radius = RadiusFor(v);
-            AcrossOption(ui, k, "shape.size", ref radius, 1, 128);
-            if (ShapeChoices.HasHeight(v.Op, v.Value)) CellsOption(ui, k, "shape.height", ShaperLocale.Get("panel.row.height"), ref height, 1, 256);
+            if (rows.Across) AcrossOption(ui, k, "shape.size", ref radius, 1, 128);
+            if (rows.Height) CellsOption(ui, k, "shape.height", ShaperLocale.Get("panel.row.height"), ref height, 1, 256);
         }
-        if (v.Op is "hollowsphere" or "arch" or "line") CellsOption(ui, k, "shape.thickness", ShaperLocale.Get("panel.row.thickness"), ref thickness, 1, 32);
-        if (v.Op == "arch") DrawArchOptions(ui, k);
+        if (rows.Thickness) CellsOption(ui, k, "shape.thickness", ShaperLocale.Get("panel.row.thickness"), ref thickness, 1, 32);
+        if (rows.Depth) DrawArchDepth(ui, k);
+        if (rows.Opening) DrawArchOpening(ui, k);
         if (v.Op == "wedge") DrawWedgeOptions(ui, k);
         DrawMoreOptions(ui, k, v);
+    }
+
+    /// <summary>The numbers a shape is made of, so its card has no row that does nothing.</summary>
+    /// <param name="Across">Its size: every shape but the Thick line, which runs between two clicks.</param>
+    /// <param name="Depth">The Arch's depth, where the marked area doesn't say it.</param>
+    /// <param name="Opening">The Arch's switch for the wall it stands in.</param>
+    internal readonly record struct ShapeRows(bool Across, bool Height, bool Thickness, bool Depth, bool Opening)
+    {
+        /// <param name="v">The shape.</param>
+        /// <param name="fits">It takes the marked area's size.</param>
+        /// <param name="aims">The server knows an arch's depth and opening (<see cref="ServerCan.AimedShapes"/>).</param>
+        public static ShapeRows Of(JobVariant v, bool fits, bool aims) => new(
+            !fits && v.Op != "line", !fits && ShapeChoices.HasHeight(v.Op, v.Value), v.Op is "hollowsphere" or "arch" or "line",
+            v.Op == "arch" && aims && !fits, v.Op == "arch" && aims);
     }
 
     /// <summary>How deep an aimed Arch is; in the marked area it is as deep as the area.</summary>
     private int ArchDepth => archDepth > 0 ? archDepth : thickness;
 
-    private void DrawArchOptions(UiDraw ui, UiKit k)
+    private void DrawArchDepth(UiDraw ui, UiKit k)
     {
-        if (!useSelectionSize)
-        {
-            int depth = ArchDepth;
-            if (CellsRow(ui, k, "arch.depth", ShaperLocale.Get("panel.row.depth"), ref depth, 1, 64)) { archDepth = depth; OptionsChanged(); }
-        }
+        int depth = ArchDepth;
+        if (CellsRow(ui, k, "arch.depth", ShaperLocale.Get("panel.row.depth"), ref depth, 1, 64)) { archDepth = depth; OptionsChanged(); }
+    }
+
+    private void DrawArchOpening(UiDraw ui, UiKit k)
+    {
         // what it does to the wall stands beside the switch as a picture
         var c = ui.Cursor;
-        float side = k.U(MaterialRowLayout.SmallSlot), high = Math.Max(side, k.U(31));
+        float line = k.U(31), side = tightBody ? line : k.U(MaterialRowLayout.SmallSlot), high = Math.Max(side, line);
         if (GlyphImage(archOpen ? "arch.open" : "arch.closed", 255, 251, 236) is { } wall) PanelLayout.Picture(ui, k, wall, c.ScreenX, c.ScreenY + (high - side) / 2, side);
-        PanelLayout.MoveTo(k, c.ScreenX + side + k.U(10), c.ScreenY + (high - k.U(31)) / 2);
+        PanelLayout.MoveTo(k, c.ScreenX + side + k.U(10), c.ScreenY + (high - line) / 2);
         OptionSwitch(ui, "arch.open", ShaperLocale.Get("panel.shapes.arch_open"), ref archOpen);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + high);
+        if (tightBody) sparedBody += k.U(MaterialRowLayout.SmallSlot) - high;
+        EndRow(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + high);
     }
 
     /// <summary>The Arch's request keys: how deep it is where it is aimed (in the marked area it takes the area's), and its opening.
@@ -86,6 +105,7 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         v = VariantOf(job)!;
         CantUse(ui, k, v);
+        if (DrawOptions(ui, k, v)) return;
         if (v.Group == "area") DrawGroundArea(ui, k, v);
         else DrawBrush(ui, k, v);
         DrawMoreOptions(ui, k, v);
@@ -110,7 +130,6 @@ public sealed partial class ShaperPanel
         ], ShaperLocale.Get("panel.row.edge"));
         if (edge >= 0) { brushFalloff = edgeIds[edge]; OptionsChanged(); }
         DrawMaterials(ui, k, v);
-        if (SmallLine(ui, k, "brush.item", ShaperLocale.Get("panel.ground.brush_item"), hint: ShaperLocale.Get("panel.ground.brush_item_hint"))) GiveBrushItem();
     }
 
     /// <summary>The Shaper Brush item, set up as the brush on the card (one is given when the bag has none): only when the player asks

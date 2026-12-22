@@ -13,6 +13,10 @@ public sealed partial class ShaperPanel : IPreviewHost
     private readonly HashSet<BrushDabGate> pendingBrushDabs = [];
     private bool toolRequested; // a refused material can be corrected; Esc explicitly clears this intent
     private ShaperTabs armedTab;
+    // The card's tool the thing in the hand was made from; null for a typed command's, whose numbers are its own.
+    private JobVariant? armedFor;
+    /// <summary>What the wheel sets on the tool in the hand is its card's number too.</summary>
+    private bool ArmedIsCards => armedFor is not null && ReferenceEquals(armedFor, numbersFor);
     public bool HasPreview => State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
     public IShaperTool? ArmedTool => armedTool;
     public string? Stoppable
@@ -31,6 +35,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         lock (gate)
         {
             if (armedTool is PanelTool { OwnPreviewShown: true }) Drop();
+            SyncArmedSettings();
             armedTool = null; toolRequested = false; armedTab = ShaperTabs.None;
         }
     }
@@ -40,6 +45,7 @@ public sealed partial class ShaperPanel : IPreviewHost
         {
             if (disposed || !session.Connected || !session.Grant.CanUse) return false;
             session.PutOtherToolsAway();
+            SyncArmedSettings();
             // An external draft (//brush) owns its settings. An old card must not describe it or rebuild it as a shape.
             job = null;
             ForgetOtherToolsMessage(null);
@@ -60,6 +66,7 @@ public sealed partial class ShaperPanel : IPreviewHost
             // Water only fills a marked area (Fill): an aimed tool or brush never takes it, nor keeps an older material.
             if (draft.Parameters?.GetValueOrDefault(ShaperToolIds.Material) == "water") { armedTool = null; Message = WaterOnlyFill; return false; }
             Drop();
+            armedFor = VariantOf(job);
             var snapshot = Snapshot(draft);
             armedTool = draft.Operation == "brush"
                 ? PanelBrushTools.Create(session, snapshot, name, Clock, DabRefused, dabs =>
@@ -292,7 +299,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 draft = draft with { Parameters = parameters };
                 if (draft.Operation == "wedge")
                 {
-                    panel.wedgeFacing = side;
+                    if (panel.ArmedIsCards) panel.wedgeFacing = side;
                     panel.EscapeToast(ShaperLocale.Get("panel.shapes.wedge_turned", WedgeFacingLabel(side)));
                 }
                 Changed();
@@ -312,14 +319,14 @@ public sealed partial class ShaperPanel : IPreviewHost
             draft = draft with { Parameters = parameters };
             Changed();
         }
-        /// <summary>The change was sent: what the card switched on for it alone (chests that may hold items, protected objects, a
-        /// temporary change) goes with no other. Panel lock held.</summary>
-        internal void EndOneTime(bool chests, bool temporary)
-        {
-            var parameters = draft.Parameters;
-            if (chests && parameters is not null) parameters = parameters.Where(p => p.Key != ConfirmKey).ToDictionary();
-            draft = draft with { Parameters = parameters, IncludeProtected = false, Temporary = temporary };
-        }
+        /// <summary>The change was sent: what the card switched on for it alone (protected objects, a temporary change) goes with no other.
+        /// Panel lock held.</summary>
+        internal void EndOneTime(bool temporary) => draft = draft with { IncludeProtected = false, Temporary = temporary };
+        /// <summary>That preview was this tool's, and it still stands where it was set down.</summary>
+        internal bool Asked(uint preview) => spot is not null && previewId == preview;
+        /// <summary>The same change in the same place again, with its chests or without them. The tool in hand keeps neither: where it is set
+        /// down next, they stay.</summary>
+        internal bool AskAgain(bool chests) => Stage(spot!.Value, aimed, chests);
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
         /// <summary>Left click: on its preview it makes it (once the player had time to see it: a double click never makes anything),
         /// anywhere else it sets it down there.</summary>
@@ -373,7 +380,7 @@ public sealed partial class ShaperPanel : IPreviewHost
                 return start is null ? kept.First : kept.Second;
             }
         }
-        private void PickUp() { panel.Drop(); spot = null; rebuildPending = false; }
+        private void PickUp() { panel.Drop(); panel.ForgetChests(); spot = null; rebuildPending = false; }
         /// <summary>This tool's own preview is on screen (waiting or ready), at <see cref="SetDownAt"/>.</summary>
         internal bool OwnPreviewShown => spot is not null && previewId != 0 && panel.State.PreviewId == previewId &&
             panel.State.Phase is PreviewPhase.Loading or PreviewPhase.Ready;
@@ -437,13 +444,13 @@ public sealed partial class ShaperPanel : IPreviewHost
         }
         /// <summary>Sets it down at <paramref name="at"/>, for a click at <paramref name="click"/>: asks for its preview there, the lift
         /// added. Panel lock held.</summary>
-        private bool Stage(CellPos at, CellPos click)
+        private bool Stage(CellPos at, CellPos click, bool chests = false)
         {
             if (Lifted(at) is not { } cell) return false;
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
             // Built again where it stands (a new size, a lift, a turn) it keeps the side it had toward the player, wherever they look
             // from by now.
-            bool again = at == spot && OwnPreviewShown;
+            bool again = at == spot && (OwnPreviewShown || panel.askingChests);
             var side = again ? front : Looks ? panel.SafeWedgeLook() : null;
             if (draft.Operation is "wedge" or "arch")
             {
@@ -471,7 +478,8 @@ public sealed partial class ShaperPanel : IPreviewHost
                 parameters[ShaperToolIds.Start] = ShaperArgs.FormatCell(first);
                 parameters[ShaperToolIds.End] = ShaperArgs.FormatCell(cell);
             }
-            if (!panel.StageAt(draft with { Parameters = parameters }, footprint)) return false;
+            var asked = draft with { Parameters = parameters };
+            if (!panel.StageAt(chests ? WithChests(asked) : asked, footprint)) return false;
             spot = at; aimed = click; front = side; previewId = panel.State.PreviewId;
             shownFacing = parameters.GetValueOrDefault(ShaperToolIds.Facing);
             shown = (at, draft, offsetY, rule.Shown(cell) ?? new CellBox(cell.X, cell.Y, cell.Z, 1, 1, 1)); rebuildPending = false;
@@ -499,18 +507,21 @@ public sealed partial class ShaperPanel : IPreviewHost
                 var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
                 if (draft.Operation == "clearcube")
                 {
-                    panel.clearSize = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
-                    parameters[ShaperToolIds.Size] = panel.clearSize.ToString(CultureInfo.InvariantCulture);
+                    int size = PanelNumbers.Step(ClearSize(parameters), steps * 2, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize);
+                    if (panel.ArmedIsCards) panel.clearSize = size;
+                    parameters[ShaperToolIds.Size] = size.ToString(CultureInfo.InvariantCulture);
                 }
                 else if (IsLine)
                 {
-                    panel.thickness = PanelNumbers.Step(Thickness(parameters), steps, 1, 32); // as far as its slider goes
-                    parameters[ShaperToolIds.Thickness] = panel.thickness.ToString(CultureInfo.InvariantCulture);
+                    int thick = PanelNumbers.Step(Thickness(parameters), steps, 1, 32); // as far as its slider goes
+                    if (panel.ArmedIsCards) panel.thickness = thick;
+                    parameters[ShaperToolIds.Thickness] = thick.ToString(CultureInfo.InvariantCulture);
                 }
                 else
                 {
-                    panel.radius = PanelNumbers.Step(Radius(parameters), steps, 1, 128);
-                    parameters["radius"] = parameters["size"] = panel.radius.ToString(CultureInfo.InvariantCulture);
+                    int radius = PanelNumbers.Step(Radius(parameters), steps, 1, 128);
+                    if (panel.ArmedIsCards) panel.radius = radius;
+                    parameters["radius"] = parameters["size"] = radius.ToString(CultureInfo.InvariantCulture);
                 }
                 draft = draft with { Parameters = parameters };
                 Changed();

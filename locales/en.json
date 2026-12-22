@@ -406,6 +406,8 @@
     "row": {
       "area": "Area",
       "size": "Size",
+      // a round tool's size, before its number: "Cells across  9  4.5 m"
+      "across": "Cells across",
       "height": "Height",
       "width": "Width",
       "depth": "Depth",
@@ -440,13 +442,19 @@
       "mask_ground": "Ground only",
       "mask_blocks": "Blocks only",
       "temporary_note": "Your changes are temporary: they go at the next restart (Settings).",
-      "temporary_once": "Temporary: this change goes at the next restart",
+      "temporary_once": "Temporary: gone at the next restart",
       "include_protected": "Include protected objects and zones",
       // under that switch: it is for one change only
       "include_protected_once": "Turns off after each change.",
+      "include_protected_brush": "With a brush it stays on until you turn it off.",
+      // beside the button More options, after the masks that are on ("Ground only · Temporary · Protected too"): short
+      // {0} how many are on, where there is no room for a name
+      "on_count": "{0} on",
+      "on_temporary": "Temporary",
+      "on_protected": "Protected too",
       // admins, where a preview leaves chests alone: a switch for this one change. {0} how many; some of them can't be looked into, so not all are sure to hold items
       "also_chests": "Also take chests that may hold items ({0})",
-      "also_chests_note": "For this one change. Protected objects and zones in the area go along too."
+      "also_chests_note": "Only this once, and what is protected in the area too."
     },
     "footer": {
       "cancel": "Cancel",
@@ -808,7 +816,7 @@
       "path_note": "Paints a path along the curve, as wide as the curve. The ground keeps its shape.",
       // the curve only marks where: how to build the road or wall, and a button that opens Fill
       "build_heading": "Build it",
-      "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it:",
+      "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it.",
       "fill_it": "Fill it with a material",
       // admins only: where the switch for Flame Altars and full chests is (panel.options.more, panel.options.include_protected)
       "protected_note": "Flame Altars and chests with items are left alone. To change them too, open \"More options\" on the Fill card and tick \"Include protected objects and zones\".",
@@ -824,6 +832,8 @@
       "preset_medium": "Medium 8 m",
       "preset_large": "Large 16 m",
       "preset_huge": "Huge 24 m",
+      // the cube's size in cells, before its number
+      "across": "Cells across",
       "anchor_bottom": "From aim up",
       "anchor_center": "Centered",
       "props": "Also clear loose objects"
@@ -3030,6 +3040,8 @@
       "pick": "Pick a change from your history.",
       "redo_gone": "That change can't be redone any more.",
       "undo_gone": "That change isn't in your history any more.",
+      // the player made or undid something between the preview of "Undo back to here" and making it
+      "list_changed": "Your history changed since this preview. Pick the change again.",
       // {0} the most steps at once
       "bad_steps": "Give how many steps as a whole number from 1 to {0}.",
       "nothing_to_undo": "Nothing to undo.",

@@ -191,6 +191,8 @@ internal sealed class ScreenServer : IShaperTransport, IShaperReplies
     public ShaperServices Services { get; }
     public RequestPipeline Pipeline { get; }
     public Func<ShaperRequest, object?>? Script { get; set; }
+    /// <summary>More in an operation's answer: what the pretend world has none of (chests with items).</summary>
+    public Func<ShaperRequest, ShaperArgs, ShaperArgs>? Also { get; set; }
     public List<string> Log { get; } = [];
     private void Note(string line) { lock (Log) Log.Add(line); }
     private readonly ConcurrentQueue<ShaperRequest> asked = new();
@@ -233,7 +235,7 @@ internal sealed class ScreenServer : IShaperTransport, IShaperReplies
         {
             var o = await Pipeline.Submit(new ShaperCaller(Me, "Ada", 7), r);
             Note($"{r.Op} {r.Flags}: {(o.Ok ? "ok" : o.Code.ToString())} {o.Text}");
-            answers.Enqueue(o.Ok ? new ShaperResult(r.Id, r.Op, true, o.CellsChanged, o.JournalId, o.Text, o.Data ?? ShaperArgs.Empty)
+            answers.Enqueue(o.Ok ? new ShaperResult(r.Id, r.Op, true, o.CellsChanged, o.JournalId, o.Text, Also is { } also ? also(r, o.Data ?? new()) : o.Data ?? ShaperArgs.Empty)
                 : new ShaperRefusal(r.Id, r.Op, o.Code, o.Text));
         }
         catch (Exception e) { Note($"{r.Op}: {e}"); }

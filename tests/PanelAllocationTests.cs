@@ -110,6 +110,29 @@ public sealed class PanelAllocationTests
         Assert.True(seen > 0);
     }
 
+    [Theory, InlineData("fill", "fill.set"), InlineData("shapes", "shapes.wedge"), InlineData("copy", "copy.move"), InlineData("ground", "ground.add"),
+     InlineData("area", null), InlineData("history", null)]
+    public void The_card_s_title_foot_and_options_allocate_nothing_while_nothing_changes(string job, string? variant)
+    {
+        using var r = new ToolCardTests.Rig();
+        using var texts = ShaperLocale.Scope(new KilnTexts());
+        r.Panel.ModeChanged(true);
+        r.Panel.SetIncludeProtected(true);
+        Assert.True(variant is null ? r.Panel.OpenJob(job) : r.Panel.Choose(job, variant));
+        if (!r.Panel.IsOpen) r.Panel.OpenToolSettings();
+        r.Panel.Tick();
+        var font = new CardFooterTests.Font();
+        int seen = 0;
+        Assert.Equal(0, Least(() =>
+        {
+            var (caption, title) = r.Panel.CardTitle();
+            seen += caption.Length + title.Length + (r.Panel.HeaderToWorld(false)?.Length ?? 0) + r.Panel.FooterLayout(672, 1, 1, font).Parts.Length;
+            if (r.Panel.CurrentVariant is { } v) seen += r.Panel.OptionsOn(v).Count;
+            if (r.Panel.PickedSide is not null) seen++;
+        }));
+        Assert.True(seen > 0);
+    }
+
     [Fact] public void The_rings_pointer_allocates_nothing()
     {
         using var texts = ShaperLocale.Scope(new KilnTexts());

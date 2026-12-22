@@ -345,6 +345,7 @@
     "row": {
       "area": "영역",
       "size": "크기",
+      "across": "지름(칸)",
       "height": "높이",
       "width": "너비",
       "depth": "깊이",
@@ -377,11 +378,15 @@
       "mask_ground": "땅만",
       "mask_blocks": "블록만",
       "temporary_note": "변경 내용은 임시이며 다음 재시작 때 사라집니다(설정).",
-      "temporary_once": "임시: 이 변경은 다음 재시작 때 사라집니다",
+      "temporary_once": "임시: 다음 재시작 때 사라집니다",
       "include_protected": "보호된 오브젝트와 구역도 포함",
       "include_protected_once": "변경할 때마다 꺼집니다.",
+      "include_protected_brush": "브러시에서는 끌 때까지 켜져 있습니다.",
+      "on_count": "{0}개 켜짐",
+      "on_temporary": "임시",
+      "on_protected": "보호된 것도",
       "also_chests": "아이템이 있을 수 있는 상자도 포함 ({0})",
-      "also_chests_note": "이번 변경에만 적용됩니다. 영역 안의 보호된 오브젝트와 구역도 함께 바뀝니다."
+      "also_chests_note": "이번 한 번만, 영역 안의 보호된 것도 포함합니다."
     },
     "footer": {
       "cancel": "취소",
@@ -678,7 +683,7 @@
       "state_open": "열림",
       "path_note": "곡선을 따라 곡선 너비만큼 길을 칠합니다. 땅의 형태는 그대로 유지됩니다.",
       "build_heading": "만들기",
-      "build_note": "곡선은 위치만 표시합니다. 블록으로 길이나 벽을 만들려면 채우세요:",
+      "build_note": "곡선은 위치만 표시합니다. 블록으로 길이나 벽을 만들려면 채우세요.",
       "fill_it": "재료로 채우기",
       "protected_note": "불꽃 제단과 아이템이 든 상자는 건드리지 않습니다. 이것들도 바꾸려면 채우기 카드에서 \"옵션 더 보기\"를 누르고 \"보호된 오브젝트와 구역도 포함\"을 체크하세요.",
       "make_path": "길 만들기"
@@ -693,6 +698,7 @@
       "preset_medium": "중형 8 m",
       "preset_large": "대형 16 m",
       "preset_huge": "초대형 24 m",
+      "across": "한 변(칸)",
       "anchor_bottom": "조준점 위로",
       "anchor_center": "중심 기준",
       "props": "놓인 오브젝트도 함께 제거"
@@ -2525,6 +2531,7 @@
       "pick": "기록에서 변경을 고르세요.",
       "redo_gone": "이 변경은 더 이상 다시 실행할 수 없습니다.",
       "undo_gone": "이 변경은 더 이상 기록에 없습니다.",
+      "list_changed": "미리보기 뒤에 기록이 바뀌었습니다. 변경을 다시 고르세요.",
       "bad_steps": "단계 수를 1에서 {0} 사이의 정수로 지정하세요.",
       "nothing_to_undo": "실행 취소할 것이 없습니다.",
       "nothing_to_redo": "다시 실행할 것이 없습니다.",

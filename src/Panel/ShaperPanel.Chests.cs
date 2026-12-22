@@ -6,51 +6,83 @@ using KilnShaper.Protocol;
 namespace KilnShaper.Panel;
 
 /// <summary>Chests that stay for their items. The preview's answer has their number (<see cref="AreaObjects.KeptItemsKey"/>): the card
-/// says in one sentence that they stay, and an admin gets a switch that takes them along, for the one change it was switched on for.
-/// The server decides: it protects every chest with items, so without an admin's "include protected objects" its <c>confirm</c>
-/// does nothing, and the switch sends both. The number also counts what the server can't look into, so no text says that all of
-/// them hold items.</summary>
+/// says in one sentence that they stay, and an admin gets a switch that takes them along. The switch belongs to the preview it was
+/// offered with: it asks for that very change in that very place once more, with the chests, and whatever else is previewed, picked or
+/// changed after that is without them. The server decides: it protects every chest with items, so without an admin's "include protected
+/// objects" its <c>confirm</c> does nothing, and the switch sends both. The number also counts what the server can't look into, so no
+/// text says that all of them hold items.</summary>
 public sealed partial class ShaperPanel
 {
     private const string ConfirmKey = "confirm";
-    // The last preview's number; the switch.
-    private int keptChests;
-    private bool alsoChests;
+    private int keptChests;     // the last preview's number; with the switch on, the number it was offered with
+    private bool alsoChests;    // the change being previewed takes them along
+    private bool askingChests;  // the preview that is being asked for is the switch's own
+    /// <summary>The preview that left them: how it was asked for, and for which area.</summary>
+    private sealed record ChestsOf(uint Preview, PanelDraft Asked, SelectionWire? Area);
+    private ChestsOf? chestsOf;
 
     /// <summary>Whether the card has the switch: to an admin, where something stays for its items.</summary>
-    internal bool OffersChests { get { lock (gate) return session.Grant.Admin && (keptChests > 0 || alsoChests); } }
+    internal bool OffersChests { get { lock (gate) return session.Grant.Admin && keptChests > 0; } }
 
-    /// <summary>The switch, as the card sets it.</summary>
+    /// <summary>The number is not (or no longer) that of the preview on screen, or a change is being made: the switch waits.</summary>
+    private bool ChestsWait => chestsOf is null || State.Phase is PreviewPhase.Loading or PreviewPhase.Applying || Job.Active || debounce.Pending || PreviewStale();
+
+    /// <summary>The switch, as the card sets it. The preview on screen goes at once, so that Enter never makes the other one of the two.</summary>
     internal bool AlsoChests
     {
         get { lock (gate) return alsoChests; }
-        set { lock (gate) { if (alsoChests == value) return; alsoChests = value; OptionsChanged(); } }
+        set
+        {
+            lock (gate)
+            {
+                if (alsoChests == value || value && !session.Grant.Admin || ChestsWait) return;
+                var of = chestsOf!;
+                Drop();
+                alsoChests = value;
+                incoming.Enqueue(() => AskAboutChests(of, value));
+            }
+        }
     }
 
-    private void DrawChestSwitch(UiDraw ui, UiKit k)
+    /// <summary>The preview <paramref name="of"/> again, with its chests or without them. Client thread, panel lock held.</summary>
+    private void AskAboutChests(ChestsOf of, bool with)
     {
-        if (!OffersChests) return;
-        OptionSwitch(ui, "also.chests", Numbered("also.chests", new(keptChests), static n => ShaperLocale.Get("panel.options.also_chests", n.A)), ref alsoChests);
-        if (alsoChests) Sentence(ui, k, ShaperLocale.Get("panel.options.also_chests_note"));
+        if (!ReferenceEquals(chestsOf, of) || alsoChests != with || State.Phase != PreviewPhase.Empty) { alsoChests = false; return; }
+        askingChests = true;
+        bool asked = false;
+        try
+        {
+            asked = armedTool is PanelTool tool && tool.Asked(of.Preview) ? tool.AskAgain(with)
+                : StageAt(with ? WithChests(of.Asked) : of.Asked, of.Area, auto: true);
+        }
+        finally { askingChests = false; }
+        if (asked) chestsOf = of with { Preview = State.PreviewId };
+        else alsoChests = false;
     }
 
-    /// <summary>The draft of the card's tool, with the chests where the switch is on. The lasting settings are not touched.</summary>
-    private PanelDraft MakeDraft(JobVariant v)
+    private static PanelDraft WithChests(PanelDraft draft)
     {
-        var draft = DraftOf(v);
-        if (!alsoChests || !session.Grant.Admin) return draft;
         var p = draft.Parameters is null ? new Dictionary<string, string>() : new Dictionary<string, string>(draft.Parameters);
         p[ConfirmKey] = "1";
         return draft with { Parameters = p, IncludeProtected = true };
     }
 
+    private void DrawChestSwitch(UiDraw ui, UiKit k)
+    {
+        if (!OffersChests) return;
+        bool on = alsoChests;
+        string label = ChipLabel(Numbered("also.chests", new(keptChests), static n => ShaperLocale.Get("panel.options.also_chests", n.A)), "also.chests");
+        if (ui.Toggle(label, ref on, new() { Compact = true, Disabled = ChestsWait })) AlsoChests = on;
+        if (alsoChests) Sentence(ui, k, ShaperLocale.Get("panel.options.also_chests_note"));
+    }
+
     /// <summary>Another tool, another area or another world: nothing is known of its chests, and the switch is off.</summary>
-    private void ForgetChests() { keptChests = 0; alsoChests = false; }
+    private void ForgetChests() { keptChests = 0; alsoChests = false; chestsOf = null; }
 
     /// <summary>A change was sent: what was switched on for it alone goes with no other, nor with the tool still in hand.</summary>
     private void EndOneTime()
     {
-        if (alsoChests || includeProtected || temporaryOnce) (armedTool as PanelTool)?.EndOneTime(alsoChests, temporary);
+        if (includeProtected || temporaryOnce) (armedTool as PanelTool)?.EndOneTime(temporary);
         includeProtected = temporaryOnce = false;
         ForgetChests();
     }
@@ -63,6 +95,7 @@ public sealed partial class ShaperPanel
         int kept = Math.Max(0, data?.GetInt(AreaObjects.KeptItemsKey) ?? 0);
         bool own = RowCard(job?.Id ?? "") && VariantOf(job)?.Op is { } op && op == State.Draft?.Operation;
         if (own && !(alsoChests && kept == 0)) keptChests = kept; // switched on, the answer has none left: the label keeps its number
+        if (own && !alsoChests) chestsOf = kept > 0 ? new(State.PreviewId, State.Draft!, frozenSelection) : null;
         if (kept == 0 || session.Grant.Admin && !own) return text;
         string stay = kept == 1 ? ShaperLocale.Get("panel.footer.chests_stay_one", kept) : ShaperLocale.Get("panel.footer.chests_stay_other", kept);
         if (session.Grant.Admin) return WithoutKept(text) + " " + stay;

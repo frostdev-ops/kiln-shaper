@@ -122,11 +122,14 @@ public static class EditOperations
         return Cell.Of(c.IsAir ? TerrainMaterial(pattern.Sample(p)) : c.Material, (byte)fill);
     }
     /// <summary>Levels terrain to the top of targetY: fills below it and clears above, preserving building occupancy and paint.
-    /// Existing terrain keeps its material. Newly filled cells use a terrain pattern.</summary>
-    public static List<CellChange> Flatten(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int targetY, double strength = 1)
+    /// Existing terrain keeps its material. Newly filled cells use a terrain pattern. <paramref name="near"/>: only the ground
+    /// joined to what was marked.</summary>
+    public static List<CellChange> Flatten(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int targetY, double strength = 1,
+        NearGround? near = null)
     {
         ValidateStrength(strength); ArgumentNullException.ThrowIfNull(pattern);
         if (strength == 0) return [];
+        if (near is not null) mask = mask.And(near.Cells);
         return ComputeTerrain(volume, selection, mask, (p, c) => FlattenCell(pattern, targetY, strength, p, c));
     }
     /// <summary>One cell of <see cref="Flatten"/>.</summary>
@@ -143,10 +146,13 @@ public static class EditOperations
     /// its old top, lowering removes from the top; neither translates the entire ground nor modifies buildings. A partly
     /// filled top (natural ground nearly always ends in one) moves with it, so a smooth slope stays the same slope instead
     /// of turning into steps, and raised ground has no thin layer left inside it. Where nothing may go on top (the area ends
-    /// there, or the mask leaves out empty cells), a raise leaves the column as it is.</summary>
-    public static List<CellChange> RaiseLower(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int offset)
+    /// there, or the mask leaves out empty cells), a raise leaves the column as it is. <paramref name="near"/>: the top is the ground
+    /// that was marked, not the highest there is.</summary>
+    public static List<CellChange> RaiseLower(CellVolume volume, Selection selection, CellMask mask, ICellPattern pattern, int offset,
+        NearGround? near = null)
     {
         ArgumentNullException.ThrowIfNull(pattern); ArgumentNullException.ThrowIfNull(mask);
+        if (near is not null) mask = mask.And(near.Cells);
         var box = selection.Bounds.Intersect(volume.Bounds);
         if (box.IsEmpty || offset == 0) return [];
         int columns = checked(box.SizeX * box.SizeZ);
@@ -155,7 +161,7 @@ public static class EditOperations
         foreach (var p in selection.Cells(box))
         {
             if (p.Z != layer) { layer = p.Z; ComputeCancel.Check(); }
-            if (volume[p].Class != MaterialClass.Terrain) continue;
+            if (volume[p].Class != MaterialClass.Terrain || near is not null && !near.Holds(p)) continue;
             int i = (p.Z - box.Z) * box.SizeX + p.X - box.X;
             if (!found[i] || p.Y > tops[i]) { found[i] = true; tops[i] = p.Y; }
         }

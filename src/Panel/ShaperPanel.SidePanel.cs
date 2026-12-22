@@ -285,7 +285,7 @@ public sealed partial class ShaperPanel
 
     /// <summary>The Terrain tab's page for the tool in hand: a ground brush, an area tool of Ground, nothing picked yet, or
     /// another tool (with "Using {tool} · pick a ground tool here"). side-panel-fit: a card of its own (Settings, Props,
-    /// Blueprints, the admin cards) is not a tool in hand: "Pick a ground tool here", never "Using Settings".</summary>
+    /// Blueprints, History, the admin cards) is not a tool in hand: "Pick a ground tool here", never "Using Settings".</summary>
     internal static (SideTool Tool, string? OtherLine) SideToolOf(ShaperJob? job, JobVariant? variant, IShaperTool? armed)
     {
         if (job?.Id == "ground" && variant is not null)
@@ -294,7 +294,7 @@ public sealed partial class ShaperPanel
             int index = IndexIn(job.Group(variant.Group), variant);
             if (index >= 0) return (new(area, index, false), null);
         }
-        string? name = armed?.Name ?? (variant is { Kind: not JobKind.View } ? variant.Label : null);
+        string? name = armed?.Name ?? (variant is { Kind: not JobKind.View } && job?.Id != "history" ? variant.Label : null);
         if (name is not null) return (new(false, -1, true), ShaperLocale.Get("side_panel.other_tool", name));
         return job is null ? (SideTool.None, null) : (new(false, -1, true), ShaperLocale.Get("side_panel.pick_ground"));
     }

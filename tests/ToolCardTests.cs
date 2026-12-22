@@ -11,16 +11,16 @@ namespace KilnShaper.Tests;
 /// the footer's button and line, and undo at once.</summary>
 public sealed class ToolCardTests
 {
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public readonly PanelSessionTests.Session Session = new();
         public readonly List<string> Said = [];
         public readonly ShaperPanel Panel;
         public long Now = 1000;
 
-        public Rig(SelectionWire? area = null, CellPos? corner = null)
+        public Rig(SelectionWire? area = null, CellPos? corner = null, Func<ShaperFace?>? look = null)
         {
-            Panel = new ShaperPanel(Session) { Clock = () => Now, Say = Said.Add, EscapeToast = _ => { }, UnixNow = () => 1_000_000 };
+            Panel = new ShaperPanel(Session) { Clock = () => Now, Say = Said.Add, EscapeToast = _ => { }, UnixNow = () => 1_000_000, WedgeLook = look ?? (() => null) };
             Panel.SetMaterials([new(9, "Stone", "Blocks", new(77), default), new(12, "Sand", "Ground", new(78), default)]);
             Panel.SetGrid(.5, default);
             Panel.SetMaterial(9);
@@ -43,11 +43,17 @@ public sealed class ToolCardTests
 
         public IReadOnlyDictionary<string, string> Draft(string id) => Panel.DraftFor(Variant(id)).Parameters!;
         public string Button(int i = 0) => Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Buttons[i].Label;
+        public FooterPart[] Parts => Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font()).Parts;
+        public void Click(FooterPart part)
+        {
+            var foot = Panel.FooterLayout(440, 1, 1, new CardFooterTests.Font());
+            Panel.FooterClicked(foot, Array.IndexOf(foot.Parts, part));
+        }
         public void Dispose() => Panel.Dispose();
     }
 
-    private static SelectionWire Box(int x, int y, int z, int sx, int sy, int sz) => new(SelectionShape.Cuboid, new(x, y, z, sx, sy, sz), 1, []);
-    private static JobVariant Variant(string id) => ShaperJobs.Ring.SelectMany(j => j.Variants).First(v => v.Id == id);
+    internal static SelectionWire Box(int x, int y, int z, int sx, int sy, int sz) => new(SelectionShape.Cuboid, new(x, y, z, sx, sy, sz), 1, []);
+    internal static JobVariant Variant(string id) => ShaperJobs.Ring.SelectMany(j => j.Variants).First(v => v.Id == id);
 
     // ---------------------------------------------------------------- Raise, Lower and Level reach past a flat area
 
@@ -197,6 +203,8 @@ public sealed class ToolCardTests
         Assert.Equal(("expand", "all"), (r.Session.Sent[^1].Op, r.Session.Sent[^1].Args.GetString("face")));
         r.Panel.ResizeByCard("shift"); r.Panel.Tick();
         Assert.NotEqual("all", r.Session.Sent[^1].Args.GetString("face"));
+        Assert.True(r.Panel.Choose("copy", "copy.move")); // Move has one side, whatever the Area card grows
+        Assert.Equal(ShaperFace.Up, r.Panel.PickedSide);
     }
 
     // ---------------------------------------------------------------- drafts
@@ -338,6 +346,61 @@ public sealed class ToolCardTests
     }
 
     [Fact]
+    public void The_way_back_to_the_world_stands_on_a_card_once()
+    {
+        using var r = new Rig();
+        void Once(string card, bool footer, params FooterPart[] parts)
+        {
+            Assert.Equal(footer, r.Panel.HeaderToWorld(false) is null);
+            Assert.Equal(footer, r.Button().Contains("World", StringComparison.OrdinalIgnoreCase)); // "World · G" where the row is short of room
+            Assert.True(parts.SequenceEqual(r.Parts), $"{card}: {string.Join(", ", r.Parts)}");
+        }
+        Assert.True(r.Panel.OpenJob("area"));
+        Once("area", true, FooterPart.First, FooterPart.Undo);
+        Assert.True(r.Panel.OpenJob("history"));
+        Once("history", true, FooterPart.First, FooterPart.Undo, FooterPart.Redo);
+        Assert.True(r.Panel.Choose("ground", "ground.add")); // Esc puts the tool away first
+        Once("a brush", true, FooterPart.First, FooterPart.Esc, FooterPart.Undo);
+        Assert.True(r.Panel.Choose("fill", "fill.set"));
+        Once("fill", false, FooterPart.First, FooterPart.Esc, FooterPart.Undo);
+        Assert.Contains("Back to the world", r.Panel.HeaderToWorld(false));
+        Assert.True(r.Panel.OpenJob("settings")); // it has no footer
+        Assert.NotNull(r.Panel.HeaderToWorld(false));
+    }
+
+    [Fact]
+    public void History_is_called_History_and_its_footer_undoes_and_redoes()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.OpenJob("history"));
+        Assert.Equal(("Kiln Shaper", "History"), r.Panel.CardTitle());
+        var (_, line) = ShaperPanel.SideToolOf(r.Panel.CurrentJob, r.Panel.CurrentVariant, null);
+        Assert.Equal(ShaperLocale.Get("side_panel.pick_ground"), line);
+        foreach (var (part, op) in new[] { (FooterPart.Undo, "undo"), (FooterPart.Redo, "redo") })
+        {
+            r.Click(part);
+            Assert.Equal(op, r.Session.Sent[^1].Op);
+            r.Session.AnswerAs(r.Session.Sent[^1].Id, op, 0, "Done."); r.Panel.Tick();
+        }
+        Assert.True(r.Panel.Choose("fill", "fill.walls"));
+        Assert.Equal("Walls", r.Panel.CardTitle().Title);
+    }
+
+    [Fact]
+    public void Undo_back_to_here_makes_what_it_showed_and_nothing_newer()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.OpenJob("history"));
+        Assert.True(r.Panel.Stage(new("undo", false, Parameters: new Dictionary<string, string> { ["to"] = "7" })));
+        r.Session.Answer(r.Panel.State.PreviewId, data: new ShaperArgs().Set("steps", 3).Set("cells", 40).Set("to", 7)); r.Panel.Tick();
+        // the way back is what the first button does now, so nothing beside it undoes something else
+        Assert.Equal([FooterPart.First, FooterPart.Esc], r.Parts);
+        r.Click(FooterPart.First);
+        var sent = r.Session.Sent[^1];
+        Assert.Equal(("undo", "7", 3), (sent.Op, sent.Args.Get("to"), sent.Args.GetInt(Operations.HistoryStepOperation.ShownSteps)));
+    }
+
+    [Fact]
     public void Copy_copies_on_Enter_and_its_button_says_so()
     {
         using var r = new Rig();
@@ -409,6 +472,26 @@ public sealed class ToolCardTests
     }
 
     [Fact]
+    public void An_undo_brings_back_the_preview_it_put_aside()
+    {
+        using var r = new Rig();
+        Assert.True(r.Panel.Choose("fill", "fill.walls"));
+        var preview = r.Rest();
+        r.Session.Answer(preview.Id, data: new ShaperArgs().Set("cells", 16)); r.Session.Surface(preview.Id, 1); r.Panel.Tick();
+        Assert.True(r.Panel.StepHistory("undo"));
+        Assert.False(r.Panel.HasPreview); // it showed the world as it was before
+        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
+        var again = r.Rest();
+        Assert.Equal("walls", again.Op);
+        Assert.True(again.Flags.HasFlag(RequestFlags.Preview));
+        // without one on screen nothing is previewed
+        r.Panel.Back(); r.Panel.Tick();
+        Assert.True(r.Panel.StepHistory("undo"));
+        r.Session.AnswerAs(r.Session.Sent[^1].Id, "undo", 0, "Undone: Fill."); r.Panel.Tick();
+        Assert.NotEqual("walls", r.Rest().Op);
+    }
+
+    [Fact]
     public void Enter_and_a_click_say_that_the_last_change_still_runs()
     {
         using var r = new Rig();
@@ -443,6 +526,48 @@ public sealed class ToolCardTests
         Assert.False(r.Panel.CoversArea);
         Assert.True(r.Panel.Choose("fill", "fill.set"));
         Assert.True(r.Panel.CoversArea);
+    }
+
+    [Fact]
+    public void The_area_and_its_arrow_show_behind_the_card_of_a_tool_that_goes_to_one_side()
+    {
+        using var r = new Rig();
+        r.Panel.ModeChanged(true);
+        r.Panel.SetWedge("east", 0);
+        r.Panel.FitMarkedArea(true);
+        foreach (var (job, tool, side) in new[] { ("copy", "copy.move", ShaperFace.Up), ("copy", "copy.stack", ShaperFace.Up), ("shapes", "shapes.wedge", ShaperFace.East) })
+        {
+            Assert.True(r.Panel.OpenJob(job));
+            r.Panel.PickTile(Variant(tool));
+            r.Panel.PickSide("up");
+            r.Panel.Tick();
+            Assert.True(r.Panel.IsOpen);
+            Assert.False(r.Panel.CoversArea);
+            Assert.Equal(side, r.Panel.PickedSide);
+        }
+        r.Panel.FitMarkedArea(false);              // an aimed ramp is its own ghost, wherever the area is
+        Assert.Null(r.Panel.PickedSide);
+        r.Panel.PickTile(Variant("shapes.sphere"));
+        r.Panel.Tick();
+        Assert.True(r.Panel.CoversArea);
+        Assert.True(r.Panel.OpenJob("copy"));
+        r.Panel.PickTile(Variant("copy.move"));
+        r.Mark(null);                              // nothing marked: nothing to point from
+        Assert.True(r.Panel.CoversArea);
+    }
+
+    [Fact]
+    public void A_ramp_s_arrow_stays_on_the_side_its_preview_has()
+    {
+        var looks = ShaperFace.South;
+        using var r = new Rig(look: () => looks);
+        r.Panel.FitMarkedArea(true);
+        Assert.True(r.Panel.OpenJob("shapes"));
+        r.Panel.PickTile(Variant("shapes.wedge"));
+        var shown = r.Rest();
+        Assert.Equal(("wedge", "south"), (shown.Op, shown.Args.GetString(ShaperToolIds.Facing)));
+        looks = ShaperFace.West;                   // the player turns to see it from the side
+        Assert.Equal(ShaperFace.South, r.Panel.PickedSide);
     }
 
     [Fact]

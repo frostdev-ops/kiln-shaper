@@ -199,6 +199,17 @@ public sealed class CardFooterTests : IDisposable
                     Assert.True(l.ButtonText >= Math.Min(13, CardFooterLayout.ButtonTextUnits * ts) - .001f, $"{lang} {ts} {first} {step}: {l.ButtonText}-unit words");
                     if (ts <= 1) Assert.Equal(CardFooterLayout.ButtonTextUnits * ts, l.ButtonText, 3);
                 }
+        // the History card's four words, and while the ring is over it
+        foreach (float ts in new[] { .8f, 1f, 1.2f, 1.4f })
+            foreach (bool ring in new[] { false, true })
+            {
+                var l = CardFooterLayout.Build(new(NarrowCardUnits, 1, false, S("panel.footer.world") + "##a", S("panel.footer.world_short") + "##a",
+                    ring ? S("panel.footer.esc.close_tools") + "##b" : null, ring ? S("panel.footer.esc_short.close") + "##b" : null, S("panel.footer.undo") + "##c", "Ready", 1, ts,
+                    Redo: S("panel.history.redo") + "##d"), font);
+                OneRow(l, $"{lang} {ts} history");
+                Assert.Equal(ring ? 4 : 3, l.Buttons.Length);
+                Assert.True(l.ButtonText >= (ring ? 10 : 13) * Math.Min(1, ts) - .001f, $"{lang} {ts} history: {l.ButtonText}-unit words");
+            }
         // every step has its short words, and they name it
         Assert.All(steps, s => { Assert.DoesNotContain("panel.", s.Short); Assert.Contains("Esc", s.Short); });
         Assert.True(steps.Select(s => s.Short).Distinct().Count() >= 5);
@@ -647,33 +658,68 @@ public sealed class CardFooterTests : IDisposable
     }
 
     [Fact]
-    public void A_job_switch_keeps_More_options_open_while_one_of_its_choices_is_on()
+    public void More_options_stand_in_the_place_of_a_tool_s_rows_until_a_tool_is_picked()
     {
         var session = new PanelSessionTests.Session();
-        var said = new List<string>();
-        using var p = Panel(session, said);
+        using var p = Panel(session, []);
         Assert.True(p.OpenJob("fill"));
-        Assert.True(p.Choose("fill", "fill.path"));
-        p.ToggleMoreOptions();
-        p.SetTemporaryOnce(true);                                          // a one-off temporary change: it applies to the next change
-        Assert.True(p.MoreOptionsSet);
-        Assert.True(p.Choose("area", "area.curve"));                        // Edit curve
-        Assert.True(p.MoreOptionsOpen);
-        Assert.NotEqual("Fewer options · Esc", p.EscapeLabel());           // the Curve card doesn't draw the fold: Esc skips it
-        Assert.True(p.Choose("fill", "fill.path"));                         // Make path: the switch that applies is still in view
-        Assert.True(p.MoreOptionsOpen);
-        Assert.Equal("Fewer options · Esc", p.EscapeLabel());
-        Assert.True(p.OpenJob("shapes"));
-        Assert.True(p.MoreOptionsOpen);
-        // nothing chosen in it: another card folds it, as before
-        p.SetTemporaryOnce(false);
-        Assert.False(p.MoreOptionsSet);
-        Assert.True(p.Choose("area", "area.curve"));
-        Assert.False(p.MoreOptionsOpen);
-        Assert.True(p.OpenJob("fill"));
+        foreach (string next in new[] { "fill.walls", "fill.walls", "fill.path" })   // another tool, and the same one again
+        {
+            p.ToggleMoreOptions();
+            Assert.True(p.MoreOptionsOpen);
+            p.PickTile(ShaperJobs.ById("fill")!.Variants.First(v => v.Id == next));
+            Assert.False(p.MoreOptionsOpen);
+        }
         p.ToggleMoreOptions();
         Assert.True(p.OpenJob("shapes"));
         Assert.False(p.MoreOptionsOpen);
+    }
+
+    [Fact]
+    public void An_option_that_goes_with_the_next_change_is_named_on_every_card_it_applies_to()
+    {
+        var session = new PanelSessionTests.Session();
+        using var p = Panel(session, []);
+        JobVariant Tool(string id) => ShaperJobs.Ring.SelectMany(j => j.Variants).First(v => v.Id == id);
+        Assert.Equal(0, p.OptionsOn(Tool("fill.set")).Count);
+        p.SetTemporaryOnce(true);
+        p.SetIncludeProtected(true);
+        typeof(ShaperPanel).GetField("maskCategory", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(p, "Ground");
+        foreach (string id in new[] { "fill.set", "shapes.sphere", "ground.add", "copy.move" })
+            Assert.Equal("Protected too · Temporary · Ground only", p.OptionsOn(Tool(id)).All);
+        Assert.Equal(["Protected too · Temporary +1", "Protected too +2"], p.OptionsOn(Tool("fill.set")).Shorter);  // where there is less room
+        Assert.Equal("Protected too · Temporary", p.OptionsOn(Tool("fill.clearcube")).All);                         // it knows no masks
+        session.Grant = session.Grant with { Admin = false };
+        Assert.Equal("Temporary · Ground only", p.OptionsOn(Tool("fill.set")).All);
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ko")]
+    public void Every_switch_of_More_options_has_its_words_on_one_line(string lang)
+    {
+        // Kiln's switch takes no second line and cuts what is over the edge: the text beside its knob, at the largest Text size
+        foreach (string key in new[] { "mask_surface", "mask_solid", "mask_air", "temporary_once", "include_protected" })
+        {
+            string words = ShaperLocale.In(lang, "panel.options." + key);
+            float wide = new Font().ButtonText(words, CardBody.Text * 1.4f);
+            Assert.True(wide <= NarrowCardUnits - 2 * CardFooterLayout.PadUnits - 52, $"{lang} {words}: {wide}");
+        }
+    }
+
+    [Fact]
+    public void A_body_has_a_scroll_bar_only_when_it_is_too_tall_without_one()
+    {
+        var body = new BodyScroll();
+        body.Drawn(330, 336);
+        Assert.False(body.Bar);            // with the bar beside it one more line would make it 354, and it would stay
+        body.Drawn(340, 336);
+        Assert.True(body.Bar);
+        for (int i = 0; i < 3; i++) { body.Drawn(364, 336); Assert.True(body.Bar); }
+        body.Drawn(350, 336);              // a row went: measured again without the bar
+        Assert.False(body.Bar);
+        body.Drawn(332, 336);
+        Assert.False(body.Bar);
     }
 
     [Fact]

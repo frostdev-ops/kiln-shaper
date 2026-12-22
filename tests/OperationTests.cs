@@ -198,6 +198,18 @@ public sealed class OperationTests
     }
 
     [Fact]
+    public void An_undo_from_a_preview_stops_when_the_history_changed_since()
+    {
+        world.HistoryList.AddRange([new(9, "Walls", 5, default), new(8, "Fill", 7, default), new(7, "Paste", 11, default)]);
+        string shown = "steps=1"; // the preview showed Fill alone; Walls came after it
+        var r = Sh(Ada, "undo", "to=8", shown);
+        Assert.Equal((RefusalCode.BadArguments, ShaperLocale.In("en", "ops.history_step.list_changed")), (r.Code, r.Text));
+        Assert.Empty(world.Undos);
+        Assert.True(Sh(Ada, "undo", "to=8", "steps=2").Ok);
+        Assert.Equal(2, world.Undos.Count);
+    }
+
+    [Fact]
     public async Task Release_previews_the_area_as_a_box_and_changes_nothing()
     {
         services.Kept.Record(new CellBox(0, 0, 0, 4, 4, 4), 111);

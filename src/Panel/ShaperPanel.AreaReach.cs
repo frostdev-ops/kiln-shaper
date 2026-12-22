@@ -1,3 +1,4 @@
+using System.Globalization;
 using Kiln;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
@@ -98,5 +99,14 @@ public sealed partial class ShaperPanel
 
     /// <summary>The area the tool's preview is sent with, where it isn't the marked one as it is; null: that one.</summary>
     private SelectionWire? ReachOf(JobVariant v) => !AreaReach.Reaches(v.Op) || session.Selection.Selection is not { } s ? null
-        : AreaReach.Of(v.Op, s, amount, v.Op == "flatten" ? LevelHeight(s) : 0, session.Grant.MaxCells);
+        : AreaReach.Of(v.Op, s, amount, v.Op == "flatten" ? LevelHeight(s) : 0, session.Grant.MaxCells, FollowsGround);
+
+    private bool FollowsGround => (session.ServerCan & ServerCan.FollowsGround) != 0;
+
+    /// <summary>With an area taller than the marked one goes what was marked, so that the server knows which ground is meant.</summary>
+    private void AddMarkedHeights(Dictionary<string, string> p, JobVariant v)
+    {
+        if (!AreaReach.Reaches(v.Op) || !FollowsGround || session.Selection.Selection is not { } s || s.Shape == SelectionShape.Curve) return;
+        p[ShaperToolIds.Marked] = string.Create(CultureInfo.InvariantCulture, $"{s.Bounds.Y},{s.Bounds.Y + s.Bounds.SizeY - 1}");
+    }
 }

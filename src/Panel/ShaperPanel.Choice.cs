@@ -168,7 +168,7 @@ public sealed partial class ShaperPanel
         {
             if (disposed || ShaperJobs.ById(id) is not { } j || !Allowed(j)) return false;
             Palette.Escape(); flyoutOpen = moreVariants = siteSupportSlot = false;
-            if (job != j) { job = j; FoldMoreOptionsOnSwitch(); }
+            if (job != j) { job = j; moreOpen = false; }
             OpenPanel();
             switch (j.Id)
             {
@@ -213,7 +213,7 @@ public sealed partial class ShaperPanel
         var kind = KindOf(v);
         if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
         bool switched = job != j;
-        if (switched) FoldMoreOptionsOnSwitch();
+        if (switched || VariantOf(j) != v) moreOpen = false; // it stands where the picked tool's rows go
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         TakeNumbers(v);
         EndWaterAndAir(v);
@@ -304,17 +304,6 @@ public sealed partial class ShaperPanel
     /// screen, so Esc skips that step and its button says what Esc really does next.</summary>
     internal static bool DrawsMoreOptions(ShaperJob? j) => j?.Id is "fill" or "shapes" or "ground" or "copy";
 
-    /// <summary>footer-review: whether a choice in the More options fold is on (a mask, a one-off temporary change, protected
-    /// objects included). They apply to the next change on any card that draws the fold.</summary>
-    internal bool MoreOptionsSet { get { lock (gate) return maskSurface || maskSolid || maskAir || maskCategory != "All" || temporaryOnce || includeProtected; } }
-
-    /// <summary>Another card: More options folds, unless one of its choices is on. A choice that applies stays in view when
-    /// the player comes back to a card that draws the fold (an admin's "include protected" must never apply unseen); Esc
-    /// skips the open fold on a card that doesn't draw it (<see cref="BackStep"/>).</summary>
-    private void FoldMoreOptionsOnSwitch()
-    {
-        if (!MoreOptionsSet) moreOpen = false;
-    }
 
     /// <summary>The fold's one-off temporary switch, as its toggle sets it (the host tests).</summary>
     internal void SetTemporaryOnce(bool on) { lock (gate) temporaryOnce = on; }
@@ -396,6 +385,7 @@ public sealed partial class ShaperPanel
         if (VariantOf(job) is not { } v) return;
         if (!ShaperJobs.Allowed(v, session.Grant)) { Disarm(); return; }
         var kind = KindOf(v);
+        if (kind == JobKind.Area) chestsOf = null; else ForgetChests(); // what the last preview left was of the options it had
         if (kind == JobKind.Area) { Drop(); Changed(); }
         else if (kind is JobKind.Aimed or JobKind.Brush && toolRequested)
             Arm(MakeDraft(v), v.Label, 0, close: false);
@@ -490,7 +480,7 @@ public sealed partial class ShaperPanel
     /// slider and its ghost say.</summary>
     private int RadiusFor(JobVariant v) => IsShape(v) ? Math.Max(1, radius) : radius;
 
-    private PanelDraft DraftOf(JobVariant v)
+    private PanelDraft MakeDraft(JobVariant v)
     {
         static string N(int x) => x.ToString(CultureInfo.InvariantCulture);
         if (v.Op == "clearcube")
@@ -559,6 +549,7 @@ public sealed partial class ShaperPanel
         if (v.Op == "paste") AppendSiteDraftParameters(p);
         if (v.Op == "wedge") AddWedgeParameters(p, KindOf(v));
         if (v.Op == "arch") AddArchParameters(p, KindOf(v));
+        AddMarkedHeights(p, v);
         // Level goes to the height of the area's first corner (a cell of the world), not to a row of the area.
         if (v.Op == "flatten" && session.Selection.Selection is { } level) { p.Remove(ShaperToolIds.Height); p["y"] = N(LevelHeight(level)); }
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);

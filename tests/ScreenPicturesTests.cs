@@ -106,6 +106,22 @@ public sealed class ScreenPicturesTests
             ("26d-side-level-area", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Pick("ground", "ground.area.flatten"); }),
             ("26-side-swap", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(7); }); }),
             ("26b-side-mix", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(3); p.PickMaterial(14, true); p.PickMaterial(14, true); p.PickMaterial(130, true); }); }),
+            ("30-every-tool", true, s => { s.House(); s.ModeOn(); s.MarkArea(); s.Calm(); s.LongMix(); s.EveryToolFits(); }),
+            ("30b-every-tool-korean", true, s => { s.Korean(); s.House(); s.ModeOn(); s.MarkArea(); s.Calm(); s.LongMix(); s.EveryToolFits(); }),
+            ("31-chests-stay", true, s => { s.House(); s.ModeOn(); s.MarkArea(); s.Chests(3); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.excavate"); }),
+            ("31b-chests-too", true, s => { s.House(); s.ModeOn(); s.MarkArea(); s.Chests(3); s.Calm(); s.Open("fill"); s.Tile("fill", "fill.excavate"); s.Run(600); s.Do(p => p.AlsoChests = true); }),
+            ("32-more-options", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(300); s.Do(p => p.ToggleMoreOptions()); }),
+            ("32b-options-on", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(300); s.Set("maskCategory", "Ground"); s.Do(p => p.SetIncludeProtected(true)); }),
+            ("32c-swap-material", true, s => { s.ModeOn(); s.Calm(); s.Open("ground"); s.Tile("ground", "ground.replace"); }),
+            ("32d-arch", true, s => { s.ModeOn(); s.Calm(); s.Open("shapes"); s.Tile("shapes", "shapes.arch"); }),
+            ("32e-last-used", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Do(p => { foreach (byte m in new byte[] { 139, 9, 135, 136 }) p.SetMaterial(m); }); s.Open("fill"); }),
+            ("32f-options-counted", true, s => { s.ModeOn(); s.Calm(); s.Open("ground"); s.Tile("ground", "ground.replace"); s.Run(300); s.Set("maskCategory", "Ground"); s.Set("maskSurface", true); s.Do(p => p.SetIncludeProtected(true)); }),
+            ("33-arrow-move", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.move"); s.Do(p => p.PickSide("right")); }),
+            ("33b-arrow-repeat", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Do(p => p.PickSide("up")); s.Pick("copy", "copy.stack"); }),
+            ("33c-arrow-ramp", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Do(p => { p.FitMarkedArea(true); p.SetWedge("west", 0); }); s.Pick("shapes", "shapes.wedge"); }),
+            ("33d-arrow-area", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); s.Run(300); s.Do(p => p.PickSide("left")); }),
+            ("18b-area-curve-flat", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Flat(); s.Calm(); s.Open("area"); }),
+            ("18c-area-curve-start", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.LookAt(new(-3, 20, 9)); s.Click(ShaperInput.Left); s.Calm(); s.Open("area"); }),
             // the card at the size a player gave theirs, to compare text and button widths with their screenshot; last, because Shaper keeps the size
             ("99-check-player-size", false, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); s.Run(600); s.Widen(793, 1005); }),
         ];
@@ -218,6 +234,8 @@ internal sealed unsafe class ScreenStage : IDisposable
 
     private void End()
     {
+        korean?.Dispose();
+        korean = null;
         frames?.Dispose();
         gallery?.Dispose();
         client?.Dispose();
@@ -360,9 +378,97 @@ internal sealed unsafe class ScreenStage : IDisposable
         card.MoveTo((1 - width / ScreenLibrary.Width) / 2, (1 - height / ScreenLibrary.Height) / 2, 0, 0);
     });
 
+    /// <summary>The panel's words in Korean. The stand-in font has no Korean letters: a picture shows boxes about as wide.</summary>
+    public void Korean()
+    {
+        korean = ShaperLocale.Install(new KoreanTexts());
+        if (On(() => ShaperLocale.Get("panel.footer.undo")) == ShaperLocale.In("en-us", "panel.footer.undo")) Broken.Add("the panel is not in Korean");
+    }
+    private IDisposable? korean;
+
+    private sealed class KoreanTexts : ITextSource
+    {
+        private readonly JsonLocale files = JsonLocale.Beside(typeof(ShaperLocale).Assembly);
+        public string Text(string key, object?[] args) => files.TextIn("ko", key, args);
+        public string TextIn(string language, string key, object?[] args) => files.TextIn(language, key, args);
+    }
+
+    /// <summary>Every tool of every tool card in every state that adds rows: neither the body nor the footer may scroll. First an
+    /// admin with a mix of long names, a marked area and chests that hold items; then the same with options on; then without a marked
+    /// area; then a player whose group can use none of it.</summary>
+    public void EveryToolFits()
+    {
+        Run(1200); // the language is read once a second
+        Chests(3);
+        Sweep("", options: true);
+        On(() => { Panel.SetTemporaryOnce(true); Panel.SetIncludeProtected(true); });
+        foreach (string mask in new[] { "maskSurface", "maskSolid" }) Set(mask, true);
+        Set("maskCategory", "Ground");
+        Sweep(" options on", options: false);
+        foreach (string mask in new[] { "maskSurface", "maskSolid" }) Set(mask, false);
+        Set("maskCategory", "All");
+        On(() => { Panel.SetTemporaryOnce(false); Panel.SetIncludeProtected(false); client!.Send("sel", new ShaperArgs().Set("#0", "clear")); });
+        Run(300);
+        Sweep(" nothing marked", options: false);
+        MarkArea();
+        server.Say(new ShaperWelcome(ShaperProtocol.Version, server.Pipeline.Grant(ScreenServer.Me) with { Admin = false, MaxCells = 1000 }, server.World.CellSize, server.World.Origin));
+        Run(300);
+        Sweep(" no admin", options: false);
+    }
+
+    private void Sweep(string state, bool options)
+    {
+        foreach (string id in new[] { "fill", "shapes", "ground", "copy", "area" })
+        {
+            Open(id);
+            foreach (var v in ShaperJobs.ById(id)!.Variants)
+            {
+                On(() => { Panel.PickTile(v); Panel.SetWedge("me", 30); });
+                if (Panel.OffersChests || v.Op is "excavate" or "cut" or "move") { Run(400); if (Panel.OffersChests) On(() => Panel.AlsoChests = true); }
+                Fits(v.Id + state);
+                if (!options || id == "area" || !ShaperPanel.HasMoreOptions(v)) continue;
+                On(() => Panel.ToggleMoreOptions());
+                Fits(v.Id + state + " with options");
+                On(() => Panel.ToggleMoreOptions());
+            }
+        }
+    }
+
+    /// <summary>The server's previews say that this many chests stay for their items, until the switch is on.</summary>
+    public void Chests(int kept) => server.Also = (r, data) => r.Op is "excavate" or "clearcube" or "cut" or "move" && r.Args.Get("confirm") is null
+        ? data.Set(Ops.AreaObjects.KeptItemsKey, kept) : data;
+
+    // A card takes a few frames to settle on its height: only one that still scrolls after that does.
+    private void Fits(string what)
+    {
+        string scrolls = "";
+        for (int frames = 0; frames < 24; frames++)
+        {
+            On(() => { ClientTable.Step(); server.Pump(client!); Frame(); });
+            kiln.Step();
+            if (frames < 2) continue;
+            scrolls = "";
+            foreach (string line in ScreenLibrary.Windows().Split('\n'))
+            {
+                bool body = line.Contains("shaper.card.body", StringComparison.Ordinal);
+                if (!body && !line.Contains("shaper.card.footer", StringComparison.Ordinal)) continue;
+                string[] at = line.Split('\t');
+                if (at[^1] != "0") scrolls += $" {(body ? "body" : "footer")} {at[^3]} of {at[^2]}";
+                else if (body && scrolls.Length == 0) room = $"{at[^3]} of {at[^2]}";
+            }
+            if (scrolls.Length == 0) break;
+        }
+        log.AppendLine(scrolls.Length == 0 ? $"  fits {room} {what}" : $"  SCROLLS{scrolls} {what}");
+    }
+    private string room = "";
+
     public void OpenPicker() => On(() => Panel.OpenMaterialPicker());
     public void Build() => On(() => log.AppendLine($"  build: {Panel.Apply()}"));
     public void Copy() => On(() => client!.Send("copy"));
+    public void Flat() => On(() => client!.Send("curve", new ShaperArgs().Set("#0", "flat")));
+
+    /// <summary>A mix of materials with long names in the slot.</summary>
+    public void LongMix() => Do(p => { p.SetMaterial(136); p.PickMaterial(139, true); p.PickMaterial(9, true); p.PickMaterial(135, true); });
 
     public void Do(Action<ShaperPanel> work) => On(() => work(Panel));
 

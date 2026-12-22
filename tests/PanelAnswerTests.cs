@@ -361,6 +361,42 @@ public sealed class PanelAnswerTests
         Assert.Equal("Undid Fill.", p.Message);              // the undo's own words stay
     }
 
+    [Fact] public void After_a_new_change_only_what_the_server_can_still_redo_is_listed()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("history"); p.Tick();
+        session.Answer(session.Sent.Single(s => s.Op == "history").Id, data: HistoryPage(0, [4], [5], 2)); p.Tick();
+        Make(9);
+        Assert.Equal("history", session.Sent[^1].Op);
+        session.Answer(session.Sent[^1].Id, data: HistoryPage(0, [9, 4], [], 2)); p.Tick();
+        Assert.Equal([(9L, false), (4L, false)], p.History.Entries.Select(e => (e.Id, e.Undone)));
+        Make(10);                                            // nothing undone in the list: the new row is all there is to know
+        Assert.NotEqual("history", session.Sent[^1].Op);
+        Assert.Equal([10L, 9, 4], p.History.Entries.Select(e => e.Id));
+
+        void Make(long journal)
+        {
+            Assert.True(p.Stage(new("set")));
+            session.Answer(p.State.PreviewId); session.Surface(p.State.PreviewId); p.Tick();
+            Assert.True(p.Apply());
+            session.AnswerAs(session.Sent[^1].Id, "set", journal, "Filled."); p.Tick();
+        }
+    }
+
+    [Fact] public void Opening_the_History_card_again_reads_what_happened_meanwhile()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("history"); p.Tick();
+        p.OpenToolSettings();                                // closes it
+        Assert.False(p.IsOpen);
+        int before = session.Sent.Count(s => s.Op == "history");
+        p.OpenToolSettings(); p.Tick();
+        Assert.True(p.IsOpen);
+        Assert.Equal(before + 1, session.Sent.Count(s => s.Op == "history"));
+    }
+
     private static ShaperArgs HistoryPage(int offset, long[] undo, long[] redo, int total)
     {
         var data = new ShaperArgs().Set("offset", offset).Set("undo", undo.Length).Set("redo", redo.Length);

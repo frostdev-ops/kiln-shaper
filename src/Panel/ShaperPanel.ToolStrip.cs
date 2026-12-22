@@ -24,6 +24,7 @@ public sealed partial class ShaperPanel
             Palette.Escape();
             if (job is null && armedTool is null) { OpenJob("area"); return; }
             OpenPanel();
+            if (job?.Id == "history") RefreshHistoryQuietly(); // a Shaper Brush or a typed command may have changed something since
         }
     }
 
@@ -39,11 +40,20 @@ public sealed partial class ShaperPanel
     // Wheel changes live on the armed tool, not in the last card. Never revert them on opening settings or cycling tools.
     private void SyncArmedSettings()
     {
-        if (armedTool is not BrushDabTool brush || job is null) return;
+        brushRead = (armedTool as BrushDabTool)?.Settings;
+        if (armedTool is not BrushDabTool brush || !ArmedIsCards) return;
         var p = brush.Settings;
         radius = (int)Math.Clamp(Math.Ceiling(ShaperToolText.Number(p, "radius", radius)), 0, BrushPreset.MaxSize);
         strength = (int)Math.Clamp(Math.Round(ShaperToolText.Number(p, "strength", 1) * 100), 0, 100);
         brushFalloff = p.GetValueOrDefault("falloff", "none");
+    }
+
+    private IReadOnlyDictionary<string, string>? brushRead;
+    /// <summary>The wheel changed the brush in the hand since: its card, the side panel and the next change of an option go on from
+    /// there.</summary>
+    private void TickBrushSettings()
+    {
+        if (armedTool is BrushDabTool brush && !ReferenceEquals(brush.Settings, brushRead)) SyncArmedSettings();
     }
 
     // The strip's last title, and when it changed (a feature's tool, such as a prop being copied, changes it without a pick).

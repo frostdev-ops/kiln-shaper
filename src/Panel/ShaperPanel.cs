@@ -105,10 +105,12 @@ public sealed partial class ShaperPanel : IShaperPanel
             }
             if (State.Phase == PreviewPhase.Loading && Environment.TickCount64 - stagedAt > stagedPatience)
             { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_timeout")); }
+            TickBrushSettings();
             if (debounce.Due(Clock())) AutoPreview();
             NameMaterials(Clock());
             if (armedTool is PanelTool lifting) lifting.Tick();
             TickRenewal();
+            TickSideArrow();
             TickBlueprints();
             if (!started) return;
             if (!Kiln.Client.InGame || !session.Connected)
@@ -154,6 +156,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             if (disposed) return;
             if (frame.PlayHudShown && Marker is { } marker) marker.Draw(KilnShaper.Preview.WorldCanvas.Of(frame), propBounds.Read(marker.Template));
             DrawSiteOverlay(frame);
+            DrawSideArrow(frame);
             long now = Clock();
             bool ring = State.Open && Palette.Open;
             motion.Update(now, ring, Palette.Hover, modeOn && (!State.Open || Palette.Open), Palette.BandGroup(Palette.Hover.Sector));
@@ -201,6 +204,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 return true;
             }
             Drop();
+            if (!askingChests) chestsOf = null;
             frozenSelection = (selectionOverride ?? session.Selection.Selection) is { } s ? s with { Polygon = s.Polygon.ToArray() } : null;
             uint id = SendDraft(draft, RequestFlags.Preview, auto);
             if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
@@ -274,6 +278,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         lock (gate)
         {
             if (State.Phase == PreviewPhase.Applying) return;
+            if (!askingChests) alsoChests = false; // it was for the preview that goes
             stageEpoch++;
             State.Drop(); renderer.Clear(); frozenSelection = null; Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear();
             previewSucceeded = surfaceReceived = historyPreview = false;
@@ -328,7 +333,11 @@ public sealed partial class ShaperPanel : IShaperPanel
         {
             if (!r.Ok) { Drop(); TurnedDown(r.Text); return; }
             historyPreview = State.Draft?.Operation is "undo" or "redo" && r.Data.GetInt("steps") > 0 && r.Data.Has("to");
-            if (historyPreview) previewBindings["to"] = r.Data.GetString("to");
+            if (historyPreview)
+            {
+                previewBindings["to"] = r.Data.GetString("to");
+                previewBindings[Operations.HistoryStepOperation.ShownSteps] = r.Data.GetString(Operations.HistoryStepOperation.ShownSteps);
+            }
             Marker = PreviewMarker.Read(r.Data);
             ReceiveSitePreview(r);
             BindPreview(r.Data);
@@ -338,14 +347,17 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         if (r.Id != applyId || applyId == 0) return;
         Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0;
+        PreviewAfterStep();
         if (!r.Ok) { TurnedDown(r.Text); return; }
         Message = r.Text;
         Signals.Raise(UiSignal.Applied, Clock(), r.Text);
         lastMade = r.Op;
         if (!FooterShows) EscapeToast(r.Text);
         // An undo or redo makes no change of its own: it moves one to the other list, so the server's lists are read again.
-        if (r.Op is "undo" or "redo") RefreshHistoryQuietly();
-        else if (r.JournalId != 0) History.Add(new(r.JournalId, r.Data.Get(Server.HistoryLabels.NameKey) ?? PlainOperation(r.Op), r.CellsChanged, false, UnixNow()));
+        bool step = r.Op is "undo" or "redo";
+        if (!step && r.JournalId != 0) History.Add(new(r.JournalId, r.Data.Get(Server.HistoryLabels.NameKey) ?? PlainOperation(r.Op), r.CellsChanged, false, UnixNow()));
+        // And a new change ends what could be redone: only the server knows what is left of it.
+        if (step || r.JournalId != 0 && History.Entries.Any(e => e.Undone)) RefreshHistoryQuietly();
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
@@ -364,7 +376,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
         if (r.Id == State.PreviewId) { string why = ChestWords(ShaperToasts.Words(r), r.Data); Drop(); TurnedDown(why); }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(ShaperToasts.Words(r)); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; PreviewAfterStep(); TurnedDown(ShaperToasts.Words(r)); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { NoteFirstCorner(); ForgetChests(); Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>

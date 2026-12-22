@@ -968,7 +968,7 @@ public sealed partial class ShaperPanel
         // the chosen job, the panel would show its brush as picked, and its next slider step would arm it over the blueprint.
         session.PutOtherToolsAway();
         debounce.Cancel();
-        if (job?.Id != "blueprints") { job = ShaperJobs.ById("blueprints"); FoldMoreOptionsOnSwitch(); }
+        if (job?.Id != "blueprints") { job = ShaperJobs.ById("blueprints"); moreOpen = false; }
         if (!Arm(MakeDraft(paste), ShaperLocale.Get("panel.blueprints.place_tool", name), 0, close)) { PlaceFailed(Message); return; }
         placedName = name;
         armedTab = paste.Tab; // put away if the player's group loses it

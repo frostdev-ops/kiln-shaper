@@ -138,10 +138,12 @@ public sealed class PageFootTests
         var foot = p.OpenPageFoot;
         foot.Begin(); foot.ToWorld(); foot.Press("Preview prop##p", kind: UiButtonKind.Secondary); foot.End();
         var l = Foot(p);
-        Assert.Equal([FooterPart.First, FooterPart.Page, FooterPart.Esc, FooterPart.Undo], l.Parts);
-        Assert.Equal([UiButtonKind.Primary, UiButtonKind.Secondary, UiButtonKind.Secondary, UiButtonKind.Secondary], l.Buttons.Select(b => b.Kind));
+        Assert.Equal([FooterPart.First, FooterPart.Page, FooterPart.Undo], l.Parts); // Esc would only do what the first one does
+        Assert.Equal([UiButtonKind.Primary, UiButtonKind.Secondary, UiButtonKind.Secondary], l.Buttons.Select(b => b.Kind));
+        Assert.Null(p.HeaderToWorld(false));
         foot.Begin(); foot.NoUndo(); foot.Press("Preview value##p"); foot.End();
         Assert.Equal([FooterPart.Page, FooterPart.Esc], Foot(p).Parts);
+        Assert.NotNull(p.HeaderToWorld(false)); // the page's button has its place: the way back stands in the header, and Esc stays
     }
 
     /// <summary>The rows with the most and the longest words, in the card's real width.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using KilnShaper.Core.Masks;
 using KilnShaper.Core.Ops;
 using KilnShaper.Core.Patterns;
@@ -215,12 +216,13 @@ public sealed class FlattenOperation : KernelOperation
         var mask = error is null && KernelArgs.Number(ctx, Ids.Strength, -1, 1, 0.01, 1, out strength, out error)
             ? KernelArgs.Mask(ctx, out error) : null;
         var pattern = mask is null ? null : GroundPattern.Requested(ctx, out error);
-        if (mask is null || error is not null)
+        if (mask is null || error is not null || !MarkedHeights.Read(ctx, out var marked))
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
-        return new KernelCall((v, sl) => GroundPattern.With(pattern, v, p => EditOperations.Flatten(v, sl, mask, p, target, strength))) { Slices = true };
+        return new KernelCall((v, sl) => GroundPattern.With(pattern, v, p => EditOperations.Flatten(v, sl, mask, p, target, strength,
+            marked is { } m ? NearGround.Levelled(v, sl.Bounds, m.Low, m.High, target) : null))) { Slices = true };
     }
 }
 
@@ -241,15 +243,33 @@ public abstract class RaiseLowerOperation : KernelOperation
         string? error = null;
         var mask = KernelArgs.Int(ctx, Ids.Cells, 0, 1, 1, 256, out int cells, out error) ? KernelArgs.Mask(ctx, out error) : null;
         var pattern = mask is null || Sign < 0 ? null : GroundPattern.Requested(ctx, out error);
-        if (mask is null || error is not null)
+        if (mask is null || error is not null || !MarkedHeights.Read(ctx, out var marked))
         {
             refusal = OperationOutcome.Refused(RefusalCode.BadArguments, error ?? OperationText.Usage(this, ctx.Language));
             return null;
         }
         int offset = Sign * cells;
+        NearGround? Near(SCellVolume v, KilnShaper.Core.Selections.Selection s) => marked is { } m ? NearGround.Moved(v, s.Bounds, m.High) : null;
         // Lowering never adds ground, so it needs no material.
-        if (Sign < 0) return new KernelCall((v, s) => EditOperations.RaiseLower(v, s, mask, new SinglePattern(CoreCell.Air), offset)) { Slices = true };
-        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.RaiseLower(v, s, mask, p, offset))) { Slices = true };
+        if (Sign < 0) return new KernelCall((v, s) => EditOperations.RaiseLower(v, s, mask, new SinglePattern(CoreCell.Air), offset, Near(v, s))) { Slices = true };
+        return new KernelCall((v, s) => GroundPattern.With(pattern, v, p => EditOperations.RaiseLower(v, s, mask, p, offset, Near(v, s)))) { Slices = true };
+    }
+}
+
+/// <summary>The heights a card's Raise, Lower and Level were marked at (<see cref="Ids.Marked"/>). A typed command has none and works on
+/// its whole area.</summary>
+internal static class MarkedHeights
+{
+    /// <summary>False: the argument is there and isn't two heights.</summary>
+    public static bool Read(OperationContext ctx, out (int Low, int High)? marked)
+    {
+        marked = null;
+        if (ctx.Args.Get(Ids.Marked) is not { } text) return true;
+        var parts = text.Split(',');
+        if (parts.Length != 2 || !int.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int low) ||
+            !int.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int high) || high < low) return false;
+        marked = (low, high);
+        return true;
     }
 }
 

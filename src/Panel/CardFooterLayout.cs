@@ -27,6 +27,7 @@ internal interface IFooterMeasure
 /// <param name="Esc">The Esc button's label with its id (none while a job runs).</param>
 /// <param name="EscShort">Its short label, for a row that is too wide; it still says what Esc does ("Put away · Esc").</param>
 /// <param name="Undo">Undo's label with its id (none while a job runs).</param>
+/// <param name="Redo">Redo's label with its id, on the card that has it.</param>
 /// <param name="Message">The status line; null: no line, and no room for one.</param>
 /// <param name="Words">The panel's words version: the language or a key binding changed.</param>
 /// <param name="TextScale">Shaper's Text size: the line and the buttons' words grow with it.</param>
@@ -36,11 +37,11 @@ internal interface IFooterMeasure
 /// <param name="Page">The open page's own main buttons.</param>
 internal readonly record struct FooterInput(float Width, float Scale, bool Active, string Apply, string? ApplyShort,
     string? Esc, string? EscShort, string? Undo, string? Message, int Words, float TextScale = 1, float Room = 0, uint Tokens = 0,
-    PageFoot.Row? Page = null);
+    PageFoot.Row? Page = null, string? Redo = null);
 
 /// <summary>What a button of the footer does: makes the change or goes back to the world (Cancel while a job runs), Esc's next step,
-/// Undo, what the open page asked for.</summary>
-internal enum FooterPart { First, Esc, Undo, Page }
+/// Undo, Redo, what the open page asked for.</summary>
+internal enum FooterPart { First, Esc, Undo, Redo, Page }
 
 /// <summary>card-footer (owner 12-21: "I hate that the bottom part of pages have a scroll. Trim the text and make them fit."):
 /// the card's footer is laid out from its content before it is drawn, so it is exactly as tall as its status line and its
@@ -111,7 +112,7 @@ internal sealed class CardFooterLayout
     /// <summary>The buttons' text in UI units, Shaper's Text size in it.</summary>
     public float ButtonText { get; private set; }
 
-    /// <summary>The buttons in order (Apply, the page's own, Esc, Undo, those the card has; Cancel alone while a job runs), as
+    /// <summary>The buttons in order (Apply, the page's own, Esc, Undo, Redo, those the card has; Cancel alone while a job runs), as
     /// <see cref="PanelButtonRow"/> draws them.</summary>
     public PanelButton[] Buttons { get; private set; } = [];
 
@@ -167,7 +168,7 @@ internal sealed class CardFooterLayout
         if (page is not { Leads: true }) Add(FooterPart.First, input.Apply);
         int own = labels.Count;
         if (page is not null) foreach (var b in page.Buttons) Add(FooterPart.Page, b.Label);
-        if (!input.Active) { Add(FooterPart.Esc, input.Esc); if (page is not { Undo: false }) Add(FooterPart.Undo, input.Undo); }
+        if (!input.Active) { Add(FooterPart.Esc, input.Esc); if (page is not { Undo: false }) Add(FooterPart.Undo, input.Undo); Add(FooterPart.Redo, input.Redo); }
         int esc = parts.IndexOf(FooterPart.Esc);
         float gaps = ButtonGapUnits * (labels.Count - 1) + ButtonPadUnits * labels.Count;
         float Words(float at)

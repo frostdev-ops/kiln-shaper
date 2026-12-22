@@ -18,6 +18,9 @@ public static class ShaperToolIds
     /// <summary>An arch's depth and opening (<see cref="Ops.ArchOptions"/>; it takes <see cref="Facing"/> too), and a thick line's two
     /// ends (<see cref="Ops.LineOperation"/>).</summary>
     public const string Depth = Ops.ArchOptions.Depth, Open = Ops.ArchOptions.Open, Start = "start", End = "end";
+    /// <summary>The lowest and the highest cell the player marked ("10,12"), when Raise, Lower and Level get a taller area than that:
+    /// they then follow the ground from there (<see cref="Core.Ops.NearGround"/>).</summary>
+    public const string Marked = "marked";
     public static IReadOnlyList<string> CommonParameters { get; } =
         [Material, From, Radius, Size, Height, Thickness, Strength, Kind, Count, Cells, Direction, Merge, Air, Props];
     // from is absent until explicitly picked. Generated shapes omit radius/size/height when using the selection size.

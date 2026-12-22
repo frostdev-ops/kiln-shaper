@@ -99,22 +99,28 @@ public sealed partial class ShaperPanel
         var c = ui.Cursor;
         long now = Clock();
         float size = Sz(k, CardBody.Text), words = Sz(k, CardBody.ButtonText), small = Sz(k, CardBody.Caption), text = Client.ShaperTextScale.Of(k);
-        float width = MathF.Floor(c.AvailWidth / k.Scale), slot = caption is null ? MaterialRowLayout.Slot : MaterialRowLayout.SwapSlot;
+        float width = MathF.Floor(c.AvailWidth / k.Scale), slot = caption is not null || tightBody ? MaterialRowLayout.SwapSlot : MaterialRowLayout.Slot;
         bool mixed = !from && mix.Count > 0, isWater = !from && water, isAir = !from && air;
         byte value = from ? (byte)(fromMaterial ?? 0) : material;
         var choice = mixed || isWater || isAir ? null : Materials.Of(value);
         string name = mixed ? MixWords() : isAir ? AirName : isWater ? WaterName : choice?.Name ?? ShaperLocale.Get("panel.material.pick_one");
 
-        string all = ChipLabel(ShaperLocale.Get("panel.material.all"), from ? "slot.from.all" : "slot.into.all");
+        string allId = from ? "slot.from.all" : "slot.into.all", all = ChipLabel(ShaperLocale.Get("panel.material.all"), allId);
+        string more = ChipLabel(ShaperLocale.Get("side_panel.more_materials"), allId);
         string clear = ChipLabel(ShaperLocale.Get("panel.material.clear_mix"), "mix.clear");
-        float allWide = WordsWidth(k, all, GameTextStyle.UiButton, words) + CardBody.ButtonPad;
+        float allWide = WordsWidth(k, all, GameTextStyle.UiButton, words) + CardBody.ButtonPad, moreWide = WordsWidth(k, more, GameTextStyle.UiButton, words) + CardBody.ButtonPad;
         float clearWide = mixed ? WordsWidth(k, clear, GameTextStyle.UiButton, words) + CardBody.ButtonPad : 0;
         int others = 0;
         if (!from && !mixed) foreach (byte m in recent) if ((m != material || isWater || isAir) && Materials.Of(m) is not null) others++;
         float line = k.LineHeight(GameTextStyle.UiControl, size), captionHigh = caption is null ? 0 : k.LineHeight(GameTextStyle.UiCaption, small);
         float captionWide = caption is null ? 0 : WordsWidth(k, caption, GameTextStyle.UiCaption, small);
-        var row = MaterialRowLayout.Build(width, slot, Math.Max(captionWide, WordsWidth(k, name, GameTextStyle.UiControl, size)), Math.Max(captionWide, LongestWord(k, name, size)), others,
-            allWide + (mixed ? clearWide + CardBody.Gap : 0), Math.Max(1, (int)((k.U(slot) - captionHigh) / line)));
+        float nameWide = Math.Max(captionWide, WordsWidth(k, name, GameTextStyle.UiControl, size)), wordWide = Math.Max(captionWide, LongestWord(k, name, size));
+        float ending = mixed ? clearWide + CardBody.Gap : 0;
+        int nameLines = Math.Max(1, (int)((k.U(slot) - captionHigh) / line));
+        var row = MaterialRowLayout.Build(width, slot, nameWide, wordWide, others, allWide + ending, nameLines);
+        // "All" says what it is only beside the ones used last
+        if (row.Recents == 0 && MaterialRowLayout.Build(width, slot, nameWide, wordWide, 0, moreWide + ending, nameLines) is var fuller && fuller.NameWidth >= Math.Min(nameWide, row.NameWidth))
+            (row, all, allWide) = (fuller, more, moreWide);
 
         // the name wraps between its words; the row grows with it
         float wrap = k.U(row.NameWidth), px = k.U(size);
@@ -156,7 +162,8 @@ public sealed partial class ShaperPanel
         float by = y + (high - k.U(CardBody.ButtonAt(text))) / 2;
         if (mixed && SmallButton(ui, k, clear, x + k.U(row.All), by, clearWide)) { mix.Clear(); OptionsChanged(); }
         if (SmallButton(ui, k, all, x + k.U(width - allWide), by, allWide, selected: false)) OpenFlyout(from);
-        PanelLayout.Block(ui, k, x, y, x + c.AvailWidth, y + high);
+        EndRow(ui, k, x, y, x + c.AvailWidth, y + high);
+        if (tightBody && caption is null) sparedBody += Math.Max(0, k.U(MaterialRowLayout.Slot) - high);
     }
 
     private readonly Dictionary<byte, string> recentIds = [];
@@ -208,7 +215,7 @@ public sealed partial class ShaperPanel
     /// <summary>A size "9 cells across", kept as the cells from the middle.</summary>
     private void AcrossOption(UiDraw ui, UiKit k, string id, ref int fromMiddle, int min, int max)
     {
-        if (AcrossRow(ui, k, id, ShaperLocale.Get("panel.row.size"), ref fromMiddle, min, max)) OptionsChanged();
+        if (AcrossRow(ui, k, id, ShaperLocale.Get("panel.row.across"), ref fromMiddle, min, max)) OptionsChanged();
     }
 
     /// <summary>A switch of the tool's.</summary>
@@ -225,7 +232,7 @@ public sealed partial class ShaperPanel
         float text = Client.ShaperTextScale.Of(k), width = Math.Min(WordsWidth(k, whole, GameTextStyle.UiButton, Sz(k, CardBody.ButtonText)) + CardBody.ButtonPad, c.AvailWidth / k.Scale);
         bool clicked = SmallButton(ui, k, whole, c.ScreenX, c.ScreenY, width, selected, disabled);
         if (hint is not null && Pointed(k, ui.LastItem)) Hint(hint);
-        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(CardBody.ButtonAt(text)));
+        EndRow(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + k.U(CardBody.ButtonAt(text)));
         return clicked;
     }
 
@@ -238,13 +245,81 @@ public sealed partial class ShaperPanel
     /// <summary>Whether <paramref name="v"/>'s card has the More options fold. Remove objects has none: nothing in it is the tool's.</summary>
     internal static bool HasMoreOptions(JobVariant v) => v.Op != ShaperJobs.RemoveObjects;
 
-    /// <summary>The More options fold: masks, a one-off temporary change, protected objects (admins).</summary>
+    /// <summary>The end of a tool's rows: the chest switch and the button to More options, with the ones that are on beside it (they
+    /// go with the next change, so they are never out of sight). A brush has the button for its item in the same row.</summary>
     private void DrawMoreOptions(UiDraw ui, UiKit k, JobVariant v)
     {
         DrawChestSwitch(ui, k);
         if (!HasMoreOptions(v)) return;
-        if (SmallLine(ui, k, "more", moreOpen ? ShaperLocale.Get("panel.options.fewer") : ShaperLocale.Get("panel.options.more"), moreOpen)) ToggleMoreOptions();
-        if (!moreOpen) return;
+        bool brush = v.Kind == JobKind.Brush;
+        var on = OptionsOn(v);
+        RowButton more = new(ChipLabel(ShaperLocale.Get("panel.options.more"), "more"), Hint: on.Count > 0 ? on.All : null);
+        var c = ui.Cursor;
+        float top = c.ScreenY, right = c.ScreenX + c.AvailWidth, size = Sz(k, CardBody.Text);
+        int hit = brush
+            ? ButtonRow(ui, k, "more.brush", [new(ChipLabel(ShaperLocale.Get("panel.ground.brush_item"), "brush.item"), Hint: ShaperLocale.Get("panel.ground.brush_item_hint")), more])
+            : ButtonRow(ui, k, "more", [more]);
+
+        if (on.Count > 0)
+        {
+            float at = rowEnd + k.U(2 * CardBody.Gap);
+            string? beside = MostNamed(k, on, (right - at) / k.Scale, size);
+            if (beside is null && tightBody)
+            {
+                beside = on.Number; // no line of its own where the body is short of room: the button's tip names them
+                sparedBody += k.LineHeight(GameTextStyle.UiControl, size) + k.U(CardBody.RowGap);
+            }
+            if (beside is not null)
+                k.Text(at, top + (k.U(CardBody.ButtonAt(Client.ShaperTextScale.Of(k))) - k.LineHeight(GameTextStyle.UiControl, size)) / 2, beside, GameTextStyle.UiControl, size, UiToken.Gold);
+            else Sentence(ui, k, MostNamed(k, on, c.AvailWidth / k.Scale - 2, size) ?? on.All, UiToken.Gold);
+        }
+        if (hit == (brush ? 1 : 0)) ToggleMoreOptions();
+        else if (hit == 0) GiveBrushItem();
+    }
+
+    /// <summary>Options that are on, in short words. <paramref name="Shorter"/>: with fewer and fewer of them named, "Protected too +2".
+    /// <paramref name="Number"/>: only how many, "3 on".</summary>
+    internal sealed record OptionsNamed(int On, int Words, int Count, string All, string[] Shorter, string Number);
+    private OptionsNamed optionsOn = new(0, -1, 0, "", [], "");
+
+    /// <summary>The options that are on and go with <paramref name="v"/>'s next change, the one that reaches furthest first.</summary>
+    internal OptionsNamed OptionsOn(JobVariant v)
+    {
+        bool masks = !WaterTool(v) && v.Op != "clearcube";
+        int on = (includeProtected && OffersProtected(v) ? 1 : 0) | (temporaryOnce && !temporary ? 2 : 0) | (masks && maskCategory == "Ground" ? 4 : 0) |
+            (masks && maskCategory == "Blocks" ? 8 : 0) | (masks && maskSurface ? 16 : 0) | (masks && maskSolid ? 32 : 0) | (masks && maskAir ? 64 : 0);
+        return optionsOn.On == on && optionsOn.Words == footerWords ? optionsOn : optionsOn = NameOptions(on, footerWords);
+    }
+
+    // On its own: its lambda would cost the steady frame an object.
+    private static OptionsNamed NameOptions(int on, int language)
+    {
+        List<string> words = [];
+        if ((on & 1) != 0) words.Add(ShaperLocale.Get("panel.options.on_protected"));
+        if ((on & 2) != 0) words.Add(ShaperLocale.Get("panel.options.on_temporary"));
+        if ((on & 4) != 0) words.Add(ShaperLocale.Get("panel.options.mask_ground"));
+        if ((on & 8) != 0) words.Add(ShaperLocale.Get("panel.options.mask_blocks"));
+        if ((on & 16) != 0) words.Add(ShaperLocale.Get("panel.options.mask_surface"));
+        if ((on & 32) != 0) words.Add(ShaperLocale.Get("panel.options.mask_solid"));
+        if ((on & 64) != 0) words.Add(ShaperLocale.Get("panel.options.mask_air"));
+        var shorter = Enumerable.Range(1, Math.Max(0, words.Count - 1)).Select(left => string.Join(" · ", words.SkipLast(left)) + " +" + left).ToArray();
+        return new(on, language, words.Count, string.Join(" · ", words), shorter, ShaperLocale.Get("panel.options.on_count", words.Count));
+    }
+
+    // As many of them by name as there is room for; null: not even one.
+    private string? MostNamed(UiKit k, OptionsNamed on, float room, float size)
+    {
+        if (WordsWidth(k, on.All, GameTextStyle.UiControl, size) <= room) return on.All;
+        foreach (string text in on.Shorter) if (WordsWidth(k, text, GameTextStyle.UiControl, size) <= room) return text;
+        return null;
+    }
+
+    /// <summary>More options in the place of the tool's own rows, so that the card is no taller for it: masks, a one-off temporary
+    /// change, protected objects (admins). False while it is closed.</summary>
+    private bool DrawOptions(UiDraw ui, UiKit k, JobVariant v)
+    {
+        if (!moreOpen || !HasMoreOptions(v)) return false;
+        Section(ui, k, ShaperLocale.Get("panel.options.more"));
         bool changed = false;
         if (WaterTool(v)) Sentence(ui, k, WaterNoMask);
         else if (v.Op != "clearcube")
@@ -264,10 +339,14 @@ public sealed partial class ShaperPanel
         if (OffersProtected(v))
         {
             changed |= Switch(ui, ShaperLocale.Get("panel.options.include_protected"), ref includeProtected);
-            // protect-scope (Wulfhram): the switch is one change only (it turns off when a change is made); say so.
-            Sentence(ui, k, ShaperLocale.Get("panel.options.include_protected_once"));
+            // protect-scope (Wulfhram): the switch is one change only (it turns off when a change is made); say so. A brush's strokes
+            // are many: there it stays.
+            Sentence(ui, k, v.Kind == JobKind.Brush ? ShaperLocale.Get("panel.options.include_protected_brush") : ShaperLocale.Get("panel.options.include_protected_once"));
         }
+        if (alsoChests) DrawChestSwitch(ui, k);
+        if (SmallLine(ui, k, "more", ShaperLocale.Get("panel.options.fewer"), selected: true)) ToggleMoreOptions();
         if (changed) OptionsChanged();
+        return true;
     }
 
     // ---- Fill & replace ----
@@ -277,6 +356,7 @@ public sealed partial class ShaperPanel
         DrawVariantTiles(ui, k);
         var v = VariantOf(job)!;
         CantUse(ui, k, v);
+        if (DrawOptions(ui, k, v)) return;
         if (v.Op == "clearcube") { DrawClearCube(ui, k); DrawMoreOptions(ui, k, v); return; }
         DrawMaterials(ui, k, v);
         Section(ui, k, ShaperLocale.Get("panel.row.area"));
@@ -317,7 +397,7 @@ public sealed partial class ShaperPanel
             new(ChipLabel(ShaperLocale.Get("panel.clearcube.preset_huge"), "clearcube.size.48"), clearSize == clearSizes[3]),
         ]);
         if (preset >= 0) { clearSize = clearSizes[preset]; OptionsChanged(); }
-        CellsOption(ui, k, "clearcube", ShaperLocale.Get("panel.row.size"), ref clearSize, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize, step: 2);
+        CellsOption(ui, k, "clearcube", ShaperLocale.Get("panel.clearcube.across"), ref clearSize, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize, step: 2);
         int anchor = ButtonRow(ui, k, "clearcube.anchor",
         [
             new(ChipLabel(ShaperLocale.Get("panel.clearcube.anchor_bottom"), "clearcube.anchor.bottom"), clearAnchor == "bottom"),

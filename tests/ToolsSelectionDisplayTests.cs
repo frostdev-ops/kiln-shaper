@@ -27,7 +27,20 @@ public sealed class ToolsSelectionDisplayTests
     [InlineData(true, false, true, true, false, true, SelectionStyle.Hidden, false)]    // a brush in the mode with the card open
     public void The_area_shows_in_the_mode_and_with_the_wand_in_hand(bool mode, bool wand, bool brush, bool card, bool menu, bool hud,
         SelectionStyle area, bool targeting) =>
-        Assert.Equal(new SelectionFrame(area, targeting), SelectionDisplay.Frame(mode, wand, brush, card, menu, hud));
+        Assert.Equal(new SelectionFrame(area, targeting), SelectionDisplay.Frame(mode, wand, brush, card, card, menu, menu, hud));
+
+    /// <summary>The open card has the mouse itself: that is no menu in front of the area.</summary>
+    [Fact]
+    public void A_card_about_the_area_leaves_it_to_see_and_nothing_is_aimed_at()
+    {
+        static SelectionFrame Frame(bool covers, bool menu = false, bool mode = true, bool open = true) =>
+            SelectionDisplay.Frame(mode, false, false, open, covers, menu, captured: true, playHudShown: true);
+        Assert.Equal(new(SelectionStyle.Bright, false), Frame(covers: false));
+        Assert.Equal(new(SelectionStyle.Hidden, false), Frame(covers: true));
+        Assert.Equal(new(SelectionStyle.Hidden, false), Frame(covers: false, menu: true));
+        Assert.Equal(new(SelectionStyle.Hidden, false), Frame(covers: false, mode: false));
+        Assert.Equal(new(SelectionStyle.Hidden, false), Frame(covers: false, open: false)); // another window has the mouse
+    }
 
     [Fact]
     public void With_the_area_hidden_the_corner_and_outline_markers_go_and_the_tools_stay()
