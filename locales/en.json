@@ -2292,8 +2292,8 @@
       "already_have": "You already have a Shaper Wand in your bag. Hold it to use Shaper.",
       "given": "A Shaper Wand is in your bag. Hold it: left click sets corner 1, right click corner 2, Shift and the mouse wheel grow or shrink the selection.",
       "mode_off": "Shaper mode is off.",
-      // T is a key on the keyboard: keep it
-      "mode_on": "Shaper mode is on. Left click sets corner 1, right click corner 2; press your Shaper key (T) to stop."
+      // T is a key on the keyboard, /sh wand off a chat command: keep both. The server can't know the player's own key
+      "mode_on": "Shaper mode is on. Left click sets corner 1, right click corner 2; press your Shaper key (T unless you changed it) or type /sh wand off to stop."
     },
     "water_fill": {
       "name": "Water",

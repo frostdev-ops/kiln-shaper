@@ -114,7 +114,7 @@ public static class ShaperHud
             var pickingHints = new List<ShaperHint>();
             if (pickerHeld && !keys["tools"].IsNone) pickingHints.Add(ShaperHint.Press(keys.Label("tools"), ShaperLocale.Get("hints.picker.release")));
             pickingHints.Add(ShaperHint.Left(ShaperLocale.Get("hints.picker.pick")));
-            if (keys.CardKeys.Length > 0) pickingHints.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
+            if (keys.HasCardKeys) pickingHints.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
             if (!keys["back"].IsNone) pickingHints.Add(ShaperHint.Press(keys.Label("back", "Esc"), ShaperLocale.Get("hints.picker.close")));
             return new(pickingHints, Priority: ShaperHints.ModePriority);
         }

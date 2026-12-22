@@ -910,7 +910,8 @@ public sealed class ModeToolPickingTests
         var unbound = r.Client.Shortcuts.Current;
         Assert.Null(unbound.Hint(ShaperHint.Wheel("Size", "Shift")));
         Assert.Equal("", unbound.Card(1));
-        Assert.Equal("", unbound.CardKeys);
+        Assert.False(unbound.HasCardKeys);
+        Assert.Equal("(no key)", unbound.CardKeys); // the first-use note read "Keys  open tool cards"
         // in a sentence ("{0} makes the change") the missing key is said, not a key called None
         Assert.Equal(("(no key)", "(no key)", "(no key)"), (unbound.Label("confirm"), unbound.Label("back", "Esc"), unbound.Pair("grow", "shrink", "Shift + wheel")));
         Assert.Equal("Fill with Stone", r.Panel.AreaContextLine(fillVariant, line, ""));

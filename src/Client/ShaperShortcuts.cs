@@ -106,8 +106,10 @@ internal sealed class ShortcutMap
     private static string NoKey => ShaperLocale.Get("shortcuts.no_key");
     public string Card(int n) => n is >= 1 and <= 8 && !this[Rows[Cards + n - 1].Id].IsNone
         ? Label(Rows[Cards + n - 1].Id) : "";
+    /// <summary>Whether any card still has a key.</summary>
+    public bool HasCardKeys => Enumerable.Range(1, 8).Any(n => Card(n).Length > 0);
     public string CardKeys => Enumerable.Range(1, 8).All(n => !Changed(Rows[Cards + n - 1].Id))
-        ? "1–8" : string.Join(" / ", Enumerable.Range(1, 8).Select(Card).Where(k => k.Length > 0));
+        ? "1–8" : HasCardKeys ? string.Join(" / ", Enumerable.Range(1, 8).Select(Card).Where(k => k.Length > 0)) : NoKey;
     public string Pair(string up, string down, string original)
     {
         if (!Changed(up) && !Changed(down)) return original;
