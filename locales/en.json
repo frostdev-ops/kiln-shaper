@@ -287,7 +287,7 @@
       "kept_note": "Your changes stay after a restart. Objects outside a base don't: the game removes them.",
       "default_note": "This is the default for your next edits. It doesn't change edits you already made.",
       "undo_heading": "Undo",
-      "undo_note": "The server keeps your newest {0:N0} undo steps. They are lost at a restart, even for kept changes.",
+      "undo_note": "The server keeps your newest {0:N0} undo steps. They are gone when you leave or the server restarts, even for kept changes.",
       "survival_heading": "Survival material costs",
       "survival_note": "This world uses materials from your backpack and linked base Magic chests when building. Clearing to air is free, and Creative mode builds free.",
       "kept_refresh": "Refresh kept areas",
@@ -617,7 +617,7 @@
       "move": "Move"
     },
     "history": {
-      "intro": "The list is emptied when the server restarts.",
+      "intro": "The list is gone when you leave or the server restarts.",
       "line": "{0} · {1}",
       "just_now": "just now",
       "minutes_ago": "{0} min ago",
