@@ -548,6 +548,8 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Very big changes take time and memory.** They run in parts, all in one undo step. Smoothing, levelling, raising and
   lowering look at the whole area at once, and so does `mask=surface`, so they only work on an area that fits in
   the server's memory.
+- **Fit it to the ground** takes a building of up to 4,194,304 cells with its supports, at most 4,096 along one side. Kiln
+  checks and makes the whole building at once, so a very big one holds up the server for a second or two.
 - **Curves** hold up to 256 points. A round one has a radius of 0.5 to 64 cells; a flat one is 1 to 128 cells wide and
   tall. `size=` makes a point 10% to 400% as thick. Sweep slowly through tight bends.
 - **Long diagonal curves** take longer than their size suggests, because Shaper reads the whole box around them. Split a

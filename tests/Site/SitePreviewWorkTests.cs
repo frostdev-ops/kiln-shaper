@@ -321,7 +321,7 @@ public sealed class SitePreviewWorkTests
         f.World.CustomApplyOverride = _ => new SchematicSiteResult([], [], 0, new SiteConflict("Size", "cell box is empty or too big"), []);
         var r = await f.Run("paste", At(50, 30, 50));
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Contains("4,194,304 cells at most", r.Text);
+        Assert.Contains("4,194,304 cells at most, and 4,096 along one side", r.Text);
     }
 
     [Fact]

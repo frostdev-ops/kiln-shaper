@@ -4147,8 +4147,8 @@
       "protected": "It reaches into a protected area.",
       "changed": "The area changed. Preview again.",
       "history": "It changes more than Undo can keep in one step.",
-      // {0} the most cells the building may take up, with its supports and the room cleared for it
-      "too_big": "Fitted to the ground this is too big: with its supports it can take up {0:N0} cells at most. Use a smaller part, or turn off \"Fit it to the ground\".",
+      // {0} the most cells the building may take up, with its supports and the room cleared for it, {1} the most along one side
+      "too_big": "Fitted to the ground this is too big: with its supports it can take up {0:N0} cells at most, and {1:N0} along one side. Use a smaller part, or turn off \"Fit it to the ground\".",
       "refused": "The server refused it here. Its log says why."
     },
     "errors": {

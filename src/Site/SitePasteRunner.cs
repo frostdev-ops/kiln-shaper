@@ -466,7 +466,7 @@ internal static class SitePasteRunner
             case "Protected": return Say("protected");
             case "Changed" or "Session" or "Actor": return Say("changed");
             case "History": return Say("history");
-            case "Size": return Say("too_big", CellIo.KilnBoxCells);
+            case "Size": return Say("too_big", CellIo.KilnBoxCells, CellIo.KilnAxisCells);
         }
         // Previews ask again and again while the player aims: the same reason is logged once.
         string note = $"{conflict.Code}: {conflict.DisplayName}";
