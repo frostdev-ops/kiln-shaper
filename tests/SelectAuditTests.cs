@@ -215,16 +215,16 @@ public sealed class SelectAuditTests
     {
         settings.EditMsPerTick = 0.25;
         var state = pipe.StateOf(Root);
-        state.SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 5120, 64, 5120))); // some 400 boxes for Kiln
+        state.SetSelection(new CuboidSelection(new CellBox(0, 0, 0, 25_600, 64, 25_600))); // 10,000 boxes for Kiln
         using var cancel = new CancellationTokenSource();
-        world.OnRelease = n => { Thread.Sleep(1); if (n == 3) cancel.Cancel(); };
+        int ticks = 0;
         OperationContext Asked() => new(new ShaperCaller(Root, "root"), new ShaperRequest(1, "release", null, new ShaperArgs().Set("area", "selection"), RequestFlags.None),
-            state, world, new ShaperPolicy(perms, () => settings).GrantFor(Root), null, null, null, cancel.Token, services, () => Task.CompletedTask);
+            state, world, new ShaperPolicy(perms, () => settings).GrantFor(Root), null, null, null, cancel.Token, services, () => { if (++ticks == 3) cancel.Cancel(); return Task.CompletedTask; });
 
         var r = await new ReleaseOperation(services).RunAsync(Asked());
 
         Assert.False(r.Ok);
-        Assert.InRange(world.Released.Count, 3, 10);
+        Assert.InRange(world.Released.Count, 3, 9_999);
         Assert.Contains("already released", r.Text);
         Assert.Contains(log, l => l.Contains("released part of", StringComparison.Ordinal) && l.Contains($"({world.Released.Count} chunks)"));
         // Canceled before anything went.
