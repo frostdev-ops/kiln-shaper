@@ -20,7 +20,7 @@ public sealed partial class ShaperPanel
     private readonly Client.UiTextMotion centreTitle = new(), centreDescription = new(), centreCaption = new(), centreKey = new();
     private Color RingInk(Color c, float alpha = 1) => PanelMotion.Fade(c, ringAlpha * alpha);
     private bool leftWasHeld, padAWas, padLbWas, padRbWas, padSteering;
-    private Vector2 lastPointer;
+    private Vector2 lastPointer, steeredFrom;
 
     /// <summary>The ring's pointer and clicks, read in the card window's draw (the only place with the free pointer).</summary>
     private void RingInput(UiDraw ui)
@@ -61,9 +61,11 @@ public sealed partial class ShaperPanel
             var layout = new ShaperUiLayout(width, height, Client.ShaperHints.Scale(width, height), ShaperTextScale.Current);
             ringUnit = layout.Unit; ringX = layout.CentreX; ringY = layout.CentreY;
             if (!Palette.Open || ringUnit <= 0 || pointer is not { } raw) return;
-            if (Vector2.DistanceSquared(raw, lastPointer) > 4) padSteering = bandSteered = false;
+            // The stick, the wheel or a shoulder button steers until the mouse moves away from where it was when they took over
+            // (not from the last frame: at a high frame rate a slow mouse moves only a pixel or two in each).
+            if (!padSteering && !bandSteered) steeredFrom = raw;
+            else if (Vector2.DistanceSquared(raw, steeredFrom) > 4) { padSteering = bandSteered = false; steeredFrom = raw; }
             lastPointer = raw;
-            // The stick, the wheel or a shoulder button steers until the mouse moves.
             bool steered = padSteering || bandSteered;
             if (ringPointer.Follow(Palette.Opening, raw, pressed) is not { } p)
             {
