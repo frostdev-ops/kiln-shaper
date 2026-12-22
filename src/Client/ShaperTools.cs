@@ -1,4 +1,6 @@
 using Kiln;
+using KilnShaper.Protocol;
+using KilnShaper.Selections;
 
 namespace KilnShaper.Client;
 
@@ -30,6 +32,10 @@ public interface IShaperTool
     /// held (Shift: brush size), <paramref name="vertical"/> while Q is held (paste and masonry offset). True: consumed.</summary>
     bool TryWheel(int steps, KeyMods mods, bool vertical) => false;
 
+    /// <summary>The wheel moved the aim point in the air from cell <paramref name="from"/> to <paramref name="to"/> while the crosshair is
+    /// on this tool's own preview: the preview goes along.</summary>
+    void Push(CellPos from, CellPos to) { }
+
     /// <summary>s7-curve: the held left button came up (or the hold ended: mode off, tool put away, a new press). Only for a
     /// tool that repeats (<see cref="RepeatPerSecond"/> above 0), once per press. The curve tool sends its swept path here.</summary>
     void Released() { }
@@ -40,6 +46,10 @@ public interface IShaperTool
     /// <summary>What the tool is, with its values and keys, for the badge, the strip and the hint row (<see cref="HandState"/>).
     /// Read every tick: keep it until a value changes. Null: it is read by its type.</summary>
     HandTool? InHand => null;
+
+    /// <summary>The panel's preview (<paramref name="preview"/>), with what only this tool knows of it: that it set it down, where, and the
+    /// cells it covers. The panel's own tools leave it as it is. Read every tick.</summary>
+    HandPreview Own(in HandPreview preview) => preview;
 }
 
 /// <summary>Where a tool click lands.</summary>
@@ -93,6 +103,8 @@ public enum EscapeStep
     CancelSample,
     /// <summary>level-grass: a sample just switched the tool to Paint; go back to the tool (and material) from before it.</summary>
     BackToTool,
+    /// <summary>Stop the change being made (<see cref="IShaperPanel.Stoppable"/>).</summary>
+    StopChange,
 }
 
 /// <summary>Esc's words (panel-fix): the short toast after a step, and what the next press will do for the glance card and
@@ -107,11 +119,21 @@ public static class ShaperEscape
     public static string BackTo(string? tool) =>
         string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("toasts.escape.back_to_tool") : ShaperLocale.Get("toasts.escape.back_to", tool);
 
+    /// <summary>What Esc just did to the running change (<paramref name="id"/>: <see cref="HandTool.Id"/>): a cut and a move are put
+    /// back whole, everything else keeps what it wrote. The server's answer says how much that was, and whether Undo takes it back.</summary>
+    public static string Stopping(string? id) => id switch
+    {
+        "cut" or "move" => ShaperLocale.Get("toasts.escape.stopping_puts_back"),
+        "undo" or "redo" or "prop-move" => ShaperLocale.Get("toasts.escape.stopping"),
+        _ => ShaperLocale.Get("toasts.escape.stopping_keeps"),
+    };
+
     /// <summary>What Esc just did ("Preview dropped").</summary>
     public static string? Done(EscapeStep step) => step switch
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeDone(),
         EscapeStep.BackToTool => ShaperLocale.Get("toasts.escape.back_to_tool"),
+        EscapeStep.StopChange => ShaperLocale.Get("toasts.escape.stopping"),
         EscapeStep.Disarm => ShaperLocale.Get("toasts.escape.tool_put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("toasts.escape.preview_dropped"),
         EscapeStep.ClosePanel => ShaperLocale.Get("toasts.escape.panel_closed"),
@@ -124,6 +146,7 @@ public static class ShaperEscape
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeNext(),
         EscapeStep.BackToTool => ShaperLocale.Get("hints.escape.back_to_tool"),
+        EscapeStep.StopChange => ShaperLocale.Get("hints.escape.stop_change"),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.put_tool_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.drop_preview"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.close_panel"),
@@ -136,12 +159,59 @@ public static class ShaperEscape
     {
         EscapeStep.CancelSample => TerrainSampleText.EscapeShort(),
         EscapeStep.BackToTool => ShaperLocale.Get("hints.escape.short.back"),
+        EscapeStep.StopChange => ShaperLocale.Get("hints.escape.short.stop"),
         EscapeStep.Disarm => ShaperLocale.Get("hints.escape.short.put_away"),
         EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.short.drop"),
         EscapeStep.ClosePanel => ShaperLocale.Get("hints.escape.short.close"),
         EscapeStep.ClearSelection => ShaperLocale.Get("hints.escape.short.clear"),
         _ => null,
     };
+}
+
+/// <summary>The row of cells an area was marked at. The ground is there, so what a preview shows below it is in the ground.</summary>
+internal static class MarkedRows
+{
+    /// <summary><paramref name="corner"/>: a corner click made <paramref name="now"/>, so it is the lower corner. The wheel or a card button
+    /// that makes the area taller or deeper keeps the row, and a move takes it along.</summary>
+    public static int? After(int? row, ShaperSelectionState was, ShaperSelectionState now, bool corner)
+    {
+        if (now.Selection is not { } area) return null;
+        var b = area.Bounds;
+        if (corner && now.Pos1 is { } p1 && now.Pos2 is { } p2) return Math.Min(p1.Y, p2.Y);
+        if (corner || row is not { } at || was.Selection is not { } old || old.Polygon.Count != area.Polygon.Count) return b.Y;
+        if (old.Bounds.SizeY == b.SizeY) at += b.Y - old.Bounds.Y;
+        return Math.Clamp(at, b.Y, b.Y + b.SizeY - 1);
+    }
+}
+
+/// <summary>One stray click must not throw away an outline or a curve somebody drew point by point: the first click that would says
+/// so and does nothing, a second one does it. Client main thread.</summary>
+internal sealed class ReplaceDrawnArea(Func<long> clock, Action<string> say)
+{
+    internal const int Points = 3;
+    /// <summary>How long the question stands.</summary>
+    internal const long AskMs = 10_000;
+    private (uint Revision, long At)? asked;
+
+    /// <summary>Whether a click that starts a new area may go on.</summary>
+    public bool Allows(ShaperSelectionState marked)
+    {
+        int points = marked.Selection switch
+        {
+            { Shape: SelectionShape.Curve, Curve: { } curve } => curve.Points.Count,
+            { Shape: SelectionShape.PolygonPrism } outline => outline.Polygon.Count,
+            _ => 0,
+        };
+        long now = clock();
+        if (points < Points || asked is { } was && was.Revision == marked.Revision && now - was.At <= AskMs)
+        {
+            asked = null;
+            return true;
+        }
+        asked = (marked.Revision, now);
+        say(ShaperLocale.Get("toasts.replace_points", points));
+        return false;
+    }
 }
 
 /// <summary>Routes Shaper mode's mouse buttons: to the armed tool (with held repeats at the brush rate), else to the
@@ -180,22 +250,19 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
         return null;
     }
 
-    /// <summary>Which layer Esc peels: the tool, the preview, the window, the selection; then none (Esc is the game's).</summary>
+    /// <summary>Which layer Esc peels: the preview, the tool, the window, the selection; then none (Esc is the game's).</summary>
     public static EscapeStep Escape(bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
-        Escape(sampling: false, toolArmed, panelPreview, panelOpen, anythingSelected);
+        Escape(sampling: false, making: false, backFromSample: false, toolArmed, panelPreview, panelOpen, anythingSelected);
 
-    /// <summary>Which layer Esc peels: an in-flight terrain sample first, then the tool, the preview, the window, the
-    /// selection; then none (Esc is the game's).</summary>
-    public static EscapeStep Escape(bool sampling, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
-        Escape(sampling, backFromSample: false, toolArmed, panelPreview, panelOpen, anythingSelected);
-
-    /// <summary>As above, with the way back from a sample (level-grass) right after an in-flight sample: while the Paint tool a
-    /// sample switched to is still in hand and unused, Esc goes back to the tool before it instead of putting Paint away.</summary>
-    public static EscapeStep Escape(bool sampling, bool backFromSample, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
+    /// <summary>As above, after what is under way: an in-flight terrain sample, then the change being made. The way back from a sample
+    /// (level-grass) comes next: while the Paint tool a sample switched to is still in hand and unused, Esc goes back to the tool before
+    /// it instead of putting Paint away.</summary>
+    public static EscapeStep Escape(bool sampling, bool making, bool backFromSample, bool toolArmed, bool panelPreview, bool panelOpen, bool anythingSelected) =>
         sampling ? EscapeStep.CancelSample
+        : making ? EscapeStep.StopChange
         : backFromSample ? EscapeStep.BackToTool
-        : toolArmed ? EscapeStep.Disarm
         : panelPreview ? EscapeStep.DropPreview
+        : toolArmed ? EscapeStep.Disarm
         : panelOpen ? EscapeStep.ClosePanel
         : anythingSelected ? EscapeStep.ClearSelection
         : EscapeStep.None;
@@ -266,11 +333,10 @@ public sealed class ShaperClickRouter(Func<IShaperTool?> armed, Action<string> c
     public void Stop() => EndHold();
 }
 
-/// <summary>An armed tool the rotate key (R) turns instead of the clipboard: the Wedge turns which side is low a quarter at
-/// a time while it is aimed. Other tools leave R to the clipboard.</summary>
+/// <summary>An armed tool the rotate key (R) turns itself: the Wedge turns which side is low a quarter at a time, a prop itself.
+/// With Paste or a Blueprint in the hand R turns the copy; what can't be turned says so.</summary>
 public interface IShaperTurnTool
 {
-    /// <summary>Turns the tool <paramref name="quarters"/> quarter turns; false when it has nothing to turn (R then turns the
-    /// clipboard as before).</summary>
+    /// <summary>Turns the tool <paramref name="quarters"/> quarter turns; false when it has nothing to turn.</summary>
     bool Turn(int quarters);
 }

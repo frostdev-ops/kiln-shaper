@@ -225,7 +225,9 @@ public sealed class HandStateTests
         Assert.Equal(HandAim.OnPreview, Now(r).Aim);
         AimAt(r, new(24, 6, 20)); // the ball's edge
         Assert.Equal(HandAim.OnPreview, Now(r).Aim);
-        AimAt(r, new(25, 6, 20));
+        AimAt(r, new(25, 6, 20)); // one cell beside it
+        Assert.Equal(HandAim.OnPreview, Now(r).Aim);
+        AimAt(r, new(26, 6, 20));
         Assert.Equal(HandAim.Elsewhere, Now(r).Aim);
         AimAt(r, new(60, 6, 20), air: true);
         Assert.Equal((HandAim.InAir, true), (Now(r).Aim, r.Client.Hand!.Can(HandKeys.Distance)));
@@ -239,7 +241,7 @@ public sealed class HandStateTests
         AimAt(r, new(20, 6, 20));
         r.Click();
         Assert.Equal(HandAim.OnPreview, Now(r).Aim);
-        AimAt(r, new(21, 6, 20));
+        AimAt(r, new(22, 6, 20));
         Assert.Equal(HandAim.Elsewhere, Now(r).Aim);
     });
 
@@ -254,8 +256,8 @@ public sealed class HandStateTests
         r.Input.Options.OnWheel!(new(1, false, KeyMods.None));
         var sent = r.Transport.Sent[^1];
         Assert.Equal(("expand", Operations.ShaperText.Face(side.Value)), (sent.Op, sent.Args.Get("face")));
-        AimAt(r, new(60, 6, 20), air: true); // the wheel moves the aim point
-        Assert.Null(Now(r).WheelSide);
+        AimAt(r, new(60, 6, 20), air: true); // the wheel is still the area's
+        Assert.Equal(side, Now(r).WheelSide);
         AimAt(r, new(8, 6, 4));
         Take(r, "ball");
         Assert.Null(Now(r).WheelSide);

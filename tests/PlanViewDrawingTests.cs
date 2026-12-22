@@ -45,6 +45,23 @@ public sealed partial class PlanViewTests
     private static void Near(Vector2 expected, Vector2 actual, float within = .05f) =>
         Assert.True(Vector2.Distance(expected, actual) <= within, $"expected {expected}, got {actual}");
 
+    [Theory]
+    [InlineData(ShaperFace.Up, 0, 2.1, 0)]
+    [InlineData(ShaperFace.West, -2.6, .25, 0)]
+    [InlineData(ShaperFace.North, 0, .25, 3.6)]
+    public void The_side_the_wheel_moves_is_lit_and_an_arrow_points_the_way(ShaperFace side, double x, double y, double z)
+    {
+        var sink = new RecordingDrawSink();
+        var world = CanvasOf(sink, Overhead(new(-14, 30, 20), new(0, 0, 0)));
+        // A flat area, 4 m by 6 m and half a metre high.
+        var tip = new AimDrawer().WheelSide(world, new(-2, 0, -3), new(2, .5, 3), side);
+        Assert.Equal((x, y, z), (Math.Round(tip.X, 3), Math.Round(tip.Y, 3), Math.Round(tip.Z, 3)));
+        Assert.Equal(TargetLook.WheelSideFill, Assert.Single(sink.Polygons).Color);
+        Assert.True(world.ToScreen(tip, out var at));
+        Assert.Contains(sink.Lines, l => Vector2.Distance(l.B, at) < .01f || Vector2.Distance(l.A, at) < .01f);
+        Assert.Equal(9, sink.Lines.Count);
+    }
+
     [Fact]
     public void The_canvas_projects_exactly_as_Kilns_drawn_camera()
     {
@@ -107,7 +124,7 @@ public sealed partial class PlanViewTests
         var sink = new RecordingDrawSink();
         preview.Draw(CanvasOf(sink, view), hudShown: true);
         Assert.Equal(2, sink.Polygons.Count);   // Kiln draws its batch for the character's camera: by hand here
-        Assert.All(sink.Polygons, p => Assert.Equal(SurfacePreview.Colour(PreviewColour.Added), p.Color));
+        Assert.All(faces, f => Assert.Contains(sink.Polygons, p => p.Color == PreviewRenderer.Shade(SurfacePreview.Colour(PreviewColour.Added), f, int.MinValue)));
         Vector2 At(double x, double y, double z) => view.Project(new(x, y, z), Vector2.Zero, Hd).Pixel!.Value;
         foreach (var corner in new[] { At(2, .5, 3), At(2.5, .5, 3), At(2.5, .5, 3.5), At(2, .5, 3.5) })
             Assert.Contains(sink.Polygons[0].Points, p => Vector2.Distance(p, corner) < .1f);
@@ -117,6 +134,35 @@ public sealed partial class PlanViewTests
         preview.Draw(CanvasOf(sink, view), hudShown: false);
         Assert.Empty(sink.Polygons);
         Assert.Empty(sink.Lines);
+    }
+
+    [Fact]
+    public void An_aimed_tool_draws_its_own_outline_at_the_aim_and_none_there_while_a_click_would_make_the_preview()
+    {
+        var view = Overhead(new(2, 30, -9), new(2, 0, 2));
+        RecordingDrawSink Draw(AimToolState tool)
+        {
+            var sink = new RecordingDrawSink();
+            new AimDrawer().DrawWorld(CanvasOf(sink, view), new AimFrame(1000, ShaperGrid.Default, new(new(4, 0, 6), false, null), tool,
+                new ShaperSelectionState(0, null, null, null, 0), false, false, false, 0, 0, null, 0, null));
+            return sink;
+        }
+        AimToolState Of(string op, params (string Key, string Value)[] with) =>
+            AimToolState.ForShape(AimShape.Of(op, with.Append(("radius", "3")).ToDictionary(p => p.Item1, p => p.Item2), 0));
+        const int brackets = 24, box = 12;
+        Assert.Equal(brackets + box, Draw(Of("masonry", ("kind", "BoxSolid"))).Lines.Count);
+        Assert.Equal(brackets + 2 * box, Draw(Of("masonry", ("kind", "BoxWalls"))).Lines.Count);
+        Assert.Equal(brackets + 8, Draw(Of("pyramid")).Lines.Count);
+        Assert.True(Draw(Of("sphere")).Lines.Count >= brackets + 3 * TargetLook.MinSegments);
+        Assert.True(Draw(Of("arch", ("thickness", "1"))).Lines.Count > brackets + 4 * 8);
+        Assert.Equal(box, Draw(Of("line")).Lines.Count);                                    // only its start so far
+        var ball = Of("sphere");
+        int one = Draw(ball).Lines.Count;
+        var down = ball with { Down = (ball.Shape!.Value, new(-6, 0, 2)) };
+        Assert.Equal(one, Draw(down).Lines.Count);                                          // elsewhere: the ghost beside the preview
+        Assert.Equal(2 * one, Draw(down with { Building = true }).Lines.Count);             // and one where the preview will be
+        Assert.Equal(one, Draw(down with { Building = true, OnPreview = true }).Lines.Count);
+        Assert.Empty(Draw(down with { OnPreview = true }).Lines);
     }
 
     [Theory]

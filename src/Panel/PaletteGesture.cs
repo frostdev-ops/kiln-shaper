@@ -287,12 +287,12 @@ public sealed class PreviewDebounce
 public enum PanelBack { CloseFlyout, ClosePalette, CloseMore, Disarm, DropPreview, ClosePanel, CloseGroup }
 
 /// <summary>Esc inside the panel steps back one level: the material picker, the ring's open group, the ring, the More options
-/// fold, an armed tool, the preview, then the panel itself.</summary>
+/// fold, the preview, an armed tool, then the panel itself.</summary>
 public static class PanelEscape
 {
     public static PanelBack Step(bool flyout, bool palette, bool more, bool armed, bool preview, bool group = false) =>
         flyout ? PanelBack.CloseFlyout : palette && group ? PanelBack.CloseGroup : palette ? PanelBack.ClosePalette : more ? PanelBack.CloseMore
-        : armed ? PanelBack.Disarm : preview ? PanelBack.DropPreview : PanelBack.ClosePanel;
+        : preview ? PanelBack.DropPreview : armed ? PanelBack.Disarm : PanelBack.ClosePanel;
 
     /// <summary>The footer's Esc button: what the next Esc does (panel-fix).</summary>
     public static string Label(PanelBack step) => step switch

@@ -71,7 +71,7 @@ public sealed class VoiceTests : IDisposable
         Assert.DoesNotContain("Nearer / farther", Labels(r));
 
         Assert.True(r.Panel.Apply());
-        Assert.Equal(["Tools", "Put away"], Labels(r)); // it is being made: no click does anything
+        Assert.Equal(["Tools", "Stop"], Labels(r)); // it is being made: no click does anything
     });
 
     [Fact]

@@ -122,8 +122,8 @@ public sealed class PanelPaletteTests
     [InlineData(true, true, true, true, true, PanelBack.CloseFlyout)]
     [InlineData(false, true, true, true, true, PanelBack.ClosePalette)]
     [InlineData(false, false, true, true, true, PanelBack.CloseMore)]
-    [InlineData(false, false, false, true, true, PanelBack.Disarm)]
-    [InlineData(false, false, false, false, true, PanelBack.DropPreview)]
+    [InlineData(false, false, false, true, true, PanelBack.DropPreview)]
+    [InlineData(false, false, false, true, false, PanelBack.Disarm)]
     [InlineData(false, false, false, false, false, PanelBack.ClosePanel)]
     public void Esc_steps_back_one_level_at_a_time(bool flyout, bool palette, bool more, bool armed, bool preview, PanelBack step) =>
         Assert.Equal(step, PanelEscape.Step(flyout, palette, more, armed, preview));

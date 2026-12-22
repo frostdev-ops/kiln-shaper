@@ -198,8 +198,8 @@ public sealed class PanelFixTests
     }
 
     [Theory]
-    [InlineData(true, true, true, true, EscapeStep.Disarm, "Tool put away", "Put tool away")]
-    [InlineData(false, true, true, true, EscapeStep.DropPreview, "Preview dropped", "Drop preview")]
+    [InlineData(true, true, true, true, EscapeStep.DropPreview, "Preview dropped", "Drop preview")]
+    [InlineData(true, false, true, true, EscapeStep.Disarm, "Tool put away", "Put tool away")]
     [InlineData(false, false, true, true, EscapeStep.ClosePanel, "Panel closed", "Close panel")]
     [InlineData(false, false, false, true, EscapeStep.ClearSelection, "Selection cleared", "Clear selection")]
     [InlineData(false, false, false, false, EscapeStep.None, null, null)]
