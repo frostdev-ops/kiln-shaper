@@ -106,7 +106,17 @@ public sealed class PropsClientRuntime : IShaperClientFeature
         WorldPosition? target = null;
         (WorldPosition Point, uint Entity)? aimed = null;
         Vector3 normal = Vector3.UnitY;
-        if (mode && camera.Valid)
+        if (mode && PlanView.PlanViewClientFeature.TryPointed(session, out var pointed))
+        {
+            // Plan View: its pointer aims, not the character's crosshair.
+            if (pointed is { } on)
+            {
+                normal = on.Normal;
+                target = Pointed(tool, Model.Snapshot.Origin, Model.Snapshot.CellSize, on.Point, on.InAir);
+                if (!on.InAir) aimed = (on.Point, 0u); // a pick names no object: the server finds the nearest
+            }
+        }
+        else if (mode && camera.Valid)
         {
             WorldPosition? hit = null;
             if (Crosshair.Available && Crosshair.TryGet(out var crosshair))
@@ -149,6 +159,19 @@ public sealed class PropsClientRuntime : IShaperClientFeature
             }
         }
         else ClearMaterial();
+    }
+
+    /// <summary>Where the tool puts a prop when Plan View's pointer is on <paramref name="point"/>; null when it can't.</summary>
+    internal static WorldPosition? Pointed(PropsToolSettings tool, WorldPosition origin, double cellSize, WorldPosition point, bool inAir)
+    {
+        try
+        {
+            var p = PropGeometry.Snap(point, tool.Snap, origin, cellSize, inAir ? null : point);
+            p = new WorldPosition(p.X, p.Y + tool.Height, p.Z);
+            PropGeometry.Validate(p);
+            return p;
+        }
+        catch (ArgumentException) { return null; }
     }
 
     /// <summary>prop-hands, each tick: the keys work while the Props tool is out in Shaper mode (armed, or the Props tab shown);
@@ -219,20 +242,21 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     }
     private void OnFrame(RenderFrameEvent frame)
     {
-        if (disposed || !frame.World.Ready) return;
+        var world = KilnShaper.Preview.WorldCanvas.Of(frame);
+        if (disposed || !world.Ready) return;
         var (snapshot, tool, held) = Model.ReadPreviewState();
-        if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(frame.World, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
-        if (modeOn && held is null && snapshot.Look is { } look) DrawLook(frame.World, look, snapshot.Walls, Environment.TickCount64);
+        if (showWalls) foreach (var wall in snapshot.Walls) DrawOutline(world, wall.Position, wall.Rotation, wall.Size, Color.Cyan);
+        if (modeOn && held is null && snapshot.Look is { } look) DrawLook(world, look, snapshot.Walls, Environment.TickCount64);
         if (!modeOn || snapshot.Target is not { } at) return;
         if (tool.FreeHammer || (held?.Template ?? tool.Template) is not { } template ||
             !double.IsFinite(tool.Yaw) || !double.IsFinite(tool.Pitch) || !double.IsFinite(tool.Roll)) return;
         var turn = held?.Turned(tool) ?? PropGeometry.Rotation(tool.Yaw, tool.Pitch, tool.Roll, tool.FreeRotation);
-        PropPreviewLookup.Draw(frame.World, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), Color.Yellow);
+        PropPreviewLookup.Draw(world, at, turn, new Vector3(held?.Size ?? tool.Scale), preview.Read(template.Name), Color.Yellow);
     }
     /// <summary>ui-target: the object under the crosshair that the hands-on keys would act on, highlighted: its outline when
     /// it is a building piece Shaper knows, else a ring at its foot; gold when it can be picked up, copied or placed again,
     /// warm when it can't (the hint row says why).</summary>
-    internal static void DrawLook(WorldDraw draw, PropLook look, PropWallOutline[] walls, long now)
+    internal static void DrawLook(KilnShaper.Preview.WorldCanvas draw, PropLook look, PropWallOutline[] walls, long now)
     {
         if (!double.IsFinite(look.Position.X) || !double.IsFinite(look.Position.Y) || !double.IsFinite(look.Position.Z)) return;
         var colour = LookColour(look);
@@ -252,10 +276,10 @@ public sealed class PropsClientRuntime : IShaperClientFeature
     internal static Color LookColour(PropLook look) =>
         look.CanMove || look.CanCopy || look.CanPlace ? KilnShaper.Preview.TargetLook.Gold : KilnShaper.Preview.TargetLook.Warm;
 
-    public static void DrawOutline(WorldDraw draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color) =>
+    public static void DrawOutline(KilnShaper.Preview.WorldCanvas draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color) =>
         DrawOutline(draw, center, rotation, size, color, 2);
 
-    internal static void DrawOutline(WorldDraw draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color, float thickness)
+    internal static void DrawOutline(KilnShaper.Preview.WorldCanvas draw, WorldPosition center, Quaternion rotation, Vector3 size, Color color, float thickness)
     {
         Span<WorldPosition> points = stackalloc WorldPosition[8];
         for (int i = 0; i < 8; i++)

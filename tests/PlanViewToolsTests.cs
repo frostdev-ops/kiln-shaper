@@ -1,0 +1,52 @@
+using System.Numerics;
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Panel;
+using KilnShaper.PlanView;
+using KilnShaper.Protocol;
+using KilnShaper.Props;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>The Props tool with Plan View's pointer.</summary>
+public sealed partial class PlanViewTests
+{
+    [Fact]
+    public void A_prop_placed_in_Plan_View_goes_where_the_pointer_is()
+    {
+        using var rig = LaggyRig();
+        rig.Session.DeferReplies = false;
+        rig.Feature.Register();
+        var cell = new CellPos(6, 0, 4);
+        rig.StepPick(PixelOf(rig, cell));
+        rig.StepPick(PixelOf(rig, cell));
+        using var model = new PropsClientModel(rig.Session, a => a());
+        model.Target(new WorldPosition(50, 1, 50), Vector3.UnitY); // the character's crosshair
+        model.Tool = model.Tool with { Template = new PropTemplate(Guid.NewGuid(), "Lamp", "Lamp", "Light") };
+        var drafts = new List<PanelDraft>();
+        var tool = new PropsPlacementTool(model, rig.Session, d => { drafts.Add(d); return true; });
+        tool.Primary(new(cell, false, KeyMods.None, false));
+        var sent = Assert.Single(drafts).Parameters!;
+        double N(string key) => double.Parse(sent[key], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(PlanViewClientFeature.TryPointed(rig.Session, out var on));
+        Assert.Equal((on!.Value.Point.X, on.Value.Point.Y, on.Value.Point.Z), (N("x"), N("y"), N("z")));
+        Assert.Equal((6, 4), ((int)Math.Floor(N("x") / .5), (int)Math.Floor(N("z") / .5)));
+
+        rig.Feature.Exit();
+        tool.Primary(new(cell, false, KeyMods.None, false));
+        Assert.Equal("50", drafts[^1].Parameters!["x"]); // the crosshair again
+    }
+
+    [Fact]
+    public void Plan_Views_point_follows_the_props_grid_surface_and_height()
+    {
+        var origin = new WorldPosition(0, 0, 0);
+        var at = new WorldPosition(3.2, 1.1, 4.4);
+        var tool = new PropsToolSettings(Height: 1);
+        Assert.Equal(new WorldPosition(3.2, 2.1, 4.4), PropsClientRuntime.Pointed(tool, origin, .5, at, inAir: false));
+        Assert.Equal(new WorldPosition(3, 2, 4.5), PropsClientRuntime.Pointed(tool with { Snap = PropSnap.Grid }, origin, .5, at, inAir: false));
+        Assert.Equal(new WorldPosition(3.2, 2.1, 4.4), PropsClientRuntime.Pointed(tool with { Snap = PropSnap.Surface }, origin, .5, at, inAir: false));
+        Assert.Null(PropsClientRuntime.Pointed(tool with { Snap = PropSnap.Surface }, origin, .5, at, inAir: true)); // nothing to stand on
+    }
+}

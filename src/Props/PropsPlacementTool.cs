@@ -26,7 +26,11 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     public void Primary(ShaperToolClick click)
     {
         var tool = model.Tool;
-        if (click.Repeat || model.Snapshot.Target is not { } point) return;
+        var aimed = model.Snapshot.Target;
+        // Plan View: this click's own spot, not the last tick's.
+        if (PlanView.PlanViewClientFeature.TryPointed(session, out var pointed))
+            aimed = pointed is { } on ? PropsClientRuntime.Pointed(tool, model.Snapshot.Origin, model.Snapshot.CellSize, on.Point, on.InAir) : null;
+        if (click.Repeat || aimed is not { } point) return;
         if (model.Held is not null)
         {
             if (model.HeldDraft(point, (click.Mods & KeyMods.Shift) != 0, session.Temporary) is { } put) stage(put);

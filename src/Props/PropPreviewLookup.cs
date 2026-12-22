@@ -112,7 +112,7 @@ internal sealed class PropPreviewLookup
         }
     }
 
-    public static void Draw(WorldDraw draw, WorldPosition pivot, Quaternion turn, Vector3 scale, PropModelBox? model, Color color)
+    public static void Draw(KilnShaper.Preview.WorldCanvas draw, WorldPosition pivot, Quaternion turn, Vector3 scale, PropModelBox? model, Color color)
     {
         if (model is { } box && box.TryPlace(pivot, turn, scale, out var center, out var size))
             PropsClientRuntime.DrawOutline(draw, center, Quaternion.Normalize(turn), size, color);

@@ -141,8 +141,9 @@ public sealed class ZonesClientRuntime : IShaperClientFeature
         {
             var plan = ZonesDrawing.Plan(model.Zones, session.Grant.Admin, modeActive(), frame.Camera.Position);
             if (plan.Count == 0) return;
-            ZonesDrawing.Draw(frame.World, plan);
-            if (ZoneGeometry.Winner(model.Zones, frame.Camera.Position) is { } z) frame.World.Label(ZoneGeometry.Mid(z.Min, z.Max), ShaperLocale.Get("zones.here", z.DisplayName, ZonesText.Rules(z.Zone.Rules)), ZonesText.Colour(z.Zone.Rules));
+            var world = KilnShaper.Preview.WorldCanvas.Of(frame);
+            ZonesDrawing.Draw(world, plan);
+            if (ZoneGeometry.Winner(model.Zones, frame.Camera.Position) is { } z) world.Label(ZoneGeometry.Mid(z.Min, z.Max), ShaperLocale.Get("zones.here", z.DisplayName, ZonesText.Rules(z.Zone.Rules)), ZonesText.Colour(z.Zone.Rules));
         }
     }
     public void Dispose()
@@ -159,7 +160,7 @@ public static class ZonesDrawing
     public const int Maximum = 64;
     public static IReadOnlyList<ZoneEntry> Plan(IEnumerable<ZoneEntry> zones, bool admin, bool mode, WorldPosition camera) =>
         !admin || !mode ? [] : zones.Where(z => z.Active).OrderBy(z => ZoneGeometry.Mid(z.Min, z.Max).DistanceTo(camera)).Take(Maximum).ToArray();
-    public static void Draw(WorldDraw draw, IReadOnlyList<ZoneEntry> zones)
+    public static void Draw(KilnShaper.Preview.WorldCanvas draw, IReadOnlyList<ZoneEntry> zones)
     {
         foreach (var z in zones)
         {
