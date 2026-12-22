@@ -1223,6 +1223,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 if (key.Op is "rotate" or "flip") turnRequests[id] = Clock();
                 break;
             case HotkeyKind.Stage:
+                if (key.Op == "paste" && PickUpCopy()) break;
                 if (selection.Selection is null && key.Op != "paste")
                 {
                     Toast(ShaperLocale.Get("toasts.select_first"));
@@ -1234,6 +1235,16 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                 else if (!viaPanel) Info(ShaperLocale.Get("toasts.getting_preview", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
                 break;
         }
+    }
+
+    /// <summary>Ctrl+V: your copy goes to the crosshair, like a picked Paste. It used to be previewed where it was copied,
+    /// often out of sight.</summary>
+    private bool PickUpCopy()
+    {
+        bool taken = false;
+        if (panel is { } p) Safe(() => taken = p.PickUpCopy());
+        if (taken) staged.Drop();
+        return taken;
     }
 
     private bool HoldsCopy(IShaperTool armed)

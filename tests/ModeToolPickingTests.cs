@@ -887,8 +887,7 @@ public sealed class ModeToolPickingTests
         Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
         r.Click();
         r.Ready(r.Transport.Sent[0]);
-        r.Input.Press(ShaperInput.V, KeyMods.Ctrl);
-        r.Input.Release(ShaperInput.V);
+        Assert.True(r.Panel.Stage(new("paste"))); // typed, or a feature's; Ctrl+V takes the copy in hand instead
         r.Ready(r.Transport.Sent[1]);
         r.Click();
         Assert.Equal("sphere", r.Transport.Sent[^1].Op);

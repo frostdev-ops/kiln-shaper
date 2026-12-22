@@ -68,6 +68,46 @@ public sealed class HandGestureTests
     }
     [ThreadStatic] private static (PropsClientModel Model, PropsPlacementTool Tool)? props;
 
+    [Fact]
+    public void Ctrl_V_takes_the_copy_in_hand_where_you_look() => Run(r =>
+    {
+        // A ball set down before is put away with its preview, as when Paste is picked.
+        Take(r, "ball");
+        ClickAt(r, new(8, 6, 4));
+        r.Ready(r.Transport.Sent[^1]);
+        r.Transport.Sent.Clear();
+        r.Input.Press(ShaperInput.V, KeyMods.Ctrl);
+        r.Input.Release(ShaperInput.V);
+        Assert.Empty(r.Transport.Sent); // nothing is previewed where it was copied
+        var hand = Now(r);
+        Assert.Equal(HandKind.Paste, hand.Tool.Kind);
+        Assert.False(r.Panel.HasPreview);
+        ClickAt(r, new(20, 6, 9));
+        var shown = Assert.Single(r.Transport.Sent);
+        Assert.Equal(("paste", "20,6,9", true), (shown.Op, shown.Args.Get("at"), IsPreview(shown)));
+        r.Ready(shown);
+        // Once more: a fresh one at the crosshair.
+        r.Input.Press(ShaperInput.V, KeyMods.Ctrl);
+        r.Input.Release(ShaperInput.V);
+        Assert.False(r.Panel.HasPreview);
+        Assert.Equal(HandKind.Paste, Now(r).Tool.Kind);
+        Assert.Single(r.Transport.Sent);
+    });
+
+    [Fact]
+    public void Ctrl_V_a_group_may_not_use_still_asks_the_server_which_says_why()
+    {
+        Run(r =>
+        {
+            r.Client.OnWelcome(new(ShaperProtocol.Version,
+                new(true, true, "builder", ShaperTabs.All & ~ShaperTabs.Clipboard, 4_000_000, 0, 10, false, true, true, true, true, false, 64, "Ready"), .5));
+            r.Transport.Sent.Clear();
+            r.Input.Press(ShaperInput.V, KeyMods.Ctrl);
+            Assert.Equal("paste", Assert.Single(r.Transport.Sent).Op);
+            Assert.Null(r.Panel.ArmedTool);
+        });
+    }
+
     /// <summary>One left click with the crosshair on <paramref name="cell"/>; a prop goes where its own aim is, the cell's middle.</summary>
     private static void ClickAt(Rig r, CellPos cell)
     {

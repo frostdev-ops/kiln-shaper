@@ -78,6 +78,18 @@ public sealed partial class ShaperPanel : IPreviewHost
             return true;
         }
     }
+
+    /// <inheritdoc/>
+    public bool PickUpCopy()
+    {
+        lock (gate)
+        {
+            var copy = ShaperJobs.ById("copy")!;
+            // Picked again it is a fresh one at the crosshair: a preview set down before is gone, as with every pick.
+            return Choose(copy, copy.Variants.First(v => v.Op == "paste")) && armedTool is PanelTool;
+        }
+    }
+
     /// <summary>R or M turned or mirrored the clipboard on the server (<see cref="IShaperPanel.ClipboardTurned"/>): a paste
     /// preview on screen was built from the old clipboard, and Enter would place that frozen plan unturned. The armed Paste
     /// tool (a blueprint placed from Blueprints, or Paste) previews again at its spot; a staged Ctrl+V paste is staged again.</summary>

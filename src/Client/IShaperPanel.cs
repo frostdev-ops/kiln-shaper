@@ -43,6 +43,10 @@ public interface IShaperPanel : IDisposable
     /// Ctrl+V) is built again at the same spot from the turned clipboard. False when no paste preview was showing.</summary>
     bool ClipboardTurned() => false;
 
+    /// <summary>Ctrl+V: takes Paste in hand, as picking its tile does, so the copy follows the crosshair and a click shows it.
+    /// False when the panel can't: the key then asks the server for a preview itself, and the server says why not.</summary>
+    bool PickUpCopy() => false;
+
     /// <summary>The tool the panel has armed (brush, shape stamp, paste), or null on the Select tool: while armed, Shaper
     /// mode's clicks go to it instead of setting corners. Read every click and tick.</summary>
     IShaperTool? ArmedTool => null;
