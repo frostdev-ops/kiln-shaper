@@ -1,5 +1,6 @@
 using System.Numerics;
 using Kiln;
+using KilnShaper.Adapters;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
@@ -219,6 +220,73 @@ public sealed class GuardTests
         kiln.Exempt.Add("Corner");
         Assert.Null(Zone(shape.Bounds, Reach()));
     }
+
+    private FootprintReach ReachOf(ISelection shape) =>
+        FootprintReach.For(new OperationFootprint(shape.Bounds, 1) { Scope = new FootprintScope(shape, 1) })!;
+
+    [Fact]
+    public void A_big_curve_round_a_zone_is_free()
+    {
+        // 200 m a side and 30 m up: more cells in its box than one check may look at.
+        var cells = new HashSet<CellPos> { new(0, 59, 0) };
+        for (int i = 0; i < 400; i++) { cells.Add(new(i, 0, 0)); cells.Add(new(399, 0, i)); }
+        var shape = new Cells(new CellBox(0, 0, 0, 400, 60, 400), cells);
+        Assert.True(shape.Bounds.Count > FootprintReach.DefaultBudget);
+        ProtectionZone At(double x, double z) => new() { Name = "House", Center = new(x, 5, z), Radius = 8, Deny = GameplayActions.Build };
+        kiln.ZoneList.Add(At(60, 140));
+        Assert.Null(Zone(shape.Bounds, ReachOf(shape)));
+        kiln.ZoneList[0] = At(195, 140);
+        Assert.Equal("The zone \"House\"", Zone(shape.Bounds, ReachOf(shape)));
+    }
+
+    [Fact]
+    public void A_brush_beside_a_zone_is_free_and_one_that_touches_it_is_not()
+    {
+        // A ball of 20 cells (10 m); the zone is a box at the corner of the ball's box.
+        var ball = Ball(new CellBox(0, 0, 0, 20, 20, 20));
+        ProtectionZone From(double at) => new()
+        {
+            Name = "House", Shape = ZoneShape.Box, Min = new(at, at, at), Max = new(20, 20, 20), Deny = GameplayActions.Terraform,
+        };
+        kiln.ZoneList.Add(From(9));
+        Assert.NotNull(Zone(ball.Bounds)); // the box does reach it
+        Assert.Null(Zone(ball.Bounds, ReachOf(ball)));
+        kiln.ZoneList[0] = From(7);
+        Assert.NotNull(Zone(ball.Bounds, ReachOf(ball)));
+    }
+
+    [Fact]
+    public void Cells_on_both_sides_of_a_zone_count_as_kiln_counts_them()
+    {
+        // Kiln looks at the box around the changed cells of each of its blocks (8 cells a side), so this check must too, or
+        // Kiln would refuse a part of an edit that has begun.
+        var pair = new Cells(new CellBox(8, 8, 8, 8, 8, 8), [new(8, 8, 8), new(15, 15, 15)]);
+        kiln.ZoneList.Add(new() { Name = "Post", Center = new(6, 6, 6), Radius = 0.4, Deny = GameplayActions.Build });
+        Assert.NotNull(Zone(pair.Bounds, ReachOf(pair)));
+        // The same two cells in two of Kiln's blocks.
+        var apart = new Cells(new CellBox(4, 4, 4, 8, 8, 8), [new(4, 4, 4), new(11, 11, 11)]);
+        kiln.ZoneList[0] = kiln.ZoneList[0] with { Center = new(4, 4, 4) };
+        Assert.Null(Zone(apart.Bounds, ReachOf(apart)));
+    }
+
+    [Fact]
+    public void A_shape_too_big_to_look_at_is_checked_by_its_box()
+    {
+        // It fills its box as far as anyone can tell, so the zone in it stops it, with few questions.
+        var cells = new HashSet<CellPos> { new(0, 0, 0), new(799, 199, 799) };
+        var shape = new Cells(new CellBox(0, 0, 0, 800, 200, 800), cells);
+        kiln.ZoneList.Add(Ball("Town", 200, 190));
+        Assert.Equal("The zone \"Town\"", Zone(shape.Bounds, ReachOf(shape)));
+        Assert.InRange(kiln.ZoneQuestions, 1, 3);
+        // Also where a smaller zone allows building in one part of it.
+        kiln.ZoneList.Add(Ball("Plot", 200, 60, GameplayActions.None));
+        int before = kiln.ZoneQuestions;
+        Assert.Equal("The zone \"Town\"", Zone(shape.Bounds, ReachOf(shape)));
+        Assert.InRange(kiln.ZoneQuestions - before, 1, 1000);
+    }
+
+    private static ISelection Ball(CellBox box) =>
+        CoreSelection.FromWire(new SelectionWire(SelectionShape.Ellipsoid, box, 1, []));
 
     private sealed class Cells(CellBox bounds, HashSet<CellPos> cells) : ISelection
     {

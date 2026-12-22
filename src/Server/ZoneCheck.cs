@@ -8,14 +8,17 @@ namespace KilnShaper.Server;
 /// block; this check says it in plain words first, for the whole edit, so nothing is half done.
 /// <para>Without a zone near the edit it costs one look at each zone's bounds, so a held brush can ask for every dab.
 /// Where one zone decides, one question to Kiln answers for all of it; only where "smallest wins" zones overlap it asks at
-/// points 4 m apart, as Kiln does, or farther when the area is big.</para></summary>
+/// points 4 m apart, as Kiln does, or farther when the area is big.</para>
+/// <para>A shaped edit (a curve, a ball) is looked at only near the zone, and there as Kiln looks at a write: by the bounds of
+/// the cells it reaches in each of Kiln's blocks.</para></summary>
 internal static class ZoneCheck
 {
     /// <summary>What a zone must deny to stop an edit of cells: the two Kiln itself checks for every write.</summary>
     public const GameplayActions CellEdits = GameplayActions.Build | GameplayActions.Terraform;
 
-    private const int StepCells = 8; // 4 m, the spacing of Kiln's own check
-    private const int MostSteps = 8; // a side, like Kiln's
+    private const int BlockCells = 8; // Kiln's blocks: 4 m
+    private const int LookCells = 32; // the largest piece a shape is asked about at once
+    private const int MostSteps = 8; // points a side, like Kiln's
 
     /// <summary>The first zone that stops an edit of <paramref name="box"/>, or null. <paramref name="reach"/> narrows the
     /// box to the cells a shaped edit really reaches. <paramref name="corner"/> is a cell's low corner in the world;
@@ -28,33 +31,42 @@ internal static class ZoneCheck
         var all = Metres(box, corner);
         var near = zones.Where(z => z.Contains(Closest(z, all))).ToArray();
         // Of several "smallest wins" zones another one may decide at another point; alone, a zone answers the same all over.
-        bool contested = near.Count(z => z.Overlap == ZoneOverlap.SmallestWins) > 1;
+        bool several = near.Count(z => z.Overlap == ZoneOverlap.SmallestWins) > 1;
         foreach (var zone in near)
         {
             if ((zone.Deny & CellEdits) == 0) continue;
-            bool even = !contested || zone.Overlap == ZoneOverlap.Combine;
-            var at = deniedAt(Closest(zone, all));
-            if (even && at is null) continue; // this player may build in it
-            if (reach is null && at is not null) return at;
-            if (Inside(zone, box, reach, corner, deniedAt) is { } by) return by;
+            bool contested = several && zone.Overlap != ZoneOverlap.Combine;
+            if (!contested && deniedAt(Closest(zone, all)) is null) continue; // this player may build in it
+            var by = reach is null ? null : Inside(zone, box, contested, reach, corner, deniedAt);
+            // No shape, or one too big to look at: its box.
+            if (by is null && reach is not { OutOfBudget: false }) by = DeniedIn(zone, all, contested, deniedAt);
+            if (by is not null) return by;
         }
         return null;
     }
 
-    private static ProtectionZone? Inside(ProtectionZone zone, CellBox box, FootprintReach? reach, Func<CellPos, WorldPosition> corner,
+    private static ProtectionZone? Inside(ProtectionZone zone, CellBox box, bool contested, FootprintReach reach, Func<CellPos, WorldPosition> corner,
         Func<WorldPosition, ProtectionZone?> deniedAt)
     {
-        var part = Metres(box, corner);
-        if (!zone.Contains(Closest(zone, part)) || reach is not null && !reach.Reaches(box)) return null;
-        if (reach is null)
-        {
-            foreach (var p in Points(Overlap(zone, part)))
-                if (zone.Contains(p) && deniedAt(p) is { } by) return by;
-            return null;
-        }
-        if (Math.Max(box.SizeX, Math.Max(box.SizeY, box.SizeZ)) <= StepCells) return deniedAt(Closest(zone, part));
-        foreach (var piece in Halves(box))
-            if (Inside(zone, piece, reach, corner, deniedAt) is { } by) return by;
+        if (reach.OutOfBudget || !zone.Contains(Closest(zone, Metres(box, corner)))) return null;
+        // The far parts of a big shape are never looked at: that would use up the budget on ground without a zone.
+        if (box.SizeX <= LookCells && box.SizeY <= LookCells && box.SizeZ <= LookCells && !reach.Reaches(box)) return null;
+        var pieces = Pieces(box);
+        if (pieces.Count == 1)
+            return reach.Within(box) is { } cells && !reach.OutOfBudget ? DeniedIn(zone, Metres(cells, corner), contested, deniedAt) : null;
+        foreach (var piece in pieces)
+            if (Inside(zone, piece, contested, reach, corner, deniedAt) is { } by) return by;
+        return null;
+    }
+
+    private static ProtectionZone? DeniedIn(ProtectionZone zone, Span3 part, bool contested, Func<WorldPosition, ProtectionZone?> deniedAt)
+    {
+        var closest = Closest(zone, part);
+        if (!zone.Contains(closest)) return null;
+        var at = deniedAt(closest);
+        if (at is not null || !contested) return at;
+        foreach (var p in Points(Overlap(zone, part)))
+            if (zone.Contains(p) && deniedAt(p) is { } by) return by;
         return null;
     }
 
@@ -101,14 +113,22 @@ internal static class ZoneCheck
         static double Lerp(double lo, double hi, int i, int n) => i == n ? hi : lo + (hi - lo) * i / n;
     }
 
-    private static IEnumerable<CellBox> Halves(CellBox b)
+    // Two halves a side, cut where Kiln's blocks meet; a box inside one block stays whole.
+    private static List<CellBox> Pieces(CellBox b)
     {
+        var pieces = new List<CellBox>(8);
         foreach (var (x, sx) in Cut(b.X, b.SizeX))
         foreach (var (y, sy) in Cut(b.Y, b.SizeY))
         foreach (var (z, sz) in Cut(b.Z, b.SizeZ))
-            yield return new CellBox(x, y, z, sx, sy, sz);
+            pieces.Add(new CellBox(x, y, z, sx, sy, sz));
+        return pieces;
 
-        static (int At, int Size)[] Cut(int at, int size) =>
-            size <= StepCells ? [(at, size)] : [(at, size / 2), (at + size / 2, size - size / 2)];
+        static (int At, int Size)[] Cut(int at, int size)
+        {
+            int left = BlockCells - (at & (BlockCells - 1)); // up to the first place where two blocks meet
+            if (size <= left) return [(at, size)];
+            int half = left + Math.Max(0, size / 2 - left) / BlockCells * BlockCells;
+            return [(at, half), (at + half, size - half)];
+        }
     }
 }
