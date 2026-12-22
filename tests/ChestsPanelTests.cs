@@ -66,6 +66,21 @@ public sealed class ChestsPanelTests
         Assert.Single(session.Requests);
     }
 
+    /// <summary>ux-library: the saved chests' page says where a jump went or why it didn't, never that a list was read.</summary>
+    [Fact]
+    public void A_jump_says_what_came_of_it_and_a_list_does_not()
+    {
+        var session = new SessionFake();
+        using var model = new ChestPanelModel(session, a => a());
+        model.Refresh(0);
+        session.Reply(1, "chest-list", ChestWire.Page(Array.Empty<ChestListRow>(), ShaperArgs.Empty, "Read").Data!);
+        Assert.Equal("", model.Said);
+        model.Jump(42);
+        session.Reply(2, "chest-jump", ShaperArgs.Empty);
+        Assert.NotEqual("", model.Said);
+        Assert.Equal("", model.LoadNote("list"));
+    }
+
     [Theory]
     [InlineData(0, ChestRefillUnit.Once, "Fills once and never refills.")]
     [InlineData(60, ChestRefillUnit.Minutes, "Refills every minute.")]

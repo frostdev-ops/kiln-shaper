@@ -19,6 +19,13 @@ public interface ISchematicPanelActions
     void SaveBlueprint(string name, bool fromSelection) { }
     void SaveBlueprintWithOptions(string name, bool fromSelection, bool includeTerrain, bool includeProps) =>
         SaveBlueprint(name, fromSelection);
+    /// <summary>ux-library: saves under <paramref name="name"/>; without <paramref name="replace"/> a Blueprint that already has it is
+    /// left alone and nothing is saved. A bridge that can't tell saves as before.</summary>
+    void SaveBlueprintAs(string name, bool fromSelection, bool includeTerrain, bool includeProps, bool replace)
+    {
+        if (includeTerrain && includeProps) SaveBlueprint(name, fromSelection);
+        else SaveBlueprintWithOptions(name, fromSelection, includeTerrain, includeProps);
+    }
 }
 
 /// <summary>M10 registers its client-scoped bridge once and disposes the returned lease on unload. Late registration is

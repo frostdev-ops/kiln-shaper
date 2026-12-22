@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Kiln;
 using Kiln.TestKit;
+using KilnShaper.Chests;
 using KilnShaper.Client;
 using KilnShaper.Core.Schematics;
 using KilnShaper.Panel;
@@ -14,6 +15,7 @@ using KilnShaper.Props;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
 using KilnShaper.Share;
+using KilnShaper.Zones;
 using KilnShaper.Tests.ScreenPictures;
 using Xunit;
 
@@ -75,14 +77,34 @@ public sealed class ScreenPicturesTests
             ("12-copy-empty", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); }),
             ("13-copy-held", false, s => { s.ModeOn(); s.MarkArea(); s.House(); s.Copy(); s.Calm(); s.Open("copy"); s.Tile("copy", "copy.paste"); }),
             ("14-blueprints-empty", true, s => { s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
-            ("15-blueprints-six", false, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
+            ("15-blueprints-six", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); }),
             ("16-props", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); }),
+            ("16b-props-position", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 1); }),
+            ("16c-props-move", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 2); }),
+            ("16d-props-hammer", true, s => { s.ModeOn(); s.Calm(); s.Open("props"); s.Run(300); s.SetTab(ShaperTabs.Props, "page", 3); }),
             ("17-area-box", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("area"); }),
             ("18-area-curve", true, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); }),
             ("19-history", true, s => { s.Edits(); s.ModeOn(); s.Calm(); s.Open("history"); }),
             ("20-settings", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); }),
             ("21-refusal", false, s => { s.Altar(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("fill"); s.Run(600); s.Build(); }),
             ("21b-refusal-no-card", true, s => { s.Altar(); s.ModeOn(); s.Calm(); s.Pick("shapes", "shapes.sphere"); s.LookAt(new(.5f, 20, 12.5f)); s.Run(600); s.Click(ShaperInput.Left); s.Run(600); s.Click(ShaperInput.Left); }),
+            ("20b-settings-kept", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); s.Set("settingsPage", 2); s.Refuse("release", RefusalCode.Protected, "The zone \"Town\" is protected. To change it, add -p to the command."); s.Do(p => p.PreviewRelease(2)); }),
+            ("20c-settings-saving", true, s => { s.ModeOn(); s.Calm(); s.Open("settings"); s.Set("settingsPage", 1); }),
+            ("22-chests", true, s => { s.ModeOn(); s.Calm(); s.Open("chests"); }),
+            ("22b-chests-loot", true, s => { s.ModeOn(); s.Calm(); s.Open("chests"); s.Run(300); s.SetTab(ShaperTabs.Chests, "page", 1); }),
+            ("22c-chests-lock", true, s => { s.ModeOn(); s.Calm(); s.Open("chests"); s.Run(300); s.SetTab(ShaperTabs.Chests, "page", 2); }),
+            ("22d-chests-saved", true, s => { s.ModeOn(); s.Calm(); s.Open("chests"); s.Run(300); s.SetTab(ShaperTabs.Chests, "page", 3); }),
+            ("23-zones", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("zones"); }),
+            ("23b-zones-world", true, s => { s.ModeOn(); s.Calm(); s.Open("zones"); s.Run(300); s.SetTab(ShaperTabs.Zones, "page", 1); }),
+            ("23c-zones-altars", true, s => { s.ModeOn(); s.Calm(); s.Open("zones"); s.Run(300); s.SetTab(ShaperTabs.Zones, "page", 2); }),
+            ("24-tuning", true, s => { s.ModeOn(); s.Calm(); s.Open("tuning"); }),
+            ("25-save-blueprint", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save)); }),
+            ("25b-blueprint-code", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code)); }),
+            ("12b-copy-save", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); s.Run(300); s.Set("blueprintSaveOpen", true); }),
+            ("26c-side-raise", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.add"); }),
+            ("26d-side-level-area", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Pick("ground", "ground.area.flatten"); }),
+            ("26-side-swap", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(7); }); }),
+            ("26b-side-mix", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(3); p.PickMaterial(14, true); p.PickMaterial(14, true); p.PickMaterial(130, true); }); }),
             // the card at the size a player gave theirs, to compare text and button widths with their screenshot; last, because Shaper keeps the size
             ("99-check-player-size", false, s => { s.ModeOn(); s.Pick("area", "area.curve"); s.Run(600); s.CurvePoints(); s.Calm(); s.Open("area"); s.Run(600); s.Widen(793, 1005); }),
         ];
@@ -341,6 +363,26 @@ internal sealed unsafe class ScreenStage : IDisposable
     public void Build() => On(() => log.AppendLine($"  build: {Panel.Apply()}"));
     public void Copy() => On(() => client!.Send("copy"));
 
+    public void Do(Action<ShaperPanel> work) => On(() => work(Panel));
+
+    /// <summary>One of the panel's own choices, as a click on its card sets it (a page, a fold).</summary>
+    public void Set(string field, object value)
+    {
+        Run(300);
+        On(() => typeof(ShaperPanel).GetField(field, ScreenLibrary.Any)!.SetValue(Panel, value));
+    }
+
+    /// <summary>The same on an admin card's own tab.</summary>
+    public void SetTab(ShaperTabs tab, string field, object value) => On(() =>
+    {
+        var card = ShaperPanel.HostedTab(ShaperPanelTabs.All, tab)!;
+        card.GetType().GetField(field, ScreenLibrary.Any)!.SetValue(card, value);
+    });
+
+    /// <summary>The server refuses this operation from now on.</summary>
+    public void Refuse(string op, RefusalCode code, string text) =>
+        server.Script = r => r.Op == op ? new ShaperRefusal(r.Id, r.Op, code, text) : MadeUp.Answer(r);
+
     /// <summary>A click on a card's tile: the tool, and the card stays.</summary>
     public void Tile(string job, string variant)
     {
@@ -461,10 +503,46 @@ internal static class MadeUp
                     .Set("categories", JsonSerializer.Serialize(Kinds)).Set("cellSize", .5).Set("originX", 0d).Set("originY", 0d).Set("originZ", 0d);
                 for (int i = 0; i < page.Length; i++) data.Set("p" + i, PropChoiceWire.Encode(page[i]));
                 return Ok(r, ShaperLocale.In("en-us", "props.list_ready"), data);
+            case "chest-catalog":
+                string of = r.Args.GetString("kind", "looks"), term = r.Args.GetString("search");
+                var choices = of switch
+                {
+                    "looks" => ChestLooks.Select((n, i) => new ChestPickerRow("look" + i, n, 6100u + (uint)i)),
+                    "loot" => ChestLoot.Select((n, i) => new ChestPickerRow("loot" + i, n, 5200u + (uint)i)),
+                    _ => PropNames.Select((n, i) => new ChestPickerRow((5300 + i).ToString(System.Globalization.CultureInfo.InvariantCulture), n, 5300u + (uint)i)),
+                };
+                return Paged(r, ChestWire.Page(choices.Where(c => c.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)), r.Args, ShaperLocale.In("en-us", "chests.choices_refreshed")));
+            case "chest-list":
+                return Paged(r, ChestWire.Page(ChestLooks.Take(5).Select((n, i) => new ChestListRow(700u + (uint)i, n, 4 + i * 9, 20, 12 - i * 6, true, i == 1, i)), r.Args, ShaperLocale.In("en-us", "chests.list_refreshed")));
+            case "zone.list": return Ok(r, ShaperLocale.In("en-us", "zones.list.done", ""), ZonesCatalog.Build(Zones, r.Args.GetInt("page")));
+            case "kept":
+                var kept = new ShaperArgs().Set("offset", 0).Set("next", -1).Set("count", 3).Set("total", 3).Set("visible", 3);
+                string[] boxes = ["-8,40,60,12,6,10", "40,40,20,20,8,20", "-60,38,-30,9,9,9"];
+                for (int i = 0; i < boxes.Length; i++) kept.Set($"area.{i}.index", i + 1).Set($"area.{i}.box", boxes[i]).Set($"area.{i}.chunks", 2 + i * 3).Set($"area.{i}.mine", i != 1);
+                return Ok(r, "", kept);
             case "props-walls": return Ok(r, "", new ShaperArgs().Set("kind", r.Op));
             default: return null;
         }
     }
+
+    private static readonly string[] ChestLooks = ["Wooden Chest", "Iron-bound Chest", "Golden Chest", "Small Coffer", "Old Crate", "Treasure of the Elixir Well", "Burlap Sack", "Stone Sarcophagus"];
+    private static readonly string[] ChestLoot = ["Supplies", "Provisions", "Weapons", "Equipment", "Mage's Hoard", "Farmer's Seeds"];
+
+    private static readonly ZoneFake Zones = MadeZones();
+    private static ZoneFake MadeZones()
+    {
+        var world = new ZoneFake();
+        (string Name, ZoneRules Rules, double X)[] all = [("Town", ZoneRules.NoBuilding | ZoneRules.NoTerraforming, 20), ("Arena", ZoneRules.NoGlider | ZoneRules.NoRespawn, -45), ("Old bridge", ZoneRules.VisitorsOnly, 90)];
+        long order = 1;
+        foreach (var (name, rules, x) in all)
+        {
+            var zone = new RuleZone { Name = name, Shape = ZoneShape.Box, Center = new(x, 24, 40), Radius = 12, Min = new(x - 10, 18, 30), Max = new(x + 10, 30, 50), Rules = rules, Exempt = new() { Groups = ["builders"] } };
+            world.Entries.Add(new ZoneEntry(name.ToLowerInvariant().Replace(' ', '-'), "kiln-shaper", zone, order++, true, rules, "", zone.Min, zone.Max, 4800));
+        }
+        return world;
+    }
+
+    private static ShaperResult Paged(ShaperRequest r, KilnShaper.Operations.OperationOutcome o) => Ok(r, o.Text, o.Data ?? ShaperArgs.Empty);
 
     private static ShaperResult Ok(ShaperRequest r, string text, ShaperArgs data) => new(r.Id, r.Op, true, 0, 0, text, data);
 

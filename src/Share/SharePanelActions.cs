@@ -65,9 +65,14 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         this.exportDirectory = Path.GetFullPath(exportDirectory); this.desktop = desktop; wasConnected = session.Connected;
         session.Result += Result; session.Refusal += Refusal;
     }
+    /// <summary>The server's read limit turned a request away: asking again in a moment helps.</summary>
+    private const string TooManyRequests = "rate-limited";
     private void Result(ShaperResult result) => answers.Enqueue(result);
     private void Refusal(ShaperRefusal refusal) => answers.Enqueue(refusal);
-    private void Say(string text) { lock (gate) if (!disposed) status = text; }
+    private void Say(string text) { lock (gate) if (!disposed) (status, said) = (text, true); }
+    private bool said;
+    /// <summary>Nothing was asked of it yet: its status is only how to begin.</summary>
+    internal bool Untouched { get { lock (gate) return !said; } }
     /// <summary>An exception's words for this player: a blueprint file's text in the game's language, else its message.</summary>
     internal static string Words(Exception e) => Core.Texts.TextErrors.TextOf(e) is { } text ? ShaperLocale.Resolve(text) : e.Message;
     private void Run(Func<CancellationToken, Task> action, string? canceled = null)
@@ -75,7 +80,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
         lock (gate)
         {
             if (disposed) return;
-            if (!completion.IsCompleted) { status = ShaperLocale.Get("share.panel.wait"); return; }
+            if (!completion.IsCompleted) { (status, said) = (ShaperLocale.Get("share.panel.wait"), true); return; }
             working?.Dispose(); working = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); var token = working.Token;
             completion = Task.Run(async () =>
             {
@@ -104,7 +109,7 @@ public sealed partial class SharePanelActions : ISchematicPanelActions, IDisposa
             {
                 if (r.Ok) request.TrySetResult(r.Data); else request.TrySetException(new ShareGalleryException(r.Text));
             }
-            else if (answer is ShaperRefusal f && pending.Remove(f.Id, out var refused)) refused.TrySetException(new ShareGalleryException(f.Text));
+            else if (answer is ShaperRefusal f && pending.Remove(f.Id, out var refused)) refused.TrySetException(new ShareGalleryException(f.Text, error: f.Code == RefusalCode.RateLimited ? TooManyRequests : null));
         }
         EnsureToolsScreen();
     }

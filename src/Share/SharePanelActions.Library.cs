@@ -74,8 +74,20 @@ public sealed partial class SharePanelActions
     public void SaveBlueprint(string name, bool fromSelection) =>
         SaveBlueprintWithOptions(name, fromSelection, includeTerrain: true, includeProps: true);
 
-    public void SaveBlueprintWithOptions(string name, bool fromSelection, bool includeTerrain, bool includeProps)
+    public void SaveBlueprintWithOptions(string name, bool fromSelection, bool includeTerrain, bool includeProps) =>
+        SaveBlueprintAs(name, fromSelection, includeTerrain, includeProps, replace: true);
+
+    private string? savedName, takenName;
+    /// <summary>The name the last save got on this PC; null while one runs, and after one that failed.</summary>
+    internal string? SavedName { get { lock (gate) return savedName; } }
+    /// <summary>The name that stopped the last save, because it is taken and the player hadn't said to replace it.</summary>
+    internal string? TakenName { get { lock (gate) return takenName; } }
+
+    /// <summary>ux-library: without <paramref name="replace"/> nothing is saved over a Blueprint of that name, neither on this PC nor
+    /// among the player's copies on the server: both are looked at again right before the save, whatever the panel knew.</summary>
+    public void SaveBlueprintAs(string name, bool fromSelection, bool includeTerrain, bool includeProps, bool replace)
     {
+        lock (gate) savedName = takenName = null;
         if (!CanSave) { Say(ShaperLocale.Get("panel.save.unavailable")); return; }
         string safe = ShareServerLibrary.PlainName(name);
         if (!ShareServerLibrary.SafeName(safe)) { Say(ShaperLocale.Get("share.server.bad_name")); return; }
@@ -84,18 +96,41 @@ public sealed partial class SharePanelActions
         if (selection is not null) selection = selection with { Polygon = selection.Polygon.ToArray() };
         Run(async cancel =>
         {
+            if (!replace && await IsTakenAsync(safe, cancel).ConfigureAwait(false))
+            {
+                lock (gate) takenName = safe;
+                Say(ShaperLocale.Get("panel.save.taken", safe));
+                return;
+            }
             var args = new ShaperArgs().Set("action", "save").Set("#0", "save").Set("name", safe).Set("#1", safe)
                 .Set("clipboard", !fromSelection);
             if (!includeTerrain) args.Set("terrain", "no");
             if (!includeProps) args.Set("props", "no");
             var saved = await SendAsync("schem", args, cancel, fromSelection ? selection : null).ConfigureAwait(false);
             // The inbox keeps spaces while disk names use underscores. A replacement also keeps its earlier stored spelling.
-            await PullAsync(saved.GetString("saved.name", safe.Replace('_', ' ')), false, cancel).ConfigureAwait(false);
+            string kept = await PullAsync(saved.GetString("saved.name", safe.Replace('_', ' ')), false, cancel, replace).ConfigureAwait(false);
+            lock (gate) savedName = kept;
         });
     }
 
-    internal void Pull(string name, bool library) => Run(cancel => PullAsync(name, library, cancel));
-    private async Task PullAsync(string name, bool library, CancellationToken cancel)
+    /// <summary>Whether a Blueprint of this name is on this PC or among the player's copies on the server.</summary>
+    private async Task<bool> IsTakenAsync(string safe, CancellationToken cancel)
+    {
+        if (File.Exists(Path.Combine(personalDirectory, safe + ".kschem"))) return true;
+        ShaperArgs copies;
+        try { copies = await SendAsync("share.transfer", new ShaperArgs().Set("action", "pull").Set("phase", "list").Set("offset", 0), cancel).ConfigureAwait(false); }
+        // a server that doesn't list them: what the panel knew must do
+        catch (ShareGalleryException e) when (e.Error != TooManyRequests) { return false; }
+        int count = Math.Clamp(copies.GetInt("count"), 0, 12); // a server keeps fewer copies a player than one page holds
+        for (int i = 0; i < count; i++)
+            if (ShareServerLibrary.PlainName(copies.GetString($"row.{i}.name")) == safe) return true;
+        return false;
+    }
+
+    internal void Pull(string name, bool library) => Run(cancel => PullAsync(name, library, cancel, replace: false));
+    /// <summary>Saves a server blueprint on this PC and answers the name it got. Without <paramref name="replace"/> another blueprint
+    /// of that name stays, and this one gets the next free name.</summary>
+    private async Task<string> PullAsync(string name, bool library, CancellationToken cancel, bool replace)
     {
             string token = Guid.NewGuid().ToString("N");
             try
@@ -120,10 +155,19 @@ public sealed partial class SharePanelActions
                 byte[] file = bytes.ToArray();
                 if (!Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(ShaperLocale.Get("share.server.changed"));
                 string plain = ShareServerLibrary.PlainName(name), safeName = ShareServerLibrary.SafeName(plain) ? plain : "building_" + hash[..16].ToLowerInvariant();
-                bool replaced = File.Exists(Path.Combine(personalDirectory, safeName + ".kschem"));
+                string there = Path.Combine(personalDirectory, safeName + ".kschem");
+                bool taken = File.Exists(there);
+                if (taken && !replace && string.Equals(BlueprintProvenance.TryHashFile(there), hash, StringComparison.OrdinalIgnoreCase))
+                { Say(ShaperLocale.Get("share.server.already_saved", safeName)); return safeName; }
+                if (!replace)
+                {
+                    string got = Path.GetFileNameWithoutExtension(SharePersonalFiles.SaveNew(personalDirectory, safeName, file, cancel));
+                    Say(got == safeName ? ShaperLocale.Get("share.server.saved") : ShaperLocale.Get("share.server.saved_as", got, safeName));
+                    return got;
+                }
                 SharePersonalFiles.Save(personalDirectory, safeName, file, cancel);
-                Say(replaced ? ShaperLocale.Get("share.server.saved_replaced")
-                    : ShaperLocale.Get("share.server.saved"));
+                Say(taken ? ShaperLocale.Get("share.server.saved_replaced") : ShaperLocale.Get("share.server.saved"));
+                return safeName;
             }
             finally
             {

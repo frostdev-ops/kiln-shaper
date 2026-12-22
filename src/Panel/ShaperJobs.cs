@@ -153,7 +153,7 @@ public static class ShaperJobs
             new("area", "tools.ground.groups.area", ["ground.area.smooth", "ground.area.flatten", "ground.area.raise", "ground.area.lower"], NamesKind: true,
                 SummaryKey: "tools.ground.group_summaries.area"),
         ]),
-        new("props", 4, null, ShaperTabs.Props, "props", []),
+        new("props", 4, null, ShaperTabs.Props, "props", [], Width: 720),
         new("blueprints", 5, "tools.blueprints.caption", ShaperTabs.Schematics, "blueprints", [], Width: 900),
         new("copy", 6, null, ShaperTabs.Clipboard, "copy",
         [
@@ -176,9 +176,9 @@ public static class ShaperJobs
 
     public static IReadOnlyList<ShaperJob> Pills { get; } = Tabbed(
     [
-        new("chests", 0, "tools.world_admin", ShaperTabs.Chests, "chests", [], Width: 640),
-        new("zones", 0, "tools.world_admin", ShaperTabs.Zones, "zones", [], Width: 640),
-        new("tuning", 0, "tools.world_admin", ShaperTabs.Tuning, "tuning", [], Width: 640),
+        new("chests", 0, "tools.world_admin", ShaperTabs.Chests, "chests", [], Width: 720),
+        new("zones", 0, "tools.world_admin", ShaperTabs.Zones, "zones", [], Width: 720),
+        new("tuning", 0, "tools.world_admin", ShaperTabs.Tuning, "tuning", [], Width: 720),
         new("settings", 0, "tools.settings.caption", ShaperTabs.Settings, "settings", [], Width: 940),
     ]);
 

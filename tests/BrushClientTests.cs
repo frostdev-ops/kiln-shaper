@@ -167,7 +167,7 @@ public sealed class BrushClientTests
         var (said, refused) = (new List<string>(), new List<string>());
         using var panel = new ShaperPanel(session) { EscapeToast = said.Add, Say = refused.Add };
         Assert.True(panel.Choose("ground", "ground.smooth"));
-        panel.SideNumber("size", 6);
+        panel.SideNumber("size", 13);
         panel.SideNumber("strength", 50);
         panel.Confirm();                 // "Back to the world" with the brush in hand
         panel.Tick();

@@ -209,6 +209,13 @@ public sealed class SidePanelPicturesTests : IDisposable
             Box(svg, s.X, s.Y, s.Width * (n.Key == "strength" ? .6f : .3f), s.Height, SliderFill, .55f, "none", 0);
             Label(svg, values[Math.Min(i, values.Length - 1)].ToString(CultureInfo.InvariantCulture), s.X + s.Width / 2, s.Y + s.Height / 2 + l.SmallSize * .35f, l.SmallSize, Ink, true);
         }
+        foreach (var slot in l.Slots)
+        {
+            Lines(svg, slot.Lines, l.TextSize, slot == l.Slots[0] ? Gold : Sub, ox, oy);
+            var r = At(slot.Box);
+            Box(svg, r.X, r.Y, r.Width, r.Height, PanelDark, 1, slot == l.Slots[0] ? Gold : Edge, 0);
+        }
+        if (l.Slots.Count > 0) Stroke(svg, ox + l.SlotArrow.X, oy + l.SlotArrow.Y + l.SlotArrow.Height / 2, ox + l.SlotArrow.Right, oy + l.SlotArrow.Y + l.SlotArrow.Height / 2, 2 * u, Sub);
         Lines(svg, l.MaterialHeading, l.TextSize, Sub, ox, oy);
         string[] swatches = ["#7a5a3a", "#8e8a80", "#5f7d3a", "#b9a27a", "#4f4f55", "#a0643a", "#c9c2b0", "#3e5a6e"];
         for (int i = 0; i < l.MaterialTiles.Count; i++)
@@ -220,7 +227,7 @@ public sealed class SidePanelPicturesTests : IDisposable
             Box(svg, r.X, r.Y, r.Width, r.Height, "none", 1, Gold, 0, 2 * u);
             if (r.Width >= 36 * u) Badge(svg, r, u);
         }
-        foreach (var b in new[] { l.MoreMaterials, l.Eyedropper, l.BlueprintsButton })
+        foreach (var b in new[] { l.GroundsOwn, l.MoreMaterials, l.Eyedropper, l.BlueprintsButton })
             if (b is not null) Button(svg, b, l.SmallSize, ox, oy, u);
         foreach (var b in l.BlueprintTiles)
         {

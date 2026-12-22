@@ -71,7 +71,7 @@ public sealed class ChromePicturesTests
                 }
             else
             {
-                var b = PanelChromeLayout.Navigation(width, height, scale);
+                var b = PanelChromeLayout.WorldTools(width, height, scale, scale, 1, ShaperJobs.Pills.Count).Box;
                 Box(b, "#2f3245", alpha);
                 float x = b.X + 12 * scale, y = b.Y + 24 * scale;
                 Text(x, y, "WORLD TOOLS", 12 * scale); y += 16 * scale;
@@ -80,11 +80,6 @@ public sealed class ChromePicturesTests
                     Box(new(x, y, b.Width - 24 * scale, 30 * scale), "#393b4a", 1);
                     Text(x + 8 * scale, y + 21 * scale, job.Title, 14 * scale); y += 36 * scale;
                 }
-                Text(x, y + 12 * scale, "Pick a tool", 15 * scale);
-                Text(x, y + 32 * scale, "Hold Tab, point, release.", 12 * scale);
-                Text(x, y + 49 * scale, "Tap Tab to use clicks.", 12 * scale);
-                Box(new(x, y + 62 * scale, 100 * scale, 28 * scale), "#55503c", 1);
-                Text(x + 12 * scale, y + 81 * scale, "Got it", 13 * scale);
             }
         }
         else

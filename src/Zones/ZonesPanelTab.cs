@@ -18,7 +18,10 @@ public sealed class ZonesViewModel
     public ZoneRules AvailableRules { get; private set; }
     public int? Room { get; private set; }
     public string? RoomReason { get; private set; }
-    public string Note { get; private set; } = ShaperLocale.Get("zones.panel.start");
+    private string note = ShaperLocale.Get("zones.panel.start");
+    public string Note { get => note; private set { note = value; Listed = false; } }
+    /// <summary><see cref="Note"/> only says that the list is there: nothing the other pages need to say.</summary>
+    public bool Listed { get; private set; }
     public string Key { get; private set; } = "area-" + Guid.NewGuid().ToString("N");
     public string Name { get; private set; } = ShaperLocale.Get("zones.panel.new_name");
     public bool Editing { get; private set; }
@@ -68,7 +71,8 @@ public sealed class ZonesViewModel
     {
         pending = session.Send("zone.list", new ShaperArgs().Set("page", requestedPage)); deadline = now + 10_000;
         if (pending == 0) Note = ShaperLocale.Get("zones.panel.no_server");
-        else if (now >= jumpNoteUntil) Note = ShaperLocale.Get("zones.panel.loading");
+        // asked for again every few seconds: only the first time is worth saying
+        else if (now >= jumpNoteUntil && !(HasCatalogue && Listed)) Note = ShaperLocale.Get("zones.panel.loading");
     }
     // The list is asked for again every few seconds; its "loading" and count don't take a jump's answer away at once.
     private void Jumped(string text, long now) { Note = text; jumpNoteUntil = now + 6_000; }
@@ -99,7 +103,7 @@ public sealed class ZonesViewModel
                     else { pageQueued = true; nextPageAt = now + 1100; }
                 }
                 else
-                { HasCatalogue = true; Zones = incomingZones.DistinctBy(z => (z.Owner, z.Key)).ToArray(); Groups = incomingGroups.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); if (now >= jumpNoteUntil) Note = page.Note; nextRefresh = now + 5000; }
+                { HasCatalogue = true; Zones = incomingZones.DistinctBy(z => (z.Owner, z.Key)).ToArray(); Groups = incomingGroups.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); if (now >= jumpNoteUntil) { Note = page.Note; Listed = true; } nextRefresh = now + 5000; }
             }
             catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or ArgumentException)
             { Note = ShaperLocale.Get("zones.panel.unreadable"); }
@@ -144,9 +148,19 @@ public sealed class ZonesViewModel
 public sealed class ZonesPanelTab : IShaperPanelTab
 {
     public ShaperTabs Tab => ShaperTabs.Zones;
-    private int page, rulesPage;
+    private int page;
+    private readonly BlueprintTexts entries = new();
     public string Title => ShaperLocale.Get("zones.panel.title");
     public int Order => ShaperPanelTabs.Order(Tab);
+
+    /// <summary>The rules' switches, two in a row, in this order.</summary>
+    internal static readonly (ZoneRules Bit, string Key)[] Rules =
+    [
+        (ZoneRules.NoBuilding, "zones.panel.rules.no_building"), (ZoneRules.NoTerraforming, "zones.panel.rules.no_terraforming"),
+        (ZoneRules.NoGlider, "zones.panel.rules.no_glider"), (ZoneRules.NoRespawn, "zones.panel.rules.no_respawn"),
+        (ZoneRules.VisitorsOnly, "zones.panel.rules.visitors_only"),
+    ];
+
     public void Build(ShaperPanelContext context)
     {
         if (context.Container is not PanelTabContainer c) return;
@@ -158,117 +172,130 @@ public sealed class ZonesPanelTab : IShaperPanelTab
         {
             model.Seen(Environment.TickCount64);
             var ui = c.Draw; var kit = c.Kit;
-            bool compact = PanelChromeLayout.Compact(c.Area.Height, kit.Scale);
-            TabCardControls.Pages(ui, kit, "zones.pages", TabCardControls.ZonePages, ref page);
-            if (page == 0)
+            using var look = CardRows.Begin(ui, kit);
+            CardRows.Pages(ui, kit, "zones.pages", TabCardControls.ZonePages, ref page);
+            switch (page)
             {
-                if (Button(ui, kit, "preview", model.Editing ? ShaperLocale.Get("zones.panel.preview_changes") : ShaperLocale.Get("zones.panel.preview_new"))) c.Preview(model.Draft());
-                if (model.Editing && BesideButton(ui, kit, "remove", ShaperLocale.Get("zones.panel.preview_removal"))) c.Preview(model.Draft(remove: true));
-            }
-            if (page == 2)
-            {
-                if (Button(ui, kit, "altarPreview", ShaperLocale.Get("zones.panel.preview_altar"))) c.Preview(model.AltarDraft());
-                if (BesideButton(ui, kit, "altarRestore", ShaperLocale.Get("zones.panel.preview_normal_altar"))) c.Preview(model.AltarDraft(restore: true));
-            }
-            PanelLayout.Note(ui, ZonesText.NoUndo);
-            if (!compact || page != 0)
-            {
-                if (Button(ui, kit, "refresh", ShaperLocale.Get("zones.panel.refresh"))) model.Refresh(session, Environment.TickCount64, true);
-            }
-            if (BesideButton(ui, kit, "new", ShaperLocale.Get("zones.panel.new"))) { model.New(); page = 0; c.Drop(); }
-            if (model.Note.Length > 0) PanelLayout.Note(ui, model.Note);
-            if (page == 1)
-            {
-                ui.SectionDivider(ShaperLocale.Get("zones.panel.in_world"));
-                PanelLayout.Note(ui, ZonesText.Overlap);
-                if (model.Zones.Count == 0 && model.HasCatalogue && !model.Loading) PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.none"));
-                foreach (var z in model.Zones)
-                {
-                    bool own = z.Owner == "kiln-shaper";
-                    if (Button(ui, kit, "pick." + z.Owner + "." + z.Key, own ? z.DisplayName : ShaperLocale.Get("zones.panel.other_mod_name", z.DisplayName), model.Editing && z.Key == model.Key && own, !own))
-                    { model.Pick(z); page = 0; c.Drop(); }
-                    if (BesideButton(ui, kit, "jump." + z.Owner + "." + z.Key, ShaperLocale.Get("zones.panel.jump"), disabled: !own || !z.Active)) session.Send("zone.jump", new ShaperArgs().Set("key", z.Key));
-                    string rules = ZonesText.Rules(z.Zone.Rules);
-                    PanelLayout.Note(ui, !z.Active ? ShaperLocale.Get("zones.panel.rules_inactive", rules) : z.Enforced != z.Zone.Rules ? ShaperLocale.Get("zones.panel.rules_waiting", rules) : rules);
-                    if (!own) PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.other_mod"));
-                    if (!string.IsNullOrWhiteSpace(z.Reason)) PanelLayout.Note(ui, z.Reason);
-                }
-            }
-            if (page == 0)
-            {
-                if (compact) TabCardControls.Pages(ui, kit, "zones.rules-pages",
-                    [ShaperLocale.Get("zones.panel.pages.area"), ShaperLocale.Get("zones.panel.pages.rules"), ShaperLocale.Get("zones.panel.pages.groups")], ref rulesPage);
-                if (!compact || rulesPage == 0)
-                {
-                    if (!compact) PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.enter_saves", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
-                    ui.SectionDivider(model.Editing ? ShaperLocale.Get("zones.panel.edit", model.Name) : ShaperLocale.Get("zones.panel.create"));
-                    string name = model.Name;
-                    if (ui.InputText(ShaperLocale.Get("zones.panel.name") + "##zones.name", ref name, 256)) { model.Rename(name); c.Drop(); }
-                    if (model.Editing && Button(ui, kit, "existing", ShaperLocale.Get("zones.panel.keep_area"), model.Source == "existing")) { model.Source = "existing"; c.Drop(); }
-                    if (Button(ui, kit, "selection", ShaperLocale.Get("zones.panel.use_selection"), model.Source == "selection")) { model.Source = "selection"; c.Drop(); }
-                    if (BesideButton(ui, kit, "altar", ShaperLocale.Get("zones.panel.follow_altar"), model.Source == "altar")) { model.Source = "altar"; c.Drop(); }
-                    PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.shapes_note"));
-                }
-                if (!compact || rulesPage == 1)
-                {
-                    const ZoneRules allRules = ZoneRules.NoBuilding | ZoneRules.NoTerraforming | ZoneRules.NoGlider | ZoneRules.NoRespawn | ZoneRules.VisitorsOnly;
-                    int ruleIndex = 0;
-                    foreach (var (bit, label) in new[] { (ZoneRules.NoBuilding, ShaperLocale.Get("zones.panel.rules.no_building")), (ZoneRules.NoTerraforming, ShaperLocale.Get("zones.panel.rules.no_terraforming")),
-                        (ZoneRules.NoGlider, ShaperLocale.Get("zones.panel.rules.no_glider")), (ZoneRules.NoRespawn, ShaperLocale.Get("zones.panel.rules.no_respawn")), (ZoneRules.VisitorsOnly, ShaperLocale.Get("zones.panel.rules.visitors_only")) })
-                    {
-                        if (compact && ruleIndex++ % 2 == 1) ui.SameLine(0, kit.U(16));
-                        bool value = model.Rules.HasFlag(bit);
-                        // Existing rules remain switchable off even while their mechanism is unavailable.
-                        if (ui.Toggle(label + "##zones.rule." + bit, ref value, new() { Disabled = !value && (model.AvailableRules & bit) == 0 }))
-                        { model.Rules = value ? model.Rules | bit : model.Rules & ~bit; c.Drop(); }
-                        if (!compact && !value && (model.AvailableRules & bit) == 0)
-                            PanelLayout.Note(ui, model.Loading || !model.HasCatalogue ? ShaperLocale.Get("zones.panel.checking_rule") : ShaperLocale.Get("zones.panel.rule_unavailable"));
-                    }
-                    if (compact)
-                    {
-                        if (model.Loading || !model.HasCatalogue) PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.checking_rules"));
-                        else if ((model.AvailableRules & allRules) != allRules)
-                            PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.some_unavailable"));
-                    }
-                }
-                if (!compact || rulesPage == 2)
-                {
-                    ui.SectionDivider(ShaperLocale.Get("zones.panel.groups"));
-                    PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.host_allowed"));
-                    if (model.Groups.Count == 0 && model.ExemptGroups.Count == 0) PanelLayout.Note(ui, model.Loading ? ShaperLocale.Get("zones.panel.loading_groups") : ShaperLocale.Get("zones.panel.no_groups"));
-                    foreach (string group in model.Groups.Concat(model.ExemptGroups).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
-                    {
-                        bool selected = model.ExemptGroups.Contains(group);
-                        if (ui.Toggle(group + "##exempt." + group, ref selected))
-                        { if (selected) model.ExemptGroups.Add(group); else model.ExemptGroups.Remove(group); c.Drop(); }
-                    }
-                    if (model.Rules.HasFlag(ZoneRules.NoRespawn))
-                    {
-                        PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.respawn_note"));
-                        PanelLayout.Note(ui, model.Fallback is null ? ShaperLocale.Get("zones.panel.no_fallback") : ShaperLocale.Get("zones.panel.fallback", model.Fallback));
-                        if (Button(ui, kit, "fallback", ShaperLocale.Get("zones.panel.use_position"))) { model.ChoosePosition(session); c.Drop(); }
-                        if (BesideButton(ui, kit, "clearFallback", ShaperLocale.Get("zones.panel.clear_fallback"))) { model.Fallback = null; c.Drop(); }
-                    }
-                }
-            }
-            if (page == 2)
-            {
-                ui.SectionDivider(ShaperLocale.Get("zones.panel.altar.title"));
-                PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.altar.aim"));
-                PanelLayout.Note(ui, model.ExemptGroups.Count == 0 ? ShaperLocale.Get("zones.panel.altar.host_only")
-                    : ShaperLocale.Get("zones.panel.altar.groups", string.Join(", ", model.ExemptGroups)));
-                PanelLayout.Note(ui, ZonesText.Room(model.Room, model.RoomReason));
-                if (ui.Toggle(ShaperLocale.Get("zones.panel.altar.uncounted") + "##zones.uncounted", ref model.Uncounted)) c.Drop();
-                if (ui.Toggle(ShaperLocale.Get("zones.panel.altar.hidden") + "##zones.hidden", ref model.Hidden)) c.Drop();
-                if (ui.Toggle(ShaperLocale.Get("zones.panel.altar.no_teleport") + "##zones.noTeleport", ref model.NoTeleport)) c.Drop();
-                PanelLayout.Note(ui, ShaperLocale.Get("zones.panel.altar.hiding_note"));
+                case 0: Zone(c, session, model); break;
+                case 1: World(c, session, model); break;
+                default: Altar(c, model); break;
             }
         }
     }
-    private static bool Button(UiDraw ui, UiKit kit, string id, string label, bool selected = false, bool disabled = false) =>
-        PanelLayout.Button(ui, kit, label + "##zones." + id, UiButtonKind.Secondary, true, selected, disabled);
 
-    /// <summary>A button beside the last one when it fits in the card, else under it.</summary>
-    private static bool BesideButton(UiDraw ui, UiKit kit, string id, string label, bool selected = false, bool disabled = false) =>
-        PanelLayout.Button(ui, kit, label + "##zones." + id, UiButtonKind.Secondary, true, selected, disabled, beside: true);
+    // One zone: where, which rules, who may ignore them, then the buttons with what can't be taken back beside them.
+    private static void Zone(PanelTabContainer c, IShaperSession session, ZonesViewModel model)
+    {
+        var ui = c.Draw; var kit = c.Kit;
+        string name = model.Name, called = ShaperLocale.Get("zones.panel.name");
+        CardRows.Label(ui, kit, called, over: false, CardRows.Column(kit, "zones.name.column", [called]), field: true);
+        if (ui.TextBox("##zones.name", ref name, "", 256, new() { Width = CardRows.Room(ui, kit) })) { model.Rename(name); c.Drop(); }
+        string marked = ShaperLocale.Get("zones.panel.use_selection"), altar = ShaperLocale.Get("zones.panel.follow_altar");
+        int first = model.Editing ? 1 : 0;
+        int source = model.Editing
+            ? CardRows.Choice(ui, kit, "zones.source.edit", "", [ShaperLocale.Get("zones.panel.keep_area"), marked, altar], model.Source == "existing" ? 0 : model.Source == "selection" ? 1 : 2)
+            : CardRows.Choice(ui, kit, "zones.source", "", [marked, altar], model.Source == "selection" ? 0 : 1);
+        if (source >= 0) { model.Source = source < first ? "existing" : source == first ? "selection" : "altar"; c.Drop(); }
+        // a box is always one: the shapes are explained to who marked another
+        if (model.Source == "selection" && session.Selection.Selection is { Shape: not Selections.SelectionShape.Cuboid }) CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.shapes_note"));
+        CardRows.Heading(ui, kit, ShaperLocale.Get("zones.panel.pages.rules"));
+        bool missing = false;
+        for (int i = 0; i < Rules.Length; i++)
+        {
+            var (bit, key) = Rules[i];
+            bool value = model.Rules.HasFlag(bit), there = (model.AvailableRules & bit) != 0;
+            missing |= !there;
+            // Existing rules remain switchable off even while their mechanism is unavailable.
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get(key) + "##zones.rule." + bit, ref value, disabled: !value && !there, beside: i > 0)) // text-keys: zones.panel.rules.*
+            { model.Rules = value ? model.Rules | bit : model.Rules & ~bit; c.Drop(); }
+        }
+        if (missing) CardRows.Note(ui, kit, model.Loading || !model.HasCatalogue ? ShaperLocale.Get("zones.panel.checking_rules") : ShaperLocale.Get("zones.panel.some_unavailable"));
+        if (model.Rules.HasFlag(ZoneRules.NoRespawn))
+        {
+            CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.respawn_note"));
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.use_position") + "##zones.fallback")) { model.ChoosePosition(session); c.Drop(); }
+            if (model.Fallback is not null && CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.clear_fallback") + "##zones.clearFallback", beside: true)) { model.Fallback = null; c.Drop(); }
+            CardRows.Say(ui, kit, model.Fallback is null ? ShaperLocale.Get("zones.panel.no_fallback") : ShaperLocale.Get("zones.panel.fallback", Place(model.Fallback)));
+        }
+        CardRows.Heading(ui, kit, ShaperLocale.Get("zones.panel.groups"));
+        CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.host_allowed"));
+        if (model.Groups.Count == 0 && model.ExemptGroups.Count == 0) CardRows.Note(ui, kit, model.Loading ? ShaperLocale.Get("zones.panel.loading_groups") : ShaperLocale.Get("zones.panel.no_groups"));
+        bool next = false;
+        foreach (string group in model.Groups.Concat(model.ExemptGroups).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
+        {
+            bool selected = model.ExemptGroups.Contains(group);
+            if (CardRows.Switch(ui, kit, group + "##exempt." + group, ref selected, beside: next))
+            { if (selected) model.ExemptGroups.Add(group); else model.ExemptGroups.Remove(group); c.Drop(); }
+            next = true;
+        }
+        CardRows.Heading(ui, kit, "", above: 2);
+        if (CardRows.Button(ui, kit, (model.Editing ? ShaperLocale.Get("zones.panel.preview_changes") : ShaperLocale.Get("zones.panel.preview_new")) + "##zones.preview", UiButtonKind.Primary)) c.Preview(model.Draft());
+        if (model.Editing)
+        {
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.preview_removal") + "##zones.remove", UiButtonKind.Destructive, beside: true)) c.Preview(model.Draft(remove: true));
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.new") + "##zones.new", beside: true)) { model.New(); c.Drop(); }
+        }
+        Before(ui, kit, model);
+    }
+
+    private void World(PanelTabContainer c, IShaperSession session, ZonesViewModel model)
+    {
+        var ui = c.Draw; var kit = c.Kit;
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.new") + "##zones.new")) { model.New(); page = 0; c.Drop(); }
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.refresh") + "##zones.refresh", beside: true)) model.Refresh(session, Environment.TickCount64, true);
+        CardRows.Say(ui, kit, model.Note);
+        CardRows.Note(ui, kit, ZonesText.Overlap);
+        if (model.Zones.Count == 0 && model.HasCatalogue && !model.Loading) CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.none"));
+        string edit = ShaperLocale.Get("chests.panel.edit"), jump = ShaperLocale.Get("zones.panel.jump");
+        float buttons = CardRows.ButtonUnits(kit, edit) + CardRows.ButtonUnits(kit, jump) + 2 * CardRowRules.GapUnits;
+        entries.Begin(kit);
+        foreach (var z in model.Zones)
+        {
+            bool own = z.Owner == "kiln-shaper";
+            string rules = ZonesText.Rules(z.Zone.Rules);
+            CardRows.Entry(ui, kit, entries, own ? z.DisplayName : ShaperLocale.Get("zones.panel.other_mod_name", z.DisplayName),
+                !z.Active ? ShaperLocale.Get("zones.panel.rules_inactive", rules) : z.Enforced != z.Zone.Rules ? ShaperLocale.Get("zones.panel.rules_waiting", rules) : rules,
+                Math.Max(120, CardRows.Room(ui, kit) - buttons));
+            string id = z.Owner + "." + z.Key;
+            if (CardRows.Button(ui, kit, edit + "##zones.pick." + id, selected: own && model.Editing && z.Key == model.Key, disabled: !own)) { model.Pick(z); page = 0; c.Drop(); }
+            if (CardRows.Button(ui, kit, jump + "##zones.jump." + id, disabled: !own || !z.Active, beside: true)) session.Send("zone.jump", new ShaperArgs().Set("key", z.Key));
+            if (!own) CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.other_mod"));
+            CardRows.Note(ui, kit, z.Reason);
+        }
+    }
+
+    private static void Altar(PanelTabContainer c, ZonesViewModel model)
+    {
+        var ui = c.Draw; var kit = c.Kit;
+        CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.altar.aim"));
+        if (CardRows.Switch(ui, kit, ShaperLocale.Get("zones.panel.altar.uncounted") + "##zones.uncounted", ref model.Uncounted)) c.Drop();
+        CardRows.Note(ui, kit, ZonesText.Room(model.Room, model.RoomReason));
+        if (CardRows.Switch(ui, kit, ShaperLocale.Get("zones.panel.altar.hidden") + "##zones.hidden", ref model.Hidden)) c.Drop();
+        CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.altar.hiding_note"));
+        if (CardRows.Switch(ui, kit, ShaperLocale.Get("zones.panel.altar.no_teleport") + "##zones.noTeleport", ref model.NoTeleport)) c.Drop();
+        CardRows.Note(ui, kit, model.ExemptGroups.Count == 0 ? ShaperLocale.Get("zones.panel.altar.host_only")
+            : ShaperLocale.Get("zones.panel.altar.groups", string.Join(", ", model.ExemptGroups)));
+        CardRows.Heading(ui, kit, "", above: 2);
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.preview_altar") + "##zones.altarPreview", UiButtonKind.Primary)) c.Preview(model.AltarDraft());
+        if (CardRows.Button(ui, kit, ShaperLocale.Get("zones.panel.preview_normal_altar") + "##zones.altarRestore", beside: true)) c.Preview(model.AltarDraft(restore: true));
+        Before(ui, kit, model);
+    }
+
+    /// <summary>What to know before the first try, under the buttons: the keys, and that nothing here can be undone.</summary>
+    private static void Before(UiDraw ui, UiKit kit, ZonesViewModel model)
+    {
+        CardRows.Note(ui, kit, ShaperLocale.Get("zones.panel.enter_saves", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
+        CardRows.Note(ui, kit, ZonesText.NoUndo);
+        if (!model.Listed && model.HasCatalogue) CardRows.Note(ui, kit, model.Note);
+    }
+
+    /// <summary>A stored point ("12.5,40,-7.25") in whole metres for reading.</summary>
+    internal static string Place(string point)
+    {
+        string[] parts = point.Split(',');
+        for (int i = 0; i < parts.Length; i++)
+            if (double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n))
+                parts[i] = Math.Round(n).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        return string.Join(", ", parts);
+    }
 }

@@ -42,6 +42,7 @@ public sealed partial class ShaperPanel
     {
         null => 440,
         "history" or "area" => 560,
+        "blueprints" => 720, // as tall as the screen has room for: its pictures fill it
         _ => 576,
     };
 
@@ -278,10 +279,7 @@ public sealed partial class ShaperPanel
         switch (job.Id)
         {
             case "settings": DrawSettings(ui, k); break;
-            case "blueprints":
-                if (CompactCard) DrawCompactBlueprints(ui, k);
-                else { DrawSaveBlueprint(ui); DrawBlueprints(ui, k); }
-                break;
+            case "blueprints": DrawBlueprints(ui, k); break;
             default: DrawHosted(ui, k); break;
         }
     }
@@ -605,7 +603,7 @@ public sealed partial class ShaperPanel
     internal void PickMaterial(byte value, bool addToMix)
     {
         if (siteSupportSlot) { SetSiteSupportMaterial(value); flyoutOpen = false; siteSupportSlot = false; return; }
-        if (fromSlot) { SetFromMaterial(value); flyoutOpen = false; return; }
+        if (fromSlot) { SetFromMaterial(value); SlotFilled(change: true); flyoutOpen = false; return; }
         if (addToMix && !water && !air)                                     // Water is never mixed: Shift picks plainly
         {
             if (mix.Count == 0 && material != 0) mix[material] = 1;
@@ -615,6 +613,7 @@ public sealed partial class ShaperPanel
             return;
         }
         SetMaterial(value);
+        SlotFilled(change: false);
         flyoutOpen = false;
     }
 

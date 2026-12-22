@@ -47,6 +47,7 @@ public sealed partial class PlanViewTests
         Assert.Equal(new WorldPosition(3.2, 2.1, 4.4), PropsClientRuntime.Pointed(tool, origin, .5, at, inAir: false));
         Assert.Equal(new WorldPosition(3, 2, 4.5), PropsClientRuntime.Pointed(tool with { Snap = PropSnap.Grid }, origin, .5, at, inAir: false));
         Assert.Equal(new WorldPosition(3.2, 2.1, 4.4), PropsClientRuntime.Pointed(tool with { Snap = PropSnap.Surface }, origin, .5, at, inAir: false));
-        Assert.Null(PropsClientRuntime.Pointed(tool with { Snap = PropSnap.Surface }, origin, .5, at, inAir: true)); // nothing to stand on
+        // nothing to stand on: it hangs at the pointer, as it hangs at the crosshair
+        Assert.Equal(new WorldPosition(3.2, 2.1, 4.4), PropsClientRuntime.Pointed(tool with { Snap = PropSnap.Surface }, origin, .5, at, inAir: true));
     }
 }

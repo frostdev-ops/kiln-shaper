@@ -108,16 +108,27 @@ public sealed partial class ShaperPanel
         if (!ui.HasLayout || !UiWidgets.Available) return;
         using var look = ui.Look(UiStyle.Game);
         var k = chromeKit.Begin(ui);
-        var b = PanelChromeLayout.Navigation(ui.Width, ui.Height, ui.Scale);
+        var jobs = ShaperJobs.VisiblePills(session.Grant).ToArray();
+        if (jobs.Length == 0) return;
+        // Kiln draws the buttons at the game look's scale, not at this window's: the whole box follows them
+        float unit = UiGameLook.Available && UiGameLook.Scale.Scale is > 0 and var game ? game : ui.Scale, text = Client.ShaperTextScale.Of(k);
+        var (b, inside) = PanelChromeLayout.WorldTools(ui.Width, ui.Height, ui.Scale, unit, text, jobs.Length);
         k.Rect(b.X, b.Y, b.Right, b.Bottom, PanelArt.Surface(PanelChrome.BackgroundAlpha(Ui.Themes.Player)));
         k.Rect(b.X, b.Y, b.Right, b.Bottom, k.TokenColor(UiToken.Edge), Math.Max(1, k.U(1)));
-        float pad = k.U(12);
-        PanelLayout.RegionAt(ui, k, "##chrome.navigation", new(b.X + pad, b.Y + pad, b.Width - 2 * pad, b.Height - 2 * pad), () =>
+        string caption = ShaperLocale.Get("panel.help.world_tools");
+        float size = PanelChromeLayout.WorldToolsCaption * text * unit / Math.Max(.01f, k.Scale), y = b.Y + PanelChromeLayout.WorldToolsPad * unit;
+        k.Text(inside.X, y, caption, GameTextStyle.UiCaption, size, UiToken.CaptionGold);
+        float line = inside.X + k.Measure(caption, GameTextStyle.UiCaption, size).Width + 12 * unit;
+        if (line < inside.Right) k.Rule(line, inside.Right, y + k.LineHeight(GameTextStyle.UiCaption, size) / 2, UiToken.Divider, .5f);
+        string? chosen = null;
+        if (PanelLayout.BeginChildAt(ui, k, "##chrome.navigation", inside))
         {
-            ui.Text(ShaperLocale.Get("panel.help.world_tools"));
-            if (PanelTabContainer.Navigation(ui, k, job?.Id, session.Grant, vertical: true) is { } chosen) OpenJob(chosen);
-            DrawFirstUseHelp(ui, k);
-        });
+            using var small = CardRows.Begin(ui, k);
+            using var under = ui.PushVar(UiStyleVar.ItemSpacing, 0, CardRowRules.RowGapUnits * unit);
+            chosen = PanelTabContainer.Column(ui, job?.Id, jobs, inside.Width / unit);
+        }
+        PanelLayout.EndChildAt(ui, k, inside);
+        if (chosen is not null) OpenJob(chosen);
     }
 
     private void DrawCardNavigation(UiDraw ui, UiKit k)

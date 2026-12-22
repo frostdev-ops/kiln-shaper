@@ -149,7 +149,7 @@ public sealed class ObjectsWordsTests
             Assert.Contains(ShaperLocale.In(language, "panel.pages.chests.saved"), text);
             Assert.Contains(ShaperLocale.In(language, "chests.panel.title"), text);
         }
-        foreach (string key in new[] { "props.panel.kept_note", "props.panel.kept_short", "panel.settings.kept_note" })
+        foreach (string key in new[] { "props.panel.kept_note", "panel.settings.kept_note" })
             Assert.Matches(new Regex("outside|기지 밖", RegexOptions.IgnoreCase), ShaperLocale.In(language, key));
     }
 

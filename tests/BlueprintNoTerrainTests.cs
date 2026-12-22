@@ -643,6 +643,8 @@ public sealed class BlueprintNoTerrainTests
                     var req = session.Sent[seen++];
                     var outcome = await f.Pipe.Submit(new(ClipboardFixture.Player, "builder", FromCommand: false),
                         new(req.Id, req.Op, req.Selection, req.Args, req.Flags, 77));
+                    // ux-library: the save looks at the player's copies first, so that it replaces none
+                    if (req.Op != "schem") { Assert.True(outcome.Ok); session.Answer(req.Id, data: outcome.Data); continue; }
                     Assert.False(outcome.Ok);
                     session.Refuse(req.Id, outcome.Code, outcome.Text);
                 }

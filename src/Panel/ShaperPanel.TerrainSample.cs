@@ -345,6 +345,12 @@ public sealed partial class ShaperPanel
     private bool ChangeFilled(object tool) => changeSampled is { } filled && ReferenceEquals(filled.Of, tool)
         && filled.Picked == Signals.At(UiSignal.ToolPicked) && filled.Applied == Signals.At(UiSignal.Applied);
 
+    /// <summary>The slot the next material goes to: the middle click, the card and the side panel's two slots share it.</summary>
+    private void FillNext(object tool, bool change) =>
+        changeSampled = change ? null : new(tool, Signals.At(UiSignal.ToolPicked), Signals.At(UiSignal.Applied));
+    /// <summary>The picker filled "Change" or "Into" of the card's tool: the other one is next.</summary>
+    private void SlotFilled(bool change) { if (VariantOf(job) is { } v && Swaps(v)) FillNext(v, !change); }
+
     /// <summary>The kinds of brush that have a material of their own (Dig, Smooth and Level have none).</summary>
     internal static bool TakesMaterial(string brushKind) => brushKind is "add" or "paint" or "replace";
     private static string BrushKind(BrushDabTool brush) => brush.Settings.GetValueOrDefault(ShaperToolIds.Kind, "add").ToLowerInvariant();
@@ -388,7 +394,7 @@ public sealed partial class ShaperPanel
             default: Drop(); Changed(); break;
         }
         if (closeRing && State.Open) Close();
-        changeSampled = change ? new(SwapTool(taker), Signals.At(UiSignal.ToolPicked), Signals.At(UiSignal.Applied)) : null;
+        FillNext(SwapTool(taker), change: !change);
         var back = LiveSampleReturn();
         notice = swap
             ? change ? notice with { For = ShaperLocale.Get("panel.material.change"), Says = TerrainSampleText.Change(notice.Name, ShaperHintBoard.KeyName(Shortcuts.Label("sample"))) }
