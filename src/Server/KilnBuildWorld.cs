@@ -122,6 +122,28 @@ internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null
         return new CellWrite(r.CellsChanged, refusal, refusal == CellWriteRefusal.None ? "" : r.Refusal.ToString());
     }
 
+    // ---- prepared block writes and reads into Shaper's buffer: everything that decides what to write is in Ops.CellIo ----
+
+    // BuildPatchSet takes a commit block of 1 to 128 cells per edge (Enshrouded's is 8).
+    public bool PatchCells => Build.Available && Build.TransactionsAvailable && Build.PatchesAvailable && Build.Grid is { BlockEdge: > 0 and <= 128 };
+
+    public IShaperPatchSet NewPatchSet() =>
+        Build.Available && Build.Grid is { } grid ? new KilnPatchSet(new BuildPatchSet(grid)) : throw Off();
+
+    /// <summary><c>Build.ReadInto</c> reads into the caller's span and allocates nothing.</summary>
+    public bool ReadsInPlace => Build.Available && Build.PatchesAvailable;
+
+    public bool ReadInto(CellBox box, Span<Voxel> cells)
+    {
+        if (!Build.Available) throw Off();
+        // PatchesAvailable guards build.read (KILN121). Without it, read a copy instead of failing the edit.
+        if (Build.PatchesAvailable) return Build.ReadInto(box, cells);
+        var read = Read(box);
+        if (read.LongLength != box.Count) throw new BuildException("The world read the wrong number of cells.");
+        read.CopyTo(cells);
+        return true;
+    }
+
     public bool? BlockOccupied(CellPos cell)
     {
         if (!Build.Available || !Capabilities.Is("build.block_info")) return null;
@@ -207,5 +229,26 @@ internal sealed partial class KilnBuildWorld(Func<CellBox, long>? release = null
         public long Commit() => tx.Commit();
 
         public void Dispose() => tx.Dispose();
+    }
+
+    private sealed class KilnPatchSet(BuildPatchSet set) : IShaperPatchSet
+    {
+        public int BlockEdge => set.BlockEdge;
+
+        public int Blocks => set.Blocks;
+
+        public long Cells => set.Cells;
+
+        public void Add(CellBox box, ReadOnlySpan<Voxel> after, ReadOnlySpan<Voxel> expected, ReadOnlySpan<bool> mask) =>
+            set.Add(box, after, expected, mask);
+
+        // review: the PatchesAvailable test in reach of the call is what Kiln's KILN121 rule (capability not checked) looks for;
+        // without it the Release build (TreatWarningsAsErrors) fails. Off now: Kiln.Build's own exception.
+        public ShaperPatchProgress Apply(int maxBlocks, BuildOptions options)
+        {
+            if (!Build.PatchesAvailable) throw new KilnUnavailableException("build.patches", "Prepared block writes aren't available on this server right now.");
+            var p = Build.ApplyPatches(set, maxBlocks, options);
+            return new(p.BlocksApplied, p.BlocksLeft, p.CellsChanged, p.CellsKept, p.Waiting, p.Refused, p.Reason);
+        }
     }
 }

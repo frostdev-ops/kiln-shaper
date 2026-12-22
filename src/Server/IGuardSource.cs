@@ -112,9 +112,7 @@ internal sealed class KilnGuardSource : IGuardSource
     {
         get
         {
-#if KILN_3218
             if (Spawn.Available) return static template => Spawn.Template(template)?.Family ?? "";
-#endif
             return null;
         }
     }

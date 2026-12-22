@@ -242,8 +242,8 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     }
     public bool LootChestsAvailable => kiln.LootChestsAvailable;
     public bool NetworkHoldsAvailable => kiln.HoldsAvailable;
-    // prop-hands: MoveInPlaceAvailable/MoveInPlace keep their "not yet" defaults. When a Kiln ships Build.SetPropTransform,
-    // they call it here (with ProtectedOptions, like Place and Remove) behind that Kiln's #if.
+    // prop-hands: MoveInPlaceAvailable/MoveInPlace keep their "not yet" defaults. When a Kiln ships Build.SetPropTransform
+    // and Shaper builds against it, they call it here (with ProtectedOptions, like Place and Remove).
     public string NameOf(PlacedProp prop)
     {
         try { return prop.DisplayName; }
