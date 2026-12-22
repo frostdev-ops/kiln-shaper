@@ -280,8 +280,8 @@ public sealed class RingGroupsTests : IDisposable
                 var tile = ToolArcContent.Layout(RingBands.Arc(Ground, g, i), ShaperPanel.BandLabel(Ground, g, i), "", M, 1.4f);
                 Assert.Null(tile.CaptionLine);
             }
-        // Other groups keep their tools' kind line ("At aim").
-        Assert.Equal(ShaperLocale.Get("panel.ring.kind_aimed"), ShaperPanel.BandWords(Shapes, 0, 1).Caption);
+        // No tool has a line under its name; the centre says what it does.
+        Assert.Equal("", ShaperPanel.BandWords(Shapes, 0, 1).Caption);
         Assert.Equal("Back", ShaperPanel.BandWords(Shapes, 0, 0).Name);
         Assert.Equal(("Solids", "9 tools"), ShaperPanel.BandWords(Shapes, -1, 0));
 
@@ -353,25 +353,24 @@ public sealed class RingGroupsTests : IDisposable
             Assert.NotEqual(g.SummaryKey, g.Summary); // translated, not the key
             foreach (float ts in new[] { 1f, 1.4f })
             {
-                // Over the group, and over each of its tools: the summary whole (never cut) under the caption and name.
+                // Over the group: the summary whole (never cut) under the caption and name.
                 // (Where the disc has no room for all of it, the key's cap and then the section's caption give way first.)
                 var over = RingTextLayout.Centre(fill.RingTitle.ToUpperInvariant(), g.Name, g.Summary!, "1", false, ts, M);
                 Assert.Equal(g.Name.Replace(" ", ""), string.Concat(over.Title.Select(l => l.Text)).Replace(" ", ""));
                 Assert.Equal(g.Summary, string.Join(' ', over.Description.Select(l => l.Text)));
+                // Over a tool: the group's name stays, "Remove objects" at 140 % too.
                 string caption = ShaperLocale.Get("panel.ring.in_group", fill.RingTitle, g.Name).ToUpperInvariant();
                 foreach (var id in g.Tools)
                 {
                     var v = fill.Fan.First(x => x.Id == id);
                     // The caption names section and group, or the group alone where the disc has no room for both.
-                    var c = RingTextLayout.Centre(caption, v.Label, g.Summary!, "1", false, ts, M, g.Name.ToUpperInvariant());
-                    // A name of two lines ("Remove objects" at 140 %) takes the caption's room too.
-                    if (ts == 1 || c.Title.Count == 1 || c.Caption is not null) Assert.Contains(c.Caption?.Text, new[] { caption, g.Name.ToUpperInvariant() });
+                    var c = RingTextLayout.Centre(caption, v.Label, ShaperPanel.Does(v), "1", false, ts, M, g.Name.ToUpperInvariant());
+                    Assert.Contains(c.Caption?.Text, new[] { caption, g.Name.ToUpperInvariant() });
                     Assert.Equal(v.Label.Replace(" ", ""), string.Concat(c.Title.Select(l => l.Text)).Replace(" ", ""));
-                    Assert.Equal(g.Summary, string.Join(' ', c.Description.Select(l => l.Text)));
                 }
             }
         }
-        // And the ring's own centre shows it, over the group tile and over a tool inside the group.
+        // And the ring's own centre shows it over the group tile, and over a tool inside the group what that tool does.
         using var panel = Panel();
         panel.TabDown(); panel.TabUp();
         panel.PalettePointer(OnSection(Fill).X, OnSection(Fill).Y);
@@ -382,8 +381,9 @@ public sealed class RingGroupsTests : IDisposable
         panel.Palette.Click(panel.Palette.Hover);
         var floor = OnTile(Fill, 1, 2);
         panel.PalettePointer(floor.X, floor.Y);
-        Assert.Equal(fill.RingGroups[1].Summary, panel.CentreNow().Description);
-        Assert.Equal(fill.RingGroups[1].Summary, WholeAt140(panel));
+        string does = ShaperPanel.Does(fill.Fan.First(v => v.Id == "fill.floor"));
+        Assert.Equal(does, panel.CentreNow().Description);
+        Assert.Equal(does.Replace(" ", ""), WholeAt140(panel).Replace(" ", ""));
 
         static string WholeAt140(ShaperPanel panel)
         {

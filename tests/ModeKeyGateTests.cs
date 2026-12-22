@@ -39,8 +39,8 @@ public sealed class ModeKeyGateTests
         public void Cancel(uint id) { }
     }
 
-    /// <summary>What the owner asked the player to read (1.5.1); the words are the contract, not just the key.</summary>
-    private const string WandHint = "Hold the Shaper Wand to use Shaper mode (type //wand to get one)";
+    /// <summary>What the player reads (asked for by the owner in 1.5.1, the brush added in the UX pass); the words are the contract, not just the key.</summary>
+    private const string WandHint = "Hold the Shaper Wand or the Shaper Brush to use Shaper mode. Type //wand to get a wand.";
 
     private static ShaperGrant FullGrant =>
         new(true, true, "admin", ShaperTabs.All, 4_000_000, 0, 0, false, true, true, true, true, false, 64, "Ready");
@@ -433,11 +433,12 @@ public sealed class ModeKeyGateTests
     }
 
     [Fact]
-    public void The_wand_hint_is_the_owner_s_words_in_English_and_has_a_Korean_text()
+    public void The_wand_hint_names_both_items_and_has_a_Korean_text()
     {
         Assert.Equal(WandHint, ShaperLocale.In(null, "toasts.mode_key_needs_wand"));
         string korean = ShaperLocale.In("ko-kr", "toasts.mode_key_needs_wand");
         Assert.NotEqual(WandHint, korean);
-        Assert.Contains("//wand", korean); // the chat command is not translated
+        Assert.Contains("셰이퍼 지팡이", korean);
+        Assert.Contains("셰이퍼 브러시", korean);
     }
 }

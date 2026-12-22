@@ -23,7 +23,6 @@ public sealed class ArchAndLineTests
     // A world that writes as a real server does.
     public ArchAndLineTests()
     {
-        f.World.DirectCells = true; // the fakes from audit-upkeep on are always so: this line goes with them
         f.World.PatchCells = f.World.ReadsInPlace = f.World.OccupancyFromVoxel = true;
     }
 
@@ -161,6 +160,21 @@ public sealed class ArchAndLineTests
         Assert.Equal([new(1), new(5)], props.Removed);
     }
 
+    [Fact]
+    public async Task Without_the_right_to_change_objects_an_open_arch_leaves_them()
+    {
+        var props = Objects();
+        await f.Select(40, 20, 40, 50, 26, 50);
+        f.Permissions.Grant(Ada, ShaperNodes.Use);
+        f.Settings.Find("builder")!.NoProps = true;
+        ShaperRequest request = new(901, "arch", new(Selections.SelectionShape.Cuboid, new(40, 20, 40, 11, 7, 11), 1, []),
+            new ShaperArgs().Set("#0", $"{Brick}").Set("radius", 4).Set("height", 5).Set("open", "1").Set("confirm", "1"), RequestFlags.None, 1);
+        var done = await f.Pipe.Submit(new(Ada, "builder"), request);
+        Assert.True(done.Ok, done.Text);
+        Assert.Contains("you can't change objects here", done.Text);
+        Assert.Empty(props.Removed);
+    }
+
     [Theory]
     [InlineData("props=no")]
     [InlineData("noprops")]
@@ -185,6 +199,17 @@ public sealed class ArchAndLineTests
         Assert.Equal(plain, Built());
         Assert.Contains(new EntityId(5), props.Removed);
         Assert.False((await f.Run("arch", $"{Brick}", "confirm")).Ok); // an arch that opens nothing takes no objects
+        // A size after such a word is still the size, with a mask too.
+        await Arch("open=yes");
+        var sized = Built();
+        foreach (string[] words in new[] { new[] { "confirm", "4", "5" }, ["4", "noprops", "5"], ["noprops", "4", "5", "mask=solid"] })
+        {
+            f.World.Cells.Clear(); f.World.Written.Clear();
+            Solid(new(38, 18, 38, 15, 12, 15));
+            done = await f.Run("arch", [$"{Brick}", "open=yes", .. words]);
+            Assert.True(done.Ok, done.Text);
+            Assert.Equal(sized, Built());
+        }
     }
 
     [Fact]
@@ -235,6 +260,36 @@ public sealed class ArchAndLineTests
         Assert.EndsWith(CutNote, (await f.RunFlags("pyramid", RequestFlags.Preview, $"{Brick}", "radius=5")).Text);
         Assert.DoesNotContain(CutNote, (await f.RunFlags("pyramid", RequestFlags.Preview, $"{Brick}", "radius=2")).Text);
         Assert.DoesNotContain(CutNote, (await f.RunFlags("pyramid", RequestFlags.Preview, $"{Brick}")).Text); // it asked for no size
+    }
+
+    // Cancels the player's request when a piece of its work starts.
+    private sealed class CancelAt(string work, Action cancel) : IShaperTasks
+    {
+        public bool Reached { get; private set; }
+        public bool OffTick => false;
+        public int Parallelism => 1;
+        public Task<T> Run<T>(string name, Func<CancellationToken, T> run, CancellationToken token)
+        {
+            if (name == work) { Reached = true; cancel(); }
+            return InlineShaperTasks.Instance.Run(name, run, token);
+        }
+    }
+
+    [Fact]
+    public async Task A_cancel_while_the_cut_is_looked_up_changes_nothing()
+    {
+        CoreSelection.Register();
+        await f.Select(40, 20, 40, 50, 26, 50);
+        Assert.True((await f.Run("sel", "cylinder")).Ok);
+        var cancel = new CancelAt("shaper.shape.cut", () =>
+        {
+            for (uint id = 0; id < 20; id++) f.Pipe.Cancel(ClipboardFixture.Player, id);
+        });
+        f.Services.Tasks = cancel;
+        var answer = await f.Run("pyramid", $"{Brick}", "radius=5");
+        Assert.True(cancel.Reached);
+        Assert.False(answer.Ok);
+        Assert.Empty(f.World.Written);
     }
 
     [Theory]
@@ -328,6 +383,16 @@ public sealed class ArchAndLineTests
     }
 
     [Fact]
+    public async Task A_line_past_the_edge_of_the_world_is_refused()
+    {
+        f.World.Extent = new(0, 0, 0, 100, 100, 100);
+        Assert.Equal(RefusalCode.BadArguments, (await f.Run("line", $"{Brick}", "start=90,20,10", "end=110,20,10")).Code);
+        Assert.Equal(RefusalCode.BadArguments, (await f.Run("line", $"{Brick}", "thickness=5", "start=1,20,10", "end=20,20,10")).Code);
+        Assert.Empty(f.World.Written);
+        Assert.True((await f.Run("line", $"{Brick}", "start=90,20,10", "end=99,20,10")).Ok);
+    }
+
+    [Fact]
     public async Task A_slanting_line_is_checked_where_it_runs()
     {
         string[] words = [$"{Brick}", "thickness=3", "start=0,20,0", "end=120,60,120"];
@@ -346,6 +411,17 @@ public sealed class ArchAndLineTests
         f.Settings.Find("builder")!.MaxSelectionCells = 1000;
         Assert.True((await f.RunAs(Ada, "line", $"{Brick}", "start=0,20,0", "end=15,34,15")).Ok); // 16 cells in a box of 3,840
         Assert.Equal(RefusalCode.TooLarge, (await f.RunAs(Ada, "line", $"{Brick}", "thickness=9", "start=0,20,0", "end=40,20,0")).Code);
+        // One as thick as it is long is far more than its length times its cross-section, and too big to plan in one piece.
+        f.Settings.EditPartCells = 32_768;
+        f.Settings.Find("builder")!.MaxSelectionCells = 24_000;
+        string[] fat = [$"{Brick}", "thickness=25", "start=0,40,0", "end=40,40,0"];
+        f.World.Written.Clear();
+        Assert.Equal(RefusalCode.TooLarge, (await f.RunAs(Ada, "line", fat)).Code);
+        Assert.Empty(f.World.Written);
+        f.Settings.Find("builder")!.MaxSelectionCells = 30_000;
+        Assert.True((await f.RunAs(Ada, "line", fat)).Ok);
+        Assert.InRange(f.World.Written.Count, 24_001, 30_000);
+        f.Settings.Find("builder")!.MaxSelectionCells = 1000;
         // A thin line from corner to corner of a big box: few cells, but far too many to look through for this group.
         Assert.Equal(RefusalCode.TooLarge, (await f.RunAs(Ada, "line", $"{Brick}", "start=0,20,0", "end=60,80,60")).Code);
     }

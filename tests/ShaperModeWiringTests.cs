@@ -290,14 +290,14 @@ public sealed class ShaperModeWiringTests
     {
         r.Client.SwitchMode(true);
         var row = r.Board.Top!;
-        Assert.Equal("Nothing selected", row.Status);
+        Assert.True(row.Hints.First(h => h.Label == "Corner 1").Main); // nothing marked: the first corner is next
         Assert.DoesNotContain(row.Hints, h => h.Key == "Esc");
         r.Select();
         r.Client.TickMode();
         Assert.Equal(EscapeStep.ClearSelection, r.Panel.Ahead[^1]);
         row = r.Board.Top!;
-        Assert.Equal("One corner set", row.Status);
-        Assert.Contains(ShaperHint.Press("Esc", "Clear"), row.Hints);
+        Assert.True(row.Hints.First(h => h.Label == "Corner 2").Main); // one corner set: the other one is
+        Assert.Contains(ShaperHint.Press("Esc", "Unmark"), row.Hints);
         r.Client.SwitchMode(false);
         Assert.Null(r.Board.Top);
     });

@@ -60,8 +60,14 @@ internal static class AreaObjects
             ? null : word;
 
     /// <summary>The field of a preview's answer with <see cref="AreaObjectPick.KeptItems"/>, for the card's one-time switch
-    /// "Also take chests with items (2)"; missing when nothing stays for its items. The switch sends <c>confirm=1</c>.</summary>
+    /// "Also take chests with items (2)"; missing when nothing stays for its items. The switch sends <c>confirm=1</c>. Where
+    /// nothing but those is left to change, the preview is refused, and the refusal has the field.</summary>
     public const string KeptItemsKey = "chests.kept";
+
+    /// <summary><paramref name="refused"/>, a preview's answer that there is nothing to change, with the number of objects that
+    /// stay for their items (<see cref="KeptItemsKey"/>).</summary>
+    public static OperationOutcome WithKept(OperationContext ctx, OperationOutcome refused, int keptItems) =>
+        ctx.PreviewOnly && keptItems > 0 ? refused with { Data = new ShaperArgs().Set(KeptItemsKey, keptItems) } : refused;
 
     /// <summary>A typed <c>confirm</c> word, or <c>confirm=1</c> (<c>yes</c>), typed or from the card.</summary>
     public static bool Confirmed(OperationContext ctx) => ctx.Args.GetBool("confirm") || ctx.Args.Items.Any(IsConfirmWord);
@@ -204,13 +210,16 @@ internal static class AreaObjects
                 ? Sentence(sized, ShaperLocale.In(l, "ops.objects.resized_kept_one", sized), ShaperLocale.In(l, "ops.objects.resized_kept_other", sized))
                 : Sentence(sized, ShaperLocale.In(l, "ops.objects.resized_left_out_one", sized), ShaperLocale.In(l, "ops.objects.resized_left_out_other", sized));
         note += ItemsNote(ctx, full, unknown);
+        bool undo = KernelOperation.UndoWorks(ctx);
         if (emptied > 0)
-            note += Sentence(emptied, ShaperLocale.In(l, "ops.objects.emptied_one", emptied), ShaperLocale.In(l, "ops.objects.emptied_other", emptied));
+            note += undo
+                ? Sentence(emptied, ShaperLocale.In(l, "ops.objects.emptied_one", emptied), ShaperLocale.In(l, "ops.objects.emptied_other", emptied))
+                : Sentence(emptied, ShaperLocale.In(l, "ops.objects.emptied_no_undo_one", emptied), ShaperLocale.In(l, "ops.objects.emptied_no_undo_other", emptied));
         if (copiedFull > 0) note += " " + ShaperLocale.In(l, "ops.objects.copied_empty");
-        if (lostStretch > 0)
+        if (undo && lostStretch > 0)
             note += Sentence(lostStretch, ShaperLocale.In(l, "ops.objects.undo_unstretched_one", lostStretch),
                 ShaperLocale.In(l, "ops.objects.undo_unstretched_other", lostStretch));
-        if (lostSize > 0)
+        if (undo && lostSize > 0)
             note += Sentence(lostSize, ShaperLocale.In(l, "ops.objects.undo_normal_size_one", lostSize),
                 ShaperLocale.In(l, "ops.objects.undo_normal_size_other", lostSize));
         return new(taken.ToArray(), note) { KeptItems = full + unknown };

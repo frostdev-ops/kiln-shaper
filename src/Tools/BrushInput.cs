@@ -76,15 +76,15 @@ public static class BrushInput
         var hints = new List<ShaperHint>
         {
             ShaperHint.Left(ShaperLocale.Get("ops.held.brush.shape")),
-            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.size"), "Shift"),
-            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.strength"), "Alt"),
-            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.height"), "Q"),
-            ShaperHint.Press("Ctrl+Z", ShaperLocale.Get("ops.held.brush.undo")),
-            ShaperHint.Press("Ctrl+Y", ShaperLocale.Get("ops.held.brush.redo")),
+            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.size"), "Shift") with { Spare = 1 }, // (Spare: how early a full row loses it)
+            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.strength"), "Alt") with { Spare = 4 },
+            ShaperHint.Wheel(ShaperLocale.Get("ops.held.brush.height"), "Q") with { Spare = 3 },
+            ShaperHint.Press("Ctrl+Z", ShaperLocale.Get("ops.held.brush.undo")) with { Spare = 6 },
+            ShaperHint.Press("Ctrl+Y", ShaperLocale.Get("ops.held.brush.redo")) with { Spare = 7 },
         };
         if (sampleKey is { IsNone: false, VirtualKey: <= 0x103 } sk)
-            hints.Add(ShaperHint.Press(sk.ToString(), TerrainSampleText.HintLabel()));
-        if (!string.IsNullOrWhiteSpace(modeKey)) hints.Add(ShaperHint.Press(modeKey, ShaperLocale.Get("ops.held.brush.ring")));
+            hints.Add(ShaperHint.Press(sk.ToString(), TerrainSampleText.HintLabel()) with { Spare = 5 });
+        if (!string.IsNullOrWhiteSpace(modeKey)) hints.Add(ShaperHint.Press(modeKey, ShaperLocale.Get("ops.held.brush.ring")) with { Spare = 2 });
         if (!string.IsNullOrWhiteSpace(backKey)) hints.Add(ShaperHint.Press(backKey, ShaperLocale.Get("hints.escape.short.back")));
         return new(hints, Status: preset.Status, Priority: ShaperHints.ItemPriority);
     }
@@ -341,7 +341,7 @@ internal sealed class BrushController : IDisposable
         // to Level."). Esc is only taken from the game while there is something to go back to (Tick).
         var notice = new SampledMaterialNotice(sample.Material, sample.Name,
             TerrainSampleHud.SwatchFor(sample.Material), sample.Icon, MixPreserved: false,
-            SwitchedFrom: before == "paint" ? null : ShaperToolText.BrushName(before), BackKey: before == "paint" ? null : BackKey()?.Label);
+            SwitchedFrom: beforeSample is { } first ? ShaperToolText.BrushName(first.Kind) : null, BackKey: beforeSample is null ? null : BackKey()?.Label);
         return TerrainSampleOutcome.Ok(notice);
     }
 

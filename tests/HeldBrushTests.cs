@@ -103,7 +103,7 @@ public sealed class HeldBrushTests : IDisposable
 
     private static (RequestPipeline Pipe, FakeWorld World, FakeReplies Replies) Server()
     {
-        var world = new FakeWorld { Solid = c => c.Y < 0, ApplyEdits = true };
+        var world = new FakeWorld { Solid = c => c.Y < 0 };
         for (int x = -4; x <= 4; x++)
         for (int z = -4; z <= 4; z++)
         for (int y = -3; y <= -1; y++)
@@ -134,7 +134,7 @@ public sealed class HeldBrushTests : IDisposable
         Assert.True(r.Ok, r.Text);
         Assert.Equal("0,-1,0", r.Data!.Get(BrushAim.LandedKey));
         Assert.Equal(1, r.Data.GetDouble("radius"));
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.NotEmpty(replies.Previews);
         Assert.Equal(255, world.Cells[new(0, -1, 0)].Fill);
         var dab = await pipe.Submit(new ShaperCaller(new EntityId(5), "p"), new ShaperRequest(2, "brush", null, Aimed("dig", 4), RequestFlags.None, 7));

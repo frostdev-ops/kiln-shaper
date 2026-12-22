@@ -53,7 +53,7 @@ public sealed partial class ShaperPanel
             if (Pointed(k, ui.LastItem)) settingPointed = SettingNote.Walls;
         }
         CardRows.Heading(ui, k, ShaperLocale.Get("panel.settings.tips_heading"));
-        CardRows.Switch(ui, k, ShaperLocale.Get("panel.settings.tips"), ref showTips);
+        DrawReminders(ui, k);
         string[] notes = SettingNotes();
         CardRows.Explain(ui, k, notes[(int)settingPointed], notes);
     }
@@ -107,17 +107,24 @@ public sealed partial class ShaperPanel
         string preview = ShaperLocale.Get("panel.settings.release_preview");
         foreach (var row in keptRows)
         {
-            if (CardRows.Button(ui, k, ChipLabel(preview, row.ButtonId)))
-                Stage(new("release", Parameters: new Dictionary<string, string> { ["area"] = row.Index.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
+            // the second step, on the area's own row: only an admin's, and only after the first was stopped
+            bool stopped = releaseProtected && row.Index == releaseAsked && session.Grant.Admin;
+            if (CardRows.Button(ui, k, ChipLabel(stopped ? ShaperLocale.Get("panel.settings.release_anyway") : preview, row.ButtonId), stopped ? UiButtonKind.Destructive : UiButtonKind.Secondary))
+                PreviewRelease(row.Index, anyway: stopped);
             CardRows.Words(ui, k, row.Words, ink: UiToken.Ink);
         }
     }
 
+    /// <summary>Whether this player can undo here, as the server decides it (<see cref="Ops.KernelOperation.UndoWorks"/>): it keeps
+    /// undo steps, and materials aren't being paid for. No card offers Undo otherwise.</summary>
+    internal static bool UndoWorks(Protocol.ShaperGrant grant) => grant.HistoryEntries > 0 && !grant.RequireMaterials;
+
     private (int Words, int Entries, string Text) undoNote = (-1, 0, "");
-    private string UndoNote()
+    internal string UndoNote()
     {
-        int entries = session.Grant.HistoryEntries;
-        if (undoNote.Words != footerWords || undoNote.Entries != entries) undoNote = (footerWords, entries, ShaperLocale.Get("panel.settings.undo_note", entries));
+        int entries = UndoWorks(session.Grant) ? session.Grant.HistoryEntries : 0;
+        if (undoNote.Words != footerWords || undoNote.Entries != entries)
+            undoNote = (footerWords, entries, entries == 0 ? ShaperLocale.Get("chests.undo_off") : ShaperLocale.Get("panel.settings.undo_note", entries));
         return undoNote.Text;
     }
 

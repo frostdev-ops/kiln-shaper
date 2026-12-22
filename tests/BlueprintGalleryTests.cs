@@ -775,7 +775,7 @@ public sealed class BlueprintGalleryTests : IDisposable
 
         var pasteAttempt = await pipe.Submit(new(guest, "Guest"), new(2, "paste", null, new ShaperArgs(), RequestFlags.None));
         Assert.False(pasteAttempt.Ok);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]

@@ -66,6 +66,26 @@ public class GenerationBrushTests
     }
 
     [Theory]
+    [InlineData(2, 3, 1)]
+    [InlineData(4, 4, 1)]
+    [InlineData(4, 4, 2)]
+    [InlineData(10, 5, 1)]
+    [InlineData(16, 3, 2)]
+    public void AnArchOfEvenWidthIsTheNextNarrowerOneWithItsMiddleTwice(int across, int height, int band)
+    {
+        var even = Generation.Arch(new(0, 0, 0, across, height, 1), Face.South, band, opens: true);
+        var odd = Generation.Arch(new(0, 0, 0, across - 1, height, 1), Face.South, band, opens: true);
+        for (int x = 0; x < across; x++)
+        for (int y = 0; y < height; y++)
+        {
+            var same = new CellPos(x < across / 2 ? x : x - 1, y, 0);
+            Assert.Equal(odd.Contains(same), even.Contains(new(x, y, 0)));
+            Assert.Equal(odd.Empties(same), even.Empties(new(x, y, 0)));
+        }
+        Assert.True(even.Contains(new(across / 2, height - 1, 0))); // it reaches the top of its area
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(4)]

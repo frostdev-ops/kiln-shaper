@@ -18,23 +18,25 @@ public sealed class RingTextScaleTests
 
     private static (float, float) M(string text, float size) => RingTextFont.Measure(text, size);
 
-    /// <summary>Every set of words the centre can show: idle, each slice, each tool (an Area tile says how its shape is
-    /// made) and each locked one's reasons.</summary>
+    /// <summary>Every set of words the centre can show: idle, each slice, each tool (what it does and needs) and each locked
+    /// one's reasons.</summary>
     internal static IEnumerable<(string Caption, string Title, string Description, string Key, bool Locked)> CentreWords()
     {
         yield return ("KILN SHAPER", ShaperLocale.Get("panel.pick_tool"), ShaperLocale.Get("panel.ring.how", "Tab"), "", false);
         foreach (var j in ShaperJobs.Ring)
         {
             string key = j.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            yield return (j.KindLine.ToUpperInvariant(), j.RingTitle, j.Description, key, false);
-            yield return (j.KindLine.ToUpperInvariant(), j.RingTitle, ShaperLocale.Get("panel.why.group_cant_use", j.Title.ToLowerInvariant()), "", true);
-            yield return (j.KindLine.ToUpperInvariant(), j.RingTitle, ShaperLocale.Get("panel.why.not_available"), "", true);
-            foreach (var v in j.Fan)
-            {
-                string description = ShaperPanel.AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape) : j.Description;
-                yield return (Kind(v).ToUpperInvariant(), v.Label, description, key, false);
-                yield return (Kind(v).ToUpperInvariant(), v.Label, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
-            }
+            string kind = j.Id == "area" ? "" : j.KindLine.ToUpperInvariant();
+            yield return (kind, j.RingTitle, j.Id == "area" ? ShaperLocale.Get("panel.ring.mark_area") : j.Description, key, false);
+            yield return (kind, j.RingTitle, ShaperLocale.Get("panel.why.group_cant_use", j.Title.ToLowerInvariant()), "", true);
+            yield return (kind, j.RingTitle, ShaperLocale.Get("panel.why.not_available"), "", true);
+            if (j.RingGroups.Count == 0)
+                foreach (var v in j.Fan)
+                {
+                    string over = (ShaperPanel.AreaTileShape(v) is null ? j.RingTitle : ShaperLocale.Get("panel.ring.area_shape")).ToUpperInvariant();
+                    yield return (over, v.Label, ShaperPanel.Does(v), key, false);
+                    yield return (over, v.Label, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
+                }
             // 1.7.0's groups: a group (pointed at, or open), its Back, and each of its tools under "SECTION · GROUP".
             string section = j.RingTitle.ToUpperInvariant();
             if (j.RingGroups.Count > 0) yield return (section, ShaperLocale.Get("panel.ring.back"), j.Description, key, false);
@@ -48,20 +50,21 @@ public sealed class RingTextScaleTests
                 {
                     var v = j.Fan.First(x => x.Id == id);
                     string title = g.NamesKind ? v.InGroupLabel : v.Label;
-                    yield return (caption, title, summary, key, false);
+                    yield return (caption, title, ShaperPanel.Does(v), key, false);
                     yield return (caption, title, ShaperLocale.Get("panel.why.group_cant_use", v.Label.ToLowerInvariant()), "", true);
                 }
             }
         }
     }
 
-    internal static string Kind(JobVariant v) => ShaperLocale.Get(v.Kind switch
+    /// <summary>The line under a tool's name up to 1.7.2, for a tile that has one.</summary>
+    internal static string Kind(JobVariant v) => v.Kind switch
     {
-        JobKind.Brush => "panel.ring.kind_brush",
-        JobKind.Area => "panel.ring.kind_area",
-        JobKind.Aimed => "panel.ring.kind_aimed",
-        _ => "panel.ring.kind_action",
-    });
+        JobKind.Brush => "Brush",
+        JobKind.Area => "Whole area",
+        JobKind.Aimed => "At aim",
+        _ => "Action",
+    };
 
     private static PaletteArc Slice(int s) =>
         new(PaletteGeometry.SectorDegrees(s), 360f / PaletteGeometry.Sectors, PaletteGeometry.InnerRadius, PaletteGeometry.OuterRadius);
@@ -76,7 +79,8 @@ public sealed class RingTextScaleTests
     private static bool InDisc(ShaperRect r, float radius) =>
         new[] { (r.X, r.Y), (r.Right, r.Y), (r.X, r.Bottom), (r.Right, r.Bottom) }.All(p => p.Item1 * p.Item1 + p.Item2 * p.Item2 <= radius * radius);
 
-    /// <summary>Everything the ring writes for one Text size, in ring units: each rectangle and the size its words are drawn at.</summary>
+    /// <summary>Everything the ring writes for one Text size, in ring units: each rectangle, the size its words are drawn at and
+    /// the size at 100 % that makes it.</summary>
     internal static List<(ShaperRect Box, float Size, float Base, string Where)> RingText(float ts)
     {
         var all = new List<(ShaperRect, float, float, string)>();
@@ -92,7 +96,7 @@ public sealed class RingTextScaleTests
                 Assert.False(string.IsNullOrEmpty(line.Text));
                 Assert.True(ArcRoom.Holds(Slice(s), line.Bounds, 0), $"slice {j.Id}: '{line.Text}' leaves its slice at {ts}");
                 mine.Add(line.Bounds);
-                all.Add((line.Bounds, line.Size, line == label.Key ? RingTextLayout.SectorKey : RingTextLayout.SectorTitle, $"slice {j.Id}"));
+                all.Add((line.Bounds, line.Size, line == label.Key ? RingTextLayout.SectorKey : RingTextLayout.SectorTitleAt(ts) / ts, $"slice {j.Id}"));
             }
             Apart(mine, $"slice {j.Id} at {ts}");
             slices.AddRange(mine);
@@ -109,13 +113,13 @@ public sealed class RingTextScaleTests
                 var v = new { Id = $"{j.Id}[{g}].{i} {name}" };
                 var arc = RingBands.Arc(s, g, i);
                 Assert.True(arc.Outer <= PaletteGeometry.ToolOuterRadius && arc.Inner >= PaletteGeometry.ToolInnerRadius, $"{v.Id} reaches past 1.6.1's band");
-                var c = ToolArcContent.Layout(arc, name, caption, M, ts);
+                var c = ToolArcContent.Layout(arc, name, caption, M, ts, picks: RingBands.Tile(s, g, i).Kind == BandTileKind.Tool);
                 var parts = new List<ShaperRect> { c.Ready, c.Icon };
                 foreach (var line in c.NameLines)
                 {
                     Assert.True(ArcRoom.Holds(arc, line.Bounds, 0), $"{v.Id}: '{line.Text}' leaves its tile at {ts}");
                     parts.Add(line.Bounds);
-                    all.Add((line.Bounds, line.Size, ToolArcContent.NameText, v.Id));
+                    all.Add((line.Bounds, line.Size, ToolArcContent.NameSizeAt(ts) / ts, v.Id));
                 }
                 if (c.CaptionLine is { } cap)
                 {
@@ -124,7 +128,7 @@ public sealed class RingTextScaleTests
                     all.Add((cap.Bounds, cap.Size, ToolArcContent.CaptionText, v.Id + " caption"));
                 }
                 Assert.True(ArcRoom.Holds(arc, c.Ready, 0) && ArcRoom.Holds(arc, c.Icon, 0), $"{v.Id}: READY or icon leaves its tile at {ts}");
-                all.Add((c.Ready, c.ReadySize, ToolArcContent.ReadyText, v.Id + " ready"));
+                if (c.ReadyWord) all.Add((c.Ready, c.ReadySize, ToolArcContent.ReadySizeAt(ts) / ts, v.Id + " ready"));
                 Apart(parts, $"{v.Id} at {ts}");
                 band.AddRange(parts);
             }
@@ -143,7 +147,7 @@ public sealed class RingTextScaleTests
                 .Concat(c.KeyCap is { } box ? [box] : []).Concat(c.Lock is { } lk ? [lk] : []).ToList();
             Apart(rows, $"centre '{w.Title}' at {ts}");
             foreach (var line in lines)
-                all.Add((line.Bounds, line.Size, line == c.Caption ? RingTextLayout.CentreCaption : c.Title.Contains(line) ? RingTextLayout.CentreTitle : RingTextLayout.CentreText, "centre"));
+                all.Add((line.Bounds, line.Size, line == c.Caption ? RingTextLayout.CentreCaption : c.Title.Contains(line) ? RingTextLayout.CentreTitleAt(ts) / ts : RingTextLayout.CentreText, "centre"));
             if (c.KeyCap is { } capBox) Assert.True(InDisc(capBox, RingTextLayout.CentreRadius), $"centre key leaves the disc at {ts}");
         }
         return all;
@@ -210,10 +214,70 @@ public sealed class RingTextScaleTests
         foreach (var (w, h) in Screens)
         foreach (float size in UiSizes)
         {
-            float Pixels(float ts) => RingTextLayout.SectorTitle * ts * new ShaperUiLayout(w, h, Math.Min(w / 1920f, h / 1080f) * size, ts).Unit;
+            float Unit(float ts) => new ShaperUiLayout(w, h, Math.Min(w / 1920f, h / 1080f) * size, ts).Unit;
+            float Pixels(float ts) => RingTextLayout.SectorTitleAt(ts) * Unit(ts);
             Assert.True(Pixels(.8f) < Pixels(1) && Pixels(1) < Pixels(1.2f) && Pixels(1.2f) < Pixels(1.4f), $"{w}x{h} at Size {size}");
-            Assert.True(Pixels(1.4f) >= 1.25f * Pixels(1), $"{w}x{h} at Size {size}: {Pixels(1.4f)} px is not much bigger than {Pixels(1)} px");
+            // The names all but fill their slices at 100 % now, so they grow less past it than the 15 units of 1.7.2 did: still
+            // bigger than those at every Text size.
+            foreach (float ts in TextSizes) Assert.True(Pixels(ts) > 1.1f * 15 * ts * Unit(ts), $"{w}x{h} at Size {size}, Text size {ts:P0}");
         }
+    }
+
+    /// <summary>The names on the ring are read from the sofa: bigger than 1.7.2's 15 and 14 units, and none is cut for it.</summary>
+    [Theory]
+    [InlineData("en-us")]
+    [InlineData("ko-kr")]
+    public void Every_slice_and_tool_name_is_big_and_whole_at_every_Text_size(string language)
+    {
+        using var locale = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), language));
+        Assert.True(RingTextLayout.SectorTitle >= 20 && ToolArcContent.NameText >= 20);
+        // in pixels, drawn on the player's screen: 14 or more (12 at 1.7.2)
+        Assert.True(ToolArcContent.NameText * new ShaperUiLayout(1920, 1080, 1).Unit >= 14);
+        foreach (float ts in TextSizes.Append(1.2f))
+        {
+            for (int s = 0; s < PaletteGeometry.Sectors; s++)
+                Assert.False(RingTextLayout.Sector(s, ShaperJobs.Ring[s].RingTitle.ToUpperInvariant(), "1", ts, M, ShaperJobs.Ring[s].RingTwoLines).Shortened);
+            foreach (var (s, g) in RingBands.All())
+                for (int i = 0; i < RingBands.Count(s, g); i++)
+                {
+                    bool tool = RingBands.Tile(s, g, i).Kind == BandTileKind.Tool;
+                    var (name, caption) = ShaperPanel.BandWords(s, g, i);
+                    if (tool) Assert.Equal("", caption); // no "Whole area" line under it
+                    Assert.False(ToolArcContent.Layout(RingBands.Arc(s, g, i), name, caption, M, ts, picks: tool).Shortened, $"{language} {name} is cut at {ts}");
+                }
+        }
+        // A bigger Text size still means bigger letters on the screen, though the ring makes room for the words around it.
+        float Pixels(float ts) => ToolArcContent.NameSizeAt(ts) * new ShaperUiLayout(1920, 1080, 1, ts).Unit;
+        Assert.True(Pixels(.8f) < Pixels(1) && Pixels(1) < Pixels(1.2f) && Pixels(1.2f) < Pixels(1.4f), $"{Pixels(.8f)} {Pixels(1)} {Pixels(1.2f)} {Pixels(1.4f)}");
+    }
+
+    /// <summary>Over a tool the middle says in one line what it does and needs: whole, two lines at the most at 140 %, with its
+    /// group's name above it.</summary>
+    [Theory]
+    [InlineData("en-us")]
+    [InlineData("ko-kr")]
+    public void The_middle_says_what_each_tool_does_in_two_lines_under_its_groups_name(string language)
+    {
+        using var locale = ShaperLocale.Scope(JsonLocale.FromFolder(Path.Combine(TuningTests.FindRoot(), "locales"), language));
+        var said = new Dictionary<string, string>();
+        foreach (var j in ShaperJobs.Ring)
+            foreach (var v in j.Fan)
+            {
+                string does = ShaperPanel.Does(v);
+                Assert.DoesNotContain("panel.ring.does", does);
+                Assert.True(said.TryAdd(does, v.Id), $"{v.Id} says the same as {said[does]}");
+                var g = j.RingGroups.FirstOrDefault(x => x.Tools.Contains(v.Id));
+                string title = g is { NamesKind: true } ? v.InGroupLabel : v.Label;
+                string shortCaption = (g?.Name ?? (j.Id == "area" ? ShaperLocale.Get("panel.ring.area_shape") : j.RingTitle)).ToUpperInvariant();
+                string caption = g is null ? shortCaption : ShaperLocale.Get("panel.ring.in_group", j.RingTitle, g.Name).ToUpperInvariant();
+                foreach (float ts in TextSizes.Append(1.2f))
+                {
+                    var c = RingTextLayout.Centre(caption, title, does, "1", false, ts, M, shortCaption);
+                    Assert.True(c.Description.Count is 1 or 2, $"{language} {v.Id} at {ts}: {c.Description.Count} lines");
+                    Assert.Equal(does.Replace(" ", ""), string.Concat(c.Description.Select(l => l.Text)).Replace(" ", ""));
+                    Assert.True(c.Caption is not null, $"{language} {v.Id} at {ts}: its group's name is gone");
+                }
+            }
     }
 
     [Fact]
@@ -254,7 +318,7 @@ public sealed class RingTextScaleTests
                 var c = RingTextLayout.Centre(w.Caption, w.Title, w.Description, w.Key, w.Locked, ts, M);
                 Assert.Equal(w.Title, string.Join(' ', c.Title.Select(l => l.Text)));
                 if (c.Caption is { } caption) Assert.Equal(w.Caption, caption.Text);
-                else Assert.True(c.Shortened);
+                else Assert.True(c.Shortened || w.Caption.Length == 0); // MARK AREA has none
             }
         // 1.6.0's "Swap material" at 140 %: the name takes two lines and the caption is never cut ("BRU…"); since 1.7.0 the
         // description reads whole first, so where the disc has no room for all three the caption gives way (key cap first).
@@ -354,6 +418,12 @@ public sealed class RingTextScaleTests
         Assert.Equal(new[] { "FILL &", "REPLACE" }, RingWords.TwoLines("FILL & REPLACE", 15, M));
         Assert.Null(RingWords.TwoLines("BLUEPRINTS", 15, M));
         Assert.Equal("Swap material", RingWords.Shorten("Swap material", 14, 200, M));
+        // UXB-28: a box as wide as its own words, after a round trip through the screen's scale, is a hair narrower than they are.
+        float own = RingTextFont.Width("Swap material", 14);
+        Assert.Equal("Swap material", RingWords.Shorten("Swap material", 14, own - .01f, M));
+        Assert.Equal(["Swap material"], RingWords.Wrap("Swap material", 14, [own - .01f], M, out bool fits));
+        Assert.True(fits);
+        Assert.EndsWith("…", RingWords.Shorten("Swap material", 14, own - 2, M));
         string cut = RingWords.Shorten("Swap material", 14, 50, M);
         Assert.EndsWith("…", cut);
         Assert.True(RingTextFont.Width(cut, 14) <= 50);

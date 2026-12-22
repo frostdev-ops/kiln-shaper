@@ -15,7 +15,7 @@ namespace KilnShaper.Tests;
 public sealed class PerfModObjectsTests
 {
     private static readonly EntityId Player = ClipboardFixture.Player;
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true };
+    private readonly FakeWorld world = new();
     private readonly FakePermissions permissions = new();
     private readonly FakeReplies replies = new();
     private readonly ShaperServerSettings settings = new();
@@ -78,13 +78,13 @@ public sealed class PerfModObjectsTests
         var result = await Run("set", "air");
         Assert.True(result.Ok, result.Text);
         Assert.Equal(count, props.Inner.Removed.Count);
-        Assert.Empty(world.Jobs);
         var group = Assert.Single(world.Groups);
         Assert.Equal(1, group.Commits);
         Assert.All(props.Removals, r => Assert.Same(group.Options, r.Options));
         // At most EditObjectsPerTick removals in any tick, and the cells after the objects, on a tick of their own.
         Assert.All(props.Removals.GroupBy(r => r.Tick), g => Assert.True(g.Count() <= 1024, $"{g.Count()} removals in tick {g.Key}"));
-        var write = Assert.Single(world.ChunkWrites);
+        var write = Assert.Single(Assert.Single(world.PatchSets).Applies);
+        Assert.Same(group.Options, write.Options);
         Assert.True(write.Tick > props.Removals.Max(r => r.Tick));
         Assert.Equal(default(Voxel), world.Cells[new(0, 0, 0)]);
         Assert.Contains($"{count:N0} objects", result.Text);
@@ -120,7 +120,7 @@ public sealed class PerfModObjectsTests
         Assert.Equal(RefusalCode.WorldRefused, result.Code);
         Assert.Equal("An object couldn't be removed. Everything was put back.", result.Text);
         Assert.Equal([77L], world.UndoneEntries);
-        Assert.Empty(world.ChunkWrites);
+        Assert.Empty(world.Written);
     }
 
     [Theory]
@@ -160,7 +160,6 @@ public sealed class PerfModObjectsTests
         var paste = await Run("paste", "at=0,4,0");
         Assert.True(paste.Ok, paste.Text);
         Assert.Equal(3, props.Inner.PlacedTemplates.Count);
-        Assert.Empty(world.Jobs);
         Assert.Equal(2, world.Groups.Count);
         Assert.All(world.Groups, g => Assert.Equal(1, g.Commits));
         Assert.Equal(Voxel.Of(5).Raw, world.Cells[new(1, 4, 0)].Raw);

@@ -11,7 +11,7 @@ namespace KilnShaper.Tests;
 
 /// <summary>A change that is interrupted while it writes (canceled, the area unloads, the world throws): a cut or move goes
 /// back whole, any other change says how much of it stands, and survival mode gives back exactly what was not placed.</summary>
-public sealed class InterruptedWriteTests
+public class InterruptedWriteTests
 {
     private static readonly EntityId Ada = new(3);
     private const byte Stone = 128, Dirt = 5;
@@ -50,7 +50,7 @@ public sealed class InterruptedWriteTests
         }
     }
 
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, OccupancyFromVoxel = true };
+    private protected readonly FakeWorld world = new() { OccupancyFromVoxel = true };
     private readonly ShaperServerSettings settings = new();
     private readonly StoneBag bag = new();
     private readonly List<string> log = [];
@@ -335,6 +335,19 @@ public sealed class InterruptedWriteTests
     }
 
     [Fact]
+    public async Task A_move_that_breaks_off_before_its_first_write_leaves_undo_off()
+    {
+        settings.HistoryEntries = 0;
+        House();
+        await Select(0, 0, 0, 31, 31, 31);
+        ThrowFrom(1, Fault());
+        var r = await Run("move", "80", "east");
+        Assert.False(r.Ok);
+        Assert.True(HouseStands());
+        Assert.Equal(0, world.Depths[^1].Entries);
+    }
+
+    [Fact]
     public async Task A_move_that_cannot_be_put_back_never_offers_undo_where_undo_is_off()
     {
         settings.HistoryEntries = 0;
@@ -386,4 +399,10 @@ public sealed class InterruptedWriteTests
         Assert.StartsWith("Stopped partway (the world stopped taking changes", r.Text);
         Assert.EndsWith("Undo is off here, so they stay.", r.Text);
     }
+}
+
+/// <summary>The same on the chunk writes: a world without prepared block writes.</summary>
+public sealed class InterruptedChunkWriteTests : InterruptedWriteTests
+{
+    public InterruptedChunkWriteTests() => world.PatchCells = false;
 }

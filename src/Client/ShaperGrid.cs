@@ -94,58 +94,235 @@ public static class ShaperAim
     }
 }
 
-/// <summary>The HUD line's words.</summary>
+/// <summary>Shaper mode's hint row: the clicks and keys that work right now, for what is in the hand (<see cref="HandState"/>),
+/// the next thing to do first and in gold. The size, the material and the state are the strip's, the mode is the badge's, what
+/// just happened is the toast's. A key belongs here only when pressing it now does something.</summary>
 public static class ShaperHud
 {
-    /// <summary>Shaper mode's hint row (panel-fix, <see cref="ShaperHints"/>): what the buttons and keys do in a word or two
-    /// (the armed tool's click, else the corners; Tab for the tools; Esc when it has a layer to peel), and the status apart:
-    /// "Box 6 × 4 × 10 cells · aim 12 m · Temporary".</summary>
-    public static ShaperHintRow ModeRow(HandState hand, ShaperSelectionState selection, bool temporary, bool connected, bool canUse,
-        EscapeStep esc, bool picking = false, bool pickerHeld = false, bool confirm = false, Selections.AreaForm area = Selections.AreaForm.Box)
+    // How early a key leaves a row that is too long (ShaperHint.Spare; the highest first). The clicks, making it, picking it up
+    // and Esc always stay. The tools go first: the strip names their key as well.
+    internal const int SpareTools = 9, SpareMaterial = 8, SpareDistance = 7, SpareMirror = 6, SpareCorners = 5, SpareStrength = 4, SpareTurn = 3,
+        SpareLift = 2, SpareSize = 1;
+
+    // What a row is made from. The row stays the same object while this does (it is asked for every tick).
+    private readonly record struct Now(HandState Hand, bool Pos1, bool Pos2, SelectionShape? Marked, bool Connected, EscapeStep Esc, bool Picking,
+        bool PickerHeld, bool CardOpen, AreaForm Area, string Language);
+    private sealed record Kept(Now Of, IReadOnlyList<ShaperHint>? Own, ShaperHintRow Row);
+    private static volatile Kept? kept;
+
+    /// <summary>The row for this moment.</summary>
+    /// <param name="hand">What the player holds.</param>
+    /// <param name="selection">The marked area, or its first corner.</param>
+    /// <param name="connected">The server has answered.</param>
+    /// <param name="esc">What the next Esc does.</param>
+    /// <param name="picking">The tool ring is open.</param>
+    /// <param name="pickerHeld">Tab is held: letting go picks.</param>
+    /// <param name="cardOpen">A card is open: the clicks are its own and it names its keys itself, so there is no row.</param>
+    /// <param name="area">The shape the two clicks mark.</param>
+    public static ShaperHintRow ModeRow(HandState hand, ShaperSelectionState selection, bool connected, EscapeStep esc, bool picking = false,
+        bool pickerHeld = false, bool cardOpen = false, AreaForm area = AreaForm.Box)
     {
-        var tool = hand.Armed;
-        var keys = hand.Shortcuts;
-        if (picking)
+        var now = new Now(hand, selection.Pos1 is not null, selection.Pos2 is not null, selection.Selection?.Shape, connected, esc, picking,
+            pickerHeld, cardOpen, area, HandWords.Language);
+        var own = hand.Armed?.Hints; // a tool's own words can change with nothing else (the prop aimed at)
+        if (kept is { } same && same.Of == now && SameHints(same.Own, own)) return same.Row;
+        var row = Row(now, own);
+        kept = new(now, own, row);
+        return row;
+    }
+
+    private static bool SameHints(IReadOnlyList<ShaperHint>? a, IReadOnlyList<ShaperHint>? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    private static ShaperHintRow Row(in Now now, IReadOnlyList<ShaperHint>? own)
+    {
+        var row = new List<ShaperHint>();
+        var hand = now.Hand;
+        if (now.Picking) Picking(row, hand.Shortcuts, now.PickerHeld);
+        else if (!now.Connected) return new(row, ShaperLocale.Get("hints.status.waiting"), ShaperHints.ModePriority);
+        else if (!now.CardOpen)
         {
-            var pickingHints = new List<ShaperHint>();
-            if (pickerHeld && keys.Named("tools") is { } held) pickingHints.Add(ShaperHint.Press(held, ShaperLocale.Get("hints.picker.release")));
-            pickingHints.Add(ShaperHint.Left(ShaperLocale.Get("hints.picker.pick")));
-            if (keys.HasCardKeys) pickingHints.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
-            if (keys.Named("back", "Esc") is { } close) pickingHints.Add(ShaperHint.Press(close, ShaperLocale.Get("hints.picker.close")));
-            return new(pickingHints, Priority: ShaperHints.ModePriority);
+            if (hand.Phase != HandPhase.Running)
+            {
+                if (hand.Armed is null) Marking(row, now);
+                else Holding(row, hand, own);
+            }
+            Leaving(row, hand, now);
         }
-        if (!connected) return new([], ShaperLocale.Get("hints.status.waiting"), ShaperHints.ModePriority);
-        if (!canUse) return new([], ShaperLocale.Get("hints.status.no_access"), ShaperHints.ModePriority);
-        var hints = new List<ShaperHint>();
-        if (tool?.Hints is { Count: > 0 } own) hints.AddRange(own);
-        else if (tool is not null) hints.Add(ShaperHint.Left(tool.RepeatPerSecond > 0 ? ShaperLocale.Get("hints.shape") : ShaperLocale.Get("hints.place")));
+        return new(row, Priority: ShaperHints.ModePriority);
+    }
+
+    private static void Picking(List<ShaperHint> row, ShortcutMap keys, bool held)
+    {
+        if (held && keys.Named("tools") is { } tab) row.Add(ShaperHint.Press(tab, ShaperLocale.Get("hints.picker.release")) with { Main = true });
+        row.Add(ShaperHint.Left(ShaperLocale.Get("hints.picker.pick")) with { Main = !held });
+        if (keys.HasCardKeys) row.Add(ShaperHint.Press(keys.CardKeys, ShaperLocale.Get("hints.picker.cards")));
+        if (keys.Named("back", "Esc") is { } close) row.Add(ShaperHint.Press(close, ShaperLocale.Get("hints.picker.close")));
+    }
+
+    // No tool armed: the clicks mark the area. With an area there, the tool for it (or choosing one) comes first.
+    private static void Marking(List<ShaperHint> row, in Now now)
+    {
+        var hand = now.Hand;
+        var keys = hand.Shortcuts;
+        bool marked = now.Marked is not null, tool = hand.Kind == HandKind.AreaTool;
+        if (hand.Phase == HandPhase.Ready) Enter(row, hand);
+        var (left, right) = AreaGuide.Corners(now.Area);
+        if (!marked)
+        {
+            // The corner still to come is the next thing to do.
+            Button(row, keys, ShaperHint.Left(left) with { Main = !now.Pos1 });
+            Button(row, keys, ShaperHint.Right(right) with { Main = now.Pos1 });
+            Distance(row, hand);
+            return;
+        }
+        if (!tool && hand.Phase != HandPhase.Ready && keys.Named("tools") is { } tab)
+            row.Add(ShaperHint.Press(tab, ShaperLocale.Get("hints.choose_tool")) with { Main = true });
+        // A tool with an area and no preview still misses something (a material): its settings say what.
+        if (tool && hand.Phase is HandPhase.Following or HandPhase.Refused && keys.Named("settings") is { } settings)
+            row.Add(ShaperHint.Press(settings, ShaperLocale.Get("hints.tool_settings")) with { Main = true });
+        if (hand.WheelSide is { } side)
+            Wheel(row, keys, side switch
+            {
+                ShaperFace.Up => ShaperLocale.Get("hints.taller"),
+                ShaperFace.Down => ShaperLocale.Get("hints.deeper"),
+                _ => ShaperLocale.Get("hints.longer"),
+            }, main: !tool);
+        else Distance(row, hand);
+        if (hand.Can(HandKeys.Size)) Size(row, keys, ShaperLocale.Get("hints.all_sides"));
+        Lift(row, hand);
+        // Both corners can be set again. One picture for the pair, unless the player gave a button a key.
+        if (keys["primary"].IsNone && keys["secondary"].IsNone)
+            row.Add(new(ShaperHintInput.BothClicks, now.Area == AreaForm.Sphere ? ShaperLocale.Get("hints.centre_edge") : ShaperLocale.Get("hints.corners")) { Spare = SpareCorners });
         else
         {
-            // the two clicks for the chosen shape: corner 1 and 2, or a sphere's centre and edge
-            var (left, right) = Selections.AreaGuide.Corners(area);
-            hints.Add(ShaperHint.Left(left));
-            hints.Add(ShaperHint.Right(right));
+            Button(row, keys, ShaperHint.Left(left) with { Spare = SpareCorners });
+            Button(row, keys, ShaperHint.Right(right) with { Spare = SpareCorners });
         }
-        for (int i = hints.Count - 1; i >= 0; i--)
-        {
-            if (keys.Hint(hints[i]) is { } mapped) hints[i] = mapped;
-            else hints.RemoveAt(i);
-        }
-        if (hand.Can(HandKeys.TakeMaterial) && hand.KeyFor(HandKeys.TakeMaterial) is { } sample)
-            hints.Add(ShaperHint.Press(sample, TerrainSampleText.HintLabel()));
-        if (keys.Named("tools") is { } tools) hints.Add(ShaperHint.Press(tools, ShaperLocale.Get("hints.tools")));
-        if (keys.Named("settings") is { } settings) hints.Add(ShaperHint.Press(settings, ShaperLocale.Get("hints.settings")));
-        if (confirm && keys.Named("confirm") is { } make) hints.Add(ShaperHint.Press(make, ShaperLocale.Get("hints.make_change")));
-        if (ShaperEscape.Short(esc) is { } next && keys.Named("back", "Esc") is { } back) hints.Add(ShaperHint.Press(back, next));
-        string what = selection.Selection is { } w
-            ? ShaperLocale.Get("hints.status.size", Selections.AreaGuide.Label(Selections.AreaGuide.ShapeOf(w)), w.Bounds.SizeX, w.Bounds.SizeY, w.Bounds.SizeZ)
-            : selection.Pos1 is not null || selection.Pos2 is not null ? ShaperLocale.Get("hints.status.one_corner") : ShaperLocale.Get("hints.status.nothing");
-        // Every tool but the area tools: of those only Clear floating bits is named here so far.
-        if (tool is not null || hand.Tool.Id == HandWords.Fragments) what = hand.Name + " · " + what;
-        if (hand.AirMetres is { } a) what += " · " + ShaperLocale.Get("hints.status.aim", a);
-        if (temporary) what += " · " + ShaperLocale.Get("hints.status.temporary");
-        return new(hints, what, ShaperHints.ModePriority);
     }
+
+    // A tool in the hand: what a click does with it where the crosshair is, then its keys.
+    private static void Holding(List<ShaperHint> row, HandState hand, IReadOnlyList<ShaperHint>? own)
+    {
+        var keys = hand.Shortcuts;
+        if (own is { Count: > 0 })
+        {
+            // The tool's own words for its clicks (an Outline's points, the prop aimed at).
+            if (hand.Phase == HandPhase.Ready && !own.Any(h => h.Input == ShaperHintInput.Key && h.Key == keys.Named("confirm"))) Enter(row, hand);
+            foreach (var hint in own) Button(row, keys, row.Count == 0 ? hint with { Main = true } : hint);
+        }
+        else if (hand.Kind == HandKind.Brush)
+        {
+            Button(row, keys, ShaperHint.Left(Hold(hand.Tool.Id)) with { Main = true });
+            if (hand.Phase == HandPhase.Ready) Enter(row, hand); // a cut waiting while a brush is out
+        }
+        else Placing(row, hand);
+        if (hand.Can(HandKeys.Turn) && hand.KeyFor(HandKeys.Turn) is { } turn) row.Add(ShaperHint.Press(turn, ShaperLocale.Get("hints.turn")) with { Spare = SpareTurn });
+        if (hand.Can(HandKeys.Mirror) && hand.KeyFor(HandKeys.Mirror) is { } mirror) row.Add(ShaperHint.Press(mirror, ShaperLocale.Get("hints.mirror")) with { Spare = SpareMirror });
+        // An Outline and a Curve name Shift + wheel themselves: it is their height and their thickness.
+        if (hand.Can(HandKeys.Size) && own is null) Size(row, keys, ShaperLocale.Get("hints.size"));
+        if (hand.Can(HandKeys.Strength) && own is null && keys.Hint(ShaperHint.Wheel(ShaperLocale.Get("hints.strength"), "Alt")) is { } strength)
+            row.Add(strength with { Spare = SpareStrength });
+        Lift(row, hand);
+        Distance(row, hand);
+        if (hand.Can(HandKeys.TakeMaterial) && hand.KeyFor(HandKeys.TakeMaterial) is { } take)
+            row.Add(ShaperHint.Press(take, TerrainSampleText.HintLabel()) with { Spare = SpareMaterial });
+    }
+
+    // Something that is put down: the first click shows it, a click on what it shows makes it, a click elsewhere moves it.
+    private static void Placing(List<ShaperHint> row, HandState hand)
+    {
+        var keys = hand.Shortcuts;
+        if (hand.Preview.Id is null)
+        {
+            Button(row, keys, ShaperHint.Left(hand.Tool.Id == HandWords.Place ? ShaperLocale.Get("hints.place") : ShaperLocale.Get("hints.preview_here")) with { Main = true });
+            return;
+        }
+        bool ready = hand.Phase == HandPhase.Ready;
+        if (!hand.Preview.OfHand)
+        {
+            // Another change waits (Ctrl+X): a click puts this one's preview in its place.
+            if (ready) Enter(row, hand);
+            Button(row, keys, ShaperHint.Left(ShaperLocale.Get("hints.preview_here")) with { Main = !ready });
+            return;
+        }
+        if (hand.Aim == HandAim.OnPreview)
+        {
+            // While it is still being built, a click on it does nothing yet.
+            if (ready && hand.Make is { } make) Button(row, keys, ShaperHint.Left(make) with { Main = true, Or = keys.Named("confirm") });
+        }
+        else
+        {
+            Button(row, keys, ShaperHint.Left(ShaperLocale.Get("hints.move_preview")) with { Main = true });
+            if (ready) Enter(row, hand, main: false);
+        }
+        if (hand.Can(HandKeys.PickUpAgain)) Button(row, keys, ShaperHint.Right(ShaperLocale.Get("hints.pick_up")));
+    }
+
+    // The tools and Esc, last.
+    private static void Leaving(List<ShaperHint> row, HandState hand, in Now now)
+    {
+        var keys = hand.Shortcuts;
+        if (!row.Any(h => h.Label == ShaperLocale.Get("hints.choose_tool")) && keys.Named("tools") is { } tools)
+            row.Add(ShaperHint.Press(tools, ShaperLocale.Get("hints.tools")) with { Spare = SpareTools });
+        string? next = now.Esc switch
+        {
+            EscapeStep.DropPreview => ShaperLocale.Get("hints.escape.drop_preview"),
+            EscapeStep.ClearSelection => ShaperLocale.Get("hints.unmark"),
+            _ => ShaperEscape.Short(now.Esc),
+        };
+        if (next is not null && keys.Named("back", "Esc") is { } back) row.Add(ShaperHint.Press(back, next));
+    }
+
+    private static void Enter(List<ShaperHint> row, HandState hand, bool main = true)
+    {
+        if (hand.Make is { } make && hand.Shortcuts.Named("confirm") is { } key) row.Add(ShaperHint.Press(key, make) with { Main = main });
+    }
+
+    // A mouse button, or the key the player gave it.
+    private static void Button(List<ShaperHint> row, ShortcutMap keys, ShaperHint hint)
+    {
+        if (keys.Hint(hint) is { } mine) row.Add(mine with { Main = hint.Main, Or = hint.Or, Spare = hint.Spare });
+    }
+
+    // The wheel, alone or with a key held; the player's keys for up and down when they changed them.
+    private static void Wheel(List<ShaperHint> row, ShortcutMap keys, string label, string held = "", bool main = false, int spare = 0)
+    {
+        if (!keys.Changed("up") && !keys.Changed("down")) row.Add(ShaperHint.Wheel(label, held) with { Main = main, Spare = spare });
+        else if (keys.NamedPair("up", "down", "") is { } pair) row.Add(ShaperHint.Press(held.Length > 0 ? held + " + " + pair : pair, label) with { Main = main, Spare = spare });
+    }
+
+    private static void Size(List<ShaperHint> row, ShortcutMap keys, string label)
+    {
+        if (keys.Hint(ShaperHint.Wheel(label, "Shift")) is { } size) row.Add(size with { Spare = SpareSize });
+    }
+
+    private static void Lift(List<ShaperHint> row, HandState hand)
+    {
+        if (hand.Can(HandKeys.Lift) && hand.KeyFor(HandKeys.Lift) is { } key) Wheel(row, hand.Shortcuts, ShaperLocale.Get("hints.lift"), key, spare: SpareLift);
+    }
+
+    private static void Distance(List<ShaperHint> row, HandState hand)
+    {
+        if (hand.Can(HandKeys.Distance)) Wheel(row, hand.Shortcuts, ShaperLocale.Get("hints.distance"), spare: SpareDistance);
+    }
+
+    // What holding the left button does with a brush.
+    private static string Hold(string brush) => brush switch
+    {
+        "brush.add" => ShaperLocale.Get("hints.hold.raise"),
+        "brush.dig" => ShaperLocale.Get("hints.hold.dig"),
+        "brush.smooth" => ShaperLocale.Get("hints.hold.smooth"),
+        "brush.flatten" => ShaperLocale.Get("hints.hold.level"),
+        "brush.paint" => ShaperLocale.Get("hints.hold.paint"),
+        "brush.replace" => ShaperLocale.Get("hints.hold.swap"),
+        _ => ShaperLocale.Get("hints.shape"),
+    };
 }
 
 /// <summary>The player's Kiln Shaper settings (<c>kiln-shaper-client.json</c>). The mode key is on Kiln's Keys page.</summary>
@@ -167,6 +344,11 @@ public sealed class ShaperClientSettings
     /// <summary>Show the hint row (Shaper mode, wand, brush), and in Shaper mode the badge and the crosshair ring.</summary>
     [Comment("Show Shaper's hint row at the bottom of the screen, and in Shaper mode the badge at the top and the ring on the crosshair.")]
     public bool ShowHud { get; set; } = true;
+
+    /// <summary>Show the strip's "Tab · Pick tools" and the first-use tip beside the ring (the Settings card's "Show control
+    /// reminders").</summary>
+    [Comment("Show the small control reminders: the tools key on the bottom line, and the first tip beside the tool ring.")]
+    public bool ControlReminders { get; set; } = true;
 
     /// <summary>side-panel: show the side panel in Shaper mode (the common ground tools, always on screen). On by default, so
     /// new players see it (Panel.SidePanelSettings).</summary>

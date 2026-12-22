@@ -31,6 +31,8 @@ public enum OperationTraits
     /// (<see cref="Server.RequestPipeline.ReadBurst"/> at once, <see cref="Server.RequestPipeline.ReadsPerMinute"/> a minute),
     /// apart from the edit budget, so opening a tab never makes the next edit "too fast".</summary>
     Read = 1 << 8,
+    /// <summary>Pours or drains water. It takes nothing away, so protected objects don't count, but protected zones do.</summary>
+    Water = 1 << 9,
 }
 
 /// <summary>Where an operation will change the world, for the pipeline's checks before it runs.</summary>
@@ -47,12 +49,25 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
     /// or a protected object only when these cells reach it, and "own bases only" needs every one of them covered.</summary>
     public FootprintScope? Scope { get; init; }
 
+    /// <summary>Where the edit takes and places objects one by one, so an undo or redo can ask the zones there again. Null:
+    /// none, or they are covered with the area's cells.</summary>
+    public IReadOnlyList<ObjectPlace>? Objects { get; init; }
+
+    /// <summary>The objects around the box with their bodies, when the operation has measured them already (a Site fit preview):
+    /// the check for protected objects doesn't measure them again. Null: it does.</summary>
+    public IReadOnlyList<Kiln.PropGeometry>? Bodies { get; init; }
+
     /// <summary>No world change.</summary>
     public static OperationFootprint None => new(null, 0);
 
     /// <summary>A selection's footprint.</summary>
     public static OperationFootprint Of(ISelection s) => new(s.Bounds, s.CellCount);
 }
+
+/// <summary>One spot where an edit changes an object.</summary>
+/// <param name="At">The object's position.</param>
+/// <param name="Taken">The edit takes the object that was there (false: it places one).</param>
+public readonly record struct ObjectPlace(WorldPosition At, bool Taken);
 
 /// <summary>protect-scope: the cells an edit on a shaped selection can change: the selection's cells grown by
 /// <paramref name="Border"/> on every side and kept inside the selection's bounds, plus <paramref name="Extra"/> (the boxes
@@ -69,8 +84,9 @@ public sealed record FootprintScope(ISelection Selection, int Border, IReadOnlyL
 /// <param name="CellsChanged">Cells changed.</param>
 /// <param name="JournalId">Kiln.Build's journal id of its undo entry, or 0.</param>
 /// <param name="Data">Values for the panel.</param>
+/// <param name="Names">The items its sentences name (<see cref="OperationContext.Named"/>; the pipeline adds them).</param>
 public sealed record OperationOutcome(bool Ok, RefusalCode Code, string Text, long CellsChanged = 0, long JournalId = 0,
-    ShaperArgs? Data = null)
+    ShaperArgs? Data = null, IReadOnlyList<AnswerName>? Names = null)
 {
     /// <summary>It ran.</summary>
     public static OperationOutcome Done(string text, long cells = 0, long journal = 0, ShaperArgs? data = null) =>
@@ -159,7 +175,7 @@ public interface IShaperOperation
     /// stops the request here.</summary>
     OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal);
 
-    /// <summary>Runs it (tick thread). Long edits run as Kiln.Build jobs and report progress through the context.</summary>
+    /// <summary>Runs it (tick thread). Long edits take many ticks and report progress through the context.</summary>
     Task<OperationOutcome> RunAsync(OperationContext context);
 }
 
@@ -206,6 +222,23 @@ public sealed class OperationContext
     /// <summary>The language the asking player reads (their client's game language; English when it never said one): what
     /// an operation's answer is written in, <c>ShaperLocale.In(context.Language, "key", ...)</c>.</summary>
     public string Language => State.Language ?? ShaperLocale.English;
+
+    /// <summary>The items the answer names so far (<see cref="Named"/>). A context made for a part of the same request shares
+    /// its list.</summary>
+    public List<AnswerName> Names { get; init; } = [];
+
+    /// <summary>Notes that the answer calls <paramref name="item"/> <paramref name="name"/>, so that the panel can say it in the
+    /// player's language (<see cref="AnswerNames"/>). Returns the name, for the sentence.</summary>
+    public string Named(string name, ItemId item)
+    {
+        AnswerNames.Add(Names, name, item);
+        return name;
+    }
+
+    /// <summary>A material's name for the answer: the one commands take (<see cref="Ops.KernelArgs.MaterialName"/>), noted as
+    /// <see cref="Named"/> does.</summary>
+    public string MaterialName(byte material) =>
+        Named(Ops.KernelArgs.MaterialName(material), Services?.Materials.NamedAfter(material) ?? default);
 
     /// <summary>The world, through Kiln.Build (or a fake in tests).</summary>
     public IShaperWorld World { get; }
@@ -305,26 +338,6 @@ public sealed class OperationContext
     /// counted once never is), one from the player's read budget; null when taken (or nothing charges), else why not.</summary>
     public string? ChargeCount(ISelection selection) => selection.CellCountKnown ? null : CountCharge?.Invoke(selection);
 
-    /// <summary>Runs one sliced edit (Kiln.Build's <c>StartJob</c>) with this request's <see cref="Edit"/> settings: reports
-    /// progress to the player every few ticks, cancels it when the request is canceled (Kiln.Build puts back what it
-    /// wrote), and returns how it ended. One undo entry in the player's history.</summary>
-    public async Task<JobOutcome> RunJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, string? text = null)
-    {
-        var job = World.StartJob(box, edit, Edit);
-        using var reg = Cancel.Register(job.Cancel);
-        string label = text ?? Edit.Label;
-        int tick = 0;
-        while (!job.Completed.IsCompleted)
-        {
-            if (tick++ % ProgressEveryTicks == 0)
-                Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, label);
-            await NextTick();
-        }
-        var outcome = await job.Completed;
-        Progress(ShaperJobState.Done, job.Processed, job.Total, label);
-        return outcome;
-    }
-
-    /// <summary>Ticks between progress messages of <see cref="RunJob"/> (about 3 a second at 30 ticks a second).</summary>
+    /// <summary>Ticks between an edit's progress messages (about 3 a second at 30 ticks a second).</summary>
     public const int ProgressEveryTicks = 10;
 }

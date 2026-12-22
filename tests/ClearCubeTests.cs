@@ -31,8 +31,6 @@ public sealed class ClearCubeTests
 
         public Rig(bool survival = false)
         {
-            World.ApplyEdits = true;
-            World.DirectCells = true;
             World.CellHistory = new FakeCellHistory(World);
             Settings.RequireMaterials = survival;
             Locator.Positions[Nova.Value] = new WorldPosition(0, 0, 0);

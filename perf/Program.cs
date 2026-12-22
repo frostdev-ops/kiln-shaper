@@ -63,12 +63,11 @@ if (what is "e2e" or "all")
     if (args.Contains("--60hz")) loop.PeriodMs = 1000.0 / 60;
     // perf-mod item 3: --one-task plans every kernel on one task (no z slabs), as before.
     if (args.Contains("--one-task") && e2e.Tasks is { } one) one.Parallelism = 1;
-    world.DirectCells = !args.Contains("--jobpath");
     // s8-1218: Kiln 32.18's prepared block writes by default; --chunkpath brings back 32.17's chunk writes (the "before").
-    world.PatchCells = world.DirectCells && !args.Contains("--chunkpath");
+    world.PatchCells = !args.Contains("--chunkpath");
     if (args.FirstOrDefault(a => a.StartsWith("--patchcost=", StringComparison.Ordinal)) is { } cost)
         world.PatchMicrosPerBlock = double.Parse(cost["--patchcost=".Length..], System.Globalization.CultureInfo.InvariantCulture);
-    Bench.Say($"e2e: planning {(e2e.Tasks is null ? "inline on the tick" : "off the tick (thread pool, 2 like Kiln)")}, ticks {(loop.PeriodMs > 0 ? "paced at 60 Hz" : "back to back")}, writes {(world.PatchCells ? $"patch sets (Kiln 32.18, modelled 20 µs a call + {world.PatchMicrosPerBlock} µs a block)" : world.DirectCells ? "direct chunks (Kiln-modelled cost)" : "StartJob path")}");
+    Bench.Say($"e2e: planning {(e2e.Tasks is null ? "inline on the tick" : "off the tick (thread pool, 2 like Kiln)")}, ticks {(loop.PeriodMs > 0 ? "paced at 60 Hz" : "back to back")}, writes {(world.PatchCells ? $"patch sets (Kiln 32.18, modelled 20 µs a call + {world.PatchMicrosPerBlock} µs a block)" : "direct chunks (Kiln-modelled cost)")}");
     string at(Kiln.CellPos p) => $"center={p.X},{p.Y},{p.Z}";
     // Warm the JIT once on small requests so the timed ones are steady-state.
     e2e.Run("warm-up: brush r4 preview", "brush", RequestFlags.Preview, "kind=dig", "size=4", at(terrainSpot));

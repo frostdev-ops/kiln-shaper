@@ -23,6 +23,20 @@ internal sealed class ShapeArea(CellBox bounds, Func<CellPos, bool> holds, long 
     /// <inheritdoc/>
     public bool Contains(CellPos cell) => bounds.Contains(cell) && holds(cell);
 
+    /// <summary>Counts them. Looks at every cell of the box: off the tick.</summary>
+    public long Count(CancellationToken cancel)
+    {
+        long n = 0;
+        for (int y = bounds.Y; y < bounds.Y + bounds.SizeY; y++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            for (int z = bounds.Z; z < bounds.Z + bounds.SizeZ; z++)
+            for (int x = bounds.X; x < bounds.X + bounds.SizeX; x++)
+                if (holds(new(x, y, z))) n++;
+        }
+        return n;
+    }
+
     /// <inheritdoc/>
     public ISelection Expand(ShaperFace face, int cells) => throw new NotSupportedException();
 

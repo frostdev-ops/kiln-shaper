@@ -125,8 +125,7 @@ public sealed partial class ShaperPanel
             // Two windows with one drawing: a picture that never takes input while the player plays, and a clickable copy shown
             // instead only while the pointer is free for it (SidePanelRules). Options are fixed when a window is made.
             EnsureSideTheme();
-            sideView = Ui.Window("Shaper side panel", ui => DrawSide(ui, false), SideOptions(false, sideTheme));
-            sideInput = Ui.Window("Shaper side panel (in use)", ui => DrawSide(ui, true), SideOptions(true, sideTheme));
+            (sideView, sideInput) = MakeSideWindows();
             sideGiven = null;
             sideViewOpen = sideInputOpen = false;
         }
@@ -141,19 +140,33 @@ public sealed partial class ShaperPanel
         if (sideInput is not null && sideInputOpen != use) { sideInput.Open = sideInputOpen = use; if (use) sideGiven = null; }
     }
 
+    /// <summary>The panel's two windows, closed.</summary>
+    internal (UiWindow View, UiWindow Input) MakeSideWindows()
+    {
+        var made = (View: Ui.Window("Shaper side panel", ui => DrawSide(ui, false), SideOptions(false, sideTheme)),
+            Input: Ui.Window("Shaper side panel (in use)", ui => DrawSide(ui, true), SideOptions(true, sideTheme)));
+        // made again (another opacity): a locked window doesn't take its place from ImGui's file, so it gets the last one here
+        if (WindowLock.Available && sidePut is { } at) { GiveSide(made.View, at); GiveSide(made.Input, at); }
+        return made;
+    }
+
     /// <summary>The side windows: no title bar, no background, the classic look inside (its Ui.Scale is what Kiln places the
-    /// window with), and <paramref name="theme"/>: the window itself without a frame or padding (<see cref="SideThemeSpec"/>).</summary>
-    internal static UiWindowOptions SideOptions(bool interactive, UiTheme? theme) => new()
+    /// window with), and <paramref name="theme"/>: the window itself without a frame or padding (<see cref="SideThemeSpec"/>).
+    /// The player can't drag or resize them (<see cref="WindowLock"/>): the panel is docked, and <see cref="PlaceSide"/> places
+    /// it. A Kiln older than the lock lets them, and the panel goes back to its place. The size is the first frame's, before the
+    /// layout is known: it fits a small screen at the biggest UI scale (Kiln uses a locked window's size as given).</summary>
+    internal static UiWindowOptions SideOptions(bool interactive, UiTheme? theme) => WindowLock.Lock(new()
     {
         Interactive = interactive, Backdrop = false, TitleBar = false, ClassicLook = true, BackgroundAlpha = 0, StartOpen = false,
-        Width = 300, Height = 400, PlacementId = interactive ? "kiln-shaper.side.use" : "kiln-shaper.side.view", Theme = theme,
-    };
+        Width = 120, Height = 120, PlacementId = interactive ? "kiln-shaper.side.use" : "kiln-shaper.side.view", Theme = theme,
+    });
 
     /// <summary>side-panel-fit: the side windows' own look. 1.7.0's windows had the classic game look: a gold 1-pixel border
     /// (drawn 8 units outside the panel, where Shaper put the window's edge) and a padding of 14 × 12 units at the display's DPI
     /// scale (half of it clipped the panel's edges). The window is now exactly the panel's surface, which Shaper draws: no
-    /// border, no padding, no background. Kiln 33.7 has no colour for ImGui's resize grip (UiColorSlot), so the grip in the
-    /// window's corner stays the look's, under the panel's surface (85 % to fully opaque).</summary>
+    /// border, no padding, no background. Kiln 33.7 has no colour for ImGui's resize grip (UiColorSlot), so where the
+    /// window isn't locked (<see cref="WindowLock"/>) the grip in its corner stays the look's, under the panel's surface (85 %
+    /// to fully opaque).</summary>
     internal static UiThemeSpec SideThemeSpec() => new()
     {
         Base = UiStyle.Game,
@@ -579,7 +592,7 @@ public sealed partial class ShaperPanel
             var game = UiGameLook.Available ? UiGameLook.Scale : default;
             var input = SideLayoutInput.InWindow(ui.Width, ui.Height, ui.Scale, game.Scale, game.PlayerScale, sideCardsAtDpi ? ui.Scale : 0,
                 ShaperTextScale.Of(k), sideDock, sideState.Show == SideShow.Tab, sideTab, sideTool, clickable, sideMaterials.Length,
-                sideBlueprints.Length, sideWordsVersion) with { BlueprintsReading = libraryReading && sideBlueprints.Length == 0 };
+                sideBlueprints.Length, sideWordsVersion) with { BlueprintsReading = libraryReading && sideBlueprints.Length == 0, SizeLocked = WindowLock.Available };
             long now = Clock();
             if (now - sideFontAt >= 1000)
             {
@@ -588,7 +601,7 @@ public sealed partial class ShaperPanel
                 if (word != sideFontWidth) { sideFontWidth = word; sideLayout = null; }
             }
             var l = SideLayoutFor(input, sideMeasure ??= (text, units) => sideKit.Measure(text, GameTextStyle.UiControl, units));
-            PlaceSide(ui, clickable ? sideInput : sideView, l);
+            PlaceSide(ui.Width, ui.Height, ui.Scale, clickable ? sideInput : sideView, clickable ? sideView : sideInput, l);
             float dx = SideSlide(now, sideSlideAt, l.Unit, l.Dock);
             var w = l.Window;
             k.Rect(w.X + dx, w.Y, w.Right + dx, w.Bottom, PanelArt.Surface(sideAlphaNow)); // the player's opacity, read once a second
@@ -619,21 +632,32 @@ public sealed partial class ShaperPanel
         }
     }
 
-    /// <summary>Docks the window where the layout says (pixels), and again only when it is somewhere else: a new layout, or the
-    /// player dragged it (the panel is docked, so it goes back). Kiln applies a move on the window's next frame. The window is
+    /// <summary>Docks the window where the layout says (pixels), and again only when it is somewhere else: a new layout, another
+    /// screen, or the player dragged it on a Kiln that can't lock it (the panel is docked, so it goes back). Kiln applies a move
+    /// on the window's next frame. The window is
     /// the panel's surface exactly (side-panel-fit: 1.7.0 gave it 8 units more all round, where the classic look drew its gold
     /// border). Kiln places windows in its Ui.Scale (UiPlacer), which is this window's.</summary>
-    private void PlaceSide(UiDraw ui, UiWindow? window, SidePanelLayout l)
+    /// <param name="twin">The panel's other window. A locked one that was never shown would open in the middle of the screen for
+    /// a frame, so it is given this one's place.</param>
+    internal void PlaceSide(float width, float height, float scale, UiWindow? window, UiWindow? twin, SidePanelLayout l)
     {
         if (window is null) return;
         var want = SidePanelLayout.WindowRect(l);
-        float off = PanelPlacement.Drawn(window.Placement, ui.Width, ui.Height, ui.Scale) is { } d ? SideOff(d, want) : float.MaxValue;
+        float off = PanelPlacement.Drawn(window.Placement, width, height, scale) is { } d ? SideOff(d, want) : float.MaxValue;
         // on its pixels, or as near as Kiln puts it once asked (a pixel off would clip the panel's outline)
         if (off <= .6f || off <= 2 && sideGiven == want && sideGivenFrames >= 3) return;
         if (sideGiven == want && sideGivenFrames++ < 3) return; // given: Kiln applies it on the next frame
         sideGiven = want; sideGivenFrames = 0;
-        PanelPlacement.Give(window, SideGive(want), ui.Width, ui.Height, ui.Scale);
+        var at = (sidePut = (SideGive(want), width, height, scale)).Value;
+        GiveSide(window, at);
+        if (WindowLock.Available && twin is { Placement: null }) GiveSide(twin, at);
     }
+
+    /// <summary>Where the panel was put last: a rect in pixels on a screen of that size and scale.</summary>
+    private (ShaperRect At, float Width, float Height, float Scale)? sidePut;
+
+    private static void GiveSide(UiWindow window, (ShaperRect At, float Width, float Height, float Scale) put) =>
+        PanelPlacement.Give(window, put.At, put.Width, put.Height, put.Scale);
 
     /// <summary>How far a window is from where the panel wants it: its largest difference, in pixels.</summary>
     internal static float SideOff(ShaperRect at, ShaperRect want) =>
@@ -667,8 +691,8 @@ public sealed partial class ShaperPanel
         // the tab fills its window, which clips the focus ring around it: one more inside its edge
         float inside = SidePanelLayout.Bleed(l.Unit);
         if (tile.Item.Focused) k.Focus(w.X + dx + inside, w.Y + inside, w.Right + dx - inside, w.Bottom - inside);
-        // the window's edges and lower corners are ImGui's to resize it (most of so small a tab at a big Windows scale): a press
-        // there is a press on the tab
+        // where Kiln can't lock the window, its edges and lower corners are ImGui's to resize it (most of so small a tab at a big
+        // Windows scale): a press there is a press on the tab
         if (tile.Clicked || k.Draw.WindowResizedByUser) SetSideFolded(false);
     }
 

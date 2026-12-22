@@ -7,8 +7,9 @@ namespace KilnShaper.Server;
 /// player's edit, before anything is written. Kiln checks every write again (<c>BuildFlags.RespectZones</c>), block by
 /// block; this check says it in plain words first, for the whole edit, so nothing is half done.
 /// <para>Without a zone near the edit it costs one look at each zone's bounds, so a held brush can ask for every dab.
-/// Where one zone decides, one question to Kiln answers for all of it; only where "smallest wins" zones overlap it asks at
-/// points 4 m apart, as Kiln does, or farther when the area is big.</para>
+/// Where one zone decides, one question to Kiln answers for all of it, however small the zone is; only where "smallest wins"
+/// zones overlap it asks at points 4 m apart, as Kiln does, or farther when the area is big, and between every two of the
+/// zones' edges, so a narrow strip counts too.</para>
 /// <para>A shaped edit (a curve, a ball) is looked at only near the zone, and there as Kiln looks at a write: by the bounds of
 /// the cells it reaches in each of Kiln's blocks.</para></summary>
 internal static class ZoneCheck
@@ -19,6 +20,7 @@ internal static class ZoneCheck
     private const int BlockCells = 8; // Kiln's blocks: 4 m
     private const int LookCells = 32; // the largest piece a shape is asked about at once
     private const int MostSteps = 8; // points a side, like Kiln's
+    private const int MostPoints = 10_000; // with more zones in one place, only every 4 m
 
     /// <summary>The first zone that stops an edit of <paramref name="box"/>, or null. <paramref name="reach"/> narrows the
     /// box to the cells a shaped edit really reaches. <paramref name="corner"/> is a cell's low corner in the world;
@@ -35,8 +37,8 @@ internal static class ZoneCheck
         foreach (var zone in near)
         {
             if ((zone.Deny & CellEdits) == 0) continue;
-            bool contested = several && zone.Overlap != ZoneOverlap.Combine;
-            if (!contested && deniedAt(Closest(zone, all)) is null) continue; // this player may build in it
+            var contested = several && zone.Overlap != ZoneOverlap.Combine ? near : null;
+            if (contested is null && deniedAt(Closest(zone, all)) is null) continue; // this player may build in it
             var by = reach is null ? null : Inside(zone, box, contested, reach, corner, deniedAt);
             // No shape, or one too big to look at: its box.
             if (by is null && reach is not { OutOfBudget: false }) by = DeniedIn(zone, all, contested, deniedAt);
@@ -45,7 +47,8 @@ internal static class ZoneCheck
         return null;
     }
 
-    private static ProtectionZone? Inside(ProtectionZone zone, CellBox box, bool contested, FootprintReach reach, Func<CellPos, WorldPosition> corner,
+    // contested: the zones near the edit when another one may decide at another point, else null.
+    private static ProtectionZone? Inside(ProtectionZone zone, CellBox box, ProtectionZone[]? contested, FootprintReach reach, Func<CellPos, WorldPosition> corner,
         Func<WorldPosition, ProtectionZone?> deniedAt)
     {
         if (reach.OutOfBudget || !zone.Contains(Closest(zone, Metres(box, corner)))) return null;
@@ -59,22 +62,26 @@ internal static class ZoneCheck
         return null;
     }
 
-    private static ProtectionZone? DeniedIn(ProtectionZone zone, Span3 part, bool contested, Func<WorldPosition, ProtectionZone?> deniedAt)
+    private static ProtectionZone? DeniedIn(ProtectionZone zone, Span3 part, ProtectionZone[]? contested, Func<WorldPosition, ProtectionZone?> deniedAt)
     {
         var closest = Closest(zone, part);
         if (!zone.Contains(closest)) return null;
         var at = deniedAt(closest);
-        if (at is not null || !contested) return at;
-        foreach (var p in Points(Overlap(zone, part)))
+        if (at is not null || contested is null) return at;
+        var both = Overlap(zone, part);
+        foreach (var p in Points(both, contested.Where(z => z.Overlap == ZoneOverlap.SmallestWins).Select(z => Overlap(z, both)).ToArray()))
             if (zone.Contains(p) && deniedAt(p) is { } by) return by;
         return null;
     }
 
     private readonly record struct Span3(WorldPosition Lo, WorldPosition Hi);
 
+    // The whole box: Kiln counts a cell that only touches a zone's side as inside it, and up to 33.25 it refuses the write.
+    // Kiln 33.26 plans to ask with a box 1 cm smaller. Then this one must be as much smaller (once Shaper needs that Kiln):
+    // the row of cells around a zone stays refused until both are.
     private static Span3 Metres(CellBox box, Func<CellPos, WorldPosition> corner) => new(corner(box.Min), corner(box.End));
 
-    // The part of an area inside the zone's bounds (the area meets the zone).
+    // The part of an area inside the zone's bounds (upside down when they don't meet).
     private static Span3 Overlap(ProtectionZone z, Span3 a)
     {
         var (lo, hi) = z.Shape switch
@@ -101,16 +108,35 @@ internal static class ZoneCheck
         return new(Math.Clamp(middle.X, a.Lo.X, a.Hi.X), Math.Clamp(middle.Y, a.Lo.Y, a.Hi.Y), Math.Clamp(middle.Z, a.Lo.Z, a.Hi.Z));
     }
 
-    private static IEnumerable<WorldPosition> Points(Span3 a)
+    // Every 4 m, and in the middle between every two edges of the zones there: which zone decides only changes at an edge.
+    private static IEnumerable<WorldPosition> Points(Span3 a, Span3[] zones)
     {
-        int nx = Steps(a.Hi.X - a.Lo.X), ny = Steps(a.Hi.Y - a.Lo.Y), nz = Steps(a.Hi.Z - a.Lo.Z);
-        for (int x = 0; x <= nx; x++)
-        for (int y = 0; y <= ny; y++)
-        for (int z = 0; z <= nz; z++)
-            yield return new(Lerp(a.Lo.X, a.Hi.X, x, nx), Lerp(a.Lo.Y, a.Hi.Y, y, ny), Lerp(a.Lo.Z, a.Hi.Z, z, nz));
+        List<double> xs = Steps(a.Lo.X, a.Hi.X), ys = Steps(a.Lo.Y, a.Hi.Y), zs = Steps(a.Lo.Z, a.Hi.Z);
+        List<double> mx = Between(a.Lo.X, a.Hi.X, zones.SelectMany(z => new[] { z.Lo.X, z.Hi.X })),
+            my = Between(a.Lo.Y, a.Hi.Y, zones.SelectMany(z => new[] { z.Lo.Y, z.Hi.Y })),
+            mz = Between(a.Lo.Z, a.Hi.Z, zones.SelectMany(z => new[] { z.Lo.Z, z.Hi.Z }));
+        if ((long)(xs.Count + mx.Count) * (ys.Count + my.Count) * (zs.Count + mz.Count) <= MostPoints)
+        {
+            xs.AddRange(mx);
+            ys.AddRange(my);
+            zs.AddRange(mz);
+        }
+        foreach (double x in xs)
+        foreach (double y in ys)
+        foreach (double z in zs)
+            yield return new(x, y, z);
 
-        static int Steps(double metres) => (int)Math.Clamp(Math.Ceiling(metres / 4.0), 1, MostSteps);
-        static double Lerp(double lo, double hi, int i, int n) => i == n ? hi : lo + (hi - lo) * i / n;
+        static List<double> Steps(double lo, double hi)
+        {
+            int n = (int)Math.Clamp(Math.Ceiling((hi - lo) / 4.0), 1, MostSteps);
+            return Enumerable.Range(0, n + 1).Select(i => i == n ? hi : lo + (hi - lo) * i / n).ToList();
+        }
+
+        static List<double> Between(double lo, double hi, IEnumerable<double> edges)
+        {
+            var cuts = edges.Where(e => e > lo && e < hi).Append(lo).Append(hi).Distinct().Order().ToArray();
+            return cuts.Zip(cuts.Skip(1), (p, q) => (p + q) / 2).ToList();
+        }
     }
 
     // Two halves a side, cut where Kiln's blocks meet; a box inside one block stays whole.

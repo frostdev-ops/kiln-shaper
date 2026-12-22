@@ -242,8 +242,8 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     }
     public bool LootChestsAvailable => kiln.LootChestsAvailable;
     public bool NetworkHoldsAvailable => kiln.HoldsAvailable;
-    // prop-hands: MoveInPlaceAvailable/MoveInPlace keep their "not yet" defaults. When a Kiln ships Build.SetPropTransform,
-    // they call it here (with ProtectedOptions, like Place and Remove) behind that Kiln's #if.
+    // prop-hands: MoveInPlaceAvailable/MoveInPlace keep their "not yet" defaults. When a Kiln ships Build.SetPropTransform
+    // and Shaper builds against it, they call it here (with ObjectOptions, like Place and Remove).
     public string NameOf(PlacedProp prop)
     {
         try { return prop.DisplayName; }
@@ -266,8 +266,8 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     }
     public EntityId Place(PropTemplate template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options, float? scale = null)
     {
-        if (!kiln.BuildAvailable || !MayChange(options.Actor, position, false).Ok) return EntityId.None;
-        var placed = kiln.Place(template.Id, position, rotation, usedItem, ProtectedOptions(options, scale));
+        if (!kiln.BuildAvailable || !ZonesAllow(options, position, false)) return EntityId.None;
+        var placed = kiln.Place(template.Id, position, rotation, usedItem, ObjectOptions(options, scale));
         if (!placed.IsNone && options.Journal)
         {
             bool followed = usedItem is not (0 or uint.MaxValue) || PastedChestLoot.Applies(template.Name, false);
@@ -282,9 +282,9 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
     public bool Remove(EntityId entity, BuildOptions options) => TryRemove(entity, options, keepFilled: false) == PropRemoval.Removed;
     public PropRemoval TryRemove(EntityId entity, BuildOptions options, bool keepFilled)
     {
-        if (!kiln.BuildAvailable || kiln.Prop(entity) is not { } prop || !MayChange(options.Actor, prop.Position, true).Ok) return PropRemoval.Failed;
+        if (!kiln.BuildAvailable || kiln.Prop(entity) is not { } prop || !ZonesAllow(options, prop.Position, true)) return PropRemoval.Failed;
         bool rolled = options.Journal && history.Rolled(prop);
-        var did = kiln.Remove(entity, ProtectedOptions(options, keepFilled: keepFilled)) switch
+        var did = kiln.Remove(entity, ObjectOptions(options, keepFilled: keepFilled)) switch
         {
             PropRemoveRefusal.None => PropRemoval.Removed,
             PropRemoveRefusal.HoldsItems => PropRemoval.HoldsItems,
@@ -294,10 +294,14 @@ internal sealed partial class KilnPropWorld(Func<IReadOnlyList<string>> exclusio
         if (did == PropRemoval.Removed && options.Journal) history.Removed(prop, rolled, options);
         return did;
     }
-    // A zone's rules always count, and keepFilled (s8-1218, Kiln 32.18's KeepFilledContainers) is for TryRemove only.
-    private static BuildOptions ProtectedOptions(BuildOptions options, float? scale = null, bool keepFilled = false) => new()
+    // Objects go by the same switch as cells (KilnBuildWorld.Flags): zones count, except for an admin who includes protected
+    // objects. With Kiln.Gameplay off the switch is off too; the tools have refused everyone else by then (MayChange).
+    private bool ZonesAllow(BuildOptions options, WorldPosition position, bool removal) =>
+        !options.Flags.HasFlag(BuildFlags.RespectZones) || MayChange(options.Actor, position, removal).Ok;
+    // keepFilled (s8-1218, Kiln 32.18's KeepFilledContainers) is for TryRemove only.
+    private static BuildOptions ObjectOptions(BuildOptions options, float? scale = null, bool keepFilled = false) => new()
     {
-        Actor = options.Actor, Flags = options.Flags | BuildFlags.RespectZones, Journal = options.Journal,
+        Actor = options.Actor, Flags = options.Flags, Journal = options.Journal,
         LoadTimeout = options.LoadTimeout, Label = options.Label, Transaction = options.Transaction,
         Scale = scale, KeepFilledContainers = keepFilled,
     };

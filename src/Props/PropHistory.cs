@@ -71,17 +71,19 @@ internal sealed class PropHistory(IPropHistoryHost host)
     }
 
     // An object in the world that gives an item or is a loot chest, placed by Shaper or put back by an undo or redo.
-    private sealed class Standing(Piece piece, Spot spot, uint item, bool chest)
+    // By: the player whose edit that was.
+    private sealed class Standing(Piece piece, Spot spot, uint item, bool chest, EntityId by)
     {
         public Piece Piece { get; set; } = piece;
         public Spot Spot { get; } = spot;
         public uint Item { get; set; } = item;
         public bool Chest { get; } = chest;
+        public EntityId By { get; } = by;
         public bool Rolled { get; set; }
     }
 
     // One that was taken away and can come back. ByUndo: an undo took it away, so a redo brings it back; else an undo does.
-    private sealed record Removal(EntityId Entity, Piece Piece, Spot Spot, uint Item, bool Rolled, bool ByUndo, string Edit)
+    private sealed record Removal(EntityId Entity, Piece Piece, Spot Spot, uint Item, bool Rolled, bool ByUndo, string Edit, EntityId By)
     {
         public LinkedListNode<Removal>? Node;
     }
@@ -93,7 +95,9 @@ internal sealed class PropHistory(IPropHistoryHost host)
     private readonly HashSet<EntityId> unopened = [];
     // What each running edit placed: Kiln records neither when the same edit takes it away again.
     private readonly ConditionalWeakTable<object, HashSet<EntityId>> placedBy = new();
-    private int withoutItem, pruneAt = MaxRemembered;
+    // Per player, because undos of two players can overlap and each hears only of their own.
+    private readonly Dictionary<EntityId, int> withoutItem = [];
+    private int pruneAt = MaxRemembered;
     private long step;
 
     internal static bool GivesItem(PlacedProp p) => p.ItemId is not (0 or uint.MaxValue);
@@ -109,7 +113,7 @@ internal sealed class PropHistory(IPropHistoryHost host)
     {
         Forget(id);
         if (prop is null || !(GivesItem(prop) || IsLootChest(prop))) return;
-        Stand(prop, new Piece { Holder = id });
+        Stand(prop, new Piece { Holder = id }, options.Actor);
         if (options.Transaction is { } edit) placedBy.GetOrCreateValue(edit).Add(id);
     }
 
@@ -122,7 +126,7 @@ internal sealed class PropHistory(IPropHistoryHost host)
         if (options.Transaction is { } edit && placedBy.TryGetValue(edit, out var own) && own.Remove(prop.Entity)) return;
         if (piece.Holder == prop.Entity) piece.Holder = EntityId.None;
         if (GivesItem(prop) || IsLootChest(prop))
-            Remember(new Removal(prop.Entity, piece, spot, ItemOf(prop), rolled, false, options.Label ?? ""));
+            Remember(new Removal(prop.Entity, piece, spot, ItemOf(prop), rolled, false, options.Label ?? "", options.Actor));
     }
 
     /// <summary>The removal of <paramref name="before"/> was a move: <paramref name="copy"/> stands for it now.</summary>
@@ -130,7 +134,7 @@ internal sealed class PropHistory(IPropHistoryHost host)
     {
         if (!GivesItem(copy) || !goneById.TryGetValue(before.Entity, out var removal) || removal.Item == 0) return;
         if (standing.TryGetValue(copy.Entity, out var stands)) stands.Piece = removal.Piece;
-        else Stand(copy, removal.Piece);
+        else Stand(copy, removal.Piece, removal.By);
         if (removal.Piece.Holder.IsNone) removal.Piece.Holder = copy.Entity;
         else _ = TakeItem(copy); // its item was given already, and the world hadn't taken it off the original yet
     }
@@ -150,7 +154,7 @@ internal sealed class PropHistory(IPropHistoryHost host)
             if (!standing.TryGetValue(id, out var was)) continue;
             Forget(id);
             if (was.Piece.Holder == id) { was.Piece.Holder = EntityId.None; was.Piece.FreedIn = step; }
-            if (was.Item != 0 || was.Chest) taken.Add(new Removal(id, was.Piece, was.Spot, was.Item, was.Rolled, undo, edit));
+            if (was.Item != 0 || was.Chest) taken.Add(new Removal(id, was.Piece, was.Spot, was.Item, was.Rolled, undo, edit, was.By));
         }
         var waiting = new List<(PlacedProp Prop, bool Known)>();
         foreach (var id in placed)
@@ -160,7 +164,7 @@ internal sealed class PropHistory(IPropHistoryHost host)
             bool gives = GivesItem(prop), chest = IsLootChest(prop);
             if (!gives && !chest) continue;
             var was = Take(prop, byUndo: !undo, edit);
-            var stands = Stand(prop, was?.Piece ?? new Piece());
+            var stands = Stand(prop, was?.Piece ?? new Piece(), was?.By ?? EntityId.None);
             if (gives)
             {
                 if (was is not null && stands.Piece.Holder.IsNone) stands.Piece.Holder = id;
@@ -186,7 +190,7 @@ internal sealed class PropHistory(IPropHistoryHost host)
                 if (from >= 0 || !known) stands.Piece.Holder = prop.Entity;
                 else
                 {
-                    withoutItem++;
+                    withoutItem[stands.By] = withoutItem.GetValueOrDefault(stands.By) + 1;
                     _ = TakeItem(prop);
                 }
             }
@@ -208,25 +212,25 @@ internal sealed class PropHistory(IPropHistoryHost host)
         }
     }
 
-    /// <summary>What the undo or redo that just ended must tell the player (starts with a space), or "". Reading it clears it.</summary>
-    public string TakeNote(string? language)
+    /// <summary>What <paramref name="player"/> must hear about their own undo or redo that just ended (starts with a space), or
+    /// "". Reading it clears it.</summary>
+    public string TakeNote(EntityId player, string? language)
     {
-        int n = withoutItem;
-        withoutItem = 0;
+        withoutItem.Remove(player, out int n);
         return n == 0 ? "" : " " + (n == 1 ? ShaperLocale.In(language, "props.history.no_item_one", n) : ShaperLocale.In(language, "props.history.no_item_other", n));
     }
 
     public void Reset()
     {
         standing.Clear(); gone.Clear(); goneById.Clear(); oldestFirst.Clear(); unopened.Clear(); placedBy.Clear();
-        withoutItem = 0;
+        withoutItem.Clear();
         pruneAt = MaxRemembered;
     }
 
     private void Forget(EntityId id) { standing.Remove(id); unopened.Remove(id); }
 
-    private Standing Stand(PlacedProp prop, Piece piece) =>
-        standing[prop.Entity] = new Standing(piece, Spot.Of(prop), ItemOf(prop), IsLootChest(prop));
+    private Standing Stand(PlacedProp prop, Piece piece, EntityId by) =>
+        standing[prop.Entity] = new Standing(piece, Spot.Of(prop), ItemOf(prop), IsLootChest(prop), by);
 
     private void Remember(Removal r)
     {

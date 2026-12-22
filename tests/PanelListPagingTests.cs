@@ -41,4 +41,71 @@ public sealed class PanelListPagingTests
         Assert.Equal("Saved area 2 · 1 parts (right next to you)", p.KeptLines[1]);
         Assert.Equal("Saved area 3 · 2 parts", p.KeptLines[2]);
     }
+
+    private static (PanelSessionTests.Session Session, ShaperPanel Panel) WithOneKeptArea(bool admin)
+    {
+        var session = new PanelSessionTests.Session();
+        session.Grant = session.Grant with { Admin = admin };
+        var p = new ShaperPanel(session);
+        p.SetGrid(.5, default);
+        p.RefreshKept();
+        session.Answer(1, data: new ShaperArgs().Set("offset", 0).Set("next", -1).Set("count", 1).Set("total", 1).Set("area.0.index", 3).Set("area.0.chunks", 1));
+        p.Tick();
+        return (session, p);
+    }
+
+    /// <summary>ux-library: a zone in a kept area stopped its release with words about a typed "-p". An admin gets a second step
+    /// that includes protected objects for that one release.</summary>
+    [Fact] public void An_admin_releases_a_protected_kept_area_in_a_second_step_that_counts_once()
+    {
+        var (session, p) = WithOneKeptArea(admin: true);
+        using var _ = p;
+        Assert.True(p.PreviewRelease(3));
+        var first = session.Sent[^1];
+        Assert.False(first.Flags.HasFlag(RequestFlags.IncludeProtected));
+        session.Refuse(first.Id, RefusalCode.Protected, "The zone \"Town\" is protected. To change it, add -p to the command."); p.Tick();
+        Assert.Equal(3, p.ReleaseStopped);
+        Assert.DoesNotContain("-p", p.SettingsSaid);
+        Assert.Equal(ShaperLocale.Get("panel.settings.release_protected_admin"), p.SettingsSaid);
+
+        Assert.True(p.PreviewRelease(3, anyway: true));
+        Assert.Equal(0, p.ReleaseStopped);
+        Assert.True(session.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
+        session.Answer(session.Sent[^1].Id, data: new ShaperArgs().Set("preview", "box").Set("box", "0,0,0,2,2,2")); p.Tick();
+        if (!p.HasPreview || p.State.Phase != PreviewPhase.Ready) { session.Surface(session.Sent[^1].Id, 1); p.Tick(); }
+        Assert.True(p.Apply());
+        var release = session.Sent[^1];
+        Assert.True(release.Flags.HasFlag(RequestFlags.IncludeProtected));
+        session.AnswerAs(release.Id, "release", 0, "Released."); p.Tick(); p.Tick();
+        Assert.Equal("Released.", p.SettingsSaid);
+        Assert.Equal("kept", session.Sent[^1].Op); // the list is read again
+
+        Assert.True(p.PreviewRelease(3)); // the next one starts plain
+        Assert.False(session.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
+    }
+
+    [Fact] public void Everyone_else_reads_why_a_protected_kept_area_stays()
+    {
+        var (session, p) = WithOneKeptArea(admin: false);
+        using var _ = p;
+        p.PreviewRelease(3, anyway: true); // only an admin's flag ever goes out
+        Assert.False(session.Sent[^1].Flags.HasFlag(RequestFlags.IncludeProtected));
+        session.Refuse(session.Sent[^1].Id, RefusalCode.Protected, "The zone \"Town\" is protected and in the way."); p.Tick();
+        Assert.Equal("The zone \"Town\" is protected and in the way. Only an admin can release this area.", p.SettingsSaid);
+    }
+
+    /// <summary>The audit's rule: no words offer Undo where it is off or while materials are paid for.</summary>
+    [Fact] public void No_card_offers_undo_where_it_does_not_work()
+    {
+        var session = new PanelSessionTests.Session();
+        using var p = new ShaperPanel(session);
+        using var chests = new KilnShaper.Chests.ChestPanelModel(session, a => a());
+        Assert.Contains("64", p.UndoNote()); Assert.Equal(ShaperLocale.Get("chests.panel.undo_note"), chests.UndoNote);
+        var works = session.Grant;
+        foreach (var grant in new[] { works with { HistoryEntries = 0 }, works with { RequireMaterials = true } })
+        {
+            session.Grant = grant;
+            Assert.Equal(ShaperLocale.Get("chests.undo_off"), p.UndoNote()); Assert.Equal(ShaperLocale.Get("chests.undo_off"), chests.UndoNote);
+        }
+    }
 }

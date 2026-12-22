@@ -136,7 +136,7 @@ public sealed class ToolsFillTests
     // ---- the operation ----
 
     private static readonly EntityId Root = new(5), Ada = new(3);
-    private readonly FakeWorld world = new() { ApplyEdits = true };
+    private readonly FakeWorld world = new();
     private readonly FakeLocator locator = new();
     private readonly FakePermissions perms = new();
     private readonly FakeReplies replies = new();
@@ -180,7 +180,7 @@ public sealed class ToolsFillTests
         var r = await Fill(Root, RequestFlags.None, "5", "6");
         Assert.True(r.Ok, r.Text);
         Assert.Equal("Filled 12 cells. //undo takes it back.", r.Text);
-        Assert.Single(world.Jobs);
+        Assert.Single(world.Entries);
         Assert.Equal(12, world.Written.Count);
         Assert.All(world.Written, kv =>
         {
@@ -190,13 +190,24 @@ public sealed class ToolsFillTests
     }
 
     [Fact]
+    public async Task Fill_offers_no_undo_where_undo_is_off()
+    {
+        settings.HistoryEntries = 0;
+        PitWorld(Root);
+        var r = await Fill(Root, RequestFlags.None, "5", "6");
+        Assert.True(r.Ok, r.Text);
+        Assert.StartsWith("Filled 12 cells.", r.Text);
+        Assert.DoesNotContain("undo", r.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Fill_takes_building_materials_and_leaves_cells_that_changed_since_the_read()
     {
         PitWorld(Root);
-        world.BeforeJob = () => world.Cells[new CellPos(2, -1, 0)] = Voxel.Of(Dirt, 255); // filled by someone else meanwhile
+        world.BeforeWrite = _ => world.Cells[new CellPos(2, -1, 0)] = Voxel.Of(Dirt, 255); // filled by someone else meanwhile
         var r = await Fill(Root, RequestFlags.None, "200", "6");
         Assert.True(r.Ok, r.Text);
-        Assert.Single(world.Jobs);
+        Assert.Single(world.Entries);
         Assert.Equal(11, world.Written.Count);
         Assert.All(world.Written, kv => Assert.Equal(200, kv.Value.Material));
         Assert.Equal(Dirt, world.Cells[new CellPos(2, -1, 0)].Material);
@@ -209,7 +220,7 @@ public sealed class ToolsFillTests
         var before = new Dictionary<CellPos, Voxel>(world.Cells);
         var preview = await Fill(Root, RequestFlags.Preview, "5", "6", "3");
         Assert.True(preview.Ok, preview.Text);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.Equal(before, world.Cells);
         Assert.NotEmpty(replies.Previews);
         var apply = await Fill(Root, RequestFlags.None, "5", "6", "3");
@@ -219,7 +230,7 @@ public sealed class ToolsFillTests
     }
 
     [Fact]
-    public async Task Fill_is_capped_by_the_player_s_cells_and_the_read_limit()
+    public async Task Fill_is_capped_by_the_player_s_cells_and_by_what_one_array_holds()
     {
         PitWorld(Ada);
         for (int x = -5; x <= 5; x++) // a pit of 605 cells
@@ -231,14 +242,15 @@ public sealed class ToolsFillTests
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.TooLarge, r.Code);
         Assert.Contains("up to 300 cells", r.Text);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
 
         PitWorld(Root);
-        // A world without direct cells writes a fill as one Kiln.Build job, which takes up to 4,194,304 cells.
-        var huge = await Fill(Root, RequestFlags.None, "5", "200", "200");
+        int reads = world.Reads.Count;
+        var huge = await Fill(Root, RequestFlags.None, "5", "1000", "1000");
         Assert.False(huge.Ok);
         Assert.Equal(RefusalCode.TooLarge, huge.Code);
         Assert.Contains("smaller radius", huge.Text);
+        Assert.Equal(reads, world.Reads.Count);
     }
 
     // A size limit covers what the fill looks through, not only what it fills.
@@ -269,7 +281,7 @@ public sealed class ToolsFillTests
         Assert.True(r.Ok, r.Text);
         Assert.Equal(2 * 2 * deep, world.Cells.Count(c => c.Value.Material == Sand));
         Assert.InRange(world.Reads.Sum(b => b.Count), 1, Most);
-        Assert.Single(world.Jobs);
+        Assert.Single(world.Entries);
     }
 
     // The world's cells begin at 0: a depth past that only looks at what is there.
@@ -296,7 +308,7 @@ public sealed class ToolsFillTests
         Assert.Equal(RefusalCode.TooLarge, r.Code);
         Assert.Contains("smaller radius", r.Text);
         Assert.InRange(world.Reads.Sum(b => b.Count), 1, Most);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     private const long Most = 1_000 * KilnShaper.Selections.SelectionLimits.SizeHeadroom;
@@ -328,7 +340,7 @@ public sealed class ToolsFillTests
         Assert.Contains("solid", (await Fill(Root, RequestFlags.None, "5", "4")).Text);
         locator.Positions[Root.Value] = new WorldPosition(-3.0, 0.0, -3.0); // no hole within one cell
         Assert.Contains("no hole", (await Fill(Root, RequestFlags.None, "5", "1")).Text);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]
@@ -341,7 +353,7 @@ public sealed class ToolsFillTests
         Assert.False(r.Ok);
         Assert.Equal(KilnShaper.Server.ShaperKilnVersion.WaterNeeds, r.Text); // no Kiln.Water on this host
         Assert.Equal(KernelArgs.NoWater, (await Run(Root, "set", "water:1,sand:1")).Text);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     private Task<OperationOutcome> Run(EntityId who, string op, params string[] words)

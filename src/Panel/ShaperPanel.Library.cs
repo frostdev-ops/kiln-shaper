@@ -113,12 +113,55 @@ public sealed partial class ShaperPanel
         lock (gate)
         {
             if (started && Environment.CurrentManagedThreadId != clientThread) { incoming.Enqueue(RefreshKept); return; }
-            keptRows.Clear(); keptOffset = 0; settingsSaid = "";
+            keptRows.Clear(); keptOffset = 0; settingsSaid = ""; releaseProtected = false;
             keptId = session.Send("kept", new ShaperArgs().Set("offset", 0).Set("limit", 12));
         }
     }
+    // ux-library: the area whose release was asked for last, and whether something protected stopped it. The Settings card has no
+    // footer: what the server says to a release goes on the card itself.
+    private int releaseAsked;
+    private bool releaseProtected;
+
+    /// <summary>The kept area whose release something protected stopped, or 0 (tests).</summary>
+    internal int ReleaseStopped { get { lock (gate) return releaseProtected ? releaseAsked : 0; } }
+    /// <summary>The Settings card's own line (tests).</summary>
+    internal string SettingsSaid { get { lock (gate) return settingsSaid; } }
+
+    /// <summary>Previews releasing a kept area. <paramref name="anyway"/>: an admin's second step after something protected
+    /// stopped it (the typed command's <c>-p</c>), for this one release.</summary>
+    internal bool PreviewRelease(int area, bool anyway = false)
+    {
+        lock (gate)
+        {
+            releaseAsked = area; releaseProtected = false; settingsSaid = "";
+            return Stage(new("release", Parameters: new Dictionary<string, string> { ["area"] = area.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                IncludeProtected: anyway && session.Grant.Admin));
+        }
+    }
+
+    private bool AboutRelease(uint id) => id != 0 && State.Draft?.Operation == "release" && (id == applyId || id == State.PreviewId);
+
+    private void ReadReleaseRefusal(ShaperRefusal refusal)
+    {
+        if (!AboutRelease(refusal.Id)) return;
+        releaseProtected = refusal.Code == RefusalCode.Protected;
+        settingsSaid = !releaseProtected ? refusal.Text
+            // the server tells an admin about the typed command's -p; the card has the button for it
+            : session.Grant.Admin ? ShaperLocale.Get("panel.settings.release_protected_admin") : ShaperLocale.Get("panel.settings.release_protected", refusal.Text);
+    }
+
+    private void ReadReleaseResult(ShaperResult result)
+    {
+        if (!AboutRelease(result.Id)) return;
+        settingsSaid = result.Text;
+        if (!result.Ok || result.Id != applyId) return;
+        string said = result.Text;
+        incoming.Enqueue(() => { RefreshKept(); settingsSaid = said; }); // the released area goes from the list
+    }
+
     private bool ReadPanelResult(ShaperResult result)
     {
+        ReadReleaseResult(result);
         if (result.Id == historyId && historyId != 0)
         {
             historyId = 0;
@@ -161,6 +204,7 @@ public sealed partial class ShaperPanel
     }
     private bool ReadPanelRefusal(ShaperRefusal refusal)
     {
+        ReadReleaseRefusal(refusal);
         if ((refusal.Id != historyId || historyId == 0) && (refusal.Id != keptId || keptId == 0)) return false;
         if (refusal.Id == historyId) historyId = 0;
         if (refusal.Id == keptId) { keptId = 0; settingsSaid = refusal.Text; }

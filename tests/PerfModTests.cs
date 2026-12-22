@@ -19,7 +19,7 @@ public sealed class PerfModTests
 {
     private static readonly EntityId Root = new(5);
     private const byte Dirt = 5, Brick = 200;
-    private readonly FakeWorld world = new() { ApplyEdits = true };
+    private readonly FakeWorld world = new();
     private readonly FakePermissions perms = new();
     private readonly FakeReplies replies = new();
     private readonly OperationRegistry registry = new();
@@ -72,6 +72,7 @@ public sealed class PerfModTests
     [Fact]
     public async Task A_world_that_needs_block_lookups_still_gets_them()
     {
+        world.OccupancyFromVoxel = false;
         await Select(0, -1, 0, 9, 1, 9);
         var r = await Run("excavate", RequestFlags.Preview, 0, "ground");
         Assert.True(r.Ok, r.Text);
@@ -94,7 +95,7 @@ public sealed class PerfModTests
         Assert.Contains(tasks.Runs, x => x.Name == "shaper.preview" && x.Thread != tick.ThreadId);
         Assert.NotEmpty(replies.PreviewThreads);
         Assert.All(replies.PreviewThreads, t => Assert.Equal(tick.ThreadId, t));
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]
@@ -107,7 +108,7 @@ public sealed class PerfModTests
         var r = await OnTick(tick, "set", RequestFlags.None, "pattern=9");
         Assert.True(r.Ok, r.Text);
         Assert.Contains(tasks.Runs, x => x.Name == "shaper.plan" && x.Thread != tick.ThreadId);
-        Assert.Equal([tick.ThreadId], world.JobThreads);
+        Assert.Equal([tick.ThreadId], world.PatchSets.SelectMany(s => s.Applies).Select(a => a.Thread).Distinct());
         Assert.Equal(Voxel.Of(9, 255).Raw, world.Cells[new CellPos(4, -1, 4)].Raw);
     }
 
@@ -241,14 +242,12 @@ public sealed class PerfModTests
     }
 
     [Fact]
-    public async Task A_direct_world_writes_each_changed_game_chunk_once_in_one_transaction()
+    public async Task A_chunk_write_goes_to_each_changed_game_chunk_once_in_one_transaction()
     {
-        world.DirectCells = true;
-        world.OccupancyFromVoxel = true;
+        world.PatchCells = false; // the chunk writes (a world without prepared block writes, and writes whose exact cells are told)
         await Select(20, -40, 20, 40, 1, 40);
         var r = await Run("set", RequestFlags.None, 0, "pattern=9");
         Assert.True(r.Ok, r.Text);
-        Assert.Empty(world.Jobs);
         var group = Assert.Single(world.Groups);
         Assert.Equal(1, group.Commits);
         Assert.Equal(77, r.JournalId);
@@ -267,8 +266,7 @@ public sealed class PerfModTests
     [Fact]
     public async Task Chunk_writes_are_paced_by_the_servers_chunks_per_tick()
     {
-        world.DirectCells = true;
-        world.OccupancyFromVoxel = true;
+        world.PatchCells = false;
         settings.EditChunksPerTick = 1;
         var p = PipeWith(async () => { world.Tick++; await Task.Yield(); });
         await SelectOn(p, 20, -40, 20, 40, 1, 40);
@@ -281,8 +279,7 @@ public sealed class PerfModTests
     [Fact]
     public async Task A_cell_changed_after_the_read_is_left_alone_and_the_rest_of_its_chunk_is_written()
     {
-        world.DirectCells = true;
-        world.OccupancyFromVoxel = true;
+        world.PatchCells = false;
         bool once = false;
         world.BeforeWrite = _ =>
         {
@@ -303,8 +300,7 @@ public sealed class PerfModTests
     [Fact]
     public async Task Canceling_a_chunked_write_stops_it_at_once_and_keeps_what_it_wrote_as_one_undo_entry()
     {
-        world.DirectCells = true;
-        world.OccupancyFromVoxel = true;
+        world.PatchCells = false;
         settings.EditChunksPerTick = 1;
         var ticked = new SemaphoreSlim(0);
         var go = new SemaphoreSlim(0);
@@ -329,24 +325,33 @@ public sealed class PerfModTests
     }
 
     [Fact]
-    public async Task A_direct_world_is_read_in_blocks_below_the_large_object_size_with_the_same_plan()
+    public async Task A_big_box_is_read_in_blocks_and_gives_the_same_plan_whatever_their_size()
     {
         await Select(0, -3, 0, 299, 0, 299);
-        world.OccupancyFromVoxel = true;
-        var viaJob = await Run("set", RequestFlags.Preview, 0, "pattern=9");
-        world.DirectCells = true;
-        var direct = await Run("set", RequestFlags.Preview, 0, "pattern=9");
-        Assert.True(direct.Ok, direct.Text);
-        Assert.Equal(viaJob.Text, direct.Text);
-        Assert.True(world.DirectReads.Count > 1);
-        Assert.All(world.DirectReads, b => Assert.True(b.Count <= CellIo.ReadBlockCells));
-        Assert.Equal(302L * 6 * 302, world.DirectReads.Sum(b => b.Count));
+        world.ReadsInPlace = false;
+        var small = await Run("set", RequestFlags.Preview, 0, "pattern=9");
+        Assert.True(small.Ok, small.Text);
+        int blocks = world.Reads.Count;
+        Assert.True(blocks > 1);
+        Assert.All(world.Reads, b => Assert.True(b.Count <= CellIo.ReadBlockCells)); // below the large object size
+        Assert.Equal(302L * 6 * 302, world.Reads.Sum(b => b.Count));
+        var pages = replies.Previews.Select(p => Convert.ToHexString(p.Page.Data)).ToArray();
+        Assert.NotEmpty(pages);
+        replies.Previews.Clear();
+        world.Reads.Clear();
+
+        world.ReadsInPlace = true;
+        var big = await Run("set", RequestFlags.Preview, 0, "pattern=9");
+        Assert.True(big.Ok, big.Text);
+        Assert.True(world.Reads.Count < blocks); // bigger blocks: no array for each
+        Assert.Equal(302L * 6 * 302, world.Reads.Sum(b => b.Count));
+        Assert.Equal(small.Text, big.Text);
+        Assert.Equal(pages, replies.Previews.Select(p => Convert.ToHexString(p.Page.Data)).ToArray());
     }
 
     [Fact]
     public async Task A_selection_of_exactly_the_read_limit_is_not_refused()
     {
-        world.DirectCells = true;
         world.OccupancyFromVoxel = true;
         await Select(0, 10, 0, 255, 73, 255);
         var r = await Run("set", RequestFlags.Preview, 0, "pattern=9");
@@ -359,16 +364,15 @@ public sealed class PerfModTests
     }
 
     [Fact]
-    public async Task Without_direct_cells_a_selection_whose_border_goes_past_the_read_limit_is_refused_in_plain_words()
+    public async Task A_change_whose_read_box_one_array_cant_hold_is_refused_in_plain_words_before_anything_is_read()
     {
-        // review: a world without transactions reads the whole box in one Kiln.Build call, which refuses over 4,194,304
-        // cells; the player hears plain words, not "is it loaded?". s8-1218: no number (it isn't a limit a player has; only
-        // a game without Kiln 32.18's transactions, which Shaper 1.2.0 no longer runs on, gets here).
-        world.OccupancyFromVoxel = true;
-        await Select(0, 10, 0, 255, 73, 255);
-        var r = await Run("set", RequestFlags.Preview, 0, "pattern=9");
+        // Smooth looks at its neighbours, so it works on the whole box at once (a fill this big goes in parts).
+        await Select(0, 10, 0, 1999, 609, 1999);
+        var r = await Run("smooth", RequestFlags.Preview, 0, "strength=1");
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Equal("Set can't work on an area this big in one piece. Select less, or split it in parts.", r.Text.Replace("Fill", "Set"));
+        Assert.Equal("Smooth area can't work on an area this big in one piece. Select less, or split it in parts.", r.Text);
+        Assert.Empty(world.Loads);
+        Assert.Empty(world.Reads);
     }
 
     // ---- review: cancels ----
@@ -377,8 +381,7 @@ public sealed class PerfModTests
     public async Task Canceling_a_move_while_its_cells_go_puts_it_all_back()
     {
         // A move half written would leave the area half moved: a cancel puts back what it wrote, as cut does.
-        world.DirectCells = true;
-        world.OccupancyFromVoxel = true;
+        world.PatchCells = false;
         settings.EditChunksPerTick = 1;
         var ticked = new SemaphoreSlim(0);
         var go = new SemaphoreSlim(0);
@@ -406,8 +409,7 @@ public sealed class PerfModTests
     public async Task A_move_the_world_refuses_in_part_goes_back_whole()
     {
         // A zone refuses part of where it lands: kept half done, what it moved would be gone there (until Undo).
-        world.DirectCells = true;
-        world.OccupancyFromVoxel = true;
+        world.PatchCells = false;
         for (int x = 20; x <= 40; x++)
         for (int y = -40; y < 0; y++)
         for (int z = 20; z <= 40; z++)
@@ -439,8 +441,7 @@ public sealed class PerfModTests
     [Fact]
     public async Task A_cancel_whose_entry_cant_close_at_once_never_throws_and_the_entry_closes_on_the_next_tick()
     {
-        world.DirectCells = true;
-        world.OccupancyFromVoxel = true;
+        world.PatchCells = false;
         settings.EditChunksPerTick = 1;
         world.FailCommits = 1;
         var ticked = new SemaphoreSlim(0);
@@ -565,7 +566,7 @@ public sealed class PerfModTests
         Assert.Equal("shaper.count", runs[0].Name);
         Assert.NotEqual(tick.ThreadId, runs[0].Thread);
         Assert.Contains(runs, x => x.Name == "shaper.plan");
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]
@@ -613,7 +614,7 @@ public sealed class PerfModTests
         Assert.Equal(2, tasks.Runs.Count(x => x.Name == "shaper.plan"));
         Assert.Equal(previewSerial.Text, preview.Text);
         Assert.Equal(serial.replies.Previews.Count, replies.Previews.Count - pages);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
 
         var r = await Run("set", RequestFlags.None, 0, "pattern=9:2,10:1");
         var rs = await serial.Run("set", RequestFlags.None, 0, "pattern=9:2,10:1");
@@ -656,7 +657,7 @@ public sealed class PerfModTests
         var r2 = await second.WaitAsync(TimeSpan.FromSeconds(5), ct);
         Assert.True(r2.Ok, r2.Text);
         Assert.False(hold.Task.IsCompleted);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.Equal(2, plans);
     }
 
@@ -680,7 +681,7 @@ public sealed class PerfModTests
         pipe.Forget(Root);
         var r = await first.WaitAsync(TimeSpan.FromSeconds(5), ct);
         Assert.False(r.Ok);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     // perf-mod (box-cap review): a small shape counts at once on the tick; a new shape takes from the read budget before it
@@ -757,7 +758,7 @@ public sealed class PerfModTests
         var edit = await send("set", Ball(5_000), RequestFlags.None, ["9"]);
         Assert.Equal(RefusalCode.RateLimited, edit.Code);
         Assert.Equal(counts, tasks.Runs.Count(x => x.Name == "shaper.count"));
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]

@@ -378,7 +378,6 @@ public sealed class SelectAuditTests
     // A 4 x 4 x 4 fill by Ada that Kiln's (fake) history can take back.
     private void Fill(EntityId who, int x = 0, string material = "1")
     {
-        world.DirectCells = true;
         world.CellHistory ??= new FakeCellHistory(world);
         Assert.True(Sh(who, 0, "pos1", $"pos={x},0,0").Ok);
         Assert.True(Sh(who, 0, "pos2", $"pos={x + 3},3,3").Ok);
@@ -504,7 +503,6 @@ public sealed class SelectAuditTests
     public void An_admins_include_protected_counts_for_its_undo()
     {
         AltarAt(new CellPos(1, 3, 1));
-        world.DirectCells = true;
         world.CellHistory = new FakeCellHistory(world);
         Assert.True(Sh(Root, 0, "pos1", "pos=0,0,0").Ok);
         Assert.True(Sh(Root, 0, "pos2", "pos=3,3,3").Ok);
@@ -712,7 +710,7 @@ public sealed class SelectAuditTests
         var typed = Sh(Ada, 0, "set", "1");
         Assert.Equal(RefusalCode.TooLarge, typed.Code);
         Assert.Contains("1,000", typed.Text);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     // Marking a new area goes through a huge box, from the old corner to the new one: only the edit checks the size.

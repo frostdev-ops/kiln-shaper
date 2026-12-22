@@ -248,8 +248,10 @@ internal static class StoppedWrite
     /// <param name="before"><see cref="Entries"/> before the write.</param>
     /// <param name="tracker">What a paid write placed, or null when nobody counted.</param>
     /// <param name="objects">Objects placed or removed before it stopped.</param>
+    /// <param name="nothingWritten">The writer only throws when nothing was written (<see cref="CellIo.WriteAsync"/>; it answers
+    /// for a write that broke off later).</param>
     public static async Task<OperationOutcome> OutcomeAsync(OperationContext ctx, Exception e, HashSet<long>? before,
-        MaterialPayment payment, MaterialWriteTracker? tracker, int objects)
+        MaterialPayment payment, MaterialWriteTracker? tracker, int objects, bool nothingWritten = false)
     {
         ctx.Services?.Log($"Kiln Shaper: {ctx.Edit.Label} from {ctx.Caller.Name} stopped partway: {e}");
         HistoryEntry? entry = null;
@@ -261,10 +263,13 @@ internal static class StoppedWrite
         long placed = tracker?.Written.Values.Sum() ?? 0, cells = Math.Max(entry?.Cells ?? 0, placed);
         string refund = await MaterialCostGate.RefundUnusedAsync(ctx, payment, rolledBack: false, cells, tracker?.Written);
         if (entry is not null)
-            return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway", entry.Cells,
-                AreaObjects.Objects(ctx.Language, objects)) + refund, entry.Cells, entry.JournalId);
+        {
+            string moved = AreaObjects.Objects(ctx.Language, objects);
+            return OperationOutcome.Done((KernelOperation.UndoWorks(ctx) ? ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway", entry.Cells, moved)
+                : ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_partway_no_undo", entry.Cells, moved)) + refund, entry.Cells, entry.JournalId);
+        }
         // A paid write counts each chunk as it is written: none counted and no object placed means nothing was.
-        bool nothing = tracker is not null && placed == 0 && objects == 0;
+        bool nothing = objects == 0 && (nothingWritten || tracker is not null && placed == 0);
         return OperationOutcome.Refused(RefusalCode.Unavailable,
             (nothing ? ShaperLocale.In(ctx.Language, "ops.cells.unreadable") : ShaperLocale.In(ctx.Language, "ops.clipboard.stopped_unsure")) + refund);
     }

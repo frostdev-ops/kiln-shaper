@@ -3,6 +3,7 @@ using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
+using Xunit;
 
 namespace KilnShaper.Tests.Fakes;
 
@@ -19,25 +20,18 @@ public sealed class FakeWorld : IShaperWorld
     public CellPos CellOf(WorldPosition p) => new((int)Math.Floor(p.X / 0.5), (int)Math.Floor(p.Y / 0.5), (int)Math.Floor(p.Z / 0.5));
     public WorldPosition CornerOf(CellPos c) => new(c.X * 0.5, c.Y * 0.5, c.Z * 0.5);
 
-    public List<(CellBox Box, EditSettings Settings)> Jobs { get; } = [];
     public List<string> Undos { get; } = [];
     public List<string> Redos { get; } = [];
     public List<string> Forgotten { get; } = [];
     public List<(string Owner, int Entries, long Cells)> Depths { get; } = [];
     public List<CellBox> Released { get; } = [];
     public HistoryStep? NextUndo { get; set; } = new(1, "Fill", 10, 0, true, "");
-    public TaskCompletionSource<JobOutcome>? Hold { get; set; }
-    public FakeJob? LastJob { get; private set; }
 
-    /// <summary>The world's cells (absent: air). Read by <see cref="ReadAsync"/>; written by jobs when <see cref="ApplyEdits"/>.</summary>
+    /// <summary>The world's cells (absent: air). Read by <see cref="Read"/> and <see cref="ReadInto"/>, written by the chunk and block writes.</summary>
     public Dictionary<CellPos, Voxel> Cells { get; } = [];
-    public bool ApplyEdits { get; set; }
     /// <summary>Opt-in transaction recording and compare-on-reversal for tests that check actual undo/redo.</summary>
     public FakeCellHistory? CellHistory { get; set; }
     public Dictionary<CellPos, Voxel> Written { get; } = [];
-    public List<CellBox> Reads { get; } = [];
-    /// <summary>Runs just before a job writes (someone else changing cells after the read).</summary>
-    public Action? BeforeJob { get; set; }
     public Dictionary<CellPos, bool> Blocks { get; } = [];
 
     /// <summary>Kiln.Build's box check (Build.CheckBox at 7e64d38d): Load, Read, ReadAsync and WriteIfUnchanged refuse a box over
@@ -45,19 +39,6 @@ public sealed class FakeWorld : IShaperWorld
     public static ArgumentException? KilnBoxRefusal(CellBox box) =>
         box.IsEmpty || box.SizeX > 4096 || box.SizeY > 4096 || box.SizeZ > 4096 || box.Count > (1 << 22)
             ? new ArgumentException($"cell box {box} is empty or too big (at most 4096 per axis, 4194304 cells)", nameof(box)) : null;
-
-    public Task<Voxel[]> ReadAsync(CellBox box)
-    {
-        if (KilnBoxRefusal(box) is { } refused) return Task.FromException<Voxel[]>(refused);
-        Reads.Add(box);
-        var cells = new Voxel[box.Count];
-        int i = 0;
-        for (int z = box.Z; z < box.Z + box.SizeZ; z++)
-        for (int y = box.Y; y < box.Y + box.SizeY; y++)
-        for (int x = box.X; x < box.X + box.SizeX; x++)
-            cells[i++] = Cells.TryGetValue(new CellPos(x, y, z), out var v) ? v : default;
-        return Task.FromResult(cells);
-    }
 
     public bool? BlockOccupied(CellPos cell)
     {
@@ -69,7 +50,7 @@ public sealed class FakeWorld : IShaperWorld
     public int BlockAsks { get; private set; }
 
     /// <summary>True: a voxel alone tells a block (Kiln.Build's BlockAt adds nothing), so Shaper asks no BlockOccupied.</summary>
-    public bool OccupancyFromVoxel { get; set; }
+    public bool OccupancyFromVoxel { get; set; } = true;
 
     /// <summary>What the voxel ray counts as ground; null: a cell of <see cref="Cells"/> with some fill.</summary>
     public Func<CellPos, bool>? Solid { get; set; }
@@ -110,41 +91,24 @@ public sealed class FakeWorld : IShaperWorld
         }
     }
 
-    /// <summary>The thread each job started on (perf-mod: always the tick).</summary>
-    public List<int> JobThreads { get; } = [];
-
-    public IShaperJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, EditSettings settings)
-    {
-        Jobs.Add((box, settings));
-        JobThreads.Add(Environment.CurrentManagedThreadId);
-        if (ApplyEdits)
-        {
-            BeforeJob?.Invoke();
-            for (int z = box.Z; z < box.Z + box.SizeZ; z++)
-            for (int y = box.Y; y < box.Y + box.SizeY; y++)
-            for (int x = box.X; x < box.X + box.SizeX; x++)
-            {
-                var p = new CellPos(x, y, z);
-                var before = Cells.TryGetValue(p, out var v) ? v : default;
-                var after = edit(p, before);
-                if (after.Raw == before.Raw) continue;
-                Cells[p] = after;
-                Written[p] = after;
-            }
-        }
-        LastJob = new FakeJob(box.Count, Hold?.Task ?? Task.FromResult(new JobOutcome(true, false, false, 42, box.Count, "")))
-        { Options = OptionsFor(settings) };
-        return LastJob;
-    }
-
     // ---- perf-mod: direct cells (Kiln.Build's Load, Read, WriteIfUnchanged in one transaction) ----
 
-    /// <summary>True: Shaper reads in blocks and writes chunk by chunk through a group, as on Kiln.Build.</summary>
-    public bool DirectCells { get; set; }
     public bool LoadResult { get; set; } = true;
-    public List<CellBox> DirectReads { get; } = [];
+    /// <summary>Loads wait for this (an area that takes a while to load, so an edit keeps running).</summary>
+    public Task? LoadTurn { get; set; }
+    /// <summary>Every block of cells read, by <see cref="Read"/> or <see cref="ReadInto"/>.</summary>
+    public List<CellBox> Reads { get; } = [];
     public List<(CellBox Box, int Cells, long Changed, CellWriteRefusal Refusal, long Tick)> ChunkWrites { get; } = [];
+    /// <summary>Every transaction begun.</summary>
     public List<FakeGroup> Groups { get; } = [];
+    /// <summary>The undo entries: the transactions that were committed.</summary>
+    public IReadOnlyList<FakeGroup> Entries => [.. Groups.Where(g => g.Commits > 0)];
+    /// <summary>No transaction was begun and no cell written: the world is as it was.</summary>
+    public void AssertUntouched()
+    {
+        Assert.Empty(Groups);
+        Assert.Empty(Written);
+    }
     /// <summary>Runs before each chunk write (someone else changing cells meanwhile).</summary>
     public Action<CellBox>? BeforeWrite { get; set; }
     /// <summary>Refuses writes into this box as the world would (a zone).</summary>
@@ -155,18 +119,19 @@ public sealed class FakeWorld : IShaperWorld
     /// <summary>Every box a load waited for.</summary>
     public List<CellBox> Loads { get; } = [];
 
-    public Task<bool> LoadAsync(CellBox box)
+    public async Task<bool> LoadAsync(CellBox box)
     {
-        if (KilnBoxRefusal(box) is { } refused) return Task.FromException<bool>(refused);
+        if (KilnBoxRefusal(box) is { } refused) throw refused;
         Loads.Add(box);
         OnLoad?.Invoke(box);
-        return Task.FromResult(LoadResult);
+        if (LoadTurn is { } turn) await turn;
+        return LoadResult;
     }
 
     public Voxel[] Read(CellBox box)
     {
         if (KilnBoxRefusal(box) is { } refused) throw refused;
-        DirectReads.Add(box);
+        Reads.Add(box);
         var cells = new Voxel[box.Count];
         int i = 0;
         for (int z = box.Z; z < box.Z + box.SizeZ; z++)
@@ -215,10 +180,10 @@ public sealed class FakeWorld : IShaperWorld
 
     // ---- s8-1218: prepared block writes (Kiln 32.18's BuildPatchSet, Build.ApplyPatches, Build.ReadInto) ----
 
-    /// <summary>True: Shaper writes a change as one patch set (needs <see cref="DirectCells"/> too).</summary>
-    public bool PatchCells { get; set; }
+    /// <summary>True: Shaper writes a change as one patch set; false: one chunk write each.</summary>
+    public bool PatchCells { get; set; } = true;
     /// <summary>True: reads go straight into Shaper's buffer (bigger read parts).</summary>
-    public bool ReadsInPlace { get; set; }
+    public bool ReadsInPlace { get; set; } = true;
     /// <summary>Every patch set Shaper made, in order.</summary>
     public List<FakePatchSet> PatchSets { get; } = [];
     /// <summary>A block (by its box) whose tiles aren't loaded: an apply stops at it (Waiting).</summary>
@@ -250,7 +215,6 @@ public sealed class FakeWorld : IShaperWorld
 
     public IShaperEditGroup BeginGroup(EditSettings settings)
     {
-        if (!DirectCells) throw new NotSupportedException();
         var options = OptionsFor(settings);
         var g = new FakeGroup(options, CellHistory?.Begin(options, settings))
         {
@@ -424,17 +388,6 @@ public sealed class FakeGroup(BuildOptions options, Func<long>? commit = null) :
         return commit?.Invoke() ?? 77;
     }
     public void Dispose() => Disposed = true;
-}
-
-public sealed class FakeJob(long total, Task<JobOutcome> done) : IShaperJob
-{
-    public long Total { get; } = total;
-    public BuildOptions Options { get; init; } = new();
-    public long Processed => Completed.IsCompleted ? Total : 0;
-    public bool RollingBack { get; private set; }
-    public bool Canceled { get; private set; }
-    public void Cancel() { Canceled = true; RollingBack = true; }
-    public Task<JobOutcome> Completed { get; } = done;
 }
 
 public sealed class FakeGuard : IWorldGuard

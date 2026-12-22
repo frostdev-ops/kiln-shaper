@@ -66,15 +66,13 @@ public sealed class UiLayoutPicturesTests
             float focus = motion.TileFocus[i].At(elapsed), ready = motion.TileReady[i].At(elapsed);
             float alpha = open * reveal * contents;
             svg.Arc(l, arc, unit, Mix(new(47, 50, 69), new(214, 213, 198), focus), i == 2 ? "#f5c558" : "#b0945c", alpha, i == 2 ? 2.5f * unit : unit);
-            string caption = job.Fan[i].Kind == JobKind.Brush ? "Brush" : "Whole area";
-            var content = ToolArcContent.Layout(arc, job.Fan[i].Label, caption,
+            var content = ToolArcContent.Layout(arc, job.Fan[i].Label, "",
                 (text, size) => (text.Length * size * .65f, size * 1.25f));
             ShaperRect Pixels(ShaperRect r) => new(l.CentreX + r.X * unit, l.CentreY + r.Y * unit, r.Width * unit, r.Height * unit);
             var image = Pixels(content.Icon);
             var ink = Mix(new(255, 251, 236), new(44, 47, 65), focus);
             svg.Picture(image.X, image.Y, image.Width, job.Fan[i].Icon, ink, alpha);
             svg.TextTop(Pixels(content.Name), job.Fan[i].Label, content.NameSize * unit, ink, alpha);
-            svg.TextTop(Pixels(content.Caption), caption, content.CaptionSize * unit, ink, alpha);
             if (i == 2) svg.TextTop(Pixels(content.Ready), "READY", content.ReadySize * unit, "#b67914", alpha * ready);
         }
         var strip = l.Strip;
@@ -98,7 +96,7 @@ public sealed class UiLayoutPicturesTests
         float toastAlpha = ShaperUiMotion.ToastAlpha(elapsed, ShaperToastSlot.ShowMs, ShaperToastSlot.FadeMs);
         svg.Box(new(toast.X0, toast.Y0, toast.X1 - toast.X0, toast.Y1 - toast.Y0), "#181a26", "#b0945c", toastAlpha);
         svg.Text(width / 2f, toast.Y0 + 22 * hud, "Smooth brush ready", 15 * hud, "#fffbec", toastAlpha);
-        var row = Hands.Row(new PanelSessionTests.Session().Selection, false, true, true, null, panel.ArmedTool, EscapeStep.ClosePanel, picking: true);
+        var row = Hands.Row(new PanelSessionTests.Session().Selection, true, null, panel.ArmedTool, EscapeStep.ClosePanel, picking: true);
         foreach (var p in ShaperHintBoard.Lay(row, width, height, hud, (t, size) => t.Length * size * .53f))
         {
             if (p.Piece is HintPiece.Backing or HintPiece.StatusBacking) svg.Box(new(p.X0, p.Y0, p.X1 - p.X0, p.Y1 - p.Y0), "#102028", "#102028");

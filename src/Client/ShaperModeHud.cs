@@ -1,4 +1,5 @@
 using Kiln;
+using KilnShaper.Protocol;
 
 namespace KilnShaper.Client;
 
@@ -8,9 +9,9 @@ public static class ShaperModeText
     public static string On => ShaperLocale.Get("toasts.mode_on");
     public static string Off => ShaperLocale.Get("toasts.mode_off");
 
-    /// <summary>"Shaper mode · Fill &amp; replace": the tool in use, else Select.</summary>
+    /// <summary>"Shaper mode · Walls": the name of the tool in the hand, without its settings; "Mark area" with none.</summary>
     public static string Badge(string? tool) =>
-        ShaperLocale.Get("badge.mode", string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("badge.select") : tool.Trim());
+        ShaperLocale.Get("badge.mode", string.IsNullOrWhiteSpace(tool) ? ShaperLocale.Get("badge.mark_area") : tool.Trim());
 
     /// <summary>What turns Shaper mode on and what leaves it, as the badge and the hint rows show it: the mode key, or the chat
     /// commands when the player took its key away ("None to leave" said nothing).</summary>
@@ -23,48 +24,88 @@ public static class ShaperModeText
     public static string Leave(string key) => (string.IsNullOrWhiteSpace(key) ? "T" : key) + " " + ShaperLocale.Get("badge.leave");
 }
 
-/// <summary>Shaper's one toast (panel-fix): short, drawn under the mode badge, and a newer one replaces the older one (Kiln's
-/// toasts stack). Shown <see cref="ShowMs"/>, or longer for a long message (1.5.1: <see cref="ShowMsFor"/>), fading out
-/// over the last <see cref="FadeMs"/>. Any thread.</summary>
+/// <summary>The toast showing now: its words, how visible it is (0 to 1), and whether it says that something was turned down.</summary>
+public readonly record struct ShaperToast(string Text, float Alpha, bool Refusal);
+
+/// <summary>Shaper's one toast (panel-fix), drawn under the mode badge: what became of a change, or why not. A newer one replaces
+/// the older one (Kiln's toasts stack). Shown long enough to read (<see cref="ShowMsFor"/>), fading out over the last
+/// <see cref="FadeMs"/>. A refusal is never replaced by a plain message before it could be read: that one comes after it.
+/// Any thread.</summary>
 public sealed class ShaperToastSlot
 {
-    public const long ShowMs = 1800, FadeMs = ShaperUiMotion.TextMs;
+    /// <summary>The least time a message and a refusal show; how long a plain message waits at most for a refusal to be read.</summary>
+    public const long ShowMs = 1800, RefusalMs = 3500, FadeMs = ShaperUiMotion.TextMs;
     private readonly object gate = new();
     private string? text;
     private long at, show = ShowMs;
+    private bool refusal;
+    private (string Text, long Since)? waiting;
 
     /// <summary>1.5.1: how long <paramref name="message"/> stays: <see cref="ShowMs"/>, or the time to read it (about 14
     /// characters a second) when that is longer, at most 15 s.</summary>
     public static long ShowMsFor(string message) => Math.Clamp(message.Length * 1000L / 14, ShowMs, 15_000);
 
-    /// <summary>Shows <paramref name="message"/> from <paramref name="now"/> (ms), replacing the one showing. Blank: nothing.</summary>
-    public void Show(string? message, long now)
+    /// <summary>Shows <paramref name="message"/> from <paramref name="now"/> (ms), replacing the one showing. Blank: nothing.
+    /// The words that already show only stay longer. <paramref name="refused"/>: it says why something was turned down.</summary>
+    public void Show(string? message, long now, bool refused = false)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         message = message.Trim();
-        lock (gate) (text, at, show) = (message, now, ShowMsFor(message));
+        lock (gate)
+        {
+            Next(now);
+            long time = refused ? Math.Max(RefusalMs, ShowMsFor(message)) : ShowMsFor(message);
+            bool showing = text is not null && now >= at && now - at <= show;
+            if (showing && text == message)
+            {
+                // The same words from two sides, or the same refusal again: once, and still long enough.
+                if (now - at > ShaperUiMotion.TextMs) (at, show) = (now - ShaperUiMotion.TextMs, time + ShaperUiMotion.TextMs);
+                refusal |= refused;
+                return;
+            }
+            if (showing && refusal && !refused && now - at < RefusalMs) { waiting = (message, now); return; }
+            (text, at, show, refusal, waiting) = (message, now, time, refused, null);
+        }
+    }
+
+    // A message that waited for a refusal takes its place as soon as that could be read.
+    private void Next(long now)
+    {
+        if (waiting is not { } next || now - at < RefusalMs) return;
+        (text, at, show, refusal, waiting) = (next.Text, at + RefusalMs, ShowMsFor(next.Text), false, null);
     }
 
     /// <summary>The toast showing at <paramref name="now"/> and its opacity (1, then fading to 0); null when none.</summary>
-    public (string Text, float Alpha)? At(long now)
+    public ShaperToast? At(long now)
     {
         lock (gate)
         {
+            Next(now);
             if (text is null) return null;
             long age = now - at;
             if (age < 0 || age > show) return null;
-            return (text, ShaperUiMotion.ToastAlpha(age, show, FadeMs));
+            return new(text, ShaperUiMotion.ToastAlpha(age, show, FadeMs), refusal);
         }
     }
 }
 
-/// <summary>Shaper's toast slot the client draws; the panel and the client say what Esc and T did here.</summary>
+/// <summary>Shaper's toast slot the client draws; the panel and the client say here what became of a change, why one was turned
+/// down, and what Esc and T did.</summary>
 public static class ShaperToasts
 {
     public static ShaperToastSlot Slot { get; } = new();
 
     /// <summary>Shows <paramref name="message"/> now (blank: nothing). Any thread.</summary>
     public static void Show(string? message) => Slot.Show(message, Environment.TickCount64);
+
+    /// <summary>What a refusal says. An undo or a redo that may not touch a place changes nothing, and can be tried again: that
+    /// is said too.</summary>
+    public static string Words(ShaperRefusal r) =>
+        r.Op is "undo" or "redo" && r.Code is RefusalCode.Base or RefusalCode.OutsideOwnBases or RefusalCode.Protected && r.Text.Length > 0
+            ? r.Text + " " + ShaperLocale.Get("toasts.undo_stays") : r.Text;
+
+    /// <summary>Shows why something was turned down: it wins over a plain message. Any thread.</summary>
+    public static void Refuse(string? message) => Slot.Show(message, Environment.TickCount64, refused: true);
 }
 
 internal readonly record struct HudRect(float X0, float Y0, float X1, float Y1);
@@ -77,7 +118,7 @@ internal readonly record struct BadgeLayout(HudRect Box, HudRect Icon, HudRect T
 /// the host tests.</summary>
 public static class ShaperModeHud
 {
-    private static readonly UiTextBox badgeWords = new(), toastWords = new();
+    private static readonly UiTextBox badgeWords = new();
     /// <summary>In UI units from the top: the game's compass ends about here; the badge's top and height; the toast's. Heights
     /// and text sizes are at Text size 100 %: the text grows with Kiln's Text size and the badge and toast with it
     /// (<see cref="BadgeHeightAt"/>, <see cref="ToastHeightAt"/>).</summary>
@@ -88,7 +129,8 @@ public static class ShaperModeHud
     public static float BadgeHeightAt(float textScale) => BadgeHeight * ShaperTextScale.Grow(textScale);
     /// <inheritdoc cref="BadgeHeightAt"/>
     public static float ToastHeightAt(float textScale) => ToastHeight * ShaperTextScale.Grow(textScale);
-    /// <summary>Where the toast under the badge ends, in units from the top: Shaper's top HUD ends here.</summary>
+    /// <summary>Where a toast of one line ends, in units from the top: Shaper's top HUD ends here. A longer one goes over what is
+    /// below it while it shows.</summary>
     public static float ToastBottom(float textScale) => BadgeTop + BadgeHeightAt(textScale) + ToastGap + ToastHeightAt(textScale);
 
     internal static BadgeLayout LayBadge(float width, float u, float textWidth, float keyWidth, float leaveWidth = -1, float textScale = 1)
@@ -115,10 +157,31 @@ public static class ShaperModeHud
         return new(box, iconBox, text, key, leave);
     }
 
-    internal static HudRect LayToast(float width, float u, float textWidth, float textScale = 1)
+    /// <summary>The toast's words are at most this wide, in units at Text size 100 % (wider with the words), then they wrap.</summary>
+    public const float ToastWidth = 560;
+    private const float ToastLine = 1.3f; // one line's height, in text sizes
+
+    internal static HudRect LayToast(float width, float u, float textWidth, float textScale = 1, int lines = 1)
     {
         float w = textWidth + 28 * u, top = (BadgeTop + BadgeHeightAt(textScale) + ToastGap) * u;
-        return new(width / 2 - w / 2, top, width / 2 + w / 2, top + ToastHeightAt(textScale) * u);
+        float height = ToastHeightAt(textScale) + (lines - 1) * ToastSize * ToastLine * ShaperTextScale.Of(textScale);
+        return new(width / 2 - w / 2, top, width / 2 + w / 2, top + height * u);
+    }
+
+    /// <summary>The toast's words in as many lines as they need on a <paramref name="width"/> pixels wide screen, whole, and their
+    /// size in pixels (only words too long for any screen get smaller).</summary>
+    internal static (IReadOnlyList<string> Lines, float Size) WrapToast(string text, float width, float u, float textScale,
+        Func<string, float, (float Width, float Height)> measure)
+    {
+        const int most = 6;
+        float ts = ShaperTextScale.Of(textScale), size = ToastSize * ts * u;
+        float room = Math.Max(1, Math.Min(ToastWidth * ShaperTextScale.Grow(ts) * u, width - 52 * u));
+        while (true)
+        {
+            var lines = Panel.RingWords.Wrap(text, size, Enumerable.Repeat(room, most).ToArray(), measure, out bool whole);
+            if (whole || size < 6) return (lines, size);
+            size *= .92f;
+        }
     }
 
     // The badge's motion (render thread only): when it was last drawn, when it entered and when it began to leave, and what
@@ -205,26 +268,53 @@ public static class ShaperModeHud
         d.Text(b.Leave.X0, (b.Leave.Y0 + b.Leave.Y1) / 2 + dy, leave, Fade(Sub, alpha), keySize * u, TextAlign.Left, TextStyle.Shadow, middle: true);
     }
 
-    /// <summary>The toast under the badge (render thread, play HUD).</summary>
-    public static void DrawToast(RenderDraw d, float width, float u, string text, float alpha)
+    // The toast as laid out last (render thread): again when its words, the screen or the Text size change.
+    private sealed record ToastLaid(string Text, float Width, float U, float TextScale, IReadOnlyList<string> Lines, float Size, HudRect Box);
+    private static ToastLaid? toastLaid;
+    private static long toastSeenAt, toastChangedAt;
+
+    /// <summary>How far down the toast on screen reaches, in units from the top; what goes under it starts there.</summary>
+    internal static float ToastShownBottom(float textScale) => toastLaid is { } laid && laid.U > 0 ? laid.Box.Y1 / laid.U : ToastBottom(textScale);
+
+    // Apart from the drawing: its lambdas cost objects.
+    private static ToastLaid LayToastNow(RenderDraw d, string text, float width, float u, float ts)
+    {
+        var (lines, size) = WrapToast(text, width, u, ts, (t, s) => d.MeasureText(t, s) is var m ? (m.Width, m.Height) : default);
+        return new(text, width, u, ts, lines, size, LayToast(width, u, lines.Max(l => d.MeasureText(l, size).Width), ts, lines.Count));
+    }
+
+    /// <summary>The toast under the badge (render thread, play HUD): its words wrapped, never cut. A refusal has a red edge.</summary>
+    public static void DrawToast(RenderDraw d, float width, float u, string text, float alpha, bool refusal = false)
     {
         if (u <= 0 || !float.IsFinite(u) || alpha < 0) return;
         long now = Environment.TickCount64;
-        float ts = ShaperTextScale.Current, size = ToastSize * ts;
-        var layers = toastWords.Sample(text, d.MeasureText(text, size * u).Width / u, now, out float words);
-        float envelope = layers.Count > 1 ? 1 : alpha; // a replacement crossfades; it must not blank the previous message
-        var r = LayToast(width, u, words * u, ts);
-        float lift = (1 - envelope) * 4 * u;
+        float ts = ShaperTextScale.Current;
+        if (toastLaid is not { } laid || laid.Text != text || laid.Width != width || laid.U != u || laid.TextScale != ts)
+        {
+            // A new message in place of one still on screen: the box stays, only the words come in.
+            if (toastLaid?.Text != text) toastChangedAt = now - toastSeenAt <= Panel.RingLook.BadgeGapMs ? now : 0;
+            toastLaid = laid = LayToastNow(d, text, width, u, ts);
+        }
+        else if (now - toastSeenAt > Panel.RingLook.BadgeGapMs) toastChangedAt = 0; // the same words, but it had gone
+        toastSeenAt = now;
+        float envelope = now - toastChangedAt < ShaperUiMotion.TextMs ? 1 : alpha;
+        var r = laid.Box;
+        float lift = (1 - envelope) * 4 * u, line = laid.Size * ToastLine, y = (r.Y0 + r.Y1) / 2 - lift - (laid.Lines.Count - 1) * line / 2;
         d.FillRect(r.X0, r.Y0 - lift, r.X1, r.Y1 - lift, Fade(Slate, envelope), 3 * u);
-        d.FillRect(r.X0, r.Y0 - lift, r.X0 + 3 * u, r.Y1 - lift, Fade(Ember, envelope));
-        foreach (var layer in layers)
-            d.Text((r.X0 + r.X1) / 2 + 1.5f * u, (r.Y0 + r.Y1) / 2 - lift,
-                layer.Text, Fade(Ink, envelope * layer.Alpha), size * u, TextAlign.Center, TextStyle.Shadow, middle: true);
+        d.FillRect(r.X0, r.Y0 - lift, r.X0 + (refusal ? 4 : 3) * u, r.Y1 - lift, Fade(refusal ? Red : Ember, envelope));
+        // One line stands in the middle; more read from the left.
+        bool one = laid.Lines.Count == 1;
+        for (int i = 0; i < laid.Lines.Count; i++)
+        {
+            d.Text(one ? (r.X0 + r.X1) / 2 + 1.5f * u : r.X0 + 15.5f * u, y, laid.Lines[i], Fade(Ink, alpha), laid.Size,
+                one ? TextAlign.Center : TextAlign.Left, TextStyle.Shadow, middle: true);
+            y += line;
+        }
     }
 
     private static Color Fade(Color c, float alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * alpha, 0, 255));
 
-    private static readonly Color Slate = new(24, 26, 38, 225), Gold = new(214, 172, 92, 255), Ember = new(236, 120, 44, 255),
+    private static readonly Color Slate = new(24, 26, 38, 225), Gold = new(214, 172, 92, 255), Ember = new(236, 120, 44, 255), Red = new(226, 70, 58, 255),
         Ink = new(255, 248, 232, 255), Sub = new(214, 206, 190, 255), Cream = new(236, 228, 206, 240), DarkInk = new(30, 30, 38, 255),
         White = new(255, 255, 255, 255);
 }

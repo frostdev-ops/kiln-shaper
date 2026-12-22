@@ -39,6 +39,8 @@ public sealed class ChestPanelModel : IDisposable
     }
 
     public bool Allowed => session.Connected && session.Grant.CanUse && (session.Grant.Tabs & ShaperTabs.Chests) != 0;
+    /// <summary>What Undo takes back, or that it is off here.</summary>
+    public string UndoNote => ShaperPanel.UndoWorks(session.Grant) ? ShaperLocale.Get("chests.panel.undo_note") : ShaperLocale.Get("chests.undo_off");
     public ChestDraft Draft { get { lock (gate) return draft; } }
     public string Message { get { lock (gate) return message; } }
     /// <summary>What the last jump or edit came to; the lists say theirs with <see cref="LoadNote"/>.</summary>
@@ -385,7 +387,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
         if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.preview_new") + "##chests.place", m.Selected == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary, disabled: placeWhy is not null)) Stage(frame, m, "place", aim);
         if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.use_aimed") + "##chests.apply", disabled: applyWhy is not null, beside: true)) Stage(frame, m, "apply", aim);
         CardRows.Note(ui, kit, placeWhy ?? applyWhy ?? ShaperLocale.Get("chests.panel.enter_applies", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
-        CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.undo_note"));
+        CardRows.Note(ui, kit, m.UndoNote);
     }
 
     private void Saved(PanelTabContainer frame, ChestPanelModel m)
@@ -395,7 +397,7 @@ public sealed class ChestPanelTab : IShaperPanelTab
         if (CardRows.Button(ui, kit, ShaperLocale.Get("chests.panel.refresh") + "##chests.refresh")) m.Refresh(m.ListPage);
         // before the first try: what Clear leaves, and that Undo takes it back
         CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.clear_note"));
-        CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.undo_note"));
+        CardRows.Note(ui, kit, m.UndoNote);
         // where a jump went, or why it or an edit didn't
         CardRows.Note(ui, kit, note.Length > 0 ? note : m.Said);
         if (m.Chests.Count == 0 && note.Length == 0) CardRows.Note(ui, kit, ShaperLocale.Get("chests.panel.none_saved"));

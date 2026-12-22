@@ -14,7 +14,7 @@ namespace KilnShaper.Tests;
 public sealed class ZonePipelineTests
 {
     private static readonly EntityId Ada = new(3), Root = new(5);
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { OccupancyFromVoxel = true };
     private readonly FakeGuard guard = new();
     private readonly FakePermissions perms = new();
     private readonly OperationRegistry registry = new();
@@ -68,7 +68,7 @@ public sealed class ZonePipelineTests
         }
         Assert.Empty(world.Written);
         Assert.Empty(world.Groups);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         guard.Zones.Clear();
         Assert.NotEqual(RefusalCode.Protected, (await Send(Ada, op, RequestFlags.None, false, words)).Code);
     }
