@@ -398,7 +398,8 @@ internal sealed class HandReader(IShaperSession session)
         var made = new HandTool(HandKind.Brush, "brush." + look.Kind, brush.Name)
         {
             Summary = brush.Summary, Click = brush.ClickHint, Size = look.Size, Strength = look.Strength, Lift = lift,
-            Keys = HandKeys.Size | HandKeys.Strength | HandKeys.Lift | HandKeys.TakeMaterial,
+            // With Dig, Smooth and Level the middle button takes up Paint instead: nothing this tool does.
+            Keys = HandKeys.Size | HandKeys.Strength | HandKeys.Lift | (Panel.ShaperPanel.TakesMaterial(look.Kind) ? HandKeys.TakeMaterial : 0),
             Material = look.Kind switch
             {
                 "dig" => default,

@@ -193,7 +193,7 @@ public static class ShaperHud
                 ShaperFace.Up => ShaperLocale.Get("hints.taller"),
                 ShaperFace.Down => ShaperLocale.Get("hints.deeper"),
                 _ => ShaperLocale.Get("hints.longer"),
-            }, main: !tool);
+            }, main: !tool && hand.Phase != HandPhase.Ready); // one thing at a time: a cut that waits needs Enter
         else Distance(row, hand);
         if (hand.Can(HandKeys.Size)) Size(row, keys, ShaperLocale.Get("hints.all_sides"));
         Lift(row, hand);

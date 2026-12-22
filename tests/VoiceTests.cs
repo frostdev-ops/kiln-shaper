@@ -662,6 +662,42 @@ public sealed class VoiceTests : IDisposable
         return (w, h, rgba);
     }
 
+    /// <summary>A cut that waits needs Enter: nothing else in the row is gold then.</summary>
+    [Fact]
+    public void Only_Enter_is_gold_while_a_cut_waits() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        Mark(r);
+        AimAt(r, new(20, 6, 20));
+        Assert.Equal(2, Row(r).Count(h => h.Main)); // choose a tool, or make the area taller first
+        r.Input.Press(ShaperInput.X, KeyMods.Ctrl);
+        r.Input.Release(ShaperInput.X);
+        r.Ready(r.Transport.Sent[^1]);
+        Assert.Equal("Cut it", Assert.Single(Row(r), h => h.Main).Label);
+    });
+
+    /// <summary>The middle button gives its material to the tool in the hand. A tool that has none is put away for Paint, so its row
+    /// doesn't offer that.</summary>
+    [Fact]
+    public void Only_a_tool_with_a_material_offers_to_take_one() => Run(r =>
+    {
+        r.Client.Shortcuts.Register();
+        AimAt(r, new(20, 6, 20));
+        string take = TerrainSampleText.HintLabel();
+        foreach (var (job, tool, takes) in new[] { ("ground", "ground.add", true), ("ground", "ground.paint", true), ("ground", "ground.dig", false), ("ground", "ground.smooth", false),
+            ("ground", "ground.flatten", false), ("shapes", "shapes.sphere", true), ("shapes", "shapes.line", true), ("fill", "fill.clearcube", false), ("copy", "copy.paste", false) })
+        {
+            Assert.True(r.Panel.Choose(job, tool), tool);
+            r.Panel.Close();
+            Assert.True(takes == Labels(r).Contains(take), tool);
+        }
+        var grant = r.Client.Grant;
+        r.Client.OnWelcome(new(ShaperProtocol.Version, grant with { Tabs = grant.Tabs & ~ShaperTabs.Brush }, .5)); // without the right to paint the button does nothing
+        Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
+        r.Panel.Close();
+        Assert.DoesNotContain(take, Labels(r));
+    });
+
     [Fact]
     public void A_swap_without_a_material_to_change_asks_for_it_everywhere() => Run(r =>
     {
