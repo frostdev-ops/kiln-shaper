@@ -127,7 +127,14 @@ public sealed class ChestOperation : ChestOperationBase
         // Check in doubles before CellOf can narrow to int. The whole chest counts, not just its origin cell.
         if (!TryChestBox(context.World, prepared.At, out var box))
         { refusal = Bad(ShaperLocale.In(context.Language, "chests.refusals.outside_grid")); return OperationFootprint.None; }
-        return new(box, 1);
+        if (prepared.Action != "place") return new(box, 1);
+        // Kiln looks for zones only half a metre around a new object, so it can miss a smaller one.
+        if (!context.Edit.IncludeProtected && context.Services?.Guard.ZoneDenyingObject(context.Caller.Player, prepared.At, taking: false, context.Language) is { } zone)
+        {
+            refusal = RequestPipeline.InTheWay(context.Grant, context.Caller.FromCommand, context.Language, zone);
+            return OperationFootprint.None;
+        }
+        return new(box, 1) { Objects = [new(prepared.At, Taken: false)] };
     }
 
     private const string PreviewKey = "m6.chests.preview";
@@ -214,7 +221,7 @@ public sealed class ChestOperation : ChestOperationBase
             });
             var result = clear ? Backend.Clear(p.Target!.Chest, change.Options) : Backend.Set(p.Target!.Chest, p.Policy!, change.Options);
             long journal = change.Commit();
-            string undo = context.Grant.HistoryEntries <= 0 ? ShaperLocale.In(context.Language, "chests.undo_off")
+            string undo = !Ops.KernelOperation.UndoWorks(context) ? ShaperLocale.In(context.Language, "chests.undo_off")
                 : clear ? ShaperLocale.In(context.Language, "chests.undo_clear") : ShaperLocale.In(context.Language, "chests.undo_change");
             var outcome = ChestFeedback.Outcome(result, (clear
                 ? ShaperLocale.In(context.Language, "chests.cleared")

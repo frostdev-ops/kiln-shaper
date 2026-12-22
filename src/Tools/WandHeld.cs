@@ -49,13 +49,8 @@ public static class WandHeld
 [ClientOnly]
 internal static class GameInputHand
 {
-#if KILN_3217
     public static bool Available() => GameInput.Available;
     public static ItemId? Read() => GameInput.HeldItem;
-#else
-    public static bool Available() => false;
-    public static ItemId? Read() => null;
-#endif
 }
 
 /// <summary>The local player's own hand, read when asked: the item the game sampled last (fresh within a quarter second), so

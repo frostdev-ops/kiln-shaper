@@ -13,7 +13,7 @@ namespace KilnShaper.Tests;
 public sealed class BrushOperationTests
 {
     private static readonly EntityId Root = new(5), Builder = new(3);
-    private readonly FakeWorld world = new() { ApplyEdits = true };
+    private readonly FakeWorld world = new();
     private readonly FakePermissions permissions = new();
     private readonly FakeReplies replies = new();
     private readonly FakeGuard guard = new();
@@ -49,7 +49,7 @@ public sealed class BrushOperationTests
     [InlineData("paint")]
     [InlineData("flatten")]
     [InlineData("replace")]
-    public async Task Every_tool_previews_the_same_seeded_plan_it_applies_in_one_job(string tool)
+    public async Task Every_tool_previews_the_same_seeded_plan_it_applies_as_one_undo_entry(string tool)
     {
         for (int x = -4; x <= 4; x++)
         for (int y = -4; y <= 4; y++)
@@ -59,7 +59,7 @@ public sealed class BrushOperationTests
         var before = new Dictionary<CellPos, Voxel>(world.Cells);
         var preview = await Run(Root, RequestFlags.Preview, args);
         Assert.True(preview.Ok, preview.Text);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         Assert.Equal(before, world.Cells);
         var faces = replies.Previews.SelectMany(p => BuildSurfacePage.Decode(p.Page.Data).Faces).ToArray();
         Assert.NotEmpty(faces);
@@ -69,9 +69,9 @@ public sealed class BrushOperationTests
         Assert.Equal(bytes, replies.Previews.Select(p => p.Page.Data.ToArray()).ToArray());
         var apply = await Run(Root, RequestFlags.None, args);
         Assert.True(apply.Ok, apply.Text);
-        Assert.Single(world.Jobs);
+        Assert.Single(world.Entries);
         Assert.True(apply.JournalId > 0);
-        Assert.Equal(KilnShaper.Client.ShaperToolText.BrushName(tool), world.Jobs[0].Settings.Label);
+        Assert.Equal(KilnShaper.Client.ShaperToolText.BrushName(tool), world.Entries[0].Options.Label);
         var visible = world.Written.Where(c => before.GetValueOrDefault(c.Key).Fill != 0 || c.Value.Fill != 0).Select(c => c.Key).ToHashSet();
         Assert.Equal(preview.Data!.GetInt("cells"), visible.Count);
         Assert.Equal(apply.Data!.GetInt("cells"), visible.Count);
@@ -151,7 +151,7 @@ public sealed class BrushOperationTests
             Assert.Equal(4, args.GetInt("radius"));
             Assert.Equal("9", args.Get("pattern"));
             Assert.StartsWith("Brush set: add, size 4, strength 25%", result.Text); // s3-brush: the reply says what the brush now does
-            Assert.Empty(world.Jobs);
+            world.AssertUntouched();
             Assert.Empty(world.Reads);
         }
         finally { KernelArgs.MaterialNames = old; }
@@ -188,8 +188,8 @@ public sealed class BrushOperationTests
         var result = await Run(Root, RequestFlags.Temporary, "add", "1", "1", "9", "at=0,0,0");
         Assert.True(result.Ok, result.Text);
         Assert.Equal(7, world.Written.Count);
-        Assert.Single(world.Jobs);
-        Assert.True(world.Jobs[0].Settings.Temporary);
+        Assert.Single(world.Entries);
+        Assert.True(world.Entries[0].Options.Flags.HasFlag(BuildFlags.Transient));
         Assert.Equal(new CellBox(-2, -2, -2, 5, 5, 5), Assert.Single(world.Reads));
     }
 
@@ -209,7 +209,7 @@ public sealed class BrushOperationTests
         Assert.False(result.Ok);
         Assert.Equal(RefusalCode.BadArguments, result.Code);
         Assert.Empty(world.Reads);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class BrushOperationTests
     {
         var zero = await Run(Root, RequestFlags.None, "kind=add", "at=0,0,0", "size=0", "strength=0", "material=9");
         Assert.Equal(RefusalCode.BadArguments, zero.Code);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
         var full = await Run(Root, RequestFlags.None, "kind=add", "at=0,0,0", "size=0", "strength=1", "material=9");
         Assert.True(full.Ok, full.Text);
         Assert.Equal(Voxel.Of(9, 255), world.Cells[new(0, 0, 0)]);
@@ -241,7 +241,7 @@ public sealed class BrushOperationTests
     {
         world.Cells[new(0, 0, 0)] = Voxel.Of(5, 123);
         world.Cells[new(1, 0, 0)] = Voxel.Of(10, 99);
-        world.BeforeJob = () => world.Cells[new(0, 0, 0)] = Voxel.Of(11, 200);
+        world.BeforeWrite = _ => world.Cells[new(0, 0, 0)] = Voxel.Of(11, 200);
         var result = await Run(Root, RequestFlags.None, "kind=replace", "at=0,0,0", "size=1", "material=9", "from=5");
         Assert.True(result.Ok, result.Text);
         Assert.Empty(world.Written);
@@ -263,7 +263,7 @@ public sealed class BrushOperationTests
         Assert.Equal(RefusalCode.RateLimited, fast.Code);
         now = 1000;
         Assert.True((await Run(Builder, RequestFlags.None, "kind=add", "at=3,0,0", "size=0", "material=9")).Ok);
-        Assert.Equal(3, world.Jobs.Count);
+        Assert.Equal(3, world.Entries.Count);
     }
 
     [Fact]
@@ -293,6 +293,6 @@ public sealed class BrushOperationTests
             Assert.DoesNotContain("failed", r.Text);
         }
         Assert.Empty(world.Reads);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 }

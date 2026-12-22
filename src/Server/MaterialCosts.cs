@@ -118,6 +118,10 @@ public interface IMaterialBank
     /// <summary>Maps a voxel material id (1..255) to its placing game item id and player-facing name in <paramref name="language"/>.</summary>
     bool TryResolveItem(byte material, string? language, out ItemId item, out string name);
 
+    /// <summary>The item <paramref name="material"/> goes by (the game names no voxel material): the one that places it, else what
+    /// digging it gives. None when there is neither.</summary>
+    ItemId NamedAfter(byte material) => TryResolveItem(material, null, out var item, out _) ? item : default;
+
     /// <summary>Checks available stock across the player's bag and accessible base Magic chests without modifying anything.</summary>
     MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements);
 
@@ -191,7 +195,7 @@ public static class MaterialCostGate
         {
             if (!bank.TryResolveItem(material, ctx.Language, out var item, out var name) || item.IsNone)
             {
-                string label = KernelArgs.MaterialName(material);
+                string label = ctx.MaterialName(material);
                 return new MaterialEvaluation(false, false, [], [], UnplaceableMaterial: material,
                     Error: ShaperLocale.In(ctx.Language, "errors.materials.unplaceable", label, material));
             }
@@ -207,6 +211,7 @@ public static class MaterialCostGate
         {
             if (!unlocks.TryGetValue(material, out bool? unlocked) || unlocked != true)
             {
+                ctx.Named(label, item);
                 return new MaterialEvaluation(false, false, [], [], Error: unlocked == false
                     ? ShaperLocale.In(ctx.Language, "errors.materials.locked", label, material)
                     : ShaperLocale.In(ctx.Language, "errors.materials.unknown_unlock", label, material));
@@ -252,11 +257,11 @@ public static class MaterialCostGate
             data.Set("cost.error", evaluation.Error);
             return " " + evaluation.Error;
         }
-        string needed = FormatRequirements(ctx.Language, evaluation.Requirements);
+        string needed = FormatRequirements(ctx, evaluation.Requirements);
         data.Set("cost.summary", needed);
         if (evaluation.Ok)
             return " " + ShaperLocale.In(ctx.Language, "ops.cost.preview_ready", needed);
-        string missing = FormatMissing(ctx.Language, evaluation.Missing);
+        string missing = FormatMissing(ctx, evaluation.Missing);
         data.Set("cost.missing", missing);
         return " " + ShaperLocale.In(ctx.Language, "ops.cost.preview_short", missing);
     }
@@ -272,7 +277,7 @@ public static class MaterialCostGate
             return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials, eval.Error));
         if (!eval.Ok)
             return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials,
-                ShaperLocale.In(ctx.Language, "errors.materials.short", FormatMissing(ctx.Language, eval.Missing))));
+                ShaperLocale.In(ctx.Language, "errors.materials.short", FormatMissing(ctx, eval.Missing))));
 
         var charged = await ctx.Services!.Materials.ChargeAsync(ctx.Caller.Player, box, ctx.Grant.Admin, eval.Requirements, ctx.Language);
         if (charged.Ok)
@@ -282,7 +287,7 @@ public static class MaterialCostGate
         }
         if (charged.Missing.Count > 0)
             return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials,
-                ShaperLocale.In(ctx.Language, "errors.materials.short", FormatMissing(ctx.Language, charged.Missing))));
+                ShaperLocale.In(ctx.Language, "errors.materials.short", FormatMissing(ctx, charged.Missing))));
         // Kiln's reason is a technical English line: for the server's log, not for the player.
         ctx.Services.Log($"Kiln Shaper: taking survival materials from player {ctx.Caller.Player.Value} failed: {charged.FailureReason}");
         return (null, OperationOutcome.Refused(RefusalCode.InsufficientMaterials, ShaperLocale.In(ctx.Language, "errors.materials.charge_failed")));
@@ -338,23 +343,23 @@ public static class MaterialCostGate
         return " " + ShaperLocale.In(ctx.Language, "ops.cost.refund_partial", outcome.Unreturned);
     }
 
-    private static string FormatRequirements(string? language, IReadOnlyList<MaterialRequirement> requirements)
+    private static string FormatRequirements(OperationContext ctx, IReadOnlyList<MaterialRequirement> requirements)
     {
         var shown = requirements.Take(MaxListedItems)
-            .Select(r => ShaperLocale.In(language, "ops.cost.item_count", r.Name, r.Required));
+            .Select(r => ShaperLocale.In(ctx.Language, "ops.cost.item_count", ctx.Named(r.Name, r.Item), r.Required));
         string list = string.Join(", ", shown);
         if (requirements.Count > MaxListedItems)
-            list += " " + ShaperLocale.In(language, "ops.cost.more", requirements.Count - MaxListedItems);
+            list += " " + ShaperLocale.In(ctx.Language, "ops.cost.more", requirements.Count - MaxListedItems);
         return list;
     }
 
-    private static string FormatMissing(string? language, IReadOnlyList<MaterialShortage> missing)
+    private static string FormatMissing(OperationContext ctx, IReadOnlyList<MaterialShortage> missing)
     {
         var shown = missing.Take(MaxListedItems)
-            .Select(s => ShaperLocale.In(language, "ops.cost.short_item", s.Name, s.Required, s.Available, s.Missing));
+            .Select(s => ShaperLocale.In(ctx.Language, "ops.cost.short_item", ctx.Named(s.Name, s.Item), s.Required, s.Available, s.Missing));
         string list = string.Join(", ", shown);
         if (missing.Count > MaxListedItems)
-            list += " " + ShaperLocale.In(language, "ops.cost.more", missing.Count - MaxListedItems);
+            list += " " + ShaperLocale.In(ctx.Language, "ops.cost.more", missing.Count - MaxListedItems);
         return list;
     }
 }
@@ -367,8 +372,8 @@ internal sealed class MaterialWriteTracker
     public Dictionary<byte, long> Written { get; } = [];
     public Action<CellIo.ChunkWrite> Handler => Observe;
 
-    public static MaterialWriteTracker? For(MaterialPayment payment, IShaperWorld world, KernelPlan plan) =>
-        payment.Paid && world.DirectCells ? new() { CurrentPlan = plan } : null;
+    public static MaterialWriteTracker? For(MaterialPayment payment, KernelPlan plan) =>
+        payment.Paid ? new() { CurrentPlan = plan } : null;
 
     public void Observe(CellIo.ChunkWrite chunk)
     {
@@ -401,6 +406,8 @@ internal interface IKilnMaterialApi
     bool CreativeIsOn(EntityId player);
     double? TryBuildCost(EntityId player);
     bool TryResolvePlacingItem(byte material, string language, out ItemId item, out string? displayName);
+    /// <summary>What digging the material gives, or none.</summary>
+    ItemId DugItem(byte material);
     IEnumerable<ItemInfo> AllItems { get; }
     ItemInfo? GetItem(ItemId item);
     byte MaterialOfItem(uint itemId);
@@ -442,6 +449,8 @@ internal sealed class LiveKilnMaterialApi : IKilnMaterialApi
         displayName = vm.DisplayName;
         return true;
     }
+    public ItemId DugItem(byte material) =>
+        Content.Available ? Content.TryGetVoxelMaterials(ShaperLocale.English)?.Get(material)?.LootItem ?? default : default;
     public IEnumerable<ItemInfo> AllItems => Items.All;
     public ItemInfo? GetItem(ItemId item) => Items.Get(item);
     public byte MaterialOfItem(uint itemId) => Build.Available ? Build.MaterialOf(itemId) : (byte)0;
@@ -559,6 +568,13 @@ internal sealed class KilnMaterialBank(IShaperWorld world, Action<string>? log =
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
         }
         return false;
+    }
+
+    public ItemId NamedAfter(byte material)
+    {
+        if (TryResolveItem(material, null, out var item, out _) && !item.IsNone) return item;
+        try { return api.DugItem(material); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return default; }
     }
 
     public MaterialStockCheck CheckStock(EntityId player, CellBox box, bool admin, IReadOnlyList<MaterialRequirement> requirements)

@@ -34,7 +34,6 @@ public sealed class KeptChestsTests
 
     private async Task Area(int x = 7, int y = 7, int z = 7)
     {
-        f.World.DirectCells = true; // the fakes from audit-upkeep on are always so: this line goes with them
         f.World.PatchCells = f.World.ReadsInPlace = f.World.OccupancyFromVoxel = true;
         await f.Select(0, 0, 0, x, y, z);
         f.World.Cells[new(3, 0, 3)] = Voxel.Of(5);
@@ -147,9 +146,14 @@ public sealed class KeptChestsTests
         }
         static void Old(NetWriter w) => w.VarUInt(7).String("excavate").Byte((byte)RefusalCode.BadArguments).String("Nothing.");
 
-        var sent = new ShaperRefusal(7, "excavate", RefusalCode.BadArguments, "Nothing.", new ShaperArgs().Set(AreaObjects.KeptItemsKey, 2));
+        var sent = new ShaperRefusal(7, "excavate", RefusalCode.BadArguments, "Nothing.", Data: new ShaperArgs().Set(AreaObjects.KeptItemsKey, 2));
         Assert.Equal(2, Read(sent.Encode).Data!.GetInt(AreaObjects.KeptItemsKey));
         Assert.Null(Read(Old).Data); // from an older server
+        Assert.Null(Read(sent.Encode).Names);
+        var named = sent with { Names = [new("Iron Ore", new(7))] };
+        Assert.Equal(named.Names, Read(named.Encode).Names);
+        Assert.Equal(2, Read(named.Encode).Data!.GetInt(AreaObjects.KeptItemsKey));
+        Assert.Null(Read((named with { Data = null }).Encode).Data);
         // Without a number the bytes are the older version's; with one they start the same.
         NetWriter plain = new(), old = new(), with = new();
         (sent with { Data = null }).Encode(plain);

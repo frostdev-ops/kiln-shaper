@@ -42,7 +42,7 @@ public sealed class PanelCatalogueTests
         Assert.Equal(RefusalCode.NoPermission, (await pipe.Submit(new(player, "Player", 7), Req(1))).Code);
         permissions.Grant(player, ShaperNodes.Use);
         var first = await pipe.Submit(new(player, "Player", 7), Req(2)); Assert.True(first.Ok, first.Text);
-        Assert.Empty(world.Jobs); Assert.Empty(world.Released); Assert.Empty(world.Undos);
+        world.AssertUntouched(); Assert.Empty(world.Released); Assert.Empty(world.Undos);
         Assert.False(registry.All.Single().Traits.HasFlag(OperationTraits.Free));
         registry.Register(new TestOp("edit", OperationTraits.None, ShaperTabs.Select));
         Assert.True((await pipe.Submit(new(player, "Player", 7), new(100, "edit", null, ShaperArgs.Empty, RequestFlags.None))).Ok);

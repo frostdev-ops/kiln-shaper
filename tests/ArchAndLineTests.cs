@@ -23,7 +23,6 @@ public sealed class ArchAndLineTests
     // A world that writes as a real server does.
     public ArchAndLineTests()
     {
-        f.World.DirectCells = true; // the fakes from audit-upkeep on are always so: this line goes with them
         f.World.PatchCells = f.World.ReadsInPlace = f.World.OccupancyFromVoxel = true;
     }
 

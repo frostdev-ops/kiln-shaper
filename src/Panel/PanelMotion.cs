@@ -25,7 +25,7 @@ internal static class RingLook
     public const float PopUnits = 12, PopOvershoot = 2f, HoverIconScale = 1.1f, HoverDim = .3f;
     // The needle from the centre toward the pointer.
     public const long NeedleMs = 60;
-    public const float NeedleUnits = 16, NeedleHalfDegrees = 9, NeedleLeast = .3f;
+    public const float NeedleUnits = 13, NeedleTip = PaletteGeometry.InnerRadius - 1, NeedleHalfDegrees = 9, NeedleLeast = .3f;
 
     /// <summary>How far a pressed (picked) sector sinks in.</summary>
     public const float PressUnits = 8;

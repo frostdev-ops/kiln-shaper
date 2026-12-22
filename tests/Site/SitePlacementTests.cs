@@ -39,11 +39,11 @@ public sealed class SitePlacementTests
         public RequestPipeline Pipe { get; }
         private uint reqId;
 
-        public SiteFixture(IMaterialBank? bank = null)
+        public SiteFixture(IMaterialBank? bank = null, Func<SitePropsBackendFake, IWorldGuard>? guard = null)
         {
             World = new FakeSiteWorld(Props);
             var registry = new OperationRegistry();
-            Services = new ShaperServices(World, Guard, Locator, () => Settings, registry)
+            Services = new ShaperServices(World, guard?.Invoke(Props) ?? Guard, Locator, () => Settings, registry)
             {
                 Materials = bank ?? UnavailableMaterialBank.Instance,
             };
@@ -286,6 +286,45 @@ public sealed class SitePlacementTests
 
         Assert.False((await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50")).Ok);
         Assert.Empty(f.World.Written);
+
+        // Kiln's site placement respects every zone, so -p changes nothing and an admin isn't told to add it.
+        if (!admin) return;
+        var included = await f.Run("paste", "site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50", "-p");
+        Assert.Equal("The zone \"Spawn\" is protected and in the way.", included.Text);
+        Assert.Empty(f.World.Written);
+    }
+
+    // A site's supports can reach what its walls don't, so it checks its own area: with the pipeline's words and limits.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_sites_own_check_speaks_as_every_other_edit_does(bool admin)
+    {
+        var f = new SiteFixture();
+        await f.CopyCottageWithYardApron();
+        for (int z = 50; z <= 54; z++)
+        for (int x = 50; x <= 54; x++)
+            f.World.Cells[new CellPos(x, 27, z)] = Voxel.Of(Dirt);
+        f.Permissions.Nodes[Player1.Value].Clear();
+        f.Permissions.Grant(Player1, admin ? [ShaperNodes.Admin] : [ShaperNodes.Use, ShaperNodes.Bases, ShaperNodes.Props]);
+        f.Guard.Protected.Add((new CellBox(51, 28, 51, 1, 1, 1), new GuardedObject(new EntityId(77), "Bob's Chest", new WorldPosition(25.75, 14.25, 25.75))));
+        string[] site = ["site=yes", "site.support=perimeter", "site.drop=5", $"site.material={Stone}", "at=50,30,50"];
+
+        var near = await f.RunFlags("paste", RequestFlags.Preview, site);
+        Assert.Contains("Bob's Chest", near.Data!.GetString(SiteArgs.ResultRefusal));
+        Assert.Contains("Bob's Chest", near.Data.GetString(SiteArgs.ResultPropsRiskNote));
+        if (admin) Assert.Contains("add -p to the command", near.Data.GetString(SiteArgs.ResultRefusal)); // typed: no switch to tick
+
+        f.Locator.Positions[Player1.Value] = new WorldPosition(4000, 0, 4000);
+        var far = await f.RunFlags("paste", RequestFlags.Preview, site);
+        Assert.Equal(1, far.Data!.GetInt(SiteArgs.ResultBlocked));
+        if (admin) Assert.Contains("Bob's Chest", far.Data.GetString(SiteArgs.ResultRefusal));
+        else
+        {
+            Assert.Equal("Something protected is in that area.", far.Data.GetString(SiteArgs.ResultRefusal));
+            Assert.Equal(0, far.Data.GetInt(SiteArgs.ResultPropsRisk));
+            Assert.False(far.Data.Has(SiteArgs.ResultPropsRiskNote));
+        }
     }
 
     [Fact]
@@ -1233,6 +1272,23 @@ public sealed class SitePlacementTests
         var paste = await f.Run("schem", "paste", "bad_site", "at=50,30,50");
         Assert.False(paste.Ok);
         Assert.Equal(RefusalCode.BadArguments, paste.Code);
+    }
+
+    [Fact]
+    public async Task The_bill_and_the_site_s_settings_say_which_items_they_name()
+    {
+        var f = new SiteFixture(new SimpleSiteMaterialBank());
+        await f.CopyCottageWithYardApron();
+        f.FillSlopedGarden(50, 30, 50);
+        Assert.True((await f.Run("site", "auto", "drop=6", $"material={Stone}")).Ok);
+        var preview = await f.RunFlags("paste", RequestFlags.Preview, "at=50,30,50");
+        Assert.True(preview.Ok, preview.Text);
+        Assert.Contains("Wood Block", preview.Data!.GetString(SiteArgs.ResultBill));
+        Assert.Contains(new AnswerName("Wood Block", new(1000u + Wood)), preview.Names!);
+        Assert.Contains(new AnswerName("Stone Block", new(1000u + Stone)), preview.Names!);
+        var status = await f.Run("site", "status");
+        Assert.Contains("Stone Block", status.Text);
+        Assert.Equal([new AnswerName("Stone Block", new(1000u + Stone))], status.Names);
     }
 
     private sealed class SimpleSiteMaterialBank : IMaterialBank

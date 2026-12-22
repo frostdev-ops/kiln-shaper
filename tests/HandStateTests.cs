@@ -87,13 +87,15 @@ public sealed class HandStateTests
         var hand = Now(r);
         Assert.Equal((kind, phase, name), (hand.Kind, hand.Phase, hand.Name));
         Assert.StartsWith(name, hand.Tool.Summary);
-        Assert.Equal("Shaper mode · " + hand.Tool.Summary, r.Badge);
-        var (title, settings) = r.Panel.StripText();
-        Assert.Equal(kind == HandKind.AreaTool ? name + " · marked area" : name, title);
-        Assert.NotEqual(title, settings); // the second line never says the first one again
-        string status = r.Hints.Top!.Status!;
-        if (hand.Armed is not null) Assert.StartsWith(name + " · ", status);
-        else Assert.DoesNotContain(r.Hints.Top.Hints, h => h.Label is "Place" or "Shape");
+        // The badge says the mode and the tool, never its settings; the strip has those, and the hint row only what a press does.
+        Assert.Equal("Shaper mode · " + (kind == HandKind.Nothing ? "Mark area" : name), r.Badge);
+        var strip = r.Panel.StripNow();
+        Assert.Equal(kind == HandKind.Nothing ? "Area" : name, strip.Name);
+        Assert.DoesNotContain(name, strip.Line);
+        Assert.NotEqual("", strip.State);
+        Assert.Equal(phase == HandPhase.Ready, strip.Waits);
+        Assert.Null(r.Hints.Top!.Status);
+        if (hand.Armed is null) Assert.DoesNotContain(r.Hints.Top.Hints, h => h.Label is "Place" or "Shape" or "Preview here");
         var light = StripLight.Status(r.Panel.State.Phase, r.Panel.Job.Active);
         Assert.Equal(light, phase switch
         {
@@ -227,7 +229,8 @@ public sealed class HandStateTests
         Assert.Equal(HandAim.Elsewhere, Now(r).Aim);
         AimAt(r, new(60, 6, 20), air: true);
         Assert.Equal((HandAim.InAir, true), (Now(r).Aim, r.Client.Hand!.Can(HandKeys.Distance)));
-        Assert.Contains("aim 8 m", r.Hints.Top!.Status);
+        Assert.Equal(8, r.Client.Hand!.AirMetres!.Value, 3);
+        Assert.Contains(r.Hints.Top!.Hints, h => h is { Input: ShaperHintInput.Wheel, Key: "", Label: "Nearer / farther" });
         r.Client.SetTarget(null);
         Assert.Equal((HandAim.None, null), (Now(r).Aim, r.Client.Hand!.AirMetres));
 
@@ -351,13 +354,14 @@ public sealed class HandStateTests
     {
         Take(r, "walls");
         r.Tick();
-        Assert.Equal("Shaper mode · Walls · marked area", r.Badge); // was Select
+        Assert.Equal("Shaper mode · Walls", r.Badge); // was Select
         Take(r, "paste");
         r.Tick();
-        Assert.Equal(("Paste", "click to preview; click again or Enter to make the change"), r.Panel.StripText()); // was Paste, Paste
+        Assert.Equal(("Paste", ""), r.Panel.StripText()); // was Paste, Paste
+        Assert.Contains(r.Hints.Top!.Hints, h => h is { Input: ShaperHintInput.LeftClick, Label: "Preview here", Main: true });
         r.Features.Add(new Feature(new PlainTool()));
         r.Panel.Disarm();
         r.Tick();
-        Assert.Equal(("Sprinkler", "sprinkle here"), r.Panel.StripText()); // a feature's tool: the same rule
+        Assert.Equal(("Sprinkler", "sprinkle here"), (r.Panel.StripNow().Name, r.Panel.StripNow().State)); // a feature's tool: its own words
     });
 }

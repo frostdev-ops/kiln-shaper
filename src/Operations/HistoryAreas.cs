@@ -62,10 +62,14 @@ internal sealed class HistoryAreas
 
     /// <summary>For an edit that only knows its area once it is planned (its footprint had no box): call it right before the
     /// edit writes.</summary>
-    public static void Note(OperationContext ctx, CellBox box)
+    public static void Note(OperationContext ctx, CellBox box) =>
+        Note(ctx, new OperationFootprint(box, 0), OperationTraits.Edits | OperationTraits.Destructive);
+
+    /// <summary><see cref="Note(OperationContext, CellBox)"/> for an edit that knows its cells more closely, or of another
+    /// kind.</summary>
+    public static void Note(OperationContext ctx, OperationFootprint footprint, OperationTraits traits)
     {
-        if (!box.IsEmpty)
-            Of(ctx.State).Add(new Part(new OperationFootprint(box, 0), OperationTraits.Edits | OperationTraits.Destructive, ctx.Edit.IncludeProtected));
+        if (footprint.Box is { IsEmpty: false }) Of(ctx.State).Add(new Part(footprint, traits, ctx.Edit.IncludeProtected));
     }
 
     /// <summary>Gives the areas noted since the last time to the entries that are new in the history, and forgets those of
@@ -85,9 +89,9 @@ internal sealed class HistoryAreas
 
     /// <summary>Why the player may not reverse the entry now, or null. An entry with no known area (another mod's edit in the
     /// player's name) is left to Kiln. A stroke of many dabs is asked about as a whole first, then half by half down to the
-    /// dabs that are really in the way, so the usual one costs a single check. <paramref name="pacer"/> spreads a long search
-    /// over ticks.</summary>
-    public async ValueTask<OperationOutcome?> Refusal(OperationContext ctx, long journalId, CellIo.Pacer pacer)
+    /// dabs that are really in the way, so the usual one costs a single check. The zones are asked about each object at its own
+    /// place, because Kiln's undo asks none of them. <paramref name="pacer"/> spreads a long search over ticks.</summary>
+    public async ValueTask<OperationOutcome?> Refusal(OperationContext ctx, long journalId, CellIo.Pacer pacer, bool redo)
     {
         if (!byEntry.TryGetValue(journalId, out var parts) || parts.Length == 0) return null;
         if (!ctx.Grant.Props && parts.Any(p => (p.Traits & OperationTraits.Props) != 0))
@@ -106,12 +110,27 @@ internal sealed class HistoryAreas
             left.Push((middle, to));
             left.Push((from, middle));
         }
+        if (ctx.Services?.Guard is not { } guard) return null;
+        foreach (var part in parts)
+        {
+            if (part.Footprint.Objects is not { } objects || ctx.Grant.Admin && (Flags(ctx, part) & RequestFlags.IncludeProtected) != 0) continue;
+            foreach (var place in objects)
+            {
+                await pacer.Step();
+                if (ctx.Cancel.IsCancellationRequested) return null;
+                // An undo takes away only what the edit itself placed; a redo takes what the edit took.
+                if (guard.ZoneDenyingObject(ctx.Caller.Player, place.At, redo && place.Taken, ctx.Language) is { } zone)
+                    return RequestPipeline.InTheWay(ctx.Grant, ctx.Caller.FromCommand, ctx.Language, zone);
+            }
+        }
         return null;
     }
 
+    private static RequestFlags Flags(OperationContext ctx, Part part) =>
+        ctx.Request.Flags | (part.IncludedProtected ? RequestFlags.IncludeProtected : RequestFlags.None);
+
     private static OperationOutcome? Check(OperationContext ctx, Part part) =>
-        ctx.AreaCheck?.Invoke(part.Footprint, part.Traits,
-            ctx.Request.Flags | (part.IncludedProtected ? RequestFlags.IncludeProtected : RequestFlags.None));
+        ctx.AreaCheck?.Invoke(part.Footprint, part.Traits, Flags(ctx, part));
 
     // One box around several dabs, checked as strictly as the strictest of them. Null: too far apart for one box.
     private static Part? Around(ReadOnlySpan<Part> parts)

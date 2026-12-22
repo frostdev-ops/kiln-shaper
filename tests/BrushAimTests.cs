@@ -17,7 +17,7 @@ namespace KilnShaper.Tests;
 public sealed class BrushAimTests
 {
     private static readonly EntityId Root = new(5);
-    private readonly FakeWorld world = new() { ApplyEdits = true };
+    private readonly FakeWorld world = new();
     private readonly FakeReplies replies = new();
     private readonly ShaperServerSettings settings = new();
     private readonly RequestPipeline pipeline;
@@ -84,12 +84,12 @@ public sealed class BrushAimTests
     public async Task The_centre_does_not_change_with_camera_distance()
     {
         FlatGround();
-        world.ApplyEdits = false; // the second dab meets the same untouched ground
         var dir = Vector3.Normalize(new Vector3(0, -20, 100));
         var far = new WorldPosition(0.25, 20, 0.1);
         var near = new WorldPosition(far.X + dir.X * 60, far.Y + dir.Y * 60, far.Z + dir.Z * 60);
         Assert.True((await Dab("kind=dig", "size=1", "ray=" + BrushAim.FormatRay(far, dir))).Ok);
         var fromFar = LastCentre(1);
+        FlatGround(); // the second dab meets the same untouched ground
         Assert.True((await Dab("kind=dig", "size=1", "ray=" + BrushAim.FormatRay(near, dir))).Ok);
         Assert.Equal(fromFar, LastCentre(1));
     }
@@ -106,7 +106,7 @@ public sealed class BrushAimTests
         var far = await Dab("kind=add", "size=1", "material=9", $"ray={Ray(0, 1, 0, 0, -0.01, 150)}");
         Assert.Equal(RefusalCode.Nothing, far.Code);
         Assert.Empty(world.Reads);
-        Assert.Empty(world.Jobs);
+        world.AssertUntouched();
     }
 
     [Theory]

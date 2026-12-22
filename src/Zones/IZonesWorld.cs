@@ -29,8 +29,7 @@ public interface IAltarRoomSource
     string? RoomReason => null;
 }
 
-/// <summary>Integration enables KILN_ALTAR_ROOM once the SDK contains the reviewed AltarClasses.Room() API.
-/// No reflection, inferred engine limits, or guessed capacity with the older feed.</summary>
+/// <summary>Kiln's own answer (<c>AltarClasses.Room()</c>): no inferred engine limits, no guessed capacity.</summary>
 [ServerOnly]
 public sealed class KilnAltarRoomSource : IAltarRoomSource
 {
@@ -38,24 +37,16 @@ public sealed class KilnAltarRoomSource : IAltarRoomSource
     {
         get
         {
-#if KILN_ALTAR_ROOM
             var room = AltarClasses.Room();
             return room.Available ? room.Room : null;
-#else
-            return null;
-#endif
         }
     }
     public string? RoomReason
     {
         get
         {
-#if KILN_ALTAR_ROOM
             var room = AltarClasses.Room();
             return room.Available && room.Room == 0 ? room.Reason : null;
-#else
-            return null;
-#endif
         }
     }
 }

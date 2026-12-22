@@ -83,10 +83,10 @@ public sealed class SchemOpsTests
         f.Services.Library = library;
         var p = await f.RunFlags("schem", RequestFlags.Preview, "paste", "tower", "at=8,0,0");
         Assert.True(p.Ok, p.Text);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
         Assert.NotEmpty(f.Replies.Previews);
         Assert.True((await f.Run("schem", "paste", "tower", "at=8,0,0")).Ok);
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
         Assert.Equal(Voxel.Of(9), f.World.Cells[new(8, 0, 0)]);
         Assert.True(library.Loads > 0);
     }
@@ -114,7 +114,7 @@ public sealed class SchemOpsTests
         var broken = await f.Run("schem", "load", "broken");
         Assert.False(broken.Ok);
         Assert.DoesNotContain("failed", broken.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class SchemOpsTests
         f.Services.Schematics.Accept(ClipboardFixture.Player, "hut", new Schematic(1, 1, 1, [Voxel.Of(5)]).ToBytes());
         var pasted = await f.Run("schem", "paste", "hut", "at=8,0,0", "props=no");
         Assert.True(pasted.Ok, pasted.Text);
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
     }
 
     [Fact]
@@ -181,6 +181,7 @@ public sealed class SchemOpsTests
         await f.Select(0, 0, 0, 1, 1, 1);
         f.World.Cells[new(0, 0, 0)] = Voxel.Of(200, 0);
         f.World.Cells[new(1, 0, 0)] = Voxel.Of(201, 0);
+        f.World.OccupancyFromVoxel = false; // a world that is asked about unpainted building material
         f.World.Blocks[new(1, 0, 0)] = false;
         var q = System.Numerics.Quaternion.CreateFromYawPitchRoll(.7f, -.4f, .2f);
         props.Live[new(31)] = PropsFixture.Chair(new(31), new(.25, .25, .25)) with { Rotation = q };
@@ -201,7 +202,7 @@ public sealed class SchemOpsTests
         f.Guard.Protected.Add((new(8, 0, 0, 1, 1, 1), new(new(77), "Flame Altar", new(4, 0, 0))));
         var r = await f.Run("schem", "paste", "hut", "at=8,0,0");
         Assert.Equal(RefusalCode.Protected, r.Code);
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Theory]
@@ -218,7 +219,7 @@ public sealed class SchemOpsTests
         Assert.Equal("pull", args.Positional(0));
         Assert.Equal(name, args.Positional(1));
         Assert.Equal(library, args.Get("library"));
-        Assert.Empty(f.World.Jobs);
+        f.World.AssertUntouched();
     }
 
     [Fact]

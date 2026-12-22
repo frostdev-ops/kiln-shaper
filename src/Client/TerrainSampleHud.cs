@@ -101,7 +101,8 @@ public static class TerrainSampleHud
         return TerrainSwatches[(material - 1) % TerrainSwatches.Length];
     }
 
-    internal static SampleBannerLayout LayBanner(float width, float u, float textWidth, bool toastShowing, float textScale = 1)
+    /// <param name="toastBottom">How far down the toast above it reaches, in units (a long one has more lines); 0: one line.</param>
+    internal static SampleBannerLayout LayBanner(float width, float u, float textWidth, bool toastShowing, float textScale = 1, float toastBottom = 0)
     {
         float ts = ShaperTextScale.Of(textScale);
         float pad = 12 * u, swatch = SwatchSize * u, gap = 8 * u;
@@ -112,8 +113,7 @@ public static class TerrainSampleHud
             textWidth = Math.Max(0, maxW - (pad + swatch + gap + pad));
             total = maxW;
         }
-        float topUnits = ShaperModeHud.BadgeTop + ShaperModeHud.BadgeHeightAt(ts) + BannerGap
-            + (toastShowing ? ShaperModeHud.ToastHeightAt(ts) + ShaperModeHud.ToastGap : 0);
+        float topUnits = BannerGap + (toastShowing ? Math.Max(toastBottom, ShaperModeHud.ToastBottom(ts)) : ShaperModeHud.BadgeTop + ShaperModeHud.BadgeHeightAt(ts));
         float x = width / 2 - total / 2, top = topUnits * u, bottom = top + BannerHeight * ShaperTextScale.Grow(ts) * u, mid = (top + bottom) / 2;
         var box = new HudRect(x, top, x + total, bottom);
         var swatchRect = new HudRect(x + pad, mid - swatch / 2, x + pad + swatch, mid + swatch / 2);
@@ -130,7 +130,7 @@ public static class TerrainSampleHud
         string text = notice.BannerText;
         float ts = ShaperTextScale.Current, size = TextSize * ts;
         float textW = d.MeasureText(text, size * u).Width;
-        var lay = LayBanner(width, u, textW, toastShowing, ts);
+        var lay = LayBanner(width, u, textW, toastShowing, ts, toastShowing ? ShaperModeHud.ToastShownBottom(ts) : 0);
         float lift = (1 - alpha) * 4 * u;
         var border = notice.MixPreserved ? Amber : Gold;
         d.FillRect(lay.Box.X0, lay.Box.Y0 - lift, lay.Box.X1, lay.Box.Y1 - lift, Fade(Slate, alpha), 4 * u);

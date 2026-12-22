@@ -16,7 +16,7 @@ namespace KilnShaper.Tests;
 public sealed class WaterAuditTests
 {
     private static readonly EntityId Root = new(5);
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { OccupancyFromVoxel = true };
     private readonly FakeLocator locator = new();
     private readonly FakeWater water = new() { Wet = _ => true };
     private readonly ShaperServerSettings settings = new();
@@ -145,7 +145,7 @@ public sealed class WaterAuditTests
         Assert.False(r.Ok);
         Assert.Contains(r.Text, new[] { "That's past the edge of the world.", "That's 9,223,372,036,854,775,807 cells. You can change up to 1,000 at once." });
         Assert.Empty(water.Calls);
-        Assert.Empty(world.DirectReads);
+        Assert.Empty(world.Reads);
     }
 
     // ---- a group's size limit also limits what //fill water reads ----
@@ -159,7 +159,7 @@ public sealed class WaterAuditTests
     }
 
     // The fake world lists every read here, those of ReadInto too.
-    private long CellsRead => world.DirectReads.Sum(b => b.Count);
+    private long CellsRead => world.Reads.Sum(b => b.Count);
 
     [Theory]
     [InlineData(60, 40)]
@@ -183,7 +183,7 @@ public sealed class WaterAuditTests
         Assert.True((await Run("water.fill", fill)).Ok);
         var whole = water.Calls.Select(c => c.Box).ToArray();
         water.Calls.Clear();
-        world.DirectReads.Clear();
+        world.Reads.Clear();
         settings.Admin.MaxSelectionCells = limit;
         var r = await Run("water.fill", fill);
         Assert.True(r.Ok, r.Text);

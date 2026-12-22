@@ -20,7 +20,7 @@ namespace KilnShaper.Ops;
 /// <item>let the kernel propose changes, keeping only those inside the selection's bounds (what the pipeline checked);</item>
 /// <item>a preview sends those changes as K3 surface pages (<see cref="ProposedSurface"/>: green added, red removed, blue
 /// repainted) and answers the counts, writing nothing;</item>
-/// <item>an apply writes the same plan as one sliced Kiln.Build job: one undo entry in the player's history, with progress
+/// <item>an apply writes the same plan over the ticks it needs, in one transaction: one undo entry in the player's history, with progress
 /// and cancel. A cell someone changed since the read is left alone (compare and write).</item>
 /// </list>
 /// The same arguments and seed give the same plan, so the preview is what the apply does.</summary>
@@ -36,11 +36,6 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// <summary>A kernel whose area-emptying requests (<see cref="EmptiesArea"/>) remove the area's objects too, by the
     /// one area rule (<see cref="AreaObjects"/>), in the same undo entry as the cells.</summary>
     protected KernelOperation(IPropWorld objects) => this.objects = objects;
-
-    /// <summary>The most cells one Kiln.Build call takes (its box check: 4,194,304 cells, at most 4,096 per axis). s8-1218: no
-    /// longer a limit on edits; Shaper splits every read, load and write into calls this size. Only a world without
-    /// direct cells (no Kiln Shaper 1.2.0 supports one) reads a change's box in one call.</summary>
-    public const long ReadLimit = 1L << 22;
 
     /// <summary>Building-material cells with zero paint whose occupancy is asked of Kiln.Build per run; beyond this they
     /// count as blocks (so nothing overwrites a player's unpainted block by mistake).</summary>
@@ -98,7 +93,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
 
     private static OperationContext WithSelection(OperationContext ctx, ISelection sel) => ReferenceEquals(sel, ctx.Selection) ? ctx
         : new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, sel,
-            p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick) { Edit = ctx.Edit };
+            p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick) { Edit = ctx.Edit, Names = ctx.Names };
 
     /// <summary>perf-mod: an area-emptying request reads its objects (each one's settings and contents) over ticks before
     /// its footprint (<see cref="AreaObjects.PickAsync"/>), so thousands of objects never go in one tick.</summary>
@@ -203,7 +198,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         }
         if (pick.Taken.Length == 0)
         {
-            var tracker = MaterialWriteTracker.For(payment, ctx.World, plan);
+            var tracker = MaterialWriteTracker.For(payment, plan);
             JobOutcome done;
             try { done = await Apply(ctx, plan, tracker?.Handler); }
             catch
@@ -216,7 +211,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             if (refundNote.Length > 0) result = result with { Text = result.Text + refundNote };
             return result.Ok ? result with { Data = data } : result;
         }
-        return await WithObjects(ctx, plan, pick, counts, data, payment);
+        return await WithObjectsPaced(ctx, plan, pick, counts, data, payment: payment);
     }
 
     /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no
@@ -336,7 +331,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             }
         }
         using var disposeSecond = secondOwned;
-        var partTracker = MaterialWriteTracker.For(payment, ctx.World, writeFirst);
+        var partTracker = MaterialWriteTracker.For(payment, writeFirst);
         Task<KernelPlan?> NextPaidPart() => ReadPaidPartAsync(writeStream, remainingBudget, partTracker, () => budgetExceeded = true);
         if (pick.Taken.Length > 0) return await WithObjectsPaced(ctx, writeFirst, pick, "", data, writeStream, payment, NextPaidPart, partTracker, () => budgetExceeded);
         JobOutcome done;
@@ -391,91 +386,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     private ShaperArgs PartsData(OperationContext ctx, KernelStream stream) => new ShaperArgs().Set("cells", CountShown(ctx, stream)).Set("added", stream.Added)
         .Set("removed", stream.Removed).Set("repainted", stream.Repainted).Set("parts", stream.Total);
 
-    /// <summary>Cells and objects as one Kiln.Build job: one undo entry, named for what it did.</summary>
-    private async Task<OperationOutcome> WithObjects(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data,
-        MaterialPayment? payment = null)
-    {
-        payment ??= MaterialPayment.Free;
-        if (ctx.World.DirectCells) return await WithObjectsPaced(ctx, plan, pick, counts, data, payment: payment);
-        var world = objects!;
-        // The world may have moved on since the footprint: an object that is gone or changed, or a container that got items
-        // (removing it would destroy them), stays out of it.
-        bool confirmed = AreaObjects.Confirmed(ctx);
-        var still = pick.Taken.Where(p => world.Get(p.Entity) == p && world.IdentityState(p.Entity) == PropIdentityState.None &&
-            (confirmed || world.ItemsInside(p.Entity) is 0)).ToArray();
-        foreach (var p in still)
-            if (world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
-            {
-                string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
-                return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text + deniedRefund);
-            }
-        string name = NameIn(ctx);
-        string note = pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Length);
-        if (still.Length == 0 && plan.Count == 0)
-        {
-            string emptyRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
-            return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + note + emptyRefund);
-        }
-        // With no cells to change, the job covers the objects' cells (it writes none of them) so they share its entry.
-        var box = plan.Count > 0 ? plan.Box : CellsOf(still.Select(p => ctx.World.CellOf(p.Position)));
-        // Start once, then join the removals through that job's own transaction before yielding to the tick.
-        var job = ctx.World.StartJob(box, plan.Edit, ctx.Edit);
-        using var cancel = ctx.Cancel.Register(job.Cancel);
-        int removed = 0, holds = 0, unreadable = 0;
-        string? failure = null;
-        bool canceled = false;
-        try
-        {
-            var options = job.Options;
-            foreach (var p in still)
-            {
-                ctx.Cancel.ThrowIfCancellationRequested();
-                // s8-1218: without confirm, Kiln 32.18 checks for items right at the removal and keeps a filled object.
-                var r = world.TryRemove(p.Entity, options, keepFilled: !confirmed);
-                if (r == PropRemoval.HoldsItems) holds++;
-                else if (r == PropRemoval.ItemsUnreadable) unreadable++;
-                else if (r != PropRemoval.Removed) { failure = ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"); break; }
-                else removed++;
-            }
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            canceled = e is OperationCanceledException;
-            failure = canceled ? ShaperLocale.In(ctx.Language, "ops.kernel.canceled") : ShaperLocale.In(ctx.Language, "ops.objects.removal_failed");
-        }
-        if (failure is not null) job.Cancel();
-        int tick = 0;
-        while (!job.Completed.IsCompleted)
-        {
-            if (tick++ % OperationContext.ProgressEveryTicks == 0)
-                ctx.Progress(job.RollingBack ? ShaperJobState.RollingBack : ShaperJobState.Running, job.Processed, job.Total, name);
-            await ctx.NextTick();
-        }
-        var result = await job.Completed;
-        ctx.Progress(ShaperJobState.Done, job.Processed, job.Total, name);
-        string refundNote = await MaterialCostGate.RefundUnusedAsync(ctx, payment, failure is not null || result.RollbackComplete, result.CellsChanged);
-        note += AreaObjects.ItemsNote(ctx, holds, unreadable);
-        var outcome = OperationOutcome.FromJob(result, ShaperLocale.In(ctx.Language, "ops.kernel.did", name, What(ctx.Language, plan.Count, counts, removed, done: true)) + note, ctx.Language);
-        if (failure is not null)
-            return outcome with
-            {
-                Ok = false, Code = RefusalCode.WorldRefused,
-                Text = (canceled && result.RollbackComplete ? ShaperLocale.In(ctx.Language, "errors.canceled_nothing_changed")
-                    : failure + " " + PutBackWords(ctx, result.RollbackComplete)) + refundNote,
-            };
-        if (refundNote.Length > 0) outcome = outcome with { Text = outcome.Text + refundNote };
-        if (!outcome.Ok) return outcome;
-        // Kiln named the entry when the job began; name it for what it did.
-        if (result.Succeeded && !result.NotUndoable)
-            ctx.Services?.HistoryLabels.Rename(result.JournalId, HistoryLabel(ctx.Language, name, result.CellsChanged, removed));
-        return outcome with { Data = data.Set("props", removed) };
-    }
-
     /// <summary>perf-mod: cells and objects on one transaction (one undo entry, named for what it did), paced. Before the
     /// first write, each object is checked again (still as picked, no special settings, no items unless confirmed) and the
-    /// area must let the player remove it, a few hundred a tick; then the removals, at most
-    /// <see cref="ShaperServerSettings.EditObjectsPerTick"/> a tick (a container that got items meanwhile stays), then the
-    /// cells in chunks. A removal that fails puts everything back.</summary>
+    /// area must let the player remove it (unless an admin includes protected objects), a few hundred a tick; then the
+    /// removals, at most <see cref="ShaperServerSettings.EditObjectsPerTick"/> a tick (a container that got items meanwhile
+    /// stays), then the cells in chunks. A removal that fails puts everything back.</summary>
     private async Task<OperationOutcome> WithObjectsPaced(OperationContext ctx, KernelPlan plan, AreaObjectPick pick, string counts, ShaperArgs data,
         KernelStream? stream = null, MaterialPayment? payment = null, Func<Task<KernelPlan?>>? nextPart = null,
         MaterialWriteTracker? tracker = null, Func<bool>? budgetExceeded = null)
@@ -492,10 +407,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 await pace.Step();
                 if (world.Get(p.Entity) != p || world.IdentityState(p.Entity) != PropIdentityState.None || !(confirmed || world.ItemsInside(p.Entity) is 0))
                     continue;
-                if (world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
+                if (!ctx.Edit.IncludeProtected && world.MayChange(ctx.Caller.Player, p.Position, true) is { Ok: false } denied)
                 {
                     string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
-                    return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text + deniedRefund);
+                    return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.TextIn(ctx.Language) + deniedRefund);
                 }
                 still.Add(p);
             }
@@ -525,7 +440,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 default: return ObjectCall.Fail(ShaperLocale.In(ctx.Language, "ops.objects.remove_failed"));
             }
         })).ToArray());
-        tracker ??= MaterialWriteTracker.For(payment, ctx.World, plan);
+        tracker ??= MaterialWriteTracker.For(payment, plan);
         JobOutcome result;
         try { result = await CellIo.WriteAsync(ctx, plan, name, edit, nextPart ?? (stream is null ? null : stream.Next), onWritten: tracker?.Handler); }
         catch
@@ -587,17 +502,6 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         : " " + (n == 1 ? ShaperLocale.In(language, "ops.objects.stayed_one", AreaObjects.Objects(language, n))
             : ShaperLocale.In(language, "ops.objects.stayed_other", AreaObjects.Objects(language, n)));
 
-    private static CellBox CellsOf(IEnumerable<CellPos> cells)
-    {
-        int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
-        foreach (var p in cells)
-        {
-            minX = Math.Min(minX, p.X); minY = Math.Min(minY, p.Y); minZ = Math.Min(minZ, p.Z);
-            maxX = Math.Max(maxX, p.X); maxY = Math.Max(maxY, p.Y); maxZ = Math.Max(maxZ, p.Z);
-        }
-        return new CellBox(minX, minY, minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1);
-    }
-
     /// <summary>An undo entry's name for cells and objects, in <paramref name="language"/> (the player's): "Fill: 51,200
     /// cells, 37 objects".</summary>
     public static string HistoryLabel(string? language, string name, long cells, int objectsRemoved) =>
@@ -636,9 +540,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
                 ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx), ShaperLocale.In(ctx.Language, "ops.kernel.why.settings"))));
         }
-        // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this). A world without direct
-        // cells reads the whole box in one Kiln.Build call, which takes up to ReadLimit; one array holds up to Array.MaxLength.
-        if (SafeCells.Count(readBox) > (ctx.World.DirectCells ? Array.MaxLength : ReadLimit))
+        // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this); one array holds up to
+        // Array.MaxLength.
+        if (SafeCells.Count(readBox) > Array.MaxLength)
             return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx), ctx.Language)));
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }

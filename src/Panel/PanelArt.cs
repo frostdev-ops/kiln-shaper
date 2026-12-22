@@ -67,12 +67,14 @@ public static class PanelArt
                 "hollow" => (byte)(edge || top || bottom ? (x == n / 2 && top ? 0 : 1) : 0),
                 "overlay" => (byte)(top ? 2 : 1),
                 "tapestry" => (byte)(edge || top ? 2 : 1),
-                "excavate" => (byte)(bottom && edge ? 3 : 0),
+                // The corners of a box with nothing in it, in the red the previews use for ground that goes away: seen on the
+                // ring's dark slate and on the cream of the tile pointed at.
+                "excavate" => (byte)(edges >= 2 && (x is < 3 or >= n - 3) && (z is < 3 or >= n - 3) && y is < 2 or >= 4 ? 3 : 0),
                 _ => 1,
             };
             if (m != 0) cells[(z * n + y) * n + x] = (ushort)(0xff00 | m);
         }
-        var colours = new Dictionary<byte, ThumbnailColor> { [1] = new(178, 184, 176), [2] = new(150, 104, 66), [3] = new(96, 102, 120) };
+        var colours = new Dictionary<byte, ThumbnailColor> { [1] = new(178, 184, 176), [2] = new(150, 104, 66), [3] = new(206, 104, 72) };
         return SchematicThumbnails.Render(new(n, n, n), cells, colours).Png;
     }
 

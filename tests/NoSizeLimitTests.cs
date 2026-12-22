@@ -20,7 +20,7 @@ namespace KilnShaper.Tests;
 public sealed class NoSizeLimitTests
 {
     private static readonly EntityId Root = new(5), Builder = new(81);
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { PatchCells = true, OccupancyFromVoxel = true };
     private readonly FakePermissions perms = new();
     private readonly FakeLocator locator = new();
     private readonly ShaperServerSettings settings = new();
@@ -87,7 +87,7 @@ public sealed class NoSizeLimitTests
         Assert.Equal(4, r.Data!.GetInt("parts"));
         Assert.Equal(0, r.Data.GetInt("faces"));
         Assert.DoesNotContain("You can change up to", r.Text);
-        Assert.All(world.Loads.Concat(world.DirectReads).Concat(world.ReadIntos), b => Assert.True(KilnTakes(b), b.ToString()));
+        Assert.All(world.Loads.Concat(world.Reads).Concat(world.ReadIntos), b => Assert.True(KilnTakes(b), b.ToString()));
         Assert.Empty(world.PatchSets); // a preview writes nothing
     }
 
@@ -122,7 +122,7 @@ public sealed class NoSizeLimitTests
         Assert.Equal(9, world.Cells[new CellPos(-7, -3, 11)].Material);
         Assert.Equal(9, world.Cells[new CellPos(-7 + sx - 1, -3 + sy - 1, 11 + sz - 1)].Material);
         Assert.True(world.Loads.Count > 1, "loaded in one call");
-        var reads = world.DirectReads.Concat(world.ReadIntos).ToList();
+        var reads = world.Reads.Concat(world.ReadIntos).ToList();
         Assert.True(reads.Count > 1, "read in one call");
         Assert.All(world.Loads.Concat(reads), b => Assert.True(KilnTakes(b), b.ToString()));
         Assert.All(world.ChunkWrites, w => Assert.True(KilnTakes(w.Box), w.Box.ToString()));
@@ -146,7 +146,7 @@ public sealed class NoSizeLimitTests
         int parts = r.Data!.GetInt("parts");
         Assert.True(parts >= 5, $"{parts} parts");
         // No read or load is bigger than one part: memory holds one part's cells, not the area's.
-        var boxes = world.Loads.Concat(world.DirectReads).Concat(world.ReadIntos).ToList();
+        var boxes = world.Loads.Concat(world.Reads).Concat(world.ReadIntos).ToList();
         Assert.NotEmpty(boxes);
         Assert.All(boxes, b => Assert.True(b.Count <= 32_768, $"{b} holds {b.Count} cells"));
         if (patches) Assert.Equal(parts, world.PatchSets.Count); // one patch set a part, each let go before the next
@@ -178,7 +178,7 @@ public sealed class NoSizeLimitTests
         static int Height(int x, int z) => 2 + (x * 7 + z * 13) % 5;
         async Task<HashSet<CellPos>> Peel(int partCells)
         {
-            var w = new FakeWorld { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+            var w = new FakeWorld { PatchCells = true, OccupancyFromVoxel = true };
             var s = new ShaperServerSettings { EditPartCells = partCells };
             var registry = new OperationRegistry();
             var svc = new ShaperServices(w, new FakeGuard(), new FakeLocator(), () => s, registry);
@@ -212,7 +212,6 @@ public sealed class NoSizeLimitTests
     {
         var props = PropsClearTests.Backend();
         var f = new ClipboardFixture();
-        f.World.DirectCells = true;
         f.World.PatchCells = true;
         f.Settings.EditPartCells = 32_768;
         f.Services.Registry.Register(new SetOperation(props));
