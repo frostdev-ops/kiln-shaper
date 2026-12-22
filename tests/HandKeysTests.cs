@@ -88,6 +88,42 @@ public sealed class HandKeysTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dropping_the_preview_keeps_its_size_its_turn_its_lift_and_its_material(bool esc) => Run(r =>
+    {
+        Assert.True(r.Panel.Choose("shapes", "shapes.arch"));
+        AimAt(r, new(20, 6, 20));
+        var tool = r.Panel.ArmedTool!;
+        for (int notch = 0; notch < 3; notch++) Wheel(r, 1, KeyMods.Shift);
+        Assert.True(tool.TryWheel(2, KeyMods.None, vertical: true));
+        Press(r, ShaperInput.R);
+        HandSampleTests.Sample(r, 15, "Clay");
+        r.Click();
+        r.Tick();
+        var was = r.Client.Hand!;
+        Assert.Equal(HandPhase.Building, was.Phase);
+        string? facing = r.Transport.Sent[^1].Args.Get("facing");
+        if (esc) Press(r, ShaperInput.Escape);
+        else
+        {
+            r.Input.Press(ShaperInput.Right);
+            r.Input.Release(ShaperInput.Right);
+        }
+        r.Tick();
+        var now = r.Client.Hand!;
+        Assert.Equal(HandPhase.Following, now.Phase);
+        Assert.Same(tool, now.Armed);
+        Assert.Equal(was.Tool, now.Tool);
+        Assert.Equal((7, 2), (now.Tool.Size!.Value, now.Tool.Lift));
+        // The next click sets the same thing down.
+        AimAt(r, new(30, 6, 20));
+        r.Click();
+        Assert.Equal((facing, "15"), (r.Transport.Sent[^1].Args.Get("facing"), r.Transport.Sent[^1].Args.Get("material")));
+        Assert.Equal((15, 8), (Math.Max(r.Transport.Sent[^1].Selection!.Bounds.SizeX, r.Transport.Sent[^1].Selection!.Bounds.SizeZ), r.Transport.Sent[^1].Selection!.Bounds.Y));
+    });
+
+    [Theory]
     [InlineData("shapes", "shapes.sphere", ShaperInput.R, " can't be turned.")]
     [InlineData("shapes", "shapes.sphere", ShaperInput.M, " can't be mirrored.")]
     [InlineData("shapes", "shapes.wedge", ShaperInput.M, " can't be mirrored.")]

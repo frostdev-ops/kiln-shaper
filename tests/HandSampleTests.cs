@@ -21,7 +21,7 @@ public sealed class HandSampleTests
         test(r);
     });
 
-    private static void Sample(Rig r, byte material, string name)
+    internal static void Sample(Rig r, byte material, string name)
     {
         r.Input.Press(ShaperInput.Middle);
         r.Input.Release(ShaperInput.Middle);
@@ -169,6 +169,27 @@ public sealed class HandSampleTests
         r.Tick();
         Assert.Equal(HandKind.Curve, r.Client.Hand!.Kind);
         curve.Dispose();
+    });
+
+    /// <summary>The Area card's outline: it has the clicks whenever no other tool has them.</summary>
+    private sealed class OutlineFeature(IShaperTool tool) : IShaperClientFeature
+    {
+        public IShaperTool? ArmedTool => tool;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void From_an_outline_it_goes_to_Paint_and_Esc_goes_on_with_the_outline() => Run(r =>
+    {
+        var outline = new OutlineTool(r.Client, () => new(AreaForm.Outline, new CellPos[2], true));
+        r.Features.Add(new OutlineFeature(outline));
+        Assert.Equal(HandKind.Outline, Hand(r).Kind);
+        Sample(r, 15, "Clay");
+        Assert.Equal($"Now on Paint with Clay. Esc: back to {outline.Name}.", r.Said[^1]);
+        Assert.Equal(HandKind.Brush, Hand(r).Kind);
+        r.Input.Press(ShaperInput.Escape);
+        Assert.Equal(HandKind.Outline, Hand(r).Kind);
+        Assert.False(r.Panel.CanGoBackFromSample);
     });
 
     [Fact]

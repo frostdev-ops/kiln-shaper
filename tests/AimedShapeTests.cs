@@ -4,6 +4,7 @@ using KilnShaper.Operations;
 using KilnShaper.Panel;
 using KilnShaper.Preview;
 using KilnShaper.Protocol;
+using KilnShaper.Selections;
 using KilnShaper.Server;
 using KilnShaper.Tests.Fakes;
 using Kiln;
@@ -79,6 +80,34 @@ public sealed class AimedShapeTests
         var cells = await Build(new ShaperRequest(1, "arch", new(Selections.SelectionShape.Cuboid, box, 1, []), new ShaperArgs().Set("material", 9).Set("radius", 4)
             .Set("height", 6).Set("thickness", 1).Set(ShaperToolIds.Facing, facing).Set(ShaperToolIds.Depth, Math.Min(sizeX, sizeZ)).Set(ShaperToolIds.Open, "1"), RequestFlags.None, 1));
         Assert.Equal(box, Around(cells));
+    }
+
+    public static TheoryData<ShaperFace, int, int> Arches()
+    {
+        var data = new TheoryData<ShaperFace, int, int>();
+        foreach (var toward in new[] { ShaperFace.North, ShaperFace.East, ShaperFace.South, ShaperFace.West })
+            foreach (var (radius, thickness) in new[] { (4, 1), (4, 2), (2, 3), (1, 1) }) data.Add(toward, radius, thickness);
+        return data;
+    }
+
+    [Theory, MemberData(nameof(Arches))]
+    public async Task An_arch_is_built_where_its_ghost_and_its_preview_stand_whichever_way_the_player_looks(ShaperFace toward, int radius, int thickness)
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session) { Clock = () => 1000, EscapeToast = _ => { }, WedgeLook = () => toward };
+        panel.SetGrid(.5, default);
+        Assert.True(panel.ArmTool(new("arch", false, 1, new Dictionary<string, string> { ["material"] = "9", ["radius"] = $"{radius}", ["size"] = $"{radius}",
+            ["height"] = "7", ["thickness"] = $"{thickness}" }), "Arch"));
+        var tool = panel.ArmedTool!;
+        Assert.True(tool.TryWheel(2, KeyMods.None, vertical: true)); // lifted
+        var ghost = ((IAimLookTool)tool).AimLook.Shape!.Value.Shown(At)!.Value;
+        tool.Primary(new(At, false, KeyMods.None, false));
+        var sent = session.Sent.Last(s => s.Op == "arch");
+        Assert.Equal((ghost, ghost), (sent.Selection!.Bounds, panel.PreviewInHand.Box!.Value));
+        Assert.Equal(ghost, Around(await Build(new ShaperRequest(1, sent.Op, sent.Selection, sent.Args, RequestFlags.None, sent.Seed))));
+        bool alongX = toward is ShaperFace.North or ShaperFace.South;
+        Assert.Equal((2 * radius + 1, thickness), alongX ? (ghost.SizeX, ghost.SizeZ) : (ghost.SizeZ, ghost.SizeX));
+        Assert.Equal((At.Y + 2, 7), (ghost.Y, ghost.SizeY));
     }
 
     /// <summary>The cells the real server operation builds for <paramref name="requests"/>, one after the other.</summary>
