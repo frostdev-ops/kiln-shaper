@@ -340,7 +340,7 @@ public sealed partial class ShaperPanel
         int recentKey = recent.Count == 0 ? 0 : HashCode.Combine(recent.Count, recent[0], recent[^1]);
         if (ReferenceEquals(sideMaterialsFrom, Materials) && recentKey == sideRecentSeen) return;
         sideMaterialsFrom = Materials; sideRecentSeen = recentKey;
-        var mixed = mix.OrderBy(x => x.Key).Where(x => Materials.Of(x.Key) is not null).Take(8).ToArray();
+        var mixed = (SideGroundsOwn ? [] : mix).OrderBy(x => x.Key).Where(x => Materials.Of(x.Key) is not null).Take(8).ToArray();
         sideMixParts = mixed.Select(x => "×" + x.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         sideMaterials = SideMaterialChoices(Materials.Choices, [.. mixed.Select(x => x.Key), .. recent], 8);
         sideMaterialIcons = sideUi ? sideMaterials.Select(m => (UiImage?)Ui.ItemImage(m.Icon)).ToArray() : new UiImage?[sideMaterials.Length];
@@ -353,10 +353,11 @@ public sealed partial class ShaperPanel
     private void ReadSideMix()
     {
         int seen = 0;
-        foreach (var (m, parts) in mix) seen += (m + 1) * 8191 + parts * 131 * (m + 7); // the same in any order
+        bool own = SideGroundsOwn; // Raise uses no material then: neither one nor a mix
+        if (!own) foreach (var (m, parts) in mix) seen += (m + 1) * 8191 + parts * 131 * (m + 7); // the same in any order
         if (sideWords is not { } words || seen == sideMixSeen && (words.Mix is null) == (seen == 0)) return;
         sideMixSeen = seen;
-        string? line = mix.Count == 0 ? null : ShaperLocale.Get("panel.material.mix", string.Join(" · ", mix.OrderBy(x => x.Key).Select(x =>
+        string? line = own || mix.Count == 0 ? null : ShaperLocale.Get("panel.material.mix", string.Join(" · ", mix.OrderBy(x => x.Key).Select(x =>
             $"{Materials.Choices.FirstOrDefault(c => c.Material == x.Key)?.Name ?? ShaperLocale.Get("panel.material.unnamed")} ×{x.Value}")));
         if (line == words.Mix) return;
         sideWords = words with { Mix = line };
@@ -385,6 +386,8 @@ public sealed partial class ShaperPanel
     /// <summary>What the panel's material part shows (tests): the lit slot, both slots' names, and a mix's tiles with their shares.</summary>
     internal (bool FillsChange, string Change, string Into, string[] Mix) SideMaterialState
     { get { lock (gate) return (SideFillsChange, sideChange.Name, sideInto.Name, sideMixParts.Select((parts, i) => sideMaterials[i].Name + " " + parts).ToArray()); } }
+    /// <summary>Raise uses the ground's own material: no tile is lit, as the card shows no material then.</summary>
+    internal bool SideGroundsOwn => sideTool.Raise && groundsOwn;
     /// <summary>A click on a slot: a tile or a middle click fills it next.</summary>
     internal void SideLightSlot(bool change) { lock (gate) if (sideTool.Replace && sideSeenVariant is { } swap) FillNext(swap, change); }
 
@@ -570,16 +573,16 @@ public sealed partial class ShaperPanel
     private void SaveSide(string key, bool value) =>
         SaveOnTick((out string error) => SidePanelSettings.Save(Config.Find("kiln-shaper-client"), key, value, out error), ShaperLocale.Get("panel.settings.not_saved"));
 
-    /// <summary>A Size or Strength step on the panel: the same fields and re-arm the card's sliders use.</summary>
+    /// <summary>A Size or Strength step on the panel: the same fields and re-arm the card's sliders use. Size is in cells across,
+    /// as on the card.</summary>
     internal void SideNumber(string id, int value)
     {
         lock (gate)
         {
             switch (id)
             {
-                case "size": radius = Math.Clamp(value, 0, Math.Max(64, radius)); break;
+                case "size": radius = Math.Clamp((value - 1) / 2, 0, Math.Max(64, radius)); break;
                 case "strength": strength = Math.Clamp(value, sideTool.Area ? 1 : 0, 100); break;
-                case "level": height = Math.Clamp(value, 1, 256); break;
                 case "cells": amount = Math.Clamp(value, 1, 256); break;
                 default: return;
             }
@@ -587,11 +590,10 @@ public sealed partial class ShaperPanel
         }
     }
 
-    private (int Value, int Min, int Max) SideNumberRange(string id) => id switch
+    internal (int Value, int Min, int Max) SideNumberRange(string id) => id switch
     {
-        "size" => (radius, 0, Math.Max(64, radius)),
+        "size" => (2 * radius + 1, 1, 2 * Math.Max(64, radius) + 1),
         "strength" => (strength, sideTool.Area ? 1 : 0, 100),
-        "level" => (height, 1, 256),
         "cells" => (amount, 1, 256),
         _ => (0, 0, 1),
     };
@@ -815,14 +817,15 @@ public sealed partial class ShaperPanel
         DrawSideText(k, l.AreaNote, ox, oy, text, UiToken.Sub);
         for (int i = 0; i < l.Numbers.Count; i++) DrawSideNumber(k, l.Numbers[i], l, ox, oy, now);
         if (l.Slots.Count == 2) DrawSideSlots(k, l, ox, oy, text, now);
+        bool fillsChange = SideFillsChange, own = SideGroundsOwn;
+        if (l.GroundsOwn is { } ground && SideButton(k, l, ground, ox, oy, small, now, own)) GroundsOwn = !own;
         DrawSideText(k, l.MaterialHeading, ox, oy, text, UiToken.Sub);
-        bool fillsChange = SideFillsChange;
         for (int i = 0; i < l.MaterialTiles.Count && i < sideMaterials.Length; i++)
         {
             var r = l.MaterialTiles[i];
             var m = sideMaterials[i];
-            bool mixed = !fillsChange && i < sideMixParts.Length;
-            bool chosen = fillsChange ? fromMaterial == m.Material : mixed || !water && !air && mix.Count == 0 && material == m.Material;
+            bool mixed = !fillsChange && !own && i < sideMixParts.Length;
+            bool chosen = fillsChange ? fromMaterial == m.Material : mixed || !own && !water && !air && mix.Count == 0 && material == m.Material;
             var (clicked, item) = FeelDraw.Slot(k, SideMaterialIds[i], ox + r.X, oy + r.Y, ox + r.Right, oy + r.Bottom, sideMaterialIcons[i], chosen,
                 corner: mixed ? sideMixParts[i] : null, now: now, badge: !mixed, unit: l.Unit);
             if (item.Hovered) k.Tip(ox + r.X, oy + r.Bottom + 4 * l.Unit, m.Name, l.Window.Right);
@@ -882,6 +885,7 @@ public sealed partial class ShaperPanel
     private void DrawSideNumber(UiKit k, SideNumber n, SidePanelLayout l, float ox, float oy, long now)
     {
         string id = n.Key;
+        int step = id == "size" ? 2 : 1; // cells across: always a middle cell
         var (value, min, max) = SideNumberRange(id);
         DrawSideText(k, n.Label, ox, oy, l.TextSize / l.Unit, null);
         var less = FeelDraw.Tile(k, n.LessId, ox + n.Less.X, oy + n.Less.Y, ox + n.Less.Right, oy + n.Less.Bottom, false, value <= min, now, l.Unit);
@@ -894,9 +898,9 @@ public sealed partial class ShaperPanel
         // the slider fills its place in the row (Kiln's widgets size in the game look's units, not this window's Ui.Scale)
         PanelLayout.MoveTo(k, ox + n.Slider.X, oy + n.Slider.Y);
         k.Draw.PlaceNextWidget(ox + n.Slider.X, oy + n.Slider.Y, ox + n.Slider.Right, oy + n.Slider.Bottom);
-        bool changed = k.Draw.ValueSlider(n.SliderId, ref v, min, max, 1, "%.0f", new() { Width = n.Slider.Width / Math.Max(.001f, l.Unit) });
-        if (less.Clicked && value > min) SideNumber(id, value - 1);
-        else if (more.Clicked && value < max) SideNumber(id, value + 1);
+        bool changed = k.Draw.ValueSlider(n.SliderId, ref v, min, max, step, "%.0f", new() { Width = n.Slider.Width / Math.Max(.001f, l.Unit) });
+        if (less.Clicked && value > min) SideNumber(id, value - step);
+        else if (more.Clicked && value < max) SideNumber(id, value + step);
         else if (changed && (int)MathF.Round(v) != value) SideNumber(id, (int)MathF.Round(v));
     }
 
@@ -908,11 +912,11 @@ public sealed partial class ShaperPanel
         if (plus) FeelDraw.Stroke(k.Draw, cx, cy - s, cx, cy + s, width, ink);
     }
 
-    private bool SideButton(UiKit k, SidePanelLayout l, SideBox b, float ox, float oy, float size, long now)
+    private bool SideButton(UiKit k, SidePanelLayout l, SideBox b, float ox, float oy, float size, long now, bool lit = false)
     {
-        var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, false, now: now, unit: l.Unit);
-        DrawSideText(k, b.Lines, ox, oy, size, null);
-        FeelDraw.TileFront(k, tile);
+        var tile = FeelDraw.Tile(k, b.Id, ox + b.Box.X, oy + b.Box.Y, ox + b.Box.Right, oy + b.Box.Bottom, lit, now: now, unit: l.Unit);
+        DrawSideText(k, b.Lines, ox, oy, size, lit ? UiToken.Gold : null);
+        FeelDraw.TileFront(k, tile, badge: !lit);
         return tile.Clicked;
     }
 

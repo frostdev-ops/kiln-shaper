@@ -522,8 +522,6 @@
       "level_note": "Levels to the height of the area's first corner.",
       "brush_item": "Get it as a Shaper Brush",
       "brush_item_hint": "Puts a Shaper Brush set up like this in your bag. It works outside Shaper mode too.",
-      "level_row": "Level: cell row from the bottom",
-      "move_cells": "Cells to move the ground",
       "edge": {
         "none": "Firm",
         "linear": "Fading",

@@ -79,8 +79,8 @@ public sealed class HandGhostTests
         var session = new PanelSessionTests.Session();
         using var panel = Panel(session, () => ShaperFace.West);   // looking east at a wall
         Assert.True(panel.Choose("shapes", "shapes.arch"));
-        panel.SideNumber("size", 2);
-        panel.SideNumber("level", 6);
+        panel.SideNumber("size", 5);
+        panel.ToolHeight = 6;
         var ray = new AimRay(default, Vector3.UnitX, Solid: new(41, 30, 50), Outside: At);
         Click(panel, At, ray);
         var sent = session.Sent[^1];

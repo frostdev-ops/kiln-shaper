@@ -227,7 +227,7 @@ public sealed class SidePanelPicturesTests : IDisposable
             Box(svg, r.X, r.Y, r.Width, r.Height, "none", 1, Gold, 0, 2 * u);
             if (r.Width >= 36 * u) Badge(svg, r, u);
         }
-        foreach (var b in new[] { l.MoreMaterials, l.Eyedropper, l.BlueprintsButton })
+        foreach (var b in new[] { l.GroundsOwn, l.MoreMaterials, l.Eyedropper, l.BlueprintsButton })
             if (b is not null) Button(svg, b, l.SmallSize, ox, oy, u);
         foreach (var b in l.BlueprintTiles)
         {

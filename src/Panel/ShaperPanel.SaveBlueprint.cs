@@ -119,17 +119,28 @@ public sealed partial class ShaperPanel
         });
     }
 
-    /// <summary>Save Blueprint on the Copy & Paste card: its button, and its rows while it is open.</summary>
-    private void DrawSaveBlueprint(UiDraw ui)
+    /// <summary>What else the Copy & Paste card does with a copy, in one row: "Back where it was copied" (where that is known) and
+    /// Save Blueprint, with its rows under it while it is open.</summary>
+    private void DrawCopyActions(UiDraw ui, UiKit k, CellPos? back)
     {
-        if (ActiveSchematicActions is not { CanSave: true } actions) return;
-        using var look = CardRows.Begin(ui, kit);
-        if (CardRows.Button(ui, kit, ChipLabel(ShaperLocale.Get("panel.blueprints.pages.save"), "blueprint.save.open"), selected: blueprintSaveOpen))
+        var actions = ActiveSchematicActions is { CanSave: true } can ? can : null;
+        var save = new RowButton(ChipLabel(ShaperLocale.Get("panel.blueprints.pages.save"), "blueprint.save.open"), blueprintSaveOpen);
+        bool open = false;
+        if (back is { } from)
+        {
+            var place = new RowButton(ChipLabel(ShaperLocale.Get("panel.copy.where_copied"), "copy.back"));
+            int hit = actions is null ? ButtonRow(ui, k, "copy.back", [place]) : ButtonRow(ui, k, "copy.actions", [place, save]);
+            if (hit == 0) PasteBack(from);
+            open = hit == 1;
+        }
+        else if (actions is not null) open = ButtonRow(ui, k, "copy.save", [save]) == 0;
+        if (open)
         {
             blueprintSaveOpen = !blueprintSaveOpen;
             if (blueprintSaveOpen) RefreshOwnBlueprints(); // the names that are taken
         }
-        if (!blueprintSaveOpen) return;
+        if (!blueprintSaveOpen || actions is null) return;
+        using var look = CardRows.Begin(ui, kit);
         DrawSaveRows(ui, kit, actions);
         // the Blueprints card has a band for it
         CardRows.Note(ui, kit, BridgeBusy(actions) ? actions.Status : blueprintSaveAsks is not null ? blueprintStatus : null);

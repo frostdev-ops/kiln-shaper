@@ -338,6 +338,73 @@ public sealed class SidePanelTests : IDisposable
         Assert.Null(Pattern());
     }
 
+    /// <summary>ux-library: the panel said 4 where the card says 9.</summary>
+    [Fact]
+    public void Size_is_in_cells_across_as_on_the_card()
+    {
+        using var panel = Panel(new PanelSessionTests.Session());
+        panel.ModeChanged(true);
+        Assert.True(panel.SidePick(false, 2)); // Smooth
+        string Radius() => ((KilnShaper.Ops.BrushDabTool)panel.ArmedTool!).Settings[ShaperToolIds.Radius];
+        Assert.Equal((9, 1, 129), panel.SideNumberRange("size"));
+        Assert.Equal("4", Radius());
+        panel.SideNumber("size", 11); // one step up
+        Assert.Equal((11, "5"), (panel.SideNumberRange("size").Value, Radius()));
+        panel.SideNumber("size", 1);
+        Assert.Equal((1, "0"), (panel.SideNumberRange("size").Value, Radius()));
+        panel.SideNumber("size", 500);
+        Assert.Equal((129, "64"), (panel.SideNumberRange("size").Value, Radius()));
+    }
+
+    /// <summary>ux-library: the panel lit a material while Raise used the ground's own.</summary>
+    [Fact]
+    public void Raise_shows_the_grounds_own_material_until_a_material_is_picked()
+    {
+        using var panel = Panel(new PanelSessionTests.Session());
+        panel.SetMaterials([new(9, "Limestone", "Ground", default, default), new(15, "Clay", "Ground", default, default)]);
+        panel.ModeChanged(true);
+        Assert.True(panel.SidePick(false, 4)); // Paint, with a mix
+        panel.SetMaterial(9);
+        panel.PickMaterial(15, true);
+        panel.TickSidePanel();
+        Assert.False(panel.SideGroundsOwn);
+        Assert.Equal(2, panel.SideMaterialState.Mix.Length);
+
+        Assert.True(panel.SidePick(false, 0)); // Raise: the ground's own, so neither the material nor the mix shows
+        panel.TickSidePanel();
+        Assert.True(panel.SideGroundsOwn);
+        Assert.Empty(panel.SideMaterialState.Mix);
+        panel.GroundsOwn = false; // the button: the mix is what Raise uses
+        panel.TickSidePanel();
+        Assert.False(panel.SideGroundsOwn);
+        Assert.Equal(2, panel.SideMaterialState.Mix.Length);
+        panel.GroundsOwn = true;
+        panel.TickSidePanel();
+        Assert.Empty(panel.SideMaterialState.Mix);
+        panel.SidePickMaterial(9); // a tile: that material, as on the card
+        panel.TickSidePanel();
+        Assert.False(panel.SideGroundsOwn);
+        Assert.False(panel.GroundsOwn);
+    }
+
+    /// <summary>ux-library: Level's number did nothing; the area's first corner sets the height. Only Raise has the button for the
+    /// ground's own material.</summary>
+    [Fact]
+    public void A_ground_page_has_only_the_settings_its_tool_uses()
+    {
+        var words = SideWords.Read("F2");
+        SidePanelLayout At(bool area, int index) => SidePanelLayout.Build(new(1920, 1080, 1, 1, SideDock.Right, false, SideTab.Terrain,
+            new(area, index, false), false, 8, 0, 1), words, [], null, M);
+        string Said(IReadOnlyList<SideLine> lines) => string.Join(" ", lines.Select(l => l.Text));
+        Assert.Equal(["strength"], At(true, 1).Numbers.Select(n => n.Key));
+        Assert.Equal(words.LevelNote, Said(At(true, 1).AreaNote));
+        Assert.Equal(words.AreaNote, Said(At(true, 0).AreaNote));
+        Assert.Equal((words.Height, words.Depth), (Said(At(true, 2).Numbers[0].Label), Said(At(true, 3).Numbers[0].Label)));
+        for (int i = 0; i < 6; i++) Assert.Equal(i == 0, At(false, i).GroundsOwn is not null);
+        Assert.Empty(At(false, 0).MaterialHeading); // the button says it
+        Assert.Equal(words.Material, Said(At(false, 4).MaterialHeading));
+    }
+
     /// <summary>ux-library: Swap material had no way on the panel to say what changes: the tiles filled "Into" only, and the
     /// brush did nothing until the card gave it a "Change" material.</summary>
     [Fact]
@@ -362,7 +429,7 @@ public sealed class SidePanelTests : IDisposable
         Assert.Equal(("9", "15"), (From(), Into()));
 
         panel.SideLightSlot(change: false);
-        panel.SideNumber("size", 6); // another setting leaves the slot lit
+        panel.SideNumber("size", 13); // another setting leaves the slot lit
         panel.TickSidePanel();
         Assert.False(Shown().FillsChange);
         panel.SidePickMaterial(20); panel.TickSidePanel();

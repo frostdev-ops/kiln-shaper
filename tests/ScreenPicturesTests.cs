@@ -100,6 +100,9 @@ public sealed class ScreenPicturesTests
             ("24-tuning", true, s => { s.ModeOn(); s.Calm(); s.Open("tuning"); }),
             ("25-save-blueprint", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save)); }),
             ("25b-blueprint-code", true, s => { s.SaveBlueprints(); s.ModeOn(); s.Calm(); s.Open("blueprints"); s.Run(600); s.Do(p => p.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code)); }),
+            ("12b-copy-save", true, s => { s.SaveBlueprints(); s.ModeOn(); s.MarkArea(); s.Calm(); s.Open("copy"); s.Run(300); s.Set("blueprintSaveOpen", true); }),
+            ("26c-side-raise", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.add"); }),
+            ("26d-side-level", true, s => { s.ModeOn(); s.MarkArea(); s.Calm(); s.Pick("ground", "ground.flatten"); }),
             ("26-side-swap", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(7); }); }),
             ("26b-side-mix", true, s => { s.ModeOn(); s.Calm(); s.Pick("ground", "ground.replace"); s.Do(p => { p.SetFromMaterial(10); p.SetMaterial(3); p.PickMaterial(14, true); p.PickMaterial(14, true); p.PickMaterial(130, true); }); }),
             // the card at the size a player gave theirs, to compare text and button widths with their screenshot; last, because Shaper keeps the size

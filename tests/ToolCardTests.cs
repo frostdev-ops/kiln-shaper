@@ -296,10 +296,10 @@ public sealed class ToolCardTests
     {
         using var r = new Rig();
         Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
-        r.Panel.SideNumber("size", 11);
+        r.Panel.SideNumber("size", 23);
         Assert.True(r.Panel.Choose("ground", "ground.add"));
         Assert.Equal("4", r.Draft("ground.add")[ShaperToolIds.Radius]); // not the Ball's 11
-        r.Panel.SideNumber("size", 2);
+        r.Panel.SideNumber("size", 5);
         r.Panel.SideNumber("strength", 30);
         Assert.True(r.Panel.Choose("shapes", "shapes.sphere"));
         Assert.Equal(("11", "1"), (r.Draft("shapes.sphere")[ShaperToolIds.Radius], r.Draft("shapes.sphere")[ShaperToolIds.Strength]));

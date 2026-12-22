@@ -960,7 +960,8 @@ public sealed partial class ShaperPanel
         actions is not SharePanelActions share || share.LoadsDone > loadsBefore;
 
     /// <summary>The blueprint is in your clipboard on the server: arm Paste so it follows the crosshair.</summary>
-    private void ArmPlace(string name, bool close = true)
+    private void ArmPlace(string name) => HoldPlace(name, close: true);
+    private void HoldPlace(string name, bool close)
     {
         var paste = ShaperJobs.ById("copy")!.Variants.First(v => v.Op == "paste");
         // It replaces the tool in hand like a pick does. From the side panel that is often a ground brush: were Ground still
@@ -1252,7 +1253,7 @@ public sealed partial class ShaperPanel
             if (siteFit == fit) return;
             SetSiteFit(fit);
             // the blueprint in hand was armed with the other choice
-            if (job?.Id == "blueprints" && armedTool is PanelTool && placedName is { } name) ArmPlace(name, close: false);
+            if (job?.Id == "blueprints" && armedTool is PanelTool && placedName is { } name) HoldPlace(name, close: false);
         }
     }
 
