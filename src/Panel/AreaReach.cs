@@ -20,7 +20,9 @@ internal static class AreaReach
     /// <param name="level">The height Level goes to.</param>
     /// <param name="most">The most cells the player's group may change at once (0: any): the reach shrinks to it, never the
     /// marked area.</param>
-    public static SelectionWire Of(string operation, SelectionWire area, int cells, int level, long most)
+    /// <param name="follows">The server follows the ground from the marked heights (<see cref="ServerCan.FollowsGround"/>). One that
+    /// doesn't would fill every hollow and cut every rock in a taller area, so it gets only the cells the change itself needs.</param>
+    public static SelectionWire Of(string operation, SelectionWire area, int cells, int level, long most, bool follows = true)
     {
         if (area.Shape == SelectionShape.Curve || !Reaches(operation)) return area;
         var b = area.Bounds;
@@ -31,7 +33,7 @@ internal static class AreaReach
             case "lower": low -= cells; break;
             default: low = Math.Min(low, level); high = Math.Max(high, level); break;
         }
-        long reach = Math.Clamp(Math.Max(b.SizeX, b.SizeZ) / 2, Least, Most), column = Math.Max(1, (long)b.SizeX * b.SizeZ);
+        long reach = follows ? Math.Clamp(Math.Max(b.SizeX, b.SizeZ) / 2, Least, Most) : 0, column = Math.Max(1, (long)b.SizeX * b.SizeZ);
         if (most > 0) reach = Math.Clamp((most / column - (high - low + 1)) / 2, 0, reach);
         if (most > 0 && column * (high - low + 1) > most) (low, high) = (b.Y, (long)b.Y + b.SizeY - 1); // no room even for the change: the server says so
         low -= reach; high += reach;

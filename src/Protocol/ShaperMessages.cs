@@ -143,8 +143,11 @@ public enum ServerCan : uint
     None = 0,
     /// <summary>An arch faces any side with a depth of its own, and a line runs between the two cells it is given.</summary>
     AimedShapes = 1,
+    /// <summary>Raise, Lower and Level take an area taller than the marked one and change only the ground at the marked heights
+    /// (<see cref="Panel.ShaperToolIds.Marked"/>).</summary>
+    FollowsGround = 2,
     /// <summary>All this version makes.</summary>
-    All = AimedShapes,
+    All = AimedShapes | FollowsGround,
 }
 
 /// <summary>Server to client: what this player may do. Sent after <see cref="ShaperHello"/> and whenever the

@@ -559,6 +559,7 @@ public sealed partial class ShaperPanel
         if (v.Op == "paste") AppendSiteDraftParameters(p);
         if (v.Op == "wedge") AddWedgeParameters(p, KindOf(v));
         if (v.Op == "arch") AddArchParameters(p, KindOf(v));
+        AddMarkedHeights(p, v);
         // Level goes to the height of the area's first corner (a cell of the world), not to a row of the area.
         if (v.Op == "flatten" && session.Selection.Selection is { } level) { p.Remove(ShaperToolIds.Height); p["y"] = N(LevelHeight(level)); }
         return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
