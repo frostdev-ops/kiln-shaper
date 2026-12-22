@@ -68,6 +68,7 @@ public static class PathOperations
 
         for (int lz = 0; lz < sz; lz++)
         {
+            ComputeCancel.Check();
             int z = clipped.Z + lz;
             int row = lz * sx;
             for (int lx = 0; lx < sx; lx++)
@@ -104,6 +105,7 @@ public static class PathOperations
         int volMaxY = volume.Bounds.End.Y - 1;
         for (int lz = 0; lz < sz; lz++)
         {
+            ComputeCancel.Check();
             int z = clipped.Z + lz;
             int row = lz * sx;
             for (int lx = 0; lx < sx; lx++)

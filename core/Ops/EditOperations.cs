@@ -138,8 +138,10 @@ public static class EditOperations
         if (box.IsEmpty || offset == 0) return [];
         int columns = checked(box.SizeX * box.SizeZ);
         var tops = new int[columns]; var found = new bool[columns];
+        int layer = int.MinValue;
         foreach (var p in selection.Cells(box))
         {
+            if (p.Z != layer) { layer = p.Z; ComputeCancel.Check(); }
             if (volume[p].Class != MaterialClass.Terrain) continue;
             int i = (p.Z - box.Z) * box.SizeX + p.X - box.X;
             if (!found[i] || p.Y > tops[i]) { found[i] = true; tops[i] = p.Y; }
@@ -302,8 +304,10 @@ public static class EditOperations
         // perf-mod: kernels that change a surface (smooth, flatten) say so and start small too: a 129³ smooth reserved 43 MB
         // for 37k changes.
         var changes = new List<CellChange>((int)(mayChangeAll && ReferenceEquals(mask, CellMask.All) ? box.Count : Math.Min(box.Count, InitialChangeCapacity)));
+        int layer = int.MinValue;
         foreach (var p in selection.Cells(box))
         {
+            if (p.Z != layer) { layer = p.Z; ComputeCancel.Check(); }
             var before = volume[p];
             if (!mask.Matches(volume, p, before)) continue;
             var after = transform(p, before);
@@ -365,9 +369,12 @@ internal sealed class ShellDistance
         steps = box.IsEmpty ? [] : new byte[checked((int)box.Count)];
         int i = 0;
         for (int z = box.Z; z < box.End.Z; z++)
-        for (int y = box.Y; y < box.End.Y; y++)
-        for (int x = box.X; x < box.End.X; x++, i++)
-            steps[i] = selection.Contains(new(x, y, z)) ? (byte)(thickness + 1) : (byte)0;
+        {
+            ComputeCancel.Check();
+            for (int y = box.Y; y < box.End.Y; y++)
+            for (int x = box.X; x < box.End.X; x++, i++)
+                steps[i] = selection.Contains(new(x, y, z)) ? (byte)(thickness + 1) : (byte)0;
+        }
         for (int row = 0; row < steps.Length; row += box.SizeX) Sweep(row, 1, box.SizeX);
         for (int z = 0; z < box.SizeZ; z++)
         for (int x = 0; x < box.SizeX; x++) Sweep(z * box.SizeX * box.SizeY + x, box.SizeX, box.SizeY);
@@ -386,6 +393,34 @@ internal sealed class ShellDistance
     }
 
     private static CellBox Grown(CellBox b, int by) => checked(new(b.X - by, b.Y - by, b.Z - by, b.SizeX + 2 * by, b.SizeY + 2 * by, b.SizeZ + 2 * by));
+}
+
+/// <summary>Lets a kernel be stopped while it runs: while one is open on a thread, every whole-area pass on it looks at the
+/// token once per layer and ends with <see cref="OperationCanceledException"/>. A kernel nobody cancels gives the same result
+/// with or without one. Dispose closes it.</summary>
+public sealed class ComputeCancel : IDisposable
+{
+    [ThreadStatic] private static ComputeCancel? current;
+    private readonly ComputeCancel? outer;
+    private readonly CancellationToken token;
+
+    private ComputeCancel(CancellationToken token, ComputeCancel? outer)
+    {
+        this.token = token;
+        this.outer = outer;
+    }
+
+    /// <summary>Opens one on this thread.</summary>
+    public static ComputeCancel Open(CancellationToken token) => current = new ComputeCancel(token, current);
+
+    /// <summary>Ends the kernel when its token is canceled.</summary>
+    internal static void Check() => current?.token.ThrowIfCancellationRequested();
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (ReferenceEquals(current, this)) current = outer;
+    }
 }
 
 /// <summary>perf-mod: one slab of a kernel run on several threads. While a slab is open on a thread, every per-cell kernel

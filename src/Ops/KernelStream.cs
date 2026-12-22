@@ -124,6 +124,7 @@ internal sealed class KernelStream
                     cancel.ThrowIfCancellationRequested();
                     List<KilnShaper.Core.CellChange> proposed;
                     int passes;
+                    using var stops = ComputeCancel.Open(cancel);
                     using (var slab = ComputeSlab.Open(clip))
                     {
                         proposed = call.Run(volume, core);
