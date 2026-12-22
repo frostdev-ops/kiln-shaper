@@ -20,7 +20,7 @@ public sealed class WedgeTests
 {
     private static readonly EntityId Root = new(5);
     private const byte Stone = 9, Brick = 200;
-    private readonly FakeWorld world = new() { ApplyEdits = true };
+    private readonly FakeWorld world = new();
     private readonly FakePermissions perms = new();
     private readonly FakeReplies replies = new();
     private readonly FakeLocator locator = new();

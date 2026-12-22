@@ -12,7 +12,7 @@ namespace KilnShaper.Tests;
 /// <summary>PERF-7, PERF-9, PERF-10: what several players' edits take of the server together.</summary>
 public sealed class EditShareTests
 {
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { PatchCells = true, OccupancyFromVoxel = true };
     private readonly FakePermissions perms = new();
     private readonly ShaperServerSettings settings = new();
     private readonly ShaperServices services;

@@ -29,8 +29,34 @@ public sealed class PropHistoryTests
         var back = Assert.Single(world.Live.Values);
         Assert.Equal(1, back.Position.X);
         Assert.Equal(0u, back.ItemId);
-        Assert.Contains("without", History.TakeNote("en"));
-        Assert.Equal("", History.TakeNote("en"));
+        Assert.Contains("without", History.TakeNote(Journal.Player, "en"));
+        Assert.Equal("", History.TakeNote(Journal.Player, "en"));
+    }
+
+    [Fact]
+    public void Each_player_hears_only_about_the_objects_of_their_own_undo()
+    {
+        var second = new Journal.Owner { Player = new(9002) };
+        world.TakeApart(world.Move(Table(1), 2));
+        world.TakeApart(world.Move(Table(5), 6, second));
+        // Their undos overlap: the second one starts, and clears its own note, before the first one tells its player.
+        world.Undo();
+        Assert.Equal("", History.TakeNote(second.Player, "en"));
+        world.Undo(second);
+        Assert.Contains("1 object", History.TakeNote(Journal.Player, "en"));
+        Assert.Contains("1 object", History.TakeNote(second.Player, "en"));
+    }
+
+    [Fact]
+    public void A_redo_of_someones_move_tells_them_too()
+    {
+        var second = new Journal.Owner { Player = new(9002) };
+        world.Move(Table(1), 2, second);
+        world.Undo(second);
+        world.TakeApart(world.Live.Values.Single());
+        world.Redo(second);
+        Assert.Contains("without", History.TakeNote(second.Player, "en"));
+        Assert.Equal("", History.TakeNote(Journal.Player, "en"));
     }
 
     [Fact]
@@ -44,7 +70,7 @@ public sealed class PropHistoryTests
             world.Redo();
             Assert.Equal((2, TableItem), Only());
         }
-        Assert.Equal("", History.TakeNote("en"));
+        Assert.Equal("", History.TakeNote(Journal.Player, "en"));
     }
 
     [Fact]
@@ -452,7 +478,10 @@ public sealed class PropHistoryTests
         public sealed class Owner
         {
             internal readonly Stack<object> Undo = new(), Redo = new();
+            public EntityId Player { get; init; } = Journal.Player;
         }
+        /// <summary>Whose edits these are when a test names nobody.</summary>
+        public static readonly EntityId Player = new(9001);
         public readonly Dictionary<EntityId, PlacedProp> Live = [];
         public readonly HashSet<EntityId> Rolled = [];
         public readonly List<EntityId> Suppressed = [];
@@ -472,9 +501,10 @@ public sealed class PropHistoryTests
         /// <summary>The items the world still gives when everything in it is taken apart.</summary>
         public int Items => Live.Values.Count(PropHistory.GivesItem);
 
-        private static BuildOptions Options(string label) => new()
+        private static BuildOptions Options(string label, Owner? by) => new()
         {
             Label = label,
+            Actor = by?.Player ?? Player,
             Transaction = (BuildTransaction)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(BuildTransaction)),
         };
 
@@ -489,7 +519,7 @@ public sealed class PropHistoryTests
 
         public List<PlacedProp> MoveAll(List<PlacedProp> props, double dx, Owner? by = null)
         {
-            var edit = Options("Move");
+            var edit = Options("Move", by);
             var copies = new List<PlacedProp>();
             foreach (var p in props)
             {
@@ -505,14 +535,14 @@ public sealed class PropHistoryTests
 
         public void Remove(PlacedProp p, Owner? by = null)
         {
-            Take(p, Options("Remove"));
+            Take(p, Options("Remove", by));
             Did(by, new("Remove", [], [p]));
         }
 
         /// <summary>A move whose original couldn't go: its copy went again, and Kiln records neither.</summary>
         public void PlaceAndWithdraw(double x)
         {
-            var edit = Options("Move");
+            var edit = Options("Move", null);
             var copy = Add("Prop_Table", x, TableItem);
             History.Placed(copy.Entity, copy, edit);
             Take(copy, edit);

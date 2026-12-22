@@ -229,6 +229,10 @@ public sealed class RequestPipeline
             // perf-mod (box-cap review): a new shape to count takes from the read budget first; brush-rated requests (curve
             // points) are paced by the stroke rate already.
             CountCharge = (traits & OperationTraits.Brush) != 0 ? null : _ => ChargeCount(state),
+            // Before the footprint, which already asks it (the object tools: do zones count?). Whether it works in a base is only
+            // known after the checks.
+            Edit = new EditSettings(caller.HistoryOwner, player, (flags & RequestFlags.Temporary) != 0, InBases: false,
+                grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, op.NameFor(request, language)),
         };
         // perf-mod: slow, pure work the footprint needs (counting a curve's cells, a blueprint's first decode) runs off the
         // tick first. Selection edits (free) charge and count their own selection after making it, so quick ones stay in order.
@@ -283,6 +287,7 @@ public sealed class RequestPipeline
                 if (ReferenceEquals(state.AreaRead, job)) state.AreaRead = null;
                 cts.Dispose();
             }
+            if (ctx.Names.Count > 0) outcome = outcome with { Names = ctx.Names };
             if (!prepared && !outcome.Ok && BucketFor(state, traits, preview) == state.Ops && state.Refusals.TryTake(clockMs())) state.Ops.GiveBack();
             return job.Superseded is { } why && !outcome.Ok ? OperationOutcome.Refused(RefusalCode.Busy, ShaperLocale.In(language, why)) : outcome; // text-keys: errors.preview.replaced, errors.preview.stopped
         }
@@ -304,11 +309,7 @@ public sealed class RequestPipeline
             var baseAreas = new List<CellBox>();
             if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas) is { } inTheWay)
                 return Task.FromResult(inTheWay);
-            bool inBases = baseAreas.Count > 0;
-
-            bool temporary = (flags & RequestFlags.Temporary) != 0;
-            ctx.Edit = new EditSettings(caller.HistoryOwner, player, temporary, inBases,
-                grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, op.NameFor(request, language));
+            ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
             // Undo and redo check the area of the edit they reverse; Kiln's history doesn't tell it.
@@ -356,21 +357,23 @@ public sealed class RequestPipeline
         if (!grant.Admin && grant.OwnBasesOnly && !(reach?.Covered(OwnAreas(touched)) ?? Covered(box, OwnAreas(touched))))
             return OperationOutcome.Refused(RefusalCode.OutsideOwnBases, ShaperLocale.In(language, "errors.bases.keep_inside"));
         bool includeProtected = grant.Admin && (flags & RequestFlags.IncludeProtected) != 0;
+        // Kiln checks each write against the zones too, but only at points up to 4 m apart, so it can miss a small one. Asked
+        // first, an edit that only partly reaches into a zone also changes nothing and costs nothing. Objects are checked one by
+        // one where they stand (IPropWorld.MayChange, HistoryAreas).
+        if ((traits & (OperationTraits.Destructive | OperationTraits.Water)) != 0 && (traits & OperationTraits.Props) == 0 && !includeProtected &&
+            ZoneIn(box) is { } zone)
+            return Sight() is not { } s ? InTheWay(zone) : InSight(box, s) is { IsEmpty: false } part && ZoneIn(part) is { } seen ? InTheWay(seen) : TooFar();
         if ((traits & OperationTraits.Destructive) != 0 && !includeProtected)
         {
-            // Kiln checks each write against the zones too; asked first, an edit that only partly reaches into one changes
-            // nothing and costs nothing. Objects are checked one by one where they are placed (IPropWorld.MayChange).
-            if ((traits & OperationTraits.Props) == 0 && ZoneIn(box) is { } zone)
-                return Sight() is not { } s ? InTheWay(zone) : InSight(box, s) is { IsEmpty: false } part && ZoneIn(part) is { } seen ? InTheWay(seen) : TooFar();
             // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
             bool dab = (traits & OperationTraits.Brush) != 0;
-            var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language);
+            var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language, footprint.Bodies);
             var prot = found.Where(p => p.Entity.IsNone ||
                 footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity))
                 .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
             if (prot.Length > 0)
             {
-                if (Sight() is { } s) prot = prot.Where(p => p.Entity.IsNone || Distance(p.Position, s.Player) <= s.Metres).ToArray();
+                if (Sight() is { } near) prot = prot.Where(p => p.Entity.IsNone || Distance(p.Position, near.Player) <= near.Metres).ToArray();
                 if (prot.Length == 0) return TooFar();
                 var first = Nearest(prot, player);
                 string named = Located(first, player, language);
@@ -384,18 +387,21 @@ public sealed class RequestPipeline
         {
             if (looked) return sight;
             looked = true;
-            return sight = SightOf(player, grant);
+            return sight = SightOf(Services, player, grant);
         }
 
         string? ZoneIn(CellBox area) => Services.Guard.ZoneDenying(player, area, reach is null ? null : FootprintReach.For(footprint), language);
 
         OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
 
-        // protect-scope: a typed command is told about -p, the panel about its switch.
-        OperationOutcome InTheWay(string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
-            ? ShaperLocale.In(language, caller.FromCommand ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way_admin*
-            : ShaperLocale.In(language, "errors.protected.in_the_way", what));
+        OperationOutcome InTheWay(string what) => RequestPipeline.InTheWay(grant, caller.FromCommand, language, what);
     }
+
+    /// <summary>The refusal for something protected, by its name. protect-scope: an admin reads how to change it anyway, a typed
+    /// command (<paramref name="typed"/>) about -p, the panel about its switch.</summary>
+    internal static OperationOutcome InTheWay(ShaperGrant grant, bool typed, string language, string what) => OperationOutcome.Refused(RefusalCode.Protected, grant.Admin
+        ? ShaperLocale.In(language, typed ? "errors.protected.in_the_way_admin_typed" : "errors.protected.in_the_way_admin", what) // text-keys: errors.protected.in_the_way*
+        : ShaperLocale.In(language, "errors.protected.in_the_way", what));
 
     /// <summary>How far from the player a refusal still names what is in the way, when the tier's brush has no reach of its own.</summary>
     public const double NamedWithinMetres = 128;
@@ -403,11 +409,16 @@ public sealed class RequestPipeline
     /// <summary>Where the player stands and how far a refusal may tell them what is there: their brush's reach. Farther away it
     /// only says that something protected is in the area, so nobody finds bases, altars and full chests by asking about a huge
     /// box. Null: names everything (an admin; a player who can't be found).</summary>
-    private (WorldPosition Player, double Metres)? SightOf(EntityId player, ShaperGrant grant)
+    private static (WorldPosition Player, double Metres)? SightOf(ShaperServices services, EntityId player, ShaperGrant grant)
     {
-        if (grant.Admin || !Services.Players.TryGetPosition(player, out var at)) return null;
-        return (at, Services.Settings.Find(grant.Group) is { BrushReachMetres: > 0 and var reach } ? reach : NamedWithinMetres);
+        if (grant.Admin || !services.Players.TryGetPosition(player, out var at)) return null;
+        return (at, services.Settings.Find(grant.Group) is { BrushReachMetres: > 0 and var reach } ? reach : NamedWithinMetres);
     }
+
+    /// <summary>Whether an operation's own refusal may tell this player what stands at <paramref name="at"/>: the same limit
+    /// (<see cref="NamedWithinMetres"/>) as the pipeline's words.</summary>
+    internal static bool MayName(OperationContext ctx, WorldPosition at) =>
+        ctx.Services is not { } services || SightOf(services, ctx.Caller.Player, ctx.Grant) is not { } sight || Distance(at, sight.Player) <= sight.Metres;
 
     // The part of a box within the player's sight (a cube around them).
     private CellBox InSight(CellBox box, (WorldPosition Player, double Metres) sight)

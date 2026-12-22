@@ -281,20 +281,23 @@ public sealed record ShaperProgress(uint Id, ShaperJobState State, long Done, lo
 /// <param name="JournalId">Its undo entry (Kiln.Build's journal id), or 0.</param>
 /// <param name="Text">What happened, in plain words ("Filled 4,096 cells with Rough Stone.").</param>
 /// <param name="Data">Values for the panel (the operation's own keys).</param>
+/// <param name="Names">The items its sentences name, or null (<see cref="AnswerNames"/>; trailing, so the protocol version
+/// stays).</param>
 public sealed record ShaperResult(uint Id, string Op, bool Ok, long CellsChanged, long JournalId, string Text,
-    ShaperArgs Data) : INetMessage<ShaperResult>
+    ShaperArgs Data, IReadOnlyList<AnswerName>? Names = null) : INetMessage<ShaperResult>
 {
     /// <inheritdoc />
     public void Encode(NetWriter w)
     {
         w.VarUInt(Id).String(Op).Bool(Ok).VarInt(CellsChanged).VarInt(JournalId).String(Text);
         Data.Encode(w);
+        AnswerNames.Encode(w, Names);
     }
 
     /// <inheritdoc />
     public static ShaperResult Decode(ref NetReader r) =>
         new((uint)r.VarUInt(), r.String(ShaperProtocol.MaxText), r.Bool(), r.VarInt(), r.VarInt(),
-            r.String(ShaperProtocol.MaxText), ShaperArgs.Decode(ref r));
+            r.String(ShaperProtocol.MaxText), ShaperArgs.Decode(ref r), AnswerNames.Decode(ref r));
 }
 
 /// <summary>Server to client: a request the server would not run.</summary>
@@ -302,20 +305,24 @@ public sealed record ShaperResult(uint Id, string Op, bool Ok, long CellsChanged
 /// <param name="Op">The operation id.</param>
 /// <param name="Code">Why, for the client's logic.</param>
 /// <param name="Text">Why, in plain words for the player.</param>
-/// <param name="Data">Values for the panel, as in <see cref="ShaperResult"/>; null when there are none. At the end and only
-/// when there are any: an older client leaves them unread, an older server sends none.</param>
-public sealed record ShaperRefusal(uint Id, string Op, RefusalCode Code, string Text, ShaperArgs? Data = null) : INetMessage<ShaperRefusal>
+/// <param name="Names">The items its sentences name, or null (<see cref="AnswerNames"/>, trailing).</param>
+/// <param name="Data">Values for the panel, as in <see cref="ShaperResult"/>, or null. Trailing too, after the names.</param>
+public sealed record ShaperRefusal(uint Id, string Op, RefusalCode Code, string Text, IReadOnlyList<AnswerName>? Names = null, ShaperArgs? Data = null)
+    : INetMessage<ShaperRefusal>
 {
     /// <inheritdoc />
     public void Encode(NetWriter w)
     {
         w.VarUInt(Id).String(Op).Byte((byte)Code).String(Text);
-        if (Data is { Count: > 0 }) Data.Encode(w);
+        AnswerNames.Encode(w, Names);
+        if (Data is not { Count: > 0 }) return;
+        if (Names is not { Count: > 0 }) w.VarUInt(0); // no names, so that the values aren't read as some
+        Data.Encode(w);
     }
 
     /// <inheritdoc />
     public static ShaperRefusal Decode(ref NetReader r) =>
-        new((uint)r.VarUInt(), r.String(ShaperProtocol.MaxText), (RefusalCode)r.Byte(), r.String(ShaperProtocol.MaxText),
+        new((uint)r.VarUInt(), r.String(ShaperProtocol.MaxText), (RefusalCode)r.Byte(), r.String(ShaperProtocol.MaxText), AnswerNames.Decode(ref r),
             r.Remaining > 0 ? ShaperArgs.Decode(ref r) : null);
 }
 

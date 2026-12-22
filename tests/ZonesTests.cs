@@ -35,6 +35,41 @@ public sealed class ZonesTests
         Assert.Equal(new WorldPosition(1, 3, 9), z.Max);
         Assert.Equal(new WorldPosition(-.5, 2, 6.5), z.Center);
     }
+    private static ProtectionZone Protect(RuleZone z, string name = "hub", GameplayActions deny = GameplayActions.Build) => new()
+    {
+        Name = name, Shape = z.Shape, Center = z.Center, Radius = z.Radius, Min = z.Min, Max = z.Max, Deny = deny, Overlap = ZoneOverlap.SmallestWins,
+    };
+    // Things stand exactly on their cells' edges: a chest on a floor, a sign on a wall, a lamp where two zones meet. A zone that
+    // ended even a centimetre inside its cells would let go of them.
+    [Theory] [InlineData(SelectionShape.Cuboid)] [InlineData(SelectionShape.Cylinder)]
+    public void What_stands_on_a_zones_own_faces_is_protected(SelectionShape shape)
+    {
+        var z = Protect(ZoneGeometry.FromSelection(CoreSelection.FromWire(new(shape, new(0, 2, 0, 5, 8, 5), 1, [])), world));
+        Assert.True(z.Contains(new(1.25, 1, 1.25)));
+        Assert.True(z.Contains(new(1.25, 5, 1.25)));
+        if (shape == SelectionShape.Cuboid)
+            foreach (var at in new WorldPosition[] { new(0, 3, 1.25), new(2.5, 3, 1.25), new(1.25, 3, 0), new(1.25, 3, 2.5) }) Assert.True(z.Contains(at), at.ToString());
+    }
+    [Fact] public void Between_two_zones_side_by_side_nothing_is_left_out()
+    {
+        var west = Protect(ZoneGeometry.FromSelection(new CuboidSelection(new(0, 0, 0, 8, 8, 8)), world));
+        var east = Protect(ZoneGeometry.FromSelection(new CuboidSelection(new(8, 0, 0, 8, 8, 8)), world));
+        Assert.True(west.Contains(new(4, 1, 2)) && east.Contains(new(4, 1, 2)));
+    }
+    [Fact] public void A_plots_outermost_cells_belong_to_the_plot_and_not_to_the_zone_around_it()
+    {
+        var plot = new CuboidSelection(new(8, 0, 8, 8, 8, 8));
+        ProtectionZone town = Protect(ZoneGeometry.FromSelection(new CuboidSelection(new(0, 0, 0, 32, 32, 32)), world), "Town"),
+            mine = Protect(ZoneGeometry.FromSelection(plot, world), "Plot", GameplayActions.None);
+        // Kiln: of the zones that hold a point the smallest decides.
+        ProtectionZone? At(WorldPosition p) => mine.Contains(p) ? null : town.Contains(p) ? town : null;
+        bool Stopped(CellBox cells) => ZoneCheck.Denying([town, mine], cells, null, world.CornerOf, At) is not null;
+        var b = plot.Bounds;
+        Assert.False(Stopped(b));
+        foreach (int x in new[] { b.X, b.End.X - 1 }) foreach (int y in new[] { b.Y, b.End.Y - 1 }) foreach (int z in new[] { b.Z, b.End.Z - 1 })
+            Assert.False(Stopped(new(x, y, z, 1, 1, 1)), $"cell {x},{y},{z}");
+        Assert.True(Stopped(new(b.X - 1, 0, b.Z, 1, 1, 1)));
+    }
     [Fact] public void Round_shapes_use_cell_centres_not_a_bounding_box_disguised_as_a_sphere()
     {
         var sphere = CoreSelection.FromWire(new(SelectionShape.Ellipsoid, new(-2, -2, -2, 5, 5, 5), .75, []));
@@ -80,7 +115,7 @@ public sealed class ZonesTests
         Assert.True(r.Ok, r.Text); var z = Assert.Single(zones.Sets).Zone;
         Assert.Equal((ZoneRules)31, z.Rules); Assert.Equal(new[] { "admin", "builders" }, z.Exempt.Groups);
         Assert.Equal(new WorldPosition(10, 20, 30), z.RespawnFallback); Assert.True(z.Persistent);
-        Assert.Empty(world.Jobs); Assert.Equal(0, r.JournalId);
+        world.AssertUntouched(); Assert.Equal(0, r.JournalId);
     }
     [Fact] public async Task Invalid_rules_groups_fallbacks_and_keys_are_not_silently_ignored()
     {
@@ -236,7 +271,7 @@ public sealed class ZonesTests
     private void AssertNoMutation()
     {
         Assert.Empty(zones.Sets); Assert.Empty(zones.Removes); Assert.Empty(zones.AltarSets); Assert.Empty(zones.AltarRemoves);
-        Assert.Empty(zones.Jumps); Assert.Empty(world.Jobs); Assert.Empty(world.Undos); Assert.Empty(world.Redos); Assert.Empty(world.Released);
+        Assert.Empty(zones.Jumps); world.AssertUntouched(); Assert.Empty(world.Undos); Assert.Empty(world.Redos); Assert.Empty(world.Released);
         Assert.Empty(world.HistoryList);
     }
 }

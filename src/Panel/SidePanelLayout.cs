@@ -51,10 +51,11 @@ internal readonly record struct SideTool(bool Area, int Index, bool Other)
 /// the panel's words and its slider at it, so its boxes are laid out at it too. <paramref name="NavScale"/>: the ring's tool
 /// list's (Shaper's palette window's Ui.Scale), <paramref name="CardScale"/>: Shaper's cards' (their windows' Ui.Scale); 0:
 /// <paramref name="Scale"/>. <paramref name="KilnSize"/>: the player's Kiln UI size (part of <paramref name="Scale"/>), which
-/// says how big Shaper's default text is (<see cref="SidePanelLayout.DefaultTextScale"/>).</summary>
+/// says how big Shaper's default text is (<see cref="SidePanelLayout.DefaultTextScale"/>). <paramref name="SizeLocked"/>: Kiln
+/// keeps the player from resizing the window (<see cref="WindowLock"/>), so its corners are the panel's.</summary>
 internal readonly record struct SideLayoutInput(float Width, float Height, float Scale, float TextScale, SideDock Dock, bool Folded,
     SideTab Tab, SideTool Tool, bool Clickable, int MaterialTiles, int BlueprintCount, int WordsVersion, float NavScale = 0,
-    float CardScale = 0, float KilnSize = 1, bool BlueprintsReading = false)
+    float CardScale = 0, float KilnSize = 1, bool BlueprintsReading = false, bool SizeLocked = false)
 {
     /// <summary>The input from what Kiln answers in the side window this frame: its <paramref name="uiScale"/> (the classic
     /// look's Ui.Scale, which the ring's tool list is drawn at too), the game look's <paramref name="gameScale"/> (0: none), the
@@ -191,9 +192,9 @@ internal sealed class SidePanelLayout
     public static float Bleed(float unit) => MathF.Floor(Space * unit);
 
     /// <summary>The side of the square in each lower corner of the window where ImGui takes a click as a resize, in pixels, at the
-    /// window's Ui.Scale (imgui.cpp, UpdateWindowManualResize; Kiln's 17-pixel font). Kiln can't lock a window's size yet
-    /// (<c>UiWindowOptions.Resizable</c> waits for a release), and it follows Windows' display scaling, not the panel's
-    /// units: at 1920 × 1080 with Windows at 300 % it is 51 pixels, most of Redo.</summary>
+    /// window's Ui.Scale (imgui.cpp, UpdateWindowManualResize; Kiln's 17-pixel font). A window whose size is locked has
+    /// none (<see cref="WindowLock"/>, Kiln 33.25). It follows Windows' display scaling, not the panel's units: at 1920 × 1080
+    /// with Windows at 300 % it is 51 pixels, most of Redo.</summary>
     internal static float ResizeCorner(float uiScale) => MathF.Truncate(MathF.Truncate(17 * 1.35f * uiScale) * .75f);
 
     /// <summary>The body's scrollbar in whole pixels at <paramref name="unit"/>.</summary>
@@ -473,8 +474,8 @@ internal sealed class SidePanelLayout
         // ---- heights: the body takes what the header and footer leave; when that is short, the hints scroll with the body
         float lineSmall = Line(small, measure);
         float footerHints = hintLines.Count == 0 ? 0 : space + hintLines.Count * lineSmall;
-        // ImGui's resize corners take the clicks in the window's lower corners: undo and redo end above them
-        float corner = ResizeCorner(input.NavScale > 0 ? input.NavScale : input.Scale);
+        // ImGui's resize corners take the clicks in the window's lower corners (not of a locked window): undo and redo end above them
+        float corner = input.SizeLocked ? 0 : ResizeCorner(input.NavScale > 0 ? input.NavScale : input.Scale);
         float Fixed(float hintsHeight)
         {
             float under = space + keyLines.Count * lineSmall;

@@ -276,11 +276,7 @@ public sealed class ShaperCommandTree : IDisposable
 
     /// <summary>One word with suggestions made as the player types (Kiln 32.17's <c>Arg.Suggest</c>); any word parses.</summary>
     private static ArgumentType Suggesting(Func<string, CommandSource, IEnumerable<string>> suggest) =>
-#if KILN_3217
         Arg.Suggest(suggest);
-#else
-        suggest is null ? throw new ArgumentNullException(nameof(suggest)) : Arg.Word();
-#endif
 
     private static ArgumentNode Rest(string name, CommandHandler handler) => Commands.Argument(name, Arg.Greedy()).Executes(handler);
 

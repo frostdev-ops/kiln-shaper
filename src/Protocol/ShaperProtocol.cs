@@ -11,7 +11,8 @@ namespace KilnShaper.Protocol;
 /// it; the client shows the same words (<see cref="ClientGrant"/>). The channel's own version is <see cref="ChannelVersion"/>
 /// and never changes: a client on another channel version would not reach the channel at all and would hear nothing. So
 /// <see cref="ShaperHello"/>, <see cref="ShaperWelcome"/> and <see cref="ShaperRefusal"/> keep their layout and ids for
-/// good (a field a peer may do without goes at the end: an older one leaves it unread). Append new messages at the end of <see cref="Open"/>; changing a message's fields bumps <see cref="Version"/>. A
+/// good. Append new messages at the end of <see cref="Open"/>; changing a message's fields bumps <see cref="Version"/>. What
+/// a peer can do without may trail a message with no bump (<see cref="AnswerNames"/>): an older peer leaves it unread. A
 /// message a peer may lack and do without (<see cref="ShaperLanguage"/>) is appended with no bump: Kiln drops a message
 /// whose id the receiving channel has no type for, so an older peer ignores it.
 /// </remarks>

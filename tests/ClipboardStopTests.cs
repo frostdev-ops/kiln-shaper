@@ -16,7 +16,7 @@ public sealed class ClipboardStopTests
 {
     private static readonly EntityId Root = new(5);
     private const byte Stone = 128;
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { PatchCells = true, OccupancyFromVoxel = true };
     private readonly ShaperServerSettings settings = new();
     private readonly ShaperServices services;
     private readonly RequestPipeline pipe;
@@ -85,6 +85,19 @@ public sealed class ClipboardStopTests
         var r = await Run("paste", "at=64,0,0");
         Assert.False(r.Ok); Assert.Equal(0, StoneFrom(64)); Assert.Equal(10_000, bank.Stock);
         Assert.DoesNotContain("Stopped partway", r.Text);
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(0)]
+    public async Task A_free_paste_that_throws_before_its_first_block_says_nothing_was_changed(int undoSteps)
+    {
+        settings.HistoryEntries = undoSteps;
+        await Build(); Assert.True((await Run("copy")).Ok);
+        ThrowAtWrite(1);
+        var r = await Run("paste", "at=64,0,0");
+        Assert.False(r.Ok); Assert.Equal(0, StoneFrom(64));
+        Assert.EndsWith("Nothing was changed.", r.Text);
     }
 
     internal sealed class Bank : IMaterialBank

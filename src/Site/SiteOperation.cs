@@ -80,10 +80,7 @@ public sealed class SiteOperation : ShaperOperation
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "site.ops.status_off"));
         string matName = site.SupportMaterial == 0
             ? ShaperLocale.In(ctx.Language, "site.ops.none")
-            : (ctx.Services?.Materials.TryResolveItem(site.SupportMaterial, ctx.Language, out _, out var resolved) == true &&
-               !string.IsNullOrWhiteSpace(resolved)
-                ? resolved
-                : KernelArgs.MaterialName(site.SupportMaterial));
+            : SitePasteRunner.PlacedName(ctx, site.SupportMaterial);
         string replace = site.ReplaceBuildings
             ? ShaperLocale.In(ctx.Language, "site.ops.yes")
             : ShaperLocale.In(ctx.Language, "site.ops.no");

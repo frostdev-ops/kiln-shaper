@@ -17,7 +17,7 @@ public sealed class BulkWritesTests
 {
     private static readonly EntityId Root = new(5);
     private const byte Dirt = 5;
-    private readonly FakeWorld world = new() { ApplyEdits = true, DirectCells = true, PatchCells = true, OccupancyFromVoxel = true };
+    private readonly FakeWorld world = new() { PatchCells = true, OccupancyFromVoxel = true };
     private readonly FakePermissions perms = new();
     private readonly FakeReplies replies = new();
     private readonly OperationRegistry registry = new();
@@ -64,7 +64,6 @@ public sealed class BulkWritesTests
         await Select(p, 20, -40, 20, 40, 1, 40);
         var r = await Submit(p, "set", RequestFlags.None, "pattern=9");
         Assert.True(r.Ok, r.Text);
-        Assert.Empty(world.Jobs);
         Assert.Empty(world.ChunkWrites);
         var set = Assert.Single(world.PatchSets);
         var group = Assert.Single(world.Groups);

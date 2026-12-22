@@ -64,7 +64,7 @@ public sealed class AutomaticPreviewTests
         if (applyCarriesMarker) words.Add("preview.auto=1");
         var apply = await f.Run("paste", words.ToArray());
         Assert.True(apply.Ok, apply.Text);
-        Assert.Single(f.World.Jobs);
+        Assert.Single(f.World.Entries);
         Assert.Equal(Voxel.Of(9), f.World.Cells[new(8, 0, 0)]);
     }
 }
