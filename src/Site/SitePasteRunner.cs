@@ -1094,9 +1094,12 @@ internal static class SitePasteRunner
         string reason = why ?? ShaperLocale.In(ctx.Language, "site.errors.apply_failed");
         if (applied.Applied.Count == 0 && applied.Props.Count == 0 && applied.Unverified.Count == 0)
             return reason;
+        bool undo = KernelOperation.UndoWorks(ctx);
         if (applied.Unverified.Count > 0)
-            return ShaperLocale.In(ctx.Language, "site.errors.apply_unverified", reason, applied.Unverified.Count);
-        return ShaperLocale.In(ctx.Language, "site.errors.apply_partial", reason, applied.Applied.Count, applied.Props.Count);
+            return undo ? ShaperLocale.In(ctx.Language, "site.errors.apply_unverified", reason, applied.Unverified.Count)
+                : ShaperLocale.In(ctx.Language, "site.errors.apply_unverified_no_undo", reason, applied.Unverified.Count);
+        return undo ? ShaperLocale.In(ctx.Language, "site.errors.apply_partial", reason, applied.Applied.Count, applied.Props.Count)
+            : ShaperLocale.In(ctx.Language, "site.errors.apply_partial_no_undo", reason, applied.Applied.Count, applied.Props.Count);
     }
 
     private static OperationOutcome RefusalFromConflict(OperationContext ctx, SiteConflict conflict, AuthDiagnostics diag) =>

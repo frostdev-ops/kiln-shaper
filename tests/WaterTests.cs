@@ -588,6 +588,20 @@ public sealed class WaterTests
         Assert.True((await Run(Root, "drain")).Ok); // undo on: no confirm
     }
 
+    // Undo and redo are refused while materials have to be paid for, so the reply doesn't offer them.
+    [Fact]
+    public async Task Water_offers_no_undo_while_materials_are_paid_for()
+    {
+        settings.RequireMaterials = true;
+        settings.AdminsBuildFree = false;
+        await Select(Root, "0,0,0", "1,0,1");
+        var done = await Run(Root, "set", "water");
+        Assert.True(done.Ok, done.Text);
+        Assert.Contains("Undo is off", done.Text);
+        Assert.DoesNotContain("//undo", done.Text);
+        Assert.Equal(RefusalCode.InsufficientMaterials, (await Run(Root, "undo")).Code);
+    }
+
     [Fact]
     public async Task The_confirm_line_keeps_the_temporary_kept_and_protected_switches()
     {

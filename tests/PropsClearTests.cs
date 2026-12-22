@@ -186,6 +186,18 @@ public sealed class PropsClearTests
     }
 
     [Fact]
+    public async Task Where_undo_is_off_nobody_is_told_that_it_brings_a_chests_items_back()
+    {
+        var (f, props) = await Area();
+        f.Settings.HistoryEntries = 0;
+        props.ItemsIn[new(35)] = 3;
+        var result = await f.Run("set", "air", "confirm");
+        Assert.True(result.Ok, result.Text);
+        Assert.Contains("Removing 1 container takes the items in it too, and Undo is off here: they don't come back.", result.Text);
+        Assert.DoesNotContain("Undo brings", result.Text);
+    }
+
+    [Fact]
     public async Task An_occupied_chest_needs_include_protected_first_and_then_still_needs_confirm()
     {
         var (f, props) = await Area();

@@ -197,13 +197,16 @@ internal static class AreaObjects
                 ? Sentence(sized, ShaperLocale.In(l, "ops.objects.resized_kept_one", sized), ShaperLocale.In(l, "ops.objects.resized_kept_other", sized))
                 : Sentence(sized, ShaperLocale.In(l, "ops.objects.resized_left_out_one", sized), ShaperLocale.In(l, "ops.objects.resized_left_out_other", sized));
         note += ItemsNote(ctx, full, unknown);
+        bool undo = KernelOperation.UndoWorks(ctx);
         if (emptied > 0)
-            note += Sentence(emptied, ShaperLocale.In(l, "ops.objects.emptied_one", emptied), ShaperLocale.In(l, "ops.objects.emptied_other", emptied));
+            note += undo
+                ? Sentence(emptied, ShaperLocale.In(l, "ops.objects.emptied_one", emptied), ShaperLocale.In(l, "ops.objects.emptied_other", emptied))
+                : Sentence(emptied, ShaperLocale.In(l, "ops.objects.emptied_no_undo_one", emptied), ShaperLocale.In(l, "ops.objects.emptied_no_undo_other", emptied));
         if (copiedFull > 0) note += " " + ShaperLocale.In(l, "ops.objects.copied_empty");
-        if (lostStretch > 0)
+        if (undo && lostStretch > 0)
             note += Sentence(lostStretch, ShaperLocale.In(l, "ops.objects.undo_unstretched_one", lostStretch),
                 ShaperLocale.In(l, "ops.objects.undo_unstretched_other", lostStretch));
-        if (lostSize > 0)
+        if (undo && lostSize > 0)
             note += Sentence(lostSize, ShaperLocale.In(l, "ops.objects.undo_normal_size_one", lostSize),
                 ShaperLocale.In(l, "ops.objects.undo_normal_size_other", lostSize));
         return new(taken.ToArray(), note);

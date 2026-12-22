@@ -350,7 +350,7 @@ internal sealed class PropsFixture
     {
         var player = new EntityId(7);
         return new OperationContext(new(player, "Builder"), new(1, op, null, args, flags), new(player), World,
-            ShaperGrant.None with { CanUse = true, Props = true, MaxCells = 4L << 20 }, selection, null, null, default)
+            ShaperGrant.None with { CanUse = true, Props = true, MaxCells = 4L << 20, HistoryEntries = 64 }, selection, null, null, default)
         { Edit = new("player:7", player, false, true, false, op) };
     }
     public static ShaperArgs Position(double x, double y, double z) => new ShaperArgs().Set("x", x).Set("y", y).Set("z", z);
