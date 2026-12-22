@@ -89,6 +89,11 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// kernel that takes objects: those are checked with its area.</summary>
     protected virtual bool ChecksPlan(OperationContext ctx) => false;
 
+    /// <summary>Whether this request can leave a cell with less in it than before: ground or a block goes, or the ground sinks. What
+    /// stands right on top of the area then keeps the ground under it (<see cref="OperationContext.OnTop"/>). True unless someone has
+    /// made sure that it only paints or adds.</summary>
+    protected virtual bool TakesGround(OperationContext ctx) => true;
+
     // With nobody to ask about the plan its area is checked, as any other kernel's.
     private bool ByPlan(OperationContext ctx) => objects is null && ctx.PlanCheck is not null && ChecksPlan(ctx);
 
@@ -129,9 +134,9 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         // protect-scope: a kernel that changes only the selection's own cells (ChangesOnlySelectedCells) is checked for
         // bases and protected objects by those cells and its border, not the whole box. Any other kernel (masonry fills the
         // box) keeps the box check.
-        var footprint = bounds == s.Bounds
+        var footprint = (bounds == s.Bounds
             ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
-            : new OperationFootprint(bounds, FootprintCells(context, s, bounds));
+            : new OperationFootprint(bounds, FootprintCells(context, s, bounds))) with { Takes = TakesGround(context) ? OnTop.OncePlanned : OnTop.Never };
         if (ByPlan(context)) return new OperationFootprint(null, footprint.Cells) { Searched = bounds };
         if (objects is null || !EmptiesArea(context)) return footprint;
         var scoped = WithSelection(context, ObjectArea(context, s));
@@ -182,7 +187,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         string name = NameIn(ctx);
         if (plan.Count == 0 && pick.Taken.Length == 0)
             return AreaObjects.WithKept(ctx, OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note), pick.KeptItems);
-        if (ByPlan(ctx) && await CheckPlanned(ctx, plan) is { } inTheWay) return inTheWay;
+        if ((ByPlan(ctx) ? await CheckPlanned(ctx, plan) : ctx.OnTop?.Refusal(plan)) is { } inTheWay) return inTheWay;
         string counts = Counts(ctx.Language, shown, plan.Added, plan.Removed, plan.Repainted);
         if (pick.Taken.Length > 0) data.Set("props", pick.Taken.Length);
         if (ctx.PreviewOnly)
@@ -229,7 +234,36 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         // The whole box, not the plan's: an altar just under the ground is found by where it stands, and then counts by its body.
         var bounds = PlanBounds(ctx, EffectiveSelection(ctx)!);
         var cells = await ctx.OffTick("shaper.reach", cancel => ChangedCells.Of(plan, bounds, cancel));
-        return ctx.PlanCheck!(new OperationFootprint(bounds, cells.CellCount) { Scope = new FootprintScope(cells, Border) }, Grow(plan.Box, Math.Max(1, Border)));
+        return ctx.PlanCheck!(new OperationFootprint(bounds, cells.CellCount)
+        {
+            Scope = new FootprintScope(cells, Border),
+            Takes = TakesGround(ctx) ? plan.Lowers : OnTop.Never,
+        }, Grow(plan.Box, Math.Max(1, Border)));
+    }
+
+    // What a run in parts takes from under the objects on top of its area, known before its first part is written: their own columns are
+    // planned first, a small part of it each. Ground that can't be read counts as taken.
+    private async Task<OperationOutcome?> CheckOnTop(OperationContext ctx, OnTop onTop, KernelCall call, ISelection selection)
+    {
+        var bounds = selection.Bounds;
+        var columns = new List<CellBox>();
+        foreach (var under in onTop.Under.OrderBy(u => u.Z).ThenBy(u => u.X))
+        {
+            var column = under with { Y = bounds.Y, SizeY = bounds.SizeY };
+            if (columns.Count > 0 && BoxMath.Union(columns[^1], column) is var both && SafeCells.Count(both) <= KernelStream.PartCells(ctx)) columns[^1] = both;
+            else columns.Add(column);
+        }
+        foreach (var column in columns)
+        {
+            var stream = new KernelStream(ctx, call, CoreOf(selection), column, Border);
+            for (var part = await stream.Next(); part is not null; part = await stream.Next())
+                using (part) onTop.Note(part);
+            ctx.Cancel.ThrowIfCancellationRequested();
+            if (stream.Stopped is null) continue;
+            onTop.NoteUnknown();
+            break;
+        }
+        return onTop.Refusal();
     }
 
     /// <summary>s8-1218: the run in parts (<see cref="KernelStream"/>): a preview counts every part (one at a time) and shows no
@@ -249,6 +283,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var pick = picks.TryGetValue(ctx, out var picked) ? picked : AreaObjectPick.None;
         picks.Remove(ctx);
         using var owned = first ?? KernelPlan.Empty;
+        if (ctx.OnTop is { } onTop && await CheckOnTop(ctx, onTop, call, selection) is { } inTheWay) return inTheWay;
         bool survival = MaterialCostGate.IsActive(ctx);
         Dictionary<byte, long>? materialCounts = survival ? new Dictionary<byte, long>() : null;
         if (materialCounts is not null) owned.AddMaterialCounts(materialCounts);

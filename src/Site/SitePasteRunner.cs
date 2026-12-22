@@ -83,7 +83,7 @@ internal static class SitePasteRunner
                     refusal = tooMany;
                     return OperationFootprint.None;
                 }
-                return new OperationFootprint(saved.Footprint, saved.WritesCount);
+                return new OperationFootprint(saved.Footprint, saved.WritesCount) { Takes = OnTop.Never }; // AuthorizePlan asks that, with its plan
             }
 
             if (AreaObjects.OverLimit(ctx, includeProps ? sourceProps : 0) is { } overProps)
@@ -465,8 +465,9 @@ internal static class SitePasteRunner
 
         public PropOverlap Round(SchematicSitePlan plan)
         {
-            var min = world.CornerOf(plan.Footprint.Min);
-            var max = world.CornerOf(plan.Footprint.End);
+            var area = OnTop.WithTop(plan.Footprint); // what stands on it counts too, when the site takes its ground
+            var min = world.CornerOf(area.Min);
+            var max = world.CornerOf(area.End);
             foreach (var p in plan.Props)
             {
                 min = new(Math.Min(min.X, p.Bounds.Min.X), Math.Min(min.Y, p.Bounds.Min.Y), Math.Min(min.Z, p.Bounds.Min.Z));
@@ -737,6 +738,9 @@ internal static class SitePasteRunner
         return new(origin.X + lo.X, origin.Y + lo.Y, origin.Z + lo.Z, origin.X + hi.X, origin.Y + hi.Y, origin.Z + hi.Z);
     }
 
+    // How much a cell holds: a block fills it, ground as much as its fill says (Kiln's own site check reads them the same way).
+    private static int Amount(Voxel? cell) => cell is not { } v ? 0 : v.IsBuilding ? byte.MaxValue : v.Fill;
+
     private static string? AuthorizePlan(OperationContext ctx, SchematicSitePlan plan, IPropWorld props, SiteBodies? bodies, AuthDiagnostics diag, bool checkStock)
     {
         if (ctx.Grant.MaxCells > 0 && plan.Writes.Count > ctx.Grant.MaxCells)
@@ -761,9 +765,10 @@ internal static class SitePasteRunner
             if (denied is null && !ctx.Edit.IncludeProtected)
             {
                 var measured = bodies?.Known(plan);
-                var guarded = services.Guard.ProtectedIn(plan.Footprint, ctx.Language, measured);
+                var guarded = services.Guard.ProtectedIn(OnTop.WithTop(plan.Footprint), ctx.Language, measured)
+                    .Where(o => o.Entity.IsNone || OnTop.Below(o, plan.Footprint, ctx.World) is not { } under || Takes(under)).ToArray();
                 diag.GuardedObjects.AddRange(guarded);
-                if (guarded.Count > 0) denied = Denied(OperationTraits.Edits | OperationTraits.Destructive, measured);
+                if (guarded.Length > 0) denied = Denied(OperationTraits.Edits | OperationTraits.Destructive, measured);
             }
             if (denied is not null)
             {
@@ -773,7 +778,10 @@ internal static class SitePasteRunner
         }
 
         OperationOutcome? Denied(OperationTraits kind, IReadOnlyList<Kiln.PropGeometry>? measured = null) =>
-            ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count) { Bodies = measured }, kind, ctx.Request.Flags);
+            ctx.AreaCheck?.Invoke(new OperationFootprint(plan.Footprint, plan.Writes.Count) { Bodies = measured, Takes = Takes }, kind, ctx.Request.Flags);
+
+        // Whether the site takes something out of these cells. Only asked when something protected stands on them.
+        bool Takes(CellBox under) => !under.IsEmpty && plan.Writes.Any(w => under.Contains(w.Cell) && (w.Before is null || Amount(w.After) < Amount(w.Before)));
 
         bool allowLoot = ctx.Services?.Settings.AllowPastedChestLoot == true;
         foreach (var sp in plan.Props)

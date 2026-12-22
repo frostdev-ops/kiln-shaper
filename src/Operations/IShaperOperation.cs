@@ -59,6 +59,11 @@ public readonly record struct OperationFootprint(CellBox? Box, long Cells)
     /// the check for protected objects doesn't measure them again. Null: it does.</summary>
     public IReadOnlyList<Kiln.PropGeometry>? Bodies { get; init; }
 
+    /// <summary>Whether the edit takes ground or blocks out of any of these cells of its box's top layer, for the protected
+    /// objects that stand right on them. Null: it may. An operation that never does says <see cref="Server.OnTop.Never"/>, one that
+    /// asks <see cref="OperationContext.OnTop"/> with its plan says <see cref="Server.OnTop.OncePlanned"/>.</summary>
+    public Func<CellBox, bool>? Takes { get; init; }
+
     /// <summary>For an edit without a <see cref="Box"/> yet: the box it looks for its cells in, which has to be in the world.</summary>
     public CellBox? Searched { get; init; }
 
@@ -280,6 +285,11 @@ public sealed class OperationContext
     /// least one. It asks before it answers a preview and before anything is paid or written. Null in a context built by hand:
     /// then the footprint must have its box. Tick thread.</summary>
     public Func<OperationFootprint, CellBox, OperationOutcome?>? PlanCheck { get; internal set; }
+
+    /// <summary>The protected objects that stand right on top of the edit's area, when it said
+    /// <see cref="Server.OnTop.OncePlanned"/>; null when there are none. The operation shows it everything it is about to change,
+    /// before it answers a preview and before anything is paid or written.</summary>
+    internal OnTop? OnTop { get; set; }
 
     /// <summary>The edit settings for Kiln.Build: the player's history owner, Kept or Temporary, bases and protection as
     /// the pipeline allowed them.</summary>

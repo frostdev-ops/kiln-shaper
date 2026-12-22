@@ -185,7 +185,7 @@ public sealed class FootprintReach
     {
         var p = o.Position;
         WorldPosition lo, hi;
-        if (o.Extent is { } e && Finite(e.Min) && Finite(e.Max) && e.Min.X <= e.Max.X && e.Min.Y <= e.Max.Y && e.Min.Z <= e.Max.Z)
+        if (Measured(o) is { } e)
         {
             lo = new(Math.Min(e.Min.X, p.X) - BodyPadding, Math.Min(e.Min.Y, p.Y) - BodyPadding, Math.Min(e.Min.Z, p.Z) - BodyPadding);
             hi = new(Math.Max(e.Max.X, p.X) + BodyPadding, Math.Max(e.Max.Y, p.Y) + BodyPadding, Math.Max(e.Max.Z, p.Z) + BodyPadding);
@@ -196,6 +196,12 @@ public sealed class FootprintReach
             hi = new(p.X + FallbackSide, p.Y + FallbackAbove, p.Z + FallbackSide);
         }
         return CellBox.FromCorners(world.CellOf(lo), world.CellOf(hi));
+    }
+
+    /// <summary>An object's measured collider, or null when it isn't known (or makes no sense).</summary>
+    internal static WorldAabb? Measured(GuardedObject o)
+    {
+        return o.Extent is { } e && Finite(e.Min) && Finite(e.Max) && e.Min.X <= e.Max.X && e.Min.Y <= e.Max.Y && e.Min.Z <= e.Max.Z ? e : null;
 
         static bool Finite(WorldPosition w) => double.IsFinite(w.X) && double.IsFinite(w.Y) && double.IsFinite(w.Z);
     }

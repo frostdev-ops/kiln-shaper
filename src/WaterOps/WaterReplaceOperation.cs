@@ -64,6 +64,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
         var pages = new List<ShaperPreviewPage>();
         async Task Count(KernelPlan plan)
         {
+            ctx.OnTop?.Note(plan);
             await ctx.OffTick("shaper.water.matches", cancel =>
             {
                 foreach (var (p, _) in plan.Changes()) { cancel.ThrowIfCancellationRequested(); columns.Add((p.X, p.Z)); }
@@ -96,6 +97,7 @@ public sealed class WaterReplaceOperation(ShaperServices services) : KernelOpera
             ctx.Cancel.ThrowIfCancellationRequested();
             if (matched == 0) return OperationOutcome.Refused(RefusalCode.Nothing, ShaperLocale.In(ctx.Language, "water.replace.nothing"));
             if (ColumnLimit(ctx, columns.Count) is { } limit) return limit;
+            if (ctx.OnTop?.Refusal() is { } inTheWay) return inTheWay;
             string material = Named(ctx, ctx.Args.Get(Ids.From) ?? ctx.Args.Positional(0)) ?? ShaperLocale.In(ctx.Language, "water.replace.that_material");
             string label = ShaperLocale.In(ctx.Language, "water.label.replace", matched);
             bool undoOff = ctx.Grant.HistoryEntries <= 0;

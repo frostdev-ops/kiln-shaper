@@ -234,6 +234,14 @@ public static class KernelArgs
         return false;
     }
 
+    /// <summary>Whether a cell can come out empty: the pattern is air, or a mix with air in it.</summary>
+    public static bool GivesAir(ICellPattern? pattern) => pattern switch
+    {
+        SinglePattern one => one.Sample(default).IsAir,
+        WeightedPattern mix => mix.Palette.Any(c => c.Cell.IsAir),
+        _ => true,
+    };
+
     /// <summary>An occupied cell of a material (air for 0): full terrain, or an unpainted building block.
     /// A building's high byte is paint, not solidity; 255 decorates it instead of making it more solid.</summary>
     public static CoreCell Cell(byte material) => material == 0 ? CoreCell.Air : CoreCell.Of(material, material >= 128 ? (byte)0 : (byte)255);

@@ -63,7 +63,12 @@ public sealed class BrushOperation : ShaperOperation
         // The dab is a ball: an altar or a base in a corner of its box isn't in the way. Costs nothing until something is
         // found in the box.
         var ball = CoreSel.Sphere(new CellPos(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2).ToCore(), settings.Radius);
-        return new OperationFootprint(b, b.Count) { Scope = new FootprintScope(CoreSelection.From(ball), 1) };
+        return new OperationFootprint(b, b.Count)
+        {
+            Scope = new FootprintScope(CoreSelection.From(ball), 1),
+            // The others paint, or only add.
+            Takes = settings.Kind is BrushKind.Dig or BrushKind.Smooth or BrushKind.Flatten ? OnTop.OncePlanned : OnTop.Never,
+        };
     }
 
     /// <inheritdoc/>
@@ -85,7 +90,7 @@ public sealed class BrushOperation : ShaperOperation
         var b = box.Value;
         var target = new OperationContext(ctx.Caller, ctx.Request, ctx.State, ctx.World, ctx.Grant, new CuboidSelection(b),
             p => ctx.Progress(p.State, p.Done, p.Total, p.Text), ctx.Preview, ctx.Cancel, ctx.Services, ctx.NextTick)
-        { Edit = ctx.Edit with { Label = settings.LabelIn(ctx.Language) }, Names = ctx.Names };
+        { Edit = ctx.Edit with { Label = settings.LabelIn(ctx.Language) }, Names = ctx.Names, OnTop = ctx.OnTop };
         var center = new CellPos(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
         return Landed(new BrushKernel(settings, center).RunAsync(target), center, settings.Radius);
     }

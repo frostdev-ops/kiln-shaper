@@ -303,13 +303,7 @@ public sealed class RequestPipeline
             // Before the footprint: an operation leaves these checks to its plan only when there is somebody to ask then.
             ctx.PlanCheck = (planned, changed) =>
             {
-                if (CheckArea(caller, grant, planned, traits, flags, language, baseAreas) is { } no)
-                {
-                    // It cost no more than a preview, and those have a budget of their own: the turn comes back, as from the checks
-                    // before the run.
-                    prepared = waited;
-                    return no;
-                }
+                if (CheckArea(caller, grant, planned, traits, flags, language, baseAreas) is { } no) return TurnBack(no);
                 // Not every base in the box: without this Kiln itself refuses a write that touches one. It looks at the box around
                 // what it writes, so a base only that box meets has to count.
                 ctx.Edit = ctx.Edit with { InBases = baseAreas.Any(b => BoxMath.Overlaps(b, changed)) };
@@ -317,6 +311,12 @@ public sealed class RequestPipeline
                 if (edits && !preview) HistoryAreas.Note(ctx, planned, traits);
                 return null;
             };
+            // It cost no more than a preview, and those have a budget of their own: the turn comes back, as from the checks before the run.
+            OperationOutcome TurnBack(OperationOutcome no)
+            {
+                prepared = waited;
+                return no;
+            }
             var footprint = op.Footprint(ctx, out var refusal);
             if (refusal is not null) return Task.FromResult(refusal);
             if ((footprint.Box ?? footprint.Searched) is { } area)
@@ -329,8 +329,10 @@ public sealed class RequestPipeline
             if (grant.MaxCells > 0 && cells > grant.MaxCells)
                 return No(RefusalCode.TooLarge, ShaperLocale.In(language, "errors.too_many_cells", cells, grant.MaxCells));
 
-            if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas) is { } inTheWay)
+            var onTop = new List<(GuardedObject Object, CellBox Under)>();
+            if ((edits || preview) && CheckArea(caller, grant, footprint, traits, flags, language, baseAreas, onTop) is { } inTheWay)
                 return Task.FromResult(inTheWay);
+            if (onTop.Count > 0) ctx.OnTop = new OnTop(onTop, losing => TurnBack(ObjectsInTheWay(caller, grant, language, losing)));
             ctx.Edit = ctx.Edit with { InBases = baseAreas.Count > 0 };
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
@@ -353,7 +355,7 @@ public sealed class RequestPipeline
     /// its area later asks it through <see cref="OperationContext.AreaCheck"/> or <see cref="OperationContext.PlanCheck"/>. Tick
     /// thread.</summary>
     private OperationOutcome? CheckArea(ShaperCaller caller, ShaperGrant grant, OperationFootprint footprint, OperationTraits traits,
-        RequestFlags flags, string language, List<CellBox> baseAreas)
+        RequestFlags flags, string language, List<CellBox> baseAreas, List<(GuardedObject Object, CellBox Under)>? onTop = null)
     {
         if (footprint.Box is not { IsEmpty: false } box) return null;
         var player = caller.Player;
@@ -390,18 +392,21 @@ public sealed class RequestPipeline
         {
             // brush-stutter: a held brush asks for every dab, so its check stays the light one (no bodies measured).
             bool dab = (traits & OperationTraits.Brush) != 0;
-            var found = dab ? Services.Guard.ProtectedAt(box, language) : Services.Guard.ProtectedIn(box, language, footprint.Bodies);
-            var prot = found.Where(p => p.Entity.IsNone ||
-                footprint.ProtectedTargets is null || footprint.ProtectedTargets.Contains(p.Entity))
-                .Where(p => p.Entity.IsNone || reach is null || reach.Reaches(p, Services.World)).ToArray();
-            if (prot.Length > 0)
+            // An edit of cells is asked what it takes from under the objects on top of its area; the object tools change no ground.
+            bool cells = (traits & OperationTraits.Props) == 0;
+            var searched = cells && footprint.Takes != OnTop.Never ? OnTop.WithTop(box) : box;
+            var found = dab ? Services.Guard.ProtectedAt(searched, language) : Services.Guard.ProtectedIn(searched, language, footprint.Bodies);
+            var prot = found.Where(p => p.Entity.IsNone || InItsWay(p)).ToArray();
+            if (prot.Length > 0) return ObjectsInTheWay(caller, grant, language, prot);
+
+            bool InItsWay(GuardedObject p)
             {
-                if (Sight() is { } near) prot = prot.Where(p => p.Entity.IsNone || Distance(p.Position, near.Player) <= near.Metres).ToArray();
-                if (prot.Length == 0) return TooFar();
-                var first = Nearest(prot, player);
-                string named = Located(first, player, language);
-                string what = prot.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, prot.Length - 1) : named;
-                return InTheWay(what);
+                if (footprint.ProtectedTargets is { } targets && !targets.Contains(p.Entity)) return false;
+                if (!cells || OnTop.Below(p, box, Services.World) is not { } under) return reach is null || reach.Reaches(p, Services.World);
+                if (under.IsEmpty || footprint.Takes == OnTop.Never) return false;
+                if (footprint.Takes != OnTop.OncePlanned || onTop is null) return footprint.Takes?.Invoke(under) != false;
+                onTop.Add((p, under));
+                return false;
             }
         }
         return null;
@@ -418,6 +423,17 @@ public sealed class RequestPipeline
         OperationOutcome TooFar() => OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
 
         OperationOutcome InTheWay(string what) => RequestPipeline.InTheWay(grant, caller.FromCommand, language, what);
+    }
+
+    // The refusal for protected objects: it names the nearest of those the player can see.
+    private OperationOutcome ObjectsInTheWay(ShaperCaller caller, ShaperGrant grant, string language, GuardedObject[] objects)
+    {
+        if (SightOf(Services, caller.Player, grant) is { } near)
+            objects = objects.Where(p => p.Entity.IsNone || Distance(p.Position, near.Player) <= near.Metres).ToArray();
+        if (objects.Length == 0) return OperationOutcome.Refused(RefusalCode.Protected, ShaperLocale.In(language, "errors.protected.far"));
+        string named = Located(Nearest(objects, caller.Player), caller.Player, language);
+        return InTheWay(grant, caller.FromCommand, language,
+            objects.Length > 1 ? ShaperLocale.In(language, "errors.protected.and_more", named, objects.Length - 1) : named);
     }
 
     /// <summary>The refusal for something protected, by its name. protect-scope: an admin reads how to change it anyway, a typed

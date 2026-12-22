@@ -43,6 +43,9 @@ public abstract class GenerateOperation : KernelOperation
     protected override bool ChangesOnlySelectedCells => true;
 
     /// <inheritdoc/>
+    protected override bool TakesGround(OperationContext ctx) => KernelArgs.GivesAir(KernelArgs.Pattern(ctx, 0, out _));
+
+    /// <inheritdoc/>
     protected override KernelCall? Prepare(OperationContext ctx, out OperationOutcome? refusal) =>
         Read(ctx, out refusal) is not { } made ? null
             : new KernelCall((v, s) => ShapeOperations.Generate(v, s, made.Mask, made.Pattern, made.Shape)) { Slices = true, Streams = true };
@@ -299,6 +302,9 @@ public sealed class ArchOperation : GenerateOperation
     /// <remarks>Only what stands under an arch that opens (<see cref="ObjectArea"/>), and like Clear only without a mask.</remarks>
     protected override bool EmptiesArea(OperationContext ctx) =>
         ArchOptions.TryOpen(ctx.Args, out bool open) && open && KernelArgs.Mask(ctx, out _) is { } mask && ReferenceEquals(mask, CellMask.All);
+
+    /// <inheritdoc/>
+    protected override bool TakesGround(OperationContext ctx) => base.TakesGround(ctx) || ArchOptions.TryOpen(ctx.Args, out bool open) && open;
 
     /// <inheritdoc/>
     protected override ISelection ObjectArea(OperationContext ctx, ISelection selection)
