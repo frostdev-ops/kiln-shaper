@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Kiln;
 using KilnShaper.Operations;
 using KilnShaper.Ops;
+using KilnShaper.Panel;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
 using KilnShaper.Core.Texts;
@@ -35,6 +36,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
     /// chosen props), so an area marked for something else never counts against the edit's size.</summary>
     private ISelection? AreaOf(OperationContext context) =>
         Id == "prop-place" || context.Args.Has("entity") || context.Args.GetBool("picked") ? null : context.Selection;
+
+    /// <summary>Remove objects over the marked area: Clear's sister on the Fill card, in its words ("objects", not "props").</summary>
+    private bool ClearsObjects(OperationContext context) => Id == ShaperJobs.RemoveObjects && AreaOf(context) is not null;
 
     public OperationFootprint Footprint(OperationContext context, out OperationOutcome? refusal)
     {
@@ -107,7 +111,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                 .Set("sizeX", singlePlace ? plan.Changes[0].Scale : hi.X - lo.X).Set("sizeY", singlePlace ? plan.Changes[0].Scale : hi.Y - lo.Y)
                 .Set("sizeZ", singlePlace ? plan.Changes[0].Scale : hi.Z - lo.Z)
                 .Set("yaw", Angle("yaw")).Set("pitch", Angle("pitch")).Set("roll", Angle("roll"))
-                .Set("name", plan.Held?.Name ?? (singlePlace ? plan.Changes[0].Template!.DisplayName : ShaperLocale.In(language, "props.preview_name", plan.Changes.Length)));
+                .Set("name", plan.Held?.Name ?? (singlePlace ? plan.Changes[0].Template!.DisplayName : ClearsObjects(context) ? AreaObjects.Objects(language, plan.Changes.Length)
+                    : ShaperLocale.In(language, "props.preview_name", plan.Changes.Length)));
             if (singlePlace)
             {
                 var change = plan.Changes[0];
@@ -124,7 +129,10 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             }
             string warning = Id == "prop-duplicate" && plan.Changes.Any(change => change.PlainChestCopy) ? " " + ShaperLocale.In(language, "props.plain_chest_copies") : "";
             if (warning.Length > 0) data.Set("name", data.GetString("name") + "." + warning);
-            return OperationOutcome.Done(ShaperLocale.In(language, "props.ready", plan.Changes.Length) + warning + plan.Note + outside + HoldWarning(language), data: data);
+            string would = ClearsObjects(context)
+                ? ShaperLocale.In(language, "ops.kernel.would", OperationText.Name(this, language), ShaperLocale.In(language, "ops.kernel.what.remove", AreaObjects.Objects(language, plan.Changes.Length)))
+                : ShaperLocale.In(language, "props.ready", plan.Changes.Length);
+            return OperationOutcome.Done(would + warning + plan.Note + outside + HoldWarning(language), data: data);
         }
         context.Cancel.ThrowIfCancellationRequested();
         context.State.Extra.Remove("props.preview");
@@ -272,7 +280,10 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             Chosen(answer);
             return OperationOutcome.Done(text + plan.Note + outsideBase, journal: group.Commit(), data: answer);
         }
-        return OperationOutcome.Done(ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed) + plan.Note + Stayed(language, stayed) + itemsNote + outsideBase + HoldWarning(language),
+        string did = ClearsObjects(context)
+            ? ShaperLocale.In(language, "ops.kernel.did", OperationText.Name(this, language), ShaperLocale.In(language, "ops.kernel.what.removed", AreaObjects.Objects(language, changed)))
+            : ShaperLocale.In(language, "props.done", OperationText.Name(this, language), changed);
+        return OperationOutcome.Done(did + plan.Note + Stayed(language, stayed) + itemsNote + outsideBase + HoldWarning(language),
             journal: group.Commit(), data: Chosen(new ShaperArgs()));
 
         ShaperArgs Chosen(ShaperArgs data)
@@ -408,7 +419,8 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
             if (pick.Taken.Length == 0)
             {
                 if (found.Count == 1 && SingleReason(found[0], language) is { } why) throw new ArgumentException(why);
-                throw new ArgumentException(note.Length == 0 ? ShaperLocale.In(language, "props.refusals.none_editable") : ShaperLocale.In(language, "props.refusals.nothing_to_change") + note);
+                throw new ArgumentException(note.Length > 0 ? ShaperLocale.In(language, "props.refusals.nothing_to_change") + note
+                    : ClearsObjects(c) ? ShaperLocale.In(language, "props.refusals.no_objects") : ShaperLocale.In(language, "props.refusals.none_editable"));
             }
             var delta = Position(args, "dx", "dy", "dz", false);
             var turn = Rotation(args);
@@ -566,5 +578,5 @@ public sealed class DeletePropsOperation(IPropWorld props) : PropEditOperation(p
 {
     public DeletePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-delete";
-    public override string DisplayName => "Remove props";
+    public override string DisplayName => "Remove objects";
 }

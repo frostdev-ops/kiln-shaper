@@ -269,7 +269,8 @@
         "excavate": "empties the whole area",
         "clearcube": "clears a cube where you aim",
         "drain": "takes the water out of the area",
-        "path": "digs a path along the curve"
+        "path": "paints a path along the curve",
+        "prop_delete": "takes only the objects"
       }
     },
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
@@ -946,6 +947,7 @@
         "excavate": "Clear",
         "clearcube": "Clear cube",
         "drain": "Drain",
+        "objects": "Remove objects",
         "ceiling": "Ceiling",
         "outline": "Outline",
         "hollow": "Hollow out",
@@ -2085,7 +2087,7 @@
       "usage": "plan.pick ray=x,y,z,dx,dy,dz near=0.1 far=500 [air=8] [snap=0|1]"
     },
     "prop_delete": {
-      "name": "Remove props",
+      "name": "Remove objects",
       "usage": "prop-delete [selection or aimed prop] [confirm]"
     },
     "prop_duplicate": {
@@ -3129,6 +3131,7 @@
       "select_again": "Select the props again first.",
       "nothing_chosen": "Select an area or aim at a prop first.",
       "none_editable": "There are no editable props in that selection.",
+      "no_objects": "There are no objects to remove in the marked area.",
       // followed by what stayed and why
       "nothing_to_change": "Nothing to change.",
       "unsafe": "One of these props isn't safe to edit.",

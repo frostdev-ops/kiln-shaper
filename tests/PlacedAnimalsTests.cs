@@ -363,7 +363,7 @@ public sealed class PlacedAnimalsTests
         Assert.Null(refusal);
         var result = await op.RunAsync(ctx);
         Assert.True(result.Ok, result.Text);
-        Assert.Contains(": 2 prop(s).", result.Text);
+        Assert.Contains(id == "prop-delete" ? "removed 2 objects." : ": 2 prop(s).", result.Text);
         Assert.DoesNotContain("Flame Altar", result.Text);
         Assert.DoesNotContain(new EntityId(51), f.Props.Removed);
         Assert.DoesNotContain(new EntityId(52), f.Props.Removed);

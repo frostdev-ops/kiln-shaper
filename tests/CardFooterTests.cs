@@ -272,7 +272,7 @@ public sealed class CardFooterTests : IDisposable
         foreach (string key in keys.Where(k => k.StartsWith("panel.feel.about.", StringComparison.Ordinal)))
         {
             string op = key["panel.feel.about.".Length..];
-            string text = ShaperLocale.In(lang, "panel.feel.hint.variant", raw["tools.fill.variants." + op], raw[key]);
+            string text = ShaperLocale.In(lang, "panel.feel.hint.variant", raw[ShaperJobs.ById("fill")!.Variants.First(v => Operations.OperationText.KeyOf(v.Op) == op).LabelKey], raw[key]);
             int lines = font.Lines(text, size, wrap);
             if (lines > 2) over.Add($"{key} as a tile's hint ({lines} lines): {text}");
         }

@@ -1001,7 +1001,7 @@ public sealed class PropsClearTests
         var f = TabArea();
         var result = await RunTool(f, id, new ShaperArgs().Set("dx", 1).Set("yaw", 90), TabSelection);
         Assert.True(result.Ok, result.Text);
-        Assert.Contains(": 4 prop(s).", result.Text);
+        Assert.Contains(id == "prop-delete" ? "Remove objects: removed 4 objects." : ": 4 prop(s).", result.Text);
         Assert.Contains(id == "prop-duplicate" ? "1 Flame Altar or protected object was left out." : "1 Flame Altar or protected object was left in place.", result.Text);
         if (id == "prop-duplicate") Assert.Empty(f.Props.Removed);
         else

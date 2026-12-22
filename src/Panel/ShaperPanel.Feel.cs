@@ -41,12 +41,12 @@ public sealed partial class ShaperPanel
         // card-footer: an area tile's name is right under it; the hint says only its clicks, so it fits two lines
         if (AreaTileShape(v) is { } shape) return Selections.AreaGuide.Short(shape);
         return AboutOps.Contains(v.Op) && v.Group != "area"
-            ? ShaperLocale.Get("panel.feel.hint.variant", v.Label, ShaperLocale.Get("panel.feel.about." + v.Op)) // text-keys: panel.feel.about.*
+            ? ShaperLocale.Get("panel.feel.hint.variant", v.Label, ShaperLocale.Get("panel.feel.about." + Operations.OperationText.KeyOf(v.Op))) // text-keys: panel.feel.about.*
             : ShaperLocale.Get("panel.feel.hint.use", v.Label);
     }
 
     private static readonly HashSet<string> AboutOps =
-        ["set", "replace", "walls", "floor", "ceiling", "outline", "hollow", "overlay", "tapestry", "excavate", "clearcube", "drain", "path"];
+        ["set", "replace", "walls", "floor", "ceiling", "outline", "hollow", "overlay", "tapestry", "excavate", "clearcube", "drain", "path", ShaperJobs.RemoveObjects];
 
     // ---- the status chip ----
 
