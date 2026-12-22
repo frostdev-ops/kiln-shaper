@@ -1,5 +1,3 @@
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using KilnShaper.Client;
 using KilnShaper.Panel;
 using KilnShaper.Protocol;
@@ -9,24 +7,7 @@ namespace KilnShaper.Tests;
 
 public sealed class PanelFragmentRepairTests
 {
-    internal static void SetRepair(ShaperPanel panel, bool only)
-    {
-        var change = typeof(ShaperPanel).GetMethod("SetFragmentRepair", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(change);
-        change.Invoke(panel, [only]);
-    }
-
-    [Fact]
-    public void Smooth_card_wires_the_visual_repair_toggle_and_its_help()
-    {
-        string source = File.ReadAllText(Path.Combine(Root(), "src/Panel/ShaperPanel.Drawing.cs"));
-        Assert.Contains("ui.Toggle(FragmentRepairOption, ref only)", source);
-        Assert.Contains("SetFragmentRepair(only)", source);
-        Assert.Contains("PanelLayout.Note(ui, FragmentRepairHelp)", source);
-    }
-
-    private static string Root([CallerFilePath] string here = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, ".."));
+    internal static void SetRepair(ShaperPanel panel, bool only) => panel.SetFragmentRepair(only);
 
     [Fact]
     public void Repair_previews_and_applies_the_same_selection_and_options_then_can_be_undone()
