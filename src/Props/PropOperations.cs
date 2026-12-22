@@ -230,6 +230,9 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
                         else unreadable++;
                         continue;
                     }
+                    // SEC-4: an undo must know which new object this one became.
+                    if (placed != EntityId.None)
+                        Props.Moved(old, copy ?? old with { Entity = placed, Position = change.Position, Rotation = change.Rotation });
                 }
             }
             catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
@@ -509,31 +512,31 @@ public abstract class PropEditOperation(IPropWorld props) : IShaperOperation
 }
 public sealed class PlacePropOperation(IPropWorld props) : PropEditOperation(props)
 {
-    public PlacePropOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public PlacePropOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-place";
     public override string DisplayName => "Place prop";
 }
 public sealed class MovePropsOperation(IPropWorld props) : PropEditOperation(props)
 {
-    public MovePropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public MovePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-move";
     public override string DisplayName => "Move props";
 }
 public sealed class RotatePropsOperation(IPropWorld props) : PropEditOperation(props)
 {
-    public RotatePropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public RotatePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-rotate";
     public override string DisplayName => "Turn props";
 }
 public sealed class DuplicatePropsOperation(IPropWorld props) : PropEditOperation(props)
 {
-    public DuplicatePropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public DuplicatePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-duplicate";
     public override string DisplayName => "Copy props";
 }
 public sealed class DeletePropsOperation(IPropWorld props) : PropEditOperation(props)
 {
-    public DeletePropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public DeletePropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "prop-delete";
     public override string DisplayName => "Remove props";
 }

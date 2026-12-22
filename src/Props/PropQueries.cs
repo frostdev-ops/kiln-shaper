@@ -67,7 +67,7 @@ public abstract class PropReadOperation(IPropWorld props) : IShaperOperation
 }
 public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(props)
 {
-    public ListPropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public ListPropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "props-list";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
@@ -83,7 +83,7 @@ public sealed class ListPropsOperation(IPropWorld props) : PropReadOperation(pro
 }
 public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(props)
 {
-    public SelectPropsOperation(ShaperServices services) : this(new KilnPropWorld(() => services.Settings.UnsafeProps)) { }
+    public SelectPropsOperation(ShaperServices services) : this(KilnPropWorld.For(services)) { }
     public override string Id => "props-select";
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
@@ -120,7 +120,7 @@ public sealed class SelectPropsOperation(IPropWorld props) : PropReadOperation(p
 public sealed class NearbyWallsOperation : PropReadOperation
 {
     private readonly IPlayerLocator players;
-    public NearbyWallsOperation(ShaperServices services) : base(new KilnPropWorld(() => services.Settings.UnsafeProps)) => players = services.Players;
+    public NearbyWallsOperation(ShaperServices services) : base(KilnPropWorld.For(services)) => players = services.Players;
     /// <summary>On a prop world and locator (tests).</summary>
     public NearbyWallsOperation(IPropWorld props, IPlayerLocator players) : base(props) => this.players = players;
     public override string Id => "props-walls";

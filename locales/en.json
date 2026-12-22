@@ -3088,6 +3088,11 @@
       "remove": "A prop couldn't be removed.",
       "partly": "Some props changed; use Undo to put them back."
     },
+    // follows the reply to an undo or redo; {0} how many
+    "history": {
+      "no_item_one": "{0:N0} object came back without its item, because the object it was moved to had been taken apart or changed since.",
+      "no_item_other": "{0:N0} objects came back without their items, because the objects they were moved to had been taken apart or changed since."
+    },
     "hold_warning": "Couldn't check for holds on this server, so a hold on these props won't follow them.",
     "identity": {
       "cant_check_chest": "This server can't check this chest's settings right now. Try moving or turning it again later.",

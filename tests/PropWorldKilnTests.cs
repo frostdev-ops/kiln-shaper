@@ -1,0 +1,223 @@
+using System.Numerics;
+using Kiln;
+using KilnShaper.Operations;
+using KilnShaper.Props;
+using KilnShaper.Server;
+using KilnShaper.Tests.Fakes;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>KILN-5: what Shaper decides around each Kiln call on an object: which places are refused, which flags a write
+/// gets, what a refused removal means, and when an object counts as empty.</summary>
+public sealed class PropWorldKilnTests
+{
+    private static readonly EntityId Player = new(7), Chair = new(10);
+    private readonly FakeKiln kiln = new();
+    private readonly HistoryHost host = new();
+    private readonly PropHistory history;
+    private readonly KilnPropWorld world;
+
+    public PropWorldKilnTests()
+    {
+        history = new(host);
+        world = new KilnPropWorld(() => [], kiln, history);
+        kiln.Live[Chair] = PropsFixture.Chair(Chair, new(1, 2, 3));
+    }
+
+    private static BuildOptions Options(bool journal = true) => new() { Actor = Player, Flags = BuildFlags.InBases, Journal = journal, Label = "Move props" };
+
+    [Fact]
+    public void Every_write_keeps_the_zones_rules_the_player_and_the_undo_step()
+    {
+        world.Place(PropsCatalogueTests.Chair, new(1, 2, 3), Quaternion.Identity, 5, Options(), 2f);
+        world.TryRemove(Chair, Options(), keepFilled: true);
+        Assert.Equal(2, kiln.Writes.Count);
+        Assert.All(kiln.Writes, o =>
+        {
+            Assert.True(o.Flags.HasFlag(BuildFlags.RespectZones));
+            Assert.True(o.Flags.HasFlag(BuildFlags.InBases));
+            Assert.Equal((Player, true, "Move props"), (o.Actor, o.Journal, o.Label));
+        });
+        Assert.Equal((2f, false), (kiln.Writes[0].Scale, kiln.Writes[0].KeepFilledContainers));
+        Assert.True(kiln.Writes[1].KeepFilledContainers);
+        Assert.Equal(5u, kiln.PlacedItem);
+    }
+
+    [Fact]
+    public void A_protected_area_stops_a_placement_and_a_removal_before_Kiln_is_asked()
+    {
+        kiln.Denied = GameplayActions.Build;
+        Assert.False(world.MayChange(Player, new(1, 2, 3), removal: false).Ok);
+        Assert.False(world.MayChange(Player, new(1, 2, 3), removal: true).Ok);
+        Assert.Equal(EntityId.None, world.Place(PropsCatalogueTests.Chair, new(1, 2, 3), Quaternion.Identity, 0, Options()));
+        Assert.Equal(PropRemoval.Failed, world.TryRemove(Chair, Options(), keepFilled: false));
+        Assert.False(world.Remove(Chair, Options()));
+        Assert.Empty(kiln.Writes);
+    }
+
+    [Fact]
+    public void An_area_that_only_forbids_breaking_stops_removals_and_not_placements()
+    {
+        kiln.Denied = GameplayActions.Break;
+        Assert.True(world.MayChange(Player, new(1, 2, 3), removal: false).Ok);
+        Assert.False(world.MayChange(Player, new(1, 2, 3), removal: true).Ok);
+    }
+
+    [Fact]
+    public void Nothing_changes_while_the_protection_cant_be_read()
+    {
+        kiln.GameplayAvailable = false;
+        Assert.Equal("Area protection isn't available right now.", world.MayChange(Player, new(1, 2, 3), true).TextIn("en"));
+        Assert.Equal(PropRemoval.Failed, world.TryRemove(Chair, Options(), keepFilled: false));
+        Assert.Empty(kiln.Writes);
+    }
+
+    [Theory]
+    [InlineData(PropRemoveRefusal.None, PropRemoval.Removed)]
+    [InlineData(PropRemoveRefusal.NotFound, PropRemoval.Failed)]
+    [InlineData(PropRemoveRefusal.Canceled, PropRemoval.Failed)]
+    [InlineData(PropRemoveRefusal.HoldsItems, PropRemoval.HoldsItems)]
+    [InlineData(PropRemoveRefusal.ItemsUnreadable, PropRemoval.ItemsUnreadable)]
+    public void Each_answer_to_a_removal_keeps_its_meaning(PropRemoveRefusal kilns, PropRemoval shapers)
+    {
+        kiln.Answer = kilns;
+        Assert.Equal(shapers, world.TryRemove(Chair, Options(), keepFilled: true));
+        Assert.Equal(shapers == PropRemoval.Removed, world.Remove(Chair, Options()));
+    }
+
+    [Fact]
+    public void An_inventory_counts_as_empty_only_when_the_game_has_set_it_up()
+    {
+        Assert.Equal(0, world.ItemsInside(Chair)); // none at all
+        kiln.Inventory = Contents(ready: true, 0);
+        Assert.Equal(0, world.ItemsInside(Chair));
+        kiln.Inventory = Contents(ready: true, 3);
+        Assert.Equal(3, world.ItemsInside(Chair));
+        kiln.Inventory = Contents(ready: false, 0);
+        Assert.Null(world.ItemsInside(Chair));
+        kiln.ItemsAvailable = false;
+        Assert.Null(world.ItemsInside(Chair));
+    }
+
+    [Fact]
+    public void Settings_tied_to_one_object_are_all_seen()
+    {
+        Assert.Equal(PropIdentityState.None, world.IdentityState(Chair));
+        kiln.LootPolicy = kiln.AltarClass = kiln.Held = true;
+        Assert.Equal(PropIdentityState.LootChest | PropIdentityState.AltarClass | PropIdentityState.NetworkHold, world.IdentityState(Chair));
+    }
+
+    [Fact]
+    public void A_removal_that_can_be_undone_is_remembered_and_one_that_cant_is_not()
+    {
+        var table = PropsFixture.Chair(new(11), new(4, 2, 3)) with { ItemId = 123 };
+        foreach (bool journal in new[] { false, true })
+        {
+            kiln.Live[table.Entity] = table;
+            Assert.Equal(PropRemoval.Removed, world.TryRemove(table.Entity, Options(journal), keepFilled: false));
+            world.Moved(table, table with { Entity = new(12), Position = new(5, 2, 3) });
+            host.Live[new(13)] = table with { Entity = new(13) };
+            history.Reversed(BuildEditKind.Undo, [new(13)], []);
+            Assert.Equal([new EntityId(13)], host.Cleared);
+            host.Cleared.Clear();
+        }
+    }
+
+    [Fact]
+    public void A_loot_chests_roll_is_read_before_it_is_removed()
+    {
+        var chest = PropsFixture.Chair(new(11), new(4, 2, 3)) with { TemplateName = "LootChest_Test" };
+        kiln.Live[chest.Entity] = chest;
+        kiln.Rolls = true;
+        Assert.True(world.LootWaiting(chest));
+        Assert.False(world.LootWaiting(kiln.Live[Chair]));
+        host.Rolled = () => kiln.Live.ContainsKey(chest.Entity);
+        Assert.False(world.LootWaiting(chest));
+        world.TryRemove(chest.Entity, Options(), keepFilled: false);
+        host.Live[new(13)] = chest with { Entity = new(13) };
+        history.Reversed(BuildEditKind.Undo, [new(13)], []);
+        Assert.Equal([new EntityId(13)], host.Suppressed);
+    }
+
+    [Fact]
+    public void The_games_lists_are_read_once_until_they_change()
+    {
+        var first = world.Catalogue;
+        Assert.Same(first, world.Catalogue);
+        Assert.Equal(1, kiln.TemplateReads);
+        kiln.Items = [.. kiln.Items];
+        Assert.NotSame(first, world.Catalogue);
+        Assert.Equal(2, kiln.TemplateReads);
+    }
+
+    [Fact]
+    public void Every_operation_of_a_server_shares_one_object_list()
+    {
+        var services = new ShaperServices(new FakeWorld(), new FakeGuard(), new FakeLocator(), () => new ShaperServerSettings(), new OperationRegistry());
+        var property = typeof(PropEditOperation).GetProperty("Props", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Assert.Same(KilnPropWorld.For(services), property.GetValue(new MovePropsOperation(services)));
+        Assert.Same(KilnPropWorld.For(services), property.GetValue(new DeletePropsOperation(services)));
+    }
+
+    private static InventoryContents Contents(bool ready, int used) => new(Chair, ready, 0, 8, 8, [],
+        Enumerable.Range(0, used).Select(_ => new InventorySlot(default, new ItemId(5), 1, EntityId.None, 0, null, default, 0, false, false, false, 0)).ToArray());
+
+    private sealed class HistoryHost : IPropHistoryHost
+    {
+        public readonly Dictionary<EntityId, PlacedProp> Live = [];
+        public readonly List<EntityId> Cleared = [], Suppressed = [];
+        public Func<bool> Rolled = () => false;
+        public PlacedProp? Get(EntityId entity) => Live.GetValueOrDefault(entity);
+        public bool LootRolled(EntityId entity) => Rolled();
+        public Task<bool> ClearItem(EntityId entity) { Cleared.Add(entity); return Task.FromResult(true); }
+        public Task<bool> SuppressLoot(EntityId entity) { Suppressed.Add(entity); return Task.FromResult(true); }
+        public bool RemoveUnchangedEmptyProp(EntityId entity) => false;
+    }
+
+    private sealed class FakeKiln : IPropKiln
+    {
+        public readonly Dictionary<EntityId, PlacedProp> Live = [];
+        public readonly List<BuildOptions> Writes = [];
+        public uint PlacedItem;
+        public PropRemoveRefusal Answer = PropRemoveRefusal.None;
+        public GameplayActions Denied;
+        public InventoryContents? Inventory;
+        public bool LootPolicy, AltarClass, Held, Rolls;
+        public int TemplateReads;
+        public bool BuildAvailable => true;
+        public PlacedProp? Prop(EntityId entity) => Live.GetValueOrDefault(entity);
+        public IReadOnlyList<PlacedProp> Props(CellBox box) => Live.Values.ToArray();
+        public IReadOnlyList<Kiln.PropGeometry> Overlapping(WorldPosition min, WorldPosition max) => [];
+        public bool ScaleAvailable => true;
+        public EntityId Place(Guid template, WorldPosition position, Quaternion rotation, uint usedItem, BuildOptions options)
+        {
+            Writes.Add(options);
+            PlacedItem = usedItem;
+            return new(99);
+        }
+        public PropRemoveRefusal Remove(EntityId entity, BuildOptions options)
+        {
+            Writes.Add(options);
+            if (Answer == PropRemoveRefusal.None && Live.Count > 1) Live.Remove(entity);
+            return Answer;
+        }
+        public bool ItemsAvailable { get; set; } = true;
+        public InventoryContents? Contents(EntityId entity) => Inventory;
+        public bool LootChestsAvailable => true;
+        public bool HasLootPolicy(EntityId entity) => LootPolicy;
+        public bool HasAltarClass(EntityId entity) => AltarClass;
+        public bool HoldsAvailable => true;
+        public bool IsHeld(EntityId entity) => Held;
+        public bool GameplayAvailable { get; set; } = true;
+        public bool IsDenied(EntityId player, WorldPosition position, GameplayActions actions) => (actions & Denied) != 0;
+        public bool RollsLoot(EntityId entity) => Rolls;
+        public bool TemplatesAvailable => true;
+        public IReadOnlyList<TemplateInfo> Templates
+        {
+            get { TemplateReads++; return [new TemplateInfo(PropsCatalogueTests.ChairId, "Prop_Chair", "Chair", TemplateKind.Prop, true, true)]; }
+        }
+        public IReadOnlyList<ItemInfo> Items { get; set; } = [new ItemInfo(new(5), "Chair", "Chair", 1, default, default, false, 0, 0, 0, 0, Guid.Empty)];
+        public Guid? TemplateOf(uint item) => PropsCatalogueTests.ChairId;
+    }
+}
