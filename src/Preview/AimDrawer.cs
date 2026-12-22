@@ -179,7 +179,8 @@ internal sealed class AimDrawer
         // The grid cells it will really take: crisp corner brackets on the snapped box, the ghost glides into them.
         if (shape.Figure != AimFigure.Line) Brackets(w, min, max, shape.Figure is AimFigure.Box or AimFigure.Walls ? colour : TargetLook.Fade(colour, TargetLook.FigureBracket));
         w.Marker(g.CenterOf(shape.Lifted(cell)), colour, TargetLook.AimDot, MarkerShape.Diamond);
-        w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Fade(Color.White, .85f));
+        // The strip says how big it is.
+        if (!shape.SizeOnStrip) w.Label(new WorldPosition((min.X + max.X) / 2, max.Y, (min.Z + max.Z) / 2), BoxLabel(box), TargetLook.Fade(Color.White, .85f));
     }
 
     // Each shape's own outline, filling the box from..to. Lines only, nothing kept.

@@ -383,7 +383,7 @@ public sealed partial class ShaperPanel
         changeSampled = change ? new(SwapTool(taker), Signals.At(UiSignal.ToolPicked), Signals.At(UiSignal.Applied)) : null;
         var back = LiveSampleReturn();
         notice = swap
-            ? change ? notice with { For = ShaperLocale.Get("panel.material.change"), Says = TerrainSampleText.Change(notice.Name, Shortcuts.Label("sample")) }
+            ? change ? notice with { For = ShaperLocale.Get("panel.material.change"), Says = TerrainSampleText.Change(notice.Name, ShaperHintBoard.KeyName(Shortcuts.Label("sample"))) }
                 : notice with { For = ShaperLocale.Get("panel.material.into"), Says = TerrainSampleText.Into(NameOf(fromMaterial), notice.Name) }
             : paint ? notice with { SwitchedFrom = back?.Name, BackKey = back is null || State.Open ? null : BackKeyLabel() }
             : notice with { For = name, Says = TerrainSampleText.SampledFor(notice.Name, name) };
@@ -400,7 +400,7 @@ public sealed partial class ShaperPanel
     {
         if (v.Group == "area") return;
         if (!Shortcuts["sample"].IsNone)
-            PanelLayout.Note(ui, v.NeedsMaterial ? TerrainSampleText.PanelHintTool(Shortcuts.Label("sample")) : TerrainSampleText.PanelHint(Shortcuts.Label("sample")));
+            PanelLayout.Note(ui, v.NeedsMaterial ? TerrainSampleText.PanelHintTool(ShaperHintBoard.KeyName(Shortcuts.Label("sample"))) : TerrainSampleText.PanelHint(ShaperHintBoard.KeyName(Shortcuts.Label("sample"))));
         if (lastTerrainSample is not { } notice) return;
         var c = ui.Cursor;
         float side = k.U(22), gap = k.U(8), x = c.ScreenX, y = c.ScreenY;

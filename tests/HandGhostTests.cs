@@ -117,9 +117,10 @@ public sealed class HandGhostTests
         r.Tick();
         Assert.False(r.Client.Hand!.Can(HandKeys.Turn));
         int sent = r.Transport.Sent.Count;
+        r.Warned = [];
         r.Input.Press(ShaperInput.R);
         Assert.Equal(sent, r.Transport.Sent.Count);
-        Assert.Equal("Arch can't be turned here: this server has an older Kiln Shaper.", r.Said[^1]);
+        Assert.Equal("Arch can't be turned here: this server has an older Kiln Shaper.", Assert.Single(r.Warned));
         // The same player on a newer server.
         Welcome(r, ServerCan.All);
         r.Tick();

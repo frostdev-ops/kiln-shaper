@@ -122,8 +122,8 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         postToClient = a => Kiln.Client.Post(a);
         clock = () => Environment.TickCount64;
         hints = ShaperHints.Board;
-        toast = msg => { if (Ui.Available) Hud.Toast(msg, ToastKind.Info, ShaperUiMotion.ReadSeconds(msg)); };
-        warn = msg => { if (Ui.Available) Hud.Toast(msg, ToastKind.Warning, ShaperUiMotion.ReadSeconds(msg)); };
+        toast = ShaperToasts.Show;
+        warn = ShaperToasts.Refuse;
 
         ModConfig<PlanViewSettings>? planConfig = null;
         try

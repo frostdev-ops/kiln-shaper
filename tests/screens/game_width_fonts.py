@@ -2,7 +2,7 @@
 buttons and wrapped lines take about the room they take in the game. The game's font is not free and is neither read nor copied:
 the four numbers below were measured on a player's screenshot of the Area card.
   game_width_fonts.py <out folder>   writes StandIn-Regular.ttf, -Bold, -Italic, -BoldItalic"""
-import pathlib, sys
+import os, pathlib, sys
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.ttProgram import Program
 
@@ -11,7 +11,7 @@ HEIGHT = .9                  # the letters' height against Noto Serif's
 ASCENT, DESCENT = .957, .243  # a line is 1.2 em (Noto Serif: 1.36)
 
 def find(face):
-    for folder in ("/usr/share/fonts/noto", "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/noto"):
+    for folder in (os.environ.get("SHAPER_SCREEN_FONTS", "."), "/usr/share/fonts/noto", "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/noto"):
         p = pathlib.Path(folder, f"NotoSerif-{face}.ttf")
         if p.exists(): return p
     sys.exit(f"NotoSerif-{face}.ttf is not installed")

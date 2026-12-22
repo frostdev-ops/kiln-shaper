@@ -156,10 +156,8 @@ public sealed class LandmarkCopyTests
     [Fact]
     public void Messages_stay_up_long_enough_to_read()
     {
-        Assert.Equal(4, ShaperUiMotion.ReadSeconds("Copied 12 cells and 1 objects."));
         string longer = "Copied 4,096 cells and 3 objects. 1 large game piece was left out: it reaches into the area, but the point it stands on is outside it (often far below). Select down to that point to copy it.";
-        Assert.InRange(ShaperUiMotion.ReadSeconds(longer), 12, 15);
-        Assert.Equal(15, ShaperUiMotion.ReadSeconds(new string('a', 2000)));
+        Assert.Equal(ShaperToastSlot.MostMs, ShaperToastSlot.ShowMsFor(new string('a', 2000)));
         Assert.Equal(ShaperToastSlot.ShowMs, ShaperToastSlot.ShowMsFor("Preview dropped"));
         Assert.InRange(ShaperToastSlot.ShowMsFor(longer), 10_000, 15_000);
         var slot = new ShaperToastSlot();

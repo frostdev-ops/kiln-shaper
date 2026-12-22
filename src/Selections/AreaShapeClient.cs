@@ -200,28 +200,32 @@ public sealed class OutlineTool : IShaperTool
     public string Name => ShaperLocale.Get("tools.area.variants.polygon");
 
     /// <inheritdoc/>
-    public string Summary => view().Points.Length is var n and > 0
-        ? ShaperLocale.Get(n == 1 ? "tools.outline.summary_one" : "tools.outline.summary_other", Name, n) // text-keys: tools.outline.summary_*
-        : Name;
+    public string Summary => Said().Summary;
 
     /// <inheritdoc/>
     /// <remarks>The player's own buttons, as the Area card's guide says them.</remarks>
-    public string ClickHint => AreaGuide.Strip(AreaForm.Outline);
+    public string ClickHint => Said().Click;
 
     /// <inheritdoc/>
     /// <remarks>What works at this point only: nothing to take back before the first corner, and no height before the third
     /// (two corners are no area yet).</remarks>
-    public IReadOnlyList<ShaperHint> Hints
+    public IReadOnlyList<ShaperHint> Hints => Said().Hints;
+
+    // Asked for every tick: made again only for another point, another key or another language.
+    private sealed record Words(int Points, ShortcutMap Keys, string Language, string Summary, string Click, IReadOnlyList<ShaperHint> Hints);
+    private volatile Words? said;
+    private Words Said()
     {
-        get
-        {
-            int points = view().Points.Length;
-            var hints = new List<ShaperHint> { ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.add_point")) };
-            if (points >= 3) hints.Add(ShaperHint.Right(ShaperLocale.Get("tools.outline.hints.finish")));
-            if (points >= 1) hints.Add(ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.undo_point"), "Shift"));
-            if (points >= 3) hints.Add(ShaperHint.Wheel(ShaperLocale.Get("tools.outline.hints.height"), "Shift"));
-            return hints;
-        }
+        int n = view().Points.Length;
+        var keys = ShaperShortcuts.Display;
+        string language = HandWords.Language;
+        if (said is { } same && same.Points == n && ReferenceEquals(same.Keys, keys) && same.Language == language) return same;
+        var hints = new List<ShaperHint> { ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.add_point")) };
+        if (n >= 3) hints.Add(ShaperHint.Right(ShaperLocale.Get("tools.outline.hints.finish")));
+        if (n >= 1) hints.Add(ShaperHint.Left(ShaperLocale.Get("tools.outline.hints.undo_point"), "Shift"));
+        if (n >= 3) hints.Add(ShaperHint.Wheel(ShaperLocale.Get("tools.outline.hints.height"), "Shift"));
+        string summary = n == 0 ? Name : ShaperLocale.Get(n == 1 ? "tools.outline.summary_one" : "tools.outline.summary_other", Name, n); // text-keys: tools.outline.summary_*
+        return said = new(n, keys, language, summary, AreaGuide.Strip(AreaForm.Outline), hints);
     }
 
     /// <inheritdoc/>

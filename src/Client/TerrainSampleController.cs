@@ -20,6 +20,7 @@ internal sealed class TerrainSampleController
     private readonly Func<TerrainSampleMatch, bool, TerrainSampleOutcome> applySample;
     private readonly Action stopActivePaint;
     private readonly Action<string?> say;
+    private readonly Action<string> refuse;
     private readonly Func<long> clock;
     private readonly Func<ItemId, string?> itemName;
 
@@ -42,7 +43,8 @@ internal sealed class TerrainSampleController
         Action<string?> say,
         TerrainSampleSlot? slot = null,
         Func<long>? clock = null,
-        Func<ItemId, string?>? itemName = null)
+        Func<ItemId, string?>? itemName = null,
+        Action<string>? refuse = null)
     {
         this.itemName = itemName ?? Panel.ShaperPanel.GameItemName;
         this.session = session;
@@ -53,6 +55,7 @@ internal sealed class TerrainSampleController
         this.applySample = applySample;
         this.stopActivePaint = stopActivePaint;
         this.say = say;
+        this.refuse = refuse ?? say;
         Slot = slot ?? new TerrainSampleSlot();
         this.clock = clock ?? (() => Environment.TickCount64);
     }
@@ -139,29 +142,29 @@ internal sealed class TerrainSampleController
 
         if (!session.Connected)
         {
-            say(ShaperLocale.Get("toasts.not_on_server"));
+            refuse(ShaperLocale.Get("toasts.not_on_server"));
             return;
         }
         if (!session.Grant.CanUse)
         {
-            say(session.Grant.Text);
+            refuse(session.Grant.Text);
             return;
         }
         if ((session.Grant.Tabs & ShaperTabs.Brush) == 0)
         {
-            say(TerrainSampleText.NoPermission());
+            refuse(TerrainSampleText.NoPermission());
             return;
         }
 
         var target = readTarget();
         if (target is null || !target.IsAvailable)
         {
-            say(string.IsNullOrWhiteSpace(target?.UnavailableReason) ? TerrainSampleText.NoHit() : target!.UnavailableReason);
+            refuse(string.IsNullOrWhiteSpace(target?.UnavailableReason) ? TerrainSampleText.NoHit() : target!.UnavailableReason);
             return;
         }
         if (target.HitEntity)
         {
-            say(TerrainSampleText.NotTerrain());
+            refuse(TerrainSampleText.NotTerrain());
             return;
         }
 
@@ -177,14 +180,14 @@ internal sealed class TerrainSampleController
         }
         else
         {
-            say(TerrainSampleText.NoHit());
+            refuse(TerrainSampleText.NoHit());
             return;
         }
 
         uint id = session.Send(BrushSampleKeys.OperationId, args);
         if (id == 0)
         {
-            say(ShaperLocale.Get("toasts.no_server"));
+            refuse(ShaperLocale.Get("toasts.no_server"));
             return;
         }
         pendingId = id;
@@ -207,14 +210,14 @@ internal sealed class TerrainSampleController
 
         if (!r.Ok)
         {
-            say(r.Text);
+            refuse(r.Text);
             return true;
         }
 
         int rawMaterial = r.Data.GetInt(BrushSampleKeys.Material, 0);
         if (rawMaterial is <= 0 or > 255)
         {
-            say(TerrainSampleText.InvalidMaterial((byte)Math.Clamp(rawMaterial, 0, 255)));
+            refuse(TerrainSampleText.InvalidMaterial((byte)Math.Clamp(rawMaterial, 0, 255)));
             return true;
         }
         byte material = (byte)rawMaterial;
@@ -236,7 +239,7 @@ internal sealed class TerrainSampleController
         }
         else if (!string.IsNullOrWhiteSpace(outcome.Error))
         {
-            say(outcome.Error);
+            refuse(outcome.Error);
         }
         return true;
     }
@@ -253,7 +256,7 @@ internal sealed class TerrainSampleController
         pendingContextToken = null;
 
         if (!IsContextStillValid(forHeldBrush, sentToken)) return true;
-        say(r.Text);
+        refuse(r.Text);
         return true;
     }
 

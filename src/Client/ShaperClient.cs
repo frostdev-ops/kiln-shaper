@@ -205,7 +205,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             ApplySampledMaterial,
             () => { clicks.Stop(); brush?.StopHold(); },
             msg => Say(msg),
-            clock: () => Clock());
+            clock: () => Clock(), refuse: Toast);
     }
 
     // ---- IShaperSession ----
@@ -446,7 +446,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             overlayOpen: () => OverlayOpen(),
             backKey: () => (Shortcuts.Current["back"], Shortcuts.Current.Label("back", "Esc")),
             onBack: name => { terrainSample.Slot.Clear(); Say(ShaperEscape.BackTo(name)); },
-            modeKey: () => modeKey is { Key.IsNone: true } ? null : modeKeyText);
+            modeKey: () => modeKey is { Key.IsNone: true } ? null : modeKeyText, tell: Info);
     }
 
     private IShaperPanel? MakePanel()
@@ -636,7 +636,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             TellPanel(held);
         }
         Hints.Show(ModeHintOwner, ShaperHud.ModeRow(held, selection, Connected, next, panel?.PickerOpen == true, panel?.PickerHeld == true,
-            panel?.IsOpen == true, marks));
+            panel?.IsOpen == true || panel is Panel.ShaperPanel { SideFocus: true } || OverlayOpen(), marks));
     }
 
     // Apart from the tick: its lambda costs an object, and only a change needs it.
@@ -795,7 +795,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             Temporary = grant.TemporaryDefault;
             temporarySet = true;
         }
-        if (!grant.CanUse) SetMode(false);
+        if (!grant.CanUse && modeOn)
+        {
+            SetMode(false);
+            Toast(string.IsNullOrWhiteSpace(grant.Text) ? ShaperModeText.Off : grant.Text); // the right went away mid-work
+        }
         bool samplePolicyChanged = !grant.CanUse || (grant.Tabs & ShaperTabs.Brush) == 0
             || previousGrant.RequireMaterials != grant.RequireMaterials
             || previousGrant.Admin != grant.Admin;
@@ -872,13 +876,13 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         long now = Environment.TickCount64;
         if (r.Op == "brush" && r.Code == RefusalCode.Nothing)
         {
-            reasonText = r.Text;
+            reasonText = modeOn ? null : r.Text; // in Shaper mode the strip says it
             Volatile.Write(ref reasonAt, now);
         }
         else if (r.Op != "brush" && preview) Volatile.Write(ref aimedRefusedAt, now);
         if (modeRequests.Remove(r.Id) || (wasStaged && !staged.HasPreview)) Toast(ShaperToasts.Words(r));
         // A brush whose view ray met nothing in reach: once per stroke, not once per repeat.
-        else if (!preview && r.Op == "brush" && r.Code == RefusalCode.Nothing && groundHint.Show(r.Text, Environment.TickCount64)) Info(r.Text);
+        else if (!preview && r.Op == "brush" && r.Code == RefusalCode.Nothing && groundHint.Show(r.Text, Environment.TickCount64)) Toast(r.Text);
         Refusal?.Invoke(r);
     }
 
@@ -1276,7 +1280,7 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
         {
             var turning = turn ? armed as IShaperTurnTool : null;
             if (turning?.Turn(1) == true) return;
-            Say(turn ? turning?.WhyNot ?? ShaperLocale.Get("toasts.cant_turn", armed.Name) : ShaperLocale.Get("toasts.cant_mirror", armed.Name));
+            Toast(turn ? turning?.WhyNot ?? ShaperLocale.Get("toasts.cant_turn", armed.Name) : ShaperLocale.Get("toasts.cant_mirror", armed.Name));
         }
         catch (Exception e) when (e is not OutOfMemoryException) { Warn($"{armed.GetType().Name} failed to turn", e); }
     }
