@@ -405,7 +405,9 @@
       "copies": "Copies",
       "move_cells": "Move by cells",
       "place": "Place a copy in the world",
-      "copying": "Copying the area. {0} pastes it."
+      "copying": "Copying the area. {0} pastes it.",
+      // {0} what was copied ("Copied 120 cells and 3 objects."), {1} the paste key
+      "done": "{0} {1} pastes it."
     },
     "area": {
       "pages": {

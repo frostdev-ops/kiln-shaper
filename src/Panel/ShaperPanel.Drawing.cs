@@ -194,12 +194,7 @@ public sealed partial class ShaperPanel
         if (CompactCard)
         {
             int selected = Math.Max(0, group.ToList().FindIndex(v => v.Id == current?.Id));
-            if (TabCardControls.Pages(ui, k, "variant." + job.Id, group.Select(v => v.Label).ToArray(), ref selected))
-            {
-                var choice = group[selected];
-                if (ShaperJobs.Allowed(choice, session.Grant) && (choice.Op != "drain" || WaterDenied(waterDrain) is null))
-                    Choose(job, choice, close: false);
-            }
+            if (TabCardControls.Pages(ui, k, "variant." + job.Id, group.Select(v => v.Label).ToArray(), ref selected)) PickTile(group[selected]);
             return;
         }
         bool moreTile = group.Count > job.Main + 1;
@@ -221,8 +216,8 @@ public sealed partial class ShaperPanel
             float x = x0 + i % columns * pitch + inset, y = y0 + i / columns * (side + label + gap);
             bool more = i >= shown.Count;
             var v = more ? null : shown[i];
-            string? waterDenied = v?.Op == "drain" ? WaterDenied(waterDrain) : null;    // s4-water: no drain node, or no water here
-            bool allowed = v is null || (ShaperJobs.Allowed(v, session.Grant) && waterDenied is null);
+            string? why = v is null ? null : WhyLocked(v);
+            bool allowed = why is null;
             bool picked = v is not null && IsPicked(v);
             var tile = FeelDraw.Tile(k, "##tile." + (v?.Id ?? job.Id + ".more"), x, y, x + side, y + side, picked, !allowed);
             var item = tile.Item;
@@ -234,15 +229,32 @@ public sealed partial class ShaperPanel
             string name = more ? (moreVariants ? ShaperLocale.Get("panel.card.fewer") : ShaperLocale.Get("panel.card.more")) : v!.Label;
             k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), pitch), GameTextStyle.UiControl, Sz(k, 14),
                 picked ? UiToken.Gold : !allowed ? UiToken.Muted : null, TextAlign.Center);
-            string? why = allowed ? null : waterDenied ?? ShaperJobs.Why(job, session.Grant);
-            if (item.Hovered && why is not null) k.Tip(x, y - k.U(24), why, c.ScreenX + c.AvailWidth);
-            if (item.Hovered) Hint(more ? null : VariantHint(v!, why));
+            bool pointed = Pointed(k, item);
+            if (pointed && why is not null) k.Tip(x, y - k.U(24), why, c.ScreenX + c.AvailWidth);
+            if (pointed) Hint(more ? null : VariantHint(v!, why));
             if (!clicked) continue;
             if (more) moreVariants = !moreVariants;
-            else if (allowed) Choose(job, v!, close: false);
+            else if (allowed) PickTile(v!);
         }
         int rows = (count + columns - 1) / columns;
         PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * pitch - gap), y0 + rows * (side + label + gap) - gap);
+    }
+
+    /// <summary>Why the player can't use a tool of the open card: no drain node or no water here (s4-water), or their group's
+    /// rights; null when they can.</summary>
+    private string? WhyLocked(JobVariant v) => v.Op == "drain" && WaterDenied(waterDrain) is { } dry ? dry
+        : ShaperJobs.Allowed(v, session.Grant) ? null : WhyVariant(v, session.Grant);
+
+    /// <summary>A tool chosen in the card (a tile, or the small card's menu, which can't grey one out): the footer says why
+    /// when the player can't use it.</summary>
+    internal void PickTile(JobVariant v)
+    {
+        lock (gate)
+        {
+            if (job is null) return;
+            if (WhyLocked(v) is { } why) TurnedDown(cardRefusal = why);
+            else Choose(job, v, close: false);
+        }
     }
 
     /// <summary>The mouse is on it, or the gamepad's (or keyboard's) focus shows on it. The focus alone also stays on what the
@@ -651,6 +663,7 @@ public sealed partial class ShaperPanel
         if (session.Aim is { } aim) { RequestFromUi(op, new ShaperArgs().Set("pos", aim)); return; }
         Message = PlanView.PlanViewClientFeature.For(session) is { Enabled: true } ? ShaperLocale.Get("toasts.plan_aim_card")
             : session.Target?.UnavailableReason is { Length: > 0 } why ? why : ShaperLocale.Get("toasts.aim_first");
+        cardRefusal = Message; // goes when the button works
         Signals.Raise(Client.UiSignal.Refused, Clock(), Message);
     }
 

@@ -1,0 +1,219 @@
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Panel;
+using KilnShaper.Protocol;
+using Xunit;
+namespace KilnShaper.Tests;
+
+/// <summary>audit-ring: whatever the player asks from a card, the ring or a brush, the server's answer reaches them: in the
+/// card's footer, and as a toast when the panel is closed (nobody can see the footer then).</summary>
+[Collection("PanelBrushFactory")]
+public sealed class PanelAnswerTests
+{
+    private static readonly MaterialChoice Stone = new(9, "Stone Block", "Blocks", new(77), new(1, 2, 3, 4));
+    private static readonly MaterialChoice Sand = new(12, "Sand", "Ground", new(78), new(4, 3, 2, 1));
+
+    private static (PanelSessionTests.Session Session, ShaperPanel Panel, List<string> Said) Rig(Func<long>? clock = null)
+    {
+        var session = new PanelSessionTests.Session();
+        var said = new List<string>();
+        var panel = new ShaperPanel(session) { Clock = clock ?? (() => 1000), Say = said.Add, EscapeToast = _ => { } };
+        panel.SetMaterials([Stone, Sand]);
+        panel.SetGrid(.5, default);
+        return (session, panel, said);
+    }
+
+    private static ShaperToolClick Click(bool repeat = false) => new(new(1, 2, 3), false, KeyMods.None, repeat);
+
+    // ---- the card's own buttons ----
+
+    [Fact] public void A_refused_Copy_says_why_instead_of_still_copying()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("copy");
+        Assert.True(p.Choose("copy", "copy.copy"));
+        p.Tick();
+        var sent = Assert.Single(session.Sent, s => s.Op == "copy");
+        session.Refuse(sent.Id, RefusalCode.NoSelection, "Mark an area first.");
+        p.Tick();
+        Assert.Equal("Mark an area first.", p.Message);
+    }
+
+    [Fact] public void A_finished_Copy_says_what_it_copied_and_how_to_paste_it()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("copy");
+        p.Choose("copy", "copy.copy");
+        p.Tick();
+        session.Answer(session.Sent.Single(s => s.Op == "copy").Id);
+        p.Tick();
+        Assert.StartsWith("Done", p.Message);
+        Assert.Contains(ShaperLocale.Key("paste"), p.Message);
+    }
+
+    [Fact] public void A_refused_corner_from_the_card_says_why()
+    {
+        var (session, panel, said) = Rig();
+        using var p = panel;
+        p.OpenJob("area");
+        session.Aim = new(1, 2, 3);
+        p.AtAim("pos1");
+        p.Tick();
+        session.Refuse(session.Sent.Single(s => s.Op == "pos1").Id, RefusalCode.BadArguments, "That spot is outside the world.");
+        p.Tick();
+        Assert.Equal("That spot is outside the world.", p.Message);
+        Assert.Empty(said);                              // the card is open: its footer says it
+    }
+
+    [Fact] public void A_refusal_that_arrives_after_the_panel_closed_shows_as_a_toast()
+    {
+        var (session, panel, said) = Rig();
+        using var p = panel;
+        p.OpenJob("copy");
+        p.Choose("copy", "copy.copy");
+        p.Tick();
+        p.Close();
+        session.Refuse(session.Sent.Single(s => s.Op == "copy").Id, RefusalCode.TooLarge, "That area is too big to copy.");
+        p.Tick();
+        Assert.Equal(["That area is too big to copy."], said);
+    }
+
+    [Fact] public void An_answer_for_another_card_is_not_said_on_this_one()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("copy");
+        p.Choose("copy", "copy.copy");
+        p.Tick();
+        p.OpenJob("fill");
+        session.Answer(session.Sent.Single(s => s.Op == "copy").Id);
+        p.Tick();
+        Assert.DoesNotContain("Done", p.Message);
+    }
+
+    [Fact] public void A_shape_the_server_turns_down_with_the_card_closed_says_why()
+    {
+        // Aimed tools work with the card closed: only a red flash showed before, never the reason.
+        var (session, panel, said) = Rig();
+        using var p = panel;
+        p.OpenJob("shapes");
+        p.Choose("shapes", "shapes.sphere");
+        Assert.False(p.IsOpen);
+        p.ArmedTool!.Primary(Click());
+        session.Refuse(p.State.PreviewId); p.Tick();
+        Assert.Equal(["You cannot build here."], said);
+    }
+
+    [Fact] public void A_change_turned_down_after_Enter_with_the_card_closed_says_why()
+    {
+        var (session, panel, said) = Rig();
+        using var p = panel;
+        Assert.True(p.Stage(new("set")));
+        session.Answer(1); p.Tick();
+        Assert.True(p.Apply());
+        session.Refuse(session.Sent[^1].Id); p.Tick();
+        Assert.Equal(["You cannot build here."], said);
+    }
+
+    [Fact] public void A_tool_the_player_may_not_use_says_why_when_the_small_cards_menu_picks_it()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        session.Grant = session.Grant with { Tabs = ShaperTabs.Shape };   // the whole-area ground tools, not the brushes
+        p.OpenJob("ground");
+        var before = p.CurrentVariant;
+        var dig = ShaperJobs.ById("ground")!.Variants.Single(v => v.Id == "ground.dig");
+        p.PickTile(dig);
+        Assert.Same(before, p.CurrentVariant);
+        Assert.Equal(ShaperPanel.WhyVariant(dig, session.Grant), p.Message);
+        Assert.NotEmpty(p.Message);
+    }
+
+    // ---- brushes ----
+
+    [Fact] public void A_dab_on_ground_the_player_may_not_change_says_so_once_per_stroke()
+    {
+        long now = 1000;
+        var (session, panel, said) = Rig(() => now);
+        using var p = panel;
+        p.OpenJob("ground");
+        Assert.True(p.Choose("ground", "ground.dig"));
+        Assert.False(p.IsOpen);
+        var tool = p.ArmedTool!;
+        tool.Primary(Click());
+        for (int i = 0; i < 5; i++)
+        {
+            session.Refuse(session.Sent[^1].Id); p.Tick();
+            now += 100;
+            tool.Primary(Click(repeat: true));
+        }
+        Assert.Equal(["You cannot build here."], said);
+        session.Refuse(session.Sent[^1].Id); p.Tick();
+        now += 5000;
+        tool.Primary(Click());                            // a new stroke later: said again
+        session.Refuse(session.Sent[^1].Id); p.Tick();
+        Assert.Equal(2, said.Count);
+    }
+
+    [Fact] public void A_dab_that_found_no_ground_is_left_to_the_clients_own_hint()
+    {
+        var (session, panel, said) = Rig();
+        using var p = panel;
+        p.Choose("ground", "ground.dig");
+        p.ArmedTool!.Primary(Click());
+        session.Refuse(session.Sent[^1].Id, RefusalCode.Nothing, "Nothing there."); p.Tick();
+        Assert.Empty(said);
+    }
+
+    // ---- History ----
+
+    [Fact] public void Undo_picked_on_the_ring_reads_the_list_its_card_shows()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("fill"); p.Tick();
+        Assert.True(p.Choose("history", "history.undo"));
+        Assert.Contains(session.Sent, s => s.Op == "history");
+        string says = p.Message;
+        session.Answer(session.Sent.Single(s => s.Op == "history").Id, data: new ShaperArgs().Set("offset", 0).Set("next", -1).Set("more", false)
+            .Set("undo", 1).Set("redo", 0).Set("undo.0.id", 5).Set("undo.0.label", "Fill").Set("undo.0.cells", 10));
+        p.Tick();
+        Assert.Equal("Fill", Assert.Single(p.History.Entries).Name);
+        Assert.Equal(says, p.Message);                       // the undo's preview keeps the footer
+    }
+
+    [Fact] public void An_undo_from_the_History_card_reads_the_list_again_and_adds_no_row_of_its_own()
+    {
+        var (session, panel, _) = Rig();
+        using var p = panel;
+        p.OpenJob("history"); p.Tick();
+        session.Answer(session.Sent.Single(s => s.Op == "history").Id, data: new ShaperArgs().Set("offset", 0).Set("next", -1).Set("more", false)
+            .Set("undo", 1).Set("redo", 0).Set("undo.0.id", 5).Set("undo.0.label", "Fill").Set("undo.0.cells", 10));
+        p.Tick();
+        Assert.True(p.Stage(new("undo")));
+        session.Answer(p.State.PreviewId, data: new ShaperArgs().Set("steps", 1).Set("cells", 10).Set("to", 5)); p.Tick();
+        Assert.True(p.Apply());
+        uint undo = session.Sent[^1].Id;
+        session.AnswerAs(undo, "undo", 5, "Undid Fill."); p.Tick();
+        Assert.DoesNotContain(p.History.Entries, e => e.Name == "Undo");
+        Assert.Equal("history", session.Sent[^1].Op);        // the list is read again
+        session.Answer(session.Sent[^1].Id, data: new ShaperArgs().Set("offset", 0).Set("next", -1).Set("more", false)
+            .Set("undo", 0).Set("redo", 1).Set("redo.0.id", 5).Set("redo.0.label", "Fill").Set("redo.0.cells", 10));
+        p.Tick();
+        var row = Assert.Single(p.History.Entries);
+        Assert.True(row.Undone);
+        Assert.Equal("Undid Fill.", p.Message);              // the undo's own words stay
+    }
+
+    [Fact] public void A_change_is_named_in_the_games_language()
+    {
+        Assert.Equal(ShaperLocale.Get("tools.fill.variants.set"), ShaperPanel.PlainOperation("set"));
+        foreach (string op in new[] { "walls", "sphere", "raise", "hollowsphere", "clearcube", "masonry" })
+            Assert.Equal(ShaperLocale.Get("ops." + op + ".name"), ShaperPanel.PlainOperation(op)); // text-keys: ops.*.name
+        Assert.Equal("Something-else", ShaperPanel.PlainOperation("something-else"));
+        Assert.Equal(ShaperLocale.Get("panel.history.edit"), ShaperPanel.PlainOperation(""));
+    }
+
+}

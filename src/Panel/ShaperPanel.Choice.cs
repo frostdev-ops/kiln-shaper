@@ -211,11 +211,12 @@ public sealed partial class ShaperPanel
     private bool Choose(ShaperJob j, JobVariant v, bool close = true, bool runAction = true)
     {
         if (disposed || !Allowed(j)) return false;
-        if (!ShaperJobs.Allowed(v, session.Grant)) { Message = ShaperJobs.Why(j, session.Grant); return false; }
+        if (!ShaperJobs.Allowed(v, session.Grant)) { Message = WhyVariant(v, session.Grant); return false; }
         SyncArmedSettings();
         var kind = KindOf(v);
         if (runAction || kind != JobKind.Action) session.PutOtherToolsAway();
-        if (job != j) FoldMoreOptionsOnSwitch();
+        bool switched = job != j;
+        if (switched) FoldMoreOptionsOnSwitch();
         job = j; variantOf[j.Id] = j.Variants.ToList().IndexOf(v);
         ForgetOtherToolsMessage(v);
         Drop(); debounce.Cancel();
@@ -226,7 +227,10 @@ public sealed partial class ShaperPanel
             case JobKind.Area: Changed(); break;
             case JobKind.Aimed: Arm(MakeDraft(v), v.Label, 0, close); break;
             case JobKind.Brush: Arm(MakeDraft(v), v.Label, 0, close); break;
-            case JobKind.Action when runAction: RunAction(v); break;
+            case JobKind.Action when runAction:
+                // Undo or Redo picked on the ring opens the History card without OpenJob: its list is read here.
+                if (switched && j.Id == "history") RefreshHistoryQuietly();
+                RunAction(v); break;
         }
         if (runAction)
         {

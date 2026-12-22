@@ -200,7 +200,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             Drop();
             frozenSelection = (selectionOverride ?? session.Selection.Selection) is { } s ? s with { Polygon = s.Polygon.ToArray() } : null;
             uint id = SendDraft(draft, RequestFlags.Preview, auto);
-            if (id == 0) { Message = ShaperLocale.Get("panel.messages.no_server"); return false; }
+            if (id == 0) { TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             if (auto) { if (autoPreviews.Count >= 64) autoPreviews.Clear(); autoPreviews.Add(id); }
             State.Stage(id, draft); renderer.Begin(id); stagedAt = Environment.TickCount64;
             Signals.Raise(UiSignal.PreviewBuilding, Clock());
@@ -255,7 +255,7 @@ public sealed partial class ShaperPanel : IShaperPanel
             }
             if (State.Apply() is not { } draft) return false;
             applyId = SendDraft(draft, RequestFlags.None);
-            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); Message = ShaperLocale.Get("panel.messages.no_server"); return false; }
+            if (applyId == 0) { State.Finish(State.PreviewId); renderer.Clear(); TurnedDown(ShaperLocale.Get("panel.messages.no_server")); return false; }
             Job.Start(applyId); includeProtected = false; temporaryOnce = false; Message = ShaperLocale.Get("panel.messages.waiting");
             return true;
         }
@@ -305,15 +305,15 @@ public sealed partial class ShaperPanel : IShaperPanel
     {
         if (State.Phase is not (PreviewPhase.Loading or PreviewPhase.Ready) || p.Id != State.PreviewId) return;
         if (renderer.Add(p)) { surfaceReceived = true; TryReady(); }
-        else { Drop(); Message = ShaperLocale.Get("panel.messages.preview_too_big"); }
+        else { Drop(); TurnedDown(ShaperLocale.Get("panel.messages.preview_too_big")); }
     });
     private void ReceiveResult(ShaperResult r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelResult(r) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterResult(r)) return;
+        if (ReadList(() => ReadPanelResult(r)) || ReadBlueprintResult(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterResult(r) || ReadCardAnswer(r.Id, r.Ok, r.Text)) return;
         if (r.Id == catalogId && catalogId != 0) { CatalogResult(r); return; }
         if (r.Id == State.PreviewId && State.Phase == PreviewPhase.Loading)
         {
-            if (!r.Ok) { Drop(); Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); return; }
+            if (!r.Ok) { Drop(); TurnedDown(r.Text); return; }
             historyPreview = State.Draft?.Operation is "undo" or "redo" && r.Data.GetInt("steps") > 0 && r.Data.Has("to");
             if (historyPreview) previewBindings["to"] = r.Data.GetString("to");
             Marker = PreviewMarker.Read(r.Data);
@@ -325,14 +325,18 @@ public sealed partial class ShaperPanel : IShaperPanel
             previewSucceeded = true; TryReady(); return;
         }
         if (r.Id != applyId || applyId == 0) return;
-        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text;
-        if (r.Ok && r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
-        Signals.Raise(r.Ok ? UiSignal.Applied : UiSignal.Refused, Clock(), r.Text);
+        Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0;
+        if (!r.Ok) { TurnedDown(r.Text); return; }
+        Message = r.Text;
+        Signals.Raise(UiSignal.Applied, Clock(), r.Text);
+        // An undo or redo makes no change of its own: it moves one to the other list, so the server's lists are read again.
+        if (r.Op is "undo" or "redo") RefreshHistoryQuietly();
+        else if (r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>
     {
-        if (ReadPanelRefusal(r) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterRefusal(r)) return;
+        if (ReadList(() => ReadPanelRefusal(r)) || ReadBlueprintRefusal(r) || ReadBrushSetUp(r.Id, r.Text) || ReadWaterRefusal(r) || ReadCardAnswer(r.Id, false, r.Text)) return;
         if (r.Code == RefusalCode.Busy && autoPreviews.Remove(r.Id))
         {
             // A newer automatic preview replaced this one (s2 review): never news. If it was the one on screen, build it
@@ -345,8 +349,8 @@ public sealed partial class ShaperPanel : IShaperPanel
             return;
         }
         if (r.Id == catalogId) { catalogId = 0; Message = r.Text; return; }
-        if (r.Id == State.PreviewId) { Drop(); Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); }
-        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; Message = r.Text; Signals.Raise(UiSignal.Refused, Clock(), r.Text); }
+        if (r.Id == State.PreviewId) { Drop(); TurnedDown(r.Text); }
+        if (r.Id == applyId && applyId != 0) { Job.Complete(r.Id); State.Finish(State.PreviewId); renderer.Clear(); Marker = null; ClearSitePreview(); propBounds.Clear(); previewBindings.Clear(); applyId = 0; TurnedDown(r.Text); }
     });
     private void ReceiveSelection(ShaperSelectionState _) => incoming.Enqueue(() => { Drop(); Changed(); });
     private void ReceiveGrant(ShaperGrant g) => incoming.Enqueue(() =>
@@ -370,6 +374,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         if (Job.Active) Job.Complete(Job.Id);
         State.Finish(State.PreviewId); Drop();
         applyId = catalogId = historyId = keptId = worldSession = 0;
+        cardAsks.Clear();
         cellSize = 0; catalog.Clear(); Materials = new([]); keptRows.Clear(); KeptAreas = 0;
         propBounds.Clear();
         History.Replace([]); DisposePictures(); ResetBlueprints(); ForgetWaterStatus();
@@ -402,7 +407,65 @@ public sealed partial class ShaperPanel : IShaperPanel
             OptionsChanged(); // a tool may have been chosen before the first catalogue reply
         }
     }
-    private void RequestFromUi(string op, ShaperArgs? args = null) => incoming.Enqueue(() => session.Send(op, args));
+    // What a card's button asked the server for (copy, turn, a corner, the area), until its answer is here, and the tool it
+    // was asked with. Bounded: a lost answer never comes.
+    private readonly Dictionary<uint, (string Op, JobVariant? For)> cardAsks = [];
+    private string? cardRefusal;
+    private void RequestFromUi(string op, ShaperArgs? args = null)
+    {
+        var asked = VariantOf(job);
+        incoming.Enqueue(() =>
+        {
+            uint id = session.Send(op, args);
+            if (id == 0) { TurnedDown(cardRefusal = ShaperLocale.Get("panel.messages.no_server")); return; }
+            if (cardAsks.Count >= 64) cardAsks.Clear();
+            cardAsks[id] = (op, asked);
+        });
+    }
+    /// <summary>The answer to a card's button. A refusal is always said. Of the answers only the clipboard's are said (nothing
+    /// else shows that it was copied or turned; the area's own numbers and steps show the rest), and only while the card still
+    /// shows the tool they were asked with and no preview has the footer.</summary>
+    private bool ReadCardAnswer(uint id, bool ok, string text)
+    {
+        if (!cardAsks.Remove(id, out var ask)) return false;
+        if (!ok) { TurnedDown(cardRefusal = text); return true; }
+        bool free = ReferenceEquals(VariantOf(job), ask.For) && !HasPreview && !Job.Active;
+        if (free && ask.Op == "copy") Message = ShaperLocale.Get("panel.copy.done", text, ShaperLocale.Key("paste"));
+        else if (free && ask.Op is "rotate" or "flip") Message = text;
+        else if (cardRefusal is not null && message == cardRefusal) Message = ""; // the button works now: its old refusal goes
+        cardRefusal = null;
+        return true;
+    }
+    private readonly HintOnce closedRefusals = new(quietMs: 1500);
+    /// <summary>Something was turned down: the footer says why and the card's chip and the strip flash. With the card closed (or
+    /// the ring over it) nobody sees the footer, so a toast says it.</summary>
+    private void TurnedDown(string text)
+    {
+        Message = text;
+        Signals.Raise(UiSignal.Refused, Clock(), text);
+        SayUnseen(text);
+    }
+    /// <summary>A toast for words the footer can't show now; the same words again only after a pause (a held brush).</summary>
+    private void SayUnseen(string text)
+    {
+        if ((!State.Open || Palette.Open) && closedRefusals.Show(text, Clock())) Say?.Invoke(text);
+    }
+    private bool quietHistory;
+    /// <summary>Reads the history again without its summary taking the footer from what was just said there (an undo's own
+    /// words).</summary>
+    private void RefreshHistoryQuietly() { quietHistory = true; RefreshHistory(); }
+    /// <summary>An answer to the history or kept areas list (<paramref name="read"/>). The history's summary goes in the footer
+    /// only when the player asked for the list and still has its card open.</summary>
+    private bool ReadList(Func<bool> read)
+    {
+        bool quiet = historyId != 0 && (quietHistory || job?.Id != "history");
+        var (words, said) = (message, messageFor);
+        uint asked = historyId;
+        if (!read()) return false;
+        if (quiet && historyId != asked) (message, messageFor) = (words, said);
+        if (historyId == 0) quietHistory = false;
+        return true;
+    }
     private void SavePreviewBudget(int budget)
     {
         int saved = renderer.FallbackBudget = Math.Clamp(budget, 100, 10000);
@@ -418,8 +481,10 @@ public sealed partial class ShaperPanel : IShaperPanel
         "set" => ShaperLocale.Get("tools.fill.variants.set"), "cyl" => ShaperLocale.Get("tools.shapes.variants.cyl"),
         "excavate" => ShaperLocale.Get("tools.fill.variants.excavate"), "tapestry" => ShaperLocale.Get("tools.fill.variants.tapestry"),
         "paste" => ShaperLocale.Get("tools.copy.variants.paste"), "hollow" => ShaperLocale.Get("tools.fill.variants.hollow"),
-        // another operation: its id, capitalised (the words players type)
-        _ => op.Length == 0 ? ShaperLocale.Get("panel.history.edit") : char.ToUpperInvariant(op[0]) + op[1..],
+        "" => ShaperLocale.Get("panel.history.edit"),
+        // another operation: its own name; one without a name in the texts: its id, capitalised (the word players type)
+        _ => ShaperLocale.Get("ops." + op.Replace('-', '_').Replace('.', '_') + ".name") is { } name && !name.StartsWith("ops.", StringComparison.Ordinal) // text-keys: ops.*.name
+            ? name : char.ToUpperInvariant(op[0]) + op[1..],
     };
     public void Dispose()
     {
