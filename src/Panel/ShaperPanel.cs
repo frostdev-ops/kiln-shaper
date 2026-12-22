@@ -128,7 +128,7 @@ public sealed partial class ShaperPanel : IShaperPanel
                 // Kiln remembers both where the player leaves them (Nexus 484); the options are only their first place.
                 var (cardSpot, flyoutSpot) = FirstSpots();
                 placedText ??= ReadPlaced();
-                cardPlace ??= new(cardSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Card));
+                cardPlace ??= PanelPlacement.ForCard(cardSpot, placedText);
                 flyoutPlace ??= new(flyoutSpot, PanelPlacedFile.Has(placedText, PanelPlacedFile.Materials));
                 card = Ui.Window("Kiln Shaper", DrawCard, PanelChrome.Window(cardSpot, "kiln-shaper.card", Ui.Themes.Player));
                 flyout = Ui.Window("Choose a material", DrawFlyout, PanelChrome.Window(flyoutSpot, "kiln-shaper.materials", Ui.Themes.Player));
@@ -337,7 +337,7 @@ public sealed partial class ShaperPanel : IShaperPanel
         Signals.Raise(UiSignal.Applied, Clock(), r.Text);
         // An undo or redo makes no change of its own: it moves one to the other list, so the server's lists are read again.
         if (r.Op is "undo" or "redo") RefreshHistoryQuietly();
-        else if (r.JournalId != 0) History.Add(new(r.JournalId, PlainOperation(r.Op), r.CellsChanged, false));
+        else if (r.JournalId != 0) History.Add(new(r.JournalId, r.Data.Get(Server.HistoryLabels.NameKey) ?? PlainOperation(r.Op), r.CellsChanged, false));
     });
     private void ReceiveProgress(ShaperProgress p) => incoming.Enqueue(() => Job.Update(p.Id, p.Done, p.Total, p.Text, p.State == ShaperJobState.RollingBack));
     private void ReceiveRefusal(ShaperRefusal r) => incoming.Enqueue(() =>

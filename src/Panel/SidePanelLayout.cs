@@ -213,8 +213,12 @@ internal sealed class SidePanelLayout
         float hu = hud.HudUnit, gap = Gap * hu, margin = Margin * hu;
         float top = (tall ? hud.BadgeZone.Bottom : Math.Max(hud.BadgeZone.Bottom, ShaperPanel.TopRightHudBottom * hu)) + gap;
         float inner = dock == SideDock.Right ? float.MinValue : float.MaxValue;
-        foreach (var o in Obstacles(width, height, scale, textScale, navScale, cardScale, cards))
+        foreach (var o in Obstacles(width, height, scale, textScale, navScale, cardScale, cards, dock))
             inner = dock == SideDock.Right ? Math.Max(inner, o.Right) : Math.Min(inner, o.X);
+        // Beside the tool strip too, where the panel keeps its usual width there: over it the room would end above the strip.
+        float usual = PreferredUnits * hu * ShaperTextScale.Grow(textScale) + gap + margin;
+        if (dock == SideDock.Right && width - hud.Strip.Right >= usual) inner = Math.Max(inner, hud.Strip.Right);
+        else if (dock == SideDock.Left && hud.Strip.X >= usual) inner = Math.Min(inner, hud.Strip.X);
         float x0 = dock == SideDock.Right ? inner + gap : margin;
         float x1 = dock == SideDock.Right ? width - margin : inner - gap;
         // the hint row spans the screen; the tool strip is centred, so it limits the room only where it is under it
@@ -225,9 +229,9 @@ internal sealed class SidePanelLayout
 
     /// <summary>What the panel must never cover, in pixels: the ring's whole envelope (every outer band), the ring's tool list
     /// beside it, and Shaper's cards and material picker in their first places (the first <paramref name="cards"/> of
-    /// <see cref="Cards"/>), each at the scale its window draws at.</summary>
+    /// <see cref="Cards"/>; across from a panel on <paramref name="dock"/>), each at the scale its window draws at.</summary>
     public static IEnumerable<ShaperRect> Obstacles(float width, float height, float scale, float textScale, float navScale = 0,
-        float cardScale = 0, int cards = int.MaxValue)
+        float cardScale = 0, int cards = int.MaxValue, SideDock dock = SideDock.Right)
     {
         var hud = new ShaperUiLayout(width, height, scale, textScale);
         yield return hud.Menu;
@@ -236,7 +240,7 @@ internal sealed class SidePanelLayout
         for (int i = 0; i < Cards.Length && i < cards; i++)
         {
             var (w, h, flyout) = Cards[i];
-            var c = PanelChromeLayout.Options(width, height, cs, w, h, flyout);
+            var c = PanelChromeLayout.Options(width, height, cs, w, h, flyout, dock);
             yield return c.Card;
             if (flyout) yield return c.Flyout;
         }

@@ -89,6 +89,7 @@
       "clearcube": "Clear it",
       "hollow": "Hollow it out",
       "drain": "Drain it",
+      "objects": "Remove",
       "overlay": "Cover it",
       "path": "Make the path",
       "tapestry": "Recolour it",
@@ -280,38 +281,18 @@
         "done": "Done",
         "refused": "Turned down"
       },
-      // why Make change can't be clicked yet (shown when it is hovered)
+      // why the button that makes the change can't be clicked yet (shown when it is hovered)
       "why": {
         "building": "The preview is still building.",
         "no_preview": "Click in the world or mark an area."
       },
-      // the footer line while the pointer is on a control: what clicking it does
+      // the line under the card's title while the pointer is on a control: what clicking it does
       "hint": {
-        // {0} a tile's name, {1} what it does (panel.feel.about.*) or why it can't be used
-        "variant": "{0}: {1}",
-        // {0} a tile's name
-        "use": "Use {0}",
         // {0} a material
         "recent": "Use {0} again",
         "pick_material": "Opens the material picker.",
         "pick_from": "Pick what to change: opens the picker.",
         "undo": "Preview undoing your last change."
-      },
-      // what each Fill & replace tile does, for its hover line
-      "about": {
-        "set": "fills the whole area",
-        "replace": "changes one material into another",
-        "walls": "fills only the sides of the area",
-        "floor": "fills only the bottom layer",
-        "ceiling": "fills only the top layer",
-        "outline": "fills only the edges of the area",
-        "hollow": "empties the inside and keeps a shell",
-        "overlay": "lays a layer on top of the ground",
-        "tapestry": "repaints the surface, keeps its shape",
-        "excavate": "empties the whole area",
-        "clearcube": "clears a cube where you aim",
-        "drain": "takes the water out of the area",
-        "path": "digs a path along the curve"
       }
     },
     "needs_kiln_controls": "The Shaper panel needs Kiln's game-look controls. Please reinstall Kiln.",
@@ -322,7 +303,67 @@
       "world": "{0} · Back to the world",
       // the last tile when a job has more tiles than fit
       "fewer": "Fewer",
-      "more": "More"
+      "more": "More",
+      // the line under the card's title: what the tool does, in one short sentence (shapes also fill a marked area, so they
+      // don't say where)
+      "about": {
+        "fill": {
+          "set": "Fills the whole area with one material.",
+          "replace": "Changes one material in the area into another.",
+          "walls": "Fills only the sides of the area.",
+          "floor": "Fills only the bottom layer of the area.",
+          "excavate": "Empties the whole area.",
+          "clearcube": "Clears a cube where you aim.",
+          "drain": "Takes the water out of the area.",
+          "objects": "Takes only the objects out of the area.",
+          "ceiling": "Fills only the top layer of the area.",
+          "outline": "Fills only the edges of the area.",
+          "hollow": "Empties the inside and keeps a shell.",
+          "overlay": "Lays a layer on top of the ground.",
+          "path": "Paints a path along a curve. The ground keeps its shape.",
+          "tapestry": "Paints the surface. The shape stays the same."
+        },
+        "shapes": {
+          "sphere": "Makes a solid ball.",
+          "hollowsphere": "Makes a ball with nothing inside.",
+          "ellipsoid": "Makes a ball you can make taller or flatter.",
+          "cyl": "Makes a round column.",
+          "cone": "Makes a round shape with a pointed top.",
+          "pyramid": "Makes four sloped sides that meet in a point.",
+          "wedge": "Makes a ramp.",
+          "arch": "Makes an arch you can walk through.",
+          "line": "Makes a thick line.",
+          "masonry": {
+            "BoxSolid": "Makes a solid box.",
+            "BoxWalls": "Makes four walls without a floor or a roof.",
+            "BoxFloor": "Makes a flat square floor.",
+            "RoundSolid": "Makes a solid round block.",
+            "RoundWalls": "Makes a round wall without a floor or a roof.",
+            "RoundFloor": "Makes a flat round floor."
+          }
+        },
+        "ground": {
+          "add": "Raises the ground where you aim.",
+          "dig": "Digs into the ground where you aim.",
+          "smooth": "Smooths rough ground where you aim.",
+          "flatten": "Levels the ground where you aim.",
+          "paint": "Paints the ground. Its shape stays the same.",
+          "replace": "Changes one ground material into another.",
+          "area": {
+            "smooth": "Smooths the ground in the whole area.",
+            "flatten": "Levels the ground in the whole area.",
+            "raise": "Raises the ground in the whole area.",
+            "lower": "Lowers the ground in the whole area."
+          }
+        },
+        "copy": {
+          "copy": "Keeps a copy of the area. The world stays as it is.",
+          "cut": "Takes the area out and keeps a copy of it.",
+          "paste": "Puts your copy where you aim.",
+          "stack": "Repeats the area in a row.",
+          "move": "Moves the area to a new place."
+        }
+      }
     },
     "context": {
       // {0} {1} {2} the marked area's size in cells, {3} panel.context.metres or nothing
@@ -367,11 +408,10 @@
       // {0} what the job is doing, {1} how far, in percent
       "progress": "{0} · {1}",
       // the card's footer buttons; G, Enter and Esc are key caps
+      // {0} the word for making it (hand.make.*), {1} the key
+      "make": "{0} · {1}",
       "world_short": "World · {0}",
       "world": "Back to world · {0}",
-      "apply_short": "Apply · {0}",
-      "apply": "Make change · {0}",
-      "back_short": "Back · {0}",
       "undo": "Undo",
       "esc": {
         // the footer's Esc button: what the next Esc does (Esc is the key cap)
@@ -383,6 +423,14 @@
         "put_tool_away": "{0} · Put tool away",
         "drop_preview": "{0} · Drop preview",
         "close": "{0} · Close"
+      },
+      "esc_short": {
+        // the same steps where the long words don't fit the footer's one row
+        "groups": "Groups · {0}",
+        "fewer": "Fewer · {0}",
+        "put_away": "Put away · {0}",
+        "drop": "Drop · {0}",
+        "close": "Close · {0}"
       }
     },
     "direction": {
@@ -635,7 +683,7 @@
       // Smooth area's repair option
       "name": "Clear floating bits",
       "option": "Clear floating bits only",
-      "help": "Removes detached near-empty bits and resets leftover ground material on the empty cells in the marked area. The shape stays as it is."
+      "help": "Clears only leftover bits too thin to see, in the marked area. The shape stays as it is. For clumps you can see, use Dig."
     },
     "curve": {
       // the Area card with the curve
@@ -662,7 +710,7 @@
       "metres_flat": "{0:0.##} m wide and {1:0.##} m tall",
       "metres_round": "{0:0.##} m across",
       "path_heading": "Follow-ground path",
-      "path_note": "Paint a path that hugs hills and valleys between your markers, using the curve's width.",
+      "path_note": "Paints a path along the curve, as wide as the curve. The ground keeps its shape.",
       // the curve only marks where: how to build the road or wall, and a button that opens Fill
       "build_heading": "Build it",
       "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it:",
@@ -672,7 +720,7 @@
       "make_path": "Make path along ground"
     },
     "path": {
-      "note": "Follows the ground height between your Curve markers. Change width on Area → Curve.",
+      "note": "Paints a path along a curve, as wide as the curve. The ground keeps its shape.",
       "edit_curve": "Edit path points",
       "depth": "Path depth (cells)",
       "clear_above": "Clear above (cells)"
@@ -999,6 +1047,7 @@
         "excavate": "Clear",
         "clearcube": "Clear cube",
         "drain": "Drain",
+        "objects": "Remove objects",
         "ceiling": "Ceiling",
         "outline": "Outline",
         "hollow": "Hollow out",
@@ -1033,7 +1082,7 @@
         "box_solid": "Solid box",
         "box_walls": "Four walls",
         "box_floor": "Box floor",
-        "round_solid": "Round room",
+        "round_solid": "Solid round",
         "round_walls": "Round walls",
         "round_floor": "Round floor",
         "wedge": "Wedge"
@@ -1662,7 +1711,7 @@
     // undo history names; {0} water.words.columns_* (replace: {0} cells)
     "label": {
       "water": "Water: {0}",
-      "drain": "Drain water: {0}",
+      "drain": "Drain: {0}",
       "replace": "Replace with water: {0:N0} cells"
     },
     "words": {
@@ -1775,8 +1824,11 @@
     },
     "arch": {
       "name": "Arch",
-      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>]",
-      "doesnt_fit": "That arch doesn't fit these sizes."
+      "usage": "arch <material or mix> [radius] [height] [thickness=<cells>] [facing=north|east|south|west|me] [depth=<cells>] [open=yes] [props=no] [confirm]",
+      "doesnt_fit": "That arch doesn't fit these sizes.",
+      // {0} the word typed
+      "bad_facing": "\"{0}\" isn't a side for the arch's front. Use facing=north, east, south or west (or n, e, s, w), or facing=me for one across your view.",
+      "bad_open": "Use open=yes to empty the space under the arch, or open=no to leave it."
     },
     "brush": {
       "name": "Brush stroke (one sample)",
@@ -1815,7 +1867,7 @@
       "bad_edge": "Pick a brush edge: firm, fading or soft.",
       "bad_from": "Pick a material the Replace brush should change.",
       // from=material is typed as is
-      "needs_from": "Pick the material to replace with from=material.",
+      "needs_from": "First choose the material to swap: Change on the card, or from=<material> in a command.",
       // {0} the setting the player typed; the //brush line is typed as is
       "unknown_key": "//brush doesn't know \"{0}=\". Type //brush [tool] [size] [strength] [material] [edge=…] [mask=…] [from=…] [y=…].",
       // the tools are typed as they are
@@ -1942,7 +1994,7 @@
       "doesnt_fit": "That cylinder doesn't fit these sizes."
     },
     "drain": {
-      "name": "Drain water",
+      "name": "Drain",
       "usage": "drain [radius]"
     },
     "ellipsoid": {
@@ -1951,10 +2003,10 @@
       "doesnt_fit": "That oval doesn't fit these sizes."
     },
     "excavate": {
-      "name": "Dig out",
+      "name": "Clear",
       "usage": "excavate [ground|blocks|all] [mask=...] [props=no] [confirm]",
       // ground, blocks and all are typed as they are
-      "bad_filter": "Dig out ground, blocks or all."
+      "bad_filter": "Clear ground, blocks or all."
     },
     "expand": {
       "name": "Grow selection",
@@ -1989,7 +2041,7 @@
       "undo_takes_back": "//undo takes it back."
     },
     "flatten": {
-      "name": "Level ground",
+      "name": "Level area",
       "usage": "flatten [height in cells above the bottom] [y=<cell height>] [strength=0.01-1]"
     },
     "flip": {
@@ -2042,11 +2094,12 @@
     },
     "line": {
       "name": "Thick line",
-      "usage": "line <material or mix> [thickness=<cells>]",
-      "doesnt_fit": "That thick line doesn't fit these sizes."
+      "usage": "line <material or mix> [thickness=<cells>] [start=x,y,z end=x,y,z]",
+      "doesnt_fit": "That thick line doesn't fit these sizes.",
+      "bad_ends": "A line needs both of its ends as whole cells, like start=10,4,-3 end=22,4,-3."
     },
     "lower": {
-      "name": "Lower ground",
+      "name": "Lower area",
       "usage": "lower [cells]"
     },
     "masonry": {
@@ -2065,7 +2118,7 @@
       "usage": "outline <material or mix>"
     },
     "overlay": {
-      "name": "Cover the top",
+      "name": "Top layer",
       "usage": "overlay <material or mix>"
     },
     "path": {
@@ -2134,7 +2187,7 @@
       "usage": "plan.pick ray=x,y,z,dx,dy,dz near=0.1 far=500 [air=8] [snap=0|1]"
     },
     "prop_delete": {
-      "name": "Remove props",
+      "name": "Remove objects",
       "usage": "prop-delete [selection or aimed prop] [confirm]"
     },
     "prop_duplicate": {
@@ -2183,7 +2236,7 @@
       "doesnt_fit": "That pyramid doesn't fit these sizes."
     },
     "raise": {
-      "name": "Raise ground",
+      "name": "Raise area",
       "usage": "raise [cells] [material=...]"
     },
     "redo": {
@@ -2308,7 +2361,7 @@
       "usage": "shift <cells> [up|down|north|south|east|west]"
     },
     "smooth": {
-      "name": "Smooth",
+      "name": "Smooth area",
       "usage": "smooth [strength 0.01-1] [material=...] [fragments=yes]",
       // fragments=yes and fragments=no are typed as they are
       "bad_fragments": "Use fragments=yes to remove only floating fragments, or fragments=no to smooth."
@@ -2506,6 +2559,7 @@
       "strength": "Strength",
       "size": "Size",
       "height": "Height",
+      "depth": "Depth",
       "cells": "Cells"
     },
     "objects": {
@@ -2572,6 +2626,8 @@
       "would_in_parts": "{0} would {1}. That's too big to show cell by cell; it goes in {2:N0} parts.",
       // done: {0} the action's name, {1} ops.kernel.what.changed*/removed
       "did": "{0}: {1}.",
+      // after one of the two above: a shape with a size of its own in a marked area that is too small for it
+      "cut_at_edge": "The shape reaches past the marked area, so it's cut off at the area's edge.",
       // {0} the action's name, {1} ops.kernel.why.*
       "cant": "{0} can't do that here: {1}",
       "why": {
@@ -3175,6 +3231,7 @@
       "select_again": "Select the props again first.",
       "nothing_chosen": "Select an area or aim at a prop first.",
       "none_editable": "There are no editable props in that selection.",
+      "no_objects": "There are no objects to remove in the marked area.",
       // followed by what stayed and why
       "nothing_to_change": "Nothing to change.",
       "unsafe": "One of these props isn't safe to edit.",

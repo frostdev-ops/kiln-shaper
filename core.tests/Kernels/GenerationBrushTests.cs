@@ -37,6 +37,35 @@ public class GenerationBrushTests
     }
 
     [Theory]
+    [InlineData(9, 5, 3, 1)]
+    [InlineData(9, 5, 3, 2)]
+    [InlineData(8, 7, 1, 1)]
+    [InlineData(3, 2, 2, 1)]
+    [InlineData(5, 3, 1, 9)] // all band, nothing to open
+    public void AnArchCanBeTurnedAndOpened(int across, int height, int depth, int band)
+    {
+        var plain = new Generation(GenerateKind.Arch, new(2, -1, 5, across, height, depth), band);
+        var turned = Generation.Arch(new(5, -1, 2, depth, height, across), Face.East, band, opens: true);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Generation.Arch(plain.Bounds, Face.Up));
+        var area = new CellBox(0, -3, 0, 16, 14, 16);
+        var ground = new CellVolume(area, Enumerable.Repeat(Cell.Of(1), (int)area.Count).ToArray());
+        var after = ShapeOperations.Generate(ground, Selection.Cuboid(area), CellMask.All, new SinglePattern(7), turned).ToDictionary(c => c.Position, c => c.After);
+        for (int x = 0; x < 16; x++)
+        for (int y = -3; y < 11; y++)
+        for (int z = 0; z < 16; z++)
+        {
+            var p = new CellPos(x, y, z);
+            bool built = plain.Contains(new(z, y, x)), open = turned.Empties(p);
+            Assert.Equal(built, turned.Contains(p));
+            Assert.False(plain.Empties(p));
+            Assert.False(built && open);
+            // open is what lies under the band: some of the band is above it, in its own column
+            Assert.Equal(open, !built && turned.Bounds.Contains(p) && Enumerable.Range(1, height).Any(up => turned.Contains(new(x, y + up, z))));
+            Assert.Equal(built ? Cell.Of(7) : open ? Cell.Air : Cell.Of(1), after.GetValueOrDefault(p, Cell.Of(1)));
+        }
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(4)]

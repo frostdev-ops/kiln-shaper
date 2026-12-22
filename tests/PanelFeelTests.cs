@@ -207,17 +207,24 @@ public sealed class PanelFeelTests
         Assert.Equal(ShaperLocale.Get("panel.feel.why.building"), p.ApplyWhy());
     }
 
-    [Fact] public void Every_fill_tile_says_what_it_does_and_a_locked_one_says_why()
+    [Fact] public void Every_tool_says_what_it_does_in_a_sentence_in_both_languages()
     {
-        foreach (var v in ShaperJobs.ById("fill")!.Variants)
+        foreach (var j in ShaperJobs.Ring.Concat(ShaperJobs.Pills))
         {
-            string hint = ShaperPanel.VariantHint(v, null);
-            Assert.StartsWith(v.Label, hint);
-            Assert.DoesNotContain("panel.feel", hint);
-            Assert.True(hint.Length > v.Label.Length + 4, hint);
+            Assert.False(string.IsNullOrWhiteSpace(ShaperPanel.About(j, null)), j.Id);
+            if (j.Id == "history") continue; // its card is about the list, not about one of its buttons
+            foreach (var v in j.Variants)
+            {
+                string about = ShaperPanel.About(j, v);
+                Assert.DoesNotContain("panel.card", about);
+                Assert.NotEqual(v.Label, about);
+                if (ShaperPanel.AreaTileShape(v) is not null) continue; // its clicks (AreaGuide)
+                string key = "panel.card.about." + v.Id;
+                Assert.Equal(ShaperLocale.In("en", key), about);
+                Assert.EndsWith(".", about);
+                Assert.True(ShaperLocale.In("ko", key) is { } ko && ko.EndsWith("다.", StringComparison.Ordinal) && ko != about, key);
+            }
         }
-        var walls = ShaperJobs.ById("fill")!.Variants.First(v => v.Op == "walls");
-        Assert.Contains("not here", ShaperPanel.VariantHint(walls, "not here"));
     }
 
     [Fact] public void The_card_finds_the_running_Plan_View_and_forgets_it_once_it_stops()

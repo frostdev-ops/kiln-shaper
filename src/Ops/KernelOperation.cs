@@ -75,6 +75,10 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     /// too. Only asked of a kernel built with objects.</summary>
     protected virtual bool EmptiesArea(OperationContext ctx) => false;
 
+    /// <summary>The cells whose objects an emptying request takes: the whole selection, unless the kernel empties only part of
+    /// it (an arch's opening).</summary>
+    protected virtual ISelection ObjectArea(OperationContext ctx, ISelection selection) => selection;
+
     /// <summary>The selection this operation acts on; <see cref="OperationContext.Selection"/> by default. Aimed
     /// operations without a player selection can compute their own.</summary>
     protected virtual ISelection? EffectiveSelection(OperationContext ctx) => ctx.Selection;
@@ -101,7 +105,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
     public virtual Task? WarmUp(OperationContext ctx)
     {
         if (objects is null || EffectiveSelection(ctx) is not { } sel || !EmptiesArea(ctx) || Prepare(ctx, out _) is null) return null;
-        return Read(WithSelection(ctx, sel), objects);
+        return Read(WithSelection(ctx, ObjectArea(ctx, sel)), objects);
 
         async Task Read(OperationContext c, IPropWorld world) => warmed.AddOrUpdate(ctx, await AreaObjects.PickAsync(c, world, AreaObjectUse.Remove));
     }
@@ -119,7 +123,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         try { bounds = PlanBounds(context, s); }
         catch (OverflowException)
         {
-            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "ops.kernel.cant", NameIn(context.Language), ShaperLocale.In(context.Language, "ops.kernel.why.settings")));
+            refusal = OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(context.Language, "ops.kernel.cant", NameIn(context), ShaperLocale.In(context.Language, "ops.kernel.why.settings")));
             return OperationFootprint.None;
         }
         // protect-scope: a kernel that changes only the selection's own cells (ChangesOnlySelectedCells) is checked for
@@ -129,7 +133,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             ? OperationFootprint.Of(s) with { Scope = ChangesOnlySelectedCells ? new FootprintScope(s, Border) : null }
             : new OperationFootprint(bounds, FootprintCells(context, s, bounds)) { Scope = WiderScope(context, s, bounds) };
         if (objects is null || !EmptiesArea(context)) return footprint;
-        var scoped = WithSelection(context, s);
+        var scoped = WithSelection(context, ObjectArea(context, s));
         AreaObjectPick pick;
         try { pick = warmed.TryGetValue(context, out var read) ? read : AreaObjects.Pick(scoped, objects, AreaObjectUse.Remove); }
         catch (Exception e) when (e is KilnUnavailableException or BuildException or InvalidOperationException)
@@ -154,8 +158,8 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             };
     }
 
-    /// <summary>The name a player reads for this change (replies, progress, its undo entry), in <paramref name="language"/>.</summary>
-    protected virtual string NameIn(string? language) => OperationText.Name(this, language);
+    /// <summary>The name a player reads for this change (replies, progress, its undo entry).</summary>
+    protected string NameIn(OperationContext ctx) => NameFor(ctx.Request, ctx.Language);
 
     /// <inheritdoc/>
     public override async Task<OperationOutcome> RunAsync(OperationContext ctx)
@@ -173,7 +177,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         picks.Remove(ctx);
         long shown = CountShown(ctx, plan.Count, plan.VisibleCount);
         var data = plan.Data().Set("cells", shown);
-        string name = NameIn(ctx.Language);
+        string name = NameIn(ctx);
         if (plan.Count == 0 && pick.Taken.Length == 0)
             return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.nothing_to_change", name) + pick.Note);
         string counts = Counts(ctx.Language, shown, plan.Added, plan.Removed, plan.Repainted);
@@ -185,6 +189,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 : "";
             var markers = ProposedSurface.ObjectMarkers(pick.Taken.Select(p => ctx.World.CellOf(p.Position)));
             data.Set("faces", await SendPreview(ctx, plan, removedObjects: markers));
+            if (pick.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, pick.KeptItems);
             return OperationOutcome.Done(ShaperLocale.In(ctx.Language, "ops.kernel.would", name, What(ctx.Language, shown, counts, pick.Taken.Length)) + pick.Note + costNote, data: data);
         }
         // Counting the materials of a big change takes milliseconds: only when they cost something, and then off the tick.
@@ -222,7 +227,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         var stream = new KernelStream(ctx, call, CoreOf(selection), selection.Bounds, Border);
         var first = await stream.Next();
         if (stream.NotInParts) return null;
-        string name = NameIn(ctx.Language);
+        string name = NameIn(ctx);
         if (stream.Error is { } error)
             return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.kernel.cant", name, Plain(error, ctx.Language)));
         if (first is null && stream.Stopped is not null)
@@ -259,6 +264,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             data.Set("faces", 0);
             string preview = ShaperLocale.In(ctx.Language, "ops.kernel.would_in_parts", name,
                 What(ctx.Language, CountShown(ctx, stream), Counts(ctx.Language, CountShown(ctx, stream), stream.Added, stream.Removed, stream.Repainted), pick.Taken.Length), stream.Total);
+            if (pick.KeptItems > 0) data.Set(AreaObjects.KeptItemsKey, pick.KeptItems);
             return OperationOutcome.Done(preview + pick.Note + costNote, data: data);
         }
         var payment = MaterialPayment.Free;
@@ -403,7 +409,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
                 string deniedRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
                 return OperationOutcome.Refused(RefusalCode.WorldRefused, denied.Text + deniedRefund);
             }
-        string name = NameIn(ctx.Language);
+        string name = NameIn(ctx);
         string note = pick.Note + Stayed(ctx.Language, pick.Taken.Length - still.Length);
         if (still.Length == 0 && plan.Count == 0)
         {
@@ -499,7 +505,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
             await payment.RefundAsync();
             throw;
         }
-        string name = NameIn(ctx.Language);
+        string name = NameIn(ctx);
         if (still.Count == 0 && plan.Count == 0 && stream is null)
         {
             string emptyRefund = await MaterialCostGate.RefundIfUnchangedAsync(ctx, payment, false, 0, rolledBack: true);
@@ -628,12 +634,12 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         catch (OverflowException)
         {
             return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
-                ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx.Language), ShaperLocale.In(ctx.Language, "ops.kernel.why.settings"))));
+                ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx), ShaperLocale.In(ctx.Language, "ops.kernel.why.settings"))));
         }
         // s8-1218: no size limit of Shaper's own (a server owner's group limit is checked before this). A world without direct
         // cells reads the whole box in one Kiln.Build call, which takes up to ReadLimit; one array holds up to Array.MaxLength.
         if (SafeCells.Count(readBox) > (ctx.World.DirectCells ? Array.MaxLength : ReadLimit))
-            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx.Language), ctx.Language)));
+            return (null, OperationOutcome.Refused(RefusalCode.TooLarge, TooBigInOnePiece(NameIn(ctx), ctx.Language)));
         Voxel[] voxels;
         try { voxels = await CellIo.ReadAsync(ctx, readBox); }
         catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or TimeoutException or BuildException or ArgumentException)
@@ -659,7 +665,7 @@ public abstract class KernelOperation : ShaperOperation, IShaperWarmUp
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException)
         {
             return (null, OperationOutcome.Refused(RefusalCode.BadArguments,
-                ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx.Language), Plain(e, ctx.Language))));
+                ShaperLocale.In(ctx.Language, "ops.kernel.cant", NameIn(ctx), Plain(e, ctx.Language))));
         }
     }
 

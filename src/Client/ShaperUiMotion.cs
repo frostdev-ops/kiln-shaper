@@ -96,12 +96,11 @@ internal sealed class UiSignals
     public string? Text(UiSignal signal) => text[(int)signal];
     /// <summary>The signal's pulse right now (<see cref="ShaperUiMotion.Pulse"/>).</summary>
     public float Pulse(UiSignal signal, long now, long duration = ShaperUiMotion.PulseMs) => ShaperUiMotion.Pulse(now, At(signal), duration);
-    /// <summary>The newest of <paramref name="signals"/>, or null when none fired.</summary>
-    public UiSignal? Latest(params ReadOnlySpan<UiSignal> signals)
+    /// <summary>The newer of the two (the first at the same moment), or null when neither fired. Read on every tick and every frame.</summary>
+    public UiSignal? Latest(UiSignal first, UiSignal second)
     {
-        UiSignal? best = null; long when = 0;
-        foreach (var s in signals) if (At(s) > when) { when = At(s); best = s; }
-        return best;
+        long a = At(first), b = At(second);
+        return b > a ? second : a > 0 ? first : null;
     }
 }
 

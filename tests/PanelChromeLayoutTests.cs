@@ -31,6 +31,35 @@ public sealed class PanelChromeLayoutTests
         }
     }
 
+    [Theory, MemberData(nameof(Viewports))]
+    public void A_card_opens_across_from_the_side_panel_with_the_picker_beside_it(int width, int height, float scale)
+    {
+        foreach (int cardWidth in new[] { 488, 640, 900, 940 })
+        {
+            var left = PanelChromeLayout.Options(width, height, scale, cardWidth, 576, true, SideDock.Right);
+            var right = PanelChromeLayout.Options(width, height, scale, cardWidth, 576, true, SideDock.Left);
+            Assert.Equal(left.Card.X, width - right.Card.Right, 2);                 // the other side's mirror image
+            Assert.Equal(left.Flyout.X, width - right.Flyout.Right, 2);
+            Assert.Equal(left.Card.Y, left.Flyout.Y);                              // tops lined up, the picker on the inner side
+            Assert.True(left.Flyout.X > left.Card.Right && right.Flyout.Right < right.Card.X);
+        }
+        // a tool's card on a screen with room beside the crosshair leaves the crosshair clear
+        var card = PanelChromeLayout.Options(width, height, scale, 488, 576, false).Card;
+        if (488 * scale + 48 <= width / 2f) Assert.True(card.Right <= width / 2f - 24, $"{width}x{height}@{scale}: {card}");
+        // and keeps its top whatever its height is
+        Assert.Equal(card.Y, PanelChromeLayout.Options(width, height, scale, 488, 200, false).Card.Y);
+    }
+
+    [Fact]
+    public void At_1080p_a_tool_card_may_use_about_750_units_between_the_badge_and_the_key_hints()
+    {
+        var (top, bottom) = PanelChromeLayout.FreeHeight(1920, 1080, 1, 488);
+        Assert.InRange(bottom - top, 740, 770);
+        foreach (float text in new[] { 1f, 1.4f })
+            Assert.True(bottom <= new ShaperUiLayout(1920, 1080, 1, text).Hint.Y);
+        Assert.True(PanelChromeLayout.FreeHeight(1920, 1080, 1, 900).Top >= new ShaperUiLayout(1920, 1080, 1, 1.4f).BadgeZone.Bottom);
+    }
+
     [Theory]
     [InlineData(260, 150, 1.5f)]
     [InlineData(120, 200, 1.5f)]

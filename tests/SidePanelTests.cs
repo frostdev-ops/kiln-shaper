@@ -458,7 +458,7 @@ public sealed class SidePanelTests : IDisposable
         Assert.True(w.Width > 0 && w.Height > 0, $"{where}: empty panel {w}");
         Assert.True(w.X >= 0 && w.Y >= 0 && w.Right <= i.Width + .5f && w.Bottom <= i.Height + .5f, $"{where}: off screen {w}");
         Assert.True(w.X >= l.Room.X - .5f && w.Right <= l.Room.Right + .5f && w.Y >= l.Room.Y - .5f && w.Bottom <= l.Room.Bottom + .5f, $"{where}: outside its room {w} {l.Room}");
-        foreach (var o in SidePanelLayout.Obstacles(i.Width, i.Height, i.Scale, ts, i.NavScale, i.CardScale, l.CardsKept))
+        foreach (var o in SidePanelLayout.Obstacles(i.Width, i.Height, i.Scale, ts, i.NavScale, i.CardScale, l.CardsKept, l.Dock))
             Assert.False(Overlaps(w, o), $"{where}: covers the ring or a card {w} {o}");
         Assert.False(Overlaps(w, hud.BadgeZone), $"{where}: covers the mode badge {w} {hud.BadgeZone}");
         Assert.False(Overlaps(w, hud.Strip), $"{where}: covers the tool strip {w} {hud.Strip}");

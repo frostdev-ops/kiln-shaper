@@ -4,37 +4,59 @@ namespace KilnShaper.Panel;
 /// scale while their fonts and widgets keep another. Limit the viewport, not the font; long bodies can scroll.</summary>
 internal static class PanelChromeLayout
 {
+    /// <summary>The gap between the card and the material picker, and the least margin to the screen's edge, in pixels.</summary>
+    private const float Gap = 24;
+
+    /// <summary>The card's margin to the screen's edge in UI units, where the screen has room for it.</summary>
+    internal const float SideMargin = 96;
+
+    /// <summary>The card and the material picker in their own place: at the side across from the side panel
+    /// (<paramref name="dock"/>: the panel's edge), so the change in the middle of the screen stays in view, tops lined up, the
+    /// picker on the card's inner side. A card taller than <see cref="FreeHeight"/> is cut to it (its body scrolls).</summary>
     internal static (ShaperRect Card, ShaperRect Flyout) Options(float width, float height, float scale,
-        float cardWidth, float cardHeight, bool flyout)
+        float cardWidth, float cardHeight, bool flyout, SideDock dock = SideDock.Right)
     {
-        float u = Unit(scale), gap = 24, available = Math.Max(1, width - 48);
-        bool shortViewport = height / u < 600;
-        float top = shortViewport ? 72 : Math.Max(72, height * .14f);
-        float bottom = height - (shortViewport ? 48 : Math.Max(48, height * .12f));
+        float u = Unit(scale), available = Math.Max(1, width - 2 * Gap);
+        var (top, bottom) = FreeHeight(width, height, scale, cardWidth);
         float maxHeight = Math.Max(1, bottom - top);
-        ShaperRect Place(float x, float w, float h) => new(x, Math.Clamp((height - h) / 2, top, Math.Max(top, bottom - h)), w, h);
-        float cw = Math.Min(cardWidth * u, available), ch = Math.Min(cardHeight * u, maxHeight);
-        if (!flyout) return (Place((width - cw) / 2, cw, ch), default);
-        float fw = 476 * u;
-        if (cw + fw + gap > available)
+        float cw = Math.Min(cardWidth * u, available), fw = flyout ? 476 * u : 0;
+        if (flyout && cw + fw + Gap > available)
         {
-            float fraction = (available - gap) / (cw + fw);
+            float fraction = (available - Gap) / (cw + fw);
             cw *= fraction; fw *= fraction;
         }
-        float left = (width - cw - fw - gap) / 2;
-        return (Place(left + fw + gap, cw, ch), Place(left, fw, Math.Min(520 * u, maxHeight)));
+        // The usual margin, less for a wide card (it stays clear of the crosshair) and beside the picker.
+        float margin = Math.Min(SideMargin * u, width / 2 - Gap - cw);
+        if (flyout) margin = Math.Min(margin, width - Gap - cw - Gap - fw);
+        margin = Math.Clamp(margin, Math.Min(Gap, Math.Max(0, (width - cw) / 2)), Math.Max(Gap, SideMargin * u));
+        ShaperRect Place(float fromEdge, float w, float h) => new(dock == SideDock.Right ? fromEdge : width - fromEdge - w, top, w, h);
+        var card = Place(margin, cw, Math.Min(cardHeight * u, maxHeight));
+        return (card, flyout ? Place(margin + cw + Gap, fw, Math.Min(520 * u, maxHeight)) : default);
     }
 
-    /// <summary>The material picker beside a card wherever the player put it: on its left as the default layout has it, else
-    /// on its right, else on the roomier side kept on screen.</summary>
+    /// <summary>The rows a card may use, in pixels: from 14 % of the screen (a wide card, which reaches under the mode badge:
+    /// from under its toast) down to the row of key hints, both as tall as they get at Shaper's largest Text size, so the card
+    /// keeps its place when the player changes it. A very short screen gives the card all but its edges.</summary>
+    internal static (float Top, float Bottom) FreeHeight(float width, float height, float scale, float cardWidth)
+    {
+        if (height / Unit(scale) < 600) return (Math.Min(72, height * .2f), Math.Max(height * .8f, height - 48));
+        const float largest = Client.ShaperTextScale.Max;
+        float hud = new ShaperUiLayout(width, height, scale).HudUnit;
+        float top = Math.Max(72, height * .14f);
+        if (cardWidth > 488) top = Math.Max(top, (Client.ShaperModeHud.ToastBottom(largest) + 8) * hud);
+        return (top, height - (Client.ShaperHintBoard.RowFromBottom + Client.ShaperHintBoard.RowHeight * largest / 2 + 8) * hud);
+    }
+
+    /// <summary>The material picker beside a card wherever the player put it: on the side with more room, tops lined up, else on
+    /// the other side, else on the roomier side kept on screen.</summary>
     internal static ShaperRect FlyoutBeside(ShaperRect card, float width, float height, float scale)
     {
-        float u = Unit(scale), gap = 24;
+        float u = Unit(scale);
         float w = Math.Min(476 * u, Math.Max(1, width)), h = Math.Min(520 * u, Math.Max(1, height));
-        float left = card.X - gap - w, right = card.Right + gap;
-        float x = left >= 0 ? left : right + w <= width ? right : card.X >= width - card.Right ? 0 : width - w;
-        float y = Math.Clamp(card.Y + (card.Height - h) / 2, 0, Math.Max(0, height - h));
-        return new(Math.Clamp(x, 0, Math.Max(0, width - w)), y, w, h);
+        float left = card.X - Gap - w, right = card.Right + Gap;
+        bool roomRight = width - card.Right >= card.X, fitsRight = right + w <= width, fitsLeft = left >= 0;
+        float x = fitsRight && (roomRight || !fitsLeft) ? right : fitsLeft ? left : roomRight ? width - w : 0;
+        return new(Math.Clamp(x, 0, Math.Max(0, width - w)), Math.Clamp(card.Y, 0, Math.Max(0, height - h)), w, h);
     }
 
     internal static ShaperRect Navigation(float width, float height, float scale)
@@ -46,7 +68,9 @@ internal static class PanelChromeLayout
         return new(right - w, envelope.Y + (envelope.Height - h) / 2, w, h);
     }
 
-    internal static bool Compact(float availableHeight, float scale) => availableHeight / Unit(scale) < 480;
+    /// <summary>Too little height for the whole card (a big Kiln size on a small screen): one-line header, menus for rows of
+    /// buttons. At 1920 × 1080 a card has about 710 units, at Kiln's size 1.5 about 455.</summary>
+    internal static bool Compact(float availableHeight, float scale) => availableHeight / Unit(scale) < 450;
 
     private static float Unit(float scale) => float.IsFinite(scale) && scale > 0 ? scale : 1;
 }

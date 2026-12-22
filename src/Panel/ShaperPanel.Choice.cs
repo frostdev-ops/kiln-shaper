@@ -207,8 +207,9 @@ public sealed partial class ShaperPanel
     }
 
     /// <summary>A ring pick closes the panel for aimed tools and brushes (the ghost follows the crosshair at once); a tile
-    /// in the card arms them and keeps the card, so their options can still change.</summary>
-    private bool Choose(ShaperJob j, JobVariant v, bool close = true, bool runAction = true)
+    /// in the card arms them and keeps the card, so their options can still change. <paramref name="keepArea"/>: an area shape
+    /// is only the next areas' shape; a marked area stays as it is.</summary>
+    private bool Choose(ShaperJob j, JobVariant v, bool close = true, bool runAction = true, bool keepArea = false)
     {
         if (disposed || !Allowed(j)) return false;
         if (!ShaperJobs.Allowed(v, session.Grant)) { Message = WhyVariant(v, session.Grant); return false; }
@@ -230,7 +231,7 @@ public sealed partial class ShaperPanel
             case JobKind.Action when runAction:
                 // Undo or Redo picked on the ring opens the History card without OpenJob: its list is read here.
                 if (switched && j.Id == "history") RefreshHistoryQuietly();
-                RunAction(v); break;
+                RunAction(v, keepArea); break;
         }
         if (runAction)
         {
@@ -241,28 +242,44 @@ public sealed partial class ShaperPanel
         return true;
     }
 
-    private void RunAction(JobVariant v)
+    private void RunAction(JobVariant v, bool keepArea)
     {
         switch (v.Op)
         {
             case "copy": RequestFromUi("copy"); Message = ShaperLocale.Get("panel.copy.copying", ShaperLocale.Key("paste")); break;
-            case "sel": RequestFromUi("sel", new ShaperArgs().Set("shape", v.Value ?? "cuboid")); break;
+            case "sel":
+                var shape = new ShaperArgs().Set("shape", v.Value ?? "cuboid");
+                RequestFromUi("sel", keepArea ? shape.Set("keep", true) : shape); break;
             case "undo" or "redo": Stage(new(v.Op, session.Temporary)); break;
         }
     }
 
-    /// <summary>Ctrl+wheel with the panel closed: the next or previous variant of the job (UX.md §7).</summary>
+    /// <summary>A tool that works the moment it is chosen (Copy, Undo, Redo). An area shape isn't one: it says what the next
+    /// clicks mark.</summary>
+    internal static bool ActsAtOnce(JobVariant v) => v.Kind == JobKind.Action && AreaTileShape(v) is null;
+
+    /// <summary>Ctrl+wheel in the world, and a gamepad's LB and RB in the card: the job's next or previous tool (UX.md §7). It only
+    /// moves the choice: a tool that acts at once is passed over (Copy ran each time the wheel went by, and the player's copy was
+    /// gone), a marked area keeps its shape, and the card stays open or closed as it was. False when there is nothing to step
+    /// to.</summary>
     public bool Wheel(int steps, KeyMods mods)
     {
         lock (gate)
         {
             if (disposed || (mods & KeyMods.Ctrl) == 0 || steps == 0 || job is null || VariantOf(job) is not { } current) return false;
             var list = job.Group(current.Group).Where(v => ShaperJobs.Allowed(v, session.Grant)).ToArray();
-            int at = Array.IndexOf(list, current);
-            if (list.Length < 2 || at < 0) return false;
-            var next = list[((at + steps) % list.Length + list.Length) % list.Length];
+            int at = Array.IndexOf(list, current), stops = list.Count(v => !ActsAtOnce(v));
+            if (at < 0 || stops == 0 || stops == 1 && !ActsAtOnce(current)) return false;
+            // a wheel spun fast steps more than once: whole rounds end where they began
+            for (int left = (Math.Abs(steps) - 1) % stops + 1; left > 0;)
+            {
+                at = ((at + Math.Sign(steps)) % list.Length + list.Length) % list.Length;
+                if (!ActsAtOnce(list[at])) left--;
+            }
+            var next = list[at];
+            if (next == current) return true;
             // An area shape says its clicks, as a ring pick of it does (an aimed tool or brush says "ready" in Choose).
-            if (Choose(job, next) && AreaTileShape(next) is { } shape) AreaShapeToast(next, shape);
+            if (Choose(job, next, close: false, keepArea: true) && AreaTileShape(next) is { } shape) AreaShapeToast(next, shape);
             return true;
         }
     }
@@ -438,7 +455,7 @@ public sealed partial class ShaperPanel
         return v.Op switch
         {
             "replace" => new(ShaperLocale.Get("panel.enter.replace", cells, Name(fromMaterial), into), "", true),
-            "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" => new(cells, "", true),
+            "excavate" or "hollow" or "cut" or "smooth" or "flatten" or "lower" or "stack" or "move" or ShaperJobs.RemoveObjects => new(cells, "", true),
             "drain" => new(ShaperLocale.Get("panel.enter.drain", s.Cells), "", true),
             _ => new(ShaperLocale.Get("panel.enter.with", cells, into), "", true),
         };
@@ -491,6 +508,8 @@ public sealed partial class ShaperPanel
             };
             return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), clearParams, includeProtected);
         }
+        // Takes the objects of the marked area; none of the options below are its own.
+        if (v.Op == ShaperJobs.RemoveObjects) return new(v.Op, temporary || temporaryOnce, unchecked((ulong)Random.Shared.NextInt64()), new Dictionary<string, string>(), includeProtected);
         var p = new Dictionary<string, string>
         {
             [ShaperToolIds.Material] = material.ToString(CultureInfo.InvariantCulture),

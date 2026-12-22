@@ -67,6 +67,20 @@ public sealed class AimedShapeTests
         else Assert.Equal(ShapeChoices.IsFloor(v.Op, v.Value) ? 1 : 2 * radius + 1, footprint.SizeY);
     }
 
+    [Theory]
+    [InlineData("north", 9, 3)]
+    [InlineData("south", 9, 1)]
+    [InlineData("east", 3, 9)]
+    [InlineData("west", 1, 9)]
+    public async Task An_arch_with_a_side_and_a_depth_fills_the_box_the_hand_sends(string facing, int sizeX, int sizeZ)
+    {
+        // What the hand sends for a size 4, 6 high arch: that box, and the depth it has there.
+        var box = new CellBox(At.X - sizeX / 2, At.Y, At.Z - sizeZ / 2, sizeX, 6, sizeZ);
+        var cells = await Build(new ShaperRequest(1, "arch", new(Selections.SelectionShape.Cuboid, box, 1, []), new ShaperArgs().Set("material", 9).Set("radius", 4)
+            .Set("height", 6).Set("thickness", 1).Set(ShaperToolIds.Facing, facing).Set(ShaperToolIds.Depth, Math.Min(sizeX, sizeZ)).Set(ShaperToolIds.Open, "1"), RequestFlags.None, 1));
+        Assert.Equal(box, Around(cells));
+    }
+
     /// <summary>The cells the real server operation builds for <paramref name="requests"/>, one after the other.</summary>
     private static async Task<List<CellPos>> Build(params ShaperRequest[] requests)
     {
@@ -83,6 +97,7 @@ public sealed class AimedShapeTests
         {
             var outcome = await pipe.Submit(new ShaperCaller(new EntityId(5), "root"), request);
             Assert.True(outcome.Ok, outcome.Text);
+            Assert.DoesNotContain("cut off", outcome.Text); // an aimed shape has the area it needs
         }
         return world.Written.Where(c => c.Value.Fill != 0 || c.Value.IsBuilding).Select(c => c.Key).ToList();
     }

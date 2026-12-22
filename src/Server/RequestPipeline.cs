@@ -167,12 +167,12 @@ public sealed class RequestPipeline
         var grant = Grant(player);
         if (!grant.CanUse && (traits & OperationTraits.Public) == 0) return No(RefusalCode.NoPermission, grant.Text);
         if (op.Tab != ShaperTabs.None && (grant.Tabs & op.Tab) == 0 && (traits & OperationTraits.Public) == 0)
-            return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "errors.tab_not_allowed", OperationText.Name(op, language)));
+            return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "errors.tab_not_allowed", op.NameFor(request, language)));
         if (op.PermissionNode is { } node && !grant.Admin && !Policy.Permissions.Has(player, node))
-            return No(RefusalCode.NoPermission, ShaperLocale.In(language, "errors.no_permission", OperationText.Name(op, language)));
+            return No(RefusalCode.NoPermission, ShaperLocale.In(language, "errors.no_permission", op.NameFor(request, language)));
         var flags = request.Flags;
         if ((flags & RequestFlags.Preview) != 0 && !op.SupportsPreview)
-            return No(RefusalCode.NoPreview, ShaperLocale.In(language, "errors.no_preview", OperationText.Name(op, language)));
+            return No(RefusalCode.NoPreview, ShaperLocale.In(language, "errors.no_preview", op.NameFor(request, language)));
         if ((traits & OperationTraits.Props) != 0 && !grant.Props)
             return No(RefusalCode.NoProps, ShaperLocale.In(language, "errors.no_props"));
         if ((traits & OperationTraits.Import) != 0 && !grant.Import)
@@ -308,7 +308,7 @@ public sealed class RequestPipeline
 
             bool temporary = (flags & RequestFlags.Temporary) != 0;
             ctx.Edit = new EditSettings(caller.HistoryOwner, player, temporary, inBases,
-                grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, OperationText.Name(op, language));
+                grant.Admin && (flags & RequestFlags.IncludeProtected) != 0, op.NameFor(request, language));
             if (edits || op.Id is "undo" or "redo") EnsureHistory(state);
             BrushStrokeHistory.Before(state, request, op.Id, traits);
             // Undo and redo check the area of the edit they reverse; Kiln's history doesn't tell it.
@@ -482,7 +482,7 @@ public sealed class RequestPipeline
         {
             FinishBrushQuietly(state);
             Services.Log($"Shaper {op.Id} from {caller.Name} failed: {e}");
-            outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.action_failed", OperationText.Name(op, ctx.Language)));
+            outcome = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(ctx.Language, "errors.action_failed", op.NameFor(ctx.Request, ctx.Language)));
         }
         finally
         {
@@ -497,6 +497,9 @@ public sealed class RequestPipeline
                 retiring.Remove(caller.Player.Value);
             }
         }
+        // The panel's own list shows a new change at once, under the name History gives it.
+        if (outcome.JournalId != 0 && (op.Traits & OperationTraits.Brush) == 0 && outcome.Data is not { Count: >= ShaperProtocol.MaxArgs })
+            outcome = outcome with { Data = (outcome.Data ?? new ShaperArgs()).Set(HistoryLabels.NameKey, op.NameFor(ctx.Request, ctx.Language)) };
         if (outcome.Data is { Count: > ShaperProtocol.MaxArgs } tooMany)
         {
             // The client can't decode more; the outcome itself still stands (an edit may already be done).

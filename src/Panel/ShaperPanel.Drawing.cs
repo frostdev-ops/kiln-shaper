@@ -5,8 +5,9 @@ using KilnShaper.Protocol;
 namespace KilnShaper.Panel;
 
 /// <summary>Direction A's options card and material flyout: two fitted, side-by-side Kiln windows, with
-/// no backdrop so the world stays sharp. The card holds only the current tool: header, variant tiles, the context strip
-/// (area and what Enter will do), the one thing the tool needs, the More options fold and the footer. Wide cards:
+/// no backdrop so the world stays sharp, at the side of the screen across from the side panel and as tall as their content.
+/// The card holds only the current tool: header with what the tool does, variant tiles, the context strip (area and what Enter
+/// will do), the one thing the tool needs, the More options fold and the footer. Wide cards:
 /// Blueprints (900) and Settings (940). Admin areas host their own tabs (IShaperPanelTab) unchanged.</summary>
 public sealed partial class ShaperPanel
 {
@@ -35,8 +36,8 @@ public sealed partial class ShaperPanel
     /// right corner).</summary>
     internal const float TopRightHudBottom = 456;
 
-    /// <summary>A job's card height in UI units: it grows up from the bottom edge, its top under Kiln's top-right HUD box;
-    /// the body scrolls when a job needs more.</summary>
+    /// <summary>A job's card height in UI units before its content is known (its first frame), and always for the cards that fill
+    /// what they get (<see cref="FitsContent"/>).</summary>
     internal static int HeightFor(string? id) => id switch
     {
         null => 440,
@@ -44,7 +45,15 @@ public sealed partial class ShaperPanel
         _ => 576,
     };
 
-    /// <summary>The central card's bounds on the reference canvas. Runtime placement also fits the viewport and
+    /// <summary>Whether the card is as tall as its content, up to the free height. Blueprints' list fills the card, and the card
+    /// without a job scrolls its own material grid.</summary>
+    internal static bool FitsContent(ShaperJob? j) => j is not null && j.Id != "blueprints";
+
+    /// <summary>The cards beside whose tools the World tools belong: theirs and Settings. A tool's own card has no room for them;
+    /// they stay in the menu beside the ring.</summary>
+    internal static bool ShowsWorldTools(ShaperJob j) => j.Id == "settings" || j.CaptionKey == "tools.world_admin";
+
+    /// <summary>The card's bounds on the reference canvas at its first height. Runtime placement also fits the viewport and
     /// leaves room beside the card when the material picker is open.</summary>
     internal (float X0, float Y0, float X1, float Y1) CardBounds()
     {
@@ -60,15 +69,39 @@ public sealed partial class ShaperPanel
     private bool CompactCard;
     private int areaPage;
 
-    /// <summary>The card stays where the player put it, at their size (Nexus 484): Shaper lays it out only until the player
-    /// moves or resizes it, and after that only pulls it back on screen when the display changes (PanelPlacement).</summary>
-    private void PlaceCard(UiDraw ui)
+    // The body's content in pixels (its padding included) as it was drawn last, and the height the card asked for then.
+    private float cardContent = float.PositiveInfinity, cardAsked;
+
+    /// <summary>The edge the side panel is on: the card opens across from it.</summary>
+    private SideDock CardAcrossFrom
+    {
+        get
+        {
+            if (sideState.Show == SideShow.Hidden) cardAcrossFrom = null;
+            else if (sideLayout is { } shown) cardAcrossFrom = shown.Dock; // a panel being laid out again stays where it was
+            return cardAcrossFrom ?? sideDock;
+        }
+    }
+    private SideDock? cardAcrossFrom;
+
+    /// <summary>Where Kiln drew the card this frame, and whether Shaper gives it its size (the player has not resized it).</summary>
+    private bool ReadCard(UiDraw ui)
     {
         // side-panel-fit: the side panel keeps clear of the cards at the scale they really draw at
         sideCardsAtDpi = UiGameLook.Available && MathF.Abs(ui.Scale - UiGameLook.Scale.Scale) > .01f;
-        if (card is null || cardPlace is null || PanelPlacement.Drawn(card.Placement, ui.Width, ui.Height, ui.Scale) is not { } drawn) return;
+        if (card is null || cardPlace is null || PanelPlacement.Drawn(card.Placement, ui.Width, ui.Height, ui.Scale) is not { } drawn) return false;
         cardDrawn = drawn;
-        var wanted = PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, flyoutOpen).Card;
+        return cardPlace.GivesSize;
+    }
+
+    /// <summary>The card stays where the player put it (Nexus 484), and at the size they gave it: Shaper lays it out across from the
+    /// side panel, <paramref name="height"/> pixels tall, until the player moves it (then only its size) or resizes it (then
+    /// nothing), and pulls it back on screen when the display changes (PanelPlacement).</summary>
+    private void PlaceCard(UiDraw ui, float height)
+    {
+        if (card is null || cardPlace is null || cardDrawn is not { } drawn) return;
+        cardAsked = height;
+        var wanted = PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, height / Math.Max(.01f, ui.Scale), flyoutOpen, CardAcrossFrom).Card;
         if (cardPlace.Decide(drawn, wanted, ui.Width, ui.Height, ui.Scale, ui.WindowMovedByUser || ui.WindowResizedByUser) is { } r)
             PanelPlacement.Give(card, r, ui.Width, ui.Height, ui.Scale);
     }
@@ -80,7 +113,7 @@ public sealed partial class ShaperPanel
         if (flyout is null || flyoutPlace is null || PanelPlacement.Drawn(flyout.Placement, ui.Width, ui.Height, ui.Scale) is not { } drawn) return;
         var wanted = cardPlace is { Following: false } && cardDrawn is { } c
             ? PanelChromeLayout.FlyoutBeside(c, ui.Width, ui.Height, ui.Scale)
-            : PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, true).Flyout;
+            : PanelChromeLayout.Options(ui.Width, ui.Height, ui.Scale, CardWidth, CardHeight, true, CardAcrossFrom).Flyout;
         if (flyoutPlace.Decide(drawn, wanted, ui.Width, ui.Height, ui.Scale, ui.WindowMovedByUser || ui.WindowResizedByUser) is { } r)
             PanelPlacement.Give(flyout, r, ui.Width, ui.Height, ui.Scale);
     }
@@ -101,43 +134,80 @@ public sealed partial class ShaperPanel
             if (!ui.HasLayout || !UiWidgets.Available)
             { ui.TextWrapped(ShaperLocale.Get("panel.needs_kiln_controls")); return; }
             var k = kit.Begin(ui);
-            PlaceCard(ui);
+            bool sized = ReadCard(ui), fits = sized && FitsContent(job);
             long now = Clock();
+            ReadFooterWords(now);
             FeelCardBegin(now);
-            CompactCard = PanelChromeLayout.Compact(k.ContentArea.Height, k.Scale);
+            // A card Shaper sizes can grow to the free height, so that decides; one the player sized has what they gave it.
+            var (freeTop, freeBottom) = PanelChromeLayout.FreeHeight(ui.Width, ui.Height, ui.Scale, CardWidth);
+            float whole = k.ContentArea.Height, grow = fits && cardDrawn is { } at ? Math.Max(0, freeBottom - freeTop - at.Height) : 0;
+            CompactCard = PanelChromeLayout.Compact(whole + grow, k.Scale);
             if (job is null)
             {
                 if (armedTool is Ops.BrushDabTool brush) DrawExternalBrushSettings(ui, k, brush);
                 else DrawWelcome(ui, k);
-                PanelLayout.End(ui); return;
+                PanelLayout.End(ui);
+                PlaceCard(ui, CardHeight * ui.Scale);
+                return;
             }
             DrawHeader(ui, k);
-            DrawCardNavigation(ui, k);
+            if (ShowsWorldTools(job)) DrawCardNavigation(ui, k);
             var area = k.ContentArea;
+            float gap = k.U(8);
             // card-footer: the footer is laid out from its words before the body (never last frame's height), so the body
             // takes exactly what is left and the footer never scrolls or cuts its message.
             var foot = job.Id != "settings"
-                ? FooterLayout(area.Width, k.Scale, ui.Cursor.FontSize, Client.ShaperTextScale.Of(k), CompactCard, footerMeasure.For(ui, k), Client.ShaperTextScale.KilnOf(k),
-                    PanelLayout.FooterRoom(area.Height, k.U(8), k.Scale))
+                ? FooterLayout(area.Width, k.Scale, Client.ShaperTextScale.Of(k), footerMeasure.For(ui, k), PanelLayout.FooterRoom(area.Height + grow, gap, k.Scale), k.Tokens.Revision)
                 : null;
-            var rooms = PanelLayout.CardRooms(area.Height, foot, k.U(8), k.Scale, CompactCard);
-            PanelLayout.Region(ui, k, "##shaper.card.body", area.Width, rooms.Body, () =>
-            {
-                DrawBody(ui, kit);
-                Veil(ui, kit, BodyEntered(now), fromLeft: true);
-            });
+            var rooms = PanelLayout.CardRooms(area.Height, foot, gap, k.Scale, CompactCard, fits ? cardContent : float.PositiveInfinity);
+            DrawCardBody(ui, k, area.Width, rooms.Body, fits ? area.Height + grow - gap - (foot?.Height ?? gap) : null, now);
+            // As tall as the content: what the body and the footer lack (or have too much) on top of what the card has now.
+            float asks = !fits || cardDrawn is not { } drawn ? CardHeight * ui.Scale
+                : MathF.Ceiling(drawn.Height + cardContent + ContentSlack - rooms.Body + (foot is null ? 0 : foot.Height - rooms.Footer));
             // The regions fill the card to its last pixel and are items themselves: another item after them would add ImGui's
             // spacing, and the whole card would scroll by it.
-            if (foot is not null) DrawFooterRegion(ui, k, foot, area.Width, rooms.Footer, now);
+            if (foot is not null) DrawFooterRegion(ui, k, foot, area.Width, rooms.Footer, now, grows: fits && grow > 0 && asks > cardAsked + 1);
+            PlaceCard(ui, asks);
         }
     }
+
+    /// <summary>Pixels a body gets beyond its content: ImGui cuts a region to whole pixels, and a card within two pixels of
+    /// what it asks for is left as it is.</summary>
+    private const float ContentSlack = 4;
+
+    /// <summary>The body region; it notes how tall its content is. <paramref name="room"/>: the most the body can get where the card
+    /// is as tall as its content (nothing drawn in it may go by the height it has now, or the card would never settle);
+    /// null: it has what it has.</summary>
+    private void DrawCardBody(UiDraw ui, UiKit k, float width, float height, float? room, long now)
+    {
+        bool begun = PanelLayout.BeginCardRegion(ui, k, "##shaper.card.body", width, height, CardFooterLayout.PadUnits, CardFooterLayout.PadUnits);
+        try
+        {
+            if (!begun) return;
+            TabCardControls.BodyRoom = room is null || DrawsItself(job!.Id) ? room : Math.Min(room.Value, k.U(HostedUnits));
+            float top = ui.Cursor.ScreenY;
+            DrawBody(ui, kit);
+            cardContent = ui.Cursor.ScreenY - top + 2 * k.U(CardFooterLayout.PadUnits);
+            Veil(ui, kit, BodyEntered(now), fromLeft: true);
+            PanelLayout.End(ui);
+        }
+        finally
+        {
+            TabCardControls.BodyRoom = null;
+            ui.EndChild();
+        }
+    }
+
+    /// <summary>The height a hosted tab is told it has: they were made for a body this tall and choose their short form by it.</summary>
+    private const float HostedUnits = 118;
 
     private void DrawWelcome(UiDraw ui, UiKit k) => DrawHome(ui, k);
 
     private void DrawHeader(UiDraw ui, UiKit k)
     {
         var c = ui.Cursor;
-        float x = c.ScreenX, y = c.ScreenY, side = k.U(CompactCard ? 32 : 48), right = c.ScreenX + c.AvailWidth;
+        float pad = k.U(CardFooterLayout.PadUnits); // in line with the body and the footer, which leave room for a glow
+        float x = c.ScreenX + pad, y = c.ScreenY, side = k.U(CompactCard ? 32 : 48), right = c.ScreenX + c.AvailWidth - pad;
         long now = Clock();
         var tile = FeelDraw.Tile(k, "##card.tools", x, y, x + side, y + side, Palette.Open, now: now);
         if (GlyphImage(job!.Icon, 255, 251, 236) is { } icon) PanelLayout.Picture(ui, k, icon, tile.X0 + k.U(8), tile.Y0 + k.U(8), tile.Width - k.U(16));
@@ -167,7 +237,44 @@ public sealed partial class ShaperPanel
         if (!CompactCard) k.Text(tx, y + k.U(2), job.Caption.ToUpperInvariant(), GameTextStyle.UiCaption, captionSize);
         k.Text(tx, titleY, k.Fit(title, GameTextStyle.UiSubsection, titleSize, Math.Max(1, right - tx - keyWidth)), GameTextStyle.UiSubsection, titleSize);
         k.Text(right, y + k.U(8), world, GameTextStyle.UiSecondary, keySize, null, TextAlign.Right);
-        PanelLayout.Block(ui, k, x, y, right, Math.Max(y + side, titleY + k.LineHeight(GameTextStyle.UiSubsection, titleSize)) + k.U(4));
+        float bottom = Math.Max(y + side, titleY + k.LineHeight(GameTextStyle.UiSubsection, titleSize)) + k.U(4);
+        if (!CompactCard) bottom = DrawAbout(ui, k, x, bottom + k.U(4), right - x, now);
+        PanelLayout.Block(ui, k, x, y, right, bottom);
+    }
+
+    private string aboutText = "";
+    private (JobVariant? Tool, ShaperJob Job, int Words, object Keys)? aboutTextFor;
+    private float aboutRoom;
+    private (ShaperJob Job, float Width, float Size, int Words)? aboutRoomFor;
+
+    /// <summary>What a tool does, in one short sentence (an area shape: its clicks); without one the job's own.</summary>
+    internal static string About(ShaperJob j, JobVariant? v) => v is null || j.Id == "history" ? j.Description
+        : AreaTileShape(v) is { } shape ? Selections.AreaGuide.Short(shape)
+        : ShaperLocale.Get("panel.card.about." + v.Id); // text-keys: panel.card.about.*.*, panel.card.about.*.*.*
+
+    /// <summary>The line under the title: what the card's tool does, or what the hovered control will do. It always has the room
+    /// the card's longest sentence takes, so the tiles under it stay put; a hint that needs more isn't shown here (its control
+    /// has it as a tip). Answers its bottom.</summary>
+    private float DrawAbout(UiDraw ui, UiKit k, float x, float y, float width, long now)
+    {
+        float size = k.U(Sz(k, CardFooterLayout.TextUnits)), wrap = Math.Max(1, width);
+        var v = VariantOf(job);
+        object keys = Client.ShaperShortcuts.Display; // an area shape's sentence names its clicks
+        if (aboutTextFor is not { } text || text != (v, job!, footerWords, keys))
+        {
+            aboutTextFor = (v, job!, footerWords, keys);
+            aboutText = About(job!, v);
+        }
+        if (aboutRoomFor is not { } room || room != (job!, wrap, size, footerWords))
+        {
+            aboutRoomFor = (job!, wrap, size, footerWords);
+            aboutRoom = ui.MeasureText(About(job!, null), size, wrap).Height;
+            if (job!.Id != "history")
+                foreach (var each in job.Variants) aboutRoom = Math.Max(aboutRoom, ui.MeasureText(About(job, each), size, wrap).Height);
+        }
+        string shown = CurrentHint(now) is { } hint && ui.MeasureText(hint, size, wrap).Height <= aboutRoom + .5f ? hint : aboutText;
+        DrawFading(ui, aboutWords, shown, now, x, y, k.TokenColor(UiToken.Sub), size, wrap);
+        return y + aboutRoom + k.U(2);
     }
 
     private void DrawBody(UiDraw ui, UiKit k)
@@ -198,58 +305,71 @@ public sealed partial class ShaperPanel
 
     // ---- the parts every card shares ----
 
-    /// <summary>The job's variants as picture tiles: the current group's first few, then More for the rest.</summary>
+    /// <summary>The job's variants as picture tiles: the current group's first few, then More for the rest
+    /// (<see cref="CardTileLayout"/>).</summary>
     private void DrawVariantTiles(UiDraw ui, UiKit k)
     {
+        if (CompactCard) { DrawToolMenu(ui, k); return; }
         var current = VariantOf(job);
-        var group = job!.Group(current?.Group ?? "");
-        if (CompactCard)
-        {
-            int selected = Math.Max(0, group.ToList().FindIndex(v => v.Id == current?.Id));
-            if (TabCardControls.Pages(ui, k, "variant." + job.Id, group.Select(v => v.Label).ToArray(), ref selected)) PickTile(group[selected]);
-            return;
-        }
-        bool moreTile = group.Count > job.Main + 1;
-        var shown = moreTile && !moreVariants ? group.Take(job.Main).ToArray() : group;
         var c = ui.Cursor;
-        float x0 = c.ScreenX, y0 = c.ScreenY, side = k.U(74), gap = k.U(8), label = k.U(22) * Client.ShaperTextScale.Grow(k);
-        int count = shown.Count + (moreTile ? 1 : 0);
-        // Room for the widest name under its tile, so none is cut with "…" at a bigger Text size.
-        float widest = 0;
-        for (int i = 0; i < count; i++)
+        var key = (job, current?.Group ?? "", current, moreVariants, c.AvailWidth, k.Scale, Client.ShaperTextScale.Of(k), footerWords);
+        if (cardTiles is null || key != cardTilesFor)
         {
-            string tileName = i >= shown.Count ? (moreVariants ? ShaperLocale.Get("panel.card.fewer") : ShaperLocale.Get("panel.card.more")) : shown[i].Label;
-            widest = Math.Max(widest, k.Measure(tileName, GameTextStyle.UiControl, Sz(k, 14)).Width);
+            cardTilesFor = key;
+            cardTiles = LayTiles(k, job!, current, c.AvailWidth);
         }
-        float pitch = PanelLayout.TilePitch(side, gap, widest, c.AvailWidth), inset = (pitch - gap - side) / 2;
-        int columns = Math.Max(1, (int)((c.AvailWidth + gap) / pitch));
-        for (int i = 0; i < count; i++)
+        var row = cardTiles;
+        float side = row.TileWidth, high = k.U(CardTileLayout.TileHeight), picture = Math.Min(k.U(56), side - k.U(12));
+        foreach (var t in row.Tiles)
         {
-            float x = x0 + i % columns * pitch + inset, y = y0 + i / columns * (side + label + gap);
-            bool more = i >= shown.Count;
-            var v = more ? null : shown[i];
+            float x = c.ScreenX + t.X, y = c.ScreenY + t.Y;
+            var v = t.Tool;
             string? why = v is null ? null : WhyLocked(v);
             bool allowed = why is null;
             bool picked = v is not null && IsPicked(v);
-            var tile = FeelDraw.Tile(k, "##tile." + (v?.Id ?? job.Id + ".more"), x, y, x + side, y + side, picked, !allowed);
+            var tile = FeelDraw.Tile(k, t.Id, x, y, x + side, y + high, picked, !allowed);
             var item = tile.Item;
-            bool clicked = tile.Clicked;
             byte ink = allowed ? (byte)236 : (byte)128;
-            var picture = more ? GlyphImage("more", 255, 251, ink) : VariantPicture(v!, allowed ? (byte)255 : (byte)128, allowed ? (byte)251 : (byte)132, ink).Image;
-            if (picture is not null) PanelLayout.Picture(ui, k, picture, tile.X0 + k.U(9), tile.Y0 + k.U(5), tile.Width - k.U(18));
+            var image = v is null ? GlyphImage("more", 255, 251, ink) : VariantPicture(v, allowed ? (byte)255 : (byte)128, allowed ? (byte)251 : (byte)132, ink).Image;
+            // as wide as its square whatever the tile is, moving with the tile's lift
+            if (image is not null) PanelLayout.Picture(ui, k, image, (tile.X0 + tile.X1 - picture) / 2, (tile.Y0 + tile.Y1 - picture) / 2, picture);
             FeelDraw.TileFront(k, tile);
-            string name = more ? (moreVariants ? ShaperLocale.Get("panel.card.fewer") : ShaperLocale.Get("panel.card.more")) : v!.Label;
-            k.Text(x + side / 2, y + side + k.U(2), k.Fit(name, GameTextStyle.UiControl, Sz(k, 14), pitch), GameTextStyle.UiControl, Sz(k, 14),
-                picked ? UiToken.Gold : !allowed ? UiToken.Muted : null, TextAlign.Center);
+            var tone = picked ? UiToken.Gold : !allowed ? UiToken.Muted : (UiToken?)null;
+            float name = y + high + k.U(CardTileLayout.NameGap);
+            k.Text(x + side / 2, name, t.First, GameTextStyle.UiControl, row.NameSize, tone, TextAlign.Center);
+            if (t.Second is not null) k.Text(x + side / 2, name + row.NameLine, t.Second, GameTextStyle.UiControl, row.NameSize, tone, TextAlign.Center);
             bool pointed = Pointed(k, item);
             if (pointed && why is not null) k.Tip(x, y - k.U(24), why, c.ScreenX + c.AvailWidth);
-            if (pointed) Hint(more ? null : VariantHint(v!, why));
-            if (!clicked) continue;
-            if (more) moreVariants = !moreVariants;
-            else if (allowed) PickTile(v!);
+            if (pointed && v is not null) Hint(why ?? TileHint(v));
+            if (!tile.Clicked) continue;
+            if (v is null) moreVariants = !moreVariants;
+            else if (allowed) PickTile(v);
         }
-        int rows = (count + columns - 1) / columns;
-        PanelLayout.Block(ui, k, x0, y0, x0 + Math.Min(c.AvailWidth, columns * pitch - gap), y0 + rows * (side + label + gap) - gap);
+        PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + row.Height);
+    }
+
+    private CardTileLayout LayTiles(UiKit k, ShaperJob j, JobVariant? current, float width) => CardTileLayout.Build(j.Id, j.Group(current?.Group ?? ""), current,
+        moreVariants, width, k.Scale, Client.ShaperTextScale.Of(k), ShaperLocale.Get("panel.card.more"), ShaperLocale.Get("panel.card.fewer"),
+        (text, size) => (k.Measure(text, GameTextStyle.UiControl, size).Width, k.LineHeight(GameTextStyle.UiControl, size)));
+
+    /// <summary>The small card's tools: one menu.</summary>
+    private void DrawToolMenu(UiDraw ui, UiKit k)
+    {
+        string? current = VariantOf(job)?.Id;
+        var group = job!.Group(VariantOf(job)?.Group ?? "");
+        int selected = Math.Max(0, group.ToList().FindIndex(v => v.Id == current));
+        if (TabCardControls.Pages(ui, k, "variant." + job.Id, group.Select(v => v.Label).ToArray(), ref selected)) PickTile(group[selected]);
+    }
+
+    private CardTileLayout? cardTiles;
+    private (ShaperJob? Job, string Group, JobVariant? Current, bool Expanded, float Width, float Scale, float Text, int Words) cardTilesFor;
+
+    // the hovered tile's sentence, read once
+    private (JobVariant Tool, int Words, string Text)? tileHint;
+    private string TileHint(JobVariant v)
+    {
+        if (tileHint is not { } kept || kept.Tool != v || kept.Words != footerWords) tileHint = kept = (v, footerWords, About(job!, v));
+        return kept.Text;
     }
 
     /// <summary>Why the player can't use a tool of the open card: no drain node or no water here (s4-water), or their group's
@@ -285,7 +405,7 @@ public sealed partial class ShaperPanel
                 PanelLayout.Note(ui, ShaperLocale.Get("panel.context.area", sel.Bounds.SizeX, sel.Bounds.SizeY, sel.Bounds.SizeZ, metres));
                 if (Chip(ui, "area.clear", ShaperLocale.Get("panel.context.clear"), beside: true)) { Drop(); debounce.Cancel(); RequestFromUi("sel", new ShaperArgs().Set("#0", "clear")); }
             }
-            else PanelLayout.Note(ui, ShaperLocale.Get("panel.context.no_area"));
+            else if (v.Op != "path") PanelLayout.Note(ui, ShaperLocale.Get("panel.context.no_area")); // a path asks for its curve below
         }
         var line = EnterLineFor(v);
         DrawStatusChip(ui, kit, line.Ready);
@@ -742,7 +862,9 @@ public sealed partial class ShaperPanel
     {
         var tab = HostedTab(ShaperPanelTabs.For(session.Grant), job!.Tab);
         if (tab is null) { PanelLayout.Note(ui, ShaperJobs.Why(job!, session.Grant)); return; }
-        tab.Build(new(session, new PanelTabContainer(ui, k, k.ContentArea, Stage, Drop)));
+        // The card is as tall as the tab makes it, so the tab isn't told the height of now.
+        var area = k.ContentArea;
+        tab.Build(new(session, new PanelTabContainer(ui, k, TabCardControls.BodyRoom is { } room ? area with { Height = Math.Min(area.Height, room) } : area, Stage, Drop)));
     }
 
     // ---- the material flyout ----

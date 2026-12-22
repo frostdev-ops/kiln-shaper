@@ -6,14 +6,12 @@ namespace KilnShaper.Panel;
 /// <see cref="UiDraw"/>); the host tests pass a stand-in font. Called only while a layout is built, never on a steady frame.</summary>
 internal interface IFooterMeasure
 {
-    /// <summary>The width in UI units a Kiln button needs for <paramref name="label"/> (<see cref="PanelLayout.ButtonUnits"/>).</summary>
-    float ButtonUnits(string label, bool compact);
+    /// <summary>The width in UI units of <paramref name="label"/>'s words (without its "##id" part) on a Kiln button whose text
+    /// is <paramref name="size"/> units tall.</summary>
+    float ButtonText(string label, float size);
 
-    /// <summary>A Kiln button's height in pixels (<see cref="UiKit.ButtonHeight"/>).</summary>
-    float ButtonHeight(bool compact);
-
-    /// <summary>The height in pixels of <paramref name="text"/> drawn at <paramref name="size"/> pixels (0: the current font)
-    /// wrapped at <paramref name="wrap"/> pixels: what <see cref="UiDraw.DrawText(UiLayer, float, float, string, Color, float, float)"/>
+    /// <summary>The height in pixels of <paramref name="text"/> drawn at <paramref name="size"/> pixels wrapped at
+    /// <paramref name="wrap"/> pixels: what <see cref="UiDraw.DrawText(UiLayer, float, float, string, Color, float, float)"/>
     /// draws for the same arguments (<see cref="UiDraw.MeasureText(string, float, float)"/>).</summary>
     float TextHeight(string text, float size, float wrap);
 }
@@ -23,53 +21,56 @@ internal interface IFooterMeasure
 /// two inputs allocates nothing.</summary>
 /// <param name="Width">The footer region's width in pixels (the card's content width).</param>
 /// <param name="Scale">Pixels per UI unit.</param>
-/// <param name="Compact">The compact card (a short screen): compact buttons and a smaller line.</param>
 /// <param name="Active">A job runs: Cancel, the progress meter and the message.</param>
-/// <param name="Apply">The first button's label with its id (Make change, Back to world), or Cancel while a job runs.</param>
-/// <param name="ApplyShort">Its short label, used when the long one is wider than the footer ("Apply · Enter").</param>
+/// <param name="Apply">The first button's label with its id ("Build the walls · Enter", Back to world), or Cancel while a job runs.</param>
+/// <param name="ApplyShort">Its short label, for a row that is too wide (without its key).</param>
 /// <param name="Esc">The Esc button's label with its id (none while a job runs).</param>
-/// <param name="EscShort">Its short label, used when the long one is wider than the footer ("Back · Esc").</param>
+/// <param name="EscShort">Its short label, for a row that is too wide; it still says what Esc does ("Put away · Esc").</param>
 /// <param name="Undo">Undo's label with its id (none while a job runs).</param>
-/// <param name="Message">The panel's message.</param>
-/// <param name="Hint">The last hover hint (it takes the message's place while a control is hovered). Kept after the hover
-/// ends, so the footer does not jump back while the hint fades out.</param>
-/// <param name="TextSize">The line's text size in pixels (0: the current font).</param>
-/// <param name="FontSize">The current font's size in pixels (Kiln's Text size and the UI scale are in it).</param>
-/// <param name="MeterHeight">The progress meter's height in pixels (while a job runs).</param>
+/// <param name="Message">The panel's message: the status line.</param>
 /// <param name="Words">The panel's words version: the language or a key binding changed.</param>
-/// <param name="KilnTextScale">Kiln's own Text size (footer-review): the buttons' words are Kiln's kit text, which grows with it
-/// even where the current font's size does not say so.</param>
-/// <param name="ButtonPixels">A Kiln button's height in pixels now (footer-review): another look or theme changes it.</param>
+/// <param name="TextScale">Shaper's Text size: the line and the buttons' words grow with it.</param>
 /// <param name="Room">The most the footer can get in pixels (<see cref="PanelLayout.FooterRoom"/>; 0: any height). A line too
-/// long for it is drawn in the compact card's smaller text, so a long refusal shows whole without scrolling.</param>
-/// <param name="TextScale">Shaper's Text size, for that smaller text.</param>
-internal readonly record struct FooterInput(float Width, float Scale, bool Compact, bool Active, string Apply, string? ApplyShort,
-    string? Esc, string? EscShort, string? Undo, string? Message, string? Hint, float TextSize, float FontSize, float MeterHeight, int Words,
-    float KilnTextScale = 1, float ButtonPixels = 0, float Room = 0, float TextScale = 1);
+/// long for it is drawn in smaller text, so a long refusal shows whole without scrolling.</param>
+/// <param name="Tokens">Kiln's look revision: another look or theme changes the words' widths.</param>
+internal readonly record struct FooterInput(float Width, float Scale, bool Active, string Apply, string? ApplyShort,
+    string? Esc, string? EscShort, string? Undo, string? Message, int Words, float TextScale = 1, float Room = 0, uint Tokens = 0);
 
 /// <summary>card-footer (owner 12-21: "I hate that the bottom part of pages have a scroll. Trim the text and make them fit."):
-/// the card's footer is laid out from its content before it is drawn, so it is exactly as tall as its buttons and its
-/// message and never scrolls. The region has its own padding and spacing (pushed by the panel, so they are known here):
+/// the card's footer is laid out from its content before it is drawn, so it is exactly as tall as its status line and its
+/// one row of buttons and never scrolls:
 /// <code>
-/// pad Y
-/// button row(s)            each row as tall as its tallest button; rows wrap to the width, ItemSpacing between them
-/// ItemSpacing
-/// the line                 the taller of the message and the last hint, wrapped at Wrap; at least one line
-/// ItemSpacing              the region's closing item (PanelLayout.Region)
-/// pad Y
+/// the rule and RuleUnits under it
+/// the status line          the message, wrapped at Wrap; at least one line
+/// GapUnits
+/// one row of buttons       all as tall as each other; while a job runs Cancel and its meter
+/// PadUnits                 room for the ready button's glow and Kiln's focus ring
 /// </code>
-/// While a job runs the rows are Cancel, then the meter. Pure, for the host tests.</summary>
+/// A row that is too wide first says Esc's step in its short form, then the first button's, then takes smaller text; it never
+/// wraps. Pure, for the host tests.</summary>
 internal sealed class CardFooterLayout
 {
-    /// <summary>The footer's padding in UI units: as wide as the body's (Kiln's panel padding, so the buttons line up with
-    /// the body's controls), shorter at the top and bottom.</summary>
-    public const float PadXUnits = 32, PadYUnits = 12;
+    /// <summary>The clear space around a region's content in UI units: a tile's lift, a button's glow and Kiln's focus ring (5
+    /// units) draw outside their control.</summary>
+    public const float PadUnits = 5;
 
-    /// <summary>The footer's item spacing in UI units (Kiln's token look: 12 across, 8 down); the button row's own gap.</summary>
-    public const float SpacingXUnits = 12, SpacingYUnits = 8, ButtonGapUnits = 8;
+    /// <summary>From the rule to the status line, and from the line to the buttons, in UI units.</summary>
+    public const float RuleUnits = 11, GapUnits = 9;
 
-    /// <summary>The line's text size in UI units on the compact card (the normal card's line is the current font).</summary>
-    public const float CompactTextUnits = 15;
+    /// <summary>The space between two buttons in UI units (<see cref="PanelButtonRow"/>'s own).</summary>
+    public const float ButtonGapUnits = 8;
+
+    /// <summary>The material picker's item spacing in UI units (Kiln's token look: 12 across, 8 down).</summary>
+    public const float SpacingXUnits = 12, SpacingYUnits = 8;
+
+    /// <summary>The line's and the buttons' text in UI units at Text size 100 %, and the least a row that is too wide may use.</summary>
+    public const float TextUnits = 15, ButtonTextUnits = 15, LeastButtonTextUnits = 10;
+
+    /// <summary>A button's height in UI units at Text size 100 %: its words and the stone's edge above and under them.</summary>
+    public const float ButtonHeightUnits = 32, ButtonEdgeUnits = 14;
+
+    /// <summary>What a button needs beside its words in UI units: the stone's padding (Kiln's: 19 a side) and a little to spare.</summary>
+    public const float ButtonPadUnits = 40;
 
     /// <summary>Pixels of slack under the content: ImGui rounds positions down, never up.</summary>
     public const float Slack = 2;
@@ -84,102 +85,96 @@ internal sealed class CardFooterLayout
     /// <summary>The line's wrap width in pixels: measured and drawn with the same.</summary>
     public float Wrap { get; private set; }
 
-    /// <summary>The line's text size in pixels (0: the current font): the input's, or smaller for a line its room can't hold.</summary>
+    /// <summary>The line's text size in pixels: Shaper's Text size, or smaller for a line its room can't hold.</summary>
     public float TextSize { get; private set; }
 
-    /// <summary>The line's height in pixels (the taller of the message and the hint, at least one line).</summary>
+    /// <summary>The line's height in pixels (at least one line).</summary>
     public float LineHeight { get; private set; }
 
-    /// <summary>The lines the message and the hint take at <see cref="Wrap"/> (the taller of the two).</summary>
+    /// <summary>The lines the message takes at <see cref="Wrap"/>.</summary>
     public int Lines { get; private set; }
 
-    /// <summary>The height of the button rows (or Cancel and the meter) in pixels.</summary>
-    public float ButtonsHeight { get; private set; }
+    /// <summary>The status line's and the button row's tops in pixels under the region's top.</summary>
+    public float LineTop { get; private set; }
+    /// <inheritdoc cref="LineTop"/>
+    public float ButtonsTop { get; private set; }
+
+    /// <summary>Every button's height, and the meter's, in UI units.</summary>
+    public float ButtonHeight { get; private set; }
+
+    /// <summary>The buttons' text in UI units, Shaper's Text size in it.</summary>
+    public float ButtonText { get; private set; }
 
     /// <summary>The buttons in order (Apply, Esc, Undo; Cancel alone while a job runs), as <see cref="PanelButtonRow"/> draws them.</summary>
     public PanelButton[] Buttons { get; private set; } = [];
 
-    /// <summary>Each button's width in UI units, cut to the line.</summary>
+    /// <summary>Each button's width in UI units.</summary>
     public float[] Fitted { get; private set; } = [];
 
-    /// <summary>Which buttons start a new row.</summary>
+    /// <summary>Which buttons start a new row: none.</summary>
     public bool[] Breaks { get; private set; } = [];
 
-    /// <summary>How many button rows.</summary>
-    public int Rows { get; private set; }
+    /// <summary>The meter beside Cancel while a job runs: its left edge under the region's content and its width in UI units.</summary>
+    public (float X, float Width) Meter { get; private set; }
 
-    /// <summary>Whether a button's words are wider than the line (it would be cut).</summary>
+    /// <summary>Whether the buttons' words are cut: the row is too wide even in its short form and smallest text.</summary>
     public bool LabelCut { get; private set; }
-
-    /// <summary>The line's text size in pixels for <paramref name="compact"/> (0: the current font).</summary>
-    public static float TextSizeFor(bool compact, float scale, float textScale) => compact ? CompactTextUnits * textScale * scale : 0;
 
     public static CardFooterLayout Build(FooterInput input, IFooterMeasure measure)
     {
-        float s = input.Scale > 0 && float.IsFinite(input.Scale) ? input.Scale : 1;
+        float s = input.Scale > 0 && float.IsFinite(input.Scale) ? input.Scale : 1, ts = Client.ShaperTextScale.Of(input.TextScale);
         var layout = new CardFooterLayout(input);
-        float inner = Math.Max(1, input.Width - 2 * PadXUnits * s);
-        float gapY = SpacingYUnits * s;
-        // the buttons: Make change (or Back to world), Esc, Undo; Cancel alone while a job runs
-        float available = Math.Max(1, inner / s - 2);
-        // a label wider than the footer gives way to its short form (a site's costs, a long Esc step at 140 %)
-        string Fit(string label, string? shorter, bool compact) =>
-            shorter is { Length: > 0 } && measure.ButtonUnits(label, compact) > available ? shorter : label;
-        PanelButton[] Row(string apply) => input.Active
-            ? [new(input.Apply, Compact: false)]
-            : [new(apply, UiButtonKind.Primary, Compact: input.Compact),
-               new(Fit(input.Esc ?? "", input.EscShort, input.Compact), Compact: input.Compact), new(input.Undo ?? "")];
-        float[] Widths(PanelButton[] row)
-        {
-            var w = new float[row.Length];
-            for (int i = 0; i < w.Length; i++) w[i] = measure.ButtonUnits(row[i].Label, row[i].Compact);
-            return w;
-        }
-        static int RowsOf(bool[] breaks) => 1 + breaks.Count(b => b);
-        layout.Buttons = Row(Fit(input.Apply, input.ApplyShort, input.Compact));
-        var widths = Widths(layout.Buttons);
-        // Make change takes its short form ("Apply · Enter") when that saves a row of buttons in a narrow card; Esc keeps
-        // saying what it does next
-        if (!input.Active && input.ApplyShort is { Length: > 0 } shortApply && layout.Buttons[0].Label != shortApply)
-        {
-            var shorter = Row(shortApply);
-            var shortWidths = Widths(shorter);
-            if (RowsOf(PanelLayout.Wrap(shortWidths, available, ButtonGapUnits, out _)) < RowsOf(PanelLayout.Wrap(widths, available, ButtonGapUnits, out _)))
-            { layout.Buttons = shorter; widths = shortWidths; }
-        }
-        for (int i = 0; i < widths.Length; i++)
-            if (widths[i] > available) layout.LabelCut = true;
-        layout.Breaks = PanelLayout.Wrap(widths, available, ButtonGapUnits, out var fitted);
-        layout.Fitted = fitted;
-        float rows = 0, row = 0;
-        int count = 0;
-        for (int i = 0; i < widths.Length; i++)
-        {
-            if (i > 0 && layout.Breaks[i]) { rows += row + gapY; row = 0; }
-            if (i == 0 || layout.Breaks[i]) count++;
-            row = Math.Max(row, measure.ButtonHeight(layout.Buttons[i].Compact));
-        }
-        rows += row;
-        layout.Rows = count;
-        if (input.Active) rows += gapY + Math.Max(0, input.MeterHeight);
-        layout.ButtonsHeight = rows;
-        // the line: the message's or the hint's lines, whichever is taller, wrapped where it is drawn
+        float inner = Math.Max(1, input.Width - 2 * PadUnits * s), available = Math.Max(1, inner / s - 1);
+        layout.Row(input, measure, available, ts);
+        layout.ButtonHeight = Math.Max(ButtonHeightUnits, layout.ButtonText + ButtonEdgeUnits);
         layout.Wrap = Math.Max(1, inner - 2 * s);
-        void Line(float size)
+        layout.LineTop = RuleUnits * s;
+        void Line(float units)
         {
-            layout.TextSize = size;
+            float size = layout.TextSize = units * s;
             float one = measure.TextHeight("Ag", size, layout.Wrap);
             float message = string.IsNullOrWhiteSpace(input.Message) ? 0 : measure.TextHeight(input.Message, size, layout.Wrap);
-            float hint = input.Active || string.IsNullOrWhiteSpace(input.Hint) ? 0 : measure.TextHeight(input.Hint, size, layout.Wrap);
-            layout.LineHeight = Math.Max(one, Math.Max(message, hint));
+            layout.LineHeight = Math.Max(one, message);
             layout.Lines = one > 0 ? (int)MathF.Round(layout.LineHeight / one) : 1;
-            layout.Height = MathF.Ceiling(2 * PadYUnits * s + rows + gapY + layout.LineHeight + gapY + Slack);
+            layout.ButtonsTop = MathF.Ceiling(layout.LineTop + layout.LineHeight + GapUnits * s);
+            layout.Height = MathF.Ceiling(layout.ButtonsTop + (layout.ButtonHeight + PadUnits) * s + Slack);
         }
-        Line(input.TextSize);
-        // Too long for the room (an admin's protection refusal at 140 %): the compact card's text, then that at 100 %.
-        if (input.Room > 0 && !layout.FitsIn(input.Room) && !input.Compact) Line(TextSizeFor(true, s, input.TextScale));
-        if (input.Room > 0 && !layout.FitsIn(input.Room) && input.TextScale > 1) Line(TextSizeFor(true, s, 1));
+        Line(TextUnits * ts);
+        // Too long for the room (an admin's protection refusal at 140 %): the text at 100 %, then a little smaller.
+        if (input.Room > 0 && !layout.FitsIn(input.Room) && ts > 1) Line(TextUnits);
+        if (input.Room > 0 && !layout.FitsIn(input.Room)) Line(TextUnits * .87f);
         return layout;
+    }
+
+    /// <summary>The one row: the words that fit it, their text size and each button's width.</summary>
+    private void Row(FooterInput input, IFooterMeasure measure, float available, float ts)
+    {
+        string apply = input.Apply, esc = input.Esc ?? "";
+        float size = ButtonTextUnits * ts;
+        string[] labels = input.Active ? [apply] : [apply, esc, input.Undo ?? ""];
+        float gaps = ButtonGapUnits * (labels.Length - 1) + ButtonPadUnits * labels.Length;
+        float Words(float at)
+        {
+            float sum = 0;
+            foreach (string label in labels) sum += MathF.Ceiling(measure.ButtonText(label, at));
+            return sum;
+        }
+        if (!input.Active && Words(size) + gaps > available && input.EscShort is { Length: > 0 } shortEsc) labels[1] = shortEsc;
+        if (!input.Active && Words(size) + gaps > available && input.ApplyShort is { Length: > 0 } shortApply) labels[0] = shortApply;
+        while (Words(size) + gaps > available && size > LeastButtonTextUnits) size = Math.Max(LeastButtonTextUnits, size - .5f);
+        LabelCut = Words(size) + gaps > available;
+        ButtonText = size;
+        Buttons = new PanelButton[labels.Length];
+        Fitted = new float[labels.Length];
+        Breaks = new bool[labels.Length];
+        // words that can't fit share what there is
+        float share = LabelCut ? Math.Max(1, available - ButtonGapUnits * (labels.Length - 1)) / (Words(size) + ButtonPadUnits * labels.Length) : 1;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            Buttons[i] = new(labels[i], i == 0 && !input.Active ? UiButtonKind.Primary : UiButtonKind.Secondary, Compact: false);
+            Fitted[i] = (MathF.Ceiling(measure.ButtonText(labels[i], size)) + ButtonPadUnits) * share;
+        }
+        if (input.Active) Meter = (Fitted[0] + ButtonGapUnits, Math.Max(1, available - Fitted[0] - ButtonGapUnits));
     }
 
     /// <summary>footer-review: whether the region gets all it asks (<paramref name="given"/> pixels, what the body left it). When it
@@ -199,7 +194,7 @@ internal sealed class CardFooterLayout
     public static float NoteAndButton(float note, float line, float button, float scale) =>
         MathF.Ceiling(Math.Max(note, line) + SpacingYUnits * scale + button + SpacingYUnits * scale + Slack);
 
-    /// <summary>The height in pixels the region's content takes, as Dear ImGui adds it up (for the tests): the rows, a spacing,
-    /// the line and the region's closing item.</summary>
-    public float ContentHeight => ButtonsHeight + SpacingYUnits * Input.Scale + LineHeight + SpacingYUnits * Input.Scale;
+    /// <summary>The height in pixels the region's content takes, as Dear ImGui adds it up (for the tests): down to the buttons'
+    /// lower edge and the padding under them.</summary>
+    public float ContentHeight => ButtonsTop + (ButtonHeight + PadUnits) * Input.Scale;
 }

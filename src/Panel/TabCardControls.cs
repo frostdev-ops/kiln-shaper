@@ -19,7 +19,7 @@ internal static class TabCardControls
     {
         // At large UI scales a fitted card can be narrower than its labels. A single choice menu keeps the primary
         // action visible instead of turning navigation into several screens of wrapped chips. This is never free text.
-        if (CompactPages(ui.Cursor.AvailWidth, kit.Scale, labels.Count, ui.Cursor.AvailHeight))
+        if (CompactPages(ui.Cursor.AvailWidth, kit.Scale, labels.Count, BodyRoom ?? ui.Cursor.AvailHeight))
         {
             ui.NextItemWidth(Math.Max(1, ui.Cursor.AvailWidth - 2));
             return ui.Combo("##" + id, ref selected, labels);
@@ -31,6 +31,10 @@ internal static class TabCardControls
         selected = clicked;
         return true;
     }
+
+    /// <summary>The most a card's body can be in pixels while the card is as tall as its content (the card sets it around its
+    /// body): there the height left under the cursor says nothing. Null: that height counts.</summary>
+    [ThreadStatic] internal static float? BodyRoom;
 
     internal static bool CompactPages(float pixels, float scale, int count, float height = float.PositiveInfinity) =>
         pixels / Math.Max(.01f, scale) < 400 || count > 6 || height / Math.Max(.01f, scale) < 400;

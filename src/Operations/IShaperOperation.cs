@@ -125,6 +125,10 @@ public interface IShaperOperation
     /// <summary>The name players see ("Fill", "Corner 1").</summary>
     string DisplayName { get; }
 
+    /// <summary>What <paramref name="request"/> is called in undo, History and every answer, in <paramref name="language"/>:
+    /// the name on the tile that sends it ("Solid box", "Clear"). The operation's own name when it has only one.</summary>
+    string NameFor(ShaperRequest request, string? language) => OperationText.Name(this, language);
+
     /// <summary>The panel tab it belongs to (a group's allowed tabs gate it).</summary>
     ShaperTabs Tab { get; }
 

@@ -83,6 +83,7 @@ public sealed partial class ShaperPanel
 
     // Which windows the player placed (PanelPlacedFile): read when the windows are made, written on the tick when it changes.
     private string? placedText;
+    private (bool Card, bool Materials, bool Moved)? placedSaved; // what the file says: its text is made only on a change
     private long retryPlacedAt;
     private static string PlacedFile => Path.Combine(Config.Directory, "kiln-shaper", "ui-windows.txt");
     private static string ReadPlaced()
@@ -94,9 +95,11 @@ public sealed partial class ShaperPanel
     private void SavePlaced()
     {
         if (placedText is null || cardPlace is null || flyoutPlace is null || Clock() < retryPlacedAt) return;
-        string now = PanelPlacedFile.Text(!cardPlace.Following, !flyoutPlace.Following);
-        if (now == placedText) return;
-        try { WriteFile(PlacedFile, now); placedText = now; }
+        var placed = (!cardPlace.Following, !flyoutPlace.Following, cardPlace.Moved);
+        if (placed == placedSaved) return;
+        string now = PanelPlacedFile.Text(placed.Item1, placed.Item2, placed.Moved);
+        if (now == placedText) { placedSaved = placed; return; }
+        try { WriteFile(PlacedFile, now); placedText = now; placedSaved = placed; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { retryPlacedAt = Clock() + 30_000; }
     }
 

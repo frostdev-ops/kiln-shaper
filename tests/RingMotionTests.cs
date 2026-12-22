@@ -261,6 +261,6 @@ public sealed class RingMotionTests
         Assert.Equal(new PaletteHover(2, 2), p.Palette.Hover);
         p.RingPointerInput(1920, 1080, Px(level.X, level.Y), true);
         Assert.Equal("ground.area.flatten", p.CurrentVariant?.Id);
-        Assert.Equal(UiSignal.ToolPicked, p.Signals.Latest(UiSignal.ToolPicked));
+        Assert.NotEqual(0, p.Signals.At(UiSignal.ToolPicked));
     }
 }
