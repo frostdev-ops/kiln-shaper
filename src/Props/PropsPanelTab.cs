@@ -8,13 +8,24 @@ namespace KilnShaper.Props;
 /// <summary>Discovered by M1/M3. Only intent is edited here; world changes are frozen panel drafts sent to the server.</summary>
 public sealed class PropsPanelTab : IShaperPanelTab
 {
-    private string search = "", category = "All", materialSearch = "";
+    /// <summary>The steps a click turns by, as buttons (a visual picker, no typed degrees), and what they say.</summary>
+    internal static readonly double[] TurnSteps = [1, 5, 15, 45, 90];
+    private static readonly string[] turnStepWords = ["1°", "5°", "15°", "45°", "90°"];
+
+    /// <summary>Where a prop goes, in the order of the buttons: on a surface first, as a new hand starts.</summary>
+    internal static readonly PropSnap[] Snaps = [PropSnap.Surface, PropSnap.Grid, PropSnap.Free];
+
+    /// <summary>The hammer's materials on one page: three rows of eight at Text size 100 %.</summary>
+    internal const int MaterialsOnPage = 24;
+
+    private string search = "", category = "All", materialSearch = "", quietStatus = "";
     private float dx = .5f, dy, dz;
     private bool materialsRequested;
-    private int page, turnAxis;
-    private string turnStep = "15";
+    private int page, turnAxis, turnStep = 2, materialPage;
     private uint materialWorld;
+    private (string[] From, string[] Words)? categoryWords;
     private readonly SearchPause typing = new();
+    private readonly CardTiles tiles = new();
     public ShaperTabs Tab => ShaperTabs.Props;
     public string Title => ShaperLocale.Get("props.panel.title");
     public int Order => ShaperPanelTabs.Order(Tab);
@@ -25,159 +36,150 @@ public sealed class PropsPanelTab : IShaperPanelTab
         { PanelLayout.Note(container.Draw, ShaperLocale.Get("props.panel.no_access")); return; }
         var ui = container.Draw;
         var kit = container.Kit;
-        bool compact = PanelChromeLayout.Compact(container.Area.Height, kit.Scale);
         var model = PropsClientModels.For(context.Session);
         model.SeenTab(); // prop-hands: the tab being shown counts as the Props tool being out (the hands-on keys work)
         var state = model.Snapshot;
         var tool = model.Tool;
         if (state.Fresh || typing.Take(Environment.TickCount64)) { typing.Clear(); model.Load(search, category); }
         var frameTool = tool;
-        TabCardControls.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page);
-        // The active action comes before the catalogue and details, not after several screens of controls.
-        if (page is 0 or 1)
+        using var look = CardRows.Begin(ui, kit);
+        if (CardRows.Pages(ui, kit, "props.pages", TabCardControls.PropsPages, ref page)) quietStatus = state.Status;
+        switch (page)
         {
-            string? why = state.Target is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings"))
-                : model.Held is null && tool.Template is null ? ShaperLocale.Get("props.panel.why.prop") : null;
-            if (PanelLayout.Button(ui, kit, (model.Held is null ? ShaperLocale.Get("props.panel.preview") : ShaperLocale.Get("props.panel.preview_spot")) + "##props.preview",
-                UiButtonKind.Primary, disabled: why is not null))
-            {
-                if (model.Held is not null && state.Target is { } spot && model.HeldDraft(spot, false, context.Session.Temporary) is { } put) container.Preview(put);
-                else Stage("prop-place", tool.Template);
-            }
-            if (!compact || page != 0 || model.Held is not null)
-                PanelLayout.Note(ui, model.Held is { } held ? held.Copy ? ShaperLocale.Get("props.panel.copying", held.Name) : ShaperLocale.Get("props.panel.moving", held.Name)
-                    : tool.Template is { } chosen ? ShaperLocale.Get("props.panel.selected", chosen.DisplayName) : ShaperLocale.Get("props.panel.selected_none"));
-            if (!compact || why is not null) PanelLayout.Note(ui, why ?? ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
+            case 0: Choose(); break;
+            case 1: Position(); break;
+            case 2: Change(); break;
+            default: Hammer(); break;
         }
-        if (!compact || page != 0 || state.Choices.Length == 0) PanelLayout.Note(ui, state.Shown);
-        var grid = TabCardControls.Grid(ui.Cursor.AvailWidth, kit.Scale, grow: Client.ShaperTextScale.Grow(kit));
-        float nameSize = Client.ShaperTextScale.Sz(kit, 15);
-        float side = grid.Side, gap = grid.Gap, rowHeight = grid.RowHeight;
-        int columns = grid.Columns;
-        if (page == 1) Hands();
-        // Apply only this frame's edits; never overwrite a hands-on key's concurrent change.
-        tool = model.Tool;
-        frameTool = tool;
-        if (page == 0)
+        // Only this frame's edits; never over a hands-on key's change at the same moment.
+        Commit();
+
+        // The pictures at once: a click takes one in hand. With none chosen, the line under them says what F and C do.
+        void Choose()
         {
-            if (!compact)
+            string total = state.Choices.Length == 0 ? "" : ShaperLocale.Get("props.panel.total", state.Total);
+            float room = CardRows.Room(ui, kit), beside = total.Length == 0 ? 0 : CardRows.WordUnits(kit, total) + CardRowRules.GapUnits;
+            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"), options: new() { Width = Math.Max(1, room - beside) })) typing.Typed(Environment.TickCount64);
+            if (total.Length > 0) CardRows.Words(ui, kit, total, field: true);
+            int chosen = Math.Max(0, Array.IndexOf(state.Categories, category));
+            if (CardRows.Pages(ui, kit, "props.categories", CategoryWords(state.Categories), ref chosen))
+            { category = state.Categories[chosen]; typing.Clear(); model.Load(search, category); }
+            if (state.Choices.Length == 0)
+                // the categories come with the first answer: without them the list was refused, and the status says why
+                CardRows.Note(ui, kit, state.Status == ShaperLocale.Get("props.panel.loading") ? ShaperLocale.Get("props.panel.pictures_loading")
+                    : state.Categories.Length > 1 ? ShaperLocale.Get("props.panel.no_match") : state.Shown);
+            tiles.Begin(ui, kit);
+            foreach (var choice in state.Choices)
             {
-                ui.SectionDivider(ShaperLocale.Get("props.panel.choose"));
-                PanelLayout.Note(ui, ShaperLocale.Get("props.panel.kept_note"));
+                if (!tiles.Tile("##props." + choice.Id.ToString("N"), choice.ItemId, choice.DisplayName, tool.Template?.Id == choice.Id)) continue;
+                tool = tool with { Template = choice, Refund = false, Scale = 1 };
+                if (PropCatalogue.IsWall(choice.Name)) Stage("prop-place", choice);
             }
-            if (compact) ui.NextItemWidth(ui.Cursor.AvailWidth * .55f);
-            if (ui.SearchField("##props.find", ref search, ShaperLocale.Get("props.panel.search"), options: compact ? default : new UiWidgetOptions { Width = -1 })) typing.Typed(Environment.TickCount64);
-            if (compact) ui.SameLine(0, kit.U(8));
-            int categoryIndex = Math.Max(0, Array.IndexOf(state.Categories, category));
-            if (TabCardControls.Pages(ui, kit, "props.categories", state.Categories.Select(PropCatalogue.CategoryWord).ToArray(), ref categoryIndex))
-            { category = state.Categories[categoryIndex]; typing.Clear(); model.Load(search, category); }
-            float x = ui.Cursor.ScreenX, y = ui.Cursor.ScreenY;
-            for (int i = 0; i < state.Choices.Length; i++)
+            tiles.End(ui);
+            bool pages = state.Offset > 0 || state.Next >= 0;
+            if (pages)
             {
-                var choice = state.Choices[i];
-                float px = x + i % columns * (side + gap), py = y + i / columns * rowHeight;
-                var (clicked, item) = Panel.FeelDraw.Slot(kit, "##props." + choice.Id.ToString("N"), px, py, px + side, py + side, choice.ItemId == 0 ? null : Ui.ItemImage(new(choice.ItemId)), tool.Template?.Id == choice.Id);
-                if (choice.ItemId == 0) kit.IconOr("icons.genericIcons.build", px + side * .2f, py + side * .2f, side * .6f, Color.White);
-                kit.Text(px, py + side + kit.U(2), kit.Fit(choice.DisplayName, GameTextStyle.UiControl, nameSize, side), GameTextStyle.UiControl, nameSize);
-                if (item.Hovered) kit.Tip(px, py - kit.U(22), choice.DisplayName, container.Area.X + container.Area.Width);
-                if (clicked)
-                {
-                    tool = tool with { Template = choice, Refund = false, Scale = 1 };
-                    if (PropCatalogue.IsWall(choice.Name)) Stage("prop-place", choice);
-                }
+                if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.previous") + "##props.previous", disabled: state.Offset == 0))
+                    model.Load(search, category, Math.Max(0, state.Offset - PropChoiceWire.PageSize));
+                if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.more") + "##props.more", disabled: state.Next < 0, beside: true)) model.Load(search, category, state.Next);
             }
-            Grid(x, y, state.Choices.Length);
-            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.previous") + "##props.previous", disabled: state.Offset == 0))
-                model.Load(search, category, Math.Max(0, state.Offset - PropChoiceWire.PageSize));
-            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.more") + "##props.more", disabled: state.Next < 0, beside: true)) model.Load(search, category, state.Next);
-            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.refresh") + "##props.refresh", beside: true)) model.Load(search, category, state.Offset);
-            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.total", state.Total));
-            if (compact) PanelLayout.Note(ui, ShaperLocale.Get("props.panel.kept_short", state.Shown));
-            if (state.Choices.Length == 0) PanelLayout.Note(ui, state.Status == ShaperLocale.Get("props.panel.loading")
-                ? ShaperLocale.Get("props.panel.pictures_loading") : ShaperLocale.Get("props.panel.no_match"));
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.refresh") + "##props.refresh", beside: pages)) model.Load(search, category, state.Offset);
+            InHand();
+            if (model.Held is null && tool.Template is null) CardRows.Note(ui, kit, HandsOn());
+            bool always = tool.AlwaysShowWalls;
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref always)) tool = tool with { AlwaysShowWalls = always };
+            string kept = ShaperLocale.Get("props.panel.kept_note"), outlines = ShaperLocale.Get("props.panel.walls_note");
+            CardRows.Explain(ui, kit, ui.LastItem.Hovered ? outlines : kept, [kept, outlines]);
         }
-        if (page == 1)
+
+        void Position()
         {
-            ui.SectionDivider(model.Held is { } holding ? holding.Copy ? ShaperLocale.Get("props.tool.copying", holding.Name) : ShaperLocale.Get("props.tool.moving", holding.Name)
-                : tool.Template?.DisplayName ?? ShaperLocale.Get("props.panel.placement"));
+            if (model.Held is not null) Hands();
             if (!PropScales.IsNormal(tool.Scale))
             {
-                PanelLayout.Note(ui, ShaperLocale.Get("props.panel.size", tool.Scale));
-                if (model.Held is null && PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.usual_size") + "##props.size.usual")) tool = tool with { Scale = 1 };
+                CardRows.Note(ui, kit, ShaperLocale.Get("props.panel.size", tool.Scale));
+                if (model.Held is null && CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.usual_size") + "##props.size.usual")) tool = tool with { Scale = 1 };
             }
+            string distanceWords = ShaperLocale.Get("props.panel.distance"), heightWords = ShaperLocale.Get("props.panel.height"), where = ShaperLocale.Get("props.panel.where");
+            float column = CardRows.Column(kit, "props.position.column", [where, distanceWords, heightWords]);
+            int snap = CardRows.Choice(ui, kit, "props.snap", where,
+                [ShaperLocale.Get("props.panel.snap.surface"), ShaperLocale.Get("props.panel.snap.grid"), ShaperLocale.Get("props.panel.snap.air")], Array.IndexOf(Snaps, tool.Snap), column: column);
+            if (snap >= 0) tool = tool with { Snap = Snaps[snap] };
             float distance = (float)tool.Distance, height = (float)tool.Height;
-            Number(ui, kit, "Distance", ShaperLocale.Get("props.panel.distance"), ref distance, 2, 64, .5f);
-            Number(ui, kit, "Up or down", ShaperLocale.Get("props.panel.height"), ref height, -64, 64, .5f);
-            string[] snaps = [ShaperLocale.Get("props.panel.snap.air"), ShaperLocale.Get("props.panel.snap.grid"), ShaperLocale.Get("props.panel.snap.surface")];
-            int snap = (int)tool.Snap;
-            TabCardControls.Pages(ui, kit, "props.snap", snaps, ref snap);
+            if (CardRows.Number(ui, kit, "props.distance", distanceWords, ref distance, 2, 64, .5f, "%.1f", column)) tool = tool with { Distance = distance };
+            if (CardRows.Number(ui, kit, "props.height", heightWords, ref height, -64, 64, .5f, "%.1f", column)) tool = tool with { Height = height };
             Rotation();
-            bool alwaysWalls = tool.AlwaysShowWalls, freeHammer = tool.FreeHammer;
-            ui.Toggle(ShaperLocale.Get("props.panel.show_walls") + "##props.walls", ref alwaysWalls);
-            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.walls_note"));
-            ui.Toggle(ShaperLocale.Get("props.panel.free_hammer") + "##props.freeHammer", ref freeHammer);
-            bool refund = tool.Refund;
-            if (context.Session.Grant.Admin || context.Session.Grant.PropsRefund) ui.Toggle(ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
-            else refund = false;
-            tool = tool with
-            {
-                Distance = distance,
-                Height = height,
-                Snap = (PropSnap)snap,
-                AlwaysShowWalls = alwaysWalls,
-                FreeHammer = freeHammer,
-                Refund = refund
-            };
-            Commit();
+            bool may = context.Session.Grant.Admin || context.Session.Grant.PropsRefund, refund = tool.Refund && may;
+            if (may) CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.refund") + "##props.refund", ref refund);
+            tool = tool with { Refund = refund };
+            InHand();
         }
-        if (page == 2)
+
+        // What is in the world already: with the hands, or everything chosen at once.
+        void Change()
         {
-            ui.SectionDivider(ShaperLocale.Get("props.panel.change_heading"));
-            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.select_area") + "##props.select.area")) model.Send("props-select");
-            if (PanelLayout.Button(ui, kit, ShaperLocale.Get("props.panel.select_aimed") + "##props.select.aim", beside: true))
+            Hands();
+            CardRows.Heading(ui, kit, ShaperLocale.Get("props.panel.change_heading"));
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.select_area") + "##props.select.area")) model.Send("props-select");
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.select_aimed") + "##props.select.aim", beside: true))
             {
                 if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.Position is { } p)
                     model.Send("props-select", new ShaperArgs().Set("aim", true).Set("x", p.X).Set("y", p.Y).Set("z", p.Z));
                 else model.NothingAimed();
             }
-            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.selected_count", state.Selected));
-            PanelLayout.Note(ui, state.Selected == 0 ? ShaperLocale.Get("props.panel.select_first") : ShaperLocale.Get("props.panel.affects_selected"));
-            switch (PanelButtonRow.Draw(ui, kit,
-            [
-                new(ShaperLocale.Get("props.panel.preview_move") + "##props.move"), new(ShaperLocale.Get("props.panel.preview_turn") + "##props.turn"),
-                new(ShaperLocale.Get("props.panel.preview_copy") + "##props.copy"),
-            new(ShaperLocale.Get("props.panel.preview_removal") + "##props.delete", UiButtonKind.Destructive),
-        ]))
-            {
-                case 0: Stage("prop-move"); break;
-                case 1: Stage("prop-rotate"); break;
-                case 2: Stage("prop-duplicate"); break;
-                case 3: Stage("prop-delete"); break;
-            }
-            Hands();
-            tool = model.Tool;
-            frameTool = tool;
-            Number(ui, kit, "Move east or west", ShaperLocale.Get("props.panel.move_x"), ref dx, -64, 64, .5f);
-            Number(ui, kit, "Move up or down", ShaperLocale.Get("props.panel.move_y"), ref dy, -64, 64, .5f);
-            Number(ui, kit, "Move north or south", ShaperLocale.Get("props.panel.move_z"), ref dz, -64, 64, .5f);
+            CardRows.Say(ui, kit, ShaperLocale.Get("props.panel.selected_count", state.Selected));
+            // the server's answer to a choice or a preview made on this page, never the list's
+            if (state.Status.Length > 0 && state.Status != quietStatus) CardRows.Note(ui, kit, state.Status);
+            CardRows.Note(ui, kit, state.Selected == 0 ? ShaperLocale.Get("props.panel.select_first") : ShaperLocale.Get("props.panel.affects_selected"));
+            string east = ShaperLocale.Get("props.panel.move_x"), up = ShaperLocale.Get("props.panel.move_y"), north = ShaperLocale.Get("props.panel.move_z");
+            float column = CardRows.Column(kit, "props.move.column", [east, up, north]);
+            CardRows.Number(ui, kit, "props.move.x", east, ref dx, -64, 64, .5f, "%.1f", column);
+            CardRows.Number(ui, kit, "props.move.y", up, ref dy, -64, 64, .5f, "%.1f", column);
+            CardRows.Number(ui, kit, "props.move.z", north, ref dz, -64, 64, .5f, "%.1f", column);
             Rotation();
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.preview_move") + "##props.move")) Stage("prop-move");
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.preview_turn") + "##props.turn", beside: true)) Stage("prop-rotate");
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.preview_copy") + "##props.copy", beside: true)) Stage("prop-duplicate");
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.preview_removal") + "##props.delete", UiButtonKind.Destructive, beside: true)) Stage("prop-delete");
+            // Remove objects was easy to look for here: it is a tool of its own now
+            CardRows.Note(ui, kit, ShaperLocale.Get("props.panel.remove_all", ShaperLocale.Get("tools.fill.variants.objects"), ShaperLocale.Get("tools.fill.groups.clear")));
         }
-        if (page == 3)
+
+        void Hammer()
         {
-            ui.SectionDivider(ShaperLocale.Get("props.panel.hammer"));
             if (!materialsRequested || materialWorld != Kiln.Client.ClientWorldSession)
             { materialsRequested = true; materialWorld = Kiln.Client.ClientWorldSession; model.LoadMaterials(); }
-            if (state.Materials.Length == 0 && ui.ActionButton(ShaperLocale.Get("props.panel.load_materials") + "##props.materials.load", UiButtonKind.Secondary)) model.LoadMaterials();
-            if (ui.ActionButton(ShaperLocale.Get("props.panel.own_material") + "##props.materials.own", UiButtonKind.Secondary)) { tool = tool with { Material = 0 }; Commit(); }
-            ui.SearchField("##props.material.find", ref materialSearch, ShaperLocale.Get("props.panel.search_materials"), options: new() { Width = -1 });
-            DrawMaterials();
+            bool freeHammer = tool.FreeHammer;
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.own_material") + "##props.materials.own", selected: tool.Material == 0)) tool = tool with { Material = 0 };
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.free_hammer") + "##props.freeHammer", ref freeHammer, beside: true)) tool = tool with { FreeHammer = freeHammer };
+            if (ui.SearchField("##props.material.find", ref materialSearch, ShaperLocale.Get("props.panel.search_materials"), options: new() { Width = CardRows.Room(ui, kit) })) materialPage = 0;
+            if (state.Materials.Length == 0 && CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.load_materials") + "##props.materials.load")) model.LoadMaterials();
+            string term = materialSearch.Trim();
+            var choices = state.Materials.Where(m => m.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+            int pages = Math.Max(1, (choices.Length + MaterialsOnPage - 1) / MaterialsOnPage);
+            materialPage = Math.Clamp(materialPage, 0, pages - 1);
+            tiles.Begin(ui, kit);
+            foreach (var material in choices.AsSpan(materialPage * MaterialsOnPage, Math.Min(MaterialsOnPage, choices.Length - materialPage * MaterialsOnPage)))
+                if (tiles.Tile("##props.material." + material.Material, material.Icon, material.DisplayName, tool.Material == material.Material)) tool = tool with { Material = material.Material };
+            tiles.End(ui);
+            if (pages > 1) materialPage += CardTiles.Pager(ui, kit, "props.materials", materialPage > 0, materialPage < pages - 1, ShaperLocale.Get("panel.blueprints.page", materialPage + 1, pages));
         }
 
-        Commit();
-
-        // The picture grids' space, as an item: the tab never ends on a bare cursor move (ImGui's error box, panel-fix).
-        void Grid(float gx, float gy, int count) =>
-            PanelLayout.Block(ui, kit, gx, gy, gx + columns * (side + gap) - gap, gy + Math.Max(1, (count + columns - 1) / columns) * rowHeight - gap);
+        // The button that shows it in the world, under the choices it needs, and what is in hand (or what is still missing).
+        void InHand()
+        {
+            var held = model.Held;
+            if (held is null && tool.Template is null) return;
+            string? why = state.Target is null ? ShaperLocale.Get("props.panel.why.aim", ShaperLocale.Key("settings")) : null;
+            if (CardRows.Button(ui, kit, (held is null ? ShaperLocale.Get("props.panel.preview") : ShaperLocale.Get("props.panel.preview_spot")) + "##props.preview", UiButtonKind.Primary, disabled: why is not null))
+            {
+                if (held is not null && state.Target is { } spot && model.HeldDraft(spot, false, context.Session.Temporary) is { } put) container.Preview(put);
+                else Stage("prop-place", tool.Template);
+            }
+            CardRows.Say(ui, kit, held is not null ? held.Copy ? ShaperLocale.Get("props.panel.copying", held.Name) : ShaperLocale.Get("props.panel.moving", held.Name)
+                : ShaperLocale.Get("props.panel.selected", tool.Template!.DisplayName));
+            CardRows.Note(ui, kit, why ?? ShaperLocale.Get("props.panel.how", ShaperLocale.Key("confirm"), ShaperLocale.Key("back")));
+        }
 
         void Stage(string op, PropTemplate? template = null)
         {
@@ -198,84 +200,71 @@ public sealed class PropsPanelTab : IShaperPanelTab
             container.Preview(new PanelDraft(op, Temporary: context.Session.Temporary, Parameters: args, Refund: tool.Refund));
             tool = tool with { Refund = false }; Commit();
         }
+
+        string Key(PropHandKey key) => model.KeyName(key) is { } k ? " · " + k : "";
+        string HandsOn() => ShaperLocale.Get("props.panel.hands.aim_how", Key(PropHandKey.PickUp), Key(PropHandKey.Copy), Key(PropHandKey.PlaceMore));
+
         // prop-hands: the object in hand, or the one aimed at, with its name and the hands-on buttons (their keys beside them).
         void Hands()
         {
-            string Key(PropHandKey key) => model.KeyName(key) is { } k ? " · " + k : "";
             if (model.Held is { } held)
             {
-                ui.SectionDivider(held.Copy ? ShaperLocale.Get("props.panel.hands.copying") : ShaperLocale.Get("props.panel.hands.holding"));
                 Named(held.Template.ItemId, held.Name);
-                PanelLayout.Note(ui, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
+                CardRows.Note(ui, kit, held.Copy ? ShaperLocale.Get("props.panel.hands.copy_how", ShaperLocale.Key("confirm")) : ShaperLocale.Get("props.panel.hands.put_how", ShaperLocale.Key("confirm")));
+                if (CardRows.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying", ShaperLocale.Key("back")) : ShaperLocale.Get("props.panel.hands.put_back", ShaperLocale.Key("back"))) + "##props.hands.back")) model.PutBack();
                 if (held.Copy)
                 {
                     bool keep = tool.KeepCopying;
-                    ui.Toggle(ShaperLocale.Get("props.panel.hands.keep_copying") + "##props.hands.keep", ref keep);
-                    if (keep != tool.KeepCopying) model.Edit(t => t with { KeepCopying = keep });
+                    if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.hands.keep_copying") + "##props.hands.keep", ref keep, beside: true)) model.Edit(t => t with { KeepCopying = keep });
                 }
-                if (PanelLayout.Button(ui, kit, (held.Copy ? ShaperLocale.Get("props.panel.hands.stop_copying", ShaperLocale.Key("back")) : ShaperLocale.Get("props.panel.hands.put_back", ShaperLocale.Key("back"))) + "##props.hands.back")) model.PutBack();
+                Renew();
                 return;
             }
-            ui.SectionDivider(ShaperLocale.Get("props.panel.hands.aimed"));
-            if (state.Look is not { } look)
-            {
-                PanelLayout.Note(ui, ShaperLocale.Get("props.panel.hands.aim_how", Key(PropHandKey.PickUp), Key(PropHandKey.Copy), Key(PropHandKey.PlaceMore)));
-                return;
-            }
-            Named(look.Icon, look.Name);
-            switch (PanelButtonRow.Draw(ui, kit,
-            [
-                new(ShaperLocale.Get("props.hints.pick_up_button") + Key(PropHandKey.PickUp) + "##props.hands.pick", Disabled: !look.CanMove),
-                new(ShaperLocale.Get("props.hints.copy") + Key(PropHandKey.Copy) + "##props.hands.copy", Disabled: !look.CanCopy),
-                new(ShaperLocale.Get("props.hints.place_more") + Key(PropHandKey.PlaceMore) + "##props.hands.more", Disabled: !look.CanPlace),
-            ]))
-            {
-                case 0: model.PickUp(copy: false); break;
-                case 1: model.PickUp(copy: true); break;
-                case 2: model.PlaceMore(); break;
-            }
-            if (look.Move is { } cantMove) PanelLayout.Note(ui, cantMove);
-            if (look.Copy is { } cantCopy && cantCopy != look.Move) PanelLayout.Note(ui, cantCopy);
-            if (look.Place is { } cantPlace && cantPlace != look.Move && cantPlace != look.Copy) PanelLayout.Note(ui, cantPlace);
+            if (state.Look is not { } aimed) { CardRows.Note(ui, kit, HandsOn()); return; }
+            Named(aimed.Icon, aimed.Name);
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.hints.pick_up_button") + Key(PropHandKey.PickUp) + "##props.hands.pick", disabled: !aimed.CanMove)) model.PickUp(copy: false);
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.hints.copy") + Key(PropHandKey.Copy) + "##props.hands.copy", disabled: !aimed.CanCopy, beside: true)) model.PickUp(copy: true);
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.hints.place_more") + Key(PropHandKey.PlaceMore) + "##props.hands.more", disabled: !aimed.CanPlace, beside: true)) model.PlaceMore();
+            if (aimed.Move is { } cantMove) CardRows.Note(ui, kit, cantMove);
+            if (aimed.Copy is { } cantCopy && cantCopy != aimed.Move) CardRows.Note(ui, kit, cantCopy);
+            if (aimed.Place is { } cantPlace && cantPlace != aimed.Move && cantPlace != aimed.Copy) CardRows.Note(ui, kit, cantPlace);
+            Renew();
         }
+
+        // after a hands-on button: this frame goes on from what it made of the settings
+        void Renew() { Commit(); frameTool = tool = model.Tool; }
+
         void Named(uint icon, string name)
         {
-            float nx = ui.Cursor.ScreenX, ny = ui.Cursor.ScreenY, size = kit.U(48);
+            float nx = ui.Cursor.ScreenX, ny = ui.Cursor.ScreenY, size = kit.U(40), room = ui.Cursor.AvailWidth - size - kit.U(10);
             var (_, slot) = kit.Hit("##props.hands.icon", nx, ny, nx + size, ny + size);
             kit.ItemSlot(nx, ny, nx + size, ny + size, icon == 0 ? null : Ui.ItemImage(new(icon)), false, slot);
             if (icon == 0) kit.IconOr("icons.genericIcons.build", nx + size * .2f, ny + size * .2f, size * .6f, Color.White);
-            float room = Math.Max(kit.U(40), container.Area.X + container.Area.Width - (nx + size + gap) - kit.U(8));
-            float heldSize = Client.ShaperTextScale.Sz(kit, 18);
-            kit.Text(nx + size + gap, ny + (size - kit.LineHeight(GameTextStyle.UiControl, heldSize)) / 2, kit.Fit(name, GameTextStyle.UiControl, heldSize, room), GameTextStyle.UiControl, heldSize);
-            PanelLayout.Block(ui, kit, nx, ny, nx + size + gap + room, ny + size);
+            float heldSize = Client.ShaperTextScale.Sz(kit, 17);
+            kit.Text(nx + size + kit.U(10), ny + (size - kit.LineHeight(GameTextStyle.UiControl, heldSize)) / 2, kit.Fit(name, GameTextStyle.UiControl, heldSize, room), GameTextStyle.UiControl, heldSize);
+            PanelLayout.ClaimAt(ui, kit, nx, ny, size + kit.U(10) + room, size);
         }
+
         void Rotation()
         {
             var before = tool;
-            string[] labels = [ShaperLocale.Get("props.panel.yaw"), ShaperLocale.Get("props.panel.pitch"), ShaperLocale.Get("props.panel.roll")];
-            TabCardControls.Pages(ui, kit, "props.turn.axis",
-                [ShaperLocale.Get("props.panel.axis_yaw"), ShaperLocale.Get("props.panel.axis_pitch"), ShaperLocale.Get("props.panel.axis_roll")], ref turnAxis);
+            string turn = ShaperLocale.Get("props.panel.turn"), step = ShaperLocale.Get("props.panel.turn_step");
+            string angleWords = turnAxis switch { 0 => ShaperLocale.Get("props.panel.yaw"), 1 => ShaperLocale.Get("props.panel.pitch"), _ => ShaperLocale.Get("props.panel.roll") };
+            float column = CardRows.Column(kit, "props.turn.column", [turn, angleWords, step]);
+            int axis = CardRows.Choice(ui, kit, "props.turn.axis", turn,
+                [ShaperLocale.Get("props.panel.axis_yaw"), ShaperLocale.Get("props.panel.axis_pitch"), ShaperLocale.Get("props.panel.axis_roll")], turnAxis, column: column);
+            if (axis >= 0) turnAxis = axis;
             bool free = tool.FreeRotation;
-            if (ui.Toggle(ShaperLocale.Get("props.panel.turn_freely") + "##props.free", ref free))
-                tool = free ? tool with { FreeRotation = true } : PropTurn.Snap(tool);
             float angle = (float)PropTurn.Angle(tool, turnAxis);
-            if (TabCardControls.Number(ui, kit, "props.turn." + turnAxis, labels[turnAxis], ref angle, -180, 180, free ? 1 : 15, "%.2f°"))
+            if (CardRows.Number(ui, kit, "props.turn.angle", angleWords, ref angle, -180, 180, free ? 1 : 15, "%.0f°", column))
                 tool = PropTurn.Set(tool, turnAxis, free ? PropTurn.Round(angle) : PropGeometry.SnapDegrees(angle));
-
-            PanelLayout.Note(ui, ShaperLocale.Get("props.panel.turn_step"));
-            ui.TextBox("##props.turn.step", ref turnStep, "15", 12,
-                new() { Width = Math.Clamp(ui.Cursor.AvailWidth / kit.Scale - 2, 1, 140) });
-            int preset = PanelButtonRow.Draw(ui, kit,
-                [new("1°##props.step.1"), new("15°##props.step.15"), new("90°##props.step.90")]);
-            if (preset >= 0) turnStep = preset switch { 0 => "1", 1 => "15", _ => "90" };
-            bool valid = PropTurn.TryStep(turnStep, out double step);
-            if (!valid) PanelLayout.Note(ui, ShaperLocale.Get("props.panel.turn_step_invalid"));
-            int dir = PanelButtonRow.Draw(ui, kit,
-            [
-                new(ShaperLocale.Get("props.panel.ccw") + "##props.turn.ccw", Disabled: !valid),
-                new(ShaperLocale.Get("props.panel.cw") + "##props.turn.cw", Disabled: !valid)
-            ]);
-            if (valid && dir >= 0) tool = PropTurn.By(tool, turnAxis, dir == 0 ? step : -step);
+            int picked = CardRows.Choice(ui, kit, "props.turn.step", step, turnStepWords, turnStep, column: column);
+            if (picked >= 0) turnStep = picked;
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.ccw") + "##props.turn.ccw")) tool = PropTurn.By(tool, turnAxis, TurnSteps[turnStep]);
+            if (CardRows.Button(ui, kit, ShaperLocale.Get("props.panel.cw") + "##props.turn.cw", beside: true)) tool = PropTurn.By(tool, turnAxis, -TurnSteps[turnStep]);
+            free = tool.FreeRotation;
+            if (CardRows.Switch(ui, kit, ShaperLocale.Get("props.panel.turn_freely") + "##props.free", ref free, beside: true))
+                tool = free ? tool with { FreeRotation = true } : PropTurn.Snap(tool);
             if (tool != before) container.Drop();
         }
 
@@ -286,26 +275,14 @@ public sealed class PropsPanelTab : IShaperPanelTab
             model.Edit(now => PropsClientModel.Merge(now, was, edited));
             frameTool = tool;
         }
-        void DrawMaterials()
-        {
-            var choices = state.Materials.Where(m => m.DisplayName.Contains(materialSearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
-            float mx = ui.Cursor.ScreenX, my = ui.Cursor.ScreenY;
-            for (int i = 0; i < choices.Length; i++)
-            {
-                var material = choices[i];
-                float px = mx + i % columns * (side + gap), py = my + i / columns * rowHeight;
-                var (clicked, item) = Panel.FeelDraw.Slot(kit, "##props.material." + material.Material, px, py, px + side, py + side, material.Icon == 0 ? null : Ui.ItemImage(new(material.Icon)), tool.Material == material.Material);
-                if (material.Icon == 0) kit.IconOr("icons.genericIcons.build", px + side * .2f, py + side * .2f, side * .6f, Color.White);
-                kit.Text(px, py + side + kit.U(2), kit.Fit(material.DisplayName, GameTextStyle.UiControl, nameSize, side), GameTextStyle.UiControl, nameSize);
-                if (clicked) { tool = tool with { Material = material.Material }; Commit(); }
-            }
-            Grid(mx, my, choices.Length);
-        }
     }
 
-    /// <summary>− slider +, the slider as wide as the region leaves (at most 300 units) so the + stays inside the card.</summary>
-    private static void Number(UiDraw ui, UiKit kit, string id, string label, ref float value, float min, float max, float step)
+    /// <summary>The categories' names, read again only when the server sends other categories.</summary>
+    private string[] CategoryWords(string[] categories)
     {
-        TabCardControls.Number(ui, kit, "props." + id, label, ref value, min, max, step);
+        if (categoryWords is { } kept && ReferenceEquals(kept.From, categories)) return kept.Words;
+        string[] words = [.. categories.Select(PropCatalogue.CategoryWord)];
+        categoryWords = (categories, words);
+        return words;
     }
 }

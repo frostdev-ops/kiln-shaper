@@ -237,6 +237,6 @@ public sealed partial class ShaperPanel
                 // Plan View waits while the card is open: entering it hands the world back.
                 if (plan.Toggle() && plan.Enabled) Close();
             });
-        if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("panel.settings.plan_note"));
+        if (Pointed(k, ui.LastItem)) settingPointed = SettingNote.Plan;
     }
 }

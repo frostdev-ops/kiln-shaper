@@ -19,6 +19,9 @@ internal static class CardRowRules
     /// <summary>The words' sizes at Text size 100 %: a note, a control's label, a button.</summary>
     public const float NoteUnits = 15, LabelUnits = 15, ButtonTextUnits = 14;
 
+    /// <summary>The second line of a list's entry.</summary>
+    public const float EntryUnits = 12.5f;
+
     /// <summary>A body button's height at 100 % (the footer's is 32), and the stone's edge above and under its words.</summary>
     public const float ButtonUnits = 30, ButtonEdgeUnits = 15;
 
@@ -151,7 +154,7 @@ internal static class CardRows
             capitals[caption] = shown = caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
         }
         k.Text(c.ScreenX, top, shown, GameTextStyle.UiCaption, size, UiToken.CaptionGold);
-        float x = c.ScreenX + k.Measure(shown, GameTextStyle.UiCaption, size).Width + k.U(12), right = c.ScreenX + c.AvailWidth;
+        float x = c.ScreenX + (shown.Length == 0 ? 0 : k.Measure(shown, GameTextStyle.UiCaption, size).Width + k.U(12)), right = c.ScreenX + c.AvailWidth;
         if (x < right) k.Rule(x, right, top + line / 2, UiToken.Divider, .5f);
         PanelLayout.ClaimAt(ui, k, c.ScreenX, c.ScreenY, c.AvailWidth, k.U(above) + line);
     }
@@ -164,6 +167,17 @@ internal static class CardRows
         float size = k.U(CardRowRules.NoteUnits * ShaperTextScale.Of(k)), wrap = Math.Max(1, c.AvailWidth - 1);
         ui.DrawText(UiLayer.Window, c.ScreenX, c.ScreenY, words, k.TokenColor(ink), size, wrap);
         PanelLayout.ClaimAt(ui, k, c.ScreenX, c.ScreenY, wrap, NoteHeight(ui, k, words, size, wrap));
+    }
+
+    /// <summary>What the pointed control does, in a place that is always as tall as the longest of <paramref name="all"/>: the
+    /// card never changes its height under the pointer.</summary>
+    public static void Explain(UiDraw ui, UiKit k, string words, ReadOnlySpan<string> all)
+    {
+        var c = ui.Cursor;
+        float size = k.U(CardRowRules.NoteUnits * ShaperTextScale.Of(k)), wrap = Math.Max(1, c.AvailWidth - 1), height = 0;
+        foreach (string each in all) height = Math.Max(height, NoteHeight(ui, k, each, size, wrap));
+        if (words.Length > 0) ui.DrawText(UiLayer.Window, c.ScreenX, c.ScreenY, words, k.TokenColor(UiToken.Sub), size, wrap);
+        PanelLayout.ClaimAt(ui, k, c.ScreenX, c.ScreenY, wrap, height);
     }
 
     private static float NoteHeight(UiDraw ui, UiKit k, string words, float size, float wrap)
@@ -202,7 +216,9 @@ internal static class CardRows
 
     /// <summary>A label and its choices as buttons, on one row where they fit; answers the choice clicked, or -1.</summary>
     /// <param name="disabled">A bit for each choice that can't be picked now.</param>
-    public static int Choice(UiDraw ui, UiKit k, string id, string label, ReadOnlySpan<string> choices, int selected, uint disabled = 0, float column = 0)
+    /// <param name="drawn">Gets where each button is, when given.</param>
+    public static int Choice(UiDraw ui, UiKit k, string id, string label, ReadOnlySpan<string> choices, int selected, uint disabled = 0, float column = 0,
+        UiItem[]? drawn = null)
     {
         var row = Of(ui, k, id, label, column, choices.Length);
         if (!row.Stale)
@@ -223,7 +239,7 @@ internal static class CardRows
         }
         if (row.Buttons.Length == 0) return -1;
         if (label.Length > 0) Label(ui, k, label, row.LabelOver, row.Label);
-        return PanelButtonRow.Draw(ui, k, row.Buttons, row.Widths, row.Breaks);
+        return PanelButtonRow.Draw(ui, k, row.Buttons, row.Widths, row.Breaks, drawn);
     }
 
     /// <summary>A card's pages: a row of choices without a label. True when another page was picked.</summary>
@@ -277,8 +293,9 @@ internal static class CardRows
         return t.Clicked && !disabled;
     }
 
-    /// <summary>A switch with its words after it, beside the last item when <paramref name="beside"/> and it fits.</summary>
-    public static bool Switch(UiDraw ui, UiKit k, string label, ref bool value, bool disabled = false, bool beside = false)
+    /// <summary>A switch with its words after it, beside the last item when <paramref name="beside"/> and it fits.
+    /// <paramref name="column"/>: where it starts then, so that switches under each other line up.</summary>
+    public static bool Switch(UiDraw ui, UiKit k, string label, ref bool value, bool disabled = false, bool beside = false, float column = 0)
     {
         if (beside)
         {
@@ -289,7 +306,12 @@ internal static class CardRows
                 row.Label = 66 + MathF.Ceiling(Measure(k).Width(Shown(label), CardRowRules.LabelUnits * ShaperTextScale.Of(k), false));
                 row.Stale = false;
             }
-            PanelLayout.Beside(ui, k, row.Label);
+            if (column <= 0) PanelLayout.Beside(ui, k, row.Label);
+            else
+            {
+                float gap = ui.Cursor.ScreenX + k.U(column) - ui.LastItem.MaxX;
+                if (gap >= k.U(CardRowRules.GapUnits) && column + row.Label <= Room(ui, k)) ui.SameLine(0, gap);
+            }
         }
         return ui.Toggle(label, ref value, new() { Compact = true, Disabled = disabled });
     }
@@ -323,6 +345,19 @@ internal static class CardRows
         if (words.Length == 0) return;
         if (WordUnits(k, words) <= Room(ui, k)) Words(ui, k, words);
         else Note(ui, k, words);
+    }
+
+    /// <summary>An entry of a list: its name with, smaller under it, what there is to know about it, <paramref name="units"/> wide.
+    /// Its buttons follow on the same row.</summary>
+    public static void Entry(UiDraw ui, UiKit k, BlueprintTexts texts, string name, string more, float units)
+    {
+        var c = ui.Cursor;
+        float text = ShaperTextScale.Of(k), size = CardRowRules.LabelUnits * text, small = CardRowRules.EntryUnits * text, width = k.U(units - CardRowRules.GapUnits);
+        float first = k.LineHeight(GameTextStyle.UiControl, size), second = k.LineHeight(GameTextStyle.UiControl, small);
+        BlueprintTexts.Draw(k, texts.Fit(name, GameTextStyle.UiControl, size, 11, width, first, 1), c.ScreenX, c.ScreenY, GameTextStyle.UiControl, UiToken.Ink);
+        BlueprintTexts.Draw(k, texts.Fit(more, GameTextStyle.UiControl, small, 10, width, second, 1), c.ScreenX, c.ScreenY + first, GameTextStyle.UiControl, UiToken.Sub);
+        PanelLayout.ClaimAt(ui, k, c.ScreenX, c.ScreenY, k.U(units), Math.Max(first + second, k.U(CardRowRules.RowHeight(text))));
+        ui.SameLine(0, 0);
     }
 
     /// <summary>How wide <see cref="Words"/> are, in UI units.</summary>

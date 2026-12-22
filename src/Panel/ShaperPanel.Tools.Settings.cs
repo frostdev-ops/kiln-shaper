@@ -35,24 +35,46 @@ public sealed partial class ShaperPanel
         string text = ShaperLocale.Get("panel.settings.text_heading"), detail = ShaperLocale.Get("panel.settings.preview_detail"),
             side = ShaperLocale.Get("side_panel.settings_heading"), overhead = ShaperLocale.Get("panel.settings.plan_heading");
         float column = CardRows.Column(k, "settings.column", [text, detail, side, overhead]);
+        settingPointed = SettingNote.Text;
         DrawTextSize(ui, k, text, column);
         DrawSidePanelSettings(ui, k, side, column); // side-panel
         DrawPlanViewEntry(ui, k, overhead, column);
         CardRows.Heading(ui, k, ShaperLocale.Get("panel.settings.preview_heading"));
         float budget = renderer.FallbackBudget, top = ui.Cursor.ScreenY;
         if (CardRows.Number(ui, k, "settings.detail", detail, ref budget, 100, 10_000, 100, "%.0f", column)) SavePreviewBudget((int)MathF.Round(budget));
-        if (CardRows.Pointed(ui, top)) Hint(ShaperLocale.Get("panel.settings.preview_detail_note"));
+        if (CardRows.Pointed(ui, top)) settingPointed = SettingNote.Detail;
         bool hologram = BrushHologramShown;
         if (CardRows.Switch(ui, k, ShaperLocale.Get("panel.settings.hologram"), ref hologram)) SetBrushHologram(hologram);
-        if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("panel.settings.hologram_note"));
+        if (Pointed(k, ui.LastItem)) settingPointed = SettingNote.Hologram;
         if (session.Grant.Props && (session.Grant.Tabs & ShaperTabs.Props) != 0)
         {
             bool walls = WallOutlinesAlways;
             if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("props.panel.show_walls"), "settings.walls"), ref walls, beside: true)) SetWallOutlines(walls);
-            if (Pointed(k, ui.LastItem)) Hint(ShaperLocale.Get("props.panel.walls_note"));
+            if (Pointed(k, ui.LastItem)) settingPointed = SettingNote.Walls;
         }
         CardRows.Heading(ui, k, ShaperLocale.Get("panel.settings.tips_heading"));
         CardRows.Switch(ui, k, ShaperLocale.Get("panel.settings.tips"), ref showTips);
+        string[] notes = SettingNotes();
+        CardRows.Explain(ui, k, notes[(int)settingPointed], notes);
+    }
+
+    /// <summary>What the pointed row of the display page does, on the page's last lines (they are longer than the line under the
+    /// title); with none pointed the text size's, the page's first row.</summary>
+    private enum SettingNote { Text, Side, Plan, Detail, Hologram, Walls }
+    private SettingNote settingPointed;
+    private (int Words, int Kiln, string SideKey, string[] Notes)? settingNotes;
+
+    internal string[] SettingNotes()
+    {
+        int kiln = (int)MathF.Round(ShaperTextScale.KilnScale * 100);
+        string key = SideKeyName;
+        if (settingNotes is not { } made || (made.Words, made.Kiln) != (footerWords, kiln) || made.SideKey != key)
+            settingNotes = made = (footerWords, kiln, key,
+            [
+                ShaperLocale.Get("panel.settings.text_now", kiln), ShaperLocale.Get("side_panel.settings_note", key), ShaperLocale.Get("panel.settings.plan_note"),
+                ShaperLocale.Get("panel.settings.preview_detail_note"), ShaperLocale.Get("panel.settings.hologram_note"), ShaperLocale.Get("props.panel.walls_note"),
+            ]);
+        return made.Notes;
     }
 
     private void DrawSavingSettings(UiDraw ui, UiKit k)
@@ -134,18 +156,16 @@ public sealed partial class ShaperPanel
     // making all of Kiln bigger (HadToRegister).
     private void DrawTextSize(UiDraw ui, UiKit k, string label, float column)
     {
-        int own = ShaperTextScale.OwnPercent, kiln = (int)MathF.Round(ShaperTextScale.KilnScale * 100);
+        int own = ShaperTextScale.OwnPercent;
         var steps = ShaperTextScale.Steps;
-        if (textSteps is not { } made || made.Words != footerWords || made.Kiln != kiln)
-            textSteps = made = (footerWords, kiln, steps.Select(step => step == 0 ? ShaperLocale.Get("panel.settings.text_same") : ShaperLocale.Get("panel.settings.text_step", step)).ToArray(),
-                ShaperLocale.Get("panel.settings.text_now", kiln));
+        if (textSteps is not { } made || made.Words != footerWords)
+            textSteps = made = (footerWords, steps.Select(step => step == 0 ? ShaperLocale.Get("panel.settings.text_same") : ShaperLocale.Get("panel.settings.text_step", step)).ToArray());
         int selected = -1;
         for (int i = 0; i < steps.Count; i++) if (steps[i] == own) selected = i;
         int picked = CardRows.Choice(ui, k, "settings.text", label, made.Labels, selected, column: column);
         if (picked >= 0 && steps[picked] != own) SetTextSize(steps[picked]);
-        CardRows.Note(ui, k, made.Note);
     }
-    private (int Words, int Kiln, string[] Labels, string Note)? textSteps;
+    private (int Words, string[] Labels)? textSteps;
 
     /// <summary>Shaper's own Text size: <paramref name="percent"/> (0 for "Same as Kiln") applies now and is saved in the client
     /// settings file (<see cref="ShaperClientSettings.TextSize"/>) on Kiln's tick thread.</summary>

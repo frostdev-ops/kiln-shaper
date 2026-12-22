@@ -48,7 +48,7 @@ public sealed class TuningSetOperation : ShaperOperation
     public override ShaperTabs Tab => ShaperTabs.Tuning;
     public override OperationTraits Traits => OperationTraits.None;
     public override string PermissionNode => ShaperNodes.Tuning;
-    public override string Usage => "tuning tier=<group> field=<setting> [part=value|override] value=<value> [confirm]";
+    public override string Usage => "tuning tier=<group> field=<setting> [part=value|override] value=<value> [own=1] [confirm]";
     public override bool SupportsPreview => true;
     public override Task<OperationOutcome> RunAsync(OperationContext context)
     {
@@ -70,6 +70,8 @@ public sealed class TuningSetOperation : ShaperOperation
             value = n;
         }
         string path = "tuning." + tier + "." + field + (tier == "server" ? "" : "." + part);
+        // a group's own value, and that the group uses it: one wish, one save
+        bool own = tier != "server" && part == "value" && context.Args.GetBool("own");
         if (context.PreviewOnly)
         {
             var position = context.Services?.Players.TryGetPosition(context.Caller.Player, out var p) == true ? p : default;
@@ -78,8 +80,9 @@ public sealed class TuningSetOperation : ShaperOperation
         }
         bool confirmed = context.Args.GetBool("confirm") || context.Args.Items.Any(p => p.Key.StartsWith('#') && p.Value == "confirm");
         if (!confirmed)
-            return Done(ShaperLocale.In(context.Language, "tuning.ops.confirm", ShaperLocale.In(context.Language, "tuning.tier_words." + tier), $"/sh tuning tier={tier} field={field} part={part} value={text} confirm")); // text-keys: tuning.tier_words.*
-        string? error = save(path, value);
+            return Done(ShaperLocale.In(context.Language, "tuning.ops.confirm", ShaperLocale.In(context.Language, "tuning.tier_words." + tier), $"/sh tuning tier={tier} field={field} part={part} value={text}{(own ? " own=1" : "")} confirm")); // text-keys: tuning.tier_words.*
+        // the value first: should the switch then not save, the group still has what it had
+        string? error = save(path, value) ?? (own ? save("tuning." + tier + "." + field + ".override", true) : null);
         return error is null ? Done(ShaperLocale.In(context.Language, "tuning.ops.saved"), new ShaperArgs().Set("tuning.saved", true))
             : No(RefusalCode.Failed, ShaperLocale.In(context.Language, "tuning.ops.not_saved", error == NotReady ? ShaperLocale.In(context.Language, "tuning.ops.settings_not_ready") : error));
     }

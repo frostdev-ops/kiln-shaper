@@ -1,25 +1,8 @@
-using System.Globalization;
-
 namespace KilnShaper.Props;
 
 /// <summary>Positive angles are counterclockwise looking down the positive axis toward the origin.</summary>
 internal static class PropTurn
 {
-    public static bool TryStep(string? text, out double degrees)
-    {
-        string trimmed = (text ?? "").Trim();
-        const NumberStyles style = NumberStyles.AllowDecimalPoint;
-        if ((decimal.TryParse(trimmed, style, CultureInfo.CurrentCulture, out var value)
-                || decimal.TryParse(trimmed, style, CultureInfo.InvariantCulture, out value))
-            && value is >= 0.01m and <= 180m && value == decimal.Round(value, 2))
-        {
-            degrees = (double)value;
-            return true;
-        }
-        degrees = 0;
-        return false;
-    }
-
     public static double Angle(PropsToolSettings tool, int axis) => axis switch
     {
         0 => tool.Yaw, 1 => tool.Pitch, 2 => tool.Roll, _ => throw new ArgumentOutOfRangeException(nameof(axis))

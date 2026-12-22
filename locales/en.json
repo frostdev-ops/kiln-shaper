@@ -1321,14 +1321,12 @@
       }
     },
     "preview_value": "Preview value",
-    "preview_switch": "Preview group switch",
     // {0} the group (tuning.tier_words), {1} the setting (tuning.fields)
     "heading": "{0} · {1}",
     "keys": "{0} saves the preview; {1} drops it. Tool tuning has no undo.",
     "own_value": "Use this group's own value",
-    "own_value_note": "Save the group switch separately. Off uses the server value; the value below stays stored for later.",
+    "own_value_off": "Off: this group uses the server's value.",
     "rule_off": "Kiln's server rules have this switched off. Saving On here cannot override that rule.",
-    "multiplier": "Size multiplier",
     "limit": "Kiln's server limit is ×{0:0.##}. Higher saved values are limited to that size.",
     // {0} "On" or "Off" (tuning.on, tuning.off), or a size like ×1.5
     "active_group": "This group's active value: {0}",
@@ -2406,7 +2404,7 @@
     },
     "tuning": {
       "name": "Change tool settings",
-      "usage": "tuning tier=<group> field=<setting> [part=value|override] value=<value> [confirm]"
+      "usage": "tuning tier=<group> field=<setting> [part=value|override] value=<value> [own=1] [confirm]"
     },
     "tuning_get": {
       "name": "Tool settings",
@@ -3412,8 +3410,7 @@
       "loading": "Loading props…",
       "no_access": "Ask an admin for access to props.",
       "why": {
-        "aim": "Aim at a place in the world first. {0} returns to the world.",
-        "prop": "Choose a prop from the pictures first."
+        "aim": "Aim at a place in the world first. {0} returns to the world."
       },
       "preview": "Preview prop",
       "preview_spot": "Preview the spot",
@@ -3421,36 +3418,34 @@
       "copying": "Copying: {0}",
       "moving": "Moving: {0}",
       "selected": "Selected: {0}",
-      "selected_none": "Selected: no prop yet",
       "how": "Left click previews in the world; {0} places it. {1} drops the preview.",
-      "choose": "Choose a prop",
       "kept_note": "Props inside a base are kept. Outside a base the game removes them at the next restart. They give nothing back when taken apart.",
       "search": "Search props",
       "previous": "Previous props",
       "more": "More props",
       "refresh": "Refresh props",
       "total": "{0} props",
-      // {0} the tab's status line
-      "kept_short": "Props inside a base are kept; outside one the game removes them at the next restart. They give nothing back when taken apart. {0}",
       "pictures_loading": "The prop pictures are loading…",
       "no_match": "No props match. Try another search, category, or Refresh props.",
-      "placement": "Placement",
       // {0} the size (times the usual)
       "size": "Size: {0:0.##} times the usual size (from the object it came from).",
       "usual_size": "Usual size",
       "distance": "Distance (metres)",
       "height": "Up or down (metres)",
+      // A label before three buttons: "On a surface", "On the grid", "In the air".
+      "where": "Put it",
       "snap": {
         "air": "In the air",
         "grid": "On the grid",
         "surface": "On a surface"
       },
       "turn_freely": "Turn freely",
+      // A label before three buttons: "Yaw", "Pitch", "Roll".
+      "turn": "Turn",
       "axis_yaw": "Yaw",
       "axis_pitch": "Pitch",
       "axis_roll": "Roll",
       "turn_step": "Degrees per click",
-      "turn_step_invalid": "Enter 0.01 to 180 degrees with up to two decimal places.",
       "ccw": "Counterclockwise (CCW)",
       "cw": "Clockwise (CW)",
       "yaw": "Turn left or right (degrees)",
@@ -3470,22 +3465,20 @@
       "preview_turn": "Preview turn",
       "preview_copy": "Preview copy",
       "preview_removal": "Preview removal",
+      // {0}: the tool "Remove objects"; {1}: its group "Fill & clear".
+      "remove_all": "To take every object out of an area, use {0} under {1}.",
       "move_x": "Move east or west (metres)",
       "move_y": "Move up or down (metres)",
       "move_z": "Move north or south (metres)",
-      "hammer": "Hammer material",
       "load_materials": "Load hammer materials",
       "own_material": "Use the hammer's own material",
       "search_materials": "Search hammer materials",
       "hands": {
-        "copying": "Copying",
-        "holding": "In your hands",
         "copy_how": "Aim where the copy goes and left click to see it there; {0} places it. Hold Shift on the click to keep copying.",
         "put_how": "Aim where it goes and left click to see it there; {0} puts it down. It stays where it is until then. The grid, surface snap, lift and turning below work as for a new prop.",
         "keep_copying": "Keep copying after each one",
         "stop_copying": "Stop copying · {0}",
         "put_back": "Put it back · {0}",
-        "aimed": "Object you aim at",
         // {0} {1} {2} the keys (" · F") or nothing when a key is unbound
         "aim_how": "Aim at an object to pick it up{0}, copy it{1} or place more of it{2}."
       }
@@ -3594,24 +3587,19 @@
       "use_aimed": "Use aimed chest",
       "preview_selected": "Preview selected chest",
       "enter_applies": "{0} applies the preview; {1} drops it. Changing a choice does not change an existing preview.",
-      "look": "Chest look",
       "search_looks": "Search chest look",
       "keep_loot": "Keep this chest's existing loot",
       "lock_only": "No loot: lock only",
-      "loot": "Loot",
       "search_loot": "Search loot",
       "gear_level": "Gear level (0 uses the item's own)",
       "stacks": "Stacks per fill (0 means all)",
       "rarest": "Rarest loot",
       "own_rarity": "The item's own rarity",
-      "chosen": "Chosen",
-      "choose": "Choose",
       "lock": "Lock",
       "ask_item": "Ask for an item to open",
       "no_lock_yet": "There is no lock until you choose an item below.",
-      "no_lock": "No lock",
       "lock_item": "Selected lock item",
-      "item_needed": "Item needed to open",
+      "other_item": "Choose another item",
       "search_items": "Search item needed to open",
       "items_needed": "Items needed",
       "pay_once": "Pay once: stays open",
@@ -3619,7 +3607,6 @@
       "write_hint": "Write an optional lock hint",
       "hint": "Lock hint",
       "hint_note": "One line, up to 200 characters. Leave the switch off for the usual item hint.",
-      "existing": "Existing loot chests",
       "refresh": "Refresh chests",
       "none_saved": "No saved loot chests yet. Make one with Look and Loot, then Preview new chest.",
       "edit": "Edit",
@@ -3642,8 +3629,6 @@
       "hours": "Hours (up to 30 days)",
       "no_matches": "No matches. Try another search or Refresh choices.",
       "refresh_choices": "Refresh choices",
-      "previous": "Previous",
-      "next": "Next",
       // {0} the page, {1} how many choices in all
       "page": "Page {0} · {1} choices"
     },
@@ -3825,7 +3810,6 @@
       "preview_normal_altar": "Preview normal altar",
       "refresh": "Refresh zones",
       "new": "New zone",
-      "in_world": "Zones in this world",
       "none": "No zones yet. Choose New zone to protect an area.",
       // {0} the zone's name
       "other_mod_name": "{0} · another mod",
@@ -3835,14 +3819,9 @@
       "rules_waiting": "{0} · some rules are waiting",
       "other_mod": "This zone belongs to another mod. Change it through that mod.",
       "pages": {
-        "area": "Area & name",
-        "rules": "Rules",
-        "groups": "Allowed groups"
+        "rules": "Rules"
       },
       "enter_saves": "{0} saves the preview; {1} drops it. Changing a choice drops an older preview.",
-      // {0} the zone's name
-      "edit": "Edit {0}",
-      "create": "Create a zone",
       "name": "Zone name",
       "keep_area": "Keep this zone's area",
       "use_selection": "Use current selection",
@@ -3855,8 +3834,6 @@
         "no_respawn": "No respawning here",
         "visitors_only": "Visitors can't take things"
       },
-      "checking_rule": "Checking this rule…",
-      "rule_unavailable": "This rule is unavailable on this server.",
       "checking_rules": "Checking rules…",
       "some_unavailable": "Some rules are unavailable on this server; their switches are disabled.",
       "groups": "Groups allowed to ignore these rules",
@@ -3870,7 +3847,6 @@
       "use_position": "Use where I'm standing",
       "clear_fallback": "Clear fallback",
       "altar": {
-        "title": "Architect Flame Altar",
         "aim": "Aim at a Flame Altar. These switches replace its current choices; they use the exempt groups on the Zone rules page.",
         "host_only": "Allowed groups: host only",
         // {0} the groups, joined with ", "

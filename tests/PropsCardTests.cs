@@ -1,0 +1,84 @@
+using Kiln;
+using KilnShaper.Client;
+using KilnShaper.Panel;
+using KilnShaper.Props;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>ux-library: the pictures on the Props card and the world tools' cards, and what the Props card starts with.</summary>
+public sealed class PropsCardTests
+{
+    // a stand-in for the game's face: a letter is a little over half as wide as it is tall
+    private static (float Width, float Height) M(string text, float size) => (text.Length * size * .52f, size * 1.2f);
+
+    /// <summary>One page of props at 1920 × 1080: two rows of eight, so the pictures are on the card when it opens.</summary>
+    [Fact]
+    public void A_page_of_props_takes_two_rows_and_never_scrolls_the_card()
+    {
+        float room = ShaperJobs.ById("props")!.Width - 68;
+        var grid = CardTileGrid.Of(room, 1);
+        Assert.Equal(8, grid.Columns);
+        Assert.InRange(grid.Height(PropChoiceWire.PageSize), 150, 230);
+        Assert.InRange(CardTileGrid.Of(room, 1.4f).Height(PropChoiceWire.PageSize), 200, 380);
+    }
+
+    [Theory]
+    [InlineData(652, 1f)]
+    [InlineData(652, 1.4f)]
+    [InlineData(400, 1.4f)]
+    [InlineData(40, 1f)]
+    public void Pictures_stay_inside_the_card_and_never_touch(float room, float text)
+    {
+        var grid = CardTileGrid.Of(room, text);
+        Assert.True(grid.Columns * (grid.Place + CardTileGrid.GapUnits) - CardTileGrid.GapUnits <= room + .01f);
+        Assert.True(grid.Side <= grid.Place);
+        Assert.True(grid.Row >= grid.Side + grid.NameHeight);
+    }
+
+    /// <summary>A name under a picture was cut to the picture's width ("Medieval w…").</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.2f)]
+    [InlineData(1.4f)]
+    public void Names_under_pictures_are_whole(float text)
+    {
+        var grid = CardTileGrid.Of(ShaperJobs.ById("props")!.Width - 68, text);
+        foreach (string name in new[] { "Medieval wooden chair", "Decorative candelabra", "Lumberjack's table", "Flower pot (big)", "Weathered stone pillar", "보이지 않는 벽 (큰 것)" })
+        {
+            var fitted = BlueprintText.Fit(name, CardTileGrid.NameUnits * text, CardTileGrid.NameLeast, grid.Place, grid.NameHeight, CardTileGrid.NameLines, 1, M);
+            Assert.False(fitted.Cut, $"{name} at {text}: {string.Join(" / ", fitted.Lines)}");
+        }
+    }
+
+    [Fact]
+    public void Every_way_to_place_a_prop_has_its_button_and_a_surface_is_the_first()
+    {
+        Assert.Equal(PropSnap.Surface, PropsPanelTab.Snaps[0]);
+        Assert.Equal(Enum.GetValues<PropSnap>().Order(), PropsPanelTab.Snaps.Order());
+    }
+
+    /// <summary>The hammer's materials came as one list, however long: a page of them fits the card now.</summary>
+    [Fact]
+    public void A_page_of_hammer_materials_fits_a_card()
+    {
+        float room = ShaperJobs.ById("props")!.Width - 68;
+        Assert.InRange(CardTileGrid.Of(room, 1).Height(PropsPanelTab.MaterialsOnPage), 200, 330);
+    }
+
+    /// <summary>The explanations of the Settings card are longer than the line under the title: they have lines of their own.</summary>
+    [Fact]
+    public void Every_row_of_the_display_settings_that_needs_words_has_them()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Run(() =>
+        {
+            using var panel = new ShaperPanel(new PanelSessionTests.Session());
+            string[] notes = panel.SettingNotes();
+            Assert.Equal(6, notes.Length);
+            Assert.All(notes, n => Assert.NotEmpty(n));
+            Assert.Contains(ShaperLocale.Get("props.panel.walls_note"), notes);
+            Assert.Same(notes, panel.SettingNotes());
+        });
+    }
+}

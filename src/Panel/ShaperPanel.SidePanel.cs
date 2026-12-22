@@ -504,7 +504,7 @@ public sealed partial class ShaperPanel
         int picked = CardRows.Choice(ui, k, "settings.side", label,
             [ShaperLocale.Get("side_panel.off"), ShaperLocale.Get("side_panel.left"), ShaperLocale.Get("side_panel.right")],
             !sideOn ? 0 : sideDock == SideDock.Left ? 1 : 2, column: column);
-        if (CardRows.Pointed(ui, top)) Hint(ShaperLocale.Get("side_panel.settings_note", SideKeyName));
+        if (CardRows.Pointed(ui, top)) settingPointed = SettingNote.Side;
         if (picked >= 0) ChooseSidePanel(picked);
     }
 

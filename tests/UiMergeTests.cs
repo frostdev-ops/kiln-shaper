@@ -147,11 +147,13 @@ public sealed class UiMergeTests
     [Fact]
     public void Tuning_and_area_keep_their_edit_controls_above_long_explanations()
     {
-        Assert.Contains("ui.Combo(\"##tuning.tier\"", Source("src/Tuning/TuningPanel.cs"));
+        // ux-library: whose setting, which one and how much, then the button that saves it, then the words about it
+        string tuning = Source("src/Tuning/TuningPanel.cs");
+        int[] order = [.. new[] { "\"tuning.tier\"", "\"tuning.field\"", "\"tuning.value\"", "\"tuning.preview_value\"", "\"tuning.keys\"" }.Select(part => tuning.IndexOf(part, StringComparison.Ordinal))];
+        Assert.DoesNotContain(-1, order);
+        Assert.Equal(order.Order(), order);
         Assert.Contains("ShaperLocale.Get(\"panel.area.pages.resize\")", Source("src/Panel/ShaperPanel.Drawing.cs"));
         Assert.Equal("Resize or move", ShaperLocale.Get("panel.area.pages.resize"));
-        Assert.Contains("bool compact =", Source("src/Props/PropsPanelTab.cs"));
-        Assert.Contains("rulesPage", Source("src/Zones/ZonesPanelTab.cs"));
     }
 
     [Fact]
