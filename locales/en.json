@@ -2730,7 +2730,7 @@
       "redo_preview_one": "Redoing {0} would change about {1:N0} cell.",
       "redo_preview_other": "Redoing {0} would change about {1:N0} cells.",
       // {0} cells; a part of ops.history_step.undid_parts
-      "cells_back_one": "{0:N0} cell back as they were",
+      "cells_back_one": "{0:N0} cell back as it was",
       "cells_back_other": "{0:N0} cells back as they were",
       // {0} cells; a part of ops.history_step.redid_parts
       "cells_again_one": "{0:N0} cell changed again",
@@ -2746,7 +2746,7 @@
       // {0} the change's name or ops.history_step.changes, {1} what went back
       "undid_parts": "Undid {0}: {1}.",
       "redid_parts": "Redid {0}: {1}.",
-      "kept_one": "{0:N0} cell was left alone because someone changed them since.",
+      "kept_one": "{0:N0} cell was left alone because someone changed it since.",
       "kept_other": "{0:N0} cells were left alone because someone changed them since.",
       // what an undo or redo did not do with placed objects (furniture, plants, debris, containers); added after the lines above
       "objects_changed": "Some placed objects changed since, so they were left in place.",

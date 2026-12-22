@@ -100,18 +100,14 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         bool Visible(IShaperOperation op) => op.Tab == ShaperTabs.None || (ctx.Grant.Tabs & op.Tab) != 0;
         // s4-water: water shows only to players with its nodes (shaper.water.fill / .drain).
         bool fillWater = ctx.Has(WaterOps.WaterIds.FillNode), drainWater = ctx.Has(WaterOps.WaterIds.DrainNode);
-        bool WaterAllowed(IShaperOperation op) => op.PermissionNode switch
-        {
-            WaterOps.WaterIds.FillNode => fillWater,
-            WaterOps.WaterIds.DrainNode => drainWater,
-            _ => true,
-        };
+        // Any other action with a permission of its own (objects) shows only to players who have it too.
+        bool Allowed(IShaperOperation op) => op.PermissionNode is not { } node || ctx.Has(node);
         string title;
         var entries = new List<string>();
         if (topic.Length == 0)
         {
             title = ShaperLocale.In(language, "chat.help.groups_title");
-            foreach (var group in Groups.Where(g => (ctx.Grant.Tabs & g.Tab) != 0))
+            foreach (var group in Groups.Where(g => operations.Any(o => o.Tab == g.Tab && Visible(o) && Allowed(o))))
             {
                 string quick = group.Key switch { "select" => "/sh pos1, /sh pos2. ", "fill" => "/sh set, /sh sphere. ", _ => "" };
                 entries.Add(ShaperLocale.In(language, "chat.help.group_entry", group.Label(language), quick, group.Key));
@@ -122,7 +118,7 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         {
             if ((ctx.Grant.Tabs & group.Tab) == 0) return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "chat.help.group_not_allowed"));
             title = group.Label(language);
-            var matching = operations.Where(o => o.Tab == group.Tab && Visible(o) && WaterAllowed(o))
+            var matching = operations.Where(o => o.Tab == group.Tab && Visible(o) && Allowed(o))
                 .OrderBy(o => Array.IndexOf(group.First, o.Id) is var i && i >= 0 ? i : int.MaxValue)
                 .ThenBy(o => o.Id, StringComparer.Ordinal);
             entries.AddRange(matching.Select(o => "/sh " + OperationText.Usage(o, language)));
@@ -134,7 +130,9 @@ public sealed class HelpOperation(Server.ShaperServices services) : ShaperOperat
         else if (operations.FirstOrDefault(o => o.Id == topic) is { } action)
         {
             if (!Visible(action)) return No(RefusalCode.TabNotAllowed, ShaperLocale.In(language, "chat.help.action_not_allowed"));
-            if (!WaterAllowed(action)) return No(RefusalCode.NoPermission, WaterOps.WaterIds.NoPermissionIn(language));
+            if (!Allowed(action))
+                return No(RefusalCode.NoPermission, action.PermissionNode is WaterOps.WaterIds.FillNode or WaterOps.WaterIds.DrainNode
+                    ? WaterOps.WaterIds.NoPermissionIn(language) : ShaperLocale.In(language, "errors.no_permission", OperationText.Name(action, language)));
             title = action.Id;
             entries.Add("/sh " + OperationText.Usage(action, language));
             if (WaterHelp(action.Id, fillWater, drainWater, language) is { } water) entries.Add(water);

@@ -536,4 +536,38 @@ public sealed class SelectAuditTests
         Assert.False(feature.On);
         Assert.Null(feature.ArmedTool);
     }
+
+    // ---- help ----
+
+    private sealed class ObjectOp(string id) : ShaperOperation
+    {
+        public override string Id => id;
+        public override string DisplayName => "Object";
+        public override ShaperTabs Tab => ShaperTabs.Props;
+        public override OperationTraits Traits => OperationTraits.Edits;
+        public override string? PermissionNode => ShaperNodes.Props;
+        public override string Usage => id + " <object>";
+        public override Task<OperationOutcome> RunAsync(OperationContext context) => Done("");
+    }
+
+    [Fact]
+    public void Help_leaves_out_what_needs_a_right_the_player_lacks()
+    {
+        registry.Register(new ObjectOp("prop-audit"));
+        Assert.DoesNotContain("/sh help props", Sh(Ada, 0, "help").Text);
+        Assert.DoesNotContain("prop-audit", Sh(Ada, 0, "help", "props").Text);
+        Assert.Equal(RefusalCode.NoPermission, Sh(Ada, 0, "help", "prop-audit").Code);
+        perms.Grant(Ada, ShaperNodes.Props);
+        Assert.Contains("prop-audit", Sh(Ada, 0, "help", "props").Text);
+        Assert.True(Sh(Ada, 0, "help", "prop-audit").Ok);
+        Assert.Contains("prop-audit", Sh(Root, 0, "help", "props").Text);
+    }
+
+    [Fact]
+    public void One_cell_back_is_said_as_one()
+    {
+        world.NextUndo = new(1, "Fill", 1, 1, false, "");
+        world.HistoryList.Add(new(1, "Fill", 2, default));
+        Assert.Contains("1 cell back as it was. 1 cell was left alone because someone changed it since.", Sh(Ada, 0, "undo").Text);
+    }
 }
