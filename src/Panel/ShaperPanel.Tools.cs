@@ -157,13 +157,13 @@ public sealed partial class ShaperPanel : IPreviewHost
         Message = r.Text;
         if (r.Code != RefusalCode.Nothing) SayUnseen(r.Text, "dab:" + r.Code);
     });
+    private bool AimsShapes => (session.ServerCan & ServerCan.AimedShapes) != 0;
     private static PanelDraft Snapshot(PanelDraft draft) => draft.Parameters is null ? draft : draft with
     { Parameters = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(draft.Parameters)) };
     private sealed class PanelTool(ShaperPanel panel, PanelDraft original, string name, double repeats, bool blueprint) : IShaperTool,
         KilnShaper.Preview.IAimLookTool, IShaperTurnTool
     {
         public KilnShaper.Preview.AimToolState AimLook
-    private bool AimsShapes => (session.ServerCan & ServerCan.AimedShapes) != 0;
         {
             get
             {
@@ -303,21 +303,21 @@ public sealed partial class ShaperPanel : IPreviewHost
                 return true;
             }
         }
+        /// <inheritdoc/>
+        public string? WhyNot => draft.Operation == "arch" && !panel.AimsShapes ? ShaperLocale.Get("toasts.cant_turn_old_server", name) : null;
         /// <summary>It is made of something the player picks; a copy and Clear cube aren't.</summary>
         internal bool HasMaterial => Said().Material.Kind != HandMaterialKind.None;
         /// <summary>A sample from the world: its material from now on, and its preview's. Panel lock held.</summary>
         internal void TakeMaterial(string material)
         {
             var parameters = draft.Parameters is null ? new Dictionary<string, string>() : new(draft.Parameters);
-        /// <inheritdoc/>
-        public string? WhyNot => draft.Operation == "arch" && !panel.AimsShapes ? ShaperLocale.Get("toasts.cant_turn_old_server", name) : null;
             parameters[ShaperToolIds.Material] = material;
             parameters.Remove(ShaperToolIds.Pattern);
             draft = draft with { Parameters = parameters };
             Changed();
         }
         public double RepeatPerSecond => Math.Clamp(repeats, 0, 60);
-        /// <summary>Left click: on its preview it makes it (once the preview is there: a double click never makes what nobody saw),
+        /// <summary>Left click: on its preview it makes it (once the player had time to see it: a double click never makes anything),
         /// anywhere else it sets it down there.</summary>
         public void Primary(ShaperToolClick click)
         {
@@ -325,8 +325,9 @@ public sealed partial class ShaperPanel : IPreviewHost
             {
                 if (panel.disposed) return;
                 if (panel.Job.Active) { panel.SayStillMaking(); return; }
-                if (panel.PreviewInHand is { OfHand: true } preview && preview.IsAimedAt(click.Cell, click.Ray, panel.session.Grid))
+                if (panel.PreviewInHand is { OfHand: true } preview && preview.IsAimedAt(click.Cell, click.Ray, panel.session.Grid, click.InAir))
                 {
+                    if (panel.State.Phase == PreviewPhase.Ready && !panel.PreviewSeen(click)) return;
                     if (panel.Apply()) start = null; // the next line starts anew
                     return;
                 }

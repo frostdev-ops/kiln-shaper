@@ -143,10 +143,13 @@ public readonly record struct HandPreview(HandPhase Phase, int Percent = 0, stri
     /// <summary>The cell the crosshair was on when the player set it down. Q + wheel can lift the preview away from it.</summary>
     public CellPos? SetDownAt { get; init; }
 
-    /// <summary>Whether a click aimed there means this preview: the view ray meets its box, the aimed cell is in it or beside it, or
-    /// it is the cell it was set down at. The hint row and the tools both ask here, so a click does what the hint says.</summary>
-    public bool IsAimedAt(CellPos cell, AimRay? ray, in ShaperGrid grid) =>
-        SetDownAt == cell || Box is { } box && (Near(box, cell) || ray is { } r && Meets(box, r, grid));
+    /// <summary>Whether a click aimed there means this preview: the view ray meets its box before it meets the world, the aimed cell is
+    /// in it or beside it, or it is the cell it was set down at. The hint row and the tools both ask here, so a click does what the hint
+    /// says.</summary>
+    /// <param name="inAir">The crosshair met nothing, so the ray goes on past the aim point. Otherwise a preview behind the hill or the
+    /// wall in the crosshair isn't meant.</param>
+    public bool IsAimedAt(CellPos cell, AimRay? ray, in ShaperGrid grid, bool inAir = false) =>
+        SetDownAt == cell || Box is { } box && (Near(box, cell) || ray is { } r && Meets(box, r, grid, inAir ? double.PositiveInfinity : Along(r, cell, grid)));
 
     /// <summary>Cells round the preview that still count as it.</summary>
     internal const int Slack = 1;
@@ -155,10 +158,19 @@ public readonly record struct HandPreview(HandPhase Phase, int Percent = 0, stri
         Within(c.X, b.X, b.SizeX) && Within(c.Y, b.Y, b.SizeY) && Within(c.Z, b.Z, b.SizeZ);
     private static bool Within(long at, long low, long size) => at >= low - Slack && at < low + size + Slack;
 
-    // The part of the ray inside the box on all three axes. A ray that starts inside meets it.
-    private static bool Meets(in CellBox b, in AimRay ray, in ShaperGrid grid)
+    // How far along the ray the aimed cell ends.
+    private static double Along(in AimRay ray, CellPos cell, in ShaperGrid grid)
     {
-        double from = 0, to = double.PositiveInfinity, size = grid.CellSize;
+        var at = grid.CenterOf(cell);
+        return (at.X - ray.Origin.X) * ray.Direction.X + (at.Y - ray.Origin.Y) * ray.Direction.Y + (at.Z - ray.Origin.Z) * ray.Direction.Z
+            + (Slack + 1) * grid.CellSize;
+    }
+
+    // The part of the ray inside the box on all three axes, no farther than "to". A ray that starts inside meets it.
+    private static bool Meets(in CellBox b, in AimRay ray, in ShaperGrid grid, double to)
+    {
+        double from = 0, size = grid.CellSize;
+        if (to < 0) return false;
         return Clip(ray.Origin.X, ray.Direction.X, grid.Origin.X + b.X * size, b.SizeX * size, ref from, ref to) &&
             Clip(ray.Origin.Y, ray.Direction.Y, grid.Origin.Y + b.Y * size, b.SizeY * size, ref from, ref to) &&
             Clip(ray.Origin.Z, ray.Direction.Z, grid.Origin.Z + b.Z * size, b.SizeZ * size, ref from, ref to);
@@ -337,7 +349,7 @@ internal sealed class HandReader(IShaperSession session)
     /// tool's own preview counts: a click on another one doesn't make it.</summary>
     private HandAim Where(ShaperTarget? aim, in HandPreview preview, bool counts) =>
         aim is not { IsAvailable: true } a ? HandAim.None
-        : counts && preview.IsAimedAt(a.Cell, a.Ray, session.Grid) ? HandAim.OnPreview
+        : counts && preview.IsAimedAt(a.Cell, a.Ray, session.Grid, a.InAir) ? HandAim.OnPreview
         : a.InAir ? HandAim.InAir : HandAim.Elsewhere;
 
     /// <summary>Select. The badge names the shape the clicks mark, a plain box aside.</summary>

@@ -1097,10 +1097,11 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
             return;
         }
         if (k.Repeat || k.Captured) return;
-        Post(() => Key(k));
+        long pressedAt = Clock();
+        Post(() => Key(k, pressedAt));
     }
 
-    private void Key(KeyPress k)
+    private void Key(KeyPress k, long pressedAt)
     {
         if (!modeOn || modeSuspended) return;
         switch (k.Code)
@@ -1121,7 +1122,8 @@ internal sealed class ShaperClient : IShaperSession, Tools.IShaperBrushHost, IDi
                     Toast(unavailable.UnavailableReason);
                     break;
                 }
-                clicks.Press(k.Code, click, Clock(), grant.StrokesPerSecond);
+                long now = Clock();
+                clicks.Press(k.Code, click is { } c ? c with { AgoMs = now - pressedAt } : null, now, grant.StrokesPerSecond);
                 break;
             case VkEscape: Escape(); break;
             case VkTab:

@@ -144,7 +144,8 @@ public sealed class ClearCubeTests
         Assert.Equal("tapestry", fill.Variants[^1].Op);
 
         var session = new PanelSessionTests.Session();
-        using var panel = new ShaperPanel(session);
+        long now = 1_000;
+        using var panel = new ShaperPanel(session) { Clock = () => now };
         Assert.True(panel.Choose("fill", "fill.clearcube"));
         Assert.NotNull(panel.ArmedTool);
         Assert.Contains("16", panel.ArmedTool!.Summary);
@@ -169,6 +170,7 @@ public sealed class ClearCubeTests
         session.Answer(preview.Id);
         panel.Tick();
         Assert.Equal(PreviewPhase.Ready, panel.State.Phase);
+        now += ShaperPanel.SeenMs;
         panel.ArmedTool.Primary(new ShaperToolClick(new CellPos(10, 4, 10), false, KeyMods.None, false));
         Assert.Equal(2, session.Sent.Count);
         Assert.Equal("clearcube", session.Sent[1].Op);

@@ -41,7 +41,8 @@ public sealed class PasteTurnKeysTests
     [Fact]
     public void Turning_the_clipboard_previews_a_placed_blueprint_again_at_the_same_spot_and_a_click_there_applies_it()
     {
-        var (session, panel, tool) = PlacedBlueprint();
+        long now = 1_000;
+        var (session, panel, tool) = PlacedBlueprint(() => now);
         using var _ = panel;
         Assert.True(panel.ClipboardTurned());
         Assert.Equal(2, session.Sent.Count);
@@ -52,6 +53,7 @@ public sealed class PasteTurnKeysTests
         Assert.False(again.Args.Has("preview.token"));
         Assert.Equal(again.Id, panel.State.PreviewId);
         Ready(session, panel, again.Id);
+        now += ShaperPanel.SeenMs;
         // Still the tool's own preview: the second click on the spot places the turned blueprint with the new plan.
         tool.Primary(Aim);
         Assert.Equal(3, session.Sent.Count);
@@ -63,13 +65,15 @@ public sealed class PasteTurnKeysTests
     [Fact]
     public void Q_wheel_moves_a_placed_blueprint_preview_up_at_once_and_the_click_on_the_aim_applies_it()
     {
-        var (session, panel, tool) = PlacedBlueprint();
+        long now = 1_000;
+        var (session, panel, tool) = PlacedBlueprint(() => now);
         using var _ = panel;
         Assert.True(tool.TryWheel(2, KeyMods.None, vertical: true));
         Assert.Equal(2, session.Sent.Count);
         Assert.True(session.Sent[1].Flags.HasFlag(RequestFlags.Preview));
         Assert.Equal("5,3,5", session.Sent[1].Args.GetString("at"));
         Ready(session, panel, session.Sent[1].Id);
+        now += ShaperPanel.SeenMs;
         tool.Primary(Aim); // the same aim, with the lift: the preview's spot
         Assert.Equal(3, session.Sent.Count);
         Assert.False(session.Sent[2].Flags.HasFlag(RequestFlags.Preview));

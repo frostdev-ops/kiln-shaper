@@ -89,7 +89,7 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
     /// <summary>For the frame: what is set down, and whether its preview is there to be seen.</summary>
     internal (SetDown? Down, bool Ready) Drawn => Shown is { } it ? (it, Host()?.PreviewReady == true) : (null, false);
     /// <summary>Whether the crosshair is on what it set down (<see cref="HandPreview.IsAimedAt"/>).</summary>
-    internal bool AimedAt(SetDown it) => session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid);
+    internal bool AimedAt(SetDown it) => session.Target is { IsAvailable: true } aim && Own(it).IsAimedAt(aim.Cell, aim.Ray, session.Grid, aim.InAir);
     private HandPreview Own(SetDown it) => new(HandPhase.Ready, Box: BoxOf(it), OfHand: true) { SetDownAt = it.Cell };
 
     public void Primary(ShaperToolClick click)
@@ -98,10 +98,12 @@ public sealed class PropsPlacementTool(PropsClientModel model, IShaperSession se
         var panel = Host();
         if (panel?.Making == true) { panel.SayStillMaking(); return; }
         bool keep = (click.Mods & KeyMods.Shift) != 0;
-        if (Shown is { } it && Own(it).IsAimedAt(click.Cell, click.Ray, session.Grid))
+        if (Shown is { } it && Own(it).IsAimedAt(click.Cell, click.Ray, session.Grid, click.InAir))
         {
-            if (keep && panel!.PreviewReady) model.KeepCopy();
-            panel!.Apply(); // says so while the preview is still being built
+            bool ready = panel!.PreviewReady;
+            if (ready && !panel.PreviewSeen(click)) return;
+            if (keep && ready) model.KeepCopy();
+            panel.Apply(); // says so while the preview is still being built
             return;
         }
         var (snapshot, tool, held) = model.ReadPreviewState();

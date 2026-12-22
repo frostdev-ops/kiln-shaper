@@ -151,6 +151,12 @@ public sealed class HandGestureTests
 
         r.Ready(moved);
         Assert.Equal((HandPhase.Ready, HandAim.OnPreview), (Now(r).Phase, r.Client.Hand!.Aim));
+        // Nor when the preview came between the two clicks of a double click, or a moment ago.
+        ClickAt(r, new(60, 6, 20));
+        r.Now += ShaperPanel.SeenMs - 1;
+        ClickAt(r, new(60, 6, 20));
+        Assert.Equal((2, 1), (r.Transport.Sent.Count, said.Count));
+        r.Now++;
         ClickAt(r, new(60, 6, 20));
         var made = r.Transport.Sent[^1];
         Assert.Equal((3, op, false), (r.Transport.Sent.Count, made.Op, IsPreview(made)));
@@ -254,6 +260,7 @@ public sealed class HandGestureTests
         Assert.Equal((3, "4.25", "90"), (r.Transport.Sent.Count, lifted.Args.Get("y"), lifted.Args.Get("yaw")));
         // Looking at it makes it, although the crosshair is a metre under it.
         r.Ready(lifted);
+        r.See();
         ClickAt(r, new(20, 6, 20));
         Assert.False(IsPreview(r.Transport.Sent[^1]));
     });
@@ -268,9 +275,11 @@ public sealed class HandGestureTests
         Assert.Null(model.PickUp(copy: true));
         ClickAt(r, new(20, 6, 20));
         r.Ready(r.Transport.Sent[^1]);
-        Assert.False(model.Held!.KeepNext);
-        r.Input.Press(ShaperInput.Left, KeyMods.Shift);
-        r.Input.Release(ShaperInput.Left);
+        void ShiftClick() { r.Input.Press(ShaperInput.Left, KeyMods.Shift); r.Input.Release(ShaperInput.Left); }
+        ShiftClick();
+        Assert.False(model.Held!.KeepNext); // too soon to have meant the preview
+        r.See();
+        ShiftClick();
         Assert.False(IsPreview(r.Transport.Sent[^1]));
         Assert.True(model.Held!.KeepNext);
     });
@@ -288,6 +297,56 @@ public sealed class HandGestureTests
         var ray = new AimRay(eye, Vector3.Normalize(new((float)(at.X - eye.X), (float)(at.Y - eye.Y), (float)(at.Z - eye.Z))));
         Assert.Equal(on, preview.IsAimedAt(new(x, y, z), ray, ShaperGrid.Default));
         Assert.False(preview.IsAimedAt(new(x, y, z), new AimRay(eye, -ray.Direction), ShaperGrid.Default)); // behind the player
+    }
+
+    [Theory]
+    [InlineData("ball")]
+    [InlineData("prop")]
+    public void A_press_from_before_the_preview_was_there_makes_nothing_however_late_the_game_hands_it_on(string kind) => Run(r =>
+    {
+        props = null;
+        var tool = Take(r, kind);
+        ClickAt(r, new(20, 6, 20));
+        r.Ready(r.Transport.Sent[^1]);
+        r.Now += 2_000;                    // the game hung for two seconds
+        var late = new ShaperToolClick(new(20, 6, 20), false, KeyMods.None, false) { AgoMs = 1_900 };
+        tool.Primary(late);
+        Assert.Single(r.Transport.Sent);
+        tool.Primary(late with { AgoMs = 0 });
+        Assert.False(IsPreview(r.Transport.Sent[^1]));
+    });
+
+    [Fact]
+    public void The_client_counts_a_click_from_when_the_button_went_down() => Run(r =>
+    {
+        props = null;
+        Take(r, "ball");
+        ClickAt(r, new(20, 6, 20));
+        // The second half of a double click; then the game hangs, and the preview is there before the click is.
+        (r.Hung, r.ClientNow) = ([], 10_000);
+        r.Click();
+        r.Now += 1_000;
+        r.Ready(r.Transport.Sent[^1]);
+        r.Now += 1_000;
+        r.ClientNow += 2_000;
+        var late = r.Hung!;
+        r.Hung = null;
+        foreach (var handed in late) handed();
+        Assert.Single(r.Transport.Sent);
+        r.Click();
+        Assert.False(IsPreview(r.Transport.Sent[^1]));
+    });
+
+    [Fact]
+    public void A_preview_behind_what_the_crosshair_meets_is_not_meant()
+    {
+        // The preview: cells 40..44. The crosshair meets a wall at 20, or nothing.
+        var preview = new HandPreview(HandPhase.Ready, Box: new CellBox(40, 3, -2, 5, 5, 5), OfHand: true);
+        var ray = new AimRay(new(0, 2.75, .25), Vector3.UnitX);
+        Assert.False(preview.IsAimedAt(new(20, 5, 0), ray, ShaperGrid.Default));
+        Assert.True(preview.IsAimedAt(new(20, 5, 0), ray, ShaperGrid.Default, inAir: true));
+        Assert.True(preview.IsAimedAt(new(60, 5, 0), ray, ShaperGrid.Default)); // it stands before the wall
+        Assert.True(preview.IsAimedAt(new(38, 5, 0), ray, ShaperGrid.Default)); // it stands on what is aimed at
     }
 
     [Fact]

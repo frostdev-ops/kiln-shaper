@@ -94,12 +94,14 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
 
     private enum PlanHand { Primary, Secondary, Sample }
 
-    private sealed class PlanPress(PlanHand hand, KeyMods mods, PlanPickSample sample, long at)
+    private sealed class PlanPress(PlanHand hand, KeyMods mods, PlanPickSample sample, long at, long pressedAt)
     {
         public PlanHand Hand => hand;
         public KeyMods Mods => mods;
         public PlanPickSample Sample => sample;
         public long At => at;
+        /// <summary>When the button went down; <see cref="At"/> is when the client heard of it.</summary>
+        public long PressedAt => pressedAt;
         /// <summary>The button came up before the answer did.</summary>
         public bool Released { get; set; }
         /// <summary>Read showed it a whole tick ago.</summary>
@@ -822,13 +824,14 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
         var sample = pointer is { } at && !AnyContains(BlockedRects(), at)
             ? picker.Pin(at, ResolveViewport(lastSurfaceWidth, lastSurfaceHeight), airDistance, snapToFace)
             : null;
+        long pressedAt = clock();
         postToClient(() =>
         {
             if (!planOn || suspended || pausedForPanel) return;
-            if (sample is null) Act(hand, mods, null);
+            if (sample is null) Act(hand, mods, null, pressedAt);
             // The pointer rested here and the client already aims at it: no wait.
-            else if (presses.Count == 0 && sample.Answer is { } known && Same(lastRead, known) && ClientAimsAt(known)) ActAt(hand, mods, known);
-            else presses.Enqueue(new PlanPress(hand, mods, sample, clock()));
+            else if (presses.Count == 0 && sample.Answer is { } known && Same(lastRead, known) && ClientAimsAt(known)) ActAt(hand, mods, known, pressedAt);
+            else presses.Enqueue(new PlanPress(hand, mods, sample, clock(), pressedAt));
         });
     }
 
@@ -867,17 +870,17 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
                 return;
             }
             presses.Dequeue();
-            ActAt(press.Hand, press.Mods, answer, press.Released);
+            ActAt(press.Hand, press.Mods, answer, press.PressedAt, press.Released);
         }
     }
 
     // Whoever asks where the pointer is while the click is acted on hears the click's own place.
-    private void ActAt(PlanHand hand, KeyMods mods, PlanTargetSnapshot at, bool released = false)
+    private void ActAt(PlanHand hand, KeyMods mods, PlanTargetSnapshot at, long pressedAt, bool released = false)
     {
         clicked = at;
         try
         {
-            Act(hand, mods, at);
+            Act(hand, mods, at, pressedAt);
             if (released) LetGo(hand);
         }
         finally { clicked = null; }
@@ -890,9 +893,9 @@ public sealed class PlanViewClientFeature : IShaperClientFeature, IShaperTargetS
     private static bool Same(PlanTargetSnapshot? a, PlanTargetSnapshot b) =>
         ReferenceEquals(a, b) || a is not null && a.Kind == b.Kind && a.Block == b.Block && a.Cell == b.Cell;
 
-    private void Act(PlanHand hand, KeyMods mods, PlanTargetSnapshot? at)
+    private void Act(PlanHand hand, KeyMods mods, PlanTargetSnapshot? at, long pressedAt)
     {
-        var click = at is { HasWorldTarget: true } ? at.ToShaperTarget().ToToolClick(mods) : null;
+        ShaperToolClick? click = at is { HasWorldTarget: true } && at.ToShaperTarget().ToToolClick(mods) is { } c ? c with { AgoMs = clock() - pressedAt } : null;
         switch (hand)
         {
             case PlanHand.Primary: ActPrimary(click, mods); break;

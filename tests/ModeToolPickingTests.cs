@@ -66,6 +66,10 @@ public sealed class ModeToolPickingTests
         public ShaperClient Client { get; }
         public ShaperPanel Panel { get; }
         public long Now = 1000;
+        /// <summary>What the game window hands the client while the game hangs; null: it takes everything at once.</summary>
+        public List<Action>? Hung;
+        /// <summary>The client's own clock, where a test needs it.</summary>
+        public long? ClientNow;
         /// <summary>Shaper's own short toasts.</summary>
         public List<string?> Said { get; } = [];
         /// <summary>Shaper's warnings; a test that expects none leaves this null.</summary>
@@ -93,7 +97,7 @@ public sealed class ModeToolPickingTests
                 },
                 EvadeHoldAvailable = () => true,
                 ListenPads = press => { Pads = press; return new PadLease(this, press); },
-                Post = a => a(), Hints = Hints, Say = t => Said.Add(t), Alert = t => { if (Warned is { } heard) heard.Add(t); else Assert.Fail(t); },
+                Post = a => { if (Hung is { } waiting) waiting.Add(a); else a(); }, Clock = () => ClientNow ?? Environment.TickCount64, Hints = Hints, Say = t => Said.Add(t), Alert = t => { if (Warned is { } heard) heard.Add(t); else Assert.Fail(t); },
                 TestFeatures = Features,
             };
             Client.OnWelcome(new(ShaperProtocol.Version,
@@ -119,6 +123,9 @@ public sealed class ModeToolPickingTests
             Panel.Tick();
             Assert.Equal(PreviewPhase.Ready, Panel.State.Phase);
         }
+
+        /// <summary>The player looks at the preview before the next click.</summary>
+        public void See() => Now += ShaperPanel.SeenMs;
 
         public void Click()
         {
@@ -890,6 +897,7 @@ public sealed class ModeToolPickingTests
         r.Ready(r.Transport.Sent[0]);
         Assert.True(r.Panel.Stage(new("paste"))); // typed, or a feature's; Ctrl+V takes the copy in hand instead
         r.Ready(r.Transport.Sent[1]);
+        r.See();
         r.Click();
         Assert.Equal("sphere", r.Transport.Sent[^1].Op);
         Assert.True(r.Transport.Sent[^1].Flags.HasFlag(RequestFlags.Preview));

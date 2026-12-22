@@ -68,6 +68,7 @@ public sealed class HandSampleTests
         Assert.Equal((first.Args.Get("at"), first.Args.Get("radius")), (again.Args.Get("at"), again.Args.Get("radius")));
         Assert.NotEqual("4", again.Args.Get("radius"));
         r.Ready(again);
+        r.See();
         r.Click();
         Assert.Equal((again.Seed, false), (r.Transport.Sent[^1].Seed, r.Transport.Sent[^1].Flags.HasFlag(RequestFlags.Preview)));
     });
@@ -100,7 +101,6 @@ public sealed class HandSampleTests
         Assert.Equal(("21", "15"), Slots());
     });
 
-    [Fact]
     /// <summary>A feature with its tool in hand, put away as the mod's own are.</summary>
     private sealed class PropFeature(PropsClientModel model, IShaperTool tool) : IShaperClientFeature
     {
@@ -171,6 +171,7 @@ public sealed class HandSampleTests
         curve.Dispose();
     });
 
+    [Fact]
     public void The_Shaper_Brush_in_the_hand_takes_it_the_same_way()
     {
         var session = new PanelSessionTests.Session();
