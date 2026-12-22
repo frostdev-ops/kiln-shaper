@@ -1900,6 +1900,8 @@
       "not_air": "Fill with a material, not air.",
       "past_edge": "That's past the edge of the world.",
       "too_far": "That fill reaches too far to look at in one piece. Use a smaller radius or depth.",
+      // {0} the most cells the player may change at once
+      "too_wide": "That fill looks through far more than the {0:N0} cells you can change at once. Use a smaller radius or depth.",
       "unreadable_loaded": "That part of the world couldn't be read (is it loaded?). Nothing was changed.",
       "unreadable": "That part of the world couldn't be read. Nothing was changed.",
       "inside_solid": "You're standing inside something solid. Stand in the open at the edge of the hole, at the height you want it filled to.",
@@ -1960,6 +1962,11 @@
       "areas_other": "Kiln Shaper's kept edits hold {0} areas outside bases; each shows as one extra Flame Altar in the world list.",
       // {0} how many of the areas are the player's own
       "yours": "{0} of them are yours.",
+      // one listed area, for a typed /sh kept: {0} its number, {1} its parts (16 m blocks); joined by commas
+      "row_one": "{0}: {1:N0} part",
+      "row_other": "{0}: {1:N0} parts",
+      // {0} how many more areas there are, {1} the offset to type
+      "more": "And {0:N0} more: /sh kept offset={1}",
       "release_hint": "Release an area you no longer need (/sh release <number>)."
     },
     "line": {
@@ -2118,10 +2125,16 @@
       "selection_admins_only": "Only admins can release a selection. Pick one of your areas by number.",
       // {0} the number the player gave
       "no_such_area": "There is no area {0}. /sh kept lists them.",
+      // the area grew, shrank or went since the player saw it (in the list or a preview)
+      "changed": "That area changed since you looked at it. Look at the list again and pick it there.",
+      // a typed number the player hasn't been shown yet; /sh kept is typed as it is
+      "look_first": "The numbers change when people build. Type /sh kept first, then release the area by the number you see there.",
       "not_yours": "Someone else's edits keep that area. Ask an admin to release it.",
       "confirm": "Release this saved area? The ground there goes back to how the game made it at the next restart.",
       // a label on the area in the world
       "marker": "Release saved area",
+      // canceled, or the world closed, after part of the areas in the selection were released
+      "stopped": "Stopped partway. What was already released stays released: the ground there goes back to how the game made it at the next restart.",
       "done": "Released. The ground there goes back to how the game made it at the next restart, unless a base covers it. Digging and building there is no longer kept either."
     },
     "replace": {
@@ -2639,7 +2652,7 @@
         "outline": "an outline",
         "curve": "a curve"
       },
-      // directions inside a sentence ("3 cells west"); players type the English words: those stay
+      // directions inside a sentence ("3 cells west"): translate them. The words players type stay English in every language
       "face": {
         "west": "west",
         "east": "east",
@@ -2721,7 +2734,7 @@
       "redo_preview_one": "Redoing {0} would change about {1:N0} cell.",
       "redo_preview_other": "Redoing {0} would change about {1:N0} cells.",
       // {0} cells; a part of ops.history_step.undid_parts
-      "cells_back_one": "{0:N0} cell back as they were",
+      "cells_back_one": "{0:N0} cell back as it was",
       "cells_back_other": "{0:N0} cells back as they were",
       // {0} cells; a part of ops.history_step.redid_parts
       "cells_again_one": "{0:N0} cell changed again",
@@ -2737,7 +2750,7 @@
       // {0} the change's name or ops.history_step.changes, {1} what went back
       "undid_parts": "Undid {0}: {1}.",
       "redid_parts": "Redid {0}: {1}.",
-      "kept_one": "{0:N0} cell was left alone because someone changed them since.",
+      "kept_one": "{0:N0} cell was left alone because someone changed it since.",
       "kept_other": "{0:N0} cells were left alone because someone changed them since.",
       // what an undo or redo did not do with placed objects (furniture, plants, debris, containers); added after the lines above
       "objects_changed": "Some placed objects changed since, so they were left in place.",
@@ -2751,6 +2764,15 @@
       // an undo or redo that left something, with no reason known
       "part_not_undone": "Part of it couldn't be undone.",
       "part_not_redone": "Part of it couldn't be redone.",
+      // Kiln stopped partway: some of the change is back, the rest needs a second undo (or redo)
+      "undo_unloaded": "Undo stopped because part of the area isn't loaded. Go closer and undo again to finish it.",
+      "redo_unloaded": "Redo stopped because part of the area isn't loaded. Go closer and redo again to finish it.",
+      "undo_unfinished": "Undo stopped before it was finished. Undo again to finish it.",
+      "redo_unfinished": "Redo stopped before it was finished. Redo again to finish it.",
+      // after the reason an undo or redo was refused (someone's base, a protected object)
+      "stays": "This change stays in your history.",
+      // for admins, after errors.protected.in_the_way_admin: {0} undo or redo (typed as is)
+      "protected_typed": "For this, type /sh {0} -p instead.",
       // {0} steps done, {1} steps asked for
       "stopped_after": "Stopped after {0} of {1}."
     }

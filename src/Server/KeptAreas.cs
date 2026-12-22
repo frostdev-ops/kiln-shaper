@@ -70,7 +70,10 @@ public sealed class KeptAreas
             }
             var bounds = members.Select(ChunkBox).Aggregate(BoxMath.Union);
             var owners = members.SelectMany(m => chunks[m]).Distinct().OrderBy(o => o).ToArray();
-            result.Add(new KeptArea(bounds, members.Count, owners));
+            result.Add(new KeptArea(bounds, members.Count, owners)
+            {
+                Parts = members.OrderBy(m => m.X).ThenBy(m => m.Y).ThenBy(m => m.Z).Select(ChunkBox).ToArray(),
+            });
         }
         return result.OrderByDescending(a => a.Chunks).ThenBy(a => a.Bounds.X).ThenBy(a => a.Bounds.Z).ToArray();
     }
@@ -134,7 +137,12 @@ public sealed class KeptAreas
 /// <param name="Bounds">Its bounds in cells (whole chunks).</param>
 /// <param name="Chunks">Kept chunks in it.</param>
 /// <param name="Owners">SteamID64s of the players whose edits keep it (0: unknown).</param>
-public sealed record KeptArea(CellBox Bounds, int Chunks, IReadOnlyList<ulong> Owners);
+public sealed record KeptArea(CellBox Bounds, int Chunks, IReadOnlyList<ulong> Owners)
+{
+    /// <summary>Its chunks, each as its box in cells, always in the same order. <see cref="Bounds"/> can hold chunks that
+    /// belong to someone else's area (the empty corner of an L), so whatever acts on the area goes by these.</summary>
+    public IReadOnlyList<CellBox> Parts { get; init; } = [];
+}
 
 /// <summary>Saved form of <see cref="KeptAreas"/> (WorldData).</summary>
 public sealed class KeptAreasData

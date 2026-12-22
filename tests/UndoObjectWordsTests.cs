@@ -29,6 +29,8 @@ public class UndoObjectWordsTests
         { "3 x Wood Log could not be put back into Small Chest (no room)", "Some items in containers didn't come back, or came back changed." },
         { "Small Chest came back, but its items, if it held any, are not back: they could not be read when it was removed (no inventory)", "Some items in containers didn't come back, or came back changed." },
         { "the items of Small Chest could not be put back (Timeout)", "Some items in containers didn't come back, or came back changed." },
+        { "the items of a container put back could not all be given back (canceled)", "Some items in containers didn't come back, or came back changed." },
+        { "the items of a container put back were not all given back in time", "Some items in containers didn't come back, or came back changed." },
         { "the inventory of Small Chest was not ready in time, so its items were not put back", "Some items in containers didn't come back, or came back changed." },
         { "Iron Sword was put back into Small Chest at its level and rarity only: this server cannot make its upgrades, dye, wear and gem slot again", "Some items in containers didn't come back, or came back changed." },
         { "Iron Sword was put back into Small Chest without its maximum durability (120; now 100)", "Some items in containers didn't come back, or came back changed." },

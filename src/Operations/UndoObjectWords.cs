@@ -33,6 +33,7 @@ public static class UndoObjectWords
     private static bool ItemsLost(string r) =>
         r.Contains(" put back into ", StringComparison.Ordinal) || r.Contains(" came back, but its items", StringComparison.Ordinal) ||
         r.EndsWith(", so its items were not put back", StringComparison.Ordinal) ||
+        r.StartsWith("the items of a container put back ", StringComparison.Ordinal) ||
         (r.StartsWith("the items of ", StringComparison.Ordinal) || r.StartsWith("the water in ", StringComparison.Ordinal)) &&
         r.Contains(" could not be put back (", StringComparison.Ordinal);
 

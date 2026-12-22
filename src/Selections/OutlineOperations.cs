@@ -61,7 +61,7 @@ public sealed class PolygonOperation : ShaperOperation
                 return Task.FromResult(Status(ctx));
             case null or "add" or "point":
             {
-                var cell = CellAfter(ctx.Args, word is null ? 0 : 1, out bool bad);
+                var cell = OperationArgs.Cell(ctx.Args, out bool bad, word is null ? 0 : 1);
                 if (bad) return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.polygon.bad_point"));
                 if (cell is null)
                 {
@@ -80,7 +80,7 @@ public sealed class PolygonOperation : ShaperOperation
                 return Clear(ctx);
             default:
                 // polygon x y z (or x,y,z): a point.
-                return CellAfter(ctx.Args, 0, out bool notCell) is { } at && !notCell
+                return OperationArgs.Cell(ctx.Args, out bool notCell) is { } at && !notCell
                     ? Add(ctx, at) : No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.polygon.bad_action"));
         }
     }
@@ -199,25 +199,4 @@ public sealed class PolygonOperation : ShaperOperation
         .Set(PointsKey, AreaShapes.FormatPoints(points))
         .Set(OpenKey, open ? "1" : "0")
         .Set(RevisionKey, revision.ToString(CultureInfo.InvariantCulture));
-
-    // A cell from pos=, or the positional words from index on (three whole numbers or one x,y,z word).
-    private static CellPos? CellAfter(ShaperArgs args, int start, out bool bad)
-    {
-        bad = false;
-        if (args.Get("pos") is { } pos)
-        {
-            if (ShaperArgs.TryParseCell(pos, out var c)) return c;
-            bad = true;
-            return null;
-        }
-        int n = args.PositionalCount - start;
-        if (n <= 0) return null;
-        if (n == 1 && ShaperArgs.TryParseCell(args.Positional(start)!, out var one)) return one;
-        if (n == 3 && int.TryParse(args.Positional(start), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) &&
-            int.TryParse(args.Positional(start + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) &&
-            int.TryParse(args.Positional(start + 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z))
-            return new CellPos(x, y, z);
-        bad = true;
-        return null;
-    }
 }

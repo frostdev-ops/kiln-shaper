@@ -1,6 +1,7 @@
 using Kiln;
 using KilnShaper.Protocol;
 using KilnShaper.Selections;
+using CoreCurve = KilnShaper.Core.Selections.Curve;
 
 namespace KilnShaper.Operations;
 
@@ -46,7 +47,9 @@ public abstract class CornerOperation : ShaperOperation
             return Done(area == AreaForm.Box ? set : set + " " + ShaperLocale.In(ctx.Language, NextStepKey(area, Corner))); // text-keys: ops.pos.next.*
         }
         // The chosen shape between the corners, with the sel path's checks; a box when it can't be made (and why).
-        var box = CuboidSelection.Between(a, b);
+        CuboidSelection box;
+        try { box = CuboidSelection.Between(a, b); }
+        catch (OverflowException) { return No(RefusalCode.BadArguments, ShaperLocale.In(ctx.Language, "ops.resize.past_edge")); }
         if (area is AreaForm.Box || !AreaShapes.FromCorners(area))
         {
             state.SetCorners(a, b, box);
@@ -254,7 +257,12 @@ public sealed class SelOperation : ShaperOperation
         settings.Keep(ctx.State);
         if (CurveSelections.Held(ctx.State) is { } held)
         {
-            var curve = held.Section == settings.Section ? held : held.With(section: settings.Section);
+            CoreCurve curve;
+            try { curve = held.Section == settings.Section ? held : held.With(section: settings.Section); }
+            catch (Exception e) when (e is ArgumentException or OverflowException)
+            {
+                return No(RefusalCode.TooLarge, ShaperLocale.In(ctx.Language, "tools.curve.size_too_big"));
+            }
             ISelection made = ReferenceEquals(curve, held) ? ctx.State.Selection! : Adapters.CoreSelection.FromCurve(curve);
             if (ctx.ChargeCount(made) is { } busy) return No(RefusalCode.RateLimited, busy);
             if (!ReferenceEquals(curve, held)) ctx.State.SetSelection(made);

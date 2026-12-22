@@ -162,9 +162,9 @@ public static class OperationText
 /// <summary>Reading cells, counts and directions from a request's arguments.</summary>
 public static class OperationArgs
 {
-    /// <summary>The cell a request names: <c>pos=x,y,z</c>, or three whole numbers, or one <c>x,y,z</c> word; null when
-    /// none is given; <paramref name="bad"/> when what is given is not a cell.</summary>
-    public static CellPos? Cell(ShaperArgs args, out bool bad)
+    /// <summary>The cell a request names: <c>pos=x,y,z</c>, or three whole numbers, or one <c>x,y,z</c> word, after the first
+    /// <paramref name="start"/> words; null when none is given; <paramref name="bad"/> when what is given is not a cell.</summary>
+    public static CellPos? Cell(ShaperArgs args, out bool bad, int start = 0)
     {
         bad = false;
         if (args.Get("pos") is { } pos)
@@ -173,12 +173,12 @@ public static class OperationArgs
             bad = true;
             return null;
         }
-        int n = args.PositionalCount;
-        if (n == 0) return null;
-        if (n == 1 && ShaperArgs.TryParseCell(args.Positional(0)!, out var one)) return one;
-        if (n == 3 && int.TryParse(args.Positional(0), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) &&
-            int.TryParse(args.Positional(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) &&
-            int.TryParse(args.Positional(2), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z))
+        int n = args.PositionalCount - start;
+        if (n <= 0) return null;
+        if (n == 1 && ShaperArgs.TryParseCell(args.Positional(start)!, out var one)) return one;
+        if (n == 3 && int.TryParse(args.Positional(start), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) &&
+            int.TryParse(args.Positional(start + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) &&
+            int.TryParse(args.Positional(start + 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z))
             return new CellPos(x, y, z);
         bad = true;
         return null;

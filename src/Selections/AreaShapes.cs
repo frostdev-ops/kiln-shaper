@@ -130,9 +130,9 @@ public static class AreaShapes
     public static SelectionWire CornerWire(AreaForm shape, CellPos a, CellPos b) => shape switch
     {
         AreaForm.Sphere => SphereWire(a, Radius(a, b)),
-        AreaForm.Ellipsoid => new SelectionWire(SelectionShape.Ellipsoid, CellBox.FromCorners(a, b), 1, []),
-        AreaForm.Cylinder => new SelectionWire(SelectionShape.Cylinder, CellBox.FromCorners(a, b), 1, []),
-        _ => new SelectionWire(SelectionShape.Cuboid, CellBox.FromCorners(a, b), 1, []),
+        AreaForm.Ellipsoid => new SelectionWire(SelectionShape.Ellipsoid, BoxMath.Between(a, b), 1, []),
+        AreaForm.Cylinder => new SelectionWire(SelectionShape.Cylinder, BoxMath.Between(a, b), 1, []),
+        _ => new SelectionWire(SelectionShape.Cuboid, BoxMath.Between(a, b), 1, []),
     };
 
     /// <summary>Whether a shape holds no cells at all. Core's ovals and columns pass through the extreme cell centres of their

@@ -2,6 +2,7 @@ using System.Globalization;
 using Kiln;
 using KilnShaper.Adapters;
 using KilnShaper.Protocol;
+using KilnShaper.Server;
 using CoreKind = KilnShaper.Core.Selections.SelectionKind;
 
 namespace KilnShaper.Selections;
@@ -165,10 +166,11 @@ public sealed record CuboidSelection(CellBox Bounds) : ISelection
     public SelectionShape Shape => SelectionShape.Cuboid;
 
     /// <inheritdoc />
-    public long CellCount => Bounds.Count;
+    public long CellCount => SafeCells.Count(Bounds);
 
     /// <summary>The box between two corner cells (both included).</summary>
-    public static CuboidSelection Between(CellPos a, CellPos b) => new(CellBox.FromCorners(a, b));
+    /// <exception cref="OverflowException">The corners are further apart than a box can be wide.</exception>
+    public static CuboidSelection Between(CellPos a, CellPos b) => new(BoxMath.Between(a, b));
 
     /// <inheritdoc />
     public bool Contains(CellPos cell) => Bounds.Contains(cell);
@@ -189,6 +191,15 @@ public sealed record CuboidSelection(CellBox Bounds) : ISelection
 /// <summary>Box arithmetic shared by every selection kind (checked: an overflow throws instead of wrapping).</summary>
 public static class BoxMath
 {
+    /// <summary>The box between two corner cells (both included). Kiln's <c>CellBox.FromCorners</c> wraps instead of throwing.</summary>
+    public static CellBox Between(CellPos a, CellPos b)
+    {
+        _ = checked(Math.Max(a.X, b.X) - Math.Min(a.X, b.X) + 1);
+        _ = checked(Math.Max(a.Y, b.Y) - Math.Min(a.Y, b.Y) + 1);
+        _ = checked(Math.Max(a.Z, b.Z) - Math.Min(a.Z, b.Z) + 1);
+        return CellBox.FromCorners(a, b);
+    }
+
     /// <summary>Moves one face by <paramref name="cells"/> (positive outward, negative inward). Inward stops at one cell.</summary>
     public static CellBox Resize(CellBox b, ShaperFace face, int cells)
     {
@@ -297,7 +308,9 @@ public static class SelectionFactory
 /// <summary>What keeps a selection from being far bigger than a server owner lets a group change. s8-1218 (owner: no size
 /// caps): no shape is capped by its spread any more (counting runs off the server's tick); only a group with a selection
 /// limit refuses a shape whose counting looks at more than <see cref="SizeHeadroom"/> times that limit
-/// (<see cref="TooBig"/>), before anything counts it. Without a limit (the default) nothing is refused.</summary>
+/// (<see cref="TooBig"/>), before anything counts it. A box is counted at once, so any box may be held (marking a new area
+/// goes through a huge one between an old and a new corner) and each edit checks the exact count; only one with more cells than
+/// a number can hold is refused here. Without a limit (the default) nothing is refused.</summary>
 public static class SelectionLimits
 {
     /// <summary>How many times the player's selection limit a held shape may span (the curve's rule).</summary>
@@ -309,10 +322,17 @@ public static class SelectionLimits
     public static string? TooBig(ISelection? selection, ShaperGrant grant, string? language = null)
     {
         if (CurveSelections.TooBig(selection, grant, language) is { } curve) return curve;
-        long max = grant.MaxCells;
-        if (max <= 0 || selection is not CoreSelection { Core: { Kind: not (CoreKind.Cuboid or CoreKind.Curve) } core } ||
-            core.ScanCells <= max * SizeHeadroom)
-            return null;
-        return ShaperLocale.In(language, "tools.area.refusals.too_big", SelectionFactory.ShapeWordIn(language, selection.Shape), max);
+        bool tooBig = selection switch
+        {
+            CuboidSelection box => grant.MaxCells > 0 && box.CellCount == long.MaxValue,
+            CoreSelection { Core: { Kind: not (CoreKind.Cuboid or CoreKind.Curve) } core } => TooManyToScan(core.ScanCells, grant),
+            _ => false,
+        };
+        return tooBig ? ShaperLocale.In(language, "tools.area.refusals.too_big", SelectionFactory.ShapeWordIn(language, selection!.Shape), grant.MaxCells) : null;
     }
+
+    /// <summary>Whether looking at <paramref name="cells"/> cells is more than <see cref="SizeHeadroom"/> times the group's
+    /// limit (never without one).</summary>
+    public static bool TooManyToScan(long cells, ShaperGrant grant) =>
+        grant.MaxCells is > 0 and <= long.MaxValue / SizeHeadroom && cells > grant.MaxCells * SizeHeadroom;
 }

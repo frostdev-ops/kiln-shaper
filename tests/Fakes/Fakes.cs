@@ -266,10 +266,14 @@ public sealed class FakeWorld : IShaperWorld
     public BuildOptions OptionsFor(EditSettings settings) => new() { Actor = settings.Actor, Label = settings.Label, Flags = KilnBuildWorld.Flags(settings) };
     /// <summary>Waits for another player's reversal, as Kiln's global history queue does before selecting an entry.</summary>
     public Task? HistoryTurn { get; set; }
+    /// <summary>What the n-th undo or redo (from 1, counted together) throws instead of finishing, as Kiln.Build's do when a
+    /// tile doesn't load: the entry stays in the history. Null: it runs.</summary>
+    public Func<int, Exception?>? HistoryThrows { get; set; }
     public async Task<HistoryStep?> Undo(string owner)
     {
         Undos.Add(owner);
         if (HistoryTurn is { } turn) await turn;
+        if (HistoryThrows?.Invoke(Undos.Count + Redos.Count) is { } stop) throw stop;
         return CellHistory is { } h ? h.Reverse(owner) : NextUndo;
     }
     /// <summary>Entries put back by id (an edit that failed partway).</summary>
@@ -289,6 +293,7 @@ public sealed class FakeWorld : IShaperWorld
     {
         Redos.Add(owner);
         if (HistoryTurn is { } turn) await turn;
+        if (HistoryThrows?.Invoke(Undos.Count + Redos.Count) is { } stop) throw stop;
         return CellHistory is { } h ? h.Reverse(owner, forward: true) : NextUndo;
     }
     public List<HistoryEntry> HistoryList { get; } = [];

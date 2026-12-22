@@ -1,4 +1,6 @@
 using System.Globalization;
+using Kiln;
+using KilnShaper.Ops;
 using KilnShaper.Protocol;
 using KilnShaper.Server;
 
@@ -6,11 +8,12 @@ namespace KilnShaper.Operations;
 
 /// <summary>Undo or redo the player's own newest changes (K2: Kiln.Build's per-owner history). A cell someone changed
 /// since stays as it is. <c>count</c> (or the first word) steps, or <c>to=&lt;journal id&gt;</c>: undo that change and
-/// every newer one, or redo up to and including it (the History tab's "Jump to"). A preview only reads the history and
-/// answers how many changes and about how many cells would go back; it changes nothing.</summary>
+/// every newer one, or redo up to and including it (the History tab's "Jump to"). Each step first gets the checks an edit of
+/// its area gets now (<see cref="HistoryAreas"/>); a refused step stays in the history and ends the request there. A preview
+/// only reads the history and answers how many changes and about how many cells would go back; it changes nothing.</summary>
 public abstract class HistoryStepOperation : ShaperOperation
 {
-    /// <summary>The most steps one request takes.</summary>
+    /// <summary>The most steps <c>count</c> takes. <c>to=</c> goes as far back as the server keeps the player's history.</summary>
     public const int MaxSteps = 64;
 
     /// <inheritdoc/>
@@ -47,7 +50,7 @@ public abstract class HistoryStepOperation : ShaperOperation
             if (!long.TryParse(to, System.Globalization.NumberStyles.Integer, CultureInfo.InvariantCulture, out long target))
                 return OperationOutcome.Refused(RefusalCode.BadArguments, ShaperLocale.In(language, "ops.history_step.pick"));
             int index = -1;
-            for (int i = 0; i < list.Count && i < MaxSteps; i++)
+            for (int i = 0; i < list.Count; i++)
                 if (list[i].JournalId == target) { index = i; break; }
             if (index < 0)
                 return OperationOutcome.Refused(RefusalCode.BadArguments,
@@ -59,29 +62,66 @@ public abstract class HistoryStepOperation : ShaperOperation
         if (list.Count == 0)
             return OperationOutcome.Refused(RefusalCode.Nothing, Nothing(language));
 
+        var areas = HistoryAreas.Of(ctx.State);
+        areas.Settle(ctx.State, ctx.World);
         if (ctx.PreviewOnly)
         {
-            var steps = list.Take(count).ToList();
+            var steps = new List<HistoryEntry>();
+            string? stopsAt = null;
+            var pacer = new CellIo.Pacer(ctx, int.MaxValue);
+            foreach (var entry in list.Take(count))
+            {
+                await pacer.Step();
+                if (await MayNot(ctx, areas, entry, pacer) is { } no)
+                {
+                    if (steps.Count == 0) return no;
+                    stopsAt = no.Text;
+                    break;
+                }
+                steps.Add(entry);
+            }
             long cells = steps.Sum(e => e.Cells);
             string what = steps.Count == 1 ? HistoryName(ctx, steps[0].JournalId, steps[0].Label) : ShaperLocale.In(language, "ops.history_step.changes", steps.Count);
             var preview = new ShaperArgs().Set("steps", steps.Count).Set("cells", cells).Set("to", steps[^1].JournalId);
             string would = Forward
                 ? cells == 1 ? ShaperLocale.In(language, "ops.history_step.redo_preview_one", what, cells) : ShaperLocale.In(language, "ops.history_step.redo_preview_other", what, cells)
                 : cells == 1 ? ShaperLocale.In(language, "ops.history_step.undo_preview_one", what, cells) : ShaperLocale.In(language, "ops.history_step.undo_preview_other", what, cells);
-            return OperationOutcome.Done(would, 0, 0, preview);
+            return OperationOutcome.Done(stopsAt is null ? would : would + " " + stopsAt, 0, 0, preview);
         }
 
-        // The pipeline holds this player's edit slot for the entire queued/paced reversal.
+        // The pipeline holds this player's edit slot for the entire queued/paced reversal. Kiln does a small step right inside
+        // the call, so many of them are spread over ticks here.
         var done = new List<HistoryStep>();
-        for (int i = 0; i < count; i++)
+        OperationOutcome? stopped = null;
+        var turns = new CellIo.Pacer(ctx, int.MaxValue, throwOnCancel: false);
+        for (int i = 0; i < count && (i == 0 || !ctx.Cancel.IsCancellationRequested); i++)
         {
-            var step = Forward ? await ctx.World.Redo(owner) : await ctx.World.Undo(owner);
+            await turns.Step();
+            var next = (Forward ? ctx.World.RedoHistory(owner) : ctx.World.History(owner)).FirstOrDefault();
+            if (next is null) break;
+            var no = await MayNot(ctx, areas, next, turns);
+            if (ctx.Cancel.IsCancellationRequested) // while it waited: nothing of this step is done
+            {
+                if (done.Count == 0) stopped = OperationOutcome.Refused(RefusalCode.Failed, ShaperLocale.In(language, "errors.canceled_nothing_changed"));
+                break;
+            }
+            if (no is not null) { stopped = no; break; }
+            HistoryStep? step;
+            try { step = Forward ? await ctx.World.Redo(owner) : await ctx.World.Undo(owner); }
+            catch (Exception e) when (e is BuildException or KilnUnavailableException or TimeoutException || done.Count > 0 && e is not OutOfMemoryException)
+            {
+                // Kiln stops when part of the area isn't loaded. What it put back so far stays, and the change stays in the
+                // history: the next undo does the rest.
+                ctx.Services?.Log($"Kiln Shaper: {Id} of change {next.JournalId} ({next.Label}) for {ctx.Caller.Name} stopped: {e.Message}");
+                stopped = OperationOutcome.Refused(RefusalCode.WorldRefused, Unfinished(language, e));
+                break;
+            }
             if (step is null) break;
             done.Add(step);
             if (!step.Complete && step.CellsRestored == 0) break;
         }
         if (done.Count == 0)
-            return OperationOutcome.Refused(RefusalCode.Nothing, Nothing(language));
+            return stopped ?? OperationOutcome.Refused(RefusalCode.Nothing, Nothing(language));
         long restored = done.Sum(s => s.CellsRestored), kept = done.Sum(s => s.CellsKept);
         string said = done.Count == 1 ? HistoryName(ctx, done[0].JournalId, done[0].Label) : ShaperLocale.In(language, "ops.history_step.changes", done.Count);
         var water = done.Where(s => s.HasWater).ToList();
@@ -114,10 +154,33 @@ public abstract class HistoryStepOperation : ShaperOperation
         // Never looks whole when it wasn't: Kiln gives no reason for cells whose write back was refused or did not read back.
         if (text.Length == whole && done.Any(s => !s.Complete))
             text += " " + (Forward ? ShaperLocale.In(language, "ops.history_step.part_not_redone") : ShaperLocale.In(language, "ops.history_step.part_not_undone"));
+        if (stopped is not null) text += " " + stopped.Text;
         if (done.Count < count) text += " " + ShaperLocale.In(language, "ops.history_step.stopped_after", done.Count, count);
         var data = new ShaperArgs().Set("steps", done.Count).Set("cells", restored).Set("kept", kept);
         return OperationOutcome.Done(text, restored, done[^1].JournalId, data);
     }
+
+    /// <summary>Why the player may not reverse <paramref name="entry"/> now, or null. Every check a step gets belongs here: the
+    /// preview asks it for each entry it counts, and the undo or redo right before it reverses one. A refused entry stays in
+    /// the history, and the request ends there.</summary>
+    private async ValueTask<OperationOutcome?> MayNot(OperationContext ctx, HistoryAreas areas, HistoryEntry entry, CellIo.Pacer pacer) =>
+        await areas.Refusal(ctx, entry.JournalId, pacer) is { } no ? Stays(ctx, no) : null;
+
+    // A step the checks refused, in their words. The panel's "include protected" switch is for its cards, not for an undo's
+    // key: an admin hears what to type instead.
+    private OperationOutcome Stays(OperationContext ctx, OperationOutcome refusal)
+    {
+        string text = refusal.Text;
+        if (refusal.Code == RefusalCode.Protected && ctx.Grant.Admin && !ctx.Caller.FromCommand)
+            text += " " + ShaperLocale.In(ctx.Language, "ops.history_step.protected_typed", Id);
+        return refusal with { Text = text + " " + ShaperLocale.In(ctx.Language, "ops.history_step.stays") };
+    }
+
+    // Kiln.Build names tiles and water that "did not load", "unloaded" or aren't "loaded"; its load waits also time out.
+    private string Unfinished(string language, Exception e) =>
+        e is TimeoutException || e is BuildException && e.Message.Contains("load", StringComparison.Ordinal)
+            ? Forward ? ShaperLocale.In(language, "ops.history_step.redo_unloaded") : ShaperLocale.In(language, "ops.history_step.undo_unloaded")
+            : Forward ? ShaperLocale.In(language, "ops.history_step.redo_unfinished") : ShaperLocale.In(language, "ops.history_step.undo_unfinished");
 }
 
 /// <summary><c>undo [count]</c>.</summary>

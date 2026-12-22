@@ -215,11 +215,15 @@ public sealed class ToolsFillTests
     public async Task Fill_is_capped_by_the_player_s_cells_and_the_read_limit()
     {
         PitWorld(Ada);
-        settings.Builder.MaxSelectionCells = settings.Trusted.MaxSelectionCells = settings.Limited.MaxSelectionCells = 5;
+        for (int x = -5; x <= 5; x++) // a pit of 605 cells
+        for (int z = -5; z <= 5; z++)
+        for (int y = -5; y < 0; y++)
+            world.Cells.Remove(new CellPos(x, y, z));
+        settings.Builder.MaxSelectionCells = settings.Trusted.MaxSelectionCells = settings.Limited.MaxSelectionCells = 300;
         var r = await Fill(Ada, RequestFlags.None, "5", "6");
         Assert.False(r.Ok);
         Assert.Equal(RefusalCode.TooLarge, r.Code);
-        Assert.Contains("up to 5 cells", r.Text);
+        Assert.Contains("up to 300 cells", r.Text);
         Assert.Empty(world.Jobs);
 
         PitWorld(Root);
@@ -228,6 +232,62 @@ public sealed class ToolsFillTests
         Assert.False(huge.Ok);
         Assert.Equal(RefusalCode.TooLarge, huge.Code);
         Assert.Contains("smaller radius", huge.Text);
+    }
+
+    // A size limit covers what the fill looks through, not only what it fills.
+    [Fact]
+    public async Task With_a_size_limit_a_fill_reads_no_more_than_a_few_times_the_limit()
+    {
+        PitWorld(Ada);
+        settings.Builder.MaxSelectionCells = settings.Trusted.MaxSelectionCells = settings.Limited.MaxSelectionCells = 1_000;
+        var r = await Fill(Ada, RequestFlags.None, "5", "60", "40");
+        Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Contains("smaller radius", r.Text);
+        Assert.InRange(world.Reads.Sum(b => b.Count), 0, Most);
+        // A normal fill still works, and without a limit nothing changes.
+        Assert.True((await Fill(Ada, RequestFlags.Preview, "5", "6")).Ok);
+        settings.Builder.MaxSelectionCells = settings.Trusted.MaxSelectionCells = settings.Limited.MaxSelectionCells = 0;
+        Assert.True((await Fill(Ada, RequestFlags.Preview, "5", "60", "40")).Ok);
+    }
+
+    // A generous radius and depth over a small hole still work with a size limit: the fill looks down only as far as the hole goes.
+    [Theory]
+    [InlineData(3)] // the first look is enough
+    [InlineData(4)] // the hole ends right where the first look does
+    [InlineData(6)] // needs a second look
+    public async Task With_a_size_limit_a_fill_looks_down_only_as_far_as_the_hole_goes(int deep)
+    {
+        WideGround(deep);
+        var r = await Fill(Ada, RequestFlags.None, "7", "8", "60");
+        Assert.True(r.Ok, r.Text);
+        Assert.Equal(2 * 2 * deep, world.Cells.Count(c => c.Value.Material == Sand));
+        Assert.InRange(world.Reads.Sum(b => b.Count), 1, Most);
+        Assert.Single(world.Jobs);
+    }
+
+    [Fact]
+    public async Task With_a_size_limit_a_hole_too_deep_to_look_through_is_refused()
+    {
+        WideGround(30);
+        var r = await Fill(Ada, RequestFlags.None, "7", "8", "60");
+        Assert.Equal(RefusalCode.TooLarge, r.Code);
+        Assert.Contains("smaller radius", r.Text);
+        Assert.InRange(world.Reads.Sum(b => b.Count), 1, Most);
+        Assert.Empty(world.Jobs);
+    }
+
+    private const long Most = 1_000 * KilnShaper.Selections.SelectionLimits.SizeHeadroom;
+
+    /// <summary>A size limit of 1,000 cells, and solid ground as wide and deep as a fill of radius 8 looks, with a 2×2 hole.</summary>
+    private void WideGround(int deep)
+    {
+        settings.Builder.MaxSelectionCells = settings.Trusted.MaxSelectionCells = settings.Limited.MaxSelectionCells = 1_000;
+        for (int x = -8; x <= 8; x++)
+        for (int z = -8; z <= 8; z++)
+        for (int y = -32; y < 0; y++)
+            if (!(x is >= 2 and <= 3 && z is >= 0 and <= 1 && y >= -deep))
+                world.Cells[new CellPos(x, y, z)] = Voxel.Of(Dirt, 255);
+        locator.Positions[Ada.Value] = new WorldPosition(0.25, 0.0, 0.25);
     }
 
     [Fact]
