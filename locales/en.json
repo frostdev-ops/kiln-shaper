@@ -2648,7 +2648,7 @@
         "outline": "an outline",
         "curve": "a curve"
       },
-      // directions inside a sentence ("3 cells west"); players type the English words: those stay
+      // directions inside a sentence ("3 cells west"): translate them. The words players type stay English in every language
       "face": {
         "west": "west",
         "east": "east",

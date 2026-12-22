@@ -2229,12 +2229,12 @@
         "curve": "곡선"
       },
       "face": {
-        "west": "west",
-        "east": "east",
-        "down": "down",
-        "up": "up",
-        "north": "north",
-        "south": "south"
+        "west": "서쪽",
+        "east": "동쪽",
+        "down": "아래쪽",
+        "up": "위쪽",
+        "north": "북쪽",
+        "south": "남쪽"
       }
     },
     "job": {

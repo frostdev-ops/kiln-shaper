@@ -177,6 +177,25 @@ public sealed class SelectAuditTests
         Assert.Equal("Redo stopped before it was finished. Redo again to finish it.", r.Text);
     }
 
+    // PLAY-25: "선택 영역을 west 방향으로 3칸 늘렸습니다."
+    [Theory]
+    [InlineData("expand", "west", "서쪽")]
+    [InlineData("contract", "east", "동쪽")]
+    [InlineData("shift", "up", "위쪽")]
+    [InlineData("shift", "down", "아래쪽")]
+    [InlineData("expand", "north", "북쪽")]
+    [InlineData("expand", "south", "남쪽")]
+    public void Korean_replies_name_the_direction_in_Korean(string op, string typed, string said)
+    {
+        pipe.SetLanguage(Ada, "ko-kr");
+        Assert.True(Sh(Ada, 0, "pos1", "pos=0,0,0").Ok);
+        Assert.True(Sh(Ada, 0, "pos2", "pos=9,9,9").Ok);
+        var r = Sh(Ada, 0, op, "3", typed);
+        Assert.True(r.Ok, r.Text);
+        Assert.Contains(said, r.Text);
+        Assert.DoesNotMatch("[A-Za-z]", r.Text.Split('.')[0]); // the sentence that names it; the size after it has an "m"
+    }
+
     // KILN-2: the preview shows the chunks that go, not the box around them.
     [Fact]
     public void Release_previews_exactly_the_chunks_that_go()
