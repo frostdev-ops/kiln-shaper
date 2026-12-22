@@ -1559,6 +1559,110 @@ public sealed class BlueprintGalleryTests : IDisposable
         Assert.Contains(panel.Blueprints.Items, c => c.Source == BlueprintSource.ThisPc && c.Code == code);
     }
 
+    /// <summary>ux-library: a code was fetched and then had to be found among all the others.</summary>
+    [Fact]
+    public async Task A_blueprint_fetched_by_its_code_is_chosen_and_offered_to_be_placed()
+    {
+        const string code = "KS-8J3M-4N5P";
+        byte[] house = MakeSchematicBytes("Harbor House", "Mina", withTerrain: false);
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        using var http = new HttpClient(new AsyncHttp((req, _) => Task.FromResult(req.RequestUri!.AbsolutePath.EndsWith("/file", StringComparison.Ordinal)
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(house) }
+            : req.RequestUri.AbsolutePath.EndsWith("/thumbnail", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(BlueprintPicturesTests.Tavern()) }
+                : JsonResponse(HttpStatusCode.OK, "{\"blueprints\":[" + EntryJson(code, "Harbor House", sha256: BlueprintProvenance.Sha256Hex(house)) + "],\"page\":1,\"more\":false}"))));
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        panel.Blueprints.Tab = BlueprintTab.Gallery;
+        panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code);
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.LibraryReading && !panel.GalleryLoading);
+
+        Assert.True(panel.SaveCodeToPc(code));
+        await WaitUntilAsync(panel, () => panel.Blueprints.Selected?.Source == BlueprintSource.ThisPc);
+        var fetched = panel.Blueprints.Selected!;
+        Assert.Equal("Harbor House", fetched.Name);
+        Assert.Contains(fetched, panel.Blueprints.PageItems);
+        Assert.Equal(BlueprintAction.Place, BlueprintBrowser.Actions(fetched, session.Grant)[0]);
+        Assert.Contains("Harbor House", panel.BlueprintStatus);
+        Assert.Contains(BlueprintBrowser.Label(BlueprintAction.Place), panel.BlueprintStatus);
+        Assert.Equal(ShaperPanel.BlueprintRows.None, panel.ShownBlueprintRows); // the code has done its work: more room for the pictures
+    }
+
+    /// <summary>ux-library: the card opened on empty rows and an empty right half.</summary>
+    [Fact]
+    public async Task The_card_opens_on_the_first_blueprint_and_keeps_saving_and_codes_behind_their_buttons()
+    {
+        using var http = new HttpClient(new AsyncHttp((_, _) => throw new HttpRequestException("offline")));
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => !panel.LibraryReading && !panel.GalleryLoading);
+        // nothing to show yet: how to make the first one
+        Assert.Equal(ShaperPanel.BlueprintRows.Save, panel.ShownBlueprintRows);
+
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        panel.RefreshBlueprints();
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1);
+        Assert.Equal(ShaperPanel.BlueprintRows.None, panel.ShownBlueprintRows);
+        Assert.Null(panel.Blueprints.Selected);
+        panel.ShowABlueprint();
+        Assert.Equal("Shed", panel.Blueprints.Selected?.Name);
+
+        panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Save); Assert.Equal(ShaperPanel.BlueprintRows.Save, panel.ShownBlueprintRows);
+        panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code); Assert.Equal(ShaperPanel.BlueprintRows.Code, panel.ShownBlueprintRows);
+        panel.ToggleBlueprintRows(ShaperPanel.BlueprintRows.Code); Assert.Equal(ShaperPanel.BlueprintRows.None, panel.ShownBlueprintRows);
+    }
+
+    /// <summary>ux-library: fitting a blueprint to the ground was only on the Copy card, and a blueprint already in hand kept the
+    /// choice it was picked up with.</summary>
+    [Fact]
+    public async Task Fit_it_to_the_ground_also_counts_for_the_blueprint_already_in_hand_whose_size_is_told()
+    {
+        File.WriteAllBytes(Path.Combine(root, "shed.kschem"), MakeSchematicBytes("Shed", "PlayerOne", withTerrain: false));
+        using var http = new HttpClient(new AsyncHttp((_, _) => throw new HttpRequestException("offline")));
+        var session = new PanelSessionTests.Session();
+        using var actions = new SharePanelActions(session, new(http), root, Path.Combine(root, "exports"), new Desktop());
+        using var panel = new ShaperPanel(session) { BlueprintActionsOverride = actions };
+        panel.SetLibraryDirectory(root);
+        panel.OpenJob("blueprints");
+        await WaitUntilAsync(panel, () => panel.Blueprints.Items.Count == 1 && !panel.GalleryLoading);
+        panel.ShowABlueprint();
+        string size = panel.Blueprints.Selected!.Size;
+        Assert.True(panel.RunBlueprintAction(BlueprintAction.Place));
+        await DriveUploadAndLoadAsync(panel, actions, session);
+        Assert.Contains("Shed", panel.Message); Assert.Contains(size, panel.Message);
+
+        var before = panel.ArmedTool;
+        Assert.NotNull(before);
+        panel.SetBlueprintFit(true);
+        Assert.NotNull(panel.ArmedTool); Assert.NotSame(before, panel.ArmedTool);
+        Assert.Contains("Shed", panel.ArmedTool!.Name);
+        panel.ArmedTool.Primary(new(new(4, 4, 4), false, default, false));
+        Assert.Equal("1", session.Sent.Last(s => s.Op == "paste").Args.GetString(KilnShaper.Site.SiteArgs.Site));
+    }
+
+    /// <summary>What the share bridge says goes to the footer's line once: another message there isn't written over every frame.</summary>
+    [Fact]
+    public void The_card_s_words_go_to_the_footer_s_line_once_and_leave_it_when_they_are_over()
+    {
+        var session = new PanelSessionTests.Session();
+        using var panel = new ShaperPanel(session);
+        string start = panel.Message;
+        panel.SayBlueprintStatus(null); Assert.Equal(start, panel.Message); // nothing to say
+        Assert.False(panel.SaveCodeToPc("not a code"));
+        panel.SayBlueprintStatus(null);
+        Assert.Equal(ShaperLocale.Get("panel.blueprints.code_bad"), panel.Message);
+        panel.OpenJob("fill"); // another card says something else
+        string other = panel.Message;
+        panel.SayBlueprintStatus(null);
+        Assert.Equal(other, panel.Message);
+    }
+
     /// <summary>The share bridge does one job at a time and dropped a second one without a word.</summary>
     [Fact]
     public async Task A_blueprint_action_while_the_bridge_is_busy_says_to_wait_instead_of_being_dropped()

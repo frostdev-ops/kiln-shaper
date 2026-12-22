@@ -19,13 +19,16 @@ public sealed class BlueprintCardLayoutTests
             $"{child} escapes {parent}");
     }
     [Theory, MemberData(nameof(Sizes))]
-    public void Browser_detail_and_status_have_their_own_space_at_every_card_size_and_scale(int w, int h, float scale)
+    public void The_pictures_and_the_chosen_blueprint_share_the_whole_width_at_every_card_size_and_scale(int w, int h, float scale)
     {
         var area = new ShaperRect(24, 206, w - 48, h - 326);
         var p = new BlueprintCardLayout(area, scale);
-        Within(p.Browser, area); Within(p.Detail, area); Within(p.Status, area);
+        Within(p.Browser, area); Within(p.Detail, area);
         Assert.False(p.Browser.Overlaps(p.Detail));
-        Assert.False(p.Browser.Overlaps(p.Status)); Assert.False(p.Detail.Overlaps(p.Status));
+        // no half stays empty, and no height goes to anything else: what the card says is in the footer
+        Assert.Equal(area.Right, p.Detail.Right, 2);
+        Assert.Equal(area.Width, p.Browser.Width + p.Detail.Width, 18 * scale + .1f);
+        Assert.Equal(area.Height, p.Browser.Height); Assert.Equal(area.Height, p.Detail.Height);
     }
     [Theory, MemberData(nameof(Sizes))]
     public void Every_action_stays_above_the_picture_and_inside_the_detail_pane(int w, int h, float scale)
@@ -33,14 +36,14 @@ public sealed class BlueprintCardLayoutTests
         var card = Card(w, h - 420, scale);
         foreach (int actions in new[] { 2, 3 })
         {
-            // Real ImGui children have padding; use their smaller content area, not the outer region's size.
-            var area = BlueprintCardLayout.Inside(card.Detail, scale);
-            var detail = new BlueprintDetailLayout(area, scale, actions);
+            var area = card.Detail;
+            var detail = new BlueprintDetailLayout(area, scale, actions, fit: true);
+            Within(detail.Fit, area); Assert.True(detail.Fit.Height > 0); Assert.False(detail.Fit.Overlaps(detail.Metadata));
             Within(detail.Name, area); Within(detail.Metadata, area); Within(detail.Picture, area);
             for (int i = 0; i < actions; i++)
             {
                 var button = detail.Action(i); Within(button, area);
-                Assert.False(button.Overlaps(detail.Name)); Assert.False(button.Overlaps(detail.Metadata));
+                Assert.False(button.Overlaps(detail.Name)); Assert.False(button.Overlaps(detail.Metadata)); Assert.False(button.Overlaps(detail.Fit));
                 Assert.True(button.Bottom <= detail.Picture.Y);
                 if (i > 0) Assert.False(button.Overlaps(detail.Action(i - 1)));
             }
@@ -50,7 +53,7 @@ public sealed class BlueprintCardLayoutTests
     public void All_six_browser_tiles_fit_with_real_gaps_and_without_a_stray_column(int w, int h, float scale)
     {
         var card = Card(w, h - 420, scale);
-        var area = BlueprintCardLayout.Inside(card.Browser, scale);
+        var area = card.Browser;
         for (int count = 1; count <= 6; count++)
         {
             var grid = new BlueprintGridLayout(area, scale, count);
@@ -72,9 +75,9 @@ public sealed class BlueprintCardLayoutTests
     }
 
     /// <summary>The room in the Blueprints card's body: the card and its body have Kiln's frame and padding, and the body its scroll bar.</summary>
-    private static float BodyWidth(float screen, float u) => Math.Min(900 * u, screen - 48 * u) - 4 * BlueprintCardLayout.PaneSide * u - 16 * u;
+    private static float BodyWidth(float screen, float u) => Math.Min(900 * u, screen - 48 * u) - 52 * u - 16 * u;
     private static BlueprintCardLayout Card(int screen, float left, float u, float ts = 1) =>
-        new(new(24, 300, BodyWidth(screen, u), BlueprintCardLayout.HeightFor(left, BodyWidth(screen, u), u, ts, 0)), u, ts);
+        new(new(24, 300, BodyWidth(screen, u), BlueprintCardLayout.HeightFor(left, BodyWidth(screen, u), u, ts)), u);
 
     [Theory, MemberData(nameof(Sizes))]
     public void The_lists_get_the_height_their_words_and_pictures_need_when_the_rows_above_fill_the_card(int w, int h, float scale)
@@ -84,9 +87,9 @@ public sealed class BlueprintCardLayoutTests
         foreach (float left in new[] { -90f, 1f, 47f, 121f })
         {
             var layout = Card(w, left, scale, ts);
-            var tile = new BlueprintGridLayout(BlueprintCardLayout.Inside(layout.Browser, scale), scale, BlueprintBrowser.PageSize).Tile(0);
+            var tile = new BlueprintGridLayout(layout.Browser, scale, BlueprintBrowser.PageSize).Tile(0);
             Assert.True(tile.Height >= (BlueprintTileLayout.WordUnits(ts) + 48) * scale - .1f, $"text {ts}, {left} left: a tile is {tile.Height} high");
-            var detail = new BlueprintDetailLayout(BlueprintCardLayout.Inside(layout.Detail, scale), scale, 3, ts);
+            var detail = new BlueprintDetailLayout(layout.Detail, scale, 3, ts, fit: true);
             Assert.Equal(scale, detail.Unit, 3);
             Assert.True(detail.Picture.Height >= 40 * scale, $"text {ts}, {left} left: the picture is {detail.Picture.Height} high");
         }
@@ -95,16 +98,12 @@ public sealed class BlueprintCardLayoutTests
     [Fact]
     public void The_lists_take_exactly_what_is_left_where_their_words_fit_it()
     {
-        float Height(float left, float said = 0) => BlueprintCardLayout.HeightFor(left, 740, 1, 1, said);
+        float Height(float left) => BlueprintCardLayout.HeightFor(left, 740, 1, 1);
         Assert.Equal(520, Height(520));
         float scrolls = Height(1), fits = scrolls;
         while (Height(fits - 1) == fits - 1) fits--;
         Assert.InRange(fits, 200, scrolls - 1);           // words alone need less than words with pictures
         Assert.Equal(scrolls, Height(fits - 2));
-        // a message to read whole adds its lines, never more than two fifths of it all
-        Assert.Equal(scrolls + 64, Height(1, said: 100), 2);
-        Assert.Equal(Height(1, said: 4000), Height(1, said: 8000));
-        Assert.Equal(.4f, new BlueprintCardLayout(new(0, 0, 740, Height(1, said: 4000)), 1, statusText: 4000).Status.Height / Height(1, said: 4000), 3);
     }
 
     /// <summary>The card's own words are whole in both languages at 100 % and 140 %, on the smallest and the biggest screens:
@@ -121,7 +120,7 @@ public sealed class BlueprintCardLayoutTests
                 BlueprintFitter fit = (t, _, size, smallest, width, height, most) => BlueprintText.Fit(t, size, smallest, width, height, most, u, (x, s) => RingTextFont.Measure(x, s * u));
                 string where = $"{lang} {w}x{h} @{u} text {ts}";
                 var layout = Card((int)w, -90 * u, u, ts); // the rows above the lists fill the card's body by themselves
-                var browser = BlueprintCardLayout.Inside(layout.Browser, u); var detail = BlueprintCardLayout.Inside(layout.Detail, u);
+                var browser = layout.Browser; var detail = layout.Detail;
                 foreach (var source in Enum.GetValues<BlueprintSource>())
                 {
                     var blueprint = new BlueprintCard("k", source, "Old mill", "", ShaperLocale.Get("panel.blueprints.size", 128, 64, 128), "", [], 0);
@@ -136,7 +135,7 @@ public sealed class BlueprintCardLayoutTests
                     var actions = Enum.GetValues<BlueprintAction>();
                     foreach (int count in new[] { 2, 3, 5 })
                     {
-                        var text = new BlueprintDetailText(detail, u, ts, count, blueprint.Name, from, holds, fit);
+                        var text = new BlueprintDetailText(detail, u, ts, count, blueprint.Name, from, holds, fit, ground: count == 3);
                         Whole(text.Name, blueprint.Name, where);
                         for (int i = 0; i < count; i++)
                             foreach (var action in actions)
@@ -171,17 +170,6 @@ public sealed class BlueprintCardLayoutTests
         var cut = Fit(string.Concat(Enumerable.Repeat("windmill", 40)), 120, 36, 2);
         Assert.True(cut.Cut); Assert.Equal(2, cut.Lines.Count); Assert.EndsWith("…", cut.Lines[1]);
         Assert.All(cut.Lines, l => Assert.True(RingTextFont.Width(l, cut.Size) <= 120));
-    }
-
-    [Fact]
-    public void A_long_status_gets_its_lines_from_the_panes_and_never_more_than_two_fifths_of_the_card()
-    {
-        var area = new ShaperRect(0, 0, 800, 400);
-        Assert.Equal(new BlueprintCardLayout(area, 1).Status, new BlueprintCardLayout(area, 1, statusText: 30).Status);
-        var four = new BlueprintCardLayout(area, 1, statusText: 4 * 13 * 1.2f);
-        Assert.Equal(4 * 13 * 1.2f, four.Status.Height, 3);
-        Assert.False(four.Detail.Overlaps(four.Status));
-        Assert.Equal(160, new BlueprintCardLayout(area, 1, statusText: 4000).Status.Height, 3);
     }
 
     /// <summary>The card's texts are kept by their box: the box of a tile's words is the same wherever the card is scrolled to.</summary>

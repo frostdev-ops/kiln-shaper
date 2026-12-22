@@ -1,0 +1,81 @@
+using KilnShaper.Panel;
+using Xunit;
+
+namespace KilnShaper.Tests;
+
+/// <summary>ux-library: the rows of the Blueprints, Props, Settings and world tools cards save height by putting a label, its
+/// choices or its number on one row, and never cut a word for it.</summary>
+public sealed class CardRowsTests
+{
+    private sealed class Font : ICardMeasure
+    {
+        public float Width(string words, float size, bool button) => RingTextFont.Width(words, size);
+    }
+    private static readonly Font Letters = new();
+    /// <summary>The room in a card 488 units wide, without its scroll bar.</summary>
+    private const float Narrow = 488 - 68;
+
+    [Fact]
+    public void Three_choices_and_their_label_share_one_row_at_100_percent()
+    {
+        var row = CardRowRules.Choices(Letters, "Snap", ["Grid", "Surface", "Free"], Narrow, 1);
+        Assert.False(row.LabelOver);
+        Assert.DoesNotContain(true, row.Breaks.Skip(1));
+        Assert.True(row.Label + row.Widths.Sum() + 2 * CardRowRules.GapUnits <= Narrow);
+    }
+
+    [Fact]
+    public void What_does_not_fit_one_row_gives_the_label_its_own_line_then_wraps_and_no_button_gets_too_narrow_for_its_words()
+    {
+        string[] choices = ["Marked area", "Everywhere here", "Only the ones I aim at"];
+        foreach (float text in new[] { 1f, 1.25f, 1.4f })
+        {
+            var row = CardRowRules.Choices(Letters, "What to change", choices, Narrow, text);
+            Assert.True(row.LabelOver); Assert.Equal(0, row.Label);
+            float x = 0;
+            for (int i = 0; i < choices.Length; i++)
+            {
+                if (i == 0 || row.Breaks[i]) x = 0; else x += CardRowRules.GapUnits;
+                x += row.Widths[i];
+                Assert.True(x <= Narrow + .01f, $"text {text}: {choices[i]} ends at {x}");
+                Assert.True(row.Widths[i] >= RingTextFont.Width(choices[i], CardRowRules.ButtonTextUnits * text) + CardRowRules.ButtonPadUnits, $"text {text}: {choices[i]} is cut");
+            }
+        }
+    }
+
+    [Fact]
+    public void Rows_under_each_other_line_up_but_not_where_that_would_cost_a_row()
+    {
+        Assert.Equal(120, CardRowRules.Choices(Letters, "Snap", ["Grid", "Free"], Narrow, 1, column: 120).Label);
+        // 120 units of label would push the last choice down; its own width doesn't
+        string[] wide = ["Marked area", "Your copy", "Everywhere"];
+        float own = MathF.Ceiling(RingTextFont.Width("Take", CardRowRules.LabelUnits)) + CardRowRules.LabelGapUnits;
+        float all = wide.Sum(w => CardRowRules.ButtonWidth(Letters, w, 1)) + 2 * CardRowRules.GapUnits;
+        var row = CardRowRules.Choices(Letters, "Take", wide, own + all, 1, column: 120);
+        Assert.False(row.LabelOver); Assert.Equal(own, row.Label);
+    }
+
+    [Fact]
+    public void A_number_has_its_label_its_signs_and_its_slider_on_one_row_and_the_slider_never_leaves_the_card()
+    {
+        foreach (float text in new[] { 1f, 1.4f })
+            foreach (string label in new[] { "Reach", "How strong the rake is", "The distance between two of them along the line" })
+            {
+                var row = CardRowRules.Number(Letters, label, Narrow, text);
+                float end = row.More + row.Step;
+                Assert.True(end <= Narrow + .01f, $"{label} at {text}: + ends at {end}");
+                Assert.True(row.SliderWidth >= CardRowRules.SliderLeast * text - .01f, $"{label} at {text}: the slider is {row.SliderWidth} wide");
+                Assert.True(row.Less >= (row.LabelOver ? 0 : RingTextFont.Width(label, CardRowRules.LabelUnits * text)));
+            }
+        Assert.False(CardRowRules.Number(Letters, "Reach", Narrow, 1).LabelOver);
+        Assert.True(CardRowRules.Number(Letters, "The distance between two of them along the line", Narrow, 1.4f).LabelOver);
+    }
+
+    [Fact]
+    public void A_label_shows_no_id()
+    {
+        Assert.Equal("Save", CardRows.Shown("Save##blueprint.save"));
+        Assert.Equal("Save", CardRows.Shown("Save"));
+        Assert.Equal(CardRowRules.ButtonWidth(Letters, "Save", 1), CardRowRules.ButtonWidth(Letters, "Save##blueprint.save", 1));
+    }
+}

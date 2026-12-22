@@ -1,30 +1,65 @@
 using Kiln;
+using KilnShaper.Protocol;
 using KilnShaper.Share;
 
 namespace KilnShaper.Panel;
 
 /// <summary>One Save Blueprint control shared by Copy & Paste and Blueprints. The share bridge owns the IO and reports
-/// completion back to the panel tick; drawing never writes files or sends a world edit.</summary>
+/// completion back to the panel tick; drawing never writes files or sends a world edit.
+/// <para>ux-library: the name starts as the next free one, and a name that is taken asks first: the button then reads
+/// "Replace my_build", and only a second press saves over it.</para></summary>
 public sealed partial class ShaperPanel
 {
-    private string blueprintSaveName = "my_build";
-    private bool blueprintSaveOpen, blueprintSaveSelection = true, blueprintSaveTerrain = true, blueprintSaveProps = true;
+    private string blueprintSaveName = "my_build", blueprintSaveBase = "my_build";
+    private bool blueprintSaveTyped, blueprintSaveOpen, blueprintSaveTerrain = true, blueprintSaveProps = true;
+    private string? blueprintSaveAsks, blueprintJustSaved;
+    private int blueprintNames, blueprintNamesFor = -1; // counts the lists read, and the count the suggested name is for
+    private SelectionWire? blueprintSaveCopyOver;
     private Task? blueprintSaveTask;
 
-    internal bool SaveBlueprint(string name, bool fromSelection, bool includeTerrain = true, bool includeProps = true)
+    /// <summary>The name in the Save Blueprint field: the next free one until the player types their own.</summary>
+    internal string BlueprintSaveName
+    {
+        get { lock (gate) { SuggestSaveName(); return blueprintSaveName; } }
+        set { lock (gate) { blueprintSaveName = value; blueprintSaveTyped = true; blueprintSaveAsks = null; } }
+    }
+
+    /// <summary>The taken name the next press replaces; null while a press only saves under a free one.</summary>
+    internal string? BlueprintSaveAsks { get { lock (gate) return blueprintSaveAsks; } }
+
+    /// <summary>What Save Blueprint takes: the marked area, or the player's copy where they chose it over this very area
+    /// (UXB-19: a new area is what they mean again) or no area is marked.</summary>
+    internal bool SavesMarkedArea => session.Selection.Selection is { } area && !area.Equals(blueprintSaveCopyOver);
+
+    internal void SaveFromCopy(bool copy)
+    {
+        lock (gate) { blueprintSaveCopyOver = copy ? session.Selection.Selection : null; blueprintSaveAsks = null; }
+    }
+
+    /// <summary>The Save button: saves under a free name; a taken one only asks, and the press after that replaces it.</summary>
+    internal bool PressSaveBlueprint()
+    {
+        lock (gate)
+        {
+            string plain = ShareServerLibrary.PlainName(BlueprintSaveName);
+            return SaveBlueprint(blueprintSaveName, SavesMarkedArea, blueprintSaveTerrain, blueprintSaveProps, replace: blueprintSaveAsks is { } asked && asked == plain);
+        }
+    }
+
+    internal bool SaveBlueprint(string name, bool fromSelection, bool includeTerrain = true, bool includeProps = true, bool replace = false)
     {
         if (ActiveSchematicActions is not { CanSave: true } actions)
         { Message = ShaperLocale.Get("panel.save.unavailable"); return false; }
-        if (!ShareServerLibrary.SafeName(ShareServerLibrary.PlainName(name)))
+        string plain = ShareServerLibrary.PlainName(name);
+        if (!ShareServerLibrary.SafeName(plain))
         { Message = ShaperLocale.Get("panel.save.bad_name"); return false; }
         if (fromSelection && session.Selection.Selection is null)
         { Message = ShaperLocale.Get("panel.save.no_area"); return false; }
         if (BridgeBusy(actions)) // it would turn the save away, and the other job's words would hide that
         { Message = blueprintStatus = ShaperLocale.Get("share.panel.wait"); return false; }
-        if (includeTerrain && includeProps)
-            actions.SaveBlueprint(name, fromSelection);
-        else
-            actions.SaveBlueprintWithOptions(name, fromSelection, includeTerrain, includeProps);
+        if (!replace && (BlueprintNameTaken(plain) || SavedOnThisPc(actions, plain))) { AskToReplace(plain); return false; }
+        blueprintSaveAsks = null;
+        actions.SaveBlueprintAs(name, fromSelection, includeTerrain, includeProps, replace);
         if (actions is SharePanelActions share)
         {
             blueprintSaveTask = share.Completion;
@@ -34,32 +69,100 @@ public sealed partial class ShaperPanel
         return true;
     }
 
+    private void AskToReplace(string plain)
+    {
+        blueprintSaveAsks = plain;
+        Message = blueprintStatus = ShaperLocale.Get("panel.save.taken", plain);
+    }
+
+    /// <summary>A Blueprint of this name is on this PC, or among the player's copies on the server: a save would replace both.</summary>
+    private bool BlueprintNameTaken(string plain)
+    {
+        if (plain == blueprintJustSaved) return true; // on the server now, and the list of this PC may still be read
+        if (library is { } lib)
+            foreach (var entry in lib.Entries)
+                if (ShareServerLibrary.PlainName(Path.GetFileNameWithoutExtension(entry.Path)) == plain) return true;
+        foreach (var row in copyRows)
+            if (ShareServerLibrary.PlainName(row.Name) == plain) return true;
+        return false;
+    }
+
+    /// <summary>One look at the folder when Save is pressed: a file made since the list was read counts too.</summary>
+    private static bool SavedOnThisPc(ISchematicPanelActions actions, string plain) =>
+        actions is SharePanelActions share && File.Exists(Path.Combine(share.PersonalDirectory, plain + ".kschem"));
+
+    /// <summary>The next free name, until the player types one; found again only when a list was read or something was saved.</summary>
+    private void SuggestSaveName()
+    {
+        if (blueprintSaveTyped || blueprintNamesFor == blueprintNames) return;
+        blueprintNamesFor = blueprintNames;
+        blueprintSaveName = BlueprintNames.Next(blueprintSaveBase, BlueprintNameTaken);
+    }
+
     private async Task RefreshSavedBlueprint(Task task, ISchematicPanelActions actions)
     {
         await task.ConfigureAwait(false);
         incoming.Enqueue(() =>
         {
             if (disposed) return;
-            RefreshOwnBlueprints();
             blueprintStatus = actions.Status; blueprintSaveTask = null;
+            if (actions is SharePanelActions { TakenName: { } taken }) AskToReplace(taken);
+            else if (actions is SharePanelActions { SavedName: { } saved })
+            {
+                // the next one: "castle" was saved, so "castle_2" is suggested
+                blueprintJustSaved = blueprintSaveBase = saved;
+                blueprintSaveTyped = false;
+                blueprintNames++;
+                Message = blueprintStatus = ShaperLocale.Get("panel.save.saved", saved);
+            }
+            RefreshOwnBlueprints();
         });
     }
 
+    /// <summary>Save Blueprint on the Copy & Paste card: its button, and its rows while it is open.</summary>
     private void DrawSaveBlueprint(UiDraw ui)
     {
         if (ActiveSchematicActions is not { CanSave: true } actions) return;
-        if (Chip(ui, "blueprint.save.open", ShaperLocale.Get("panel.blueprints.pages.save"), blueprintSaveOpen)) blueprintSaveOpen = !blueprintSaveOpen;
+        using var look = CardRows.Begin(ui, kit);
+        if (CardRows.Button(ui, kit, ChipLabel(ShaperLocale.Get("panel.blueprints.pages.save"), "blueprint.save.open"), selected: blueprintSaveOpen))
+        {
+            blueprintSaveOpen = !blueprintSaveOpen;
+            if (blueprintSaveOpen) RefreshOwnBlueprints(); // the names that are taken
+        }
         if (!blueprintSaveOpen) return;
-        ui.TextBox(ShaperLocale.Get("panel.save.name"), ref blueprintSaveName, "my_build", maxBytes: 64);
-        bool selection = session.Selection.Selection is not null;
-        if (!selection) blueprintSaveSelection = false;
-        if (Chip(ui, "blueprint.save.selection", ShaperLocale.Get("panel.save.from_area"), blueprintSaveSelection, disabled: !selection)) blueprintSaveSelection = true;
-        if (Chip(ui, "blueprint.save.clipboard", ShaperLocale.Get("panel.save.from_clipboard"), !blueprintSaveSelection, beside: true)) blueprintSaveSelection = false;
-        ui.Toggle(ShaperLocale.Get("panel.save.include_terrain"), ref blueprintSaveTerrain);
-        ui.Toggle(ShaperLocale.Get("panel.save.include_props"), ref blueprintSaveProps);
-        if (Chip(ui, "blueprint.save.pc", ShaperLocale.Get("panel.blueprints.actions.save_to_pc"), disabled: BridgeBusy(actions)))
-            SaveBlueprint(blueprintSaveName, blueprintSaveSelection, blueprintSaveTerrain, blueprintSaveProps);
-        PanelLayout.Note(ui, ShaperLocale.Get("panel.save.replaces"));
-        PanelLayout.Note(ui, actions.Status);
+        DrawSaveRows(ui, kit, actions);
+        // the Blueprints card has a band for it
+        CardRows.Note(ui, kit, BridgeBusy(actions) ? actions.Status : blueprintSaveAsks is not null ? blueprintStatus : null);
+    }
+
+    /// <summary>The name and its button, what to save, and what goes with it.</summary>
+    private void DrawSaveRows(UiDraw ui, UiKit k, ISchematicPanelActions actions)
+    {
+        SuggestSaveName();
+        string called = ShaperLocale.Get("panel.save.name"), source = ShaperLocale.Get("panel.save.source");
+        float column = CardRows.Column(k, "blueprint.save.column", [called, source]);
+        string save = blueprintSaveAsks is { } asks ? SaveReplaceLabel(asks) : ChipLabel(ShaperLocale.Get("panel.blueprints.actions.save_to_pc"), "blueprint.save.pc");
+        CardRows.Label(ui, k, called, over: false, column, field: true);
+        float room = CardRows.Room(ui, k), button = CardRows.ButtonUnits(k, save);
+        if (ui.TextBox("##blueprint.save.name", ref blueprintSaveName, "my_build", maxBytes: 64,
+                new() { Width = room - button - CardRowRules.GapUnits >= 150 ? Math.Min(320, room - button - CardRowRules.GapUnits - 2) : room }))
+        { blueprintSaveTyped = true; blueprintSaveAsks = null; }
+        if (CardRows.Button(ui, k, save, blueprintSaveAsks is null ? UiButtonKind.Primary : UiButtonKind.Destructive, disabled: BridgeBusy(actions), beside: true))
+            PressSaveBlueprint();
+        bool marked = session.Selection.Selection is not null;
+        int picked = CardRows.Choice(ui, k, "blueprint.save.source", source, [ShaperLocale.Get("panel.save.from_area"), ShaperLocale.Get("panel.save.from_clipboard")],
+            SavesMarkedArea ? 0 : 1, disabled: marked ? 0u : 1u, column);
+        if (picked >= 0) SaveFromCopy(picked == 1);
+        if (CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.save.include_terrain"), "blueprint.save.terrain"), ref blueprintSaveTerrain)
+            | CardRows.Switch(ui, k, ChipLabel(ShaperLocale.Get("panel.save.include_props"), "blueprint.save.props"), ref blueprintSaveProps, beside: true))
+            blueprintSaveAsks = null;
+    }
+
+    private (string Name, int Words, string Label)? saveReplaceLabel;
+    private string SaveReplaceLabel(string name)
+    {
+        if (saveReplaceLabel is not { } kept || kept.Name != name || kept.Words != footerWords)
+            saveReplaceLabel = kept = (name, footerWords, ShaperLocale.Get("panel.save.replace", name) + "##blueprint.save.pc");
+        return kept.Label;
     }
 }

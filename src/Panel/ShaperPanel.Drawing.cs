@@ -42,6 +42,7 @@ public sealed partial class ShaperPanel
     {
         null => 440,
         "history" or "area" => 560,
+        "blueprints" => 720, // as tall as the screen has room for: its pictures fill it
         _ => 576,
     };
 
@@ -288,10 +289,7 @@ public sealed partial class ShaperPanel
             case "area": DrawArea(ui, k); break;
             case "history": DrawHistory(ui); break;
             case "settings": DrawSettings(ui, k); break;
-            case "blueprints":
-                if (CompactCard) DrawCompactBlueprints(ui, k);
-                else { DrawSaveBlueprint(ui); DrawBlueprints(ui, k); }
-                break;
+            case "blueprints": DrawBlueprints(ui, k); break;
             default: DrawHosted(ui, k); break;
         }
     }

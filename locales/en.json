@@ -770,9 +770,9 @@
       "place_tool": "Place {0}",
       // {0} the blueprint's name
       "place_how": "Click where {0} goes. {1} places it.",
+      // {0} the blueprint's name, {1} its size ("24 × 14 × 18 cells"); goes into place_how
+      "place_named": "{0} ({1})",
       "pages": {
-        "browse": "Browse",
-        "find": "Find & add",
         "save": "Save Blueprint"
       },
       "tabs": {
@@ -787,6 +787,10 @@
       // KS-XXXX-XXXX shows how a code looks: keep it
       "code_hint": "Crucible code: KS-XXXX-XXXX",
       "code_add": "Add from code",
+      // {0} the blueprint's name, {1} the button Place it
+      "fetched": "{0} is on this PC now. {1} puts it in your hand.",
+      // the button that opens the code field, and the field's label
+      "code": "Crucible code",
       "code_not_ready": "Code imports are not ready. Try again in a moment.",
       "code_bad": "Use a Crucible code like KS-XXXX-XXXX.",
       "previous": "Previous",
@@ -794,6 +798,9 @@
       "back_to_cards": "Back to blueprint cards",
       "shares": "Your shares & tag filters",
       "page": "Page {0} of {1}",
+      "fit_ground_hint": "Fills the gap under its floor and clears the rooms inside, so it stands on uneven ground.",
+      // a switch beside Place it
+      "fit_ground": "Fit it to the ground",
       "looking": "Looking on Crucible…",
       // the first look at the blueprints saved on this PC
       "reading": "Reading your blueprints…",
@@ -816,7 +823,6 @@
       "crucible_empty": "Nothing on Crucible yet, or it's out of reach.",
       // //bp save <name> is a command: keep it
       "empty": "No blueprints yet. Use Save Blueprint above, or //bp save <name> for a server copy.",
-      "pick": "Pick a blueprint to see it here. Place it puts a copy where you aim, like Paste.",
       // {0} the action (Place it)
       "unavailable": "{0} · unavailable",
       // {0} where it is from (On this PC), {1} who made it
@@ -914,7 +920,14 @@
       "from_clipboard": "Clipboard",
       "include_terrain": "Include terrain",
       "include_props": "Include objects",
-      "replaces": "A personal Blueprint with the same name is replaced."
+      // before the choice "Marked area" or your copy
+      "source": "Save",
+      // {0} the name
+      "taken": "{0} already exists. Press Replace to save over it, or pick another name.",
+      // a button, after the first press only asked; {0} the name
+      "replace": "Replace {0}",
+      // {0} the name
+      "saved": "Saved as {0} on this PC."
     },
     "pages": {
       "props": {
@@ -3177,6 +3190,10 @@
       "saving": "Saving blueprint to your PC… {0:N0} of {1:N0} bytes",
       "changed": "The server blueprint changed while downloading.",
       "saved_replaced": "Blueprint saved to your PC, replacing the copy with the same name. Refresh your blueprints to see it.",
+      // {0} its name
+      "already_saved": "This blueprint is already on your PC as {0}.",
+      // {0} the new name, {1} the name that was taken
+      "saved_as": "Blueprint saved to your PC as {0}. Your earlier {1} stays.",
       "saved": "Blueprint saved to your PC. Refresh your blueprints to see it."
     }
   },
