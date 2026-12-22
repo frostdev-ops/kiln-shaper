@@ -249,8 +249,8 @@ public sealed partial class ShaperPanel
         : ShaperLocale.Get("panel.card.about." + v.Id); // text-keys: panel.card.about.*.*, panel.card.about.*.*.*
 
     /// <summary>The line under the title: what the card's tool does, or what the hovered control will do. It always has the room
-    /// the card's longest sentence takes, so the tiles under it stay put; a hint that needs more isn't shown here (its control
-    /// has it as a tip). Answers its bottom.</summary>
+    /// the card's longest sentence takes, so the tiles under it stay put; a hint that needs more lies over them, whole.
+    /// Answers its bottom.</summary>
     private float DrawAbout(UiDraw ui, UiKit k, float x, float y, float width, long now)
     {
         float size = k.U(Sz(k, CardFooterLayout.TextUnits)), wrap = Math.Max(1, width);
@@ -268,9 +268,20 @@ public sealed partial class ShaperPanel
             if (job!.Id != "history")
                 foreach (var each in job.Variants) aboutRoom = Math.Max(aboutRoom, ui.MeasureText(About(job, each), size, wrap).Height);
         }
-        string shown = CurrentHint(now) is { } hint && ui.MeasureText(hint, size, wrap).Height <= aboutRoom + .5f ? hint : aboutText;
-        DrawFading(ui, aboutWords, shown, now, x, y, k.TokenColor(UiToken.Sub), size, wrap);
+        string? hint = CurrentHint(now);
+        bool longer = hint is not null && ui.MeasureText(hint, size, wrap).Height > aboutRoom + .5f;
+        DrawFading(ui, aboutWords, longer ? aboutText : hint ?? aboutText, now, x, y, k.TokenColor(UiToken.Sub), size, wrap);
+        if (longer && !hoverHintTipped) DrawLongHint(ui, k, hint!, x, y, width, size);
         return y + aboutRoom + k.U(2);
+    }
+
+    /// <summary>A hint of more lines than the card keeps for one, in a tip as wide as the card's rows. It takes no clicks.</summary>
+    private static void DrawLongHint(UiDraw ui, UiKit k, string hint, float x, float y, float width, float size)
+    {
+        float side = k.U(8), over = k.U(6), wrap = Math.Max(1, width - 2 * side), high = ui.MeasureText(hint, size, wrap).Height;
+        ui.DrawRect(UiLayer.Foreground, x, y - over, x + width, y + high + over, k.TokenColor(UiToken.Tooltip));
+        ui.DrawRect(UiLayer.Foreground, x, y - over, x + width, y + high + over, k.TokenColor(UiToken.TooltipEdge), 0, Math.Max(1, k.U(1)));
+        ui.DrawText(UiLayer.Foreground, x + side, y, hint, k.TokenColor(UiToken.Ink), size, wrap);
     }
 
     private void DrawBody(UiDraw ui, UiKit k)
@@ -328,7 +339,7 @@ public sealed partial class ShaperPanel
             if (t.Second is not null) k.Text(x + side / 2, name + row.NameLine, t.Second, GameTextStyle.UiControl, row.NameSize, tone, TextAlign.Center);
             bool pointed = Pointed(k, item);
             if (pointed && why is not null) k.Tip(x, y - k.U(24), why, c.ScreenX + c.AvailWidth);
-            if (pointed && v is not null) Hint(why ?? TileHint(v));
+            if (pointed && v is not null) Hint(why ?? TileHint(v), tipped: why is not null);
             if (!tile.Clicked) continue;
             if (v is null) moreVariants = !moreVariants;
             else if (allowed) PickTile(v);
@@ -344,10 +355,17 @@ public sealed partial class ShaperPanel
     private void DrawToolMenu(UiDraw ui, UiKit k)
     {
         var current = VariantOf(job);
-        var group = job!.Group(current?.Group ?? "");
+        var group = CardGroup(job!, current?.Group ?? "");
         int selected = 0;
         for (int i = 0; i < group.Count; i++) if (group[i].Id == current?.Id) selected = i;
-        if (TabCardControls.Pages(ui, k, "variant." + job.Id, ToolMenuLabels(group), ref selected)) PickTile(group[selected]);
+        if (TabCardControls.Pages(ui, k, "variant." + job!.Id, ToolMenuLabels(group), ref selected)) PickTile(group[selected]);
+    }
+
+    private (ShaperJob Job, string Group, IReadOnlyList<JobVariant> Tools)? cardGroup;
+    private IReadOnlyList<JobVariant> CardGroup(ShaperJob j, string group)
+    {
+        if (cardGroup is not { } kept || !ReferenceEquals(kept.Job, j) || kept.Group != group) cardGroup = kept = (j, group, j.Group(group));
+        return kept.Tools;
     }
 
     private (IReadOnlyList<JobVariant>? Tools, long Locked, int Words, string[] Labels) toolMenu;

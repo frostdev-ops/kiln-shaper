@@ -406,6 +406,8 @@
     "row": {
       "area": "Area",
       "size": "Size",
+      // a round tool's size, before its number: "Cells across  9  4.5 m"
+      "across": "Cells across",
       "height": "Height",
       "width": "Width",
       "depth": "Depth",
@@ -808,7 +810,7 @@
       "path_note": "Paints a path along the curve, as wide as the curve. The ground keeps its shape.",
       // the curve only marks where: how to build the road or wall, and a button that opens Fill
       "build_heading": "Build it",
-      "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it:",
+      "build_note": "The curve only marks where. To build the road or wall out of blocks, fill it.",
       "fill_it": "Fill it with a material",
       // admins only: where the switch for Flame Altars and full chests is (panel.options.more, panel.options.include_protected)
       "protected_note": "Flame Altars and chests with items are left alone. To change them too, open \"More options\" on the Fill card and tick \"Include protected objects and zones\".",
@@ -824,6 +826,8 @@
       "preset_medium": "Medium 8 m",
       "preset_large": "Large 16 m",
       "preset_huge": "Huge 24 m",
+      // the cube's size in cells, before its number
+      "across": "Cells across",
       "anchor_bottom": "From aim up",
       "anchor_center": "Centered",
       "props": "Also clear loose objects"

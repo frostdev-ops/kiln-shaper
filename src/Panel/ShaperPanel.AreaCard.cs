@@ -11,14 +11,17 @@ public sealed partial class ShaperPanel
 {
     private void DrawArea(UiDraw ui, UiKit k)
     {
-        if (CompactCard) TabCardControls.Pages(ui, k, "area.pages", [ShaperLocale.Get("panel.area.pages.mark"), ShaperLocale.Get("panel.area.pages.resize")], ref areaPage);
+        if (CompactCard)
+        {
+            if (areaPages.Words != footerWords) areaPages = (footerWords, [ShaperLocale.Get("panel.area.pages.mark"), ShaperLocale.Get("panel.area.pages.resize")]);
+            TabCardControls.Pages(ui, k, "area.pages", areaPages.Names, ref areaPage);
+        }
+        var s = session.Selection;
+        var area = session.Area;
+        bool curve = area.Chosen == AreaForm.Curve || s.Selection?.Shape == SelectionShape.Curve;
         if (!CompactCard || areaPage == 0)
         {
             DrawVariantTiles(ui, k);
-            var s = session.Selection;
-            var area = session.Area;
-            bool curve = area.Chosen == AreaForm.Curve || s.Selection?.Shape == SelectionShape.Curve;
-            Section(ui, k, ShaperLocale.Get("panel.row.area"));
             if (curve) DrawCurveArea(ui, k);
             else
             {
@@ -28,11 +31,15 @@ public sealed partial class ShaperPanel
             }
         }
         if (CompactCard && areaPage == 0) return;
-        if (!CompactCard) Section(ui, k, ShaperLocale.Get("panel.area.resize_heading"));
+        if (curve && !CompactCard && (s.Selection?.Curve?.Points.Count ?? 0) < 2) return; // nothing to move yet, and its steps need the room
+        if (!CompactCard) Section(ui, k, curve ? ShaperLocale.Get("panel.area.move") : ShaperLocale.Get("panel.area.resize_heading"));
         CellsRow(ui, k, "area.cells", ShaperLocale.Get("panel.row.distance"), ref resizeBy, 1, 256);
-        DrawSides(ui, k, allSides: true);
-        DrawAreaResizeActions(ui, k);
+        // a curve has no sides to grow: its size is set above
+        DrawSides(ui, k, allSides: !curve);
+        DrawAreaResizeActions(ui, k, curve);
     }
+
+    private (int Words, string[] Names) areaPages = (-1, []);
 
     /// <summary>How far Grow, Shrink and Move go: the card's own number, not Raise's or Move's.</summary>
     private int resizeBy = 1;
@@ -134,9 +141,14 @@ public sealed partial class ShaperPanel
         Signals.Raise(Client.UiSignal.Refused, Clock(), Message);
     }
 
-    private void DrawAreaResizeActions(UiDraw ui, UiKit k)
+    private void DrawAreaResizeActions(UiDraw ui, UiKit k, bool moveOnly)
     {
         bool none = session.Selection.Selection is null;
+        if (moveOnly)
+        {
+            if (SmallLine(ui, k, "resize.move", ShaperLocale.Get("panel.area.move"), disabled: none)) ResizeByCard("shift");
+            return;
+        }
         int act = ButtonRow(ui, k, "resize",
         [
             new(ChipLabel(ShaperLocale.Get("panel.area.grow"), "resize.grow"), Disabled: none),

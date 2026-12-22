@@ -23,11 +23,13 @@ public sealed partial class ShaperPanel
     // ---- the hover hint ----
 
     /// <summary>The hovered control says what clicking it will do (the line under the card's title shows it).</summary>
-    private void Hint(string? text)
+    /// <param name="tipped">A tip beside the control says it too, so it needs no room where the line has none.</param>
+    private void Hint(string? text, bool tipped = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
-        hoverHint = text; hoverHintAt = Clock();
+        hoverHint = text; hoverHintAt = Clock(); hoverHintTipped = tipped;
     }
+    private bool hoverHintTipped;
 
     /// <summary>The hover hint, while a control is hovered (and a moment after, so moving between neighbours never
     /// flickers back to what the tool does); null otherwise.</summary>
@@ -71,7 +73,7 @@ public sealed partial class ShaperPanel
         else if (disabled && FeelDraw.PointerIn(ui, it.MinX, it.MinY, it.MaxX, it.MaxY))
         {
             string why = ApplyWhy();
-            Hint(why);
+            Hint(why, tipped: true);
             var c = ui.Cursor;
             k.Tip(it.MinX, it.MinY - k.U(34), why, c.ScreenX + c.AvailWidth);
         }

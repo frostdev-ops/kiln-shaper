@@ -105,16 +105,22 @@ public sealed partial class ShaperPanel
         var choice = mixed || isWater || isAir ? null : Materials.Of(value);
         string name = mixed ? MixWords() : isAir ? AirName : isWater ? WaterName : choice?.Name ?? ShaperLocale.Get("panel.material.pick_one");
 
-        string all = ChipLabel(ShaperLocale.Get("panel.material.all"), from ? "slot.from.all" : "slot.into.all");
+        string allId = from ? "slot.from.all" : "slot.into.all", all = ChipLabel(ShaperLocale.Get("panel.material.all"), allId);
+        string more = ChipLabel(ShaperLocale.Get("side_panel.more_materials"), allId);
         string clear = ChipLabel(ShaperLocale.Get("panel.material.clear_mix"), "mix.clear");
-        float allWide = WordsWidth(k, all, GameTextStyle.UiButton, words) + CardBody.ButtonPad;
+        float allWide = WordsWidth(k, all, GameTextStyle.UiButton, words) + CardBody.ButtonPad, moreWide = WordsWidth(k, more, GameTextStyle.UiButton, words) + CardBody.ButtonPad;
         float clearWide = mixed ? WordsWidth(k, clear, GameTextStyle.UiButton, words) + CardBody.ButtonPad : 0;
         int others = 0;
         if (!from && !mixed) foreach (byte m in recent) if ((m != material || isWater || isAir) && Materials.Of(m) is not null) others++;
         float line = k.LineHeight(GameTextStyle.UiControl, size), captionHigh = caption is null ? 0 : k.LineHeight(GameTextStyle.UiCaption, small);
         float captionWide = caption is null ? 0 : WordsWidth(k, caption, GameTextStyle.UiCaption, small);
-        var row = MaterialRowLayout.Build(width, slot, Math.Max(captionWide, WordsWidth(k, name, GameTextStyle.UiControl, size)), Math.Max(captionWide, LongestWord(k, name, size)), others,
-            allWide + (mixed ? clearWide + CardBody.Gap : 0), Math.Max(1, (int)((k.U(slot) - captionHigh) / line)));
+        float nameWide = Math.Max(captionWide, WordsWidth(k, name, GameTextStyle.UiControl, size)), wordWide = Math.Max(captionWide, LongestWord(k, name, size));
+        float ending = mixed ? clearWide + CardBody.Gap : 0;
+        int nameLines = Math.Max(1, (int)((k.U(slot) - captionHigh) / line));
+        var row = MaterialRowLayout.Build(width, slot, nameWide, wordWide, others, allWide + ending, nameLines);
+        // "All" says what it is only beside the ones used last
+        if (row.Recents == 0 && MaterialRowLayout.Build(width, slot, nameWide, wordWide, 0, moreWide + ending, nameLines) is var fuller && fuller.NameWidth >= Math.Min(nameWide, row.NameWidth))
+            (row, all, allWide) = (fuller, more, moreWide);
 
         // the name wraps between its words; the row grows with it
         float wrap = k.U(row.NameWidth), px = k.U(size);
@@ -208,7 +214,7 @@ public sealed partial class ShaperPanel
     /// <summary>A size "9 cells across", kept as the cells from the middle.</summary>
     private void AcrossOption(UiDraw ui, UiKit k, string id, ref int fromMiddle, int min, int max)
     {
-        if (AcrossRow(ui, k, id, ShaperLocale.Get("panel.row.size"), ref fromMiddle, min, max)) OptionsChanged();
+        if (AcrossRow(ui, k, id, ShaperLocale.Get("panel.row.across"), ref fromMiddle, min, max)) OptionsChanged();
     }
 
     /// <summary>A switch of the tool's.</summary>
@@ -317,7 +323,7 @@ public sealed partial class ShaperPanel
             new(ChipLabel(ShaperLocale.Get("panel.clearcube.preset_huge"), "clearcube.size.48"), clearSize == clearSizes[3]),
         ]);
         if (preset >= 0) { clearSize = clearSizes[preset]; OptionsChanged(); }
-        CellsOption(ui, k, "clearcube", ShaperLocale.Get("panel.row.size"), ref clearSize, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize, step: 2);
+        CellsOption(ui, k, "clearcube", ShaperLocale.Get("panel.clearcube.across"), ref clearSize, Ops.ClearCubeOperation.MinSize, Ops.ClearCubeOperation.MaxSize, step: 2);
         int anchor = ButtonRow(ui, k, "clearcube.anchor",
         [
             new(ChipLabel(ShaperLocale.Get("panel.clearcube.anchor_bottom"), "clearcube.anchor.bottom"), clearAnchor == "bottom"),

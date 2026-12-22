@@ -197,6 +197,8 @@ public sealed class ToolCardTests
         Assert.Equal(("expand", "all"), (r.Session.Sent[^1].Op, r.Session.Sent[^1].Args.GetString("face")));
         r.Panel.ResizeByCard("shift"); r.Panel.Tick();
         Assert.NotEqual("all", r.Session.Sent[^1].Args.GetString("face"));
+        Assert.True(r.Panel.Choose("copy", "copy.move")); // Move has one side, whatever the Area card grows
+        Assert.Equal(ShaperFace.Up, r.Panel.PickedSide);
     }
 
     // ---------------------------------------------------------------- drafts

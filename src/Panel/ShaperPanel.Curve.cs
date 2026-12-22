@@ -56,7 +56,7 @@ public sealed partial class ShaperPanel
         {
             // the tube's size across; the server keeps it from the middle
             int across = (int)Math.Round(curveSliders.Radius * 2);
-            if (CellsRow(ui, k, "curve.radius", ShaperLocale.Get("panel.row.size"), ref across, (int)(CoreCurve.MinRadius * 2), (int)(CoreCurve.MaxRadius * 2)))
+            if (CellsRow(ui, k, "curve.radius", ShaperLocale.Get("panel.row.across"), ref across, (int)(CoreCurve.MinRadius * 2), (int)(CoreCurve.MaxRadius * 2)))
                 curveSliders.Change("radius", across / 2d, now);
         }
         int edit = ButtonRow(ui, k, "curve.points",
@@ -74,14 +74,13 @@ public sealed partial class ShaperPanel
         }
         // protect-scope (Wulfhram, 12-21): the curve only marks where; its two buttons say what builds it, and (admins) where the
         // switch for Flame Altars and full chests is: on the card of the tool used, not here.
-        Section(ui, k, ShaperLocale.Get("panel.curve.build_heading"));
         int build = ButtonRow(ui, k, "curve.build",
         [
-            new(ChipLabel(ShaperLocale.Get("panel.curve.fill_it"), "curve.fill"), Disabled: points == 0, Hint: ShaperLocale.Get("panel.curve.build_note")),
+            new(ChipLabel(ShaperLocale.Get("panel.curve.fill_it"), "curve.fill"), Disabled: points == 0,
+                Hint: session.Grant.Admin ? ShaperLocale.Get("panel.curve.protected_note") : ShaperLocale.Get("panel.curve.build_note")),
             new(ChipLabel(ShaperLocale.Get("panel.curve.make_path"), "curve.make_path"), Disabled: points == 0, Hint: ShaperLocale.Get("panel.curve.path_note")),
-        ]);
+        ], ShaperLocale.Get("panel.curve.build_heading"));
         if (build >= 0) Choose("fill", build == 0 ? "fill.set" : "fill.path");
-        if (session.Grant.Admin) Sentence(ui, k, ShaperLocale.Get("panel.curve.protected_note"));
     }
 }
 
