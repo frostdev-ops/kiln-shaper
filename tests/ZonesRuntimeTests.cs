@@ -156,16 +156,42 @@ public sealed class ZonesRuntimeTests
         Assert.False(result.Ok);
         Assert.Equal("That zone isn't here. Refresh the list.", result.Text);
     }
+    // OBJ-F: without ground the game puts the player exactly on the spot asked for, in rock or under the world too.
     [Theory]
-    [InlineData(true, TeleportFlags.None, "zones.jump.done")]
-    [InlineData(true, TeleportFlags.OffTarget, "zones.jump.done")]
-    [InlineData(true, TeleportFlags.OffTarget | TeleportFlags.RawTarget, "zones.jump.no_ground")]
-    [InlineData(false, TeleportFlags.TimedOut, "zones.jump.failed")]
-    public void A_jump_says_when_there_was_no_ground_to_land_on(bool moved, TeleportFlags flags, string key)
+    [InlineData("G", "zones.jump.done", true, "50 ground")]
+    [InlineData("-G", "zones.jump.done", true, "50 ground, 0 ground")]
+    [InlineData("--G", "zones.jump.done", true, "50 ground, 0 ground, 100 ground")]
+    [InlineData("---B", "zones.jump.no_ground", false, "50 ground, 0 ground, 100 ground, 7 exact")]
+    [InlineData("-XB", "zones.jump.no_ground", false, "50 ground, 0 ground, 7 exact")]
+    [InlineData("---X", "zones.jump.no_ground_left", true, "50 ground, 0 ground, 100 ground, 7 exact")]
+    [InlineData("X", "zones.jump.failed", false, "50 ground")]
+    public async Task A_jump_lands_on_ground_or_brings_the_player_back(string answers, string key, bool ok, string asked)
     {
-        var answer = KilnZonesWorld.JumpAnswer(moved, flags);
-        Assert.Equal(moved, answer.Ok);
-        Assert.Equal(ShaperLocale.In("en", key), answer.TextIn("en"));
+        var calls = new List<string>();
+        var r = await KilnZonesWorld.Land(KilnZonesWorld.JumpSpots(new(1, 50, 2), 0, 100), new(5, 7, 9), (at, ground) =>
+        {
+            char answer = answers[calls.Count];
+            calls.Add(at.Y + (ground ? " ground" : " exact"));
+            return Task.FromResult((answer != 'X', answer == '-' ? TeleportFlags.RawTarget | TeleportFlags.OffTarget : TeleportFlags.OffTarget));
+        });
+        Assert.Equal((ok, ShaperLocale.In("en", key)), (r.Ok, r.TextIn("en")));
+        Assert.Equal(asked, string.Join(", ", calls));
+    }
+    [Fact] public async Task A_low_zone_is_tried_once_and_a_player_without_a_known_place_stays()
+    {
+        Assert.Equal([new WorldPosition(1, 5, 2)], KilnZonesWorld.JumpSpots(new(1, 5, 2), 0, 10));
+        var r = await KilnZonesWorld.Land([new(1, 5, 2)], null, (_, _) => throw new InvalidOperationException("moved"));
+        Assert.Equal((false, "You couldn't be moved there."), (r.Ok, r.TextIn("en")));
+    }
+    [Fact] public void A_jumps_answer_stays_readable_while_the_list_loads_again()
+    {
+        var s = new PanelSessionTests.Session(); var model = new ZonesViewModel();
+        model.Enqueue(new ShaperRefusal(9, "zone.jump", RefusalCode.WorldRefused, "Back where you were."));
+        model.ReadReplies(s, 10_000);
+        model.Refresh(s, 10_100);
+        Assert.Equal("Back where you were.", model.Note);
+        model.Refresh(s, 21_000);
+        Assert.Equal(ShaperLocale.Get("zones.panel.loading"), model.Note);
     }
     // DATA-14
     [Fact] public async Task Setting_a_zone_that_exists_says_that_it_is_replaced()

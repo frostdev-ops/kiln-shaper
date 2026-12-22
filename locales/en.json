@@ -3569,7 +3569,8 @@
       "no_preview": "Jump has no preview. Nothing was changed.",
       "missing": "That zone isn't here. Refresh the list.",
       "done": "Moved to the zone.",
-      "no_ground": "Moved to the middle of the zone. There's no ground close to it, so you may be in the air or under the ground.",
+      "no_ground": "There's no ground in the middle of that zone, so you're back where you were.",
+      "no_ground_left": "Moved to the zone, but there's no ground in the middle of it: you may be in the air or under the ground.",
       "failed": "You couldn't be moved there."
     },
     "write": {
