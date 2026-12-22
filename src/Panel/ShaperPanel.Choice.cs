@@ -561,8 +561,9 @@ public sealed partial class ShaperPanel
         AddMarkedHeights(p, v);
         // Level goes to the height of the area's first corner (a cell of the world), not to a row of the area.
         if (v.Op == "flatten" && session.Selection.Selection is { } level) { p.Remove(ShaperToolIds.Height); p["y"] = N(LevelHeight(level)); }
-        // the server refuses a fitted copy that is temporary, and the switch another tool left on isn't on its card
-        return new(v.Op, temporary || temporaryOnce && !Fitted(v), unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected);
+        // the server refuses a fitted copy that is temporary, and with "include protected" it doesn't look for protected objects: what
+        // another tool left on isn't on the fitted copy's card, so it never goes with it unseen
+        return new(v.Op, temporary || temporaryOnce && !Fitted(v), unchecked((ulong)Random.Shared.NextInt64()), p, includeProtected && OffersProtected(v));
     }
 
     /// <summary>Level and Smooth (brush and whole area): they reshape the ground with its own material and offer no material

@@ -275,6 +275,12 @@ public sealed class ToolCardTests
         r.Panel.SetSiteFit(true);
         Assert.False(r.Panel.OffersProtected(Variant("copy.paste")));
         Assert.True(r.Panel.OffersProtected(Variant("fill.set")));
+        // left on by another tool: its card doesn't show it, so it doesn't go with the copy either
+        r.Panel.SetIncludeProtected(true);
+        Assert.False(r.Panel.DraftFor(Variant("copy.paste")).IncludeProtected);
+        Assert.True(r.Panel.DraftFor(Variant("fill.set")).IncludeProtected);
+        r.Panel.SetSiteFit(false);
+        Assert.True(r.Panel.DraftFor(Variant("copy.paste")).IncludeProtected);
     }
 
     [Fact]
