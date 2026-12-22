@@ -401,7 +401,7 @@ public sealed class BrushHologramTests
         rig.Session.Layer(id, PreviewKind.Removed, 2);
         rig.Session.Answer(id);
         Assert.Equal(6, rig.Hologram.FaceCount);
-        var faces = rig.Backend.Shown!.Faces;
+        var faces = rig.Backend.Batches.Where(b => !b.Disposed).SelectMany(b => b.Faces).ToArray();
         Assert.Equal(4, faces.Count(f => f.Color == HologramLook.Colour(PreviewColour.Added)));
         Assert.Equal(2, faces.Count(f => f.Color == HologramLook.Colour(PreviewColour.Removed)));
     }
@@ -555,13 +555,14 @@ public sealed class BrushHologramTests
         foreach (var kind in Enum.GetValues<PreviewKind>())
             Assert.True(r.Add(new ShaperPreview(1, kind, .5, default,
                 [new BuildSurfaceFace(new((int)kind, 0, 0), BuildFaceDirection.PositiveY, 1, BuildBlockKind.Terrain)], false, 1)));
-        var faces = backend.Shown!.Faces;
-        Assert.Equal(new Color(65, 220, 100, 115), faces[0].Color);   // added: green
-        Assert.Equal(new Color(240, 75, 65, 115), faces[1].Color);    // removed: red
-        Assert.Equal(new Color(65, 135, 245, 115), faces[2].Color);   // repainted: blue
-        Assert.Equal(new Color(245, 210, 65, 115), faces[3].Color);   // touched by a paste: yellow
-        for (int i = 0; i < 4; i++) Assert.Equal(faces[i].Color, SurfacePreview.Colour((PreviewColour)i));
-        var options = backend.Shown.Options;
+        var batches = backend.Batches;
+        Assert.Equal([new Color(65, 220, 100, 115),     // added: green
+            new Color(240, 75, 65, 115),                // removed: red
+            new Color(65, 135, 245, 115),               // repainted: blue
+            new Color(245, 210, 65, 115)],              // touched by a paste: yellow
+            batches.Select(b => Assert.Single(b.Faces).Color));
+        for (int i = 0; i < 4; i++) Assert.Equal(batches[i].Faces[0].Color, SurfacePreview.Colour((PreviewColour)i));
+        var options = backend.Shown!.Options;
         var plain = new WorldFaceOptions();
         Assert.Equal(WorldFaceDepth.TestedOrPlain, options.Depth);
         Assert.Equal(50, options.Priority);

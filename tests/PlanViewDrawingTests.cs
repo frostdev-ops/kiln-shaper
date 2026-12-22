@@ -90,6 +90,32 @@ public sealed partial class PlanViewTests
         Assert.NotEmpty(sink.Lines);
     }
 
+    [Fact]
+    public void A_preview_is_drawn_where_the_change_will_be_on_the_overhead_picture()
+    {
+        var backend = new BrushHologramTests.Backend();
+        using var preview = new PreviewRenderer(backend);
+        preview.Begin(3);
+        BuildSurfaceFace[] faces = [new(new(4, 0, 6), BuildFaceDirection.PositiveY, 1, BuildBlockKind.Terrain), new(new(-3, 1, 2), BuildFaceDirection.PositiveX, 1, BuildBlockKind.Terrain)];
+        Assert.True(preview.Add(new ShaperPreview(3, PreviewKind.Added, .5, default, faces, false, 2)));
+        preview.ShowBox(new(-2, 0, -2), new(3, 2, 4), Color.Cyan);
+
+        var view = Overhead(new(2, 30, -9), new(2, 0, 2));
+        var sink = new RecordingDrawSink();
+        preview.Draw(CanvasOf(sink, view), hudShown: true);
+        Assert.Equal(2, sink.Polygons.Count);   // Kiln draws its batch for the character's camera: by hand here
+        Assert.All(sink.Polygons, p => Assert.Equal(SurfacePreview.Colour(PreviewColour.Added), p.Color));
+        Vector2 At(double x, double y, double z) => view.Project(new(x, y, z), Vector2.Zero, Hd).Pixel!.Value;
+        foreach (var corner in new[] { At(2, .5, 3), At(2.5, .5, 3), At(2.5, .5, 3.5), At(2, .5, 3.5) })
+            Assert.Contains(sink.Polygons[0].Points, p => Vector2.Distance(p, corner) < .1f);
+        Assert.Equal(12, sink.Lines.Count(l => l.Color == Color.Cyan));
+
+        sink = new RecordingDrawSink();
+        preview.Draw(CanvasOf(sink, view), hudShown: false);
+        Assert.Empty(sink.Polygons);
+        Assert.Empty(sink.Lines);
+    }
+
     [Theory]
     [InlineData(PreviewMarkerKind.Box)]
     [InlineData(PreviewMarkerKind.Sphere)]

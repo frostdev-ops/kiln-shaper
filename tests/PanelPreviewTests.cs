@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Numerics;
 using Kiln;
 using KilnShaper.Preview;
 using Xunit;
@@ -19,9 +18,9 @@ public sealed class PanelPreviewTests
     [Fact] public void Pages_assemble_out_of_order_and_only_publish_when_complete()
     {
         var p = new SurfacePreview(); p.Begin(8);
-        Assert.True(p.Accept(Envelope(1, Page(offset: 1)))); Assert.False(p.Complete); Assert.Empty(p.Faces);
-        Assert.True(p.Accept(Envelope(0, Page()))); Assert.True(p.Complete); Assert.Equal(2, p.Faces.Count);
-        Assert.Equal(new Vector3(5, 10.5f, 15), p.Faces[0].Corner);
+        Assert.True(p.Accept(Envelope(1, Page(offset: 1)))); Assert.False(p.Complete); Assert.Empty(p.RawFaces);
+        Assert.True(p.Accept(Envelope(0, Page()))); Assert.True(p.Complete); Assert.Equal(2, p.RawFaces.Count);
+        Assert.Equal((new CellPos(10, 20, 30), BuildFaceDirection.PositiveY), (p.RawFaces[0].Cell, p.RawFaces[0].Direction));
         Assert.Equal(new WorldPosition(100, 200, 300), p.Origin);
     }
     [Fact] public void Old_duplicate_overlapping_and_inconsistent_pages_are_rejected()
@@ -31,7 +30,7 @@ public sealed class PanelPreviewTests
         Assert.False(p.Accept(Envelope(0, Page()))); Assert.False(p.Accept(Envelope(1, Page())));
         Assert.False(p.Accept(Envelope(1, Page(offset: 1)) with { CellSize = 1 }));
         Assert.True(p.Accept(Envelope(1, Page(offset: 1))));
-        p.Clear(); Assert.False(p.Accept(Envelope(0, Page()))); Assert.Empty(p.Faces);
+        p.Clear(); Assert.False(p.Accept(Envelope(0, Page()))); Assert.Empty(p.RawFaces);
     }
     [Fact] public void Malformed_pages_and_oversized_counts_never_publish()
     {
@@ -40,20 +39,13 @@ public sealed class PanelPreviewTests
         Assert.False(p.Accept(Envelope(0, Page()) with { CellSize = double.NaN }));
         Assert.False(p.Accept(Envelope(0, Page()) with { Origin = new(double.PositiveInfinity, 0, 0) }));
         Assert.False(p.Accept(Envelope(0, Page(50_001, total: 50_001, sizeX: 10_000))));
-        Assert.False(p.Accept(Envelope(0, Page()) with { Pages = int.MaxValue })); Assert.Empty(p.Faces);
+        Assert.False(p.Accept(Envelope(0, Page()) with { Pages = int.MaxValue })); Assert.Empty(p.RawFaces);
     }
     [Fact] public void Empty_surface_is_a_complete_preview()
     {
         var p = new SurfacePreview(); p.Begin(8);
         Assert.True(p.Accept(Envelope(0, Page(0, count: 0, total: 0), pages: 1)));
-        Assert.True(p.Complete); Assert.Empty(p.Faces);
-    }
-    [Theory] [InlineData(0, 0)] [InlineData(1, 1)] [InlineData(2, 2)] [InlineData(100, 2)]
-    public void Fallback_is_bounded_every_frame(int budget, int expected)
-    {
-        var p = new SurfacePreview(); p.Begin(8); p.Accept(Envelope(0, Page(2, count: 2), pages: 1));
-        var a = new List<WorldFace>(); Assert.Equal(expected, p.Fallback(budget, a.Add)); Assert.Equal(expected, a.Count);
-        var b = new List<WorldFace>(); p.Fallback(budget, b.Add); Assert.Equal(a, b);
+        Assert.True(p.Complete); Assert.Empty(p.RawFaces);
     }
     [Fact] public void Intent_colours_are_green_red_blue_and_yellow()
     {

@@ -114,7 +114,7 @@ public static class HologramLook
 /// far it reaches. It asks once the aim has been still for <see cref="QuietMs"/> (and at most three times a second, the
 /// server's automatic-preview pace; the server keeps only the latest), never while dabbing, and hides while a stroke runs.
 /// A miss or any refusal clears it quietly. It never changes the world and never takes the mouse. Client main thread, except
-/// <see cref="Frame"/> (render thread, under the same lock).</summary>
+/// <see cref="Frame"/> and <see cref="Ring"/> (render thread).</summary>
 public sealed class BrushHologram : IShaperClientFeature
 {
     /// <summary>How long the aim (or the brush's settings) must stay put before asking.</summary>
@@ -155,7 +155,8 @@ public sealed class BrushHologram : IShaperClientFeature
     private long changedAt, lastSentAt = long.MinValue / 4;
     private uint asking, broken;
     private string askingKind = "add";
-    private HologramRing? ring;
+    // The render thread reads it every frame: whole, and without the gate a big hologram is built under.
+    private volatile System.Runtime.CompilerServices.StrongBox<HologramRing>? ring;
 
     /// <summary>Built by Shaper's client-feature discovery.</summary>
     public BrushHologram(ModContext context, IShaperSession session, Func<bool> modeActive)
@@ -249,7 +250,7 @@ public sealed class BrushHologram : IShaperClientFeature
     public uint ShownId { get { lock (gate) return renderer.Id; } }
 
     /// <summary>The ring on screen, if any.</summary>
-    public HologramRing? Ring { get { lock (gate) return ring; } }
+    public HologramRing? Ring => ring?.Value;
 
     // hotfix-101: a failure is logged once and never makes Kiln drop the handler.
     private void OnTick(in TickInfo _) => tickGuard.Run("brush hologram", Tick);
@@ -368,7 +369,7 @@ public sealed class BrushHologram : IShaperClientFeature
                 Publish();
                 return;
             }
-            ring = HologramRing.Read(r.Data, askingKind, held.Grid);
+            ring = HologramRing.Read(r.Data, askingKind, held.Grid) is { } landed ? new(landed) : null;
             // An answer before its pages: the old cells don't stay under the new ring (its pages still come to this id).
             if (renderer.Id != r.Id) renderer.Begin(r.Id);
             Publish();
@@ -396,15 +397,9 @@ public sealed class BrushHologram : IShaperClientFeature
 
     /// <summary>Each frame (render thread): the cells. ui-target: the ring is no longer drawn here; Shaper's brush footprint
     /// (<see cref="AimDrawer"/>) draws one ring for every brush, and takes this <see cref="Ring"/>'s landing (the server's own)
-    /// to place it, so the hologram and the footprint never show two rings.</summary>
-    internal void Frame(RenderFrameEvent frame)
-    {
-        lock (gate)
-        {
-            if (disposed) return;
-            renderer.Frame(frame);
-        }
-    }
+    /// to place it, so the hologram and the footprint never show two rings. Not under the gate: the tick may be building a big
+    /// hologram there.</summary>
+    internal void Frame(RenderFrameEvent frame) => renderer.Frame(frame);
 
     private void Stop()
     {
