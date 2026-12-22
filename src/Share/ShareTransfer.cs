@@ -78,7 +78,8 @@ public sealed class ShareTransfer : IDisposable
     }
     /// <summary>Checks the whole header (a long object list takes a while), and that the server could open the blueprint:
     /// better said before the rest is sent. Any thread.</summary>
-    internal void CheckHeader() => BlueprintMemory.Check(ShareFiles.Header(header.ToArray(), fileLength, maxCells).CellCount);
+    internal void CheckHeader(CancellationToken cancel = default) =>
+        BlueprintMemory.Check(ShareFiles.Header(header.ToArray(), fileLength, maxCells, cancel).CellCount);
     internal void AcceptHeader()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -99,9 +100,9 @@ public sealed class ShareTransfer : IDisposable
         file.Write(bytes);
     }
     /// <summary>The whole file, checked. Any thread: once complete, nothing more can be added.</summary>
-    public byte[] Finish()
+    public byte[] Finish(CancellationToken cancel = default)
     {
-        var bytes = Snapshot(); ShareFiles.Validate(bytes, maxCells); return bytes;
+        var bytes = Snapshot(); ShareFiles.Validate(bytes, maxCells, cancel); return bytes;
     }
     public byte[] Snapshot()
     {

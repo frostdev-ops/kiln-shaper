@@ -32,10 +32,11 @@ public static class SharePersonalFiles
         try { ShareFiles.WriteNew(temp, bytes); cancel.ThrowIfCancellationRequested(); File.Move(temp, path, replace); return path; }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
-    public static byte[] Thumbnail(byte[] bytes)
+    public static byte[] Thumbnail(byte[] bytes, CancellationToken cancel = default)
     {
+        using var stops = Core.Ops.ComputeCancel.Open(cancel);
         bytes = ShareFiles.Ordinary(bytes);
-        var header = ShareFiles.Validate(bytes);
+        var header = ShareFiles.Validate(bytes, cancel: cancel);
         if (header.Shaper?.ThumbnailPng is { } embedded)
         {
             SharePng.Validate(embedded); return embedded;
@@ -43,9 +44,10 @@ public static class SharePersonalFiles
         byte[] prefix = ShareFiles.Prefix(bytes); using var packed = new MemoryStream(bytes, prefix.Length, bytes.Length - prefix.Length, false);
         using var deflate = new DeflateStream(packed, CompressionMode.Decompress);
         BlueprintMemory.Check(header.CellCount);
-        var cells = new ushort[(int)header.CellCount]; byte[] raw = new byte[1 << 16];
+        var cells = new ushort[(int)header.CellCount]; byte[] raw = new byte[2 * Core.LongWork.Cells];
         for (int at = 0; at < cells.Length;)
         {
+            Core.LongWork.Step(cancel);
             int count = Math.Min(raw.Length / 2, cells.Length - at); deflate.ReadExactly(raw, 0, count * 2);
             for (int i = 0; i < count; i++)
             {
@@ -55,8 +57,10 @@ public static class SharePersonalFiles
             }
         }
         using var json = JsonDocument.Parse(prefix.AsMemory(16, prefix.Length - 20));
+        int passed = 0;
         var props = json.RootElement.GetProperty("props").EnumerateArray().Select(p =>
         {
+            Core.LongWork.Row(ref passed, 1, cancel, Core.LongWork.SlowCells);
             var pos = p.GetProperty("pos"); return new ThumbnailProp(pos[0].GetDouble() / header.CellSize, pos[1].GetDouble() / header.CellSize, pos[2].GetDouble() / header.CellSize);
         }).ToArray();
         return SchematicThumbnails.Render(header.Size, cells, new Dictionary<byte, ThumbnailColor>(), props).Png;

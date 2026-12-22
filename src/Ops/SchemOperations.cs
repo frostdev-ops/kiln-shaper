@@ -131,7 +131,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         static async Task Decoded(OperationContext ctx, byte[] bytes, double cellSize)
         {
             long most = ctx.Grant.MaxCells;
-            var entry = await ctx.OffTick("shaper.decode", _ => Decode(bytes, cellSize, most));
+            var entry = await ctx.OffTick("shaper.decode", cancel => Decode(bytes, cellSize, most, cancel));
             DecodeCache.Put(bytes, entry);
         }
     }
@@ -175,8 +175,9 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     /// <summary>Decodes a blueprint file for a world of <paramref name="worldCellSize"/>: pure, any thread. The cells are
     /// mapped when first needed. A file over <paramref name="maxCells"/> (0: any number), or over the memory there is, stops
     /// here before any cell is read.</summary>
-    private static DecodeCache.Entry Decode(byte[] bytes, double worldCellSize, long maxCells)
+    private static DecodeCache.Entry Decode(byte[] bytes, double worldCellSize, long maxCells, CancellationToken cancel = default)
     {
+        using var stops = Core.Ops.ComputeCancel.Open(cancel);
         try
         {
             SchematicSiteMetadata? siteMeta = null;
@@ -202,12 +203,17 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
             ClipboardArgs.CheckBox(new(0, 0, 0, schematic.SizeX, schematic.SizeY, schematic.SizeZ));
             // Validate site masks against decoded schematic cells eagerly so corrupt KLSITE packages fail immediately
             // and never enter DecodeCache as a broken lazy entry.
-            if (siteMeta is not null) ValidateSiteCells(schematic, siteMeta);
+            if (siteMeta is not null) ValidateSiteCells(schematic, siteMeta, cancel);
             // The shape of a building that isn't its whole box (a package's settings bring their own).
             var included = siteMeta?.Included ?? (header.Shaper?.Included is { } shape ? SchematicShape.Decode(shape, schematic.Cells.Length) : null);
             // perf-mod: the cells are mapped when first needed (off the tick for a paste): one pass, one array, handed to
-            // the clipboard without another copy.
-            var clipboard = new Lazy<CellClipboard>(() => ToClipboard(schematic, props, siteMeta, included), LazyThreadSafetyMode.ExecutionAndPublication);
+            // the clipboard without another copy. Everyone who pastes this file shares them, so one request's cancel must not end
+            // the making: the Lazy would keep that for good.
+            var clipboard = new Lazy<CellClipboard>(() =>
+            {
+                using var finishes = Core.Ops.ComputeCancel.Open(CancellationToken.None);
+                return ToClipboard(schematic, props, siteMeta, included);
+            }, LazyThreadSafetyMode.ExecutionAndPublication);
             // A malicious file must not use far-away prop anchors to reach outside its checked paste footprint.
             foreach (var p in props)
                 if (p.Position.X < 0 || p.Position.Y < 0 || p.Position.Z < 0 ||
@@ -248,7 +254,11 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     {
         var source = schematic.Cells;
         var cells = new CoreCell[source.Length];
-        for (int i = 0; i < cells.Length; i++) cells[i] = new CoreCell(source[i].Raw, source[i].IsBuilding);
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step();
+            cells[i] = new CoreCell(source[i].Raw, source[i].IsBuilding);
+        }
         var clip = (siteMeta?.Included ?? included) is { } inc
             ? new CellClipboard(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props, inc)
             : CellClipboard.Adopt(schematic.SizeX, schematic.SizeY, schematic.SizeZ, cells, props);
@@ -256,7 +266,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         return siteMeta is null ? clip : clip.WithSite(siteMeta.ToClipboardSite(clip));
     }
 
-    private static void ValidateSiteCells(Schematic schematic, SchematicSiteMetadata meta)
+    private static void ValidateSiteCells(Schematic schematic, SchematicSiteMetadata meta, CancellationToken cancel)
     {
         var cells = schematic.Cells;
         var inc = meta.Included;
@@ -265,6 +275,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         for (int y = 0; y < sy; y++)
         for (int x = 0; x < sx; x++, i++)
         {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
             var v = cells[i];
             bool isAir = !v.IsBuilding && v.IsAir;
             bool included = inc is null || inc[i];
@@ -285,11 +296,20 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     /// <param name="shapeLost">The building isn't its whole box and that shape was too intricate to go into the file.</param>
     private static byte[] BuildSchematicBytes(CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset, out bool shapeLost,
         string? description = null, IReadOnlyList<string>? tags = null, DateTimeOffset? created = null,
-        IReadOnlyList<string>? propNames = null, bool preserveItemIds = false)
+        IReadOnlyList<string>? propNames = null, bool preserveItemIds = false, CancellationToken cancel = default)
     {
         var bounds = clipboard.Bounds;
         // Kiln's on-disk format has no occupancy bit. Drop stale material on air, but preserve unpainted blocks.
-        var cells = clipboard.Cells.ToArray().Select(c => c.IsAir ? Voxel.Air : new Voxel(c.Raw)).ToArray();
+        var source = clipboard.Cells;
+        var cells = new Voxel[source.Length];
+        var thumbnailCells = new ushort[source.Length];
+        for (int i = 0; i < source.Length; i++)
+        {
+            if (i % Core.LongWork.Cells == 0) Core.LongWork.Step(cancel);
+            var c = source[i];
+            cells[i] = c.IsAir ? Voxel.Air : new Voxel(c.Raw);
+            thumbnailCells[i] = c.IsAir ? (ushort)0 : (ushort)(c.Raw | (c.Fill == 0 ? 0xff00 : 0));
+        }
         var objects = clipboard.Props.ToArray().Select((p, i) => new SchematicProp(p.Template, propNames is not null && i < propNames.Count ? propNames[i] : "",
             p.Position * (float)cellSize, ClipboardProps.Rotation(p), preserveItemIds ? p.ItemId : 0)).ToArray();
         // s6-adopt: the size of each scaled prop, by its place in the list (Kiln's prop entries have none)
@@ -298,7 +318,6 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         var schematic = new Schematic(bounds.SizeX, bounds.SizeY, bounds.SizeZ, cells, objects,
             new CellPos(checked(-offset.X), checked(-offset.Y), checked(-offset.Z)), cellSize)
         { Name = name, Author = author, Description = description ?? "" };
-        var thumbnailCells = clipboard.Cells.ToArray().Select(c => c.IsAir ? (ushort)0 : (ushort)(c.Raw | (c.Fill == 0 ? 0xff00 : 0))).ToArray();
         var thumbnail = SchematicThumbnails.Render(new(bounds.SizeX, bounds.SizeY, bounds.SizeZ), thumbnailCells, new Dictionary<byte, ThumbnailColor>(),
             clipboard.Props.ToArray().Select(p => new ThumbnailProp(p.Position.X, p.Position.Y, p.Position.Z)).ToArray());
         using var input = new MemoryStream(schematic.ToBytes());
@@ -331,7 +350,7 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
         var (args, author, cellSize) = (ctx.Args, ctx.Caller.Name, ctx.World.CellSize);
         // The picture, the packing and the header of a big build take a good part of a second: off the tick.
         BuiltFile? built;
-        try { built = await ctx.OffTick("shaper.schem.save", _ => BuildFile(args, clipboard, name, author, cellSize, offset, includeTerrain)); }
+        try { built = await ctx.OffTick("shaper.schem.save", cancel => BuildFile(args, clipboard, name, author, cellSize, offset, includeTerrain, cancel)); }
         // A file over what one byte array holds ("Stream was too long"): the one size a Blueprint can't be.
         catch (IOException) { return OperationOutcome.Refused(RefusalCode.TooLarge, TooBigForOneBlueprintIn(ctx.Language)); }
         ctx.Cancel.ThrowIfCancellationRequested();
@@ -350,19 +369,21 @@ public sealed class SchemOperation(IPropWorld props) : ClipboardOperation(props)
     private sealed record BuiltFile(byte[] Bytes, long Cells, int Props, bool ShapeLost, bool SiteLost);
 
     /// <summary>Makes the file (any thread); null when nothing is left without the terrain.</summary>
-    private static BuiltFile? BuildFile(ShaperArgs args, CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset, bool includeTerrain)
+    private static BuiltFile? BuildFile(ShaperArgs args, CellClipboard clipboard, string name, string author, double cellSize, SCellPos offset, bool includeTerrain,
+        CancellationToken cancel)
     {
+        using var stops = Core.Ops.ComputeCancel.Open(cancel);
         if (!includeTerrain)
         {
             if (!clipboard.TryWithoutTerrain(out var filtered, out var delta)) return null;
             clipboard = filtered!;
             offset = new SCellPos(checked(offset.X + delta.X), checked(offset.Y + delta.Y), checked(offset.Z + delta.Z));
         }
-        byte[] bytes = BuildSchematicBytes(clipboard, name, author, cellSize, offset, out bool shapeLost);
+        byte[] bytes = BuildSchematicBytes(clipboard, name, author, cellSize, offset, out bool shapeLost, cancel: cancel);
         bool siteLost = false;
         if (SiteArgs.IsSiteMode(args, clipboard))
         {
-            var (site, _) = SitePasteRunner.ResolveEffectiveSite(args, clipboard, includeTerrain: true);
+            var (site, _) = SitePasteRunner.ResolveEffectiveSite(args, clipboard, includeTerrain: true, cancel);
             // A package only holds the settings of so many cells: a bigger building is kept without them.
             try { (bytes, shapeLost) = (SchematicSitePackage.Write(bytes, site, clipboard.Included), false); }
             catch (InvalidDataException) { siteLost = true; }

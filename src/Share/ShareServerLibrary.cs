@@ -101,6 +101,7 @@ public sealed class ShareServerLibrary(string directory) : IServerSchematicLibra
             var rows = new List<SchematicListing>();
             foreach (string path in Directory.EnumerateFiles(root, "*.kschem").Order(StringComparer.Ordinal))
             {
+                Core.LongWork.Step(); // no token: everyone gets this list
                 // Loads resolve lowercase names only, so a hand-copied "Hall.kschem" would list but never load.
                 string name = Path.GetFileNameWithoutExtension(path); if (!SafeName(name) || name != name.ToLowerInvariant()) continue;
                 try

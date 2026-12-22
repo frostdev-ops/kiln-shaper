@@ -134,15 +134,17 @@ public static class SiteArgs
 
     /// <summary>Picks a sensible default nonzero material from the clipboard's solid bottom floor, preferring building
     /// blocks over terrain, or <see cref="DefaultSupportMaterial"/>.</summary>
-    public static byte InferSupportMaterial(CellClipboard clipboard)
+    public static byte InferSupportMaterial(CellClipboard clipboard, CancellationToken cancel = default)
     {
         var cells = clipboard.Cells;
         var inc = clipboard.Included;
         int sx = clipboard.Bounds.SizeX, sz = clipboard.Bounds.SizeZ;
         byte terrainFallback = 0;
+        int passed = 0;
         for (int z = 0; z < sz; z++)
         for (int x = 0; x < sx; x++)
         {
+            Core.LongWork.Row(ref passed, 1, cancel);
             int idx = clipboard.Bounds.Index(x, 0, z);
             if (!inc[idx] || !ClipboardSite.IsBearing(cells[idx]) || cells[idx].Material == 0) continue;
             if (cells[idx].Class == KilnShaper.Core.MaterialClass.Block)

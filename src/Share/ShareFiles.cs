@@ -53,14 +53,14 @@ public static class ShareFiles
 
     /// <summary>Checks the bytes before the cells. A site package's settings are only measured here: their masks can be
     /// large, and this runs on the server tick for an upload. <see cref="Validate(byte[], long)"/> checks them.</summary>
-    public static SchematicHeader Header(byte[] prefix, int fileLength, long maxCells = 0)
+    public static SchematicHeader Header(byte[] prefix, int fileLength, long maxCells = 0, CancellationToken cancel = default)
     {
         if (SchematicSitePackage.IsPackage(prefix))
         {
             int start = InnerStart(prefix);
             if (BinaryPrimitives.ReadUInt32LittleEndian(prefix.AsSpan(start - 4)) != (long)fileLength - start)
                 throw TextErrors.InvalidData(TextRef.Of("share.files.bytes"), "The blueprint file has missing or extra bytes.");
-            return Header(prefix[start..], fileLength - start, maxCells);
+            return Header(prefix[start..], fileLength - start, maxCells, cancel);
         }
         if (fileLength is < 20 or > MaxFileBytes || Prefix(prefix).Length != prefix.Length)
             throw TextErrors.InvalidData(TextRef.Of("share.files.incomplete"), "The blueprint file is too large or incomplete.");
@@ -79,8 +79,10 @@ public static class ShareFiles
             if (anchor.GetArrayLength() != 3 || anchor.EnumerateArray().Any(v => !v.TryGetInt32(out _))) throw TextErrors.InvalidData(TextRef.Of("share.files.anchor"), "The blueprint anchor is invalid.");
             var props = root.GetProperty("props");
             if (props.GetArrayLength() != header.PropCount) throw TextErrors.InvalidData(TextRef.Of("share.files.object_list"), "The blueprint object list is invalid.");
+            int passed = 0;
             foreach (var prop in props.EnumerateArray())
             {
+                Core.LongWork.Row(ref passed, 1, cancel, Core.LongWork.SlowCells);
                 if (!Guid.TryParse(prop.GetProperty("template").GetString(), out _)) throw TextErrors.InvalidData(TextRef.Of("share.files.object"), "A blueprint object is invalid.");
                 Numbers(prop.GetProperty("pos"), 3, false); Numbers(prop.GetProperty("rot"), 4, true);
             }
@@ -103,27 +105,29 @@ public static class ShareFiles
         if (nonzero && sum == 0) throw TextErrors.InvalidData(TextRef.Of("share.files.object_turn"), "A blueprint object's turn is invalid.");
     }
 
-    public static SchematicHeader Validate(byte[] file, long maxCells = 0) => Validate(file, out _, maxCells);
+    public static SchematicHeader Validate(byte[] file, long maxCells = 0, CancellationToken cancel = default) => Validate(file, out _, maxCells, cancel);
 
     /// <summary>Validates framing, header and exact DEFLATE cell payload, also reporting whether any cell holds occupied
     /// terrain (material 1-127 with non-zero fill) during the single streaming pass.</summary>
-    public static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells = 0) =>
-        SchematicSitePackage.IsPackage(file) ? ValidatePackage(file, out hasTerrain, maxCells) : ValidateOrdinary(file, out hasTerrain, maxCells);
+    public static SchematicHeader Validate(byte[] file, out bool hasTerrain, long maxCells = 0, CancellationToken cancel = default) =>
+        SchematicSitePackage.IsPackage(file) ? ValidatePackage(file, out hasTerrain, maxCells, cancel)
+            : ValidateOrdinary(file, out hasTerrain, maxCells, cancel: cancel);
 
     /// <summary>A site package: its size first, then its settings and checksum, then the whole blueprint inside.</summary>
-    private static SchematicHeader ValidatePackage(byte[] file, out bool hasTerrain, long maxCells)
+    private static SchematicHeader ValidatePackage(byte[] file, out bool hasTerrain, long maxCells, CancellationToken cancel)
     {
-        Header(Prefix(file), file.Length, maxCells);
+        Header(Prefix(file), file.Length, maxCells, cancel);
         var (settings, ordinary) = SchematicSitePackage.Read(file);
-        return ValidateOrdinary(ordinary, out hasTerrain, maxCells, settings.Included);
+        return ValidateOrdinary(ordinary, out hasTerrain, maxCells, settings.Included, cancel);
     }
 
     /// <summary>Checks an ordinary blueprint only: a site package is refused. Occupied terrain counts only on cells
     /// included by <paramref name="included"/> when present (the settings of the package it came in).</summary>
-    internal static SchematicHeader ValidateOrdinary(byte[] file, out bool hasTerrain, long maxCells = 0, bool[]? included = null)
+    internal static SchematicHeader ValidateOrdinary(byte[] file, out bool hasTerrain, long maxCells = 0, bool[]? included = null,
+        CancellationToken cancel = default)
     {
         if (SchematicSitePackage.IsPackage(file)) throw TextErrors.InvalidData(TextRef.Of("share.files.not_kiln"), "This is not a Kiln blueprint file.");
-        var prefix = Prefix(file); var header = Header(prefix, file.Length, maxCells);
+        var prefix = Prefix(file); var header = Header(prefix, file.Length, maxCells, cancel);
         // A one-byte source prevents DeflateStream read-ahead from hiding trailing compressed streams or junk.
         using var packed = new ExactDeflateSource(file, prefix.Length, file.Length - prefix.Length);
         using var deflate = new DeflateStream(packed, CompressionMode.Decompress);
@@ -133,6 +137,7 @@ public static class ShareFiles
         long cellIndex = 0;
         while (remaining > 0)
         {
+            Core.LongWork.Step(cancel);
             int got = deflate.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
             if (got == 0) throw TextErrors.InvalidData(TextRef.Of("share.files.fewer_cells"), "The blueprint has fewer cells than its size says.");
             if (!terrain) terrain = ScanTerrainBytes(buffer, got, ref haveLow, ref low, included, ref cellIndex);
@@ -182,6 +187,7 @@ public static class ShareFiles
             long cellIndex = 0;
             while (remaining > 0)
             {
+                Core.LongWork.Step();
                 int got = deflate.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
                 if (got == 0) return null;
                 if (ScanTerrainBytes(buffer, got, ref haveLow, ref low, included, ref cellIndex)) return true;

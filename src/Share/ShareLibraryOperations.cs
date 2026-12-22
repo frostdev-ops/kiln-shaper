@@ -218,7 +218,7 @@ public sealed class SharePullOperation(ShaperServices services) : ShaperOperatio
                 try
                 {
                     // Reserve the bounded slot before leaving the tick; pages remain unavailable until checked.
-                    string hash = await context.OffTick("shaper.share.check", _ => { ShareFiles.Validate(bytes); return Convert.ToHexString(SHA256.HashData(bytes)); });
+                    string hash = await context.OffTick("shaper.share.check", cancel => { ShareFiles.Validate(bytes, cancel: cancel); return Convert.ToHexString(SHA256.HashData(bytes)); });
                     context.Cancel.ThrowIfCancellationRequested(); store.Validated(player, token, hash);
                     return OperationOutcome.Done(ShaperLocale.In(context.Language, "share.pull.downloading"), data: store.Info(player, token));
                 }
