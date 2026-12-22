@@ -497,9 +497,10 @@ Kiln Shaper page: who may use Shaper, each group's tier, the limits, tool tuning
 - **Zones** stop everyone but the groups you name and a world's host. An admin can change everything in one with
   *Include protected objects and zones* (typed: `-p`), except with Site fit: exempt a group for that. To release a kept
   area there, an admin presses **Preview releasing it anyway** in Settings or types `-p`.
-- **Flame Altars and chests with items** stop a change that would remove them. An admin can turn on *Include protected
-  objects and zones* for one change (typed: `-p`). Even then, a chest or station with items stays
-  [unless you say so too](#filling-and-clearing), and Flame Altars always stay. Copies and Blueprints leave altars out.
+- **Flame Altars and chests with items** stop a change that would remove them or take away the ground they stand on. An
+  admin can turn on *Include protected objects and zones* for one change (typed: `-p`). Even then, a chest or station
+  with items stays [unless you say so too](#filling-and-clearing), and Flame Altars always stay. Copies and Blueprints
+  leave altars out.
 - **A change says what it leaves behind:** objects with special settings, objects Shaper can't place again at their size,
   and what is protected.
 - **Water** goes only where you may build. After that it flows like the game's own water.

@@ -266,7 +266,7 @@
       // {0} a percent step (80, 100, 120 or 140)
       "text_step": "{0}%",
       // {0} Kiln's own Text size in percent
-      "text_now": "Sets the words of Shaper's ring, strip, hints and cards. Kiln's own Text size is {0}% now.",
+      "text_now": "Text size is for Shaper's ring, its cards and the rows at the bottom. Kiln's own Text size is {0}% now.",
       "preview_heading": "Preview and outlines",
       "preview_detail": "Preview detail",
       "preview_detail_note": "Lower detail helps when your game cannot draw see-through faces.",
@@ -1475,7 +1475,7 @@
       "summary": "Preview detail, saving and kept areas."
     },
     // the caption of the admin pills (Loot chests, Zones, Tool tuning)
-    "world_admin": "World admin"
+    "world_admin": "World tools"
   },
   "tuning": {
     // the Tool tuning tab (World admin)

@@ -220,7 +220,7 @@
       "text_heading": "글자 크기",
       "text_same": "Kiln과 같게",
       "text_step": "{0}%",
-      "text_now": "셰이퍼의 도구 링, 도구 줄, 조작 안내, 카드의 글자 크기입니다. Kiln의 글자 크기는 지금 {0}%입니다.",
+      "text_now": "셰이퍼의 도구 링, 카드, 화면 아래쪽 줄의 글자 크기입니다. Kiln의 글자 크기는 지금 {0}%입니다.",
       "preview_heading": "미리보기 및 외곽선",
       "preview_detail": "미리보기 세부 수준",
       "preview_detail_note": "게임에서 반투명 면이 표시되지 않으면 세부 수준을 낮추세요.",
@@ -1236,7 +1236,7 @@
       "caption": "Kiln Shaper",
       "summary": "미리보기 세부 수준, 저장, 유지 영역."
     },
-    "world_admin": "월드 관리"
+    "world_admin": "월드 도구"
   },
   "tuning": {
     "choose_tier": "서버 또는 그룹을 고르세요.",
