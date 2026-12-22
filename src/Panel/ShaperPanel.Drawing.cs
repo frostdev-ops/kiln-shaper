@@ -680,14 +680,31 @@ public sealed partial class ShaperPanel
         if (Chip(ui, "history.undo", ShaperLocale.Get("panel.history.undo"))) Stage(new("undo", session.Temporary));
         if (Chip(ui, "history.redo", ShaperLocale.Get("panel.history.redo"), beside: true)) Stage(new("redo", session.Temporary));
         if (Chip(ui, "history.read", ShaperLocale.Get("panel.refresh"), beside: true)) RefreshHistory();
-        if (History.Entries.Count == 0) { PanelLayout.Note(ui, ShaperLocale.Get("panel.history.empty")); return; }
-        foreach (var h in History.Entries.Take(40))
+        var entries = History.Entries;
+        if (entries.Count == 0) { PanelLayout.Note(ui, ShaperLocale.Get("panel.history.empty")); return; }
+        // Every change the server keeps has its row, but only the rows in view are drawn. A row's height is measured from the
+        // ones drawn last (the first frame draws two).
+        var c = ui.Cursor;
+        float top = c.ScreenY;
+        var (first, end) = historyPitch > 0 ? PanelLayout.RowsInView(top, historyPitch, entries.Count, c.WindowY, c.WindowY + c.WindowHeight)
+            : (0, Math.Min(2, entries.Count));
+        float pitch = historyPitch;
+        PanelHistoryEntry? jump = null;
+        for (int i = first; i < end; i++)
         {
+            var h = entries[i];
+            float y = top + i * pitch;
+            if (pitch > 0) PanelLayout.MoveTo(kit, c.ScreenX, y);
+            else y = ui.Cursor.ScreenY;
             ui.ListRow("##history." + h.Id, new UiRowContent { Title = h.Name, Subtitle = ShaperLocale.Get("units.cells", h.Cells), Badge = h.Undone ? ShaperLocale.Get("panel.history.undone") : ShaperLocale.Get("panel.history.applied") });
-            if (Chip(ui, "jump." + h.Id, h.Undone ? ShaperLocale.Get("panel.history.redo_to_here") : ShaperLocale.Get("panel.history.undo_to_here")))
-                Stage(new(h.Undone ? "redo" : "undo", session.Temporary, Parameters: new Dictionary<string, string> { ["to"] = h.Id.ToString(CultureInfo.InvariantCulture) }));
+            if (Chip(ui, "jump." + h.Id, h.Undone ? ShaperLocale.Get("panel.history.redo_to_here") : ShaperLocale.Get("panel.history.undo_to_here"))) jump = h;
+            historyPitch = ui.Cursor.ScreenY - y;
         }
+        if (pitch > 0) PanelLayout.Block(ui, kit, c.ScreenX, top, c.ScreenX + 1, top + entries.Count * pitch);
+        if (jump is not null)
+            Stage(new(jump.Undone ? "redo" : "undo", session.Temporary, Parameters: new Dictionary<string, string> { ["to"] = jump.Id.ToString(CultureInfo.InvariantCulture) }));
     }
+    private float historyPitch;
 
     /// <summary>Props, loot chests, zones and tool tuning keep their own tab code: the card hosts it as the old window did.</summary>
     private void DrawHosted(UiDraw ui, UiKit k)
@@ -717,21 +734,14 @@ public sealed partial class ShaperPanel
             k.Text(c.ScreenX, pickerTitle, ShaperLocale.Get("panel.picker.title"), GameTextStyle.UiSubsection, Sz(k, 22));
             PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, pickerTitle + k.LineHeight(GameTextStyle.UiSubsection, Sz(k, 22)));
             ui.SearchField("##shaper.material.search", ref materialSearch, ShaperLocale.Get("panel.picker.search"));
-            var tabs = new List<string> { "Recent" };
-            tabs.AddRange(Materials.Categories);
-            if (!fromSlot && !siteSupportSlot) tabs.Add(WaterTab);                     // Water fills; it is never what Replace changes
-            flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Count - 1);
-            ui.TabStrip("##shaper.material.tabs", tabs.Select(CategoryName).ToList(), ref flyoutCategory);
-            string term = materialSearch.Trim();
-            bool waterTab = !fromSlot && !siteSupportSlot && flyoutCategory == tabs.Count - 1;
-            IReadOnlyList<MaterialChoice> list = flyoutCategory == 0
-                ? recent.Select(m => Materials.Choices.FirstOrDefault(x => x.Material == m)).OfType<MaterialChoice>()
-                    .Where(x => term.Length == 0 || x.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)).ToArray()
-                : waterTab ? [] : Materials.Find(tabs[flyoutCategory], materialSearch);
-            // The Water tile leads All, the Water tab, and Recent while Water is picked (and a search for "water").
-            var special = siteSupportSlot ? [] : SpecialMaterialTiles(fromSlot, tabs[flyoutCategory], water, air, term);
-            bool showWater = special.Contains(WaterTab), showAir = special.Contains(AirName);
-            int lead = special.Count, count = Math.Min(list.Count, 64) + lead;
+            ReadFooterWords(now);
+            var tabs = PickerTabs();
+            flyoutCategory = Math.Clamp(flyoutCategory, 0, tabs.Names.Length - 1);
+            ui.TabStrip("##shaper.material.tabs", tabs.Names, ref flyoutCategory);
+            var page = PickerPageNow();
+            var list = page.List;
+            bool showWater = page.Water, showAir = page.Air;
+            int lead = (showWater ? 1 : 0) + (showAir ? 1 : 0), count = list.Count + lead;
             MaterialChoice? hovered = null;
             bool hoveredWater = false, hoveredAir = false;
             byte current = siteSupportSlot ? siteSupportMaterial : fromSlot ? (byte)(fromMaterial ?? 0) : water || air ? (byte)0 : material;
@@ -783,17 +793,18 @@ public sealed partial class ShaperPanel
                         if (hoveredAir) k.Tip(x, y - k.U(24), PickerTileTip(null, false, true, names), grid.ScreenX + grid.AvailWidth);
                         if (t.Clicked) PickAir();
                     }
-                    for (int i = 0; i < list.Count && i < 64; i++)
+                    // Every material has its place; only the rows in view (and a little more) are drawn.
+                    var rows = PanelLayout.RowsInView(grid.ScreenY, side + gap, (count + 3) / 4, grid.WindowY, grid.WindowY + grid.WindowHeight);
+                    for (int at = Math.Max(lead, rows.First * 4); at < count && at < rows.End * 4; at++)
                     {
-                        var choice = list[i];
-                        int at = i + lead;
+                        var choice = list[at - lead];
                         var tile = ShaperUiLayout.MaterialTile(grid.ScreenX, grid.ScreenY, grid.AvailWidth, k.U(1), at);
                         float x = tile.X, y = tile.Y;
                         var (clicked, item) = FeelDraw.Slot(k, "##material." + choice.Material, x, y, x + side, y + side, Ui.ItemImage(choice.Icon),
                             current == choice.Material || (!fromSlot && !siteSupportSlot && mix.ContainsKey(choice.Material)), now: now, enter: PickerTileEnter(at, now));
-                        if (item.Hovered) hovered = choice;
-                        // a gamepad's focus names the tile too
-                        if (item.Hovered || item.Focused) k.Tip(x, y - k.U(24), PickerTileTip(choice, false, false, names), grid.ScreenX + grid.AvailWidth);
+                        bool pointed = Pointed(k, item); // a gamepad's focus names the tile too
+                        if (pointed) hovered = choice;
+                        if (pointed) k.Tip(x, y - k.U(24), PickerTileTip(choice, false, false, names), grid.ScreenX + grid.AvailWidth);
                         if (clicked) PickMaterial(choice.Material, (ui.HeldMods & KeyMods.Shift) != 0);
                     }
                     if (count > 0)
@@ -817,7 +828,46 @@ public sealed partial class ShaperPanel
         }
     }
 
-    private void PickMaterial(byte value, bool addToMix)
+    // The picker's tabs (their ids and names) and the page that shows, kept while nothing they come from changed: the picker
+    // draws every frame.
+    private (MaterialPicker From, bool Water, int Words, string[] Ids, string[] Names)? pickerTabs;
+    private (string[] Ids, string[] Names) PickerTabs()
+    {
+        bool withWater = !fromSlot && !siteSupportSlot; // Water fills; it is never what Replace changes
+        if (pickerTabs is not { } kept || !ReferenceEquals(kept.From, Materials) || kept.Water != withWater || kept.Words != footerWords)
+        {
+            string[] ids = ["Recent", .. Materials.Categories, .. withWater ? [WaterTab] : Array.Empty<string>()];
+            pickerTabs = kept = (Materials, withWater, footerWords, ids, ids.Select(CategoryName).ToArray());
+        }
+        return (kept.Ids, kept.Names);
+    }
+
+    /// <summary>What the picker's open tab shows: the materials the search finds, and the Water and Air tiles before them (Water
+    /// leads All, the Water tab, and Recent while Water is picked; a search finds both by name).</summary>
+    internal sealed record PickerPage(IReadOnlyList<MaterialChoice> List, bool Water, bool Air);
+    private PickerPage? pickerPage;
+    private (string[] Ids, int Tab, string Search, long Recent, bool Water, bool Air, bool From, bool Support) pickerPageFor;
+    internal PickerPage PickerPageNow()
+    {
+        lock (gate)
+        {
+            var ids = PickerTabs().Ids;
+            int tab = Math.Clamp(flyoutCategory, 0, ids.Length - 1);
+            long recents = 0; // at most five bytes
+            foreach (byte m in recent) recents = recents << 8 | m;
+            var key = (ids, tab, materialSearch, recents, water, air, fromSlot, siteSupportSlot);
+            if (pickerPage is not null && key == pickerPageFor) return pickerPage;
+            pickerPageFor = key;
+            string term = materialSearch.Trim();
+            var special = siteSupportSlot ? [] : SpecialMaterialTiles(fromSlot, ids[tab], water, air, term);
+            IReadOnlyList<MaterialChoice> list = tab == 0 ? recent.Select(Materials.Of).OfType<MaterialChoice>().Where(x => MaterialPicker.Matches(x, term)).ToArray()
+                : ids[tab] == WaterTab ? [] : Materials.Find(ids[tab], materialSearch);
+            return pickerPage = new(list, special.Contains(WaterTab), special.Contains(AirName));
+        }
+    }
+
+    /// <summary>A click on a material in the picker (Shift: <paramref name="addToMix"/>).</summary>
+    internal void PickMaterial(byte value, bool addToMix)
     {
         if (siteSupportSlot) { SetSiteSupportMaterial(value); flyoutOpen = false; siteSupportSlot = false; return; }
         if (fromSlot) { SetFromMaterial(value); flyoutOpen = false; return; }

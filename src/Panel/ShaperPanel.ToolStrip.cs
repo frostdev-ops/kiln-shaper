@@ -255,32 +255,35 @@ public sealed partial class ShaperPanel
         PanelLayout.Note(ui, ShaperLocale.Get("panel.strip.brush_settings", brush.Name));
         if (PanelLayout.Button(ui, k, ShaperLocale.Get("panel.footer.world", ShaperLocale.Key("settings")) + "##external.world")) Close();
         PanelLayout.Note(ui, ShaperLocale.Get("panel.strip.brush_help", ShaperLocale.Key("settings"), ShaperLocale.Key("tools"), ShaperLocale.Key("size_pair"), ShaperLocale.Key("strength_pair")));
-        var values = new Dictionary<string, string>(brush.Settings);
+        var values = brush.Settings; // read only; the first change below makes a copy
+        Dictionary<string, string>? edited = null;
+        Dictionary<string, string> Edit() => edited ??= new(values);
         float size = (float)ShaperToolText.Number(values, "radius", ShaperToolText.Number(values, "size", 4));
         float power = (float)ShaperToolText.Number(values, "strength", 1) * 100;
-        bool changed = ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_size"), ref size, 0, Math.Max(64, size), .5f, "%.1f");
-        if (changed) values["radius"] = values["size"] = size.ToString("R", CultureInfo.InvariantCulture);
+        if (ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_size"), ref size, 0, Math.Max(64, size), .5f, "%.1f"))
+            Edit()["radius"] = Edit()["size"] = size.ToString("R", CultureInfo.InvariantCulture);
         if (ui.ValueSlider(ShaperLocale.Get("panel.strip.brush_strength"), ref power, 0, 100, 1, "%.0f%%"))
-        { values["strength"] = (power / 100d).ToString("R", CultureInfo.InvariantCulture); changed = true; }
+            Edit()["strength"] = (power / 100d).ToString("R", CultureInfo.InvariantCulture);
         foreach (var (id, label) in new[] { ("none", ShaperLocale.Get("panel.ground.edge.none")), ("linear", ShaperLocale.Get("panel.ground.edge.linear")), ("smooth", ShaperLocale.Get("panel.ground.edge.smooth")) })
             if (Chip(ui, "external.edge." + id, label, values.GetValueOrDefault("falloff", "none") == id))
-            { values["falloff"] = id; changed = true; }
+                Edit()["falloff"] = id;
         ui.SectionDivider(ShaperLocale.Get("panel.material.heading"));
         if (Chip(ui, "external.ground", ShaperLocale.Get("panel.strip.ground_material"), !values.ContainsKey("pattern") && !values.ContainsKey("material")))
-        { values.Remove("pattern"); values.Remove("material"); changed = true; }
+        { Edit().Remove("pattern"); Edit().Remove("material"); }
         var c = ui.Cursor;
         float side = k.U(48), gap = k.U(8);
-        int cols = Math.Max(1, (int)(c.AvailWidth / (side + gap))), i = 0;
-        foreach (var choice in Materials.Choices)
+        int cols = Math.Max(1, (int)(c.AvailWidth / (side + gap))), count = Materials.Choices.Count;
+        var rows = PanelLayout.RowsInView(c.ScreenY, side + gap, (count + cols - 1) / cols, c.WindowY, c.WindowY + c.WindowHeight);
+        for (int i = rows.First * cols; i < count && i < rows.End * cols; i++)
         {
+            var choice = Materials.Choices[i];
             float x = c.ScreenX + i % cols * (side + gap), y = c.ScreenY + i / cols * (side + gap);
             string id = choice.Material.ToString(CultureInfo.InvariantCulture);
             var (click, item) = FeelDraw.Slot(k, "##external.material." + id, x, y, x + side, y + side, Ui.ItemImage(choice.Icon), values.GetValueOrDefault("material") == id || values.GetValueOrDefault("pattern") == id);
-            if (item.Hovered) k.Tip(x, y, choice.Name, c.ScreenX + c.AvailWidth);
-            if (click) { values["material"] = id; values.Remove("pattern"); changed = true; }
-            i++;
+            if (Pointed(k, item)) k.Tip(x, y, choice.Name, c.ScreenX + c.AvailWidth);
+            if (click) { Edit()["material"] = id; Edit().Remove("pattern"); }
         }
-        if (i > 0) PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + ((i + cols - 1) / cols) * (side + gap));
-        if (changed) incoming.Enqueue(() => brush.Use(values));
+        if (count > 0) PanelLayout.Block(ui, k, c.ScreenX, c.ScreenY, c.ScreenX + c.AvailWidth, c.ScreenY + ((count + cols - 1) / cols) * (side + gap));
+        if (edited is { } next) incoming.Enqueue(() => brush.Use(next));
     }
 }

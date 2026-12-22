@@ -42,7 +42,18 @@ internal static class PanelLayout
     }
 
     /// <inheritdoc cref="Block(IPanelLayoutTarget, float, float, float, float)"/>
-    public static void Block(UiDraw ui, UiKit k, float x0, float y0, float x1, float y1) => Block(For(ui, k), x0, y0, x1, y1);
+    public static void Block(UiDraw ui, UiKit k, float x0, float y0, float x1, float y1) => ClaimAt(ui, k, x0, y0, x1 - x0, y1 - y0);
+
+    /// <summary>The rows of a long list worth drawing: those between <paramref name="viewTop"/> and <paramref name="viewBottom"/>
+    /// and <paramref name="margin"/> more each way (a gamepad's focus moves onto a row before it scrolls into view). The others
+    /// only take their space. <paramref name="top"/>: the first row's top; <paramref name="pitch"/>: from one row to the next.</summary>
+    public static (int First, int End) RowsInView(float top, float pitch, int rows, float viewTop, float viewBottom, int margin = 2)
+    {
+        if (rows <= 0) return (0, 0);
+        if (!(pitch > 0)) return (0, rows);
+        int first = Math.Clamp((int)MathF.Floor((viewTop - top) / pitch) - margin, 0, rows);
+        return (first, Math.Clamp((int)MathF.Ceiling((viewBottom - top) / pitch) + margin, first, rows));
+    }
 
     /// <summary>A description or status line: plain text wrapped inside the region. Nothing for empty text.</summary>
     public static void Note(IPanelLayoutTarget t, string? text)

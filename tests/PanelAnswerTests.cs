@@ -187,6 +187,24 @@ public sealed class PanelAnswerTests
         Assert.Equal("12", session.Sent.Single(s => s.Op == "brush").Args.GetString("from"));
     }
 
+    // ---- the material picker ----
+
+    [Fact] public void The_picker_has_every_material_the_server_sent()
+    {
+        var (_, panel, _) = Rig();
+        using var p = panel;
+        p.SetMaterials(Enumerable.Range(1, 200).Select(i => new MaterialChoice((byte)i, $"Material {i:000}", i < 128 ? "Ground" : "Blocks", new((uint)i), default)));
+        p.OpenMaterialPicker();
+        Assert.Equal(200, p.PickerPageNow().List.Count);
+    }
+
+    [Theory]
+    [InlineData(0f, 0, 6)]            // at the top: the four rows in view and two more
+    [InlineData(-1000f, 8, 16)]       // scrolled ten rows down
+    [InlineData(-100000f, 25, 25)]    // past the end (a shorter list after a search): nothing
+    public void Only_the_rows_in_view_and_a_margin_are_drawn(float top, int first, int end) =>
+        Assert.Equal((first, end), PanelLayout.RowsInView(top, 100, 25, 0, 400));
+
     [Fact] public void Materials_have_this_players_names_and_the_search_finds_both()
     {
         var names = new Dictionary<uint, string>();
