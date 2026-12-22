@@ -259,7 +259,9 @@ public sealed class PerfModObjectsTests
         Fresh(20);
         int waits = 0;
         onTick = () => { if (++waits == tick) Assert.True(pipe.Cancel(Player, 0)); };
-        var result = await Run(op, args?.Split(' ') ?? []);
+        // On one thread, as on a server: a tick can't come before the request is known as running, and its cancel misses it.
+        using var server = new TickThread();
+        var result = await server.Run(() => Run(op, args?.Split(' ') ?? []));
         onTick = null;
         Assert.False(result.Ok);
         Assert.Equal("Stopped. Nothing was changed.", result.Text);
